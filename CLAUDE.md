@@ -728,6 +728,11 @@ Per-suite details (inventory, libraries, snapshots, E2E, conventions): `tests/CL
   which, and do not open the PR.
 - **Edge cases are first-class.** The happy path is the floor. `[Theory]` + `[InlineData]` for the
   unhappy-path/boundary matrix (empty, max, malformed, already-in-state).
+- **A bug fix ships a regression test that failed before the fix (#799).** A test written after
+  the fix, and never run on the old code, can pass on the broken code too. On a `type-bug` ticket
+  the test is committed alone before the fix when it can be, and shown red by name. The Ticket
+  report names it with its red and green runs, or says in one line why no test can reach the bug.
+  The steps are in `/ticket` step 6.
 - **AAA always; assertions inline in the test method.** DRY the Arrange (builders), never the
   Assert. One reason to fail per test.
 - **Tooling: xUnit + Shouldly + NSubstitute** for the framework, assertions and mocks. Naming:

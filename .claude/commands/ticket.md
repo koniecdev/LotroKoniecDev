@@ -355,6 +355,46 @@ Follow the `/feature` discipline: mirror the sibling slice; slim SRP handler (re
 validator for commands + DI registration + consumer wiring) — **no mediator**; an `/adr` first if
 a non-trivial modeling decision emerges mid-flight. Honor every constraint the spec lists.
 
+**A `type-bug` ticket starts with its regression test (#799).** A test written after the fix, and
+never run on the old code, can pass on the broken code too.
+
+- Write the test the triage named, at the lowest level that sees the bug: a unit project (bUnit
+  page tests in `Frontend.Tests.Unit`, the desktop app in `DesktopApp.Tests.Unit`, DAT bytes
+  through `TestDataFactory` in `Tests.Unit`), an integration project for a real database, a booted
+  host or the HTTP pipeline, and E2E only when nothing lower sees the bug. A bash script gets a
+  case in its `scripts/tests/*.tests.sh` file; run that file by hand, because no local gate runs it
+  (#1333).
+- Commit the test alone, as the first commit on the branch: only files under `tests/` or
+  `scripts/tests/`, with the subject `Regression test for #<n>: <what it checks>`. Then run it
+  (`dotnet test <project> --filter "FullyQualifiedName~<test>"`, or the `.tests.sh` file). The run
+  must print a test summary with that test failing by name, and its first error line must show the
+  bug, not a setup failure.
+- The test passes: it misses the bug. Amend the commit (it is still `HEAD`) toward the triage's
+  mechanism, and keep the expected value the ticket asks for. Stop only when you can show with
+  `file:line` that the base already behaves as the ticket asks: that is a late BOUNCE (step 9).
+- A bug that does not fail every time (a race): run the test the same number of times on this
+  commit and on the final one, and give both counts. No failure on this commit: the escape below,
+  with the counts.
+- Then fix the bug in later commits; a spec or an ADR is committed after the test too. The test
+  stays as it is, and so does what it uses (a builder, a fixture, its `InlineData` rows), unless
+  the change keeps the bug in its path. More tests in the same file are fine.
+- A rebase that turns the test commit green: with no conflict, `main` fixed the bug meanwhile, so
+  it is a late BOUNCE that names the `main` commit. After a resolved conflict, prove the test with
+  step 7's regression-test bullet instead.
+- This order does not fit when the test needs a type or member the fix adds, a file outside those
+  two folders, or a change after its commit, or when the branch already has commits before it.
+  Then step 7's regression-test bullet is the proof.
+- Code that only Windows runs, in a session off Windows: list the red run and the green run under
+  `## Before merge, on Windows` (step 8). They are the test on the test commit (find it by its
+  subject: a later rebase changes the SHA) and on the branch head, or, for a `.bat` wrapper, the
+  hand steps on the code before and after the fix.
+- No test can reach the bug only in these cases: a look that only CSS changes, manual steps on a
+  server that no script does, game client or launcher behaviour that no Windows test pins, a
+  `.claude` command or agent file, a `.ps1` twin or a script with no `scripts/tests` file, or a
+  setup that no test host can build (a test host can boot in Production: `tests/CLAUDE.md`,
+  #1187). Then the report says why in one line, and Doubts names the hand check. DAT bytes always
+  get a test.
+
 ## 7. Verify "done"
 
 - **Commit, then sync with `main`, before any gate.** Mark the spec **Status: Implemented** (if
@@ -379,16 +419,21 @@ a non-trivial modeling decision emerges mid-flight. Honor every constraint the s
   the two Windows-only patcher suites in a session that is not on Windows: for a diff that changes
   Windows-only code, list the Windows run under `## Before merge, on Windows` (step 8) and open
   the PR, because `needs-windows-check` holds it.
-- **A regression test is proven, not assumed:** it must fail on the code before the fix. Make a
-  throwaway worktree in the gitignored `.claude/worktrees/` (a build there takes gigabytes, and
-  `/tmp` often lives in RAM): `git worktree add --detach .claude/worktrees/ticket-<n>-pre-fix HEAD`.
-  In it, print `git merge-base HEAD origin/main`, then `git checkout <that SHA> -- <the fix's
-  production files>` (`git rm`
-  one the fix added), so the fix goes and the test stays. Use the merge base, not `origin/main`:
-  another session's fetch can move `origin/main`, because worktrees share it. When the test needs a
+- **A regression test is proven, not assumed:** it must fail on the code before the fix. On a
+  `type-bug` ticket, step 6's test commit is that proof. This recipe is the proof for step 6's
+  fallback, for a later fix on the same branch (bucket 1 below, round 4) and on every other ticket.
+  Make a throwaway worktree in the gitignored `.claude/worktrees/` (a build there takes gigabytes,
+  and `/tmp` often lives in RAM):
+  `git worktree add --detach .claude/worktrees/ticket-<n>-pre-fix HEAD`. In it, print
+  `git merge-base HEAD origin/main`, then `git checkout <that SHA> -- <the fix's production files>`
+  (`git rm` one the fix added), so the fix goes and the test stays. Use the merge base, not
+  `origin/main`: another session's fetch can move `origin/main`, because worktrees share it. When the test needs a
   type or member the fix added, revert only the behaviour inside it: a compile error proves nothing.
-  Build the test project there with `--no-incremental` and `-p:TreatWarningsAsErrors=false
-  -p:WarningsAsErrors= -p:EnforceCodeStyleInBuild=false -p:RunAnalyzersDuringBuild=false`, then
+  Save such a partial revert for the reviewer with
+  `git diff --binary HEAD > /tmp/claude-ticket-<n>/pre-fix-<short HEAD SHA>.patch`, and make it
+  again when `HEAD` moves. Build the test project there with `--no-incremental` and
+  `-p:TreatWarningsAsErrors=false -p:WarningsAsErrors= -p:EnforceCodeStyleInBuild=false
+  -p:RunAnalyzersDuringBuild=false`, then
   `dotnet test <project> --no-build --filter "FullyQualifiedName~<test>"`. Without those switches
   the old tree can fail on an analyzer (`Directory.Build.props` makes every warning an error,
   `.editorconfig` marks style rules `:error`), print no test summary and look like a failing test.
@@ -421,6 +466,9 @@ a non-trivial modeling decision emerges mid-flight. Honor every constraint the s
       result, with the result line of each test project pasted as `dotnet test` printed it, not retyped. A
       gate red on that commit, or a test project or guard missing from your results, comes back
       as Critical;
+    - on a `type-bug` ticket, the `**Regression test:**` line as step 9 will carry it, the patch
+      path for a partial revert, and the round whose report last showed that test commit red, if
+      one did;
     - "read-only: Phase 0's gate run is the one thing you run in this folder; any other probe runs
       in a throwaway worktree";
     - the bar: Critical/Major as `code-reviewer.md` defines them, its hard rule on untested
@@ -569,7 +617,11 @@ a non-trivial modeling decision emerges mid-flight. Honor every constraint the s
   review, `git rebase origin/main` and re-run the gates, or the PR opens in conflict and its checks
   never start. A rebase with no conflict keeps the verdict (it changes no line of this diff, as
   ADR-0060 has it for the owner's approval). One where you resolved a conflict changed reviewed
-  code: it needs a fresh `code-reviewer` round, which counts as a round.
+  code: it needs a fresh `code-reviewer` round, which counts as a round. On a `type-bug` branch, a
+  rebase with no conflict needs your own red run of the rebased test commit before the
+  `gate-runner` run: step 6's filtered run, in a throwaway worktree
+  `.claude/worktrees/ticket-<n>-red` at that commit, removed after as step 7's regression-test
+  bullet says. After a conflicted one, the new review round does that run.
 - **The pushed commit has a gate run of its own** (#1319). Before
   every push a PR carries (the push before `gh pr create`, and every push to an open PR; a push
   that only parks the branch with no PR needs none), unless the last `code-reviewer` or
@@ -595,10 +647,13 @@ a non-trivial modeling decision emerges mid-flight. Honor every constraint the s
   round), then run this check again. The suite counts in the report's Proof come from the last
   `code-reviewer` or `gate-runner` run on the pushed commit.
 - **A PR ships only when nothing can be wrong.** Every gate above is already green on the pushed
-  commit and no open question, TODO or unverified assumption remains. Any gate unproven (Docker
-  down, a suite skipped, review verdict missing) → **push the branch, write the report (step 9) as
-  an issue comment instead, and stop before `gh pr create`** — no draft PR either: a bare branch
-  push is free, every later push to an open PR re-runs pr-verify on billed minutes. Write the
+  commit and no open question, TODO or unverified assumption remains. On a `type-bug` ticket the
+  body has its `**Regression test:**` line, and a test commit in it was shown red after the last
+  rebase, by the last `code-reviewer` report or by your own run (the sync bullet above). Any gate
+  unproven (Docker down, a suite skipped, review verdict missing) → **push the branch, write the
+  report (step 9) as an issue comment instead, and stop before `gh pr create`** — no draft PR
+  either: a bare branch push is free, every later push to an open PR re-runs pr-verify on billed
+  minutes. Write the
   comment to `/tmp/claude-ticket-<n>/report-comment.md`, run step 10 on it, then, from the
   worktree root (step 0), `gh issue comment <n> --body-file <that file>`.
 - **Check the report's assumptions yourself.** The second-pass `/code-review` never sees them.
@@ -678,6 +733,7 @@ The PR body (or the issue comment, when there is no PR) ends with:
 ## Ticket report
 **Shipped:** <what changed, behaviorally, 1-3 lines>
 **Proof:** <each gate with its actual result: build, the suite counts (from the last `code-reviewer` or `gate-runner` run on the pushed commit, step 8), guards, the model the triage ran on, the `code-reviewer` rounds with their verdicts and the model each ran on ("not named" when a report has no `Model:` line; for a fallback, why it ran in plain words, never the raw error), the second-pass `/code-review` split (fixed / filed / already decided / opinion, each rejection with its reason), CodeQL (see below)>
+**Regression test:** <`type-bug` only (step 6): the test's name and one of: `red on <test commit>, green on <pushed SHA>`; `red in <k> of <N> runs on <test commit>, green in <N> of <N> on <pushed SHA>`; `red on <code before the fix> with the fix reverted, green on <pushed SHA>` (step 7's bullet; add `partly, with a patch` for a partial revert); `not run here, see ## Before merge, on Windows`; `see #<merged PR>` in a follow-up PR (step 8, `MERGED`), plus step 7's bullet for a fix in it that changes behaviour. Or `none, because <reason>`, with the hand check under Doubts>
 **Assumptions:** <every judgment call made without the user, each with why + risk — "none" is a valid entry, silence is not>
 **Doubts:** <anything not fully verified or that smells — same rule>
 **Follow-ups:** <tickets filed, or bullets worth one>
@@ -694,8 +750,9 @@ whole ticket. Your final reply to the user, once CodeQL is clear: the verdicts i
 the PR link, the worktree's full path (step 0; open it in Rider to see the change), the line step
 0 asks for when it could not fast-forward the main checkout, and
 "session done — `/clear` before the next ticket". If at any point
-the ticket turned out mis-scoped (wrong layer, contradicts the wiki, an ADR or the knowledge base),
-that is a late BOUNCE: stop, report, and propose the correction as a comment draft for the issue.
+the ticket turned out mis-scoped (wrong layer, contradicts the wiki, an ADR or the knowledge base,
+or its bug is not on the base: step 6), that is a late BOUNCE: stop, report, and propose the
+correction as a comment draft for the issue.
 
 ## 10. Plain-English pass — on the file, before it is posted
 

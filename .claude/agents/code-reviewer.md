@@ -305,6 +305,30 @@ Checklist:
 5. Verify tests use Shouldly (not raw Assert), NSubstitute for mocks.
 6. Verify every test in `Tests.Unit` is a true unit test per the rules above.
 
+**A `type-bug` ticket: its regression test (#799).** Take the labels from the ticket you read in
+Phase 1. On a `type-bug` ticket, read the `**Regression test:**` line in the brief (or in the PR's
+Ticket report) and check the form it names (`/ticket` step 9 lists the forms, step 6 the rules). No
+line, or a `none, because` reason that step 6 does not allow or that does not hold: **Major**.
+Every round:
+- **The test commit.** `git log --reverse --format='%H %s' origin/main..HEAD`: the first commit
+  has the subject `Regression test for #<n>:`, and `git show --stat --format= <its SHA>` lists only
+  files under `tests/` or `scripts/tests/`. Then read `git diff <its SHA> HEAD -- tests/
+  scripts/tests/`: the named test, and what it uses (builders, fixtures, `InlineData` rows), must
+  still reach the bug. This last part is a reading check. A failure in this bullet: **Major**.
+- **The red run**, unless the brief names an earlier round that showed this same commit red. Make a
+  throwaway worktree, `git worktree add --detach .claude/worktrees/ticket-<n>-red <SHA>`, at the
+  test commit, or for step 7's recipe at the `HEAD` the patch names, and `git apply` the patch there
+  (no patch: check out the code before the fix for the fix's production files, as that bullet
+  says). Build and run the filtered test as that bullet says; a `scripts/tests` case runs its test
+  file there and on `HEAD`, because no local gate runs those files (#1333). Then
+  `git worktree remove --force` it and remove its E2E images
+  (`tests/LotroKoniecDev.Frontend.E2E.Tests/README.md`). Green, or no test summary: **Critical**.
+  Red for another reason than the bug (a setup failure): **Major**. An infrastructure error (Phase
+  0 step 3's list): run it once more, then write a Note. A partial revert with no patch (a review
+  of a pushed PR): a Note that you did not repeat the run.
+- **No run** for the race form or, off Windows, for the Windows route: do the git checks above, and
+  check that the line or `## Before merge, on Windows` gives both runs.
+
 ### Phase 8: Scope hygiene
 
 - Flag files that have changes unrelated to the ticket (cosmetic refactors, style fixes mixed with features).

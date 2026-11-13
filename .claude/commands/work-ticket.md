@@ -135,6 +135,9 @@ everything that matters must be committed and pushed.
    SRP handlers, CQRS read/write split, ValueObjects over primitives, EF Fluent-only + `nameof()`
    columns, sealed types, explicit ctors, LINQ methods, zero warnings). A clear modeling decision
    emerging mid-flight → author an ADR in the house format; a genuinely contested one → `BLOCKED`.
+   A `type-bug` ticket starts with `/ticket` step 6's test commit. Its late BOUNCE (the base
+   already behaves as the ticket asks, or `main` fixed the bug) → `STATUS: BLOCKED` (category:
+   false-premise) with the evidence; push nothing.
 6. **Verify "done": run `/ticket` step 7 as written** (read `.claude/commands/ticket.md` → step
    7). That is: commit and sync with `origin/main` before any gate, the zero-warning build, the
    whole suite with its counts, the guard scripts, the regression-test proof, the `code-reviewer`
@@ -170,7 +173,9 @@ everything that matters must be committed and pushed.
    - **A gate that cannot reach green, a rebase conflict you cannot settle (`git rebase --abort`
      first), or no APPROVE after the last round `/ticket` step 7 allows** → `STATUS: BLOCKED`
      (category: red-build or review-unclean) with the reason. This replaces `/ticket`'s "push the
-     branch and report without a PR": push nothing. Never push broken work.
+     branch and report without a PR": push nothing. Never push broken work. The red test commit
+     that starts a `type-bug` branch (`/ticket` step 6) is not broken work: the gates judge the
+     branch head, and `main` gets the branch as one squashed commit.
 7. **Close out — git steps BEFORE the final message.** The review gate is a gate, not the finish
    line: once it passes, commit any remaining (Minor) fixes and re-run the gates, sync with
    `origin/main` again, run `gate-runner` on the commit you push unless the last
@@ -187,9 +192,9 @@ everything that matters must be committed and pushed.
    a file. It starts with `Closes #$ARGUMENTS`, then the problem in plain words
    (`/ticket` step 8, with its Windows check rule when the diff changes Windows-only code), and
    ends with a **`## Ticket report`** section — `**Shipped:**` / `**Proof:**` /
-   `**Assumptions:**` / `**Doubts:**` / `**Follow-ups:**`, where "none" is a valid entry and
-   silence is not: the run is unattended, so every judgment call and every unverified
-   area must land where the user reads it (same contract as `/ticket` step 9, CodeQL entry
+   `**Regression test:**` (`type-bug` only) / `**Assumptions:**` / `**Doubts:**` /
+   `**Follow-ups:**`, where "none" is a valid entry and silence is not: the run is unattended, so
+   every judgment call and every unverified area must land where the user reads it (same contract as `/ticket` step 9, CodeQL entry
    included). Run step 9 on the file, then `gh pr create --fill --body-file <body file>`, plus
    `--label needs-windows-check` when `/ticket` step 8's Windows rule asks for it. Never report
    DONE while work is only staged. Do NOT merge.

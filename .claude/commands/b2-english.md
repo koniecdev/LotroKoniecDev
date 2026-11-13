@@ -32,8 +32,9 @@ understand a sentence, keep its meaning and simplify only the grammar — do not
 
 Keep **exactly as they are**:
 - `Closes #<n>` — the first line, untouched.
-- The heading `## Ticket report` and the five bold labels inside it (`**Shipped:**`, `**Proof:**`,
-  `**Assumptions:**`, `**Doubts:**`, `**Follow-ups:**`). Later sessions look for these exact names.
+- The heading `## Ticket report` and the bold labels inside it (`**Shipped:**`, `**Proof:**`,
+  `**Regression test:**`, `**Assumptions:**`, `**Doubts:**`, `**Follow-ups:**`). Later sessions look
+  for these exact names.
 - Every ticket/PR/ADR/spec number, file path, `code identifier`, URL, number, test count, version
   and CodeQL alert id.
 - Every Polish string in „…" (translations, UI copy) — character for character. Do not translate it.
@@ -76,7 +77,7 @@ import re, sys
 old, new = (open(p, encoding="utf-8-sig").read() for p in sys.argv[1:3])
 patterns = [r"#\d+", r"`[^`\n]+`", r"https?://[^\s`)>\]]*[^\s`)>\].,;:]", r"„[^”\"\n]+[”\"]", r"\b\d[\d.,/]*\b", r"ADR-\d+"]
 heading = re.compile(r"^## Ticket report[ \t]*$", re.M)
-labels = ["**Shipped:**", "**Proof:**", "**Assumptions:**", "**Doubts:**", "**Follow-ups:**"]
+labels = ["**Shipped:**", "**Proof:**", "**Regression test:**", "**Assumptions:**", "**Doubts:**", "**Follow-ups:**"]
 missing = sorted({m for p in patterns for m in re.findall(p, old) if m not in new} | {l for l in labels if l in old and l not in new})
 if heading.search(old) and not heading.search(new):
     missing.append("## Ticket report")

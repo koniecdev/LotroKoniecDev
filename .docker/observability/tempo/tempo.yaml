@@ -34,11 +34,11 @@ compactor:
 
 # A query must not ask for more memory than the container has (#782). Tempo's defaults are sized for
 # a cluster, and this is one process in a 384 MiB cgroup on a shared 4 GB box. Search, metrics and
-# generator queries share the 4 querier slots. A job reads at least one whole parquet row group, so
-# target_bytes_per_job is a target, not a cap. No setting gives a memory number: the bound is the
-# measured peak in the ADR-0051 #783 amendment.
+# generator queries share these 2 querier slots. A job reads at least one whole block (one parquet
+# row group), so target_bytes_per_job is a target, not a cap, and a job costs more when more traffic
+# lands in one block. No setting gives a memory number: see the ADR-0051 #783 amendment.
 querier:
-  max_concurrent_queries: 4
+  max_concurrent_queries: 2
 
 query_frontend:
   search:
@@ -47,8 +47,9 @@ query_frontend:
   metrics:
     concurrent_jobs: 4
     target_bytes_per_job: 16777216
-    # Search already allows 168h, and Traces Drilldown offers ranges past the 3h default.
-    max_duration: 168h
+    # Traces Drilldown offers "Last 7 days". Tempo checks this limit after it widens the range to
+    # whole steps (Drilldown asks for 24 to 64 of them), so 168h would refuse exactly that range.
+    max_duration: 192h
     # The default 0 means no cap. Above it the answer is partial with a warning, not an error.
     max_response_series: 1000
 

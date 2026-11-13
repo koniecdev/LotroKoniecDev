@@ -361,13 +361,14 @@ never run on the old code, can pass on the broken code too.
 - Write the test the triage named, at the lowest level that sees the bug: a unit project (bUnit
   page tests in `Frontend.Tests.Unit`, the desktop app in `DesktopApp.Tests.Unit`, DAT bytes
   through `TestDataFactory` in `Tests.Unit`), an integration project for a real database, a booted
-  host or the HTTP pipeline, and E2E only when nothing lower sees the bug. A bash script gets a
-  case in its `scripts/tests/*.tests.sh` file; run that file by hand, because no local gate runs it
-  (#1333).
+  host or the HTTP pipeline, and E2E only when nothing lower sees the bug. A script gets a case in
+  its `scripts/tests/*.tests.sh` file, and a `.ps1` twin too when that file runs its cases under
+  `pwsh` as well. Run that file by hand, because no local gate runs it (#1333).
 - Commit the test alone, as the first commit on the branch: only files under `tests/` or
   `scripts/tests/`, with the subject `Regression test for #<n>: <what it checks>`. Then run it
   (`dotnet test <project> --filter "FullyQualifiedName~<test>"`, or the `.tests.sh` file). The run
-  must print a test summary with that test failing by name, and its first error line must show the
+  must print a test summary with that test failing by name (a `.tests.sh` file: that case reported
+  as failed, and for a `.ps1` twin, the `pwsh` pass run), and its first error line must show the
   bug, not a setup failure.
 - The test passes: it misses the bug. Amend the commit (it is still `HEAD`) toward the triage's
   mechanism, and keep the expected value the ticket asks for. Stop only when you can show with
@@ -382,22 +383,23 @@ never run on the old code, can pass on the broken code too.
 - A rebase that turns the test commit green (a race: no failure in its N runs): with no conflict,
   find the `main` commit that did it. When it changes the behaviour, `main` fixed the bug
   meanwhile: a late BOUNCE that names that commit. When it changes only what the test uses, fix
-  the test and prove it with step 7's regression-test bullet. After a resolved conflict, prove the
+  the test and prove it with step 7's regression-test bullet. A race with no failure that no
+  `main` commit explains takes the escape, with the counts. After a resolved conflict, prove the
   test with that bullet too.
 - This order does not fit when the test needs a type or member the fix adds or a file outside those
   two folders, when the test must change after its commit to reach the bug, or when the branch
   already has commits before it. Then step 7's regression-test bullet is the proof.
-- Code that only Windows runs, in a session off Windows: list the red run and the green run under
-  `## Before merge, on Windows` (step 8). They are the test on the test commit (find it by its
-  subject: a later rebase changes the SHA) and on the branch head, or, for a `.bat` wrapper, the
-  hand steps on the code before and after the fix.
+- Code that only Windows runs, in a session off Windows, and every `.bat` wrapper: the report line
+  names the red run and the green run, and `## Before merge, on Windows` (step 8) lists their
+  steps. They are the test on the test commit (find it by its subject: a later rebase changes the
+  SHA) and on the branch head, or, for a `.bat` wrapper, the hand steps on the code before and
+  after the fix.
 - No test can reach the bug only in these cases: a look that only CSS changes, manual steps on a
   server that no script does, game client or launcher behaviour that no Windows test pins, a
-  `.claude` command or agent file, a `.ps1` twin or a script with no `scripts/tests` file, a race
-  that did not fail in its N runs on the test commit (give N), or a setup that no test host can
-  build (a test host can boot in Production: `tests/CLAUDE.md`,
-  #1187). Then the report says why in one line, and Doubts names the hand check. DAT bytes always
-  get a test.
+  `.claude` command or agent file, a script or `.ps1` twin that no `scripts/tests` file runs, a
+  race that did not fail in its N runs on the test commit (give N), or a setup that no test host
+  can build (a test host can boot in Production: `tests/CLAUDE.md`, #1187). Then the report says
+  why in one line, and Doubts names the hand check. DAT bytes always get a test.
 
 ## 7. Verify "done"
 
@@ -622,11 +624,12 @@ never run on the old code, can pass on the broken code too.
   never start. A rebase with no conflict keeps the verdict (it changes no line of this diff, as
   ADR-0060 has it for the owner's approval). One where you resolved a conflict changed reviewed
   code: it needs a fresh `code-reviewer` round, which counts as a round. On a `type-bug` branch
-  whose `**Regression test:**` line has the test-commit form, a rebase with no conflict needs your
-  own red run of the rebased test commit before the `gate-runner` run: step 6's filtered run, in a
-  throwaway worktree `.claude/worktrees/ticket-<n>-red` at that commit, removed after as step 7's
-  regression-test bullet says. After a conflicted one, the new review round does that run. The
-  race form needs its N runs again after every rebase, by you. The other forms need no new run.
+  whose `**Regression test:**` line has the test-commit or recipe form, a rebase with no conflict
+  needs your own red run before the `gate-runner` run: step 6's filtered run in a throwaway
+  worktree `.claude/worktrees/ticket-<n>-red` at the rebased test commit, or step 7's
+  regression-test bullet again with the new merge base, removed after as that bullet says. After a
+  conflicted one, the new review round does that run. The race form needs its N runs again after
+  every rebase, by you. The other forms need no new run.
 - **The pushed commit has a gate run of its own** (#1319). Before
   every push a PR carries (the push before `gh pr create`, and every push to an open PR; a push
   that only parks the branch with no PR needs none), unless the last `code-reviewer` or
@@ -653,9 +656,9 @@ never run on the old code, can pass on the broken code too.
   `code-reviewer` or `gate-runner` run on the pushed commit.
 - **A PR ships only when nothing can be wrong.** Every gate above is already green on the pushed
   commit and no open question, TODO or unverified assumption remains. On a `type-bug` ticket the
-  body has its `**Regression test:**` line in one of step 9's forms. In the test-commit form, the
-  test commit was shown red after the last rebase, by the last `code-reviewer` report or by your
-  own run; in the race form, by your own runs (the sync bullet above). Any gate
+  body has its `**Regression test:**` line in one of step 9's forms. In the test-commit and recipe
+  forms, the red run came after the last rebase, from the last `code-reviewer` report or your own
+  run; in the race form, from your own runs (the sync bullet above). Any gate
   unproven (Docker down, a suite skipped, review verdict missing) → **push the branch, write the
   report (step 9) as an issue comment instead, and stop before `gh pr create`** — no draft PR
   either: a bare branch push is free, every later push to an open PR re-runs pr-verify on billed
@@ -739,7 +742,7 @@ The PR body (or the issue comment, when there is no PR) ends with:
 ## Ticket report
 **Shipped:** <what changed, behaviorally, 1-3 lines>
 **Proof:** <each gate with its actual result: build, the suite counts (from the last `code-reviewer` or `gate-runner` run on the pushed commit, step 8), guards, the model the triage ran on, the `code-reviewer` rounds with their verdicts and the model each ran on ("not named" when a report has no `Model:` line; for a fallback, why it ran in plain words, never the raw error), the second-pass `/code-review` split (fixed / filed / already decided / opinion, each rejection with its reason), CodeQL (see below)>
-**Regression test:** <`type-bug` only (step 6): for each regression test (bucket 1 can add one), its name and one form. Test commit: `red on <test commit>, green on <pushed SHA>`. Race: `red in <k> of <N> runs on <test commit>, green in <N> of <N> on <pushed SHA>`. Recipe (step 7's bullet): `red on <code before the fix> with the fix reverted, green on <pushed SHA>`, plus `partly, with a patch` for a partial revert. Windows route: `not run here, see ## Before merge, on Windows`. Follow-up PR (step 8, `MERGED`): `see #<merged PR>`, plus the recipe form for a fix in it that changes behaviour. Escape: `none, because <reason>`, with the hand check under Doubts>
+**Regression test:** <`type-bug` only (step 6): for each regression test (bucket 1 can add one), its name and one form. Test commit: `red on <test commit>, green on <pushed SHA>`. Race: `red in <k> of <N> runs on <test commit>, green in <N> of <N> on <pushed SHA>`. Recipe (step 7's bullet): `red on <code before the fix> with the fix reverted, green on <pushed SHA>`, plus `partly, with a patch` for a partial revert. Windows route: `not run here: red on <test commit>, green on <pushed SHA>, steps under ## Before merge, on Windows` (a `.bat` wrapper: `hand steps before and after the fix, under ## Before merge, on Windows`). Follow-up PR (step 8, `MERGED`): `see #<merged PR>`, plus the recipe form for a fix in it that changes behaviour. Escape: `none, because <reason>`, with the hand check under Doubts>
 **Assumptions:** <every judgment call made without the user, each with why + risk — "none" is a valid entry, silence is not>
 **Doubts:** <anything not fully verified or that smells — same rule>
 **Follow-ups:** <tickets filed, or bullets worth one>

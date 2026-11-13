@@ -328,17 +328,20 @@ entry by its form, every round:
 
   Build and run the filtered test as that bullet says. A `scripts/tests` case runs its test file in
   that worktree, and on `HEAD` in a second throwaway worktree, because no local gate runs those
-  files (#1333). Then `git worktree remove --force` each one, and remove its E2E images
-  (`tests/LotroKoniecDev.Frontend.E2E.Tests/README.md`).
-  - Green, or no test summary: **Critical**.
+  files (#1333): red means the file reports that case as failed (for a `.ps1` twin, in its `pwsh`
+  pass too), and on `HEAD` the file passes. Then `git worktree remove --force` each one, and remove
+  its E2E images (`tests/LotroKoniecDev.Frontend.E2E.Tests/README.md`). Write the commit you ran red
+  in your report: the next round and `/ticket` step 8 rely on it.
+  - Green, no test summary, or a `scripts/tests` file that fails on `HEAD`: **Critical**.
   - Red for another reason than the bug (a setup failure): **Major**.
   - An infrastructure error (Phase 0 step 3's list): run it once more, then write a Note.
-  - The line says `partly, with a patch`, but the patch is not on this machine (a review of a
-    pushed PR): write a Note that you did not repeat the run.
+  - The line says `partly, with a patch`, and the brief names no patch or one made on an older
+    `HEAD`: **Major**. With no brief (a review of a pushed PR), the patch is not on this machine:
+    write a Note that you did not repeat the run.
 - **No run for the race form, the Windows route off Windows, or the escape.** Check that the line
-  gives both race counts, or that `## Before merge, on Windows` lists both runs (for a `.bat`
-  wrapper, the hand steps before and after the fix). A test commit that an escape keeps (a race
-  with no failure) is not run.
+  gives both race counts, or both Windows runs (for a `.bat` wrapper, the hand steps before and
+  after the fix); in a pushed PR, `## Before merge, on Windows` lists their steps too. A count or a
+  run missing: **Major**. A test commit that an escape keeps (a race with no failure) is not run.
 - **A follow-up PR** (`see #<merged PR>`): the merged PR's body has a `**Regression test:**` line,
   and a fix in this PR that changes behaviour has its own entry in the recipe form.
 

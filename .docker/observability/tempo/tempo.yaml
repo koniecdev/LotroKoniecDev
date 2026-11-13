@@ -32,14 +32,11 @@ compactor:
     # 14 days, matching Loki, so a log line and its trace expire together.
     block_retention: 336h
 
-# A query must not be able to ask for more memory than the container has. Tempo's defaults are sized
-# for a cluster — 1000 concurrent search jobs of up to 100 MiB each, 20 concurrent queries per
-# querier — and this is a single binary in a 384 MiB cgroup on a shared 4 GB box. On 2026-09-09 one
-# person browsing traces in Grafana walked it into an OOM-kill against the old 192 MiB ceiling
-# (#782). Raising the ceiling alone would only move the wall: without these caps a single query is
-# still allowed to reach for more than the container owns. The numbers are deliberately far below
-# what the fleet needs — total block bytes here are measured in hundreds of kilobytes, so a job cap
-# this small costs nothing and bounds the worst case at roughly 128 MiB above the idle footprint.
+# A query must not ask for more memory than the container has (#782). Tempo's defaults are sized for
+# a cluster, and this is one process in a 384 MiB cgroup on a shared 4 GB box. Search, metrics and
+# generator queries share the 4 querier slots. A job reads at least one whole parquet row group, so
+# target_bytes_per_job is a target, not a cap. No setting gives a memory number: the bound is the
+# measured peak in the ADR-0051 #783 amendment.
 querier:
   max_concurrent_queries: 4
 
@@ -49,6 +46,33 @@ query_frontend:
     target_bytes_per_job: 16777216
   metrics:
     concurrent_jobs: 4
+    target_bytes_per_job: 16777216
+    # Search already allows 168h, and Traces Drilldown offers ranges past the 3h default.
+    max_duration: 168h
+    # The default 0 means no cap. Above it the answer is partial with a warning, not an error.
+    max_response_series: 1000
+
+# Every Traces Drilldown panel is a TraceQL metrics query, and Tempo answers the last 30 minutes of
+# one from the generator. Without it every panel fails with "empty ring". Only local-blocks runs.
+metrics_generator:
+  storage:
+    path: /var/tempo/generator/wal
+  traces_storage:
+    path: /var/tempo/generator/traces
+  processor:
+    local_blocks:
+      # Ranges older than 30 minutes read only the blocks the generator flushes, never the ingester's.
+      flush_to_storage: true
+      # Drilldown counts all spans. The default keeps only root and server spans.
+      filter_server_spans: false
+      max_block_duration: 5m
+      concurrent_blocks: 2
+
+overrides:
+  defaults:
+    metrics_generator:
+      # Without this line the distributor sends no spans to the generator and the panels stay empty.
+      processors: [local-blocks]
 
 storage:
   trace:

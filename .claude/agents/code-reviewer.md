@@ -307,27 +307,40 @@ Checklist:
 
 **A `type-bug` ticket: its regression test (#799).** Take the labels from the ticket you read in
 Phase 1. On a `type-bug` ticket, read the `**Regression test:**` line in the brief (or in the PR's
-Ticket report) and check the form it names (`/ticket` step 9 lists the forms, step 6 the rules). No
-line, or a `none, because` reason that step 6 does not allow or that does not hold: **Major**.
-Every round:
-- **The test commit.** `git log --reverse --format='%H %s' origin/main..HEAD`: the first commit
-  has the subject `Regression test for #<n>:`, and `git show --stat --format= <its SHA>` lists only
-  files under `tests/` or `scripts/tests/`. Then read `git diff <its SHA> HEAD -- tests/
-  scripts/tests/`: the named test, and what it uses (builders, fixtures, `InlineData` rows), must
-  still reach the bug. This last part is a reading check. A failure in this bullet: **Major**.
-- **The red run**, unless the brief names an earlier round that showed this same commit red. Make a
-  throwaway worktree, `git worktree add --detach .claude/worktrees/ticket-<n>-red <SHA>`, at the
-  test commit, or for step 7's recipe at the `HEAD` the patch names, and `git apply` the patch there
-  (no patch: check out the code before the fix for the fix's production files, as that bullet
-  says). Build and run the filtered test as that bullet says; a `scripts/tests` case runs its test
-  file there and on `HEAD`, because no local gate runs those files (#1333). Then
-  `git worktree remove --force` it and remove its E2E images
-  (`tests/LotroKoniecDev.Frontend.E2E.Tests/README.md`). Green, or no test summary: **Critical**.
-  Red for another reason than the bug (a setup failure): **Major**. An infrastructure error (Phase
-  0 step 3's list): run it once more, then write a Note. A partial revert with no patch (a review
-  of a pushed PR): a Note that you did not repeat the run.
-- **No run** for the race form or, off Windows, for the Windows route: do the git checks above, and
-  check that the line or `## Before merge, on Windows` gives both runs.
+Ticket report). `/ticket` step 9 lists its forms, and step 6 the rules. No line, or a
+`none, because` reason that step 6 does not list or that does not hold: **Major**. Then check each
+entry by its form, every round:
+
+- **Test commit, race, and the Windows route with a test commit.** Run
+  `git log --reverse --format='%H %s' origin/main..HEAD`. The first commit has the subject
+  `Regression test for #<n>:`, and `git show --stat --format= <its SHA>` lists only files under
+  `tests/` or `scripts/tests/`. Then read `git diff <its SHA> HEAD -- tests/ scripts/tests/`. The
+  named test, and what it uses (builders, fixtures, `InlineData` rows), must still reach the bug.
+  This last part is a reading check. A failure here: **Major**.
+- **The red run, for the test-commit and recipe forms**, unless the brief names an earlier round
+  that showed this same commit red. Make a throwaway worktree with
+  `git worktree add --detach .claude/worktrees/ticket-<n>-red <commit>`:
+  1. Test-commit form: at the test commit.
+  2. Recipe form with a patch: at the `HEAD` named in the patch's file name, then `git apply` the
+     patch.
+  3. Recipe form with no patch: at the reviewed `HEAD`, then revert the fix's production files as
+     `/ticket` step 7's regression-test bullet says.
+
+  Build and run the filtered test as that bullet says. A `scripts/tests` case runs its test file in
+  that worktree, and on `HEAD` in a second throwaway worktree, because no local gate runs those
+  files (#1333). Then `git worktree remove --force` each one, and remove its E2E images
+  (`tests/LotroKoniecDev.Frontend.E2E.Tests/README.md`).
+  - Green, or no test summary: **Critical**.
+  - Red for another reason than the bug (a setup failure): **Major**.
+  - An infrastructure error (Phase 0 step 3's list): run it once more, then write a Note.
+  - The line says `partly, with a patch`, but the patch is not on this machine (a review of a
+    pushed PR): write a Note that you did not repeat the run.
+- **No run for the race form, the Windows route off Windows, or the escape.** Check that the line
+  gives both race counts, or that `## Before merge, on Windows` lists both runs (for a `.bat`
+  wrapper, the hand steps before and after the fix). A test commit that an escape keeps (a race
+  with no failure) is not run.
+- **A follow-up PR** (`see #<merged PR>`): the merged PR's body has a `**Regression test:**` line,
+  and a fix in this PR that changes behaviour has its own entry in the recipe form.
 
 ### Phase 8: Scope hygiene
 

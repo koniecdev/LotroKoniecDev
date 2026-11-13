@@ -135,7 +135,8 @@ everything that matters must be committed and pushed.
    SRP handlers, CQRS read/write split, ValueObjects over primitives, EF Fluent-only + `nameof()`
    columns, sealed types, explicit ctors, LINQ methods, zero warnings). A clear modeling decision
    emerging mid-flight → author an ADR in the house format; a genuinely contested one → `BLOCKED`.
-   A `type-bug` ticket starts with `/ticket` step 6's test commit. Its late BOUNCE (the base
+   A `type-bug` ticket starts with `/ticket` step 6's test commit (read
+   `.claude/commands/ticket.md` → step 6). Its late BOUNCE (the base
    already behaves as the ticket asks, or `main` fixed the bug) → `STATUS: BLOCKED` (category:
    false-premise) with the evidence; push nothing.
 6. **Verify "done": run `/ticket` step 7 as written** (read `.claude/commands/ticket.md` → step

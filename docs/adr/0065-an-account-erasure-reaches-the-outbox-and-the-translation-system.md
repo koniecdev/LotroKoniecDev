@@ -1,7 +1,8 @@
 # ADR-0065: An Account Erasure Reaches the Outbox and the Translation System
 
 **Status:** Accepted (§7 amended 2026-10-11 by #933 — the TMS allows no clock skew, so the check
-no longer adds one; see the note in §7)
+no longer adds one; see the note in §7; amended 2026-11-16 by #695 — the security trail keeps an erased
+account's masked address and IP for 90 days, see the store table and Consequences)
 **Date:** 2026-10-09
 **Decision-makers:** Solo maintainer (ticket #1071)
 **Related:** AuthSystem.API (`Services/Gdpr/AccountErasureService.cs`, `ErasedAccountReconciler.cs`,
@@ -43,6 +44,7 @@ checked the rest:
 | `InboxMessages` | the message id and a time only |
 | OpenIddict tokens and authorizations | revoked by the erasure; the daily prune deletes a revoked row once it is 14 days old, and every token of the account is at least that old by then (§7) |
 | `OutboxMessages` | **kept both addresses** (this ADR, §5) |
+| `SecurityEvents` (added 2026-11-16, ADR-0075) | **kept on purpose** for 90 days: the masked addresses (first character and the whole domain), the IP and the browser of each event, plus a "deletion finalized" row. Never the full address or the username. The owner ruled the rows stay after a deletion (#695), and the privacy policy says so |
 | TMS `Translators` | **kept the name and the e-mail** (this ADR, §2–§4) |
 | TMS translations, game versions, the translation file | no names |
 | Frontend | no server-side store beyond five-minute in-memory caches |
@@ -194,9 +196,11 @@ within a day. A shorter QA grace period leaves those encrypted rows until the pr
 
 **Positive**
 
-- No database table holds an erased account's addresses or name. An integration test scans every
+- No database table holds an erased account's full addresses or name. An integration test scans every
   text column of the auth schema for the person's old address, new address and username after an
-  erasure, so a table added later that keeps them fails the build.
+  erasure, so a table added later that keeps them fails the build. Since 2026-11-16 the security trail
+  (ADR-0075) keeps the masked address and the IP of each event for 90 days. For a personal domain the
+  masked form can still point at the person; the owner accepted that for the trail's purpose (#695).
 - The privacy policy's sections 06 and 07 are true for both databases. Its text needs no change.
 
 **Negative**

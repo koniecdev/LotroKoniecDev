@@ -5,7 +5,7 @@
 moved the TMS limiter before authentication, noted in the TMS amendment; amended 2026-09-24 — see
 "Amendment: an IPv6 client is its /64"; amended 2026-09-27 — see "Amendment: the refused-call warning
 names the visitor too"; 2026-09-28 — #900 made introspection POST only (ADR-0061), noted in that
-amendment)
+amendment; amended 2026-11-16 — see "Amendment: the key also names the visitor of a security event")
 **Date:** 2026-09-22
 **Decision-makers:** Solo maintainer (ticket #819)
 **Related:** AuthSystem.API (`Program.cs` rate-limit policies, `Services/RateLimiting`, `Settings`),
@@ -172,7 +172,8 @@ no hosted service, and its discovery cache resolves inline in the request.
 - **One more secret per environment.** Accepted: one line per box, no expiry, and rotation is an
   `.env` edit plus a redeploy.
 - **A leaked key lets its holder choose buckets on the three policies the frontend reaches** — and
-  nothing more. The login, registration, reset and resend pages and the registration endpoint keep
+  nothing more (since 2026-11-16 also the address and browser of their own security events on four
+  endpoints; see that amendment). The login, registration, reset and resend pages and the registration endpoint keep
   the connection's address as their key, and Identity's lockout (five failures, per account) and the
   per-account budgets of #692 and #813 do not read the key. Accepted: rotating the key ends it.
   Since #854 the holder can also choose the client address that the warning about their own refused
@@ -413,6 +414,25 @@ the connection, the connection is in the line either way; on the auth API a wron
 warned); the auth API's `AuthorizationLoggingMiddlewareTests` (the 403 line, which no auth endpoint
 reaches today, and no warning for a 401 without a real endpoint, since #900);
 `RateLimitPartitionKeyResolverTests` on both APIs (an IPv6 visitor's whole address).
+
+## Amendment: the key also names the visitor of a security event (2026-11-16, #695)
+
+§2 said the key decides the bucket and nothing else. The security trail (ADR-0075) widens that on four
+endpoints only: change password, schedule deletion, request e-mail change and the data export, the ones
+the website calls for its visitor. There, a security event takes the visitor's address from
+`X-LOTRO-Client-Address` and the visitor's browser from the new `X-LOTRO-Client-User-Agent`, under the
+same rule: they count only next to a matching key. Logs and the audit log lines keep the connection's
+address, as before.
+
+- **Only the auth client sends the browser.** The TMS client and the OIDC back-channel do not: no other
+  service reads it. The website sends printable ASCII only, cut to 512 characters, because HttpClient
+  refuses non-ASCII and line breaks (§6).
+- **§3 still holds.** On the browser-facing pages (the login page above all) a security event takes the
+  connection's address and the request's own `User-Agent`, never the forwarded ones, so a leaked key
+  cannot fake the address of a sign-in.
+- **Trade-off for a leaked key:** besides choosing buckets on the three policies, its holder can choose
+  the address and browser recorded for their own calls to those four endpoints. Those calls need the
+  account's access token anyway, and rotating the key ends it.
 
 ## References
 

@@ -518,6 +518,13 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   - The key is one `FRONTEND_CALLER_KEY` per box `.env`, read by all three services. Compose
     refuses to render without it and every app refuses to boot without it outside
     Development/Testing, so it lands on the staging box before a change that needs it merges.
+- **Security events are saved with the change they describe (ADR-0075, spec 0015).** A change of an
+  account's address, confirmation, deletion schedule, lockout, failed-sign-in count or password
+  presence adds its event through `SecurityEventWriter` in the same save, and an event that changes
+  nothing is saved first with `RecordNowAsync`. `SecurityEventGuardInterceptor` refuses a save that
+  changes those columns with no event for the account, and any change of an event row. A test that
+  changes an account by hand adds the event production writes (`SecurityEventStamp`), never a bypass.
+  A new flow on the agreed list records its event in the same change; the list itself is the owner's.
 - **Every user-visible date is Poland time, never raw UTC (#736).** Static SSR has no reader time
   zone: the container's zone is UTC and the request carries none. A stored instant is converted to
   `Europe/Warsaw` when it is printed (page, e-mail or download file name) through the context's own

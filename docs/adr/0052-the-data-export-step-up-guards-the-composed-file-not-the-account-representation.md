@@ -1,6 +1,7 @@
 # ADR-0052: The Data-Export Step-Up Guards the Composed File, Not the Account Representation
 
-**Status:** Accepted
+**Status:** Accepted (amended 2026-11-16 by #695 — the export's attempts are also saved as security
+events, with the visitor's address and browser; see the amendment)
 **Date:** 2026-09-20
 **Decision-makers:** Solo maintainer (ticket #690, SEC-12)
 **Related:** ADR-0032 (the export's TMS leg is composed by the frontend), ADR-0040
@@ -117,3 +118,10 @@ logged-in caller.**
   and the enforcement would live in the client rather than in the API that owns the data.
 - **Renaming `export-account-data` to `account` and giving the export the old rel.** The honest
   naming, and rejected: it signs every logged-in user out during the deploy window, for a rename.
+
+## Amendment: the attempts are security events too (2026-11-16, #695)
+
+Every export attempt that reaches the account (downloaded, no password, wrong password) is also saved as
+a row of the security trail before the answer (ADR-0075). The website now forwards the visitor's browser
+next to the address (ADR-0054, amended), so that row carries the reader's real address and browser. The
+"written twice" note above still holds for the log lines: they keep the connection's address.

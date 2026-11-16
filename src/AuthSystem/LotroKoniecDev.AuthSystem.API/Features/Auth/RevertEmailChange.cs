@@ -5,10 +5,12 @@ using Microsoft.EntityFrameworkCore;
 using LotroKoniecDev.AuthSystem.API.ApiErrors;
 using LotroKoniecDev.AuthSystem.API.Extensions;
 using LotroKoniecDev.AuthSystem.API.Outbox;
+using LotroKoniecDev.AuthSystem.API.SecurityEvents;
 using LotroKoniecDev.AuthSystem.API.Services.Sessions;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
 using LotroKoniecDev.AuthSystem.Persistence.Identity;
+using LotroKoniecDev.AuthSystem.Persistence.SecurityEvents;
 using LotroKoniecDev.SharedKernel.Constants;
 using LotroKoniecDev.SharedKernel.Messaging;
 using LotroKoniecDev.SharedKernel.Monads;
@@ -74,6 +76,7 @@ internal sealed partial class RevertEmailChange
         private readonly AuthDbContext _db;
         private readonly OutboxWriter _outboxWriter;
         private readonly IUserSessionRevoker _sessionRevoker;
+        private readonly SecurityEventWriter _securityEvents;
         private readonly IValidator<Command> _validator;
         private readonly ILogger<Handler> _logger;
 
@@ -82,6 +85,7 @@ internal sealed partial class RevertEmailChange
             AuthDbContext db,
             OutboxWriter outboxWriter,
             IUserSessionRevoker sessionRevoker,
+            SecurityEventWriter securityEvents,
             IValidator<Command> validator,
             ILogger<Handler> logger)
         {
@@ -89,6 +93,7 @@ internal sealed partial class RevertEmailChange
             _db = db;
             _outboxWriter = outboxWriter;
             _sessionRevoker = sessionRevoker;
+            _securityEvents = securityEvents;
             _validator = validator;
             _logger = logger;
         }
@@ -167,6 +172,8 @@ internal sealed partial class RevertEmailChange
                 return Result.Failure<RevertedEmailChange>(AuthErrors.UserAlreadyExistsByEmail);
             }
 
+            string? emailBeforeRevert = user.Email;
+
             user.Email = revertTarget;
             user.EmailConfirmed = true;
 
@@ -186,10 +193,20 @@ internal sealed partial class RevertEmailChange
             user.LockoutEnd = null;
             user.AccessFailedCount = 0;
 
+            // A failed update clears the tracker below, and the events go with it.
+            _securityEvents.Record(_securityEvents.Describe(
+                user.Id,
+                SecurityEventKind.EmailChangeReverted,
+                SecurityEventActor.MailLinkHolder,
+                emailBeforeRevert,
+                revertTarget));
+
             // ADR-0031 announces every cancellation. In the same save, and to the restored address.
             if (cancelledADeletion)
             {
                 _outboxWriter.Enqueue(new AccountDeletionCancelled(user.Id));
+                _securityEvents.Record(_securityEvents.Describe(
+                    user.Id, SecurityEventKind.DeletionCancelled, SecurityEventActor.MailLinkHolder, revertTarget));
             }
 
             Result<IdentityResult> updateResult = await TryUpdateAsync(user);

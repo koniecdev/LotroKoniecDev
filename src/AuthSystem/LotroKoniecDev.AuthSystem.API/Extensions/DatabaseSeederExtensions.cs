@@ -3,10 +3,12 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Options;
 using OpenIddict.Abstractions;
+using LotroKoniecDev.AuthSystem.API.SecurityEvents;
 using LotroKoniecDev.AuthSystem.API.Settings;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationRoles.Entities;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
+using LotroKoniecDev.AuthSystem.Persistence.SecurityEvents;
 using LotroKoniecDev.SharedKernel.Authorization;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
@@ -130,6 +132,8 @@ internal static partial class DatabaseSeederExtensions
 
         ApplicationUser admin = new()
         {
+            // Set here so the event in the same save can name the account (ADR-0075).
+            Id = Guid.CreateVersion7(),
             UserName = username,
             Email = email,
             EmailConfirmed = true,
@@ -139,9 +143,10 @@ internal static partial class DatabaseSeederExtensions
             TermsOfServiceAcceptedDate = timeProvider.GetUtcNow()
         };
 
-        IdentityResult createResult = password is null
-            ? await userManager.CreateAsync(admin)
-            : await userManager.CreateAsync(admin, password);
+        SecurityEventWriter securityEvents = serviceProvider.GetRequiredService<SecurityEventWriter>();
+        IdentityResult createResult = await securityEvents.RecordWithAsync(
+            () => password is null ? userManager.CreateAsync(admin) : userManager.CreateAsync(admin, password),
+            securityEvents.Describe(admin.Id, SecurityEventKind.AccountCreated, SecurityEventActor.System, admin.Email));
         if (!createResult.Succeeded)
         {
             // An admin seeded on an address held for an undo would make that undo link fail (#849); the user

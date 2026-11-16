@@ -12,11 +12,13 @@ using LotroKoniecDev.AuthSystem.API.Common;
 using LotroKoniecDev.AuthSystem.API.ExceptionHandlers;
 using LotroKoniecDev.AuthSystem.API.Extensions;
 using LotroKoniecDev.AuthSystem.API.Features.Auth;
+using LotroKoniecDev.AuthSystem.API.Features.SecurityEvents;
 using LotroKoniecDev.AuthSystem.API.Hateoas.AccountAggregateFactories;
 using LotroKoniecDev.AuthSystem.API.Hateoas.DiscoveryFactories;
 using LotroKoniecDev.AuthSystem.API.Middleware;
 using LotroKoniecDev.AuthSystem.API.Outbox;
 using LotroKoniecDev.AuthSystem.API.Pages.Account;
+using LotroKoniecDev.AuthSystem.API.SecurityEvents;
 using LotroKoniecDev.AuthSystem.API.Services.Accounts;
 using LotroKoniecDev.AuthSystem.API.Services.Emails;
 using LotroKoniecDev.AuthSystem.API.Services.Emails.Templates;
@@ -27,6 +29,7 @@ using LotroKoniecDev.AuthSystem.API.Services.ResponseTiming;
 using LotroKoniecDev.AuthSystem.API.Services.Sessions;
 using LotroKoniecDev.AuthSystem.API.Settings;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Account;
+using LotroKoniecDev.AuthSystem.Contracts.Features.SecurityEvents;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence.Identity;
 using LotroKoniecDev.Hateoas;
@@ -83,6 +86,7 @@ internal static class ApiDependencyInjection
             services.AddScoped<ICommandHandler<DeleteAccount.Command, Result<DeleteAccount.ScheduledDeletion>>, DeleteAccount.Handler>();
             services.AddScoped<IQueryHandler<DownloadAccountData.Query, Result<AccountDataExportResponse>>, DownloadAccountData.Handler>();
             services.AddScoped<IQueryHandler<ExportAccountData.Query, Result<AccountDataExportResponse>>, ExportAccountData.Handler>();
+            services.AddScoped<IQueryHandler<SearchSecurityEvents.Query, Result<SecurityEventsResponse>>, SearchSecurityEvents.Handler>();
             services.AddScoped<ICommandHandler<ForgotPassword.Command, Result>, ForgotPassword.Handler>();
             services.AddScoped<ICommandHandler<RegisterUser.Command, Result>, RegisterUser.Handler>();
             services.AddScoped<ICommandHandler<RequestEmailChange.Command, Result>, RequestEmailChange.Handler>();
@@ -191,6 +195,11 @@ internal static class ApiDependencyInjection
 
             // ADR-0062: expired sign-in sessions whose cookie never came back.
             services.AddHostedService<SignInSessionPruneService>();
+
+            // The account security trail (ADR-0075): written in the same save as each change, kept 90 days.
+            services.AddScoped<SecurityEventWriter>();
+            services.AddScoped<WrongPasswordRecorder>();
+            services.AddHostedService<SecurityEventPruneService>();
 
             // OpenIddictSettingsValidator decides which values each environment must have (ADR-0008 §3).
             services.AddOptions<OpenIddictSettings>()

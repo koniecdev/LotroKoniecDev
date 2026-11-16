@@ -6,11 +6,13 @@ using LotroKoniecDev.AuthSystem.API.ApiErrors;
 using LotroKoniecDev.AuthSystem.API.Common;
 using LotroKoniecDev.AuthSystem.API.Extensions;
 using LotroKoniecDev.AuthSystem.API.Outbox;
+using LotroKoniecDev.AuthSystem.API.SecurityEvents;
 using LotroKoniecDev.AuthSystem.API.Services.Gdpr;
 using LotroKoniecDev.AuthSystem.API.Services.RateLimiting;
 using LotroKoniecDev.AuthSystem.API.Services.Sessions;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Account;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
+using LotroKoniecDev.AuthSystem.Persistence.SecurityEvents;
 using LotroKoniecDev.SharedKernel.Messaging;
 using LotroKoniecDev.SharedKernel.Monads;
 
@@ -54,6 +56,7 @@ internal sealed partial class DeleteAccount : IApiEndpoint
         private readonly IPasswordConfirmationThrottle _confirmationThrottle;
         private readonly IAccountDeletionScheduleThrottle _scheduleThrottle;
         private readonly TimeProvider _timeProvider;
+        private readonly SecurityEventWriter _securityEvents;
         private readonly IValidator<Command> _validator;
         private readonly ILogger<Handler> _logger;
 
@@ -65,6 +68,7 @@ internal sealed partial class DeleteAccount : IApiEndpoint
             IPasswordConfirmationThrottle confirmationThrottle,
             IAccountDeletionScheduleThrottle scheduleThrottle,
             TimeProvider timeProvider,
+            SecurityEventWriter securityEvents,
             IValidator<Command> validator,
             ILogger<Handler> logger)
         {
@@ -75,6 +79,7 @@ internal sealed partial class DeleteAccount : IApiEndpoint
             _confirmationThrottle = confirmationThrottle;
             _scheduleThrottle = scheduleThrottle;
             _timeProvider = timeProvider;
+            _securityEvents = securityEvents;
             _validator = validator;
             _logger = logger;
         }
@@ -143,7 +148,10 @@ internal sealed partial class DeleteAccount : IApiEndpoint
 
             _outboxWriter.Enqueue(new AccountDeletionScheduled(user.Id));
 
-            IdentityResult updateResult = await _userManager.UpdateAsync(user);
+            IdentityResult updateResult = await _securityEvents.RecordWithAsync(
+                () => _userManager.UpdateAsync(user),
+                _securityEvents.Describe(
+                    user.Id, SecurityEventKind.DeletionScheduled, SecurityEventActor.PasswordHolder, user.Email));
             if (!updateResult.Succeeded)
             {
                 string errors = string.Join(", ", updateResult.Errors.Select(e => e.Description));
@@ -212,6 +220,7 @@ internal sealed partial class DeleteAccount : IApiEndpoint
             // Off the per-IP policies (ADR-0053): the brakes are the handler's two per-account budgets,
             // password confirmations and deletion schedules (#811).
             .DisableRateLimiting()
+            .WithMetadata(WebsiteVisitorOrigin.Instance)
             .WithName(nameof(DeleteAccount))
             .WithTags("Account")
             .Produces(StatusCodes.Status204NoContent)

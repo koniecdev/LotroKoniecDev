@@ -220,6 +220,7 @@ public class AuthSystemApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
             // outbox relay stays: it wakes on a signal, and each of its statements touches one table.
             RemoveHostedService<OpenIddictPruneService>(services);
             RemoveHostedService<SignInSessionPruneService>(services);
+            RemoveHostedService<SecurityEventPruneService>(services);
             RemoveHostedService<AccountDeletionFinalizerHostedService>(services);
             services.AddSingleton<OpenIddictPruneService>();
 

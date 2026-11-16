@@ -5,11 +5,13 @@ using Microsoft.AspNetCore.Identity;
 using LotroKoniecDev.AuthSystem.API.ApiErrors;
 using LotroKoniecDev.AuthSystem.API.Common;
 using LotroKoniecDev.AuthSystem.API.Extensions;
+using LotroKoniecDev.AuthSystem.API.SecurityEvents;
 using LotroKoniecDev.AuthSystem.API.Services.RateLimiting;
 using LotroKoniecDev.AuthSystem.API.Services.Sessions;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Password;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 
+using LotroKoniecDev.AuthSystem.Persistence.SecurityEvents;
 using LotroKoniecDev.SharedKernel.Messaging;
 using LotroKoniecDev.SharedKernel.Monads;
 
@@ -41,6 +43,7 @@ internal sealed partial class ChangePassword : IApiEndpoint
         private readonly UserManager<ApplicationUser> _userManager;
         private readonly IUserSessionRevoker _sessionRevoker;
         private readonly IPasswordConfirmationThrottle _confirmationThrottle;
+        private readonly SecurityEventWriter _securityEvents;
         private readonly IValidator<Command> _validator;
         private readonly ILogger<Handler> _logger;
 
@@ -48,12 +51,14 @@ internal sealed partial class ChangePassword : IApiEndpoint
             UserManager<ApplicationUser> userManager,
             IUserSessionRevoker sessionRevoker,
             IPasswordConfirmationThrottle confirmationThrottle,
+            SecurityEventWriter securityEvents,
             IValidator<Command> validator,
             ILogger<Handler> logger)
         {
             _userManager = userManager;
             _sessionRevoker = sessionRevoker;
             _confirmationThrottle = confirmationThrottle;
+            _securityEvents = securityEvents;
             _validator = validator;
             _logger = logger;
         }
@@ -92,10 +97,10 @@ internal sealed partial class ChangePassword : IApiEndpoint
                 return Result.Failure(AuthErrors.DeletionAlreadyScheduled);
             }
 
-            IdentityResult identityResult = await _userManager.ChangePasswordAsync(
-                user,
-                command.CurrentPassword,
-                command.NewPassword);
+            IdentityResult identityResult = await _securityEvents.RecordWithAsync(
+                () => _userManager.ChangePasswordAsync(user, command.CurrentPassword, command.NewPassword),
+                _securityEvents.Describe(
+                    user.Id, SecurityEventKind.PasswordChanged, SecurityEventActor.PasswordHolder, user.Email));
 
             if (identityResult.Succeeded)
             {
@@ -154,6 +159,7 @@ internal sealed partial class ChangePassword : IApiEndpoint
             .RequireAuthorization()
             // Off the per-IP policies: the brake is the per-account budget in the handler (ADR-0053).
             .DisableRateLimiting()
+            .WithMetadata(WebsiteVisitorOrigin.Instance)
             .WithName(nameof(ChangePassword))
             .WithTags("Authentication")
             .Produces(StatusCodes.Status200OK)

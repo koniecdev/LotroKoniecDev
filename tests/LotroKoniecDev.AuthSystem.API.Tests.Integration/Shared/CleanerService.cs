@@ -33,7 +33,8 @@ internal sealed class CleanerService
                                                  authsystem."SignInSessions",
                                                  authsystem."Users",
                                                  authsystem."OutboxMessages",
-                                                 authsystem."InboxMessages"
+                                                 authsystem."InboxMessages",
+                                                 authsystem."SecurityEvents"
                                              RESTART IDENTITY CASCADE;
                                              """);
     }

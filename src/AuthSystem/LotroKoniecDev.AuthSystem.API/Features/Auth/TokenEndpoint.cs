@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Identity;
 using OpenIddict.Abstractions;
 using OpenIddict.Server.AspNetCore;
 using LotroKoniecDev.AuthSystem.API.Common;
+using LotroKoniecDev.AuthSystem.API.SecurityEvents;
 using LotroKoniecDev.AuthSystem.API.Services.Sessions;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.SharedKernel.Authorization;
@@ -33,6 +34,7 @@ internal sealed partial class TokenEndpoint : IEndpoint
         HttpContext httpContext,
         UserManager<ApplicationUser> userManager,
         SignInManager<ApplicationUser> signInManager,
+        WrongPasswordRecorder wrongPasswordRecorder,
         ILogger<TokenEndpoint> logger)
     {
         OpenIddictRequest request = httpContext.GetOpenIddictServerRequest()
@@ -46,7 +48,7 @@ internal sealed partial class TokenEndpoint : IEndpoint
         // OpenIddict allows the password grant only in Testing.
         if (request.IsPasswordGrantType())
         {
-            return await HandlePasswordGrantAsync(request, userManager, signInManager);
+            return await HandlePasswordGrantAsync(request, userManager, signInManager, wrongPasswordRecorder);
         }
 
         if (request.IsRefreshTokenGrantType())
@@ -97,7 +99,8 @@ internal sealed partial class TokenEndpoint : IEndpoint
     private static async Task<IResult> HandlePasswordGrantAsync(
         OpenIddictRequest request,
         UserManager<ApplicationUser> userManager,
-        SignInManager<ApplicationUser> signInManager)
+        SignInManager<ApplicationUser> signInManager,
+        WrongPasswordRecorder wrongPasswordRecorder)
     {
         // The protocol's "username" carries the login identifier, which here is the e-mail (ADR-0022).
         ApplicationUser? user = await userManager.FindByEmailAsync(request.Username!);
@@ -123,10 +126,17 @@ internal sealed partial class TokenEndpoint : IEndpoint
             return Refuse(AccountDeletionScheduledCode);
         }
 
-        SignInResult result = await signInManager.CheckPasswordSignInAsync(user, request.Password!, lockoutOnFailure: true);
+        // The wrong password is counted here, not by Identity, so it is recorded in the save that counts it,
+        // as on the login page (ADR-0075 §2). A locked or unconfirmed account fails before the password.
+        SignInResult result = await signInManager.CheckPasswordSignInAsync(user, request.Password!, lockoutOnFailure: false);
 
-        if (result.IsLockedOut || !result.Succeeded)
+        if (!result.Succeeded)
         {
+            if (result is { IsLockedOut: false, IsNotAllowed: false })
+            {
+                await wrongPasswordRecorder.RecordAsync(user);
+            }
+
             return Refuse(InvalidCredentials);
         }
 

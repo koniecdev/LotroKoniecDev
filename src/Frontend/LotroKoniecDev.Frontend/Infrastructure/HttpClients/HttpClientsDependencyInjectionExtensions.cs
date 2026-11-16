@@ -77,7 +77,8 @@ public static class HttpClientsDependencyInjectionExtensions
                 .AddSameOriginHandler<AuthSystemSettings>(settings => settings.BaseUrl)
                 .AddHttpMessageHandler<AuthContentNegotiationAndAuthDelegatingHandler>()
                 // Outside the resilience handler, so a retry never adds the caller headers twice (ADR-0054).
-                .AddFrontendCallerHandler<AuthSystemSettings>(settings => settings.CallerKey)
+                // Only the auth client sends the visitor's browser, for the security trail (ADR-0075).
+                .AddFrontendCallerHandler<AuthSystemSettings>(settings => settings.CallerKey, forwardUserAgent: true)
                 .AddResilienceHandler("AuthSystemResilience", ConfigureResiliencePipeline);
 
             return services;
@@ -94,11 +95,14 @@ public static class HttpClientsDependencyInjectionExtensions
                 serviceProvider.GetRequiredService<ILogger<SameOriginDelegatingHandler>>()));
 
         /// <summary>One box has one key today, but each API's settings carry their own copy (ADR-0054).</summary>
-        internal IHttpClientBuilder AddFrontendCallerHandler<TSettings>(Func<TSettings, string?> readCallerKey)
+        internal IHttpClientBuilder AddFrontendCallerHandler<TSettings>(
+            Func<TSettings, string?> readCallerKey,
+            bool forwardUserAgent = false)
             where TSettings : class =>
             builder.AddHttpMessageHandler(serviceProvider => new FrontendCallerDelegatingHandler(
                 serviceProvider.GetRequiredService<IHttpContextAccessor>(),
-                readCallerKey(serviceProvider.GetRequiredService<IOptions<TSettings>>().Value)));
+                readCallerKey(serviceProvider.GetRequiredService<IOptions<TSettings>>().Value),
+                forwardUserAgent));
     }
 
     /// <summary>

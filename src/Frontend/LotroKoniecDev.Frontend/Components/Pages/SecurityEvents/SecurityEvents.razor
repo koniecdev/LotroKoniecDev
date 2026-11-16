@@ -1,0 +1,266 @@
+@page "/security-events"
+@attribute [Authorize]
+@using System.Globalization
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Mvc
+@using LotroKoniecDev.AuthSystem.Contracts.Features.SecurityEvents
+@using LotroKoniecDev.Frontend.Infrastructure.Errors
+@using LotroKoniecDev.Frontend.Infrastructure.Formatting
+@using LotroKoniecDev.Frontend.Infrastructure.HttpClients
+@inject SecurityEventsLoader Loader
+
+<PageTitle>Dziennik bezpieczeństwa kont — lotro-translator.pl</PageTitle>
+
+<section class="container page-head">
+    <div>
+        <h1>Dziennik bezpieczeństwa kont</h1>
+        <p class="lede">
+            Co działo się z kontem: logowania, zmiany hasła i adresu e-mail, usunięcie konta i pobranie danych.
+            Wpisy są przechowywane przez 90 dni. Usuniętego konta nie da się tu znaleźć, bo jego adres i nazwa
+            zostały zanonimizowane.
+        </p>
+    </div>
+</section>
+
+<section class="container content-wrap">
+    @if (_hrefProblem is not null)
+    {
+        <div class="error-message" role="alert">
+            <span class="em-ico" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/>
+                    <path d="M12 9v4"/><path d="M12 17h.01"/>
+                </svg>
+            </span>
+            <div class="em-body">
+                <ApiProblemAlert Problem="@_hrefProblem"
+                                 Fallback="Nie udało się otworzyć dziennika bezpieczeństwa."
+                                 HeadlineClass="t"/>
+            </div>
+        </div>
+
+        <PostedFormTarget IsPageForm="IsOwnForm"/>
+    }
+    else
+    {
+        <section class="panel">
+            <header class="panel-head">
+                <h2>Znajdź konto</h2>
+                <span class="panel-aside">Operacja administratora</span>
+            </header>
+            <div class="panel-body">
+                <form id="@SearchFormId" method="post" @formname="@SearchFormName" @onsubmit="SearchAsync" class="form-row">
+                    <AntiforgeryToken/>
+                    <div class="field">
+                        <label for="account">Dokładny adres e-mail lub nazwa użytkownika</label>
+                        <input id="account" name="Input.Account" type="text" maxlength="@AccountMaxLength"
+                               value="@(Input?.Account)" autocomplete="off"/>
+                    </div>
+                    <div class="field-static">
+                        @* value="true", because the browser sends "on" for a bare checkbox. *@
+                        <label class="checkbox" title="Logowania, odrzucone logowania i blokady">
+                            <input id="hide-sign-ins" name="Input.HideSignIns" type="checkbox" value="true"
+                                   checked="@(Input?.HideSignIns == true)"/>
+                            <span class="box">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M20 6 9 17l-5-5"/>
+                                </svg>
+                            </span>
+                            <span>Ukryj logowania</span>
+                        </label>
+                    </div>
+                    @if (_page is { HasOlder: true, Events.Count: > 0 })
+                    {
+                        SecurityEventResponse lastEvent = _page.Events[^1];
+                        <input type="hidden" name="Input.OlderThanOccurredAt"
+                               value="@lastEvent.OccurredAt.ToString("O", CultureInfo.InvariantCulture)"/>
+                        <input type="hidden" name="Input.OlderThanId" value="@lastEvent.Id"/>
+                    }
+                    <div class="filter-actions">
+                        <button type="submit" class="btn btn-primary">Szukaj</button>
+                    </div>
+                </form>
+            </div>
+        </section>
+
+        @if (_searchProblem is not null)
+        {
+            <div class="status-message status-error" role="alert">
+                <ApiProblemAlert Problem="@_searchProblem" Fallback="Nie udało się wczytać dziennika."/>
+            </div>
+        }
+        else if (_page is not null)
+        {
+            <div class="results-meta">
+                <span class="count">
+                    Konto <strong>@_page.UserName</strong> (@_page.Email), identyfikator
+                    <code class="mono">@_page.AccountId</code>
+                </span>
+            </div>
+
+            @if (_page.Events.Count == 0)
+            {
+                <div class="empty">
+                    <h2>Brak wpisów</h2>
+                    <p>W ostatnich 90 dniach nie zapisano żadnego zdarzenia tego konta.</p>
+                </div>
+            }
+            else
+            {
+                <div class="table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th scope="col">Czas</th>
+                                <th scope="col">Zdarzenie</th>
+                                <th scope="col">Kto</th>
+                                <th scope="col">Adres IP</th>
+                                <th scope="col">Przeglądarka</th>
+                                <th scope="col">Adres e-mail</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (SecurityEventResponse securityEvent in _page.Events)
+                            {
+                                string? reason = SecurityEventDisplay.Reason(securityEvent.Reason);
+                                <tr>
+                                    <td>@securityEvent.OccurredAt.ToPolandTimeText()</td>
+                                    <td>
+                                        <span class="badge @SecurityEventDisplay.BadgeClass(securityEvent.Kind)">
+                                            <span class="dot"></span>@SecurityEventDisplay.Kind(securityEvent.Kind)
+                                        </span>
+                                        @if (reason is not null)
+                                        {
+                                            <span> (@reason)</span>
+                                        }
+                                    </td>
+                                    <td>@SecurityEventDisplay.Actor(securityEvent.Actor)</td>
+                                    <td class="mono">@(securityEvent.IpAddress ?? "—")</td>
+                                    <td title="@securityEvent.UserAgent">@(securityEvent.UserAgent ?? "—")</td>
+                                    <td class="mono">
+                                        @(securityEvent.MaskedEmail ?? "—")
+                                        @if (securityEvent.MaskedNewEmail is not null)
+                                        {
+                                            <span> → @securityEvent.MaskedNewEmail</span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                @if (_page.HasOlder)
+                {
+                    @* Sends the search form with the last row's time and id (#1122 keeps one form per page). *@
+                    <div class="filter-actions">
+                        <button type="submit" form="@SearchFormId" name="Input.Older" value="true"
+                                class="btn btn-ghost">Pokaż starsze</button>
+                    </div>
+                }
+            }
+        }
+    }
+</section>
+
+@code
+{
+    private const string SearchFormName = "search-security-events";
+    private const string SearchFormId = "security-events-search";
+
+    /// <summary>
+    /// Repeats the server's limit, which the Frontend cannot reference. Only a convenience: the server
+    /// still decides.
+    /// </summary>
+    private const int AccountMaxLength = 256;
+
+    private string? _searchHref;
+    private ProblemDetails? _hrefProblem;
+    private ProblemDetails? _searchProblem;
+    private SecurityEventsResponse? _page;
+
+    [SupplyParameterFromForm(FormName = SearchFormName)]
+    private SearchFormModel? Input { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        // A property initializer is rejected for a [SupplyParameterFromForm] model (BL0008).
+        Input ??= new SearchFormModel();
+
+        // The rel decides, never a role check here (ADR-0040).
+        ApiResult<string> href = await Loader.ResolveSearchHrefAsync(CancellationToken.None);
+        if (href.IsSuccess)
+        {
+            _searchHref = href.Value;
+        }
+        else
+        {
+            _hrefProblem = href.ProblemDetails;
+        }
+    }
+
+    private async Task SearchAsync()
+    {
+        _searchProblem = null;
+        _page = null;
+
+        if (_searchHref is not { } searchHref)
+        {
+            return;
+        }
+
+        string account = Input?.Account?.Trim() ?? string.Empty;
+        if (account.Length == 0)
+        {
+            _searchProblem = ApiProblemCopy.FrontendAuthored("Podaj adres e-mail lub nazwę użytkownika.");
+            return;
+        }
+
+        bool hideSignIns = Input?.HideSignIns == true;
+        SearchSecurityEventsRequest request = TryReadCursor(out DateTimeOffset olderThanOccurredAt, out Guid olderThanId)
+            ? new SearchSecurityEventsRequest(account, olderThanOccurredAt, olderThanId, hideSignIns)
+            : new SearchSecurityEventsRequest(account, HideSignIns: hideSignIns);
+
+        ApiResult<SecurityEventsResponse> result = await Loader.SearchAsync(searchHref, request, CancellationToken.None);
+        if (result.IsSuccess)
+        {
+            _page = result.Value;
+        }
+        else
+        {
+            _searchProblem = result.ProblemDetails;
+        }
+    }
+
+    /// <summary>
+    /// Only "Pokaż starsze" sends the cursor on. One that does not parse starts again from the newest event.
+    /// </summary>
+    private bool TryReadCursor(out DateTimeOffset olderThanOccurredAt, out Guid olderThanId)
+    {
+        olderThanOccurredAt = default;
+        olderThanId = Guid.Empty;
+
+        return Input is { Older: true }
+               && DateTimeOffset.TryParse(
+                   Input.OlderThanOccurredAt,
+                   CultureInfo.InvariantCulture,
+                   DateTimeStyles.RoundtripKind,
+                   out olderThanOccurredAt)
+               && Guid.TryParse(Input.OlderThanId, out olderThanId);
+    }
+
+    private static bool IsOwnForm(string formName) => formName == SearchFormName;
+
+    private sealed class SearchFormModel
+    {
+        public string? Account { get; set; }
+
+        public bool HideSignIns { get; set; }
+
+        public string? OlderThanOccurredAt { get; set; }
+
+        public string? OlderThanId { get; set; }
+
+        public bool Older { get; set; }
+    }
+}

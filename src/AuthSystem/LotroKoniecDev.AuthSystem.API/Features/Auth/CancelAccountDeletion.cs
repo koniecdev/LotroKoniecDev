@@ -5,11 +5,13 @@ using LotroKoniecDev.AuthSystem.API.ApiErrors;
 using LotroKoniecDev.AuthSystem.API.Common;
 using LotroKoniecDev.AuthSystem.API.Extensions;
 using LotroKoniecDev.AuthSystem.API.Outbox;
+using LotroKoniecDev.AuthSystem.API.SecurityEvents;
 using LotroKoniecDev.AuthSystem.API.Services.Gdpr;
 using LotroKoniecDev.AuthSystem.API.Services.ResponseTiming;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Account;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence.Identity;
+using LotroKoniecDev.AuthSystem.Persistence.SecurityEvents;
 using LotroKoniecDev.SharedKernel.Constants;
 using LotroKoniecDev.SharedKernel.Messaging;
 using LotroKoniecDev.SharedKernel.Monads;
@@ -60,6 +62,7 @@ internal sealed partial class CancelAccountDeletion : IApiEndpoint
         private readonly IAccountDeletionSchedule _deletionSchedule;
         private readonly TimeProvider _timeProvider;
         private readonly IResponseTimeFloor _responseTimeFloor;
+        private readonly SecurityEventWriter _securityEvents;
         private readonly IValidator<Command> _validator;
         private readonly ILogger<Handler> _logger;
 
@@ -69,6 +72,7 @@ internal sealed partial class CancelAccountDeletion : IApiEndpoint
             IAccountDeletionSchedule deletionSchedule,
             TimeProvider timeProvider,
             IResponseTimeFloor responseTimeFloor,
+            SecurityEventWriter securityEvents,
             IValidator<Command> validator,
             ILogger<Handler> logger)
         {
@@ -77,6 +81,7 @@ internal sealed partial class CancelAccountDeletion : IApiEndpoint
             _deletionSchedule = deletionSchedule;
             _timeProvider = timeProvider;
             _responseTimeFloor = responseTimeFloor;
+            _securityEvents = securityEvents;
             _validator = validator;
             _logger = logger;
         }
@@ -149,7 +154,10 @@ internal sealed partial class CancelAccountDeletion : IApiEndpoint
 
             _outboxWriter.Enqueue(new AccountDeletionCancelled(user.Id));
 
-            IdentityResult updateResult = await _userManager.UpdateAsync(user);
+            IdentityResult updateResult = await _securityEvents.RecordWithAsync(
+                () => _userManager.UpdateAsync(user),
+                _securityEvents.Describe(
+                    user.Id, SecurityEventKind.DeletionCancelled, SecurityEventActor.MailLinkHolder, user.Email));
             if (!updateResult.Succeeded)
             {
                 string errors = string.Join(", ", updateResult.Errors.Select(e => e.Description));

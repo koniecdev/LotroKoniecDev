@@ -4,10 +4,12 @@ using Microsoft.AspNetCore.Identity;
 using LotroKoniecDev.AuthSystem.API.ApiErrors;
 using LotroKoniecDev.AuthSystem.API.Common;
 using LotroKoniecDev.AuthSystem.API.Extensions;
+using LotroKoniecDev.AuthSystem.API.SecurityEvents;
 using LotroKoniecDev.AuthSystem.API.Services.ResponseTiming;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.EmailConfirmation;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 
+using LotroKoniecDev.AuthSystem.Persistence.SecurityEvents;
 using LotroKoniecDev.SharedKernel.Constants;
 using LotroKoniecDev.SharedKernel.Messaging;
 using LotroKoniecDev.SharedKernel.Monads;
@@ -44,17 +46,20 @@ internal sealed partial class ConfirmEmail : IApiEndpoint
 
         private readonly UserManager<ApplicationUser> _userManager;
         private readonly IResponseTimeFloor _responseTimeFloor;
+        private readonly SecurityEventWriter _securityEvents;
         private readonly IValidator<Command> _validator;
         private readonly ILogger<Handler> _logger;
 
         public Handler(
             UserManager<ApplicationUser> userManager,
             IResponseTimeFloor responseTimeFloor,
+            SecurityEventWriter securityEvents,
             IValidator<Command> validator,
             ILogger<Handler> logger)
         {
             _userManager = userManager;
             _responseTimeFloor = responseTimeFloor;
+            _securityEvents = securityEvents;
             _validator = validator;
             _logger = logger;
         }
@@ -92,7 +97,10 @@ internal sealed partial class ConfirmEmail : IApiEndpoint
                 return Result.Failure(AuthErrors.InvalidEmailConfirmationToken);
             }
 
-            IdentityResult identityResult = await _userManager.ConfirmEmailAsync(user, command.Token);
+            IdentityResult identityResult = await _securityEvents.RecordWithAsync(
+                () => _userManager.ConfirmEmailAsync(user, command.Token),
+                _securityEvents.Describe(
+                    user.Id, SecurityEventKind.EmailConfirmed, SecurityEventActor.MailLinkHolder, user.Email));
 
             if (identityResult.Succeeded)
             {

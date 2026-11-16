@@ -30,11 +30,13 @@ public sealed class DeleteAccountHandlerTests : IDisposable
         new(permitLimit: 1, AccountBudgets.DeletionScheduleWindow);
     private readonly IUserSessionRevoker _sessionRevoker = Substitute.For<IUserSessionRevoker>();
     private readonly CapturingLogger<DeleteAccount.Handler> _logger = new();
+    private readonly RecordingSecurityEvents _securityEvents = new();
 
     public void Dispose()
     {
         _confirmationThrottle.Dispose();
         _scheduleThrottle.Dispose();
+        _securityEvents.Dispose();
         _db.Dispose();
     }
 
@@ -134,6 +136,7 @@ public sealed class DeleteAccountHandlerTests : IDisposable
             _confirmationThrottle,
             _scheduleThrottle,
             TimeProvider.System,
+            _securityEvents.Writer,
             new DeleteAccount.CommandValidator(),
             _logger);
 

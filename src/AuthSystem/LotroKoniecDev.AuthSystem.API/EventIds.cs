@@ -232,4 +232,8 @@ internal static class EventIds
     public const int RegistrationAttemptedNoticeAccountErased = 2771;
     public const int RegistrationAttemptedNoticeAddressMissing = 2772;
     public const int RegistrationAttemptedNoticeAddressMovedOn = 2773;
+
+    // Security event trail (2780-2789, ADR-0075)
+    public const int SecurityEventPruneCompleted = 2780;
+    public const int SecurityEventPruneFailed = 2781;
 }

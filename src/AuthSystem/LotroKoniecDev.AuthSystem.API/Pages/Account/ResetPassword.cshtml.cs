@@ -2,10 +2,12 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using LotroKoniecDev.AuthSystem.API.Extensions;
+using LotroKoniecDev.AuthSystem.API.SecurityEvents;
 using LotroKoniecDev.AuthSystem.API.Services.ResponseTiming;
 using LotroKoniecDev.AuthSystem.API.Services.Sessions;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence.Identity;
+using LotroKoniecDev.AuthSystem.Persistence.SecurityEvents;
 using LotroKoniecDev.SharedKernel.Constants;
 
 namespace LotroKoniecDev.AuthSystem.API.Pages.Account;
@@ -31,17 +33,20 @@ internal sealed partial class ResetPasswordModel : PageModel
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly IUserSessionRevoker _sessionRevoker;
     private readonly IResponseTimeFloor _responseTimeFloor;
+    private readonly SecurityEventWriter _securityEvents;
     private readonly ILogger<ResetPasswordModel> _logger;
 
     public ResetPasswordModel(
         UserManager<ApplicationUser> userManager,
         IUserSessionRevoker sessionRevoker,
         IResponseTimeFloor responseTimeFloor,
+        SecurityEventWriter securityEvents,
         ILogger<ResetPasswordModel> logger)
     {
         _userManager = userManager;
         _sessionRevoker = sessionRevoker;
         _responseTimeFloor = responseTimeFloor;
+        _securityEvents = securityEvents;
         _logger = logger;
     }
 
@@ -137,7 +142,10 @@ internal sealed partial class ResetPasswordModel : PageModel
             return;
         }
 
-        IdentityResult result = await _userManager.ResetPasswordAsync(user, Token, NewPassword);
+        IdentityResult result = await _securityEvents.RecordWithAsync(
+            () => _userManager.ResetPasswordAsync(user, Token, NewPassword),
+            _securityEvents.Describe(
+                user.Id, SecurityEventKind.PasswordResetCompleted, SecurityEventActor.MailLinkHolder, user.Email));
 
         if (!result.Succeeded)
         {

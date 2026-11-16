@@ -4,11 +4,13 @@ using Microsoft.AspNetCore.Identity;
 using LotroKoniecDev.AuthSystem.API.ApiErrors;
 using LotroKoniecDev.AuthSystem.API.Common;
 using LotroKoniecDev.AuthSystem.API.Extensions;
+using LotroKoniecDev.AuthSystem.API.SecurityEvents;
 using LotroKoniecDev.AuthSystem.API.Services.ResponseTiming;
 using LotroKoniecDev.AuthSystem.API.Services.Sessions;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Password;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 
+using LotroKoniecDev.AuthSystem.Persistence.SecurityEvents;
 using LotroKoniecDev.SharedKernel.Constants;
 using LotroKoniecDev.SharedKernel.Messaging;
 using LotroKoniecDev.SharedKernel.Monads;
@@ -51,6 +53,7 @@ internal sealed partial class ResetPassword : IApiEndpoint
         private readonly UserManager<ApplicationUser> _userManager;
         private readonly IUserSessionRevoker _sessionRevoker;
         private readonly IResponseTimeFloor _responseTimeFloor;
+        private readonly SecurityEventWriter _securityEvents;
         private readonly IValidator<Command> _validator;
         private readonly ILogger<Handler> _logger;
 
@@ -58,12 +61,14 @@ internal sealed partial class ResetPassword : IApiEndpoint
             UserManager<ApplicationUser> userManager,
             IUserSessionRevoker sessionRevoker,
             IResponseTimeFloor responseTimeFloor,
+            SecurityEventWriter securityEvents,
             IValidator<Command> validator,
             ILogger<Handler> logger)
         {
             _userManager = userManager;
             _sessionRevoker = sessionRevoker;
             _responseTimeFloor = responseTimeFloor;
+            _securityEvents = securityEvents;
             _validator = validator;
             _logger = logger;
         }
@@ -104,7 +109,10 @@ internal sealed partial class ResetPassword : IApiEndpoint
                 return Result.Failure(AuthErrors.InvalidPasswordResetToken);
             }
 
-            IdentityResult identityResult = await _userManager.ResetPasswordAsync(user, command.Token, command.NewPassword);
+            IdentityResult identityResult = await _securityEvents.RecordWithAsync(
+                () => _userManager.ResetPasswordAsync(user, command.Token, command.NewPassword),
+                _securityEvents.Describe(
+                    user.Id, SecurityEventKind.PasswordResetCompleted, SecurityEventActor.MailLinkHolder, user.Email));
 
             if (!identityResult.Succeeded)
             {

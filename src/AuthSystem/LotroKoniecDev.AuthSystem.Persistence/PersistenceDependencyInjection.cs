@@ -8,6 +8,7 @@ using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationRoles.Entities;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
 using LotroKoniecDev.AuthSystem.Persistence.Identity;
+using LotroKoniecDev.AuthSystem.Persistence.SecurityEvents;
 using LotroKoniecDev.AuthSystem.Persistence.Settings;
 using LotroKoniecDev.Options;
 using LotroKoniecDev.SharedKernel.Constants;
@@ -20,6 +21,10 @@ public static class PersistenceDependencyInjection
         public IServiceCollection AddAuthPersistence()
         {
             services.AddSingleton<IValidator<ConnectionStringSettings>, ConnectionStringSettingsValidator>();
+
+            // Every save of the auth context passes it, so a writer cannot forget its security event
+            // (ADR-0075). It keeps no state.
+            services.AddSingleton<IInterceptor, SecurityEventGuardInterceptor>();
             services.AddOptionsWithFluentValidation<ConnectionStringSettings>(ConnectionStringSettings.ConfigurationSection);
 
             services.AddDbContext<AuthDbContext>((sp, options) =>

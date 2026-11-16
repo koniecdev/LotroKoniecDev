@@ -2,6 +2,8 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 using LotroKoniecDev.AuthSystem.API.Services.RateLimiting;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
+using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
+using LotroKoniecDev.AuthSystem.Persistence.SecurityEvents;
 
 namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 
@@ -18,6 +20,7 @@ internal static class AccountStateFactory
         ApplicationUser user = await FindAsync(userManager, email);
 
         await userManager.SetLockoutEnabledAsync(user, true);
+        SecurityEventStamp.Add(scope.ServiceProvider.GetRequiredService<AuthDbContext>(), user.Id, SecurityEventKind.LockoutStarted);
         await userManager.SetLockoutEndDateAsync(user, DateTimeOffset.UtcNow.AddMinutes(30));
     }
 
@@ -43,6 +46,7 @@ internal static class AccountStateFactory
         UserManager<ApplicationUser> userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         ApplicationUser user = await FindAsync(userManager, email);
 
+        SecurityEventStamp.Add(scope.ServiceProvider.GetRequiredService<AuthDbContext>(), user.Id, SecurityEventKind.DeletionCancelled);
         IdentityResult result = await userManager.RemovePasswordAsync(user);
         if (!result.Succeeded)
         {
@@ -60,6 +64,7 @@ internal static class AccountStateFactory
         ApplicationUser user = await FindAsync(userManager, email);
 
         user.DeletionScheduledAt = DateTimeOffset.UtcNow;
+        SecurityEventStamp.Add(scope.ServiceProvider.GetRequiredService<AuthDbContext>(), user.Id, SecurityEventKind.DeletionScheduled);
         IdentityResult result = await userManager.UpdateAsync(user);
         if (!result.Succeeded)
         {

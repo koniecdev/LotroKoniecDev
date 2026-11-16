@@ -16,6 +16,7 @@ using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Account;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Password;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
+using LotroKoniecDev.AuthSystem.Persistence.SecurityEvents;
 using LotroKoniecDev.SharedKernel.Authorization;
 using LotroKoniecDev.Tests.Shared;
 
@@ -397,10 +398,13 @@ public sealed partial class AdminSeedingTests : EndpointsTestBase
 
             ApplicationUser squatter = new()
             {
+                Id = Guid.CreateVersion7(),
                 UserName = AdminUsername,
                 Email = "squatter@lotro-translator.pl",
                 EmailConfirmed = true
             };
+            SecurityEventStamp.Add(
+                scope.ServiceProvider.GetRequiredService<AuthDbContext>(), squatter.Id, SecurityEventKind.AccountCreated);
 
             IdentityResult createResult = await userManager.CreateAsync(squatter, "Squatter123!");
             createResult.Succeeded.ShouldBeTrue();
@@ -545,10 +549,13 @@ public sealed partial class AdminSeedingTests : EndpointsTestBase
 
         ApplicationUser translator = new()
         {
+            Id = Guid.CreateVersion7(),
             UserName = username,
             Email = email,
             EmailConfirmed = emailConfirmed
         };
+        SecurityEventStamp.Add(
+            scope.ServiceProvider.GetRequiredService<AuthDbContext>(), translator.Id, SecurityEventKind.AccountCreated);
 
         IdentityResult createResult = hasPassword
             ? await userManager.CreateAsync(translator, "Translator123!")

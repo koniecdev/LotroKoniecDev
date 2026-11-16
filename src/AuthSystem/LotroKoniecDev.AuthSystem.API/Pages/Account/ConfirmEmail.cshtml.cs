@@ -1,8 +1,10 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.AspNetCore.RateLimiting;
+using LotroKoniecDev.AuthSystem.API.SecurityEvents;
 using LotroKoniecDev.AuthSystem.API.Services.ResponseTiming;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
+using LotroKoniecDev.AuthSystem.Persistence.SecurityEvents;
 
 namespace LotroKoniecDev.AuthSystem.API.Pages.Account;
 
@@ -31,6 +33,7 @@ internal sealed partial class ConfirmEmailModel : PageModel
 
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly IResponseTimeFloor _responseTimeFloor;
+    private readonly SecurityEventWriter _securityEvents;
     private readonly ILogger<ConfirmEmailModel> _logger;
 
     public string Email { get; set; } = string.Empty;
@@ -51,10 +54,12 @@ internal sealed partial class ConfirmEmailModel : PageModel
     public ConfirmEmailModel(
         UserManager<ApplicationUser> userManager,
         IResponseTimeFloor responseTimeFloor,
+        SecurityEventWriter securityEvents,
         ILogger<ConfirmEmailModel> logger)
     {
         _userManager = userManager;
         _responseTimeFloor = responseTimeFloor;
+        _securityEvents = securityEvents;
         _logger = logger;
     }
 
@@ -110,7 +115,10 @@ internal sealed partial class ConfirmEmailModel : PageModel
             return;
         }
 
-        IdentityResult result = await _userManager.ConfirmEmailAsync(user, Token);
+        IdentityResult result = await _securityEvents.RecordWithAsync(
+            () => _userManager.ConfirmEmailAsync(user, Token),
+            _securityEvents.Describe(
+                user.Id, SecurityEventKind.EmailConfirmed, SecurityEventActor.MailLinkHolder, user.Email));
 
         if (result.Succeeded)
         {

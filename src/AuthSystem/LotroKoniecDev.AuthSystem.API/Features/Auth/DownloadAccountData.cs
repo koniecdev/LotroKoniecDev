@@ -3,9 +3,11 @@ using Microsoft.AspNetCore.Identity;
 using LotroKoniecDev.AuthSystem.API.ApiErrors;
 using LotroKoniecDev.AuthSystem.API.Common;
 using LotroKoniecDev.AuthSystem.API.Extensions;
+using LotroKoniecDev.AuthSystem.API.SecurityEvents;
 using LotroKoniecDev.AuthSystem.API.Services.RateLimiting;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Account;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
+using LotroKoniecDev.AuthSystem.Persistence.SecurityEvents;
 using LotroKoniecDev.SharedKernel.Messaging;
 using LotroKoniecDev.SharedKernel.Monads;
 
@@ -14,8 +16,9 @@ namespace LotroKoniecDev.AuthSystem.API.Features.Auth;
 /// <summary>
 /// The GDPR Art. 15 export, behind the current password (ADR-0052): a bearer token alone must not be
 /// enough to take the whole file. The matching GET is what the account page renders, so it needs only a
-/// login. A query, because nothing changes; every attempt spends a confirmation permit (ADR-0053) and is
-/// audit-logged.
+/// login. A query, because it changes no account data. Every attempt spends a confirmation permit
+/// (ADR-0053), and each one that reaches the account is saved as a security event before the answer
+/// (ADR-0075).
 /// </summary>
 internal sealed partial class DownloadAccountData : IApiEndpoint
 {
@@ -32,15 +35,18 @@ internal sealed partial class DownloadAccountData : IApiEndpoint
 
         private readonly UserManager<ApplicationUser> _userManager;
         private readonly IPasswordConfirmationThrottle _confirmationThrottle;
+        private readonly SecurityEventWriter _securityEvents;
         private readonly ILogger<Handler> _logger;
 
         public Handler(
             UserManager<ApplicationUser> userManager,
             IPasswordConfirmationThrottle confirmationThrottle,
+            SecurityEventWriter securityEvents,
             ILogger<Handler> logger)
         {
             _userManager = userManager;
             _confirmationThrottle = confirmationThrottle;
+            _securityEvents = securityEvents;
             _logger = logger;
         }
 
@@ -79,6 +85,7 @@ internal sealed partial class DownloadAccountData : IApiEndpoint
             if (string.IsNullOrWhiteSpace(query.Password))
             {
                 LogExportRefused(_logger, user.Id, maskedEmail, "no password was sent", query.IpAddress, query.UserAgent);
+                await RecordRefusalAsync(user, SecurityEventReason.NoPassword);
                 return Result.Failure<AccountDataExportResponse>(AuthErrors.ExportPasswordRequired);
             }
 
@@ -86,6 +93,7 @@ internal sealed partial class DownloadAccountData : IApiEndpoint
             if (!passwordValid)
             {
                 LogExportRefused(_logger, user.Id, maskedEmail, "the password did not match", query.IpAddress, query.UserAgent);
+                await RecordRefusalAsync(user, SecurityEventReason.WrongPassword);
                 return Result.Failure<AccountDataExportResponse>(AuthErrors.InvalidCurrentPassword);
             }
 
@@ -95,8 +103,19 @@ internal sealed partial class DownloadAccountData : IApiEndpoint
             // frontend logs the real ones on its own route (ADR-0052).
             LogExportDownloaded(_logger, user.Id, maskedEmail, query.IpAddress, query.UserAgent);
 
+            await _securityEvents.RecordNowAsync(_securityEvents.Describe(
+                user.Id, SecurityEventKind.DataExportDownloaded, SecurityEventActor.PasswordHolder, user.Email));
+
             return Result.Success(new AccountDataExportResponse(authData, IsComplete: true));
         }
+
+        /// <summary>
+        /// Only a refusal after the permit: a throttled one has not loaded the account, and the endpoint has
+        /// no per-IP limit, so recording it would let any token holder write rows without end.
+        /// </summary>
+        private Task RecordRefusalAsync(ApplicationUser user, SecurityEventReason reason) =>
+            _securityEvents.RecordNowAsync(_securityEvents.Describe(
+                user.Id, SecurityEventKind.DataExportRefused, SecurityEventActor.SignedInUser, user.Email, reason: reason));
 
         [LoggerMessage(EventId = EventIds.ExportDataDownloaded, Level = LogLevel.Information, Message = "GDPR data export handed over for user {UserId} ({MaskedEmail}). IP: {IpAddress}, UserAgent: {UserAgent}")]
         private static partial void LogExportDownloaded(ILogger logger, Guid userId, string maskedEmail, string? ipAddress, string? userAgent);
@@ -140,6 +159,7 @@ internal sealed partial class DownloadAccountData : IApiEndpoint
             .RequireAuthorization()
             // Off the per-IP policies: the brake is the per-account budget in the handler (ADR-0053).
             .DisableRateLimiting()
+            .WithMetadata(WebsiteVisitorOrigin.Instance)
             .WithName(nameof(DownloadAccountData))
             .WithTags("Account")
             .Produces<AccountDataExportResponse>(StatusCodes.Status200OK)

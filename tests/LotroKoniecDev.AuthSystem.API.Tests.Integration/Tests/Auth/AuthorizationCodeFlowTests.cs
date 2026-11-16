@@ -22,6 +22,7 @@ using Microsoft.EntityFrameworkCore;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
+using LotroKoniecDev.AuthSystem.Persistence.SecurityEvents;
 using LotroKoniecDev.SharedKernel.Authorization;
 using JsonOptions = Microsoft.AspNetCore.Http.Json.JsonOptions;
 
@@ -428,6 +429,8 @@ public sealed partial class AuthorizationCodeFlowTests : AsyncLifetimeTestBase
                 scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
             ApplicationUser? user = await userManager.FindByEmailAsync(email);
             user.ShouldNotBeNull();
+            SecurityEventStamp.Add(
+                scope.ServiceProvider.GetRequiredService<AuthDbContext>(), user.Id, SecurityEventKind.LockoutStarted);
             (await userManager.SetLockoutEndDateAsync(user, DateTimeOffset.UtcNow.AddMinutes(15))).Succeeded.ShouldBeTrue();
         }
 

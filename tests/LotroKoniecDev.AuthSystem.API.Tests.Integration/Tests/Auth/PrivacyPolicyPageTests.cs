@@ -19,6 +19,9 @@ public sealed class PrivacyPolicyPageTests : EndpointsTestBase
     [InlineData("przechowujemy poza dostawcą bazy przez <strong>30 dni</strong> od jej utworzenia")]
     [InlineData("dane kont usuniętych po jej utworzeniu usuwamy ponownie, zanim wrócą do serwisu")]
     [InlineData("wyłącznie do odtworzenia danych po awarii lub nadużyciu oraz do okresowego sprawdzenia, że da się je odtworzyć")]
+    [InlineData("<strong>Dziennik bezpieczeństwa kont</strong>")]
+    [InlineData("przechowywany przez <strong>90 dni</strong>, także po usunięciu konta")]
+    [InlineData("znikają najpóźniej po kolejnych <strong>30 dniach</strong>")]
     public async Task PrivacyPolicyPage_ShouldStateTheOwnersRuling_WhenAccessed(string statement)
     {
         // Act

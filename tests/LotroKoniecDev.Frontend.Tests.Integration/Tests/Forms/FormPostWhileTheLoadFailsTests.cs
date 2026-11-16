@@ -62,6 +62,28 @@ public sealed partial class FormPostWhileTheLoadFailsTests : IClassFixture<Produ
         translationSystem.Writes.ShouldBe(0);
     }
 
+    [Fact]
+    public async Task Post_SecurityEventSearch_WhenTheRelIsNotOffered_ShowsThePageWithTheRefusal()
+    {
+        // Arrange: the page loads nothing but the admin-only rel, so its load failure is a missing rel.
+        StubTranslationSystem translationSystem = new();
+        StubAuthSystem authSystem = new(HttpStatusCode.ServiceUnavailable);
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem, authSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(
+            FormPost("/security-events", "search-security-events", antiforgeryToken));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldContain("<h1>Dziennik bezpieczeństwa kont</h1>");
+        page.ShouldContain("Dziennik bezpieczeństwa jest niedostępny");
+        authSystem.Writes.ShouldBe(0);
+    }
+
     [Theory]
     [InlineData("/game-versions", "register-version", "Wersje gry")]
     [InlineData("/game-versions", $"delete-{RowId}", "Wersje gry")]

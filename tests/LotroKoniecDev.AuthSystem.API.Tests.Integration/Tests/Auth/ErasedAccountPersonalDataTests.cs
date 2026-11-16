@@ -11,6 +11,7 @@ using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Account;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
+using LotroKoniecDev.AuthSystem.Persistence.SecurityEvents;
 using LotroKoniecDev.AuthSystem.Persistence;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
 using LotroKoniecDev.AuthSystem.Persistence.Outbox;
@@ -404,6 +405,7 @@ public sealed class ErasedAccountPersonalDataTests : EndpointsTestBase
         user.NormalizedEmail = anonymizedEmail.ToUpperInvariant();
         user.PasswordHash = null;
         user.DeletionScheduledAt = deletionScheduledAt;
+        SecurityEventStamp.Add(db, userId, SecurityEventKind.DeletionFinalized);
         await db.SaveChangesAsync();
     }
 
@@ -414,6 +416,7 @@ public sealed class ErasedAccountPersonalDataTests : EndpointsTestBase
         ApplicationUser user = await db.Users.SingleAsync(row => row.Id == userId);
         user.Email = email;
         user.NormalizedEmail = email.ToUpperInvariant();
+        SecurityEventStamp.Add(db, userId, SecurityEventKind.EmailChangeConfirmed);
         await db.SaveChangesAsync();
     }
 

@@ -207,6 +207,8 @@ internal static partial class ApiProblemCopy
                 "Link zmieniający adres e-mail jest nieprawidłowy lub wygasł. Poproś o nowy.",
             ["Auth.EmailChangeFailed"] =
                 "Nie udało się zmienić adresu e-mail. Spróbuj ponownie później.",
+            ["Auth.InvalidSecurityEventSearch"] =
+                "Podaj dokładny adres e-mail albo dokładną nazwę użytkownika konta.",
 
             // ── Auth · per-slice request validation ────────────────────────────────────────────
             // Registration and password reset live on the auth server's own pages, so the Frontend cannot

@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using LotroKoniecDev.AuthSystem.API.Features.Auth;
 using LotroKoniecDev.AuthSystem.API.Services.ResponseTiming;
+using LotroKoniecDev.AuthSystem.API.Tests.Unit.Shared;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.SharedKernel.Monads;
 using NSubstitute;
@@ -28,9 +29,11 @@ public sealed class ConfirmEmailHandlerTests
             null!, null!, null!, null!, null!, null!, null!, null!);
         userManager.FindByEmailAsync(Arg.Any<string>())
             .Returns(Task.FromException<ApplicationUser?>(new InvalidOperationException("The database is down.")));
+        using RecordingSecurityEvents securityEvents = new();
         ConfirmEmail.Handler sut = new(
             userManager,
             new ResponseTimeFloor(clock),
+            securityEvents.Writer,
             new ConfirmEmail.CommandValidator(),
             NullLogger<ConfirmEmail.Handler>.Instance);
 

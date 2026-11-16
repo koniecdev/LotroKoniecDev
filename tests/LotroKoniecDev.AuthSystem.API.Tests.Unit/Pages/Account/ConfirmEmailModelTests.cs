@@ -25,6 +25,7 @@ public sealed class ConfirmEmailModelTests
 
     private readonly FakeTimeProvider _clock = new();
     private readonly CapturingLogger<ConfirmEmailModel> _logger = new();
+    private readonly RecordingSecurityEvents _securityEvents = new();
     private readonly IUserEmailStore<ApplicationUser> _store = Substitute.For<IUserEmailStore<ApplicationUser>>();
     private readonly IUserTwoFactorTokenProvider<ApplicationUser> _tokenProvider =
         Substitute.For<IUserTwoFactorTokenProvider<ApplicationUser>>();
@@ -162,6 +163,6 @@ public sealed class ConfirmEmailModelTests
             NullLogger<UserManager<ApplicationUser>>.Instance);
         userManager.RegisterTokenProvider(TokenOptions.DefaultProvider, _tokenProvider);
 
-        return new ConfirmEmailModel(userManager, new ResponseTimeFloor(_clock), _logger);
+        return new ConfirmEmailModel(userManager, new ResponseTimeFloor(_clock), _securityEvents.Writer, _logger);
     }
 }

@@ -30,6 +30,7 @@ public sealed class ResetPasswordModelTests
 
     private readonly FakeTimeProvider _clock = new();
     private readonly CapturingLogger<ResetPasswordModel> _logger = new();
+    private readonly RecordingSecurityEvents _securityEvents = new();
     private readonly IUserStore<ApplicationUser> _store = Substitute.For<
         IUserEmailStore<ApplicationUser>,
         IUserPasswordStore<ApplicationUser>>();
@@ -180,6 +181,7 @@ public sealed class ResetPasswordModelTests
             userManager,
             Substitute.For<IUserSessionRevoker>(),
             new ResponseTimeFloor(_clock),
+            _securityEvents.Writer,
             _logger)
         {
             PageContext = new PageContext { HttpContext = new DefaultHttpContext() },

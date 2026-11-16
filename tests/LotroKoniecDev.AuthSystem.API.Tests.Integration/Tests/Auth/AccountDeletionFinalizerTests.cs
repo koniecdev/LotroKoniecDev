@@ -19,6 +19,7 @@ using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Account;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
+using LotroKoniecDev.AuthSystem.Persistence.SecurityEvents;
 using LotroKoniecDev.AuthSystem.Persistence;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
 using LotroKoniecDev.AuthSystem.Persistence.Outbox;
@@ -1757,6 +1758,7 @@ public sealed class AccountDeletionFinalizerTests : EndpointsTestBase
         user.Email = anonymizedEmail;
         user.NormalizedEmail = anonymizedEmail.ToUpperInvariant();
         user.PasswordHash = null;
+        SecurityEventStamp.Add(db, userId, SecurityEventKind.DeletionFinalized);
         await db.SaveChangesAsync();
     }
 

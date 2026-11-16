@@ -4,11 +4,13 @@ using Microsoft.AspNetCore.Identity;
 using LotroKoniecDev.AuthSystem.API.Common;
 using LotroKoniecDev.AuthSystem.API.Extensions;
 using LotroKoniecDev.AuthSystem.API.Outbox;
+using LotroKoniecDev.AuthSystem.API.SecurityEvents;
 using LotroKoniecDev.AuthSystem.API.Services.RateLimiting;
 using LotroKoniecDev.AuthSystem.API.Services.ResponseTiming;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Password;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
+using LotroKoniecDev.AuthSystem.Persistence.SecurityEvents;
 using LotroKoniecDev.SharedKernel.Constants;
 using LotroKoniecDev.SharedKernel.Messaging;
 using LotroKoniecDev.SharedKernel.Monads;
@@ -45,6 +47,7 @@ internal sealed partial class ForgotPassword : IApiEndpoint
         private readonly OutboxWriter _outboxWriter;
         private readonly IPasswordResetRequestThrottle _throttle;
         private readonly IResponseTimeFloor _responseTimeFloor;
+        private readonly SecurityEventWriter _securityEvents;
         private readonly IValidator<Command> _validator;
         private readonly ILogger<Handler> _logger;
 
@@ -54,6 +57,7 @@ internal sealed partial class ForgotPassword : IApiEndpoint
             OutboxWriter outboxWriter,
             IPasswordResetRequestThrottle throttle,
             IResponseTimeFloor responseTimeFloor,
+            SecurityEventWriter securityEvents,
             IValidator<Command> validator,
             ILogger<Handler> logger)
         {
@@ -62,6 +66,7 @@ internal sealed partial class ForgotPassword : IApiEndpoint
             _outboxWriter = outboxWriter;
             _throttle = throttle;
             _responseTimeFloor = responseTimeFloor;
+            _securityEvents = securityEvents;
             _validator = validator;
             _logger = logger;
         }
@@ -110,6 +115,8 @@ internal sealed partial class ForgotPassword : IApiEndpoint
             // The dispatch processor creates the token and checks the deletion window when it sends
             // (ADR-0038 decision 2).
             _outboxWriter.Enqueue(new PasswordResetRequested(user.Id));
+            _securityEvents.Record(_securityEvents.Describe(
+                user.Id, SecurityEventKind.PasswordResetRequested, SecurityEventActor.Visitor, user.Email));
             await _db.SaveChangesAsync(cancellationToken);
 
             return Result.Success();

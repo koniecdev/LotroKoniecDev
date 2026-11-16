@@ -30,4 +30,10 @@ public static class Rels
     /// always reads it fresh.
     /// </summary>
     public const string DownloadAccountData = "download-account-data";
+
+    /// <summary>
+    /// The admin's search of an account's security trail (ADR-0075). The discovery document offers it only
+    /// to a caller the endpoint's own policy accepts (ADR-0040).
+    /// </summary>
+    public const string SecurityEvents = "security-events";
 }

@@ -5,7 +5,9 @@
 @using Microsoft.AspNetCore.Authorization
 @using LotroKoniecDev.Frontend.Infrastructure.HttpClients
 @using LotroKoniecDev.TranslationSystem.Contracts.Translations
+@using LotroKoniecDev.Frontend.Components.Pages.SecurityEvents
 @inject DashboardStatsLoader Loader
+@inject SecurityEventsLoader SecurityEventsLoader
 
 <PageTitle>Panel — lotro-translator.pl</PageTitle>
 
@@ -79,14 +81,33 @@
             </div>
         </section>
     }
+
+    @* The sign-in server offers the rel only to an admin, so the link follows it (ADR-0040). *@
+    @if (_securityEventsOffered)
+    {
+        <section class="panel">
+            <header class="panel-head">
+                <h2>Dziennik bezpieczeństwa kont</h2>
+                <span class="panel-aside">Operacja administratora</span>
+            </header>
+            <div class="panel-body">
+                <p>Sprawdź, co działo się z kontem: logowania, zmiany hasła i adresu e-mail, usunięcie konta.</p>
+                <a class="btn btn-ghost" href="/security-events">Otwórz dziennik</a>
+            </div>
+        </section>
+    }
 </section>
 
 @code
 {
     private ApiResult<TranslationStatsResponse>? _result;
+    private bool _securityEventsOffered;
 
     protected override async Task OnInitializedAsync()
     {
         _result = await Loader.LoadAsync(CancellationToken.None);
+
+        ApiResult<string> securityEventsHref = await SecurityEventsLoader.ResolveSearchHrefAsync(CancellationToken.None);
+        _securityEventsOffered = securityEventsHref.IsSuccess;
     }
 }

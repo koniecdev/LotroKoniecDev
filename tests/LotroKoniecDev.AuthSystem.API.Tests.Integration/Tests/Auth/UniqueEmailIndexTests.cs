@@ -2,9 +2,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
+using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
+using LotroKoniecDev.AuthSystem.Persistence.SecurityEvents;
 
 namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Tests.Auth;
 
@@ -30,6 +32,7 @@ public sealed class UniqueEmailIndexTests : EndpointsTestBase
         string username = "dup" + Faker.Random.AlphaNumeric(12);
         ApplicationUser duplicate = new()
         {
+            Id = Guid.CreateVersion7(),
             UserName = username,
             NormalizedUserName = username.ToUpperInvariant(),
             Email = caseVariantEmail,
@@ -37,6 +40,7 @@ public sealed class UniqueEmailIndexTests : EndpointsTestBase
             SecurityStamp = Guid.NewGuid().ToString()
         };
         dbContext.Users.Add(duplicate);
+        SecurityEventStamp.Add(dbContext, duplicate.Id, SecurityEventKind.AccountCreated);
 
         // Act + Assert
         await Should.ThrowAsync<DbUpdateException>(async () => await dbContext.SaveChangesAsync());

@@ -28,9 +28,11 @@ public sealed class ConfirmEmailChangeHandlerTests
     private readonly UserManager<ApplicationUser> _userManager = CreateUserManager();
     private readonly AuthDbContext _db = CreateDetachedDbContext();
     private readonly IUserSessionRevoker _sessionRevoker = Substitute.For<IUserSessionRevoker>();
+    private readonly RecordingSecurityEvents _securityEvents;
 
     public ConfirmEmailChangeHandlerTests()
     {
+        _securityEvents = new RecordingSecurityEvents(_db);
         _userManager.NormalizeEmail(Arg.Any<string?>())
             .Returns(callInfo => callInfo.Arg<string?>()?.ToUpperInvariant());
     }
@@ -223,6 +225,7 @@ public sealed class ConfirmEmailChangeHandlerTests
             new OutboxWriter(_db, TimeProvider.System),
             _sessionRevoker,
             TimeProvider.System,
+            _securityEvents.Writer,
             new ConfirmEmailChange.CommandValidator(),
             logger ?? NullLogger<ConfirmEmailChange.Handler>.Instance);
 

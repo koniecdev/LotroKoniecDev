@@ -103,6 +103,76 @@ public sealed class FrontendCallerDelegatingHandlerTests
     }
 
     [Fact]
+    public async Task SendAsync_WithTheBrowserSwitchedOn_SendsTheVisitorsBrowser()
+    {
+        // Only the auth client switches it on: the sign-in server records it in a security event (ADR-0075).
+        (HttpMessageInvoker invoker, StubHttpMessageHandler inner) =
+            CreateInvoker(AccessorFor(VisitorAddress, "Mozilla/5.0 (X11)"), CallerKey, forwardUserAgent: true);
+
+        using HttpRequestMessage request = new(HttpMethod.Post, AuthBaseUrl + "auth/account/delete");
+        await invoker.SendAsync(request, CancellationToken.None);
+
+        HeaderValues(inner.LastRequest!, FrontendCallerHeaders.ClientUserAgent).ShouldBe(["Mozilla/5.0 (X11)"]);
+    }
+
+    [Fact]
+    public async Task SendAsync_WithTheBrowserSwitchedOff_SendsNoBrowser()
+    {
+        (HttpMessageInvoker invoker, StubHttpMessageHandler inner) =
+            CreateInvoker(AccessorFor(VisitorAddress, "Mozilla/5.0 (X11)"), CallerKey);
+
+        using HttpRequestMessage request = new(HttpMethod.Get, TranslationSystemBaseUrl);
+        await invoker.SendAsync(request, CancellationToken.None);
+
+        inner.LastRequest!.Headers.Contains(FrontendCallerHeaders.ClientUserAgent).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData("Mozilla/5.0 \u017B\u00F3\u0142w", "Mozilla/5.0 w")]
+    [InlineData("Agent\u0009with\u0007controls", "Agentwithcontrols")]
+    public async Task SendAsync_WithCharactersHttpClientRefuses_SendsOnlyPrintableAscii(string escapedUserAgent, string expected)
+    {
+        // HttpClient refuses non-ASCII and line breaks in a header value, and the visitor writes this one.
+        string userAgent = System.Text.RegularExpressions.Regex.Unescape(escapedUserAgent);
+        (HttpMessageInvoker invoker, StubHttpMessageHandler inner) =
+            CreateInvoker(AccessorFor(VisitorAddress, userAgent), CallerKey, forwardUserAgent: true);
+
+        using HttpRequestMessage request = new(HttpMethod.Get, AuthBaseUrl);
+        await invoker.SendAsync(request, CancellationToken.None);
+
+        HeaderValues(inner.LastRequest!, FrontendCallerHeaders.ClientUserAgent).ShouldBe([expected]);
+    }
+
+    [Fact]
+    public async Task SendAsync_WithAVeryLongBrowser_CutsItToTheAgreedLength()
+    {
+        (HttpMessageInvoker invoker, StubHttpMessageHandler inner) =
+            CreateInvoker(AccessorFor(VisitorAddress, new string('a', 2000)), CallerKey, forwardUserAgent: true);
+
+        using HttpRequestMessage request = new(HttpMethod.Get, AuthBaseUrl);
+        await invoker.SendAsync(request, CancellationToken.None);
+
+        HeaderValues(inner.LastRequest!, FrontendCallerHeaders.ClientUserAgent)
+            .ShouldHaveSingleItem().Length.ShouldBe(FrontendCallerHeaders.ClientUserAgentMaxLength);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("\u017B\u00F3\u0142")]
+    public async Task SendAsync_WithNothingPrintableInTheBrowser_SendsNoBrowser(string escapedUserAgent)
+    {
+        string userAgent = System.Text.RegularExpressions.Regex.Unescape(escapedUserAgent);
+        (HttpMessageInvoker invoker, StubHttpMessageHandler inner) =
+            CreateInvoker(AccessorFor(VisitorAddress, userAgent), CallerKey, forwardUserAgent: true);
+
+        using HttpRequestMessage request = new(HttpMethod.Get, AuthBaseUrl);
+        await invoker.SendAsync(request, CancellationToken.None);
+
+        inner.LastRequest!.Headers.Contains(FrontendCallerHeaders.ClientUserAgent).ShouldBeFalse();
+        HeaderValues(inner.LastRequest!, FrontendCallerHeaders.ClientAddress).ShouldBe([VisitorAddress]);
+    }
+
+    [Fact]
     public async Task AuthSystemClient_ThroughTheRealPipeline_SendsEachHeaderOnceEvenWhenRetried()
     {
         // The pipeline retries a server error. Two values per header would make the auth API drop the
@@ -178,10 +248,14 @@ public sealed class FrontendCallerDelegatingHandlerTests
         HeaderValues(transport.LastRequest!, FrontendCallerHeaders.ClientAddress).ShouldBe([VisitorAddress]);
     }
 
-    private static IHttpContextAccessor AccessorFor(string? address)
+    private static IHttpContextAccessor AccessorFor(string? address, string? userAgent = null)
     {
         DefaultHttpContext httpContext = new();
         httpContext.Connection.RemoteIpAddress = address is null ? null : IPAddress.Parse(address);
+        if (userAgent is not null)
+        {
+            httpContext.Request.Headers.UserAgent = userAgent;
+        }
 
         IHttpContextAccessor accessor = Substitute.For<IHttpContextAccessor>();
         accessor.HttpContext.Returns(httpContext);
@@ -190,10 +264,11 @@ public sealed class FrontendCallerDelegatingHandlerTests
 
     private static (HttpMessageInvoker Invoker, StubHttpMessageHandler Inner) CreateInvoker(
         IHttpContextAccessor accessor,
-        string? callerKey)
+        string? callerKey,
+        bool forwardUserAgent = false)
     {
         StubHttpMessageHandler inner = StubHttpMessageHandler.RespondWith(HttpStatusCode.OK, "{}");
-        FrontendCallerDelegatingHandler handler = new(accessor, callerKey)
+        FrontendCallerDelegatingHandler handler = new(accessor, callerKey, forwardUserAgent)
         {
             InnerHandler = inner
         };

@@ -6,10 +6,12 @@ using LotroKoniecDev.AuthSystem.API.ApiErrors;
 using LotroKoniecDev.AuthSystem.API.Common;
 using LotroKoniecDev.AuthSystem.API.Extensions;
 using LotroKoniecDev.AuthSystem.API.Outbox;
+using LotroKoniecDev.AuthSystem.API.SecurityEvents;
 using LotroKoniecDev.AuthSystem.API.Services.RateLimiting;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Account;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
+using LotroKoniecDev.AuthSystem.Persistence.SecurityEvents;
 using LotroKoniecDev.SharedKernel.Constants;
 using LotroKoniecDev.SharedKernel.Messaging;
 using LotroKoniecDev.SharedKernel.Monads;
@@ -60,6 +62,7 @@ internal sealed partial class RequestEmailChange : IApiEndpoint
         private readonly OutboxWriter _outboxWriter;
         private readonly IPasswordConfirmationThrottle _confirmationThrottle;
         private readonly IEmailChangeRecipientThrottle _recipientThrottle;
+        private readonly SecurityEventWriter _securityEvents;
         private readonly IValidator<Command> _validator;
         private readonly ILogger<Handler> _logger;
 
@@ -69,6 +72,7 @@ internal sealed partial class RequestEmailChange : IApiEndpoint
             OutboxWriter outboxWriter,
             IPasswordConfirmationThrottle confirmationThrottle,
             IEmailChangeRecipientThrottle recipientThrottle,
+            SecurityEventWriter securityEvents,
             IValidator<Command> validator,
             ILogger<Handler> logger)
         {
@@ -77,6 +81,7 @@ internal sealed partial class RequestEmailChange : IApiEndpoint
             _outboxWriter = outboxWriter;
             _confirmationThrottle = confirmationThrottle;
             _recipientThrottle = recipientThrottle;
+            _securityEvents = securityEvents;
             _validator = validator;
             _logger = logger;
         }
@@ -149,6 +154,12 @@ internal sealed partial class RequestEmailChange : IApiEndpoint
             }
 
             _outboxWriter.Enqueue(new EmailChangeRequested(user.Id, currentEmail, newEmail));
+            _securityEvents.Record(_securityEvents.Describe(
+                user.Id,
+                SecurityEventKind.EmailChangeRequested,
+                SecurityEventActor.PasswordHolder,
+                currentEmail,
+                newEmail));
             await _db.SaveChangesAsync(cancellationToken);
 
             LogChangeRequested(
@@ -204,6 +215,7 @@ internal sealed partial class RequestEmailChange : IApiEndpoint
             .RequireAuthorization()
             // Bounds how much mail one client can send, which neither budget in the handler does.
             .RequireRateLimiting("change-email-limit")
+            .WithMetadata(WebsiteVisitorOrigin.Instance)
             .WithName(nameof(RequestEmailChange))
             .WithTags("Account")
             .Produces(StatusCodes.Status200OK)

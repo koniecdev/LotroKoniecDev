@@ -5,10 +5,12 @@ using Microsoft.EntityFrameworkCore;
 using LotroKoniecDev.AuthSystem.API.ApiErrors;
 using LotroKoniecDev.AuthSystem.API.Extensions;
 using LotroKoniecDev.AuthSystem.API.Outbox;
+using LotroKoniecDev.AuthSystem.API.SecurityEvents;
 using LotroKoniecDev.AuthSystem.API.Services.Sessions;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
 using LotroKoniecDev.AuthSystem.Persistence.Identity;
+using LotroKoniecDev.AuthSystem.Persistence.SecurityEvents;
 using LotroKoniecDev.SharedKernel.Constants;
 using LotroKoniecDev.SharedKernel.Messaging;
 using LotroKoniecDev.SharedKernel.Monads;
@@ -60,6 +62,7 @@ internal sealed partial class ConfirmEmailChange
         private readonly OutboxWriter _outboxWriter;
         private readonly IUserSessionRevoker _sessionRevoker;
         private readonly TimeProvider _timeProvider;
+        private readonly SecurityEventWriter _securityEvents;
         private readonly IValidator<Command> _validator;
         private readonly ILogger<Handler> _logger;
 
@@ -69,6 +72,7 @@ internal sealed partial class ConfirmEmailChange
             OutboxWriter outboxWriter,
             IUserSessionRevoker sessionRevoker,
             TimeProvider timeProvider,
+            SecurityEventWriter securityEvents,
             IValidator<Command> validator,
             ILogger<Handler> logger)
         {
@@ -77,6 +81,7 @@ internal sealed partial class ConfirmEmailChange
             _outboxWriter = outboxWriter;
             _sessionRevoker = sessionRevoker;
             _timeProvider = timeProvider;
+            _securityEvents = securityEvents;
             _validator = validator;
             _logger = logger;
         }
@@ -185,6 +190,14 @@ internal sealed partial class ConfirmEmailChange
             }
 
             _outboxWriter.Enqueue(new EmailChangeCompleted(user.Id, previousEmail, newEmail));
+
+            // A failed update clears the tracker below, and the event goes with it.
+            _securityEvents.Record(_securityEvents.Describe(
+                user.Id,
+                SecurityEventKind.EmailChangeConfirmed,
+                SecurityEventActor.MailLinkHolder,
+                previousEmail,
+                newEmail));
 
             Result<IdentityResult> updateResult = await TryUpdateAsync(user, newEmail);
             if (updateResult.IsFailure)

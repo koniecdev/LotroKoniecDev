@@ -4,8 +4,10 @@ using Microsoft.EntityFrameworkCore;
 using OpenIddict.Abstractions;
 using LotroKoniecDev.AuthSystem.API.ApiErrors;
 using LotroKoniecDev.AuthSystem.API.Outbox;
+using LotroKoniecDev.AuthSystem.API.SecurityEvents;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
+using LotroKoniecDev.AuthSystem.Persistence.SecurityEvents;
 using LotroKoniecDev.SharedKernel.Constants;
 using LotroKoniecDev.SharedKernel.IntegrationEvents;
 using LotroKoniecDev.SharedKernel.Monads;
@@ -29,6 +31,7 @@ internal sealed partial class AccountErasureService : IAccountErasureService
     private readonly IOpenIddictTokenManager _tokenManager;
     private readonly IOpenIddictAuthorizationManager _authorizationManager;
     private readonly OutboxWriter _outboxWriter;
+    private readonly SecurityEventWriter _securityEvents;
     private readonly ILogger<AccountErasureService> _logger;
 
     public AccountErasureService(
@@ -37,6 +40,7 @@ internal sealed partial class AccountErasureService : IAccountErasureService
         IOpenIddictTokenManager tokenManager,
         IOpenIddictAuthorizationManager authorizationManager,
         OutboxWriter outboxWriter,
+        SecurityEventWriter securityEvents,
         ILogger<AccountErasureService> logger)
     {
         _dbContext = dbContext;
@@ -44,6 +48,7 @@ internal sealed partial class AccountErasureService : IAccountErasureService
         _tokenManager = tokenManager;
         _authorizationManager = authorizationManager;
         _outboxWriter = outboxWriter;
+        _securityEvents = securityEvents;
         _logger = logger;
     }
 
@@ -63,6 +68,11 @@ internal sealed partial class AccountErasureService : IAccountErasureService
         // lost would leave the name in the TMS for good (ADR-0065). Outside the try, because a type with
         // no route is a programmer error that must fail loudly.
         _outboxWriter.Enqueue(new AccountErased(user.Id));
+
+        // In the same save for the same reason, with the address the account had before. The event stays
+        // after the erasure until its own limit ends (spec 0015).
+        _securityEvents.Record(_securityEvents.Describe(
+            user.Id, SecurityEventKind.DeletionFinalized, SecurityEventActor.System, user.Email));
 
         try
         {

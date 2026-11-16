@@ -6,11 +6,13 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.Extensions.Options;
 using LotroKoniecDev.AuthSystem.API.Common;
 using LotroKoniecDev.AuthSystem.API.Extensions;
+using LotroKoniecDev.AuthSystem.API.SecurityEvents;
 using LotroKoniecDev.AuthSystem.API.Services.Gdpr;
 using LotroKoniecDev.AuthSystem.API.Services.RateLimiting;
 using LotroKoniecDev.AuthSystem.API.Services.ResponseTiming;
 using LotroKoniecDev.AuthSystem.API.Settings;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
+using LotroKoniecDev.AuthSystem.Persistence.SecurityEvents;
 
 namespace LotroKoniecDev.AuthSystem.API.Pages.Account;
 
@@ -55,6 +57,8 @@ internal sealed partial class LoginModel : PageModel
     private readonly IAccountDeletionSchedule _deletionSchedule;
     private readonly IDeletionScheduledLoginThrottle _deletionScheduledLoginThrottle;
     private readonly IResponseTimeFloor _responseTimeFloor;
+    private readonly SecurityEventWriter _securityEvents;
+    private readonly WrongPasswordRecorder _wrongPasswordRecorder;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<LoginModel> _logger;
 
@@ -64,6 +68,8 @@ internal sealed partial class LoginModel : PageModel
         IAccountDeletionSchedule deletionSchedule,
         IDeletionScheduledLoginThrottle deletionScheduledLoginThrottle,
         IResponseTimeFloor responseTimeFloor,
+        SecurityEventWriter securityEvents,
+        WrongPasswordRecorder wrongPasswordRecorder,
         TimeProvider timeProvider,
         ILogger<LoginModel> logger)
     {
@@ -72,6 +78,8 @@ internal sealed partial class LoginModel : PageModel
         _deletionSchedule = deletionSchedule;
         _deletionScheduledLoginThrottle = deletionScheduledLoginThrottle;
         _responseTimeFloor = responseTimeFloor;
+        _securityEvents = securityEvents;
+        _wrongPasswordRecorder = wrongPasswordRecorder;
         _timeProvider = timeProvider;
         _logger = logger;
     }
@@ -181,6 +189,10 @@ internal sealed partial class LoginModel : PageModel
         ClaimsIdentity identity = new(claims, IdentityConstants.ApplicationScheme);
         ClaimsPrincipal principal = new(identity);
 
+        // Before the session exists, so no session can exist without its event (ADR-0075 §2).
+        await _securityEvents.RecordNowAsync(_securityEvents.Describe(
+            user.Id, SecurityEventKind.SignInSucceeded, SecurityEventActor.PasswordHolder, user.Email));
+
         DateTimeOffset now = _timeProvider.GetUtcNow();
         await HttpContext.SignInAsync(
             IdentityConstants.ApplicationScheme,
@@ -241,6 +253,12 @@ internal sealed partial class LoginModel : PageModel
             if (!await _userManager.CheckPasswordAsync(user, Password))
             {
                 LogWrongPassword(_logger, user.Id, HttpContext.Connection.RemoteIpAddress);
+                await _securityEvents.RecordNowAsync(_securityEvents.Describe(
+                    user.Id,
+                    SecurityEventKind.SignInRefused,
+                    SecurityEventActor.Visitor,
+                    user.Email,
+                    reason: SecurityEventReason.DeletionScheduled));
                 return null;
             }
 
@@ -263,7 +281,7 @@ internal sealed partial class LoginModel : PageModel
 
         if (!await _userManager.CheckPasswordAsync(user, Password))
         {
-            await _userManager.AccessFailedAsync(user);
+            await _wrongPasswordRecorder.RecordAsync(user);
             LogWrongPassword(_logger, user.Id, HttpContext.Connection.RemoteIpAddress);
             return null;
         }

@@ -6,11 +6,13 @@ using LotroKoniecDev.AuthSystem.API.ApiErrors;
 using LotroKoniecDev.AuthSystem.API.Common;
 using LotroKoniecDev.AuthSystem.API.Extensions;
 using LotroKoniecDev.AuthSystem.API.Outbox;
+using LotroKoniecDev.AuthSystem.API.SecurityEvents;
 using LotroKoniecDev.AuthSystem.API.Services.RateLimiting;
 using LotroKoniecDev.AuthSystem.API.Services.ResponseTiming;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
+using LotroKoniecDev.AuthSystem.Persistence.SecurityEvents;
 using LotroKoniecDev.SharedKernel.Authorization;
 using LotroKoniecDev.SharedKernel.Constants;
 using LotroKoniecDev.SharedKernel.Messaging;
@@ -66,6 +68,7 @@ internal sealed partial class RegisterUser : IApiEndpoint
         private readonly OutboxWriter _outboxWriter;
         private readonly IRegistrationMailboxThrottle _mailboxThrottle;
         private readonly IResponseTimeFloor _responseTimeFloor;
+        private readonly SecurityEventWriter _securityEvents;
 
         public Handler(
             UserManager<ApplicationUser> userManager,
@@ -75,7 +78,8 @@ internal sealed partial class RegisterUser : IApiEndpoint
             AuthDbContext db,
             OutboxWriter outboxWriter,
             IRegistrationMailboxThrottle mailboxThrottle,
-            IResponseTimeFloor responseTimeFloor)
+            IResponseTimeFloor responseTimeFloor,
+            SecurityEventWriter securityEvents)
         {
             _userManager = userManager;
             _timeProvider = timeProvider;
@@ -85,6 +89,7 @@ internal sealed partial class RegisterUser : IApiEndpoint
             _outboxWriter = outboxWriter;
             _mailboxThrottle = mailboxThrottle;
             _responseTimeFloor = responseTimeFloor;
+            _securityEvents = securityEvents;
         }
 
         public async ValueTask<Result> Handle(
@@ -160,8 +165,11 @@ internal sealed partial class RegisterUser : IApiEndpoint
                 user.PasswordHash = passwordHash;
 
                 // Without a password: the one with a password would run the validators and the breach
-                // check again.
-                IdentityResult result = await _userManager.CreateAsync(user);
+                // check again. Built on each attempt, so a replay's insert carries its own event.
+                IdentityResult result = await _securityEvents.RecordWithAsync(
+                    () => _userManager.CreateAsync(user),
+                    _securityEvents.Describe(
+                        user.Id, SecurityEventKind.AccountCreated, SecurityEventActor.Visitor, user.Email));
 
                 if (!result.Succeeded)
                 {
@@ -314,6 +322,9 @@ internal sealed partial class RegisterUser : IApiEndpoint
 
             return new ApplicationUser
             {
+                // Set here, not by EF Core at the insert, so the event in the same save can name the
+                // account (ADR-0075).
+                Id = Guid.CreateVersion7(),
                 UserName = command.Username,
                 Email = command.Email,
                 PrivacyPolicyAccepted = command.AcceptedPrivacyPolicy,

@@ -65,11 +65,26 @@ internal sealed class RateLimitPartitionKeyResolver
         return string.Create(CultureInfo.InvariantCulture, $"{new IPAddress(prefix)}/{IPv6ClientPrefixBits}");
     }
 
+    /// <summary>
+    /// The browser behind a website call, under the same rule as the address: the forwarded value counts
+    /// only next to the key. Only a security event reads it, and only on an endpoint the website calls
+    /// (ADR-0075 §4).
+    /// </summary>
+    public string? ResolveClientUserAgent(HttpContext httpContext)
+    {
+        IHeaderDictionary headers = httpContext.Request.Headers;
+        if (CarriesFrontendKey(headers) && headers[FrontendCallerHeaders.ClientUserAgent] is [{ } forwardedUserAgent])
+        {
+            return forwardedUserAgent;
+        }
+
+        string userAgent = headers.UserAgent.ToString();
+        return userAgent.Length == 0 ? null : userAgent;
+    }
+
     private IPAddress? ReadForwardedClientAddress(IHeaderDictionary headers)
     {
-        if (_frontendKeyDigest is null
-            || headers[FrontendCallerHeaders.Key] is not [{ } presentedKey]
-            || !CryptographicOperations.FixedTimeEquals(Digest(presentedKey), _frontendKeyDigest)
+        if (!CarriesFrontendKey(headers)
             || headers[FrontendCallerHeaders.ClientAddress] is not [{ } forwardedAddress])
         {
             return null;
@@ -77,6 +92,11 @@ internal sealed class RateLimitPartitionKeyResolver
 
         return IPAddress.TryParse(forwardedAddress, out IPAddress? clientAddress) ? clientAddress : null;
     }
+
+    private bool CarriesFrontendKey(IHeaderDictionary headers) =>
+        _frontendKeyDigest is not null
+        && headers[FrontendCallerHeaders.Key] is [{ } presentedKey]
+        && CryptographicOperations.FixedTimeEquals(Digest(presentedKey), _frontendKeyDigest);
 
     private static byte[] Digest(string key) => SHA256.HashData(Encoding.UTF8.GetBytes(key));
 }

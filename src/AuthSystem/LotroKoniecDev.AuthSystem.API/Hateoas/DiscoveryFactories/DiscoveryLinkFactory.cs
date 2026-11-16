@@ -1,5 +1,6 @@
 using LotroKoniecDev.AuthSystem.API.Features.Auth;
 using LotroKoniecDev.AuthSystem.API.Features.Discovery;
+using LotroKoniecDev.AuthSystem.API.Features.SecurityEvents;
 using LotroKoniecDev.AuthSystem.Contracts.Hateoas;
 using LotroKoniecDev.Hateoas.Abstractions;
 using LotroKoniecDev.Hateoas.LinkFactories;
@@ -30,6 +31,12 @@ internal sealed class DiscoveryLinkFactory : IDiscoveryLinkFactory
                 endpoint: nameof(ExportAccountData),
                 rel: Rels.ExportAccountData,
                 method: HttpMethods.Get));
+
+            // Admin only: the factory replays the endpoint's own policy, so nobody else sees it (ADR-0040).
+            links.AddIfPresent(await _linkFactory.CreateAsync(
+                endpoint: nameof(SearchSecurityEvents),
+                rel: Rels.SecurityEvents,
+                method: HttpMethods.Post));
         }
         else
         {

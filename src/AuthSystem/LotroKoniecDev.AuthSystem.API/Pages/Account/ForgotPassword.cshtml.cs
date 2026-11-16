@@ -4,10 +4,12 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.AspNetCore.RateLimiting;
 using LotroKoniecDev.AuthSystem.API.Extensions;
 using LotroKoniecDev.AuthSystem.API.Outbox;
+using LotroKoniecDev.AuthSystem.API.SecurityEvents;
 using LotroKoniecDev.AuthSystem.API.Services.RateLimiting;
 using LotroKoniecDev.AuthSystem.API.Services.ResponseTiming;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
+using LotroKoniecDev.AuthSystem.Persistence.SecurityEvents;
 
 namespace LotroKoniecDev.AuthSystem.API.Pages.Account;
 
@@ -29,6 +31,7 @@ internal sealed partial class ForgotPasswordModel : PageModel
     private readonly OutboxWriter _outboxWriter;
     private readonly IPasswordResetRequestThrottle _throttle;
     private readonly IResponseTimeFloor _responseTimeFloor;
+    private readonly SecurityEventWriter _securityEvents;
     private readonly ILogger<ForgotPasswordModel> _logger;
 
     public ForgotPasswordModel(
@@ -37,6 +40,7 @@ internal sealed partial class ForgotPasswordModel : PageModel
         OutboxWriter outboxWriter,
         IPasswordResetRequestThrottle throttle,
         IResponseTimeFloor responseTimeFloor,
+        SecurityEventWriter securityEvents,
         ILogger<ForgotPasswordModel> logger)
     {
         _userManager = userManager;
@@ -44,6 +48,7 @@ internal sealed partial class ForgotPasswordModel : PageModel
         _outboxWriter = outboxWriter;
         _throttle = throttle;
         _responseTimeFloor = responseTimeFloor;
+        _securityEvents = securityEvents;
         _logger = logger;
     }
 
@@ -89,6 +94,8 @@ internal sealed partial class ForgotPasswordModel : PageModel
             // The dispatch processor creates the token and checks the deletion window when it sends
             // (ADR-0038 decision 2).
             _outboxWriter.Enqueue(new PasswordResetRequested(user.Id));
+            _securityEvents.Record(_securityEvents.Describe(
+                user.Id, SecurityEventKind.PasswordResetRequested, SecurityEventActor.Visitor, user.Email));
             await _db.SaveChangesAsync(HttpContext.RequestAborted);
 
             LogPasswordResetRequestQueued(_logger, user.Id);

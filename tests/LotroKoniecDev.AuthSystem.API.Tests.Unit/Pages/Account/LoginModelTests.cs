@@ -1,9 +1,11 @@
 using LotroKoniecDev.AuthSystem.API.Pages.Account;
+using LotroKoniecDev.AuthSystem.API.SecurityEvents;
 using LotroKoniecDev.AuthSystem.API.Services.Accounts;
 using LotroKoniecDev.AuthSystem.API.Services.Gdpr;
 using LotroKoniecDev.AuthSystem.API.Services.RateLimiting;
 using LotroKoniecDev.AuthSystem.API.Services.ResponseTiming;
 using LotroKoniecDev.AuthSystem.API.Settings;
+using LotroKoniecDev.AuthSystem.API.Tests.Unit.Shared;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence.Identity;
 using Microsoft.AspNetCore.Http;
@@ -38,6 +40,7 @@ public sealed class LoginModelTests : IDisposable
         IUserEmailStore<ApplicationUser>,
         IUserPasswordStore<ApplicationUser>,
         IUserLockoutStore<ApplicationUser>>();
+    private readonly RecordingSecurityEvents _securityEvents = new();
 
     [Theory]
     [InlineData("/connect/authorize?client_id=web", "/connect/authorize?client_id=web")]
@@ -286,6 +289,7 @@ public sealed class LoginModelTests : IDisposable
     public void Dispose()
     {
         _deletionScheduledLoginThrottle.Dispose();
+        _securityEvents.Dispose();
     }
 
     private ApplicationUser ArrangeDeletionScheduledAccount(
@@ -311,9 +315,12 @@ public sealed class LoginModelTests : IDisposable
     private LoginModel CreateSut(params string[] postLogoutRedirectUris) =>
         CreateSut(new GdprSettings(), postLogoutRedirectUris);
 
-    private LoginModel CreateSut(GdprSettings gdprSettings, params string[] postLogoutRedirectUris) =>
-        new(
-            CreateUserManager(_store),
+    private LoginModel CreateSut(GdprSettings gdprSettings, params string[] postLogoutRedirectUris)
+    {
+        UserManager<ApplicationUser> userManager = CreateUserManager(_store);
+
+        return new LoginModel(
+            userManager,
             Microsoft.Extensions.Options.Options.Create(new OpenIddictSettings
             {
                 Issuer = "https://auth.localhost",
@@ -325,8 +332,11 @@ public sealed class LoginModelTests : IDisposable
                 Microsoft.Extensions.Options.Options.Create(gdprSettings)),
             _deletionScheduledLoginThrottle,
             new ResponseTimeFloor(_clock),
+            _securityEvents.Writer,
+            new WrongPasswordRecorder(userManager, _securityEvents.Writer),
             _clock,
             NullLogger<LoginModel>.Instance);
+    }
 
     private LoginModel CreatePostingSut(string email, string password, GdprSettings? gdprSettings = null)
     {

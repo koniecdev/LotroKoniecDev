@@ -6,6 +6,7 @@ using LotroKoniecDev.Frontend.Components.Pages.Editor;
 using LotroKoniecDev.Frontend.Components.Pages.GameVersions;
 using LotroKoniecDev.Frontend.Components.Pages.Home;
 using LotroKoniecDev.Frontend.Components.Pages.ImportExport;
+using LotroKoniecDev.Frontend.Components.Pages.SecurityEvents;
 using LotroKoniecDev.Frontend.Components.Pages.Translations;
 using LotroKoniecDev.Frontend.Infrastructure.Auth;
 using LotroKoniecDev.Frontend.Infrastructure.Auth.DeadSession;
@@ -38,6 +39,7 @@ public static class DependencyInjection
             services.AddSingleton<ImportSummaryRedirect>();
             services.AddScoped<GameVersionsLoader>();
             services.AddScoped<AccountLoader>();
+            services.AddScoped<SecurityEventsLoader>();
 
             return services;
         }

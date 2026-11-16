@@ -12,9 +12,11 @@ using Npgsql;
 using LotroKoniecDev.AuthSystem.API.BackgroundServices;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
+using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Account;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
+using LotroKoniecDev.AuthSystem.Persistence.SecurityEvents;
 using LotroKoniecDev.AuthSystem.Persistence;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
 using LotroKoniecDev.AuthSystem.Persistence.Identity;
@@ -746,17 +748,21 @@ public sealed partial class EmailChangeSaveFailureTests : EndpointsTestBase
         IUserEmailStore<ApplicationUser> store =
             (IUserEmailStore<ApplicationUser>)scope.ServiceProvider.GetRequiredService<IUserStore<ApplicationUser>>();
 
+        AuthDbContext dbContext = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
         ApplicationUser squatter = new()
         {
+            Id = Guid.CreateVersion7(),
             UserName = Faker.Random.AlphaNumeric(16),
             Email = UserFactory.GenerateUniqueEmail(Faker)
         };
 
+        SecurityEventStamp.Add(dbContext, squatter.Id, SecurityEventKind.AccountCreated);
         (await userManager.CreateAsync(squatter, Password)).Succeeded.ShouldBeTrue();
 
         // The store recomputes nothing, so the normalized address is set here, also for a re-spelling.
         await store.SetEmailAsync(squatter, email, CancellationToken.None);
         await store.SetNormalizedEmailAsync(squatter, userManager.NormalizeEmail(email), CancellationToken.None);
+        SecurityEventStamp.Add(dbContext, squatter.Id, SecurityEventKind.EmailChangeConfirmed);
         (await store.UpdateAsync(squatter, CancellationToken.None)).Succeeded.ShouldBeTrue();
     }
 
@@ -773,6 +779,8 @@ public sealed partial class EmailChangeSaveFailureTests : EndpointsTestBase
         ApplicationUser? user = await userManager.FindByIdAsync(userId.ToString());
         user.ShouldNotBeNull();
 
+        SecurityEventStamp.Add(
+            scope.ServiceProvider.GetRequiredService<AuthDbContext>(), user.Id, SecurityEventKind.SignInRefused);
         (await userManager.AccessFailedAsync(user)).Succeeded.ShouldBeTrue();
     }
 

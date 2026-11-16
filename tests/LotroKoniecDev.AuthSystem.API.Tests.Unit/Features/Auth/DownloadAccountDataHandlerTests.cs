@@ -27,10 +27,12 @@ public sealed class DownloadAccountDataHandlerTests : IDisposable
     private readonly PerAccountFixedWindowThrottle _throttle =
         new(AccountBudgets.PasswordConfirmationPermitLimit, AccountBudgets.Window);
     private readonly CapturingLogger<DownloadAccountData.Handler> _logger = new();
+    private readonly RecordingSecurityEvents _securityEvents = new();
 
     public void Dispose()
     {
         _throttle.Dispose();
+        _securityEvents.Dispose();
     }
 
     [Fact]
@@ -90,7 +92,7 @@ public sealed class DownloadAccountDataHandlerTests : IDisposable
         ApplicationUser user = StubUser(passwordValid: true);
         using PerAccountFixedWindowThrottle spentThrottle = new(permitLimit: 1, AccountBudgets.Window);
         spentThrottle.TryAcquire(user.Id).ShouldBeTrue();
-        DownloadAccountData.Handler sut = new(_userManager, spentThrottle, _logger);
+        DownloadAccountData.Handler sut = new(_userManager, spentThrottle, _securityEvents.Writer, _logger);
 
         Result<AccountDataExportResponse> result = await sut.Handle(QueryFor(user, Password), CancellationToken.None);
 
@@ -136,7 +138,7 @@ public sealed class DownloadAccountDataHandlerTests : IDisposable
         _logger.Entries.ShouldHaveSingleItem().Message.ShouldNotContain(Email);
     }
 
-    private DownloadAccountData.Handler CreateSut() => new(_userManager, _throttle, _logger);
+    private DownloadAccountData.Handler CreateSut() => new(_userManager, _throttle, _securityEvents.Writer, _logger);
 
     private static DownloadAccountData.Query QueryFor(ApplicationUser user, string password) =>
         new(user.Id.ToString(), password, IpAddress, UserAgent);

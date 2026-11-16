@@ -27,9 +27,11 @@ public sealed class RevertEmailChangeHandlerTests
     private readonly UserManager<ApplicationUser> _userManager = CreateUserManager();
     private readonly AuthDbContext _db = CreateDetachedDbContext();
     private readonly IUserSessionRevoker _sessionRevoker = Substitute.For<IUserSessionRevoker>();
+    private readonly RecordingSecurityEvents _securityEvents;
 
     public RevertEmailChangeHandlerTests()
     {
+        _securityEvents = new RecordingSecurityEvents(_db);
         _userManager.NormalizeEmail(Arg.Any<string?>())
             .Returns(callInfo => callInfo.Arg<string?>()?.ToUpperInvariant());
     }
@@ -454,6 +456,7 @@ public sealed class RevertEmailChangeHandlerTests
             _db,
             new OutboxWriter(_db, TimeProvider.System),
             _sessionRevoker,
+            _securityEvents.Writer,
             new RevertEmailChange.CommandValidator(),
             logger ?? NullLogger<RevertEmailChange.Handler>.Instance);
 

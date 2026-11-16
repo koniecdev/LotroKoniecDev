@@ -125,4 +125,9 @@ internal static class AuthErrors
         new("Auth.EmailChangeFailed",
             details,
             TypeOfError.Failure);
+
+    public static Error InvalidSecurityEventSearch(string details) =>
+        new("Auth.InvalidSecurityEventSearch",
+            details,
+            TypeOfError.Validation);
 }

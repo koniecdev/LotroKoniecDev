@@ -90,8 +90,9 @@ The owner decision of 2026-11-16 on #695 settles the four business questions:
   `{ accountId, userName, email, events[], hasOlder }` (100 events per page, newest first), 400 for a
   blank account or half a cursor, 403 for a non-admin, 404 when no account matches.
 - The sign-in server's discovery document offers the rel `security-events` only to an admin.
-- The website's page `/security-events` follows that rel. The dashboard links to it only when the rel is
-  present.
+- The website's page `/security-events` follows that rel. No other page links to it yet: a link that
+  waits for the sign-in server's discovery would slow a page that does not need that server today
+  (ADR-0067 §7). The admin opens the address directly.
 - The website forwards the visitor's browser to the sign-in server in `X-LOTRO-Client-User-Agent`
   (printable ASCII, at most 512 characters), next to the key and the visitor's address.
 

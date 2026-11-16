@@ -121,22 +121,42 @@ public sealed class SearchSecurityEventsEndpointTests : EndpointsTestBase
     [Theory]
     [InlineData("")]
     [InlineData("   ")]
-    public async Task Search_WithABlankAccount_ShouldAnswer400(string account)
-    {
-        string adminToken = await GetAdminTokenAsync();
-
-        using HttpResponseMessage response = await SearchAsync(adminToken, new SearchSecurityEventsRequest(account));
-
-        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-    }
-
-    [Fact]
-    public async Task Search_WithHalfACursor_ShouldAnswer400()
+    [InlineData("kasia\u0000x")]
+    [InlineData("kasia\u0007x")]
+    public async Task Search_WithAnAccountNoAccountCanHave_ShouldAnswer400(string escapedAccount)
     {
         string adminToken = await GetAdminTokenAsync();
 
         using HttpResponseMessage response = await SearchAsync(
-            adminToken, new SearchSecurityEventsRequest("anyone", OlderThanOccurredAt: DateTimeOffset.UtcNow));
+            adminToken, new SearchSecurityEventsRequest(System.Text.RegularExpressions.Regex.Unescape(escapedAccount)));
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    [Theory]
+    [InlineData(256, HttpStatusCode.NotFound)]
+    [InlineData(257, HttpStatusCode.BadRequest)]
+    public async Task Search_AtTheLengthLimit_ShouldLookUpAndPastItShouldAnswer400(int length, HttpStatusCode expected)
+    {
+        string adminToken = await GetAdminTokenAsync();
+
+        using HttpResponseMessage response = await SearchAsync(
+            adminToken, new SearchSecurityEventsRequest(new string('a', length)));
+
+        response.StatusCode.ShouldBe(expected);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Search_WithHalfACursor_ShouldAnswer400(bool onlyTheTime)
+    {
+        string adminToken = await GetAdminTokenAsync();
+        SearchSecurityEventsRequest request = onlyTheTime
+            ? new SearchSecurityEventsRequest("anyone", OlderThanOccurredAt: DateTimeOffset.UtcNow)
+            : new SearchSecurityEventsRequest("anyone", OlderThanId: Guid.NewGuid());
+
+        using HttpResponseMessage response = await SearchAsync(adminToken, request);
 
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }

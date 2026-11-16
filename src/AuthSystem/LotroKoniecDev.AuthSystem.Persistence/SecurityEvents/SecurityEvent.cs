@@ -71,10 +71,7 @@ public sealed class SecurityEvent
             ArgumentOutOfRangeException.ThrowIfGreaterThan(maskedNewEmail.Length, MaskedEmailMaxLength);
         }
 
-        // Cut, never refused: the browser chooses this text, and the event must be saved anyway.
-        string? storedUserAgent = string.IsNullOrWhiteSpace(userAgent)
-            ? null
-            : userAgent.Length > UserAgentMaxLength ? userAgent[..UserAgentMaxLength] : userAgent;
+        string? storedUserAgent = string.IsNullOrWhiteSpace(userAgent) ? null : CutUserAgent(userAgent);
 
         SecurityEvent instance = new(
             id: Guid.CreateVersion7(),
@@ -116,5 +113,21 @@ public sealed class SecurityEvent
 
     private SecurityEvent()
     {
+    }
+
+    /// <summary>
+    /// Cut, never refused: the browser chooses this text, and the event must be saved anyway. Never between
+    /// the two halves of a surrogate pair: PostgreSQL refuses a lone half, and the change saved with the
+    /// event would fail too.
+    /// </summary>
+    private static string CutUserAgent(string userAgent)
+    {
+        if (userAgent.Length <= UserAgentMaxLength)
+        {
+            return userAgent;
+        }
+
+        int cut = char.IsHighSurrogate(userAgent[UserAgentMaxLength - 1]) ? UserAgentMaxLength - 1 : UserAgentMaxLength;
+        return userAgent[..cut];
     }
 }

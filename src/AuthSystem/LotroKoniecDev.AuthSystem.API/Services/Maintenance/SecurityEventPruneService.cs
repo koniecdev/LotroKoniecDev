@@ -19,16 +19,6 @@ internal sealed partial class SecurityEventPruneService : BackgroundService
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<SecurityEventPruneService> _logger;
 
-    public SecurityEventPruneService(
-        IServiceScopeFactory serviceScopeFactory,
-        TimeProvider timeProvider,
-        ILogger<SecurityEventPruneService> logger)
-    {
-        _serviceScopeFactory = serviceScopeFactory;
-        _timeProvider = timeProvider;
-        _logger = logger;
-    }
-
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         await Task.Delay(StartupDelay, _timeProvider, stoppingToken);
@@ -66,6 +56,16 @@ internal sealed partial class SecurityEventPruneService : BackgroundService
         {
             LogPruneFailed(_logger, exception);
         }
+    }
+
+    public SecurityEventPruneService(
+        IServiceScopeFactory serviceScopeFactory,
+        TimeProvider timeProvider,
+        ILogger<SecurityEventPruneService> logger)
+    {
+        _serviceScopeFactory = serviceScopeFactory;
+        _timeProvider = timeProvider;
+        _logger = logger;
     }
 
     [LoggerMessage(EventId = EventIds.SecurityEventPruneCompleted, Level = LogLevel.Information, Message = "Security event prune removed {EventCount} event(s) older than {Threshold}")]

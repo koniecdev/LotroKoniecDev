@@ -82,6 +82,24 @@ public sealed partial class SecurityEventTrailTests : EndpointsTestBase
     }
 
     [Fact]
+    public async Task LoginPage_WhenTheSignInEventLandedButItsAnswerWasLost_ShouldSignInWithOneRow()
+    {
+        // Arrange: EF sends the insert again, with the id the landed insert already holds (#962).
+        (RegisterRequest user, IdentityId id) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        Factory.DbCommandFailures.FailNextAfterItRuns(
+            IsSecurityEventInsert, () => new NpgsqlException("The operation has timed out", new TimeoutException()));
+
+        // Act
+        using HttpResponseMessage response = await PostToLoginPageAsync(Factory, user.Email, Password);
+
+        // Assert
+        Factory.DbCommandFailures.FailuresInjected.ShouldBe(1);
+        response.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        (await ReadEventsAsync(id.Value, SecurityEventKind.SignInSucceeded)).ShouldHaveSingleItem();
+    }
+
+    [Fact]
     public async Task LoginPage_FiveWrongPasswords_ShouldRecordEachRefusalAndTheLockoutInTheSaveThatLocks()
     {
         // Arrange
@@ -100,6 +118,29 @@ public sealed partial class SecurityEventTrailTests : EndpointsTestBase
         refusals.ShouldAllBe(e => e.Reason == SecurityEventReason.WrongPassword && e.Actor == SecurityEventActor.Visitor);
         (await ReadEventsAsync(id.Value, SecurityEventKind.LockoutStarted)).ShouldHaveSingleItem();
         (await LoadUserAsync(id.Value)).LockoutEnd.ShouldNotBeNull().ShouldBeGreaterThan(DateTimeOffset.UtcNow);
+    }
+
+    [Fact]
+    public async Task LoginPage_WrongPasswordFromABrowserStringCutInsideAnEmoji_ShouldStillCountAndRecord()
+    {
+        // Arrange: the 512-character cut falls between the halves of a surrogate pair.
+        (RegisterRequest user, IdentityId id) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        string browser = new string('a', 511) + "\U0001F600" + "tail";
+
+        // Act
+        using HttpResponseMessage response = await PostToLoginPageAsync(
+            Factory, user.Email, "Wrong-Password1!", request =>
+            {
+                request.Headers.UserAgent.Clear();
+                request.Headers.TryAddWithoutValidation("User-Agent", browser);
+            });
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await ReadEventsAsync(id.Value, SecurityEventKind.SignInRefused)).ShouldHaveSingleItem()
+            .UserAgent.ShouldBe(new string('a', 511));
+        (await LoadUserAsync(id.Value)).AccessFailedCount.ShouldBe(1);
     }
 
     [Fact]
@@ -397,8 +438,16 @@ public sealed partial class SecurityEventTrailTests : EndpointsTestBase
         erasure.MaskedEmail.ShouldBe(Masked(user.Email));
     }
 
-    [Fact]
-    public async Task WebsiteCall_WithTheKey_ShouldRecordTheForwardedVisitorAndBrowser()
+    /// <summary>
+    /// Each of the four endpoints the website calls for its visitor carries the marker; one that lost it
+    /// would record the website container's address.
+    /// </summary>
+    [Theory]
+    [InlineData("auth/account/data-export", SecurityEventKind.DataExportDownloaded)]
+    [InlineData("auth/change-password", SecurityEventKind.PasswordChanged)]
+    [InlineData("auth/account/delete", SecurityEventKind.DeletionScheduled)]
+    [InlineData("auth/account/change-email", SecurityEventKind.EmailChangeRequested)]
+    public async Task WebsiteCall_WithTheKey_ShouldRecordTheForwardedVisitorAndBrowser(string path, SecurityEventKind kind)
     {
         // Arrange
         (RegisterRequest user, IdentityId id) =
@@ -408,15 +457,14 @@ public sealed partial class SecurityEventTrailTests : EndpointsTestBase
         string accessToken = await GetAccessTokenOnAsync(website, user.Email);
 
         // Act
-        using HttpRequestMessage request = CreateWebsiteRequest(
-            "auth/account/data-export", accessToken, new DownloadAccountDataRequest(Password), FrontendKey);
+        using HttpRequestMessage request = CreateWebsiteRequest(path, accessToken, BodyFor(path), FrontendKey);
         using HttpResponseMessage response = await website.SendAsync(request);
 
         // Assert
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        SecurityEvent download = (await ReadEventsAsync(id.Value, SecurityEventKind.DataExportDownloaded)).ShouldHaveSingleItem();
-        download.IpAddress.ShouldNotBeNull().ToString().ShouldBe(VisitorAddress);
-        download.UserAgent.ShouldBe(VisitorBrowser);
+        response.IsSuccessStatusCode.ShouldBeTrue();
+        SecurityEvent recorded = (await ReadEventsAsync(id.Value, kind)).ShouldHaveSingleItem();
+        recorded.IpAddress.ShouldNotBeNull().ToString().ShouldBe(VisitorAddress);
+        recorded.UserAgent.ShouldBe(VisitorBrowser);
     }
 
     [Fact]
@@ -484,6 +532,16 @@ public sealed partial class SecurityEventTrailTests : EndpointsTestBase
         using JsonDocument json = JsonDocument.Parse(await tokenResponse.Content.ReadAsStringAsync());
         return json.RootElement.GetProperty("access_token").GetString()!;
     }
+
+    private object BodyFor(string path) =>
+        path switch
+        {
+            "auth/account/data-export" => new DownloadAccountDataRequest(Password),
+            "auth/change-password" => new ChangePasswordRequest(Password, NewPassword),
+            "auth/account/delete" => new DeleteAccountRequest(Password),
+            "auth/account/change-email" => new ChangeEmailRequest(UserFactory.GenerateUniqueEmail(Faker), Password),
+            _ => throw new ArgumentOutOfRangeException(nameof(path), path, null)
+        };
 
     private static HttpRequestMessage CreateWebsiteRequest(string path, string accessToken, object body, string key)
     {

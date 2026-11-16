@@ -20,12 +20,6 @@ internal sealed class SecurityEventsLoader
     private readonly IDiscoveryCache _discoveryCache;
     private readonly IAuthSystemClient _client;
 
-    public SecurityEventsLoader(IDiscoveryCache discoveryCache, IAuthSystemClient client)
-    {
-        _discoveryCache = discoveryCache;
-        _client = client;
-    }
-
     /// <summary>
     /// A missing rel is a refusal, never a path composed here (#610).
     /// </summary>
@@ -59,5 +53,11 @@ internal sealed class SecurityEventsLoader
         ArgumentNullException.ThrowIfNull(request);
 
         return _client.PostApiResultAsync<SecurityEventsResponse>(searchHref, request, cancellationToken);
+    }
+
+    public SecurityEventsLoader(IDiscoveryCache discoveryCache, IAuthSystemClient client)
+    {
+        _discoveryCache = discoveryCache;
+        _client = client;
     }
 }

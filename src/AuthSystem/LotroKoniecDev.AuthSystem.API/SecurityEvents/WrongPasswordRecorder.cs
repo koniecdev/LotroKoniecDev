@@ -13,12 +13,6 @@ internal sealed class WrongPasswordRecorder
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly SecurityEventWriter _securityEvents;
 
-    public WrongPasswordRecorder(UserManager<ApplicationUser> userManager, SecurityEventWriter securityEvents)
-    {
-        _userManager = userManager;
-        _securityEvents = securityEvents;
-    }
-
     public async Task RecordAsync(ApplicationUser user)
     {
         SecurityEvent refusal = _securityEvents.Describe(
@@ -46,5 +40,11 @@ internal sealed class WrongPasswordRecorder
         {
             await _securityEvents.RecordNowAsync(refusal);
         }
+    }
+
+    public WrongPasswordRecorder(UserManager<ApplicationUser> userManager, SecurityEventWriter securityEvents)
+    {
+        _userManager = userManager;
+        _securityEvents = securityEvents;
     }
 }

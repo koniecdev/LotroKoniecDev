@@ -27,20 +27,6 @@ internal sealed class SecurityEventWriter
     private readonly RateLimitPartitionKeyResolver _partitionKeyResolver;
     private readonly TimeProvider _timeProvider;
 
-    public SecurityEventWriter(
-        AuthDbContext db,
-        IServiceScopeFactory serviceScopeFactory,
-        IHttpContextAccessor httpContextAccessor,
-        RateLimitPartitionKeyResolver partitionKeyResolver,
-        TimeProvider timeProvider)
-    {
-        _db = db;
-        _serviceScopeFactory = serviceScopeFactory;
-        _httpContextAccessor = httpContextAccessor;
-        _partitionKeyResolver = partitionKeyResolver;
-        _timeProvider = timeProvider;
-    }
-
     /// <summary>
     /// Stamps the event with the time and with the address and browser of the current request. An event
     /// the system causes carries neither.
@@ -125,6 +111,20 @@ internal sealed class SecurityEventWriter
             // The id is new for every event, so the insert landed, its answer was lost, and EF's retry
             // sent it again (#962).
         }
+    }
+
+    public SecurityEventWriter(
+        AuthDbContext db,
+        IServiceScopeFactory serviceScopeFactory,
+        IHttpContextAccessor httpContextAccessor,
+        RateLimitPartitionKeyResolver partitionKeyResolver,
+        TimeProvider timeProvider)
+    {
+        _db = db;
+        _serviceScopeFactory = serviceScopeFactory;
+        _httpContextAccessor = httpContextAccessor;
+        _partitionKeyResolver = partitionKeyResolver;
+        _timeProvider = timeProvider;
     }
 
     private void Discard(SecurityEvent[] securityEvents)

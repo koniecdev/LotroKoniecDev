@@ -37,19 +37,14 @@ internal sealed class SearchSecurityEvents : IApiEndpoint
         private readonly UserManager<ApplicationUser> _userManager;
         private readonly AuthDbContext _db;
 
-        public Handler(UserManager<ApplicationUser> userManager, AuthDbContext db)
-        {
-            _userManager = userManager;
-            _db = db;
-        }
-
         public async ValueTask<Result<SecurityEventsResponse>> Handle(Query query, CancellationToken cancellationToken)
         {
             string account = (query.Account ?? string.Empty).Trim();
-            if (account.Length is 0 or > AccountMaxLength)
+            // No address or username holds a control character, and PostgreSQL refuses a NUL in a query.
+            if (account.Length is 0 or > AccountMaxLength || account.Any(char.IsControl))
             {
                 return Result.Failure<SecurityEventsResponse>(AuthErrors.InvalidSecurityEventSearch(
-                    $"Account must be an e-mail or a username of 1 to {AccountMaxLength} characters."));
+                    $"Account must be an e-mail or a username of 1 to {AccountMaxLength} characters, with no control characters."));
             }
 
             if (query.OlderThanOccurredAt is null != query.OlderThanId is null)
@@ -101,6 +96,12 @@ internal sealed class SearchSecurityEvents : IApiEndpoint
                 HasOlder: page.Count > PageSize);
 
             return Result.Success(response);
+        }
+
+        public Handler(UserManager<ApplicationUser> userManager, AuthDbContext db)
+        {
+            _userManager = userManager;
+            _db = db;
         }
 
         private static SecurityEventResponse ToResponse(SecurityEvent securityEvent) =>

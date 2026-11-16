@@ -63,6 +63,78 @@ public sealed class SecurityEventGuardTests : EndpointsTestBase
         (await LoadUserAsync(userId)).DeletionScheduledAt.ShouldNotBeNull();
     }
 
+    /// <summary>
+    /// Every watched column, in each direction the guard watches, through Identity's own save.
+    /// </summary>
+    [Theory]
+    [InlineData(WatchedChange.AddressChanged, nameof(ApplicationUser.NormalizedEmail))]
+    [InlineData(WatchedChange.AddressConfirmed, nameof(ApplicationUser.EmailConfirmed))]
+    [InlineData(WatchedChange.DeletionScheduled, nameof(ApplicationUser.DeletionScheduledAt))]
+    [InlineData(WatchedChange.DeletionCleared, nameof(ApplicationUser.DeletionScheduledAt))]
+    [InlineData(WatchedChange.LockedOut, nameof(ApplicationUser.LockoutEnd))]
+    [InlineData(WatchedChange.FailedCountUp, nameof(ApplicationUser.AccessFailedCount))]
+    [InlineData(WatchedChange.PasswordRemoved, nameof(ApplicationUser.PasswordHash))]
+    [InlineData(WatchedChange.PasswordSet, nameof(ApplicationUser.PasswordHash))]
+    public async Task UpdateAsync_ThatChangesAWatchedColumnWithNoEvent_ShouldBeRefused(WatchedChange change, string column)
+    {
+        // Arrange
+        Guid userId = await RegisterAsync(confirmed: change is not WatchedChange.AddressConfirmed);
+        await ArrangeStartingStateAsync(userId, change);
+        await using AsyncServiceScope scope = Factory.Services.CreateAsyncScope();
+        UserManager<ApplicationUser> userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        ApplicationUser user = (await userManager.FindByIdAsync(userId.ToString())).ShouldNotBeNull();
+        string stampBefore = user.ConcurrencyStamp!;
+        Apply(user, change, userManager);
+
+        // Act
+        InvalidOperationException refusal =
+            await Should.ThrowAsync<InvalidOperationException>(() => userManager.UpdateAsync(user));
+
+        // Assert
+        refusal.Message.ShouldContain(column);
+        (await LoadUserAsync(userId)).ConcurrencyStamp.ShouldBe(stampBefore);
+    }
+
+    [Fact]
+    public async Task ModifyingAnEvent_ShouldBeRefused()
+    {
+        // Arrange
+        Guid userId = await RegisterAsync();
+        await using AsyncServiceScope scope = Factory.Services.CreateAsyncScope();
+        AuthDbContext db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+        SecurityEvent stored = await db.SecurityEvents.FirstAsync(e => e.SubjectUserId == userId);
+        db.Entry(stored).Property(e => e.Kind).CurrentValue = SecurityEventKind.SignInSucceeded;
+
+        // Act + Assert
+        await Should.ThrowAsync<InvalidOperationException>(() => db.SaveChangesAsync());
+    }
+
+    [Fact]
+    public async Task LoweringTheFailedCount_ShouldPassWithNoEvent()
+    {
+        // Arrange: a successful sign-in lowers the count and records nothing in that save.
+        Guid userId = await RegisterAsync();
+        await ArrangeStartingStateAsync(userId, WatchedChange.FailedCountUp);
+        await using (AsyncServiceScope raiseScope = Factory.Services.CreateAsyncScope())
+        {
+            UserManager<ApplicationUser> raiser = raiseScope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            ApplicationUser raised = (await raiser.FindByIdAsync(userId.ToString())).ShouldNotBeNull();
+            SecurityEventStamp.Add(raiseScope.ServiceProvider.GetRequiredService<AuthDbContext>(), userId, SecurityEventKind.SignInRefused);
+            (await raiser.AccessFailedAsync(raised)).Succeeded.ShouldBeTrue();
+        }
+
+        await using AsyncServiceScope scope = Factory.Services.CreateAsyncScope();
+        UserManager<ApplicationUser> userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        ApplicationUser user = (await userManager.FindByIdAsync(userId.ToString())).ShouldNotBeNull();
+
+        // Act
+        IdentityResult result = await userManager.ResetAccessFailedCountAsync(user);
+
+        // Assert
+        result.Succeeded.ShouldBeTrue();
+        (await LoadUserAsync(userId)).AccessFailedCount.ShouldBe(0);
+    }
+
     [Fact]
     public async Task AccessFailedAsync_WithNoEvent_ShouldBeRefused()
     {
@@ -94,25 +166,7 @@ public sealed class SecurityEventGuardTests : EndpointsTestBase
     }
 
     [Fact]
-    public async Task SavesOfColumnsTheTrailDoesNotWatch_ShouldPassWithNoEvent()
-    {
-        // Arrange: a lowered failure count (a successful sign-in) and a new security stamp record nothing.
-        Guid userId = await RegisterAsync();
-        await using AsyncServiceScope scope = Factory.Services.CreateAsyncScope();
-        UserManager<ApplicationUser> userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
-        ApplicationUser user = (await userManager.FindByIdAsync(userId.ToString())).ShouldNotBeNull();
-
-        // Act
-        IdentityResult stampResult = await userManager.UpdateSecurityStampAsync(user);
-        IdentityResult resetResult = await userManager.ResetAccessFailedCountAsync(user);
-
-        // Assert
-        stampResult.Succeeded.ShouldBeTrue();
-        resetResult.Succeeded.ShouldBeTrue();
-    }
-
-    [Fact]
-    public async Task ChangingOrDeletingAnEvent_ShouldBeRefused()
+    public async Task DeletingAnEvent_ShouldBeRefused()
     {
         // Arrange
         Guid userId = await RegisterAsync();
@@ -129,11 +183,83 @@ public sealed class SecurityEventGuardTests : EndpointsTestBase
         (await db.SecurityEvents.CountAsync(e => e.SubjectUserId == userId)).ShouldBeGreaterThan(0);
     }
 
-    private async Task<Guid> RegisterAsync()
+    public enum WatchedChange
     {
-        (RegisterRequest _, IdentityId id) =
-            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        AddressChanged,
+        AddressConfirmed,
+        DeletionScheduled,
+        DeletionCleared,
+        LockedOut,
+        FailedCountUp,
+        PasswordRemoved,
+        PasswordSet
+    }
+
+    private async Task<Guid> RegisterAsync(bool confirmed = true)
+    {
+        (RegisterRequest _, IdentityId id) = confirmed
+            ? await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, Password)
+            : await UserFactory.RegisterRandomUserUnconfirmedAsync(ApiClient, Faker, AccountConfirmationEmailSpy, Password);
         return id.Value;
+    }
+
+    /// <summary>
+    /// A clear needs a value to clear, so that value is saved first, with its event.
+    /// </summary>
+    private async Task ArrangeStartingStateAsync(Guid userId, WatchedChange change)
+    {
+        if (change is not (WatchedChange.DeletionCleared or WatchedChange.PasswordSet))
+        {
+            return;
+        }
+
+        await using AsyncServiceScope scope = Factory.Services.CreateAsyncScope();
+        UserManager<ApplicationUser> userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        ApplicationUser user = (await userManager.FindByIdAsync(userId.ToString())).ShouldNotBeNull();
+        if (change is WatchedChange.DeletionCleared)
+        {
+            user.DeletionScheduledAt = DateTimeOffset.UtcNow;
+        }
+        else
+        {
+            user.PasswordHash = null;
+        }
+
+        SecurityEventStamp.Add(scope.ServiceProvider.GetRequiredService<AuthDbContext>(), userId, SecurityEventKind.DeletionScheduled);
+        (await userManager.UpdateAsync(user)).Succeeded.ShouldBeTrue();
+    }
+
+    private static void Apply(ApplicationUser user, WatchedChange change, UserManager<ApplicationUser> userManager)
+    {
+        switch (change)
+        {
+            case WatchedChange.AddressChanged:
+                user.Email = "moved." + Guid.NewGuid().ToString("N") + "@shire.me";
+                break;
+            case WatchedChange.AddressConfirmed:
+                user.EmailConfirmed = true;
+                break;
+            case WatchedChange.DeletionScheduled:
+                user.DeletionScheduledAt = DateTimeOffset.UtcNow;
+                break;
+            case WatchedChange.DeletionCleared:
+                user.DeletionScheduledAt = null;
+                break;
+            case WatchedChange.LockedOut:
+                user.LockoutEnd = DateTimeOffset.UtcNow.AddMinutes(5);
+                break;
+            case WatchedChange.FailedCountUp:
+                user.AccessFailedCount++;
+                break;
+            case WatchedChange.PasswordRemoved:
+                user.PasswordHash = null;
+                break;
+            case WatchedChange.PasswordSet:
+                user.PasswordHash = userManager.PasswordHasher.HashPassword(user, Password);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(change), change, null);
+        }
     }
 
     private async Task<ApplicationUser> LoadUserAsync(Guid userId)

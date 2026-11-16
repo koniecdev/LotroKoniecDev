@@ -8,6 +8,7 @@ using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Password;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
+using LotroKoniecDev.AuthSystem.Persistence.SecurityEvents;
 using LotroKoniecDev.SharedKernel.Constants;
 using OpenIddict.Abstractions;
 
@@ -99,6 +100,31 @@ public sealed partial class ResetPasswordPageTests : EndpointsTestBase
 
         response.StatusCode.ShouldBe(HttpStatusCode.Redirect);
         response.Headers.Location!.OriginalString.ShouldBe("/Account/ResetPassword?handler=Done");
+    }
+
+    [Fact]
+    public async Task ResetPasswordPage_Post_ShouldRecordTheResetAsASecurityEvent()
+    {
+        // Arrange
+        const string newPassword = "NewPass99!";
+        (RegisterRequest registerRequest, LotroKoniecDev.SharedKernel.StronglyTypedIds.IdentityId identityId) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy, "TestPass1!");
+        string resetToken = await RequestResetTokenAsync(registerRequest.Email);
+        using HttpClient browser = Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        // Act
+        using HttpResponseMessage response = await PostToResetPasswordPageAsync(browser, new Dictionary<string, string>
+        {
+            ["Email"] = registerRequest.Email,
+            ["Token"] = resetToken,
+            ["NewPassword"] = newPassword,
+            ["ConfirmPassword"] = newPassword
+        });
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        (await SecurityEventRows.ReadAsync(Factory.Services, identityId.Value, SecurityEventKind.PasswordResetCompleted))
+            .ShouldHaveSingleItem().Actor.ShouldBe(SecurityEventActor.MailLinkHolder);
     }
 
     [Fact]

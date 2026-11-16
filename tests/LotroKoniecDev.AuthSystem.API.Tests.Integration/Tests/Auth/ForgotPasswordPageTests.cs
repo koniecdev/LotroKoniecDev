@@ -5,6 +5,7 @@ using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Persistence.Outbox;
+using LotroKoniecDev.AuthSystem.Persistence.SecurityEvents;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
 
 namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Tests.Auth;
@@ -43,6 +44,22 @@ public sealed partial class ForgotPasswordPageTests : EndpointsTestBase
             .ShouldNotBeNull();
         payload.IdentityUserId.ShouldBe(identityId.Value);
         outboxRow.Payload.ShouldNotContain(resetToken);
+    }
+
+    [Fact]
+    public async Task ForgotPasswordPage_ShouldRecordTheRequestAsASecurityEvent_WhenUserExists()
+    {
+        // Arrange
+        (RegisterRequest request, IdentityId identityId) =
+            await UserFactory.RegisterRandomUserWithRequestAsync(ApiClient, Faker, AccountConfirmationEmailSpy);
+
+        // Act
+        using HttpResponseMessage response = await PostToForgotPasswordPageAsync(request.Email);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await SecurityEventRows.ReadAsync(Factory.Services, identityId.Value, SecurityEventKind.PasswordResetRequested))
+            .ShouldHaveSingleItem().Actor.ShouldBe(SecurityEventActor.Visitor);
     }
 
     [Fact]

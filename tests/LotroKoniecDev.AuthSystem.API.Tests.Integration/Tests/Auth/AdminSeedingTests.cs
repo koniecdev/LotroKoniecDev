@@ -53,6 +53,23 @@ public sealed partial class AdminSeedingTests : EndpointsTestBase
         (await userManager.IsInRoleAsync(admin, AuthConstants.Roles.Admin)).ShouldBeTrue();
     }
 
+    [Fact]
+    public async Task SeedAuthDatabase_ShouldRecordTheAdminAccountAsCreatedByTheSystem()
+    {
+        // Act
+        await ReseedAsync();
+
+        // Assert
+        await using AsyncServiceScope scope = Factory.Services.CreateAsyncScope();
+        UserManager<ApplicationUser> userManager =
+            scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        ApplicationUser admin = (await userManager.FindByEmailAsync(AdminEmail)).ShouldNotBeNull();
+        SecurityEvent created = (await SecurityEventRows.ReadAsync(Factory.Services, admin.Id, SecurityEventKind.AccountCreated))
+            .ShouldHaveSingleItem();
+        created.Actor.ShouldBe(SecurityEventActor.System);
+        created.IpAddress.ShouldBeNull();
+    }
+
     /// <summary>
     /// The seed sets a password like every other path, so it gets the breach check too (ADR-0066). Only
     /// Development and Testing read a configured password, so this can stop only a local start.

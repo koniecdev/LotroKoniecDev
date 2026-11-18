@@ -41,6 +41,9 @@ messaging interfaces, in the SharedKernel); consolidating that is an opt-in clea
 - The app asks for admin rights at start and keeps everything it writes under its own folder
   (`data\`, `updates\`), which only administrators can change under Program Files; one copy runs
   per PC (#1464, ADR-0069 amendment of 2026-11-18).
+- Patch and Play work on the app's own copy of the translation file in `data\`, Patch shares the
+  launch's patch steps (`IPatchIfNeededService`), and every label is Polish (#42, ADR-0033
+  amendment of 2026-11-18, "Patch and Play").
 - The Inno Setup installer, its release workflow and the update at start: spec 0016 (#45). The
   release workflow creates the `desktop-vX.Y.Z` tag only after its Windows install test passes.
 

@@ -6,8 +6,7 @@ namespace LotroKoniecDev.TranslationSystem.Persistence.Migrations
 {
     /// <summary>
     /// The second of three migrations for #1384: every row with Polish gets its text as its first proposal,
-    /// with the origin "backfill" (spec 0014, "Backfill"), and the row points at it. The pointer keys are
-    /// added at the end, NOT VALID, so they bind new writes at once and the full check waits for
+    /// with the origin "backfill" (spec 0014, "Backfill"), and the row points at it. The pointer keys come in
     /// <c>ValidateTranslationProposalPointers</c>.
     /// </summary>
     /// <remarks>
@@ -23,7 +22,9 @@ namespace LotroKoniecDev.TranslationSystem.Persistence.Migrations
     ///
     /// The insert and the pointer update read one snapshot (one statement), so a row the previous revision
     /// writes meanwhile keeps the old <c>UpdatedAt</c> as its stamp and stays out of step until #1388 (spec
-    /// 0014, "The deploy window"). Only row locks are taken, so no read waits.
+    /// 0014, "The deploy window"). It takes row locks and no table lock that blocks writes: a table lock
+    /// asked for after the row locks would deadlock with a save of the previous revision that waits for one
+    /// of those rows, so the keys are added in the next migration, which holds no row lock.
     ///
     /// N-1 note (ADR-0023): after this migration nobody runs #1476's cleaning by hand again: it would change
     /// <c>TranslatedText</c> without its proposal and without <c>UpdatedAt</c>.
@@ -105,36 +106,12 @@ namespace LotroKoniecDev.TranslationSystem.Persistence.Migrations
                 JOIN src ON src."Id" = ins."TranslationId"
                 WHERE t."Id" = ins."TranslationId";
                 """);
-
-            // The keys TranslationConfiguration declares, in a form that checks no existing row and so holds
-            // its lock only for a moment. ValidateTranslationProposalPointers checks the rows.
-            migrationBuilder.Sql(
-                """
-                ALTER TABLE translation."Translations"
-                    ADD CONSTRAINT "FK_Translations_TranslationProposals_LiveProposalId"
-                    FOREIGN KEY ("LiveProposalId") REFERENCES translation."TranslationProposals" ("Id")
-                    ON DELETE RESTRICT NOT VALID;
-
-                ALTER TABLE translation."Translations"
-                    ADD CONSTRAINT "FK_Translations_TranslationProposals_WaitingProposalId"
-                    FOREIGN KEY ("WaitingProposalId") REFERENCES translation."TranslationProposals" ("Id")
-                    ON DELETE RESTRICT NOT VALID;
-                """);
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
             // The data stays: migrations only go forward (ADR-0023), and Down() runs only in local development.
-            migrationBuilder.DropForeignKey(
-                name: "FK_Translations_TranslationProposals_LiveProposalId",
-                schema: "translation",
-                table: "Translations");
-
-            migrationBuilder.DropForeignKey(
-                name: "FK_Translations_TranslationProposals_WaitingProposalId",
-                schema: "translation",
-                table: "Translations");
         }
     }
 }

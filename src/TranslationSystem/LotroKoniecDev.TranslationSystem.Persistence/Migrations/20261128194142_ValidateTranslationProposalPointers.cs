@@ -5,22 +5,34 @@
 namespace LotroKoniecDev.TranslationSystem.Persistence.Migrations
 {
     /// <summary>
-    /// The third of three migrations for #1384: checks the existing rows against the two pointer keys and
-    /// builds their indexes.
+    /// The third of three migrations for #1384: adds the two pointer keys, checks the existing rows against
+    /// them and builds their indexes.
     /// </summary>
     /// <remarks>
-    /// VALIDATE CONSTRAINT lets reads and writes go on. A plain CREATE INDEX blocks writes while it builds,
-    /// never reads; CONCURRENTLY cannot run inside the idempotent script the N-1 proof applies (ADR-0024).
-    /// If this migration fails, the NOT VALID keys of the one before already bind every new write, and a
-    /// re-run repeats only this one.
+    /// It holds no row lock, so its table locks cannot deadlock with a save of the previous revision, which
+    /// only waits until they end. The keys come NOT VALID first and VALIDATE checks the rows after. Together
+    /// with the two plain CREATE INDEX they block writes for about 0.2 s on prod's size and never block
+    /// reads; CONCURRENTLY cannot run inside the idempotent script the N-1 proof applies (ADR-0024). The
+    /// previous revision never writes the pointer columns, so nothing is unchecked before this runs.
     /// </remarks>
     public partial class ValidateTranslationProposalPointers : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            // The keys TranslationConfiguration declares.
             migrationBuilder.Sql(
                 """
+                ALTER TABLE translation."Translations"
+                    ADD CONSTRAINT "FK_Translations_TranslationProposals_LiveProposalId"
+                    FOREIGN KEY ("LiveProposalId") REFERENCES translation."TranslationProposals" ("Id")
+                    ON DELETE RESTRICT NOT VALID;
+
+                ALTER TABLE translation."Translations"
+                    ADD CONSTRAINT "FK_Translations_TranslationProposals_WaitingProposalId"
+                    FOREIGN KEY ("WaitingProposalId") REFERENCES translation."TranslationProposals" ("Id")
+                    ON DELETE RESTRICT NOT VALID;
+
                 ALTER TABLE translation."Translations"
                     VALIDATE CONSTRAINT "FK_Translations_TranslationProposals_LiveProposalId";
 
@@ -53,6 +65,16 @@ namespace LotroKoniecDev.TranslationSystem.Persistence.Migrations
 
             migrationBuilder.DropIndex(
                 name: "IX_Translations_WaitingProposalId",
+                schema: "translation",
+                table: "Translations");
+
+            migrationBuilder.DropForeignKey(
+                name: "FK_Translations_TranslationProposals_LiveProposalId",
+                schema: "translation",
+                table: "Translations");
+
+            migrationBuilder.DropForeignKey(
+                name: "FK_Translations_TranslationProposals_WaitingProposalId",
                 schema: "translation",
                 table: "Translations");
         }

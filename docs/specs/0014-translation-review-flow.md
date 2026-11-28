@@ -743,10 +743,11 @@ The owner decisions made after 13 November, and the gaps the reviews of this spe
   approver with no approved proposal behind it. ADR-0032 has the sentence.
 - **Three migrations, not one.** `AddTranslationProposals` adds the table and the nullable columns.
   `BackfillTranslationProposals` runs #1476's cleaning again, stops when a row cannot become a
-  proposal (no author, no approver, another status, only whitespace), backfills in one statement, and
-  adds the two pointer keys `NOT VALID`. `ValidateTranslationProposalPointers` validates them and adds
-  their indexes. A `VALIDATE CONSTRAINT` scans the table under a lock that lets writes through, so the
-  long scans never hold the lock that blocks the previous revision. Measured on a local copy the size
+  proposal (no author, no approver, another status, only whitespace), and backfills in one statement.
+  It takes row locks and no table lock: a table lock asked for after its row locks deadlocked with a
+  save of the previous revision that waited for one of those rows (a test pins it).
+  `ValidateTranslationProposalPointers` holds no row lock; it adds the two pointer keys `NOT VALID`,
+  validates them and builds their indexes, and a save of the previous revision only waits for it. Measured on a local copy the size
   of prod: about 10 ms, 1.2 s (1.1 s of it the backfill of 13,990 rows) and 0.2 s. On 2026-11-28 prod
   had 13,990 rows with Polish (12,149 `Approved`, 1,841 `Draft`, none "Do ponownego sprawdzenia") and
   staging 39 (27, 9 and 3), and neither had a row the stop would refuse (a read-only count).

@@ -190,7 +190,7 @@ public sealed class TranslationProposalBackfillMigrationTests : IAsyncLifetime
 
         // Act: the backfill waits on the row lock until the save lands.
         Task backfill = _dbContext.Database.MigrateAsync(MigrationId<BackfillTranslationProposals>());
-        await WaitUntilAStatementWaitsForALockAsync();
+        await WaitUntilStatementsWaitForALockAsync(1);
         await save.CommitAsync();
         await backfill;
         await _dbContext.Database.MigrateAsync();
@@ -201,6 +201,49 @@ public sealed class TranslationProposalBackfillMigrationTests : IAsyncLifetime
         row.UpdatedAt.ShouldBe(savedDuring);
         row.ProposalStampAt.ShouldBe(UpdatedAt);
         (await ReadProposalsAsync()).ShouldHaveSingleItem().Text.ShouldBe("Szkic");
+    }
+
+    [Fact]
+    public async Task Migrate_ASaveThatWaitsForARowTheBackfillHolds_ShouldFinishWithoutADeadlock()
+    {
+        // Arrange: the backfill holds row 1 and waits for row 2, which a save of the previous revision holds;
+        // then another save waits for row 1. A table lock the backfill took after its row locks would close
+        // a cycle, and PostgreSQL would stop one of them with 40P01.
+        await PlantAsync(1, "Pierwszy", "Draft");
+        await PlantAsync(2, "Drugi", "Draft");
+        await _dbContext.Database.MigrateAsync(MigrationId<AddTranslationProposals>());
+        string connectionString = _dbContext.Database.GetConnectionString()!;
+
+        await using NpgsqlConnection firstWriter = new(connectionString);
+        await firstWriter.OpenAsync();
+        await using NpgsqlTransaction firstSave = await firstWriter.BeginTransactionAsync();
+        await using (NpgsqlCommand holdRowTwo = new(
+            """UPDATE translation."Translations" SET "UpdatedAt" = now() WHERE "GossipId" = 2""",
+            firstWriter,
+            firstSave))
+        {
+            await holdRowTwo.ExecuteNonQueryAsync();
+        }
+
+        Task backfill = _dbContext.Database.MigrateAsync(MigrationId<BackfillTranslationProposals>());
+        await WaitUntilStatementsWaitForALockAsync(1);
+
+        await using NpgsqlConnection secondWriter = new(connectionString);
+        await secondWriter.OpenAsync();
+        await using NpgsqlCommand saveRowOne = new(
+            """UPDATE translation."Translations" SET "TranslatedText" = 'Późny zapis', "UpdatedAt" = now() WHERE "GossipId" = 1""",
+            secondWriter);
+        Task<int> secondSave = saveRowOne.ExecuteNonQueryAsync();
+        await WaitUntilStatementsWaitForALockAsync(2);
+
+        // Act
+        await firstSave.CommitAsync();
+        await backfill;
+        int saved = await secondSave;
+
+        // Assert
+        saved.ShouldBe(1);
+        (await ReadRowsAsync())[1].TranslatedText.ShouldBe("Późny zapis");
     }
 
     [Fact]
@@ -296,11 +339,11 @@ public sealed class TranslationProposalBackfillMigrationTests : IAsyncLifetime
             """);
     }
 
-    private async Task WaitUntilAStatementWaitsForALockAsync()
+    private async Task WaitUntilStatementsWaitForALockAsync(int waiting)
     {
         await using NpgsqlConnection observer = new(_dbContext.Database.GetConnectionString());
         await observer.OpenAsync();
-        await using NpgsqlCommand waiting = new(
+        await using NpgsqlCommand count = new(
             """
             SELECT count(*) FROM pg_stat_activity
             WHERE datname = current_database() AND wait_event_type = 'Lock'
@@ -308,11 +351,11 @@ public sealed class TranslationProposalBackfillMigrationTests : IAsyncLifetime
             observer);
 
         DateTimeOffset deadline = DateTimeOffset.UtcNow.AddSeconds(30);
-        while ((long)(await waiting.ExecuteScalarAsync())! == 0)
+        while ((long)(await count.ExecuteScalarAsync())! < waiting)
         {
             if (DateTimeOffset.UtcNow > deadline)
             {
-                throw new TimeoutException("The backfill never waited for the row lock.");
+                throw new TimeoutException($"{waiting} statement(s) never waited for a row lock.");
             }
 
             await Task.Delay(20);

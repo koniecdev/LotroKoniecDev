@@ -49,6 +49,7 @@ internal sealed record TranslationListQuery
     private const string ConflictsOnlyName = "conflictsOnly";
     private const string MatchName = "match";
     private const string MineName = "mine";
+    private const string ChangeWaitingName = "changeWaiting";
     private const string PageSizeName = "pageSize";
 
     /// <summary>
@@ -79,6 +80,9 @@ internal sealed record TranslationListQuery
     /// </summary>
     public bool Mine { get; }
 
+    /// <summary>Only the approved rows with a newer waiting proposal: „Poprawka czeka” (spec 0014).</summary>
+    public bool ChangeWaiting { get; }
+
     /// <summary>
     /// Only <c>true</c>, in any case, turns the filter on. Any other value means off, as an unknown status
     /// means "all".
@@ -88,6 +92,9 @@ internal sealed record TranslationListQuery
 
     /// <summary>The same rule as <see cref="ParseConflictsOnly"/>.</summary>
     public static bool ParseMine(string? mine) => ParseConflictsOnly(mine);
+
+    /// <summary>The same rule as <see cref="ParseConflictsOnly"/>.</summary>
+    public static bool ParseChangeWaiting(string? changeWaiting) => ParseConflictsOnly(changeWaiting);
 
     /// <summary>
     /// A mode's name, in any case. Anything else, a number included, means
@@ -120,7 +127,8 @@ internal sealed record TranslationListQuery
             ConflictsOnly: ConflictsOnly,
             Match: Match,
             Mine: Mine,
-            After: after);
+            After: after,
+            ChangeWaiting: ChangeWaiting);
 
     /// <summary>
     /// The API's option names come from <see cref="ListTranslationsRequest"/>, the record the API binds,
@@ -135,7 +143,7 @@ internal sealed record TranslationListQuery
 
     /// <summary>The same list on another page, for the row "Zapisz i następny" or "Następny" opens (#1490).</summary>
     public TranslationListQuery AtPage(int page) =>
-        new(Search, Status, page, PageSize, ConflictsOnly, Match, Mine);
+        new(Search, Status, page, PageSize, ConflictsOnly, Match, Mine, ChangeWaiting);
 
     /// <summary>
     /// For the pager links. The page's own address is the website's contract with the browser, so it keeps
@@ -240,7 +248,8 @@ internal sealed record TranslationListQuery
         int? pageSize = null,
         bool conflictsOnly = false,
         TranslationSearchMatch match = TranslationSearchMatch.Contains,
-        bool mine = false)
+        bool mine = false,
+        bool changeWaiting = false)
     {
         return new TranslationListQuery(
             search,
@@ -249,7 +258,8 @@ internal sealed record TranslationListQuery
             pageSize ?? DefaultPageSize,
             conflictsOnly,
             match,
-            mine);
+            mine,
+            changeWaiting);
     }
 
     /// <summary>
@@ -270,7 +280,8 @@ internal sealed record TranslationListQuery
             ParsePageSize(FirstValue(query, PageSizeName)),
             ParseConflictsOnly(FirstValue(query, ConflictsOnlyName)),
             ParseMatch(FirstValue(query, MatchName)),
-            ParseMine(FirstValue(query, MineName)));
+            ParseMine(FirstValue(query, MineName)),
+            ParseChangeWaiting(FirstValue(query, ChangeWaitingName)));
     }
 
     private TranslationListQuery(
@@ -280,7 +291,8 @@ internal sealed record TranslationListQuery
         int pageSize,
         bool conflictsOnly,
         TranslationSearchMatch match,
-        bool mine)
+        bool mine,
+        bool changeWaiting)
     {
         Search = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
         Status = status;
@@ -289,6 +301,7 @@ internal sealed record TranslationListQuery
         ConflictsOnly = conflictsOnly;
         Match = Enum.IsDefined(match) ? match : TranslationSearchMatch.Contains;
         Mine = mine;
+        ChangeWaiting = changeWaiting;
     }
 
     /// <summary>
@@ -327,6 +340,11 @@ internal sealed record TranslationListQuery
         if (Mine)
         {
             parameters[MineName] = "true";
+        }
+
+        if (ChangeWaiting)
+        {
+            parameters[ChangeWaitingName] = "true";
         }
 
         if (PageSize != DefaultPageSize)

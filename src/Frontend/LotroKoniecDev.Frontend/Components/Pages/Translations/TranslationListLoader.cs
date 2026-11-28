@@ -41,17 +41,21 @@ internal sealed class TranslationListLoader
             cancellationToken);
     }
 
+    /// <summary>
+    /// Each item carries the proposal id and the row's last change time that the page rendered, so nobody
+    /// approves a text the list did not show (spec 0014).
+    /// </summary>
     public Task<ApiResult<BulkApproveTranslationsResponse>> BulkApproveAsync(
         string bulkApproveHref,
-        IReadOnlyList<Guid> ids,
+        IReadOnlyList<BulkApproveTranslationItem> items,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(bulkApproveHref);
-        ArgumentNullException.ThrowIfNull(ids);
+        ArgumentNullException.ThrowIfNull(items);
 
         return _client.PostApiResultAsync<BulkApproveTranslationsResponse>(
             bulkApproveHref,
-            new BulkApproveTranslationsRequest(ids),
+            new BulkApproveTranslationsRequest(items),
             cancellationToken);
     }
 

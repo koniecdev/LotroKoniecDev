@@ -956,6 +956,17 @@ main:has(> .home-banner) {
     background: var(--text-dim);
 }
 
+/* „Poprawka czeka”: an approved row with a newer waiting proposal (spec 0014). */
+.badge-info {
+    background: var(--accent-soft);
+    color: var(--accent-hi);
+    border-color: var(--accent-dim);
+}
+
+.badge-info .dot {
+    background: var(--accent);
+}
+
 /* ───────── Status lines (inline API feedback) ───────── */
 .status-line {
     display: flex;
@@ -1479,6 +1490,19 @@ main:has(> .home-banner) {
     display: flex;
     flex-direction: column;
     gap: 8px;
+}
+
+/* The live text above a newer text that waits for approval (spec 0014). */
+.editor-live {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 14px;
+}
+
+.editor-proposal-author {
+    margin: 0;
+    font-size: 12px;
 }
 
 .editor-pane-subtitle {

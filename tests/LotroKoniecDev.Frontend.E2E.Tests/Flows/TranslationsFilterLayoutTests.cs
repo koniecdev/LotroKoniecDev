@@ -119,6 +119,7 @@ public sealed class TranslationsFilterLayoutTests : E2ETestBase
             fields.Add(MineCheckbox());
         }
 
+        fields.Add(ChangeWaitingCheckbox());
         fields.Add(FilterButton());
         List<LocatorBoundingBoxResult> stacked = [];
         foreach (ILocator control in fields)
@@ -157,6 +158,9 @@ public sealed class TranslationsFilterLayoutTests : E2ETestBase
     /// </summary>
     private ILocator MineCheckbox() => Page.Locator("form.filter .field-mine label.checkbox");
 
+    /// <summary>Hidden the same way as <see cref="ConflictsCheckbox"/> (spec 0014).</summary>
+    private ILocator ChangeWaitingCheckbox() => Page.Locator("form.filter .field-change-waiting label.checkbox");
+
     private IEnumerable<ILocator> Controls(bool signedIn)
     {
         List<ILocator> controls = [SearchBox(), MatchSelect(), StatusSelect(), PageSizeSelect(), ConflictsCheckbox()];
@@ -164,6 +168,8 @@ public sealed class TranslationsFilterLayoutTests : E2ETestBase
         {
             controls.Add(MineCheckbox());
         }
+
+        controls.Add(ChangeWaitingCheckbox());
 
         controls.Add(Page.GetByRole(AriaRole.Link, new() { Name = "Wyczyść", Exact = true }));
         controls.Add(FilterButton());

@@ -86,17 +86,6 @@
                     <span>Tylko rozbieżne tłumaczenia</span>
                 </label>
             </div>
-            <div class="field-static field-change-waiting">
-                <label class="checkbox" title="Zatwierdzone wiersze z nowszym tekstem, który czeka na zatwierdzenie">
-                    <input id="changeWaiting" name="changeWaiting" type="checkbox" value="true" checked="@_query.ChangeWaiting"/>
-                    <span class="box">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path d="M20 6 9 17l-5-5"/>
-                        </svg>
-                    </span>
-                    <span>@TranslationStatusDisplay.ChangeWaitingLabel</span>
-                </label>
-            </div>
             <AuthorizeView>
                 <Authorized>
                     @* Only for a signed-in user: "mine" means the rows whose shown Polish text this user wrote (#1491, spec 0014). *@
@@ -113,6 +102,17 @@
                     </div>
                 </Authorized>
             </AuthorizeView>
+            <div class="field-static field-change-waiting">
+                <label class="checkbox" title="Zatwierdzone wiersze z nowszym tekstem, który czeka na zatwierdzenie">
+                    <input id="changeWaiting" name="changeWaiting" type="checkbox" value="true" checked="@_query.ChangeWaiting"/>
+                    <span class="box">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M20 6 9 17l-5-5"/>
+                        </svg>
+                    </span>
+                    <span>@TranslationStatusDisplay.ChangeWaitingLabel</span>
+                </label>
+            </div>
             <div class="filter-actions">
                 <a class="btn btn-ghost" href="/translations">Wyczyść</a>
                 <button type="submit" class="btn btn-primary">Filtruj</button>

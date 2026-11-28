@@ -24,5 +24,13 @@ public sealed class TranslationReadModelConfiguration : IEntityTypeConfiguration
         builder.HasOne(translationReadModel => translationReadModel.ApprovedBy)
             .WithMany()
             .HasForeignKey(translationReadModel => translationReadModel.ApprovedById);
+
+        builder.HasOne(translationReadModel => translationReadModel.WaitingProposal)
+            .WithMany()
+            .HasForeignKey(translationReadModel => translationReadModel.WaitingProposalId);
+
+        builder.HasOne(translationReadModel => translationReadModel.LiveProposal)
+            .WithMany()
+            .HasForeignKey(translationReadModel => translationReadModel.LiveProposalId);
     }
 }

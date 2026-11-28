@@ -1,6 +1,7 @@
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Persistence.Consts;
 using LotroKoniecDev.TranslationSystem.Primitives.Constants;
@@ -132,5 +133,35 @@ internal sealed class TranslationConfiguration : IEntityTypeConfiguration<Transl
 
         // A get-only property. EF Core skips it unless it is mapped here.
         builder.Property(translation => translation.CreatedAt);
+
+        // Plain keys: Translation sets each pointer only to a proposal of its own (spec 0014, "Database
+        // guards"). Partial indexes, because most rows have no proposal. The migrations add the keys
+        // NOT VALID and validate them later, so the previous revision's reads never wait (#1384).
+        builder.Property(translation => translation.WaitingProposalId)
+            .HasColumnName(nameof(Translation.WaitingProposalId));
+
+        builder.HasOne<TranslationProposal>()
+            .WithMany()
+            .HasForeignKey(translation => translation.WaitingProposalId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasIndex(translation => translation.WaitingProposalId)
+            .HasFilter($"\"{nameof(Translation.WaitingProposalId)}\" IS NOT NULL");
+
+        builder.Property(translation => translation.LiveProposalId)
+            .HasColumnName(nameof(Translation.LiveProposalId));
+
+        builder.HasOne<TranslationProposal>()
+            .WithMany()
+            .HasForeignKey(translation => translation.LiveProposalId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasIndex(translation => translation.LiveProposalId)
+            .HasFilter($"\"{nameof(Translation.LiveProposalId)}\" IS NOT NULL");
+
+        // The deploy-window stamp (spec 0014); #1497 removes it.
+        builder.Property(translation => translation.ProposalStampAt);
+
+        builder.Property(translation => translation.ProposalStampNeedsReview);
     }
 }

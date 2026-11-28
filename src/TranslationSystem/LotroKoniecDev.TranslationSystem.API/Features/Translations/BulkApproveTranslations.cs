@@ -170,13 +170,16 @@ internal sealed class BulkApproveTranslations : IEndpoint
                 ICommandHandler<Command, Result<BulkApproveTranslationsResponse>> handler,
                 CancellationToken cancellationToken) =>
             {
-                // A missing or empty body leaves Items null; validation then answers 400.
-                IReadOnlyList<BulkApproveTranslationItem> items = request.Items ?? [];
+                // A missing body leaves Items null, and a null item becomes an empty one; validation then
+                // answers 400, never a 500.
+                IReadOnlyList<BulkApproveTranslationItem?> items = request.Items ?? [];
                 Command command = new([
-                    .. items.Select(item => new Item(
-                        TranslationId.FromValue(item.Id),
-                        TranslationProposalId.FromValue(item.ProposalId),
-                        item.UpdatedAt))
+                    .. items.Select(item => item is null
+                        ? new Item(TranslationId.Empty, TranslationProposalId.Empty, default)
+                        : new Item(
+                            TranslationId.FromValue(item.Id),
+                            TranslationProposalId.FromValue(item.ProposalId),
+                            item.UpdatedAt))
                 ]);
 
                 Result<BulkApproveTranslationsResponse> result = await handler.Handle(command, cancellationToken);

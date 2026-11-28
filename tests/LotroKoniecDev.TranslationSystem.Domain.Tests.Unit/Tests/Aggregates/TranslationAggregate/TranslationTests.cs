@@ -427,6 +427,26 @@ public sealed class TranslationTests
     }
 
     [Fact]
+    public void Propose_WhenAnotherWriteDecidedTheWaitingProposalAfterTheRowWasRead_ShouldFailAsChangedMeanwhile()
+    {
+        // Arrange: another request replaced the proposal through its own copy of the row.
+        Translation translation = CreateUntranslated();
+        TranslationProposal first = Propose(translation, "Pierwszy", Submitter, Saved);
+        first.MarkReplaced(Changed);
+
+        // Act
+        Result<TranslationProposal> result = translation.Propose(
+            "Drugi", OtherTranslator, TranslationProposalOrigin.Save, null, first, Later);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(DomainErrors.TranslationEntity.ChangedMeanwhile);
+        translation.WaitingProposalId.ShouldBe(first.Id);
+        translation.TranslatedText.ShouldBe("Pierwszy");
+        translation.UpdatedAt.ShouldBe(Saved);
+    }
+
+    [Fact]
     public void Propose_OnANeedsReviewRow_ShouldKeepTheStatusAndThePreviousSource()
     {
         // Arrange: stale Polish never goes back into polish.txt under changed English (ADR-0047).
@@ -569,6 +589,25 @@ public sealed class TranslationTests
         translation.ApprovedById.ShouldBe(Approver);
         translation.UpdatedAt.ShouldBe(Approved);
         translation.ProposalStampAt.ShouldBe(Approved);
+    }
+
+    [Fact]
+    public void Approve_WhenAnotherWriteDecidedTheWaitingProposalAfterTheRowWasRead_ShouldFailAsChangedMeanwhile()
+    {
+        // Arrange: another reviewer approved it through their own copy of the row.
+        Translation translation = CreateUntranslated();
+        TranslationProposal waiting = Propose(translation, "Witaj", Submitter, Saved);
+        waiting.MarkApproved(OtherApprover, Changed);
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(waiting, null, Saved, Approver, Later);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(DomainErrors.TranslationEntity.ChangedMeanwhile);
+        translation.Status.ShouldBe(TranslationStatus.Draft);
+        translation.LiveProposalId.ShouldBeNull();
+        translation.UpdatedAt.ShouldBe(Saved);
     }
 
     [Fact]
@@ -967,8 +1006,10 @@ public sealed class TranslationTests
         Translation translation, string text, TranslatorId author, DateTimeOffset savedAt, DateTimeOffset approvedAt)
     {
         TranslationProposal proposal = Propose(translation, text, author, savedAt);
-        translation.Approve(proposal, null, savedAt, Approver, approvedAt).IsSuccess.ShouldBeTrue();
-        return proposal;
+        Result<TranslationApproval> approval = translation.Approve(proposal, null, savedAt, Approver, approvedAt);
+        return approval.IsSuccess
+            ? proposal
+            : throw new InvalidOperationException($"The arrange step could not approve: {approval.Error.Code}.");
     }
 
     /// <summary>

@@ -1,3 +1,4 @@
+using LotroKoniecDev.SharedKernel.Enums;
 using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.Entities;
@@ -8,6 +9,7 @@ using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Va
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.ValueObjects;
+using LotroKoniecDev.TranslationSystem.Domain.Core.Errors;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.WriteDbContexts;
 using LotroKoniecDev.TranslationSystem.Persistence.Consts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate;
@@ -122,6 +124,57 @@ public sealed class TranslationConcurrencyTokenTests : IAsyncLifetime
         persisted.Status.ShouldBe(TranslationStatus.Draft);
     }
 
+    [Fact]
+    public async Task Propose_WhenAnotherSaveReplacedTheWaitingProposalAfterTheRowWasRead_IsAConflictNotAServerError()
+    {
+        // Arrange: the order every save handler has, with the other save committing between the two reads.
+        Guid id = await SeedDraftRowAsync(gossipId: 3, polish: "Pierwszy");
+
+        using IServiceScope editorScope = _factory.Services.CreateScope();
+        ApplicationWriteDbContext editorContext =
+            editorScope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
+        Translation editorCopy = await LoadTrackedAsync(editorContext, id);
+
+        await ProvideTranslationOutOfBandAsync(id, polish: "Drugi");
+
+        TranslationProposal waiting = await editorContext.TranslationProposals
+            .SingleAsync(proposal => proposal.Id == editorCopy.WaitingProposalId);
+
+        // Act
+        Result<TranslationProposal> result = editorCopy.Propose(
+            "Trzeci", _seederId, TranslationProposalOrigin.Save, null, waiting, Now);
+
+        // Assert
+        result.Error.ShouldBe(DomainErrors.TranslationEntity.ChangedMeanwhile);
+        result.Error.Type.ShouldBe(TypeOfError.Conflict);
+        (await ReadFreshAsync(id)).TranslatedText.ShouldBe("Drugi");
+    }
+
+    [Fact]
+    public async Task Approve_WhenAnotherApproveTookTheWaitingProposalAfterTheRowWasRead_IsAConflictNotAServerError()
+    {
+        // Arrange: the order of the approve and bulk approve handlers, with another approve between the reads.
+        Guid id = await SeedDraftRowAsync(gossipId: 4, polish: "Witaj");
+
+        using IServiceScope reviewerScope = _factory.Services.CreateScope();
+        ApplicationWriteDbContext reviewerContext =
+            reviewerScope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
+        Translation reviewerCopy = await LoadTrackedAsync(reviewerContext, id);
+
+        await ApproveOutOfBandAsync(id);
+
+        TranslationProposal waiting = await reviewerContext.TranslationProposals
+            .SingleAsync(proposal => proposal.Id == reviewerCopy.WaitingProposalId);
+
+        // Act
+        Result<TranslationApproval> result = reviewerCopy.Approve(waiting, null, reviewerCopy.UpdatedAt, _seederId, Now);
+
+        // Assert
+        result.Error.ShouldBe(DomainErrors.TranslationEntity.ChangedMeanwhile);
+        result.Error.Type.ShouldBe(TypeOfError.Conflict);
+        (await ReadFreshAsync(id)).Status.ShouldBe(TranslationStatus.Approved);
+    }
+
     private static Task<Translation> LoadTrackedAsync(ApplicationWriteDbContext dbContext, Guid id)
     {
         TranslationId translationId = TranslationId.FromValue(id);
@@ -143,6 +196,14 @@ public sealed class TranslationConcurrencyTokenTests : IAsyncLifetime
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
         Translation row = await LoadTrackedAsync(dbContext, id);
         await dbContext.SeedProposalAsync(row, polish, _seederId, Now);
+    }
+
+    private async Task ApproveOutOfBandAsync(Guid id)
+    {
+        using IServiceScope scope = _factory.Services.CreateScope();
+        ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
+        Translation row = await LoadTrackedAsync(dbContext, id);
+        await dbContext.SeedApprovalAsync(row, _seederId, Now);
     }
 
     private async Task<Translation> ReadFreshAsync(Guid id)

@@ -125,6 +125,8 @@ internal sealed class ApproveTranslation : IEndpoint
 
             if (approveResult.Value.TookEffectBefore)
             {
+                // Nothing to save, but the first attempt's process may have stopped before its rebuild ran.
+                _rebuildScheduler.Schedule(SupportedLanguages.Polish);
                 return Result.Success();
             }
 

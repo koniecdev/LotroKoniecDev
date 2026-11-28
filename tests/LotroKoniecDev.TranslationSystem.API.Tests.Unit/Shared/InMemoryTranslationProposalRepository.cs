@@ -1,5 +1,6 @@
 using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Services;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Repositories;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate;
@@ -50,8 +51,10 @@ internal sealed class InMemoryTranslationProposalRepository : ITranslationPropos
     {
         TranslationProposal waiting = _proposals.Single(proposal => proposal.Id == row.WaitingProposalId);
         TranslationProposal? live = _proposals.SingleOrDefault(proposal => proposal.Id == row.LiveProposalId);
-        row.Approve(waiting, live, row.UpdatedAt, approver, at).IsSuccess.ShouldBeTrue();
-        return waiting;
+        Result<TranslationApproval> approval = row.Approve(waiting, live, row.UpdatedAt, approver, at);
+        return approval.IsSuccess
+            ? waiting
+            : throw new InvalidOperationException($"The arrange step could not approve: {approval.Error.Code}.");
     }
 
     /// <summary>A save approved at once, so the row has a live text.</summary>

@@ -41,6 +41,15 @@ public static partial class DomainErrors
                 TypeOfError.Conflict);
 
         /// <summary>
+        /// Another write decided the row's waiting proposal after this request read the row; the row's
+        /// <c>xmin</c> would refuse the save anyway (spec 0014, INV-1.13).
+        /// </summary>
+        public static Error ChangedMeanwhile
+            => new($"{nameof(TranslationEntity)}.{nameof(ChangedMeanwhile)}",
+                "Someone else changed the translation at the same moment.",
+                TypeOfError.Conflict);
+
+        /// <summary>
         /// The previous app revision wrote the row, so it waits for the reconcile of #1388 (spec 0014,
         /// "The deploy window").
         /// </summary>

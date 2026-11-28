@@ -123,6 +123,8 @@ internal static partial class ApiProblemCopy
             [StaleProposalCode] =
                 "Tłumaczenie zmieniło się po wczytaniu strony, więc niczego nie zatwierdzono. "
                 + "Sprawdź aktualny tekst i zatwierdź go ponownie.",
+            ["TranslationEntity.ChangedMeanwhile"] =
+                "Dane zostały w międzyczasie zmienione przez kogoś innego. Odśwież stronę i spróbuj ponownie.",
             ["TranslationEntity.OutOfStep"] =
                 "Ten wiersz zmieniła poprzednia wersja strony. Do czasu jego uporządkowania jest tylko do odczytu.",
             ["TranslationEntity.FileId.Invalid"] =

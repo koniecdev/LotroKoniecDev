@@ -330,6 +330,23 @@ public sealed class BulkApproveTranslationsTests : IAsyncLifetime
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
 
+    [Theory]
+    [InlineData("""{"items":[null]}""")]
+    [InlineData("""{"items":[{"id":"0193c4a1-2b3c-7d4e-8f50-61728394a5b6","proposalId":"0193c4a1-2b3c-7d4e-8f50-61728394a5b7","updatedAt":"2026-11-28T12:00:00Z"},null]}""")]
+    public async Task BulkApprove_WithANullItem_ShouldReturn400(string json)
+    {
+        // Arrange: the JSON reader gives a null element, which must give a 400, never a 500.
+        using HttpClient client = AdminClient(Guid.NewGuid());
+        using StringContent body = new(json);
+        body.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+
+        // Act
+        HttpResponseMessage response = await client.PostAsync(BulkApproveRoute, body);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
     private enum SeedStatus
     {
         Untranslated,

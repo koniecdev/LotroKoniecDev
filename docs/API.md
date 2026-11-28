@@ -484,7 +484,8 @@ nothing and spends nothing.
 `{ proposalId, updatedAt }`, the proposal the reviewer approves and the row's `updatedAt` the page
 showed (spec 0014). A row that changed since, or a proposal that is not the waiting one or the live
 one on a "Do ponownego sprawdzenia" row → **409** (`TranslationEntity.StaleProposal`); a repeat of the
-caller's own approval that already took effect → **204** with no write. A row the previous app
+caller's own approval that already took effect → **204** with no write (it schedules the rebuild
+again, in case the first attempt stopped before it). A row the previous app
 revision wrote → **409** (`TranslationEntity.OutOfStep`). A row with no Polish → **422**
 (`CannotApproveWithoutTranslation`), a soft-removed row → **422** (`CannotApproveRemoved`), unknown id
 → **404**, success → **204**. The clients follow the `approve` link on the proposal. It schedules a background rebuild of the file (PERF-04, ADR-0021); the

@@ -247,7 +247,7 @@ public sealed class ApproveTranslationHandlerTests
     }
 
     [Fact]
-    public async Task Handle_ARepeatThatAlreadyTookEffect_ShouldSucceedWithoutSavingOrRebuilding()
+    public async Task Handle_ARepeatThatAlreadyTookEffect_ShouldSucceedWithoutSavingAndScheduleTheRebuildAgain()
     {
         // Arrange: the website retried after the first answer was lost (spec 0014, "Retries").
         Translation row = Untranslated();
@@ -263,7 +263,7 @@ public sealed class ApproveTranslationHandlerTests
         // Assert
         result.IsSuccess.ShouldBeTrue();
         await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
-        _rebuildScheduler.ScheduleCount.ShouldBe(0);
+        _rebuildScheduler.ScheduleCount.ShouldBe(1);
     }
 
     private static ApproveTranslation.Command Approve(Translation row, TranslationProposal proposal)

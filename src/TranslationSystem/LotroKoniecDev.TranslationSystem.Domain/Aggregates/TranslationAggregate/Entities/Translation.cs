@@ -181,6 +181,11 @@ public sealed class Translation : AggregateRoot<TranslationId>
             return Result.Failure<TranslationProposal>(canPropose.Error);
         }
 
+        if (waiting is { IsWaiting: false })
+        {
+            return Result.Failure<TranslationProposal>(DomainErrors.TranslationEntity.ChangedMeanwhile);
+        }
+
         Result<TranslationProposalText> textResult = TranslationProposalText.Create(Source.RemoveTrailingLineBreaksFrom(typedText));
         if (textResult.IsFailure)
         {
@@ -261,6 +266,12 @@ public sealed class Translation : AggregateRoot<TranslationId>
 
         if (named.Id == WaitingProposalId)
         {
+            // Another write decided it after this row was read; the row's xmin would refuse the save.
+            if (!named.IsWaiting)
+            {
+                return Result.Failure<TranslationApproval>(DomainErrors.TranslationEntity.ChangedMeanwhile);
+            }
+
             named.MarkApproved(approvedBy, now);
             WaitingProposalId = null;
             PublishLive(named, approvedBy, now);

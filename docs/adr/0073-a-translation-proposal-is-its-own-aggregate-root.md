@@ -1,7 +1,7 @@
 # ADR-0073: A translation proposal is its own aggregate root
 
 **Status:** Accepted
-**Date:** 2026-11-13, updated 2026-11-21 and 2026-11-22 (#1494)
+**Date:** 2026-11-13, updated 2026-11-21 and 2026-11-22 (#1494), amended 2026-11-28 (#1384)
 **Decision-makers:** Solo maintainer (owner decision, 2026-11-13, after comparing both options)
 **Related:** spec 0014 (translation review flow);
 `TranslationSystem.Domain/Aggregates/TranslationAggregate/`,
@@ -60,10 +60,11 @@ an English change, add a new proposal that is approved at once. Its author is th
 copied proposal, and it is decided by the person who approved it. So every approval is one row in
 the history, and the live text is always the approved proposal with the latest decision time.
 
-### 2. `Translation` keeps the live text and the waiting proposal's id as plain columns
+### 2. `Translation` keeps the live text and the ids of the waiting and the live proposal as plain columns
 
-`Translation` keeps the live text, as it does today, and a `WaitingProposalId` column. It enforces
-its own rules on its own `xmin`:
+`Translation` keeps the live text, as it does today, a `WaitingProposalId` column and a
+`LiveProposalId` column (amendment of 2026-11-28, below). It enforces its own rules on its own
+`xmin`:
 
 - at most one waiting proposal (a new save replaces the waiting one, spec 0014 Q2);
 - approve, reject and withdraw name a proposal they may take, and an approve also carries the row's
@@ -75,13 +76,14 @@ its own rules on its own `xmin`:
   row. It can tell from a stamp that its own write methods keep equal to `UpdatedAt` on a row that
   has a proposal.
 
-`Translation` cannot tell an older approved proposal from the live one by itself, so the handler
-loads the named proposal and the live one and passes them in; `Translation` decides. The author
+The handler loads the named proposal and the one `LiveProposalId` names and passes them in;
+`Translation` decides. The author
 rule (#1345 brings it for reject, #1368 for approve) lives here too: given the proposal's author
 and whether that text was ever live, `Translation` refuses an author who approves or rejects their
 own text that has never been live.
 The link factory mirrors the same rule (ADR-0040).
-`WaitingProposalId` is cleared when the waiting proposal is approved, rejected or withdrawn.
+`WaitingProposalId` is cleared when the waiting proposal is approved, rejected or withdrawn, and an
+approve points `LiveProposalId` at the proposal it makes live.
 
 Reason: `Translation` stays small and is always fully loaded. A child collection would mean either
 an `Include` of a history that only grows, in every import chunk and every bulk approve, or a
@@ -102,22 +104,25 @@ new ADR first.
 
 ### 4. The database guards the same rules
 
-- A foreign key from `Translation.WaitingProposalId` to the proposal. A plain key does not tie the
-  proposal to the same row; `Translation` does, because it sets the column only to a proposal it
-  adds for itself. A composite key from (`Id`, `WaitingProposalId`) to (`TranslationId`, `Id`)
-  would make the database say it too, at almost no cost: its unique key is the index the history
-  needs anyway. The first implementation ticket may take it.
+- Foreign keys from `Translation.WaitingProposalId` and `Translation.LiveProposalId` to the
+  proposal. A plain key does not tie the proposal to the same row; `Translation` does, because it
+  sets the columns only to a proposal of its own. A composite key from (`Id`, `WaitingProposalId`)
+  to (`TranslationId`, `Id`) would make the database say it too; #1384 did not take it.
 - A partial unique index on the proposal table: at most one waiting proposal per translation. It is
   checked on every row change and cannot be deferred, so on every path the old proposal is marked
   "replaced" by a statement that runs before the insert of the new waiting one. A data-modifying
-  CTE does not fix the order of its parts, so it never does both.
+  CTE does not fix the order of its parts, so it never does both. The index is declared in the EF
+  configuration, keyed on (`TranslationId`, `Outcome`) and filtered on the waiting outcome, so EF
+  runs the "replaced" update before the insert in one `SaveChanges`; a test pins that order. Its
+  name, `IX_TranslationProposals_OneWaitingPerTranslation`, lives in `TranslationProposalIndexNames`,
+  and `TranslationProposalConflictExceptionHandler` answers a request that breaks it (two saves at
+  once) with 409 `Db.ConcurrencyConflict`, never a 500 (amendment of 2026-11-28).
 - A `CHECK` constraint on the length of the proposal text, like the one on `Translations`
   (ADR-0043 §2), because the set-based paths skip the validator.
 
 The `COPY` column list in `BulkTranslationInserter` (new `Translation` rows from an import) also
 gets the new columns. That list is not a guard, and the columns are nullable, so a list that misses
-one silently writes NULL; the first implementation ticket adds a test that the list matches the
-model.
+one silently writes NULL; a test checks that the list matches the model.
 
 ### 5. Bulk paths insert new proposal rows and never load a history
 
@@ -193,15 +198,42 @@ breaks "at most one waiting proposal" and the rebuild of the file. Rejected.
 
 Chosen. See the Decision.
 
+### D. No pointer to the live proposal; look up the approved proposal with the latest decision
+
+The first version of this ADR. Approve, the 204 repeat, the list's "change waiting" filter and
+"Tylko moje" would each find the live proposal by its decision time, through an index on
+(`TranslationId`, `DecidedAt`). Rejected in #1384 (owner decision of 2026-11-28): every reader would
+repeat the same "latest approved" query, and two approvals in the same microsecond would make it
+ambiguous. The pointer costs one more column that the previous app revision leaves alone and #1388
+sets, under the same stamp rule as the waiting pointer.
+
+### E. A deferrable constraint for "one waiting proposal"
+
+A deferrable exclusion constraint, written in a migration, would let the replace and the insert run
+in any order. Rejected in #1384 (owner decision of 2026-11-28): it lives only in a migration's raw
+SQL, which the next session has to remember, while the partial unique index and its handler live in
+the EF configuration and the code. It stays the fallback if EF ever stops ordering the two
+statements.
+
+## Amendment of 2026-11-28 (#1384)
+
+- §2: `Translation` gets `LiveProposalId` next to `WaitingProposalId` (alternative D).
+- §4: the partial unique index stays in the EF model, with a named handler for its conflict
+  (alternative E). The rule that every database rule is declared in the EF configuration is in
+  `CLAUDE.md` (EF Core).
+- The migration is three migrations (expand, backfill, validate), so the long scans never hold the
+  lock that blocks the previous app revision (spec 0014, "Change of 2026-11-28").
+
 ## Implementation Notes
 
 - `TranslationSystem.Domain/Aggregates/TranslationProposalAggregate/` (new aggregate, value objects
   for the text and the reason, repository interface).
-- `Translation`: the live text, `WaitingProposalId`, the rules for save, approve, reject,
+- `Translation`: the live text, `WaitingProposalId`, `LiveProposalId`, the rules for save, approve, reject,
   withdraw, restore and approve again, and the deploy-window stamp (spec 0014).
-- `TranslationSystem.Persistence`: the proposal configuration, the foreign key, the partial unique
-  index, the length `CHECK`, the two stamp columns, the migration with the backfill (spec 0014
-  "Backfill"), the `BulkTranslationInserter` column list.
+- `TranslationSystem.Persistence`: the proposal configuration, the two pointer keys, the partial
+  unique index and its name, the length `CHECK`, the two stamp columns, the three migrations with the
+  backfill (spec 0014 "Backfill"), the `BulkTranslationInserter` column list.
+- `TranslationSystem.API/ExceptionHandlers/TranslationProposalConflictExceptionHandler.cs`.
 - Read model and EF configuration in the same change (the CQRS rule).
 - Implementation tickets: see spec 0014.
 

@@ -1181,6 +1181,15 @@ back up against the **new** schema. That is safe because every migration is N-1 
 It is also why a bad *migration* is not a rollback case at all, but a roll-forward or a restore
 ([Database migrations](#database-migrations)).
 
+**A rollback to a release before #1384 freezes rows** (spec 0014, "The deploy window"). That
+release saves, approves, fills and imports without proposals, and every row with Polish that it
+writes is read-only in the newer release (409, and no save or approve button) until #1388
+reconciles it. CD's automatic rollback ("Roll back to the previous tag on failure" in `deploy.yml`)
+does the same when a deploy of #1384 fails its smoke. The release with #1384 runs three migrations
+(the table, the backfill, the key checks), each in its own transaction, so a failure leaves the
+schema at the last one that committed, and the release before still runs on it. Keep such a
+rollback short, and do not import during it unless it cannot wait.
+
 ### One-time setup per environment
 
 **Precondition: the box needs a `deploy` user that owns the stack.** CD connects as `deploy` and
@@ -2209,9 +2218,17 @@ Then [clean up](#restore-into-a-scratch-database): no plain copy stays behind.
 
 ### Rows vandalised on Tuesday, now it is Friday
 
+**Since #1384 (spec 0014), do not run step 4's copy-back block.** It writes `Translations` with
+raw SQL: the row's text then no longer matches its proposals, and its `UpdatedAt` moves without the
+stamp, which makes the row read-only until #1388 runs. Until a restore that writes proposals exists
+(#50), use steps 1 to 3, and treat step 4's printed list as a to-do list: open each row in the
+editor, save the copy's text and approve it. Every proposal stays in the history, so nothing the
+account wrote over is lost.
+
 What an account can break: a **translator** cannot approve, so it cannot put text into the game
-file. Its damage is rubbish in drafts, and every approved row it edits falls back to Draft and drops
-out of the file. An **admin** account can approve, so its damage can reach the file. A whole-database
+file. Its damage is rubbish in waiting proposals: since #1384 a save on an approved row waits for
+approval and leaves the live text in the file. An **admin** account can approve, so its damage can
+reach the file. A whole-database
 restore is never the answer: it would also undo every honest change since, account deletions
 included (wiki: Import do TMS). Copy back only the damaged rows.
 

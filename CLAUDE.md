@@ -143,6 +143,7 @@ validator.
 | Deploy/operate the stack, or set env vars per environment | `docs/deployment/runbook.md`: env-var matrix, secret generation, the issuer/redirect/authority/CORS gotchas, bring-up sequence, DB migrations. Ingress: ADR-0034 (Caddy) + **ADR-0041** (no gateway behind it) |
 | Add a proxy/gateway, expose a new service, or wire a client to an API path | **ADR-0041**: no API gateway. Clients resolve endpoints by **rel name** (ADR-0040's vocabulary), never by hardcoded path |
 | Touch the update lifecycle (GameVersion, import diff, invalidation, distribution, CLI sync) | `docs/specs/0001-game-update-lifecycle-and-translation-invalidation.md` |
+| Touch a save, an approve, a fill or anything that reads the Polish text of a row | `docs/specs/0014-translation-review-flow.md` + **ADR-0073**: every save is a waiting proposal, the row keeps the live text, and a row the previous app revision wrote is read-only until #1388 reconciles it |
 | Touch update-day behaviour on the client (sentinel, orchestrator, any new DAT write path) | `docs/specs/0012-update-resilience.md` (Tier 0/1 rules as amended 2026-08-17) + **ADR-0047**: every write goes through the per-row source guard; the no-masking invariant has no path exceptions |
 | Touch the game-content catalog (CatalogEntry/TextSlot, Companion zip import, catalog browser, memberships) | `docs/specs/0008-game-content-catalog-layer.md` + `docs/knowledge-base/lotro-companion-data-model.md` (the verified `key:<FileId>:<GossipId>` join; never join on text). Naming rule: **never "entity"** in this layer |
 | Implement a feature whose business rules are fuzzy | **`/spec`** first (seed → questions → agreed spec in `docs/specs/`) |
@@ -314,9 +315,10 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   repositories + `IUnitOfWork`. The write model never serves list/search queries; every new
   aggregate ships with its read model + EF configuration in the same change.
 - **TMS ships with auth from day 1.** Endpoints are authorized by default (public ones are
-  explicit), and edited rows carry user attribution: `Translation.SubmittedById` (stamped on
-  upsert) and `ApprovedById` (on approve) are `TranslatorId` foreign keys to the translator
-  profile (ADR-0004 §2). An answer of the translation API to a caller with no user carries no
+  explicit), and edited rows carry user attribution: each `TranslationProposal` names its author
+  and the person who decided it, as `TranslatorId` foreign keys to the translator profile
+  (ADR-0004 §2, ADR-0073). `Translation.SubmittedById` and `ApprovedById` describe the live text
+  only. An answer of the translation API to a caller with no user carries no
   person's name or id, so the public list shows no author on any row (INV-0.7). The owner ruled
   this for no token and for a refused token such as an expired one (#1543); a service token names
   a client, not a user, so it gets the same answer. A new anonymous endpoint follows the rule.
@@ -374,7 +376,11 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
 - **EF Core (`TranslationSystem.Persistence`):** Fluent API only (never attributes), `nameof()` for
   column names, `MaxLength`/`Precision`+`Scale` over `HasColumnType`, no needless `IsRequired()`
   (value types & non-null strings are already required), FK property names parametrized with
-  `nameof()`.
+  `nameof()`. Every database rule (a unique or partial index, a CHECK, a foreign key) is declared
+  in the EF configuration, never only in a migration's raw SQL, so the model says what the
+  database enforces and nobody has to remember which migration added what. Code that answers a
+  broken rule matches it by its name from a `Consts` class, as
+  `TranslationProposalConflictExceptionHandler` does (owner decision 2026-11-28, #1384).
 - **VO persistence mapping: `ComplexProperty` by default, `OwnsOne` when an index is needed.**
   `ComplexProperty` is the right mapping for a VO (pure value, no identity tracking), but it cannot
   be indexed in EF Core 10 (fixed in EF Core 11). With `OwnsOne`, define `HasColumnName` explicitly

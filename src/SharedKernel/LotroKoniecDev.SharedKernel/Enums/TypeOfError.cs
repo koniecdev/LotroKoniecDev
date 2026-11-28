@@ -7,5 +7,11 @@ public enum TypeOfError
     DataConflict,
     Failure,
     Forbidden,
-    TooManyRequests
+    TooManyRequests,
+
+    /// <summary>
+    /// The request was built on a state that changed since (409). <see cref="DataConflict"/> is a
+    /// business rule that refuses the request whatever the state the caller saw (422).
+    /// </summary>
+    Conflict
 }

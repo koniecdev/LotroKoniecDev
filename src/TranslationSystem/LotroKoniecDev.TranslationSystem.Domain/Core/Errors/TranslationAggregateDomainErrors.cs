@@ -31,6 +31,24 @@ public static partial class DomainErrors
                 "A soft-removed translation cannot be approved.",
                 "CannotApproveRemoved");
 
+        /// <summary>
+        /// The request named a proposal it may not take, or the row changed since the page was loaded
+        /// (spec 0014, "Approve and reject name the proposal").
+        /// </summary>
+        public static Error StaleProposal
+            => new($"{nameof(TranslationEntity)}.{nameof(StaleProposal)}",
+                "The translation changed since the page was loaded, or the proposal is no longer one this request may take.",
+                TypeOfError.Conflict);
+
+        /// <summary>
+        /// The previous app revision wrote the row, so it waits for the reconcile of #1388 (spec 0014,
+        /// "The deploy window").
+        /// </summary>
+        public static Error OutOfStep
+            => new($"{nameof(TranslationEntity)}.{nameof(OutOfStep)}",
+                "The translation was changed by the previous app version and is read-only until it is reconciled.",
+                TypeOfError.Conflict);
+
         public static class FragmentKeyProperty
         {
             public static Error InvalidFileId

@@ -8,11 +8,15 @@ using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Repositories;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.Abstractions;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Tests.Features.Translations;
@@ -20,7 +24,9 @@ namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Tests.Features.Transla
 public sealed class BulkApproveTranslationsHandlerTests
 {
     private const int FileId = 620756992;
-    private static readonly DateTimeOffset Now = new(2026, 6, 13, 0, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset Created = new(2026, 6, 12, 0, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset Saved = new(2026, 6, 13, 0, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset Now = new(2026, 6, 15, 0, 0, 0, TimeSpan.Zero);
     private static readonly GameVersionId VersionId = GameVersionId.Create();
     private static readonly TranslatorId Submitter = TranslatorId.Create();
     private static readonly TranslatorId Approver = TranslatorId.Create();
@@ -28,6 +34,7 @@ public sealed class BulkApproveTranslationsHandlerTests
     // The provisioner and the rebuild scheduler are internal, which NSubstitute cannot proxy, so each
     // gets a hand-written double.
     private readonly ITranslationRepository _translationRepository = Substitute.For<ITranslationRepository>();
+    private readonly InMemoryTranslationProposalRepository _proposals = new();
     private readonly IUnitOfWork _unitOfWork = Substitute.For<IUnitOfWork>();
     private readonly List<string> _callOrder = [];
     private readonly RecordingScheduler _rebuildScheduler;
@@ -45,38 +52,36 @@ public sealed class BulkApproveTranslationsHandlerTests
         => new(
             new BulkApproveTranslations.Validator(),
             _translationRepository,
+            _proposals,
             _unitOfWork,
             _provisioner,
-            TimeProvider.System,
+            new FakeTimeProvider(Now),
             _rebuildScheduler);
 
     private void GivenStoredRows(params Translation[] rows)
         => _translationRepository.GetByIdsAsync(Arg.Any<IReadOnlyList<TranslationId>>(), Arg.Any<CancellationToken>())
             .Returns(rows);
 
-    private static BulkApproveTranslations.Command CommandFor(params TranslationId[] ids)
-        => new(ids);
+    private static BulkApproveTranslations.Command CommandFor(params BulkApproveTranslations.Item[] items)
+        => new(items);
 
-    private static Translation Draft(int gossipId, string polish = "Polski")
+    /// <summary>The item a list that showed the row as it is now would post.</summary>
+    private static BulkApproveTranslations.Item ItemFor(Translation row, TranslationProposal proposal)
+        => new(row.Id, proposal.Id, row.UpdatedAt);
+
+    private (Translation Row, TranslationProposal Waiting) Draft(int gossipId, string polish = "Polski")
     {
         Translation row = Untranslated(gossipId);
-        row.ProvideTranslation(polish, Submitter, Now);
-        return row;
+        TranslationProposal waiting = _proposals.Propose(row, polish, Submitter, Saved);
+        return (row, waiting);
     }
 
-    private static Translation NeedsReview(int gossipId, string polish = "Stary polski")
+    private (Translation Row, TranslationProposal Live) NeedsReview(int gossipId, string polish = "Stary polski")
     {
         Translation row = Untranslated(gossipId, source: "Old English");
-        row.ProvideTranslation(polish, Submitter, Now);
-        row.ApplySourceChange(TranslationSource.Create("New English", null, null).Value, VersionId, Now);
-        return row;
-    }
-
-    private static Translation RemovedDraft(int gossipId, string polish = "Polski")
-    {
-        Translation row = Draft(gossipId, polish);
-        row.MarkRemoved(VersionId, Now);
-        return row;
+        TranslationProposal live = _proposals.ProposeAndApprove(row, polish, Submitter, Approver, Saved, Saved.AddHours(1));
+        row.ApplySourceChange(TranslationSource.Create("New English", null, null).Value, VersionId, Saved.AddHours(2));
+        return (row, live);
     }
 
     private static Translation Untranslated(int gossipId, string source = "English")
@@ -84,10 +89,10 @@ public sealed class BulkApproveTranslationsHandlerTests
             FragmentKey.Create(FileId, gossipId).Value,
             TranslationSource.Create(source, null, null).Value,
             VersionId,
-            Now).Value;
+            Created).Value;
 
     [Fact]
-    public async Task Handle_WhenIdsEmpty_ShouldReturnValidationErrorAndNotPersist()
+    public async Task Handle_WhenItemsEmpty_ShouldReturnValidationErrorAndNotPersist()
     {
         // Act
         Result<BulkApproveTranslationsResponse> result =
@@ -101,14 +106,15 @@ public sealed class BulkApproveTranslationsHandlerTests
     }
 
     [Fact]
-    public async Task Handle_WhenMoreThanOneHundredIds_ShouldReturnValidationError()
+    public async Task Handle_WhenMoreThanOneHundredItems_ShouldReturnValidationError()
     {
         // Arrange: the cap is the list's largest page size.
-        TranslationId[] ids = [.. Enumerable.Range(0, BulkApproveTranslations.MaxIds + 1).Select(_ => TranslationId.Create())];
+        BulkApproveTranslations.Item[] items = [.. Enumerable.Range(0, BulkApproveTranslations.MaxItems + 1)
+            .Select(_ => new BulkApproveTranslations.Item(TranslationId.Create(), TranslationProposalId.Create(), Saved))];
 
         // Act
         Result<BulkApproveTranslationsResponse> result =
-            await CreateHandler().Handle(CommandFor(ids), CancellationToken.None);
+            await CreateHandler().Handle(CommandFor(items), CancellationToken.None);
 
         // Assert
         result.IsFailure.ShouldBeTrue();
@@ -116,12 +122,21 @@ public sealed class BulkApproveTranslationsHandlerTests
         await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
-    [Fact]
-    public async Task Handle_WhenAnyIdIsEmpty_ShouldReturnValidationError()
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    public async Task Handle_WhenAnItemMissesAValue_ShouldReturnValidationError(bool noId, bool noProposal, bool noTime)
     {
+        // Arrange
+        BulkApproveTranslations.Item incomplete = new(
+            noId ? TranslationId.Empty : TranslationId.Create(),
+            noProposal ? TranslationProposalId.Empty : TranslationProposalId.Create(),
+            noTime ? default : Saved);
+
         // Act
         Result<BulkApproveTranslationsResponse> result =
-            await CreateHandler().Handle(CommandFor(TranslationId.Create(), TranslationId.Empty), CancellationToken.None);
+            await CreateHandler().Handle(CommandFor(incomplete), CancellationToken.None);
 
         // Assert
         result.IsFailure.ShouldBeTrue();
@@ -133,14 +148,14 @@ public sealed class BulkApproveTranslationsHandlerTests
     public async Task Handle_WhenProvisioningFails_ShouldReturnFailureAndNotPersist()
     {
         // Arrange: a token without a usable subject must never be credited, so the whole batch fails.
-        Translation row = Draft(1);
+        (Translation row, TranslationProposal waiting) = Draft(1);
         GivenStoredRows(row);
         _provisioner = new StubTranslatorProvisioner(Result.Failure<TranslatorId>(new Error(
             "Translators.Unauthenticated", "no subject", TypeOfError.Forbidden)));
 
         // Act
         Result<BulkApproveTranslationsResponse> result =
-            await CreateHandler().Handle(CommandFor(row.Id), CancellationToken.None);
+            await CreateHandler().Handle(CommandFor(ItemFor(row, waiting)), CancellationToken.None);
 
         // Assert
         result.IsFailure.ShouldBeTrue();
@@ -151,20 +166,25 @@ public sealed class BulkApproveTranslationsHandlerTests
     }
 
     [Fact]
-    public async Task Handle_WithMixedBatch_ShouldApproveOnlyApprovableRowsSkipTheRestPersistOnceAndRebuildOnce()
+    public async Task Handle_WithMixedBatch_ShouldApproveOnlyWhatItMayTakeSkipTheRestPersistOnceAndRebuildOnce()
     {
-        // Arrange: a Draft and a NeedsReview row are approvable; an Untranslated row, a removed Draft
-        // and an unknown id are not.
-        Translation draft = Draft(1, "Witaj");
-        Translation needsReview = NeedsReview(2, "Stary");
-        Translation untranslated = Untranslated(3);
-        Translation removed = RemovedDraft(4, "Gamma");
-        GivenStoredRows(draft, needsReview, untranslated, removed);
-        TranslationId unknownId = TranslationId.Create();
+        // Arrange: a waiting proposal and the live text of a NeedsReview row are approvable; a removed row, a
+        // row that changed after the list was loaded and an unknown row are not.
+        (Translation draft, TranslationProposal draftWaiting) = Draft(1, "Witaj");
+        (Translation needsReview, TranslationProposal needsReviewLive) = NeedsReview(2, "Stary");
+        (Translation removed, TranslationProposal removedWaiting) = Draft(3, "Gamma");
+        BulkApproveTranslations.Item removedItem = ItemFor(removed, removedWaiting);
+        removed.MarkRemoved(VersionId, Saved.AddHours(3));
+        (Translation changed, TranslationProposal changedWaiting) = Draft(4, "Delta");
+        BulkApproveTranslations.Item staleItem = ItemFor(changed, changedWaiting);
+        _proposals.Propose(changed, "Nowsza delta", Submitter, Saved.AddHours(4));
+        GivenStoredRows(draft, needsReview, removed, changed);
+        BulkApproveTranslations.Item unknownItem = new(TranslationId.Create(), TranslationProposalId.Create(), Saved);
 
         // Act
         Result<BulkApproveTranslationsResponse> result = await CreateHandler().Handle(
-            CommandFor(draft.Id, needsReview.Id, untranslated.Id, removed.Id, unknownId), CancellationToken.None);
+            CommandFor(ItemFor(draft, draftWaiting), ItemFor(needsReview, needsReviewLive), removedItem, staleItem, unknownItem),
+            CancellationToken.None);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -175,51 +195,72 @@ public sealed class BulkApproveTranslationsHandlerTests
         draft.ApprovedById.ShouldBe(Approver);
         needsReview.Status.ShouldBe(TranslationStatus.Approved);
         needsReview.PreviousSourceText.ShouldBeNull();
-        untranslated.Status.ShouldBe(TranslationStatus.Untranslated);
+        _proposals.All.Count(proposal => proposal.Origin is TranslationProposalOrigin.ApprovedAgain).ShouldBe(1);
         removed.Status.ShouldBe(TranslationStatus.Draft);
+        changed.Status.ShouldBe(TranslationStatus.Draft);
         await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
         _rebuildScheduler.ScheduleCount.ShouldBe(1);
     }
 
     [Fact]
-    public async Task Handle_WhenNoRowIsApprovable_ShouldReturnZeroApprovedAndNeitherPersistNorRebuild()
+    public async Task Handle_WhenNoItemIsApprovable_ShouldReturnZeroApprovedAndNeitherPersistNorRebuild()
     {
-        // Arrange: an approved row keeps its approver, and an untranslated row has nothing to publish.
-        Translation approved = Draft(1, "Zatwierdzony");
-        approved.Approve(Submitter, Now);
-        Translation untranslated = Untranslated(2);
-        GivenStoredRows(approved, untranslated);
+        // Arrange: an approved row's live text is not approved again, and its approver stays.
+        (Translation approved, TranslationProposal live) = Draft(1, "Zatwierdzony");
+        _proposals.ApproveWaiting(approved, Submitter, Saved.AddHours(1));
+        GivenStoredRows(approved);
 
         // Act
         Result<BulkApproveTranslationsResponse> result =
-            await CreateHandler().Handle(CommandFor(approved.Id, untranslated.Id), CancellationToken.None);
+            await CreateHandler().Handle(CommandFor(ItemFor(approved, live)), CancellationToken.None);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
-        result.Value.Requested.ShouldBe(2);
+        result.Value.Requested.ShouldBe(1);
         result.Value.Approved.ShouldBe(0);
-        result.Value.Skipped.ShouldBe(2);
+        result.Value.Skipped.ShouldBe(1);
         approved.ApprovedById.ShouldBe(Submitter);
         await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
         _rebuildScheduler.ScheduleCount.ShouldBe(0);
     }
 
     [Fact]
-    public async Task Handle_WithDuplicateIds_ShouldCountDistinctOnce()
+    public async Task Handle_ARetryWhoseFirstAttemptTookEffect_ShouldSkipAndCountItsRows()
     {
-        // Arrange
-        Translation draft = Draft(1, "Witaj");
-        GivenStoredRows(draft);
+        // Arrange: a repeat that already took effect changes nothing, so it is skipped (spec 0014, "Retries").
+        (Translation row, TranslationProposal waiting) = Draft(1, "Witaj");
+        BulkApproveTranslations.Item firstAttempt = ItemFor(row, waiting);
+        _proposals.ApproveWaiting(row, Approver, Saved.AddHours(1));
+        GivenStoredRows(row);
 
         // Act
         Result<BulkApproveTranslationsResponse> result =
-            await CreateHandler().Handle(CommandFor(draft.Id, draft.Id), CancellationToken.None);
+            await CreateHandler().Handle(CommandFor(firstAttempt), CancellationToken.None);
+
+        // Assert
+        result.Value.Approved.ShouldBe(0);
+        result.Value.Skipped.ShouldBe(1);
+        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_WithTheSameRowTwice_ShouldCountTheRowOnceAndUseTheFirstItem()
+    {
+        // Arrange
+        (Translation draft, TranslationProposal waiting) = Draft(1, "Witaj");
+        GivenStoredRows(draft);
+
+        // Act
+        Result<BulkApproveTranslationsResponse> result = await CreateHandler().Handle(
+            CommandFor(ItemFor(draft, waiting), new BulkApproveTranslations.Item(draft.Id, TranslationProposalId.Create(), Saved)),
+            CancellationToken.None);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
         result.Value.Requested.ShouldBe(1);
         result.Value.Approved.ShouldBe(1);
         result.Value.Skipped.ShouldBe(0);
+        waiting.Outcome.ShouldBe(TranslationProposalOutcome.Approved);
     }
 
     [Fact]
@@ -227,12 +268,12 @@ public sealed class BulkApproveTranslationsHandlerTests
     {
         // Arrange: the signal must follow the save, or a zero-debounce rebuild could miss its own
         // trigger (ADR-0021 §1). The return value cannot show order, hence the call log.
-        Translation draft = Draft(1, "Witaj");
+        (Translation draft, TranslationProposal waiting) = Draft(1, "Witaj");
         GivenStoredRows(draft);
 
         // Act
         Result<BulkApproveTranslationsResponse> result =
-            await CreateHandler().Handle(CommandFor(draft.Id), CancellationToken.None);
+            await CreateHandler().Handle(CommandFor(ItemFor(draft, waiting)), CancellationToken.None);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();

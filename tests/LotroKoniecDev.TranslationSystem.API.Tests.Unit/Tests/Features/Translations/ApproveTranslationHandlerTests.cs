@@ -7,11 +7,15 @@ using LotroKoniecDev.TranslationSystem.API.Tests.Unit.Shared;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Repositories;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.Abstractions;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Tests.Features.Translations;
@@ -19,7 +23,9 @@ namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Tests.Features.Transla
 public sealed class ApproveTranslationHandlerTests
 {
     private const int FileId = 620756992;
-    private static readonly DateTimeOffset Now = new(2026, 6, 13, 0, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset Created = new(2026, 6, 13, 0, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset Saved = new(2026, 6, 14, 0, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset Now = new(2026, 6, 15, 0, 0, 0, TimeSpan.Zero);
     private static readonly GameVersionId VersionId = GameVersionId.Create();
     private static readonly TranslatorId Submitter = TranslatorId.Create();
     private static readonly TranslatorId Approver = TranslatorId.Create();
@@ -27,6 +33,7 @@ public sealed class ApproveTranslationHandlerTests
     // The provisioner and the rebuild scheduler are internal, which NSubstitute cannot proxy, so each
     // gets a hand-written double.
     private readonly ITranslationRepository _translationRepository = Substitute.For<ITranslationRepository>();
+    private readonly InMemoryTranslationProposalRepository _proposals = new();
     private readonly IUnitOfWork _unitOfWork = Substitute.For<IUnitOfWork>();
     private readonly List<string> _callOrder = [];
     private readonly RecordingScheduler _rebuildScheduler;
@@ -44,9 +51,10 @@ public sealed class ApproveTranslationHandlerTests
         => new(
             new ApproveTranslation.Validator(),
             _translationRepository,
+            _proposals,
             _unitOfWork,
             _provisioner,
-            TimeProvider.System,
+            new FakeTimeProvider(Now),
             _rebuildScheduler);
 
     private static Translation Untranslated(int gossipId = 1, string source = "English")
@@ -54,17 +62,26 @@ public sealed class ApproveTranslationHandlerTests
             FragmentKey.Create(FileId, gossipId).Value,
             TranslationSource.Create(source, null, null).Value,
             VersionId,
-            Now).Value;
+            Created).Value;
 
     private void GivenStoredRow(Translation translation)
         => _translationRepository.GetByIdAsync(Arg.Any<TranslationId>(), Arg.Any<CancellationToken>())
             .Returns(Maybe<Translation>.From(translation));
 
-    [Fact]
-    public async Task Handle_WhenIdEmpty_ShouldReturnValidationError()
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    public async Task Handle_WithAMissingValue_ShouldReturnValidationError(bool noId, bool noProposal, bool noTime)
     {
+        // Arrange
+        ApproveTranslation.Command command = new(
+            noId ? TranslationId.Empty : TranslationId.Create(),
+            noProposal ? TranslationProposalId.Empty : TranslationProposalId.Create(),
+            noTime ? default : Saved);
+
         // Act
-        Result result = await CreateHandler().Handle(new ApproveTranslation.Command(TranslationId.Empty), CancellationToken.None);
+        Result result = await CreateHandler().Handle(command, CancellationToken.None);
 
         // Assert
         result.IsFailure.ShouldBeTrue();
@@ -78,13 +95,13 @@ public sealed class ApproveTranslationHandlerTests
     {
         // Arrange: a token without a usable subject must never be credited.
         Translation row = Untranslated();
-        row.ProvideTranslation("Polski", Submitter, Now);
+        TranslationProposal waiting = _proposals.Propose(row, "Polski", Submitter, Saved);
         GivenStoredRow(row);
         _provisioner = new StubTranslatorProvisioner(Result.Failure<TranslatorId>(new Error(
             "Translators.Unauthenticated", "no subject", TypeOfError.Forbidden)));
 
         // Act
-        Result result = await CreateHandler().Handle(new ApproveTranslation.Command(row.Id), CancellationToken.None);
+        Result result = await CreateHandler().Handle(Approve(row, waiting), CancellationToken.None);
 
         // Assert
         result.IsFailure.ShouldBeTrue();
@@ -102,7 +119,8 @@ public sealed class ApproveTranslationHandlerTests
             .Returns(Maybe<Translation>.None);
 
         // Act
-        Result result = await CreateHandler().Handle(new ApproveTranslation.Command(TranslationId.Create()), CancellationToken.None);
+        Result result = await CreateHandler().Handle(
+            new ApproveTranslation.Command(TranslationId.Create(), TranslationProposalId.Create(), Saved), CancellationToken.None);
 
         // Assert
         result.IsFailure.ShouldBeTrue();
@@ -112,14 +130,15 @@ public sealed class ApproveTranslationHandlerTests
     }
 
     [Fact]
-    public async Task Handle_WhenRowHasNoTranslation_ShouldReturnConflictAndNotPersist()
+    public async Task Handle_WhenRowHasNoTranslation_ShouldReturnTheNoPolishErrorAndNotPersist()
     {
         // Arrange: an untranslated row has no Polish to publish (spec 0001).
         Translation row = Untranslated();
         GivenStoredRow(row);
 
         // Act
-        Result result = await CreateHandler().Handle(new ApproveTranslation.Command(row.Id), CancellationToken.None);
+        Result result = await CreateHandler().Handle(
+            new ApproveTranslation.Command(row.Id, TranslationProposalId.Create(), row.UpdatedAt), CancellationToken.None);
 
         // Assert
         result.IsFailure.ShouldBeTrue();
@@ -129,16 +148,16 @@ public sealed class ApproveTranslationHandlerTests
     }
 
     [Fact]
-    public async Task Handle_WhenRowRemoved_ShouldReturnConflictAndNotPersist()
+    public async Task Handle_WhenRowRemoved_ShouldReturnRemovedErrorAndNotPersist()
     {
         // Arrange: a soft-removed row is excluded from the distributed file (spec 0001).
         Translation row = Untranslated();
-        row.ProvideTranslation("Polski", Submitter, Now);
-        row.MarkRemoved(VersionId, Now);
+        TranslationProposal waiting = _proposals.Propose(row, "Polski", Submitter, Saved);
+        row.MarkRemoved(VersionId, Saved.AddHours(1));
         GivenStoredRow(row);
 
         // Act
-        Result result = await CreateHandler().Handle(new ApproveTranslation.Command(row.Id), CancellationToken.None);
+        Result result = await CreateHandler().Handle(Approve(row, waiting), CancellationToken.None);
 
         // Assert
         result.IsFailure.ShouldBeTrue();
@@ -148,20 +167,22 @@ public sealed class ApproveTranslationHandlerTests
     }
 
     [Fact]
-    public async Task Handle_OnDraftRow_ShouldApproveStampApproverPersistAndRebuild()
+    public async Task Handle_TheWaitingProposal_ShouldMakeItLivePersistAndRebuild()
     {
         // Arrange
         Translation row = Untranslated();
-        row.ProvideTranslation("Witaj", Submitter, Now);
+        TranslationProposal waiting = _proposals.Propose(row, "Witaj", Submitter, Saved);
         GivenStoredRow(row);
 
         // Act
-        Result result = await CreateHandler().Handle(new ApproveTranslation.Command(row.Id), CancellationToken.None);
+        Result result = await CreateHandler().Handle(Approve(row, waiting), CancellationToken.None);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
         row.Status.ShouldBe(TranslationStatus.Approved);
         row.ApprovedById.ShouldBe(Approver);
+        row.LiveProposalId.ShouldBe(waiting.Id);
+        waiting.Outcome.ShouldBe(TranslationProposalOutcome.Approved);
         await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
         _rebuildScheduler.ScheduleCount.ShouldBe(1);
     }
@@ -172,11 +193,11 @@ public sealed class ApproveTranslationHandlerTests
         // Arrange: signalled before the commit, a zero-debounce rebuild could miss its own trigger and
         // leave the artifact stale (ADR-0021 §1). The return value cannot show order, hence the call log.
         Translation row = Untranslated();
-        row.ProvideTranslation("Witaj", Submitter, Now);
+        TranslationProposal waiting = _proposals.Propose(row, "Witaj", Submitter, Saved);
         GivenStoredRow(row);
 
         // Act
-        Result result = await CreateHandler().Handle(new ApproveTranslation.Command(row.Id), CancellationToken.None);
+        Result result = await CreateHandler().Handle(Approve(row, waiting), CancellationToken.None);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -184,24 +205,69 @@ public sealed class ApproveTranslationHandlerTests
     }
 
     [Fact]
-    public async Task Handle_OnNeedsReviewRow_ShouldClearInvalidationAndRebuild()
+    public async Task Handle_TheLiveTextOfANeedsReviewRow_ShouldInsertTheApprovedCopyAndRebuild()
     {
         // Arrange
         Translation row = Untranslated(source: "Old English");
-        row.ProvideTranslation("Stary polski", Submitter, Now);
-        row.ApplySourceChange(TranslationSource.Create("New English", null, null).Value, VersionId, Now);
-        row.Status.ShouldBe(TranslationStatus.NeedsReview);
+        TranslationProposal live = _proposals.ProposeAndApprove(row, "Stary polski", Submitter, Approver, Saved, Saved.AddHours(1));
+        row.ApplySourceChange(TranslationSource.Create("New English", null, null).Value, VersionId, Saved.AddHours(2));
         GivenStoredRow(row);
 
         // Act
-        Result result = await CreateHandler().Handle(new ApproveTranslation.Command(row.Id), CancellationToken.None);
+        Result result = await CreateHandler().Handle(Approve(row, live), CancellationToken.None);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
         row.Status.ShouldBe(TranslationStatus.Approved);
         row.PreviousSourceText.ShouldBeNull();
+        TranslationProposal copy = _proposals.All.Single(proposal => proposal.Origin is TranslationProposalOrigin.ApprovedAgain);
+        copy.CopiedFromProposalId.ShouldBe(live.Id);
+        row.LiveProposalId.ShouldBe(copy.Id);
         _rebuildScheduler.ScheduleCount.ShouldBe(1);
     }
+
+    [Fact]
+    public async Task Handle_FromAPageLoadedBeforeTheRowChanged_ShouldReturnConflictAndNotPersist()
+    {
+        // Arrange
+        Translation row = Untranslated();
+        TranslationProposal waiting = _proposals.Propose(row, "Witaj", Submitter, Saved);
+        GivenStoredRow(row);
+
+        // Act
+        Result result = await CreateHandler().Handle(
+            new ApproveTranslation.Command(row.Id, waiting.Id, Created), CancellationToken.None);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("TranslationEntity.StaleProposal");
+        result.Error.Type.ShouldBe(TypeOfError.Conflict);
+        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        _rebuildScheduler.ScheduleCount.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Handle_ARepeatThatAlreadyTookEffect_ShouldSucceedWithoutSavingOrRebuilding()
+    {
+        // Arrange: the website retried after the first answer was lost (spec 0014, "Retries").
+        Translation row = Untranslated();
+        TranslationProposal waiting = _proposals.Propose(row, "Witaj", Submitter, Saved);
+        DateTimeOffset pageShowed = row.UpdatedAt;
+        _proposals.ApproveWaiting(row, Approver, Saved.AddHours(1));
+        GivenStoredRow(row);
+
+        // Act
+        Result result = await CreateHandler().Handle(
+            new ApproveTranslation.Command(row.Id, waiting.Id, pageShowed), CancellationToken.None);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        _rebuildScheduler.ScheduleCount.ShouldBe(0);
+    }
+
+    private static ApproveTranslation.Command Approve(Translation row, TranslationProposal proposal)
+        => new(row.Id, proposal.Id, row.UpdatedAt);
 
     private sealed class RecordingScheduler : ITranslationFileRebuildScheduler
     {

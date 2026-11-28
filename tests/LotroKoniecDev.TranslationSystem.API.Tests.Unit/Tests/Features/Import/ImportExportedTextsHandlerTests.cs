@@ -17,6 +17,7 @@ using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregat
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 using NSubstitute;
 
@@ -94,7 +95,8 @@ public sealed class ImportExportedTextsHandlerTests
     private static Translation TranslatedRow(int gossipId, string text, string polish)
     {
         Translation translation = ExistingRow(gossipId, text);
-        translation.ProvideTranslation(polish, TranslatorId.Create(), new DateTimeOffset(2026, 6, 2, 0, 0, 0, TimeSpan.Zero));
+        translation.Propose(
+            polish, TranslatorId.Create(), TranslationProposalOrigin.Save, null, null, new DateTimeOffset(2026, 6, 2, 0, 0, 0, TimeSpan.Zero));
         return translation;
     }
 

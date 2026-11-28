@@ -10,13 +10,16 @@ using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Repositories;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.Abstractions;
 using LotroKoniecDev.TranslationSystem.Persistence.SaveBudget;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslationAggregate;
+using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslationProposalAggregate;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
@@ -38,10 +41,10 @@ public sealed class FillIdenticalTranslationsHandlerTests
     private static readonly TranslatorId CurrentTranslator = TranslatorId.Create();
 
     private readonly ITranslationRepository _translationRepository = Substitute.For<ITranslationRepository>();
+    private readonly InMemoryTranslationProposalRepository _proposals = new();
     private readonly IUnitOfWork _unitOfWork = Substitute.For<IUnitOfWork>();
     private readonly List<TranslationReadModel> _readModels = [];
-    private readonly List<string> _callOrder = [];
-    private readonly RecordingRebuildScheduler _rebuildScheduler;
+    private readonly List<TranslationProposalReadModel> _proposalReadModels = [];
     private readonly InMemorySaveLedger _saveLedger = new();
     private readonly CapturingLoggerFactory _loggerFactory = new();
 
@@ -92,9 +95,9 @@ public sealed class FillIdenticalTranslationsHandlerTests
     [Theory]
     [InlineData(null)]
     [InlineData("Stara włócznia")]
-    public async Task Handle_WithANewTextOnARowThatWasNotApproved_ShouldNotRebuild(string? storedPolish)
+    public async Task Handle_WithANewTextOnARowThatWasNotApproved_ShouldMakeItTheWaitingProposal(string? storedPolish)
     {
-        // Arrange: an untranslated or draft row is not in the game file, and neither is a copy.
+        // Arrange
         Translation row = Row(1, polish: storedPolish);
         GivenRows(row, Row(2));
 
@@ -103,7 +106,9 @@ public sealed class FillIdenticalTranslationsHandlerTests
 
         // Assert
         result.Value.TranslationSaved.ShouldBeTrue();
-        _rebuildScheduler.ScheduleCount.ShouldBe(0);
+        TranslationProposal waiting = _proposals.All.Single(proposal => proposal.Id == row.WaitingProposalId);
+        waiting.Text.Value.ShouldBe(Polish);
+        waiting.Origin.ShouldBe(TranslationProposalOrigin.Save);
     }
 
     [Fact]
@@ -175,6 +180,69 @@ public sealed class FillIdenticalTranslationsHandlerTests
             Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task Handle_WithTwins_ShouldWriteEachCopyAsAWaitingProposalLinkedToThisRowsNewProposal()
+    {
+        // Arrange: each copy waits for approval like a normal save (owner decision of 2026-11-27 on #378).
+        Translation row = Row(1);
+        Translation[] twins = [Row(2), Row(3)];
+        GivenRows(row, twins);
+
+        // Act
+        await Fill(row, Polish);
+
+        // Assert
+        TranslationProposal saved = _proposals.All.Single(proposal => proposal.Id == row.WaitingProposalId);
+        foreach (Translation twin in twins)
+        {
+            TranslationProposal copy = _proposals.All.Single(proposal => proposal.Id == twin.WaitingProposalId);
+            copy.Origin.ShouldBe(TranslationProposalOrigin.IdenticalTextCopy);
+            copy.CopiedFromProposalId.ShouldBe(saved.Id);
+            copy.AuthorId.ShouldBe(CurrentTranslator);
+            copy.Outcome.ShouldBe(TranslationProposalOutcome.Waiting);
+        }
+    }
+
+    [Fact]
+    public async Task Handle_WithTheTextTheWaitingProposalShows_ShouldWriteOnlyTheCopiesAndLinkThemToIt()
+    {
+        // Arrange: the form shows the waiting text, not the live one, so pressing the button without an edit
+        // adds no second proposal and spends no overwrite (spec 0014, spec 0019).
+        Translation row = Row(1, polish: "Stara włócznia", approve: true);
+        TranslationProposal waiting = _proposals.Propose(row, Polish, CurrentTranslator, Now.AddHours(2));
+        GivenRows(row, Row(2));
+
+        // Act
+        Result<FillIdenticalTranslationsResponse> result = await Fill(row, Polish);
+
+        // Assert
+        result.Value.TranslationSaved.ShouldBeFalse();
+        result.Value.FilledCount.ShouldBe(1);
+        row.WaitingProposalId.ShouldBe(waiting.Id);
+        waiting.Outcome.ShouldBe(TranslationProposalOutcome.Waiting);
+        _proposals.All.Single(proposal => proposal.Origin is TranslationProposalOrigin.IdenticalTextCopy)
+            .CopiedFromProposalId.ShouldBe(waiting.Id);
+        _saveLedger.CountFor(CurrentTranslator).ShouldBe(new TranslationSaveCounts(1, 0));
+    }
+
+    [Fact]
+    public async Task Handle_OnARowThePreviousRevisionWrote_ShouldRefuseBeforeAnyPermit()
+    {
+        // Arrange: the freeze is tested before the permits (spec 0014, "The deploy window").
+        Translation row = Row(1, polish: Polish);
+        typeof(Translation).GetProperty(nameof(Translation.UpdatedAt))!.SetValue(row, Now.AddHours(3));
+        Translation twin = Row(2);
+        GivenRows(row, twin);
+
+        // Act
+        Result<FillIdenticalTranslationsResponse> result = await Fill(row, "Nowa włócznia");
+
+        // Assert
+        result.Error.Code.ShouldBe("TranslationEntity.OutOfStep");
+        _saveLedger.RecordCalls.ShouldBe(0);
+        twin.TranslatedText.ShouldBeNull();
+    }
+
     [Theory]
     [InlineData("Nowa włócznia", 3, 1)]
     [InlineData("Stara włócznia", 2, 0)]
@@ -198,7 +266,7 @@ public sealed class FillIdenticalTranslationsHandlerTests
     }
 
     [Fact]
-    public async Task Handle_WithTheTextAnApprovedRowAlreadyHas_ShouldKeepTheRowApprovedAndNotRebuild()
+    public async Task Handle_WithTheTextAnApprovedRowAlreadyHas_ShouldKeepTheRowAndLinkTheCopiesToTheLiveText()
     {
         // Arrange
         Translation row = Row(1, polish: Polish, approve: true);
@@ -211,26 +279,27 @@ public sealed class FillIdenticalTranslationsHandlerTests
         result.Value.TranslationSaved.ShouldBeFalse();
         result.Value.FilledCount.ShouldBe(1);
         row.Status.ShouldBe(TranslationStatus.Approved);
-        _rebuildScheduler.ScheduleCount.ShouldBe(0);
+        row.WaitingProposalId.ShouldBeNull();
+        _proposals.All.Single(proposal => proposal.Origin is TranslationProposalOrigin.IdenticalTextCopy)
+            .CopiedFromProposalId.ShouldBe(row.LiveProposalId);
         OverwriteEntries().ShouldBeEmpty();
     }
 
     [Fact]
-    public async Task Handle_WithANewTextOnAnApprovedRow_ShouldRebuildOnceAfterTheCommitAndLogTheOverwrite()
+    public async Task Handle_WithANewTextOnAnApprovedRow_ShouldKeepTheLiveTextAndLogTheOverwrite()
     {
-        // Arrange
+        // Arrange: a fill never changes the game file (spec 0014), so nothing is rebuilt.
         Translation row = Row(1, polish: "Stara włócznia", approve: true);
         GivenRows(row, Row(2));
-        _unitOfWork.When(unitOfWork => unitOfWork.SaveChangesInTransactionAsync(
-                Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>()))
-            .Do(_ => _callOrder.Add(nameof(IUnitOfWork.SaveChangesInTransactionAsync)));
 
         // Act
         Result<FillIdenticalTranslationsResponse> result = await Fill(row, Polish);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
-        _callOrder.ShouldBe([nameof(IUnitOfWork.SaveChangesInTransactionAsync), "Schedule"]);
+        row.Status.ShouldBe(TranslationStatus.Approved);
+        row.TranslatedText.ShouldBe("Stara włócznia");
+        _proposals.All.Single(proposal => proposal.Id == row.WaitingProposalId).Text.Value.ShouldBe(Polish);
         OverwriteEntries().Count.ShouldBe(1);
     }
 
@@ -608,20 +677,27 @@ public sealed class FillIdenticalTranslationsHandlerTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Handle_ShouldCheckALostCommitWithTheStampOfARowItWrote(bool commitLanded)
+    public async Task Handle_ShouldCheckALostCommitWithTheIdOfAProposalItWrote(bool commitLanded)
     {
-        // Arrange: this row is unchanged, so the stamp comes from the filled twin. The clock is fixed, so the
-        // twin's stored stamp can be written before the fill runs.
-        Translation row = Row(1, polish: Polish);
+        // Arrange: this row is unchanged, so the check reads the twin's new proposal. The row's author is
+        // someone else, so a check of the row's author would say "not saved" after a commit that landed.
+        Translation row = Row(1, polish: Polish, approve: true, author: TranslatorId.Create());
         Translation twin = Row(2);
         GivenRows(row, twin);
-        _readModels.Add(ReadModelOf(twin, CurrentTranslator, commitLanded ? FillTime : Now));
         Func<CancellationToken, Task<bool>>? verifySucceeded = null;
         _unitOfWork.When(unitOfWork => unitOfWork.SaveChangesInTransactionAsync(
                 Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>()))
             .Do(call => verifySucceeded = call.Arg<Func<CancellationToken, Task<bool>>>());
         await CreateHandler(new FakeTimeProvider(FillTime))
             .Handle(new FillIdenticalTranslations.Command(row.Id, Polish), CancellationToken.None);
+        if (commitLanded)
+        {
+            TranslationProposal copy = _proposals.All.Single(proposal => proposal.Id == twin.WaitingProposalId);
+            _proposalReadModels.Add(new TranslationProposalReadModel(
+                copy.Id, twin.Id, Polish, CurrentTranslator, FillTime, FillTime,
+                TranslationProposalOrigin.IdenticalTextCopy, copy.CopiedFromProposalId,
+                TranslationProposalOutcome.Waiting, null, null));
+        }
 
         // Act
         bool landed = await verifySucceeded!(CancellationToken.None);
@@ -630,20 +706,15 @@ public sealed class FillIdenticalTranslationsHandlerTests
         landed.ShouldBe(commitLanded);
     }
 
-    public FillIdenticalTranslationsHandlerTests()
-    {
-        _rebuildScheduler = new RecordingRebuildScheduler(_callOrder);
-    }
-
     private FillIdenticalTranslations.Handler CreateHandler(TimeProvider? timeProvider = null)
         => new(
             new FillIdenticalTranslations.Validator(),
             _translationRepository,
+            _proposals,
             _unitOfWork,
             _provisioner,
-            new FakeReadDbContext(_readModels),
-            timeProvider ?? TimeProvider.System,
-            _rebuildScheduler,
+            new FakeReadDbContext(_readModels, proposals: _proposalReadModels),
+            timeProvider ?? new FakeTimeProvider(FillTime),
             new TranslationSaveBudgetGate(
                 new StubCurrentUserAccessor(ValueMaybe<IdentityId>.From(IdentityId.Create()), isAdmin: _callerIsAdmin),
                 _saveLedger,
@@ -668,7 +739,8 @@ public sealed class FillIdenticalTranslationsHandlerTests
         _readModels.Add(ReadModelOf(row, CurrentTranslator, Now));
     }
 
-    private static Translation Row(long gossipId, string source = Source, string? polish = null, bool approve = false)
+    private Translation Row(
+        long gossipId, string source = Source, string? polish = null, bool approve = false, TranslatorId? author = null)
     {
         Translation row = Translation.CreateUntranslated(
             FragmentKey.Create(FileId, gossipId).Value,
@@ -678,12 +750,12 @@ public sealed class FillIdenticalTranslationsHandlerTests
 
         if (polish is not null)
         {
-            row.ProvideTranslation(polish, CurrentTranslator, Now);
+            _proposals.Propose(row, polish, author ?? CurrentTranslator, Now);
         }
 
         if (approve)
         {
-            row.Approve(CurrentTranslator, Now);
+            _proposals.ApproveWaiting(row, CurrentTranslator, Now.AddHours(1));
         }
 
         return row;

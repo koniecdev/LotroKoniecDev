@@ -15,7 +15,7 @@ public sealed class GetTranslationHandlerTests
         GetTranslation.Handler handler = new(Substitute.For<IApplicationReadDbContext>());
 
         // Act
-        Result<GetTranslation.QueryResult> result =
+        Result<TranslationDetailRow> result =
             await handler.Handle(new GetTranslation.Query(TranslationId.Empty), CancellationToken.None);
 
         // Assert

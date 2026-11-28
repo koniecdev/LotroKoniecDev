@@ -418,7 +418,7 @@ back.
     nullable, so a list that misses one silently writes NULL; #1384 adds a test that the list
     matches the model, with no exception for the stamps.
 - **Files touched:** TMS database (new table; `WaitingProposalId`, `LiveProposalId` and two stamp
-  columns on `Translations`; three migrations: expand, backfill, validate, ADR-0023; see "Change of
+  columns on `Translations`; three migrations: expand, backfill, keys, ADR-0023; see "Change of
   2026-11-28"). The `polish.txt` artifact keeps its
   format, and the projector does not change: it still builds the file from `TranslatedText` of
   `Approved` rows that are not removed (`PrecomputedTranslationFileProjector`). On every

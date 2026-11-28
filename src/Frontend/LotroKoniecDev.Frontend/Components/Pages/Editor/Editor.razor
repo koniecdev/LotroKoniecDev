@@ -447,6 +447,11 @@
 
     /// <summary>Short enough for one line in a 390 px phone's approve row.</summary>
     private const string ApproveAgainLabel = "Zatwierdź ponownie stary tekst";
+
+    private const string NothingToApproveTitle = "Ten wiersz nie ma już nic do zatwierdzenia.";
+
+    private const string NothingToApproveDetail =
+        "Zmienił się po wczytaniu strony, więc ta próba niczego nie zatwierdziła. Poniżej widać jego aktualny stan.";
     private const string ApproveFormName = "approve-translation";
 
     /// <summary>The value of the "Zapisz i następny" button; "Zapisz" sends none (spec 0018).</summary>
@@ -695,9 +700,11 @@
 
     /// <summary>
     /// Only the href comes from the row loaded on this post; the proposal and the time come from the page the
-    /// reviewer saw. A row whose fresh data offers no approve any more gets the conflict message (spec 0014).
+    /// reviewer saw (spec 0014). A posted proposal that is live already counts as approved. A row that offers
+    /// no approve any more says so, which is true after a double click, another admin's approve, a removal
+    /// or a write of the previous app revision.
     /// </summary>
-    /// <returns><c>true</c> when the approve went through and the page redirects.</returns>
+    /// <returns><c>true</c> when the page redirects as approved.</returns>
     private async Task<bool> ApproveOrRedirectAsync()
     {
         _approveProblem = null;
@@ -712,8 +719,14 @@
         LinkDto? approveLink = _detail is null
             ? null
             : _detail.WaitingProposal?.Links.FindLink(Rels.Approve) ?? _detail.LiveProposal?.Links.FindLink(Rels.Approve);
-        if (approveLink is null
-            || ProposalIdField == Guid.Empty
+        if (approveLink is null)
+        {
+            _approveProblem = ApiProblemCopy.FrontendAuthored(
+                NothingToApproveTitle, NothingToApproveDetail, StatusCodes.Status409Conflict);
+            return false;
+        }
+
+        if (ProposalIdField == Guid.Empty
             || !DateTimeOffset.TryParseExact(
                 UpdatedAtField, "O", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTimeOffset seenUpdatedAt))
         {

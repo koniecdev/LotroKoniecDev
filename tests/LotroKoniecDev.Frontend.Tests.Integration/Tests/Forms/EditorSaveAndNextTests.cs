@@ -459,7 +459,29 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
     }
 
     [Fact]
-    public async Task Post_Approve_WhenTheFreshRowOffersNoApproveAnyMore_SendsNoApproveAndSaysTheTextChanged()
+    public async Task Post_Approve_ADoubleClickOnApproveAgain_SendsNoSecondApproveAndSaysThereIsNothingToApprove()
+    {
+        // Arrange: the first click approved the last approved text again, which made a new copy live, so the
+        // posted id is not the live one, and the fresh row offers no approve (spec 0014, "Retries").
+        StubTranslationSystem translationSystem = new() { AlreadyApproved = true, LiveIsAnApprovedAgainCopy = true };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(
+            ApprovePost($"/editor/{RowId}", antiforgeryToken, ShownApproveFields()));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldContain("Ten wiersz nie ma już nic do zatwierdzenia.");
+        page.ShouldNotContain("niczego nie zatwierdzono");
+        translationSystem.Approves.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Post_Approve_WhenTheFreshRowOffersNoApproveAnyMore_SendsNoApproveAndSaysThereIsNothingToApprove()
     {
         // Arrange: someone approved or replaced the text after the render, so the fresh row has no approve link.
         StubTranslationSystem translationSystem = new() { Approvable = false };
@@ -474,7 +496,7 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
         // Assert
         posted.StatusCode.ShouldBe(HttpStatusCode.OK);
         WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync())
-            .ShouldContain("Tłumaczenie zmieniło się po wczytaniu strony, więc niczego nie zatwierdzono.");
+            .ShouldContain("Ten wiersz nie ma już nic do zatwierdzenia.");
         translationSystem.Approves.ShouldBeEmpty();
     }
 
@@ -809,6 +831,9 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
         /// <summary>The row's text is live and nothing waits, as after an approve of the waiting proposal.</summary>
         public bool AlreadyApproved { get; init; }
 
+        /// <summary>With <see cref="AlreadyApproved"/>, the live proposal is a new copy, as after an approval again.</summary>
+        public bool LiveIsAnApprovedAgainCopy { get; init; }
+
         /// <summary>The error code of a refused save, as the API writes it into its problem details.</summary>
         public string? UpsertErrorCode { get; init; }
 
@@ -929,7 +954,12 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
                 Links = links,
                 WaitingProposal = AlreadyApproved ? null : waiting,
                 LiveProposal = AlreadyApproved && waiting is not null
-                    ? waiting with { Outcome = TranslationProposalOutcome.Approved, Links = [] }
+                    ? waiting with
+                    {
+                        Id = LiveIsAnApprovedAgainCopy ? TranslationProposalId.Create() : waiting.Id,
+                        Outcome = TranslationProposalOutcome.Approved,
+                        Links = []
+                    }
                     : null
             };
         }

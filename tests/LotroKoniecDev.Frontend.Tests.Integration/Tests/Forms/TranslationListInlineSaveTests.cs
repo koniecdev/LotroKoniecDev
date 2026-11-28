@@ -12,6 +12,8 @@ using LotroKoniecDev.TranslationSystem.Contracts.Hateoas;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -202,6 +204,71 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
         redirectedTo.AbsolutePath.ShouldBe("/auth/login");
         QueryHelpers.ParseQuery(redirectedTo.Query)["returnUrl"].ToString().ShouldBe($"/translations?{ListState}");
         translationSystem.Upserts.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Post_BulkApprove_SendsTheProposalsAndTimesTheListShowedWhateverTheFreshListHolds()
+    {
+        // Arrange: the fresh list holds other proposals and times than the page showed. Only the posted values
+        // tell the API what the reviewer saw, so they must never be filled from the fresh list (spec 0014).
+        StubTranslationSystem translationSystem = new() { ListOffersBulkApprove = true };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+        Guid shownProposal = Guid.Parse("0193c4a1-2b3c-7d4e-8f50-61728394a5a1");
+        DateTimeOffset shownAt = new(2026, 11, 28, 9, 15, 0, 456, TimeSpan.Zero);
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(FormPost(
+            $"/translations?{ListState}",
+            "bulk-approve",
+            antiforgeryToken,
+            new Dictionary<string, string>
+            {
+                [$"SelectedRows[{RowId}]"] = "true",
+                [$"ProposalIds[{RowId}]"] = shownProposal.ToString(),
+                [$"UpdatedAts[{RowId}]"] = shownAt.ToString("O", CultureInfo.InvariantCulture)
+            }));
+        string redirectedTo = await RedirectAfterThePostAsync(browser, posted);
+
+        // Assert
+        translationSystem.BulkApproves.ShouldHaveSingleItem().Items.ShouldHaveSingleItem()
+            .ShouldBe(new BulkApproveTranslationItem(Guid.Parse(RowId), shownProposal, shownAt));
+        redirectedTo.ShouldContain("approved=1");
+        redirectedTo.ShouldContain("skipped=0");
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("0193c4a1-2b3c-7d4e-8f50-61728394a5a1", "not a time")]
+    public async Task Post_BulkApprove_WithATickedRowWithoutItsFields_ShowsTheApisRefusal(string? proposalId, string? updatedAt)
+    {
+        // Arrange: a hand-made post. The page sends what it has, and the API refuses an empty value (400).
+        StubTranslationSystem translationSystem = new() { ListOffersBulkApprove = true };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+        Dictionary<string, string> fields = new() { [$"SelectedRows[{RowId}]"] = "true" };
+        if (proposalId is not null)
+        {
+            fields[$"ProposalIds[{RowId}]"] = proposalId;
+        }
+
+        if (updatedAt is not null)
+        {
+            fields[$"UpdatedAts[{RowId}]"] = updatedAt;
+        }
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(
+            FormPost($"/translations?{ListState}", "bulk-approve", antiforgeryToken, fields));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldContain("Każda pozycja potrzebuje wiersza, propozycji i czasu.");
+        BulkApproveTranslationItem sent = translationSystem.BulkApproves.ShouldHaveSingleItem().Items.ShouldHaveSingleItem();
+        (sent.ProposalId == Guid.Empty || sent.UpdatedAt == default).ShouldBeTrue();
     }
 
     [Fact]
@@ -470,6 +537,18 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
             ? "/" + WebUtility.HtmlDecode(redirect.Groups["target"].Value)
             : throw new InvalidOperationException("The page wrote no streamed redirect.");
 
+    /// <summary>A post's redirect: a plain one, or the streamed one when the page's answer had started.</summary>
+    private static async Task<string> RedirectAfterThePostAsync(CookieJarBrowser browser, HttpResponseMessage posted)
+    {
+        if (posted.StatusCode == HttpStatusCode.Redirect)
+        {
+            return posted.Headers.Location.ShouldNotBeNull().OriginalString;
+        }
+
+        using HttpResponseMessage redirect = await browser.GetAsync(StreamedRedirectTarget(await posted.Content.ReadAsStringAsync()));
+        return redirect.Headers.Location.ShouldNotBeNull().OriginalString;
+    }
+
     private WebApplicationFactory<Program> CreateHost(StubTranslationSystem translationSystem) =>
         _factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
@@ -518,6 +597,7 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
         private const string SourceText = "Hello, <--DO_NOT_TOUCH!-->!";
 
         private readonly ConcurrentQueue<UpsertTranslationRequest> _upserts = new();
+        private readonly ConcurrentQueue<BulkApproveTranslationsRequest> _bulkApproves = new();
         private int _listReads;
 
         public HttpStatusCode UpsertAnswer { get; init; } = HttpStatusCode.OK;
@@ -528,10 +608,12 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
 
         public bool RowOffersItsSave { get; init; } = true;
 
-        /// <summary>The admin's view: the page's bulk-approve link and an approve link on each row.</summary>
+        /// <summary>The admin's view: the page's bulk-approve link and an approvable proposal on each row.</summary>
         public bool ListOffersBulkApprove { get; init; }
 
         public IReadOnlyList<UpsertTranslationRequest> Upserts => [.. _upserts];
+
+        public IReadOnlyList<BulkApproveTranslationsRequest> BulkApproves => [.. _bulkApproves];
 
         public int ListReads => _listReads;
 
@@ -585,6 +667,17 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
                 };
             }
 
+            if (uri.AbsoluteUri == $"{ListHref.AbsoluteUri}/approve" && request.Method == HttpMethod.Post)
+            {
+                BulkApproveTranslationsRequest bulk = await request.Content.ShouldNotBeNull()
+                    .ReadFromJsonAsync<BulkApproveTranslationsRequest>(cancellationToken)
+                    ?? throw new InvalidOperationException("A bulk approve with no body.");
+                _bulkApproves.Enqueue(bulk);
+                return bulk.Items.Any(item => item.ProposalId == Guid.Empty || item.UpdatedAt == default)
+                    ? BulkItemRefusal()
+                    : StubAnswers.HateoasJson(new BulkApproveTranslationsResponse(bulk.Items.Count, bulk.Items.Count, 0));
+            }
+
             return new HttpResponseMessage(HttpStatusCode.NotFound);
         }
 
@@ -614,11 +707,6 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
                 links.Add(new LinkDto(UpsertHref.AbsoluteUri, Rels.Upsert, "PUT"));
             }
 
-            if (ListOffersBulkApprove)
-            {
-                links.Add(new LinkDto($"{ListHref.AbsoluteUri}/{id}/approve", Rels.Approve, "POST"));
-            }
-
             return new TranslationListItemResponse(
                 TranslationId.Create(Guid.Parse(id)),
                 FileId,
@@ -629,7 +717,15 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
                 Submitter: null,
                 UpdatedAt: DateTimeOffset.UnixEpoch)
             {
-                Links = links
+                Links = links,
+
+                // The fresh values differ from the ones a test posts, so a test can tell which were sent.
+                ProposalToApprove = ListOffersBulkApprove
+                    ? new TranslationProposalSummaryResponse(TranslationProposalId.Create(), "Fresh", TranslationProposalOutcome.Waiting)
+                    {
+                        Links = [new LinkDto($"{ListHref.AbsoluteUri}/{id}/approve", Rels.Approve, "POST")]
+                    }
+                    : null
             };
         }
 
@@ -648,6 +744,20 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
                 TranslationStatus.Draft,
                 CreatedAt: DateTimeOffset.UnixEpoch,
                 UpdatedAt: DateTimeOffset.UnixEpoch);
+
+        /// <summary>The API's refusal of an item with an empty value (its validator), with a title of its own.</summary>
+        private static HttpResponseMessage BulkItemRefusal()
+        {
+            ProblemDetails problem = new()
+            {
+                Status = (int)HttpStatusCode.BadRequest,
+                Title = "Każda pozycja potrzebuje wiersza, propozycji i czasu."
+            };
+            return new HttpResponseMessage(HttpStatusCode.BadRequest)
+            {
+                Content = JsonContent.Create(problem, mediaType: new MediaTypeHeaderValue("application/problem+json"))
+            };
+        }
 
         private static HttpResponseMessage PlaceholderRefusal()
         {

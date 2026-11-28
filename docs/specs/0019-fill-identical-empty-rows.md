@@ -92,7 +92,8 @@ From the gate comment (2026-11-27):
   however large its group. A fill that fails after its permits were taken (a 409, a database error) hands
   every permit back too.
 - **Game file.** A copy never starts a rebuild: an empty row is not in the file, and a copy is not
-  approved. A rebuild starts only when this row was approved and its text changed.
+  approved. Since #1384 no fill starts one: a changed text on an approved row is a waiting proposal,
+  and the approved text stays in the file (spec 0014).
 - **Log.** One Information line per fill: the account, the row and the number of filled rows. Its
   text starts with neither alert prefix (`Translation save budget:`, `Translation overwritten:`). The
   overwrite line is written for this row only, when it replaced Polish. A fill refused before it spent
@@ -197,9 +198,12 @@ row only; the copies keep this spec's rule for rows filled in the meantime.
 
 ## Duties for #1384
 
-Each copy becomes a waiting proposal with the origin "a copy of an identical text" (spec 0014). Keep
-writing every row through `Translation` (load, change, save); a set-based `UPDATE` of `Translations` is
-forbidden between #1384 and #1497 (ADR-0073 §5).
+Done in #1384 (spec 0014, "Change of 2026-11-28"): each write is a waiting proposal, and each copy has
+the origin "a copy of an identical text" and a link to the proposal it copies. The fill compares the
+typed text with the text the form shows (the waiting proposal, else the live text), never rebuilds the
+file, and answers 409 before any permit on a row the previous app revision wrote, where its link is
+hidden. It still writes every row through `Translation` (load, change, save); a set-based `UPDATE` of
+`Translations` is forbidden until #1497 (ADR-0073 §5).
 
 ## Duties for #1421
 

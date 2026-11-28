@@ -74,10 +74,13 @@ wersji, bez kopiowania wierszy przy każdym patchu (spec 0001).
 |---|---|---|
 | `FragmentKey` | `FragmentKey` (VO) | stała tożsamość `(FileId, GossipId)` we wszystkich wersjach gry; niezmienna |
 | `Source` | `TranslationSource` (VO) | angielskie źródło: tekst i dwie kolumny argumentów jako jedna wartość |
-| `TranslatedText` | `string?` | polski przekład (`null`, dopóki go nie ma) |
+| `TranslatedText` | `string?` | tekst w grze, a na wierszu bez tekstu w grze tekst oczekujący (`null`, dopóki nie ma żadnego; spec 0014) |
 | `PreviousSourceText` | `string?` | zamrożone angielskie źródło, do porównania po unieważnieniu |
-| `SubmittedById` | `TranslatorId?` | kto ostatnio wpisał polski (FK do `Translators`, **nie** `IdentityId` — ADR-0004) |
-| `ApprovedById` | `TranslatorId?` | kto zatwierdził (FK do `Translators`) |
+| `SubmittedById` | `TranslatorId?` | autor tekstu z `TranslatedText` (FK do `Translators`, **nie** `IdentityId` — ADR-0004) |
+| `ApprovedById` | `TranslatorId?` | kto zatwierdził tekst w grze (FK do `Translators`) |
+| `WaitingProposalId` | `TranslationProposalId?` | oczekująca propozycja (najwyżej jedna; ADR-0073) |
+| `LiveProposalId` | `TranslationProposalId?` | propozycja, której tekst jest w grze (ADR-0073, aneks z 2026-11-28) |
+| `ProposalStampAt` / `ProposalStampNeedsReview` | `DateTimeOffset?` / `bool?` | stempel okna wdrożenia: `UpdatedAt` i status z ostatniego zapisu wersji znającej propozycje (spec 0014, do #1497) |
 | `Status` | `TranslationStatus` | `Untranslated · Draft · Approved · NeedsReview` |
 | `IntroducedInVersion` | `GameVersionId` | wersja, w której fragment się pojawił |
 | `LastSourceChangeInVersion` | `GameVersionId?` | wersja ostatniej zmiany źródła |
@@ -97,16 +100,19 @@ wersji, bez kopiowania wierszy przy każdym patchu (spec 0001).
   pliku, ale nigdy nie jest kasowany.
 - `Restore(now)` — para wraca z identycznym źródłem: czyści usunięcie, poprzedni status (także
   `Approved`) zostaje, bo stary polski nadal pasuje.
-- `ProvideTranslation(translatedText, submittedBy, now)` — zapisuje lub zastępuje polski draft
-  i stempluje tłumacza. Każdy poprzedni status → `Draft`. Edycja wiersza `Approved` wyjmuje go
-  z pobieranego pliku do ponownej akceptacji. Tekst dłuższy, niż zmieści DAT, albo z inną liczbą
-  znaczników `<--DO_NOT_TOUCH!-->` niż obecny angielski rzuca wyjątek, bo to błąd programisty;
-  komunikat dla tłumacza daje `UpsertTranslation`: jego walidator (ADR-0043) i wywołanie
-  `Source.CheckPlaceholderCountOf` (#1437).
-  Zapisuje tekst bez końcowych znaków nowej linii, które usuwa
-  `Source.RemoveTrailingLineBreaksFrom` (#1476).
-- `Approve(approvedBy, now)` — zatwierdza do dystrybucji. Wymaga polskiej treści i nieusuniętego
-  wiersza. Ustawia `Approved`, stempluje recenzenta, czyści `PreviousSourceText`, zwraca `Result`.
+- `Propose(typedText, author, origin, copiedFromProposalId, waiting, now)` — każdy zapis to nowa
+  oczekująca propozycja (`TranslationProposal`, osobny agregat, ADR-0073); poprzednia oczekująca
+  dostaje „zastąpiona”. Wiersz z tekstem w grze zostaje `Approved` i plik się nie zmienia,
+  `NeedsReview` zostaje `NeedsReview`, wiersz bez tekstu w grze dostaje `Draft`. Tekst dłuższy, niż
+  zmieści DAT, albo z inną liczbą znaczników `<--DO_NOT_TOUCH!-->` niż obecny angielski rzuca
+  wyjątek, bo to błąd programisty; komunikat dla tłumacza daje `UpsertTranslation`: jego walidator
+  (ADR-0043) i wywołanie `Source.CheckPlaceholderCountOf` (#1437). Zapisuje tekst bez końcowych
+  znaków nowej linii, które usuwa `Source.RemoveTrailingLineBreaksFrom` (#1476). Wiersz usunięty
+  albo zapisany przez poprzednią wersję aplikacji odmawia (`CheckCanPropose`).
+- `Approve(named, live, seenUpdatedAt, approvedBy, now)` — zatwierdza propozycję, którą widział
+  recenzent, przy `UpdatedAt` z jego strony; inaczej 409, poza powtórką własnego zatwierdzenia
+  (spec 0014). Wymaga polskiej treści i nieusuniętego wiersza. Ustawia `Approved`, stempluje
+  recenzenta, czyści `PreviousSourceText`, przesuwa `LiveProposalId`, zwraca `Result`.
 
 ### 2. GameVersion
 
@@ -225,8 +231,8 @@ zapisuje polski. Leży na angielskim VO, bo to angielski decyduje, czy nowa lini
 który na końcu tekstu wciśnie Enter, wysyła CR LF, a teksty gry nigdy nie kończą się prawdziwą nową
 linią. Gdy angielski nie kończy się CR ani LF, metoda usuwa cały ciąg CR i LF z końca polskiego.
 Spacje, tabulatory, wpisane dwa znaki `\n` i nowe linie w środku tekstu zostają. Dziś woła ją tylko
-`ProvideTranslation` (na własnym `Source`); każda nowa ścieżka zapisu polskiego (np. propozycje
-z #1384, które nie trzymają angielskiego) woła ją na `Translation.Source`. Tekst z samych nowych linii
+`Propose` (na własnym `Source`); każda nowa ścieżka zapisu polskiego woła ją na
+`Translation.Source`, bo propozycje nie trzymają angielskiego. Tekst z samych nowych linii
 wraca pusty, więc wołający najpierw odrzuca pusty tekst.
 
 **Liczba znaczników polskiego (#1437, aneks ADR-0043 z 2026-11-22).**
@@ -234,9 +240,9 @@ wraca pusty, więc wołający najpierw odrzuca pusty tekst.
 `TranslationEntity.TranslatedText.PlaceholderCountMismatch`, gdy polski ma inną liczbę znaczników
 `<--DO_NOT_TOUCH!-->` niż ten angielski. Patcher tnie tekst na znaczniku, a gra wstawia argument
 w każde cięcie, więc inna liczba nie zadziała w grze. Liczy się obecny angielski, nigdy
-`PreviousSourceText`. Dziś woła ją `UpsertTranslation` przed limitem zapisów, a `ProvideTranslation`
-pilnuje tego samego jako guard programisty. Każda nowa ścieżka, w której człowiek albo plik wysyła
-polski (np. propozycje z #1384), woła ją na `Translation.Source`, zanim cokolwiek zapisze. Ścieżka,
+`PreviousSourceText`. Dziś woła ją `UpsertTranslation` przed limitem zapisów, a `Propose` pilnuje
+tego samego jako guard programisty. Każda nowa ścieżka, w której człowiek albo plik wysyła polski,
+woła ją na `Translation.Source`, zanim cokolwiek zapisze. Ścieżka,
 która tylko kopiuje istniejący tekst (np. ponowne zatwierdzenie wiersza `NeedsReview`), nie może
 rzucać: po imporcie taki wiersz może słusznie mieć inną liczbę.
 

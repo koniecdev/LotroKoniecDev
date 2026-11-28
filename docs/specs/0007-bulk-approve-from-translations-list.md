@@ -26,7 +26,8 @@ single action, instead of opening each row in the editor.
 ## In scope
 
 - **New backend slice** `Features/Translations/BulkApproveTranslations.cs`:
-  `POST /api/v1/translations/approve` (admin-only) — body `{ ids: [guid, …] }`, returns a summary
+  `POST /api/v1/translations/approve` (admin-only) — body `{ ids: [guid, …] }` (since #1384
+  `{ items: [{ id, proposalId, updatedAt }, …] }`, spec 0014), returns a summary
   `{ requested, approved, skipped }`. Best-effort: approve every requested row that is currently
   approvable, skip the rest, save once, schedule **one** artifact rebuild.
 - **New collection HATEOAS rel** `bulk-approve`, emitted on the translation list's collection
@@ -58,6 +59,8 @@ single action, instead of opening each row in the editor.
   gets no `bulk-approve` collection rel and no per-row `approve` rels → no checkbox column, no button.
 - **Approvable row = the existing per-item `approve` affordance:** a non-removed row in `Draft` or
   `NeedsReview` (the link factory already emits `approve` for exactly these — §`TranslationAggregateLinkFactory`).
+  Since #1384 the affordance sits on the row's `proposalToApprove`: the waiting proposal, also on an
+  `Approved` row („Poprawka czeka”), or the live one on a `NeedsReview` row (spec 0014).
   The FE renders a checkbox **only** on rows carrying that rel, so the admin can only select
   genuinely approvable rows — no local role/status recompute.
 - **Best-effort, not all-or-nothing.** The selection is a snapshot; between list render and submit a

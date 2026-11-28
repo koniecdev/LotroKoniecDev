@@ -167,8 +167,10 @@ Every translation row is always in exactly **one** of four states:
 ```
 
 - **Untranslated** — the fragment exists, no Polish yet.
-- **Draft** — someone wrote Polish, but it is not reviewed yet. *Editing an Approved row also
-  moves it back to Draft* — an edit un-publishes the row until someone approves it again.
+- **Draft** — someone wrote Polish, but it is not reviewed yet, and the row has no text in the
+  game. *Editing an Approved row keeps it Approved* (spec 0014): every save is a waiting proposal,
+  and players keep the approved text until someone approves the new one. The list marks such a row
+  „Poprawka czeka”.
 - **Approved** — reviewed and published. Only these rows go into the distributed file.
 - **NeedsReview** — the English changed after the Polish was written. A human must re-check. A
   reviewer may approve it as it is ("the old Polish still fits") or a translator may fix it first.
@@ -848,10 +850,12 @@ Saving sends `PUT /api/v1/translations` with `(FileId, GossipId, TranslatedText)
 3. rejects a Polish text whose number of `<--DO_NOT_TOUCH!-->` placeholders differs from the
    row's current English (400 `TranslationEntity.TranslatedText.PlaceholderCountMismatch`, #1437),
    before the save budget, whose permit commits on its own, so a refused save spends nothing;
-4. provisions the caller's Translator profile (Part 5.2) and stamps `SubmittedById`;
-5. calls `ProvideTranslation(...)` → the row becomes **Draft** (whatever it was before — editing
-   an Approved row un-publishes it);
-6. if the row *was* Approved, schedules an artifact rebuild.
+4. refuses a row the previous app revision wrote (409 `OutOfStep`, spec 0014 "The deploy
+   window"), before the save budget;
+5. provisions the caller's Translator profile (Part 5.2);
+6. calls `Propose(...)` → a new waiting proposal replaces the waiting one; an Approved row stays
+   Approved with its text in the game, a row with no live text becomes **Draft**;
+7. never schedules a rebuild: the file does not change.
 
 The text must not be empty and must fit the DAT (32,767 UTF-16 code units, ADR-0043). It must also
 keep the English placeholder count: the patcher cuts the text on the placeholder and the game puts
@@ -861,14 +865,17 @@ The API stores the text as typed, with one exception: when the English does not 
 translator's Enter key left at the end of the Polish are removed (#1476,
 `TranslationSource.RemoveTrailingLineBreaksFrom`).
 
-**Approving.** `POST /api/v1/translations/{id}/approve` (admin only) calls `Approve(...)`: fails
-without Polish text, fails on a removed row; otherwise sets **Approved**, stamps `ApprovedById`,
-clears `PreviousSourceText`, returns 204 and schedules a rebuild.
+**Approving.** `POST /api/v1/translations/{id}/approve` (admin only) names the proposal and the
+row's `updatedAt` the page showed. `Approve(...)` fails without Polish text and on a removed row,
+answers 409 when the row changed since or the proposal is not one the reviewer may approve, and
+answers 204 with no write for a repeat of the caller's own approval. Otherwise it sets **Approved**,
+stamps `ApprovedById`, points `LiveProposalId` at the proposal, clears `PreviousSourceText`, returns
+204 and schedules a rebuild.
 
 **Bulk approving (spec 0007).** The list page lets an admin tick checkboxes and approve up to
-**100 rows** (one page) in one `POST /api/v1/translations/approve`. Every row that is still
-approvable (Draft or NeedsReview, not removed) is approved; the rest are counted as skipped — one
-out-of-date row never blocks the batch. Response: `{requested, approved, skipped}`. One
+**100 rows** (one page) in one `POST /api/v1/translations/approve`, each with the proposal and the
+`updatedAt` the list showed. Every row a single approve would take is approved; the rest are counted
+as skipped — one out-of-date row never blocks the batch. Response: `{requested, approved, skipped}`. One
 transaction, and one rebuild scheduled only if at least one row was approved.
 
 **Two people at once (optimistic concurrency).** Translation rows carry PostgreSQL's built-in

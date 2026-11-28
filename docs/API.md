@@ -217,7 +217,8 @@ Hypermedia links are **opt-in** (`Hateoas.Abstractions/MediaTypes.cs`, spec 0002
 
 A link appears only when the caller may follow it (ADR-0040): the link factory replays the target
 endpoint's own policy, and the slice adds the state rules (a soft-removed translation gets only
-`self`; `approve` only on a `Draft`/`NeedsReview` row). Pagination links appear only when they lead to
+`self`; `approve` sits on the proposal a reviewer may approve; a row the previous app revision
+wrote gets no `upsert` and no proposals, spec 0014). Pagination links appear only when they lead to
 another page, so a boundary rel is left out on the page it points at (#545); an `after` answer is on
 no numbered page, so it keeps `first-page`, and `last-page` while the list has rows (ADR-0077). Treat the link set as
 "what can I do next", and never hard-code a URL you can read from a rel (ADR-0041).
@@ -284,8 +285,8 @@ Both list endpoints take an optional multi-field **`?sort=`** (`SortParser.cs`,
 `status` and `version` sort by the stored **text**, not by meaning. An unknown key falls back to the
 slice's first default key, ascending (for game versions that is oldest first, the opposite of the
 default order), instead of failing, and a unique key is always added at the end, so the
-order is total. Without `sort`, translations order by `(FileId, GossipId)` (with `mine=true`: newest
-`UpdatedAt` first, then `FileId`, then `GossipId`, #1491) and game versions by `DetectedAt` descending.
+order is total. Without `sort`, translations order by `(FileId, GossipId)` (with `mine=true`: the
+shown proposal newest written first, then `FileId`, then `GossipId`, #1491, #1384) and game versions by `DetectedAt` descending.
 Only these two default translation orders give each row a `place` and take `after` (ADR-0077); with a
 `sort`, `place` is `null` and `after` is refused.
 
@@ -420,9 +421,9 @@ number (#624). Otherwise **422** (`GameVersionEntity.ProcessedCannotBeDeleted` /
 | `GET` | `/api/v1/translations/stats` | `RequireTranslatorRole` | **200** `TranslationStatsResponse` |
 | `GET` | `/api/v1/translations/{id:guid}` | `RequireTranslatorRole` | **200** `TranslationDetailResponse` · **404** |
 | `GET` | `/api/v1/translations/{id:guid}/same-source-text` | `RequireTranslatorRole` | **200** `SameSourceTextTranslationsResponse` · **404** (unknown or soft-removed row) — see below |
-| `PUT` | `/api/v1/translations` | `RequireTranslatorRole` | **200** `TranslationDetailResponse` · **400** · **403** · **404** · **422** · **429** |
+| `PUT` | `/api/v1/translations` | `RequireTranslatorRole` | **200** `TranslationDetailResponse` · **400** · **403** · **404** · **409** · **422** · **429** |
 | `POST` | `/api/v1/translations/{id:guid}/fill-identical` | `RequireTranslatorRole` | **200** `FillIdenticalTranslationsResponse` · **400** · **403** · **404** · **409** · **422** · **429** — see below |
-| `POST` | `/api/v1/translations/{id:guid}/approve` | `RequireAdminRole` | **204** · **400** · **403** · **404** · **422** |
+| `POST` | `/api/v1/translations/{id:guid}/approve` | `RequireAdminRole` | **204** · **400** · **403** · **404** · **409** · **422** |
 | `POST` | `/api/v1/translations/approve` | `RequireAdminRole` | **200** `BulkApproveTranslationsResponse` · **400** · **403** — see below |
 
 **`GET /translations`** query parameters. They are the properties of `ListTranslationsRequest` in
@@ -439,10 +440,11 @@ unknown name, such as the old `lang`, is ignored.
 | `pageSize` | int | `50` | clamped to 1–100 |
 | `sort` | string? | — | multi-field sort, §6 (`fileId`, `gossipId`, `status`, `submittedAt`) |
 | `conflictsOnly` | bool | `false` | only rows with Polish whose **exactly identical** English text has two or more different Polish texts among the live rows (#1347). Untranslated rows never count as a difference and are not listed. Status and search narrow the listed rows; the conflict is judged on the whole live group. The pager links keep it |
-| `mine` | bool | `false` | only rows whose current Polish text the caller saved last: `SubmittedById` is the caller's translator profile, taken from the **token**, never from the address (#1491). Without `sort` the newest change (`UpdatedAt`) comes first, then `FileId`, then `GossipId`; an approve, an import or a restore moves `UpdatedAt` too. It combines with every other filter. A caller with no token, a refused (for example expired) token or no translator profile gets **200** with an empty page, never a 401. The pager links keep it |
+| `mine` | bool | `false` | only rows whose shown proposal (the waiting one, else the live one) the caller wrote; the caller's translator profile comes from the **token**, never from the address (#1491, #1384). Without `sort` the newest written text comes first, then `FileId`, then `GossipId`; an approval does not move a row, because its copy keeps the time of the text it copies. It combines with every other filter. A caller with no token, a refused (for example expired) token or no translator profile gets **200** with an empty page, never a 401. The pager links keep it |
+| `changeWaiting` | bool | `false` | only `Approved` rows with a newer waiting proposal: the website's „Poprawka czeka” filter (spec 0014). A row the previous app revision wrote is left out. It combines with every other filter |
 | `after` | string? | — | a row's `place` from an earlier answer of this list (ADR-0077, #1490): the answer holds at most `pageSize` rows that come **after** that place, with the same filters and the same default order, and `page` is ignored. A blank value counts as absent. A place the API cannot read (bad text, a number out of range), a place made for the other order (`mine` on or off), and `after` together with `sort` give **400** `Translations.UnreadablePlace` or `Translations.AfterWithSort`. A save never moves a row to a later place in either default order, so the first row after a saved row's old place is its next row. The pager links never carry it |
 
-Soft-removed rows are always left out. Default order `(FileId, GossipId)`, or newest change first with
+Soft-removed rows are always left out. Default order `(FileId, GossipId)`, or newest written first with
 `mine=true`. Anonymous callers get the items without any links. A caller with no user (no token, a
 refused (for example expired) token, or a service token) gets every item with `submitter: null`
 (#1543).
@@ -464,8 +466,11 @@ characters, the most the DAT can hold (ADR-0043). Both checks count the text as 
 line breaks is empty. When the row's English does not end with a line break, the stored text drops
 the line breaks (CR and LF) at its end; spaces and breaks inside the text stay (#1476, ADR-0039
 amendment of 2026-11-21). The translator is taken from the **token**, never
-the body. Editing an `Approved` row moves it to `Draft`, which takes it out of the file until someone
-approves it again. A soft-removed row → **422** (`TranslationEntity.CannotEditRemoved`); unknown
+the body. Every save adds a waiting proposal that replaces the waiting one (spec 0014). An `Approved`
+row stays `Approved` and keeps its text in the file until someone approves the new proposal; a row
+with no live text becomes `Draft`. A save never rebuilds the file. A row the previous app revision
+wrote → **409** (`TranslationEntity.OutOfStep`), before any save permit is taken; two saves at once
+on one row → **409** for the second (`Db.ConcurrencyConflict`). A soft-removed row → **422** (`TranslationEntity.CannotEditRemoved`); unknown
 fragment → **404**. `translatedText` must hold exactly as many `<--DO_NOT_TOUCH!-->` placeholders as
 the row's current English, never its previous English: otherwise → **400**
 (`TranslationEntity.TranslatedText.PlaceholderCountMismatch`), because the patcher cuts the text on
@@ -475,15 +480,21 @@ an admin nor a reviewer spends the per-account save budget (§2.4, ADR-0072): pa
 rows that already have Polish is spent, so a row with no Polish still saves). A refused save changes
 nothing and spends nothing.
 
-**`POST /translations/{id}/approve`** (admin only until #1368): a row with no Polish → **422**
+**`POST /translations/{id}/approve`** (admin only until #1368), body `ApproveTranslationRequest`:
+`{ proposalId, updatedAt }`, the proposal the reviewer approves and the row's `updatedAt` the page
+showed (spec 0014). A row that changed since, or a proposal that is not the waiting one or the live
+one on a "Do ponownego sprawdzenia" row → **409** (`TranslationEntity.StaleProposal`); a repeat of the
+caller's own approval that already took effect → **204** with no write. A row the previous app
+revision wrote → **409** (`TranslationEntity.OutOfStep`). A row with no Polish → **422**
 (`CannotApproveWithoutTranslation`), a soft-removed row → **422** (`CannotApproveRemoved`), unknown id
-→ **404**, success → **204**. It schedules a background rebuild of the file (PERF-04, ADR-0021); the
+→ **404**, success → **204**. The clients follow the `approve` link on the proposal. It schedules a background rebuild of the file (PERF-04, ADR-0021); the
 response does not wait for it, so a download can trail the commit for a moment.
 
 **`POST /translations/approve`** — bulk approve (#322), body `BulkApproveTranslationsRequest`:
-`{ ids: [guid, ...] }` (1–100 ids, the list's largest page; duplicates are removed). Every requested
-row that can *still* be approved (a non-removed `Draft`/`NeedsReview` row) is approved and the rest are
-skipped, so one out-of-date row never fails the batch, and there is no 404/422 for a single row.
+`{ items: [{ id, proposalId, updatedAt }, ...] }` (1–100 items, the list's largest page; only the
+first item for a row counts). Each item is decided as a single approve would decide it, and every
+item it would refuse (and a repeat) is skipped, so one out-of-date row never fails the batch, and
+there is no 404/409/422 for a single row.
 Response `BulkApproveTranslationsResponse`: `{ requested, approved, skipped }` with
 `approved + skipped == requested`. One background rebuild is scheduled, only when at least one row was
 approved.
@@ -501,12 +512,25 @@ approved.
   "approver":  null,
   "status": "Draft",
   "createdAt": "2026-06-18T10:00:00+00:00",
-  "updatedAt": "2026-06-19T08:30:00+00:00"
+  "updatedAt": "2026-06-19T08:30:00+00:00",
+  "liveProposal": null,
+  "waitingProposal": {
+    "id": "0193...", "text": "Witaj w Śródziemiu, <--DO_NOT_TOUCH!-->!",
+    "author": { "id": "0190...", "displayName": "Aragorn" },
+    "origin": "Save", "outcome": "Waiting", "createdAt": "2026-06-19T08:30:00+00:00",
+    "decidedBy": null, "decidedAt": null
+  }
 }
 ```
 
+`translatedText` is the live text, or the waiting text on a row with nothing live (spec 0014).
+`liveProposal` and `waitingProposal` are the proposals behind them; both are `null` on a row the
+previous app revision wrote.
+
 `TranslationListItemResponse` is the lighter `{ id, fileId, gossipId, sourceText, translatedText,
-status, submitter, updatedAt, place }`; its `submitter` is `null` for an untranslated row and on every row
+status, submitter, updatedAt, place, proposalToApprove }`; `proposalToApprove` is `{ id, text,
+outcome }` of the waiting proposal, or of the live one on a "Do ponownego sprawdzenia" row, with
+the `approve` link for an admin; its `submitter` is `null` for an untranslated row and on every row
 for a caller with no user (#1543), and its `place` is the opaque value for `after` (ADR-0077). `previousSourceText` is the **old English** kept for review after a
 game update invalidated the row; it is set from the invalidation until the row is approved again.
 
@@ -537,11 +561,12 @@ rather than build the URL. For a caller who asks for links, the answer carries `
 empty row with the same English. The body is `FillIdenticalTranslationsRequest { translatedText }`;
 the server finds the rows to fill at the moment of the save, and the client never sends a list of rows.
 It writes the text into every other live row with no Polish whose `SourceText`, `ArgsOrder` and
-`ArgsId` equal this row's, and into this row only when the text differs from its stored Polish (the
-stored form, with the line breaks at the end removed as the save removes them). So an approved row
-with the same text stays approved. Rows with Polish and removed rows never change. Every written row
-becomes a `Draft` of the caller; a rebuild of the game file starts only when this row was approved and
-changed. The rows are saved in one transaction: a parallel change of one of them is a **409** and no
+`ArgsId` equal this row's, and into this row only when the text differs from the text the form shows
+(its waiting proposal, else its live text; the stored form, with the line breaks at the end removed
+as the save removes them). Rows with Polish and removed rows never change. Every write is a waiting
+proposal of the caller; a copy has the origin `IdenticalTextCopy` and links to the proposal it copies
+(spec 0014). A fill never rebuilds the game file. A row the previous app revision wrote → **409**
+(`TranslationEntity.OutOfStep`) before any permit. The rows are saved in one transaction: a parallel change of one of them is a **409** and no
 row changes. A plain translator spends one save permit per written row (ADR-0072 amendment of
 2026-11-27): a copy that does not fit is a **429** `Translations.SaveBudgetExhausted`, and every permit
 is handed back, also after a 409. The checks and the other answers are the save's (**400** for an
@@ -657,13 +682,15 @@ uses to detect a token that never reached the API — see the warning on `Rels.C
 1. Frontend redirects to `connect/authorize` (auth code + PKCE); the user signs in at `/Account/Login`.
 2. `connect/token` returns the tokens; the cookie session stores them (`SaveTokens`).
 3. `GET /api/v1/translations?status=Untranslated` → pick a row → `GET /api/v1/translations/{id}`.
-4. `PUT /api/v1/translations { fileId, gossipId, translatedText }` → the row becomes `Draft`.
+4. `PUT /api/v1/translations { fileId, gossipId, translatedText }` → a waiting proposal; a row with
+   no live text becomes `Draft`, an `Approved` row stays `Approved`.
 
 ### 9.2 The admin approves & the file ships
 
 1. `GET /api/v1/translations?status=Draft` (or `NeedsReview`).
-2. `POST /api/v1/translations/{id}/approve` (Admin) → **204** — or select up to 100 rows and send
-   `POST /api/v1/translations/approve { ids }`. A background rebuild of the file follows.
+2. `POST /api/v1/translations/{id}/approve { proposalId, updatedAt }` (Admin) → **204** — or select
+   up to 100 rows and send `POST /api/v1/translations/approve { items }`. A background rebuild of the
+   file follows.
 3. The CLI `launch` flow does `GET /api/v1/translation-files/pl` with `If-None-Match`, saves the
    file when the server sends a new one (after it checks the body against the ETag hash), and
    re-patches only when the local file's hash changed or a game update replaced subfiles.
@@ -705,8 +732,8 @@ Rels on resources and collections:
 | rel | Method | Target | Appears when |
 |---|---|---|---|
 | `self` | GET | the resource / list page | always — except on a translation for a caller who is not a translator (every link there needs a login) |
-| `upsert` | PUT | `/api/v1/translations` | caller is `Translator`/`Admin`, translation not soft-removed |
-| `approve` | POST | `/api/v1/translations/{id}/approve` | caller is `Admin` **and** status is Draft or NeedsReview, not removed |
+| `upsert` | PUT | `/api/v1/translations` | caller is `Translator`/`Admin`, translation not soft-removed and not written by the previous app revision |
+| `approve` | POST | `/api/v1/translations/{id}/approve` | on a proposal: caller is `Admin` **and** the proposal is the waiting one, or the live one on a NeedsReview row; the row is not removed and not written by the previous app revision (spec 0014) |
 | `same-source-text` | GET | `/api/v1/translations/{id}/same-source-text` | caller is `Translator`/`Admin`, translation not soft-removed (#1347) |
 | `fill-identical` | POST | `/api/v1/translations/{id}/fill-identical` | on the `same-source-text` answer: the caller passes the endpoint's policy **and** at least one other live row with no Polish has the same text and args (#1587, ADR-0040 amendment) |
 | `bulk-approve` | POST | `/api/v1/translations/approve` | on the translations collection, caller is `Admin` |

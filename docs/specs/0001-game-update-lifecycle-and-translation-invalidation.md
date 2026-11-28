@@ -213,8 +213,8 @@ For every row of the uploaded export, compared against the stored source state b
   regenerated **on write** (approve/processing), never on request — the endpoint always streams a
   pre-built artifact with an `ETag`/content-hash, so a thundering herd after an update hits static
   bytes, and `If-None-Match` turns no-change polls into 304s. Regeneration triggers (decided):
-  every write that changes the distributed set — approve, upsert affecting an `Approved` row,
-  version processing — and nothing else; players receive newly approved translations without
+  every write that changes the distributed set — approve, version processing — and nothing else
+  (since #1384 a save is a waiting proposal and never changes the set, spec 0014); players receive newly approved translations without
   waiting for a game patch.
 - The CLI is the end-user client (decided): on `launch` it asks the endpoint with
   `If-None-Match` of the cached artifact's ETag — 304 → proceed with the cached file (the proven

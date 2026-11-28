@@ -4,11 +4,13 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using LotroKoniecDev.Application.Parsers;
 using LotroKoniecDev.SharedKernel.Authorization;
+using LotroKoniecDev.TranslationSystem.API.Features.TranslationFiles;
 using LotroKoniecDev.TranslationSystem.Contracts.Common;
 using LotroKoniecDev.TranslationSystem.Contracts.GameVersions;
 using LotroKoniecDev.TranslationSystem.Contracts.Import;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration.Tests.CoreLoop;
 
@@ -100,6 +102,43 @@ public sealed class CoreLoopTests : IAsyncLifetime
         using HttpClient conditional = _factory.CreateClient();
         conditional.DefaultRequestHeaders.IfNoneMatch.Add(etag);
         (await conditional.GetAsync(FileRoute)).StatusCode.ShouldBe(HttpStatusCode.NotModified);
+    }
+
+    [Fact]
+    public async Task CoreLoop_ASaveOnAnApprovedRow_KeepsTheApprovedTextInTheFileUntilTheChangeIsApproved()
+    {
+        // #1384: before proposals, this save made the row a draft and took it out of the game file.
+        using HttpClient admin = AdminClient();
+        using HttpClient translator = TranslatorClient();
+        Guid versionId = await RegisterVersionAsync(admin, "48.0");
+        await ImportAsync(admin, versionId, Line(1, "English one"));
+        TranslationDetailResponse first = await UpsertAsync(translator, gossipId: 1, polish: "Polski jeden");
+        (await ApproveAsync(admin, first)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (HttpResponseMessage approvedDownload, _) = await TranslationFileDownloadPolling.DownloadWhenConvergedAsync(
+            _factory.CreateClient(),
+            FileRoute,
+            (candidate, content) => candidate.IsSuccessStatusCode && content.Contains($"{FileId}||1||Polski jeden||NULL||NULL||1"));
+        EntityTagHeaderValue approvedEtag = approvedDownload.Headers.ETag.ShouldNotBeNull();
+
+        // Act
+        TranslationDetailResponse changed = await UpsertAsync(translator, gossipId: 1, polish: "Polski jeden, poprawiony");
+        await _factory.Services.GetRequiredService<IPrecomputedTranslationFileProjector>().RebuildAsync("pl", CancellationToken.None);
+
+        // Assert: the row stays approved, and even a fresh build of the file keeps the approved text.
+        changed.Status.ShouldBe(TranslationStatus.Approved);
+        changed.TranslatedText.ShouldBe("Polski jeden");
+        using HttpClient conditional = _factory.CreateClient();
+        conditional.DefaultRequestHeaders.IfNoneMatch.Add(approvedEtag);
+        (await conditional.GetAsync(FileRoute)).StatusCode.ShouldBe(HttpStatusCode.NotModified);
+
+        // Approving the change puts it in the file.
+        (await ApproveAsync(admin, changed)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (_, string changedFile) = await TranslationFileDownloadPolling.DownloadWhenConvergedAsync(
+            _factory.CreateClient(),
+            FileRoute,
+            (candidate, content) => candidate.IsSuccessStatusCode
+                && content.Contains($"{FileId}||1||Polski jeden, poprawiony||NULL||NULL||1"));
+        changedFile.ShouldContain($"{FileId}||1||Polski jeden, poprawiony||NULL||NULL||1");
     }
 
     [Fact]

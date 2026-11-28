@@ -16,16 +16,14 @@ using Microsoft.EntityFrameworkCore;
 namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 
 /// <summary>
-/// The handler also reports whether the row is soft-removed, for the links, so the Contracts DTO stays
-/// free of that.
+/// The handler also reports the state the links need (removed, out of step), so the Contracts DTO stays
+/// free of it.
 /// </summary>
 internal sealed class GetTranslation : IEndpoint
 {
-    internal sealed record QueryResult(TranslationDetailResponse Response, bool IsRemoved);
+    internal sealed record Query(TranslationId Id) : IQuery<Result<TranslationDetailRow>>;
 
-    internal sealed record Query(TranslationId Id) : IQuery<Result<QueryResult>>;
-
-    internal sealed class Handler : IQueryHandler<Query, Result<QueryResult>>
+    internal sealed class Handler : IQueryHandler<Query, Result<TranslationDetailRow>>
     {
         private readonly IApplicationReadDbContext _readDbContext;
 
@@ -34,41 +32,21 @@ internal sealed class GetTranslation : IEndpoint
             _readDbContext = readDbContext;
         }
 
-        public async ValueTask<Result<QueryResult>> Handle(Query query, CancellationToken cancellationToken)
+        public async ValueTask<Result<TranslationDetailRow>> Handle(Query query, CancellationToken cancellationToken)
         {
             if (query.Id == TranslationId.Empty)
             {
-                return Result.Failure<QueryResult>(DomainErrors.TranslationEntity.NotFound(query.Id));
+                return Result.Failure<TranslationDetailRow>(DomainErrors.TranslationEntity.NotFound(query.Id));
             }
 
-            // Not TranslationProjections.ToDetail, so the removal flag comes back in the same query.
-            QueryResult? result = await _readDbContext.Translations
+            TranslationDetailRow? row = await _readDbContext.Translations
                 .Where(translation => translation.Id == query.Id)
-                .Select(translation => new QueryResult(
-                    new TranslationDetailResponse(
-                        translation.Id,
-                        translation.FileId,
-                        translation.GossipId,
-                        translation.SourceText,
-                        translation.ArgsOrder,
-                        translation.ArgsId,
-                        translation.TranslatedText,
-                        translation.PreviousSourceText,
-                        translation.SubmittedBy == null
-                            ? null
-                            : new TranslatorSummaryResponse(translation.SubmittedBy.Id, translation.SubmittedBy.DisplayName),
-                        translation.ApprovedBy == null
-                            ? null
-                            : new TranslatorSummaryResponse(translation.ApprovedBy.Id, translation.ApprovedBy.DisplayName),
-                        translation.Status,
-                        translation.CreatedAt,
-                        translation.UpdatedAt),
-                    translation.RemovedInVersion != null))
+                .Select(TranslationProjections.ToDetailRow)
                 .FirstOrDefaultAsync(cancellationToken);
 
-            return result is null
-                ? Result.Failure<QueryResult>(DomainErrors.TranslationEntity.NotFound(query.Id))
-                : Result.Success(result);
+            return row is null
+                ? Result.Failure<TranslationDetailRow>(DomainErrors.TranslationEntity.NotFound(query.Id))
+                : Result.Success(row);
         }
     }
 
@@ -76,25 +54,34 @@ internal sealed class GetTranslation : IEndpoint
     {
         endpointRouteBuilder.MapGet("/api/v1/translations/{id:guid}", async (
                 Guid id,
-                IQueryHandler<Query, Result<QueryResult>> handler,
+                IQueryHandler<Query, Result<TranslationDetailRow>> handler,
                 ITranslationAggregateLinkFactory translationLinkFactory,
                 ClaimsPrincipal user,
                 CancellationToken cancellationToken) =>
             {
-                Result<QueryResult> result = await handler.Handle(new Query(TranslationId.FromValue(id)), cancellationToken);
+                Result<TranslationDetailRow> result = await handler.Handle(new Query(TranslationId.FromValue(id)), cancellationToken);
 
                 if (result.IsFailure)
                 {
                     return Results.Problem(result.Error.ToProblemDetails());
                 }
 
-                QueryResult queryResult = result.Value;
+                TranslationDetailRow row = result.Value;
                 bool callerIsAdmin = user.IsInRole(AuthConstants.Roles.Admin);
                 bool callerIsTranslator = callerIsAdmin || user.IsInRole(AuthConstants.Roles.Translator);
 
-                return HateoasResults.Ok(queryResult.Response, async r =>
-                    r.Links = await translationLinkFactory.CreateTranslationLinksAsync(
-                        r.Id, r.Status, queryResult.IsRemoved, callerIsTranslator, callerIsAdmin));
+                return HateoasResults.Ok(row.ToResponse(), async response =>
+                {
+                    response.Links = await translationLinkFactory.CreateTranslationLinksAsync(
+                        response.Id, row.IsRemoved, row.IsOutOfStep, callerIsTranslator);
+
+                    TranslationProposalResponse?[] proposals = [response.LiveProposal, response.WaitingProposal];
+                    foreach (TranslationProposalResponse proposal in proposals.OfType<TranslationProposalResponse>())
+                    {
+                        proposal.Links = await translationLinkFactory.CreateProposalLinksAsync(
+                            response.Id, proposal.Outcome, response.Status, row.IsRemoved, row.IsOutOfStep, callerIsAdmin);
+                    }
+                });
             })
             .WithName(nameof(GetTranslation))
             .WithTags("Translations")

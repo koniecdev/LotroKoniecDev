@@ -9,22 +9,30 @@ using LotroKoniecDev.TranslationSystem.API.Auth.Provisioning;
 using LotroKoniecDev.TranslationSystem.API.Common;
 using LotroKoniecDev.TranslationSystem.API.Extensions;
 using LotroKoniecDev.TranslationSystem.API.Features.TranslationFiles;
+using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Repositories;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Services;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Repositories;
 using LotroKoniecDev.TranslationSystem.Domain.Core.Errors;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.Abstractions;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 
 namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 
 /// <summary>
-/// Approves a translation for distribution (spec 0001). A row with no Polish, or a soft-removed one,
-/// gives a 422.
+/// Approves the proposal the reviewer saw (spec 0014): the waiting one, or the live one of a row in "Do
+/// ponownego sprawdzenia" (approve again). A row that changed since the page was loaded, or any other
+/// proposal, is a 409; a repeat of the caller's own approve that already took effect is a 204 that changes
+/// nothing. A soft-removed row, or one with no Polish, gives a 422.
 /// </summary>
 internal sealed class ApproveTranslation : IEndpoint
 {
-    internal sealed record Command(TranslationId Id) : ICommand<Result>;
+    internal sealed record Command(TranslationId Id, TranslationProposalId ProposalId, DateTimeOffset UpdatedAt)
+        : ICommand<Result>;
 
     internal sealed class Validator : AbstractValidator<Command>
     {
@@ -33,6 +41,14 @@ internal sealed class ApproveTranslation : IEndpoint
             RuleFor(command => command.Id)
                 .NotEqual(TranslationId.Empty)
                 .WithMessage("The translation id is required.");
+
+            RuleFor(command => command.ProposalId)
+                .NotEqual(TranslationProposalId.Empty)
+                .WithMessage("The proposal id is required.");
+
+            RuleFor(command => command.UpdatedAt)
+                .NotEqual(default(DateTimeOffset))
+                .WithMessage("The translation's last change time that the page showed is required.");
         }
     }
 
@@ -40,6 +56,7 @@ internal sealed class ApproveTranslation : IEndpoint
     {
         private readonly IValidator<Command> _validator;
         private readonly ITranslationRepository _translationRepository;
+        private readonly ITranslationProposalRepository _proposalRepository;
         private readonly IUnitOfWork _unitOfWork;
         private readonly ITranslatorProvisioner _translatorProvisioner;
         private readonly TimeProvider _timeProvider;
@@ -48,6 +65,7 @@ internal sealed class ApproveTranslation : IEndpoint
         public Handler(
             IValidator<Command> validator,
             ITranslationRepository translationRepository,
+            ITranslationProposalRepository proposalRepository,
             IUnitOfWork unitOfWork,
             ITranslatorProvisioner translatorProvisioner,
             TimeProvider timeProvider,
@@ -55,6 +73,7 @@ internal sealed class ApproveTranslation : IEndpoint
         {
             _validator = validator;
             _translationRepository = translationRepository;
+            _proposalRepository = proposalRepository;
             _unitOfWork = unitOfWork;
             _translatorProvisioner = translatorProvisioner;
             _timeProvider = timeProvider;
@@ -78,17 +97,40 @@ internal sealed class ApproveTranslation : IEndpoint
 
             Translation translation = translationMaybe.Value;
 
-            // Commits the reviewer's Translator row before the foreign key is written (ADR-0004).
+            // Writes the reviewer's Translator row before the foreign key needs it (ADR-0004).
             Result<TranslatorId> provisionResult = await _translatorProvisioner.ProvisionCurrentAsync(cancellationToken);
             if (provisionResult.IsFailure)
             {
                 return provisionResult;
             }
 
-            Result approveResult = translation.Approve(provisionResult.Value, _timeProvider.GetUtcNow());
+            // The handler loads the named proposal and the live one; Translation decides (ADR-0073 §2).
+            List<TranslationProposalId> proposalIds = [command.ProposalId];
+            if (translation.LiveProposalId is { } liveId && liveId != command.ProposalId)
+            {
+                proposalIds.Add(liveId);
+            }
+
+            IReadOnlyList<TranslationProposal> proposals =
+                await _proposalRepository.GetByIdsAsync(proposalIds, cancellationToken);
+            TranslationProposal? named = proposals.SingleOrDefault(proposal => proposal.Id == command.ProposalId);
+            TranslationProposal? live = proposals.SingleOrDefault(proposal => proposal.Id == translation.LiveProposalId);
+
+            Result<TranslationApproval> approveResult = translation.Approve(
+                named, live, command.UpdatedAt, provisionResult.Value, _timeProvider.GetUtcNow());
             if (approveResult.IsFailure)
             {
                 return approveResult;
+            }
+
+            if (approveResult.Value.TookEffectBefore)
+            {
+                return Result.Success();
+            }
+
+            if (approveResult.Value.AddedCopy is { } copy)
+            {
+                _proposalRepository.Insert(copy);
             }
 
             await _unitOfWork.SaveChangesAsync(cancellationToken);
@@ -104,10 +146,14 @@ internal sealed class ApproveTranslation : IEndpoint
     {
         endpointRouteBuilder.MapPost("/api/v1/translations/{id:guid}/approve", async (
                 Guid id,
+                ApproveTranslationRequest request,
                 ICommandHandler<Command, Result> handler,
                 CancellationToken cancellationToken) =>
             {
-                Result result = await handler.Handle(new Command(TranslationId.FromValue(id)), cancellationToken);
+                Command command = new(
+                    TranslationId.FromValue(id), TranslationProposalId.FromValue(request.ProposalId), request.UpdatedAt);
+
+                Result result = await handler.Handle(command, cancellationToken);
 
                 return result.IsSuccess
                     ? Results.NoContent()
@@ -120,6 +166,7 @@ internal sealed class ApproveTranslation : IEndpoint
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
     }
 }

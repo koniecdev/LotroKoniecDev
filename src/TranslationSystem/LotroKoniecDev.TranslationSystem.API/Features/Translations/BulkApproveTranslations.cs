@@ -12,43 +12,51 @@ using LotroKoniecDev.TranslationSystem.API.Features.TranslationFiles;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Repositories;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Services;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Repositories;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.Abstractions;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
-using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 
 namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 
 /// <summary>
-/// The many-row <see cref="ApproveTranslation"/> (#322). The selection is a snapshot, so rows that can
-/// no longer be approved are skipped: one out-of-date row never fails the batch, and there is no 404
-/// or 422 for a single row.
+/// The many-row <see cref="ApproveTranslation"/> (#322, spec 0014). Each item names the proposal the list
+/// showed and the row's <c>UpdatedAt</c>. The selection is a snapshot, so a row that can no longer be
+/// approved that way is skipped: one out-of-date row never fails the batch, and there is no 404, 409 or 422
+/// for a single row. A repeat that already took effect is skipped too, so a retry reports the real state.
 /// </summary>
 internal sealed class BulkApproveTranslations : IEndpoint
 {
     /// <summary>
     /// The translations list's largest page size: a checkbox selection never covers more than one page.
     /// </summary>
-    internal const int MaxIds = 100;
+    internal const int MaxItems = 100;
 
-    internal sealed record Command(IReadOnlyList<TranslationId> Ids)
+    internal sealed record Item(TranslationId Id, TranslationProposalId ProposalId, DateTimeOffset UpdatedAt);
+
+    internal sealed record Command(IReadOnlyList<Item> Items)
         : ICommand<Result<BulkApproveTranslationsResponse>>;
 
     internal sealed class Validator : AbstractValidator<Command>
     {
         public Validator()
         {
-            RuleFor(command => command.Ids)
+            RuleFor(command => command.Items)
                 .NotEmpty()
-                .WithMessage("At least one translation id is required.");
+                .WithMessage("At least one translation is required.");
 
-            RuleFor(command => command.Ids)
-                .Must(ids => ids.Count <= MaxIds)
-                .WithMessage($"A bulk approve carries at most {MaxIds} translations.");
+            RuleFor(command => command.Items)
+                .Must(items => items.Count <= MaxItems)
+                .WithMessage($"A bulk approve carries at most {MaxItems} translations.");
 
-            RuleForEach(command => command.Ids)
-                .NotEqual(TranslationId.Empty)
-                .WithMessage("A translation id is required.");
+            RuleForEach(command => command.Items)
+                .Must(item => item.Id != TranslationId.Empty
+                              && item.ProposalId != TranslationProposalId.Empty
+                              && item.UpdatedAt != default)
+                .WithMessage("Each item needs the translation id, the proposal id and the last change time.");
         }
     }
 
@@ -56,6 +64,7 @@ internal sealed class BulkApproveTranslations : IEndpoint
     {
         private readonly IValidator<Command> _validator;
         private readonly ITranslationRepository _translationRepository;
+        private readonly ITranslationProposalRepository _proposalRepository;
         private readonly IUnitOfWork _unitOfWork;
         private readonly ITranslatorProvisioner _translatorProvisioner;
         private readonly TimeProvider _timeProvider;
@@ -64,6 +73,7 @@ internal sealed class BulkApproveTranslations : IEndpoint
         public Handler(
             IValidator<Command> validator,
             ITranslationRepository translationRepository,
+            ITranslationProposalRepository proposalRepository,
             IUnitOfWork unitOfWork,
             ITranslatorProvisioner translatorProvisioner,
             TimeProvider timeProvider,
@@ -71,6 +81,7 @@ internal sealed class BulkApproveTranslations : IEndpoint
         {
             _validator = validator;
             _translationRepository = translationRepository;
+            _proposalRepository = proposalRepository;
             _unitOfWork = unitOfWork;
             _translatorProvisioner = translatorProvisioner;
             _timeProvider = timeProvider;
@@ -86,8 +97,11 @@ internal sealed class BulkApproveTranslations : IEndpoint
                 return Result.Failure<BulkApproveTranslationsResponse>(new Error("Translations.Validation", message, TypeOfError.Validation));
             }
 
-            // So Approved + Skipped == Requested holds even when an id is sent twice.
-            List<TranslationId> distinctIds = command.Ids.Distinct().ToList();
+            // Only the first item for a row counts, so Approved + Skipped == Requested holds (INV-8.12).
+            List<Item> items = command.Items
+                .GroupBy(item => item.Id)
+                .Select(group => group.First())
+                .ToList();
 
             // If this fails nothing can be credited, so the whole batch fails, as the single approve does.
             Result<TranslatorId> provisionResult = await _translatorProvisioner.ProvisionCurrentAsync(cancellationToken);
@@ -96,25 +110,44 @@ internal sealed class BulkApproveTranslations : IEndpoint
                 return Result.Failure<BulkApproveTranslationsResponse>(provisionResult.Error);
             }
 
-            IReadOnlyList<Translation> rows = await _translationRepository.GetByIdsAsync(distinctIds, cancellationToken);
-            DateTimeOffset now = _timeProvider.GetUtcNow();
+            IReadOnlyList<Translation> rows = await _translationRepository.GetByIdsAsync(
+                items.Select(item => item.Id).ToList(), cancellationToken);
+            Dictionary<TranslationId, Translation> rowsById = rows.ToDictionary(row => row.Id);
 
+            List<TranslationProposalId> proposalIds = items.Select(item => item.ProposalId)
+                .Concat(rows.Where(row => row.LiveProposalId is not null).Select(row => row.LiveProposalId!.Value))
+                .Distinct()
+                .ToList();
+            Dictionary<TranslationProposalId, TranslationProposal> proposalsById =
+                (await _proposalRepository.GetByIdsAsync(proposalIds, cancellationToken))
+                .ToDictionary(proposal => proposal.Id);
+
+            DateTimeOffset now = _timeProvider.GetUtcNow();
             int approved = 0;
-            foreach (Translation row in rows)
+            foreach (Item item in items)
             {
-                // The same rule as the per-row `approve` link. Skipping an approved row keeps its
-                // reviewer.
-                if (row.Status is not (TranslationStatus.Draft or TranslationStatus.NeedsReview))
+                if (!rowsById.TryGetValue(item.Id, out Translation? row))
                 {
                     continue;
                 }
 
-                // The domain may still refuse, for example a row soft-removed after the list was drawn.
-                Result approveResult = row.Approve(provisionResult.Value, now);
-                if (approveResult.IsSuccess)
+                TranslationProposal? named = proposalsById.GetValueOrDefault(item.ProposalId);
+                TranslationProposal? live = row.LiveProposalId is { } liveId ? proposalsById.GetValueOrDefault(liveId) : null;
+
+                // The domain refuses a stale proposal, a changed row, a frozen row and a removed one; a repeat
+                // succeeds but changed nothing, so it is skipped as well.
+                Result<TranslationApproval> approveResult = row.Approve(named, live, item.UpdatedAt, provisionResult.Value, now);
+                if (approveResult.IsFailure || approveResult.Value.TookEffectBefore)
                 {
-                    approved++;
+                    continue;
                 }
+
+                if (approveResult.Value.AddedCopy is { } copy)
+                {
+                    _proposalRepository.Insert(copy);
+                }
+
+                approved++;
             }
 
             if (approved > 0)
@@ -125,7 +158,7 @@ internal sealed class BulkApproveTranslations : IEndpoint
                 _rebuildScheduler.Schedule(SupportedLanguages.Polish);
             }
 
-            int requested = distinctIds.Count;
+            int requested = items.Count;
             return Result.Success(new BulkApproveTranslationsResponse(requested, approved, requested - approved));
         }
     }
@@ -137,9 +170,14 @@ internal sealed class BulkApproveTranslations : IEndpoint
                 ICommandHandler<Command, Result<BulkApproveTranslationsResponse>> handler,
                 CancellationToken cancellationToken) =>
             {
-                // A missing or empty body leaves Ids null; validation then answers 400.
-                IReadOnlyList<Guid> ids = request.Ids ?? [];
-                Command command = new([.. ids.Select(TranslationId.FromValue)]);
+                // A missing or empty body leaves Items null; validation then answers 400.
+                IReadOnlyList<BulkApproveTranslationItem> items = request.Items ?? [];
+                Command command = new([
+                    .. items.Select(item => new Item(
+                        TranslationId.FromValue(item.Id),
+                        TranslationProposalId.FromValue(item.ProposalId),
+                        item.UpdatedAt))
+                ]);
 
                 Result<BulkApproveTranslationsResponse> result = await handler.Handle(command, cancellationToken);
 

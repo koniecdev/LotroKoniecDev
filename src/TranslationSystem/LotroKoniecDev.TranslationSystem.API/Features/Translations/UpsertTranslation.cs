@@ -8,26 +8,27 @@ using LotroKoniecDev.TranslationSystem.API.Auth;
 using LotroKoniecDev.TranslationSystem.API.Auth.Provisioning;
 using LotroKoniecDev.TranslationSystem.API.Common;
 using LotroKoniecDev.TranslationSystem.API.Extensions;
-using LotroKoniecDev.TranslationSystem.API.Features.TranslationFiles;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Repositories;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Repositories;
 using LotroKoniecDev.TranslationSystem.Domain.Core.Errors;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.Abstractions;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
-using LotroKoniecDev.TranslationSystem.Primitives.Constants;
 using Microsoft.EntityFrameworkCore;
 
 namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 
 /// <summary>
-/// Stores the translator's Polish on an imported row (spec 0001). It never creates a row: an unknown
-/// fragment is a 404. Polish with a different number of placeholders than the English is refused
-/// (#1437). A plain translator (neither Admin nor Reviewer) spends the per-account save budget of
-/// ADR-0072 first.
+/// Adds the translator's Polish to an imported row as a waiting proposal (spec 0014). It never creates a
+/// row: an unknown fragment is a 404. A save never changes what players get, so it schedules no rebuild.
+/// Polish with a different number of placeholders than the English is refused (#1437). A plain translator
+/// (neither Admin nor Reviewer) spends the per-account save budget of ADR-0072 first.
 /// </summary>
 internal sealed class UpsertTranslation : IEndpoint
 {
@@ -53,32 +54,32 @@ internal sealed class UpsertTranslation : IEndpoint
     {
         private readonly IValidator<Command> _validator;
         private readonly ITranslationRepository _translationRepository;
+        private readonly ITranslationProposalRepository _proposalRepository;
         private readonly IUnitOfWork _unitOfWork;
         private readonly ITranslatorProvisioner _translatorProvisioner;
         private readonly IApplicationReadDbContext _readDbContext;
         private readonly TimeProvider _timeProvider;
-        private readonly ITranslationFileRebuildScheduler _rebuildScheduler;
         private readonly TranslationSaveBudgetGate _saveBudgetGate;
         private readonly ILogger<Handler> _logger;
 
         public Handler(
             IValidator<Command> validator,
             ITranslationRepository translationRepository,
+            ITranslationProposalRepository proposalRepository,
             IUnitOfWork unitOfWork,
             ITranslatorProvisioner translatorProvisioner,
             IApplicationReadDbContext readDbContext,
             TimeProvider timeProvider,
-            ITranslationFileRebuildScheduler rebuildScheduler,
             TranslationSaveBudgetGate saveBudgetGate,
             ILogger<Handler> logger)
         {
             _validator = validator;
             _translationRepository = translationRepository;
+            _proposalRepository = proposalRepository;
             _unitOfWork = unitOfWork;
             _translatorProvisioner = translatorProvisioner;
             _readDbContext = readDbContext;
             _timeProvider = timeProvider;
-            _rebuildScheduler = rebuildScheduler;
             _saveBudgetGate = saveBudgetGate;
             _logger = logger;
         }
@@ -107,6 +108,7 @@ internal sealed class UpsertTranslation : IEndpoint
             Translation translation = translationMaybe.Value;
 
             // Before the save permit, which commits on its own, so a refused save spends nothing (ADR-0072 §4).
+            // That includes a row out of step (spec 0014, "The deploy window").
             Result writableResult = TranslationSaveBudgetGate.CheckWritable(translation, command.TranslatedText);
             if (writableResult.IsFailure)
             {
@@ -123,8 +125,7 @@ internal sealed class UpsertTranslation : IEndpoint
             TranslatorId translatorId = provisionResult.Value;
             TranslationStatus previousStatus = translation.Status;
 
-            // Only an approved row leaves the distributed set, so only then is a rebuild needed.
-            bool wasApproved = previousStatus is TranslationStatus.Approved;
+            // A row with Polish, live or waiting, keeps the overwrite budget's effect (ADR-0072, spec 0014).
             bool replacesPolish = translation.TranslatedText is not null;
             DateTimeOffset now = _timeProvider.GetUtcNow();
 
@@ -135,8 +136,18 @@ internal sealed class UpsertTranslation : IEndpoint
                 return Result.Failure<TranslationDetailResponse>(budgetResult.Error);
             }
 
-            translation.ProvideTranslation(command.TranslatedText, translatorId, now);
+            TranslationProposal? waiting = await LoadWaitingProposalAsync(translation, cancellationToken);
 
+            Result<TranslationProposal> proposeResult = translation.Propose(
+                command.TranslatedText, translatorId, TranslationProposalOrigin.Save, null, waiting, now);
+            if (proposeResult.IsFailure)
+            {
+                return Result.Failure<TranslationDetailResponse>(proposeResult.Error);
+            }
+
+            _proposalRepository.Insert(proposeResult.Value);
+
+            // One SaveChanges: EF marks the old proposal replaced before it inserts the new one (spec 0014).
             await _unitOfWork.SaveChangesAsync(cancellationToken);
 
             if (replacesPolish)
@@ -144,21 +155,29 @@ internal sealed class UpsertTranslation : IEndpoint
                 _saveBudgetGate.LogOverwrite(_logger, translatorId, command.FileId, command.GossipId, previousStatus);
             }
 
-            if (wasApproved)
-            {
-                // Scheduled, not awaited (PERF-04), so a client that disconnects cannot strand it.
-                _rebuildScheduler.Schedule(SupportedLanguages.Polish);
-            }
-
             // Through the read model, so the response carries the joined display names (ADR-0004).
-            TranslationDetailResponse? response = await _readDbContext.Translations
-                .Where(row => row.Id == translation.Id)
-                .Select(TranslationProjections.ToDetail)
+            TranslationDetailRow? row = await _readDbContext.Translations
+                .Where(readModel => readModel.Id == translation.Id)
+                .Select(TranslationProjections.ToDetailRow)
                 .FirstOrDefaultAsync(cancellationToken);
 
-            return response is null
+            return row is null
                 ? Result.Failure<TranslationDetailResponse>(DomainErrors.TranslationEntity.NotFound(command.FileId, command.GossipId))
-                : Result.Success(response);
+                : Result.Success(row.ToResponse());
+        }
+
+        private async Task<TranslationProposal?> LoadWaitingProposalAsync(
+            Translation translation,
+            CancellationToken cancellationToken)
+        {
+            if (translation.WaitingProposalId is not { } waitingId)
+            {
+                return null;
+            }
+
+            IReadOnlyList<TranslationProposal> proposals =
+                await _proposalRepository.GetByIdsAsync([waitingId], cancellationToken);
+            return proposals.SingleOrDefault();
         }
     }
 
@@ -184,6 +203,7 @@ internal sealed class UpsertTranslation : IEndpoint
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
     }

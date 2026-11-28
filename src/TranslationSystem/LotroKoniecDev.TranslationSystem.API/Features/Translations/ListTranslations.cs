@@ -20,7 +20,9 @@ using LotroKoniecDev.TranslationSystem.API.Hateoas.TranslationAggregateFactories
 using LotroKoniecDev.TranslationSystem.Contracts.Common;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslationAggregate;
 using Microsoft.EntityFrameworkCore;
@@ -33,12 +35,22 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 /// by nature; every action still needs a login, so other callers get no action links. A caller with no
 /// user gets no author either (#1543). <c>conflictsOnly</c> keeps the translated rows whose identical
 /// English has two or more different Polish texts (#1347). <c>match</c> picks how the search term must match (#1477).
-/// <c>mine</c> keeps the rows whose current Polish text the caller saved; the caller comes from the
-/// token, and a caller with no token or no translator profile gets an empty page (#1491). <c>after</c> is a
-/// row's place: the rows after it come back, with the page they start on (ADR-0077, #1490).
+/// <c>mine</c> keeps the rows whose shown Polish text the caller wrote (the waiting proposal, else the live
+/// one); the caller comes from the token, and a caller with no token or no translator profile gets an empty
+/// page (#1491, spec 0014). <c>changeWaiting</c> keeps the approved rows with a newer waiting proposal
+/// („Poprawka czeka”, spec 0014). <c>after</c> is a row's place: the rows after it come back, with the page
+/// they start on (ADR-0077, #1490).
 /// </summary>
 internal sealed class ListTranslations : IEndpoint
 {
+    /// <summary>
+    /// <see cref="OutOfStep"/> names the rows the previous app revision wrote, which take no action until #1388
+    /// (spec 0014, "The deploy window"); the link factory reads it, so the Contracts DTO stays free of it.
+    /// </summary>
+    internal sealed record QueryResult(
+        PaginationResponse<TranslationListItemResponse> Page,
+        IReadOnlySet<TranslationId> OutOfStep);
+
     /// <summary>
     /// <see cref="ListTranslationsRequest"/> already holds the page limits, and the endpoint is the only
     /// place that builds this query. <see cref="Caller"/> is the token's subject, never a value from the
@@ -54,10 +66,11 @@ internal sealed class ListTranslations : IEndpoint
         TranslationSearchMatch Match,
         bool Mine,
         string? After,
+        bool ChangeWaiting,
         ValueMaybe<IdentityId> Caller)
-        : IQuery<Result<PaginationResponse<TranslationListItemResponse>>>, IPaginationable, ISortable;
+        : IQuery<Result<QueryResult>>, IPaginationable, ISortable;
 
-    internal sealed class Handler : IQueryHandler<Query, Result<PaginationResponse<TranslationListItemResponse>>>
+    internal sealed class Handler : IQueryHandler<Query, Result<QueryResult>>
     {
         private const string LikeEscapeCharacter = "\\";
 
@@ -85,14 +98,14 @@ internal sealed class ListTranslations : IEndpoint
             _readDbContext = readDbContext;
         }
 
-        public async ValueTask<Result<PaginationResponse<TranslationListItemResponse>>> Handle(
+        public async ValueTask<Result<QueryResult>> Handle(
             Query query,
             CancellationToken cancellationToken)
         {
             // Binding takes a number or a comma list too, so match=7 arrives here as an undefined value.
             if (!Enum.IsDefined(query.Match))
             {
-                return Result.Failure<PaginationResponse<TranslationListItemResponse>>(new Error(
+                return Result.Failure<QueryResult>(new Error(
                     "Translations.UnknownSearchMatch",
                     $"Search match '{query.Match}' is not supported; use Contains, WholeWord or WholeText.",
                     TypeOfError.Validation));
@@ -107,7 +120,7 @@ internal sealed class ListTranslations : IEndpoint
             {
                 if (order is null)
                 {
-                    return Result.Failure<PaginationResponse<TranslationListItemResponse>>(new Error(
+                    return Result.Failure<QueryResult>(new Error(
                         "Translations.AfterWithSort",
                         "'after' works only with the list's default order; leave out 'sort'.",
                         TypeOfError.Validation));
@@ -115,7 +128,7 @@ internal sealed class ListTranslations : IEndpoint
 
                 if (!order.TryReadPlace(query.After, out isAfterPlace))
                 {
-                    return Result.Failure<PaginationResponse<TranslationListItemResponse>>(new Error(
+                    return Result.Failure<QueryResult>(new Error(
                         "Translations.UnreadablePlace",
                         "'after' is not a place this list wrote for this order.",
                         TypeOfError.Validation));
@@ -131,12 +144,20 @@ internal sealed class ListTranslations : IEndpoint
                 TranslatorId? callerTranslatorId = await FindCallerTranslatorIdAsync(query.Caller, cancellationToken);
                 if (callerTranslatorId is not { } translatorId)
                 {
-                    return Result.Success(EmptyPage(query, startsAfterAPlace: isAfterPlace is not null));
+                    return Result.Success(new QueryResult(
+                        EmptyPage(query, startsAfterAPlace: isAfterPlace is not null), new HashSet<TranslationId>()));
                 }
 
-                // Today the row keeps only the author of its current text. When every save becomes a
-                // proposal (#1384), this filter and its order move to the newest proposal (spec 0014).
-                filtered = filtered.Where(translation => translation.SubmittedById == translatorId);
+                filtered = WhereTheShownProposalIsBy(filtered, translatorId);
+            }
+
+            if (query.ChangeWaiting)
+            {
+                // A row with a waiting pointer always has a stamp, so the equality is "in step": a row the
+                // previous app revision wrote may hold a stale pointer (spec 0014).
+                filtered = filtered.Where(translation => translation.Status == TranslationStatus.Approved
+                                                         && translation.WaitingProposalId != null
+                                                         && translation.ProposalStampAt == translation.UpdatedAt);
             }
 
             if (query.Status is { } status)
@@ -156,46 +177,50 @@ internal sealed class ListTranslations : IEndpoint
 
             int totalCount = await filtered.CountAsync(cancellationToken);
 
-            Expression<Func<TranslationReadModel, TranslationListItemResponse>> toListItem = query.Caller.HasNoValue
-                ? TranslationProjections.ToVisitorListItem
-                : TranslationProjections.ToListItem;
+            Expression<Func<TranslationReadModel, TranslationListRow>> toListRow = query.Caller.HasNoValue
+                ? TranslationProjections.ToVisitorListRow
+                : TranslationProjections.ToListRow;
 
-            List<TranslationListItemResponse> items;
+            List<TranslationListRow> rows;
             int page;
             if (order is not null && isAfterPlace is not null)
             {
                 IQueryable<TranslationReadModel> afterPlace = filtered.Where(isAfterPlace);
                 int afterCount = await afterPlace.CountAsync(cancellationToken);
-                items = await order.Sort(afterPlace)
+                rows = await order.Sort(afterPlace)
                     .Take(query.PageSize)
-                    .Select(toListItem)
+                    .Select(toListRow)
                     .ToListAsync(cancellationToken);
-                page = PageOfFirstRowAfterPlace(totalCount, afterCount, query.PageSize, items.Count > 0);
+                page = PageOfFirstRowAfterPlace(totalCount, afterCount, query.PageSize, rows.Count > 0);
             }
             else
             {
-                items = await Order(filtered, query.Sort, order)
+                rows = await Order(filtered, query.Sort, order)
                     .ApplyPagination(query.Page, query.PageSize)
-                    .Select(toListItem)
+                    .Select(toListRow)
                     .ToListAsync(cancellationToken);
                 page = query.Page;
             }
 
-            return Result.Success(new PaginationResponse<TranslationListItemResponse>
+            PaginationResponse<TranslationListItemResponse> response = new()
             {
-                Items = order is null
-                    ? items
-                    : [.. items.Select(item => item with { Place = order.PlaceOf(item.FileId, item.GossipId, item.UpdatedAt) })],
+                Items = [.. rows.Select(row => row.Item with
+                {
+                    ProposalToApprove = row.ProposalToApprove,
+                    Place = order?.PlaceOf(row.Item.FileId, row.Item.GossipId, row.ShownWrittenAt ?? row.Item.UpdatedAt)
+                })],
                 Page = page,
                 PageSize = query.PageSize,
                 TotalCount = totalCount
-            });
+            };
+
+            HashSet<TranslationId> outOfStep = [.. rows.Where(row => row.IsOutOfStep).Select(row => row.Item.Id)];
+            return Result.Success(new QueryResult(response, outOfStep));
         }
 
         /// <summary>
         /// An explicit sort always wins: <paramref name="order"/> is null exactly when one is set. Without
-        /// one, "mine" shows the newest change first (#1491). That is <c>UpdatedAt</c>, which an approve, an
-        /// import or a restore moves too: the row keeps no time of the save itself.
+        /// one, "mine" shows the newest written text first (#1491, spec 0014).
         /// </summary>
         private static IQueryable<TranslationReadModel> Order(
             IQueryable<TranslationReadModel> filtered,
@@ -222,6 +247,27 @@ internal sealed class ListTranslations : IEndpoint
             }
 
             return Math.Clamp((totalCount - afterCount) / pageSize + 1, ListTranslationsRequest.FirstPage, lastPage);
+        }
+
+        /// <summary>
+        /// The rows whose shown proposal (the waiting one, else the live one) the caller wrote. The caller's
+        /// waiting and approved proposals narrow the rows first, on the author index, so the list never scans
+        /// the whole table; the exact test then reads the row's two proposals.
+        /// </summary>
+        private IQueryable<TranslationReadModel> WhereTheShownProposalIsBy(
+            IQueryable<TranslationReadModel> filtered,
+            TranslatorId translatorId)
+        {
+            IQueryable<TranslationId> candidateRows = _readDbContext.TranslationProposals
+                .Where(proposal => proposal.AuthorId == translatorId
+                                   && (proposal.Outcome == TranslationProposalOutcome.Waiting
+                                       || proposal.Outcome == TranslationProposalOutcome.Approved))
+                .Select(proposal => proposal.TranslationId);
+
+            return filtered.Where(translation => candidateRows.Contains(translation.Id)
+                                                 && (translation.WaitingProposalId != null
+                                                     ? translation.WaitingProposal!.AuthorId == translatorId
+                                                     : translation.LiveProposal!.AuthorId == translatorId));
         }
 
         private static PaginationResponse<TranslationListItemResponse> EmptyPage(Query query, bool startsAfterAPlace) => new()
@@ -366,7 +412,7 @@ internal sealed class ListTranslations : IEndpoint
     {
         endpointRouteBuilder.MapGet("/api/v1/translations", async (
                 [AsParameters] ListTranslationsRequest request,
-                IQueryHandler<Query, Result<PaginationResponse<TranslationListItemResponse>>> handler,
+                IQueryHandler<Query, Result<QueryResult>> handler,
                 ITranslationAggregateLinkFactory translationLinkFactory,
                 IPaginationLinkFactory paginationLinkFactory,
                 ICurrentUserAccessor currentUserAccessor,
@@ -383,16 +429,18 @@ internal sealed class ListTranslations : IEndpoint
                     request.Match,
                     request.Mine,
                     request.After,
+                    request.ChangeWaiting,
                     currentUserAccessor.MaybeIdentityId);
 
-                Result<PaginationResponse<TranslationListItemResponse>> result = await handler.Handle(query, cancellationToken);
+                Result<QueryResult> result = await handler.Handle(query, cancellationToken);
 
                 if (result.IsFailure)
                 {
                     return Results.Problem(result.Error.ToProblemDetails());
                 }
 
-                PaginationResponse<TranslationListItemResponse> response = result.Value;
+                PaginationResponse<TranslationListItemResponse> response = result.Value.Page;
+                IReadOnlySet<TranslationId> outOfStep = result.Value.OutOfStep;
                 bool callerIsAdmin = user.IsInRole(AuthConstants.Roles.Admin);
                 bool callerIsTranslator = callerIsAdmin || user.IsInRole(AuthConstants.Roles.Translator);
 
@@ -400,8 +448,15 @@ internal sealed class ListTranslations : IEndpoint
                 {
                     foreach (TranslationListItemResponse item in paged.Items)
                     {
+                        bool isOutOfStep = outOfStep.Contains(item.Id);
                         item.Links = await translationLinkFactory.CreateTranslationLinksAsync(
-                            item.Id, item.Status, isRemoved: false, callerIsTranslator, callerIsAdmin);
+                            item.Id, isRemoved: false, isOutOfStep, callerIsTranslator);
+
+                        if (item.ProposalToApprove is { } proposal)
+                        {
+                            proposal.Links = await translationLinkFactory.CreateProposalLinksAsync(
+                                item.Id, proposal.Outcome, item.Status, isRemoved: false, isOutOfStep, callerIsAdmin);
+                        }
                     }
 
                     paged.Links =

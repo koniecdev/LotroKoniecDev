@@ -25,17 +25,18 @@ internal sealed partial class TranslationSaveBudgetGate
     private readonly IOptions<TranslationSaveBudgetSettings> _saveBudgetSettings;
 
     /// <summary>
-    /// The row must be live and the Polish must keep the English placeholder count (#1437). The validator
-    /// cannot see the English, so this runs in the handler, before any permit.
+    /// The row must take a proposal (live, and not waiting for the deploy-window reconcile of spec 0014) and
+    /// the Polish must keep the English placeholder count (#1437). The validator cannot see the row, so this
+    /// runs in the handler, before any permit.
     /// </summary>
     public static Result CheckWritable(Translation translation, string translatedText)
     {
         ArgumentNullException.ThrowIfNull(translation);
 
-        // A soft-removed row is out of translation work (spec 0001).
-        if (translation.IsRemoved)
+        Result canPropose = translation.CheckCanPropose();
+        if (canPropose.IsFailure)
         {
-            return Result.Failure(DomainErrors.TranslationEntity.CannotEditRemoved);
+            return canPropose;
         }
 
         return translation.Source.CheckPlaceholderCountOf(translatedText);

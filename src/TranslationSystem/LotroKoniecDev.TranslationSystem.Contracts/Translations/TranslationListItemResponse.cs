@@ -9,7 +9,9 @@ namespace LotroKoniecDev.TranslationSystem.Contracts.Translations;
 /// <c>null</c> while the row is untranslated, and on every row for a caller with no user: no token, a
 /// refused (for example expired) token, or a service token (#1543). <see cref="Place"/> is opaque: a client
 /// only sends it back as <see cref="ListTranslationsRequest.After"/> (ADR-0077). It is <c>null</c> when the
-/// request has a sort.
+/// request has a sort. <see cref="ProposalToApprove"/> is the proposal a bulk approve would send: the waiting
+/// one, else the live one of a row in "Do ponownego sprawdzenia" (spec 0014); <c>null</c> on any other row and
+/// on a row the previous app revision wrote.
 /// </summary>
 public sealed record TranslationListItemResponse(
     TranslationId Id,
@@ -22,6 +24,8 @@ public sealed record TranslationListItemResponse(
     DateTimeOffset UpdatedAt) : ILinksResponse
 {
     public string? Place { get; init; }
+
+    public TranslationProposalSummaryResponse? ProposalToApprove { get; init; }
 
     public IReadOnlyCollection<LinkDto> Links { get; set; } = [];
 }

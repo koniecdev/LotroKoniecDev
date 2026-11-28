@@ -8,6 +8,8 @@ using LotroKoniecDev.TranslationSystem.API.Extensions;
 using LotroKoniecDev.TranslationSystem.Contracts.Translators;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslationProposalAggregate;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslatorAggregate;
 using Microsoft.EntityFrameworkCore;
 
@@ -72,6 +74,12 @@ internal sealed partial class ExportMyContributionData : IEndpoint
                 .Select(t => new ContributionRowDto(t.Id, t.FileId, t.GossipId, t.Status))
                 .ToListAsync(cancellationToken);
 
+            List<ContributionProposalDto> proposals = await ProposalsAsync(
+                _readDbContext.TranslationProposals.Where(proposal => proposal.AuthorId == translator.Id), cancellationToken);
+
+            List<ContributionProposalDto> decidedProposals = await ProposalsAsync(
+                _readDbContext.TranslationProposals.Where(proposal => proposal.DecidedById == translator.Id), cancellationToken);
+
             ContributionSummaryDto summary = new(
                 SubmittedTotal: submittedRows.Count,
                 SubmittedDraft: submittedRows.Count(row => row.Status is TranslationStatus.Draft),
@@ -79,7 +87,11 @@ internal sealed partial class ExportMyContributionData : IEndpoint
                 SubmittedNeedsReview: submittedRows.Count(row => row.Status is TranslationStatus.NeedsReview),
                 ApprovedTotal: approvedRows.Count,
                 SubmittedRows: submittedRows,
-                ApprovedRows: approvedRows);
+                ApprovedRows: approvedRows)
+            {
+                Proposals = proposals,
+                DecidedProposals = decidedProposals
+            };
 
             TranslatorProfileExportDto profile = new(
                 translator.Id,
@@ -93,6 +105,33 @@ internal sealed partial class ExportMyContributionData : IEndpoint
 
             return Result.Success(new TranslatorDataExportResponse(profile, summary));
         }
+
+        /// <summary>
+        /// A backfill proposal's times are the row's last change, not the person's act, so they are left out
+        /// (ADR-0032 amendment of 2026-11-28).
+        /// </summary>
+        private async Task<List<ContributionProposalDto>> ProposalsAsync(
+            IQueryable<TranslationProposalReadModel> proposals,
+            CancellationToken cancellationToken) =>
+            await proposals
+                .Join(
+                    _readDbContext.Translations,
+                    proposal => proposal.TranslationId,
+                    translation => translation.Id,
+                    (proposal, translation) => new { proposal, translation })
+                .OrderBy(pair => pair.translation.FileId)
+                .ThenBy(pair => pair.translation.GossipId)
+                .ThenBy(pair => pair.proposal.CreatedAt)
+                .Select(pair => new ContributionProposalDto(
+                    pair.proposal.Id,
+                    pair.translation.Id,
+                    pair.translation.FileId,
+                    pair.translation.GossipId,
+                    pair.proposal.Origin,
+                    pair.proposal.Outcome,
+                    pair.proposal.Origin == TranslationProposalOrigin.Backfill ? (DateTimeOffset?)null : pair.proposal.CreatedAt,
+                    pair.proposal.Origin == TranslationProposalOrigin.Backfill ? null : pair.proposal.DecidedAt))
+                .ToListAsync(cancellationToken);
 
         [LoggerMessage(EventId = EventIds.GdprContributionExportRequested, Level = LogLevel.Information,
             Message = "GDPR contribution export requested for identity {IdentityId}")]

@@ -730,12 +730,12 @@ The owner decisions made after 13 November, and the gaps the reviews of this spe
   index 409 `Db.ConcurrencyConflict`. The rule now applies to every database rule (`CLAUDE.md`, EF
   Core). A deferrable exclusion constraint stays the fallback if EF ever stops ordering the two
   statements.
-- **The label is „Poprawka czeka” (owner decision of 2026-11-25 on #1384).** It is a badge next to
-  the status and an option of the list's status filter, right after „Zatwierdzone”; the status itself
-  stays „Zatwierdzone”. An option keeps the filter row's width at 1366 px (#1477), where one more
-  checkbox moved the filter button to a second line. A `Draft` row keeps the
-  label „Wersja robocza”: spec 0014's "waiting for review" is that status, not a new label. The wiki
-  page `Mechanizm-diff` has the label.
+- **The label is „Poprawka czeka” (owner decision of 2026-11-28 on #1384).** It is a badge next to
+  the status, and the status itself stays „Zatwierdzone”. The wiki page `Mechanizm-diff` has the
+  label. Two choices of #1384, not owner decisions: the filter is an option of the list's status
+  filter, right after „Zatwierdzone”, because one more checkbox moved the filter button to a second
+  line at 1366 px (#1477); and a `Draft` row keeps the label „Wersja robocza”, because this spec's
+  "waiting for review" is that status, not a new label.
 - **The data export (owner decision of 2026-11-28).** It lists the proposals the translator wrote and
   the ones they decided, with the exact created-at and decided-at times, because a proposal records
   each person's own act. A backfill proposal shows no times, because its time is the row's last change.

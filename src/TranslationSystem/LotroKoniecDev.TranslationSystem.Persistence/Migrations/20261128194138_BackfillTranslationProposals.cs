@@ -7,7 +7,7 @@ namespace LotroKoniecDev.TranslationSystem.Persistence.Migrations
     /// <summary>
     /// The second of three migrations for #1384: every row with Polish gets its text as its first proposal,
     /// with the origin "backfill" (spec 0014, "Backfill"), and the row points at it. The pointer keys come in
-    /// <c>ValidateTranslationProposalPointers</c>.
+    /// <c>AddTranslationProposalPointerKeys</c>.
     /// </summary>
     /// <remarks>
     /// MIGRATION-SAFETY: acknowledged. It rewrites data: it runs #1476's cleaning again and fills the new

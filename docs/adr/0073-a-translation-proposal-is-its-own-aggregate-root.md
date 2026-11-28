@@ -221,9 +221,9 @@ statements.
 - §4: the partial unique index stays in the EF model, with a named handler for its conflict
   (alternative E). The rule that every database rule is declared in the EF configuration is in
   `CLAUDE.md` (EF Core).
-- The migration is three migrations (expand, backfill, keys), so no long step holds a lock that
-  blocks the previous app revision, and no table lock follows a row lock in one transaction (spec
-  0014, "Change of 2026-11-28").
+- The migration is three migrations (expand, backfill, keys): no table lock follows a row lock in one
+  transaction, reads never wait, and writes wait about 0.2 s for the keys (spec 0014, "Change of
+  2026-11-28").
 
 ## Implementation Notes
 

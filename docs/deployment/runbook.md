@@ -1186,9 +1186,10 @@ release saves, approves, fills and imports without proposals, and every row with
 writes is read-only in the newer release (409, and no save or approve button) until #1388
 reconciles it. CD's automatic rollback ("Roll back to the previous tag on failure" in `deploy.yml`)
 does the same when a deploy of #1384 fails its smoke. The release with #1384 runs three migrations
-(the table, the backfill, the key checks), each in its own transaction, so a failure leaves the
-schema at the last one that committed, and the release before still runs on it. Keep such a
-rollback short, and do not import during it unless it cannot wait.
+(the table, the backfill, the keys), each in its own transaction, so a failure leaves the schema at
+the last one that committed, and the release before still runs on it. Do not import or bulk approve
+while that release deploys: a write that locks many rows can meet the backfill and be stopped and
+retried. Keep such a rollback short, and do not import during it unless it cannot wait.
 
 ### One-time setup per environment
 

@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace LotroKoniecDev.TranslationSystem.Persistence.Migrations
 {
     [DbContext(typeof(ApplicationWriteDbContext))]
-    [Migration("20261128194142_ValidateTranslationProposalPointers")]
-    partial class ValidateTranslationProposalPointers
+    [Migration("20261128194142_AddTranslationProposalPointerKeys")]
+    partial class AddTranslationProposalPointerKeys
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)

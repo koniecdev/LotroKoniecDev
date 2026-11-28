@@ -135,8 +135,7 @@ internal sealed class TranslationConfiguration : IEntityTypeConfiguration<Transl
         builder.Property(translation => translation.CreatedAt);
 
         // Plain keys: Translation sets each pointer only to a proposal of its own (spec 0014, "Database
-        // guards"). Partial indexes, because most rows have no proposal. The migrations add the keys
-        // NOT VALID and validate them later, so the previous revision's reads never wait (#1384).
+        // guards"). Partial indexes, because most rows have no proposal.
         builder.Property(translation => translation.WaitingProposalId)
             .HasColumnName(nameof(Translation.WaitingProposalId));
 

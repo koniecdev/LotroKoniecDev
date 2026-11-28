@@ -12,9 +12,8 @@ namespace LotroKoniecDev.TranslationSystem.Persistence.Migrations
     /// <remarks>
     /// Why three migrations: EF commits each migration in its own transaction, and ADD COLUMN holds a lock
     /// that blocks every read of <c>Translations</c> until the commit. So this migration does only quick
-    /// catalog work, with the ADD COLUMNs last. The backfill and the pointer keys come in
-    /// <c>BackfillTranslationProposals</c>, the checks of those keys and their indexes in
-    /// <c>ValidateTranslationProposalPointers</c>; neither blocks a read.
+    /// catalog work, with the ADD COLUMNs last. The backfill comes in <c>BackfillTranslationProposals</c>,
+    /// the pointer keys and their indexes in <c>AddTranslationProposalPointerKeys</c>; neither blocks a read.
     ///
     /// N-1 note (ADR-0023): the previous revision does not map the new table or columns, so it keeps
     /// working. Its COPY of new rows lists its columns by name, so the new columns get NULL.

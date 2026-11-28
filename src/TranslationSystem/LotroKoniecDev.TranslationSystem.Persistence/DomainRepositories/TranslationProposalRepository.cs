@@ -9,10 +9,6 @@ namespace LotroKoniecDev.TranslationSystem.Persistence.DomainRepositories;
 internal sealed class TranslationProposalRepository
     : GenericRepository<TranslationProposal, TranslationProposalId>, ITranslationProposalRepository
 {
-    public TranslationProposalRepository(ApplicationWriteDbContext db) : base(db)
-    {
-    }
-
     public async Task<IReadOnlyList<TranslationProposal>> GetByIdsAsync(
         IReadOnlyCollection<TranslationProposalId> ids,
         CancellationToken cancellationToken)
@@ -29,5 +25,9 @@ internal sealed class TranslationProposalRepository
             .ToListAsync(cancellationToken);
 
         return proposals;
+    }
+
+    public TranslationProposalRepository(ApplicationWriteDbContext db) : base(db)
+    {
     }
 }

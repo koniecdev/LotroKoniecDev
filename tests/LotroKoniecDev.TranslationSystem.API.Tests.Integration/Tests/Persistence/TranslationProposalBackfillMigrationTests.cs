@@ -164,6 +164,46 @@ public sealed class TranslationProposalBackfillMigrationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Migrate_ARowThePreviousRevisionSavesWhileTheBackfillRuns_ShouldStayOutOfStep()
+    {
+        // Arrange: the previous revision holds the row while the backfill's one statement has already read its
+        // snapshot. The stamp must come from that snapshot, never from the row it then waits for (spec 0014).
+        await PlantAsync(1, "Szkic", "Draft");
+        await _dbContext.Database.MigrateAsync(MigrationId<AddTranslationProposals>());
+        DateTimeOffset savedDuring = UpdatedAt.AddHours(1);
+
+        await using NpgsqlConnection previousRevision = new(_dbContext.Database.GetConnectionString());
+        await previousRevision.OpenAsync();
+        await using NpgsqlTransaction save = await previousRevision.BeginTransactionAsync();
+        await using (NpgsqlCommand update = new(
+            """
+            UPDATE translation."Translations"
+            SET "TranslatedText" = 'Zapisane w trakcie', "UpdatedAt" = @savedDuring
+            WHERE "GossipId" = 1
+            """,
+            previousRevision,
+            save))
+        {
+            update.Parameters.AddWithValue("savedDuring", savedDuring);
+            await update.ExecuteNonQueryAsync();
+        }
+
+        // Act: the backfill waits on the row lock until the save lands.
+        Task backfill = _dbContext.Database.MigrateAsync(MigrationId<BackfillTranslationProposals>());
+        await WaitUntilAStatementWaitsForALockAsync();
+        await save.CommitAsync();
+        await backfill;
+        await _dbContext.Database.MigrateAsync();
+
+        // Assert
+        StoredRow row = (await ReadRowsAsync())[1];
+        row.TranslatedText.ShouldBe("Zapisane w trakcie");
+        row.UpdatedAt.ShouldBe(savedDuring);
+        row.ProposalStampAt.ShouldBe(UpdatedAt);
+        (await ReadProposalsAsync()).ShouldHaveSingleItem().Text.ShouldBe("Szkic");
+    }
+
+    [Fact]
     public async Task Migrate_ShouldLeaveBothPointerKeysValidatedAndIndexed()
     {
         // Arrange
@@ -254,6 +294,29 @@ public sealed class TranslationProposalBackfillMigrationTests : IAsyncLifetime
                     CAST({author} AS uuid), CAST({approverId} AS uuid), {VersionId}, CAST({removedIn} AS uuid),
                     {CreatedAt}, {UpdatedAt});
             """);
+    }
+
+    private async Task WaitUntilAStatementWaitsForALockAsync()
+    {
+        await using NpgsqlConnection observer = new(_dbContext.Database.GetConnectionString());
+        await observer.OpenAsync();
+        await using NpgsqlCommand waiting = new(
+            """
+            SELECT count(*) FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock'
+            """,
+            observer);
+
+        DateTimeOffset deadline = DateTimeOffset.UtcNow.AddSeconds(30);
+        while ((long)(await waiting.ExecuteScalarAsync())! == 0)
+        {
+            if (DateTimeOffset.UtcNow > deadline)
+            {
+                throw new TimeoutException("The backfill never waited for the row lock.");
+            }
+
+            await Task.Delay(20);
+        }
     }
 
     private async Task<Dictionary<long, StoredRow>> ReadRowsAsync()

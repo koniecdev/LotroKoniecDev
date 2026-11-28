@@ -81,8 +81,17 @@ public sealed class TranslationSystemApiClient : IDisposable
         return Deserialize<TranslationDetailResponse>(content);
     }
 
-    public async Task<HttpResponseMessage> ApproveRawAsync(Guid id) =>
-        await _client.PostAsync(new Uri($"{TranslationsRoute}/{id}/approve", UriKind.Relative), content: null);
+    /// <summary>Approves the waiting proposal <paramref name="shown"/> carries, as the reviewer saw it (spec 0014).</summary>
+    public async Task<HttpResponseMessage> ApproveRawAsync(TranslationDetailResponse shown)
+    {
+        TranslationProposalResponse waiting = shown.WaitingProposal
+            ?? throw new InvalidOperationException($"Translation {shown.Id.Value} has no waiting proposal to approve.");
+
+        return await _client.PostAsJsonAsync(
+            new Uri($"{TranslationsRoute}/{shown.Id.Value}/approve", UriKind.Relative),
+            new ApproveTranslationRequest(waiting.Id.Value, shown.UpdatedAt),
+            _jsonOptions);
+    }
 
     public async Task<HttpResponseMessage> DownloadFileRawAsync(string language, EntityTagHeaderValue? ifNoneMatch = null)
     {

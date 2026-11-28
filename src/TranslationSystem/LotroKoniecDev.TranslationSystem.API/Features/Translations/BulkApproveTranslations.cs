@@ -124,6 +124,7 @@ internal sealed class BulkApproveTranslations : IEndpoint
 
             DateTimeOffset now = _timeProvider.GetUtcNow();
             int approved = 0;
+            bool anyRepeat = false;
             foreach (Item item in items)
             {
                 if (!rowsById.TryGetValue(item.Id, out Translation? row))
@@ -137,8 +138,14 @@ internal sealed class BulkApproveTranslations : IEndpoint
                 // The domain refuses a stale proposal, a changed row, a frozen row and a removed one; a repeat
                 // succeeds but changed nothing, so it is skipped as well.
                 Result<TranslationApproval> approveResult = row.Approve(named, live, item.UpdatedAt, provisionResult.Value, now);
-                if (approveResult.IsFailure || approveResult.Value.TookEffectBefore)
+                if (approveResult.IsFailure)
                 {
+                    continue;
+                }
+
+                if (approveResult.Value.TookEffectBefore)
+                {
+                    anyRepeat = true;
                     continue;
                 }
 
@@ -153,8 +160,12 @@ internal sealed class BulkApproveTranslations : IEndpoint
             if (approved > 0)
             {
                 await _unitOfWork.SaveChangesAsync(cancellationToken);
+            }
 
-                // Scheduled, not awaited (PERF-04, ADR-0021 §1).
+            // Scheduled, not awaited (PERF-04, ADR-0021 §1). A repeat saves nothing, but the first attempt's
+            // process may have stopped before its rebuild ran.
+            if (approved > 0 || anyRepeat)
+            {
                 _rebuildScheduler.Schedule(SupportedLanguages.Polish);
             }
 

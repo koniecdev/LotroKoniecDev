@@ -222,6 +222,26 @@ public sealed class UpsertTranslationHandlerTests
     }
 
     [Fact]
+    public async Task Handle_WhenAnotherSaveReplacedTheWaitingProposalAfterTheRowWasRead_ShouldReturnAConflict()
+    {
+        // Arrange: another request replaced the proposal through its own copy of the row and committed.
+        Translation row = Untranslated();
+        TranslationProposal first = _proposals.Propose(row, "Pierwszy", CurrentTranslator, Now);
+        typeof(TranslationProposal).GetProperty(nameof(TranslationProposal.Outcome))!
+            .SetValue(first, TranslationProposalOutcome.Replaced);
+        GivenStoredRow(row);
+
+        // Act
+        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command(1, "Drugi"), CancellationToken.None);
+
+        // Assert
+        result.Error.Code.ShouldBe("TranslationEntity.ChangedMeanwhile");
+        result.Error.Type.ShouldBe(TypeOfError.Conflict);
+        _proposals.All.Count.ShouldBe(1);
+        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task Handle_OnARowThePreviousRevisionWrote_ShouldReturnConflictBeforeThePermit()
     {
         // Arrange: the freeze is tested before the save permit, which commits on its own (spec 0014).

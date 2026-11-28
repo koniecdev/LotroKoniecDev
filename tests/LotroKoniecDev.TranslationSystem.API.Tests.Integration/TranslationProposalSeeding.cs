@@ -1,3 +1,4 @@
+using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Services;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities;
@@ -39,7 +40,12 @@ internal static class TranslationProposalSeeding
                 .SingleAsync(proposal => proposal.Id == row.WaitingProposalId);
             TranslationProposal? live = await dbContext.LiveProposalOfAsync(row);
 
-            row.Approve(waiting, live, row.UpdatedAt, approver, at).IsSuccess.ShouldBeTrue();
+            Result<TranslationApproval> approval = row.Approve(waiting, live, row.UpdatedAt, approver, at);
+            if (approval.IsFailure)
+            {
+                throw new InvalidOperationException($"The seed step could not approve: {approval.Error.Code}.");
+            }
+
             await dbContext.SaveChangesAsync();
             return waiting;
         }
@@ -55,10 +61,13 @@ internal static class TranslationProposalSeeding
         /// <summary>An approval again of the live text of a row in "Do ponownego sprawdzenia".</summary>
         public async Task<TranslationProposal> SeedApprovalAgainAsync(Translation row, TranslatorId approver, DateTimeOffset at)
         {
-            TranslationProposal live = (await dbContext.LiveProposalOfAsync(row)).ShouldNotBeNull();
+            TranslationProposal live = await dbContext.LiveProposalOfAsync(row)
+                ?? throw new InvalidOperationException("The seed step needs a row with a live text.");
 
-            TranslationApproval approval = row.Approve(live, live, row.UpdatedAt, approver, at).Value;
-            TranslationProposal copy = approval.AddedCopy.ShouldNotBeNull();
+            Result<TranslationApproval> approval = row.Approve(live, live, row.UpdatedAt, approver, at);
+            TranslationProposal copy = approval.IsSuccess && approval.Value.AddedCopy is { } added
+                ? added
+                : throw new InvalidOperationException("The seed step could not approve the live text again.");
             dbContext.TranslationProposals.Add(copy);
             await dbContext.SaveChangesAsync();
             return copy;

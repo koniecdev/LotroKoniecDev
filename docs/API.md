@@ -470,7 +470,8 @@ the body. Every save adds a waiting proposal that replaces the waiting one (spec
 row stays `Approved` and keeps its text in the file until someone approves the new proposal; a row
 with no live text becomes `Draft`. A save never rebuilds the file. A row the previous app revision
 wrote → **409** (`TranslationEntity.OutOfStep`), before any save permit is taken; two saves at once
-on one row → **409** for the second (`Db.ConcurrencyConflict`). A soft-removed row → **422** (`TranslationEntity.CannotEditRemoved`); unknown
+on one row → **409** for the second (`Db.ConcurrencyConflict`), and a save whose waiting proposal
+another write decided after the row was read → **409** (`TranslationEntity.ChangedMeanwhile`). A soft-removed row → **422** (`TranslationEntity.CannotEditRemoved`); unknown
 fragment → **404**. `translatedText` must hold exactly as many `<--DO_NOT_TOUCH!-->` placeholders as
 the row's current English, never its previous English: otherwise → **400**
 (`TranslationEntity.TranslatedText.PlaceholderCountMismatch`), because the patcher cuts the text on
@@ -485,7 +486,8 @@ nothing and spends nothing.
 showed (spec 0014). A row that changed since, or a proposal that is not the waiting one or the live
 one on a "Do ponownego sprawdzenia" row → **409** (`TranslationEntity.StaleProposal`); a repeat of the
 caller's own approval that already took effect → **204** with no write (it schedules the rebuild
-again, in case the first attempt stopped before it). A row the previous app
+again, in case the first attempt stopped before it). A waiting proposal another approve decided after
+the row was read → **409** (`TranslationEntity.ChangedMeanwhile`). A row the previous app
 revision wrote → **409** (`TranslationEntity.OutOfStep`). A row with no Polish → **422**
 (`CannotApproveWithoutTranslation`), a soft-removed row → **422** (`CannotApproveRemoved`), unknown id
 → **404**, success → **204**. The clients follow the `approve` link on the proposal. It schedules a background rebuild of the file (PERF-04, ADR-0021); the
@@ -567,7 +569,8 @@ It writes the text into every other live row with no Polish whose `SourceText`, 
 as the save removes them). Rows with Polish and removed rows never change. Every write is a waiting
 proposal of the caller; a copy has the origin `IdenticalTextCopy` and links to the proposal it copies
 (spec 0014). A fill never rebuilds the game file. A row the previous app revision wrote → **409**
-(`TranslationEntity.OutOfStep`) before any permit. The rows are saved in one transaction: a parallel change of one of them is a **409** and no
+(`TranslationEntity.OutOfStep`) before any permit; a waiting proposal another write decided meanwhile →
+**409** (`TranslationEntity.ChangedMeanwhile`), and every permit is handed back. The rows are saved in one transaction: a parallel change of one of them is a **409** and no
 row changes. A plain translator spends one save permit per written row (ADR-0072 amendment of
 2026-11-27): a copy that does not fit is a **429** `Translations.SaveBudgetExhausted`, and every permit
 is handed back, also after a 409. The checks and the other answers are the save's (**400** for an

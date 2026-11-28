@@ -226,6 +226,26 @@ public sealed class FillIdenticalTranslationsHandlerTests
     }
 
     [Fact]
+    public async Task Handle_WhenAnotherSaveReplacedTheWaitingProposalAfterTheRowWasRead_ShouldRefuseAndHandEveryPermitBack()
+    {
+        // Arrange: the permits are taken before the proposal is read, so a refusal there hands them back.
+        Translation row = Row(1);
+        TranslationProposal waiting = _proposals.Propose(row, "Stara włócznia", CurrentTranslator, Now);
+        typeof(TranslationProposal).GetProperty(nameof(TranslationProposal.Outcome))!
+            .SetValue(waiting, TranslationProposalOutcome.Replaced);
+        Translation twin = Row(2);
+        GivenRows(row, twin);
+
+        // Act
+        Result<FillIdenticalTranslationsResponse> result = await Fill(row, Polish);
+
+        // Assert
+        result.Error.Code.ShouldBe("TranslationEntity.ChangedMeanwhile");
+        _saveLedger.CountFor(CurrentTranslator).ShouldBe(new TranslationSaveCounts(0, 0));
+        twin.TranslatedText.ShouldBeNull();
+    }
+
+    [Fact]
     public async Task Handle_OnARowThePreviousRevisionWrote_ShouldRefuseBeforeAnyPermit()
     {
         // Arrange: the freeze is tested before the permits (spec 0014, "The deploy window").

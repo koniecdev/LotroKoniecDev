@@ -225,9 +225,10 @@ public sealed class BulkApproveTranslationsHandlerTests
     }
 
     [Fact]
-    public async Task Handle_ARetryWhoseFirstAttemptTookEffect_ShouldSkipAndCountItsRows()
+    public async Task Handle_ARetryWhoseFirstAttemptTookEffect_ShouldSkipAndCountItsRowsAndScheduleTheRebuildAgain()
     {
         // Arrange: a repeat that already took effect changes nothing, so it is skipped (spec 0014, "Retries").
+        // The first attempt's process may have stopped before its rebuild ran, so the rebuild comes again.
         (Translation row, TranslationProposal waiting) = Draft(1, "Witaj");
         BulkApproveTranslations.Item firstAttempt = ItemFor(row, waiting);
         _proposals.ApproveWaiting(row, Approver, Saved.AddHours(1));
@@ -241,6 +242,7 @@ public sealed class BulkApproveTranslationsHandlerTests
         result.Value.Approved.ShouldBe(0);
         result.Value.Skipped.ShouldBe(1);
         await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        _rebuildScheduler.ScheduleCount.ShouldBe(1);
     }
 
     [Fact]

@@ -260,7 +260,7 @@
                     @if (detail.LiveProposal is { } liveProposal && detail.WaitingProposal is not null)
                     {
                         <div class="editor-live">
-                            <h3 class="editor-pane-subtitle">Tekst w grze</h3>
+                            <h3 class="editor-pane-subtitle">@LiveHeading(detail)</h3>
                             <div class="editor-source">@RenderHighlighted(liveProposal.Text)</div>
                             <p class="text-dim editor-proposal-author">Autor: @liveProposal.Author.DisplayName</p>
                         </div>
@@ -303,6 +303,11 @@
                     }
                     else
                     {
+                        @* A removed row, or one the previous app revision wrote, still shows its Polish (spec 0014). *@
+                        @if (!string.IsNullOrEmpty(shownText))
+                        {
+                            <div class="editor-source editor-read-only">@RenderHighlighted(shownText)</div>
+                        }
                         <p class="text-dim">Ten wiersz jest tylko do odczytu.</p>
                     }
 
@@ -323,9 +328,15 @@
                             }
                             @if (liveApprovable)
                             {
-                                <button type="submit" class="btn btn-ghost" name="ProposalIdField" value="@detail.LiveProposal!.Id">@(waitingApprovable ? "Zatwierdź ponownie tekst w grze" : "Zatwierdź")</button>
+                                <button type="submit" class="btn btn-ghost" name="ProposalIdField" value="@detail.LiveProposal!.Id">@(waitingApprovable ? "Zatwierdź ponownie ostatni zatwierdzony tekst" : "Zatwierdź")</button>
                             }
                         </form>
+                    }
+                    else if (_postedFormName == ApproveFormName)
+                    {
+                        @* The text was approved or replaced after the page was shown. Blazor sends a post only to a
+                           form on the page, so the form stays, hidden, and its handler shows the conflict (#1488). *@
+                        <form method="post" @formname="@ApproveFormName" @onsubmit="ApproveAsync" hidden></form>
                     }
                 </div>
             </section>
@@ -999,13 +1010,23 @@
     private static bool HasChangeWaiting(TranslationDetailResponse detail) =>
         detail.Status is TranslationStatus.Approved && detail.WaitingProposal is not null;
 
+    /// <summary>
+    /// A "Do ponownego sprawdzenia" row is out of the game file until someone approves it again
+    /// (ADR-0047), so its last approved text is not called the text in the game.
+    /// </summary>
     private static string PanelAside(TranslationDetailResponse detail) =>
         detail switch
         {
             { WaitingProposal: not null } => "Czeka na zatwierdzenie",
+            { LiveProposal: not null, Status: TranslationStatus.NeedsReview } => "Poza grą do ponownego zatwierdzenia",
             { LiveProposal: not null } => "W grze",
             _ => "Edycja"
         };
+
+    private static string LiveHeading(TranslationDetailResponse detail) =>
+        detail.Status is TranslationStatus.NeedsReview
+            ? "Ostatni zatwierdzony tekst (poza grą do ponownego zatwierdzenia)"
+            : "Tekst w grze";
 
     private string FilledLine(int filled) =>
         (Saved, filled) switch

@@ -259,6 +259,7 @@ public sealed class TranslationsTests : BunitContext
         tableRow.TextContent.ShouldContain("Nowy tekst");
         tableRow.TextContent.ShouldNotContain("Stary tekst");
         tableRow.TextContent.ShouldContain("Poprawka czeka");
+        tableRow.QuerySelector("details.inline-edit textarea").ShouldNotBeNull().TextContent.ShouldBe("Nowy tekst");
     }
 
     [Fact]

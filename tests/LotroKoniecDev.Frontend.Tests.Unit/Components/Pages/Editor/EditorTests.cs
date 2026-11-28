@@ -246,12 +246,36 @@ public sealed class EditorTests : BunitContext
     }
 
     [Fact]
-    public void Render_ForAnApprovedRowWithAWaitingChange_ShowsTheLiveTextTheBadgeAndOneApproveButtonPerProposal()
+    public void Render_ForAnApprovedRowWithAWaitingChange_ShowsTheTextInTheGameTheBadgeAndOneApproveButton()
     {
-        // A save on an approved row keeps its text in the game (spec 0014).
+        // A save on an approved row keeps its text in the game (spec 0014); only the waiting one can be approved.
         TranslationDetailResponse detail = BuildDetail(sourceText: "Hello.", translatedText: "Cześć.") with
         {
             Status = TranslationStatus.Approved,
+            LiveProposal = Proposal(LiveProposalId, "Cześć.", "Bilbo", TranslationProposalOutcome.Approved, approvable: false),
+            WaitingProposal = Proposal(WaitingProposalId, "Witaj.", "Frodo", TranslationProposalOutcome.Waiting, approvable: true)
+        };
+        StubLoad(detail);
+
+        IRenderedComponent<EditorComponent> component = RenderEditor();
+
+        component.Find(".editor-live h3").TextContent.ShouldBe("Tekst w grze");
+        component.Find(".editor-live .editor-source").TextContent.ShouldBe("Cześć.");
+        component.Find(".editor-live .editor-proposal-author").TextContent.ShouldContain("Bilbo");
+        component.Find("textarea#translated").TextContent.ShouldBe("Witaj.");
+        component.Markup.ShouldContain("Poprawka czeka");
+        component.FindAll(".editor-approve button")
+            .Select(approve => (approve.GetAttribute("value"), approve.TextContent.Trim()))
+            .ShouldBe([(WaitingProposalId.ToString(), "Zatwierdź")]);
+    }
+
+    [Fact]
+    public void Render_ForANeedsReviewRowWithAWaitingChange_CallsTheLastApprovedTextOutOfTheGameAndOffersBothApprovals()
+    {
+        // The row is out of the game file until someone approves it again (ADR-0047, wiki Mechanizm-diff).
+        TranslationDetailResponse detail = BuildDetail(sourceText: "Hello.", translatedText: "Cześć.", previousSourceText: "Hi.") with
+        {
+            Status = TranslationStatus.NeedsReview,
             LiveProposal = Proposal(LiveProposalId, "Cześć.", "Bilbo", TranslationProposalOutcome.Approved, approvable: true),
             WaitingProposal = Proposal(WaitingProposalId, "Witaj.", "Frodo", TranslationProposalOutcome.Waiting, approvable: true)
         };
@@ -259,13 +283,46 @@ public sealed class EditorTests : BunitContext
 
         IRenderedComponent<EditorComponent> component = RenderEditor();
 
-        component.Find(".editor-live .editor-source").TextContent.ShouldBe("Cześć.");
-        component.Find(".editor-live .editor-proposal-author").TextContent.ShouldContain("Bilbo");
-        component.Find("textarea#translated").TextContent.ShouldBe("Witaj.");
-        component.Markup.ShouldContain("Poprawka czeka");
+        component.Find(".editor-live h3").TextContent.ShouldBe("Ostatni zatwierdzony tekst (poza grą do ponownego zatwierdzenia)");
+        component.Markup.ShouldNotContain("Tekst w grze");
         component.FindAll(".editor-approve button")
             .Select(approve => (approve.GetAttribute("value"), approve.TextContent.Trim()))
-            .ShouldBe([(WaitingProposalId.ToString(), "Zatwierdź"), (LiveProposalId.ToString(), "Zatwierdź ponownie tekst w grze")]);
+            .ShouldBe([(WaitingProposalId.ToString(), "Zatwierdź"), (LiveProposalId.ToString(), "Zatwierdź ponownie ostatni zatwierdzony tekst")]);
+    }
+
+    [Theory]
+    [InlineData(TranslationStatus.NeedsReview, "Poza grą do ponownego zatwierdzenia")]
+    [InlineData(TranslationStatus.Approved, "W grze")]
+    public void Render_ForARowWithOnlyALiveText_SaysWhetherItIsInTheGame(TranslationStatus status, string expectedAside)
+    {
+        TranslationDetailResponse detail = BuildDetail(sourceText: "Hello.", translatedText: "Cześć.") with
+        {
+            Status = status,
+            LiveProposal = Proposal(LiveProposalId, "Cześć.", "Bilbo", TranslationProposalOutcome.Approved, approvable: false),
+            WaitingProposal = null
+        };
+        StubLoad(detail);
+
+        IRenderedComponent<EditorComponent> component = RenderEditor();
+
+        component.FindAll(".panel-aside").Select(aside => aside.TextContent.Trim()).ShouldContain(expectedAside);
+    }
+
+    [Fact]
+    public void Render_ForARowWithPolishAndNoSaveLink_ShowsTheTextReadOnly()
+    {
+        // A row the previous app revision wrote comes with no save link and no proposals (spec 0014).
+        TranslationDetailResponse detail = BuildDetail(sourceText: "Hello.", translatedText: "Cześć.", canEdit: false) with
+        {
+            WaitingProposal = null
+        };
+        StubLoad(detail);
+
+        IRenderedComponent<EditorComponent> component = RenderEditor();
+
+        component.FindAll("textarea#translated").ShouldBeEmpty();
+        component.Find(".editor-read-only").TextContent.ShouldBe("Cześć.");
+        component.Markup.ShouldContain("Ten wiersz jest tylko do odczytu.");
     }
 
     [Fact]

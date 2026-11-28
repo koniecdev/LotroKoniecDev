@@ -412,6 +412,53 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
         translationSystem.Approves.ShouldHaveSingleItem().ShouldBe(new ApproveTranslationRequest(WaitingProposalId, RowUpdatedAt));
     }
 
+    [Fact]
+    public async Task Post_Approve_SendsWhatThePageShowedEvenWhenTheFreshRowHoldsOtherValues()
+    {
+        // Arrange: the row changed between the render and the post. Only the posted values tell the API what
+        // the reviewer saw, so a fresh row's values must never replace them (spec 0014).
+        StubTranslationSystem translationSystem = new() { Approvable = true };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+        Guid shownProposal = Guid.Parse("0193c4a1-2b3c-7d4e-8f50-61728394a5ff");
+        DateTimeOffset shownAt = RowUpdatedAt.AddMinutes(-5);
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(ApprovePost(
+            $"/editor/{RowId}",
+            antiforgeryToken,
+            new Dictionary<string, string>
+            {
+                ["ProposalIdField"] = shownProposal.ToString(),
+                ["UpdatedAtField"] = shownAt.ToString("O", CultureInfo.InvariantCulture)
+            }));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        translationSystem.Approves.ShouldHaveSingleItem().ShouldBe(new ApproveTranslationRequest(shownProposal, shownAt));
+    }
+
+    [Fact]
+    public async Task Post_Approve_WhenTheFreshRowOffersNoApproveAnyMore_SendsNoApproveAndSaysTheTextChanged()
+    {
+        // Arrange: someone approved or replaced the text after the render, so the fresh row has no approve link.
+        StubTranslationSystem translationSystem = new() { Approvable = false };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(
+            ApprovePost($"/editor/{RowId}", antiforgeryToken, ShownApproveFields()));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync())
+            .ShouldContain("Tłumaczenie zmieniło się po wczytaniu strony, więc niczego nie zatwierdzono.");
+        translationSystem.Approves.ShouldBeEmpty();
+    }
+
     [Theory]
     [InlineData(null, "2026-11-28T12:30:15.1230000+00:00")]
     [InlineData("0193c4a1-2b3c-7d4e-8f50-61728394a5b6", null)]

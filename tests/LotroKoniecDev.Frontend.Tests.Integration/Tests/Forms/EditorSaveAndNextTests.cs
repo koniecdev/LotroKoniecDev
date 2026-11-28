@@ -440,6 +440,25 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
     }
 
     [Fact]
+    public async Task Post_Approve_WhenThePostedProposalIsAlreadyLive_RedirectsAsApprovedWithoutAnotherApprove()
+    {
+        // Arrange: a double click on "Zatwierdź"; the first post made the proposal live.
+        StubTranslationSystem translationSystem = new() { AlreadyApproved = true };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(
+            ApprovePost($"/editor/{RowId}", antiforgeryToken, ShownApproveFields()));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        posted.Headers.Location.ShouldNotBeNull().OriginalString.ShouldEndWith($"/editor/{RowId}?approved=true");
+        translationSystem.Approves.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Post_Approve_WhenTheFreshRowOffersNoApproveAnyMore_SendsNoApproveAndSaysTheTextChanged()
     {
         // Arrange: someone approved or replaced the text after the render, so the fresh row has no approve link.
@@ -464,7 +483,12 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
     {
         // Arrange: the previous app revision wrote the row meanwhile, so the fresh row has no save link and the
         // API refuses the save (spec 0014, "The deploy window").
-        StubTranslationSystem translationSystem = new() { RowEditable = false, UpsertAnswer = HttpStatusCode.Conflict };
+        StubTranslationSystem translationSystem = new()
+        {
+            RowEditable = false,
+            UpsertAnswer = HttpStatusCode.Conflict,
+            UpsertErrorCode = "TranslationEntity.OutOfStep"
+        };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
         string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
@@ -485,6 +509,7 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
         // Assert: never Blazor's blank 400.
         posted.StatusCode.ShouldBe(HttpStatusCode.OK);
         string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldContain("Ten wiersz zmieniła poprzednia wersja strony. Do czasu jego uporządkowania jest tylko do odczytu.");
         page.ShouldContain("Ten wiersz jest tylko do odczytu.");
         page.ShouldContain("Mój niezapisany tekst");
         translationSystem.Upserts.ShouldHaveSingleItem().TranslatedText.ShouldBe("Mój niezapisany tekst");
@@ -781,6 +806,12 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
         /// <summary>False leaves the save link out, as on a row the previous app revision wrote.</summary>
         public bool RowEditable { get; init; } = true;
 
+        /// <summary>The row's text is live and nothing waits, as after an approve of the waiting proposal.</summary>
+        public bool AlreadyApproved { get; init; }
+
+        /// <summary>The error code of a refused save, as the API writes it into its problem details.</summary>
+        public string? UpsertErrorCode { get; init; }
+
         public HttpStatusCode UpsertAnswer { get; init; } = HttpStatusCode.OK;
 
         /// <summary>Null makes the list read fail.</summary>
@@ -834,9 +865,19 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
                     .ReadFromJsonAsync<UpsertTranslationRequest>(cancellationToken)
                     ?? throw new InvalidOperationException("An upsert with no body.");
                 _upserts.Enqueue(upsert);
-                return UpsertAnswer == HttpStatusCode.OK
-                    ? StubAnswers.HateoasJson(Row(upsert.TranslatedText))
-                    : new HttpResponseMessage(UpsertAnswer);
+                if (UpsertAnswer == HttpStatusCode.OK)
+                {
+                    return StubAnswers.HateoasJson(Row(upsert.TranslatedText));
+                }
+
+                return UpsertErrorCode is null
+                    ? new HttpResponseMessage(UpsertAnswer)
+                    : new HttpResponseMessage(UpsertAnswer)
+                    {
+                        Content = JsonContent.Create(
+                            new Dictionary<string, object> { ["status"] = (int)UpsertAnswer, ["errorCode"] = UpsertErrorCode },
+                            mediaType: new System.Net.Http.Headers.MediaTypeHeaderValue("application/problem+json"))
+                    };
             }
 
             if (uri == ApproveHref && request.Method == HttpMethod.Post)
@@ -880,12 +921,16 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
                 PreviousSourceText: null,
                 Submitter: null,
                 Approver: null,
-                translatedText is null ? TranslationStatus.Untranslated : TranslationStatus.Draft,
+                AlreadyApproved ? TranslationStatus.Approved
+                    : translatedText is null ? TranslationStatus.Untranslated : TranslationStatus.Draft,
                 CreatedAt: DateTimeOffset.UnixEpoch,
                 UpdatedAt: RowUpdatedAt)
             {
                 Links = links,
-                WaitingProposal = waiting
+                WaitingProposal = AlreadyApproved ? null : waiting,
+                LiveProposal = AlreadyApproved && waiting is not null
+                    ? waiting with { Outcome = TranslationProposalOutcome.Approved, Links = [] }
+                    : null
             };
         }
     }

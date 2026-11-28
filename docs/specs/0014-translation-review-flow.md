@@ -746,8 +746,11 @@ The owner decisions made after 13 November, and the gaps the reviews of this spe
   proposal (no author, no approver, another status, only whitespace), and backfills in one statement.
   It takes row locks and no table lock: a table lock asked for after its row locks deadlocked with a
   save of the previous revision that waited for one of those rows (a test pins it).
-  `ValidateTranslationProposalPointers` holds no row lock; it adds the two pointer keys `NOT VALID`,
-  validates them and builds their indexes, and a save of the previous revision only waits for it. Measured on a local copy the size
+  `AddTranslationProposalPointerKeys` holds no row lock; it adds the two pointer keys and builds their
+  indexes, and a save of the previous revision only waits for it (about 0.2 s; reads never wait). A
+  write of the previous revision that locks many rows in another order (an import chunk, a bulk
+  approve) can still meet the backfill's row locks; PostgreSQL then stops one of them and EF runs it
+  again, so the runbook says not to import or bulk approve during this deploy. Measured on a local copy the size
   of prod: about 10 ms, 1.2 s (1.1 s of it the backfill of 13,990 rows) and 0.2 s. On 2026-11-28 prod
   had 13,990 rows with Polish (12,149 `Approved`, 1,841 `Draft`, none "Do ponownego sprawdzenia") and
   staging 39 (27, 9 and 3), and neither had a row the stop would refuse (a read-only count).
@@ -763,7 +766,9 @@ The owner decisions made after 13 November, and the gaps the reviews of this spe
   - A waiting change on an approved row cannot be found by the search, which reads `TranslatedText`
     (the live text). The "Poprawka czeka" filter finds every such row.
   - The answer for a row out of step carries no proposals, so the editor shows the row's text and the
-    read-only note, and no approve button.
+    read-only note, and no approve button. "Zapisz i następny" can open such a row, and "Następny" lives
+    in the save form, which a row nobody may save does not get (spec 0018), so the way on is „Wróć do
+    listy”. It happens only in the deploy window.
   - "Tylko moje" now scans the table: 43 ms for the first page and 41 ms for its count on the local
     copy, for an author who wrote every one of the 13,990 texts. "Poprawka czeka" uses the index on
     `WaitingProposalId` (1 ms).

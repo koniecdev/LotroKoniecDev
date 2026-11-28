@@ -283,15 +283,15 @@ public sealed class EditorTests : BunitContext
 
         IRenderedComponent<EditorComponent> component = RenderEditor();
 
-        component.Find(".editor-live h3").TextContent.ShouldBe("Ostatni zatwierdzony tekst (poza grą do ponownego zatwierdzenia)");
+        component.Find(".editor-live h3").TextContent.ShouldBe("Ostatni zatwierdzony tekst (poza grą)");
         component.Markup.ShouldNotContain("Tekst w grze");
         component.FindAll(".editor-approve button")
             .Select(approve => (approve.GetAttribute("value"), approve.TextContent.Trim()))
-            .ShouldBe([(WaitingProposalId.ToString(), "Zatwierdź"), (LiveProposalId.ToString(), "Zatwierdź ponownie ostatni zatwierdzony tekst")]);
+            .ShouldBe([(WaitingProposalId.ToString(), "Zatwierdź"), (LiveProposalId.ToString(), "Zatwierdź ponownie stary tekst")]);
     }
 
     [Theory]
-    [InlineData(TranslationStatus.NeedsReview, "Poza grą do ponownego zatwierdzenia")]
+    [InlineData(TranslationStatus.NeedsReview, "Poza grą")]
     [InlineData(TranslationStatus.Approved, "W grze")]
     public void Render_ForARowWithOnlyALiveText_SaysWhetherItIsInTheGame(TranslationStatus status, string expectedAside)
     {
@@ -323,6 +323,7 @@ public sealed class EditorTests : BunitContext
         component.FindAll("textarea#translated").ShouldBeEmpty();
         component.Find(".editor-read-only").TextContent.ShouldBe("Cześć.");
         component.Markup.ShouldContain("Ten wiersz jest tylko do odczytu.");
+        component.FindAll("form button").ShouldBeEmpty();
     }
 
     [Fact]

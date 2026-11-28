@@ -340,7 +340,7 @@
                             }
                             @if (liveApprovable)
                             {
-                                <button type="submit" class="btn btn-ghost" name="ProposalIdField" value="@detail.LiveProposal!.Id">@(waitingApprovable ? "Zatwierdź ponownie ostatni zatwierdzony tekst" : "Zatwierdź")</button>
+                                <button type="submit" class="btn btn-ghost" name="ProposalIdField" value="@detail.LiveProposal!.Id">@(waitingApprovable ? ApproveAgainLabel : "Zatwierdź")</button>
                             }
                         </form>
                     }
@@ -444,6 +444,9 @@
 @code
 {
     private const string SaveFormName = "save-translation";
+
+    /// <summary>Short enough for one line in a 390 px phone's approve row.</summary>
+    private const string ApproveAgainLabel = "Zatwierdź ponownie stary tekst";
     private const string ApproveFormName = "approve-translation";
 
     /// <summary>The value of the "Zapisz i następny" button; "Zapisz" sends none (spec 0018).</summary>
@@ -698,6 +701,13 @@
     private async Task<bool> ApproveOrRedirectAsync()
     {
         _approveProblem = null;
+
+        // A second click, or another admin, already made the posted proposal live: that is the outcome asked for.
+        if (_detail is { Status: TranslationStatus.Approved, LiveProposal: { } live } && live.Id.Value == ProposalIdField)
+        {
+            Navigation.NavigateTo(EditorUriWithFlags(ApprovedFlag));
+            return true;
+        }
 
         LinkDto? approveLink = _detail is null
             ? null
@@ -1029,15 +1039,15 @@
     private static string PanelAside(TranslationDetailResponse detail) =>
         detail switch
         {
-            { WaitingProposal: not null } => "Czeka na zatwierdzenie",
-            { LiveProposal: not null, Status: TranslationStatus.NeedsReview } => "Poza grą do ponownego zatwierdzenia",
+            { WaitingProposal: not null } => "Do zatwierdzenia",
+            { LiveProposal: not null, Status: TranslationStatus.NeedsReview } => "Poza grą",
             { LiveProposal: not null } => "W grze",
             _ => "Edycja"
         };
 
     private static string LiveHeading(TranslationDetailResponse detail) =>
         detail.Status is TranslationStatus.NeedsReview
-            ? "Ostatni zatwierdzony tekst (poza grą do ponownego zatwierdzenia)"
+            ? "Ostatni zatwierdzony tekst (poza grą)"
             : "Tekst w grze";
 
     private string FilledLine(int filled) =>

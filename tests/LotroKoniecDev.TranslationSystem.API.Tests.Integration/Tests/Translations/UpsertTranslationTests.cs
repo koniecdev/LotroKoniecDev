@@ -16,6 +16,8 @@ using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.WriteDbContexts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Constants;
 using Microsoft.EntityFrameworkCore;
@@ -88,32 +90,102 @@ public sealed class UpsertTranslationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Upsert_OnApprovedRow_ShouldMoveToDraftAndRegenerateArtifact()
+    public async Task Upsert_OnApprovedRow_ShouldKeepItApprovedAndLeaveTheFileUnchanged()
     {
-        // Arrange: editing approved row 1 must pull it out of the file (spec 0001 Q1).
+        // Arrange: a save never changes what players get; only an approve does (spec 0014, Q1).
         await SeedAsync(gossipId: 1, source: "One", SeedStatus.Approved, polish: "Alfa");
         await SeedAsync(gossipId: 2, source: "Two", SeedStatus.Approved, polish: "Beta");
         await RebuildArtifactAsync();
-        EntityTagHeaderValue firstEtag = (await _factory.CreateClient().GetAsync(FileRoute)).Headers.ETag!;
+        HttpResponseMessage before = await _factory.CreateClient().GetAsync(FileRoute);
+        string fileBefore = await before.Content.ReadAsStringAsync();
         using HttpClient client = TranslatorClient(Guid.NewGuid());
 
         // Act
         HttpResponseMessage response = await client.PutAsJsonAsync(
             Route, new UpsertTranslationRequest(FileId, 1, "Alfa nowa"));
         TranslationDetailResponse? body = await response.Content.ReadFromJsonAsync<TranslationDetailResponse>(JsonOptions);
-
-        // The rebuild runs in the background (PERF-04), so poll until row 1 is gone.
-        (HttpResponseMessage download, string file) = await TranslationFileDownloadPolling.DownloadWhenConvergedAsync(
-            _factory.CreateClient(),
-            FileRoute,
-            (candidate, content) => candidate.IsSuccessStatusCode && !content.Contains($"{FileId}||1||"));
+        // A rebuild after the save still builds the same file: the live text did not change.
+        await RebuildArtifactAsync();
+        HttpResponseMessage after = await _factory.CreateClient().GetAsync(FileRoute);
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        body!.Status.ShouldBe(TranslationStatus.Draft);
-        download.Headers.ETag.ShouldNotBe(firstEtag);
-        file.ShouldNotContain($"{FileId}||1||");
-        file.ShouldContain($"{FileId}||2||Beta||NULL||NULL||1");
+        body!.Status.ShouldBe(TranslationStatus.Approved);
+        body.TranslatedText.ShouldBe("Alfa");
+        body.LiveProposal.ShouldNotBeNull().Text.ShouldBe("Alfa");
+        body.WaitingProposal.ShouldNotBeNull().Text.ShouldBe("Alfa nowa");
+        after.Headers.ETag.ShouldBe(before.Headers.ETag);
+        (await after.Content.ReadAsStringAsync()).ShouldBe(fileBefore);
+        fileBefore.ShouldContain($"{FileId}||1||Alfa||NULL||NULL||1");
+    }
+
+    [Fact]
+    public async Task Upsert_OnApprovedRowWithTheSameText_ShouldKeepItApprovedAndAddAWaitingProposal()
+    {
+        // Arrange: every save is a proposal, an unchanged one included (owner decision of 2026-11-25).
+        await SeedAsync(gossipId: 1, source: "One", SeedStatus.Approved, polish: "Alfa");
+        using HttpClient client = TranslatorClient(Guid.NewGuid());
+
+        // Act
+        HttpResponseMessage response = await client.PutAsJsonAsync(Route, new UpsertTranslationRequest(FileId, 1, "Alfa"));
+        TranslationDetailResponse? body = await response.Content.ReadFromJsonAsync<TranslationDetailResponse>(JsonOptions);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        body!.Status.ShouldBe(TranslationStatus.Approved);
+        body.WaitingProposal.ShouldNotBeNull().Text.ShouldBe("Alfa");
+    }
+
+    [Fact]
+    public async Task Upsert_WhileAProposalWaits_ShouldReplaceIt()
+    {
+        // Arrange
+        await SeedAsync(gossipId: 1, source: "One", SeedStatus.Untranslated, polish: null);
+        using HttpClient client = TranslatorClient(Guid.NewGuid());
+        TranslationDetailResponse first = (await (await client.PutAsJsonAsync(
+            Route, new UpsertTranslationRequest(FileId, 1, "Pierwszy"))).Content.ReadFromJsonAsync<TranslationDetailResponse>(JsonOptions))!;
+
+        // Act
+        TranslationDetailResponse second = (await (await client.PutAsJsonAsync(
+            Route, new UpsertTranslationRequest(FileId, 1, "Drugi"))).Content.ReadFromJsonAsync<TranslationDetailResponse>(JsonOptions))!;
+
+        // Assert
+        second.WaitingProposal.ShouldNotBeNull().Text.ShouldBe("Drugi");
+        second.WaitingProposal.Id.ShouldNotBe(first.WaitingProposal!.Id);
+        (await OutcomeOfAsync(first.WaitingProposal.Id)).ShouldBe(TranslationProposalOutcome.Replaced);
+    }
+
+    [Fact]
+    public async Task Upsert_WithTrailingLineBreaksOnARowWhoseEnglishHasNone_ShouldStoreTheProposalWithoutThem()
+    {
+        // Arrange (#1476, spec 0014 "Trailing line breaks")
+        await SeedAsync(gossipId: 1, source: "One", SeedStatus.Untranslated, polish: null);
+        using HttpClient client = TranslatorClient(Guid.NewGuid());
+
+        // Act
+        TranslationDetailResponse body = (await (await client.PutAsJsonAsync(
+            Route, new UpsertTranslationRequest(FileId, 1, "Jeden\r\n\n"))).Content.ReadFromJsonAsync<TranslationDetailResponse>(JsonOptions))!;
+
+        // Assert
+        body.WaitingProposal.ShouldNotBeNull().Text.ShouldBe("Jeden");
+    }
+
+    [Fact]
+    public async Task Upsert_OnARowThePreviousRevisionWrote_ShouldReturn409AndSpendNoPermit()
+    {
+        // Arrange: the previous app revision moves UpdatedAt and never the stamp (spec 0014, "The deploy window").
+        TranslationId id = await SeedAsync(gossipId: 1, source: "One", SeedStatus.Approved, polish: "Alfa");
+        await _factory.ExecuteSqlAsync(
+            $"UPDATE translation.\"Translations\" SET \"UpdatedAt\" = '{Now.AddHours(5):O}' WHERE \"Id\" = '{id.Value}';");
+        using HttpClient client = TranslatorClient(Guid.NewGuid());
+
+        // Act
+        HttpResponseMessage response = await client.PutAsJsonAsync(Route, new UpsertTranslationRequest(FileId, 1, "Alfa nowa"));
+        using JsonDocument problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        problem.RootElement.GetProperty("errorCode").GetString().ShouldBe("TranslationEntity.OutOfStep");
     }
 
     [Fact]
@@ -325,6 +397,16 @@ public sealed class UpsertTranslationTests : IAsyncLifetime
         response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
     }
 
+    private async Task<TranslationProposalOutcome> OutcomeOfAsync(TranslationProposalId id)
+    {
+        using IServiceScope scope = _factory.Services.CreateScope();
+        ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
+        return await dbContext.TranslationProposals
+            .Where(proposal => proposal.Id == id)
+            .Select(proposal => proposal.Outcome)
+            .SingleAsync();
+    }
+
     private enum SeedStatus
     {
         Untranslated,
@@ -346,18 +428,15 @@ public sealed class UpsertTranslationTests : IAsyncLifetime
         switch (status)
         {
             case SeedStatus.Approved:
-                row.ProvideTranslation(polish!, _seederId, Now);
-                row.Approve(_seederId, Now);
+                await dbContext.SeedApprovedTextAsync(row, polish!, _seederId, _seederId, Now);
                 break;
             case SeedStatus.ApprovedThenRemoved:
-                row.ProvideTranslation(polish!, _seederId, Now);
-                row.Approve(_seederId, Now);
+                await dbContext.SeedApprovedTextAsync(row, polish!, _seederId, _seederId, Now);
                 row.MarkRemoved(_versionId, Now);
                 break;
         }
 
-        dbContext.Translations.Add(row);
-        await dbContext.SaveChangesAsync();
+        await dbContext.SaveRowFirstAsync(row);
         return row.Id;
     }
 

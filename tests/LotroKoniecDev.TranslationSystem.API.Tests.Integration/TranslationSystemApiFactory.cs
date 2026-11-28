@@ -135,6 +135,17 @@ public class TranslationSystemApiFactory : WebApplicationFactory<Program>, IAsyn
         await dbContext.Database.ExecuteSqlRawAsync(truncateSql);
     }
 
+    /// <summary>
+    /// Raw SQL, for a write the app cannot make itself: the previous app revision's, which moves
+    /// <c>UpdatedAt</c> and never the proposal stamp (spec 0014, "The deploy window").
+    /// </summary>
+    public async Task ExecuteSqlAsync(string sql)
+    {
+        using IServiceScope scope = Services.CreateScope();
+        ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
+        await dbContext.Database.ExecuteSqlRawAsync(sql);
+    }
+
     public void DeleteTranslationFileCopies()
     {
         if (Directory.Exists(TranslationFileCopiesDirectory))

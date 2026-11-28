@@ -11,6 +11,7 @@ using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Va
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.WriteDbContexts;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
@@ -28,6 +29,7 @@ public sealed class GetTranslationStatsTests : IAsyncLifetime
         new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
 
     private readonly TranslationSystemApiFactory _factory;
+    private readonly Dictionary<TranslationId, Func<ApplicationWriteDbContext, Translation, Task>> _seedSteps = [];
     private GameVersionId _versionId;
     private TranslatorId _seederId;
 
@@ -154,12 +156,25 @@ public sealed class GetTranslationStatsTests : IAsyncLifetime
         return client;
     }
 
+    /// <summary>
+    /// The rows first, then each row's proposal steps: a new row and its first proposal point at each other,
+    /// so EF cannot insert both in one save.
+    /// </summary>
     private async Task SeedAsync(params Translation[] rows)
     {
         using IServiceScope scope = _factory.Services.CreateScope();
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
         dbContext.Translations.AddRange(rows);
         await dbContext.SaveChangesAsync();
+
+        foreach (Translation row in rows)
+        {
+            if (_seedSteps.Remove(row.Id, out Func<ApplicationWriteDbContext, Translation, Task>? steps))
+            {
+                await steps(dbContext, row);
+                await dbContext.SaveChangesAsync();
+            }
+        }
     }
 
     private Translation Row(
@@ -175,25 +190,27 @@ public sealed class GetTranslationStatsTests : IAsyncLifetime
             _versionId,
             Now).Value;
 
-        switch (status)
+        _seedSteps[row.Id] = async (dbContext, seeded) =>
         {
-            case TranslationStatus.Draft:
-                row.ProvideTranslation("Polski tekst", _seederId, Now);
-                break;
-            case TranslationStatus.Approved:
-                row.ProvideTranslation("Polski tekst", _seederId, Now);
-                row.Approve(_seederId, Now);
-                break;
-            case TranslationStatus.NeedsReview:
-                row.ProvideTranslation("Polski tekst", _seederId, Now);
-                row.ApplySourceChange(TranslationSource.Create($"{source} (reworded)", null, null).Value, _versionId, Now);
-                break;
-        }
+            switch (status)
+            {
+                case TranslationStatus.Draft:
+                    await dbContext.SeedProposalAsync(seeded, "Polski tekst", _seederId, Now);
+                    break;
+                case TranslationStatus.Approved:
+                    await dbContext.SeedApprovedTextAsync(seeded, "Polski tekst", _seederId, _seederId, Now);
+                    break;
+                case TranslationStatus.NeedsReview:
+                    await dbContext.SeedProposalAsync(seeded, "Polski tekst", _seederId, Now);
+                    seeded.ApplySourceChange(TranslationSource.Create($"{source} (reworded)", null, null).Value, _versionId, Now);
+                    break;
+            }
 
-        if (removed)
-        {
-            row.MarkRemoved(_versionId, Now);
-        }
+            if (removed)
+            {
+                seeded.MarkRemoved(_versionId, Now);
+            }
+        };
 
         return row;
     }

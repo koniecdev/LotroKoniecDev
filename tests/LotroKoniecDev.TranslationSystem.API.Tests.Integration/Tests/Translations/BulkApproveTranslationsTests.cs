@@ -13,7 +13,10 @@ using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.Ent
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.WriteDbContexts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration.Tests.Translations;
@@ -60,16 +63,16 @@ public sealed class BulkApproveTranslationsTests : IAsyncLifetime
     public Task DisposeAsync() => Task.CompletedTask;
 
     [Fact]
-    public async Task BulkApprove_OnDraftAndNeedsReviewRows_ShouldApproveBothAndPublish()
+    public async Task BulkApprove_AWaitingProposalAndTheLiveTextOfANeedsReviewRow_ShouldApproveBothAndPublish()
     {
         // Arrange
-        Guid draftId = await SeedAsync(gossipId: 1, SeedStatus.Draft, polish: "Witaj");
-        Guid needsReviewId = await SeedAsync(gossipId: 2, SeedStatus.NeedsReview, polish: "Stary polski");
+        BulkApproveTranslationItem draft = await SeedAsync(gossipId: 1, SeedStatus.Draft, polish: "Witaj");
+        BulkApproveTranslationItem needsReview = await SeedAsync(gossipId: 2, SeedStatus.NeedsReview, polish: "Stary polski");
         using HttpClient client = AdminClient(Guid.NewGuid());
 
         // Act
         HttpResponseMessage response = await client.PostAsJsonAsync(
-            BulkApproveRoute, new BulkApproveTranslationsRequest([draftId, needsReviewId]), JsonOptions);
+            BulkApproveRoute, new BulkApproveTranslationsRequest([draft, needsReview]), JsonOptions);
         BulkApproveTranslationsResponse? summary =
             await response.Content.ReadFromJsonAsync<BulkApproveTranslationsResponse>(JsonOptions);
 
@@ -91,17 +94,38 @@ public sealed class BulkApproveTranslationsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task BulkApprove_WithApprovableUntranslatedAndUnknownIds_ShouldApproveOnlyTheApprovableOne()
+    public async Task BulkApprove_TheWaitingChangeOfAnApprovedRow_ShouldReplaceTheLiveTextInTheFile()
     {
-        // Arrange: one stale or unknown id must never fail the batch.
-        Guid draftId = await SeedAsync(gossipId: 1, SeedStatus.Draft, polish: "Witaj");
-        Guid untranslatedId = await SeedAsync(gossipId: 2, SeedStatus.Untranslated, polish: null);
-        Guid unknownId = Guid.NewGuid();
+        // Arrange: „Poprawka czeka”, a newer text over a live one (spec 0014).
+        BulkApproveTranslationItem change = await SeedAsync(gossipId: 1, SeedStatus.ApprovedWithAChangeWaiting, polish: "Stary");
         using HttpClient client = AdminClient(Guid.NewGuid());
 
         // Act
         HttpResponseMessage response = await client.PostAsJsonAsync(
-            BulkApproveRoute, new BulkApproveTranslationsRequest([draftId, untranslatedId, unknownId]), JsonOptions);
+            BulkApproveRoute, new BulkApproveTranslationsRequest([change]), JsonOptions);
+
+        (_, string file) = await TranslationFileDownloadPolling.DownloadWhenConvergedAsync(
+            _factory.CreateClient(),
+            FileRoute,
+            (download, content) => download.IsSuccessStatusCode && content.Contains($"{FileId}||1||Nowy||NULL||NULL||1"));
+
+        // Assert
+        response.EnsureSuccessStatusCode();
+        file.ShouldNotContain($"{FileId}||1||Stary||");
+    }
+
+    [Fact]
+    public async Task BulkApprove_WithApprovableUntranslatedAndUnknownRows_ShouldApproveOnlyTheApprovableOne()
+    {
+        // Arrange: one stale or unknown row must never fail the batch.
+        BulkApproveTranslationItem draft = await SeedAsync(gossipId: 1, SeedStatus.Draft, polish: "Witaj");
+        BulkApproveTranslationItem untranslated = await SeedAsync(gossipId: 2, SeedStatus.Untranslated, polish: null);
+        BulkApproveTranslationItem unknown = new(Guid.NewGuid(), Guid.NewGuid(), Now);
+        using HttpClient client = AdminClient(Guid.NewGuid());
+
+        // Act
+        HttpResponseMessage response = await client.PostAsJsonAsync(
+            BulkApproveRoute, new BulkApproveTranslationsRequest([draft, untranslated, unknown]), JsonOptions);
         BulkApproveTranslationsResponse? summary =
             await response.Content.ReadFromJsonAsync<BulkApproveTranslationsResponse>(JsonOptions);
 
@@ -114,15 +138,99 @@ public sealed class BulkApproveTranslationsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task BulkApprove_WhenNoRowIsApprovable_ShouldReturnZeroApproved()
+    public async Task BulkApprove_ARowThatChangedSinceTheListWasLoaded_ShouldSkipItAndApproveNothing()
     {
-        // Arrange: publishing nothing is still a success.
-        Guid untranslatedId = await SeedAsync(gossipId: 1, SeedStatus.Untranslated, polish: null);
+        // Arrange: a newer save replaced the text the list showed.
+        BulkApproveTranslationItem shown = await SeedAsync(gossipId: 1, SeedStatus.Draft, polish: "Witaj");
+        await SaveAgainAsync(shown.Id, "Witajcie");
         using HttpClient client = AdminClient(Guid.NewGuid());
 
         // Act
         HttpResponseMessage response = await client.PostAsJsonAsync(
-            BulkApproveRoute, new BulkApproveTranslationsRequest([untranslatedId]), JsonOptions);
+            BulkApproveRoute, new BulkApproveTranslationsRequest([shown]), JsonOptions);
+        BulkApproveTranslationsResponse? summary =
+            await response.Content.ReadFromJsonAsync<BulkApproveTranslationsResponse>(JsonOptions);
+
+        // Assert
+        response.EnsureSuccessStatusCode();
+        summary!.Approved.ShouldBe(0);
+        summary.Skipped.ShouldBe(1);
+        (await StatusOfAsync(shown.Id)).ShouldBe(TranslationStatus.Draft);
+    }
+
+    [Fact]
+    public async Task BulkApprove_ARetryWhoseFirstAttemptTookEffect_ShouldSkipAndCountItsRows()
+    {
+        // Arrange: a repeat changes nothing, so its rows are skipped and the summary shows the real state.
+        BulkApproveTranslationItem draft = await SeedAsync(gossipId: 1, SeedStatus.Draft, polish: "Witaj");
+        using HttpClient client = AdminClient(Guid.NewGuid());
+        (await client.PostAsJsonAsync(BulkApproveRoute, new BulkApproveTranslationsRequest([draft]), JsonOptions))
+            .EnsureSuccessStatusCode();
+
+        // Act
+        HttpResponseMessage retry = await client.PostAsJsonAsync(
+            BulkApproveRoute, new BulkApproveTranslationsRequest([draft]), JsonOptions);
+        BulkApproveTranslationsResponse? summary =
+            await retry.Content.ReadFromJsonAsync<BulkApproveTranslationsResponse>(JsonOptions);
+
+        // Assert
+        retry.EnsureSuccessStatusCode();
+        summary!.Requested.ShouldBe(1);
+        summary.Approved.ShouldBe(0);
+        summary.Skipped.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task BulkApprove_WithOneRowTwice_ShouldCountTheRowOnce()
+    {
+        // Arrange: only the first item for a row counts, so approved + skipped = requested (INV-8.12).
+        BulkApproveTranslationItem draft = await SeedAsync(gossipId: 1, SeedStatus.Draft, polish: "Witaj");
+        BulkApproveTranslationItem sameRowAgain = draft with { ProposalId = Guid.NewGuid() };
+        using HttpClient client = AdminClient(Guid.NewGuid());
+
+        // Act
+        HttpResponseMessage response = await client.PostAsJsonAsync(
+            BulkApproveRoute, new BulkApproveTranslationsRequest([draft, sameRowAgain]), JsonOptions);
+        BulkApproveTranslationsResponse? summary =
+            await response.Content.ReadFromJsonAsync<BulkApproveTranslationsResponse>(JsonOptions);
+
+        // Assert
+        summary!.Requested.ShouldBe(1);
+        summary.Approved.ShouldBe(1);
+        summary.Skipped.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task BulkApprove_ARowThePreviousRevisionWrote_ShouldSkipIt()
+    {
+        // Arrange: the previous app revision moves UpdatedAt and never the stamp (spec 0014, "The deploy window").
+        BulkApproveTranslationItem draft = await SeedAsync(gossipId: 1, SeedStatus.Draft, polish: "Witaj");
+        DateTimeOffset previousRevisionWrite = Now.AddHours(5);
+        await _factory.ExecuteSqlAsync(
+            $"UPDATE translation.\"Translations\" SET \"UpdatedAt\" = '{previousRevisionWrite:O}' WHERE \"Id\" = '{draft.Id}';");
+        using HttpClient client = AdminClient(Guid.NewGuid());
+
+        // Act
+        HttpResponseMessage response = await client.PostAsJsonAsync(
+            BulkApproveRoute, new BulkApproveTranslationsRequest([draft with { UpdatedAt = previousRevisionWrite }]), JsonOptions);
+        BulkApproveTranslationsResponse? summary =
+            await response.Content.ReadFromJsonAsync<BulkApproveTranslationsResponse>(JsonOptions);
+
+        // Assert
+        summary!.Approved.ShouldBe(0);
+        summary.Skipped.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task BulkApprove_WhenNoRowIsApprovable_ShouldReturnZeroApproved()
+    {
+        // Arrange: publishing nothing is still a success.
+        BulkApproveTranslationItem untranslated = await SeedAsync(gossipId: 1, SeedStatus.Untranslated, polish: null);
+        using HttpClient client = AdminClient(Guid.NewGuid());
+
+        // Act
+        HttpResponseMessage response = await client.PostAsJsonAsync(
+            BulkApproveRoute, new BulkApproveTranslationsRequest([untranslated]), JsonOptions);
         BulkApproveTranslationsResponse? summary =
             await response.Content.ReadFromJsonAsync<BulkApproveTranslationsResponse>(JsonOptions);
 
@@ -134,7 +242,7 @@ public sealed class BulkApproveTranslationsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task BulkApprove_WithEmptyIds_ShouldReturn400()
+    public async Task BulkApprove_WithNoItems_ShouldReturn400()
     {
         // Arrange
         using HttpClient client = AdminClient(Guid.NewGuid());
@@ -148,15 +256,16 @@ public sealed class BulkApproveTranslationsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task BulkApprove_WithMoreThanOneHundredIds_ShouldReturn400()
+    public async Task BulkApprove_WithMoreThanOneHundredItems_ShouldReturn400()
     {
         // Arrange: the cap is the list's largest page size.
-        Guid[] ids = [.. Enumerable.Range(0, 101).Select(_ => Guid.NewGuid())];
+        BulkApproveTranslationItem[] items = [.. Enumerable.Range(0, 101)
+            .Select(_ => new BulkApproveTranslationItem(Guid.NewGuid(), Guid.NewGuid(), Now))];
         using HttpClient client = AdminClient(Guid.NewGuid());
 
         // Act
         HttpResponseMessage response = await client.PostAsJsonAsync(
-            BulkApproveRoute, new BulkApproveTranslationsRequest(ids), JsonOptions);
+            BulkApproveRoute, new BulkApproveTranslationsRequest(items), JsonOptions);
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
@@ -166,12 +275,12 @@ public sealed class BulkApproveTranslationsTests : IAsyncLifetime
     public async Task BulkApprove_AsReviewer_ShouldReturn403()
     {
         // Arrange: the right to approve comes in #1368, not with the role (#1488).
-        Guid draftId = await SeedAsync(gossipId: 1, SeedStatus.Draft, polish: "Witaj");
+        BulkApproveTranslationItem draft = await SeedAsync(gossipId: 1, SeedStatus.Draft, polish: "Witaj");
         using HttpClient client = ReviewerClient(Guid.NewGuid());
 
         // Act
         HttpResponseMessage response = await client.PostAsJsonAsync(
-            BulkApproveRoute, new BulkApproveTranslationsRequest([draftId]), JsonOptions);
+            BulkApproveRoute, new BulkApproveTranslationsRequest([draft]), JsonOptions);
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
@@ -181,12 +290,12 @@ public sealed class BulkApproveTranslationsTests : IAsyncLifetime
     public async Task BulkApprove_AsTranslator_ShouldReturn403()
     {
         // Arrange
-        Guid draftId = await SeedAsync(gossipId: 1, SeedStatus.Draft, polish: "Witaj");
+        BulkApproveTranslationItem draft = await SeedAsync(gossipId: 1, SeedStatus.Draft, polish: "Witaj");
         using HttpClient client = TranslatorClient(Guid.NewGuid());
 
         // Act
         HttpResponseMessage response = await client.PostAsJsonAsync(
-            BulkApproveRoute, new BulkApproveTranslationsRequest([draftId]), JsonOptions);
+            BulkApproveRoute, new BulkApproveTranslationsRequest([draft]), JsonOptions);
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
@@ -196,22 +305,22 @@ public sealed class BulkApproveTranslationsTests : IAsyncLifetime
     public async Task BulkApprove_WithoutToken_ShouldReturn401()
     {
         // Arrange
-        Guid draftId = await SeedAsync(gossipId: 1, SeedStatus.Draft, polish: "Witaj");
+        BulkApproveTranslationItem draft = await SeedAsync(gossipId: 1, SeedStatus.Draft, polish: "Witaj");
 
         // Act
         HttpResponseMessage response = await _factory.CreateClient().PostAsJsonAsync(
-            BulkApproveRoute, new BulkApproveTranslationsRequest([draftId]), JsonOptions);
+            BulkApproveRoute, new BulkApproveTranslationsRequest([draft]), JsonOptions);
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
     }
 
     [Fact]
-    public async Task BulkApprove_WithNullIdsBody_ShouldReturn400()
+    public async Task BulkApprove_WithNullItemsBody_ShouldReturn400()
     {
-        // Arrange: a null ids field must give a 400, never a 500.
+        // Arrange: a null items field must give a 400, never a 500.
         using HttpClient client = AdminClient(Guid.NewGuid());
-        using StringContent body = new("""{"ids":null}""");
+        using StringContent body = new("""{"items":null}""");
         body.Headers.ContentType = new MediaTypeHeaderValue("application/json");
 
         // Act
@@ -226,9 +335,14 @@ public sealed class BulkApproveTranslationsTests : IAsyncLifetime
         Untranslated,
         Draft,
         NeedsReview,
+        ApprovedWithAChangeWaiting,
     }
 
-    private async Task<Guid> SeedAsync(int gossipId, SeedStatus status, string? polish)
+    /// <summary>
+    /// Seeds a row and returns the item a list loaded now would post for it: the waiting proposal, else the
+    /// live text of a row in "Do ponownego sprawdzenia", and the row's stored <c>UpdatedAt</c>.
+    /// </summary>
+    private async Task<BulkApproveTranslationItem> SeedAsync(int gossipId, SeedStatus status, string? polish)
     {
         using IServiceScope scope = _factory.Services.CreateScope();
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
@@ -239,20 +353,42 @@ public sealed class BulkApproveTranslationsTests : IAsyncLifetime
             _versionId,
             Now).Value;
 
+        Guid proposalId = Guid.NewGuid();
         switch (status)
         {
             case SeedStatus.Draft:
-                row.ProvideTranslation(polish!, _seederId, Now);
+                proposalId = (await dbContext.SeedProposalAsync(row, polish!, _seederId, Now)).Id.Value;
                 break;
             case SeedStatus.NeedsReview:
-                row.ProvideTranslation(polish!, _seederId, Now);
-                row.ApplySourceChange(TranslationSource.Create("English reworded", null, null).Value, _versionId, Now);
+                proposalId = (await dbContext.SeedApprovedTextAsync(row, polish!, _seederId, _seederId, Now)).Id.Value;
+                row.ApplySourceChange(TranslationSource.Create("English reworded", null, null).Value, _versionId, Now.AddMinutes(1));
+                break;
+            case SeedStatus.ApprovedWithAChangeWaiting:
+                await dbContext.SeedApprovedTextAsync(row, polish!, _seederId, _seederId, Now);
+                proposalId = (await dbContext.SeedProposalAsync(row, "Nowy", _seederId, Now.AddMinutes(1))).Id.Value;
                 break;
         }
 
-        dbContext.Translations.Add(row);
-        await dbContext.SaveChangesAsync();
-        return row.Id.Value;
+        await dbContext.SaveRowFirstAsync(row);
+        return new BulkApproveTranslationItem(row.Id.Value, proposalId, row.UpdatedAt);
+    }
+
+    private async Task SaveAgainAsync(Guid id, string polish)
+    {
+        using IServiceScope scope = _factory.Services.CreateScope();
+        ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
+        Translation row = await dbContext.Translations.SingleAsync(translation => translation.Id == TranslationId.FromValue(id));
+        await dbContext.SeedProposalAsync(row, polish, _seederId, Now.AddHours(1));
+    }
+
+    private async Task<TranslationStatus> StatusOfAsync(Guid id)
+    {
+        using IServiceScope scope = _factory.Services.CreateScope();
+        ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
+        return await dbContext.Translations
+            .Where(translation => translation.Id == TranslationId.FromValue(id))
+            .Select(translation => translation.Status)
+            .SingleAsync();
     }
 
     private HttpClient AdminClient(Guid subject)

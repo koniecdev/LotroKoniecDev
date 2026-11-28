@@ -12,10 +12,15 @@
         "displayName": "Seed Author"
       },
       "updatedAt": "{Timestamp}+00:00",
-      "place": "azo2MjA3NTY5OTI6MQ"
+      "place": "azo2MjA3NTY5OTI6MQ",
+      "proposalToApprove": {
+        "id": "Guid_3",
+        "text": "Witaj w Śródziemiu!",
+        "outcome": "Waiting"
+      }
     },
     {
-      "id": "Guid_3",
+      "id": "Guid_4",
       "fileId": 620756992,
       "gossipId": 2,
       "sourceText": "The road goes ever on.",
@@ -23,10 +28,11 @@
       "status": "Untranslated",
       "submitter": null,
       "updatedAt": "{Timestamp}+00:00",
-      "place": "azo2MjA3NTY5OTI6Mg"
+      "place": "azo2MjA3NTY5OTI6Mg",
+      "proposalToApprove": null
     },
     {
-      "id": "Guid_4",
+      "id": "Guid_5",
       "fileId": 620756992,
       "gossipId": 3,
       "sourceText": "Not all those who wander are lost.",
@@ -34,7 +40,8 @@
       "status": "Untranslated",
       "submitter": null,
       "updatedAt": "{Timestamp}+00:00",
-      "place": "azo2MjA3NTY5OTI6Mw"
+      "place": "azo2MjA3NTY5OTI6Mw",
+      "proposalToApprove": null
     }
   ],
   "page": 1,

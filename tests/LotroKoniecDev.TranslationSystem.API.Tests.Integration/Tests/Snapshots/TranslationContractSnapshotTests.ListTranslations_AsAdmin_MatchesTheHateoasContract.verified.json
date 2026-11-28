@@ -13,6 +13,18 @@
       },
       "updatedAt": "{Timestamp}+00:00",
       "place": "azo2MjA3NTY5OTI6MQ",
+      "proposalToApprove": {
+        "id": "Guid_3",
+        "text": "Witaj w Śródziemiu!",
+        "outcome": "Waiting",
+        "links": [
+          {
+            "href": "http://localhost/api/v1/translations/Guid_1/approve",
+            "rel": "approve",
+            "method": "POST"
+          }
+        ]
+      },
       "links": [
         {
           "href": "http://localhost/api/v1/translations/Guid_1",
@@ -25,40 +37,7 @@
           "method": "PUT"
         },
         {
-          "href": "http://localhost/api/v1/translations/Guid_1/approve",
-          "rel": "approve",
-          "method": "POST"
-        },
-        {
           "href": "http://localhost/api/v1/translations/Guid_1/same-source-text",
-          "rel": "same-source-text",
-          "method": "GET"
-        }
-      ]
-    },
-    {
-      "id": "Guid_3",
-      "fileId": 620756992,
-      "gossipId": 2,
-      "sourceText": "The road goes ever on.",
-      "translatedText": null,
-      "status": "Untranslated",
-      "submitter": null,
-      "updatedAt": "{Timestamp}+00:00",
-      "place": "azo2MjA3NTY5OTI6Mg",
-      "links": [
-        {
-          "href": "http://localhost/api/v1/translations/Guid_3",
-          "rel": "self",
-          "method": "GET"
-        },
-        {
-          "href": "http://localhost/api/v1/translations",
-          "rel": "upsert",
-          "method": "PUT"
-        },
-        {
-          "href": "http://localhost/api/v1/translations/Guid_3/same-source-text",
           "rel": "same-source-text",
           "method": "GET"
         }
@@ -67,13 +46,14 @@
     {
       "id": "Guid_4",
       "fileId": 620756992,
-      "gossipId": 3,
-      "sourceText": "Not all those who wander are lost.",
+      "gossipId": 2,
+      "sourceText": "The road goes ever on.",
       "translatedText": null,
       "status": "Untranslated",
       "submitter": null,
       "updatedAt": "{Timestamp}+00:00",
-      "place": "azo2MjA3NTY5OTI6Mw",
+      "place": "azo2MjA3NTY5OTI6Mg",
+      "proposalToApprove": null,
       "links": [
         {
           "href": "http://localhost/api/v1/translations/Guid_4",
@@ -87,6 +67,35 @@
         },
         {
           "href": "http://localhost/api/v1/translations/Guid_4/same-source-text",
+          "rel": "same-source-text",
+          "method": "GET"
+        }
+      ]
+    },
+    {
+      "id": "Guid_5",
+      "fileId": 620756992,
+      "gossipId": 3,
+      "sourceText": "Not all those who wander are lost.",
+      "translatedText": null,
+      "status": "Untranslated",
+      "submitter": null,
+      "updatedAt": "{Timestamp}+00:00",
+      "place": "azo2MjA3NTY5OTI6Mw",
+      "proposalToApprove": null,
+      "links": [
+        {
+          "href": "http://localhost/api/v1/translations/Guid_5",
+          "rel": "self",
+          "method": "GET"
+        },
+        {
+          "href": "http://localhost/api/v1/translations",
+          "rel": "upsert",
+          "method": "PUT"
+        },
+        {
+          "href": "http://localhost/api/v1/translations/Guid_5/same-source-text",
           "rel": "same-source-text",
           "method": "GET"
         }

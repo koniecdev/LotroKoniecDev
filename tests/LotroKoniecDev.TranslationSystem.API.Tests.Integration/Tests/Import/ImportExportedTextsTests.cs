@@ -956,8 +956,8 @@ public sealed class ImportExportedTextsTests : IAsyncLifetime
 
         Translation translation = await dbContext.Translations
             .SingleAsync(row => row.FragmentKey.FileId == FileId && row.FragmentKey.GossipId == gossipId);
-        translation.ProvideTranslation(polish, submitter.Id, DateTimeOffset.UtcNow);
         await dbContext.SaveChangesAsync();
+        await dbContext.SeedProposalAsync(translation, polish, submitter.Id, DateTimeOffset.UtcNow);
     }
 
     private async Task ApprovePolishAsync(int gossipId)
@@ -968,8 +968,7 @@ public sealed class ImportExportedTextsTests : IAsyncLifetime
         Translator approver = await dbContext.Translators.FirstAsync();
         Translation translation = await dbContext.Translations
             .SingleAsync(row => row.FragmentKey.FileId == FileId && row.FragmentKey.GossipId == gossipId);
-        translation.Approve(approver.Id, DateTimeOffset.UtcNow);
-        await dbContext.SaveChangesAsync();
+        await dbContext.SeedApprovalAsync(translation, approver.Id, DateTimeOffset.UtcNow);
     }
 
     private static Translator AddSubmitter(ApplicationWriteDbContext dbContext)

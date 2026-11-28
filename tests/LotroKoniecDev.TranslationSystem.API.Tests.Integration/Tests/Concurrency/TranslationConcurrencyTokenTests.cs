@@ -3,23 +3,30 @@ using LotroKoniecDev.SharedKernel.StronglyTypedIds;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Services;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.WriteDbContexts;
+using LotroKoniecDev.TranslationSystem.Persistence.Consts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration.Tests.Concurrency;
 
 /// <summary>
-/// Pins the xmin token (AUDIT-EF-01): an approve or upsert built on an old copy loses to a commit in
-/// between with <see cref="DbUpdateConcurrencyException"/> (a 409 over HTTP). Load, change out of band,
-/// save the old copy: repeatable, unlike a real race (see <c>ConcurrencyEndpointsTests</c>).
+/// Pins the guards against a commit in between: an approve built on an old copy loses to the xmin token
+/// (AUDIT-EF-01) with <see cref="DbUpdateConcurrencyException"/>, and a save built on an old copy loses to
+/// the one-waiting index, which it meets first because it inserts its proposal before it updates the row
+/// (spec 0014). Both are a 409 over HTTP. Load, change out of band, save the old copy: repeatable, unlike a
+/// real race (see <c>ConcurrencyEndpointsTests</c>).
 /// </summary>
 [Collection("TranslationApi")]
 public sealed class TranslationConcurrencyTokenTests : IAsyncLifetime
@@ -73,7 +80,9 @@ public sealed class TranslationConcurrencyTokenTests : IAsyncLifetime
         // A concurrent import rewords the English.
         await ApplySourceChangeOutOfBandAsync(id, rewordedSource: "English reworded");
 
-        Result approveResult = reviewerCopy.Approve(_seederId, Now);
+        TranslationProposal waiting = await reviewerContext.TranslationProposals
+            .SingleAsync(proposal => proposal.Id == reviewerCopy.WaitingProposalId);
+        Result<TranslationApproval> approveResult = reviewerCopy.Approve(waiting, null, reviewerCopy.UpdatedAt, _seederId, Now);
         approveResult.IsSuccess.ShouldBeTrue();
 
         // Act and assert: the import's invalidation must stand (spec 0001).
@@ -86,7 +95,7 @@ public sealed class TranslationConcurrencyTokenTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Upsert_WhenAnotherTranslatorSavedFirst_ThrowsConcurrencyAndDoesNotOverwrite()
+    public async Task Upsert_WhenAnotherTranslatorSavedFirst_IsRefusedByTheOneWaitingIndexAndDoesNotOverwrite()
     {
         // Arrange
         Guid id = await SeedUntranslatedRowAsync(gossipId: 2);
@@ -99,10 +108,14 @@ public sealed class TranslationConcurrencyTokenTests : IAsyncLifetime
         // Another translator commits first.
         await ProvideTranslationOutOfBandAsync(id, polish: "Pierwszy polski");
 
-        editorCopy.ProvideTranslation("Drugi polski", _seederId, Now);
+        TranslationProposal second = editorCopy.Propose(
+            "Drugi polski", _seederId, TranslationProposalOrigin.Save, null, null, Now).Value;
+        editorContext.TranslationProposals.Add(second);
 
         // Act and assert
-        await Should.ThrowAsync<DbUpdateConcurrencyException>(() => editorContext.SaveChangesAsync());
+        DbUpdateException refused = await Should.ThrowAsync<DbUpdateException>(() => editorContext.SaveChangesAsync());
+        refused.InnerException.ShouldBeOfType<PostgresException>().ConstraintName
+            .ShouldBe(TranslationProposalIndexNames.OneWaitingPerTranslation);
 
         Translation persisted = await ReadFreshAsync(id);
         persisted.TranslatedText.ShouldBe("Pierwszy polski");
@@ -129,8 +142,7 @@ public sealed class TranslationConcurrencyTokenTests : IAsyncLifetime
         using IServiceScope scope = _factory.Services.CreateScope();
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
         Translation row = await LoadTrackedAsync(dbContext, id);
-        row.ProvideTranslation(polish, _seederId, Now);
-        await dbContext.SaveChangesAsync();
+        await dbContext.SeedProposalAsync(row, polish, _seederId, Now);
     }
 
     private async Task<Translation> ReadFreshAsync(Guid id)
@@ -150,9 +162,7 @@ public sealed class TranslationConcurrencyTokenTests : IAsyncLifetime
             TranslationSource.Create("English", null, null).Value,
             _versionId,
             Now).Value;
-        row.ProvideTranslation(polish, _seederId, Now);
-        dbContext.Translations.Add(row);
-        await dbContext.SaveChangesAsync();
+        await dbContext.SeedProposalAsync(row, polish, _seederId, Now);
         return row.Id.Value;
     }
 

@@ -309,6 +309,18 @@
                             <div class="editor-source editor-read-only">@RenderHighlighted(shownText)</div>
                         }
                         <p class="text-dim">Ten wiersz jest tylko do odczytu.</p>
+                        @if (_postedFormName == SaveFormName)
+                        {
+                            @* The row became read-only after the page was shown. Blazor sends a post only to a form
+                               on the page, so the form stays, hidden; the refusal shows above, and the typed text
+                               stays here to copy (#1488). *@
+                            <form method="post" @formname="@SaveFormName" @onsubmit="SaveAsync" hidden></form>
+                            @if (!string.IsNullOrEmpty(_draftText))
+                            {
+                                <label class="editor-pane-subtitle" for="unsaved">Tekst, którego nie zapisano</label>
+                                <textarea id="unsaved" class="editor-textarea mono" rows="4" readonly>@_draftText</textarea>
+                            }
+                        }
                     }
 
                     @{

@@ -459,8 +459,40 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
         translationSystem.Approves.ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task Post_Save_WhenTheRowBecameReadOnlyAfterThePageWasShown_ShowsTheRefusalAndKeepsTheTypedText()
+    {
+        // Arrange: the previous app revision wrote the row meanwhile, so the fresh row has no save link and the
+        // API refuses the save (spec 0014, "The deploy window").
+        StubTranslationSystem translationSystem = new() { RowEditable = false, UpsertAnswer = HttpStatusCode.Conflict };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(new HttpRequestMessage(HttpMethod.Post, $"/editor/{RowId}")
+        {
+            Content = new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["_handler"] = "save-translation",
+                ["__RequestVerificationToken"] = antiforgeryToken,
+                ["FileIdField"] = FileId.ToString(CultureInfo.InvariantCulture),
+                ["GossipIdField"] = GossipId.ToString(CultureInfo.InvariantCulture),
+                ["DraftField"] = "Mój niezapisany tekst"
+            })
+        });
+
+        // Assert: never Blazor's blank 400.
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldContain("Ten wiersz jest tylko do odczytu.");
+        page.ShouldContain("Mój niezapisany tekst");
+        translationSystem.Upserts.ShouldHaveSingleItem().TranslatedText.ShouldBe("Mój niezapisany tekst");
+    }
+
     [Theory]
     [InlineData(null, "2026-11-28T12:30:15.1230000+00:00")]
+    [InlineData("not-a-guid", "2026-11-28T12:30:15.1230000+00:00")]
     [InlineData("0193c4a1-2b3c-7d4e-8f50-61728394a5b6", null)]
     [InlineData("0193c4a1-2b3c-7d4e-8f50-61728394a5b6", "not a time")]
     public async Task Post_Approve_WithoutTheProposalOrTheTimeTheFormShowed_SendsNoApproveAndSaysTheTextChanged(
@@ -746,6 +778,9 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
 
         public bool Approvable { get; init; }
 
+        /// <summary>False leaves the save link out, as on a row the previous app revision wrote.</summary>
+        public bool RowEditable { get; init; } = true;
+
         public HttpStatusCode UpsertAnswer { get; init; } = HttpStatusCode.OK;
 
         /// <summary>Null makes the list read fail.</summary>
@@ -818,7 +853,7 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
 
         private TranslationDetailResponse Row(string? translatedText)
         {
-            List<LinkDto> links = [new LinkDto(UpsertHref.AbsoluteUri, Rels.Upsert, "PUT")];
+            List<LinkDto> links = RowEditable ? [new LinkDto(UpsertHref.AbsoluteUri, Rels.Upsert, "PUT")] : [];
             TranslationProposalResponse? waiting = translatedText is null
                 ? null
                 : new TranslationProposalResponse(

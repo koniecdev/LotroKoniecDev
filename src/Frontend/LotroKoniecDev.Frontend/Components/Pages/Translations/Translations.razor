@@ -54,9 +54,16 @@
                         <option value="">Wszystkie</option>
                         @foreach (TranslationStatus status in TranslationStatusDisplay.FilterableStatuses)
                         {
-                            <option value="@status" selected="@(_query.Status == status)">
+                            <option value="@status" selected="@(_query.Status == status && !_query.ChangeWaiting)">
                                 @TranslationStatusDisplay.Label(status)
                             </option>
+                            @if (status is TranslationStatus.Approved)
+                            {
+                                @* A filter, not a status: such a row stays Zatwierdzone (spec 0014). *@
+                                <option value="@TranslationListQuery.ChangeWaitingStatusValue" selected="@_query.ChangeWaiting">
+                                    @TranslationStatusDisplay.ChangeWaitingLabel
+                                </option>
+                            }
                         }
                     </select>
                     <span class="select-chev" aria-hidden="true">▾</span>
@@ -102,17 +109,6 @@
                     </div>
                 </Authorized>
             </AuthorizeView>
-            <div class="field-static field-change-waiting">
-                <label class="checkbox" title="Zatwierdzone wiersze z nowszym tekstem, który czeka na zatwierdzenie">
-                    <input id="changeWaiting" name="changeWaiting" type="checkbox" value="true" checked="@_query.ChangeWaiting"/>
-                    <span class="box">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path d="M20 6 9 17l-5-5"/>
-                        </svg>
-                    </span>
-                    <span>@TranslationStatusDisplay.ChangeWaitingLabel</span>
-                </label>
-            </div>
             <div class="filter-actions">
                 <a class="btn btn-ghost" href="/translations">Wyczyść</a>
                 <button type="submit" class="btn btn-primary">Filtruj</button>
@@ -514,10 +510,6 @@
     [SupplyParameterFromQuery]
     private string? Mine { get; set; }
 
-    /// <summary>A string for the same reason as <see cref="ConflictsOnly"/>.</summary>
-    [SupplyParameterFromQuery]
-    private string? ChangeWaiting { get; set; }
-
     [CascadingParameter]
     private Task<AuthenticationState>? AuthenticationState { get; set; }
 
@@ -590,8 +582,7 @@
             PageSize,
             TranslationListQuery.ParseConflictsOnly(ConflictsOnly),
             TranslationListQuery.ParseMatch(Match),
-            TranslationListQuery.ParseMine(Mine) && await IsSignedInAsync(),
-            TranslationListQuery.ParseChangeWaiting(ChangeWaiting));
+            TranslationListQuery.ParseMine(Mine) && await IsSignedInAsync());
 
         string? postedFormName = PostedForm.NameOf(HttpContext);
         _inlineSaveId = InlineSaveIdOf(postedFormName);

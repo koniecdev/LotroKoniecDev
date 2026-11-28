@@ -114,31 +114,31 @@ public sealed class TranslationListInlineSaveTests : E2ETestBase
     [Fact]
     public async Task A_save_on_an_approved_row_keeps_it_approved_until_the_change_is_approved()
     {
-        // Arrange: an approved row (#1384, spec 0014).
+        // Arrange: an approved row on the first page (#1384, spec 0014).
         await OpenListAsync(status: null);
-        await SaveInPlaceAsync(RowWithGossipId(27), gossipId: 27, "Tekst w grze.");
+        await SaveInPlaceAsync(RowWithGossipId(24), gossipId: 24, "Tekst w grze.");
         string savedRow = await WaitForTheSaveAsync();
         await Page.Locator($"tr#row-{savedRow}").GetByRole(AriaRole.Checkbox).CheckAsync();
         await Page.GetByRole(AriaRole.Button, new() { Name = "Zatwierdź zaznaczone", Exact = true }).ClickAsync();
         await Page.GetByText("Zatwierdzono 1 tłumaczenie.", new() { Exact = false }).WaitForAsync(LongWait);
 
         // Act
-        await SaveInPlaceAsync(RowWithGossipId(27), gossipId: 27, "Poprawka.");
+        await SaveInPlaceAsync(RowWithGossipId(24), gossipId: 24, "Poprawka.");
         await WaitForTheSaveAsync();
 
         // Assert: the row stays approved, and the list shows the text that waits.
-        ILocator status = RowWithGossipId(27).Locator("td.col-status");
+        ILocator status = RowWithGossipId(24).Locator("td.col-status");
         (await status.InnerTextAsync()).ShouldContain("Zatwierdzone");
         (await status.InnerTextAsync()).ShouldContain("Poprawka czeka");
-        (await RowWithGossipId(27).InnerTextAsync()).ShouldContain("Poprawka.");
+        (await RowWithGossipId(24).InnerTextAsync()).ShouldContain("Poprawka.");
 
         // Act: the admin approves the change from the same list.
-        await RowWithGossipId(27).GetByRole(AriaRole.Checkbox).CheckAsync();
+        await RowWithGossipId(24).GetByRole(AriaRole.Checkbox).CheckAsync();
         await Page.GetByRole(AriaRole.Button, new() { Name = "Zatwierdź zaznaczone", Exact = true }).ClickAsync();
 
         // Assert
         await Page.GetByText("Zatwierdzono 1 tłumaczenie.", new() { Exact = false }).WaitForAsync(LongWait);
-        (await RowWithGossipId(27).Locator("td.col-status").InnerTextAsync()).ShouldNotContain("Poprawka czeka");
+        (await RowWithGossipId(24).Locator("td.col-status").InnerTextAsync()).ShouldNotContain("Poprawka czeka");
     }
 
     public TranslationListInlineSaveTests(PlaywrightStackFixture fixture) : base(fixture)

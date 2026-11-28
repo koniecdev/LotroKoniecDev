@@ -376,7 +376,6 @@ code {
 .filter > .field-page-size,
 .filter > .field-conflicts,
 .filter > .field-mine,
-.filter > .field-change-waiting,
 .filter > .filter-actions {
     flex: 0 0 auto;
 }
@@ -386,8 +385,7 @@ code {
 }
 
 .field-conflicts .checkbox,
-.field-mine .checkbox,
-.field-change-waiting .checkbox {
+.field-mine .checkbox {
     padding: 12px 0;
 }
 

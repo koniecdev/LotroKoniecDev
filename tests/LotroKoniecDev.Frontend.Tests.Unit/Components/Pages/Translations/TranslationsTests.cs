@@ -262,18 +262,21 @@ public sealed class TranslationsTests : BunitContext
     }
 
     [Fact]
-    public void Render_TheChangeWaitingCheckbox_SendsTrueAndKeepsItsState()
+    public void Render_TheStatusFilter_OffersChangeWaitingRightAfterApprovedAndKeepsItSelected()
     {
+        // A filter in the status list keeps the filter row's width (#1477); the row's status stays Zatwierdzone.
         StubPage(SinglePageOf(Row(canEdit: true)));
-        Navigation().NavigateTo("/translations?changeWaiting=true");
+        Navigation().NavigateTo("/translations?status=ChangeWaiting");
 
         IRenderedComponent<TranslationsComponent> component = RenderPage();
 
-        IElement checkbox = component.Find("form.filter input#changeWaiting");
-        checkbox.GetAttribute("name").ShouldBe("changeWaiting");
-        checkbox.GetAttribute("value").ShouldBe("true");
-        checkbox.HasAttribute("checked").ShouldBeTrue();
-        component.Find("form.filter .field-change-waiting label.checkbox").TextContent.Trim().ShouldBe("Poprawka czeka");
+        IReadOnlyList<IElement> options = component.FindAll("form.filter select#status option");
+        options.Select(option => option.TextContent.Trim())
+            .ShouldBe(["Wszystkie", "Nieprzetłumaczone", "Wersja robocza", "Zatwierdzone", "Poprawka czeka", "Do ponownego sprawdzenia"]);
+        IElement changeWaiting = options.Single(option => option.TextContent.Trim() == "Poprawka czeka");
+        changeWaiting.GetAttribute("value").ShouldBe("ChangeWaiting");
+        changeWaiting.HasAttribute("selected").ShouldBeTrue();
+        options.Single(option => option.TextContent.Trim() == "Zatwierdzone").HasAttribute("selected").ShouldBeFalse();
     }
 
     [Fact]

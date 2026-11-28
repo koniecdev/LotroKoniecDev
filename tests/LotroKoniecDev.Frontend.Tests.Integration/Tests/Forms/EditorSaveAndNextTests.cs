@@ -11,6 +11,9 @@ using LotroKoniecDev.TranslationSystem.Contracts.Hateoas;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -51,6 +54,8 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
 
     private static readonly Uri UpsertHref = new($"{TmsOrigin}/advertised/upsert");
     private static readonly Uri ApproveHref = new($"{TmsOrigin}/advertised/translations/{RowId}/approve");
+    private static readonly Guid WaitingProposalId = Guid.Parse("0193c4a1-2b3c-7d4e-8f50-61728394a5b6");
+    private static readonly DateTimeOffset RowUpdatedAt = new(2026, 11, 28, 12, 30, 15, 123, TimeSpan.Zero);
     private static readonly Uri RowHref = new($"{TmsOrigin}/advertised/translations/{RowId}");
     private static readonly Uri CollectionHref = new($"{TmsOrigin}/advertised/translations");
 
@@ -381,18 +386,64 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
         string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
 
         // Act
-        using HttpResponseMessage posted = await browser.SendAsync(new HttpRequestMessage(HttpMethod.Post, EditorAddress)
-        {
-            Content = new FormUrlEncodedContent(new Dictionary<string, string>
-            {
-                ["_handler"] = "approve-translation",
-                ["__RequestVerificationToken"] = antiforgeryToken
-            })
-        });
+        using HttpResponseMessage posted = await browser.SendAsync(ApprovePost(EditorAddress, antiforgeryToken, ShownApproveFields()));
 
         // Assert
         posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
         posted.Headers.Location.ShouldNotBeNull().OriginalString.ShouldEndWith($"{EditorAddress}&approved=true");
+    }
+
+    [Fact]
+    public async Task Post_Approve_SendsTheProposalAndTheTimeTheFormShowedToTheProposalsApproveHref()
+    {
+        // Arrange: the API refuses an approve when the row changed after the page showed it (spec 0014).
+        StubTranslationSystem translationSystem = new() { Approvable = true };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(
+            ApprovePost($"/editor/{RowId}?saved=true", antiforgeryToken, ShownApproveFields()));
+
+        // Assert: only the approve href answers, and the flag of an earlier save does not stay.
+        posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        posted.Headers.Location.ShouldNotBeNull().OriginalString.ShouldEndWith($"/editor/{RowId}?approved=true");
+        translationSystem.Approves.ShouldHaveSingleItem().ShouldBe(new ApproveTranslationRequest(WaitingProposalId, RowUpdatedAt));
+    }
+
+    [Theory]
+    [InlineData(null, "2026-11-28T12:30:15.1230000+00:00")]
+    [InlineData("0193c4a1-2b3c-7d4e-8f50-61728394a5b6", null)]
+    [InlineData("0193c4a1-2b3c-7d4e-8f50-61728394a5b6", "not a time")]
+    public async Task Post_Approve_WithoutTheProposalOrTheTimeTheFormShowed_SendsNoApproveAndSaysTheTextChanged(
+        string? proposalId,
+        string? updatedAt)
+    {
+        // Arrange: without both values the website cannot say what the reviewer saw, so it approves nothing.
+        StubTranslationSystem translationSystem = new() { Approvable = true };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+        Dictionary<string, string> fields = [];
+        if (proposalId is not null)
+        {
+            fields["ProposalIdField"] = proposalId;
+        }
+
+        if (updatedAt is not null)
+        {
+            fields["UpdatedAtField"] = updatedAt;
+        }
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(ApprovePost($"/editor/{RowId}", antiforgeryToken, fields));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync())
+            .ShouldContain("Tłumaczenie zmieniło się po wczytaniu strony, więc niczego nie zatwierdzono.");
+        translationSystem.Approves.ShouldBeEmpty();
     }
 
     [Theory]
@@ -614,6 +665,24 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
             TotalCount = 60
         };
 
+    private static Dictionary<string, string> ShownApproveFields() =>
+        new()
+        {
+            ["ProposalIdField"] = WaitingProposalId.ToString(),
+            ["UpdatedAtField"] = RowUpdatedAt.ToString("O", CultureInfo.InvariantCulture)
+        };
+
+    private static HttpRequestMessage ApprovePost(string address, string antiforgeryToken, Dictionary<string, string> fields)
+    {
+        Dictionary<string, string> form = new(fields)
+        {
+            ["_handler"] = "approve-translation",
+            ["__RequestVerificationToken"] = antiforgeryToken
+        };
+
+        return new HttpRequestMessage(HttpMethod.Post, address) { Content = new FormUrlEncodedContent(form) };
+    }
+
     /// <summary>
     /// The service document, the row, its save and approve, and the list read with <c>after</c>. A save
     /// answers with the saved text, as the API does.
@@ -621,6 +690,7 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
     private sealed class StubTranslationSystem : HttpMessageHandler
     {
         private readonly ConcurrentQueue<UpsertTranslationRequest> _upserts = new();
+        private readonly ConcurrentQueue<ApproveTranslationRequest> _approves = new();
         private readonly ConcurrentQueue<string> _listReads = new();
 
         public string? StoredTranslatedText { get; init; } = StoredText;
@@ -635,6 +705,8 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
         public PaginationResponse<TranslationListItemResponse>? RowsAfter { get; init; }
 
         public IReadOnlyList<UpsertTranslationRequest> Upserts => [.. _upserts];
+
+        public IReadOnlyList<ApproveTranslationRequest> Approves => [.. _approves];
 
         public IReadOnlyList<string> ListReads => [.. _listReads];
 
@@ -687,6 +759,10 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
 
             if (uri == ApproveHref && request.Method == HttpMethod.Post)
             {
+                ApproveTranslationRequest approve = await request.Content.ShouldNotBeNull()
+                    .ReadFromJsonAsync<ApproveTranslationRequest>(cancellationToken)
+                    ?? throw new InvalidOperationException("An approve with no body.");
+                _approves.Enqueue(approve);
                 return new HttpResponseMessage(HttpStatusCode.NoContent);
             }
 
@@ -696,10 +772,20 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
         private TranslationDetailResponse Row(string? translatedText)
         {
             List<LinkDto> links = [new LinkDto(UpsertHref.AbsoluteUri, Rels.Upsert, "PUT")];
-            if (Approvable)
-            {
-                links.Add(new LinkDto(ApproveHref.AbsoluteUri, Rels.Approve, "POST"));
-            }
+            TranslationProposalResponse? waiting = translatedText is null
+                ? null
+                : new TranslationProposalResponse(
+                    TranslationProposalId.Create(WaitingProposalId),
+                    translatedText,
+                    new TranslatorSummaryResponse(TranslatorId.Create(), "Frodo"),
+                    TranslationProposalOrigin.Save,
+                    TranslationProposalOutcome.Waiting,
+                    RowUpdatedAt,
+                    DecidedBy: null,
+                    DecidedAt: null)
+                {
+                    Links = Approvable ? [new LinkDto(ApproveHref.AbsoluteUri, Rels.Approve, "POST")] : []
+                };
 
             return new TranslationDetailResponse(
                 TranslationId.Create(Guid.Parse(RowId)),
@@ -714,9 +800,10 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
                 Approver: null,
                 translatedText is null ? TranslationStatus.Untranslated : TranslationStatus.Draft,
                 CreatedAt: DateTimeOffset.UnixEpoch,
-                UpdatedAt: DateTimeOffset.UnixEpoch)
+                UpdatedAt: RowUpdatedAt)
             {
-                Links = links
+                Links = links,
+                WaitingProposal = waiting
             };
         }
     }

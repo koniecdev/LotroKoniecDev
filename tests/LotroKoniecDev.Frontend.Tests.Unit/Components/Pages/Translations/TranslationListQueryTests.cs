@@ -28,7 +28,8 @@ public sealed class TranslationListQueryTests
         pageSize: 25,
         conflictsOnly: true,
         match: TranslationSearchMatch.WholeWord,
-        mine: true);
+        mine: true,
+        changeWaiting: true);
 
     [Fact]
     public void From_WithNoFilters_BuildsBaseUriWithDefaultPagingAndNoLanguage()
@@ -787,7 +788,7 @@ public sealed class TranslationListQueryTests
 
         uri.ShouldBe(
             $"{CollectionHref}?search=Frodo%20%26%20Sam%20%2B%20%231%20100%25%20%C5%9Ar%C3%B3dziemie&match=WholeWord"
-            + "&status=NeedsReview&conflictsOnly=true&mine=true&after=azoxOjI&page=3&pageSize=25");
+            + "&status=NeedsReview&conflictsOnly=true&mine=true&changeWaiting=true&after=azoxOjI&page=3&pageSize=25");
     }
 
     [Fact]
@@ -803,7 +804,8 @@ public sealed class TranslationListQueryTests
             pageSize: EveryFieldSet.PageSize,
             conflictsOnly: EveryFieldSet.ConflictsOnly,
             match: EveryFieldSet.Match,
-            mine: EveryFieldSet.Mine));
+            mine: EveryFieldSet.Mine,
+            changeWaiting: EveryFieldSet.ChangeWaiting));
     }
 
     [Fact]

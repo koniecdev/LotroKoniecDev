@@ -9,6 +9,8 @@ using LotroKoniecDev.TranslationSystem.Contracts.Hateoas;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Constants;
 using Microsoft.AspNetCore.Components;
@@ -33,6 +35,9 @@ public sealed class EditorTests : BunitContext
     private const string SaveHref = "https://tms.example/hateoas/translations";
     private const string ApproveHref = "https://tms.example/hateoas/translations/abc/approve";
     private const string SameSourceTextHref = "https://tms.example/hateoas/translations/abc/same-source-text";
+    private static readonly Guid WaitingProposalId = Guid.Parse("0193c4a1-2b3c-7d4e-8f50-61728394a5c1");
+    private static readonly Guid LiveProposalId = Guid.Parse("0193c4a1-2b3c-7d4e-8f50-61728394a5c2");
+    private static readonly DateTimeOffset RowUpdatedAt = new(2026, 11, 28, 12, 30, 15, 123, TimeSpan.Zero);
 
     /// <summary>Every list field away from its default, in the order the list writes them (#1452).</summary>
     private const string ListState = "page=2&search=Frodo%20%26%20Sam&match=WholeText&status=Draft&conflictsOnly=true&mine=true&pageSize=25";
@@ -232,7 +237,35 @@ public sealed class EditorTests : BunitContext
         IRenderedComponent<EditorComponent> component = RenderEditor();
 
         component.FindAll(".editor-approve").Count.ShouldBe(1);
-        component.Find(".editor-approve button").TextContent.ShouldContain("Zatwierdź");
+        IElement button = component.Find(".editor-approve button");
+        button.TextContent.ShouldContain("Zatwierdź");
+        button.GetAttribute("name").ShouldBe("ProposalIdField");
+        button.GetAttribute("value").ShouldBe(WaitingProposalId.ToString());
+        component.Find(".editor-approve input[name=UpdatedAtField]").GetAttribute("value")
+            .ShouldBe(RowUpdatedAt.ToString("O", CultureInfo.InvariantCulture));
+    }
+
+    [Fact]
+    public void Render_ForAnApprovedRowWithAWaitingChange_ShowsTheLiveTextTheBadgeAndOneApproveButtonPerProposal()
+    {
+        // A save on an approved row keeps its text in the game (spec 0014).
+        TranslationDetailResponse detail = BuildDetail(sourceText: "Hello.", translatedText: "Cześć.") with
+        {
+            Status = TranslationStatus.Approved,
+            LiveProposal = Proposal(LiveProposalId, "Cześć.", "Bilbo", TranslationProposalOutcome.Approved, approvable: true),
+            WaitingProposal = Proposal(WaitingProposalId, "Witaj.", "Frodo", TranslationProposalOutcome.Waiting, approvable: true)
+        };
+        StubLoad(detail);
+
+        IRenderedComponent<EditorComponent> component = RenderEditor();
+
+        component.Find(".editor-live .editor-source").TextContent.ShouldBe("Cześć.");
+        component.Find(".editor-live .editor-proposal-author").TextContent.ShouldContain("Bilbo");
+        component.Find("textarea#translated").TextContent.ShouldBe("Witaj.");
+        component.Markup.ShouldContain("Poprawka czeka");
+        component.FindAll(".editor-approve button")
+            .Select(approve => (approve.GetAttribute("value"), approve.TextContent.Trim()))
+            .ShouldBe([(WaitingProposalId.ToString(), "Zatwierdź"), (LiveProposalId.ToString(), "Zatwierdź ponownie tekst w grze")]);
     }
 
     [Fact]
@@ -343,13 +376,11 @@ public sealed class EditorTests : BunitContext
     }
 
     [Fact]
-    public async Task Approve_WhenApproveFails_DoesNotRedirectAndShowsTheErrorInline()
+    public async Task Approve_WhenThePostNamesNoProposal_SendsNothingAndSaysTheTextChanged()
     {
+        // A bUnit submit binds no form field, so the post carries neither the proposal nor the time.
         Guid id = Guid.NewGuid();
         StubLoad(BuildDetail(sourceText: "Hello.", translatedText: "Cześć.", canApprove: true));
-        _client
-            .PostApiResultAsync(Arg.Any<string>(), Arg.Any<object>(), Arg.Any<CancellationToken>())
-            .Returns(ApiResult.Failure(new() { Title = "Zatwierdzenie odrzucone." }));
         BunitNavigationManager navigation = Navigation();
         string uriBeforeSubmit = navigation.Uri;
         IRenderedComponent<EditorComponent> component = RenderEditor(id);
@@ -357,7 +388,8 @@ public sealed class EditorTests : BunitContext
         await component.Find(".editor-approve").SubmitAsync();
 
         navigation.Uri.ShouldBe(uriBeforeSubmit);
-        component.Find(".status-message.status-error").TextContent.ShouldContain("Zatwierdzenie odrzucone.");
+        component.Find(".status-message.status-error").TextContent.ShouldContain("Tłumaczenie zmieniło się po wczytaniu strony, więc niczego nie zatwierdzono.");
+        await _client.DidNotReceive().PostApiResultAsync(Arg.Any<string>(), Arg.Any<object>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -366,15 +398,12 @@ public sealed class EditorTests : BunitContext
         // `?saved=true` from an earlier save is still in the URL.
         Guid id = Guid.NewGuid();
         StubLoad(BuildDetail(sourceText: "Hello.", translatedText: "Cześć.", canApprove: true));
-        _client
-            .PostApiResultAsync(Arg.Any<string>(), Arg.Any<object>(), Arg.Any<CancellationToken>())
-            .Returns(ApiResult.Failure(new() { Title = "Zatwierdzenie odrzucone." }));
         Navigation().NavigateTo($"/editor/{id}?saved=true");
         IRenderedComponent<EditorComponent> component = RenderEditor(id);
 
         await component.Find(".editor-approve").SubmitAsync();
 
-        component.Find(".status-message.status-error").TextContent.ShouldContain("Zatwierdzenie odrzucone.");
+        component.Find(".status-message.status-error").TextContent.ShouldContain("Tłumaczenie zmieniło się po wczytaniu strony, więc niczego nie zatwierdzono.");
         component.Markup.ShouldNotContain("Tłumaczenie zapisano");
     }
 
@@ -512,23 +541,6 @@ public sealed class EditorTests : BunitContext
     }
 
     [Fact]
-    public async Task Approve_WhenSucceeds_RedirectsToTheRowWithAnApprovedFlagFollowingTheApproveLinkHref()
-    {
-        Guid id = Guid.NewGuid();
-        StubLoad(BuildDetail(sourceText: "Hello.", translatedText: "Cześć.", canApprove: true));
-        _client
-            .PostApiResultAsync(ApproveHref, Arg.Any<object>(), Arg.Any<CancellationToken>())
-            .Returns(ApiResult.Success());
-        BunitNavigationManager navigation = Navigation();
-        IRenderedComponent<EditorComponent> component = RenderEditor(id);
-
-        await component.Find(".editor-approve").SubmitAsync();
-
-        // Only a POST to the approve href is stubbed to succeed, so the redirect proves it was followed.
-        navigation.Uri.ShouldEndWith($"/editor/{id}?approved=true");
-    }
-
-    [Fact]
     public void Render_WhenApprovedFlagIsInTheQuery_ShowsTheApproveConfirmation()
     {
         Guid id = Guid.NewGuid();
@@ -663,21 +675,18 @@ public sealed class EditorTests : BunitContext
     }
 
     [Fact]
-    public async Task Approve_WhenTheApiRefusesThePost_KeepsThePanelBesideTheError()
+    public async Task Approve_WhenRefusedOnAPost_KeepsThePanelBesideTheError()
     {
         StubLoad(BuildDetail(sourceText: "Stout-axe[D]", translatedText: "Topór wojenny", canApprove: true, hasSameSourceText: true));
         StubSameSourceText(new SameSourceTextTranslationsResponse(
             [Other(TranslationId.Create(Guid.NewGuid()), 2, "Krzepki Topornik", TranslationStatus.Draft, "Gimli")],
             TotalCount: 1,
             HasConflictingTranslations: true));
-        _client
-            .PostApiResultAsync(Arg.Any<string>(), Arg.Any<object>(), Arg.Any<CancellationToken>())
-            .Returns(ApiResult.Failure(new() { Title = "Zatwierdzenie odrzucone." }));
         IRenderedComponent<EditorComponent> component = RenderEditorOnAPost(Guid.NewGuid());
 
         await component.Find(".editor-approve").SubmitAsync();
 
-        component.Find(".status-message.status-error").TextContent.ShouldContain("Zatwierdzenie odrzucone.");
+        component.Find(".status-message.status-error").TextContent.ShouldContain("Tłumaczenie zmieniło się po wczytaniu strony, więc niczego nie zatwierdzono.");
         component.Find("section.same-source tbody tr").TextContent.ShouldContain("Krzepki Topornik");
     }
 
@@ -700,28 +709,6 @@ public sealed class EditorTests : BunitContext
         await component.Find("form").SubmitAsync();
 
         navigation.Uri.ShouldEndWith($"/editor/{id}?saved=true");
-        await _client.DidNotReceive().GetApiResultAsync<SameSourceTextTranslationsResponse>(
-            Arg.Any<string>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task Approve_WhenTheApproveSucceedsOnAPost_RedirectsWithoutAskingForThePanel()
-    {
-        Guid id = Guid.NewGuid();
-        StubLoad(BuildDetail(sourceText: "Stout-axe[D]", translatedText: "Topór wojenny", canApprove: true, hasSameSourceText: true));
-        StubSameSourceText(new SameSourceTextTranslationsResponse(
-            [Other(TranslationId.Create(Guid.NewGuid()), 2, "Krzepki Topornik", TranslationStatus.Draft, "Gimli")],
-            TotalCount: 1,
-            HasConflictingTranslations: true));
-        _client
-            .PostApiResultAsync(ApproveHref, Arg.Any<object>(), Arg.Any<CancellationToken>())
-            .Returns(ApiResult.Success());
-        BunitNavigationManager navigation = Navigation();
-        IRenderedComponent<EditorComponent> component = RenderEditorOnAPost(id);
-
-        await component.Find(".editor-approve").SubmitAsync();
-
-        navigation.Uri.ShouldEndWith($"/editor/{id}?approved=true");
         await _client.DidNotReceive().GetApiResultAsync<SameSourceTextTranslationsResponse>(
             Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
@@ -1075,23 +1062,6 @@ public sealed class EditorTests : BunitContext
     }
 
     [Fact]
-    public async Task Approve_WhenSucceeds_RedirectsWithTheListStateAndOnlyTheApprovedFlag()
-    {
-        Guid id = Guid.NewGuid();
-        StubLoad(BuildDetail(sourceText: "Hello.", translatedText: "Cześć.", canApprove: true));
-        _client
-            .PostApiResultAsync(ApproveHref, Arg.Any<object>(), Arg.Any<CancellationToken>())
-            .Returns(ApiResult.Success());
-        BunitNavigationManager navigation = Navigation();
-        navigation.NavigateTo($"/editor/{id}?{ListState}&saved=true");
-        IRenderedComponent<EditorComponent> component = RenderEditor(id);
-
-        await component.Find(".editor-approve").SubmitAsync();
-
-        navigation.Uri.ShouldEndWith($"/editor/{id}?{ListState}&approved=true");
-    }
-
-    [Fact]
     public void Render_OtherRowLink_CarriesTheListState()
     {
         // "Otwórz" is a detour from the same list, so its back link still shows that list.
@@ -1350,11 +1320,6 @@ public sealed class EditorTests : BunitContext
             links.Add(new LinkDto(SaveHref, Rels.Upsert, "PUT"));
         }
 
-        if (canApprove)
-        {
-            links.Add(new LinkDto(ApproveHref, Rels.Approve, "POST"));
-        }
-
         if (hasSameSourceText)
         {
             links.Add(new LinkDto(SameSourceTextHref, Rels.SameSourceText, "GET"));
@@ -1373,9 +1338,33 @@ public sealed class EditorTests : BunitContext
             Approver: null,
             Status: TranslationStatus.Draft,
             CreatedAt: DateTimeOffset.UnixEpoch,
-            UpdatedAt: DateTimeOffset.UnixEpoch)
+            UpdatedAt: RowUpdatedAt)
         {
-            Links = links
+            Links = links,
+
+            // Approve sits on the proposal the reviewer sees (spec 0014, ADR-0040).
+            WaitingProposal = translatedText is null
+                ? null
+                : Proposal(WaitingProposalId, translatedText, "Frodo", TranslationProposalOutcome.Waiting, canApprove)
         };
     }
+
+    private static TranslationProposalResponse Proposal(
+        Guid id,
+        string text,
+        string author,
+        TranslationProposalOutcome outcome,
+        bool approvable) =>
+        new(
+            TranslationProposalId.Create(id),
+            text,
+            new TranslatorSummaryResponse(TranslatorId.Create(), author),
+            TranslationProposalOrigin.Save,
+            outcome,
+            DateTimeOffset.UnixEpoch,
+            DecidedBy: null,
+            DecidedAt: null)
+        {
+            Links = approvable ? [new LinkDto(ApproveHref, Rels.Approve, "POST")] : []
+        };
 }

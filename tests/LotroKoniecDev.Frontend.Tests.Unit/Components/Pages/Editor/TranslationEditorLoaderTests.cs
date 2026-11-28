@@ -179,16 +179,20 @@ public sealed class TranslationEditorLoaderTests
     }
 
     [Fact]
-    public async Task ApproveAsync_PostsToTheProvidedApproveHref()
+    public async Task ApproveAsync_PostsTheProposalAndTheTimeThePageShowedToTheProvidedApproveHref()
     {
         TranslationEditorLoader loader = CreateLoader(HttpStatusCode.NoContent, string.Empty, out StubHttpMessageHandler handler);
+        Guid proposalId = Guid.NewGuid();
+        DateTimeOffset pageShowed = new(2026, 11, 28, 12, 0, 0, 123, TimeSpan.Zero);
 
-        ApiResult result = await loader.ApproveAsync(ApproveHref);
+        ApiResult result = await loader.ApproveAsync(ApproveHref, new ApproveTranslationRequest(proposalId, pageShowed));
 
         result.IsSuccess.ShouldBeTrue();
         handler.LastRequest.ShouldNotBeNull();
         handler.LastRequest!.Method.ShouldBe(HttpMethod.Post);
         handler.LastRequest.RequestUri!.ToString().ShouldBe(ApproveHref);
+        handler.LastRequestBody.ShouldNotBeNull().ShouldContain(proposalId.ToString());
+        handler.LastRequestBody.ShouldContain("2026-11-28T12:00:00.123");
     }
 
     [Fact]
@@ -199,7 +203,7 @@ public sealed class TranslationEditorLoaderTests
             """{ "title": "Brak uprawnień", "status": 403 }""",
             out _);
 
-        ApiResult result = await loader.ApproveAsync(ApproveHref);
+        ApiResult result = await loader.ApproveAsync(ApproveHref, new ApproveTranslationRequest(Guid.NewGuid(), DateTimeOffset.UnixEpoch));
 
         result.IsFailure.ShouldBeTrue();
         result.ProblemDetails!.Status.ShouldBe(403);

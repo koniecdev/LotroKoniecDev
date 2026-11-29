@@ -7,7 +7,9 @@ namespace LotroKoniecDev.TranslationSystem.Contracts.Translations;
 /// <summary>
 /// Everything the editor needs. <see cref="PreviousSourceText"/> is the old English kept when a game
 /// update invalidated the row. <see cref="Submitter"/> is <c>null</c> while the row is untranslated,
-/// <see cref="Approver"/> before the first approval.
+/// <see cref="Approver"/> before the first approval. <see cref="TranslatedText"/> is the live text, or the
+/// waiting one when nothing is live; <see cref="LiveProposal"/> and <see cref="WaitingProposal"/> name them
+/// (spec 0014). Both are <c>null</c> on a row the previous app revision wrote, until #1388 reconciles it.
 /// </summary>
 public sealed record TranslationDetailResponse(
     TranslationId Id,
@@ -24,5 +26,9 @@ public sealed record TranslationDetailResponse(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt) : ILinksResponse
 {
+    public TranslationProposalResponse? LiveProposal { get; init; }
+
+    public TranslationProposalResponse? WaitingProposal { get; init; }
+
     public IReadOnlyCollection<LinkDto> Links { get; set; } = [];
 }

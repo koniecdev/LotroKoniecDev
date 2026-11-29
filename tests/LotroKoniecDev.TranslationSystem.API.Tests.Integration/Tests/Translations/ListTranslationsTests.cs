@@ -16,6 +16,7 @@ using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.Ent
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.WriteDbContexts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 using Microsoft.AspNetCore.WebUtilities;
@@ -38,6 +39,7 @@ public sealed class ListTranslationsTests : IAsyncLifetime
         new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
 
     private readonly TranslationSystemApiFactory _factory;
+    private readonly Dictionary<TranslationId, Func<ApplicationWriteDbContext, Translation, Task>> _seedSteps = [];
     private GameVersionId _versionId;
     private TranslatorId _seederId;
 
@@ -1213,7 +1215,7 @@ public sealed class ListTranslationsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task List_WithMineAndNoSort_ShowsTheNewestChangeFirstThenFileIdThenGossipId()
+    public async Task List_WithMineAndNoSort_ShowsTheNewestWrittenFirstThenFileIdThenGossipId()
     {
         // Arrange: three rows share one time, as the rows of one bulk approve do.
         Guid callerSubject = Guid.NewGuid();
@@ -1412,7 +1414,7 @@ public sealed class ListTranslationsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task List_WithMineAndAfter_WalksTheNewestChangeFirstWithTies()
+    public async Task List_WithMineAndAfter_WalksTheNewestWrittenFirstWithTies()
     {
         // Arrange: three rows share one time, as the rows of one bulk approve do.
         Guid callerSubject = Guid.NewGuid();
@@ -1589,6 +1591,7 @@ public sealed class ListTranslationsTests : IAsyncLifetime
     [InlineData("after=bTo5OTk5OTk5OTk5OTk5OTk5OTk5OToxOjI&mine=true", "Translations.UnreadablePlace")]
     [InlineData("after=azo2MjA3NTY5OTI6MQ&mine=true", "Translations.UnreadablePlace")]
     [InlineData("after=azo2MjA3NTY5OTI6MQ&sort=fileId", "Translations.AfterWithSort")]
+    [InlineData("after=bTowOjYyMDc1Njk5Mjox&mine=true", "Translations.UnreadablePlace")]
     public async Task List_WithAnAfterItCannotUse_ShouldReturn400WithItsCode(string options, string errorCode)
     {
         // Act: the caller has no translator profile, so "mine" would give an empty page; the place is checked first.
@@ -1601,9 +1604,9 @@ public sealed class ListTranslationsTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("bTowOjYyMDc1Njk5Mjox", new long[] { })]
-    [InlineData("bTozMTU1Mzc4OTc1OTk5OTk5OTk5OjYyMDc1Njk5Mjox", new long[] { 1, 2 })]
-    public async Task List_WithMineAndAfter_AtTheEdgesOfTheChangeTime_ReturnsTheRowsAfterIt(
+    [InlineData("dzowOjYyMDc1Njk5Mjox", new long[] { })]
+    [InlineData("dzozMTU1Mzc4OTc1OTk5OTk5OTk5OjYyMDc1Njk5Mjox", new long[] { 1, 2 })]
+    public async Task List_WithMineAndAfter_AtTheEdgesOfTheWrittenTime_ReturnsTheRowsAfterIt(
         string place,
         long[] expectedGossipIds)
     {
@@ -1902,6 +1905,7 @@ public sealed class ListTranslationsTests : IAsyncLifetime
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
         dbContext.Translations.AddRange(rows);
         await dbContext.SaveChangesAsync();
+        await RunSeedStepsAsync(dbContext, rows);
     }
 
     private async Task<bool> TranslatorExistsAsync(Guid subject)
@@ -1942,17 +1946,20 @@ public sealed class ListTranslationsTests : IAsyncLifetime
             TranslationSource.Create(source, null, null).Value,
             _versionId,
             Now).Value;
-        row.ProvideTranslation(polish, author, at);
-
-        if (approvedBy is { } approver)
+        AddSeedStep(row, async (dbContext, seeded) =>
         {
-            row.Approve(approver, at);
-        }
+            await dbContext.SeedProposalAsync(seeded, polish, author, at);
 
-        if (removed)
-        {
-            row.MarkRemoved(_versionId, at);
-        }
+            if (approvedBy is { } approver)
+            {
+                await dbContext.SeedApprovalAsync(seeded, approver, at);
+            }
+
+            if (removed)
+            {
+                seeded.MarkRemoved(_versionId, at);
+            }
+        });
 
         return row;
     }
@@ -1970,21 +1977,24 @@ public sealed class ListTranslationsTests : IAsyncLifetime
             _versionId,
             Now).Value;
 
-        switch (status)
+        AddSeedStep(row, async (dbContext, seeded) =>
         {
-            case TranslationStatus.Draft:
-                row.ProvideTranslation("Polski tekst", _seederId, Now);
-                break;
-            case TranslationStatus.NeedsReview:
-                row.ProvideTranslation("Polski tekst", _seederId, Now);
-                row.ApplySourceChange(TranslationSource.Create($"{source} (reworded)", null, null).Value, _versionId, Now);
-                break;
-        }
+            switch (status)
+            {
+                case TranslationStatus.Draft:
+                    await dbContext.SeedProposalAsync(seeded, "Polski tekst", _seederId, Now);
+                    break;
+                case TranslationStatus.NeedsReview:
+                    await dbContext.SeedProposalAsync(seeded, "Polski tekst", _seederId, Now);
+                    seeded.ApplySourceChange(TranslationSource.Create($"{source} (reworded)", null, null).Value, _versionId, Now);
+                    break;
+            }
 
-        if (removed)
-        {
-            row.MarkRemoved(_versionId, Now);
-        }
+            if (removed)
+            {
+                seeded.MarkRemoved(_versionId, Now);
+            }
+        });
 
         return row;
     }
@@ -2002,18 +2012,53 @@ public sealed class ListTranslationsTests : IAsyncLifetime
             TranslationSource.Create(source, null, null).Value,
             _versionId,
             Now).Value;
-        row.ProvideTranslation(polish, _seederId, Now);
-
-        if (approve)
+        AddSeedStep(row, async (dbContext, seeded) =>
         {
-            row.Approve(_seederId, Now);
-        }
+            await dbContext.SeedProposalAsync(seeded, polish, _seederId, Now);
 
-        if (removed)
-        {
-            row.MarkRemoved(_versionId, Now);
-        }
+            if (approve)
+            {
+                await dbContext.SeedApprovalAsync(seeded, _seederId, Now);
+            }
+
+            if (removed)
+            {
+                seeded.MarkRemoved(_versionId, Now);
+            }
+        });
 
         return row;
+    }
+
+    /// <summary>Queues a proposal step for <see cref="SeedAsync"/>, after any step the row already has.</summary>
+    private void AddSeedStep(Translation row, Func<ApplicationWriteDbContext, Translation, Task> step)
+    {
+        if (_seedSteps.Remove(row.Id, out Func<ApplicationWriteDbContext, Translation, Task>? earlier))
+        {
+            _seedSteps[row.Id] = async (dbContext, seeded) =>
+            {
+                await earlier(dbContext, seeded);
+                await step(dbContext, seeded);
+            };
+            return;
+        }
+
+        _seedSteps[row.Id] = step;
+    }
+
+    /// <summary>
+    /// Runs each row's queued steps after the rows are saved: a new row and its first proposal point at each
+    /// other, so EF cannot insert both in one save.
+    /// </summary>
+    private async Task RunSeedStepsAsync(ApplicationWriteDbContext dbContext, IEnumerable<Translation> rows)
+    {
+        foreach (Translation row in rows)
+        {
+            if (_seedSteps.Remove(row.Id, out Func<ApplicationWriteDbContext, Translation, Task>? steps))
+            {
+                await steps(dbContext, row);
+                await dbContext.SaveChangesAsync();
+            }
+        }
     }
 }

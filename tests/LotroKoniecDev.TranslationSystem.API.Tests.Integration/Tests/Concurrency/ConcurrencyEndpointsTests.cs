@@ -11,6 +11,8 @@ using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.Val
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.WriteDbContexts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -87,16 +89,18 @@ public sealed class ConcurrencyEndpointsTests : IAsyncLifetime
     {
         // Arrange
         Guid id = await SeedDraftRowAsync(gossipId: 2, polish: "Witaj");
+        ApproveTranslationRequest pageShowed = await ApproveRequestForAsync(id);
         using HttpClient client = AdminClient(Guid.NewGuid());
 
         // Act
         Task<HttpResponseMessage>[] tasks = Enumerable.Range(0, ConcurrentRequests)
-            .Select(_ => client.PostAsync($"{UpsertRoute}/{id}/approve", null))
+            .Select(_ => client.PostAsJsonAsync($"{UpsertRoute}/{id}/approve", pageShowed))
             .ToArray();
         HttpResponseMessage[] responses = await Task.WhenAll(tasks);
 
-        // Assert: at least one approve, every loser a 409, and the approver provisioned once (the seeded
-        // submitter is the only other Translator).
+        // Assert: at least one approve, every other request a 409 or a repeat that already took effect (spec
+        // 0014, "Retries"), one approval, and the approver provisioned once (the seeded submitter is the only
+        // other Translator).
         foreach (HttpResponseMessage response in responses)
         {
             ((int)response.StatusCode).ShouldBeLessThan(500, $"Unexpected server error: {response.StatusCode}");
@@ -107,6 +111,7 @@ public sealed class ConcurrencyEndpointsTests : IAsyncLifetime
             .Where(response => response.StatusCode != HttpStatusCode.NoContent)
             .ShouldAllBe(response => response.StatusCode == HttpStatusCode.Conflict);
         (await GetStatusAsync(gossipId: 2)).ShouldBe(TranslationStatus.Approved);
+        (await CountApprovedProposalsAsync(id)).ShouldBe(1);
         (await CountTranslatorsAsync()).ShouldBe(2);
     }
 
@@ -138,11 +143,26 @@ public sealed class ConcurrencyEndpointsTests : IAsyncLifetime
             TranslationSource.Create("English", null, null).Value,
             _versionId,
             Now).Value;
-        row.ProvideTranslation(polish, seeder.Id, Now);
-        dbContext.Translations.Add(row);
-
         await dbContext.SaveChangesAsync();
+        await dbContext.SeedProposalAsync(row, polish, seeder.Id, Now);
         return row.Id.Value;
+    }
+
+    private async Task<ApproveTranslationRequest> ApproveRequestForAsync(Guid id)
+    {
+        using IServiceScope scope = _factory.Services.CreateScope();
+        ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
+        Translation row = await dbContext.Translations.AsNoTracking()
+            .SingleAsync(translation => translation.Id == TranslationId.FromValue(id));
+        return new ApproveTranslationRequest(row.WaitingProposalId!.Value.Value, row.UpdatedAt);
+    }
+
+    private async Task<int> CountApprovedProposalsAsync(Guid id)
+    {
+        using IServiceScope scope = _factory.Services.CreateScope();
+        ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
+        return await dbContext.TranslationProposals.CountAsync(proposal =>
+            proposal.TranslationId == TranslationId.FromValue(id) && proposal.Outcome == TranslationProposalOutcome.Approved);
     }
 
     private async Task<TranslationStatus> GetStatusAsync(int gossipId)

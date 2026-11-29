@@ -1,6 +1,8 @@
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 
 namespace LotroKoniecDev.TranslationSystem.Contracts.Translators;
@@ -24,7 +26,9 @@ public sealed record TranslatorProfileExportDto(
 
 /// <summary>
 /// A submitted row is never <see cref="TranslationStatus.Untranslated"/>, so the three submitted
-/// counters add up to <see cref="SubmittedTotal"/>.
+/// counters add up to <see cref="SubmittedTotal"/>. The rows come from the row's author and approver;
+/// <see cref="Proposals"/> and <see cref="DecidedProposals"/> list every proposal the person wrote or
+/// decided (spec 0014, ADR-0032).
 /// </summary>
 public sealed record ContributionSummaryDto(
     int SubmittedTotal,
@@ -33,10 +37,31 @@ public sealed record ContributionSummaryDto(
     int SubmittedNeedsReview,
     int ApprovedTotal,
     IReadOnlyList<ContributionRowDto> SubmittedRows,
-    IReadOnlyList<ContributionRowDto> ApprovedRows);
+    IReadOnlyList<ContributionRowDto> ApprovedRows)
+{
+    public IReadOnlyList<ContributionProposalDto> Proposals { get; init; } = [];
+
+    public IReadOnlyList<ContributionProposalDto> DecidedProposals { get; init; } = [];
+}
 
 public sealed record ContributionRowDto(
     TranslationId Id,
     int FileId,
     long GossipId,
     TranslationStatus Status);
+
+/// <summary>
+/// One proposal, with the exact times its text was written and it was decided. A copy made by an approval
+/// again keeps the time its text was written, not the time of the approval. A proposal from the backfill
+/// carries no time: its time is the row's last change, not the person's act (ADR-0032 amendment of
+/// 2026-11-28). A copy of a backfill proposal carries no written time for the same reason.
+/// </summary>
+public sealed record ContributionProposalDto(
+    TranslationProposalId ProposalId,
+    TranslationId TranslationId,
+    int FileId,
+    long GossipId,
+    TranslationProposalOrigin Origin,
+    TranslationProposalOutcome Outcome,
+    DateTimeOffset? WrittenAt,
+    DateTimeOffset? DecidedAt);

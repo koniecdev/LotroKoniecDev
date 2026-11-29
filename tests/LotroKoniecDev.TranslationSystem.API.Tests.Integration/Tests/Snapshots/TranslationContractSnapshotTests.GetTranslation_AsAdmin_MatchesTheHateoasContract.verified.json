@@ -15,6 +15,28 @@
   "status": "NeedsReview",
   "createdAt": "{Timestamp}+00:00",
   "updatedAt": "{Timestamp}+00:00",
+  "liveProposal": null,
+  "waitingProposal": {
+    "id": "Guid_3",
+    "text": "Witaj w Śródziemiu!",
+    "author": {
+      "id": "Guid_2",
+      "displayName": "Seed Author"
+    },
+    "origin": "Save",
+    "copiedFromProposalId": null,
+    "outcome": "Waiting",
+    "createdAt": "{Timestamp}+00:00",
+    "decidedBy": null,
+    "decidedAt": null,
+    "links": [
+      {
+        "href": "http://localhost/api/v1/translations/Guid_1/approve",
+        "rel": "approve",
+        "method": "POST"
+      }
+    ]
+  },
   "links": [
     {
       "href": "http://localhost/api/v1/translations/Guid_1",
@@ -25,11 +47,6 @@
       "href": "http://localhost/api/v1/translations",
       "rel": "upsert",
       "method": "PUT"
-    },
-    {
-      "href": "http://localhost/api/v1/translations/Guid_1/approve",
-      "rel": "approve",
-      "method": "POST"
     },
     {
       "href": "http://localhost/api/v1/translations/Guid_1/same-source-text",

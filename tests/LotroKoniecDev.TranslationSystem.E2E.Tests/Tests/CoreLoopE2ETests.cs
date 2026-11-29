@@ -51,7 +51,7 @@ public sealed class CoreLoopE2ETests : E2ETestBase
             edited.Status.ShouldBe(TranslationStatus.Draft);
             edited.Submitter.ShouldNotBeNull();
 
-            HttpResponseMessage approve = await admin.ApproveRawAsync(edited.Id.Value);
+            HttpResponseMessage approve = await admin.ApproveRawAsync(edited);
             approve.StatusCode.ShouldBe(HttpStatusCode.NoContent);
 
             // Download without logging in. The rebuild runs in the background (PERF-04), so poll.
@@ -69,6 +69,24 @@ public sealed class CoreLoopE2ETests : E2ETestBase
             // The download is cacheable: a conditional re-request with the held ETag is a 304.
             HttpResponseMessage conditional = await anonymous.DownloadFileRawAsync(Language, etag);
             conditional.StatusCode.ShouldBe(HttpStatusCode.NotModified);
+
+            // A save on the approved row waits for approval; players keep the approved text (#1384, spec 0014).
+            TranslationDetailResponse changed = await admin.UpsertAsync(FileId, gossipId: 1, translatedText: "Polski jeden, poprawiony");
+            changed.Status.ShouldBe(TranslationStatus.Approved);
+            changed.TranslatedText.ShouldBe("Polski jeden");
+            changed.WaitingProposal.ShouldNotBeNull().Text.ShouldBe("Polski jeden, poprawiony");
+            HttpResponseMessage afterTheSave = await anonymous.DownloadFileRawAsync(Language, etag);
+            afterTheSave.StatusCode.ShouldBe(HttpStatusCode.NotModified);
+
+            // Approving the change puts it in the game.
+            HttpResponseMessage approveChange = await admin.ApproveRawAsync(changed);
+            approveChange.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+            (_, string changedFile) = await TranslationFileDownloadPolling.DownloadWhenConvergedAsync(
+                anonymous,
+                Language,
+                (candidate, content) => candidate.IsSuccessStatusCode
+                    && content.Contains($"{FileId}||1||Polski jeden, poprawiony||NULL||NULL||1"));
+            changedFile.ShouldContain($"{FileId}||1||Polski jeden, poprawiony||NULL||NULL||1");
         }
         catch (Exception)
         {

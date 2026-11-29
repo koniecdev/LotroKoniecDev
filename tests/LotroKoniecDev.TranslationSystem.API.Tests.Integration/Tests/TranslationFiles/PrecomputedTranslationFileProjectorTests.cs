@@ -148,11 +148,7 @@ public sealed class PrecomputedTranslationFileProjectorTests : IAsyncLifetime
             TranslationSource.Create(english, argsOrder, argsId).Value,
             _versionId,
             Now).Value;
-        row.ProvideTranslation(polish, _submitterId, Now);
-        row.Approve(_submitterId, Now);
-
-        dbContext.Translations.Add(row);
-        await dbContext.SaveChangesAsync();
+        await dbContext.SeedApprovedTextAsync(row, polish, _submitterId, _submitterId, Now);
     }
 
     private async Task RebuildAsync()

@@ -10,13 +10,12 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 /// <summary>
 /// One default order of the translation list, with everything that must agree with it: the sort, the
 /// "after this place" filter and the place each row gets (ADR-0077). An explicit sort has no order here,
-/// so its rows get no place. When "Tylko moje" moves to the newest proposal (#1384), this class changes
-/// and nothing else does.
+/// so its rows get no place.
 /// </summary>
 internal sealed class TranslationListOrder
 {
     private const char ByKeyTag = 'k';
-    private const char NewestChangeFirstTag = 'm';
+    private const char NewestWrittenFirstTag = 'w';
     private const char Separator = ':';
 
     /// <summary>Far longer than any place this class writes, so a huge value is refused before decoding.</summary>
@@ -25,15 +24,24 @@ internal sealed class TranslationListOrder
     /// <summary>The default order: <c>(FileId, GossipId)</c>.</summary>
     public static readonly TranslationListOrder ByKey = new(ByKeyTag);
 
-    /// <summary>"Tylko moje": the newest change first, then <c>FileId</c>, then <c>GossipId</c> (#1491).</summary>
-    public static readonly TranslationListOrder NewestChangeFirst = new(NewestChangeFirstTag);
+    /// <summary>
+    /// "Tylko moje": the shown proposal (the waiting one, else the live one) newest written first, then
+    /// <c>FileId</c>, then <c>GossipId</c> (#1491, spec 0014). An approval does not move a row, because a copy
+    /// made by an approval keeps the written time of the text it copies.
+    /// </summary>
+    public static readonly TranslationListOrder NewestWrittenFirst = new(NewestWrittenFirstTag);
 
     private readonly char _tag;
 
+    /// <summary>
+    /// Every row "Tylko moje" lists has a shown proposal, so the live branch never meets a row with neither.
+    /// </summary>
     public IOrderedQueryable<TranslationReadModel> Sort(IQueryable<TranslationReadModel> rows) =>
-        _tag == NewestChangeFirstTag
+        _tag == NewestWrittenFirstTag
             ? rows
-                .OrderByDescending(translation => translation.UpdatedAt)
+                .OrderByDescending(translation => translation.WaitingProposal != null
+                    ? translation.WaitingProposal.WrittenAt
+                    : translation.LiveProposal!.WrittenAt)
                 .ThenBy(translation => translation.FileId)
                 .ThenBy(translation => translation.GossipId)
             : rows
@@ -41,15 +49,16 @@ internal sealed class TranslationListOrder
                 .ThenBy(translation => translation.GossipId);
 
     /// <summary>
-    /// The row's sort key with this order's tag, as base64url text. <paramref name="updatedAt"/> is written
-    /// as UTC ticks, which keep PostgreSQL's microseconds exactly.
+    /// The row's sort key with this order's tag, as base64url text. <paramref name="writtenAt"/> is the shown
+    /// proposal's written time, as UTC ticks, which keep PostgreSQL's microseconds exactly; the key order
+    /// ignores it.
     /// </summary>
-    public string PlaceOf(int fileId, long gossipId, DateTimeOffset updatedAt)
+    public string PlaceOf(int fileId, long gossipId, DateTimeOffset writtenAt)
     {
-        string place = _tag == NewestChangeFirstTag
+        string place = _tag == NewestWrittenFirstTag
             ? string.Create(
                 CultureInfo.InvariantCulture,
-                $"{_tag}{Separator}{updatedAt.UtcTicks}{Separator}{fileId}{Separator}{gossipId}")
+                $"{_tag}{Separator}{writtenAt.UtcTicks}{Separator}{fileId}{Separator}{gossipId}")
             : string.Create(CultureInfo.InvariantCulture, $"{_tag}{Separator}{fileId}{Separator}{gossipId}");
 
         return Base64Url.EncodeToString(Encoding.UTF8.GetBytes(place));
@@ -58,8 +67,8 @@ internal sealed class TranslationListOrder
     /// <summary>
     /// The filter for the rows after <paramref name="place"/> in this order. A save never moves a row to a
     /// later place, so the first row after a saved row's old place is its next row (spec 0018). Returns
-    /// false, and never throws, for a place this order did not write: bad text, a number out of range, or
-    /// a place of the other order.
+    /// false, and never throws, for a place this order did not write: bad text, a number out of range, a
+    /// place of the other order, or one written before this order existed.
     /// </summary>
     public bool TryReadPlace(
         string place,
@@ -73,19 +82,22 @@ internal sealed class TranslationListOrder
             return false;
         }
 
-        if (_tag == NewestChangeFirstTag)
+        if (_tag == NewestWrittenFirstTag)
         {
             if (parts.Length != 4
-                || !TryParseTicks(parts[1], out DateTimeOffset updatedAt)
+                || !TryParseTicks(parts[1], out DateTimeOffset writtenAt)
                 || !TryParseKey(parts[2], parts[3], out int fileId, out long gossipId))
             {
                 return false;
             }
 
-            isAfter = translation => translation.UpdatedAt < updatedAt
-                                     || translation.UpdatedAt == updatedAt
-                                     && (translation.FileId > fileId
-                                         || translation.FileId == fileId && translation.GossipId > gossipId);
+            isAfter = translation =>
+                (translation.WaitingProposal != null ? translation.WaitingProposal.WrittenAt : translation.LiveProposal!.WrittenAt)
+                < writtenAt
+                || (translation.WaitingProposal != null ? translation.WaitingProposal.WrittenAt : translation.LiveProposal!.WrittenAt)
+                == writtenAt
+                && (translation.FileId > fileId
+                    || translation.FileId == fileId && translation.GossipId > gossipId);
             return true;
         }
 
@@ -99,7 +111,7 @@ internal sealed class TranslationListOrder
         return true;
     }
 
-    public static TranslationListOrder For(bool mine) => mine ? NewestChangeFirst : ByKey;
+    public static TranslationListOrder For(bool mine) => mine ? NewestWrittenFirst : ByKey;
 
     private TranslationListOrder(char tag)
     {
@@ -126,16 +138,16 @@ internal sealed class TranslationListOrder
         return true;
     }
 
-    private static bool TryParseTicks(string text, out DateTimeOffset updatedAt)
+    private static bool TryParseTicks(string text, out DateTimeOffset writtenAt)
     {
-        updatedAt = default;
+        writtenAt = default;
         if (!long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out long ticks)
             || ticks > DateTimeOffset.MaxValue.UtcTicks)
         {
             return false;
         }
 
-        updatedAt = new DateTimeOffset(ticks, TimeSpan.Zero);
+        writtenAt = new DateTimeOffset(ticks, TimeSpan.Zero);
         return true;
     }
 

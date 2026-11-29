@@ -1,7 +1,7 @@
 # ADR-0032: The GDPR Data Export Gains a TMS Leg, Composed by the Frontend with the User's Own Token
 
 **Status:** Accepted
-**Date:** 2026-07-12
+**Date:** 2026-07-12, amended 2026-11-28 (#1384)
 **Decision-makers:** Solo maintainer (ticket #456, legal & GDPR compliance pack #459)
 **Related:** `ExportAccountData` (AuthSystem), `ExportMyContributionData` (TranslationSystem),
 `AccountEndpointsExtensions` (Frontend, LEGAL-02), ADR-0031 (deletion needs no cross-context
@@ -58,6 +58,13 @@ frontend download route calls it with the user's own token and composes the file
   attributed. First/last activity timestamps are **not** claimed — without
   `TranslationHistory` (post-MVP) row timestamps do not reliably reflect *this user's*
   activity, and a GDPR document must not guess.
+- **Amendment of 2026-11-28 (#1384, owner decision):** the payload also lists the proposals the
+  user wrote and the ones they decided (spec 0014), each with its row, origin, outcome and the
+  exact written-at and decided-at times, because a proposal records the person's own act. A copy
+  made by an approval again keeps the time its text was written, not the approval's. A backfill
+  proposal carries no times, because its time is the row's last change, and a copy of one carries no
+  written time for the same reason. The approved
+  row list stays: a row can keep an older approver with no approved proposal behind it.
 
 Rationale for the locus: YAGNI (house rule) — the service-token pipeline is real
 infrastructure with per-environment configuration for a hypothetical direct-API consumer

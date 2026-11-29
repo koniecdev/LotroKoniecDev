@@ -15,8 +15,10 @@ using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.Ent
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.WriteDbContexts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration.Tests.Hateoas;
@@ -35,6 +37,7 @@ public sealed class TranslationAggregateHateoasTests : IAsyncLifetime
         new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
 
     private readonly TranslationSystemApiFactory _factory;
+    private readonly Dictionary<TranslationId, Func<ApplicationWriteDbContext, Translation, Task>> _seedSteps = [];
     private GameVersionId _versionId;
     private TranslatorId _seederId;
     private Guid _seederSubject;
@@ -70,7 +73,7 @@ public sealed class TranslationAggregateHateoasTests : IAsyncLifetime
     [Theory]
     [InlineData(TranslationStatus.Draft)]
     [InlineData(TranslationStatus.NeedsReview)]
-    public async Task GetTranslation_AsAdmin_WithPendingPolish_ReturnsSelfUpsertApprove(TranslationStatus status)
+    public async Task GetTranslation_AsAdmin_WithAWaitingProposal_ReturnsSelfUpsertAndApproveOnTheProposal(TranslationStatus status)
     {
         // Arrange
         Translation row = await SeedAsync(Row(1, "Aragorn", status));
@@ -79,18 +82,21 @@ public sealed class TranslationAggregateHateoasTests : IAsyncLifetime
         TranslationDetailResponse response = await GetHateoasAsync<TranslationDetailResponse>(
             AdminClient(), $"/api/v1/translations/{row.Id.Value}");
 
-        // Assert
-        response.Links.Count.ShouldBe(4);
+        // Assert: approve names a proposal, so it sits on the proposal the reviewer sees (spec 0014, ADR-0040).
+        response.Links.Count.ShouldBe(3);
         response.Links.ShouldContain(l => l.Rel == Rels.Self && l.Method == "GET");
         response.Links.ShouldContain(l => l.Rel == Rels.Upsert && l.Method == "PUT");
-        response.Links.ShouldContain(l => l.Rel == Rels.Approve && l.Method == "POST");
         response.Links.ShouldContain(l => l.Rel == Rels.SameSourceText && l.Method == "GET");
+        response.Links.ShouldNotContain(l => l.Rel == Rels.Approve);
 
         LinkDto selfLink = response.Links.First(l => l.Rel == Rels.Self);
         selfLink.Href.ShouldContain($"/api/v1/translations/{row.Id.Value}");
         Uri.TryCreate(selfLink.Href, UriKind.Absolute, out _).ShouldBeTrue();
 
-        LinkDto approveLink = response.Links.First(l => l.Rel == Rels.Approve);
+        TranslationProposalResponse waiting = response.WaitingProposal.ShouldNotBeNull();
+        LinkDto approveLink = waiting.Links.ShouldHaveSingleItem();
+        approveLink.Rel.ShouldBe(Rels.Approve);
+        approveLink.Method.ShouldBe("POST");
         approveLink.Href.ShouldContain($"/api/v1/translations/{row.Id.Value}/approve");
 
         LinkDto sameSourceTextLink = response.Links.First(l => l.Rel == Rels.SameSourceText);
@@ -113,6 +119,7 @@ public sealed class TranslationAggregateHateoasTests : IAsyncLifetime
         response.Links.ShouldContain(l => l.Rel == Rels.Upsert && l.Method == "PUT");
         response.Links.ShouldContain(l => l.Rel == Rels.SameSourceText && l.Method == "GET");
         response.Links.ShouldNotContain(l => l.Rel == Rels.Approve);
+        response.WaitingProposal.ShouldNotBeNull().Links.ShouldBeEmpty();
     }
 
     [Theory]
@@ -127,10 +134,47 @@ public sealed class TranslationAggregateHateoasTests : IAsyncLifetime
         TranslationDetailResponse response = await GetHateoasAsync<TranslationDetailResponse>(
             AdminClient(), $"/api/v1/translations/{row.Id.Value}");
 
-        // Assert
+        // Assert: the live text of an approved row is not approved again (spec 0014).
         response.Links.ShouldContain(l => l.Rel == Rels.Self);
         response.Links.ShouldContain(l => l.Rel == Rels.Upsert);
         response.Links.ShouldNotContain(l => l.Rel == Rels.Approve);
+        (response.LiveProposal?.Links ?? []).ShouldNotContain(l => l.Rel == Rels.Approve);
+        response.WaitingProposal.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task GetTranslation_AsAdmin_TheLiveTextOfANeedsReviewRow_AdvertisesApproveAgain()
+    {
+        // Arrange: the old Polish may still fit the new English, so it can be approved again (spec 0014).
+        Translation row = await SeedAsync(Row(1, "Aragorn", TranslationStatus.Approved));
+        await ChangeTheEnglishAsync(row.Id);
+
+        // Act
+        TranslationDetailResponse response = await GetHateoasAsync<TranslationDetailResponse>(
+            AdminClient(), $"/api/v1/translations/{row.Id.Value}");
+
+        // Assert
+        response.Status.ShouldBe(TranslationStatus.NeedsReview);
+        response.LiveProposal.ShouldNotBeNull().Links.ShouldContain(l => l.Rel == Rels.Approve && l.Method == "POST");
+    }
+
+    [Fact]
+    public async Task GetTranslation_AsAdmin_ARowThePreviousRevisionWrote_ShowsNoProposalsAndNoActions()
+    {
+        // Arrange: the previous app revision moves UpdatedAt and never the stamp (spec 0014, "The deploy window").
+        Translation row = await SeedAsync(Row(1, "Aragorn", TranslationStatus.Draft));
+        await _factory.ExecuteSqlAsync(
+            $"UPDATE translation.\"Translations\" SET \"UpdatedAt\" = '{Now.AddHours(5):O}' WHERE \"Id\" = '{row.Id.Value}';");
+
+        // Act
+        TranslationDetailResponse response = await GetHateoasAsync<TranslationDetailResponse>(
+            AdminClient(), $"/api/v1/translations/{row.Id.Value}");
+
+        // Assert
+        response.WaitingProposal.ShouldBeNull();
+        response.LiveProposal.ShouldBeNull();
+        response.Links.ShouldContain(l => l.Rel == Rels.Self);
+        response.Links.ShouldNotContain(l => l.Rel == Rels.Upsert);
     }
 
     [Fact]
@@ -147,8 +191,8 @@ public sealed class TranslationAggregateHateoasTests : IAsyncLifetime
         response.Links.Count.ShouldBe(1);
         response.Links.ShouldContain(l => l.Rel == Rels.Self && l.Method == "GET");
         response.Links.ShouldNotContain(l => l.Rel == Rels.Upsert);
-        response.Links.ShouldNotContain(l => l.Rel == Rels.Approve);
         response.Links.ShouldNotContain(l => l.Rel == Rels.SameSourceText);
+        response.WaitingProposal.ShouldNotBeNull().Links.ShouldBeEmpty();
     }
 
     [Fact]
@@ -180,13 +224,13 @@ public sealed class TranslationAggregateHateoasTests : IAsyncLifetime
             await GetHateoasAsync<PaginationResponse<TranslationListItemResponse>>(
                 AdminClient(), "/api/v1/translations?page=1&pageSize=50");
 
-        // Assert: per-item links (Draft + admin → self, upsert, approve, same-source-text)
+        // Assert: per-item links (self, upsert, same-source-text), and approve on the proposal a bulk approve sends
         TranslationListItemResponse item = response.Items.First(i => i.Id == row.Id);
-        item.Links.Count.ShouldBe(4);
+        item.Links.Count.ShouldBe(3);
         item.Links.ShouldContain(l => l.Rel == Rels.Self && l.Method == "GET");
         item.Links.ShouldContain(l => l.Rel == Rels.Upsert && l.Method == "PUT");
-        item.Links.ShouldContain(l => l.Rel == Rels.Approve && l.Method == "POST");
         item.Links.ShouldContain(l => l.Rel == Rels.SameSourceText && l.Method == "GET");
+        item.ProposalToApprove.ShouldNotBeNull().Links.ShouldContain(l => l.Rel == Rels.Approve && l.Method == "POST");
 
         // Assert: one page, so no boundary rel (#545).
         response.Links.ShouldContain(l => l.Rel == Rels.Self && l.Method == "GET");
@@ -232,7 +276,7 @@ public sealed class TranslationAggregateHateoasTests : IAsyncLifetime
 
         // Assert
         response.Links.ShouldContain(l => l.Rel == Rels.Upsert);
-        response.Links.ShouldNotContain(l => l.Rel == Rels.Approve);
+        response.WaitingProposal.ShouldNotBeNull().Links.ShouldNotContain(l => l.Rel == Rels.Approve);
     }
 
     [Fact]
@@ -249,7 +293,7 @@ public sealed class TranslationAggregateHateoasTests : IAsyncLifetime
         // Assert
         TranslationListItemResponse item = response.Items.First(i => i.Id == row.Id);
         item.Links.ShouldContain(l => l.Rel == Rels.Upsert);
-        item.Links.ShouldNotContain(l => l.Rel == Rels.Approve);
+        item.ProposalToApprove.ShouldNotBeNull().Links.ShouldNotContain(l => l.Rel == Rels.Approve);
         response.Links.ShouldNotContain(l => l.Rel == Rels.BulkApprove);
     }
 
@@ -268,7 +312,7 @@ public sealed class TranslationAggregateHateoasTests : IAsyncLifetime
         TranslationListItemResponse item = response.Items.First(i => i.Id == row.Id);
         item.Links.ShouldContain(l => l.Rel == Rels.Self);
         item.Links.ShouldContain(l => l.Rel == Rels.Upsert);
-        item.Links.ShouldNotContain(l => l.Rel == Rels.Approve);
+        item.ProposalToApprove.ShouldNotBeNull().Links.ShouldNotContain(l => l.Rel == Rels.Approve);
         response.Links.ShouldNotContain(l => l.Rel == Rels.BulkApprove);
     }
 
@@ -564,6 +608,7 @@ public sealed class TranslationAggregateHateoasTests : IAsyncLifetime
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
         dbContext.Translations.AddRange(rows);
         await dbContext.SaveChangesAsync();
+        await RunSeedStepsAsync(dbContext, rows);
         return rows[0];
     }
 
@@ -580,26 +625,69 @@ public sealed class TranslationAggregateHateoasTests : IAsyncLifetime
             _versionId,
             Now).Value;
 
-        switch (status)
+        AddSeedStep(row, async (dbContext, seeded) =>
         {
-            case TranslationStatus.Draft:
-                row.ProvideTranslation(polish, _seederId, Now);
-                break;
-            case TranslationStatus.NeedsReview:
-                row.ProvideTranslation(polish, _seederId, Now);
-                row.ApplySourceChange(TranslationSource.Create($"{source} (reworded)", null, null).Value, _versionId, Now);
-                break;
-            case TranslationStatus.Approved:
-                row.ProvideTranslation(polish, _seederId, Now);
-                row.Approve(_seederId, Now);
-                break;
-        }
+            switch (status)
+            {
+                case TranslationStatus.Draft:
+                    await dbContext.SeedProposalAsync(seeded, polish, _seederId, Now);
+                    break;
+                case TranslationStatus.NeedsReview:
+                    await dbContext.SeedProposalAsync(seeded, polish, _seederId, Now);
+                    seeded.ApplySourceChange(TranslationSource.Create($"{source} (reworded)", null, null).Value, _versionId, Now);
+                    break;
+                case TranslationStatus.Approved:
+                    await dbContext.SeedApprovedTextAsync(seeded, polish, _seederId, _seederId, Now);
+                    break;
+            }
 
-        if (removed)
-        {
-            row.MarkRemoved(_versionId, Now);
-        }
+            if (removed)
+            {
+                seeded.MarkRemoved(_versionId, Now);
+            }
+        });
 
         return row;
+    }
+
+    private async Task ChangeTheEnglishAsync(TranslationId id)
+    {
+        using IServiceScope scope = _factory.Services.CreateScope();
+        ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
+        Translation row = await dbContext.Translations.SingleAsync(translation => translation.Id == id);
+        row.ApplySourceChange(TranslationSource.Create("Aragorn (reworded)", null, null).Value, _versionId, Now.AddHours(1));
+        await dbContext.SaveChangesAsync();
+    }
+
+    /// <summary>Queues a proposal step for <see cref="SeedAsync"/>, after any step the row already has.</summary>
+    private void AddSeedStep(Translation row, Func<ApplicationWriteDbContext, Translation, Task> step)
+    {
+        if (_seedSteps.Remove(row.Id, out Func<ApplicationWriteDbContext, Translation, Task>? earlier))
+        {
+            _seedSteps[row.Id] = async (dbContext, seeded) =>
+            {
+                await earlier(dbContext, seeded);
+                await step(dbContext, seeded);
+            };
+            return;
+        }
+
+        _seedSteps[row.Id] = step;
+    }
+
+    /// <summary>
+    /// Runs each row's queued steps after the rows are saved: a new row and its first proposal point at each
+    /// other, so EF cannot insert both in one save.
+    /// </summary>
+    private async Task RunSeedStepsAsync(ApplicationWriteDbContext dbContext, IEnumerable<Translation> rows)
+    {
+        foreach (Translation row in rows)
+        {
+            if (_seedSteps.Remove(row.Id, out Func<ApplicationWriteDbContext, Translation, Task>? steps))
+            {
+                await steps(dbContext, row);
+                await dbContext.SaveChangesAsync();
+            }
+        }
     }
 }

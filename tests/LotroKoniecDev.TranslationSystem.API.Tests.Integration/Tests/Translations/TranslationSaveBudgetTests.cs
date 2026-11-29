@@ -504,9 +504,7 @@ public sealed class TranslationSaveBudgetTests : IAsyncLifetime
         using IServiceScope scope = _factory.Services.CreateScope();
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
         Translation row = NewRow(gossipId);
-        row.ProvideTranslation(polish, _seederId, Now);
-        dbContext.Translations.Add(row);
-        await dbContext.SaveChangesAsync();
+        await dbContext.SeedProposalAsync(row, polish, _seederId, Now);
     }
 
     private Translation NewRow(int gossipId)

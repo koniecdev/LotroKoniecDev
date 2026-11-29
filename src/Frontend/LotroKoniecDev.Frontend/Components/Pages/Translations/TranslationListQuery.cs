@@ -40,6 +40,12 @@ internal sealed record TranslationListQuery
     internal const string LastRowSavedValue = "saved";
     internal const string LastRowUnchangedValue = "unchanged";
 
+    /// <summary>
+    /// The status filter's value for „Poprawka czeka”: approved rows with a newer waiting proposal. It is a
+    /// filter, not a status, so the API gets <c>Approved</c> plus <c>changeWaiting</c> (spec 0014).
+    /// </summary>
+    internal const string ChangeWaitingStatusValue = "ChangeWaiting";
+
     private const string PagePath = "/translations";
     private const string RowElementIdPrefix = "row-";
     private const string EditorPathPrefix = "/editor/";
@@ -78,6 +84,12 @@ internal sealed record TranslationListQuery
     /// visitor, so a visitor's list never sends it.
     /// </summary>
     public bool Mine { get; }
+
+    /// <summary>
+    /// Only the approved rows with a newer waiting proposal: „Poprawka czeka” (spec 0014). It comes with
+    /// <see cref="Status"/> <c>Approved</c>, because every such row is approved.
+    /// </summary>
+    public bool ChangeWaiting { get; }
 
     /// <summary>
     /// Only <c>true</c>, in any case, turns the filter on. Any other value means off, as an unknown status
@@ -120,7 +132,8 @@ internal sealed record TranslationListQuery
             ConflictsOnly: ConflictsOnly,
             Match: Match,
             Mine: Mine,
-            After: after);
+            After: after,
+            ChangeWaiting: ChangeWaiting);
 
     /// <summary>
     /// The API's option names come from <see cref="ListTranslationsRequest"/>, the record the API binds,
@@ -135,7 +148,7 @@ internal sealed record TranslationListQuery
 
     /// <summary>The same list on another page, for the row "Zapisz i następny" or "Następny" opens (#1490).</summary>
     public TranslationListQuery AtPage(int page) =>
-        new(Search, Status, page, PageSize, ConflictsOnly, Match, Mine);
+        new(Search, Status, page, PageSize, ConflictsOnly, Match, Mine, ChangeWaiting);
 
     /// <summary>
     /// For the pager links. The page's own address is the website's contract with the browser, so it keeps
@@ -231,7 +244,8 @@ internal sealed record TranslationListQuery
         string.Create(CultureInfo.InvariantCulture, $"{RowElementIdPrefix}{id.Value:D}");
 
     /// <summary>
-    /// An unknown status or <see cref="TranslationStatus.Unset"/> means "all".
+    /// An unknown status or <see cref="TranslationStatus.Unset"/> means "all";
+    /// <see cref="ChangeWaitingStatusValue"/> means „Poprawka czeka”.
     /// </summary>
     public static TranslationListQuery From(
         string? search,
@@ -249,7 +263,8 @@ internal sealed record TranslationListQuery
             pageSize ?? DefaultPageSize,
             conflictsOnly,
             match,
-            mine);
+            mine,
+            IsChangeWaiting(status));
     }
 
     /// <summary>
@@ -270,7 +285,8 @@ internal sealed record TranslationListQuery
             ParsePageSize(FirstValue(query, PageSizeName)),
             ParseConflictsOnly(FirstValue(query, ConflictsOnlyName)),
             ParseMatch(FirstValue(query, MatchName)),
-            ParseMine(FirstValue(query, MineName)));
+            ParseMine(FirstValue(query, MineName)),
+            IsChangeWaiting(FirstValue(query, StatusName)));
     }
 
     private TranslationListQuery(
@@ -280,15 +296,17 @@ internal sealed record TranslationListQuery
         int pageSize,
         bool conflictsOnly,
         TranslationSearchMatch match,
-        bool mine)
+        bool mine,
+        bool changeWaiting)
     {
         Search = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
-        Status = status;
+        Status = changeWaiting ? TranslationStatus.Approved : status;
         Page = Math.Max(page, 1);
         PageSize = PageSizeOptions.Contains(pageSize) ? pageSize : DefaultPageSize;
         ConflictsOnly = conflictsOnly;
         Match = Enum.IsDefined(match) ? match : TranslationSearchMatch.Contains;
         Mine = mine;
+        ChangeWaiting = changeWaiting;
     }
 
     /// <summary>
@@ -314,7 +332,11 @@ internal sealed record TranslationListQuery
             parameters[MatchName] = Match.ToString();
         }
 
-        if (Status is { } status)
+        if (ChangeWaiting)
+        {
+            parameters[StatusName] = ChangeWaitingStatusValue;
+        }
+        else if (Status is { } status)
         {
             parameters[StatusName] = status.ToString();
         }
@@ -338,6 +360,9 @@ internal sealed record TranslationListQuery
     }
 
     private int? PageUnlessFirst() => Page > 1 ? Page : null;
+
+    private static bool IsChangeWaiting(string? status) =>
+        string.Equals(status?.Trim(), ChangeWaitingStatusValue, StringComparison.OrdinalIgnoreCase);
 
     private static TranslationStatus? ParseStatus(string? status)
     {

@@ -12,7 +12,9 @@ using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.Ent
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.WriteDbContexts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -30,6 +32,7 @@ public sealed class ExportMyContributionDataTests : IAsyncLifetime
         new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
 
     private readonly TranslationSystemApiFactory _factory;
+    private readonly Dictionary<TranslationId, Func<ApplicationWriteDbContext, Translation, Task>> _seedSteps = [];
     private GameVersionId _versionId;
     private Guid _callerIdentity;
     private TranslatorId _callerId;
@@ -124,12 +127,119 @@ public sealed class ExportMyContributionDataTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Export_ShouldListTheProposalsTheCallerWroteAndDecidedWithTheirExactTimes()
+    {
+        // Arrange: proposals record each person's own act, so their times are exact (ADR-0032 amendment).
+        await SeedAsync(
+            SubmittedRow(1001, _callerId),
+            ApprovedRow(1002, submittedBy: _otherId, approvedBy: _callerId));
+
+        // Act
+        TranslatorDataExportResponse export = await ExportAsync();
+
+        // Assert
+        ContributionProposalDto written = export.Contributions.Proposals.ShouldHaveSingleItem();
+        written.GossipId.ShouldBe(1001L);
+        written.Origin.ShouldBe(TranslationProposalOrigin.Save);
+        written.Outcome.ShouldBe(TranslationProposalOutcome.Waiting);
+        written.WrittenAt.ShouldBe(Now);
+        written.DecidedAt.ShouldBeNull();
+        ContributionProposalDto decided = export.Contributions.DecidedProposals.ShouldHaveSingleItem();
+        decided.GossipId.ShouldBe(1002L);
+        decided.Outcome.ShouldBe(TranslationProposalOutcome.Approved);
+        decided.DecidedAt.ShouldBe(Now);
+    }
+
+    [Fact]
+    public async Task Export_ABackfillProposal_ShouldCarryNoTime()
+    {
+        // Arrange: a backfill proposal's time is the row's last change, not the person's act.
+        Translation row = SubmittedRow(1001, _callerId);
+        await SeedAsync(row);
+        await _factory.ExecuteSqlAsync(
+            $"UPDATE translation.\"TranslationProposals\" SET \"Origin\" = 'Backfill' WHERE \"TranslationId\" = '{row.Id.Value}';");
+
+        // Act
+        TranslatorDataExportResponse export = await ExportAsync();
+
+        // Assert
+        ContributionProposalDto backfilled = export.Contributions.Proposals.ShouldHaveSingleItem();
+        backfilled.Origin.ShouldBe(TranslationProposalOrigin.Backfill);
+        backfilled.WrittenAt.ShouldBeNull();
+        backfilled.DecidedAt.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Export_AnApprovedAgainCopy_ShouldCarryTheTimeItsTextWasWrittenNotTheApproval()
+    {
+        // Arrange: an approval again copies the caller's text later, as another person's act.
+        Translation row = SubmittedRow(1001, _callerId);
+        await SeedAsync(row);
+        DateTimeOffset approvedAgainAt = Now.AddDays(1);
+        await _factory.ExecuteSqlAsync(
+            $"UPDATE translation.\"TranslationProposals\" SET \"Origin\" = 'ApprovedAgain', \"CreatedAt\" = '{approvedAgainAt:O}' WHERE \"TranslationId\" = '{row.Id.Value}';");
+
+        // Act
+        TranslatorDataExportResponse export = await ExportAsync();
+
+        // Assert
+        ContributionProposalDto copy = export.Contributions.Proposals.ShouldHaveSingleItem();
+        copy.Origin.ShouldBe(TranslationProposalOrigin.ApprovedAgain);
+        copy.WrittenAt.ShouldBe(Now);
+    }
+
+    [Fact]
+    public async Task Export_AnApprovedAgainCopyOfABackfillProposal_ShouldCarryNoWrittenTimeButItsDecidedTime()
+    {
+        // Arrange: the copy keeps the backfill's written time, which is the row's last change, not an act.
+        Translation row = SubmittedRow(1001, _callerId);
+        await SeedAsync(row);
+        DateTimeOffset approvedAgainAt = Now.AddDays(1);
+        await _factory.ExecuteSqlAsync(
+            $"UPDATE translation.\"TranslationProposals\" SET \"Origin\" = 'Backfill' WHERE \"TranslationId\" = '{row.Id.Value}';");
+        await _factory.ExecuteSqlAsync(
+            $"INSERT INTO translation.\"TranslationProposals\" (\"Id\", \"TranslationId\", \"Text\", \"AuthorId\", \"CreatedAt\", \"WrittenAt\", \"Origin\", \"CopiedFromProposalId\", \"Outcome\", \"DecidedById\", \"DecidedAt\") " +
+            $"SELECT '{Guid.CreateVersion7()}', \"TranslationId\", \"Text\", \"AuthorId\", '{approvedAgainAt:O}', \"WrittenAt\", 'ApprovedAgain', \"Id\", 'Approved', \"AuthorId\", '{approvedAgainAt:O}' " +
+            $"FROM translation.\"TranslationProposals\" WHERE \"TranslationId\" = '{row.Id.Value}';");
+
+        // Act
+        TranslatorDataExportResponse export = await ExportAsync();
+
+        // Assert
+        ContributionProposalDto copy = export.Contributions.Proposals
+            .Single(proposal => proposal.Origin == TranslationProposalOrigin.ApprovedAgain);
+        copy.WrittenAt.ShouldBeNull();
+        copy.DecidedAt.ShouldBe(approvedAgainAt);
+    }
+
+    [Fact]
+    public async Task Export_ShouldKeepTheRowsTheCallerApprovedBeforeTheProposalsExisted()
+    {
+        // Arrange: a backfilled Draft keeps its old approver on the row, with no approved proposal behind it,
+        // so the approver list still reads the row (ADR-0032).
+        Translation row = SubmittedRow(1001, _otherId);
+        await SeedAsync(row);
+        await _factory.ExecuteSqlAsync(
+            $"UPDATE translation.\"Translations\" SET \"ApprovedById\" = '{_callerId.Value}' WHERE \"Id\" = '{row.Id.Value}';");
+
+        // Act
+        TranslatorDataExportResponse export = await ExportAsync();
+
+        // Assert
+        export.Contributions.ApprovedRows.ShouldHaveSingleItem().GossipId.ShouldBe(1001L);
+        export.Contributions.DecidedProposals.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Export_ShouldCountAnInvalidatedSubmissionAsNeedsReview()
     {
         // Arrange: a game update reworded the source under the caller's translation.
         Translation invalidated = SubmittedRow(1001, _callerId);
-        invalidated.ApplySourceChange(
-            TranslationSource.Create("Reworded source", null, null).Value, _versionId, Now);
+        AddSeedStep(invalidated, (_, seeded) =>
+        {
+            seeded.ApplySourceChange(TranslationSource.Create("Reworded source", null, null).Value, _versionId, Now);
+            return Task.CompletedTask;
+        });
         await SeedAsync(invalidated);
 
         // Act
@@ -146,7 +256,11 @@ public sealed class ExportMyContributionDataTests : IAsyncLifetime
     {
         // Arrange: the credit stays personal data after the row left the game (ADR-0032).
         Translation removed = SubmittedRow(1001, _callerId);
-        removed.MarkRemoved(_versionId, Now);
+        AddSeedStep(removed, (_, seeded) =>
+        {
+            seeded.MarkRemoved(_versionId, Now);
+            return Task.CompletedTask;
+        });
         await SeedAsync(removed);
 
         // Act
@@ -179,20 +293,21 @@ public sealed class ExportMyContributionDataTests : IAsyncLifetime
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
         dbContext.Translations.AddRange(rows);
         await dbContext.SaveChangesAsync();
+        await RunSeedStepsAsync(dbContext, rows);
     }
 
     private Translation SubmittedRow(int gossipId, TranslatorId submittedBy)
     {
         Translation row = CreateUntranslatedRow(gossipId);
-        row.ProvideTranslation("Polski tekst", submittedBy, Now);
+        AddSeedStep(row, async (dbContext, seeded) => await dbContext.SeedProposalAsync(seeded, "Polski tekst", submittedBy, Now));
         return row;
     }
 
     private Translation ApprovedRow(int gossipId, TranslatorId submittedBy, TranslatorId approvedBy)
     {
         Translation row = CreateUntranslatedRow(gossipId);
-        row.ProvideTranslation("Polski tekst", submittedBy, Now);
-        row.Approve(approvedBy, Now);
+        AddSeedStep(row, async (dbContext, seeded) =>
+            await dbContext.SeedApprovedTextAsync(seeded, "Polski tekst", submittedBy, approvedBy, Now));
         return row;
     }
 
@@ -202,4 +317,36 @@ public sealed class ExportMyContributionDataTests : IAsyncLifetime
             TranslationSource.Create("Source text", null, null).Value,
             _versionId,
             Now).Value;
+
+    /// <summary>Queues a proposal step for <see cref="SeedAsync"/>, after any step the row already has.</summary>
+    private void AddSeedStep(Translation row, Func<ApplicationWriteDbContext, Translation, Task> step)
+    {
+        if (_seedSteps.Remove(row.Id, out Func<ApplicationWriteDbContext, Translation, Task>? earlier))
+        {
+            _seedSteps[row.Id] = async (dbContext, seeded) =>
+            {
+                await earlier(dbContext, seeded);
+                await step(dbContext, seeded);
+            };
+            return;
+        }
+
+        _seedSteps[row.Id] = step;
+    }
+
+    /// <summary>
+    /// Runs each row's queued steps after the rows are saved: a new row and its first proposal point at each
+    /// other, so EF cannot insert both in one save.
+    /// </summary>
+    private async Task RunSeedStepsAsync(ApplicationWriteDbContext dbContext, IEnumerable<Translation> rows)
+    {
+        foreach (Translation row in rows)
+        {
+            if (_seedSteps.Remove(row.Id, out Func<ApplicationWriteDbContext, Translation, Task>? steps))
+            {
+                await steps(dbContext, row);
+                await dbContext.SaveChangesAsync();
+            }
+        }
+    }
 }

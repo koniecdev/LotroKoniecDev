@@ -4,7 +4,11 @@ using LotroKoniecDev.TranslationSystem.API.Features.Translations;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslationAggregate;
+using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslationProposalAggregate;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Tests.Features.Translations;
 
@@ -25,7 +29,7 @@ public sealed class TranslationListOrderTests
     [InlineData(true)]
     public void TryReadPlace_ForEveryRowOfTheList_SelectsExactlyTheRowsAfterItInTheSameOrder(bool mine)
     {
-        // Arrange: three rows share one change time, as the rows of one bulk approve do.
+        // Arrange: three rows share one written time, as the copies of one fill do.
         TranslationListOrder order = TranslationListOrder.For(mine);
         List<TranslationReadModel> rows = order.Sort(ListWithTies().AsQueryable()).ToList();
 
@@ -34,7 +38,7 @@ public sealed class TranslationListOrderTests
             TranslationReadModel row = rows[index];
 
             // Act
-            bool read = order.TryReadPlace(order.PlaceOf(row.FileId, row.GossipId, row.UpdatedAt), out Expression<Func<TranslationReadModel, bool>>? isAfter);
+            bool read = order.TryReadPlace(order.PlaceOf(row.FileId, row.GossipId, ShownWrittenAt(row)), out Expression<Func<TranslationReadModel, bool>>? isAfter);
 
             // Assert
             read.ShouldBeTrue();
@@ -43,16 +47,32 @@ public sealed class TranslationListOrderTests
     }
 
     [Fact]
-    public void TryReadPlace_WithTheNewestChangeFirst_KeepsTheMicrosecondsOfTheChangeTime()
+    public void Sort_WithTheNewestWrittenFirst_ReadsTheWaitingProposalBeforeTheLiveOne()
     {
-        // Arrange: PostgreSQL keeps microseconds, so two saves can differ by one.
-        DateTimeOffset changedAt = Now.AddTicks(123_450);
-        TranslationReadModel sameTime = Row(FileId, 1, changedAt);
-        TranslationReadModel oneMicrosecondEarlier = Row(FileId, 1, changedAt.AddTicks(-10));
-        string place = TranslationListOrder.NewestChangeFirst.PlaceOf(FileId, 1, changedAt);
+        // Arrange: the waiting proposal is the shown text when one waits (spec 0014).
+        TranslationReadModel olderLiveNewerWaiting = Row(FileId, 1, Now, liveWrittenAt: Now.AddMinutes(-30));
+        TranslationReadModel liveOnly = Row(FileId, 2, writtenAt: null, liveWrittenAt: Now.AddMinutes(-10));
 
         // Act
-        TranslationListOrder.NewestChangeFirst.TryReadPlace(place, out Expression<Func<TranslationReadModel, bool>>? isAfter)
+        List<TranslationReadModel> sorted = TranslationListOrder.NewestWrittenFirst
+            .Sort(new[] { liveOnly, olderLiveNewerWaiting }.AsQueryable())
+            .ToList();
+
+        // Assert
+        sorted.ShouldBe([olderLiveNewerWaiting, liveOnly]);
+    }
+
+    [Fact]
+    public void TryReadPlace_WithTheNewestWrittenFirst_KeepsTheMicrosecondsOfTheWrittenTime()
+    {
+        // Arrange: PostgreSQL keeps microseconds, so two saves can differ by one.
+        DateTimeOffset writtenAt = Now.AddTicks(123_450);
+        TranslationReadModel sameTime = Row(FileId, 1, writtenAt);
+        TranslationReadModel oneMicrosecondEarlier = Row(FileId, 1, writtenAt.AddTicks(-10));
+        string place = TranslationListOrder.NewestWrittenFirst.PlaceOf(FileId, 1, writtenAt);
+
+        // Act
+        TranslationListOrder.NewestWrittenFirst.TryReadPlace(place, out Expression<Func<TranslationReadModel, bool>>? isAfter)
             .ShouldBeTrue();
         Func<TranslationReadModel, bool> isAfterPlace = isAfter!.Compile();
 
@@ -62,14 +82,14 @@ public sealed class TranslationListOrderTests
     }
 
     [Fact]
-    public void TryReadPlace_WithTheNewestChangeFirst_PutsALaterSaveOfTheSameRowBeforeTheOldPlace()
+    public void TryReadPlace_WithTheNewestWrittenFirst_PutsALaterSaveOfTheSameRowBeforeTheOldPlace()
     {
-        // Arrange: a save sets the change time to now, so the row moves up, never after its old place.
-        string oldPlace = TranslationListOrder.NewestChangeFirst.PlaceOf(FileId, 1, Now);
+        // Arrange: a save writes a new proposal now, so the row moves up, never after its old place.
+        string oldPlace = TranslationListOrder.NewestWrittenFirst.PlaceOf(FileId, 1, Now);
         TranslationReadModel savedAgain = Row(FileId, 1, Now.AddSeconds(1));
 
         // Act
-        TranslationListOrder.NewestChangeFirst.TryReadPlace(oldPlace, out Expression<Func<TranslationReadModel, bool>>? isAfter)
+        TranslationListOrder.NewestWrittenFirst.TryReadPlace(oldPlace, out Expression<Func<TranslationReadModel, bool>>? isAfter)
             .ShouldBeTrue();
 
         // Assert
@@ -93,10 +113,10 @@ public sealed class TranslationListOrderTests
     {
         // Arrange
         string keyPlace = TranslationListOrder.ByKey.PlaceOf(FileId, 1, Now);
-        string minePlace = TranslationListOrder.NewestChangeFirst.PlaceOf(FileId, 1, Now);
+        string minePlace = TranslationListOrder.NewestWrittenFirst.PlaceOf(FileId, 1, Now);
 
         // Act & Assert
-        TranslationListOrder.NewestChangeFirst.TryReadPlace(keyPlace, out _).ShouldBeFalse();
+        TranslationListOrder.NewestWrittenFirst.TryReadPlace(keyPlace, out _).ShouldBeFalse();
         TranslationListOrder.ByKey.TryReadPlace(minePlace, out _).ShouldBeFalse();
     }
 
@@ -126,12 +146,16 @@ public sealed class TranslationListOrderTests
             { false, Encode("K:620756992:1") },
             { false, new string('a', 200) },
             { false, Encode($"k:{new string('0', 100)}620756992:1") },
-            { true, Encode("m:1:620756992") },
-            { true, Encode("m:-1:620756992:1") },
-            { true, Encode($"m:{DateTimeOffset.MaxValue.UtcTicks + 1}:620756992:1") },
-            { true, Encode("m:99999999999999999999999:620756992:1") },
-            { true, Encode("m: 1:620756992:1") },
-            { true, Encode("m:1:620756992:1:9") }
+            { true, Encode("w:1:620756992") },
+            { true, Encode("w:-1:620756992:1") },
+            { true, Encode($"w:{DateTimeOffset.MaxValue.UtcTicks + 1}:620756992:1") },
+            { true, Encode("w:99999999999999999999999:620756992:1") },
+            { true, Encode("w: 1:620756992:1") },
+            { true, Encode("w:1:620756992:1:9") },
+
+            // The place of the "Tylko moje" order before #1384, kept by an editor tab left open across the
+            // deploy: refused, so the editor offers the way back to the list (0.x, spec 0018).
+            { true, Encode("m:638852256000000000:620756992:1") }
         };
 
         return cases;
@@ -150,9 +174,16 @@ public sealed class TranslationListOrderTests
         Row(FileId, 2, Now)
     ];
 
-    private static TranslationReadModel Row(int fileId, long gossipId, DateTimeOffset updatedAt) =>
-        new(
-            TranslationId.Create(),
+    /// <summary>
+    /// A row whose waiting proposal was written at <paramref name="writtenAt"/>, and whose live proposal, when
+    /// given, at <paramref name="liveWrittenAt"/>.
+    /// </summary>
+    private static TranslationReadModel Row(
+        int fileId, long gossipId, DateTimeOffset? writtenAt, DateTimeOffset? liveWrittenAt = null)
+    {
+        TranslationId id = TranslationId.Create();
+        return new TranslationReadModel(
+            id,
             fileId,
             gossipId,
             $"source-{gossipId}",
@@ -167,5 +198,28 @@ public sealed class TranslationListOrderTests
             null,
             null,
             Now,
-            updatedAt);
+            Now)
+        {
+            WaitingProposal = writtenAt is { } waitingAt ? Proposal(id, waitingAt, TranslationProposalOutcome.Waiting) : null,
+            LiveProposal = liveWrittenAt is { } liveAt ? Proposal(id, liveAt, TranslationProposalOutcome.Approved) : null
+        };
+    }
+
+    private static TranslationProposalReadModel Proposal(
+        TranslationId translationId, DateTimeOffset writtenAt, TranslationProposalOutcome outcome) =>
+        new(
+            TranslationProposalId.Create(),
+            translationId,
+            "Polski tekst",
+            TranslatorId.Create(),
+            writtenAt,
+            writtenAt,
+            TranslationProposalOrigin.Save,
+            null,
+            outcome,
+            null,
+            null);
+
+    private static DateTimeOffset ShownWrittenAt(TranslationReadModel row) =>
+        (row.WaitingProposal ?? row.LiveProposal)!.WrittenAt;
 }

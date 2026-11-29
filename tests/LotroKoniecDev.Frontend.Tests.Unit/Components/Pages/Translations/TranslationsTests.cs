@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection;
 using AngleSharp.Dom;
 using Bunit.TestDoubles;
@@ -11,6 +12,8 @@ using LotroKoniecDev.TranslationSystem.Contracts.Hateoas;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Http;
@@ -216,6 +219,65 @@ public sealed class TranslationsTests : BunitContext
         IRenderedComponent<TranslationsComponent> component = RenderPage();
 
         component.Find("td.col-check input[type=checkbox]").GetAttribute("name").ShouldBe($"SelectedRows[{row.Id.Value}]");
+    }
+
+    [Fact]
+    public void Render_WhenRowIsApprovable_SendsTheProposalAndTheTimeTheListShowedWithTheBulkApproveForm()
+    {
+        // The API approves a row only when it still shows what the reviewer saw (spec 0014).
+        TranslationListItemResponse row = Row(canEdit: true, canApprove: true);
+        StubPage(AdminPageOf(row));
+
+        IRenderedComponent<TranslationsComponent> component = RenderPage();
+
+        IElement proposal = component.Find($"input[type=hidden][name='ProposalIds[{row.Id.Value}]']");
+        proposal.GetAttribute("value").ShouldBe(row.ProposalToApprove.ShouldNotBeNull().Id.Value.ToString());
+        proposal.GetAttribute("form").ShouldBe("bulk-approve");
+        IElement shownAt = component.Find($"input[type=hidden][name='UpdatedAts[{row.Id.Value}]']");
+        shownAt.GetAttribute("value").ShouldBe(row.UpdatedAt.ToString("O", CultureInfo.InvariantCulture));
+        shownAt.GetAttribute("form").ShouldBe("bulk-approve");
+    }
+
+    [Fact]
+    public void Render_ForAnApprovedRowWithAWaitingChange_ShowsTheWaitingTextAndTheChangeWaitingBadge()
+    {
+        // The text bulk approve would send is the one on screen; the status stays Zatwierdzone (spec 0014).
+        TranslationListItemResponse row = Row(canEdit: true, canApprove: true, translatedText: "Stary tekst") with
+        {
+            Status = TranslationStatus.Approved,
+            ProposalToApprove = new TranslationProposalSummaryResponse(
+                TranslationProposalId.Create(), "Nowy tekst", TranslationProposalOutcome.Waiting)
+            {
+                Links = [new LinkDto("https://tms.example/api/v1/translations/abc/approve", Rels.Approve, "POST")]
+            }
+        };
+        StubPage(AdminPageOf(row));
+
+        IRenderedComponent<TranslationsComponent> component = RenderPage();
+
+        IElement tableRow = component.Find("table.data-table tbody tr");
+        tableRow.TextContent.ShouldContain("Nowy tekst");
+        tableRow.TextContent.ShouldNotContain("Stary tekst");
+        tableRow.TextContent.ShouldContain("Poprawka czeka");
+        tableRow.QuerySelector("details.inline-edit textarea").ShouldNotBeNull().TextContent.ShouldBe("Nowy tekst");
+    }
+
+    [Fact]
+    public void Render_TheStatusFilter_OffersChangeWaitingRightAfterApprovedAndKeepsItSelected()
+    {
+        // A filter in the status list keeps the filter row's width (#1477); the row's status stays Zatwierdzone.
+        StubPage(SinglePageOf(Row(canEdit: true)));
+        Navigation().NavigateTo("/translations?status=ChangeWaiting");
+
+        IRenderedComponent<TranslationsComponent> component = RenderPage();
+
+        IReadOnlyList<IElement> options = component.FindAll("form.filter select#status option");
+        options.Select(option => option.TextContent.Trim())
+            .ShouldBe(["Wszystkie", "Nieprzetłumaczone", "Wersja robocza", "Zatwierdzone", "Poprawka czeka", "Do ponownego sprawdzenia"]);
+        IElement changeWaiting = options.Single(option => option.TextContent.Trim() == "Poprawka czeka");
+        changeWaiting.GetAttribute("value").ShouldBe("ChangeWaiting");
+        changeWaiting.HasAttribute("selected").ShouldBeTrue();
+        options.Single(option => option.TextContent.Trim() == "Zatwierdzone").HasAttribute("selected").ShouldBeFalse();
     }
 
     [Fact]
@@ -973,11 +1035,6 @@ public sealed class TranslationsTests : BunitContext
             links.Add(new LinkDto("https://tms.example/api/v1/translations", Rels.Upsert, "PUT"));
         }
 
-        if (canApprove)
-        {
-            links.Add(new LinkDto("https://tms.example/api/v1/translations/abc/approve", Rels.Approve, "POST"));
-        }
-
         TranslationListItemResponse row = new(
             TranslationId.Create(),
             FileId: 620756992,
@@ -986,9 +1043,17 @@ public sealed class TranslationsTests : BunitContext
             TranslatedText: translatedText,
             Status: TranslationStatus.Draft,
             Submitter: null,
-            UpdatedAt: DateTimeOffset.UnixEpoch)
+            UpdatedAt: new DateTimeOffset(2026, 11, 28, 12, 30, 15, 123, TimeSpan.Zero))
         {
-            Links = links
+            Links = links,
+
+            // Approve sits on the proposal the list shows (spec 0014, ADR-0040).
+            ProposalToApprove = canApprove && translatedText is not null
+                ? new TranslationProposalSummaryResponse(TranslationProposalId.Create(), translatedText, TranslationProposalOutcome.Waiting)
+                {
+                    Links = [new LinkDto("https://tms.example/api/v1/translations/abc/approve", Rels.Approve, "POST")]
+                }
+                : null
         };
         return row;
     }

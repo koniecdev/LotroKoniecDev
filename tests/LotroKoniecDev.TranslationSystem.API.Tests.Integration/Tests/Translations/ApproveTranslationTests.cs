@@ -12,8 +12,11 @@ using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.Ent
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.WriteDbContexts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration.Tests.Translations;
@@ -60,16 +63,16 @@ public sealed class ApproveTranslationTests : IAsyncLifetime
     public Task DisposeAsync() => Task.CompletedTask;
 
     [Fact]
-    public async Task Approve_OnDraftRow_ShouldReturn204StampApproverAndPublish()
+    public async Task Approve_TheWaitingProposal_ShouldReturn204StampApproverAndPublish()
     {
         // Arrange
-        Guid id = await SeedAsync(gossipId: 1, SeedStatus.Draft, polish: "Witaj");
+        SeededRow row = await SeedAsync(gossipId: 1, SeedStatus.Draft, polish: "Witaj");
         using HttpClient client = AdminClient(Guid.NewGuid());
 
         // Act
-        HttpResponseMessage response = await client.PostAsync(ApproveRoute(id), null);
+        HttpResponseMessage response = await client.PostAsJsonAsync(ApproveRoute(row.Id), row.ApproveRequest());
 
-        TranslationDetailResponse? body = await (await client.GetAsync($"/api/v1/translations/{id}"))
+        TranslationDetailResponse? body = await (await client.GetAsync($"/api/v1/translations/{row.Id}"))
             .Content.ReadFromJsonAsync<TranslationDetailResponse>(JsonOptions);
 
         // The rebuild runs in the background (PERF-04), so poll.
@@ -84,20 +87,22 @@ public sealed class ApproveTranslationTests : IAsyncLifetime
         body.Status.ShouldBe(TranslationStatus.Approved);
         body.Approver.ShouldNotBeNull();
         body.Approver.DisplayName.ShouldBe(TranslationSystemApiFactory.TestUserDisplayName);
+        body.LiveProposal.ShouldNotBeNull().Id.Value.ShouldBe(row.ProposalId!.Value);
+        body.WaitingProposal.ShouldBeNull();
         file.ShouldContain($"{FileId}||1||Witaj||NULL||NULL||1");
     }
 
     [Fact]
-    public async Task Approve_OnNeedsReviewRow_ShouldClearInvalidationAndReappearInDownload()
+    public async Task Approve_TheLiveTextOfANeedsReviewRow_ShouldClearInvalidationAddAnApprovedCopyAndReappearInDownload()
     {
         // Arrange
-        Guid id = await SeedAsync(gossipId: 2, SeedStatus.NeedsReview, polish: "Stary polski");
+        SeededRow row = await SeedAsync(gossipId: 2, SeedStatus.NeedsReview, polish: "Stary polski");
         using HttpClient client = AdminClient(Guid.NewGuid());
 
         // Act
-        HttpResponseMessage response = await client.PostAsync(ApproveRoute(id), null);
+        HttpResponseMessage response = await client.PostAsJsonAsync(ApproveRoute(row.Id), row.ApproveRequest());
 
-        TranslationDetailResponse? body = await (await client.GetAsync($"/api/v1/translations/{id}"))
+        TranslationDetailResponse? body = await (await client.GetAsync($"/api/v1/translations/{row.Id}"))
             .Content.ReadFromJsonAsync<TranslationDetailResponse>(JsonOptions);
         (_, string file) = await TranslationFileDownloadPolling.DownloadWhenConvergedAsync(
             _factory.CreateClient(),
@@ -108,6 +113,10 @@ public sealed class ApproveTranslationTests : IAsyncLifetime
         response.StatusCode.ShouldBe(HttpStatusCode.NoContent);
         body!.Status.ShouldBe(TranslationStatus.Approved);
         body.PreviousSourceText.ShouldBeNull();
+        TranslationProposalResponse live = body.LiveProposal.ShouldNotBeNull();
+        live.Id.Value.ShouldNotBe(row.ProposalId!.Value);
+        live.Origin.ShouldBe(TranslationProposalOrigin.ApprovedAgain);
+        live.Author.DisplayName.ShouldBe("Seed Author");
         file.ShouldContain($"{FileId}||2||Stary polski||NULL||NULL||1");
     }
 
@@ -115,11 +124,11 @@ public sealed class ApproveTranslationTests : IAsyncLifetime
     public async Task Approve_WithoutTranslation_ShouldReturn422()
     {
         // Arrange
-        Guid id = await SeedAsync(gossipId: 3, SeedStatus.Untranslated, polish: null);
+        SeededRow row = await SeedAsync(gossipId: 3, SeedStatus.Untranslated, polish: null);
         using HttpClient client = AdminClient(Guid.NewGuid());
 
         // Act
-        HttpResponseMessage response = await client.PostAsync(ApproveRoute(id), null);
+        HttpResponseMessage response = await client.PostAsJsonAsync(ApproveRoute(row.Id), row.ApproveRequest());
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
@@ -129,11 +138,11 @@ public sealed class ApproveTranslationTests : IAsyncLifetime
     public async Task Approve_OnRemovedRow_ShouldReturn422()
     {
         // Arrange
-        Guid id = await SeedAsync(gossipId: 4, SeedStatus.DraftThenRemoved, polish: "Gamma");
+        SeededRow row = await SeedAsync(gossipId: 4, SeedStatus.DraftThenRemoved, polish: "Gamma");
         using HttpClient client = AdminClient(Guid.NewGuid());
 
         // Act
-        HttpResponseMessage response = await client.PostAsync(ApproveRoute(id), null);
+        HttpResponseMessage response = await client.PostAsJsonAsync(ApproveRoute(row.Id), row.ApproveRequest());
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
@@ -146,21 +155,221 @@ public sealed class ApproveTranslationTests : IAsyncLifetime
         using HttpClient client = AdminClient(Guid.NewGuid());
 
         // Act
-        HttpResponseMessage response = await client.PostAsync(ApproveRoute(Guid.NewGuid()), null);
+        HttpResponseMessage response = await client.PostAsJsonAsync(
+            ApproveRoute(Guid.NewGuid()), new ApproveTranslationRequest(Guid.NewGuid(), Now));
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
 
     [Fact]
+    public async Task Approve_WithoutABody_ShouldReturn400AndApproveNothing()
+    {
+        // Arrange: an approve names the proposal and the time the page showed (spec 0014).
+        SeededRow row = await SeedAsync(gossipId: 1, SeedStatus.Draft, polish: "Witaj");
+        using HttpClient client = AdminClient(Guid.NewGuid());
+
+        // Act
+        HttpResponseMessage response = await client.PostAsync(ApproveRoute(row.Id), null);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await StatusOfAsync(row.Id)).ShouldBe(TranslationStatus.Draft);
+    }
+
+    [Fact]
+    public async Task Approve_FromAPageLoadedBeforeTheRowChanged_ShouldReturn409AndApproveNothing()
+    {
+        // Arrange: a newer save replaced the text the reviewer saw.
+        SeededRow row = await SeedAsync(gossipId: 1, SeedStatus.Draft, polish: "Witaj");
+        await SaveAgainAsync(row.Id, "Witajcie", Now.AddHours(1));
+        using HttpClient client = AdminClient(Guid.NewGuid());
+
+        // Act
+        HttpResponseMessage response = await client.PostAsJsonAsync(ApproveRoute(row.Id), row.ApproveRequest());
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await ErrorCodeOfAsync(response)).ShouldBe("TranslationEntity.StaleProposal");
+        (await StatusOfAsync(row.Id)).ShouldBe(TranslationStatus.Draft);
+    }
+
+    [Fact]
+    public async Task Approve_FromAPageLoadedBeforeAnImportChangedTheEnglish_ShouldReturn409AlthoughTheProposalStillWaits()
+    {
+        // Arrange: only the time tells that the reviewer saw the text under the old English.
+        SeededRow row = await SeedAsync(gossipId: 1, SeedStatus.Draft, polish: "Witaj");
+        await ChangeTheEnglishAsync(row.Id);
+        using HttpClient client = AdminClient(Guid.NewGuid());
+
+        // Act
+        HttpResponseMessage response = await client.PostAsJsonAsync(ApproveRoute(row.Id), row.ApproveRequest());
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await ErrorCodeOfAsync(response)).ShouldBe("TranslationEntity.StaleProposal");
+        (await StatusOfAsync(row.Id)).ShouldBe(TranslationStatus.NeedsReview);
+    }
+
+    [Fact]
+    public async Task Approve_AReplacedProposalWithTheRowsCurrentTime_ShouldReturn409()
+    {
+        // Arrange: the time fits, but the proposal is no longer the one waiting.
+        SeededRow row = await SeedAsync(gossipId: 1, SeedStatus.Draft, polish: "Witaj");
+        DateTimeOffset updatedAt = await SaveAgainAsync(row.Id, "Witajcie", Now.AddHours(1));
+        using HttpClient client = AdminClient(Guid.NewGuid());
+
+        // Act
+        HttpResponseMessage response = await client.PostAsJsonAsync(
+            ApproveRoute(row.Id), new ApproveTranslationRequest(row.ProposalId!.Value, updatedAt));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await ErrorCodeOfAsync(response)).ShouldBe("TranslationEntity.StaleProposal");
+    }
+
+    [Fact]
+    public async Task Approve_AProposalOfAnotherRow_ShouldReturn409()
+    {
+        // Arrange
+        SeededRow row = await SeedAsync(gossipId: 1, SeedStatus.Draft, polish: "Witaj");
+        SeededRow other = await SeedAsync(gossipId: 2, SeedStatus.Draft, polish: "Inny");
+        using HttpClient client = AdminClient(Guid.NewGuid());
+
+        // Act
+        HttpResponseMessage response = await client.PostAsJsonAsync(
+            ApproveRoute(row.Id), new ApproveTranslationRequest(other.ProposalId!.Value, row.UpdatedAt));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await StatusOfAsync(other.Id)).ShouldBe(TranslationStatus.Draft);
+    }
+
+    [Fact]
+    public async Task Approve_ARepeatThatAlreadyTookEffect_ShouldReturn204AndAddNoSecondHistoryRow()
+    {
+        // Arrange: the website retries a write whose answer was lost (spec 0014, "Retries").
+        SeededRow row = await SeedAsync(gossipId: 1, SeedStatus.Draft, polish: "Witaj");
+        Guid subject = Guid.NewGuid();
+        using HttpClient client = AdminClient(subject);
+        (await client.PostAsJsonAsync(ApproveRoute(row.Id), row.ApproveRequest())).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+
+        // Act
+        HttpResponseMessage repeat = await client.PostAsJsonAsync(ApproveRoute(row.Id), row.ApproveRequest());
+
+        // Assert
+        repeat.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await ApprovedProposalCountAsync(row.Id)).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Approve_ARepeatOfTheCallersOwnApprovalAgain_ShouldReturn204AndNameTheCopiedProposal()
+    {
+        // Arrange: the website retries an approval again whose answer was lost (spec 0014, "Retries").
+        SeededRow row = await SeedAsync(gossipId: 2, SeedStatus.NeedsReview, polish: "Stary polski");
+        using HttpClient client = AdminClient(Guid.NewGuid());
+        (await client.PostAsJsonAsync(ApproveRoute(row.Id), row.ApproveRequest())).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+
+        // Act
+        HttpResponseMessage repeat = await client.PostAsJsonAsync(ApproveRoute(row.Id), row.ApproveRequest());
+
+        TranslationDetailResponse body = (await (await client.GetAsync($"/api/v1/translations/{row.Id}"))
+            .Content.ReadFromJsonAsync<TranslationDetailResponse>(JsonOptions))!;
+
+        // Assert: the seeded live text and one copy, no second copy.
+        repeat.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await ApprovedProposalCountAsync(row.Id)).ShouldBe(2);
+        TranslationProposalResponse live = body.LiveProposal.ShouldNotBeNull();
+        live.Origin.ShouldBe(TranslationProposalOrigin.ApprovedAgain);
+        live.CopiedFromProposalId.ShouldNotBeNull().Value.ShouldBe(row.ProposalId!.Value);
+    }
+
+    [Fact]
+    public async Task Approve_ARepeatByAnotherAdmin_ShouldReturn409()
+    {
+        // Arrange
+        SeededRow row = await SeedAsync(gossipId: 1, SeedStatus.Draft, polish: "Witaj");
+        using HttpClient first = AdminClient(Guid.NewGuid());
+        (await first.PostAsJsonAsync(ApproveRoute(row.Id), row.ApproveRequest())).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        using HttpClient second = AdminClient(Guid.NewGuid());
+
+        // Act
+        HttpResponseMessage response = await second.PostAsJsonAsync(ApproveRoute(row.Id), row.ApproveRequest());
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task Approve_ARetryAfterAnImportMadeTheRowNeedsReview_ShouldReturn204AndKeepTheStatus()
+    {
+        // Arrange: the approve took effect, its answer was lost, and an import changed the English before the
+        // retry. The retry must not approve the old Polish under the new English (spec 0014, "Retries").
+        SeededRow row = await SeedAsync(gossipId: 1, SeedStatus.Draft, polish: "Witaj");
+        Guid subject = Guid.NewGuid();
+        using HttpClient client = AdminClient(subject);
+        (await client.PostAsJsonAsync(ApproveRoute(row.Id), row.ApproveRequest())).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        await ChangeTheEnglishAsync(row.Id);
+
+        // Act
+        HttpResponseMessage retry = await client.PostAsJsonAsync(ApproveRoute(row.Id), row.ApproveRequest());
+
+        // Assert
+        retry.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await StatusOfAsync(row.Id)).ShouldBe(TranslationStatus.NeedsReview);
+        (await ApprovedProposalCountAsync(row.Id)).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Approve_FromAPageLoadedAfterTheCallersOwnApproval_ShouldReturn409OnceTheRowChanged()
+    {
+        // Arrange: the caller decided the live text before this page was loaded, so a later change makes the
+        // page stale; it is not a repeat (spec 0014, "Retries").
+        SeededRow row = await SeedAsync(gossipId: 2, SeedStatus.NeedsReview, polish: "Stary polski");
+        Guid subject = Guid.NewGuid();
+        using HttpClient client = AdminClient(subject);
+        (await client.PostAsJsonAsync(ApproveRoute(row.Id), row.ApproveRequest())).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        TranslationDetailResponse page = (await (await client.GetAsync($"/api/v1/translations/{row.Id}"))
+            .Content.ReadFromJsonAsync<TranslationDetailResponse>(JsonOptions))!;
+        await ChangeTheEnglishAsync(row.Id);
+
+        // Act
+        HttpResponseMessage response = await client.PostAsJsonAsync(
+            ApproveRoute(row.Id), new ApproveTranslationRequest(page.LiveProposal!.Id.Value, page.UpdatedAt));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await StatusOfAsync(row.Id)).ShouldBe(TranslationStatus.NeedsReview);
+    }
+
+    [Fact]
+    public async Task Approve_OnARowThePreviousRevisionWrote_ShouldReturn409OutOfStep()
+    {
+        // Arrange: the previous app revision moves UpdatedAt and never the stamp (spec 0014, "The deploy window").
+        SeededRow row = await SeedAsync(gossipId: 1, SeedStatus.Draft, polish: "Witaj");
+        DateTimeOffset previousRevisionWrite = Now.AddHours(5);
+        await _factory.ExecuteSqlAsync(
+            $"UPDATE translation.\"Translations\" SET \"UpdatedAt\" = '{previousRevisionWrite:O}' WHERE \"Id\" = '{row.Id}';");
+        using HttpClient client = AdminClient(Guid.NewGuid());
+
+        // Act
+        HttpResponseMessage response = await client.PostAsJsonAsync(
+            ApproveRoute(row.Id), new ApproveTranslationRequest(row.ProposalId!.Value, previousRevisionWrite));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await ErrorCodeOfAsync(response)).ShouldBe("TranslationEntity.OutOfStep");
+    }
+
+    [Fact]
     public async Task Approve_AsReviewer_ShouldReturn403()
     {
         // Arrange: the right to approve comes in #1368, not with the role (#1488).
-        Guid id = await SeedAsync(gossipId: 1, SeedStatus.Draft, polish: "Witaj");
+        SeededRow row = await SeedAsync(gossipId: 1, SeedStatus.Draft, polish: "Witaj");
         using HttpClient client = ReviewerClient(Guid.NewGuid());
 
         // Act
-        HttpResponseMessage response = await client.PostAsync(ApproveRoute(id), null);
+        HttpResponseMessage response = await client.PostAsJsonAsync(ApproveRoute(row.Id), row.ApproveRequest());
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
@@ -170,11 +379,11 @@ public sealed class ApproveTranslationTests : IAsyncLifetime
     public async Task Approve_AsTranslator_ShouldReturn403()
     {
         // Arrange
-        Guid id = await SeedAsync(gossipId: 1, SeedStatus.Draft, polish: "Witaj");
+        SeededRow row = await SeedAsync(gossipId: 1, SeedStatus.Draft, polish: "Witaj");
         using HttpClient client = TranslatorClient(Guid.NewGuid());
 
         // Act
-        HttpResponseMessage response = await client.PostAsync(ApproveRoute(id), null);
+        HttpResponseMessage response = await client.PostAsJsonAsync(ApproveRoute(row.Id), row.ApproveRequest());
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
@@ -184,16 +393,22 @@ public sealed class ApproveTranslationTests : IAsyncLifetime
     public async Task Approve_WithoutToken_ShouldReturn401()
     {
         // Arrange
-        Guid id = await SeedAsync(gossipId: 1, SeedStatus.Draft, polish: "Witaj");
+        SeededRow row = await SeedAsync(gossipId: 1, SeedStatus.Draft, polish: "Witaj");
 
         // Act
-        HttpResponseMessage response = await _factory.CreateClient().PostAsync(ApproveRoute(id), null);
+        HttpResponseMessage response = await _factory.CreateClient().PostAsJsonAsync(ApproveRoute(row.Id), row.ApproveRequest());
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
     }
 
     private static string ApproveRoute(Guid id) => $"/api/v1/translations/{id}/approve";
+
+    private static async Task<string?> ErrorCodeOfAsync(HttpResponseMessage response)
+    {
+        using JsonDocument problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return problem.RootElement.TryGetProperty("errorCode", out JsonElement code) ? code.GetString() : null;
+    }
 
     private enum SeedStatus
     {
@@ -203,7 +418,16 @@ public sealed class ApproveTranslationTests : IAsyncLifetime
         DraftThenRemoved,
     }
 
-    private async Task<Guid> SeedAsync(int gossipId, SeedStatus status, string? polish)
+    /// <summary>
+    /// A seeded row with the proposal a reviewer would see (the waiting one, else the live one) and the
+    /// <c>UpdatedAt</c> a page loaded now would show.
+    /// </summary>
+    private sealed record SeededRow(Guid Id, Guid? ProposalId, DateTimeOffset UpdatedAt)
+    {
+        public ApproveTranslationRequest ApproveRequest() => new(ProposalId ?? Guid.NewGuid(), UpdatedAt);
+    }
+
+    private async Task<SeededRow> SeedAsync(int gossipId, SeedStatus status, string? polish)
     {
         using IServiceScope scope = _factory.Services.CreateScope();
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
@@ -214,24 +438,73 @@ public sealed class ApproveTranslationTests : IAsyncLifetime
             _versionId,
             Now).Value;
 
+        Guid? proposalId = null;
         switch (status)
         {
             case SeedStatus.Draft:
-                row.ProvideTranslation(polish!, _seederId, Now);
+                proposalId = (await dbContext.SeedProposalAsync(row, polish!, _seederId, Now)).Id.Value;
                 break;
             case SeedStatus.NeedsReview:
-                row.ProvideTranslation(polish!, _seederId, Now);
-                row.ApplySourceChange(TranslationSource.Create("English reworded", null, null).Value, _versionId, Now);
+                proposalId = (await dbContext.SeedApprovedTextAsync(row, polish!, _seederId, _seederId, Now)).Id.Value;
+                row.ApplySourceChange(TranslationSource.Create("English reworded", null, null).Value, _versionId, Now.AddMinutes(1));
                 break;
             case SeedStatus.DraftThenRemoved:
-                row.ProvideTranslation(polish!, _seederId, Now);
-                row.MarkRemoved(_versionId, Now);
+                proposalId = (await dbContext.SeedProposalAsync(row, polish!, _seederId, Now)).Id.Value;
+                row.MarkRemoved(_versionId, Now.AddMinutes(1));
                 break;
         }
 
-        dbContext.Translations.Add(row);
+        await dbContext.SaveRowFirstAsync(row);
+        return new SeededRow(row.Id.Value, proposalId, await StoredUpdatedAtAsync(row.Id.Value));
+    }
+
+    /// <summary>A second save through the domain, as the save endpoint makes it.</summary>
+    private async Task<DateTimeOffset> SaveAgainAsync(Guid id, string polish, DateTimeOffset at)
+    {
+        using IServiceScope scope = _factory.Services.CreateScope();
+        ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
+        Translation row = await dbContext.Translations.SingleAsync(translation => translation.Id == TranslationId.FromValue(id));
+        await dbContext.SeedProposalAsync(row, polish, _seederId, at);
+        return await StoredUpdatedAtAsync(id);
+    }
+
+    /// <summary>The import's write of a changed English, through the same domain method the import uses.</summary>
+    private async Task ChangeTheEnglishAsync(Guid id)
+    {
+        using IServiceScope scope = _factory.Services.CreateScope();
+        ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
+        Translation row = await dbContext.Translations.SingleAsync(translation => translation.Id == TranslationId.FromValue(id));
+        row.ApplySourceChange(
+            TranslationSource.Create("English changed by an import", null, null).Value, _versionId, DateTimeOffset.UtcNow);
         await dbContext.SaveChangesAsync();
-        return row.Id.Value;
+    }
+
+    private async Task<DateTimeOffset> StoredUpdatedAtAsync(Guid id)
+    {
+        using IServiceScope scope = _factory.Services.CreateScope();
+        ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
+        return await dbContext.Translations
+            .Where(translation => translation.Id == TranslationId.FromValue(id))
+            .Select(translation => translation.UpdatedAt)
+            .SingleAsync();
+    }
+
+    private async Task<TranslationStatus> StatusOfAsync(Guid id)
+    {
+        using IServiceScope scope = _factory.Services.CreateScope();
+        ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
+        return await dbContext.Translations
+            .Where(translation => translation.Id == TranslationId.FromValue(id))
+            .Select(translation => translation.Status)
+            .SingleAsync();
+    }
+
+    private async Task<int> ApprovedProposalCountAsync(Guid id)
+    {
+        using IServiceScope scope = _factory.Services.CreateScope();
+        ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
+        return await dbContext.TranslationProposals.CountAsync(proposal =>
+            proposal.TranslationId == TranslationId.FromValue(id) && proposal.Outcome == TranslationProposalOutcome.Approved);
     }
 
     private HttpClient AdminClient(Guid subject)

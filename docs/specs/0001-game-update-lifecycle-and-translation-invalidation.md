@@ -187,7 +187,8 @@ For every row of the uploaded export, compared against the stored source state b
   Polish was written against — not overwritten by each intermediate source the translator never
   saw. It refreshes only when the row is re-drafted (upsert against the new English), so it always
   tracks the baseline the current Polish actually corresponds to. Per-patch history stays #50,
-  post-MVP.
+  post-MVP. *(Since #1384 a save keeps the row "Do ponownego sprawdzenia", so this refresh no longer
+  happens: owner decision of 2026-11-29, spec 0014.)*
 - Worst case is by design: every patch may invalidate some translations; that is the system
   working, not failing.
 
@@ -213,8 +214,8 @@ For every row of the uploaded export, compared against the stored source state b
   regenerated **on write** (approve/processing), never on request — the endpoint always streams a
   pre-built artifact with an `ETag`/content-hash, so a thundering herd after an update hits static
   bytes, and `If-None-Match` turns no-change polls into 304s. Regeneration triggers (decided):
-  every write that changes the distributed set — approve, upsert affecting an `Approved` row,
-  version processing — and nothing else; players receive newly approved translations without
+  every write that changes the distributed set — approve, version processing — and nothing else
+  (since #1384 a save is a waiting proposal and never changes the set, spec 0014); players receive newly approved translations without
   waiting for a game patch.
 - The CLI is the end-user client (decided): on `launch` it asks the endpoint with
   `If-None-Match` of the cached artifact's ETag — 304 → proceed with the cached file (the proven
@@ -366,7 +367,8 @@ For every row of the uploaded export, compared against the stored source state b
   `/translation-files/{lang}`, pre-built artifact + ETag/304, regenerate-on-write), #85
   (post-MVP M3-11 → **M2-18**: forum-only watcher creating `GameVersion`, vnum/`GameVersionReport`
   confirmation dropped), #101 (approve clears invalidation + triggers artifact regeneration),
-  #100 (upsert on `NeedsReview` → `Draft`, `PreviousSourceText` preserved until approve), #98
+  #100 (upsert on `NeedsReview` → `Draft`, `PreviousSourceText` preserved until approve; replaced
+  by spec 0014 in #1384: a save keeps `NeedsReview`), #98
   (NeedsReview filter; removed rows hidden by default), #28 (merge-only onto baseline rows),
   #104 (update-cycle integration scenario).
 - **New tickets:** **#107** (M2-19) GameVersion endpoints (list + manual register fallback),

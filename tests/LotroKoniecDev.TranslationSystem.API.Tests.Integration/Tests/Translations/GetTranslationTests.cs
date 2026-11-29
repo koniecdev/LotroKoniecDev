@@ -156,10 +156,9 @@ public sealed class GetTranslationTests : IAsyncLifetime
             TranslationSource.Create("Original source", "1-2", "3-4").Value,
             _versionId,
             Now).Value;
-        row.ProvideTranslation("Polski tekst", _seederId, Now);
+        await dbContext.SeedProposalAsync(row, "Polski tekst", _seederId, Now);
         row.ApplySourceChange(TranslationSource.Create("Reworded source", "1-2", "3-4").Value, _versionId, Now);
-        dbContext.Translations.Add(row);
-        await dbContext.SaveChangesAsync();
+        await dbContext.SaveRowFirstAsync(row);
         return row.Id;
     }
 }

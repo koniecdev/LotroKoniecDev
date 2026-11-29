@@ -39,7 +39,8 @@ public sealed class QueryOptionContractTests
             ConflictsOnly: true,
             Match: TranslationSearchMatch.WholeWord,
             Mine: true,
-            After: "azo2MjA3NTY5OTI6MQ"),
+            After: "azo2MjA3NTY5OTI6MQ",
+            ChangeWaiting: true),
         new ImportExportedTextsRequest(AllowMassRemoval: true)
     ];
 

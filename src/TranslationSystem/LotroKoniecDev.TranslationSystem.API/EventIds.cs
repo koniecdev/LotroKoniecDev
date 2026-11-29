@@ -9,6 +9,7 @@ internal static class EventIds
     public const int ArgumentException = 1100;
     public const int BadHttpRequest = 1110;
     public const int ConcurrencyConflict = 1120;
+    public const int TranslationProposalConflict = 1121;
     public const int ValidationFailure = 1140;
     public const int UnhandledException = 1150;
 

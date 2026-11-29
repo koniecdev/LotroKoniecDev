@@ -9,7 +9,9 @@ namespace LotroKoniecDev.TranslationSystem.Contracts.Translations;
 /// each option name is written once, as a property name here (#1478). <see cref="Status"/> null means
 /// every status; <see cref="ConflictsOnly"/> keeps the rows whose identical English has different Polish
 /// (#1347); <see cref="Match"/> says how <see cref="Search"/> must match (#1477); <see cref="Mine"/> keeps
-/// the rows whose current Polish text the caller saved, newest change first when no sort is given (#1491).
+/// the rows whose shown Polish text the caller wrote (the waiting proposal, else the live one), newest
+/// written first when no sort is given (#1491, spec 0014). <see cref="ChangeWaiting"/> keeps the approved
+/// rows with a newer waiting proposal („Poprawka czeka”, spec 0014).
 /// <see cref="After"/> is a row's <see cref="TranslationListItemResponse.Place"/>: the API then returns the
 /// rows after that row and says which page they start on (ADR-0077, #1490).
 /// </summary>
@@ -22,7 +24,8 @@ public sealed record ListTranslationsRequest(
     bool ConflictsOnly = false,
     TranslationSearchMatch Match = TranslationSearchMatch.Contains,
     bool Mine = false,
-    string? After = null)
+    string? After = null,
+    bool ChangeWaiting = false)
 {
     public const int FirstPage = 1;
     public const int DefaultPageSize = 50;
@@ -73,6 +76,11 @@ public sealed record ListTranslationsRequest(
         if (Mine)
         {
             parameters.Add(QueryParameter.Of(nameof(Mine), "true"));
+        }
+
+        if (ChangeWaiting)
+        {
+            parameters.Add(QueryParameter.Of(nameof(ChangeWaiting), "true"));
         }
 
         if (!string.IsNullOrWhiteSpace(after))

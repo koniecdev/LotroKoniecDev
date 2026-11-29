@@ -1,6 +1,7 @@
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Persistence.Consts;
 using LotroKoniecDev.TranslationSystem.Primitives.Constants;
@@ -17,7 +18,7 @@ internal sealed class TranslationConfiguration : IEntityTypeConfiguration<Transl
 
     public void Configure(EntityTypeBuilder<Translation> builder)
     {
-        // Last line of defence behind UpsertTranslation.Validator and the ProvideTranslation guard
+        // Last line of defence behind UpsertTranslation.Validator and the Propose guard
         // (ADR-0043). A CHECK, not varchar(n): changing the type rewrites the ~780k-row table and its
         // trigram index under ACCESS EXCLUSIVE, the deploy outage ADR-0023 avoids. length() counts
         // code points and the DAT counts UTF-16 code units, so the exact check stays in C#.
@@ -132,5 +133,34 @@ internal sealed class TranslationConfiguration : IEntityTypeConfiguration<Transl
 
         // A get-only property. EF Core skips it unless it is mapped here.
         builder.Property(translation => translation.CreatedAt);
+
+        // Plain keys: Translation sets each pointer only to a proposal of its own (spec 0014, "Database
+        // guards"). Partial indexes, because most rows have no proposal.
+        builder.Property(translation => translation.WaitingProposalId)
+            .HasColumnName(nameof(Translation.WaitingProposalId));
+
+        builder.HasOne<TranslationProposal>()
+            .WithMany()
+            .HasForeignKey(translation => translation.WaitingProposalId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasIndex(translation => translation.WaitingProposalId)
+            .HasFilter($"\"{nameof(Translation.WaitingProposalId)}\" IS NOT NULL");
+
+        builder.Property(translation => translation.LiveProposalId)
+            .HasColumnName(nameof(Translation.LiveProposalId));
+
+        builder.HasOne<TranslationProposal>()
+            .WithMany()
+            .HasForeignKey(translation => translation.LiveProposalId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasIndex(translation => translation.LiveProposalId)
+            .HasFilter($"\"{nameof(Translation.LiveProposalId)}\" IS NOT NULL");
+
+        // The deploy-window stamp (spec 0014); #1497 removes it.
+        builder.Property(translation => translation.ProposalStampAt);
+
+        builder.Property(translation => translation.ProposalStampNeedsReview);
     }
 }

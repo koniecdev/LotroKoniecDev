@@ -155,20 +155,22 @@ handbook.
 Every translation row is always in exactly **one** of four states:
 
 ```
-                  ProvideTranslation              Approve
-  Untranslated ───────────────────► Draft ───────────────────► Approved
-                                    ▲   │                       ▲    │
-               ProvideTranslation   │   │ English       Approve │    │ English
-               (translator fixes)   │   │ changes               │    │ changes
-                                    │   ▼                       │    ▼
+                  Propose (save)                  Approve
+  Untranslated ───────────────────► Draft ───────────────────► Approved ◄─┐ Propose: stays
+                                        │                       ▲    │    │ Approved, the
+                                        │ English       Approve │    │    │ change waits
+                                        │ changes               │    │ English changes
+                                        ▼                       │    ▼
                                 ┌──────────────────────────────────────┐
-                                │      NeedsReview (invalidated)       │
-                                └──────────────────────────────────────┘
+                                │      NeedsReview (invalidated)       │ ◄─ Propose: stays
+                                └──────────────────────────────────────┘    NeedsReview
 ```
 
 - **Untranslated** — the fragment exists, no Polish yet.
-- **Draft** — someone wrote Polish, but it is not reviewed yet. *Editing an Approved row also
-  moves it back to Draft* — an edit un-publishes the row until someone approves it again.
+- **Draft** — someone wrote Polish, but it is not reviewed yet, and the row has no text in the
+  game. *Editing an Approved row keeps it Approved* (spec 0014): every save is a waiting proposal,
+  and players keep the approved text until someone approves the new one. The list marks such a row
+  „Poprawka czeka”.
 - **Approved** — reviewed and published. Only these rows go into the distributed file.
 - **NeedsReview** — the English changed after the Polish was written. A human must re-check. A
   reviewer may approve it as it is ("the old Polish still fits") or a translator may fix it first.
@@ -182,7 +184,9 @@ Three important design choices hide in this picture:
    *old English* is saved in `PreviousSourceText`. The editor then shows: old English → new
    English → current Polish, side by side. `PreviousSourceText` is **frozen at the first
    invalidation** — if the English changes three more times before a human looks, the field
-   still holds the English the current Polish was written against. Approving clears it.
+   still holds the English the current Polish was written against. Approving clears it. Since #1384 a
+   save keeps the row invalidated, so a text saved for a later English still shows the first one
+   (the owner's decision of 2026-11-29, spec 0014).
 3. **"Fallback to English" by exclusion.** An invalidated row is **left out** of the distributed
    file. We never copy English into the Polish field. The player's game shows the fresh English
    text, because the patcher never touches that fragment.
@@ -350,6 +354,7 @@ the API layer maps to an HTTP status:
 | `NotFound` | The thing does not exist | 404 |
 | `Forbidden` | You may not do this | 403 |
 | `DataConflict` | The action conflicts with current state | 422 |
+| `Conflict` | The request was built on a state that changed, or a write met another one (spec 0014) | 409 |
 | `TooManyRequests` | A budget is spent | 429 |
 | `Failure` | Everything else | 500 |
 
@@ -433,17 +438,22 @@ Two details worth quoting in an interview:
   root*). All changes go through methods on the root, and those methods enforce the rules. There
   are no public setters.
 
-The TMS has exactly **three aggregates**, all small:
+The TMS has exactly **four aggregates**, all small:
 
 1. **`GameVersion`** — the version state machine from Part 2.3. Methods: `MarkAsProcessed()`,
    `MarkSuperseded()`, `EnsureCanBeDeleted()` — each returns `Result` and refuses illegal moves.
 2. **`Translation`** — the rich one; the state machine from Part 2.2. Methods:
    `CreateUntranslated(...)` (factory), `ApplySourceChange(...)`, `MarkRemoved(...)`,
-   `Restore(...)`, `ProvideTranslation(...)`, `Approve(...)`. `Approve` carries the real guards
-   ("no Polish text → fail", "removed → fail") and returns `Result`.
+   `Restore(...)`, `Propose(...)`, `Approve(...)`. `Approve` carries the real guards
+   ("no Polish text → fail", "removed → fail", "not the proposal the page showed → conflict") and
+   returns `Result`.
 3. **`Translator`** — a lean local profile of an auth user: `IdentityId`, `DisplayName`,
    `Email?`, plus `RefreshProfile(...)` so a renamed account catches up, and `Erase()` for an
    account the auth system deleted (ADR-0065).
+4. **`TranslationProposal`** — one saved text of a row (spec 0014, ADR-0073): its author, origin,
+   outcome and decision. Proposals are only added. The text never changes, and the outcome is set
+   once. `Translation` points at its waiting and its live proposal and decides every rule, so
+   save and approve change both aggregates in one transaction, on purpose.
 
 Rules that keep the model clean:
 
@@ -848,10 +858,12 @@ Saving sends `PUT /api/v1/translations` with `(FileId, GossipId, TranslatedText)
 3. rejects a Polish text whose number of `<--DO_NOT_TOUCH!-->` placeholders differs from the
    row's current English (400 `TranslationEntity.TranslatedText.PlaceholderCountMismatch`, #1437),
    before the save budget, whose permit commits on its own, so a refused save spends nothing;
-4. provisions the caller's Translator profile (Part 5.2) and stamps `SubmittedById`;
-5. calls `ProvideTranslation(...)` → the row becomes **Draft** (whatever it was before — editing
-   an Approved row un-publishes it);
-6. if the row *was* Approved, schedules an artifact rebuild.
+4. refuses a row the previous app revision wrote (409 `OutOfStep`, spec 0014 "The deploy
+   window"), before the save budget;
+5. provisions the caller's Translator profile (Part 5.2);
+6. calls `Propose(...)` → a new waiting proposal replaces the waiting one; an Approved row stays
+   Approved with its text in the game, a row with no live text becomes **Draft**;
+7. never schedules a rebuild: the file does not change.
 
 The text must not be empty and must fit the DAT (32,767 UTF-16 code units, ADR-0043). It must also
 keep the English placeholder count: the patcher cuts the text on the placeholder and the game puts
@@ -861,15 +873,18 @@ The API stores the text as typed, with one exception: when the English does not 
 translator's Enter key left at the end of the Polish are removed (#1476,
 `TranslationSource.RemoveTrailingLineBreaksFrom`).
 
-**Approving.** `POST /api/v1/translations/{id}/approve` (admin only) calls `Approve(...)`: fails
-without Polish text, fails on a removed row; otherwise sets **Approved**, stamps `ApprovedById`,
-clears `PreviousSourceText`, returns 204 and schedules a rebuild.
+**Approving.** `POST /api/v1/translations/{id}/approve` (admin only) names the proposal and the
+row's `updatedAt` the page showed. `Approve(...)` fails without Polish text and on a removed row,
+answers 409 when the row changed since or the proposal is not one the reviewer may approve, and
+answers 204 with no write for a repeat of the caller's own approval. Otherwise it sets **Approved**,
+stamps `ApprovedById`, points `LiveProposalId` at the proposal, clears `PreviousSourceText`, returns
+204 and schedules a rebuild.
 
 **Bulk approving (spec 0007).** The list page lets an admin tick checkboxes and approve up to
-**100 rows** (one page) in one `POST /api/v1/translations/approve`. Every row that is still
-approvable (Draft or NeedsReview, not removed) is approved; the rest are counted as skipped — one
-out-of-date row never blocks the batch. Response: `{requested, approved, skipped}`. One
-transaction, and one rebuild scheduled only if at least one row was approved.
+**100 rows** (one page) in one `POST /api/v1/translations/approve`, each with the proposal and the
+`updatedAt` the list showed. Every row a single approve would take is approved; the rest are counted
+as skipped — one out-of-date row never blocks the batch. Response: `{requested, approved, skipped}`. One
+transaction, and one rebuild scheduled when a row was approved or a repeat was skipped.
 
 **Two people at once (optimistic concurrency).** Translation rows carry PostgreSQL's built-in
 row-version column (`xmin`) as a concurrency token. If translator A and admin B load the same row
@@ -880,8 +895,8 @@ a *shadow* property: the domain class knows nothing about it.
 
 ### 5.6 Rebuilding the distributed file (background, debounced)
 
-Every write that changes what players get (import, approve, bulk approve, editing an approved
-row) does **not** rebuild the file inline. It drops a signal into an in-process queue and returns.
+Every write that changes what players get (import, approve, bulk approve) does **not** rebuild the
+file inline. A save never changes what players get (spec 0014), so it schedules nothing. It drops a signal into an in-process queue and returns.
 A background worker:
 
 1. waits a short **debounce window** (default 2 seconds) and collects everything that arrived —
@@ -932,7 +947,8 @@ Import / Eksport page links. The home page sends players to the patcher instead 
 Every read endpoint can include a `links` array: *self*, plus **only the actions the caller may
 perform on that resource in its current state**. The link factory checks the target endpoint's
 own authorization policy before it emits a link (ADR-0040). Examples: a translation row carries
-`upsert` for translators, plus `approve` only for an admin on a Draft or NeedsReview row; the
+`upsert` for translators (none on a row the previous release wrote, spec 0014); `approve` sits on a
+proposal, for an admin only: on the waiting one, and on the live one of a NeedsReview row; the
 versions list carries `register` only for admins; a soft-removed row carries only `self`.
 
 The frontend renders buttons **only for links the API sent** — it never re-computes "am I an
@@ -1130,7 +1146,7 @@ Frontend's CSP would block (#670). Wanting interactivity means writing an ADR fi
 | Route | Who | What it does |
 |---|---|---|
 | `/` | public | Landing page with a progress meter (approved / awaiting / total; from a 30 s server-side snapshot — AUDIT-EF-04) and download links |
-| `/translations` | public | Searchable, filterable, paginated list with a "Dopasowanie" select next to the search box (Zawiera / Całe słowo / Cały tekst, #1477) and a "Tylko rozbieżne tłumaczenia" filter; a signed-in user also gets "Tylko moje": the rows whose current Polish text they saved last, newest change first (#1491; a visitor's `mine` is dropped); per-row Edit link; admin sees bulk-approve checkboxes. A row the caller may save (its `upsert` link) also has "Edytuj tutaj": a small form under its Polish text that saves only (#1493). A good save comes back to the same list at `#row-<id>`, with "Tłumaczenie zapisano." and the row's slip warnings under it, or a note in its place when the save took it off the page (a save makes the row a draft). A refused save keeps the typed text and the error in the open row, or in a recovery form when the row is no longer drawn with its form. A good save does not load the list (a refused one does, to draw the row); the save follows the service document's `upsert`, the same collection PUT as the row's link. Anyone may read the list, but only a signed-in user may post to it (`ReadOnlyForVisitorsPolicy`). The sign-in check runs before the form's token check, so a form sent after the session ended goes to sign-in and back to the same list, instead of a blank 400; a post marked as Ajax gets 401 and the access-denied page |
+| `/translations` | public | Searchable, filterable, paginated list with a "Dopasowanie" select next to the search box (Zawiera / Całe słowo / Cały tekst, #1477) and a "Tylko rozbieżne tłumaczenia" filter; a signed-in user also gets "Tylko moje": the rows whose shown proposal (the waiting one, else the live one) they wrote, newest written first (#1491, #1384; a visitor's `mine` is dropped); the status filter also has „Poprawka czeka”, the approved rows with a waiting change (#1384); per-row Edit link; admin sees bulk-approve checkboxes. A row the caller may save (its `upsert` link) also has "Edytuj tutaj": a small form under its Polish text that saves only (#1493). A good save comes back to the same list at `#row-<id>`, with "Tłumaczenie zapisano." and the row's slip warnings under it, or a note in its place when the save took it off the page (for example, a save makes an untranslated row a draft; on an approved row the change waits and the row stays approved). A refused save keeps the typed text and the error in the open row, or in a recovery form when the row is no longer drawn with its form. A good save does not load the list (a refused one does, to draw the row); the save follows the service document's `upsert`, the same collection PUT as the row's link. Anyone may read the list, but only a signed-in user may post to it (`ReadOnlyForVisitorsPolicy`). The sign-in check runs before the form's token check, so a form sent after the session ended goes to sign-in and back to the same list, instead of a blank 400; a post marked as Ajax gets 401 and the access-denied page |
 | `/editor/{id}` | logged in | Side-by-side editor: English (and previous English for NeedsReview) vs Polish; placeholder highlighting and mismatch warning; warnings for small slips against the English (#1489); Save + Approve; the other rows with the same English (at most 50, with a link to the list for the rest, #1492) and a warning when their Polish differs. Its address carries the list's search, match mode, filters ("Tylko moje" too) and page, so "Wróć do listy", the reload after a save or an approval, and "Otwórz" keep them (#1452). The back link is rebuilt from those known fields and always points at `/translations`. A row opened with "Edytuj" also carries its place in the list, and then "Zapisz i następny" saves and opens the next row of the same list, or goes back to the list after the last row (#1490, spec 0018): an unchanged text is not saved, a save with warnings stays on the row, and the next row is read from the API's `after` (ADR-0077). "Następny" next to it opens the next row without a save and drops the typed text, so a row the translator cannot do yet does not stop the walk (#1585). A row opened from a link, with "Otwórz" or from the note after a save on the list has no place, so it shows only "Zapisz". While empty rows with the same English exist, "Zapisz we wszystkich identycznych (N)" saves the text there too (#1587, spec 0019) |
 | `/dashboard` | logged in | Progress tiles: total / translated / approved / remaining |
 | `/game-versions` | logged in | Version list; admin-only register form and guarded per-row delete |

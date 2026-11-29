@@ -17,6 +17,7 @@ internal sealed class TranslationRowsSeed
     internal const int SaveAndNextFileId = 620_756_994;
     internal const int FillLayoutFileId = 620_756_995;
     internal const int FillFlowFileId = 620_756_996;
+    internal const int ApproveLayoutFileId = 620_756_997;
 
     /// <summary>
     /// Each fill group's rows share one English, so a row of the group offers to fill the other ones (#1587).
@@ -49,6 +50,8 @@ internal sealed class TranslationRowsSeed
     public string FillLayoutToken { get; } = NewToken("fllay");
 
     public string FillFlowToken { get; } = NewToken("flflw");
+
+    public string ApproveLayoutToken { get; } = NewToken("aplay");
 
     /// <summary>The page must already be signed in as the admin.</summary>
     public async Task EnsureSeededAsync(IPage page, string frontendBaseUrl)
@@ -94,8 +97,10 @@ internal sealed class TranslationRowsSeed
             string.Create(CultureInfo.InvariantCulture, $"{FillLayoutFileId}||{gossipId}||Spear of {FillLayoutToken}||NULL||NULL||1"),
             string.Create(CultureInfo.InvariantCulture, $"{FillFlowFileId}||{gossipId}||Spear of {FillFlowToken}||NULL||NULL||1")
         });
+        string approveLayoutLine = string.Create(
+            CultureInfo.InvariantCulture, $"{ApproveLayoutFileId}||1||Row 01 of {ApproveLayoutToken}||NULL||NULL||1");
         string exported = string.Join(
-            '\n', wayBackLines.Concat(inlineSaveLines).Concat(saveAndNextLines).Concat(fillLines));
+            '\n', wayBackLines.Concat(inlineSaveLines).Concat(saveAndNextLines).Concat(fillLines).Append(approveLayoutLine));
 
         await page.GotoAsync($"{frontendBaseUrl}/import-export");
         await page.GetByLabel("Plik exported.txt", new() { Exact = true }).SetInputFilesAsync(new FilePayload

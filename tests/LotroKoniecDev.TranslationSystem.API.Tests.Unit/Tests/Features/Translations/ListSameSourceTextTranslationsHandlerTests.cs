@@ -225,7 +225,9 @@ public sealed class ListSameSourceTextTranslationsHandlerTests
     private async Task<Result<SameSourceTextTranslationsResponse>> HandleAsync(TranslationId id)
     {
         ListSameSourceTextTranslations.Handler handler = new(new FakeReadDbContext(_readModels));
-        return await handler.Handle(new ListSameSourceTextTranslations.Query(id), CancellationToken.None);
+        Result<ListSameSourceTextTranslations.QueryResult> result =
+            await handler.Handle(new ListSameSourceTextTranslations.Query(id), CancellationToken.None);
+        return result.IsSuccess ? Result.Success(result.Value.Response) : Result.Failure<SameSourceTextTranslationsResponse>(result.Error);
     }
 
     private TranslationReadModel Given(

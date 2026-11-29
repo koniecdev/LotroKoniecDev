@@ -101,6 +101,15 @@ page link whenever the list has a row, also when its `page` is 1 or the last pag
 - **A signed place.** It protects nothing: the place holds no secret, and a changed place only starts a
   public list somewhere else. Rejected.
 
+## Amendment of 2026-11-28 (#1384)
+
+"Tylko moje" now orders by the shown proposal (the waiting one, else the live one), newest written
+first, then `FileId`, then `GossipId` (spec 0014). A save adds a proposal and no longer moves an
+approved row, and an approval does not move a row, because its copy keeps the written time of the text
+it copies. The place of this order carries a new tag and the proposal's written time as UTC ticks; a
+place with the old tag gets 400, as a place of the other order does (0.x, no shims). The sort, the
+"after" filter and the place still come from `TranslationListOrder` alone.
+
 ## References
 
 - Spec 0018 (the editor's behaviour, the owner's wording and the skipped rows).

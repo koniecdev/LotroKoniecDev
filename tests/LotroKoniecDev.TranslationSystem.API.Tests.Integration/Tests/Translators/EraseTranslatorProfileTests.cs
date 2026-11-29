@@ -75,11 +75,8 @@ public sealed class EraseTranslatorProfileTests : IAsyncLifetime
             TranslationSource.Create("Source text", null, null).Value,
             gameVersion.Id,
             Now).Value;
-        translation.ProvideTranslation("Polski tekst", erased.Id, Now);
-        translation.Approve(other.Id, Now);
-        dbContext.Translations.Add(translation);
-
         await dbContext.SaveChangesAsync();
+        await dbContext.SeedApprovedTextAsync(translation, "Polski tekst", erased.Id, other.Id, Now);
         _erasedId = erased.Id;
         _otherId = other.Id;
         _translationId = translation.Id;
@@ -117,6 +114,21 @@ public sealed class EraseTranslatorProfileTests : IAsyncLifetime
         body.Submitter.DisplayName.ShouldBe("Usunięte konto");
         body.Approver.ShouldNotBeNull();
         body.Approver.DisplayName.ShouldBe("Samwise Gamgee");
+    }
+
+    [Fact]
+    public async Task Handle_ForAnAccountWithAProfile_ShouldKeepItsProposalsUnderTheErasedName()
+    {
+        // Act: proposals stay, credited to the profile that becomes "Usunięte konto" (ADR-0065, spec 0014).
+        await EraseAsync(_erasedIdentity);
+        HttpResponseMessage response = await TranslatorClient().GetAsync($"/api/v1/translations/{_translationId.Value}");
+
+        // Assert
+        TranslationDetailResponse? body = await response.Content.ReadFromJsonAsync<TranslationDetailResponse>(JsonOptions);
+        TranslationProposalResponse live = body.ShouldNotBeNull().LiveProposal.ShouldNotBeNull();
+        live.Author.Id.ShouldBe(_erasedId);
+        live.Author.DisplayName.ShouldBe("Usunięte konto");
+        live.DecidedBy.ShouldNotBeNull().DisplayName.ShouldBe("Samwise Gamgee");
     }
 
     [Fact]

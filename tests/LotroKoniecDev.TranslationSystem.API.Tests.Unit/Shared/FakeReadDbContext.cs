@@ -3,6 +3,7 @@ using System.Linq.Expressions;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.GameVersionAggregate;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslationAggregate;
+using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslationProposalAggregate;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslatorAggregate;
 using LotroKoniecDev.TranslationSystem.ReadModels.Projections;
 using Microsoft.EntityFrameworkCore;
@@ -20,20 +21,26 @@ internal sealed class FakeReadDbContext : IApplicationReadDbContext
     private readonly List<TranslationReadModel> _translations;
     private readonly List<GameVersionReadModel> _gameVersions;
     private readonly List<TranslatorReadModel> _translators;
+    private readonly IEnumerable<TranslationProposalReadModel> _proposals;
 
     public FakeReadDbContext(
         IEnumerable<TranslationReadModel> translations,
         IEnumerable<GameVersionReadModel>? gameVersions = null,
-        IEnumerable<TranslatorReadModel>? translators = null)
+        IEnumerable<TranslatorReadModel>? translators = null,
+        IEnumerable<TranslationProposalReadModel>? proposals = null)
     {
         _translations = [.. translations];
         _gameVersions = [.. gameVersions ?? []];
         _translators = [.. translators ?? []];
+        _proposals = proposals ?? [];
     }
 
     public DbSet<GameVersionReadModel> GameVersions => BuildSet(_gameVersions);
 
     public DbSet<TranslationReadModel> Translations => BuildSet(_translations);
+
+    /// <summary>Read when asked for, so a test can add a proposal the handler under test wrote.</summary>
+    public DbSet<TranslationProposalReadModel> TranslationProposals => BuildSet(_proposals.ToList());
 
     public DbSet<PrecomputedTranslationFileReadModel> PrecomputedTranslationFiles => BuildSet(new List<PrecomputedTranslationFileReadModel>());
 

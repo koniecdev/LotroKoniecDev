@@ -537,25 +537,22 @@ public sealed class GetTranslationFileTests : IAsyncLifetime
         switch (status)
         {
             case SeedStatus.Draft:
-                row.ProvideTranslation(polish, _submitterId, Now);
+                await dbContext.SeedProposalAsync(row, polish, _submitterId, Now);
                 break;
             case SeedStatus.NeedsReview:
-                row.ProvideTranslation(polish, _submitterId, Now);
+                await dbContext.SeedProposalAsync(row, polish, _submitterId, Now);
                 row.ApplySourceChange(TranslationSource.Create("English reworded", null, null).Value, _versionId, Now);
                 break;
             case SeedStatus.Approved:
-                row.ProvideTranslation(polish, _submitterId, Now);
-                row.Approve(_submitterId, Now);
+                await dbContext.SeedApprovedTextAsync(row, polish, _submitterId, _submitterId, Now);
                 break;
             case SeedStatus.ApprovedThenRemoved:
-                row.ProvideTranslation(polish, _submitterId, Now);
-                row.Approve(_submitterId, Now);
+                await dbContext.SeedApprovedTextAsync(row, polish, _submitterId, _submitterId, Now);
                 row.MarkRemoved(_versionId, Now);
                 break;
         }
 
-        dbContext.Translations.Add(row);
-        await dbContext.SaveChangesAsync();
+        await dbContext.SaveRowFirstAsync(row);
     }
 
     private async Task ApprovePolishAsync(int gossipId, string polish)
@@ -564,9 +561,7 @@ public sealed class GetTranslationFileTests : IAsyncLifetime
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
         Translation row = await dbContext.Translations
             .SingleAsync(translation => translation.FragmentKey.FileId == FileId && translation.FragmentKey.GossipId == gossipId);
-        row.ProvideTranslation(polish, _submitterId, Now);
-        row.Approve(_submitterId, Now);
-        await dbContext.SaveChangesAsync();
+        await dbContext.SeedApprovedTextAsync(row, polish, _submitterId, _submitterId, Now);
     }
 
     private async Task RebuildAsync()

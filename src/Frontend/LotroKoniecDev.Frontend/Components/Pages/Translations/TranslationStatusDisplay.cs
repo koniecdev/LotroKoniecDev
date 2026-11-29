@@ -7,6 +7,14 @@ namespace LotroKoniecDev.Frontend.Components.Pages.Translations;
 /// </summary>
 internal static class TranslationStatusDisplay
 {
+    /// <summary>
+    /// An approved row with a newer waiting proposal (spec 0014; wiki <c>Mechanizm-diff</c>). Not a status:
+    /// the row stays approved and its live text stays in the game.
+    /// </summary>
+    public const string ChangeWaitingLabel = "Poprawka czeka";
+
+    public const string ChangeWaitingBadgeClass = "badge-info";
+
     /// <summary>In the order they are shown.</summary>
     public static IReadOnlyList<TranslationStatus> FilterableStatuses { get; } =
     [

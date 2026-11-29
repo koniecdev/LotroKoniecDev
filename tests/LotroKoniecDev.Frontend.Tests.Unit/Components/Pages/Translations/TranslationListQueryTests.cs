@@ -23,7 +23,7 @@ public sealed class TranslationListQueryTests
     /// </summary>
     private static readonly TranslationListQuery EveryFieldSet = TranslationListQuery.From(
         search: "Frodo & Sam + #1 100% Śródziemie",
-        status: "NeedsReview",
+        status: "ChangeWaiting",
         page: 3,
         pageSize: 25,
         conflictsOnly: true,
@@ -398,6 +398,29 @@ public sealed class TranslationListQueryTests
         TranslationListQuery query = TranslationListQuery.From(search: null, status: null, page: 1, conflictsOnly: true);
 
         query.ToPageRelativeUriWithApprovalResult(approved: 2, skipped: 0).ShouldContain("conflictsOnly=true");
+    }
+
+    [Theory]
+    [InlineData("ChangeWaiting")]
+    [InlineData("changewaiting")]
+    [InlineData(" CHANGEWAITING ")]
+    public void From_WithTheChangeWaitingStatusValue_AsksTheApiForApprovedRowsWithAWaitingChange(string status)
+    {
+        TranslationListQuery query = TranslationListQuery.From(search: null, status: status, page: 1);
+
+        query.ChangeWaiting.ShouldBeTrue();
+        query.Status.ShouldBe(TranslationStatus.Approved);
+        ListTranslationsRequest request = query.ToApiRequest();
+        request.Status.ShouldBe(TranslationStatus.Approved);
+        request.ChangeWaiting.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void ToPageRelativeUri_WithChangeWaiting_WritesItAsTheStatusFilterOnly()
+    {
+        TranslationListQuery query = TranslationListQuery.From(search: null, status: "ChangeWaiting", page: 2);
+
+        query.ToPageRelativeUri(2).ShouldBe("/translations?page=2&status=ChangeWaiting");
     }
 
     [Fact]
@@ -787,7 +810,7 @@ public sealed class TranslationListQueryTests
 
         uri.ShouldBe(
             $"{CollectionHref}?search=Frodo%20%26%20Sam%20%2B%20%231%20100%25%20%C5%9Ar%C3%B3dziemie&match=WholeWord"
-            + "&status=NeedsReview&conflictsOnly=true&mine=true&after=azoxOjI&page=3&pageSize=25");
+            + "&status=Approved&conflictsOnly=true&mine=true&changeWaiting=true&after=azoxOjI&page=3&pageSize=25");
     }
 
     [Fact]
@@ -798,7 +821,7 @@ public sealed class TranslationListQueryTests
         moved.Page.ShouldBe(7);
         moved.ShouldBe(TranslationListQuery.From(
             search: EveryFieldSet.Search,
-            status: EveryFieldSet.Status.ToString(),
+            status: TranslationListQuery.ChangeWaitingStatusValue,
             page: 7,
             pageSize: EveryFieldSet.PageSize,
             conflictsOnly: EveryFieldSet.ConflictsOnly,

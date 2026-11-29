@@ -12,17 +12,21 @@ using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Repositories;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.Abstractions;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
 using LotroKoniecDev.TranslationSystem.Persistence.SaveBudget;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Constants;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslationAggregate;
+using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslationProposalAggregate;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslatorAggregate;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Tests.Features.Translations;
@@ -38,11 +42,11 @@ public sealed class UpsertTranslationHandlerTests
     // The provisioner and the rebuild scheduler are internal, which NSubstitute cannot proxy, so each
     // gets a hand-written double.
     private readonly ITranslationRepository _translationRepository = Substitute.For<ITranslationRepository>();
+    private readonly InMemoryTranslationProposalRepository _proposals = new();
     private readonly IUnitOfWork _unitOfWork = Substitute.For<IUnitOfWork>();
     private readonly List<TranslationReadModel> _readModels = [];
     private readonly List<string> _callOrder = [];
 
-    private readonly RecordingRebuildScheduler _rebuildScheduler;
     private readonly InMemorySaveLedger _saveLedger = new();
     private readonly CapturingLoggerFactory _loggerFactory = new();
 
@@ -52,9 +56,8 @@ public sealed class UpsertTranslationHandlerTests
 
     public UpsertTranslationHandlerTests()
     {
-        _rebuildScheduler = new RecordingRebuildScheduler(_callOrder);
-        _unitOfWork.When(unitOfWork => unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>()))
-            .Do(_ => _callOrder.Add(nameof(IUnitOfWork.SaveChangesAsync)));
+        _unitOfWork.When(unitOfWork => unitOfWork.SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>()))
+            .Do(_ => _callOrder.Add(nameof(IUnitOfWork.SaveChangesInTransactionAsync)));
     }
 
     [Fact]
@@ -66,7 +69,7 @@ public sealed class UpsertTranslationHandlerTests
         // Assert
         result.IsFailure.ShouldBeTrue();
         result.Error.Code.ShouldBe("Translations.Validation");
-        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -82,7 +85,7 @@ public sealed class UpsertTranslationHandlerTests
         // Assert
         result.IsFailure.ShouldBeTrue();
         result.Error.Code.ShouldBe("Translations.Validation");
-        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -117,7 +120,7 @@ public sealed class UpsertTranslationHandlerTests
         // Assert
         result.IsFailure.ShouldBeTrue();
         result.Error.Code.ShouldBe("Translators.Unauthenticated");
-        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -133,7 +136,7 @@ public sealed class UpsertTranslationHandlerTests
         // Assert
         result.IsFailure.ShouldBeTrue();
         result.Error.Code.ShouldBe("TranslationEntity.NotFound");
-        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -141,8 +144,8 @@ public sealed class UpsertTranslationHandlerTests
     {
         // Arrange: a soft-removed row is excluded from translation work (spec 0001).
         Translation removed = Untranslated();
-        removed.ProvideTranslation("Polski", CurrentTranslator, Now);
-        removed.MarkRemoved(VersionId, Now);
+        _proposals.Propose(removed, "Polski", CurrentTranslator, Now);
+        removed.MarkRemoved(VersionId, Now.AddHours(1));
         GivenStoredRow(removed);
 
         // Act
@@ -151,11 +154,11 @@ public sealed class UpsertTranslationHandlerTests
         // Assert
         result.IsFailure.ShouldBeTrue();
         result.Error.Code.ShouldBe("TranslationEntity.CannotEditRemoved");
-        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task Handle_OnUntranslatedRow_ShouldSetDraftStampSubmitterAndNotRebuild()
+    public async Task Handle_OnUntranslatedRow_ShouldAddAWaitingProposalAndStampTheSubmitter()
     {
         // Arrange
         Translation row = Untranslated();
@@ -173,67 +176,110 @@ public sealed class UpsertTranslationHandlerTests
         result.Value.Submitter.Id.ShouldBe(CurrentTranslator);
         result.Value.Submitter.DisplayName.ShouldBe(SubmitterName);
         row.SubmittedById.ShouldBe(CurrentTranslator);
-        await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
-        _rebuildScheduler.ScheduleCount.ShouldBe(0);
+        TranslationProposal proposal = _proposals.All.ShouldHaveSingleItem();
+        row.WaitingProposalId.ShouldBe(proposal.Id);
+        proposal.Text.Value.ShouldBe("Witaj");
+        await _unitOfWork.Received(1).SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task Handle_OnApprovedRow_ShouldMoveToDraftAndRebuildArtifact()
+    public async Task Handle_OnApprovedRow_ShouldKeepTheRowApprovedWithTheLiveText()
     {
-        // Arrange: an Approved row is in the distributed file; editing pulls it out (spec 0001 Q1).
+        // Arrange: a save never changes what players get (spec 0014, Q1), so the handler takes no rebuild at all.
         Translation approved = Untranslated();
-        approved.ProvideTranslation("Stary polski", CurrentTranslator, Now);
-        approved.Approve(CurrentTranslator, Now);
+        TranslationProposal live = _proposals.ProposeAndApprove(
+            approved, "Stary polski", CurrentTranslator, CurrentTranslator, Now, Now.AddHours(1));
         GivenStoredRow(approved);
-        GivenReadBack(approved, "Nowy polski");
+        GivenReadBack(approved, "Stary polski", TranslationStatus.Approved);
 
         // Act
         Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command(1, "Nowy polski"), CancellationToken.None);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
-        result.Value.Status.ShouldBe(TranslationStatus.Draft);
-        _rebuildScheduler.ScheduleCount.ShouldBe(1);
+        approved.Status.ShouldBe(TranslationStatus.Approved);
+        approved.TranslatedText.ShouldBe("Stary polski");
+        approved.LiveProposalId.ShouldBe(live.Id);
+        _proposals.All.Single(proposal => proposal.Id == approved.WaitingProposalId).Text.Value.ShouldBe("Nowy polski");
     }
 
     [Fact]
-    public async Task Handle_OnApprovedRow_ShouldScheduleTheRebuildAfterTheCommit()
-    {
-        // Arrange: signalled before the commit, a zero-debounce rebuild could miss its own trigger and
-        // leave the artifact stale (ADR-0021 §1). The return value cannot show order, hence the call log.
-        Translation approved = Untranslated();
-        approved.ProvideTranslation("Stary polski", CurrentTranslator, Now);
-        approved.Approve(CurrentTranslator, Now);
-        GivenStoredRow(approved);
-        GivenReadBack(approved, "Nowy polski");
-
-        // Act
-        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command(1, "Nowy polski"), CancellationToken.None);
-
-        // Assert
-        result.IsSuccess.ShouldBeTrue();
-        _callOrder.ShouldBe([nameof(IUnitOfWork.SaveChangesAsync), nameof(ITranslationFileRebuildScheduler.Schedule)]);
-    }
-
-    [Fact]
-    public async Task Handle_OnNeedsReviewRow_ShouldMoveToDraftAndKeepPreviousSource()
+    public async Task Handle_WhileAProposalWaits_ShouldReplaceIt()
     {
         // Arrange
+        Translation row = Untranslated();
+        TranslationProposal first = _proposals.Propose(row, "Pierwszy", CurrentTranslator, Now);
+        GivenStoredRow(row);
+        GivenReadBack(row, "Drugi");
+
+        // Act
+        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command(1, "Drugi"), CancellationToken.None);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        first.Outcome.ShouldBe(TranslationProposalOutcome.Replaced);
+        row.WaitingProposalId.ShouldNotBe(first.Id);
+        _proposals.All.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Handle_WhenAnotherSaveReplacedTheWaitingProposalAfterTheRowWasRead_ShouldReturnAConflict()
+    {
+        // Arrange: another request replaced the proposal through its own copy of the row and committed.
+        Translation row = Untranslated();
+        TranslationProposal first = _proposals.Propose(row, "Pierwszy", CurrentTranslator, Now);
+        typeof(TranslationProposal).GetProperty(nameof(TranslationProposal.Outcome))!
+            .SetValue(first, TranslationProposalOutcome.Replaced);
+        GivenStoredRow(row);
+
+        // Act
+        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command(1, "Drugi"), CancellationToken.None);
+
+        // Assert
+        result.Error.Code.ShouldBe("TranslationEntity.ChangedMeanwhile");
+        result.Error.Type.ShouldBe(TypeOfError.Conflict);
+        _proposals.All.Count.ShouldBe(1);
+        await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_OnARowThePreviousRevisionWrote_ShouldReturnConflictBeforeThePermit()
+    {
+        // Arrange: the freeze is tested before the save permit, which commits on its own (spec 0014).
+        Translation row = Untranslated();
+        _proposals.Propose(row, "Polski", CurrentTranslator, Now);
+        typeof(Translation).GetProperty(nameof(Translation.UpdatedAt))!.SetValue(row, Now.AddHours(1));
+        GivenStoredRow(row);
+
+        // Act
+        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command(1, "Nowy polski"), CancellationToken.None);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("TranslationEntity.OutOfStep");
+        result.Error.Type.ShouldBe(TypeOfError.Conflict);
+        _saveLedger.RecordCalls.ShouldBe(0);
+        await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_OnNeedsReviewRow_ShouldKeepTheStatusAndThePreviousSource()
+    {
+        // Arrange: stale Polish never goes back into the file under changed English (spec 0014, ADR-0047).
         Translation needsReview = Untranslated(source: "Old English");
-        needsReview.ProvideTranslation("Stary polski", CurrentTranslator, Now);
-        needsReview.ApplySourceChange(TranslationSource.Create("New English", null, null).Value, VersionId, Now);
+        _proposals.Propose(needsReview, "Stary polski", CurrentTranslator, Now);
+        needsReview.ApplySourceChange(TranslationSource.Create("New English", null, null).Value, VersionId, Now.AddHours(1));
         GivenStoredRow(needsReview);
-        GivenReadBack(needsReview, "Nowy polski");
+        GivenReadBack(needsReview, "Nowy polski", TranslationStatus.NeedsReview);
 
         // Act
         Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command(1, "Nowy polski"), CancellationToken.None);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
-        result.Value.Status.ShouldBe(TranslationStatus.Draft);
-        result.Value.PreviousSourceText.ShouldBe("Old English");
-        result.Value.TranslatedText.ShouldBe("Nowy polski");
-        _rebuildScheduler.ScheduleCount.ShouldBe(0);
+        needsReview.Status.ShouldBe(TranslationStatus.NeedsReview);
+        needsReview.PreviousSourceText.ShouldBe("Old English");
+        needsReview.TranslatedText.ShouldBe("Nowy polski");
     }
 
     [Theory]
@@ -259,7 +305,7 @@ public sealed class UpsertTranslationHandlerTests
         row.TranslatedText.ShouldBeNull();
         row.Status.ShouldBe(TranslationStatus.Untranslated);
         _saveLedger.RecordCalls.ShouldBe(0);
-        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -284,8 +330,8 @@ public sealed class UpsertTranslationHandlerTests
     {
         // Arrange: the old English had one placeholder and the new one has none.
         Translation needsReview = Untranslated(source: "Hail <--DO_NOT_TOUCH!-->!");
-        needsReview.ProvideTranslation("Witaj <--DO_NOT_TOUCH!-->!", CurrentTranslator, Now);
-        needsReview.ApplySourceChange(TranslationSource.Create("Hail!", null, null).Value, VersionId, Now);
+        _proposals.Propose(needsReview, "Witaj <--DO_NOT_TOUCH!-->!", CurrentTranslator, Now);
+        needsReview.ApplySourceChange(TranslationSource.Create("Hail!", null, null).Value, VersionId, Now.AddHours(1));
         GivenStoredRow(needsReview);
         GivenReadBack(needsReview, "Witaj!");
 
@@ -302,8 +348,8 @@ public sealed class UpsertTranslationHandlerTests
     {
         // Arrange: the file ships against the current English, so the previous one never counts.
         Translation needsReview = Untranslated(source: "Hail <--DO_NOT_TOUCH!-->!");
-        needsReview.ProvideTranslation("Witaj <--DO_NOT_TOUCH!-->!", CurrentTranslator, Now);
-        needsReview.ApplySourceChange(TranslationSource.Create("Hail!", null, null).Value, VersionId, Now);
+        _proposals.Propose(needsReview, "Witaj <--DO_NOT_TOUCH!-->!", CurrentTranslator, Now);
+        needsReview.ApplySourceChange(TranslationSource.Create("Hail!", null, null).Value, VersionId, Now.AddHours(1));
         GivenStoredRow(needsReview);
 
         // Act
@@ -333,7 +379,7 @@ public sealed class UpsertTranslationHandlerTests
         result.Error.Code.ShouldBe("Translations.SaveBudgetExhausted");
         result.Error.Type.ShouldBe(TypeOfError.TooManyRequests);
         row.TranslatedText.ShouldBeNull();
-        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -384,7 +430,7 @@ public sealed class UpsertTranslationHandlerTests
         result.IsFailure.ShouldBeTrue();
         result.Error.Code.ShouldBe("Translations.OverwriteBudgetExhausted");
         row.TranslatedText.ShouldBe("Stary polski");
-        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -450,7 +496,7 @@ public sealed class UpsertTranslationHandlerTests
         Translation row = Translated(TranslationSeed.Approved);
         GivenStoredRow(row);
         GivenReadBack(row, "Nowy polski");
-        _unitOfWork.When(unitOfWork => unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>()))
+        _unitOfWork.When(unitOfWork => unitOfWork.SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>()))
             .Do(_ => _callOrder.Add($"log entries at commit: {OverwriteEntries().Count}"));
 
         // Act
@@ -569,13 +615,50 @@ public sealed class UpsertTranslationHandlerTests
     }
 
     [Fact]
+    public async Task Handle_WhenAFaultHidesTheCommit_ShouldAskWhetherTheNewProposalWasStored()
+    {
+        // Arrange: the check runs only when the commit's outcome is unknown; a plain retry would insert the
+        // proposal a second time and fail on its key.
+        Translation row = Untranslated();
+        GivenStoredRow(row);
+        GivenReadBack(row, "Witaj");
+        List<TranslationProposalReadModel> stored = [];
+        Func<CancellationToken, Task<bool>>? verify = null;
+        _unitOfWork.When(unitOfWork => unitOfWork.SaveChangesInTransactionAsync(
+                Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>()))
+            .Do(call => verify = call.ArgAt<Func<CancellationToken, Task<bool>>>(0));
+        await CreateHandler(new FakeReadDbContext(_readModels, proposals: stored)).Handle(Command(1, "Witaj"), CancellationToken.None);
+        TranslationProposal written = _proposals.All.ShouldHaveSingleItem();
+
+        // Act
+        bool beforeTheCommit = await verify.ShouldNotBeNull()(CancellationToken.None);
+        stored.Add(new TranslationProposalReadModel(
+            written.Id,
+            written.TranslationId,
+            written.Text.Value,
+            written.AuthorId,
+            written.CreatedAt,
+            written.WrittenAt,
+            written.Origin,
+            written.CopiedFromProposalId,
+            written.Outcome,
+            written.DecidedById,
+            written.DecidedAt));
+        bool afterTheCommit = await verify(CancellationToken.None);
+
+        // Assert
+        beforeTheCommit.ShouldBeFalse();
+        afterTheCommit.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task Handle_WhenTheSaveFailsAfterThePermit_ShouldKeepThePermitAndLogNoOverwrite()
     {
         // Arrange: a failed save changed no text, and handing the permit back could not run when the
         // database is what failed (ADR-0072 §4).
         GivenStoredRow(Translated(TranslationSeed.Draft));
-        _unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>())
-            .Returns(Task.FromException<int>(new InvalidOperationException("database down")));
+        _unitOfWork.SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new InvalidOperationException("database down")));
 
         // Act
         await Should.ThrowAsync<InvalidOperationException>(
@@ -658,11 +741,11 @@ public sealed class UpsertTranslationHandlerTests
         => new(
             new UpsertTranslation.Validator(),
             _translationRepository,
+            _proposals,
             _unitOfWork,
             _provisioner,
             readDbContext ?? new FakeReadDbContext(_readModels),
-            TimeProvider.System,
-            _rebuildScheduler,
+            new FakeTimeProvider(Now.AddDays(1)),
             new TranslationSaveBudgetGate(
                 new StubCurrentUserAccessor(ValueMaybe<IdentityId>.From(IdentityId.Create()), isAdmin: _callerIsAdmin),
                 _saveLedger,
@@ -685,7 +768,8 @@ public sealed class UpsertTranslationHandlerTests
 
     // Mirrors what the write just persisted, because the handler reads the response back through the
     // read model.
-    private void GivenReadBack(Translation translation, string translatedText)
+    private void GivenReadBack(
+        Translation translation, string translatedText, TranslationStatus status = TranslationStatus.Draft)
         => _readModels.Add(new TranslationReadModel(
             translation.Id,
             translation.FragmentKey.FileId,
@@ -697,7 +781,7 @@ public sealed class UpsertTranslationHandlerTests
             translation.PreviousSourceText,
             CurrentTranslator,
             null,
-            TranslationStatus.Draft,
+            status,
             translation.IntroducedInVersion,
             translation.LastSourceChangeInVersion,
             translation.RemovedInVersion,
@@ -717,13 +801,13 @@ public sealed class UpsertTranslationHandlerTests
             OverwriteAlertThreshold = overwriteLimit
         };
 
-    private static Translation Translated(TranslationSeed seed)
+    private Translation Translated(TranslationSeed seed)
     {
         Translation row = Untranslated();
-        row.ProvideTranslation("Stary polski", CurrentTranslator, Now);
+        _proposals.Propose(row, "Stary polski", CurrentTranslator, Now);
         if (seed is TranslationSeed.Approved)
         {
-            row.Approve(CurrentTranslator, Now);
+            _proposals.ApproveWaiting(row, CurrentTranslator, Now.AddHours(1));
         }
 
         return row;

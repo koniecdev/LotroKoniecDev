@@ -2,6 +2,7 @@ using System.Data;
 using System.Reflection;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Persistence.Converters;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.Abstractions;
@@ -21,6 +22,8 @@ internal sealed class ApplicationWriteDbContext : DbContext, IUnitOfWork
     public DbSet<GameVersion> GameVersions => Set<GameVersion>();
 
     public DbSet<Translation> Translations => Set<Translation>();
+
+    public DbSet<TranslationProposal> TranslationProposals => Set<TranslationProposal>();
 
     public DbSet<PrecomputedTranslationFile> PrecomputedTranslationFiles => Set<PrecomputedTranslationFile>();
 

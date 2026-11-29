@@ -37,6 +37,7 @@ public sealed class ListSameSourceTextTranslationsTests : IAsyncLifetime
         new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
 
     private readonly TranslationSystemApiFactory _factory;
+    private readonly Dictionary<TranslationId, Func<ApplicationWriteDbContext, Translation, Task>> _seedSteps = [];
     private GameVersionId _versionId;
     private TranslatorId _seederId;
 
@@ -379,12 +380,25 @@ public sealed class ListSameSourceTextTranslationsTests : IAsyncLifetime
         return (await response.Content.ReadFromJsonAsync<SameSourceTextTranslationsResponse>(JsonOptions))!;
     }
 
+    /// <summary>
+    /// The rows first, then each row's proposal steps: a new row and its first proposal point at each other,
+    /// so EF cannot insert both in one save.
+    /// </summary>
     private async Task SeedAsync(params Translation[] rows)
     {
         using IServiceScope scope = _factory.Services.CreateScope();
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
         dbContext.Translations.AddRange(rows);
         await dbContext.SaveChangesAsync();
+
+        foreach (Translation row in rows)
+        {
+            if (_seedSteps.Remove(row.Id, out Func<ApplicationWriteDbContext, Translation, Task>? steps))
+            {
+                await steps(dbContext, row);
+                await dbContext.SaveChangesAsync();
+            }
+        }
     }
 
     private Translation Row(
@@ -402,20 +416,23 @@ public sealed class ListSameSourceTextTranslationsTests : IAsyncLifetime
             _versionId,
             Now).Value;
 
-        if (polish is not null)
+        _seedSteps[row.Id] = async (dbContext, seeded) =>
         {
-            row.ProvideTranslation(polish, _seederId, Now);
-        }
+            if (polish is not null)
+            {
+                await dbContext.SeedProposalAsync(seeded, polish, _seederId, Now);
+            }
 
-        if (approve)
-        {
-            row.Approve(_seederId, Now);
-        }
+            if (approve)
+            {
+                await dbContext.SeedApprovalAsync(seeded, _seederId, Now);
+            }
 
-        if (removed)
-        {
-            row.MarkRemoved(_versionId, Now);
-        }
+            if (removed)
+            {
+                seeded.MarkRemoved(_versionId, Now);
+            }
+        };
 
         return row;
     }

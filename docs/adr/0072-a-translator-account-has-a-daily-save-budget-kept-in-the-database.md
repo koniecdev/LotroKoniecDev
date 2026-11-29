@@ -1,6 +1,6 @@
 # ADR-0072: A translator account has a daily save budget, kept in the database
 
-**Status:** Accepted (amended 2026-11-21 — see "Amendment: a Reviewer has no budget either"; amended 2026-11-27 — see "Amendment: a copy into identical rows counts each saved row")
+**Status:** Accepted (amended 2026-11-21 — see "Amendment: a Reviewer has no budget either"; amended 2026-11-27 — see "Amendment: a copy into identical rows counts each saved row"; two sentences amended 2026-11-28, #1384)
 **Date:** 2026-11-13
 **Decision-makers:** Solo maintainer (owner decision recorded in #687, 2026-11-13)
 **Related:** `TranslationSystem.API/Features/Translations/UpsertTranslation.cs`,
@@ -45,8 +45,9 @@ is refused. An admin is not limited: an admin can already approve, import and de
 edit cap protects nothing there, and a stolen admin account is a sign-in problem.
 
 Every save on a row that already has Polish is an overwrite, whoever wrote the old text, and even when
-the new text is the same. A save with the same text still takes an approved row out of the game file,
-and in a stolen account "own" text belongs to the victim.
+the new text is the same. Every save adds a proposal, also one with the same text (spec 0014, amended
+2026-11-28 in #1384: a save no longer takes an approved row out of the game file), and in a stolen
+account "own" text belongs to the victim.
 
 The 1,000 is more than three times the measured busiest day, so a normal session never reaches it.
 The 100 is the owner's starting value, not a measured one. A translator's own corrections and the
@@ -132,7 +133,10 @@ is a code input in `scripts/ci/classify-changes.sh`, so an edit to either runs t
 
 ### 7. The admin endpoints need no such guard
 
-- `BulkApproveTranslations` changes only status, at most 100 rows per call, and never text.
+- `BulkApproveTranslations` changes at most 100 rows per call. Since #1384 it can change the text in
+  the game, but only to a proposal that someone already saved within the save budget, and every
+  older proposal stays in the history (amended 2026-11-28). #1368 checks this section again when a
+  Reviewer may approve.
 - `ImportExportedTexts` never touches Polish text and keeps its 20 % removal check.
 - `DeleteGameVersion` deletes only a version that no translation uses.
 
@@ -282,8 +286,8 @@ as a whole. A fill saves this row (only when its text changes) and N empty rows 
   around its write, and the hand-back runs through the execution strategy. A database that is down at the
   hand-back still leaves the permits spent, as before. The normal save keeps §4.
 - **No cancellation from the insert to the commit.** The rows are saved in one transaction that the
-  execution strategy runs. When the commit's answer is lost, the strategy first reads the fill's stamp
-  (the saver and the save time of the first row it wrote): a commit that landed counts as a success and
+  execution strategy runs. When the commit's answer is lost, the strategy first asks whether the first
+  proposal the fill wrote is stored (#1384): a commit that landed counts as a success and
   gives nothing back. Accepted leftovers: when that check read fails too, the fill ends with a server
   error while its rows stay saved, and it hands back their permits; a process stopped during a fill (a
   deploy waits 30 s for open requests) leaves its permits spent until the window ends.

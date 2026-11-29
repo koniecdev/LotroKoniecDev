@@ -54,6 +54,7 @@ internal static class ApiDependencyInjection
             services.AddExceptionHandler<FluentValidationExceptionHandler>();
             services.AddExceptionHandler<ArgumentExceptionHandler>();
             services.AddExceptionHandler<DbUpdateConcurrencyExceptionHandler>();
+            services.AddExceptionHandler<TranslationProposalConflictExceptionHandler>();
             services.AddExceptionHandler<GlobalExceptionHandler>();
             services.AddProblemDetails();
 
@@ -120,16 +121,16 @@ internal static class ApiDependencyInjection
         private void AddTranslationsFeature()
         {
             services.AddScoped<
-                IQueryHandler<ListTranslations.Query, Result<PaginationResponse<TranslationListItemResponse>>>,
+                IQueryHandler<ListTranslations.Query, Result<ListTranslations.QueryResult>>,
                 ListTranslations.Handler>();
             services.AddScoped<
-                IQueryHandler<GetTranslation.Query, Result<GetTranslation.QueryResult>>,
+                IQueryHandler<GetTranslation.Query, Result<TranslationDetailRow>>,
                 GetTranslation.Handler>();
             services.AddScoped<
                 IQueryHandler<GetTranslationStats.Query, Result<TranslationStatsResponse>>,
                 GetTranslationStats.Handler>();
             services.AddScoped<
-                IQueryHandler<ListSameSourceTextTranslations.Query, Result<SameSourceTextTranslationsResponse>>,
+                IQueryHandler<ListSameSourceTextTranslations.Query, Result<ListSameSourceTextTranslations.QueryResult>>,
                 ListSameSourceTextTranslations.Handler>();
 
             // The per-account save budget (ADR-0072).

@@ -3,8 +3,11 @@ using LotroKoniecDev.Tests.Shared;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 
 namespace LotroKoniecDev.TranslationSystem.Domain.Tests.Unit.Tests;
@@ -104,8 +107,16 @@ public sealed class NaughtyStringValueObjectTests
     }
 
     [Theory]
+    [MemberData(nameof(NaughtyStringCases.All), MemberType = typeof(NaughtyStringCases))]
+    public void TranslationProposalTextCreate_NaughtyInput_ShouldAnswerWithAResultInsteadOfThrowing(string naughty)
+    {
+        // Act & Assert: blank entries are refused; none may throw.
+        Should.NotThrow(() => TranslationProposalText.Create(naughty));
+    }
+
+    [Theory]
     [MemberData(nameof(NaughtyStringCases.SubmittableText), MemberType = typeof(NaughtyStringCases))]
-    public void ProvideTranslation_NaughtyPolishAroundAPlaceholder_ShouldStoreItVerbatim(string naughty)
+    public void Propose_NaughtyPolishAroundAPlaceholder_ShouldStoreItVerbatim(string naughty)
     {
         // Arrange: the Polish ships unchanged, and the <--DO_NOT_TOUCH!--> marker must survive hostile
         // text around it, or the fragment loses its arguments in-game. The English holds one marker too,
@@ -119,15 +130,17 @@ public sealed class NaughtyStringValueObjectTests
         string polish = $"{naughty}<--DO_NOT_TOUCH!-->{naughty}";
 
         // Act
-        translation.ProvideTranslation(polish, TranslatorId.Create(), Now);
+        TranslationProposal proposal = translation.Propose(
+            polish, TranslatorId.Create(), TranslationProposalOrigin.Save, null, null, Now).Value;
 
         // Assert
+        proposal.Text.Value.ShouldBe(polish);
         translation.TranslatedText.ShouldBe(polish);
     }
 
     [Theory]
     [MemberData(nameof(NaughtyStringCases.BlankText), MemberType = typeof(NaughtyStringCases))]
-    public void ProvideTranslation_BlankPolish_ShouldThrowBecauseTheApiMustHaveRejectedItFirst(string blank)
+    public void Propose_BlankPolish_ShouldThrowBecauseTheApiMustHaveRejectedItFirst(string blank)
     {
         // Arrange: a programmer-error guard, since the validator already answers 400. Pinned so it is
         // never relaxed into publishing an empty row.
@@ -138,7 +151,8 @@ public sealed class NaughtyStringValueObjectTests
             Now).Value;
 
         // Act
-        Action provide = () => translation.ProvideTranslation(blank, TranslatorId.Create(), Now);
+        Action provide = () => translation.Propose(
+            blank, TranslatorId.Create(), TranslationProposalOrigin.Save, null, null, Now);
 
         // Assert
         provide.ShouldThrow<ArgumentException>();

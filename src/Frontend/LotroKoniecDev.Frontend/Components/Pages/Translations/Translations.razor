@@ -54,9 +54,16 @@
                         <option value="">Wszystkie</option>
                         @foreach (TranslationStatus status in TranslationStatusDisplay.FilterableStatuses)
                         {
-                            <option value="@status" selected="@(_query.Status == status)">
+                            <option value="@status" selected="@(_query.Status == status && !_query.ChangeWaiting)">
                                 @TranslationStatusDisplay.Label(status)
                             </option>
+                            @if (status is TranslationStatus.Approved)
+                            {
+                                @* A filter, not a status: such a row stays Zatwierdzone (spec 0014). *@
+                                <option value="@TranslationListQuery.ChangeWaitingStatusValue" selected="@_query.ChangeWaiting">
+                                    @TranslationStatusDisplay.ChangeWaitingLabel
+                                </option>
+                            }
                         }
                     </select>
                     <span class="select-chev" aria-hidden="true">▾</span>
@@ -88,9 +95,9 @@
             </div>
             <AuthorizeView>
                 <Authorized>
-                    @* Only for a signed-in user: "mine" means the rows whose current Polish text this user saved (#1491). *@
+                    @* Only for a signed-in user: "mine" means the rows whose shown Polish text this user wrote (#1491, spec 0014). *@
                     <div class="field-static field-mine">
-                        <label class="checkbox" title="Wiersze, w których obecny tekst polski jest Twój; najnowsza zmiana na górze">
+                        <label class="checkbox" title="Wiersze, w których pokazany tekst polski jest Twój; najnowszy na górze">
                             <input id="mine" name="mine" type="checkbox" value="true" checked="@_query.Mine"/>
                             <span class="box">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -164,10 +171,10 @@
     {
         PaginationResponse<TranslationListItemResponse> pageData = _result.Value;
 
-        // The server decides: the admin-only `bulk-approve` rel shows the checkbox column, and each row's
-        // `approve` rel decides whether that row can be ticked. Never a role check here (ADR-0040).
+        // The server decides: the admin-only `bulk-approve` rel shows the checkbox column, and the `approve` rel
+        // of each row's proposal decides whether that row can be ticked. Never a role check here (ADR-0040).
         bool canBulkApprove = pageData.Links.HasLink(Rels.BulkApprove);
-        bool anyApprovable = canBulkApprove && pageData.Items.Any(item => item.Links.HasLink(Rels.Approve));
+        bool anyApprovable = canBulkApprove && pageData.Items.Any(IsApprovable);
 
         <div class="results-meta">
             <span class="count">Znaleziono: <strong>@pageData.TotalCount</strong></span>
@@ -281,12 +288,16 @@
                                 @if (canBulkApprove)
                                 {
                                     <td class="col-check">
-                                        @* The same `approve` rel the editor's Zatwierdź button uses. A field #1384 adds
-                                           per row for the bulk approve needs this form attribute too. *@
-                                        @if (item.Links.HasLink(Rels.Approve))
+                                        @* The same `approve` rel the editor's Zatwierdź button uses. The hidden fields send
+                                           the proposal and the row's last change time this list showed (spec 0014). *@
+                                        @if (IsApprovable(item))
                                         {
                                             <input type="checkbox" name="SelectedRows[@item.Id.Value]" value="true"
                                                    form="@BulkApproveFormName" aria-label="Zaznacz do zatwierdzenia"/>
+                                            <input type="hidden" name="ProposalIds[@item.Id.Value]" value="@item.ProposalToApprove!.Id.Value"
+                                                   form="@BulkApproveFormName"/>
+                                            <input type="hidden" name="UpdatedAts[@item.Id.Value]"
+                                                   value="@item.UpdatedAt.ToString("O", CultureInfo.InvariantCulture)" form="@BulkApproveFormName"/>
                                         }
                                     </td>
                                 }
@@ -294,13 +305,13 @@
                                 <td class="col-num mono">@item.GossipId</td>
                                 <td class="col-text">@item.SourceText</td>
                                 <td class="col-text">
-                                    @if (string.IsNullOrWhiteSpace(item.TranslatedText))
+                                    @if (string.IsNullOrWhiteSpace(ShownText(item)))
                                     {
                                         <span class="text-dim">—</span>
                                     }
                                     else
                                     {
-                                        @item.TranslatedText
+                                        @ShownText(item)
                                     }
                                     @if (DrawsInlineForm(item))
                                     {
@@ -320,7 +331,7 @@
                                                 <label class="visually-hidden" for="@textId">Tłumaczenie polskie, FileId @item.FileId, GossipId @item.GossipId</label>
                                                 <textarea id="@textId" name="InlineText" class="editor-textarea mono" rows="3"
                                                           maxlength="@DatFormatConstants.MaxTranslatedTextLength"
-                                                          placeholder="Wpisz tłumaczenie…">@(refused ? _inlineText : item.TranslatedText)</textarea>
+                                                          placeholder="Wpisz tłumaczenie…">@(refused ? _inlineText : ShownText(item))</textarea>
                                                 @if (refused)
                                                 {
                                                     <div class="status-message status-error" role="alert">
@@ -339,6 +350,12 @@
                                     <span class="badge @TranslationStatusDisplay.BadgeClass(item.Status)">
                                         <span class="dot"></span>@TranslationStatusDisplay.Label(item.Status)
                                     </span>
+                                    @if (HasChangeWaiting(item))
+                                    {
+                                        <span class="badge @TranslationStatusDisplay.ChangeWaitingBadgeClass">
+                                            <span class="dot"></span>@TranslationStatusDisplay.ChangeWaitingLabel
+                                        </span>
+                                    }
                                 </td>
                                 <td class="col-actions">
                                     @if (item.Links.HasLink(Rels.Upsert))
@@ -363,7 +380,7 @@
                                         <div class="status-message status-success" role="status">
                                             <p>Tłumaczenie zapisano.</p>
                                         </div>
-                                        @SlipWarnings(TranslationSlipChecker.Check(item.SourceText, item.TranslatedText))
+                                        @SlipWarnings(TranslationSlipChecker.Check(item.SourceText, ShownText(item)))
                                     </td>
                                 </tr>
                             }
@@ -532,6 +549,14 @@
     [SupplyParameterFromForm(FormName = BulkApproveFormName)]
     private Dictionary<Guid, bool>? SelectedRows { get; set; }
 
+    /// <summary>The proposal each row showed, keyed by row id like <see cref="SelectedRows"/> (spec 0014).</summary>
+    [SupplyParameterFromForm(FormName = BulkApproveFormName)]
+    private Dictionary<Guid, Guid>? ProposalIds { get; set; }
+
+    /// <summary>Each row's last change time in the round-trip format, so it keeps the stored microseconds.</summary>
+    [SupplyParameterFromForm(FormName = BulkApproveFormName)]
+    private Dictionary<Guid, string>? UpdatedAts { get; set; }
+
     /// <summary>
     /// No form name on the inline fields: every row's form has its own name, and these come with any of them.
     /// </summary>
@@ -609,8 +634,14 @@
             return;
         }
 
+        // This page draws a row's checkbox with its two fields. A hand-made post without them gets the API's 400.
+        List<BulkApproveTranslationItem> items = [.. ids.Select(id => new BulkApproveTranslationItem(
+            id,
+            ProposalIds?.GetValueOrDefault(id) ?? Guid.Empty,
+            ParseRoundTrip(UpdatedAts?.GetValueOrDefault(id))))];
+
         ApiResult<BulkApproveTranslationsResponse> result =
-            await Loader.BulkApproveAsync(bulkLink.Href, ids, CancellationToken.None);
+            await Loader.BulkApproveAsync(bulkLink.Href, items, CancellationToken.None);
         if (result.IsSuccess)
         {
             // Redirect after post (#321): a reload is a plain GET, and the fresh load drops the checkbox of
@@ -635,7 +666,7 @@
             // Redirect after post (#321). The page is streamed, so after a slow save blazor.web.js follows
             // the redirect, and the browser still scrolls to its #row fragment.
             TranslationDetailResponse saved = result.Value;
-            bool hasSlips = TranslationSlipChecker.Check(saved.SourceText, saved.TranslatedText).Count > 0;
+            bool hasSlips = TranslationSlipChecker.Check(saved.SourceText, saved.WaitingProposal?.Text ?? saved.TranslatedText).Count > 0;
             Navigation.NavigateTo(
                 _query.ToPageRelativeUriWithSavedRow(saved.Id, ParseRowId(InlineSavedAfter), hasSlips));
             return;
@@ -669,6 +700,25 @@
     /// <summary>The server decides: only a row it lets the caller save carries <c>upsert</c> (ADR-0040).</summary>
     private static bool DrawsInlineForm(TranslationListItemResponse item) =>
         item.Links.HasLink(Rels.Upsert);
+
+    private static bool IsApprovable(TranslationListItemResponse item) =>
+        item.ProposalToApprove?.Links.HasLink(Rels.Approve) == true;
+
+    /// <summary>
+    /// The text a bulk approve would send, else the row's own text (spec 0014): a newer text that waits shows
+    /// instead of the live one, also to a visitor, as a draft's text does today.
+    /// </summary>
+    private static string? ShownText(TranslationListItemResponse item) =>
+        item.ProposalToApprove?.Text ?? item.TranslatedText;
+
+    private static bool HasChangeWaiting(TranslationListItemResponse item) =>
+        item.Status is TranslationStatus.Approved && item.ProposalToApprove is not null;
+
+    /// <summary>A missing or unreadable time becomes the default, which the API refuses.</summary>
+    private static DateTimeOffset ParseRoundTrip(string? value) =>
+        DateTimeOffset.TryParseExact(value, "O", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTimeOffset parsed)
+            ? parsed
+            : default;
 
     private bool DrawsRowForm(TranslationId id) =>
         _result is { IsSuccess: true } && _result.Value.Items.Any(item => item.Id == id && DrawsInlineForm(item));

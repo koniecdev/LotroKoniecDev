@@ -18,10 +18,10 @@ namespace LotroKoniecDev.TranslationSystem.Persistence.Migrations
     /// A row whose Polish is only whitespace is left alone. Removing its breaks would leave a blank
     /// text, which the domain never stores, so a person fixes it in the editor.
     ///
-    /// N-1 note (ADR-0023): the previous revision still saves trailing breaks until traffic moves to
-    /// the new one. Running this UPDATE again by hand after the deploy cleans those rows; it is safe to
-    /// run twice. Raw SQL schedules no rebuild of the player file, so the file shows a cleaned
-    /// approved row only after the next rebuild (an approve, an edit of an approved row or an import).
+    /// N-1 note (ADR-0023): the previous revision still saved trailing breaks until traffic moved to
+    /// the new one. <c>BackfillTranslationProposals</c> (#1384) runs this UPDATE once more before it
+    /// turns the rows into proposals. Never run it by hand after that: the text would no longer match
+    /// the row's proposals (spec 0014).
     /// </remarks>
     public partial class RemoveTrailingLineBreaksFromTranslatedText : Migration
     {

@@ -1,27 +1,36 @@
+using System.Reflection;
 using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Services;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities;
+using LotroKoniecDev.TranslationSystem.Domain.Core.Errors;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Constants;
 
 namespace LotroKoniecDev.TranslationSystem.Domain.Tests.Unit.Tests.Aggregates.TranslationAggregate;
 
+/// <summary>
+/// Every test that writes one row twice moves the clock: a fixed clock would give two writes the same
+/// <c>UpdatedAt</c> and hide the stale-page and deploy-window cases (spec 0014).
+/// </summary>
 public sealed class TranslationTests
 {
     private static readonly DateTimeOffset Created = new(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
-    private static readonly DateTimeOffset Changed = new(2026, 6, 13, 12, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset Saved = new(2026, 6, 13, 12, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset Approved = new(2026, 6, 14, 12, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset Changed = new(2026, 6, 15, 12, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset Later = new(2026, 6, 16, 12, 0, 0, TimeSpan.Zero);
     private static readonly GameVersionId IntroducedVersion = GameVersionId.Create();
     private static readonly GameVersionId ChangeVersion = GameVersionId.Create();
     private static readonly TranslatorId Submitter = TranslatorId.Create();
+    private static readonly TranslatorId OtherTranslator = TranslatorId.Create();
     private static readonly TranslatorId Approver = TranslatorId.Create();
-
-    private static FragmentKey Key() => FragmentKey.Create(620756992, 1001).Value;
-    private static TranslationSource Source(string text) => TranslationSource.Create(text, null, null).Value;
-
-    private static Translation CreateUntranslated()
-        => Translation.CreateUntranslated(Key(), Source("Old English"), IntroducedVersion, Created).Value;
+    private static readonly TranslatorId OtherApprover = TranslatorId.Create();
 
     [Fact]
     public void CreateUntranslated_WithValidInputs_ShouldStartUntranslated()
@@ -38,6 +47,10 @@ public sealed class TranslationTests
         translation.IsRemoved.ShouldBeFalse();
         translation.CreatedAt.ShouldBe(Created);
         translation.UpdatedAt.ShouldBe(Created);
+        translation.WaitingProposalId.ShouldBeNull();
+        translation.LiveProposalId.ShouldBeNull();
+        translation.ProposalStampAt.ShouldBeNull();
+        translation.IsOutOfStep.ShouldBeFalse();
     }
 
     [Fact]
@@ -55,14 +68,15 @@ public sealed class TranslationTests
         translation.PreviousSourceText.ShouldBeNull();
         translation.LastSourceChangeInVersion.ShouldBe(ChangeVersion);
         translation.UpdatedAt.ShouldBe(Changed);
+        translation.ProposalStampAt.ShouldBeNull();
     }
 
     [Fact]
-    public void ApplySourceChange_WhenPolishExists_ShouldInvalidateAndKeepPreviousSource()
+    public void ApplySourceChange_WhenAProposalWaits_ShouldInvalidateKeepThePolishAndAddNoProposal()
     {
         // Arrange
         Translation translation = CreateUntranslated();
-        translation.ProvideTranslation("Stary polski", Submitter, Created);
+        TranslationProposal waiting = Propose(translation, "Stary polski", Submitter, Saved);
 
         // Act
         translation.ApplySourceChange(Source("New English"), ChangeVersion, Changed);
@@ -72,7 +86,27 @@ public sealed class TranslationTests
         translation.PreviousSourceText.ShouldBe("Old English");
         translation.Source.Text.ShouldBe("New English");
         translation.TranslatedText.ShouldBe("Stary polski");
+        translation.WaitingProposalId.ShouldBe(waiting.Id);
         translation.LastSourceChangeInVersion.ShouldBe(ChangeVersion);
+        waiting.Outcome.ShouldBe(TranslationProposalOutcome.Waiting);
+    }
+
+    [Fact]
+    public void ApplySourceChange_OnAnApprovedRow_ShouldInvalidateAndMoveTheStampWithTheFlag()
+    {
+        // Arrange
+        Translation translation = CreateUntranslated();
+        TranslationProposal live = ApproveNew(translation, "Polski", Submitter, Saved, Approved);
+
+        // Act
+        translation.ApplySourceChange(Source("New English"), ChangeVersion, Changed);
+
+        // Assert
+        translation.Status.ShouldBe(TranslationStatus.NeedsReview);
+        translation.LiveProposalId.ShouldBe(live.Id);
+        translation.ProposalStampAt.ShouldBe(Changed);
+        translation.ProposalStampNeedsReview.ShouldBe(true);
+        translation.IsOutOfStep.ShouldBeFalse();
     }
 
     [Fact]
@@ -81,11 +115,11 @@ public sealed class TranslationTests
         // Arrange: reworded twice before review (spec 0001). The old English must stay the one the
         // Polish was written for, not an intermediate source nobody translated.
         Translation translation = CreateUntranslated();
-        translation.ProvideTranslation("Stary polski", Submitter, Created);
+        Propose(translation, "Stary polski", Submitter, Saved);
         translation.ApplySourceChange(Source("Reworded once"), ChangeVersion, Changed);
 
         // Act
-        translation.ApplySourceChange(Source("Reworded twice"), ChangeVersion, Changed);
+        translation.ApplySourceChange(Source("Reworded twice"), ChangeVersion, Later);
 
         // Assert
         translation.Status.ShouldBe(TranslationStatus.NeedsReview);
@@ -95,22 +129,41 @@ public sealed class TranslationTests
     }
 
     [Fact]
-    public void ApplySourceChange_AfterReDraftingInvalidatedRow_ShouldRefreshPreviousSource()
+    public void ApplySourceChange_AfterASaveOnANeedsReviewRow_ShouldKeepFirstSupersededSource()
     {
-        // Arrange: re-translated against the new English, then reworded again, so the old English now
-        // follows the re-drafted baseline (spec 0001).
+        // Arrange: a save no longer clears "Do ponownego sprawdzenia" (spec 0014), so the English of the first
+        // invalidation stays, as the owner decided on 2026-11-29 (#1384, wiki Mechanizm-diff).
         Translation translation = CreateUntranslated();
-        translation.ProvideTranslation("Stary polski", Submitter, Created);
-        translation.ApplySourceChange(Source("Reworded once"), ChangeVersion, Changed);
-        translation.ProvideTranslation("Nowy polski", Submitter, Changed);
+        TranslationProposal first = Propose(translation, "Stary polski", Submitter, Saved);
+        translation.ApplySourceChange(Source("Reworded once"), ChangeVersion, Approved);
+        Replace(translation, first, "Nowy polski", Submitter, Changed);
 
         // Act
-        translation.ApplySourceChange(Source("Reworded twice"), ChangeVersion, Changed);
+        translation.ApplySourceChange(Source("Reworded twice"), ChangeVersion, Later);
+
+        // Assert
+        translation.Status.ShouldBe(TranslationStatus.NeedsReview);
+        translation.PreviousSourceText.ShouldBe("Old English");
+        translation.TranslatedText.ShouldBe("Nowy polski");
+    }
+
+    [Fact]
+    public void ApplySourceChange_AfterTheReworkedTextWasApproved_ShouldRefreshPreviousSource()
+    {
+        // Arrange: the approval clears the old English, so the next change compares with the English the
+        // approved text was written for (spec 0001).
+        Translation translation = CreateUntranslated();
+        TranslationProposal first = Propose(translation, "Stary polski", Submitter, Saved);
+        translation.ApplySourceChange(Source("Reworded once"), ChangeVersion, Approved);
+        TranslationProposal reworked = Replace(translation, first, "Nowy polski", Submitter, Changed);
+        translation.Approve(reworked, null, Changed, Approver, Later).IsSuccess.ShouldBeTrue();
+
+        // Act
+        translation.ApplySourceChange(Source("Reworded twice"), ChangeVersion, Later.AddDays(1));
 
         // Assert
         translation.Status.ShouldBe(TranslationStatus.NeedsReview);
         translation.PreviousSourceText.ShouldBe("Reworded once");
-        translation.Source.Text.ShouldBe("Reworded twice");
         translation.TranslatedText.ShouldBe("Nowy polski");
     }
 
@@ -130,21 +183,23 @@ public sealed class TranslationTests
     }
 
     [Fact]
-    public void Restore_ShouldClearRemovalAndKeepStatus()
+    public void Restore_ShouldClearRemovalAndKeepStatusAndProposals()
     {
         // Arrange
         Translation translation = CreateUntranslated();
-        translation.ProvideTranslation("Polski", Submitter, Created);
+        TranslationProposal waiting = Propose(translation, "Polski", Submitter, Saved);
         translation.MarkRemoved(ChangeVersion, Changed);
 
         // Act
-        translation.Restore(Changed);
+        translation.Restore(Later);
 
         // Assert
         translation.IsRemoved.ShouldBeFalse();
         translation.RemovedInVersion.ShouldBeNull();
         translation.Status.ShouldBe(TranslationStatus.Draft);
         translation.TranslatedText.ShouldBe("Polski");
+        translation.WaitingProposalId.ShouldBe(waiting.Id);
+        translation.ProposalStampAt.ShouldBe(Later);
     }
 
     [Fact]
@@ -155,7 +210,7 @@ public sealed class TranslationTests
         translation.MarkRemoved(ChangeVersion, Changed);
 
         // Act
-        translation.ApplySourceChange(Source("Reworded"), ChangeVersion, Changed);
+        translation.ApplySourceChange(Source("Reworded"), ChangeVersion, Later);
 
         // Assert
         translation.IsRemoved.ShouldBeFalse();
@@ -163,186 +218,661 @@ public sealed class TranslationTests
     }
 
     [Fact]
-    public void ProvideTranslation_ShouldAttachDraft()
+    public void Propose_OnAnUntranslatedRow_ShouldAddAWaitingProposalAndMakeTheRowADraft()
     {
         // Arrange
         Translation translation = CreateUntranslated();
 
         // Act
-        translation.ProvideTranslation("Witaj", Submitter, Changed);
+        Result<TranslationProposal> result = translation.Propose(
+            "Witaj", Submitter, TranslationProposalOrigin.Save, null, null, Saved);
 
         // Assert
-        translation.Status.ShouldBe(TranslationStatus.Draft);
+        result.IsSuccess.ShouldBeTrue();
+        TranslationProposal proposal = result.Value;
+        proposal.TranslationId.ShouldBe(translation.Id);
+        proposal.Text.Value.ShouldBe("Witaj");
+        proposal.AuthorId.ShouldBe(Submitter);
+        proposal.Origin.ShouldBe(TranslationProposalOrigin.Save);
+        proposal.Outcome.ShouldBe(TranslationProposalOutcome.Waiting);
+        proposal.CreatedAt.ShouldBe(Saved);
+        proposal.WrittenAt.ShouldBe(Saved);
+        proposal.CopiedFromProposalId.ShouldBeNull();
+        proposal.DecidedById.ShouldBeNull();
+        proposal.DecidedAt.ShouldBeNull();
+        translation.WaitingProposalId.ShouldBe(proposal.Id);
+        translation.LiveProposalId.ShouldBeNull();
         translation.TranslatedText.ShouldBe("Witaj");
         translation.SubmittedById.ShouldBe(Submitter);
-        translation.UpdatedAt.ShouldBe(Changed);
+        translation.Status.ShouldBe(TranslationStatus.Draft);
+        translation.UpdatedAt.ShouldBe(Saved);
     }
 
     [Fact]
-    public void ProvideTranslation_TextAtTheDatLimit_ShouldAttachDraft()
+    public void Propose_FirstProposalOfARow_ShouldStampTheRow()
     {
         // Arrange
         Translation translation = CreateUntranslated();
-        string atLimit = new('ż', DatFormatConstants.MaxTranslatedTextLength);
 
         // Act
-        translation.ProvideTranslation(atLimit, Submitter, Changed);
+        Propose(translation, "Witaj", Submitter, Saved);
 
         // Assert
+        translation.ProposalStampAt.ShouldBe(Saved);
+        translation.ProposalStampNeedsReview.ShouldBe(false);
+        translation.IsOutOfStep.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Propose_TextAtTheDatLimit_ShouldAddTheProposal()
+    {
+        // Arrange
+        Translation translation = CreateUntranslated();
+        string atLimit = new('ą', DatFormatConstants.MaxTranslatedTextLength);
+
+        // Act
+        TranslationProposal proposal = Propose(translation, atLimit, Submitter, Saved);
+
+        // Assert
+        proposal.Text.Value.ShouldBe(atLimit);
         translation.TranslatedText.ShouldBe(atLimit);
     }
 
     [Fact]
-    public void ProvideTranslation_TextLongerThanTheDatAllows_ShouldThrowAndLeaveTheRowUntouched()
+    public void Propose_TextLongerThanTheDatAllows_ShouldThrowAndLeaveTheRowUntouched()
     {
-        // Arrange: a programmer-error guard; UpsertTranslation's validator gives the translator the
-        // message (#598). A rejected text must change nothing at all.
+        // Arrange: the validator and the CHECK refuse this first (ADR-0043); the guard is the last resort.
         Translation translation = CreateUntranslated();
-        string tooLong = new('ż', DatFormatConstants.MaxTranslatedTextLength + 1);
+        string tooLong = new('ą', DatFormatConstants.MaxTranslatedTextLength + 1);
 
         // Act
-        Action provide = () => translation.ProvideTranslation(tooLong, Submitter, Changed);
+        Action propose = () => translation.Propose(tooLong, Submitter, TranslationProposalOrigin.Save, null, null, Saved);
 
         // Assert
-        provide.ShouldThrow<ArgumentOutOfRangeException>();
+        propose.ShouldThrow<ArgumentOutOfRangeException>();
         translation.TranslatedText.ShouldBeNull();
-        translation.SubmittedById.ShouldBeNull();
+        translation.WaitingProposalId.ShouldBeNull();
         translation.Status.ShouldBe(TranslationStatus.Untranslated);
     }
 
     [Fact]
-    public void ProvideTranslation_TextEndingWithEnter_ShouldStoreItWithoutTheLineBreak()
+    public void Propose_TextEndingWithEnter_ShouldStoreItWithoutTheLineBreak()
     {
-        // Arrange: the browser sends a textarea's Enter as CR LF (#1476).
+        // Arrange: the English ends with no line break (#1476).
         Translation translation = CreateUntranslated();
 
         // Act
-        translation.ProvideTranslation("Pokaż wszystko\r\n", Submitter, Changed);
+        TranslationProposal proposal = Propose(translation, "Pokaż wszystko\r\n", Submitter, Saved);
 
         // Assert
+        proposal.Text.Value.ShouldBe("Pokaż wszystko");
         translation.TranslatedText.ShouldBe("Pokaż wszystko");
     }
 
     [Fact]
-    public void ProvideTranslation_WhenTheEnglishEndsWithALineBreak_ShouldKeepThePolishLineBreak()
+    public void Propose_WhenTheEnglishEndsWithALineBreak_ShouldKeepThePolishLineBreak()
     {
         // Arrange
         Translation translation = Translation.CreateUntranslated(
-            Key(), Source("Line one\n"), IntroducedVersion, Created).Value;
+            Key(), Source("First line\r\n"), IntroducedVersion, Created).Value;
 
         // Act
-        translation.ProvideTranslation("Linia pierwsza\r\n", Submitter, Changed);
+        TranslationProposal proposal = Propose(translation, "Linia pierwsza\r\n", Submitter, Saved);
 
         // Assert
-        translation.TranslatedText.ShouldBe("Linia pierwsza\r\n");
+        proposal.Text.Value.ShouldBe("Linia pierwsza\r\n");
     }
 
     [Theory]
-    [InlineData("\r\n")]
     [InlineData("\n")]
-    public void ProvideTranslation_TextOfOnlyLineBreaks_ShouldThrowAndLeaveTheRowUntouched(string lineBreaks)
+    [InlineData("\r\n\r\n")]
+    public void Propose_TextOfOnlyLineBreaks_ShouldThrowAndLeaveTheRowUntouched(string lineBreaks)
     {
-        // Arrange: the validator refuses it first; this guard backs it up.
+        // Arrange: the blank check counts the text as sent, as the validator does (#1476).
         Translation translation = CreateUntranslated();
 
         // Act
-        Action provide = () => translation.ProvideTranslation(lineBreaks, Submitter, Changed);
+        Action propose = () => translation.Propose(lineBreaks, Submitter, TranslationProposalOrigin.Save, null, null, Saved);
 
         // Assert
-        provide.ShouldThrow<ArgumentException>();
-        translation.TranslatedText.ShouldBeNull();
-        translation.Status.ShouldBe(TranslationStatus.Untranslated);
+        propose.ShouldThrow<ArgumentException>();
+        translation.WaitingProposalId.ShouldBeNull();
     }
 
     [Theory]
-    [InlineData("Hail <--DO_NOT_TOUCH!-->!", "Witaj!")]
-    [InlineData("Hail!", "Witaj <--DO_NOT_TOUCH!-->!")]
-    public void ProvideTranslation_WithADifferentPlaceholderCountThanTheEnglish_ShouldThrowAndLeaveTheRowUntouched(
-        string english, string polish)
+    [InlineData("Witaj")]
+    [InlineData("<--DO_NOT_TOUCH!--> i <--DO_NOT_TOUCH!-->")]
+    public void Propose_WithADifferentPlaceholderCountThanTheEnglish_ShouldThrowAndLeaveTheRowUntouched(string polish)
     {
-        // Arrange: a programmer-error guard; UpsertTranslation refuses the save first (#1437).
-        Translation translation = Translation.CreateUntranslated(Key(), Source(english), IntroducedVersion, Created).Value;
-
-        // Act
-        Action provide = () => translation.ProvideTranslation(polish, Submitter, Changed);
-
-        // Assert
-        provide.ShouldThrow<ArgumentException>();
-        translation.TranslatedText.ShouldBeNull();
-        translation.SubmittedById.ShouldBeNull();
-        translation.Status.ShouldBe(TranslationStatus.Untranslated);
-    }
-
-    [Fact]
-    public void ProvideTranslation_WithTheSamePlaceholderCountAsTheEnglish_ShouldAttachDraft()
-    {
-        // Arrange: the order of the text around the placeholder is free.
+        // Arrange: the handler refuses this with a 400 first (#1437); the guard is the last resort.
         Translation translation = Translation.CreateUntranslated(
-            Key(), Source("Hail <--DO_NOT_TOUCH!-->!"), IntroducedVersion, Created).Value;
+            Key(), Source("<--DO_NOT_TOUCH!--> says hello"), IntroducedVersion, Created).Value;
 
         // Act
-        translation.ProvideTranslation("<--DO_NOT_TOUCH!--> wita!", Submitter, Changed);
+        Action propose = () => translation.Propose(polish, Submitter, TranslationProposalOrigin.Save, null, null, Saved);
 
         // Assert
-        translation.TranslatedText.ShouldBe("<--DO_NOT_TOUCH!--> wita!");
-        translation.Status.ShouldBe(TranslationStatus.Draft);
+        propose.ShouldThrow<ArgumentException>();
+        translation.WaitingProposalId.ShouldBeNull();
+        translation.TranslatedText.ShouldBeNull();
     }
 
     [Fact]
-    public void ProvideTranslation_OnNeedsReviewRow_ShouldReturnToDraftAndKeepPreviousSource()
+    public void Propose_WithTheSamePlaceholderCountAsTheEnglish_ShouldAddTheProposal()
     {
-        // Arrange: re-translating an invalidated row keeps the old English until approve clears it.
-        Translation translation = CreateUntranslated();
-        translation.ProvideTranslation("Stary polski", Submitter, Created);
-        translation.ApplySourceChange(Source("New English"), ChangeVersion, Changed);
-        translation.Status.ShouldBe(TranslationStatus.NeedsReview);
-        TranslatorId reviewer = TranslatorId.Create();
+        // Arrange
+        Translation translation = Translation.CreateUntranslated(
+            Key(), Source("<--DO_NOT_TOUCH!--> says hello"), IntroducedVersion, Created).Value;
 
         // Act
-        translation.ProvideTranslation("Nowy polski", reviewer, Changed);
+        TranslationProposal proposal = Propose(translation, "<--DO_NOT_TOUCH!--> wita!", Submitter, Saved);
 
         // Assert
-        translation.Status.ShouldBe(TranslationStatus.Draft);
-        translation.TranslatedText.ShouldBe("Nowy polski");
-        translation.PreviousSourceText.ShouldBe("Old English");
-        translation.SubmittedById.ShouldBe(reviewer);
+        proposal.Text.Value.ShouldBe("<--DO_NOT_TOUCH!--> wita!");
     }
 
     [Fact]
-    public void Approve_WhenDraft_ShouldSetApprovedAndStampApprover()
+    public void Propose_OnAnApprovedRow_ShouldKeepTheLiveTextAndTheStatus()
+    {
+        // Arrange: a save never changes what players get (spec 0014, Q1).
+        Translation translation = CreateUntranslated();
+        TranslationProposal live = ApproveNew(translation, "Polski w grze", Submitter, Saved, Approved);
+
+        // Act
+        TranslationProposal waiting = Propose(translation, "Poprawka", OtherTranslator, Changed);
+
+        // Assert
+        translation.Status.ShouldBe(TranslationStatus.Approved);
+        translation.LiveProposalId.ShouldBe(live.Id);
+        translation.WaitingProposalId.ShouldBe(waiting.Id);
+        translation.TranslatedText.ShouldBe("Polski w grze");
+        translation.SubmittedById.ShouldBe(Submitter);
+        translation.ApprovedById.ShouldBe(Approver);
+    }
+
+    [Fact]
+    public void Propose_OnAnApprovedRowWithTheSameText_ShouldStillAddAProposal()
+    {
+        // Arrange: every save is a proposal (wiki Mechanizm-diff, owner decision of 2026-11-25).
+        Translation translation = CreateUntranslated();
+        ApproveNew(translation, "Polski", Submitter, Saved, Approved);
+
+        // Act
+        TranslationProposal waiting = Propose(translation, "Polski", OtherTranslator, Changed);
+
+        // Assert
+        translation.WaitingProposalId.ShouldBe(waiting.Id);
+        translation.Status.ShouldBe(TranslationStatus.Approved);
+    }
+
+    [Fact]
+    public void Propose_WhileAProposalWaits_ShouldReplaceIt()
     {
         // Arrange
         Translation translation = CreateUntranslated();
-        translation.ProvideTranslation("Witaj", Submitter, Created);
+        TranslationProposal first = Propose(translation, "Pierwszy", Submitter, Saved);
 
         // Act
-        Result result = translation.Approve(Approver, Changed);
+        TranslationProposal second = Replace(translation, first, "Drugi", OtherTranslator, Changed);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        translation.Status.ShouldBe(TranslationStatus.Approved);
-        translation.ApprovedById.ShouldBe(Approver);
+        first.Outcome.ShouldBe(TranslationProposalOutcome.Replaced);
+        first.DecidedAt.ShouldBe(Changed);
+        first.DecidedById.ShouldBeNull();
+        second.Outcome.ShouldBe(TranslationProposalOutcome.Waiting);
+        translation.WaitingProposalId.ShouldBe(second.Id);
+        translation.TranslatedText.ShouldBe("Drugi");
+        translation.SubmittedById.ShouldBe(OtherTranslator);
+        translation.Status.ShouldBe(TranslationStatus.Draft);
+    }
+
+    [Fact]
+    public void Propose_WhenAnotherWriteDecidedTheWaitingProposalAfterTheRowWasRead_ShouldFailAsChangedMeanwhile()
+    {
+        // Arrange: another request replaced the proposal through its own copy of the row.
+        Translation translation = CreateUntranslated();
+        TranslationProposal first = Propose(translation, "Pierwszy", Submitter, Saved);
+        first.MarkReplaced(Changed);
+
+        // Act
+        Result<TranslationProposal> result = translation.Propose(
+            "Drugi", OtherTranslator, TranslationProposalOrigin.Save, null, first, Later);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(DomainErrors.TranslationEntity.ChangedMeanwhile);
+        translation.WaitingProposalId.ShouldBe(first.Id);
+        translation.TranslatedText.ShouldBe("Pierwszy");
+        translation.UpdatedAt.ShouldBe(Saved);
+    }
+
+    [Fact]
+    public void Propose_OnANeedsReviewRow_ShouldKeepTheStatusAndThePreviousSource()
+    {
+        // Arrange: stale Polish never goes back into polish.txt under changed English (ADR-0047).
+        Translation translation = CreateUntranslated();
+        ApproveNew(translation, "Stary polski", Submitter, Saved, Approved);
+        translation.ApplySourceChange(Source("New English"), ChangeVersion, Changed);
+
+        // Act
+        Propose(translation, "Nowy polski", OtherTranslator, Later);
+
+        // Assert
+        translation.Status.ShouldBe(TranslationStatus.NeedsReview);
+        translation.PreviousSourceText.ShouldBe("Old English");
+        translation.TranslatedText.ShouldBe("Stary polski");
+        translation.ProposalStampNeedsReview.ShouldBe(true);
+    }
+
+    [Fact]
+    public void Propose_OnARemovedRow_ShouldFailAndAddNothing()
+    {
+        // Arrange
+        Translation translation = CreateUntranslated();
+        translation.MarkRemoved(ChangeVersion, Changed);
+
+        // Act
+        Result<TranslationProposal> result = translation.Propose(
+            "Witaj", Submitter, TranslationProposalOrigin.Save, null, null, Later);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(DomainErrors.TranslationEntity.CannotEditRemoved);
+        translation.WaitingProposalId.ShouldBeNull();
         translation.UpdatedAt.ShouldBe(Changed);
     }
 
     [Fact]
-    public void Approve_WhenNeedsReview_ShouldSetApprovedAndClearInvalidation()
+    public void Propose_OnARowThePreviousRevisionWrote_ShouldFailAsOutOfStep()
     {
-        // Arrange: approving an invalidated row re-publishes it and clears the old English (spec 0001).
+        // Arrange
         Translation translation = CreateUntranslated();
-        translation.ProvideTranslation("Stary polski", Submitter, Created);
-        translation.ApplySourceChange(Source("New English"), ChangeVersion, Changed);
-        translation.Status.ShouldBe(TranslationStatus.NeedsReview);
-        translation.PreviousSourceText.ShouldBe("Old English");
+        TranslationProposal waiting = Propose(translation, "Polski", Submitter, Saved);
+        WriteAsThePreviousRevision(translation, Changed);
 
         // Act
-        Result result = translation.Approve(Approver, Changed);
+        Result<TranslationProposal> result = translation.Propose(
+            "Nowy", Submitter, TranslationProposalOrigin.Save, null, waiting, Later);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(DomainErrors.TranslationEntity.OutOfStep);
+        waiting.Outcome.ShouldBe(TranslationProposalOutcome.Waiting);
+        translation.UpdatedAt.ShouldBe(Changed);
+    }
+
+    [Fact]
+    public void Propose_WithoutTheRowsWaitingProposal_ShouldThrow()
+    {
+        // Arrange: the caller must load and pass the proposal that waits, so it can be marked replaced.
+        Translation translation = CreateUntranslated();
+        Propose(translation, "Pierwszy", Submitter, Saved);
+
+        // Act
+        Action propose = () => translation.Propose("Drugi", Submitter, TranslationProposalOrigin.Save, null, null, Changed);
+
+        // Assert
+        propose.ShouldThrow<ArgumentException>();
+    }
+
+    [Fact]
+    public void Propose_AsACopyOfAnIdenticalText_ShouldNameTheProposalItCopies()
+    {
+        // Arrange
+        Translation translation = CreateUntranslated();
+        TranslationProposalId copiedFrom = TranslationProposalId.Create();
+
+        // Act
+        TranslationProposal copy = translation.Propose(
+            "Witaj", Submitter, TranslationProposalOrigin.IdenticalTextCopy, copiedFrom, null, Saved).Value;
+
+        // Assert
+        copy.Origin.ShouldBe(TranslationProposalOrigin.IdenticalTextCopy);
+        copy.CopiedFromProposalId.ShouldBe(copiedFrom);
+        copy.Outcome.ShouldBe(TranslationProposalOutcome.Waiting);
+    }
+
+    [Theory]
+    [InlineData(TranslationProposalOrigin.Save, true)]
+    [InlineData(TranslationProposalOrigin.IdenticalTextCopy, false)]
+    public void Propose_WithACopyLinkThatDoesNotFitTheOrigin_ShouldThrow(TranslationProposalOrigin origin, bool withLink)
+    {
+        // Arrange
+        Translation translation = CreateUntranslated();
+        TranslationProposalId? copiedFrom = withLink ? TranslationProposalId.Create() : null;
+
+        // Act
+        Action propose = () => translation.Propose("Witaj", Submitter, origin, copiedFrom, null, Saved);
+
+        // Assert
+        propose.ShouldThrow<ArgumentException>();
+    }
+
+    [Theory]
+    [InlineData(TranslationProposalOrigin.Backfill)]
+    [InlineData(TranslationProposalOrigin.ApprovedAgain)]
+    [InlineData(TranslationProposalOrigin.Unset)]
+    public void Propose_WithAnOriginOnlyACopyOfAnApprovalOrTheMigrationWrites_ShouldThrow(TranslationProposalOrigin origin)
+    {
+        // Arrange
+        Translation translation = CreateUntranslated();
+
+        // Act
+        Action propose = () => translation.Propose("Witaj", Submitter, origin, null, null, Saved);
+
+        // Assert
+        propose.ShouldThrow<ArgumentOutOfRangeException>();
+    }
+
+    [Fact]
+    public void Approve_TheWaitingProposal_ShouldMakeItTheLiveText()
+    {
+        // Arrange
+        Translation translation = CreateUntranslated();
+        TranslationProposal waiting = Propose(translation, "Witaj", Submitter, Saved);
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(waiting, null, Saved, Approver, Approved);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.TookEffectBefore.ShouldBeFalse();
+        result.Value.AddedCopy.ShouldBeNull();
+        waiting.Outcome.ShouldBe(TranslationProposalOutcome.Approved);
+        waiting.DecidedById.ShouldBe(Approver);
+        waiting.DecidedAt.ShouldBe(Approved);
+        translation.Status.ShouldBe(TranslationStatus.Approved);
+        translation.LiveProposalId.ShouldBe(waiting.Id);
+        translation.WaitingProposalId.ShouldBeNull();
+        translation.TranslatedText.ShouldBe("Witaj");
+        translation.SubmittedById.ShouldBe(Submitter);
+        translation.ApprovedById.ShouldBe(Approver);
+        translation.UpdatedAt.ShouldBe(Approved);
+        translation.ProposalStampAt.ShouldBe(Approved);
+    }
+
+    [Fact]
+    public void Approve_WhenAnotherWriteDecidedTheWaitingProposalAfterTheRowWasRead_ShouldFailAsChangedMeanwhile()
+    {
+        // Arrange: another reviewer approved it through their own copy of the row.
+        Translation translation = CreateUntranslated();
+        TranslationProposal waiting = Propose(translation, "Witaj", Submitter, Saved);
+        waiting.MarkApproved(OtherApprover, Changed);
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(waiting, null, Saved, Approver, Later);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(DomainErrors.TranslationEntity.ChangedMeanwhile);
+        translation.Status.ShouldBe(TranslationStatus.Draft);
+        translation.LiveProposalId.ShouldBeNull();
+        translation.UpdatedAt.ShouldBe(Saved);
+    }
+
+    [Fact]
+    public void Approve_TheWaitingProposalOfAnApprovedRow_ShouldReplaceTheLiveText()
+    {
+        // Arrange
+        Translation translation = CreateUntranslated();
+        TranslationProposal live = ApproveNew(translation, "Stary", Submitter, Saved, Approved);
+        TranslationProposal waiting = Propose(translation, "Nowy", OtherTranslator, Changed);
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(waiting, live, Changed, OtherApprover, Later);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        translation.LiveProposalId.ShouldBe(waiting.Id);
+        translation.TranslatedText.ShouldBe("Nowy");
+        translation.SubmittedById.ShouldBe(OtherTranslator);
+        translation.ApprovedById.ShouldBe(OtherApprover);
+        translation.WaitingProposalId.ShouldBeNull();
+    }
+
+    [Fact]
+    public void Approve_TheWaitingProposalOfANeedsReviewRow_ShouldClearTheInvalidation()
+    {
+        // Arrange
+        Translation translation = CreateUntranslated();
+        TranslationProposal first = Propose(translation, "Stary polski", Submitter, Saved);
+        translation.ApplySourceChange(Source("New English"), ChangeVersion, Approved);
+        TranslationProposal reworked = Replace(translation, first, "Nowy polski", Submitter, Changed);
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(reworked, null, Changed, Approver, Later);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
         translation.Status.ShouldBe(TranslationStatus.Approved);
         translation.PreviousSourceText.ShouldBeNull();
-        translation.ApprovedById.ShouldBe(Approver);
+        translation.ProposalStampNeedsReview.ShouldBe(false);
+    }
+
+    [Fact]
+    public void Approve_TheLiveTextOfANeedsReviewRow_ShouldAddAnApprovedCopyAndKeepTheWaitingProposal()
+    {
+        // Arrange: the old Polish still fits the new English (spec 0014: every approval is a history row).
+        Translation translation = CreateUntranslated();
+        TranslationProposal live = ApproveNew(translation, "Polski", Submitter, Saved, Approved);
+        translation.ApplySourceChange(Source("New English"), ChangeVersion, Changed);
+        TranslationProposal waiting = Propose(translation, "Poprawka", OtherTranslator, Later);
+        DateTimeOffset approvedAgainAt = Later.AddHours(1);
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(live, live, Later, OtherApprover, approvedAgainAt);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.TookEffectBefore.ShouldBeFalse();
+        TranslationProposal copy = result.Value.AddedCopy.ShouldNotBeNull();
+        copy.Origin.ShouldBe(TranslationProposalOrigin.ApprovedAgain);
+        copy.Outcome.ShouldBe(TranslationProposalOutcome.Approved);
+        copy.Text.Value.ShouldBe("Polski");
+        copy.AuthorId.ShouldBe(Submitter);
+        copy.DecidedById.ShouldBe(OtherApprover);
+        copy.DecidedAt.ShouldBe(approvedAgainAt);
+        copy.CreatedAt.ShouldBe(approvedAgainAt);
+        copy.WrittenAt.ShouldBe(live.WrittenAt);
+        copy.CopiedFromProposalId.ShouldBe(live.Id);
+        translation.LiveProposalId.ShouldBe(copy.Id);
+        translation.Status.ShouldBe(TranslationStatus.Approved);
+        translation.PreviousSourceText.ShouldBeNull();
+        translation.ApprovedById.ShouldBe(OtherApprover);
+        translation.WaitingProposalId.ShouldBe(waiting.Id);
+        waiting.Outcome.ShouldBe(TranslationProposalOutcome.Waiting);
+        live.Outcome.ShouldBe(TranslationProposalOutcome.Approved);
+    }
+
+    [Fact]
+    public void Approve_TheLiveTextOfAnApprovedRow_ShouldFailAsStale()
+    {
+        // Arrange: only a row in "Do ponownego sprawdzenia" is approved again.
+        Translation translation = CreateUntranslated();
+        TranslationProposal live = ApproveNew(translation, "Polski", Submitter, Saved, Approved);
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(live, live, Approved, OtherApprover, Changed);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(DomainErrors.TranslationEntity.StaleProposal);
+        translation.UpdatedAt.ShouldBe(Approved);
+    }
+
+    [Fact]
+    public void Approve_AReplacedProposal_ShouldFailAsStaleAndChangeNothing()
+    {
+        // Arrange
+        Translation translation = CreateUntranslated();
+        TranslationProposal first = Propose(translation, "Pierwszy", Submitter, Saved);
+        TranslationProposal second = Replace(translation, first, "Drugi", Submitter, Changed);
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(first, null, Changed, Approver, Later);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(DomainErrors.TranslationEntity.StaleProposal);
+        translation.WaitingProposalId.ShouldBe(second.Id);
+        translation.Status.ShouldBe(TranslationStatus.Draft);
+    }
+
+    [Fact]
+    public void Approve_AProposalOfAnotherRow_ShouldFailAsStale()
+    {
+        // Arrange
+        Translation translation = CreateUntranslated();
+        Propose(translation, "Witaj", Submitter, Saved);
+        Translation otherRow = CreateUntranslated();
+        TranslationProposal otherProposal = Propose(otherRow, "Inny", Submitter, Saved);
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(otherProposal, null, Saved, Approver, Approved);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(DomainErrors.TranslationEntity.StaleProposal);
+        otherProposal.Outcome.ShouldBe(TranslationProposalOutcome.Waiting);
+    }
+
+    [Fact]
+    public void Approve_AnUnknownProposal_ShouldFailAsStale()
+    {
+        // Arrange
+        Translation translation = CreateUntranslated();
+        Propose(translation, "Witaj", Submitter, Saved);
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(null, null, Saved, Approver, Approved);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(DomainErrors.TranslationEntity.StaleProposal);
+    }
+
+    [Fact]
+    public void Approve_FromAPageLoadedBeforeTheRowChanged_ShouldFailAsStale()
+    {
+        // Arrange: the page showed the row as it was before the new save.
+        Translation translation = CreateUntranslated();
+        TranslationProposal first = Propose(translation, "Pierwszy", Submitter, Saved);
+        TranslationProposal second = Replace(translation, first, "Drugi", OtherTranslator, Changed);
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(second, null, Saved, Approver, Later);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(DomainErrors.TranslationEntity.StaleProposal);
+        second.Outcome.ShouldBe(TranslationProposalOutcome.Waiting);
+    }
+
+    [Fact]
+    public void Approve_ARepeatOfTheCallersOwnApproveThatTookEffect_ShouldSucceedAndChangeNothing()
+    {
+        // Arrange: the answer to the first approve was lost, so the website sends it again (spec 0014).
+        Translation translation = CreateUntranslated();
+        TranslationProposal waiting = Propose(translation, "Witaj", Submitter, Saved);
+        translation.Approve(waiting, null, Saved, Approver, Approved).IsSuccess.ShouldBeTrue();
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(waiting, waiting, Saved, Approver, Changed);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.TookEffectBefore.ShouldBeTrue();
+        result.Value.AddedCopy.ShouldBeNull();
+        translation.UpdatedAt.ShouldBe(Approved);
+        waiting.DecidedAt.ShouldBe(Approved);
+    }
+
+    [Fact]
+    public void Approve_ARepeatAfterAnImportMadeTheRowNeedsReview_ShouldSucceedAndKeepTheStatus()
+    {
+        // Arrange
+        Translation translation = CreateUntranslated();
+        TranslationProposal waiting = Propose(translation, "Witaj", Submitter, Saved);
+        translation.Approve(waiting, null, Saved, Approver, Approved).IsSuccess.ShouldBeTrue();
+        translation.ApplySourceChange(Source("New English"), ChangeVersion, Changed);
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(waiting, waiting, Saved, Approver, Later);
+
+        // Assert
+        result.Value.TookEffectBefore.ShouldBeTrue();
+        translation.Status.ShouldBe(TranslationStatus.NeedsReview);
+        translation.UpdatedAt.ShouldBe(Changed);
+    }
+
+    [Fact]
+    public void Approve_ARepeatOfTheCallersOwnApprovalAgain_ShouldSucceedAndAddNoSecondCopy()
+    {
+        // Arrange
+        Translation translation = CreateUntranslated();
+        TranslationProposal live = ApproveNew(translation, "Polski", Submitter, Saved, Approved);
+        translation.ApplySourceChange(Source("New English"), ChangeVersion, Changed);
+        TranslationProposal copy = translation.Approve(live, live, Changed, OtherApprover, Later).Value.AddedCopy!;
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(live, copy, Changed, OtherApprover, Later.AddHours(1));
+
+        // Assert
+        result.Value.TookEffectBefore.ShouldBeTrue();
+        result.Value.AddedCopy.ShouldBeNull();
+        translation.LiveProposalId.ShouldBe(copy.Id);
+    }
+
+    [Fact]
+    public void Approve_ARepeatOfSomeoneElsesApproval_ShouldFailAsStale()
+    {
+        // Arrange
+        Translation translation = CreateUntranslated();
+        TranslationProposal waiting = Propose(translation, "Witaj", Submitter, Saved);
+        translation.Approve(waiting, null, Saved, Approver, Approved).IsSuccess.ShouldBeTrue();
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(waiting, waiting, Saved, OtherApprover, Changed);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(DomainErrors.TranslationEntity.StaleProposal);
+    }
+
+    [Fact]
+    public void Approve_FromAPageLoadedAfterTheCallersOwnApproval_ShouldFailAsStaleOnceTheRowChanged()
+    {
+        // Arrange: the approval wrote its decided-at and UpdatedAt together, so a page loaded right after it
+        // shows that time. A later save makes the page stale, and a decision at that time is no repeat.
+        Translation translation = CreateUntranslated();
+        TranslationProposal waiting = Propose(translation, "Witaj", Submitter, Saved);
+        translation.Approve(waiting, null, Saved, Approver, Approved).IsSuccess.ShouldBeTrue();
+        Propose(translation, "Poprawka", OtherTranslator, Changed);
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(waiting, waiting, Approved, Approver, Later);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(DomainErrors.TranslationEntity.StaleProposal);
+    }
+
+    [Fact]
+    public void Approve_ARepeatAfterSomeoneApprovedANewerProposal_ShouldFailAsStale()
+    {
+        // Arrange: a later decision on the row ends the repeat rule (spec 0014, "Retries").
+        Translation translation = CreateUntranslated();
+        TranslationProposal first = Propose(translation, "Pierwszy", Submitter, Saved);
+        translation.Approve(first, null, Saved, Approver, Approved).IsSuccess.ShouldBeTrue();
+        TranslationProposal second = Propose(translation, "Drugi", OtherTranslator, Changed);
+        translation.Approve(second, first, Changed, OtherApprover, Later).IsSuccess.ShouldBeTrue();
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(first, second, Saved, Approver, Later.AddHours(1));
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(DomainErrors.TranslationEntity.StaleProposal);
     }
 
     [Fact]
@@ -352,28 +882,301 @@ public sealed class TranslationTests
         Translation translation = CreateUntranslated();
 
         // Act
-        Result result = translation.Approve(Approver, Changed);
+        Result<TranslationApproval> result = translation.Approve(null, null, Created, Approver, Changed);
 
         // Assert
         result.IsFailure.ShouldBeTrue();
-        result.Error.Code.ShouldBe("TranslationEntity.CannotApproveWithoutTranslation");
+        result.Error.ShouldBe(DomainErrors.TranslationEntity.CannotApproveWithoutTranslation);
         translation.Status.ShouldBe(TranslationStatus.Untranslated);
-        translation.ApprovedById.ShouldBeNull();
     }
 
     [Fact]
-    public void Approve_WhenRemoved_ShouldFail()
+    public void Approve_WhenRemoved_ShouldFailBeforeAnyOtherCheck()
     {
-        // Arrange
+        // Arrange: the removed-row 422 comes before the repeat rules (spec 0014).
         Translation translation = CreateUntranslated();
-        translation.ProvideTranslation("Polski", Submitter, Created);
+        TranslationProposal waiting = Propose(translation, "Polski", Submitter, Saved);
         translation.MarkRemoved(ChangeVersion, Changed);
 
         // Act
-        Result result = translation.Approve(Approver, Changed);
+        Result<TranslationApproval> result = translation.Approve(waiting, null, Saved, Approver, Later);
 
         // Assert
         result.IsFailure.ShouldBeTrue();
-        result.Error.Code.ShouldBe("TranslationEntity.CannotApproveRemoved");
+        result.Error.ShouldBe(DomainErrors.TranslationEntity.CannotApproveRemoved);
+        waiting.Outcome.ShouldBe(TranslationProposalOutcome.Waiting);
+    }
+
+    [Fact]
+    public void Approve_OnARowThePreviousRevisionWrote_ShouldFailAsOutOfStepEvenForARepeat()
+    {
+        // Arrange: the freeze is tested before the repeat rules (spec 0014, "Retries").
+        Translation translation = CreateUntranslated();
+        TranslationProposal waiting = Propose(translation, "Witaj", Submitter, Saved);
+        translation.Approve(waiting, null, Saved, Approver, Approved).IsSuccess.ShouldBeTrue();
+        WriteAsThePreviousRevision(translation, Changed);
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(waiting, waiting, Saved, Approver, Later);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(DomainErrors.TranslationEntity.OutOfStep);
+    }
+
+    [Fact]
+    public void Approve_WithoutTheRowsLiveProposal_ShouldThrow()
+    {
+        // Arrange
+        Translation translation = CreateUntranslated();
+        ApproveNew(translation, "Polski", Submitter, Saved, Approved);
+        TranslationProposal waiting = Propose(translation, "Nowy", Submitter, Changed);
+
+        // Act
+        Action approve = () => translation.Approve(waiting, null, Changed, Approver, Later);
+
+        // Assert
+        approve.ShouldThrow<ArgumentException>();
+    }
+
+    [Fact]
+    public void ImportWrite_OnARowThePreviousRevisionWrote_ShouldKeepTheStampSoTheRowStaysOutOfStep()
+    {
+        // Arrange: the import still writes a frozen row; the stamp waits for #1388 (spec 0014).
+        Translation translation = CreateUntranslated();
+        Propose(translation, "Polski", Submitter, Saved);
+        WriteAsThePreviousRevision(translation, Changed);
+
+        // Act
+        translation.ApplySourceChange(Source("New English"), ChangeVersion, Later);
+
+        // Assert
+        translation.ProposalStampAt.ShouldBe(Saved);
+        translation.ProposalStampNeedsReview.ShouldBe(false);
+        translation.IsOutOfStep.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData("source change")]
+    [InlineData("removal")]
+    [InlineData("restore")]
+    public void ImportWrite_OnARowWithNoPolish_ShouldNeverFreezeItNorStampIt(string write)
+    {
+        // Arrange: a row with no Polish and no proposal has nothing to reconcile, and only the write that
+        // adds its first proposal gives it a stamp (spec 0014, "The deploy window").
+        Translation translation = CreateUntranslated();
+        if (write == "restore")
+        {
+            translation.MarkRemoved(ChangeVersion, Saved);
+        }
+
+        WriteAsThePreviousRevision(translation, Changed);
+
+        // Act
+        switch (write)
+        {
+            case "source change":
+                translation.ApplySourceChange(Source("New English"), ChangeVersion, Later);
+                break;
+            case "removal":
+                translation.MarkRemoved(ChangeVersion, Later);
+                break;
+            default:
+                translation.Restore(Later);
+                break;
+        }
+
+        // Assert
+        translation.IsOutOfStep.ShouldBeFalse();
+        translation.ProposalStampAt.ShouldBeNull();
+    }
+
+    [Fact]
+    public void Approve_AWaitingProposalFromAPageOlderThanTheCallersApprovalAgain_ShouldFailAsStale()
+    {
+        // Arrange: on a "Do ponownego sprawdzenia" row the caller approved the last approved text again; the
+        // old page (browser Back, a second tab) still offers "Zatwierdź" for the waiting text. That is not a
+        // repeat: the copy that went live copies the live text, not the waiting one (spec 0014, "Retries").
+        Translation translation = CreateUntranslated();
+        TranslationProposal live = ApproveNew(translation, "Stary", Submitter, Saved, Approved);
+        translation.ApplySourceChange(Source("New English"), ChangeVersion, Changed);
+        TranslationProposal waiting = Propose(translation, "Nowy", OtherTranslator, Later);
+        DateTimeOffset pageShowed = translation.UpdatedAt;
+        TranslationProposal copy = translation.Approve(live, live, pageShowed, Approver, Later.AddHours(1)).Value.AddedCopy!;
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(waiting, copy, pageShowed, Approver, Later.AddHours(2));
+
+        // Assert
+        result.Error.ShouldBe(DomainErrors.TranslationEntity.StaleProposal);
+        waiting.Outcome.ShouldBe(TranslationProposalOutcome.Waiting);
+        translation.LiveProposalId.ShouldBe(copy.Id);
+    }
+
+    [Fact]
+    public void Approve_TheLiveTextAfterAnImportThatTookItsTimeBeforeTheApproval_ShouldFailAsStale()
+    {
+        // Arrange: the import took its time before the approval and wrote the row after it. A save follows,
+        // then the admin clicks approve again on the page that showed the row after the import. That is a
+        // new request, not a repeat of the approval (spec 0014, "Retries").
+        Translation translation = CreateUntranslated();
+        TranslationProposal live = ApproveNew(translation, "Witaj", Submitter, Saved, Approved);
+        translation.ApplySourceChange(Source("New English"), ChangeVersion, Saved.AddHours(1));
+        DateTimeOffset pageShowed = translation.UpdatedAt;
+        Propose(translation, "Nowy", OtherTranslator, Later);
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(live, live, pageShowed, Approver, Later.AddHours(1));
+
+        // Assert
+        pageShowed.ShouldBeGreaterThan(Approved);
+        result.Error.ShouldBe(DomainErrors.TranslationEntity.StaleProposal);
+        translation.Status.ShouldBe(TranslationStatus.NeedsReview);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void AWrite_ShouldNeverMoveTheLastChangeBack(int hoursAfterTheLastChange)
+    {
+        // Arrange
+        Translation translation = CreateUntranslated();
+        Propose(translation, "Witaj", Submitter, Saved);
+        DateTimeOffset at = Saved.AddHours(hoursAfterTheLastChange);
+
+        // Act
+        translation.ApplySourceChange(Source("New English"), ChangeVersion, at);
+
+        // Assert
+        translation.UpdatedAt.ShouldBe(at < Saved ? Saved.AddTicks(TimeSpan.TicksPerMicrosecond) : at);
+        translation.ProposalStampAt.ShouldBe(translation.UpdatedAt);
+    }
+
+    [Fact]
+    public void Approve_WithAClockBehindTheRow_ShouldGiveTheDecisionTheRowsNewLastChange()
+    {
+        // Arrange: the row's last change is later than the approver's clock, so the approval moves it one
+        // microsecond forward. The decision must carry that same time, or a retry from the same page is no
+        // repeat (spec 0014, "Retries").
+        Translation translation = CreateUntranslated();
+        TranslationProposal waiting = Propose(translation, "Witaj", Submitter, Later);
+        DateTimeOffset pageShowed = translation.UpdatedAt;
+        translation.Approve(waiting, null, pageShowed, Approver, Saved);
+
+        // Act
+        Result<TranslationApproval> retry = translation.Approve(waiting, waiting, pageShowed, Approver, Later.AddHours(1));
+
+        // Assert
+        translation.UpdatedAt.ShouldBe(Later.AddTicks(TimeSpan.TicksPerMicrosecond));
+        waiting.DecidedAt.ShouldBe(translation.UpdatedAt);
+        retry.Value.TookEffectBefore.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Approve_TheLiveTextAgainWithAClockBehindTheRow_ShouldGiveTheCopyTheRowsNewLastChange()
+    {
+        // Arrange
+        Translation translation = CreateUntranslated();
+        TranslationProposal live = ApproveNew(translation, "Witaj", Submitter, Saved, Approved);
+        translation.ApplySourceChange(Source("New English"), ChangeVersion, Later);
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(live, live, translation.UpdatedAt, Approver, Changed);
+
+        // Assert
+        TranslationProposal copy = result.Value.AddedCopy.ShouldNotBeNull();
+        translation.UpdatedAt.ShouldBe(Later.AddTicks(TimeSpan.TicksPerMicrosecond));
+        copy.CreatedAt.ShouldBe(translation.UpdatedAt);
+        copy.DecidedAt.ShouldBe(translation.UpdatedAt);
+    }
+
+    [Fact]
+    public void Propose_WithAClockBehindTheRow_ShouldGiveBothProposalsTheRowsNewLastChange()
+    {
+        // Arrange
+        Translation translation = CreateUntranslated();
+        TranslationProposal waiting = Propose(translation, "Witaj", Submitter, Later);
+
+        // Act
+        TranslationProposal proposal = Replace(translation, waiting, "Cześć", OtherTranslator, Saved);
+
+        // Assert
+        translation.UpdatedAt.ShouldBe(Later.AddTicks(TimeSpan.TicksPerMicrosecond));
+        proposal.CreatedAt.ShouldBe(translation.UpdatedAt);
+        waiting.DecidedAt.ShouldBe(translation.UpdatedAt);
+    }
+
+    [Fact]
+    public void Approve_AnotherRowsProposalThatTheLiveCopyCopies_ShouldFailAsStale()
+    {
+        // Arrange: the live text is the caller's approved copy of an identical text from another row. Only an
+        // approval again of this row's own live text counts as a repeat of it.
+        Translation source = CreateUntranslated();
+        TranslationProposal original = Propose(source, "Włócznia", Submitter, Saved);
+        Translation twin = Translation.CreateUntranslated(
+            FragmentKey.Create(620756992, 1002).Value, Source("Old English"), IntroducedVersion, Created).Value;
+        TranslationProposal copied = twin.Propose(
+            "Włócznia", Submitter, TranslationProposalOrigin.IdenticalTextCopy, original.Id, null, Saved).Value;
+        DateTimeOffset pageShowed = twin.UpdatedAt;
+        twin.Approve(copied, null, pageShowed, Approver, Approved).IsSuccess.ShouldBeTrue();
+
+        // Act
+        Result<TranslationApproval> result = twin.Approve(original, copied, pageShowed, Approver, Later);
+
+        // Assert
+        result.Error.ShouldBe(DomainErrors.TranslationEntity.StaleProposal);
+    }
+
+    [Fact]
+    public void Propose_SecondSaveOnANewRow_ShouldKeepItInStep()
+    {
+        // Arrange
+        Translation translation = CreateUntranslated();
+        TranslationProposal first = Propose(translation, "Pierwszy", Submitter, Saved);
+
+        // Act
+        Replace(translation, first, "Drugi", Submitter, Changed);
+
+        // Assert
+        translation.IsOutOfStep.ShouldBeFalse();
+        translation.ProposalStampAt.ShouldBe(Changed);
+    }
+
+    private static FragmentKey Key() => FragmentKey.Create(620756992, 1001).Value;
+
+    private static TranslationSource Source(string text) => TranslationSource.Create(text, null, null).Value;
+
+    private static Translation CreateUntranslated()
+        => Translation.CreateUntranslated(Key(), Source("Old English"), IntroducedVersion, Created).Value;
+
+    /// <summary>A save on a row with no waiting proposal.</summary>
+    private static TranslationProposal Propose(Translation translation, string text, TranslatorId author, DateTimeOffset at)
+        => translation.Propose(text, author, TranslationProposalOrigin.Save, null, null, at).Value;
+
+    /// <summary>A save that replaces <paramref name="waiting"/>, the row's waiting proposal.</summary>
+    private static TranslationProposal Replace(
+        Translation translation, TranslationProposal waiting, string text, TranslatorId author, DateTimeOffset at)
+        => translation.Propose(text, author, TranslationProposalOrigin.Save, null, waiting, at).Value;
+
+    /// <summary>A saved text approved at once, so the row has a live text.</summary>
+    private static TranslationProposal ApproveNew(
+        Translation translation, string text, TranslatorId author, DateTimeOffset savedAt, DateTimeOffset approvedAt)
+    {
+        TranslationProposal proposal = Propose(translation, text, author, savedAt);
+        Result<TranslationApproval> approval = translation.Approve(proposal, null, savedAt, Approver, approvedAt);
+        return approval.IsSuccess
+            ? proposal
+            : throw new InvalidOperationException($"The arrange step could not approve: {approval.Error.Code}.");
+    }
+
+    /// <summary>
+    /// Plays a write of the previous app revision, which moves <c>UpdatedAt</c> and never the stamp, because
+    /// it does not map the stamp columns (spec 0014, "The deploy window").
+    /// </summary>
+    private static void WriteAsThePreviousRevision(Translation translation, DateTimeOffset at)
+    {
+        PropertyInfo updatedAt = typeof(Translation).GetProperty(nameof(Translation.UpdatedAt))!;
+        updatedAt.SetValue(translation, at);
     }
 }

@@ -15,12 +15,14 @@ using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.En
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.WriteDbContexts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Constants;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -55,6 +57,7 @@ public sealed class FillIdenticalTranslationsTests : IAsyncLifetime
         typeof(FillIdenticalTranslations.Handler).FullName!.Replace('+', '.');
 
     private readonly TranslationSystemApiFactory _factory;
+    private readonly Dictionary<TranslationId, Func<ApplicationWriteDbContext, Translation, Task>> _seedSteps = [];
     private readonly ITestOutputHelper _output;
     private readonly CapturingLoggerFactory _loggerFactory = new();
     private GameVersionId _versionId;
@@ -185,6 +188,92 @@ public sealed class FillIdenticalTranslationsTests : IAsyncLifetime
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         after.Headers.ETag.ShouldBe(before.Headers.ETag);
         (await after.Content.ReadAsStringAsync()).ShouldBe(fileBefore);
+    }
+
+    [Fact]
+    public async Task Fill_WithANewTextOnAnApprovedRow_ShouldKeepTheLiveTextInTheGameFile()
+    {
+        // Arrange: every write of a fill is a waiting proposal (spec 0014), so even a rebuild keeps the file.
+        Translation row = Row(1, polish: "Stara włócznia", approve: true);
+        await SeedAsync(row, Row(2));
+        await RebuildArtifactAsync();
+        string fileBefore = await (await _factory.CreateClient().GetAsync(FileRoute)).Content.ReadAsStringAsync();
+
+        // Act
+        HttpResponseMessage response = await FillAsync(TranslatorClient(), row.Id, Polish);
+        await WaitForRebuildsAsync();
+        await RebuildArtifactAsync();
+        string fileAfter = await (await _factory.CreateClient().GetAsync(FileRoute)).Content.ReadAsStringAsync();
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        FillIdenticalTranslationsResponse body = (await response.Content.ReadFromJsonAsync<FillIdenticalTranslationsResponse>(JsonOptions))!;
+        body.Translation.Status.ShouldBe(TranslationStatus.Approved);
+        body.Translation.TranslatedText.ShouldBe("Stara włócznia");
+        body.Translation.WaitingProposal.ShouldNotBeNull().Text.ShouldBe(Polish);
+        fileAfter.ShouldBe(fileBefore);
+    }
+
+    [Fact]
+    public async Task Fill_ShouldWriteEachCopyAsAWaitingProposalLinkedToTheProposalItCopies()
+    {
+        // Arrange: each copy waits for approval like a normal save (owner decision of 2026-11-27 on #378).
+        Translation row = Row(1);
+        await SeedAsync(row, Row(2), Row(3));
+
+        // Act
+        HttpResponseMessage response = await FillAsync(TranslatorClient(), row.Id, Polish);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        IReadOnlyList<Translation> stored = await ReadRowsAsync();
+        IReadOnlyList<TranslationProposal> proposals = await ReadProposalsAsync();
+        TranslationProposal saved = proposals.Single(proposal => proposal.Id == stored.Single(r => r.Id == row.Id).WaitingProposalId);
+        saved.Origin.ShouldBe(TranslationProposalOrigin.Save);
+        proposals.Where(proposal => proposal.Origin is TranslationProposalOrigin.IdenticalTextCopy)
+            .ShouldAllBe(copy => copy.CopiedFromProposalId == saved.Id
+                && copy.Outcome == TranslationProposalOutcome.Waiting
+                && copy.AuthorId == saved.AuthorId);
+        proposals.Count(proposal => proposal.Origin is TranslationProposalOrigin.IdenticalTextCopy).ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Fill_WithTheWaitingTextTheFormShows_ShouldAddNoProposalToThisRowAndTakeNoOverwrite()
+    {
+        // Arrange: the editor's form shows the waiting proposal, not the live text (spec 0014, spec 0019).
+        Translation row = Row(1, polish: "Stara włócznia", approve: true);
+        await SeedAsync(row, Row(2));
+        await AddWaitingProposalAsync(row.Id, Polish);
+
+        // Act
+        HttpResponseMessage response = await FillAsync(TranslatorClient(), row.Id, Polish);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        FillIdenticalTranslationsResponse body = (await response.Content.ReadFromJsonAsync<FillIdenticalTranslationsResponse>(JsonOptions))!;
+        body.TranslationSaved.ShouldBeFalse();
+        body.FilledCount.ShouldBe(1);
+        (await ReadProposalsAsync()).Count(proposal => proposal.TranslationId == row.Id).ShouldBe(2);
+        (await CountPermitsAsync()).ShouldBe((1, 0));
+    }
+
+    [Fact]
+    public async Task Fill_OnARowThePreviousRevisionWrote_ShouldAnswer409FillNoRowAndLeaveNoPermit()
+    {
+        // Arrange: the previous app revision moves UpdatedAt and never the stamp (spec 0014, "The deploy window").
+        Translation row = Row(1, polish: Polish);
+        await SeedAsync(row, Row(2));
+        await _factory.ExecuteSqlAsync(
+            $"UPDATE translation.\"Translations\" SET \"UpdatedAt\" = '{Now.AddHours(1):O}' WHERE \"Id\" = '{row.Id.Value}';");
+
+        // Act
+        HttpResponseMessage response = await FillAsync(TranslatorClient(), row.Id, "Nowa włócznia");
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await ReadErrorCodeAsync(response)).ShouldBe("TranslationEntity.OutOfStep");
+        (await ReadRowsAsync()).Single(translation => translation.FragmentKey.GossipId == 2).TranslatedText.ShouldBeNull();
+        (await CountPermitsAsync()).ShouldBe((0, 0));
     }
 
     [Theory]
@@ -675,6 +764,7 @@ public sealed class FillIdenticalTranslationsTests : IAsyncLifetime
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
         dbContext.Translations.AddRange(rows);
         await dbContext.SaveChangesAsync();
+        await RunSeedStepsAsync(dbContext, rows);
     }
 
     private async Task SeedManyAsync(Translation row, int emptyRows)
@@ -685,6 +775,8 @@ public sealed class FillIdenticalTranslationsTests : IAsyncLifetime
         dbContext.Translations.Add(row);
         dbContext.Translations.AddRange(Enumerable.Range(2, emptyRows).Select(gossipId => Row(gossipId)));
         await dbContext.SaveChangesAsync();
+        dbContext.ChangeTracker.AutoDetectChangesEnabled = true;
+        await RunSeedStepsAsync(dbContext, [row]);
     }
 
     private Translation Row(
@@ -702,20 +794,23 @@ public sealed class FillIdenticalTranslationsTests : IAsyncLifetime
             _versionId,
             Now).Value;
 
-        if (polish is not null)
+        AddSeedStep(row, async (dbContext, seeded) =>
         {
-            row.ProvideTranslation(polish, _seederId, Now);
-        }
+            if (polish is not null)
+            {
+                await dbContext.SeedProposalAsync(seeded, polish, _seederId, Now);
+            }
 
-        if (approve)
-        {
-            row.Approve(_seederId, Now);
-        }
+            if (approve)
+            {
+                await dbContext.SeedApprovalAsync(seeded, _seederId, Now);
+            }
 
-        if (removed)
-        {
-            row.MarkRemoved(_versionId, Now);
-        }
+            if (removed)
+            {
+                seeded.MarkRemoved(_versionId, Now);
+            }
+        });
 
         return row;
     }
@@ -724,8 +819,27 @@ public sealed class FillIdenticalTranslationsTests : IAsyncLifetime
     private Translation NeedsReviewRow(long gossipId, string polish)
     {
         Translation row = Row(gossipId, source: "Old spear[E]", polish: polish);
-        row.ApplySourceChange(TranslationSource.Create(SourceText, null, null).Value, _versionId, Now);
+        AddSeedStep(row, (_, seeded) =>
+        {
+            seeded.ApplySourceChange(TranslationSource.Create(SourceText, null, null).Value, _versionId, Now);
+            return Task.CompletedTask;
+        });
         return row;
+    }
+
+    private async Task<IReadOnlyList<TranslationProposal>> ReadProposalsAsync()
+    {
+        using IServiceScope scope = _factory.Services.CreateScope();
+        ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
+        return await dbContext.TranslationProposals.AsNoTracking().ToListAsync();
+    }
+
+    private async Task AddWaitingProposalAsync(TranslationId id, string polish)
+    {
+        using IServiceScope scope = _factory.Services.CreateScope();
+        ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
+        Translation row = await dbContext.Translations.SingleAsync(translation => translation.Id == id);
+        await dbContext.SeedProposalAsync(row, polish, _seederId, Now.AddMinutes(30));
     }
 
     private async Task<IReadOnlyList<Translation>> ReadRowsAsync()
@@ -893,5 +1007,37 @@ public sealed class FillIdenticalTranslationsTests : IAsyncLifetime
         private static bool WritesTranslations(DbContext? context) =>
             context is not null
             && context.ChangeTracker.Entries<Translation>().Any(entry => entry.State == EntityState.Modified);
+    }
+
+    /// <summary>Queues a proposal step for <see cref="SeedAsync"/>, after any step the row already has.</summary>
+    private void AddSeedStep(Translation row, Func<ApplicationWriteDbContext, Translation, Task> step)
+    {
+        if (_seedSteps.Remove(row.Id, out Func<ApplicationWriteDbContext, Translation, Task>? earlier))
+        {
+            _seedSteps[row.Id] = async (dbContext, seeded) =>
+            {
+                await earlier(dbContext, seeded);
+                await step(dbContext, seeded);
+            };
+            return;
+        }
+
+        _seedSteps[row.Id] = step;
+    }
+
+    /// <summary>
+    /// Runs each row's queued steps after the rows are saved: a new row and its first proposal point at each
+    /// other, so EF cannot insert both in one save.
+    /// </summary>
+    private async Task RunSeedStepsAsync(ApplicationWriteDbContext dbContext, IEnumerable<Translation> rows)
+    {
+        foreach (Translation row in rows)
+        {
+            if (_seedSteps.Remove(row.Id, out Func<ApplicationWriteDbContext, Translation, Task>? steps))
+            {
+                await steps(dbContext, row);
+                await dbContext.SaveChangesAsync();
+            }
+        }
     }
 }

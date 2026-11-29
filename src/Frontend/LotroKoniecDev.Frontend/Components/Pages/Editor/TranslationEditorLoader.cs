@@ -17,9 +17,6 @@ namespace LotroKoniecDev.Frontend.Components.Pages.Editor;
 /// </summary>
 internal sealed class TranslationEditorLoader
 {
-    /// <summary>The approve endpoint takes no body, but the typed POST helper needs one.</summary>
-    private static readonly object EmptyApprovePayload = new();
-
     private readonly IDiscoveryCache _discoveryCache;
     private readonly ITranslationSystemClient _client;
 
@@ -122,15 +119,21 @@ internal sealed class TranslationEditorLoader
             cancellationToken);
     }
 
+    /// <summary>
+    /// The request names the proposal and the row's last change time that the page rendered, never values
+    /// read again after the post: those would compare the current row with itself (spec 0014).
+    /// </summary>
     public Task<ApiResult> ApproveAsync(
         string approveHref,
+        ApproveTranslationRequest request,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(approveHref);
+        ArgumentNullException.ThrowIfNull(request);
 
         return _client.PostApiResultAsync(
             approveHref,
-            EmptyApprovePayload,
+            request,
             cancellationToken);
     }
 

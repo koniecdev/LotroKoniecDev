@@ -1,6 +1,7 @@
 # Spec 0014: Translation review flow: proposals, rejection with a reason, history
 
-- **Status:** Agreed (2026-11-13; every owner question answered)
+- **Status:** Agreed (2026-11-13; every owner question answered, the last one on 2026-11-29 in
+  #1384)
 - **Date:** 2026-11-12, updated 2026-11-13 (owner decisions in #1345, #1368, #1369, #1372, #1373,
   the domain model, and the owner's answers to Q1–Q9) and 2026-11-21/22 (#1494: the decisions
   made after 13 November and the gaps the reviews found, see "Changes of 2026-11-21 and 2026-11-22")
@@ -155,7 +156,8 @@ back.
   what happened ("restore of proposal N", "approved again after an English change") and links to the
   proposal it copies. Its author is the author of the copied proposal; it is decided by the person
   who approved it, at that moment. So the history stays append-only, an outcome is still set once,
-  and the live text is always the approved proposal with the latest decision time. Two decisions on
+  and the live text is always the approved proposal with the latest decision time; the row's
+  `LiveProposalId` names it (owner decision of 2026-11-28, #1384). Two decisions on
   one row never share a decided-at in production: they are serialized by the row's `xmin`, and the
   clock moves between them. A test that decides twice on one row uses a clock that moves.
 - **Nobody approves or rejects their own text that has never been live,** the admin included
@@ -181,6 +183,12 @@ back.
   - in bulk approve, such an item is skipped and counted, as spec 0007 skips a row that is already
     approved. So a retried bulk approve whose first attempt took effect reports its rows as skipped,
     and the list shows the real state.
+
+  These rules need a row's `UpdatedAt` to come after every decision on it. The import takes its time
+  before its long transaction, so a write whose time is earlier than the stored `UpdatedAt` moves it
+  one microsecond forward instead (#1384). That one time also goes into every proposal the write adds,
+  replaces or decides, so a decision always carries the row's new `UpdatedAt`. An equal time is safe:
+  a repeat needs a decision strictly after the `UpdatedAt` the request carries.
 
   For an approve, a restore and an approval again, these repeat rules apply only when the row's
   `UpdatedAt` is no longer the one the request carries. When it is the same, nothing happened since
@@ -276,7 +284,7 @@ back.
   AI upload, the domain removes the run of CR and LF characters at the end of the text when the
   row's English does not end with a line break (`TranslationSource.RemoveTrailingLineBreaksFrom`),
   and the proposal stores the trimmed text. The empty and the length checks count the text as sent,
-  as `UpsertTranslation.Validator` and `Translation.ProvideTranslation` do since #1476. A set-based
+  as `UpsertTranslation.Validator` and `Translation.Propose` do since #1476. A set-based
   path compares each row with that row's own English. #1476 landed before #1384, so its one-off
   cleaning of the saved rows runs before the backfill turns them into proposals. #1384 starts only
   when prod runs a release with #1476, and its migration runs #1476's cleaning `UPDATE` once more
@@ -304,8 +312,11 @@ back.
   sprawdzenia" (approve again). `updatedAt` is the row's `UpdatedAt` the page showed, compared as
   stored. The editor posts the proposal id and `updatedAt` it rendered as form fields (the date in
   the round-trip format); after its reload it takes only the href from the fresh data, never these
-  two values, or the check would compare the current row with itself. When the fresh data has no
-  `approve` link any more, the editor shows the conflict message instead of doing nothing. The
+  two values, or the check would compare the current row with itself. When the posted proposal is
+  already the live text of an approved row, or the live text is an approved-again copy of it (a double
+  click, another admin), the editor redirects as approved and sends nothing. So each proposal in the
+  detail names the proposal it copies (`copiedFromProposalId`). When the fresh data has no `approve` link any more, it says so („Ten
+  wiersz nie ma już nic do zatwierdzenia.”), never a blank page (#1384). The
   removed-row 422 and the freeze 409 are tested before the repeat rules. 204, also for a repeat that
   already took effect ("Retries"); 403 for a plain translator; 403 with the error code
   `TranslationProposal.OwnProposal` when the caller wrote the waiting proposal (from #1368, which
@@ -375,12 +386,14 @@ back.
     the `TranslationSystem.Contracts` enum. EF reads an enum stored as a string and throws on a name
     it does not know, and so does the frontend's JSON reader, so a value added later would break the
     previous revision.
-  - `Translation` keeps the live text (as today) and `WaitingProposalId` as plain columns. It
+  - `Translation` keeps the live text (as today), `WaitingProposalId` and `LiveProposalId` as plain
+    columns (`LiveProposalId`: owner decision of 2026-11-28, #1384). It
     enforces "at most one waiting proposal" and "approve, reject and withdraw name a proposal they
     may take, and an approve carries the row's `UpdatedAt` the caller saw, otherwise 409, except a
     repeat (Retries)" itself, on its own `xmin`. The handler loads the named proposal and the live
     one and passes them in; `Translation` decides. `WaitingProposalId` is cleared when the waiting
-    proposal is approved, rejected or withdrawn.
+    proposal is approved, rejected or withdrawn, and an approve points `LiveProposalId` at the
+    proposal it makes live.
   - Names in code: the proposal's origin is not called "source" (`TranslationSource` is the
     English), and the restore step is not called `Restore` (`Translation.Restore` undoes a soft
     removal).
@@ -394,23 +407,29 @@ back.
   - The trade-off, on purpose: save, approve, reject and withdraw change two aggregates in one
     PostgreSQL transaction (one `DbContext`). The ADR records this as deliberate, so that no later
     session "fixes" it with events and eventual consistency.
-  - Database guards: a foreign key from `WaitingProposalId` to the proposal, a partial unique index
+  - Database guards: foreign keys from `WaitingProposalId` and `LiveProposalId` to the proposal, a
+    partial unique index
     "at most one waiting proposal per translation", and the length `CHECK` on the proposal text. The
     foreign key does not tie the proposal to the same row; `Translation` does, because it sets
     `WaitingProposalId` only to a proposal it adds for itself, and the set-based paths of #1372 and
     #1373 test that they do the same. A composite key (`Id`, `WaitingProposalId`) to
     (`TranslationId`, `Id`) would make the database say it too, at almost no cost: the unique key
     (`TranslationId`, `Id`) it needs is the index that the history and the live-proposal lookup need
-    anyway. #1384 may take it; the rule holds either way. The partial unique index is checked on
+    anyway. #1384 did not take it; the rule holds either way. The partial unique index is checked on
     every row change and cannot be deferred, so on every path the old proposal is marked "replaced"
     by a statement that runs before the insert of the new waiting one. A data-modifying CTE does not
-    fix the order of its parts, so it never does both.
-  - The `COPY` column list in `BulkTranslationInserter` gets the new columns (`WaitingProposalId`
-    and the two stamp columns, with the entity's values, NULL on a new row). The columns are
+    fix the order of its parts, so it never does both. The index is declared in the EF configuration
+    with `Outcome` in its key, so EF itself orders the "replaced" update before the insert in one
+    `SaveChanges`, and a test pins that order. Two saves at once can still meet the index; the API
+    answers the second one 409 `Db.ConcurrencyConflict` through a handler that matches that one index
+    by its name, never a 500 (owner decision of 2026-11-28, #1384).
+  - The `COPY` column list in `BulkTranslationInserter` gets the new columns (`WaitingProposalId`,
+    `LiveProposalId` and the two stamp columns, with the entity's values, NULL on a new row). The columns are
     nullable, so a list that misses one silently writes NULL; #1384 adds a test that the list
     matches the model, with no exception for the stamps.
-- **Files touched:** TMS database (new table; `WaitingProposalId` and two stamp columns on
-  `Translations`; expand migration plus backfill, ADR-0023). The `polish.txt` artifact keeps its
+- **Files touched:** TMS database (new table; `WaitingProposalId`, `LiveProposalId` and two stamp
+  columns on `Translations`; three migrations: expand, backfill, keys, ADR-0023; see "Change of
+  2026-11-28"). The `polish.txt` artifact keeps its
   format, and the projector does not change: it still builds the file from `TranslatedText` of
   `Approved` rows that are not removed (`PrecomputedTranslationFileProjector`). On every
   `Approved` row that is in step (see "The deploy window"), that text is the live text, and both
@@ -423,11 +442,12 @@ back.
     daily save budget keep testing `TranslatedText` for NULL.
   - `SubmittedById` is the author of the proposal whose text is in `TranslatedText`, and NULL when
     `TranslatedText` is NULL. A save on a row with a live text does not change it.
-    - The list's "Tylko moje" filter (#1491) reads this column and orders by `UpdatedAt`. Under this
-      rule a save on an approved row keeps the old author, so #1384 moves the filter to the
-      newest proposal's author and orders it by that proposal's time (the waiting proposal when there
-      is one, else the live text). `List_WithMine_DropsAnApprovedRowThatAnotherTranslatorSavedAgain`
-      fails until it does.
+    - The list's "Tylko moje" filter (#1491) no longer reads this column. Since #1384 it lists the
+      rows whose shown proposal (the waiting one when there is one, else the live one) the caller
+      wrote, newest written first. "Written" is the proposal's `WrittenAt`: a copy made by an
+      approval keeps the time of the text it copies, so an approval does not move a row up: the
+      order is by save time, as the #1491 decision of 2026-11-23 asked. The place of this order has a
+      new tag, so an old "Tylko moje" place gets 400 (0.x, no shims).
   - `ApprovedById` is the approver of the live text. On a row with no live text it may keep an
     older value, as a `Draft` row does today, so the data export takes a translator's approvals
     from the proposals, not from this column (#1384).
@@ -446,7 +466,8 @@ back.
     (boolean, nullable) says whether the row was "Do ponownego sprawdzenia" after that write. The
     previous revision does not map them, so its writes move `UpdatedAt` and leave the stamp alone.
   - **Who sets them.**
-    - The #1384 backfill, on each row it gives a proposal. It inserts the proposal and sets the
+    - The #1384 backfill, on each row it gives a proposal. It inserts the proposal, points
+      `LiveProposalId` (an `Approved` row) or `WaitingProposalId` (any other row) at it, and sets the
       stamp and the flag from the `UpdatedAt` and the status it read for that proposal, and it does
       not change `UpdatedAt`. Both writes read one snapshot: one statement with a data-modifying
       CTE, or a short table lock. The trap: under `READ COMMITTED`, an `UPDATE … FROM` reads again
@@ -479,7 +500,7 @@ back.
     (ADR-0040). The import still writes such a row. The save tests the freeze before it takes its
     daily save permit, because ADR-0072 keeps a permit that a 409 used.
   - **Accepted cost.** A rollback to the revision before #1384 freezes every row with Polish or a
-    proposal that the previous revision saves, approves or imports while it runs, until #1388 is
+    proposal that the previous revision saves, approves, fills (#1593) or imports while it runs, until #1388 is
     deployed and its reconcile has run. An import touches many rows at once. #1384 writes this into
     the runbook: keep a rollback short, and do not import during it unless it cannot wait.
   - **The reconcile step (#1388)** reconciles the rows out of step in a background service at API
@@ -503,8 +524,8 @@ back.
        when `PreviousSourceText` is set and (the status as read is `NeedsReview`, or the flag says
        "Do ponownego sprawdzenia"), and `Draft` otherwise. A row with no Polish keeps its status.
        `PreviousSourceText` stays as read.
-    4. `TranslatedText`, `SubmittedById` and `ApprovedById` follow the proposals by the rules
-       above. The stamp moves.
+    4. `TranslatedText`, `SubmittedById`, `ApprovedById`, `WaitingProposalId` and `LiveProposalId`
+       follow the proposals by the rules above. The stamp moves.
 
     So no row joins or leaves the set of `Approved` rows, and an `Approved` row keeps its text:
     `polish.txt` stays byte-identical, and the reconcile rebuilds nothing. On the safe side, what
@@ -575,9 +596,9 @@ back.
       approves again the live text of rows in "Do ponownego sprawdzenia", and skips and counts the
       caller's own waiting proposals.
 - [ ] The editor and the list post the proposal ids and the `UpdatedAt` they rendered: a test that
-      changes the row between the render and the post gets the conflict message in the editor (also
-      when the fresh data has no `approve` link any more) and a skipped row in the list's summary,
-      and nothing is approved.
+      changes the row between the render and the post gets the conflict message in the editor (when
+      the fresh data has no `approve` link any more, the message that nothing is left to approve) and
+      a skipped row in the list's summary, and nothing is approved.
 - [ ] After the backfill, every row that had Polish, removed rows included, has exactly one proposal
       with that text and the origin "backfill", and a stamp, and `polish.txt` is byte-identical to
       the one before the migration, apart from the rows whose trailing line breaks the re-run of
@@ -622,6 +643,14 @@ None open.
 ### Business decisions (answered)
 
 All answers below are the owner's, given on 2026-11-13.
+
+- **The old English after a new translation (owner decision of 2026-11-29 on #1384, found in its
+  review).** A save keeps a "Do ponownego sprawdzenia" row in that status, so `PreviousSourceText`
+  does not move on to the English the new Polish was written for: Polish for English A, the English
+  becomes B, a translator saves Polish for B, the English becomes C, and the editor's panel
+  "Poprzednia wersja angielska" shows A next to the Polish for B. The owner accepted this („zrób co
+  uważasz”, on the recommended answer). The wiki page `Mechanizm-diff` says so. An exact panel would
+  need a new column (the English each proposal was written for) and is not planned.
 
 - **Q2. Several proposals.** Option (a): a new save replaces the waiting proposal, and the old one
   goes to the history as "replaced". It stays visible there instead of disappearing. An AI draft
@@ -705,6 +734,78 @@ The owner decisions made after 13 November, and the gaps the reviews of this spe
   the website's shared circuit breaker and get the save refused. The cost of this choice is the
   rule that a new editor form posts through that helper.
 
+### Change of 2026-11-28 (#1384)
+
+- **`LiveProposalId` (owner decision of 2026-11-28).** `Translation` points at its live proposal as
+  it points at its waiting one. Approve, the 204 repeat, the "Poprawka czeka" filter and "Tylko moje"
+  compare ids, and nothing looks up "the approved proposal with the latest decision time". The cost is
+  one more pointer that the previous revision leaves alone and #1388 must set. ADR-0073 §2 records it.
+- **The guard for "one waiting proposal" stays in the EF model (owner decision of 2026-11-28).** A
+  deferrable constraint written only in a migration was weighed and not taken: "Wolę mimo wszystko by
+  nie trzeba było zapamiętywać która migracja sql co customowego wprowadza, więc wolę explicit handler
+  i konfig w EF". The partial unique index is declared in the EF configuration, and its name lives in
+  `TranslationProposalIndexNames`. `TranslationProposalConflictExceptionHandler` answers a broken
+  index 409 `Db.ConcurrencyConflict`. The rule now applies to every database rule (`CLAUDE.md`, EF
+  Core). A deferrable exclusion constraint stays the fallback if EF ever stops ordering the two
+  statements.
+- **The label is „Poprawka czeka” (owner decision of 2026-11-28 on #1384).** It is a badge next to
+  the status, and the status itself stays „Zatwierdzone”. The wiki page `Mechanizm-diff` has the
+  label. Two choices of #1384, not owner decisions: the filter is an option of the list's status
+  filter, right after „Zatwierdzone”, because one more checkbox moved the filter button to a second
+  line at 1366 px (#1477); and a `Draft` row keeps the label „Wersja robocza”, because this spec's
+  "waiting for review" is that status, not a new label.
+- **The data export (owner decision of 2026-11-28).** It lists the proposals the translator wrote and
+  the ones they decided, with the exact written-at and decided-at times, because a proposal records
+  each person's own act. A copy made by an approval again shows the time its text was written, not the
+  approval's. A backfill proposal shows no times, because its time is the row's last change, and a copy
+  of one shows no written time for the same reason.
+  The list of rows the translator approved stays, because a backfilled `Draft` row can keep an older
+  approver with no approved proposal behind it. ADR-0032 has the sentence.
+- **Three migrations, not one.** `AddTranslationProposals` adds the table and the nullable columns.
+  `BackfillTranslationProposals` runs #1476's cleaning again, stops when a row cannot become a
+  proposal (no author, no approver, another status, only whitespace), and backfills in one statement.
+  It takes row locks and no table lock: a table lock asked for after its row locks deadlocked with a
+  save of the previous revision that waited for one of those rows (a test pins it).
+  `AddTranslationProposalPointerKeys` holds no row lock; it adds the two pointer keys and builds their
+  indexes, and a save of the previous revision only waits for it (about 0.2 s; reads never wait). A
+  write of the previous revision that locks many rows in another order (an import chunk, a bulk
+  approve) can still meet the backfill's row locks; PostgreSQL then stops one of them and EF runs it
+  again, so the runbook says not to import or bulk approve during this deploy. Measured on a local copy the size
+  of prod: about 10 ms, 1.2 s (1.1 s of it the backfill of 13,990 rows) and 0.2 s. On 2026-11-28 prod
+  had 13,990 rows with Polish (12,149 `Approved`, 1,841 `Draft`, none "Do ponownego sprawdzenia") and
+  staging 39 (27, 9 and 3), and neither had a row the stop would refuse (a read-only count).
+- **What the fill (#1593) writes.** A fill adds a waiting proposal on this row when the text changed,
+  and one on each empty row with the same English, with the origin "copy of an identical text" and a
+  link to the proposal it copies: this row's new proposal, or the waiting or live proposal whose text
+  the form showed. The fill compares the typed text with that shown text, so an unchanged fill adds
+  nothing to this row and spends no overwrite. A fill never rebuilds the file. On a row out of step it
+  answers 409 before it takes any permit, and its link is hidden.
+- **Costs this release accepts.**
+  - A save with the same text as the waiting proposal still adds a proposal and spends an overwrite,
+    as every save is a proposal (wiki `Mechanizm-diff`, the 2026-11-25 decision). So does a plain
+    „Zapisz” with the text in the game on an approved row with nothing waiting: the row shows
+    „Poprawka czeka” with the same text, and its approve credits the text to the person who saved it.
+    „Zapisz i następny” and the fill skip an unchanged text.
+  - A waiting change on an approved row cannot be found by the search, which reads `TranslatedText`
+    (the live text). The "Poprawka czeka" filter finds every such row.
+  - The answer for a row out of step carries no proposals, so the editor shows the row's text and the
+    read-only note, and no approve button. "Zapisz i następny" can open such a row, and "Następny" lives
+    in the save form, which a row nobody may save does not get (spec 0018), so the way on is „Wróć do
+    listy”. It happens only in the deploy window.
+  - After a new translation and one more English change, the panel of the old English keeps the
+    English of the first invalidation (owner decision of 2026-11-29, under "Business decisions
+    (answered)").
+  - "Tylko moje" leaves out a row the previous app revision wrote until #1388 reconciles it, as
+    "Poprawka czeka" does: its pointers may be stale.
+  - "Tylko moje" now scans the table: 43 ms for the first page and 41 ms for its count on the local
+    copy, for an author who wrote every one of the 13,990 texts. "Poprawka czeka" uses the index on
+    `WaitingProposalId` (1 ms).
+- **Duties the next tickets inherit.** #1388 sets both pointers in each step. #1368 changes the
+  approve and bulk approve policies, and the link factory with them. #1345 and #1385 clear
+  `WaitingProposalId` in their own write and never touch `LiveProposalId`. A ticket that adds an origin
+  value or a column to the proposal reads "Contract → Domain" first: the enums are complete, the
+  columns are not.
+
 ### Empirical (answered)
 
 - **Does the `||` format change?** No. One Polish text per key, as now; only the choice of text
@@ -733,9 +834,11 @@ The owner decisions made after 13 November, and the gaps the reviews of this spe
   people can approve. So the first implementation tickets land while only the admin approves,
   rejects and restores, although the Reviewer role exists from #1488. The rules are written for
   three roles; #1368 changes the policy from Admin to Reviewer or Admin.
-- Proposal rows are small (most texts are short). The growth per 1000 saves is measured once in
-  #1384 and written down there.
-- The column names in "The deploy window" are suggestions. #1384 may rename them; the rules stay.
+- Proposal rows are small (most texts are short). Measured in #1384 on a local copy the size of
+  prod (792,500 rows, 13,990 with Polish of 43 bytes on average): the backfill makes 4.1 MiB of
+  proposals with their indexes, and 1000 saves add about 0.36 MiB of proposals and 0.07 MiB to
+  `Translations` after a vacuum.
+- The column names in "The deploy window" are the ones #1384 uses.
 - The wiki is updated with the verdicts before any code (wiki-first rule), starting with the
   `Mechanizm-diff` rule that Q1 flips. Until that change reaches prod, the wiki marks the new rule
   as coming with the ticket that ships it. ADR-0073 records the model.

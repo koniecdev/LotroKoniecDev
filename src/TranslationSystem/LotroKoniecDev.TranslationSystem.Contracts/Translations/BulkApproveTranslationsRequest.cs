@@ -1,7 +1,8 @@
 namespace LotroKoniecDev.TranslationSystem.Contracts.Translations;
 
 /// <summary>
-/// A row that can no longer be approved when the request arrives is skipped, not an error (#322, see
-/// <see cref="BulkApproveTranslationsResponse"/>).
+/// Each item names the proposal the list showed for that row and the row's <c>UpdatedAt</c>, as a
+/// single approve does (spec 0014). A row that can no longer be approved that way is skipped, not an
+/// error (#322, see <see cref="BulkApproveTranslationsResponse"/>).
 /// </summary>
-public sealed record BulkApproveTranslationsRequest(IReadOnlyList<Guid> Ids);
+public sealed record BulkApproveTranslationsRequest(IReadOnlyList<BulkApproveTranslationItem> Items);

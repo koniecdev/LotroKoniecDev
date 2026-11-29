@@ -71,8 +71,8 @@ From the body of #1585 (2026-11-27):
 ## Business rules & edge cases
 
 - **The next row** is the first row after the saved row's place, read after the save. A save never moves
-  a row to a later place in either default order (a save sets the change time to now, and "Tylko moje"
-  shows the newest change first), so a second save of the same row, a save after warnings, „Zatwierdź”
+  a row to a later place in either default order (a save writes a proposal with the time now, and "Tylko
+  moje" shows the newest written first, spec 0014), so a second save of the same row, a save after warnings, „Zatwierdź”
   and then the button, or two posts one after the other all open the same next row.
 - **Only „Edytuj” on the list writes a place** into the editor's address, and the editor carries it on
   to the next row it opens. A bare `/editor/{id}`, a row opened with „Otwórz”, and a row opened with
@@ -176,19 +176,19 @@ From the body of #1585 (2026-11-27):
 
 ## Duties for #1384
 
-When every save becomes a proposal (#1384), "Tylko moje" moves to the newest proposal (spec 0014). Then:
+Done in #1384 (spec 0014):
 
-1. Move the "Tylko moje" order in `TranslationListOrder` with the new order: the sort, the "after"
-   filter and the place change together in that one class (ADR-0077).
-2. Check that the save form's hidden field still carries the text the form shows (the waiting proposal),
-   so an unchanged press still skips the save.
-3. A reject or withdraw (#1345, #1385) moves a row's "Tylko moje" time back to an older proposal, so the
-   row moves later in the list and can be offered again as "next". Name it as a third kind of row in this
-   spec, or keep it out of the order.
-4. A new "Tylko moje" place gets a new tag, so a place written before the deploy gets a 400. An editor tab
-   that was open across the deploy then shows „Nie udało się otworzyć następnego wiersza…” on each press,
-   and its way out is „Wróć do listy”, which writes fresh places. Either accept that, or keep reading the
-   old tag for one release.
+1. "Tylko moje" orders by the shown proposal, newest written first, in `TranslationListOrder`: the
+   sort, the "after" filter and the place changed together (ADR-0077 amendment of 2026-11-28).
+2. The save form's hidden field carries the text the form shows, which is the waiting proposal when
+   there is one, so an unchanged press still skips the save.
+3. Left for #1345 and #1385: a reject or withdraw moves a row's "Tylko moje" time back to an older
+   proposal, so the row moves later in the list and can be offered again as "next". Those tickets
+   name it as a third kind of row in this spec, or keep it out of the order.
+4. Accepted: the new "Tylko moje" place has a new tag, so a place written before the deploy gets a
+   400. An editor tab that was open across the deploy shows „Nie udało się otworzyć następnego
+   wiersza…” on each press, and its way out is „Wróć do listy”, which writes fresh places (0.x, no
+   shims).
 
 ## Duties for #1571
 

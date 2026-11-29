@@ -23,6 +23,9 @@ public sealed class EditorLayoutTests : E2ETestBase
         }
         """;
 
+    /// <summary>The editor's label for approving the last approved text again (Editor.razor).</summary>
+    private const string ApproveAgainLabel = "Zatwierdź ponownie stary tekst";
+
     private static readonly LocatorWaitForOptions LongWait = new() { Timeout = 30_000 };
 
     [Fact]
@@ -127,6 +130,47 @@ public sealed class EditorLayoutTests : E2ETestBase
         }
     }
 
+    [Fact]
+    public async Task Approve_row_and_panel_head_on_a_phone_keep_every_label_on_one_line()
+    {
+        // Arrange: a saved text waits, so the admin gets "Zatwierdź" (#1384). The second button, for the last
+        // approved text of a "Do ponownego sprawdzenia" row, needs an import after an approval, so its label
+        // is set on a copy of the first button, as the fill test sets its count.
+        await OpenApproveLayoutRowAsync();
+        await Page.GetByLabel("Tłumaczenie polskie", new() { Exact = true }).FillAsync("Tekst do zatwierdzenia");
+        await Page.GetByRole(AriaRole.Button, new() { Name = "Zapisz", Exact = true }).ClickAsync();
+        await Page.GetByText("Tłumaczenie zapisano.", new() { Exact = true }).WaitForAsync(LongWait);
+        await Page.WaitForFontsAsync();
+        ILocator approveForm = Page.Locator("form.editor-approve");
+        await approveForm.EvaluateAsync(
+            "(form, label) => { const copy = form.querySelector('button').cloneNode(); copy.textContent = label; form.appendChild(copy); }",
+            ApproveAgainLabel);
+
+        // Act
+        LocatorBoundingBoxResult form = await approveForm.RequireBoundingBoxAsync();
+        List<(LocatorBoundingBoxResult Box, int LabelLines)> buttons = [];
+        foreach (ILocator button in await approveForm.Locator("button").AllAsync())
+        {
+            buttons.Add((await button.RequireBoundingBoxAsync(), await button.EvaluateAsync<int>(LabelLineCountScript)));
+        }
+
+        ILocator polishHead = Page.Locator(".editor-grid > .panel").Nth(1).Locator(".panel-head");
+        int headingLines = await polishHead.Locator("h2").EvaluateAsync<int>(LabelLineCountScript);
+        int asideLines = await polishHead.Locator(".panel-aside").EvaluateAsync<int>(LabelLineCountScript);
+
+        // Assert
+        buttons.Count.ShouldBe(2);
+        foreach ((LocatorBoundingBoxResult box, int labelLines) in buttons)
+        {
+            box.X.ShouldBeGreaterThanOrEqualTo(form.X - 0.5f);
+            (box.X + box.Width).ShouldBeLessThanOrEqualTo(form.X + form.Width + 0.5f);
+            labelLines.ShouldBe(1);
+        }
+
+        headingLines.ShouldBe(1);
+        asideLines.ShouldBe(1);
+    }
+
     public EditorLayoutTests(PlaywrightStackFixture fixture) : base(fixture)
     {
     }
@@ -144,6 +188,21 @@ public sealed class EditorLayoutTests : E2ETestBase
         await Page.SetViewportSizeAsync(390, 844);
         await Page.GotoAsync($"{Fixture.FrontendBaseUrl}/translations");
         await Page.GetByLabel("Wyszukaj", new() { Exact = true }).FillAsync(Fixture.TranslationRows.FillLayoutToken);
+        await Page.GetByRole(AriaRole.Button, new() { Name = "Filtruj", Exact = true }).ClickAsync();
+        await Page.GetByRole(AriaRole.Link, new() { Name = "Edytuj", Exact = true }).First.ClickAsync();
+        await Page.GetByLabel("Tłumaczenie polskie", new() { Exact = true }).WaitForAsync(LongWait);
+        await Page.WaitForFontsAsync();
+    }
+
+    /// <summary>The one row of its own group, so its save changes no other flow's rows, on a 390 px phone.</summary>
+    private async Task OpenApproveLayoutRowAsync()
+    {
+        await AuthActions.LoginAsync(Page, Fixture, Fixture.Admin);
+        await Fixture.TranslationRows.EnsureSeededAsync(Page, Fixture.FrontendBaseUrl);
+
+        await Page.SetViewportSizeAsync(390, 844);
+        await Page.GotoAsync($"{Fixture.FrontendBaseUrl}/translations");
+        await Page.GetByLabel("Wyszukaj", new() { Exact = true }).FillAsync(Fixture.TranslationRows.ApproveLayoutToken);
         await Page.GetByRole(AriaRole.Button, new() { Name = "Filtruj", Exact = true }).ClickAsync();
         await Page.GetByRole(AriaRole.Link, new() { Name = "Edytuj", Exact = true }).First.ClickAsync();
         await Page.GetByLabel("Tłumaczenie polskie", new() { Exact = true }).WaitForAsync(LongWait);

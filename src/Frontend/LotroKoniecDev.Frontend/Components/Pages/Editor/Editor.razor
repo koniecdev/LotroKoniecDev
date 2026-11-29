@@ -13,6 +13,8 @@
 @using LotroKoniecDev.TranslationSystem.Contracts.Hateoas
 @using LotroKoniecDev.TranslationSystem.Contracts.Translations
 @using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate
+@using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums
+@using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums
 @using LotroKoniecDev.TranslationSystem.Primitives.Constants
 @using Microsoft.AspNetCore.WebUtilities
 @inject TranslationEditorLoader Loader
@@ -126,8 +128,9 @@
     else
     {
         TranslationDetailResponse detail = _detail;
-        PlaceholderComparison comparison = PlaceholderAnalyzer.Compare(detail.SourceText, _draftText ?? detail.TranslatedText);
-        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(detail.SourceText, _draftText ?? detail.TranslatedText);
+        string? shownText = ShownText(detail);
+        PlaceholderComparison comparison = PlaceholderAnalyzer.Compare(detail.SourceText, _draftText ?? shownText);
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(detail.SourceText, _draftText ?? shownText);
 
         <div class="results-meta">
             <span class="count">FileId <strong class="mono">@detail.FileId</strong></span>
@@ -135,6 +138,12 @@
             <span class="badge @TranslationStatusDisplay.BadgeClass(detail.Status)">
                 <span class="dot"></span>@TranslationStatusDisplay.Label(detail.Status)
             </span>
+            @if (HasChangeWaiting(detail))
+            {
+                <span class="badge @TranslationStatusDisplay.ChangeWaitingBadgeClass">
+                    <span class="dot"></span>@TranslationStatusDisplay.ChangeWaitingLabel
+                </span>
+            }
         </div>
 
         @* A success flag stays in the URL after its redirect. It shows only on a GET, and it is hidden when the
@@ -241,11 +250,22 @@
             <section class="panel">
                 <header class="panel-head">
                     <h2>Tłumaczenie polskie</h2>
-                    <span class="panel-aside">Edycja</span>
+                    <span class="panel-aside">@PanelAside(detail)</span>
                 </header>
                 <div class="panel-body">
                     @{
                         LinkDto? upsertLink = detail.Links.FindLink(Rels.Upsert);
+                    }
+                    @* A save never changes what players get, so the live text stays on screen next to the
+                       newer text that waits (spec 0014). *@
+                    @if (detail.LiveProposal is { } liveProposal && detail.WaitingProposal is not null)
+                    {
+                        <div class="editor-live">
+                            <h3 class="editor-pane-subtitle">@LiveHeading(detail)</h3>
+                            <div class="editor-source">@RenderHighlighted(liveProposal.Text)</div>
+                            <p class="text-dim editor-proposal-author">Autor: @liveProposal.Author.DisplayName</p>
+                        </div>
+                        <h3 class="editor-pane-subtitle">Czeka na zatwierdzenie</h3>
                     }
                     @if (upsertLink is not null)
                     {
@@ -256,12 +276,12 @@
                             <label class="visually-hidden" for="translated">Tłumaczenie polskie</label>
                             <textarea id="translated" name="DraftField" class="editor-textarea mono" rows="8"
                                       maxlength="@DatFormatConstants.MaxTranslatedTextLength"
-                                      placeholder="Wpisz tłumaczenie…">@TextareaContent(_draftText ?? detail.TranslatedText)</textarea>
+                                      placeholder="Wpisz tłumaczenie…">@TextareaContent(_draftText ?? shownText)</textarea>
                             @if (_place is not null)
                             {
                                 @* What the field showed before any typing, so "Zapisz i następny" can tell an
                                    unchanged text (owner decision of 2026-11-25 on #1490). *@
-                                <input type="hidden" name="ShownTextField" value="@(_postedShownText ?? detail.TranslatedText)"/>
+                                <input type="hidden" name="ShownTextField" value="@(_postedShownText ?? shownText)"/>
                             }
                             <div class="editor-actions editor-save-actions" style="margin-top: 12px;">
                                 <button type="submit" class="btn btn-primary">Zapisz</button>
@@ -284,15 +304,52 @@
                     }
                     else
                     {
+                        @* A removed row, or one the previous app revision wrote, still shows its Polish (spec 0014). *@
+                        @if (!string.IsNullOrEmpty(shownText))
+                        {
+                            <div class="editor-source editor-read-only">@RenderHighlighted(shownText)</div>
+                        }
                         <p class="text-dim">Ten wiersz jest tylko do odczytu.</p>
+                        @if (_postedFormName == SaveFormName)
+                        {
+                            @* The row became read-only after the page was shown. Blazor sends a post only to a form
+                               on the page, so the form stays, hidden; the refusal shows above, and the typed text
+                               stays here to copy (#1488). *@
+                            <form method="post" @formname="@SaveFormName" @onsubmit="SaveAsync" hidden></form>
+                            @if (!string.IsNullOrEmpty(_draftText))
+                            {
+                                <label class="editor-pane-subtitle" for="unsaved">Tekst, którego nie zapisano</label>
+                                <textarea id="unsaved" class="editor-textarea mono" rows="4" readonly>@_draftText</textarea>
+                            }
+                        }
                     }
 
-                    @if (detail.Links.HasLink(Rels.Approve))
+                    @{
+                        bool waitingApprovable = detail.WaitingProposal?.Links.HasLink(Rels.Approve) == true;
+                        bool liveApprovable = detail.LiveProposal?.Links.HasLink(Rels.Approve) == true;
+                    }
+                    @if (waitingApprovable || liveApprovable)
                     {
+                        @* Each button sends the proposal it names, and the form sends the row's last change time
+                           the page showed, so nobody approves a text they have not seen (spec 0014). *@
                         <form method="post" @formname="@ApproveFormName" @onsubmit="ApproveAsync" class="editor-approve">
                             <AntiforgeryToken/>
-                            <button type="submit" class="btn btn-ghost">Zatwierdź</button>
+                            <input type="hidden" name="UpdatedAtField" value="@detail.UpdatedAt.ToString("O", CultureInfo.InvariantCulture)"/>
+                            @if (waitingApprovable)
+                            {
+                                <button type="submit" class="btn btn-ghost" name="ProposalIdField" value="@detail.WaitingProposal!.Id">Zatwierdź</button>
+                            }
+                            @if (liveApprovable)
+                            {
+                                <button type="submit" class="btn btn-ghost" name="ProposalIdField" value="@detail.LiveProposal!.Id">@(waitingApprovable ? ApproveAgainLabel : "Zatwierdź")</button>
+                            }
                         </form>
+                    }
+                    else if (_postedFormName == ApproveFormName)
+                    {
+                        @* The text was approved or replaced after the page was shown. Blazor sends a post only to a
+                           form on the page, so the form stays, hidden, and its handler shows the conflict (#1488). *@
+                        <form method="post" @formname="@ApproveFormName" @onsubmit="ApproveAsync" hidden></form>
                     }
                 </div>
             </section>
@@ -388,6 +445,15 @@
 @code
 {
     private const string SaveFormName = "save-translation";
+
+    /// <summary>Short enough for one line in a 390 px phone's approve row.</summary>
+    private const string ApproveAgainLabel = "Zatwierdź ponownie stary tekst";
+
+    private const string NothingToApproveTitle = "Ten wiersz nie ma już nic do zatwierdzenia.";
+
+    private const string NothingToApproveDetail =
+        "Zmienił się po wczytaniu strony, więc ta próba niczego nie zatwierdziła. Poniżej widać jego aktualny stan.";
+
     private const string ApproveFormName = "approve-translation";
 
     /// <summary>The value of the "Zapisz i następny" button; "Zapisz" sends none (spec 0018).</summary>
@@ -467,6 +533,13 @@
 
     [SupplyParameterFromForm(FormName = SaveFormName)]
     private string? SaveAction { get; set; }
+
+    [SupplyParameterFromForm(FormName = ApproveFormName)]
+    private Guid ProposalIdField { get; set; }
+
+    /// <summary>A string in the round-trip format, so it keeps the stored microseconds exactly.</summary>
+    [SupplyParameterFromForm(FormName = ApproveFormName)]
+    private string? UpdatedAtField { get; set; }
 
     /// <summary>
     /// Set by the redirect, so the confirmation needs no per-user state on the server (#321). A manual
@@ -612,7 +685,7 @@
         {
             // Warnings keep the translator on the row to fix the slip; a second press with no change moves on.
             if (nextRowPlace is not null
-                && TranslationSlipChecker.Check(result.Value.SourceText, result.Value.TranslatedText).Count == 0)
+                && TranslationSlipChecker.Check(result.Value.SourceText, ShownText(result.Value)).Count == 0)
             {
                 await OpenNextRowAsync(nextRowPlace, saved: true);
                 return true;
@@ -627,20 +700,52 @@
         return false;
     }
 
-    /// <returns><c>true</c> when the approve went through and the page redirects.</returns>
+    /// <summary>
+    /// Only the href comes from the row loaded on this post; the proposal and the time come from the page the
+    /// reviewer saw (spec 0014). A posted proposal that is live already counts as approved. A row that offers
+    /// no approve any more says so, which is true after a double click, another admin's approve, a removal
+    /// or a write of the previous app revision.
+    /// </summary>
+    /// <returns><c>true</c> when the page redirects as approved.</returns>
     private async Task<bool> ApproveOrRedirectAsync()
     {
         _approveProblem = null;
 
-        // The API sends the approve rel only to an admin on a Draft or NeedsReview row, so its presence is
-        // the whole check.
-        LinkDto? approveLink = _detail?.Links.FindLink(Rels.Approve);
+        // A second click, or another admin, already made the posted proposal live, or approved it again as a
+        // copy: that is the outcome asked for.
+        if (_detail is { Status: TranslationStatus.Approved, LiveProposal: { } live }
+            && (live.Id.Value == ProposalIdField
+                || live is { Origin: TranslationProposalOrigin.ApprovedAgain, CopiedFromProposalId: { } copied }
+                    && copied.Value == ProposalIdField))
+        {
+            Navigation.NavigateTo(EditorUriWithFlags(ApprovedFlag));
+            return true;
+        }
+
+        LinkDto? approveLink = _detail is null
+            ? null
+            : _detail.WaitingProposal?.Links.FindLink(Rels.Approve) ?? _detail.LiveProposal?.Links.FindLink(Rels.Approve);
         if (approveLink is null)
         {
+            _approveProblem = ApiProblemCopy.FrontendAuthored(
+                NothingToApproveTitle, NothingToApproveDetail, StatusCodes.Status409Conflict);
             return false;
         }
 
-        ApiResult result = await Loader.ApproveAsync(approveLink.Href, CancellationToken.None);
+        if (ProposalIdField == Guid.Empty
+            || !DateTimeOffset.TryParseExact(
+                UpdatedAtField, "O", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTimeOffset seenUpdatedAt))
+        {
+            _approveProblem = new ProblemDetails
+            {
+                Status = StatusCodes.Status409Conflict,
+                Extensions = { [ApiProblemCopy.ErrorCodeExtensionKey] = ApiProblemCopy.StaleProposalCode }
+            };
+            return false;
+        }
+
+        ApiResult result = await Loader.ApproveAsync(
+            approveLink.Href, new ApproveTranslationRequest(ProposalIdField, seenUpdatedAt), CancellationToken.None);
         if (result.IsSuccess)
         {
             Navigation.NavigateTo(EditorUriWithFlags(ApprovedFlag));
@@ -717,8 +822,8 @@
 
     /// <summary>
     /// The ticket's rule for a fill with no empty row left (spec 0019): this row is saved only when its text
-    /// changed, through the plain save, which writes what the fill would. An unchanged text writes nothing, so
-    /// an approved row stays approved and spends no overwrite.
+    /// differs from the one the form shows, through the plain save, which writes what the fill would. An
+    /// unchanged text writes nothing and spends no overwrite.
     /// </summary>
     private async Task<bool> SaveWithNoEmptyRowLeftAsync(TranslationDetailResponse detail)
     {
@@ -927,14 +1032,42 @@
 
     /// <summary>
     /// "Unchanged" as the API decides it for the fill: the typed text, trimmed as the save trims it, is the
-    /// stored Polish.
+    /// text the form shows (spec 0014).
     /// </summary>
     private static bool IsStoredText(TranslationDetailResponse detail, string typedText) =>
-        detail.TranslatedText is not null
+        ShownText(detail) is { } shownText
         && string.Equals(
             TrailingLineBreaks.RemoveFrom(typedText, detail.SourceText),
-            detail.TranslatedText,
+            shownText,
             StringComparison.Ordinal);
+
+    /// <summary>
+    /// The text the form starts from: the waiting proposal, else the live text (spec 0014). A row the previous
+    /// app revision wrote carries no proposals, so it shows the row's own text.
+    /// </summary>
+    private static string? ShownText(TranslationDetailResponse detail) =>
+        detail.WaitingProposal?.Text ?? detail.TranslatedText;
+
+    private static bool HasChangeWaiting(TranslationDetailResponse detail) =>
+        detail.Status is TranslationStatus.Approved && detail.WaitingProposal is not null;
+
+    /// <summary>
+    /// A "Do ponownego sprawdzenia" row is out of the game file until someone approves it again
+    /// (ADR-0047), so its last approved text is not called the text in the game.
+    /// </summary>
+    private static string PanelAside(TranslationDetailResponse detail) =>
+        detail switch
+        {
+            { WaitingProposal: not null } => "Do zatwierdzenia",
+            { LiveProposal: not null, Status: TranslationStatus.NeedsReview } => "Poza grą",
+            { LiveProposal: not null } => "W grze",
+            _ => "Edycja"
+        };
+
+    private static string LiveHeading(TranslationDetailResponse detail) =>
+        detail.Status is TranslationStatus.NeedsReview
+            ? "Ostatni zatwierdzony tekst (poza grą)"
+            : "Tekst w grze";
 
     private string FilledLine(int filled) =>
         (Saved, filled) switch

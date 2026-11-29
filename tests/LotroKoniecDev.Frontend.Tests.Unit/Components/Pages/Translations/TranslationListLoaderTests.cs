@@ -164,10 +164,10 @@ public sealed class TranslationListLoaderTests
     }
 
     [Fact]
-    public async Task BulkApproveAsync_PostsTheSelectedIdsToTheHref_AndReturnsTheSummary()
+    public async Task BulkApproveAsync_PostsTheSelectedItemsToTheHref_AndReturnsTheSummary()
     {
-        Guid first = Guid.NewGuid();
-        Guid second = Guid.NewGuid();
+        BulkApproveTranslationItem first = new(Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UnixEpoch);
+        BulkApproveTranslationItem second = new(Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UnixEpoch);
         StubHttpMessageHandler handler = StubHttpMessageHandler.RespondWith(
             HttpStatusCode.OK,
             JsonSerializer.Serialize(new BulkApproveTranslationsResponse(2, 2, 0), ApiJsonOptions));
@@ -181,8 +181,10 @@ public sealed class TranslationListLoaderTests
         handler.LastRequest!.Method.ShouldBe(HttpMethod.Post);
         handler.LastRequest.RequestUri!.ToString().ShouldEndWith("/api/v1/translations/approve");
         handler.LastRequestBody.ShouldNotBeNull();
-        handler.LastRequestBody!.ShouldContain(first.ToString());
-        handler.LastRequestBody.ShouldContain(second.ToString());
+        handler.LastRequestBody!.ShouldContain(first.Id.ToString());
+        handler.LastRequestBody.ShouldContain(first.ProposalId.ToString());
+        handler.LastRequestBody.ShouldContain(second.Id.ToString());
+        handler.LastRequestBody.ShouldContain(second.ProposalId.ToString());
     }
 
     [Fact]
@@ -194,7 +196,8 @@ public sealed class TranslationListLoaderTests
         TranslationListLoader loader = new(StubDiscoveryCache.AdvertisingGet(Rels.Translations), CreateClient(handler));
 
         ApiResult<BulkApproveTranslationsResponse> result =
-            await loader.BulkApproveAsync("/api/v1/translations/approve", [Guid.NewGuid()]);
+            await loader.BulkApproveAsync(
+                "/api/v1/translations/approve", [new BulkApproveTranslationItem(Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UnixEpoch)]);
 
         result.IsFailure.ShouldBeTrue();
         result.ProblemDetails.ShouldNotBeNull();

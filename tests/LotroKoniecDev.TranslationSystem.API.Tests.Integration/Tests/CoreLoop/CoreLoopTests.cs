@@ -4,11 +4,13 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using LotroKoniecDev.Application.Parsers;
 using LotroKoniecDev.SharedKernel.Authorization;
+using LotroKoniecDev.TranslationSystem.API.Features.TranslationFiles;
 using LotroKoniecDev.TranslationSystem.Contracts.Common;
 using LotroKoniecDev.TranslationSystem.Contracts.GameVersions;
 using LotroKoniecDev.TranslationSystem.Contracts.Import;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration.Tests.CoreLoop;
 
@@ -63,7 +65,7 @@ public sealed class CoreLoopTests : IAsyncLifetime
         TranslationDetailResponse edited = await UpsertAsync(translator, gossipId: 1, polish: "Polski jeden");
         edited.Status.ShouldBe(TranslationStatus.Draft);
 
-        HttpResponseMessage approve = await admin.PostAsync(ApproveRoute(edited.Id.Value), null);
+        HttpResponseMessage approve = await ApproveAsync(admin, edited);
         approve.StatusCode.ShouldBe(HttpStatusCode.NoContent);
 
         // Download without logging in. The rebuild runs in the background (PERF-04), so poll.
@@ -103,6 +105,43 @@ public sealed class CoreLoopTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task CoreLoop_ASaveOnAnApprovedRow_KeepsTheApprovedTextInTheFileUntilTheChangeIsApproved()
+    {
+        // #1384: before proposals, this save made the row a draft and took it out of the game file.
+        using HttpClient admin = AdminClient();
+        using HttpClient translator = TranslatorClient();
+        Guid versionId = await RegisterVersionAsync(admin, "48.0");
+        await ImportAsync(admin, versionId, Line(1, "English one"));
+        TranslationDetailResponse first = await UpsertAsync(translator, gossipId: 1, polish: "Polski jeden");
+        (await ApproveAsync(admin, first)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (HttpResponseMessage approvedDownload, _) = await TranslationFileDownloadPolling.DownloadWhenConvergedAsync(
+            _factory.CreateClient(),
+            FileRoute,
+            (candidate, content) => candidate.IsSuccessStatusCode && content.Contains($"{FileId}||1||Polski jeden||NULL||NULL||1"));
+        EntityTagHeaderValue approvedEtag = approvedDownload.Headers.ETag.ShouldNotBeNull();
+
+        // Act
+        TranslationDetailResponse changed = await UpsertAsync(translator, gossipId: 1, polish: "Polski jeden, poprawiony");
+        await _factory.Services.GetRequiredService<IPrecomputedTranslationFileProjector>().RebuildAsync("pl", CancellationToken.None);
+
+        // Assert: the row stays approved, and even a fresh build of the file keeps the approved text.
+        changed.Status.ShouldBe(TranslationStatus.Approved);
+        changed.TranslatedText.ShouldBe("Polski jeden");
+        using HttpClient conditional = _factory.CreateClient();
+        conditional.DefaultRequestHeaders.IfNoneMatch.Add(approvedEtag);
+        (await conditional.GetAsync(FileRoute)).StatusCode.ShouldBe(HttpStatusCode.NotModified);
+
+        // Approving the change puts it in the file.
+        (await ApproveAsync(admin, changed)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (_, string changedFile) = await TranslationFileDownloadPolling.DownloadWhenConvergedAsync(
+            _factory.CreateClient(),
+            FileRoute,
+            (candidate, content) => candidate.IsSuccessStatusCode
+                && content.Contains($"{FileId}||1||Polski jeden, poprawiony||NULL||NULL||1"));
+        changedFile.ShouldContain($"{FileId}||1||Polski jeden, poprawiony||NULL||NULL||1");
+    }
+
+    [Fact]
     public async Task UpdateCycle_SecondImportRewordsApprovedRow_InvalidatesAndDropsItFromDownload()
     {
         using HttpClient admin = AdminClient();
@@ -112,7 +151,7 @@ public sealed class CoreLoopTests : IAsyncLifetime
         Guid firstVersion = await RegisterVersionAsync(admin, "48.0");
         await ImportAsync(admin, firstVersion, Line(1, "English one"), Line(2, "English two"));
         TranslationDetailResponse edited = await UpsertAsync(translator, gossipId: 1, polish: "Polski jeden");
-        await admin.PostAsync(ApproveRoute(edited.Id.Value), null);
+        await ApproveAsync(admin, edited);
 
         (HttpResponseMessage firstDownload, string firstFile) = await TranslationFileDownloadPolling.DownloadWhenConvergedAsync(
             _factory.CreateClient(),
@@ -146,6 +185,29 @@ public sealed class CoreLoopTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task UpdateCycle_AnImportThatRewordsAnApprovedRow_AddsNoProposal()
+    {
+        // Arrange: the import changes only the English; proposals come from people (spec 0014).
+        using HttpClient admin = AdminClient();
+        using HttpClient translator = TranslatorClient();
+        Guid firstVersion = await RegisterVersionAsync(admin, "48.0");
+        await ImportAsync(admin, firstVersion, Line(1, "English one"));
+        TranslationDetailResponse edited = await UpsertAsync(translator, gossipId: 1, polish: "Polski jeden");
+        await ApproveAsync(admin, edited);
+        Guid secondVersion = await RegisterVersionAsync(admin, "48.1");
+
+        // Act
+        await ImportAsync(admin, secondVersion, Line(1, "English one reworded"));
+
+        // Assert
+        TranslationDetailResponse row = (await (await translator.GetAsync($"{TranslationsRoute}/{edited.Id.Value}"))
+            .Content.ReadFromJsonAsync<TranslationDetailResponse>(JsonOptions))!;
+        row.Status.ShouldBe(TranslationStatus.NeedsReview);
+        row.WaitingProposal.ShouldBeNull();
+        row.LiveProposal.ShouldNotBeNull().Id.ShouldBe(edited.WaitingProposal.ShouldNotBeNull().Id);
+    }
+
+    [Fact]
     public async Task CoreLoop_ContentCarryingNewlinesAndBackslashes_SurvivesImportApproveDownloadAndPatcherParse()
     {
         // ADR-0039 end to end (#596): real newlines from the editor, and a literal backslash before 'n'.
@@ -166,8 +228,8 @@ public sealed class CoreLoopTests : IAsyncLifetime
         first.SourceText.ShouldBe("English one\nsecond line");
 
         TranslationDetailResponse second = await UpsertAsync(translator, gossipId: 2, polish: backslashPolish);
-        (await admin.PostAsync(ApproveRoute(first.Id.Value), null)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
-        (await admin.PostAsync(ApproveRoute(second.Id.Value), null)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await ApproveAsync(admin, first)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await ApproveAsync(admin, second)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
 
         // Each row is one line in the file.
         (_, string file) = await TranslationFileDownloadPolling.DownloadWhenConvergedAsync(
@@ -197,6 +259,12 @@ public sealed class CoreLoopTests : IAsyncLifetime
     }
 
     private static string ApproveRoute(Guid translationId) => $"{TranslationsRoute}/{translationId}/approve";
+
+    /// <summary>Approves the waiting proposal the save answered with, as a reviewer's page does (spec 0014).</summary>
+    private static Task<HttpResponseMessage> ApproveAsync(HttpClient admin, TranslationDetailResponse saved)
+        => admin.PostAsJsonAsync(
+            ApproveRoute(saved.Id.Value),
+            new ApproveTranslationRequest(saved.WaitingProposal.ShouldNotBeNull().Id.Value, saved.UpdatedAt));
 
     private static string Line(int gossipId, string text) => $"{FileId}||{gossipId}||{text}||NULL||NULL||1";
 

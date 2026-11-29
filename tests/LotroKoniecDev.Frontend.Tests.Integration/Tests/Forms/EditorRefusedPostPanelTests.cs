@@ -11,6 +11,8 @@ using LotroKoniecDev.TranslationSystem.Contracts.Hateoas;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Mvc;
@@ -48,6 +50,7 @@ public sealed partial class EditorRefusedPostPanelTests : IClassFixture<Producti
     private static readonly Uri UpsertHref = new($"{TmsOrigin}/advertised/upsert");
     private static readonly Uri RowHref = new($"{TmsOrigin}/advertised/translations/{RowId}");
     private static readonly Uri ApproveHref = new($"{TmsOrigin}/advertised/translations/{RowId}/approve");
+    private static readonly Guid WaitingProposalId = Guid.Parse("0193c4a1-2b3c-7d4e-8f50-61728394a5b7");
     private static readonly Uri SameSourceTextHref = new($"{TmsOrigin}/advertised/translations/{RowId}/same-source-text");
 
     private readonly ProductionFrontendFactory _factory;
@@ -91,6 +94,23 @@ public sealed partial class EditorRefusedPostPanelTests : IClassFixture<Producti
         page.ShouldContain("Dane zostały w międzyczasie zmienione przez kogoś innego.");
         page.ShouldContain(PanelTitle);
         page.ShouldContain(OtherRowPolish);
+    }
+
+    [Fact]
+    public async Task Post_ApproveForm_WhenTheApproveIsGood_RedirectsWithoutAskingForThePanel()
+    {
+        // Arrange: the GET after the redirect loads the panel, so a good post must not pay for it too.
+        StubTranslationSystem translationSystem = new() { ApproveSucceeds = true };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(ApprovePost(antiforgeryToken));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        translationSystem.Requests.ShouldBe([RowRead]);
     }
 
     [Fact]
@@ -190,6 +210,8 @@ public sealed partial class EditorRefusedPostPanelTests : IClassFixture<Producti
             Content = new FormUrlEncodedContent(new Dictionary<string, string>
             {
                 ["_handler"] = "approve-translation",
+                ["ProposalIdField"] = WaitingProposalId.ToString(),
+                ["UpdatedAtField"] = DateTimeOffset.UnixEpoch.ToString("O", CultureInfo.InvariantCulture),
                 ["__RequestVerificationToken"] = antiforgeryToken
             })
         };
@@ -216,6 +238,8 @@ public sealed partial class EditorRefusedPostPanelTests : IClassFixture<Producti
         public HttpStatusCode PanelAnswer { get; init; } = HttpStatusCode.OK;
 
         public bool SaveSucceeds { get; init; }
+
+        public bool ApproveSucceeds { get; init; }
 
         /// <summary>The calls to the row, the panel and the write, in the order they came.</summary>
         public IReadOnlyList<string> Requests => [.. _requests];
@@ -245,8 +269,9 @@ public sealed partial class EditorRefusedPostPanelTests : IClassFixture<Producti
                 _ when uri == UpsertHref && request.Method == HttpMethod.Put => SaveSucceeds
                     ? StubAnswers.HateoasJson(Row())
                     : Problem(HttpStatusCode.BadRequest, "Translations.Validation"),
-                _ when uri == ApproveHref && request.Method == HttpMethod.Post =>
-                    Problem(HttpStatusCode.Conflict, "Db.ConcurrencyConflict"),
+                _ when uri == ApproveHref && request.Method == HttpMethod.Post => ApproveSucceeds
+                    ? new HttpResponseMessage(HttpStatusCode.NoContent)
+                    : Problem(HttpStatusCode.Conflict, "Db.ConcurrencyConflict"),
                 _ => new HttpResponseMessage(HttpStatusCode.NotFound)
             };
 
@@ -288,9 +313,21 @@ public sealed partial class EditorRefusedPostPanelTests : IClassFixture<Producti
                 Links =
                 [
                     new LinkDto(UpsertHref.AbsoluteUri, Rels.Upsert, "PUT"),
-                    new LinkDto(ApproveHref.AbsoluteUri, Rels.Approve, "POST"),
                     new LinkDto(SameSourceTextHref.AbsoluteUri, Rels.SameSourceText, "GET")
-                ]
+                ],
+                WaitingProposal = new TranslationProposalResponse(
+                    TranslationProposalId.Create(WaitingProposalId),
+                    StoredPolish,
+                    new TranslatorSummaryResponse(TranslatorId.Create(), "Frodo"),
+                    TranslationProposalOrigin.Save,
+                    CopiedFromProposalId: null,
+                    TranslationProposalOutcome.Waiting,
+                    DateTimeOffset.UnixEpoch,
+                    DecidedBy: null,
+                    DecidedAt: null)
+                {
+                    Links = [new LinkDto(ApproveHref.AbsoluteUri, Rels.Approve, "POST")]
+                }
             };
 
         private static SameSourceTextTranslationsResponse Panel() =>

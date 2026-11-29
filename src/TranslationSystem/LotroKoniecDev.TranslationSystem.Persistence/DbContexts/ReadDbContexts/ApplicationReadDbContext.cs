@@ -1,6 +1,7 @@
 using LotroKoniecDev.TranslationSystem.Persistence.Converters;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.GameVersionAggregate;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslationAggregate;
+using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslationProposalAggregate;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslatorAggregate;
 using LotroKoniecDev.TranslationSystem.ReadModels.EntityFramework;
 using LotroKoniecDev.TranslationSystem.ReadModels.Projections;
@@ -17,6 +18,8 @@ internal sealed class ApplicationReadDbContext : DbContext, IApplicationReadDbCo
     public DbSet<GameVersionReadModel> GameVersions => Set<GameVersionReadModel>();
 
     public DbSet<TranslationReadModel> Translations => Set<TranslationReadModel>();
+
+    public DbSet<TranslationProposalReadModel> TranslationProposals => Set<TranslationProposalReadModel>();
 
     public DbSet<PrecomputedTranslationFileReadModel> PrecomputedTranslationFiles => Set<PrecomputedTranslationFileReadModel>();
 

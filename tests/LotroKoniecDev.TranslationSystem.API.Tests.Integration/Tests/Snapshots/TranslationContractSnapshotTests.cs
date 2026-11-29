@@ -62,16 +62,17 @@ public sealed class TranslationContractSnapshotTests : IAsyncLifetime
 
         // One filled draft and two untranslated rows with every nullable column empty.
         Translation draft = Untranslated(gossipId: 1, "Welcome to Middle-earth!");
-        draft.ProvideTranslation(SeededPolish, _translatorId, Now);
-        draft.ApplySourceChange(
-            TranslationSource.Create("Welcome back to Middle-earth!", null, null).Value, _versionId, Now);
-        _draftRowId = draft.Id.Value;
-
         dbContext.Translations.AddRange(
             draft,
             Untranslated(gossipId: 2, "The road goes ever on."),
             Untranslated(gossipId: 3, "Not all those who wander are lost."));
         await dbContext.SaveChangesAsync();
+
+        await dbContext.SeedProposalAsync(draft, SeededPolish, _translatorId, Now);
+        draft.ApplySourceChange(
+            TranslationSource.Create("Welcome back to Middle-earth!", null, null).Value, _versionId, Now);
+        await dbContext.SaveChangesAsync();
+        _draftRowId = draft.Id.Value;
     }
 
     public Task DisposeAsync() => Task.CompletedTask;

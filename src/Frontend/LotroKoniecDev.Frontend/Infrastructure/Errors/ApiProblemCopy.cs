@@ -59,6 +59,12 @@ internal static partial class ApiProblemCopy
     internal const string SaveBudgetExhaustedCode = "Translations.SaveBudgetExhausted";
 
     /// <summary>
+    /// The approve named a proposal it may no longer take, or the row changed since the page was loaded
+    /// (spec 0014). The editor also shows its copy itself when the fresh row offers no approve at all.
+    /// </summary>
+    internal const string StaleProposalCode = "TranslationEntity.StaleProposal";
+
+    /// <summary>
     /// The last resort, for a code with no text here and a status with none either. Reaching it means
     /// <see cref="PolishByErrorCode"/> is missing an entry; <see cref="ReportUnmappedErrorCode"/> logs it.
     /// </summary>
@@ -114,6 +120,13 @@ internal static partial class ApiProblemCopy
                 "Nie można zatwierdzić pustego tłumaczenia — najpierw wpisz polski tekst.",
             ["TranslationEntity.CannotApproveRemoved"] =
                 "Tego tłumaczenia nie można zatwierdzić — odpowiadający mu tekst został usunięty z gry.",
+            [StaleProposalCode] =
+                "Tłumaczenie zmieniło się po wczytaniu strony, więc niczego nie zatwierdzono. "
+                + "Sprawdź aktualny tekst i zatwierdź go ponownie.",
+            ["TranslationEntity.ChangedMeanwhile"] =
+                "Dane zostały w międzyczasie zmienione przez kogoś innego. Odśwież stronę i spróbuj ponownie.",
+            ["TranslationEntity.OutOfStep"] =
+                "Ten wiersz zmieniła poprzednia wersja strony. Do czasu jego uporządkowania jest tylko do odczytu.",
             ["TranslationEntity.FileId.Invalid"] =
                 "Nieprawidłowy identyfikator pliku.",
             ["TranslationEntity.GossipId.Invalid"] =

@@ -140,8 +140,12 @@ internal sealed class BulkApproveTranslations : IEndpoint
                     continue;
                 }
 
-                firstApprovedId ??= row.Id;
-                firstLiveId ??= row.LiveProposalId;
+                if (firstApprovedId is null)
+                {
+                    firstApprovedId = row.Id;
+                    firstLiveId = row.LiveProposalId
+                        ?? throw new InvalidOperationException($"Translation {row.Id} was approved but has no live proposal.");
+                }
                 approved++;
             }
 

@@ -14,7 +14,7 @@
    - [1. Translation (rdzeń)](#1-translation--rdzeń-domeny)
    - [2. GameVersion](#2-gameversion)
    - [3. Translator](#3-translator-adr-0004)
-   - [4. TranslationProposal](#4-translationproposal-spec-0014-adr-0073)
+   - [4. TranslationProposal (encja w agregacie Translation)](#4-translationproposal--encja-w-agregacie-translation-spec-0014-adr-0078)
 3. [Maszyna stanów Translation — cykl aktualizacji](#maszyna-stanów-translation--cykl-aktualizacji-spec-0001)
 4. [Obiekty wartości (Value Objects)](#obiekty-wartości-value-objects)
 5. [Serwisy domenowe](#serwisy-domenowe)

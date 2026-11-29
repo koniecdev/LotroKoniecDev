@@ -18,6 +18,7 @@ using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.Abstractions;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.WriteDbContexts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -245,6 +246,9 @@ public sealed class ImportExportedTextsTests : IAsyncLifetime
             $"{ImportRoute(secondVersion)}?allowMassRemoval=true",
             ExportContent(Line(1, "Alpha"), Line(2, "Beta"), Line(4, "Delta")));
         (await GetTranslationAsync(3))!.IsRemoved.ShouldBeTrue();
+        TranslationProposalId? reworded = (await GetTranslationAsync(1))!.LiveProposalId;
+        TranslationProposalId? leaving = (await GetTranslationAsync(2))!.WaitingProposalId;
+        TranslationProposalId? comingBack = (await GetTranslationAsync(3))!.WaitingProposalId;
 
         GameVersionId thirdVersion = await SeedVersionAsync("48.2");
         _factory.WriteContextSqlRecorder.Clear();
@@ -264,6 +268,12 @@ public sealed class ImportExportedTextsTests : IAsyncLifetime
         IReadOnlyList<string> commands = _factory.WriteContextSqlRecorder.Commands;
         commands.ShouldContain(command => command.Contains("UPDATE translation.\"Translations\""));
         commands.ShouldNotContain(command => command.Contains("\"TranslationProposals\""));
+        reworded.ShouldNotBeNull();
+        (await GetTranslationAsync(1))!.LiveProposalId.ShouldBe(reworded);
+        leaving.ShouldNotBeNull();
+        (await GetTranslationAsync(2))!.WaitingProposalId.ShouldBe(leaving);
+        comingBack.ShouldNotBeNull();
+        (await GetTranslationAsync(3))!.WaitingProposalId.ShouldBe(comingBack);
     }
 
     [Fact]

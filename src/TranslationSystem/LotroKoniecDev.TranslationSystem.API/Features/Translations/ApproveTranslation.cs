@@ -120,7 +120,8 @@ internal sealed class ApproveTranslation : IEndpoint
             // When a fault hides whether the commit landed, the row's live pointer tells: a plain retry would
             // insert an approved-again copy again and fail on its key.
             TranslationId translationId = translation.Id;
-            TranslationProposalId? newLiveId = translation.LiveProposalId;
+            TranslationProposalId newLiveId = translation.LiveProposalId
+                ?? throw new InvalidOperationException($"Translation {translationId} was approved but has no live proposal.");
             await _unitOfWork.SaveChangesInTransactionAsync(
                 verifyCancellationToken => _readDbContext.Translations
                     .AnyAsync(row => row.Id == translationId && row.LiveProposalId == newLiveId, verifyCancellationToken),

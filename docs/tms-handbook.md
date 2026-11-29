@@ -451,7 +451,7 @@ The TMS has exactly **three aggregates**, all small:
    added. The text never changes, and the outcome is set once. The row holds its waiting and its live
    proposal and decides every rule; every load brings the row with both, the import's included, so a
    save or an approve changes one aggregate in one transaction. A proposal has no
-   repository, so no code can delete one.
+   repository, so no domain code can delete one.
 3. **`Translator`** — a lean local profile of an auth user: `IdentityId`, `DisplayName`,
    `Email?`, plus `RefreshProfile(...)` so a renamed account catches up, and `Erase()` for an
    account the auth system deleted (ADR-0065).

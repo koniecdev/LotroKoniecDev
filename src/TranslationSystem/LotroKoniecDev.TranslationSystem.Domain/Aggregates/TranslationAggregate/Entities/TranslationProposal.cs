@@ -10,7 +10,7 @@ namespace LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregat
 /// <summary>
 /// One version of one row's Polish (spec 0014, ADR-0078). Proposals are only appended: the text never
 /// changes, and the outcome is set once. It is an entity inside the <see cref="Translation"/> aggregate,
-/// so only the row creates and decides one, and no code can delete one.
+/// so only the row creates and decides one, and no domain code can delete one.
 /// </summary>
 public sealed class TranslationProposal : Entity<TranslationProposalId>
 {

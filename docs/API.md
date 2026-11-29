@@ -504,8 +504,9 @@ response does not wait for it, so a download can trail the commit for a moment.
 first item for a row counts). Each item is decided as a single approve would decide it, and every
 item it would refuse (and a repeat) is skipped, so one out-of-date row never fails the batch, and
 there is no 404/409/422 for a single row. The batch is one transaction: another write that changes a
-selected row after the request read it fails the whole batch with **409** (`Db.ConcurrencyConflict`,
-ADR-0078 §6).
+row this batch approves, after the request read it, fails the whole batch with **409**
+(`Db.ConcurrencyConflict`, ADR-0078 §6). A row the batch skips is not written, so a write to it does
+not fail the batch.
 Response `BulkApproveTranslationsResponse`: `{ requested, approved, skipped }` with
 `approved + skipped == requested`. One background rebuild is scheduled when a row was approved or a
 repeat was skipped (the first attempt may have stopped before its rebuild).

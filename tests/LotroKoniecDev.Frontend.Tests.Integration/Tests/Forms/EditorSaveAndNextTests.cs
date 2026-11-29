@@ -55,6 +55,7 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
     private static readonly Uri UpsertHref = new($"{TmsOrigin}/advertised/upsert");
     private static readonly Uri ApproveHref = new($"{TmsOrigin}/advertised/translations/{RowId}/approve");
     private static readonly Guid WaitingProposalId = Guid.Parse("0193c4a1-2b3c-7d4e-8f50-61728394a5b6");
+    private static readonly Guid LiveProposalId = Guid.Parse("0193c4a1-2b3c-7d4e-8f50-61728394a5b8");
     private static readonly DateTimeOffset RowUpdatedAt = new(2026, 11, 28, 12, 30, 15, 123, TimeSpan.Zero);
     private static readonly Uri RowHref = new($"{TmsOrigin}/advertised/translations/{RowId}");
     private static readonly Uri CollectionHref = new($"{TmsOrigin}/advertised/translations");
@@ -437,6 +438,55 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
         // Assert
         posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
         translationSystem.Approves.ShouldHaveSingleItem().ShouldBe(new ApproveTranslationRequest(shownProposal, shownAt));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Post_ApproveAgain_SendsTheLiveProposalAndTheTimeTheFormShowed(bool aProposalWaitsToo)
+    {
+        // Arrange: after a game update the row is "Do ponownego sprawdzenia" and its last approved text can be
+        // approved again; the post names the live proposal (spec 0014). The approved-already shortcut must not
+        // take it, because the row is not approved.
+        StubTranslationSystem translationSystem = new() { NeedsReviewWithALiveText = true, AlsoWaiting = aProposalWaitsToo };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(ApprovePost(
+            $"/editor/{RowId}",
+            antiforgeryToken,
+            new Dictionary<string, string>
+            {
+                ["ProposalIdField"] = LiveProposalId.ToString(),
+                ["UpdatedAtField"] = RowUpdatedAt.ToString("O", CultureInfo.InvariantCulture)
+            }));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        posted.Headers.Location.ShouldNotBeNull().OriginalString.ShouldEndWith($"/editor/{RowId}?approved=true");
+        translationSystem.Approves.ShouldHaveSingleItem().ShouldBe(new ApproveTranslationRequest(LiveProposalId, RowUpdatedAt));
+    }
+
+    [Fact]
+    public async Task Post_SaveAndNext_OnAnApprovedRow_JudgesTheSlipsOfTheWaitingTextNotOfTheTextInTheGame()
+    {
+        // Arrange: the API answers a save on an approved row with the text in the game and the new waiting one
+        // (spec 0014). The text in the game has no slip; the saved one ends with a space.
+        StubTranslationSystem translationSystem = new() { RowsAfter = NextRowOnPage(2), SaveKeepsTheLiveText = StoredText };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(
+            SavePost(antiforgeryToken, typed: "Cześć ", shown: StoredText, saveAction: "next"));
+
+        // Assert: the slips keep the translator on the row, as for any saved text with slips (#1490).
+        posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        posted.Headers.Location.ShouldNotBeNull().OriginalString.ShouldEndWith($"{EditorAddress}&saved=true");
+        translationSystem.ListReads.ShouldBeEmpty();
     }
 
     [Fact]
@@ -834,6 +884,15 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
         /// <summary>With <see cref="AlreadyApproved"/>, the live proposal is a new copy, as after an approval again.</summary>
         public bool LiveIsAnApprovedAgainCopy { get; init; }
 
+        /// <summary>"Do ponownego sprawdzenia" with a last approved text the admin may approve again.</summary>
+        public bool NeedsReviewWithALiveText { get; init; }
+
+        /// <summary>With <see cref="NeedsReviewWithALiveText"/>, a newer proposal waits too.</summary>
+        public bool AlsoWaiting { get; init; }
+
+        /// <summary>The save answers as the API does on an approved row: this text stays live, the saved one waits.</summary>
+        public string? SaveKeepsTheLiveText { get; init; }
+
         /// <summary>The error code of a refused save, as the API writes it into its problem details.</summary>
         public string? UpsertErrorCode { get; init; }
 
@@ -892,7 +951,9 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
                 _upserts.Enqueue(upsert);
                 if (UpsertAnswer == HttpStatusCode.OK)
                 {
-                    return StubAnswers.HateoasJson(Row(upsert.TranslatedText));
+                    return StubAnswers.HateoasJson(SaveKeepsTheLiveText is { } live
+                        ? ApprovedRowWithAWaitingSave(live, upsert.TranslatedText)
+                        : Row(upsert.TranslatedText));
                 }
 
                 return UpsertErrorCode is null
@@ -917,8 +978,72 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
             return new HttpResponseMessage(HttpStatusCode.NotFound);
         }
 
+        private static TranslationProposalResponse Proposal(
+            Guid id,
+            string text,
+            TranslationProposalOutcome outcome,
+            bool approvable) =>
+            new(
+                TranslationProposalId.Create(id),
+                text,
+                new TranslatorSummaryResponse(TranslatorId.Create(), "Frodo"),
+                TranslationProposalOrigin.Save,
+                outcome,
+                RowUpdatedAt,
+                DecidedBy: null,
+                DecidedAt: null)
+            {
+                Links = approvable ? [new LinkDto(ApproveHref.AbsoluteUri, Rels.Approve, "POST")] : []
+            };
+
+        private static TranslationDetailResponse ApprovedRowWithAWaitingSave(string live, string saved) =>
+            new(
+                TranslationId.Create(Guid.Parse(RowId)),
+                FileId,
+                GossipId,
+                SourceText,
+                ArgsOrder: null,
+                ArgsId: null,
+                live,
+                PreviousSourceText: null,
+                Submitter: null,
+                Approver: null,
+                TranslationStatus.Approved,
+                CreatedAt: DateTimeOffset.UnixEpoch,
+                UpdatedAt: RowUpdatedAt)
+            {
+                Links = [new LinkDto(UpsertHref.AbsoluteUri, Rels.Upsert, "PUT")],
+                LiveProposal = Proposal(LiveProposalId, live, TranslationProposalOutcome.Approved, approvable: false),
+                WaitingProposal = Proposal(WaitingProposalId, saved, TranslationProposalOutcome.Waiting, approvable: false)
+            };
+
         private TranslationDetailResponse Row(string? translatedText)
         {
+            if (NeedsReviewWithALiveText)
+            {
+                return new TranslationDetailResponse(
+                    TranslationId.Create(Guid.Parse(RowId)),
+                    FileId,
+                    GossipId,
+                    SourceText,
+                    ArgsOrder: null,
+                    ArgsId: null,
+                    StoredText,
+                    PreviousSourceText: "Hi.",
+                    Submitter: null,
+                    Approver: null,
+                    TranslationStatus.NeedsReview,
+                    CreatedAt: DateTimeOffset.UnixEpoch,
+                    UpdatedAt: RowUpdatedAt)
+                {
+                    Links = [new LinkDto(UpsertHref.AbsoluteUri, Rels.Upsert, "PUT")],
+                    LiveProposal = Proposal(LiveProposalId, StoredText, TranslationProposalOutcome.Approved, approvable: true),
+                    WaitingProposal = AlsoWaiting
+                        ? Proposal(WaitingProposalId, "Witaj.", TranslationProposalOutcome.Waiting, approvable: true)
+                        : null
+                };
+            }
+
             List<LinkDto> links = RowEditable ? [new LinkDto(UpsertHref.AbsoluteUri, Rels.Upsert, "PUT")] : [];
             TranslationProposalResponse? waiting = translatedText is null
                 ? null

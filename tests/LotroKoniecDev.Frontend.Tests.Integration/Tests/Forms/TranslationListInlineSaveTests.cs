@@ -14,6 +14,7 @@ using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregat
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -204,6 +205,29 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
         redirectedTo.AbsolutePath.ShouldBe("/auth/login");
         QueryHelpers.ParseQuery(redirectedTo.Query)["returnUrl"].ToString().ShouldBe($"/translations?{ListState}");
         translationSystem.Upserts.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("Hello, wanderer.", false)]
+    [InlineData("Witaj,  wędrowcze.", true)]
+    public async Task Post_InlineSave_OnAnApprovedRow_PostsTheSaveAndJudgesTheSlipsOfTheWaitingText(string typed, bool expectSlips)
+    {
+        // Arrange: the API answers a save on an approved row with the text in the game ("Hello, wanderer.",
+        // which has no slip against this English) and the new waiting text (spec 0014). An unchanged save is
+        // still a save (wiki Mechanizm-diff).
+        StubTranslationSystem translationSystem = new() { SaveKeepsTheLiveText = "Hello, wanderer." };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(InlineSavePost(antiforgeryToken, typed));
+        string redirectedTo = await RedirectAfterThePostAsync(browser, posted);
+
+        // Assert
+        translationSystem.Upserts.ShouldBe([new UpsertTranslationRequest(FileId, GossipId, typed)]);
+        redirectedTo.ShouldContain($"savedRow={RowId}");
+        redirectedTo.Contains("savedSlips=true", StringComparison.Ordinal).ShouldBe(expectSlips);
     }
 
     [Fact]
@@ -611,6 +635,9 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
         /// <summary>The admin's view: the page's bulk-approve link and an approvable proposal on each row.</summary>
         public bool ListOffersBulkApprove { get; init; }
 
+        /// <summary>The save answers as the API does on an approved row: this text stays live, the saved one waits.</summary>
+        public string? SaveKeepsTheLiveText { get; init; }
+
         public IReadOnlyList<UpsertTranslationRequest> Upserts => [.. _upserts];
 
         public IReadOnlyList<BulkApproveTranslationsRequest> BulkApproves => [.. _bulkApproves];
@@ -661,7 +688,7 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
                 _upserts.Enqueue(upsert);
                 return UpsertAnswer switch
                 {
-                    HttpStatusCode.OK => StubAnswers.HateoasJson(SavedRow(upsert)),
+                    HttpStatusCode.OK => StubAnswers.HateoasJson(SavedRow(upsert, SaveKeepsTheLiveText)),
                     HttpStatusCode.BadRequest => PlaceholderRefusal(),
                     _ => new HttpResponseMessage(UpsertAnswer)
                 };
@@ -729,7 +756,7 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
             };
         }
 
-        private static TranslationDetailResponse SavedRow(UpsertTranslationRequest upsert) =>
+        private static TranslationDetailResponse SavedRow(UpsertTranslationRequest upsert, string? live) =>
             new(
                 TranslationId.Create(Guid.Parse(RowId)),
                 upsert.FileId,
@@ -737,13 +764,26 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
                 SourceText: "Hello, wanderer.",
                 ArgsOrder: null,
                 ArgsId: null,
-                TranslatedText: upsert.TranslatedText,
+                TranslatedText: live ?? upsert.TranslatedText,
                 PreviousSourceText: null,
                 Submitter: null,
                 Approver: null,
-                TranslationStatus.Draft,
+                live is null ? TranslationStatus.Draft : TranslationStatus.Approved,
                 CreatedAt: DateTimeOffset.UnixEpoch,
-                UpdatedAt: DateTimeOffset.UnixEpoch);
+                UpdatedAt: DateTimeOffset.UnixEpoch)
+            {
+                WaitingProposal = live is null
+                    ? null
+                    : new TranslationProposalResponse(
+                        TranslationProposalId.Create(),
+                        upsert.TranslatedText,
+                        new TranslatorSummaryResponse(TranslatorId.Create(), "Frodo"),
+                        TranslationProposalOrigin.Save,
+                        TranslationProposalOutcome.Waiting,
+                        DateTimeOffset.UnixEpoch,
+                        DecidedBy: null,
+                        DecidedAt: null)
+            };
 
         /// <summary>The API's refusal of an item with an empty value (its validator), with a title of its own.</summary>
         private static HttpResponseMessage BulkItemRefusal()

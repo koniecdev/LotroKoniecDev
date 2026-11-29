@@ -75,6 +75,8 @@ internal sealed class TranslationAggregateLinkFactory : ITranslationAggregateLin
         bool approvable = outcome is TranslationProposalOutcome.Waiting
             || outcome is TranslationProposalOutcome.Approved && status is TranslationStatus.NeedsReview;
 
+        // ILinkFactory checks the approve policy (#608); the role check only saves work, as on the row. When
+        // #1368 lets a reviewer approve, it changes this check with the policy.
         if (callerIsAdmin && approvable && !isRemoved && !isOutOfStep)
         {
             links.AddIfPresent(await _linkFactory.CreateAsync(

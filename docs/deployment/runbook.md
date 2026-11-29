@@ -2202,7 +2202,8 @@ the list; the rows go back through the editor.) The dry run changed nothing, the
 scratch container ran with its memory limit, and the clean-up left no container and no volume. On 2026-11-29 the step-4 block as it stands now ran
 locally against a schema with proposals, on five damaged rows: it printed today's and the copy's
 status, told apart a draft, an empty row, a changed English, an added row and an approval, listed
-only the waiting proposal on another author's row, and changed nothing.
+the account's waiting proposals on rows with a text in the game (also on a row whose live text the
+account wrote), and changed nothing.
 
 On the real bucket, after the wiring and then every few months: [fetch and decrypt](#fetch-and-decrypt-a-dump)
 last night's dumps, [restore them into a scratch database](#restore-into-a-scratch-database) (the
@@ -2319,10 +2320,10 @@ times.
                   ELSE 'source changed, approved by the account' END AS action
            FROM damaged d JOIN translation.\"Translations\" t ON t.\"Id\" = d.id
            LEFT JOIN copy_rows r ON r.\"Id\" = t.\"Id\" ORDER BY 1, 2;"
-     echo "SELECT t.\"FileId\", t.\"GossipId\", p.\"Text\" AS waiting_text
+     echo "SELECT t.\"FileId\", t.\"GossipId\", t.\"TranslatedText\" AS in_the_game, p.\"Text\" AS waiting_text
            FROM translation.\"TranslationProposals\" p JOIN translation.\"Translations\" t ON t.\"WaitingProposalId\" = p.\"Id\"
            WHERE p.\"AuthorId\" = '$ACCOUNT' AND p.\"CreatedAt\" >= '$SINCE'
-             AND t.\"SubmittedById\" IS DISTINCT FROM '$ACCOUNT' ORDER BY 1, 2;"
+             AND t.\"LiveProposalId\" IS NOT NULL ORDER BY 1, 2;"
      echo 'ROLLBACK;'
    } | psql_in "$PROD"
    ```
@@ -2347,9 +2348,10 @@ times.
      the new English, save it and approve it.
    - `NOT IN THE COPY`: an import added the row after the copy was made, so there is no earlier text.
      Fix it in the editor.
-   - The second list holds the account's proposals that still wait on rows whose text in
-     `TranslatedText` another author wrote. They are not in the game. Save the right text over each one,
-     or leave them out of a bulk approve (a reject comes with #1345).
+   - The second list holds the account's proposals that still wait on rows that have a text in the
+     game (`in_the_game`); the first list shows only that text, so such a row can also stand there as
+     `restore` with equal texts. The waiting text is not in the game. Save the right text over each
+     one, or leave them out of a bulk approve (a reject comes with #1345).
 
    The account's own honest edits after `SINCE` are in the list too; read before you replace them.
    The editor's save removes trailing line breaks itself (#1476), so a text from an older copy needs no

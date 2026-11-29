@@ -955,19 +955,82 @@ public sealed class TranslationTests
         translation.IsOutOfStep.ShouldBeTrue();
     }
 
-    [Fact]
-    public void ImportWrite_OnARowWithNoPolish_ShouldNeverFreezeIt()
+    [Theory]
+    [InlineData("source change")]
+    [InlineData("removal")]
+    [InlineData("restore")]
+    public void ImportWrite_OnARowWithNoPolish_ShouldNeverFreezeItNorStampIt(string write)
     {
-        // Arrange: a row with no Polish and no proposal has nothing to reconcile.
+        // Arrange: a row with no Polish and no proposal has nothing to reconcile, and only the write that
+        // adds its first proposal gives it a stamp (spec 0014, "The deploy window").
         Translation translation = CreateUntranslated();
-        WriteAsThePreviousRevision(translation, Saved);
+        if (write == "restore")
+        {
+            translation.MarkRemoved(ChangeVersion, Saved);
+        }
+
+        WriteAsThePreviousRevision(translation, Changed);
 
         // Act
-        translation.ApplySourceChange(Source("New English"), ChangeVersion, Changed);
+        switch (write)
+        {
+            case "source change":
+                translation.ApplySourceChange(Source("New English"), ChangeVersion, Later);
+                break;
+            case "removal":
+                translation.MarkRemoved(ChangeVersion, Later);
+                break;
+            default:
+                translation.Restore(Later);
+                break;
+        }
 
         // Assert
         translation.IsOutOfStep.ShouldBeFalse();
         translation.ProposalStampAt.ShouldBeNull();
+    }
+
+    [Fact]
+    public void Approve_AWaitingProposalFromAPageOlderThanTheCallersApprovalAgain_ShouldFailAsStale()
+    {
+        // Arrange: on a "Do ponownego sprawdzenia" row the caller approved the last approved text again; the
+        // old page (browser Back, a second tab) still offers "Zatwierdź" for the waiting text. That is not a
+        // repeat: the copy that went live copies the live text, not the waiting one (spec 0014, "Retries").
+        Translation translation = CreateUntranslated();
+        TranslationProposal live = ApproveNew(translation, "Stary", Submitter, Saved, Approved);
+        translation.ApplySourceChange(Source("New English"), ChangeVersion, Changed);
+        TranslationProposal waiting = Propose(translation, "Nowy", OtherTranslator, Later);
+        DateTimeOffset pageShowed = translation.UpdatedAt;
+        TranslationProposal copy = translation.Approve(live, live, pageShowed, Approver, Later.AddHours(1)).Value.AddedCopy!;
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(waiting, copy, pageShowed, Approver, Later.AddHours(2));
+
+        // Assert
+        result.Error.ShouldBe(DomainErrors.TranslationEntity.StaleProposal);
+        waiting.Outcome.ShouldBe(TranslationProposalOutcome.Waiting);
+        translation.LiveProposalId.ShouldBe(copy.Id);
+    }
+
+    [Fact]
+    public void Approve_AnotherRowsProposalThatTheLiveCopyCopies_ShouldFailAsStale()
+    {
+        // Arrange: the live text is the caller's approved copy of an identical text from another row. Only an
+        // approval again of this row's own live text counts as a repeat of it.
+        Translation source = CreateUntranslated();
+        TranslationProposal original = Propose(source, "Włócznia", Submitter, Saved);
+        Translation twin = Translation.CreateUntranslated(
+            FragmentKey.Create(620756992, 1002).Value, Source("Old English"), IntroducedVersion, Created).Value;
+        TranslationProposal copied = twin.Propose(
+            "Włócznia", Submitter, TranslationProposalOrigin.IdenticalTextCopy, original.Id, null, Saved).Value;
+        DateTimeOffset pageShowed = twin.UpdatedAt;
+        twin.Approve(copied, null, pageShowed, Approver, Approved).IsSuccess.ShouldBeTrue();
+
+        // Act
+        Result<TranslationApproval> result = twin.Approve(original, copied, pageShowed, Approver, Later);
+
+        // Assert
+        result.Error.ShouldBe(DomainErrors.TranslationEntity.StaleProposal);
     }
 
     [Fact]

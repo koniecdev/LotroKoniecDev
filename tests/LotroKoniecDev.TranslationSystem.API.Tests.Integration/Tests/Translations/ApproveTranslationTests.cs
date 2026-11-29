@@ -195,6 +195,23 @@ public sealed class ApproveTranslationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Approve_FromAPageLoadedBeforeAnImportChangedTheEnglish_ShouldReturn409AlthoughTheProposalStillWaits()
+    {
+        // Arrange: only the time tells that the reviewer saw the text under the old English.
+        SeededRow row = await SeedAsync(gossipId: 1, SeedStatus.Draft, polish: "Witaj");
+        await ChangeTheEnglishAsync(row.Id);
+        using HttpClient client = AdminClient(Guid.NewGuid());
+
+        // Act
+        HttpResponseMessage response = await client.PostAsJsonAsync(ApproveRoute(row.Id), row.ApproveRequest());
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await ErrorCodeOfAsync(response)).ShouldBe("TranslationEntity.StaleProposal");
+        (await StatusOfAsync(row.Id)).ShouldBe(TranslationStatus.NeedsReview);
+    }
+
+    [Fact]
     public async Task Approve_AReplacedProposalWithTheRowsCurrentTime_ShouldReturn409()
     {
         // Arrange: the time fits, but the proposal is no longer the one waiting.

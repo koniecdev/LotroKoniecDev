@@ -138,6 +138,27 @@ public sealed class BulkApproveTranslationsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task BulkApprove_ARowWhoseEnglishAnImportChangedAfterTheListWasLoaded_ShouldSkipIt()
+    {
+        // Arrange: the proposal still waits; only the time tells that the list showed the old English.
+        BulkApproveTranslationItem shown = await SeedAsync(gossipId: 1, SeedStatus.Draft, polish: "Witaj");
+        await ChangeTheEnglishAsync(shown.Id);
+        using HttpClient client = AdminClient(Guid.NewGuid());
+
+        // Act
+        HttpResponseMessage response = await client.PostAsJsonAsync(
+            BulkApproveRoute, new BulkApproveTranslationsRequest([shown]), JsonOptions);
+        BulkApproveTranslationsResponse? summary =
+            await response.Content.ReadFromJsonAsync<BulkApproveTranslationsResponse>(JsonOptions);
+
+        // Assert
+        response.EnsureSuccessStatusCode();
+        summary!.Approved.ShouldBe(0);
+        summary.Skipped.ShouldBe(1);
+        (await StatusOfAsync(shown.Id)).ShouldBe(TranslationStatus.NeedsReview);
+    }
+
+    [Fact]
     public async Task BulkApprove_ARowThatChangedSinceTheListWasLoaded_ShouldSkipItAndApproveNothing()
     {
         // Arrange: a newer save replaced the text the list showed.
@@ -396,6 +417,17 @@ public sealed class BulkApproveTranslationsTests : IAsyncLifetime
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
         Translation row = await dbContext.Translations.SingleAsync(translation => translation.Id == TranslationId.FromValue(id));
         await dbContext.SeedProposalAsync(row, polish, _seederId, Now.AddHours(1));
+    }
+
+    /// <summary>The import's write of a changed English, through the same domain method the import uses.</summary>
+    private async Task ChangeTheEnglishAsync(Guid id)
+    {
+        using IServiceScope scope = _factory.Services.CreateScope();
+        ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
+        Translation row = await dbContext.Translations.SingleAsync(translation => translation.Id == TranslationId.FromValue(id));
+        row.ApplySourceChange(
+            TranslationSource.Create("English changed by an import", null, null).Value, _versionId, DateTimeOffset.UtcNow);
+        await dbContext.SaveChangesAsync();
     }
 
     private async Task<TranslationStatus> StatusOfAsync(Guid id)

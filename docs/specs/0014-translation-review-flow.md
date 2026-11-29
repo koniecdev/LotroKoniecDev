@@ -403,8 +403,8 @@ back.
   - Why: a row works with two proposals only, the waiting one and the live one. Two references cost
     every load two joins on indexed keys, the import's chunks included (about 40 ms per 5,000 rows in
     the worst case, ADR-0078 "Context"), and EF includes both in every query of the row, so no load
-    returns half an aggregate. A child collection would mean an `Include` of a history that only
-    grows. The bulk paths of #1372 and #1373 insert new proposal rows set-based and never load a
+    returns half an aggregate. No write rule reads the older proposals, so a child collection would
+    only add an `Include` of a history that only grows. The bulk paths of #1372 and #1373 insert new proposal rows set-based and never load a
     row's history (ADR-0078 §5).
   - Save, approve, reject and withdraw change one aggregate in one PostgreSQL transaction, and a
     proposal has no repository, so no code deletes one through the domain (#1600).

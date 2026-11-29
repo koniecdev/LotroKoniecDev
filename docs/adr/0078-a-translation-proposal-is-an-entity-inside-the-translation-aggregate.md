@@ -35,11 +35,10 @@ The cost reason is true for a list of the whole history, which only grows. It is
 proposals a row works with: the waiting one and the live one. Nobody had measured it, so it was
 measured on 2026-11-29: on a local PostgreSQL 18 with 800,000 rows, each with a waiting and a live
 proposal of 150 characters, one chunk of 5,000 random ids takes about 8 ms and 2.3 MB for the rows
-alone, and about 50 ms and 5.0 MB with both proposals. These are PostgreSQL's own run time and row
-sizes; the time EF spends building the extra entities was not measured. On prod 1.8% of the rows have
-Polish, and the
-import loads only the rows whose English changed, that left the export or that came back. ADR-0073's
-alternative A weighed only a list.
+alone, and about 50 ms and 5.0 MB with both proposals. These are PostgreSQL's own run time and the
+size of the rows it returns; EF's time and memory for the extra entities were not measured. On prod
+1.8% of the rows have Polish, and the import loads only the rows whose English changed, that left the
+export or that came back. ADR-0073's alternative A weighed only a list.
 
 Five planned features build on this shape: the history screen and the restore (#50), sending a text
 back (#1345), taking a text back (#1385), more reviewers (#1368) and texts added in bulk (#1372,
@@ -241,7 +240,7 @@ written down here, not a separate ruling.
 
 ### A. A collection of all proposals on `Translation`
 
-No write rule reads the whole history (§2), so it is not part of the aggregate. A collection would
+No write rule reads the older proposals (§2), so no load brings them. A collection would
 also make every load `Include` a history that only grows, or leave the aggregate half loaded with no
 way to tell: an unloaded list looks empty. Rejected (owner decision of 2026-11-29). Add a collection
 only when a write rule must see the whole history in one transaction.

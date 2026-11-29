@@ -78,8 +78,8 @@ internal static class TranslationProposalSeeding
         }
 
         /// <summary>
-        /// Gives a row the test read without its proposals its proposals in a second statement, so a test can
-        /// play a read of the two apart.
+        /// Loads the proposals of a row that the test read without them, in a second statement, so a test can
+        /// play a read of the row and its proposals apart.
         /// </summary>
         public async Task LoadProposalsAsync(Translation row)
         {

@@ -374,14 +374,15 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   that models its constrained version concept as a VO; its timestamp and enum stay primitive,
   because they carry no extra invariant).
 - **The domain model stays whole until a measured bottleneck says otherwise (owner decision
-  2026-11-29, #1600).** A load returns the whole aggregate, which is what its rules read (a
-  translation's history is not part of it, because no rule reads it; ADR-0078 §2), and a write goes
+  2026-11-29, #1600).** A load returns the whole aggregate, meaning everything its rules read (no
+  rule reads a translation's older proposals, so no load brings them; ADR-0078 §2), and a write goes
   through the aggregate's own methods. A new shortcut around that (a load that leaves part of an
   aggregate out, a set-based write that skips its methods) needs a bottleneck measured on realistic
   data, with the numbers in the ticket or ADR that takes it. "The table will grow" or "it loads
   5,000 rows at a time" is a guess, not a measurement. The rule is not retroactive: a shortcut that
-  an ADR or an owner decision took before it stays, such as the import's `COPY` of new rows (about
-  3 minutes through EF against about 1 s, spec 0004) and the set-based bulk paths of ADR-0078 §5.
+  an ADR or an owner decision took before it stays, such as the import's `COPY` of new rows (a full
+  import took about 3 minutes through EF; ADR-0011, spec 0004) and the set-based bulk paths of
+  ADR-0078 §5.
   Data backfills in migrations (ADR-0023) are not domain writes. Precedent: the first plan of #1600
   let the import load rows without their two proposals; nobody had measured it, and the worst case
   was about 40 ms of database time per chunk of 5,000 rows.

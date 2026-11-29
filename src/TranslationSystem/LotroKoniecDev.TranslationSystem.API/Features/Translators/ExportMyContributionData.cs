@@ -129,7 +129,14 @@ internal sealed partial class ExportMyContributionData : IEndpoint
                     pair.translation.GossipId,
                     pair.proposal.Origin,
                     pair.proposal.Outcome,
-                    pair.proposal.Origin == TranslationProposalOrigin.Backfill ? (DateTimeOffset?)null : pair.proposal.WrittenAt,
+                    // A copy keeps the written time of what it copies, so a copy of a backfill proposal carries
+                    // the backfill's guess too. A backfill proposal of the row with that time gives it away.
+                    _readDbContext.TranslationProposals.Any(backfill =>
+                        backfill.TranslationId == pair.proposal.TranslationId
+                        && backfill.Origin == TranslationProposalOrigin.Backfill
+                        && backfill.WrittenAt == pair.proposal.WrittenAt)
+                        ? (DateTimeOffset?)null
+                        : pair.proposal.WrittenAt,
                     pair.proposal.Origin == TranslationProposalOrigin.Backfill ? null : pair.proposal.DecidedAt))
                 .ToListAsync(cancellationToken);
 

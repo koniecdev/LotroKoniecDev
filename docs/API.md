@@ -677,7 +677,10 @@ server-side cache** (`HybridCache`).
 
 The TMS half of the GDPR Art. 15 export (LEGAL-07, ADR-0032): the caller's translator profile
 (`null` if none exists) and ids and per-status counts of every row they submitted or approved, never
-the texts. Soft-removed rows are included. No role is needed, because access to your own data must not
+the texts. It also lists the proposals they wrote (`proposals`) and the ones they decided
+(`decidedProposals`), each with its row, origin, outcome, `writtenAt` and `decidedAt` (spec 0014). A
+backfill proposal has no times, and a copy of one has no `writtenAt`, because those times are the
+row's last change, not the person's act (ADR-0032). Soft-removed rows are included. No role is needed, because access to your own data must not
 depend on your role. It asks for no password; the frontend calls it only after `auth-api` accepted the
 password for the Art. 15 file (ADR-0052). Its rel `contribution-data-export` is also what the frontend
 uses to detect a token that never reached the API — see the warning on `Rels.ContributionDataExport`.

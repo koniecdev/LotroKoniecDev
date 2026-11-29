@@ -189,6 +189,30 @@ public sealed class ExportMyContributionDataTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Export_AnApprovedAgainCopyOfABackfillProposal_ShouldCarryNoWrittenTimeButItsDecidedTime()
+    {
+        // Arrange: the copy keeps the backfill's written time, which is the row's last change, not an act.
+        Translation row = SubmittedRow(1001, _callerId);
+        await SeedAsync(row);
+        DateTimeOffset approvedAgainAt = Now.AddDays(1);
+        await _factory.ExecuteSqlAsync(
+            $"UPDATE translation.\"TranslationProposals\" SET \"Origin\" = 'Backfill' WHERE \"TranslationId\" = '{row.Id.Value}';");
+        await _factory.ExecuteSqlAsync(
+            $"INSERT INTO translation.\"TranslationProposals\" (\"Id\", \"TranslationId\", \"Text\", \"AuthorId\", \"CreatedAt\", \"WrittenAt\", \"Origin\", \"CopiedFromProposalId\", \"Outcome\", \"DecidedById\", \"DecidedAt\") " +
+            $"SELECT '{Guid.CreateVersion7()}', \"TranslationId\", \"Text\", \"AuthorId\", '{approvedAgainAt:O}', \"WrittenAt\", 'ApprovedAgain', \"Id\", 'Approved', \"AuthorId\", '{approvedAgainAt:O}' " +
+            $"FROM translation.\"TranslationProposals\" WHERE \"TranslationId\" = '{row.Id.Value}';");
+
+        // Act
+        TranslatorDataExportResponse export = await ExportAsync();
+
+        // Assert
+        ContributionProposalDto copy = export.Contributions.Proposals
+            .Single(proposal => proposal.Origin == TranslationProposalOrigin.ApprovedAgain);
+        copy.WrittenAt.ShouldBeNull();
+        copy.DecidedAt.ShouldBe(approvedAgainAt);
+    }
+
+    [Fact]
     public async Task Export_ShouldKeepTheRowsTheCallerApprovedBeforeTheProposalsExisted()
     {
         // Arrange: a backfilled Draft keeps its old approver on the row, with no approved proposal behind it,

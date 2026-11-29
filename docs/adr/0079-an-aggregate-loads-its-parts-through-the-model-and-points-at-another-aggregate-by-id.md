@@ -19,7 +19,9 @@ one aggregate:
   builds a new aggregate has no reason to open an ADR about proposals.
 - `docs/tms-handbook.md` says "Aggregates reference each other only by ID", with no reason and no
   EF mapping. A comment in `TranslationConfiguration` calls them "Id-only references (AUDIT-EF-05)".
-- Nothing says that `AutoInclude` stays out of the read side, or when a load may leave a part out.
+- Nothing says that `AutoInclude` stays out of the read side. The house rule "The domain model
+  stays whole" says a load that leaves a part out needs a measured bottleneck, but not that
+  `IgnoreAutoIncludes()` is such a load, or that tests may use it.
 
 What the code does on 2026-11-29:
 
@@ -68,17 +70,20 @@ id rule.
   (#1425).
 - `PrecomputedTranslationFile` (ADR-0007) and `TranslationSave` are not aggregates. §1 and §4 do
   not apply to them, and §2 governs their keys.
-- Read models map their own joins for projections. This ADR does not govern them.
+- Read models map their own joins for projections, so §1 and §2 do not govern them. §3 does: no
+  read-model configuration uses `AutoInclude`.
 - The catalog's own shape belongs to M7-01's ADR (spec 0008). Only its references to an aggregate
   follow §2.
 
 ### 1. The parts of an aggregate load through the write context's model
 
 - A value object maps as a complex type (`ComplexProperty`) by default, or as an owned type
-  (`OwnsOne`) when it needs an index. Both load with the row by EF's own rules.
+  (`OwnsOne`) when it needs an index. A list of value objects is an owned collection (`OwnsMany`).
+  All of them load with the row by EF's own rules.
 - A child entity with its own id gets `AutoInclude()` on its navigation, in the EF configuration of
-  the type that declares the navigation. It is never mapped as an owned type, because an owned type
-  shares its owner's key (ADR-0078 alternative H).
+  the type that declares the navigation. It is never mapped as an owned type: an owned reference
+  shares its owner's key, and an owned type is reached only through its owner (ADR-0078
+  alternative H).
 - A repository method never lists an `Include` for a part. ADR-0078 §3 and its alternatives D and E
   give the reasons: a new load would forget the include, and a load without it would return half an
   aggregate. So no model mixes the two ways: no part loads through the model while another loads
@@ -132,8 +137,9 @@ must read the whole history in one transaction.
 
 - A new aggregate has one rule to follow, written in one place.
 - No load can return half an aggregate, because the parts load from the model, not from each query.
-- One aggregate per load and per transaction. Another aggregate never comes along by accident and is
-  never saved through a navigation.
+- One aggregate per load. Another aggregate never comes along by accident and is never saved through
+  a navigation. A handler that must change two aggregates together loads each one through its own
+  repository, as the import does with the rows and their game version (spec 0001).
 - Lists and pages never pay for the write model's joins.
 
 ### Negative / Accepted Trade-offs
@@ -145,8 +151,9 @@ must read the whole history in one transaction.
   query (`AsSplitQuery` or a context-wide setting) avoids that, but it is no longer one consistent
   read, which ADR-0078 §6 and INV-1.13 rely on. So a split query needs its own ADR. No aggregate has
   a collection part today.
-- Nothing enforces the rule yet. Today it is this ADR, `CLAUDE.md` and review; #1608 adds a test
-  over the EF model.
+- Only `Translation` is checked by tests: `TranslationAggregateLoadTests` proves that every load
+  brings both proposals. Nothing checks §1 for a new aggregate, or §2 at all. Today that is this ADR,
+  `CLAUDE.md` and review; #1608 adds a test over the EF model.
 
 ## Alternatives Considered
 
@@ -196,8 +203,11 @@ return half an aggregate.
   `ApplicationUser`.
 - `TranslationSystem.Persistence/DbContexts/ReadDbContexts/ApplicationReadDbContext.cs`: applies
   only the read-model configurations (§3).
+- `tests/LotroKoniecDev.TranslationSystem.API.Tests.Integration/Tests/Persistence/TranslationAggregateLoadTests.cs`:
+  the load tests that pin §1 for `Translation`.
 - `tests/LotroKoniecDev.TranslationSystem.API.Tests.Integration/Tests/Concurrency/TranslationConcurrencyTokenTests.cs`
-  and `TranslationProposalSeeding.cs`: the test-only shortcut (§4).
+  and `tests/LotroKoniecDev.TranslationSystem.API.Tests.Integration/TranslationProposalSeeding.cs`:
+  the test-only shortcut (§4).
 
 ## References
 

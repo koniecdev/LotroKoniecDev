@@ -286,8 +286,8 @@ as a whole. A fill saves this row (only when its text changes) and N empty rows 
   around its write, and the hand-back runs through the execution strategy. A database that is down at the
   hand-back still leaves the permits spent, as before. The normal save keeps §4.
 - **No cancellation from the insert to the commit.** The rows are saved in one transaction that the
-  execution strategy runs. When the commit's answer is lost, the strategy first reads the fill's stamp
-  (the saver and the save time of the first row it wrote): a commit that landed counts as a success and
+  execution strategy runs. When the commit's answer is lost, the strategy first asks whether the first
+  proposal the fill wrote is stored (#1384): a commit that landed counts as a success and
   gives nothing back. Accepted leftovers: when that check read fails too, the fill ends with a server
   error while its rows stay saved, and it hands back their permits; a process stopped during a fill (a
   deploy waits 30 s for open requests) leaves its permits spent until the window ends.

@@ -397,7 +397,7 @@ public sealed class TranslationProposalBackfillMigrationTests : IAsyncLifetime
         {
             if (DateTimeOffset.UtcNow > deadline)
             {
-                throw new TimeoutException($"{waiting} statement(s) never waited for a row lock.");
+                throw new TimeoutException($"{waiting} statement(s) never waited for a lock.");
             }
 
             await Task.Delay(20);

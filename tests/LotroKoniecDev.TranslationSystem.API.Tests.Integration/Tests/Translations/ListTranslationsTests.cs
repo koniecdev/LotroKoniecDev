@@ -1215,7 +1215,7 @@ public sealed class ListTranslationsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task List_WithMineAndNoSort_ShowsTheNewestChangeFirstThenFileIdThenGossipId()
+    public async Task List_WithMineAndNoSort_ShowsTheNewestWrittenFirstThenFileIdThenGossipId()
     {
         // Arrange: three rows share one time, as the rows of one bulk approve do.
         Guid callerSubject = Guid.NewGuid();
@@ -1414,7 +1414,7 @@ public sealed class ListTranslationsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task List_WithMineAndAfter_WalksTheNewestChangeFirstWithTies()
+    public async Task List_WithMineAndAfter_WalksTheNewestWrittenFirstWithTies()
     {
         // Arrange: three rows share one time, as the rows of one bulk approve do.
         Guid callerSubject = Guid.NewGuid();

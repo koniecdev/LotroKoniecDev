@@ -14,6 +14,7 @@
    - [1. Translation (rdzeń)](#1-translation--rdzeń-domeny)
    - [2. GameVersion](#2-gameversion)
    - [3. Translator](#3-translator-adr-0004)
+   - [4. TranslationProposal](#4-translationproposal-spec-0014-adr-0073)
 3. [Maszyna stanów Translation — cykl aktualizacji](#maszyna-stanów-translation--cykl-aktualizacji-spec-0001)
 4. [Obiekty wartości (Value Objects)](#obiekty-wartości-value-objects)
 5. [Serwisy domenowe](#serwisy-domenowe)
@@ -167,6 +168,10 @@ jest w cache (`HybridCache`, TTL 5 min, z odciskiem claimów — PERF-07). Szcze
   tłumaczenia zostają. Wywołanie drugi raz nic nie zmienia.
 - `Create(identityId, displayName, email, now)` — fabryka, stempluje niezmienny `ProvisionedAt`.
 
+**Łańcuch referencji:** `Translation.SubmittedById/ApprovedById → Translator.Id (TranslatorId)`,
+a `Translator.IdentityId → użytkownik Auth`. Jeden wiersz `Translator` zamiast kopii nazwy na każdym
+`Translation`: po zmianie nazwy nic się nie rozjeżdża (ADR-0004).
+
 ### 4. TranslationProposal (spec 0014, ADR-0073)
 
 `src/TranslationSystem/…Domain/Aggregates/TranslationProposalAggregate/Entities/TranslationProposal.cs`
@@ -188,11 +193,7 @@ do `Propose` i `Approve`. Zapis i zatwierdzenie zmieniają oba agregaty w jednej
 | `Outcome` | `TranslationProposalOutcome` | `Waiting`, `Approved`, `Rejected`, `Replaced`, `Withdrawn` |
 | `DecidedById` / `DecidedAt` | `TranslatorId?` / `DateTimeOffset?` | kto i kiedy zdecydował |
 
-Najwyżej jedna oczekująca propozycja na wiersz pilnuje indeks unikalny częściowy w bazie (INV-1.13).
-
-**Łańcuch referencji:** `Translation.SubmittedById/ApprovedById → Translator.Id (TranslatorId)`,
-a `Translator.IdentityId → użytkownik Auth`. Jeden wiersz `Translator` zamiast kopii nazwy na każdym
-`Translation`: po zmianie nazwy nic się nie rozjeżdża (ADR-0004).
+Tego, że na wiersz czeka najwyżej jedna propozycja, pilnuje częściowy indeks unikalny w bazie (INV-1.13).
 
 ---
 

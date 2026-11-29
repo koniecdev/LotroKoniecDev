@@ -2243,7 +2243,8 @@ copy's text back. A row it only approved keeps its author's text until you decid
 does not cover an admin account's imports or game-version changes; those need their
 own look. On the dump path the copy holds the state of the night before, so when the account wrote
 over another person's honest edit made between that night and the damage, the copy does not hold
-that edit. Since #1384 it stays as a replaced proposal, and step 4's third list shows it. A Neon branch
+that edit. Since #1384 it stays as a replaced proposal, and step 4's third list shows it, also when
+the account later approved its own text. A Neon branch
 taken one minute before the damage keeps such edits, so prefer it while the history window reaches.
 `UpdatedAt` also moves when an import changes a row, so check step 2's answer against the import
 times.
@@ -2326,9 +2327,9 @@ times.
              AND t.\"LiveProposalId\" IS NOT NULL ORDER BY 1, 2;"
      echo "SELECT t.\"FileId\", t.\"GossipId\", o.\"Text\" AS replaced_text, o.\"CreatedAt\" AS written_at
            FROM translation.\"TranslationProposals\" o JOIN translation.\"Translations\" t ON t.\"Id\" = o.\"TranslationId\"
-           JOIN translation.\"TranslationProposals\" w ON w.\"Id\" = t.\"WaitingProposalId\"
+           JOIN translation.\"TranslationProposals\" a ON a.\"TranslationId\" = o.\"TranslationId\" AND a.\"CreatedAt\" = o.\"DecidedAt\"
            WHERE o.\"Outcome\" = 'Replaced' AND o.\"AuthorId\" <> '$ACCOUNT' AND o.\"DecidedAt\" >= '$SINCE'
-             AND w.\"AuthorId\" = '$ACCOUNT' ORDER BY 1, 2, 4;"
+             AND a.\"AuthorId\" = '$ACCOUNT' ORDER BY 1, 2, 4;"
      echo 'ROLLBACK;'
    } | psql_in "$PROD"
    ```
@@ -2357,9 +2358,10 @@ times.
      game (`in_the_game`); the first list shows only that text, so such a row can also stand there as
      `restore` with equal texts. The waiting text is not in the game. Save the right text over each
      one, or leave them out of a bulk approve (a reject comes with #1345).
-   - The third list holds other people's texts that a save replaced after `SINCE`, on rows where the
-     account's text waits now. When such a text was right, save it again: it was an honest change that
-     still waited for approval.
+   - The third list holds other people's texts that a save of the account replaced after `SINCE`,
+     whatever happened to the account's text later (a save gives the replaced proposal and the new one
+     the same time). When such a text was right, save it again: it was an honest change that still
+     waited for approval.
 
    The account's own honest edits after `SINCE` are in the list too; read before you replace them.
    The editor's save removes trailing line breaks itself (#1476), so a text from an older copy needs no

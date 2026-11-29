@@ -60,8 +60,9 @@ frontend download route calls it with the user's own token and composes the file
   activity, and a GDPR document must not guess.
 - **Amendment of 2026-11-28 (#1384, owner decision):** the payload also lists the proposals the
   user wrote and the ones they decided (spec 0014), each with its row, origin, outcome and the
-  exact created-at and decided-at times, because a proposal records the person's own act. A
-  backfill proposal carries no times, because its time is the row's last change. The approved
+  exact written-at and decided-at times, because a proposal records the person's own act. A copy
+  made by an approval again keeps the time its text was written, not the approval's. A backfill
+  proposal carries no times, because its time is the row's last change. The approved
   row list stays: a row can keep an older approver with no approved proposal behind it.
 
 Rationale for the locus: YAGNI (house rule) — the service-token pipeline is real

@@ -142,7 +142,7 @@ public sealed class ExportMyContributionDataTests : IAsyncLifetime
         written.GossipId.ShouldBe(1001L);
         written.Origin.ShouldBe(TranslationProposalOrigin.Save);
         written.Outcome.ShouldBe(TranslationProposalOutcome.Waiting);
-        written.CreatedAt.ShouldBe(Now);
+        written.WrittenAt.ShouldBe(Now);
         written.DecidedAt.ShouldBeNull();
         ContributionProposalDto decided = export.Contributions.DecidedProposals.ShouldHaveSingleItem();
         decided.GossipId.ShouldBe(1002L);
@@ -165,8 +165,27 @@ public sealed class ExportMyContributionDataTests : IAsyncLifetime
         // Assert
         ContributionProposalDto backfilled = export.Contributions.Proposals.ShouldHaveSingleItem();
         backfilled.Origin.ShouldBe(TranslationProposalOrigin.Backfill);
-        backfilled.CreatedAt.ShouldBeNull();
+        backfilled.WrittenAt.ShouldBeNull();
         backfilled.DecidedAt.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Export_AnApprovedAgainCopy_ShouldCarryTheTimeItsTextWasWrittenNotTheApproval()
+    {
+        // Arrange: an approval again copies the caller's text later, as another person's act.
+        Translation row = SubmittedRow(1001, _callerId);
+        await SeedAsync(row);
+        DateTimeOffset approvedAgainAt = Now.AddDays(1);
+        await _factory.ExecuteSqlAsync(
+            $"UPDATE translation.\"TranslationProposals\" SET \"Origin\" = 'ApprovedAgain', \"CreatedAt\" = '{approvedAgainAt:O}' WHERE \"TranslationId\" = '{row.Id.Value}';");
+
+        // Act
+        TranslatorDataExportResponse export = await ExportAsync();
+
+        // Assert
+        ContributionProposalDto copy = export.Contributions.Proposals.ShouldHaveSingleItem();
+        copy.Origin.ShouldBe(TranslationProposalOrigin.ApprovedAgain);
+        copy.WrittenAt.ShouldBe(Now);
     }
 
     [Fact]

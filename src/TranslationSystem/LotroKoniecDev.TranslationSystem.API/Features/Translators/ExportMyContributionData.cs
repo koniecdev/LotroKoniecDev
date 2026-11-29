@@ -129,7 +129,7 @@ internal sealed partial class ExportMyContributionData : IEndpoint
                     pair.translation.GossipId,
                     pair.proposal.Origin,
                     pair.proposal.Outcome,
-                    pair.proposal.Origin == TranslationProposalOrigin.Backfill ? (DateTimeOffset?)null : pair.proposal.CreatedAt,
+                    pair.proposal.Origin == TranslationProposalOrigin.Backfill ? (DateTimeOffset?)null : pair.proposal.WrittenAt,
                     pair.proposal.Origin == TranslationProposalOrigin.Backfill ? null : pair.proposal.DecidedAt))
                 .ToListAsync(cancellationToken);
 

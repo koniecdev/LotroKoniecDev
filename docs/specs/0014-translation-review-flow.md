@@ -755,8 +755,9 @@ The owner decisions made after 13 November, and the gaps the reviews of this spe
   line at 1366 px (#1477); and a `Draft` row keeps the label „Wersja robocza”, because this spec's
   "waiting for review" is that status, not a new label.
 - **The data export (owner decision of 2026-11-28).** It lists the proposals the translator wrote and
-  the ones they decided, with the exact created-at and decided-at times, because a proposal records
-  each person's own act. A backfill proposal shows no times, because its time is the row's last change.
+  the ones they decided, with the exact written-at and decided-at times, because a proposal records
+  each person's own act. A copy made by an approval again shows the time its text was written, not the
+  approval's. A backfill proposal shows no times, because its time is the row's last change.
   The list of rows the translator approved stays, because a backfilled `Draft` row can keep an older
   approver with no approved proposal behind it. ADR-0032 has the sentence.
 - **Three migrations, not one.** `AddTranslationProposals` adds the table and the nullable columns.

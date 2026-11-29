@@ -2203,7 +2203,7 @@ scratch container ran with its memory limit, and the clean-up left no container 
 locally against a schema with proposals, on five damaged rows: it printed today's and the copy's
 status, told apart a draft, an empty row, a changed English, an added row and an approval, listed
 the account's waiting proposals on rows with a text in the game (also on a row whose live text the
-account wrote), and changed nothing.
+account wrote) and an honest text that a save replaced, and changed nothing.
 
 On the real bucket, after the wiring and then every few months: [fetch and decrypt](#fetch-and-decrypt-a-dump)
 last night's dumps, [restore them into a scratch database](#restore-into-a-scratch-database) (the
@@ -2242,8 +2242,8 @@ included (one by one or in bulk), and its proposals that still wait. A row the a
 copy's text back. A row it only approved keeps its author's text until you decide in the editor. It
 does not cover an admin account's imports or game-version changes; those need their
 own look. On the dump path the copy holds the state of the night before, so when the account wrote
-over another person's honest edit made between that night and the damage, that edit is lost too, and
-the printed list cannot show it: it compares the copy with prod, nothing in between. A Neon branch
+over another person's honest edit made between that night and the damage, the copy does not hold
+that edit. Since #1384 it stays as a replaced proposal, and step 4's third list shows it. A Neon branch
 taken one minute before the damage keeps such edits, so prefer it while the history window reaches.
 `UpdatedAt` also moves when an import changes a row, so check step 2's answer against the import
 times.
@@ -2324,6 +2324,11 @@ times.
            FROM translation.\"TranslationProposals\" p JOIN translation.\"Translations\" t ON t.\"WaitingProposalId\" = p.\"Id\"
            WHERE p.\"AuthorId\" = '$ACCOUNT' AND p.\"CreatedAt\" >= '$SINCE'
              AND t.\"LiveProposalId\" IS NOT NULL ORDER BY 1, 2;"
+     echo "SELECT t.\"FileId\", t.\"GossipId\", o.\"Text\" AS replaced_text, o.\"CreatedAt\" AS written_at
+           FROM translation.\"TranslationProposals\" o JOIN translation.\"Translations\" t ON t.\"Id\" = o.\"TranslationId\"
+           JOIN translation.\"TranslationProposals\" w ON w.\"Id\" = t.\"WaitingProposalId\"
+           WHERE o.\"Outcome\" = 'Replaced' AND o.\"AuthorId\" <> '$ACCOUNT' AND o.\"DecidedAt\" >= '$SINCE'
+             AND w.\"AuthorId\" = '$ACCOUNT' ORDER BY 1, 2, 4;"
      echo 'ROLLBACK;'
    } | psql_in "$PROD"
    ```
@@ -2352,6 +2357,9 @@ times.
      game (`in_the_game`); the first list shows only that text, so such a row can also stand there as
      `restore` with equal texts. The waiting text is not in the game. Save the right text over each
      one, or leave them out of a bulk approve (a reject comes with #1345).
+   - The third list holds other people's texts that a save replaced after `SINCE`, on rows where the
+     account's text waits now. When such a text was right, save it again: it was an honest change that
+     still waited for approval.
 
    The account's own honest edits after `SINCE` are in the list too; read before you replace them.
    The editor's save removes trailing line breaks itself (#1476), so a text from an older copy needs no

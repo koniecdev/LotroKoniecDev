@@ -247,12 +247,16 @@ both APIs). The HTTP status comes from the error's type, and the machine-readabl
 | `NotFound` | **404** | Not Found |
 | `Forbidden` | **403** | Forbidden |
 | `DataConflict` | **422** | Data Conflict |
+| `Conflict` | **409** | Conflict |
 | `TooManyRequests` | **429** | Too Many Requests |
 | (anything else) | **500** | Internal Server Error |
 
 Exceptions are caught by each API's `ExceptionHandlers/` and also returned as `ProblemDetails`. One of
 them matters to clients: on `tms-api`, a write built on a row that changed in the meantime (for
-example an import changed it) fails the concurrency check and returns **409**. Branch on `errorCode`,
+example an import changed it) fails the concurrency check and returns **409**, and so do two saves at
+once on one row (`Db.ConcurrencyConflict` from the handler of the one-waiting-proposal index). The
+proposal rules of spec 0014 answer 409 too, with the type `Conflict`: `TranslationEntity.StaleProposal`,
+`TranslationEntity.ChangedMeanwhile` and `TranslationEntity.OutOfStep`. Branch on `errorCode`,
 not on the `detail` text. The rules behind each `errorCode` are in [INVARIANTS.md](INVARIANTS.md).
 
 ---
@@ -440,8 +444,7 @@ unknown name, such as the old `lang`, is ignored.
 | `pageSize` | int | `50` | clamped to 1–100 |
 | `sort` | string? | — | multi-field sort, §6 (`fileId`, `gossipId`, `status`, `submittedAt`) |
 | `conflictsOnly` | bool | `false` | only rows with Polish whose **exactly identical** English text has two or more different Polish texts among the live rows (#1347). Untranslated rows never count as a difference and are not listed. Status and search narrow the listed rows; the conflict is judged on the whole live group. The pager links keep it |
-| `mine` | bool | `false` | only rows whose shown proposal (the waiting one, else the live one) the caller wrote; the caller's translator profile comes from the **token**, never from the address (#1491, #1384). Without `sort` the newest written text comes first, then `FileId`, then `GossipId`; an approval does not move a row, because its copy keeps the time of the text it copies. A row the
-previous app revision wrote is left out until #1388 reconciles it. It combines with every other filter. A caller with no token, a refused (for example expired) token or no translator profile gets **200** with an empty page, never a 401. The pager links keep it |
+| `mine` | bool | `false` | only rows whose shown proposal (the waiting one, else the live one) the caller wrote; the caller's translator profile comes from the **token**, never from the address (#1491, #1384). Without `sort` the newest written text comes first, then `FileId`, then `GossipId`; an approval does not move a row, because its copy keeps the time of the text it copies. A row the previous app revision wrote is left out until #1388 reconciles it. It combines with every other filter. A caller with no token, a refused (for example expired) token or no translator profile gets **200** with an empty page, never a 401. The pager links keep it |
 | `changeWaiting` | bool | `false` | only `Approved` rows with a newer waiting proposal: the website's „Poprawka czeka” filter (spec 0014). A row the previous app revision wrote is left out. It combines with every other filter |
 | `after` | string? | — | a row's `place` from an earlier answer of this list (ADR-0077, #1490): the answer holds at most `pageSize` rows that come **after** that place, with the same filters and the same default order, and `page` is ignored. A blank value counts as absent. A place the API cannot read (bad text, a number out of range), a place made for the other order (`mine` on or off), and `after` together with `sort` give **400** `Translations.UnreadablePlace` or `Translations.AfterWithSort`. A save never moves a row to a later place in either default order, so the first row after a saved row's old place is its next row. The pager links never carry it |
 
@@ -500,8 +503,8 @@ first item for a row counts). Each item is decided as a single approve would dec
 item it would refuse (and a repeat) is skipped, so one out-of-date row never fails the batch, and
 there is no 404/409/422 for a single row.
 Response `BulkApproveTranslationsResponse`: `{ requested, approved, skipped }` with
-`approved + skipped == requested`. One background rebuild is scheduled, only when at least one row was
-approved.
+`approved + skipped == requested`. One background rebuild is scheduled when a row was approved or a
+repeat was skipped (the first attempt may have stopped before its rebuild).
 
 `TranslationDetailResponse` (the side-by-side editor):
 

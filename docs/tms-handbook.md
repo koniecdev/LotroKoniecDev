@@ -354,6 +354,7 @@ the API layer maps to an HTTP status:
 | `NotFound` | The thing does not exist | 404 |
 | `Forbidden` | You may not do this | 403 |
 | `DataConflict` | The action conflicts with current state | 422 |
+| `Conflict` | The request was built on a state that changed, or a write met another one (spec 0014) | 409 |
 | `TooManyRequests` | A budget is spent | 429 |
 | `Failure` | Everything else | 500 |
 
@@ -437,7 +438,7 @@ Two details worth quoting in an interview:
   root*). All changes go through methods on the root, and those methods enforce the rules. There
   are no public setters.
 
-The TMS has exactly **three aggregates**, all small:
+The TMS has exactly **four aggregates**, all small:
 
 1. **`GameVersion`** — the version state machine from Part 2.3. Methods: `MarkAsProcessed()`,
    `MarkSuperseded()`, `EnsureCanBeDeleted()` — each returns `Result` and refuses illegal moves.
@@ -449,6 +450,10 @@ The TMS has exactly **three aggregates**, all small:
 3. **`Translator`** — a lean local profile of an auth user: `IdentityId`, `DisplayName`,
    `Email?`, plus `RefreshProfile(...)` so a renamed account catches up, and `Erase()` for an
    account the auth system deleted (ADR-0065).
+4. **`TranslationProposal`** — one saved text of a row (spec 0014, ADR-0073): its author, origin,
+   outcome and decision. Proposals are only added. The text never changes, and the outcome is set
+   once. `Translation` points at its waiting and its live proposal and decides every rule, so
+   save and approve change both aggregates in one transaction, on purpose.
 
 Rules that keep the model clean:
 
@@ -879,7 +884,7 @@ stamps `ApprovedById`, points `LiveProposalId` at the proposal, clears `Previous
 **100 rows** (one page) in one `POST /api/v1/translations/approve`, each with the proposal and the
 `updatedAt` the list showed. Every row a single approve would take is approved; the rest are counted
 as skipped — one out-of-date row never blocks the batch. Response: `{requested, approved, skipped}`. One
-transaction, and one rebuild scheduled only if at least one row was approved.
+transaction, and one rebuild scheduled when a row was approved or a repeat was skipped.
 
 **Two people at once (optimistic concurrency).** Translation rows carry PostgreSQL's built-in
 row-version column (`xmin`) as a concurrency token. If translator A and admin B load the same row

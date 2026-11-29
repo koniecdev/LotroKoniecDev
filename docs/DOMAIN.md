@@ -54,7 +54,7 @@ API  ─▶  Domain  ─▶  Primitives        (Persistence / ReadModels(+EF) / 
         (ReadModels ─▶ Primitives — read modele nie znają Domain; ADR-0007 „read projections are not aggregates")
 ```
 
-Trzy agregaty (`Translation`, `GameVersion`, `Translator`) i jedna **projekcja**
+Cztery agregaty (`Translation`, `TranslationProposal`, `GameVersion`, `Translator`) i jedna **projekcja**
 (`PrecomputedTranslationFile`): gotowy do pobrania plik `polish.txt`, który nie jest agregatem
 (ADR-0007).
 
@@ -166,6 +166,29 @@ jest w cache (`HybridCache`, TTL 5 min, z odciskiem claimów — PERF-07). Szcze
   staje się `Usunięte konto` (`Translator.ErasedDisplayName`), `Email` = `null`. Profil i jego
   tłumaczenia zostają. Wywołanie drugi raz nic nie zmienia.
 - `Create(identityId, displayName, email, now)` — fabryka, stempluje niezmienny `ProvisionedAt`.
+
+### 4. TranslationProposal (spec 0014, ADR-0073)
+
+`src/TranslationSystem/…Domain/Aggregates/TranslationProposalAggregate/Entities/TranslationProposal.cs`
+
+Jeden zapisany tekst wiersza. Propozycje tylko przybywają: tekst się nie zmienia, a wynik ustawia się
+raz (oczekująca, potem zatwierdzona, zastąpiona, odrzucona albo wycofana). `Translation` trzyma
+`WaitingProposalId` i `LiveProposalId` i sam pilnuje reguł; handler wczytuje propozycje i podaje je
+do `Propose` i `Approve`. Zapis i zatwierdzenie zmieniają oba agregaty w jednej transakcji, celowo
+(ADR-0073 §3).
+
+| Właściwość | Typ | Rola |
+|---|---|---|
+| `TranslationId` | `TranslationId` | wiersz, do którego należy |
+| `Text` | `TranslationProposalText` (VO) | tekst bez końcowych znaków nowej linii (#1476), do 32767 znaków |
+| `AuthorId` | `TranslatorId` | autor tekstu |
+| `CreatedAt` / `WrittenAt` | `DateTimeOffset` | kiedy powstała / kiedy napisano tekst (kopia zachowuje czas tekstu, który kopiuje) |
+| `Origin` | `TranslationProposalOrigin` | `Save`, `PatternSave`, `AiDraft`, `IdenticalTextCopy`, `Backfill`, `OlderVersionPutBack`, `ApprovedAgain` |
+| `CopiedFromProposalId` | `TranslationProposalId?` | propozycja, którą kopiuje (kopia identycznego tekstu, zatwierdzenie ponownie) |
+| `Outcome` | `TranslationProposalOutcome` | `Waiting`, `Approved`, `Rejected`, `Replaced`, `Withdrawn` |
+| `DecidedById` / `DecidedAt` | `TranslatorId?` / `DateTimeOffset?` | kto i kiedy zdecydował |
+
+Najwyżej jedna oczekująca propozycja na wiersz pilnuje indeks unikalny częściowy w bazie (INV-1.13).
 
 **Łańcuch referencji:** `Translation.SubmittedById/ApprovedById → Translator.Id (TranslatorId)`,
 a `Translator.IdentityId → użytkownik Auth`. Jeden wiersz `Translator` zamiast kopii nazwy na każdym
@@ -324,7 +347,7 @@ Strona odczytu (`PrecomputedTranslationFileReadModel`) i typ zapisu mapują się
 
 - `IRepository<TAggregateRoot, TId>` (`SharedKernel/BuildingBlocks/IRepository.cs`) jest **tylko dla
   agregatów** (`where TAggregateRoot : AggregateRoot<TId>`). Konkretnie: `ITranslationRepository`,
-  `IGameVersionRepository`, `ITranslatorRepository` (interfejsy w Domain, implementacje w
+  `ITranslationProposalRepository`, `IGameVersionRepository`, `ITranslatorRepository` (interfejsy w Domain, implementacje w
   `…Persistence/DomainRepositories/` nad `GenericRepository`).
 - `IUnitOfWork` (`…Persistence/DbContexts/Abstractions/IUnitOfWork.cs`) to punkt commitu.
   Implementuje go `ApplicationWriteDbContext`.
@@ -349,8 +372,8 @@ typ na tym samym wierszu, nie osobna tabela. `TranslationReadModel` dołącza `S
 (`TranslatorReadModel`), żeby pokazać nazwy (ADR-0004). Query handler **nigdy** nie dotyka modelu
 zapisu.
 
-Tabele (PostgreSQL, schemat `translation`): `GameVersions`, `Translations`, `Translators`,
-`TranslationArtifacts`.
+Tabele (PostgreSQL, schemat `translation`): `GameVersions`, `Translations`, `TranslationProposals`,
+`Translators`, `TranslationArtifacts`.
 
 ---
 
@@ -361,10 +384,10 @@ Tabele (PostgreSQL, schemat `translation`): `GameVersions`, `Translations`, `Tra
 - **`Error`** = `(Code, Message, Type)`. Fabryki w `DomainErrors.*` (`…Domain/Core/Errors/*`):
   `BaseDomainErrors` (prywatne helpery, np. `Required`, `TooManyCharacters`, `AlreadyHasBeenTaken`,
   `InvalidOperation`, `HasNotBeenFound`, `TooManySegments`) i pliki per agregat
-  (`TranslationAggregateDomainErrors`, `GameVersionAggregateDomainErrors`,
-  `TranslatorAggregateDomainErrors`).
+  (`TranslationAggregateDomainErrors`, `TranslationProposalAggregateDomainErrors`,
+  `GameVersionAggregateDomainErrors`, `TranslatorAggregateDomainErrors`).
 - **Mapowanie na HTTP** (`…API/Extensions/ErrorExtensions.cs`): `Validation→400`, `NotFound→404`,
-  `Forbidden→403`, `DataConflict→422`, `TooManyRequests→429`, reszta→`500`; jako `ProblemDetails`
+  `Forbidden→403`, `DataConflict→422`, `Conflict→409`, `TooManyRequests→429`, reszta→`500`; jako `ProblemDetails`
   z `errorCode`. Szczegóły: [API.md §Error contract](API.md#5-error-contract-problemdetails).
 - **Guardy** (`Ensure.NotEmpty`, `ArgumentNullException.ThrowIfNull`,
   `ArgumentException.ThrowIfNullOrWhiteSpace`) rzucają wyjątek. Są tylko na błędy programisty.

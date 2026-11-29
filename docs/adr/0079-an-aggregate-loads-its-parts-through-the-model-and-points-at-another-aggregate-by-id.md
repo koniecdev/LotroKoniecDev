@@ -82,8 +82,8 @@ id rule.
   All of them load with the row by EF's own rules.
 - A child entity with its own id gets `AutoInclude()` on its navigation, in the EF configuration of
   the type that declares the navigation. It is never mapped as an owned type: an owned reference
-  shares its owner's key, and an owned type is reached only through its owner (ADR-0078
-  alternative H).
+  shares its owner's key (ADR-0078 alternative H), and an owned type is reached only through its
+  owner.
 - A repository method never lists an `Include` for a part. ADR-0078 §3 and its alternatives D and E
   give the reasons: a new load would forget the include, and a load without it would return half an
   aggregate. So no model mixes the two ways: no part loads through the model while another loads
@@ -176,9 +176,10 @@ an extra `Include`. Not taken in this docs-only change; #1608 adds it.
 
 ### D. A model convention that marks every navigation of an aggregate `AutoInclude`
 
-It removes the need to remember §1. Rejected: it cannot tell a part from another aggregate or from a
-history, so it would silently load a navigation to another aggregate (§2) or a whole history (§5).
-It would also hide the joins even more.
+It removes the need to remember §1. Rejected: a convention can only include or skip. It cannot fail
+on a navigation to another aggregate (§2), so it would load that aggregate silently. Nothing in the
+model tells a history from a part, so it would load a whole history (§5). It would also hide the
+joins even more.
 
 ### E. Lazy loading
 

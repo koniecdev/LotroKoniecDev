@@ -42,9 +42,10 @@ What the code does on 2026-11-29:
   persistence mapping" rule says.
 - The read context (`ApplicationReadDbContext`) applies only the read-model configurations, so it
   never sees an `AutoInclude`. Read models map navigations of their own, for projections.
-- Only test code leaves parts out: one helper in `TranslationConcurrencyTokenTests`, used by two
-  tests, calls `IgnoreAutoIncludes()` and then loads the proposals explicitly
-  (`TranslationProposalSeeding`) to stage a race.
+- Only test code leaves parts out: one helper in `TranslationConcurrencyTokenTests` reads a row
+  with `IgnoreAutoIncludes()`. Each of the two tests that use it then lets another write land, and
+  only after that loads the proposals explicitly (`TranslationProposalSeeding.LoadProposalsAsync`).
+  The write between the two reads is the race the tests stage.
 
 The game-content catalog (M7) is the next feature that adds write-model types. Spec 0008 says the
 catalog is reference data, not an aggregate, and M7-01's own ADR decides its shape. Its references
@@ -78,8 +79,10 @@ id rule.
 ### 1. The parts of an aggregate load through the write context's model
 
 - A value object maps as a complex type (`ComplexProperty`) by default, or as an owned type
-  (`OwnsOne`) when it needs an index. A list of value objects is an owned collection (`OwnsMany`).
-  All of them load with the row by EF's own rules.
+  (`OwnsOne`) when it needs an index. Both load with the row by EF's own rules, and so does a list
+  of value objects, as an owned collection (`OwnsMany`) or a complex collection. This ADR does not
+  pick that mapping; no aggregate has such a list today. A list mapped to its own table is a
+  collection part (see the Negative consequences).
 - A child entity with its own id gets `AutoInclude()` on its navigation, in the EF configuration of
   the type that declares the navigation. It is never mapped as an owned type: an owned reference
   shares its owner's key (ADR-0078 alternative H), and an owned type is reached only through its
@@ -93,8 +96,12 @@ id rule.
 
 - The target is in the same `DbContext` and always exists: a foreign key mapped with
   `HasOne<T>().WithMany().HasForeignKey(…)`, with no navigation property on either side.
-- The id belongs to another bounded context (`Translator.IdentityId`, ADR-0004), or the row may be
-  missing (the catalog's text slots, spec 0008): a plain column with an index and no foreign key.
+- The id belongs to another bounded context (`Translator.IdentityId`, ADR-0004): a plain column
+  with an index and no foreign key.
+- The row may be missing: a plain key with an index and no foreign key. The catalog's text slots
+  name a translation row by the game's own key `(FileId, GossipId)`, which identifies the row as
+  uniquely as its id (a unique index, #1425), not by its `TranslationId`, because the row may not
+  exist yet (spec 0008).
 - A part points at its own root by a key, with no navigation back
   (`TranslationProposal.TranslationId`). A reference to a part that may sit inside another aggregate
   is a key too (`TranslationProposal.CopiedFromProposalId`).
@@ -145,7 +152,8 @@ must read the whole history in one transaction.
 ### Negative / Accepted Trade-offs
 
 - The joins are not visible in the repository. A reader learns about them from this ADR and from
-  the comment in the EF configuration (owner decision 6 in #1607).
+  the comment next to the `AutoInclude`s in `TranslationConfiguration` (owner decision 6 in #1607).
+  A new `AutoInclude` should carry the same short pointer to this ADR.
 - Every load pays for every part, also when the caller needs only one field.
 - Two or more collection parts in one statement multiply the rows the database returns. A split
   query (`AsSplitQuery` or a context-wide setting) avoids that, but it is no longer one consistent
@@ -176,10 +184,11 @@ an extra `Include`. Not taken in this docs-only change; #1608 adds it.
 
 ### D. A model convention that marks every navigation of an aggregate `AutoInclude`
 
-It removes the need to remember §1. Rejected: a convention can only include or skip. It cannot fail
-on a navigation to another aggregate (§2), so it would load that aggregate silently. Nothing in the
-model tells a history from a part, so it would load a whole history (§5). It would also hide the
-joins even more.
+It removes the need to remember §1. Rejected: it hides mistakes instead of showing them. If a
+session adds a navigation to another aggregate (against §2) or a history (against §5), the
+convention loads that aggregate or the whole history on every load, and nothing fails. It would also
+hide the joins even more. A convention or a model check that fails on a broken rule is a different
+tool: it is a way to write the check of alternative C, and #1608 decides where that check lives.
 
 ### E. Lazy loading
 

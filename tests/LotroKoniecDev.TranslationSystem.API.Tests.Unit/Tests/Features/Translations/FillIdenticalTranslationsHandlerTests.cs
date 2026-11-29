@@ -10,16 +10,13 @@ using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Repositories;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
-using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.Abstractions;
 using LotroKoniecDev.TranslationSystem.Persistence.SaveBudget;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
-using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslationAggregate;
-using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslationProposalAggregate;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
@@ -41,7 +38,6 @@ public sealed class FillIdenticalTranslationsHandlerTests
     private static readonly TranslatorId CurrentTranslator = TranslatorId.Create();
 
     private readonly ITranslationRepository _translationRepository = Substitute.For<ITranslationRepository>();
-    private readonly InMemoryTranslationProposalRepository _proposals = new();
     private readonly IUnitOfWork _unitOfWork = Substitute.For<IUnitOfWork>();
     private readonly List<TranslationReadModel> _readModels = [];
     private readonly List<TranslationProposalReadModel> _proposalReadModels = [];
@@ -106,7 +102,7 @@ public sealed class FillIdenticalTranslationsHandlerTests
 
         // Assert
         result.Value.TranslationSaved.ShouldBeTrue();
-        TranslationProposal waiting = _proposals.All.Single(proposal => proposal.Id == row.WaitingProposalId);
+        TranslationProposal waiting = row.WaitingProposal.ShouldNotBeNull();
         waiting.Text.Value.ShouldBe(Polish);
         waiting.Origin.ShouldBe(TranslationProposalOrigin.Save);
     }
@@ -192,10 +188,10 @@ public sealed class FillIdenticalTranslationsHandlerTests
         await Fill(row, Polish);
 
         // Assert
-        TranslationProposal saved = _proposals.All.Single(proposal => proposal.Id == row.WaitingProposalId);
+        TranslationProposal saved = row.WaitingProposal.ShouldNotBeNull();
         foreach (Translation twin in twins)
         {
-            TranslationProposal copy = _proposals.All.Single(proposal => proposal.Id == twin.WaitingProposalId);
+            TranslationProposal copy = twin.WaitingProposal.ShouldNotBeNull();
             copy.Origin.ShouldBe(TranslationProposalOrigin.IdenticalTextCopy);
             copy.CopiedFromProposalId.ShouldBe(saved.Id);
             copy.AuthorId.ShouldBe(CurrentTranslator);
@@ -209,8 +205,9 @@ public sealed class FillIdenticalTranslationsHandlerTests
         // Arrange: the form shows the waiting text, not the live one, so pressing the button without an edit
         // adds no second proposal and spends no overwrite (spec 0014, spec 0019).
         Translation row = Row(1, polish: "Stara włócznia", approve: true);
-        TranslationProposal waiting = _proposals.Propose(row, Polish, CurrentTranslator, Now.AddHours(2));
-        GivenRows(row, Row(2));
+        TranslationProposal waiting = TranslationProposalSeed.Propose(row, Polish, CurrentTranslator, Now.AddHours(2));
+        Translation twin = Row(2);
+        GivenRows(row, twin);
 
         // Act
         Result<FillIdenticalTranslationsResponse> result = await Fill(row, Polish);
@@ -220,17 +217,17 @@ public sealed class FillIdenticalTranslationsHandlerTests
         result.Value.FilledCount.ShouldBe(1);
         row.WaitingProposalId.ShouldBe(waiting.Id);
         waiting.Outcome.ShouldBe(TranslationProposalOutcome.Waiting);
-        _proposals.All.Single(proposal => proposal.Origin is TranslationProposalOrigin.IdenticalTextCopy)
-            .CopiedFromProposalId.ShouldBe(waiting.Id);
+        twin.WaitingProposal.ShouldNotBeNull().CopiedFromProposalId.ShouldBe(waiting.Id);
         _saveLedger.CountFor(CurrentTranslator).ShouldBe(new TranslationSaveCounts(1, 0));
     }
 
     [Fact]
-    public async Task Handle_WhenAnotherSaveReplacedTheWaitingProposalAfterTheRowWasRead_ShouldRefuseAndHandEveryPermitBack()
+    public async Task Handle_WhenTheDomainFindsTheWaitingProposalAlreadyDecided_ShouldRefuseAndHandEveryPermitBack()
     {
-        // Arrange: the permits are taken before the proposal is read, so a refusal there hands them back.
+        // Arrange: the domain's defensive check (ADR-0078 §6). The permits are taken before the save checks
+        // the waiting proposal, so a refusal there hands them back.
         Translation row = Row(1);
-        TranslationProposal waiting = _proposals.Propose(row, "Stara włócznia", CurrentTranslator, Now);
+        TranslationProposal waiting = TranslationProposalSeed.Propose(row, "Stara włócznia", CurrentTranslator, Now);
         typeof(TranslationProposal).GetProperty(nameof(TranslationProposal.Outcome))!
             .SetValue(waiting, TranslationProposalOutcome.Replaced);
         Translation twin = Row(2);
@@ -290,7 +287,8 @@ public sealed class FillIdenticalTranslationsHandlerTests
     {
         // Arrange
         Translation row = Row(1, polish: Polish, approve: true);
-        GivenRows(row, Row(2));
+        Translation twin = Row(2);
+        GivenRows(row, twin);
 
         // Act
         Result<FillIdenticalTranslationsResponse> result = await Fill(row, Polish);
@@ -300,8 +298,7 @@ public sealed class FillIdenticalTranslationsHandlerTests
         result.Value.FilledCount.ShouldBe(1);
         row.Status.ShouldBe(TranslationStatus.Approved);
         row.WaitingProposalId.ShouldBeNull();
-        _proposals.All.Single(proposal => proposal.Origin is TranslationProposalOrigin.IdenticalTextCopy)
-            .CopiedFromProposalId.ShouldBe(row.LiveProposalId);
+        twin.WaitingProposal.ShouldNotBeNull().CopiedFromProposalId.ShouldBe(row.LiveProposalId);
         OverwriteEntries().ShouldBeEmpty();
     }
 
@@ -319,7 +316,7 @@ public sealed class FillIdenticalTranslationsHandlerTests
         result.IsSuccess.ShouldBeTrue();
         row.Status.ShouldBe(TranslationStatus.Approved);
         row.TranslatedText.ShouldBe("Stara włócznia");
-        _proposals.All.Single(proposal => proposal.Id == row.WaitingProposalId).Text.Value.ShouldBe(Polish);
+        row.WaitingProposal.ShouldNotBeNull().Text.Value.ShouldBe(Polish);
         OverwriteEntries().Count.ShouldBe(1);
     }
 
@@ -712,7 +709,7 @@ public sealed class FillIdenticalTranslationsHandlerTests
             .Handle(new FillIdenticalTranslations.Command(row.Id, Polish), CancellationToken.None);
         if (commitLanded)
         {
-            TranslationProposal copy = _proposals.All.Single(proposal => proposal.Id == twin.WaitingProposalId);
+            TranslationProposal copy = twin.WaitingProposal.ShouldNotBeNull();
             _proposalReadModels.Add(new TranslationProposalReadModel(
                 copy.Id, twin.Id, Polish, CurrentTranslator, FillTime, FillTime,
                 TranslationProposalOrigin.IdenticalTextCopy, copy.CopiedFromProposalId,
@@ -730,7 +727,6 @@ public sealed class FillIdenticalTranslationsHandlerTests
         => new(
             new FillIdenticalTranslations.Validator(),
             _translationRepository,
-            _proposals,
             _unitOfWork,
             _provisioner,
             new FakeReadDbContext(_readModels, proposals: _proposalReadModels),
@@ -770,12 +766,12 @@ public sealed class FillIdenticalTranslationsHandlerTests
 
         if (polish is not null)
         {
-            _proposals.Propose(row, polish, author ?? CurrentTranslator, Now);
+            TranslationProposalSeed.Propose(row, polish, author ?? CurrentTranslator, Now);
         }
 
         if (approve)
         {
-            _proposals.ApproveWaiting(row, CurrentTranslator, Now.AddHours(1));
+            TranslationProposalSeed.ApproveWaiting(row, CurrentTranslator, Now.AddHours(1));
         }
 
         return row;

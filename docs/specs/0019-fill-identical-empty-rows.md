@@ -6,7 +6,7 @@
 - **Ticket:** #1587
 - **Related:** #378 (TP-01, the full copy feature this is the first step of), wiki `Wersje-systemu`
   ("Wersje 1.x: praca tłumaczy", 2026-11-27), ADR-0040 (amended here), ADR-0072 (amended here),
-  ADR-0073 §5 and spec 0014 (writes go through `Translation`), spec 0018 (the editor's save row),
+  ADR-0078 §5 and spec 0014 (writes go through `Translation`), spec 0018 (the editor's save row),
   #1347 (the panel of identical rows), #1489 (slip warnings), #1437 (placeholder count), #1384, #1421,
   #1571, #1588, #1589
 
@@ -203,7 +203,7 @@ the origin "a copy of an identical text" and a link to the proposal it copies. T
 typed text with the text the form shows (the waiting proposal, else the live text), never rebuilds the
 file, and answers 409 before any permit on a row the previous app revision wrote, where its link is
 hidden. It still writes every row through `Translation` (load, change, save); a set-based `UPDATE` of
-`Translations` is forbidden until #1497 (ADR-0073 §5).
+`Translations` is forbidden until #1497 (ADR-0078 §5).
 
 ## Duties for #1421
 

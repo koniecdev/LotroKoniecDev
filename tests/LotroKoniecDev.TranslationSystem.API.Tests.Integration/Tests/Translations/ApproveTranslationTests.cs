@@ -14,8 +14,8 @@ using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.WriteDbContexts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
-using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -192,6 +192,27 @@ public sealed class ApproveTranslationTests : IAsyncLifetime
         response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
         (await ErrorCodeOfAsync(response)).ShouldBe("TranslationEntity.StaleProposal");
         (await StatusOfAsync(row.Id)).ShouldBe(TranslationStatus.Draft);
+    }
+
+    [Fact]
+    public async Task Approve_WhenAnotherApproveLandsAfterTheRowWasRead_ShouldReturn409ConcurrencyConflictAndKeepTheOtherApproval()
+    {
+        // Arrange: another admin approves the same proposal after this request read the row and before its
+        // write. The row and its proposals are read in one statement, so the row's xmin refuses the write.
+        SeededRow row = await SeedAsync(gossipId: 1, SeedStatus.Draft, polish: "Witaj");
+        OtherWriteBeforeTheRowIsSaved interceptor = new(row.Id, _ => ApproveOutOfBandAsync(row.Id));
+        await using WebApplicationFactory<Program> host = _factory.WithWriteContextInterceptor(interceptor);
+        using HttpClient client = AdminClient(host, Guid.NewGuid());
+
+        // Act
+        HttpResponseMessage response = await client.PostAsJsonAsync(ApproveRoute(row.Id), row.ApproveRequest());
+
+        // Assert
+        interceptor.Ran.ShouldBeTrue();
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await ErrorCodeOfAsync(response)).ShouldBe("Db.ConcurrencyConflict");
+        (await ApprovedByOfAsync(row.Id)).ShouldBe(_seederId);
+        (await ApprovedProposalCountAsync(row.Id)).ShouldBe(1);
     }
 
     [Fact]
@@ -468,6 +489,15 @@ public sealed class ApproveTranslationTests : IAsyncLifetime
         return await StoredUpdatedAtAsync(id);
     }
 
+    /// <summary>Another admin's approve of the waiting proposal, on a context without the test's interceptor.</summary>
+    private async Task ApproveOutOfBandAsync(Guid id)
+    {
+        using IServiceScope scope = _factory.Services.CreateScope();
+        ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
+        Translation row = await dbContext.Translations.SingleAsync(translation => translation.Id == TranslationId.FromValue(id));
+        await dbContext.SeedApprovalAsync(row, _seederId, Now.AddHours(1));
+    }
+
     /// <summary>The import's write of a changed English, through the same domain method the import uses.</summary>
     private async Task ChangeTheEnglishAsync(Guid id)
     {
@@ -499,6 +529,16 @@ public sealed class ApproveTranslationTests : IAsyncLifetime
             .SingleAsync();
     }
 
+    private async Task<TranslatorId?> ApprovedByOfAsync(Guid id)
+    {
+        using IServiceScope scope = _factory.Services.CreateScope();
+        ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
+        return await dbContext.Translations
+            .Where(translation => translation.Id == TranslationId.FromValue(id))
+            .Select(translation => translation.ApprovedById)
+            .SingleAsync();
+    }
+
     private async Task<int> ApprovedProposalCountAsync(Guid id)
     {
         using IServiceScope scope = _factory.Services.CreateScope();
@@ -507,9 +547,11 @@ public sealed class ApproveTranslationTests : IAsyncLifetime
             proposal.TranslationId == TranslationId.FromValue(id) && proposal.Outcome == TranslationProposalOutcome.Approved);
     }
 
-    private HttpClient AdminClient(Guid subject)
+    private HttpClient AdminClient(Guid subject) => AdminClient(_factory, subject);
+
+    private static HttpClient AdminClient(WebApplicationFactory<Program> host, Guid subject)
     {
-        HttpClient client = _factory.CreateClient();
+        HttpClient client = host.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
             "Bearer", TranslationSystemApiFactory.CreateAccessToken(AuthConstants.Roles.Admin, AuthConstants.Scopes.Api, subject));
         return client;

@@ -13,12 +13,9 @@ using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Repositories;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Services;
-using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities;
-using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Repositories;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.Abstractions;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
-using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 using Microsoft.EntityFrameworkCore;
 
@@ -66,7 +63,6 @@ internal sealed class BulkApproveTranslations : IEndpoint
     {
         private readonly IValidator<Command> _validator;
         private readonly ITranslationRepository _translationRepository;
-        private readonly ITranslationProposalRepository _proposalRepository;
         private readonly IUnitOfWork _unitOfWork;
         private readonly ITranslatorProvisioner _translatorProvisioner;
         private readonly IApplicationReadDbContext _readDbContext;
@@ -76,7 +72,6 @@ internal sealed class BulkApproveTranslations : IEndpoint
         public Handler(
             IValidator<Command> validator,
             ITranslationRepository translationRepository,
-            ITranslationProposalRepository proposalRepository,
             IUnitOfWork unitOfWork,
             ITranslatorProvisioner translatorProvisioner,
             IApplicationReadDbContext readDbContext,
@@ -85,7 +80,6 @@ internal sealed class BulkApproveTranslations : IEndpoint
         {
             _validator = validator;
             _translationRepository = translationRepository;
-            _proposalRepository = proposalRepository;
             _unitOfWork = unitOfWork;
             _translatorProvisioner = translatorProvisioner;
             _readDbContext = readDbContext;
@@ -119,14 +113,6 @@ internal sealed class BulkApproveTranslations : IEndpoint
                 items.Select(item => item.Id).ToList(), cancellationToken);
             Dictionary<TranslationId, Translation> rowsById = rows.ToDictionary(row => row.Id);
 
-            List<TranslationProposalId> proposalIds = items.Select(item => item.ProposalId)
-                .Concat(rows.Where(row => row.LiveProposalId is not null).Select(row => row.LiveProposalId!.Value))
-                .Distinct()
-                .ToList();
-            Dictionary<TranslationProposalId, TranslationProposal> proposalsById =
-                (await _proposalRepository.GetByIdsAsync(proposalIds, cancellationToken))
-                .ToDictionary(proposal => proposal.Id);
-
             DateTimeOffset now = _timeProvider.GetUtcNow();
             int approved = 0;
             bool anyRepeat = false;
@@ -139,12 +125,10 @@ internal sealed class BulkApproveTranslations : IEndpoint
                     continue;
                 }
 
-                TranslationProposal? named = proposalsById.GetValueOrDefault(item.ProposalId);
-                TranslationProposal? live = row.LiveProposalId is { } liveId ? proposalsById.GetValueOrDefault(liveId) : null;
-
                 // The domain refuses a stale proposal, a changed row, a frozen row and a removed one; a repeat
                 // succeeds but changed nothing, so it is skipped as well.
-                Result<TranslationApproval> approveResult = row.Approve(named, live, item.UpdatedAt, provisionResult.Value, now);
+                Result<TranslationApproval> approveResult = row.Approve(
+                    item.ProposalId, item.UpdatedAt, provisionResult.Value, now);
                 if (approveResult.IsFailure)
                 {
                     continue;
@@ -156,13 +140,12 @@ internal sealed class BulkApproveTranslations : IEndpoint
                     continue;
                 }
 
-                if (approveResult.Value.AddedCopy is { } copy)
+                if (firstApprovedId is null)
                 {
-                    _proposalRepository.Insert(copy);
+                    firstApprovedId = row.Id;
+                    firstLiveId = row.LiveProposalId
+                        ?? throw new InvalidOperationException($"Translation {row.Id} was approved but has no live proposal.");
                 }
-
-                firstApprovedId ??= row.Id;
-                firstLiveId ??= approveResult.Value.AddedCopy?.Id ?? item.ProposalId;
                 approved++;
             }
 
@@ -220,6 +203,7 @@ internal sealed class BulkApproveTranslations : IEndpoint
             .RequireAuthorization(AuthorizationPolicies.RequireAdminRole)
             .Produces<BulkApproveTranslationsResponse>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
-            .ProducesProblem(StatusCodes.Status403Forbidden);
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status409Conflict);
     }
 }

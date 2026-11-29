@@ -16,6 +16,7 @@ using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregat
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -177,6 +178,29 @@ public sealed class BulkApproveTranslationsTests : IAsyncLifetime
         summary!.Approved.ShouldBe(0);
         summary.Skipped.ShouldBe(1);
         (await StatusOfAsync(shown.Id)).ShouldBe(TranslationStatus.Draft);
+    }
+
+    [Fact]
+    public async Task BulkApprove_WhenAnotherWriteChangesASelectedRowAfterTheRead_ShouldReturn409AndApproveNoRow()
+    {
+        // Arrange: a save lands on row 2 after the batch read its rows and before its write. The batch is one
+        // transaction, so it fails as a whole (ADR-0078 §6); a change before the request is a skip instead.
+        BulkApproveTranslationItem first = await SeedAsync(gossipId: 1, SeedStatus.Draft, polish: "Witaj");
+        BulkApproveTranslationItem second = await SeedAsync(gossipId: 2, SeedStatus.Draft, polish: "Żegnaj");
+        OtherWriteBeforeTheRowIsSaved interceptor = new(second.Id, _ => SaveAgainAsync(second.Id, "Żegnajcie"));
+        await using WebApplicationFactory<Program> host = _factory.WithWriteContextInterceptor(interceptor);
+        using HttpClient client = AdminClient(host, Guid.NewGuid());
+
+        // Act
+        HttpResponseMessage response = await client.PostAsJsonAsync(
+            BulkApproveRoute, new BulkApproveTranslationsRequest([first, second]), JsonOptions);
+
+        // Assert
+        interceptor.Ran.ShouldBeTrue();
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await ErrorCodeOfAsync(response)).ShouldBe("Db.ConcurrencyConflict");
+        (await StatusOfAsync(first.Id)).ShouldBe(TranslationStatus.Draft);
+        (await StatusOfAsync(second.Id)).ShouldBe(TranslationStatus.Draft);
     }
 
     [Fact]
@@ -368,6 +392,12 @@ public sealed class BulkApproveTranslationsTests : IAsyncLifetime
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
 
+    private static async Task<string?> ErrorCodeOfAsync(HttpResponseMessage response)
+    {
+        using JsonDocument problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return problem.RootElement.TryGetProperty("errorCode", out JsonElement code) ? code.GetString() : null;
+    }
+
     private enum SeedStatus
     {
         Untranslated,
@@ -440,9 +470,11 @@ public sealed class BulkApproveTranslationsTests : IAsyncLifetime
             .SingleAsync();
     }
 
-    private HttpClient AdminClient(Guid subject)
+    private HttpClient AdminClient(Guid subject) => AdminClient(_factory, subject);
+
+    private static HttpClient AdminClient(WebApplicationFactory<Program> host, Guid subject)
     {
-        HttpClient client = _factory.CreateClient();
+        HttpClient client = host.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
             "Bearer", TranslationSystemApiFactory.CreateAccessToken(AuthConstants.Roles.Admin, AuthConstants.Scopes.Api, subject));
         return client;

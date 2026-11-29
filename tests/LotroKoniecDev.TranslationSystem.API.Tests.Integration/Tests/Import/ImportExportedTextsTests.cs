@@ -18,6 +18,7 @@ using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.Abstractions;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.WriteDbContexts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -223,6 +224,57 @@ public sealed class ImportExportedTextsTests : IAsyncLifetime
         reAdded.PreviousSourceText.ShouldBe("Alpha");
         reAdded.Source.Text.ShouldBe("Alpha reworded");
         reAdded.TranslatedText.ShouldBe("Alfa");
+    }
+
+    [Fact]
+    public async Task Import_SourceChangeRemovalAndRestoreOnRowsWithProposals_ShouldKeepThePointersAndWriteNoProposal()
+    {
+        // Arrange: the import loads whole rows, proposals included (ADR-0078), and changes none of them. Row 1
+        // has a live text and gets reworded, row 2 has a waiting text and leaves the export, row 3 was removed
+        // and comes back with the same English.
+        GameVersionId firstVersion = await SeedVersionAsync("48.0");
+        using HttpClient client = AdminClient();
+        await client.PostAsync(
+            ImportRoute(firstVersion), ExportContent(Line(1, "Alpha"), Line(2, "Beta"), Line(3, "Gamma"), Line(4, "Delta")));
+        await AttachPolishAsync(gossipId: 1, polish: "Alfa");
+        await ApprovePolishAsync(gossipId: 1);
+        await AttachPolishAsync(gossipId: 2, polish: "Beta po polsku");
+        await AttachPolishAsync(gossipId: 3, polish: "Gamma po polsku");
+
+        GameVersionId secondVersion = await SeedVersionAsync("48.1");
+        await client.PostAsync(
+            $"{ImportRoute(secondVersion)}?allowMassRemoval=true",
+            ExportContent(Line(1, "Alpha"), Line(2, "Beta"), Line(4, "Delta")));
+        (await GetTranslationAsync(3))!.IsRemoved.ShouldBeTrue();
+        TranslationProposalId? reworded = (await GetTranslationAsync(1))!.LiveProposalId;
+        TranslationProposalId? leaving = (await GetTranslationAsync(2))!.WaitingProposalId;
+        TranslationProposalId? comingBack = (await GetTranslationAsync(3))!.WaitingProposalId;
+
+        GameVersionId thirdVersion = await SeedVersionAsync("48.2");
+        _factory.WriteContextSqlRecorder.Clear();
+
+        // Act
+        HttpResponseMessage response = await client.PostAsync(
+            $"{ImportRoute(thirdVersion)}?allowMassRemoval=true",
+            ExportContent(Line(1, "Alpha reworded"), Line(3, "Gamma"), Line(4, "Delta")));
+        ImportSummary? summary = await response.Content.ReadFromJsonAsync<ImportSummary>();
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        summary.ShouldNotBeNull();
+        summary.SourceChanged.ShouldBe(1);
+        summary.Removed.ShouldBe(1);
+        summary.Warnings.ShouldContain(warning => warning.Contains("1 previously-removed row"));
+        IReadOnlyList<string> commands = _factory.WriteContextSqlRecorder.Commands;
+        commands.ShouldContain(command => command.Contains("UPDATE translation.\"Translations\""));
+        commands.ShouldNotContain(command => command.Contains("UPDATE translation.\"TranslationProposals\""));
+        commands.ShouldNotContain(command => command.Contains("INSERT INTO translation.\"TranslationProposals\""));
+        reworded.ShouldNotBeNull();
+        (await GetTranslationAsync(1))!.LiveProposalId.ShouldBe(reworded);
+        leaving.ShouldNotBeNull();
+        (await GetTranslationAsync(2))!.WaitingProposalId.ShouldBe(leaving);
+        comingBack.ShouldNotBeNull();
+        (await GetTranslationAsync(3))!.WaitingProposalId.ShouldBe(comingBack);
     }
 
     [Fact]

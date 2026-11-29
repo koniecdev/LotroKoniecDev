@@ -1,11 +1,10 @@
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
-using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate;
-using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 
-namespace LotroKoniecDev.TranslationSystem.Domain.Tests.Unit.Tests.Aggregates.TranslationProposalAggregate;
+namespace LotroKoniecDev.TranslationSystem.Domain.Tests.Unit.Tests.Aggregates.TranslationAggregate;
 
 /// <summary>An outcome is set once (spec 0014): a decided proposal never changes again.</summary>
 public sealed class TranslationProposalTests
@@ -69,6 +68,6 @@ public sealed class TranslationProposalTests
             GameVersionId.Create(),
             Created).Value;
 
-        return translation.Propose("Witaj", TranslatorId.Create(), TranslationProposalOrigin.Save, null, null, Saved).Value;
+        return translation.Propose("Witaj", TranslatorId.Create(), TranslationProposalOrigin.Save, null, Saved).Value;
     }
 }

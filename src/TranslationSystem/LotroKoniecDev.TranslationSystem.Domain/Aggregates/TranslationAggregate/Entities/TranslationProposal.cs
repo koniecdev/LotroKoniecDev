@@ -1,20 +1,18 @@
 using LotroKoniecDev.SharedKernel.BuildingBlocks;
 using LotroKoniecDev.SharedKernel.Guards;
-using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
-using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.ValueObjects;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
-using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate;
-using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 
-namespace LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities;
+namespace LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 
 /// <summary>
-/// One version of one row's Polish (spec 0014, ADR-0073). Proposals are only appended: the text never
-/// changes, and the outcome is set once. Only <see cref="Translation"/> creates and decides them, so its
-/// rules (one waiting proposal, approve names the proposal) hold on every path.
+/// One version of one row's Polish (spec 0014, ADR-0078). Proposals are only appended: the text never
+/// changes, and the outcome is set once. It is an entity inside the <see cref="Translation"/> aggregate,
+/// so only the row creates and decides one, and no domain code can delete one.
 /// </summary>
-public sealed class TranslationProposal : AggregateRoot<TranslationProposalId>
+public sealed class TranslationProposal : Entity<TranslationProposalId>
 {
     public TranslationId TranslationId { get; }
     public TranslationProposalText Text { get; }

@@ -108,7 +108,8 @@ internal sealed class TranslationRepository : GenericRepository<Translation, Tra
         TranslationId exceptId,
         CancellationToken cancellationToken)
     {
-        List<Translation> translations = await EmptyRowsWithSource(source, exceptId).ToListAsync(cancellationToken);
+        List<Translation> translations = await EmptyRowsWithSource(source, exceptId)
+            .ToListAsync(cancellationToken);
 
         return translations;
     }

@@ -1,6 +1,8 @@
 using LotroKoniecDev.SharedKernel.BuildingBlocks;
 using LotroKoniecDev.SharedKernel.Enums;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
+using LotroKoniecDev.TranslationSystem.Primitives.Constants;
 
 namespace LotroKoniecDev.TranslationSystem.Domain.Core.Errors;
 
@@ -78,6 +80,19 @@ public static partial class DomainErrors
                     $"The Polish text has {polishCount} placeholder(s) and the English has {englishCount}; "
                     + "they must match.",
                     TypeOfError.Validation);
+        }
+    }
+
+    public static class TranslationProposalEntity
+    {
+        public static class TextProperty
+        {
+            public static Error NullOrEmpty
+                => Required(nameof(TranslationProposalEntity), nameof(TranslationProposal.Text));
+
+            public static Error LongerThanAllowed
+                => TooManyCharacters(
+                    nameof(TranslationProposalEntity), nameof(TranslationProposal.Text), DatFormatConstants.MaxTranslatedTextLength);
         }
     }
 }

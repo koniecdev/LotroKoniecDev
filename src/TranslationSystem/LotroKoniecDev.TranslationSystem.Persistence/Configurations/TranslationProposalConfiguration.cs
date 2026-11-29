@@ -1,8 +1,7 @@
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
-using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Persistence.Consts;
-using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Constants;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -100,7 +99,7 @@ internal sealed class TranslationProposalConfiguration : IEntityTypeConfiguratio
         // below would be the only one that starts with TranslationId.
         builder.HasIndex(proposal => new { proposal.TranslationId, proposal.CreatedAt });
 
-        // At most one waiting proposal per translation (spec 0014, ADR-0073 §4). Outcome is in the key on
+        // At most one waiting proposal per translation (spec 0014, ADR-0078 §4). Outcome is in the key on
         // purpose: only then does EF see the old proposal's key change and send "mark it replaced" before
         // "insert the new one" in one SaveChanges. Never add a foreign key from an older proposal to a
         // newer one: it closes a cycle, EF then drops this order without a word, and every replace fails.

@@ -255,9 +255,11 @@ Exceptions are caught by each API's `ExceptionHandlers/` and also returned as `P
 them matters to clients: on `tms-api`, a write built on a row that changed in the meantime (for
 example an import changed it) fails the concurrency check and returns **409**, and so do two saves at
 once on one row (`Db.ConcurrencyConflict` from the handler of the one-waiting-proposal index). The
-proposal rules of spec 0014 answer 409 too, with the type `Conflict`: `TranslationEntity.StaleProposal`,
-`TranslationEntity.ChangedMeanwhile` and `TranslationEntity.OutOfStep`. Branch on `errorCode`,
-not on the `detail` text. The rules behind each `errorCode` are in [INVARIANTS.md](INVARIANTS.md).
+proposal rules of spec 0014 answer 409 too, with the type `Conflict`: `TranslationEntity.StaleProposal`
+and `TranslationEntity.OutOfStep`. `TranslationEntity.ChangedMeanwhile` stays in the list, but only the
+previous app revision can still send it during a deploy: the API reads a row and its proposals in one
+statement, so a write that lands in between is now a `Db.ConcurrencyConflict` (ADR-0078 §6). Branch on
+`errorCode`, not on the `detail` text. The rules behind each `errorCode` are in [INVARIANTS.md](INVARIANTS.md).
 
 ---
 
@@ -474,8 +476,8 @@ the body. Every save adds a waiting proposal that replaces the waiting one (spec
 row stays `Approved` and keeps its text in the file until someone approves the new proposal; a row
 with no live text becomes `Draft`. A save never rebuilds the file. A row the previous app revision
 wrote → **409** (`TranslationEntity.OutOfStep`), before any save permit is taken; two saves at once
-on one row → **409** for the second (`Db.ConcurrencyConflict`), and a save whose waiting proposal
-another write decided after the row was read → **409** (`TranslationEntity.ChangedMeanwhile`). A soft-removed row → **422** (`TranslationEntity.CannotEditRemoved`); unknown
+on one row → **409** for the second (`Db.ConcurrencyConflict`), and so does a save after another write
+changed the row it read. A soft-removed row → **422** (`TranslationEntity.CannotEditRemoved`); unknown
 fragment → **404**. `translatedText` must hold exactly as many `<--DO_NOT_TOUCH!-->` placeholders as
 the row's current English, never its previous English: otherwise → **400**
 (`TranslationEntity.TranslatedText.PlaceholderCountMismatch`), because the patcher cuts the text on
@@ -490,8 +492,8 @@ nothing and spends nothing.
 showed (spec 0014). A row that changed since, or a proposal that is not the waiting one or the live
 one on a "Do ponownego sprawdzenia" row → **409** (`TranslationEntity.StaleProposal`); a repeat of the
 caller's own approval that already took effect → **204** with no write (it schedules the rebuild
-again, in case the first attempt stopped before it). A waiting proposal another approve decided after
-the row was read → **409** (`TranslationEntity.ChangedMeanwhile`). A row the previous app
+again, in case the first attempt stopped before it). Another write that changes the row after it was
+read → **409** (`Db.ConcurrencyConflict`). A row the previous app
 revision wrote → **409** (`TranslationEntity.OutOfStep`). A row with no Polish → **422**
 (`CannotApproveWithoutTranslation`), a soft-removed row → **422** (`CannotApproveRemoved`), unknown id
 → **404**, success → **204**. The clients follow the `approve` link on the proposal. It schedules a background rebuild of the file (PERF-04, ADR-0021); the
@@ -501,7 +503,10 @@ response does not wait for it, so a download can trail the commit for a moment.
 `{ items: [{ id, proposalId, updatedAt }, ...] }` (1–100 items, the list's largest page; only the
 first item for a row counts). Each item is decided as a single approve would decide it, and every
 item it would refuse (and a repeat) is skipped, so one out-of-date row never fails the batch, and
-there is no 404/409/422 for a single row.
+there is no 404/409/422 for a single row. The batch is one transaction: another write that changes a
+row this batch approves, after the request read it, fails the whole batch with **409**
+(`Db.ConcurrencyConflict`, ADR-0078 §6). A row the batch skips is not written, so a write to it does
+not fail the batch.
 Response `BulkApproveTranslationsResponse`: `{ requested, approved, skipped }` with
 `approved + skipped == requested`. One background rebuild is scheduled when a row was approved or a
 repeat was skipped (the first attempt may have stopped before its rebuild).
@@ -574,8 +579,8 @@ It writes the text into every other live row with no Polish whose `SourceText`, 
 as the save removes them). Rows with Polish and removed rows never change. Every write is a waiting
 proposal of the caller; a copy has the origin `IdenticalTextCopy` and links to the proposal it copies
 (spec 0014). A fill never rebuilds the game file. A row the previous app revision wrote → **409**
-(`TranslationEntity.OutOfStep`) before any permit; a waiting proposal another write decided meanwhile →
-**409** (`TranslationEntity.ChangedMeanwhile`), and every permit is handed back. The rows are saved in one transaction: a parallel change of one of them is a **409** and no
+(`TranslationEntity.OutOfStep`) before any permit; another write that changes this row after it was
+read → **409** (`Db.ConcurrencyConflict`), and every permit is handed back. The rows are saved in one transaction: a parallel change of one of them is a **409** and no
 row changes. A plain translator spends one save permit per written row (ADR-0072 amendment of
 2026-11-27): a copy that does not fit is a **429** `Translations.SaveBudgetExhausted`, and every permit
 is handed back, also after a 409. The checks and the other answers are the save's (**400** for an

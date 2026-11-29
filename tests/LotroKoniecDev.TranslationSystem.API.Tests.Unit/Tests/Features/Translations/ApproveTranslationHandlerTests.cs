@@ -7,14 +7,11 @@ using LotroKoniecDev.TranslationSystem.API.Tests.Unit.Shared;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Repositories;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
-using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.Abstractions;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
-using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate;
-using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslationAggregate;
 using Microsoft.Extensions.Time.Testing;
@@ -35,7 +32,6 @@ public sealed class ApproveTranslationHandlerTests
     // The provisioner and the rebuild scheduler are internal, which NSubstitute cannot proxy, so each
     // gets a hand-written double.
     private readonly ITranslationRepository _translationRepository = Substitute.For<ITranslationRepository>();
-    private readonly InMemoryTranslationProposalRepository _proposals = new();
     private readonly IUnitOfWork _unitOfWork = Substitute.For<IUnitOfWork>();
     private readonly List<string> _callOrder = [];
     private readonly RecordingScheduler _rebuildScheduler;
@@ -53,7 +49,6 @@ public sealed class ApproveTranslationHandlerTests
         => new(
             new ApproveTranslation.Validator(),
             _translationRepository,
-            _proposals,
             _unitOfWork,
             _provisioner,
             readDbContext ?? new FakeReadDbContext([]),
@@ -98,7 +93,7 @@ public sealed class ApproveTranslationHandlerTests
     {
         // Arrange: a token without a usable subject must never be credited.
         Translation row = Untranslated();
-        TranslationProposal waiting = _proposals.Propose(row, "Polski", Submitter, Saved);
+        TranslationProposal waiting = TranslationProposalSeed.Propose(row, "Polski", Submitter, Saved);
         GivenStoredRow(row);
         _provisioner = new StubTranslatorProvisioner(Result.Failure<TranslatorId>(new Error(
             "Translators.Unauthenticated", "no subject", TypeOfError.Forbidden)));
@@ -155,7 +150,7 @@ public sealed class ApproveTranslationHandlerTests
     {
         // Arrange: a soft-removed row is excluded from the distributed file (spec 0001).
         Translation row = Untranslated();
-        TranslationProposal waiting = _proposals.Propose(row, "Polski", Submitter, Saved);
+        TranslationProposal waiting = TranslationProposalSeed.Propose(row, "Polski", Submitter, Saved);
         row.MarkRemoved(VersionId, Saved.AddHours(1));
         GivenStoredRow(row);
 
@@ -174,7 +169,7 @@ public sealed class ApproveTranslationHandlerTests
     {
         // Arrange
         Translation row = Untranslated();
-        TranslationProposal waiting = _proposals.Propose(row, "Witaj", Submitter, Saved);
+        TranslationProposal waiting = TranslationProposalSeed.Propose(row, "Witaj", Submitter, Saved);
         GivenStoredRow(row);
 
         // Act
@@ -196,7 +191,7 @@ public sealed class ApproveTranslationHandlerTests
         // Arrange: signalled before the commit, a zero-debounce rebuild could miss its own trigger and
         // leave the artifact stale (ADR-0021 §1). The return value cannot show order, hence the call log.
         Translation row = Untranslated();
-        TranslationProposal waiting = _proposals.Propose(row, "Witaj", Submitter, Saved);
+        TranslationProposal waiting = TranslationProposalSeed.Propose(row, "Witaj", Submitter, Saved);
         GivenStoredRow(row);
 
         // Act
@@ -212,7 +207,7 @@ public sealed class ApproveTranslationHandlerTests
     {
         // Arrange
         Translation row = Untranslated(source: "Old English");
-        TranslationProposal live = _proposals.ProposeAndApprove(row, "Stary polski", Submitter, Approver, Saved, Saved.AddHours(1));
+        TranslationProposal live = TranslationProposalSeed.ProposeAndApprove(row, "Stary polski", Submitter, Approver, Saved, Saved.AddHours(1));
         row.ApplySourceChange(TranslationSource.Create("New English", null, null).Value, VersionId, Saved.AddHours(2));
         GivenStoredRow(row);
 
@@ -223,7 +218,8 @@ public sealed class ApproveTranslationHandlerTests
         result.IsSuccess.ShouldBeTrue();
         row.Status.ShouldBe(TranslationStatus.Approved);
         row.PreviousSourceText.ShouldBeNull();
-        TranslationProposal copy = _proposals.All.Single(proposal => proposal.Origin is TranslationProposalOrigin.ApprovedAgain);
+        TranslationProposal copy = row.LiveProposal.ShouldNotBeNull();
+        copy.Origin.ShouldBe(TranslationProposalOrigin.ApprovedAgain);
         copy.CopiedFromProposalId.ShouldBe(live.Id);
         row.LiveProposalId.ShouldBe(copy.Id);
         _rebuildScheduler.ScheduleCount.ShouldBe(1);
@@ -240,12 +236,12 @@ public sealed class ApproveTranslationHandlerTests
         TranslationProposal named;
         if (approveAgain)
         {
-            named = _proposals.ProposeAndApprove(row, "Stary polski", Submitter, Approver, Saved, Saved.AddHours(1));
+            named = TranslationProposalSeed.ProposeAndApprove(row, "Stary polski", Submitter, Approver, Saved, Saved.AddHours(1));
             row.ApplySourceChange(TranslationSource.Create("New English", null, null).Value, VersionId, Saved.AddHours(2));
         }
         else
         {
-            named = _proposals.Propose(row, "Witaj", Submitter, Saved);
+            named = TranslationProposalSeed.Propose(row, "Witaj", Submitter, Saved);
         }
 
         GivenStoredRow(row);
@@ -296,7 +292,7 @@ public sealed class ApproveTranslationHandlerTests
     {
         // Arrange
         Translation row = Untranslated();
-        TranslationProposal waiting = _proposals.Propose(row, "Witaj", Submitter, Saved);
+        TranslationProposal waiting = TranslationProposalSeed.Propose(row, "Witaj", Submitter, Saved);
         GivenStoredRow(row);
 
         // Act
@@ -316,9 +312,9 @@ public sealed class ApproveTranslationHandlerTests
     {
         // Arrange: the website retried after the first answer was lost (spec 0014, "Retries").
         Translation row = Untranslated();
-        TranslationProposal waiting = _proposals.Propose(row, "Witaj", Submitter, Saved);
+        TranslationProposal waiting = TranslationProposalSeed.Propose(row, "Witaj", Submitter, Saved);
         DateTimeOffset pageShowed = row.UpdatedAt;
-        _proposals.ApproveWaiting(row, Approver, Saved.AddHours(1));
+        TranslationProposalSeed.ApproveWaiting(row, Approver, Saved.AddHours(1));
         GivenStoredRow(row);
 
         // Act

@@ -1,7 +1,6 @@
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
-using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Persistence.Consts;
 using LotroKoniecDev.TranslationSystem.Primitives.Constants;
@@ -135,14 +134,17 @@ internal sealed class TranslationConfiguration : IEntityTypeConfiguration<Transl
         builder.Property(translation => translation.CreatedAt);
 
         // Plain keys: Translation sets each pointer only to a proposal of its own (spec 0014, "Database
-        // guards"). Partial indexes, because most rows have no proposal.
+        // guards"). Partial indexes, because most rows have no proposal. AutoInclude makes every query of
+        // the row bring both proposals in the same statement, so no load returns half an aggregate (ADR-0078).
         builder.Property(translation => translation.WaitingProposalId)
             .HasColumnName(nameof(Translation.WaitingProposalId));
 
-        builder.HasOne<TranslationProposal>()
+        builder.HasOne(translation => translation.WaitingProposal)
             .WithMany()
             .HasForeignKey(translation => translation.WaitingProposalId)
             .OnDelete(DeleteBehavior.Restrict);
+
+        builder.Navigation(translation => translation.WaitingProposal).AutoInclude();
 
         builder.HasIndex(translation => translation.WaitingProposalId)
             .HasFilter($"\"{nameof(Translation.WaitingProposalId)}\" IS NOT NULL");
@@ -150,10 +152,12 @@ internal sealed class TranslationConfiguration : IEntityTypeConfiguration<Transl
         builder.Property(translation => translation.LiveProposalId)
             .HasColumnName(nameof(Translation.LiveProposalId));
 
-        builder.HasOne<TranslationProposal>()
+        builder.HasOne(translation => translation.LiveProposal)
             .WithMany()
             .HasForeignKey(translation => translation.LiveProposalId)
             .OnDelete(DeleteBehavior.Restrict);
+
+        builder.Navigation(translation => translation.LiveProposal).AutoInclude();
 
         builder.HasIndex(translation => translation.LiveProposalId)
             .HasFilter($"\"{nameof(Translation.LiveProposalId)}\" IS NOT NULL");

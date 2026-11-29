@@ -6,7 +6,6 @@ using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.Va
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Services;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
-using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Domain.Core.Errors;
@@ -15,7 +14,6 @@ using LotroKoniecDev.TranslationSystem.Persistence.Consts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
-using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -82,9 +80,8 @@ public sealed class TranslationConcurrencyTokenTests : IAsyncLifetime
         // A concurrent import rewords the English.
         await ApplySourceChangeOutOfBandAsync(id, rewordedSource: "English reworded");
 
-        TranslationProposal waiting = await reviewerContext.TranslationProposals
-            .SingleAsync(proposal => proposal.Id == reviewerCopy.WaitingProposalId);
-        Result<TranslationApproval> approveResult = reviewerCopy.Approve(waiting, null, reviewerCopy.UpdatedAt, _seederId, Now);
+        TranslationProposal waiting = reviewerCopy.WaitingProposal.ShouldNotBeNull();
+        Result<TranslationApproval> approveResult = reviewerCopy.Approve(waiting.Id, reviewerCopy.UpdatedAt, _seederId, Now);
         approveResult.IsSuccess.ShouldBeTrue();
 
         // Act and assert: the import's invalidation must stand (spec 0001).
@@ -110,9 +107,9 @@ public sealed class TranslationConcurrencyTokenTests : IAsyncLifetime
         // Another translator commits first.
         await ProvideTranslationOutOfBandAsync(id, polish: "Pierwszy polski");
 
-        TranslationProposal second = editorCopy.Propose(
-            "Drugi polski", _seederId, TranslationProposalOrigin.Save, null, null, Now).Value;
-        editorContext.TranslationProposals.Add(second);
+        Result<TranslationProposal> second = editorCopy.Propose(
+            "Drugi polski", _seederId, TranslationProposalOrigin.Save, null, Now);
+        second.IsSuccess.ShouldBeTrue();
 
         // Act and assert
         DbUpdateException refused = await Should.ThrowAsync<DbUpdateException>(() => editorContext.SaveChangesAsync());
@@ -127,22 +124,23 @@ public sealed class TranslationConcurrencyTokenTests : IAsyncLifetime
     [Fact]
     public async Task Propose_WhenAnotherSaveReplacedTheWaitingProposalAfterTheRowWasRead_IsAConflictNotAServerError()
     {
-        // Arrange: the order every save handler has, with the other save committing between the two reads.
+        // Arrange: the row and its proposal are read apart, with another save committing between the two
+        // reads. Every load reads them in one statement (ADR-0078), so only a query that skips the
+        // auto-includes gets here; this pins the domain's own check.
         Guid id = await SeedDraftRowAsync(gossipId: 3, polish: "Pierwszy");
 
         using IServiceScope editorScope = _factory.Services.CreateScope();
         ApplicationWriteDbContext editorContext =
             editorScope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
-        Translation editorCopy = await LoadTrackedAsync(editorContext, id);
+        Translation editorCopy = await LoadTrackedWithoutProposalsAsync(editorContext, id);
 
         await ProvideTranslationOutOfBandAsync(id, polish: "Drugi");
 
-        TranslationProposal waiting = await editorContext.TranslationProposals
-            .SingleAsync(proposal => proposal.Id == editorCopy.WaitingProposalId);
+        await editorContext.LoadProposalsAsync(editorCopy);
 
         // Act
         Result<TranslationProposal> result = editorCopy.Propose(
-            "Trzeci", _seederId, TranslationProposalOrigin.Save, null, waiting, Now);
+            "Trzeci", _seederId, TranslationProposalOrigin.Save, null, Now);
 
         // Assert
         result.Error.ShouldBe(DomainErrors.TranslationEntity.ChangedMeanwhile);
@@ -153,21 +151,23 @@ public sealed class TranslationConcurrencyTokenTests : IAsyncLifetime
     [Fact]
     public async Task Approve_WhenAnotherApproveTookTheWaitingProposalAfterTheRowWasRead_IsAConflictNotAServerError()
     {
-        // Arrange: the order of the approve and bulk approve handlers, with another approve between the reads.
+        // Arrange: the row and its proposal are read apart, with another approve committing between the two
+        // reads. Every load reads them in one statement (ADR-0078), so only a query that skips the
+        // auto-includes gets here; this pins the domain's own check.
         Guid id = await SeedDraftRowAsync(gossipId: 4, polish: "Witaj");
 
         using IServiceScope reviewerScope = _factory.Services.CreateScope();
         ApplicationWriteDbContext reviewerContext =
             reviewerScope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
-        Translation reviewerCopy = await LoadTrackedAsync(reviewerContext, id);
+        Translation reviewerCopy = await LoadTrackedWithoutProposalsAsync(reviewerContext, id);
 
         await ApproveOutOfBandAsync(id);
 
-        TranslationProposal waiting = await reviewerContext.TranslationProposals
-            .SingleAsync(proposal => proposal.Id == reviewerCopy.WaitingProposalId);
+        await reviewerContext.LoadProposalsAsync(reviewerCopy);
+        TranslationProposal waiting = reviewerCopy.WaitingProposal.ShouldNotBeNull();
 
         // Act
-        Result<TranslationApproval> result = reviewerCopy.Approve(waiting, null, reviewerCopy.UpdatedAt, _seederId, Now);
+        Result<TranslationApproval> result = reviewerCopy.Approve(waiting.Id, reviewerCopy.UpdatedAt, _seederId, Now);
 
         // Assert
         result.Error.ShouldBe(DomainErrors.TranslationEntity.ChangedMeanwhile);
@@ -179,6 +179,12 @@ public sealed class TranslationConcurrencyTokenTests : IAsyncLifetime
     {
         TranslationId translationId = TranslationId.FromValue(id);
         return dbContext.Translations.SingleAsync(translation => translation.Id == translationId);
+    }
+
+    private static Task<Translation> LoadTrackedWithoutProposalsAsync(ApplicationWriteDbContext dbContext, Guid id)
+    {
+        TranslationId translationId = TranslationId.FromValue(id);
+        return dbContext.Translations.IgnoreAutoIncludes().SingleAsync(translation => translation.Id == translationId);
     }
 
     private async Task ApplySourceChangeOutOfBandAsync(Guid id, string rewordedSource)

@@ -431,6 +431,7 @@ public sealed class FillIdenticalTranslationsTests : IAsyncLifetime
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await ReadErrorCodeAsync(response)).ShouldBe("Db.ConcurrencyConflict");
         (await ReadRowsAsync()).Select(translation => translation.TranslatedText)
             .ShouldBe([null, null, "Cudza włócznia", null]);
         (await CountPermitsAsync()).ShouldBe((0, 0));

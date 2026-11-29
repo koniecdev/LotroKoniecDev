@@ -16,9 +16,7 @@ using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregat
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration.Tests.Translations;
@@ -203,7 +201,7 @@ public sealed class ApproveTranslationTests : IAsyncLifetime
         // write. The row and its proposals are read in one statement, so the row's xmin refuses the write.
         SeededRow row = await SeedAsync(gossipId: 1, SeedStatus.Draft, polish: "Witaj");
         OtherWriteBeforeTheRowIsSaved interceptor = new(row.Id, _ => ApproveOutOfBandAsync(row.Id));
-        await using WebApplicationFactory<Program> host = WithInterceptor(interceptor);
+        await using WebApplicationFactory<Program> host = _factory.WithWriteContextInterceptor(interceptor);
         using HttpClient client = AdminClient(host, Guid.NewGuid());
 
         // Act
@@ -568,14 +566,6 @@ public sealed class ApproveTranslationTests : IAsyncLifetime
                 subject, AuthConstants.Roles.Translator, AuthConstants.Roles.Reviewer));
         return client;
     }
-
-    /// <summary>The API host with <paramref name="interceptor"/> on its write context.</summary>
-    private WebApplicationFactory<Program> WithInterceptor(IInterceptor interceptor)
-        => _factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
-            services.AddDbContext<ApplicationWriteDbContext>(
-                options => options.AddInterceptors(interceptor),
-                contextLifetime: ServiceLifetime.Scoped,
-                optionsLifetime: ServiceLifetime.Singleton)));
 
     private HttpClient TranslatorClient(Guid subject)
     {

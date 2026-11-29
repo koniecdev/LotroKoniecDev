@@ -80,8 +80,8 @@ public sealed class TranslationConcurrencyTokenTests : IAsyncLifetime
         // A concurrent import rewords the English.
         await ApplySourceChangeOutOfBandAsync(id, rewordedSource: "English reworded");
 
-        TranslationProposal waiting = await reviewerContext.TranslationProposals
-            .SingleAsync(proposal => proposal.Id == reviewerCopy.WaitingProposalId);
+        await reviewerContext.LoadProposalsAsync(reviewerCopy);
+        TranslationProposal waiting = reviewerCopy.WaitingProposal.ShouldNotBeNull();
         Result<TranslationApproval> approveResult = reviewerCopy.Approve(waiting.Id, reviewerCopy.UpdatedAt, _seederId, Now);
         approveResult.IsSuccess.ShouldBeTrue();
 
@@ -162,8 +162,8 @@ public sealed class TranslationConcurrencyTokenTests : IAsyncLifetime
 
         await ApproveOutOfBandAsync(id);
 
-        TranslationProposal waiting = await reviewerContext.TranslationProposals
-            .SingleAsync(proposal => proposal.Id == reviewerCopy.WaitingProposalId);
+        await reviewerContext.LoadProposalsAsync(reviewerCopy);
+        TranslationProposal waiting = reviewerCopy.WaitingProposal.ShouldNotBeNull();
 
         // Act
         Result<TranslationApproval> result = reviewerCopy.Approve(waiting.Id, reviewerCopy.UpdatedAt, _seederId, Now);

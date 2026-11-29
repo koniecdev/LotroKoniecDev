@@ -229,12 +229,12 @@ public sealed class Translation : AggregateRoot<TranslationId>
     }
 
     /// <summary>
-    /// Approves the proposal the caller saw (spec 0014). The waiting proposal becomes the live text; the
-    /// live one of a <see cref="TranslationStatus.NeedsReview"/> row is approved again as a new copy, and a
-    /// waiting proposal stays waiting. Either way <see cref="PreviousSourceText"/> is cleared. A row that
-    /// changed since <paramref name="seenUpdatedAt"/> is a conflict, except a repeat of the caller's own
-    /// approve that already took effect after it (spec 0014, "Retries"). Only the waiting and the live
-    /// proposal can be approved here; any other id is a stale page.
+    /// Approves the proposal the caller saw, the waiting or the live one; any other id is a stale page (spec
+    /// 0014). The waiting proposal becomes the live text; the live one of a
+    /// <see cref="TranslationStatus.NeedsReview"/> row is approved again as a new copy, and a waiting proposal
+    /// stays waiting. Either way <see cref="PreviousSourceText"/> is cleared. A row that changed since
+    /// <paramref name="seenUpdatedAt"/> is a conflict, except a repeat of the caller's own approve that already
+    /// took effect after it (spec 0014, "Retries").
     /// </summary>
     public Result<TranslationApproval> Approve(
         TranslationProposalId proposalId,

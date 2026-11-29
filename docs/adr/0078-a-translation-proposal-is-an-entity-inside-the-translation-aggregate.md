@@ -160,7 +160,7 @@ row's English does not end with a line break, the run of CR and LF at the end go
 length checks count the text as sent, as the save path does since #1476. A set-based path compares
 each row with that row's own English.
 
-### 6. A write that lands after the read gets 409 `Db.ConcurrencyConflict`
+### 6. A request whose row another write changed after its read gets 409 `Db.ConcurrencyConflict`
 
 Before this change a handler read the row, then its proposals, in two statements. A write that
 landed between the two reads was refused by `Translation` as 409 `TranslationEntity.ChangedMeanwhile`;

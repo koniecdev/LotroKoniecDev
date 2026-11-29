@@ -199,6 +199,7 @@ internal sealed class BulkApproveTranslations : IEndpoint
             .RequireAuthorization(AuthorizationPolicies.RequireAdminRole)
             .Produces<BulkApproveTranslationsResponse>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
-            .ProducesProblem(StatusCodes.Status403Forbidden);
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status409Conflict);
     }
 }

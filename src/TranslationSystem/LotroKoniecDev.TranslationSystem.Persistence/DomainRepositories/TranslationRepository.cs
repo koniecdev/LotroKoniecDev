@@ -174,7 +174,8 @@ internal sealed class TranslationRepository : GenericRepository<Translation, Tra
 
     /// <summary>
     /// One statement: EF never splits reference includes, so the row and its proposals come from one
-    /// snapshot, and a write that lands after it fails on the row's xmin (ADR-0078).
+    /// snapshot. When another request writes the row after this read, this request's save fails on the
+    /// row's xmin or on the one-waiting index (ADR-0078 §6).
     /// </summary>
     private static IQueryable<Translation> WithProposals(IQueryable<Translation> rows) =>
         rows

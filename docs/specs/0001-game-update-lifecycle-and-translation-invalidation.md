@@ -188,7 +188,7 @@ For every row of the uploaded export, compared against the stored source state b
   saw. It refreshes only when the row is re-drafted (upsert against the new English), so it always
   tracks the baseline the current Polish actually corresponds to. Per-patch history stays #50,
   post-MVP. *(Since #1384 a save keeps the row "Do ponownego sprawdzenia", so this refresh no longer
-  happens; spec 0014, "Costs this release accepts", holds the open question.)*
+  happens: owner decision of 2026-11-29, spec 0014.)*
 - Worst case is by design: every patch may invalidate some translations; that is the system
   working, not failing.
 

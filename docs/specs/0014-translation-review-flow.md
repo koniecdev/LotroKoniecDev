@@ -1,7 +1,7 @@
 # Spec 0014: Translation review flow: proposals, rejection with a reason, history
 
-- **Status:** Agreed (2026-11-13; one question found in #1384's review waits for the owner, see
-  "Open questions")
+- **Status:** Agreed (2026-11-13; every owner question answered, the last one on 2026-11-29 in
+  #1384)
 - **Date:** 2026-11-12, updated 2026-11-13 (owner decisions in #1345, #1368, #1369, #1372, #1373,
   the domain model, and the owner's answers to Q1–Q9) and 2026-11-21/22 (#1494: the decisions
   made after 13 November and the gaps the reviews found, see "Changes of 2026-11-21 and 2026-11-22")
@@ -631,22 +631,19 @@ back.
 
 ### Business decisions (owner)
 
-- **The old English after a new translation (found in #1384's review, 2026-11-29).** A save keeps a "Do
-  ponownego sprawdzenia" row in that status, so `PreviousSourceText` no longer moves on to the English
-  the new Polish was written for: Polish for English A, the English becomes B, a translator saves
-  Polish for B, the English becomes C, and the editor's panel "Poprzednia wersja angielska" shows A
-  next to the Polish for B. The wiki page `Mechanizm-diff` says that panel shows the English the
-  current Polish was written for. Keeping that needs state the row does not hold today (whether the
-  shown text was written after the last English change). It is rare (two English changes with a save
-  between and no approval), and nothing wrong reaches the game, because an approve carries the time of
-  the page the reviewer saw. The ruling lands in the wiki first (`CLAUDE.md`, "Source of truth").
-  The recommended answer: accept it, and write in `Mechanizm-diff` that after a new translation the
-  panel keeps the English of the first invalidation until someone approves. An exact panel needs a new
-  column (the English each proposal was written for) and would be a ticket of its own.
+None open.
 
 ### Business decisions (answered)
 
 All answers below are the owner's, given on 2026-11-13.
+
+- **The old English after a new translation (owner decision of 2026-11-29 on #1384, found in its
+  review).** A save keeps a "Do ponownego sprawdzenia" row in that status, so `PreviousSourceText`
+  does not move on to the English the new Polish was written for: Polish for English A, the English
+  becomes B, a translator saves Polish for B, the English becomes C, and the editor's panel
+  "Poprzednia wersja angielska" shows A next to the Polish for B. The owner accepted this („zrób co
+  uważasz”, on the recommended answer). The wiki page `Mechanizm-diff` says so. An exact panel would
+  need a new column (the English each proposal was written for) and is not planned.
 
 - **Q2. Several proposals.** Option (a): a new save replaces the waiting proposal, and the old one
   goes to the history as "replaced". It stays visible there instead of disappearing. An AI draft
@@ -783,8 +780,9 @@ The owner decisions made after 13 November, and the gaps the reviews of this spe
     read-only note, and no approve button. "Zapisz i następny" can open such a row, and "Następny" lives
     in the save form, which a row nobody may save does not get (spec 0018), so the way on is „Wróć do
     listy”. It happens only in the deploy window.
-  - The old English after a new translation is an open question for the owner, listed under "Open
-    questions, Business decisions (owner)".
+  - After a new translation and one more English change, the panel of the old English keeps the
+    English of the first invalidation (owner decision of 2026-11-29, under "Business decisions
+    (answered)").
   - "Tylko moje" leaves out a row the previous app revision wrote until #1388 reconciles it, as
     "Poprawka czeka" does: its pointers may be stale.
   - "Tylko moje" now scans the table: 43 ms for the first page and 41 ms for its count on the local

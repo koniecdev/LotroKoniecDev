@@ -132,8 +132,7 @@ public sealed class TranslationTests
     public void ApplySourceChange_AfterASaveOnANeedsReviewRow_ShouldKeepFirstSupersededSource()
     {
         // Arrange: a save no longer clears "Do ponownego sprawdzenia" (spec 0014), so the English of the first
-        // invalidation stays. The wiki says the panel shows the English the shown Polish was written for;
-        // spec 0014 lists that as a question for the owner, and this test pins today's answer.
+        // invalidation stays, as the owner decided on 2026-11-29 (#1384, wiki Mechanizm-diff).
         Translation translation = CreateUntranslated();
         TranslationProposal first = Propose(translation, "Stary polski", Submitter, Saved);
         translation.ApplySourceChange(Source("Reworded once"), ChangeVersion, Approved);

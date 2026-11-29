@@ -186,7 +186,7 @@ Three important design choices hide in this picture:
    invalidation** — if the English changes three more times before a human looks, the field
    still holds the English the current Polish was written against. Approving clears it. Since #1384 a
    save keeps the row invalidated, so a text saved for a later English still shows the first one
-   (spec 0014 holds the question).
+   (the owner's decision of 2026-11-29, spec 0014).
 3. **"Fallback to English" by exclusion.** An invalidated row is **left out** of the distributed
    file. We never copy English into the Polish field. The player's game shows the fresh English
    text, because the patcher never touches that fragment.

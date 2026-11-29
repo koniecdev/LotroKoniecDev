@@ -90,9 +90,8 @@ wersji, bez kopiowania wierszy przy każdym patchu (spec 0001).
 | `IsRemoved` | `bool` (wyliczane) | `RemovedInVersion is not null` |
 | `ShownText` | `string?` (wyliczane) | tekst, który pokazuje formularz: oczekujący, a bez niego `TranslatedText` (spec 0019) |
 
-Każde wczytanie z repozytorium daje wiersz z obiema propozycjami, poza `GetByIdsWithoutProposalsAsync`,
-którego używa tylko import (ADR-0078 §3). `Propose`, `Approve` i `ShownText` rzucają
-`InvalidOperationException`, gdy id propozycji jest ustawione, a propozycji nie wczytano.
+Każde wczytanie daje wiersz z obiema propozycjami, także w imporcie: EF dołącza je do każdego
+zapytania o wiersz (`AutoInclude`, ADR-0078 §3), więc żadne wczytanie nie zwraca połowy agregatu.
 
 **Zachowania** (każde stempluje `UpdatedAt`):
 

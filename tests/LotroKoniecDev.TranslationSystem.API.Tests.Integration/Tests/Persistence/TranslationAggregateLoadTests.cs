@@ -19,8 +19,8 @@ using Microsoft.Extensions.DependencyInjection;
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration.Tests.Persistence;
 
 /// <summary>
-/// A proposal is part of its row (ADR-0078): every repository load brings the row with its waiting and its
-/// live proposal, except the import's, and EF inserts a proposal that only the row holds.
+/// A proposal is part of its row (ADR-0078): every load brings the row with its waiting and its live
+/// proposal, and EF inserts a proposal that only the row holds.
 /// </summary>
 [Collection("TranslationApi")]
 public sealed class TranslationAggregateLoadTests : IAsyncLifetime
@@ -131,23 +131,20 @@ public sealed class TranslationAggregateLoadTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task GetByIdsWithoutProposalsAsync_RowWithProposals_ShouldTrackNoProposal()
+    public async Task Query_RowWithProposalsAndNoInclude_ShouldLoadBoth()
     {
-        // Arrange: the import's load; its chunks of 5,000 rows must not carry the proposals (spec 0006).
-        (Translation seeded, _, TranslationProposal waiting) = await SeedApprovedRowWithAWaitingProposalAsync(5);
+        // Arrange: the model includes both proposals in every query of the row, so a load added later cannot
+        // return half an aggregate.
+        (Translation seeded, TranslationProposal live, TranslationProposal waiting) = await SeedApprovedRowWithAWaitingProposalAsync(5);
         using IServiceScope scope = _factory.Services.CreateScope();
-        ITranslationRepository repository = scope.ServiceProvider.GetRequiredService<ITranslationRepository>();
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
 
         // Act
-        IReadOnlyList<Translation> loaded = await repository.GetByIdsWithoutProposalsAsync([seeded.Id], CancellationToken.None);
+        Translation row = await dbContext.Translations.SingleAsync(translation => translation.Id == seeded.Id);
 
         // Assert
-        Translation row = loaded.ShouldHaveSingleItem();
-        row.WaitingProposalId.ShouldBe(waiting.Id);
-        row.WaitingProposal.ShouldBeNull();
-        row.LiveProposal.ShouldBeNull();
-        dbContext.ChangeTracker.Entries<TranslationProposal>().ShouldBeEmpty();
+        row.LiveProposal.ShouldNotBeNull().Id.ShouldBe(live.Id);
+        row.WaitingProposal.ShouldNotBeNull().Id.ShouldBe(waiting.Id);
     }
 
     [Fact]

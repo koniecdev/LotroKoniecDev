@@ -227,9 +227,9 @@ public sealed class ImportExportedTextsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Import_SourceChangeRemovalAndRestoreOnRowsWithProposals_ShouldNeverReadAProposal()
+    public async Task Import_SourceChangeRemovalAndRestoreOnRowsWithProposals_ShouldKeepThePointersAndWriteNoProposal()
     {
-        // Arrange: the import loads rows in chunks of 5,000 and never needs their proposals (ADR-0078). Row 1
+        // Arrange: the import loads whole rows, proposals included (ADR-0078), and changes none of them. Row 1
         // has a live text and gets reworded, row 2 has a waiting text and leaves the export, row 3 was removed
         // and comes back with the same English.
         GameVersionId firstVersion = await SeedVersionAsync("48.0");
@@ -267,7 +267,8 @@ public sealed class ImportExportedTextsTests : IAsyncLifetime
         summary.Warnings.ShouldContain(warning => warning.Contains("1 previously-removed row"));
         IReadOnlyList<string> commands = _factory.WriteContextSqlRecorder.Commands;
         commands.ShouldContain(command => command.Contains("UPDATE translation.\"Translations\""));
-        commands.ShouldNotContain(command => command.Contains("\"TranslationProposals\""));
+        commands.ShouldNotContain(command => command.Contains("UPDATE translation.\"TranslationProposals\""));
+        commands.ShouldNotContain(command => command.Contains("INSERT INTO translation.\"TranslationProposals\""));
         reworded.ShouldNotBeNull();
         (await GetTranslationAsync(1))!.LiveProposalId.ShouldBe(reworded);
         leaving.ShouldNotBeNull();

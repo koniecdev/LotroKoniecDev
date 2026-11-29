@@ -500,42 +500,6 @@ public sealed class TranslationTests
     }
 
     [Fact]
-    public void Propose_OnARowLoadedWithoutItsWaitingProposal_ShouldThrowAndChangeNothing()
-    {
-        // Arrange: the import's load leaves the proposals out (ADR-0078); a save must never run on such a row,
-        // or it could not mark the waiting proposal replaced.
-        Translation translation = CreateUntranslated();
-        TranslationProposal first = Propose(translation, "Pierwszy", Submitter, Saved);
-        LeaveProposalsUnloaded(translation);
-
-        // Act
-        Action propose = () => translation.Propose("Drugi", Submitter, TranslationProposalOrigin.Save, null, Changed);
-
-        // Assert
-        propose.ShouldThrow<InvalidOperationException>();
-        translation.WaitingProposalId.ShouldBe(first.Id);
-        translation.TranslatedText.ShouldBe("Pierwszy");
-        first.Outcome.ShouldBe(TranslationProposalOutcome.Waiting);
-    }
-
-    [Fact]
-    public void Propose_OnARowWithOnlyItsLiveProposalUnloaded_ShouldAddTheProposal()
-    {
-        // Arrange: a save reads only the waiting proposal; the live one is not needed.
-        Translation translation = CreateUntranslated();
-        ApproveNew(translation, "Polski", Submitter, Saved, Approved);
-        LeaveProposalsUnloaded(translation, waiting: false, live: true);
-
-        // Act
-        Result<TranslationProposal> result = translation.Propose(
-            "Poprawka", OtherTranslator, TranslationProposalOrigin.Save, null, Changed);
-
-        // Assert
-        result.IsSuccess.ShouldBeTrue();
-        translation.WaitingProposal.ShouldBeSameAs(result.Value);
-    }
-
-    [Fact]
     public void Propose_WhileAProposalWaits_ShouldHoldTheNewProposalAsTheWaitingOne()
     {
         // Arrange
@@ -591,22 +555,6 @@ public sealed class TranslationTests
 
         // Assert
         shown.ShouldBeNull();
-    }
-
-    [Fact]
-    public void ShownText_OnARowLoadedWithoutItsWaitingProposal_ShouldThrow()
-    {
-        // Arrange: without the proposal it would show the live text and hide the waiting one.
-        Translation translation = CreateUntranslated();
-        ApproveNew(translation, "Polski w grze", Submitter, Saved, Approved);
-        Propose(translation, "Poprawka", OtherTranslator, Changed);
-        LeaveProposalsUnloaded(translation);
-
-        // Act
-        Func<string?> read = () => translation.ShownText;
-
-        // Assert
-        read.ShouldThrow<InvalidOperationException>();
     }
 
     [Fact]
@@ -1019,28 +967,6 @@ public sealed class TranslationTests
         result.Error.ShouldBe(DomainErrors.TranslationEntity.OutOfStep);
     }
 
-    [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    public void Approve_OnARowLoadedWithoutOneOfItsProposals_ShouldThrowAndChangeNothing(bool waitingUnloaded, bool liveUnloaded)
-    {
-        // Arrange: the import's load leaves the proposals out (ADR-0078). Without the live one an approve would
-        // miss the repeat rule; without the waiting one it would refuse a good page as stale.
-        Translation translation = CreateUntranslated();
-        TranslationProposal live = ApproveNew(translation, "Polski", Submitter, Saved, Approved);
-        TranslationProposal waiting = Propose(translation, "Nowy", Submitter, Changed);
-        LeaveProposalsUnloaded(translation, waitingUnloaded, liveUnloaded);
-
-        // Act
-        Action approve = () => translation.Approve(waiting.Id, Changed, Approver, Later);
-
-        // Assert
-        approve.ShouldThrow<InvalidOperationException>();
-        translation.LiveProposalId.ShouldBe(live.Id);
-        translation.WaitingProposalId.ShouldBe(waiting.Id);
-        waiting.Outcome.ShouldBe(TranslationProposalOutcome.Waiting);
-    }
-
     [Fact]
     public void Approve_TheLiveTextAgain_ShouldHoldTheCopyAsTheLiveProposalAndKeepTheOldOneAsIs()
     {
@@ -1058,33 +984,6 @@ public sealed class TranslationTests
         copy.CopiedFromProposalId.ShouldBe(live.Id);
         translation.LiveProposalId.ShouldBe(copy.Id);
         live.Outcome.ShouldBe(TranslationProposalOutcome.Approved);
-    }
-
-    [Theory]
-    [InlineData(ProposalFreeCall.SourceChange)]
-    [InlineData(ProposalFreeCall.Removal)]
-    [InlineData(ProposalFreeCall.Restore)]
-    [InlineData(ProposalFreeCall.SaveCheck)]
-    public void ImportWriteOrSaveCheck_OnARowLoadedWithoutItsProposals_ShouldNotNeedThem(ProposalFreeCall call)
-    {
-        // Arrange: these never read a proposal, so the import's load without proposals is enough (ADR-0078).
-        Translation translation = CreateUntranslated();
-        ApproveNew(translation, "Polski", Submitter, Saved, Approved);
-        Propose(translation, "Nowy", OtherTranslator, Changed);
-        LeaveProposalsUnloaded(translation);
-
-        // Act
-        Action act = call switch
-        {
-            ProposalFreeCall.SourceChange => () => translation.ApplySourceChange(Source("New English"), ChangeVersion, Later),
-            ProposalFreeCall.Removal => () => translation.MarkRemoved(ChangeVersion, Later),
-            ProposalFreeCall.Restore => () => translation.Restore(Later),
-            ProposalFreeCall.SaveCheck => () => translation.CheckCanPropose(),
-            _ => throw new ArgumentOutOfRangeException(nameof(call), call, null),
-        };
-
-        // Assert
-        act.ShouldNotThrow();
     }
 
     [Fact]
@@ -1292,14 +1191,6 @@ public sealed class TranslationTests
         translation.ProposalStampAt.ShouldBe(Changed);
     }
 
-    public enum ProposalFreeCall
-    {
-        SourceChange,
-        Removal,
-        Restore,
-        SaveCheck,
-    }
-
     private static FragmentKey Key() => FragmentKey.Create(620756992, 1001).Value;
 
     private static TranslationSource Source(string text) => TranslationSource.Create(text, null, null).Value;
@@ -1320,22 +1211,6 @@ public sealed class TranslationTests
         return approval.IsSuccess
             ? proposal
             : throw new InvalidOperationException($"The arrange step could not approve: {approval.Error.Code}.");
-    }
-
-    /// <summary>
-    /// Plays the import's load (ADR-0078): the row keeps its proposal ids, but the proposals are not there.
-    /// </summary>
-    private static void LeaveProposalsUnloaded(Translation translation, bool waiting = true, bool live = true)
-    {
-        if (waiting)
-        {
-            typeof(Translation).GetProperty(nameof(Translation.WaitingProposal))!.SetValue(translation, null);
-        }
-
-        if (live)
-        {
-            typeof(Translation).GetProperty(nameof(Translation.LiveProposal))!.SetValue(translation, null);
-        }
     }
 
     /// <summary>

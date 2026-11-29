@@ -36,7 +36,7 @@ public sealed class ImportExportedTextsHandlerTests
     {
         _translationRepository.StreamSourceDigestsAsync(Arg.Any<CancellationToken>())
             .Returns(DigestStream());
-        _translationRepository.GetByIdsWithoutProposalsAsync(Arg.Any<IReadOnlyList<TranslationId>>(), Arg.Any<CancellationToken>())
+        _translationRepository.GetByIdsAsync(Arg.Any<IReadOnlyList<TranslationId>>(), Arg.Any<CancellationToken>())
             .Returns([]);
 
         // No stacked older versions by default; the supersede tests override this per case.
@@ -349,7 +349,7 @@ public sealed class ImportExportedTextsHandlerTests
         Translation removed = ExistingRow(1, "A");
         removed.MarkRemoved(VersionId, new DateTimeOffset(2026, 6, 10, 0, 0, 0, TimeSpan.Zero));
         GivenExisting(removed);
-        _translationRepository.GetByIdsWithoutProposalsAsync(
+        _translationRepository.GetByIdsAsync(
                 Arg.Is<IReadOnlyList<TranslationId>>(ids => ids!.Contains(removed.Id)),
                 Arg.Any<CancellationToken>())
             .Returns([removed]);
@@ -374,7 +374,7 @@ public sealed class ImportExportedTextsHandlerTests
         Translation resident = TranslatedRow(1, "Alpha", "Alfa");
         GivenExisting(resident, ExistingRow(2, "Beta"));
         // Should the handler wrongly take the source-change path, the assertions see a real mutation.
-        _translationRepository.GetByIdsWithoutProposalsAsync(
+        _translationRepository.GetByIdsAsync(
                 Arg.Is<IReadOnlyList<TranslationId>>(ids => ids!.Contains(resident.Id)),
                 Arg.Any<CancellationToken>())
             .Returns([resident]);

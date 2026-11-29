@@ -31,10 +31,13 @@ row with it. After #1384 shipped (PR #1599), that shape cost more than it saved:
 - the proposal repository offered `Remove`, `GetByIdAsync` and `ExistsAsync`, and nothing called them.
   The history must never lose a row.
 
-The cost reason is true for a list of the whole history. It is not true for the two proposals a row
-works with: the waiting one and the live one. A load can leave those two out, and the row can tell
-that they were left out, because it holds their ids. With a list it cannot: an empty list looks the
-same as an unloaded one. ADR-0073's alternative A weighed only a list.
+The cost reason is true for a list of the whole history, which only grows. It is not true for the two
+proposals a row works with: the waiting one and the live one. Nobody had measured it, so it was
+measured on 2026-11-29: on a local PostgreSQL 18 with 800,000 rows, each with a waiting and a live
+proposal of 150 characters, one chunk of 5,000 random ids takes about 8 ms and 2.3 MB for the rows
+alone, and about 50 ms and 5.0 MB with both proposals. On prod 1.8% of the rows have Polish, and the
+import loads only the rows whose English changed, that left the export or that came back. ADR-0073's
+alternative A weighed only a list.
 
 Five planned features build on this shape: the history screen and the restore (#50), sending a text
 back (#1345), taking a text back (#1385), more reviewers (#1368) and texts added in bulk (#1372,
@@ -78,7 +81,7 @@ whole history in one transaction. No planned ticket needs that: the restore of #
 proposal as read-only input; the reject of #1345 and the withdraw of #1385 change only the waiting
 proposal, and their repeats need the named proposal after it left that slot, which is one more
 read-only proposal, not a list; the author rule of #1368 is decided by the named proposal itself; and
-#1372 and #1373 insert proposals set-based (§5).
+#1372 and #1373 add proposals through `Translation` in chunks (§5).
 
 `Translation` enforces its rules on its own `xmin`:
 
@@ -100,18 +103,17 @@ it refuses an author who approves or rejects their own text that has never been 
 mirrors the same rule (ADR-0040). The waiting proposal is cleared when it is approved, rejected or
 withdrawn, and an approve makes the proposal it publishes the live one.
 
-### 3. Every load brings the whole aggregate, except the import's
+### 3. Every load brings the whole aggregate
 
-- `ITranslationRepository.GetByIdAsync`, `GetByFragmentKeyAsync`, `GetByIdsAsync` and
-  `GetEmptyRowsWithSourceAsync` return the row with both proposals, in one SQL statement (two
-  `LEFT JOIN`s; EF never splits a reference include).
-- `GetByIdsWithoutProposalsAsync` is the one load without them, and only the import uses it: it calls
-  only `ApplySourceChange`, `MarkRemoved` and `Restore`, which never read a proposal, and its chunks of
-  5,000 rows must not carry them.
-- A member that reads a proposal (`Propose`, `Approve`, `ShownText`) throws `InvalidOperationException`
-  when an id is set but its proposal was not loaded. That is a programmer error, never an answer to a
-  user. Members that do not read one (`ApplySourceChange`, `MarkRemoved`, `Restore`, `CheckCanPropose`)
-  do not check.
+- Both navigations are `AutoInclude`d in `TranslationConfiguration`, so every query of `Translation`
+  returns the row with both proposals, in one SQL statement (two `LEFT JOIN`s; EF never splits a
+  reference include). No repository method lists the includes, so a load added later cannot forget
+  them, and `Translation` needs no check that its proposals were loaded.
+- The import loads its chunks of 5,000 rows the same way (`GetByIdsAsync`). It calls only
+  `ApplySourceChange`, `MarkRemoved` and `Restore`, which never change a proposal, so the proposals
+  cost it about 40 ms per chunk in the worst case (Context) and buy it nothing. That is the price of a
+  whole aggregate: a load that leaves part of it out comes back only with a bottleneck measured on a
+  real import (owner decision of 2026-11-29; `CLAUDE.md`, "The domain model stays whole").
 - A new proposal, the approved-again copy included, is reached only through the row. EF inserts it,
   because the database never generates a proposal key (`ValueGeneratedNever`), so EF tracks an unknown
   one as new. No handler adds a proposal by hand.
@@ -136,24 +138,26 @@ So a save, an approve, a reject and a withdraw change one aggregate in one trans
   `TranslationProposalConflictExceptionHandler` answers a request that breaks it (two saves at once)
   with 409 `Db.ConcurrencyConflict`, never a 500.
 - A `CHECK` constraint on the length of the proposal text, like the one on `Translations` (ADR-0043
-  §2), because the set-based paths skip the validator.
+  §2), because a set-based path skips the validator.
 
 The `COPY` column list in `BulkTranslationInserter` (new `Translation` rows from an import) carries
 the pointer columns too. That list is not a guard, and the columns are nullable, so a list that misses
 one silently writes NULL; a test checks that the list matches the model.
 
-### 5. Bulk paths insert new proposal rows and never load a history (ADR-0073 §5, unchanged)
+### 5. Bulk paths write through `Translation` in chunks and never load a history
 
-The bulk paths of #1372 and #1373 insert proposals as new rows, set-based (`COPY` or a batched
-`INSERT`, their choice). They never load the history of a row to add to it. They come after #1497, so
-they never write while the deploy-window stamp of spec 0014 exists. Until #1497, every write to
-`Translations` goes through `Translation`, whose write methods keep the stamp, and a set-based `UPDATE`
-of `Translations` waits (#1421 and #378 write `Translations` through `Translation` in chunks if they run
-in that time). In the same transaction the bulk paths set `WaitingProposalId` and mark a replaced
-proposal, either through `Translation` in chunks or with set-based SQL that keeps the same rules, the
-mark before the insert (§4); the partial unique index is the backstop. Every such write moves
-`UpdatedAt`, like the write methods of `Translation`, because an approve tells a page that is out of
-date by it (spec 0014, "Approve and reject name the proposal").
+The bulk paths of #1372 and #1373 load whole rows by id in chunks, like the import, and add each
+proposal through `Translation`. It marks the replaced proposal before the insert of the new one (§4),
+keeps the deploy-window stamp of spec 0014 and moves `UpdatedAt`, which an approve uses to tell a page
+that is out of date (spec 0014, "Approve and reject name the proposal"). They never load the history of
+a row to add to it. The largest group #1372 found on prod has 655 rows.
+
+A set-based write that skips `Translation` (a `COPY` or batched `INSERT` of proposals, an `UPDATE` of
+the pointers) needs a bottleneck measured on realistic data first, with the numbers in its ticket
+(`CLAUDE.md`, "The domain model stays whole"). Such a write keeps the same rules: the mark before the
+insert, the partial unique index as the backstop, and `UpdatedAt` moved on every row it writes. It also
+waits for #1497, because until then every write to `Translations` goes through `Translation`, whose
+write methods keep the stamp (#1421 and #378 write through `Translation` in chunks too).
 
 The text of every proposal they add is stored after the trailing line break rule of #1476 (when the
 row's English does not end with a line break, the run of CR and LF at the end goes). The empty and the
@@ -196,16 +200,18 @@ written down here, not a separate ruling.
 - No code can delete a proposal through the domain: there is no repository and no domain method that
   removes one.
 - One aggregate per transaction.
-- The import keeps its load without proposals, so the history can grow without slowing it. The other
-  loads add two joins on indexed keys.
+- Every load, the import's included, adds two joins on indexed keys and never reads the history, so
+  the history can grow without slowing any load.
+- No load can return half an aggregate, because the includes live in the model, not in each query.
 - An approval is never lost from the history, because it is a row (except an approval by the
   previous app revision that the deploy-window reconcile cannot see, spec 0014).
 
 ### Negative / Accepted Trade-offs
 
-- The guard of §3 is a check at run time, not a type: a new caller of the import's load that calls
-  `Propose` fails on its first test run, not at compile time. Only the import uses that load, and its
-  name says what it leaves out.
+- The import loads proposals it never changes: in the worst case about 40 ms and 2.7 MB more per chunk
+  of 5,000 rows (Context).
+- `AutoInclude` is not visible in the repository: a reader learns about the joins from the comment in
+  `TranslationConfiguration` and from §3.
 - The write `DbContext` keeps `DbSet<TranslationProposal>` for EF and for test seeding. Command
   handlers get only repositories and `IUnitOfWork`, so "no delete" holds for the domain, not for raw
   persistence code.
@@ -253,16 +259,18 @@ Three new `…WithProposals` loads would sit next to loads that return half a ro
 `GetByIdAsync` would get half a row. Rejected: the whole aggregate is the default, and the one
 exception names itself.
 
-### E. `AutoInclude` on both navigations, with `IgnoreAutoIncludes` in the import
+### E. An `Include` in each load, and a load without proposals for the import
 
-A forgotten `IgnoreAutoIncludes` would silently bring the import's cost back, and the repo has no such
-pattern. Rejected.
+Every load would list both includes and a new one could forget them, and the import's load would
+return half an aggregate, so every member that reads a proposal would need a check at run time that it
+was loaded. The import's saving was never measured, and measured later it is about 40 ms per chunk
+(Context). Rejected (owner decision of 2026-11-29: no shortcut around the aggregate without a measured
+bottleneck).
 
 ### F. Ids derived from the navigations
 
-On a half-loaded row `Propose` would see no live proposal, overwrite `TranslatedText` and set the row
-to `Draft`, with no error. Rejected: the ids stay real columns and the guard of §3 compares them with
-the navigations.
+EF maps each navigation on its foreign key column, so the columns stay anyway, and paths that do not go
+through EF use them: the `COPY` list in `BulkTranslationInserter` (§4) and the read models. Not taken.
 
 ### G. A composite key that ties a proposal to its own row
 
@@ -294,13 +302,13 @@ fallback if EF ever stops ordering the two statements.
 ## Implementation Notes
 
 - `TranslationSystem.Domain/Aggregates/TranslationAggregate/`: `TranslationProposal` (an `Entity`),
-  `TranslationProposalText`, `Translation` (the two navigations, `ShownText`, the guards),
+  `TranslationProposalText`, `Translation` (the two navigations, `ShownText`),
   `TranslationApproval` (only `TookEffectBefore`).
 - `TranslationSystem.Persistence`: `TranslationConfiguration` maps `HasOne(…WaitingProposal)` and
-  `HasOne(…LiveProposal)` on the existing keys; `TranslationRepository` loads through one private
-  `WithProposals` query and adds `GetByIdsWithoutProposalsAsync`. The proposal repository is gone.
-- `TranslationSystem.API`: the four handlers load through `ITranslationRepository` only; the import
-  uses `GetByIdsWithoutProposalsAsync`.
+  `HasOne(…LiveProposal)` on the existing keys and `AutoInclude`s both; `TranslationRepository` has no
+  include of its own. The proposal repository is gone.
+- `TranslationSystem.API`: the four handlers and the import load through `ITranslationRepository`
+  only.
 - No migration.
 
 ## References

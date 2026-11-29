@@ -80,7 +80,6 @@ public sealed class TranslationConcurrencyTokenTests : IAsyncLifetime
         // A concurrent import rewords the English.
         await ApplySourceChangeOutOfBandAsync(id, rewordedSource: "English reworded");
 
-        await reviewerContext.LoadProposalsAsync(reviewerCopy);
         TranslationProposal waiting = reviewerCopy.WaitingProposal.ShouldNotBeNull();
         Result<TranslationApproval> approveResult = reviewerCopy.Approve(waiting.Id, reviewerCopy.UpdatedAt, _seederId, Now);
         approveResult.IsSuccess.ShouldBeTrue();
@@ -126,13 +125,14 @@ public sealed class TranslationConcurrencyTokenTests : IAsyncLifetime
     public async Task Propose_WhenAnotherSaveReplacedTheWaitingProposalAfterTheRowWasRead_IsAConflictNotAServerError()
     {
         // Arrange: the row and its proposal are read apart, with another save committing between the two
-        // reads. The handlers read them in one statement (ADR-0078); this pins the domain's own check.
+        // reads. Every load reads them in one statement (ADR-0078), so only a query that skips the
+        // auto-includes gets here; this pins the domain's own check.
         Guid id = await SeedDraftRowAsync(gossipId: 3, polish: "Pierwszy");
 
         using IServiceScope editorScope = _factory.Services.CreateScope();
         ApplicationWriteDbContext editorContext =
             editorScope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
-        Translation editorCopy = await LoadTrackedAsync(editorContext, id);
+        Translation editorCopy = await LoadTrackedWithoutProposalsAsync(editorContext, id);
 
         await ProvideTranslationOutOfBandAsync(id, polish: "Drugi");
 
@@ -152,13 +152,14 @@ public sealed class TranslationConcurrencyTokenTests : IAsyncLifetime
     public async Task Approve_WhenAnotherApproveTookTheWaitingProposalAfterTheRowWasRead_IsAConflictNotAServerError()
     {
         // Arrange: the row and its proposal are read apart, with another approve committing between the two
-        // reads. The handlers read them in one statement (ADR-0078); this pins the domain's own check.
+        // reads. Every load reads them in one statement (ADR-0078), so only a query that skips the
+        // auto-includes gets here; this pins the domain's own check.
         Guid id = await SeedDraftRowAsync(gossipId: 4, polish: "Witaj");
 
         using IServiceScope reviewerScope = _factory.Services.CreateScope();
         ApplicationWriteDbContext reviewerContext =
             reviewerScope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
-        Translation reviewerCopy = await LoadTrackedAsync(reviewerContext, id);
+        Translation reviewerCopy = await LoadTrackedWithoutProposalsAsync(reviewerContext, id);
 
         await ApproveOutOfBandAsync(id);
 
@@ -178,6 +179,12 @@ public sealed class TranslationConcurrencyTokenTests : IAsyncLifetime
     {
         TranslationId translationId = TranslationId.FromValue(id);
         return dbContext.Translations.SingleAsync(translation => translation.Id == translationId);
+    }
+
+    private static Task<Translation> LoadTrackedWithoutProposalsAsync(ApplicationWriteDbContext dbContext, Guid id)
+    {
+        TranslationId translationId = TranslationId.FromValue(id);
+        return dbContext.Translations.IgnoreAutoIncludes().SingleAsync(translation => translation.Id == translationId);
     }
 
     private async Task ApplySourceChangeOutOfBandAsync(Guid id, string rewordedSource)

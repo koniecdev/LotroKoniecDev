@@ -278,7 +278,7 @@ back.
     author. The role rule lives in the policy; the author rules are state rules (the proposal's
     author is or is not the caller), so they live in the link factory (#1368).
 - **Length.** A proposal keeps the current limit (32767, ADR-0043), with a `CHECK` constraint on the
-  proposal table like the one on `Translations` (ADR-0043 §2), because the set-based paths skip the
+  proposal table like the one on `Translations` (ADR-0043 §2), because a set-based path skips the
   validator. A rejection reason has its own limit: 1000 characters.
 - **Trailing line breaks (#1476, owner decision of 2026-11-18).** On a save, a pattern save and an
   AI upload, the domain removes the run of CR and LF characters at the end of the text when the
@@ -400,21 +400,20 @@ back.
   - Names in code: the proposal's origin is not called "source" (`TranslationSource` is the
     English), and the restore step is not called `Restore` (`Translation.Restore` undoes a soft
     removal).
-  - Why: a row works with two proposals only, the waiting one and the live one. Two references let
-    the import (`ApplySourceChange`, `MarkRemoved`, `Restore` through `GetByIdsWithoutProposalsAsync`
-    in chunks of `ApplyChunkSize`) load rows without them, and the row can tell when they were left
-    out: a member that reads a proposal throws when its id is set and the proposal is not loaded. A
-    child collection would mean an `Include` of a history that only grows, or a half-loaded aggregate
-    where an empty list silently passes the rules. The bulk paths of #1372 and #1373 insert new
-    proposal rows set-based and never load a row's history.
+  - Why: a row works with two proposals only, the waiting one and the live one. Two references cost
+    every load two joins on indexed keys, the import's chunks included (about 40 ms per 5,000 rows in
+    the worst case, ADR-0078 "Context"), and EF includes both in every query of the row, so no load
+    returns half an aggregate. A child collection would mean an `Include` of a history that only
+    grows. The bulk paths of #1372 and #1373 add proposals through `Translation` in chunks and never
+    load a row's history (ADR-0078 §5).
   - Save, approve, reject and withdraw change one aggregate in one PostgreSQL transaction, and a
     proposal has no repository, so no code deletes one through the domain (#1600).
   - Database guards: foreign keys from `WaitingProposalId` and `LiveProposalId` to the proposal, a
     partial unique index
     "at most one waiting proposal per translation", and the length `CHECK` on the proposal text. The
     foreign key does not tie the proposal to the same row; `Translation` does, because it sets
-    `WaitingProposalId` only to a proposal it adds for itself, and the set-based paths of #1372 and
-    #1373 test that they do the same. A composite key (`Id`, `WaitingProposalId`) to
+    `WaitingProposalId` only to a proposal it adds for itself, and a set-based path, if a measured
+    bottleneck ever calls for one (ADR-0078 §5), tests that it does the same. A composite key (`Id`, `WaitingProposalId`) to
     (`TranslationId`, `Id`) would make the database say it too, at almost no cost: the unique key
     (`TranslationId`, `Id`) it needs is the index that the history and the live-proposal lookup need
     anyway. #1384 did not take it; the rule holds either way. The partial unique index is checked on

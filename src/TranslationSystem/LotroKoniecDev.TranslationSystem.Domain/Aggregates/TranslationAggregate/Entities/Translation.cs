@@ -42,15 +42,12 @@ public sealed class Translation : AggregateRoot<TranslationId>
     public DateTimeOffset UpdatedAt { get; private set; }
     public TranslationProposalId? WaitingProposalId { get; private set; }
 
-    /// <summary>
-    /// Loaded with the row by every repository load except the import's (ADR-0078), so it is
-    /// <c>null</c> on such a row even when <see cref="WaitingProposalId"/> is set.
-    /// </summary>
+    /// <summary>Loaded with the row by every load (ADR-0078 §3).</summary>
     public TranslationProposal? WaitingProposal { get; private set; }
 
     public TranslationProposalId? LiveProposalId { get; private set; }
 
-    /// <summary>Loaded the same way as <see cref="WaitingProposal"/>.</summary>
+    /// <summary>Loaded with the row by every load (ADR-0078 §3).</summary>
     public TranslationProposal? LiveProposal { get; private set; }
 
     /// <summary>
@@ -67,14 +64,7 @@ public sealed class Translation : AggregateRoot<TranslationId>
     public bool IsOutOfStep => ProposalStamp.IsOutOfStep(ProposalStampAt, UpdatedAt, TranslatedText is not null);
 
     /// <summary>The text the edit form shows: the waiting text, else <see cref="TranslatedText"/> (spec 0019).</summary>
-    public string? ShownText
-    {
-        get
-        {
-            EnsureWaitingProposalLoaded();
-            return WaitingProposal?.Text.Value ?? TranslatedText;
-        }
-    }
+    public string? ShownText => WaitingProposal?.Text.Value ?? TranslatedText;
 
     /// <summary>
     /// The English changed (spec 0001). Draft or approved Polish is parked as
@@ -179,8 +169,6 @@ public sealed class Translation : AggregateRoot<TranslationId>
             throw new ArgumentException("A copy names the proposal it copies, and a save names none.", nameof(copiedFromProposalId));
         }
 
-        EnsureWaitingProposalLoaded();
-
         Result placeholderCheck = Source.CheckPlaceholderCountOf(typedText);
         if (placeholderCheck.IsFailure)
         {
@@ -243,8 +231,6 @@ public sealed class Translation : AggregateRoot<TranslationId>
         DateTimeOffset now)
     {
         Ensure.NotEmpty(approvedBy);
-        EnsureWaitingProposalLoaded();
-        EnsureLiveProposalLoaded();
 
         if (IsRemoved)
         {
@@ -377,28 +363,6 @@ public sealed class Translation : AggregateRoot<TranslationId>
     {
         WaitingProposalId = proposal?.Id;
         WaitingProposal = proposal;
-    }
-
-    /// <summary>
-    /// A row from the import's load has its proposal ids but not the proposals (ADR-0078). A method that
-    /// reads a proposal would then see none and write a wrong state, so it stops here.
-    /// </summary>
-    private void EnsureWaitingProposalLoaded()
-    {
-        if (WaitingProposalId is not null && WaitingProposal is null)
-        {
-            throw new InvalidOperationException(
-                $"Translation {Id} was loaded without its waiting proposal; load the whole aggregate (ADR-0078).");
-        }
-    }
-
-    private void EnsureLiveProposalLoaded()
-    {
-        if (LiveProposalId is not null && LiveProposal is null)
-        {
-            throw new InvalidOperationException(
-                $"Translation {Id} was loaded without its live proposal; load the whole aggregate (ADR-0078).");
-        }
     }
 
     /// <summary>

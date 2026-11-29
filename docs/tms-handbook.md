@@ -449,8 +449,8 @@ The TMS has exactly **three aggregates**, all small:
    returns `Result`. Inside it live its **`TranslationProposal`** entities: each one saved text of
    the row (spec 0014, ADR-0078), with its author, origin, outcome and decision. Proposals are only
    added. The text never changes, and the outcome is set once. The row holds its waiting and its live
-   proposal and decides every rule; the repository loads the row with both (the import's load leaves
-   them out), so a save or an approve changes one aggregate in one transaction. A proposal has no
+   proposal and decides every rule; every load brings the row with both, the import's included, so a
+   save or an approve changes one aggregate in one transaction. A proposal has no
    repository, so no code can delete one.
 3. **`Translator`** — a lean local profile of an auth user: `IdentityId`, `DisplayName`,
    `Email?`, plus `RefreshProfile(...)` so a renamed account catches up, and `Erase()` for an

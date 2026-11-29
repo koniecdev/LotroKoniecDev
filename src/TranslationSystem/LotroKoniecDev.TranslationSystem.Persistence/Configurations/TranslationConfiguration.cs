@@ -135,7 +135,9 @@ internal sealed class TranslationConfiguration : IEntityTypeConfiguration<Transl
 
         // Plain keys: Translation sets each pointer only to a proposal of its own (spec 0014, "Database
         // guards"). Partial indexes, because most rows have no proposal. The navigations make the two
-        // proposals part of the aggregate (ADR-0078); they add no column, key or index.
+        // proposals part of the aggregate (ADR-0078); they add no column, key or index. AutoInclude puts
+        // both into every query of the row, so no load can return half an aggregate. EF never splits a
+        // reference include, so the row and its proposals come from one statement (ADR-0078 §6).
         builder.Property(translation => translation.WaitingProposalId)
             .HasColumnName(nameof(Translation.WaitingProposalId));
 
@@ -143,6 +145,8 @@ internal sealed class TranslationConfiguration : IEntityTypeConfiguration<Transl
             .WithMany()
             .HasForeignKey(translation => translation.WaitingProposalId)
             .OnDelete(DeleteBehavior.Restrict);
+
+        builder.Navigation(translation => translation.WaitingProposal).AutoInclude();
 
         builder.HasIndex(translation => translation.WaitingProposalId)
             .HasFilter($"\"{nameof(Translation.WaitingProposalId)}\" IS NOT NULL");
@@ -154,6 +158,8 @@ internal sealed class TranslationConfiguration : IEntityTypeConfiguration<Transl
             .WithMany()
             .HasForeignKey(translation => translation.LiveProposalId)
             .OnDelete(DeleteBehavior.Restrict);
+
+        builder.Navigation(translation => translation.LiveProposal).AutoInclude();
 
         builder.HasIndex(translation => translation.LiveProposalId)
             .HasFilter($"\"{nameof(Translation.LiveProposalId)}\" IS NOT NULL");

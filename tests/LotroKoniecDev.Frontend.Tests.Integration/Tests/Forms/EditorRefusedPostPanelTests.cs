@@ -320,6 +320,7 @@ public sealed partial class EditorRefusedPostPanelTests : IClassFixture<Producti
                     StoredPolish,
                     new TranslatorSummaryResponse(TranslatorId.Create(), "Frodo"),
                     TranslationProposalOrigin.Save,
+                    CopiedFromProposalId: null,
                     TranslationProposalOutcome.Waiting,
                     DateTimeOffset.UnixEpoch,
                     DecidedBy: null,

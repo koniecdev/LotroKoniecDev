@@ -14,6 +14,7 @@
 @using LotroKoniecDev.TranslationSystem.Contracts.Translations
 @using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate
 @using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums
+@using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums
 @using LotroKoniecDev.TranslationSystem.Primitives.Constants
 @using Microsoft.AspNetCore.WebUtilities
 @inject TranslationEditorLoader Loader
@@ -710,8 +711,12 @@
     {
         _approveProblem = null;
 
-        // A second click, or another admin, already made the posted proposal live: that is the outcome asked for.
-        if (_detail is { Status: TranslationStatus.Approved, LiveProposal: { } live } && live.Id.Value == ProposalIdField)
+        // A second click, or another admin, already made the posted proposal live, or approved it again as a
+        // copy: that is the outcome asked for.
+        if (_detail is { Status: TranslationStatus.Approved, LiveProposal: { } live }
+            && (live.Id.Value == ProposalIdField
+                || live is { Origin: TranslationProposalOrigin.ApprovedAgain, CopiedFromProposalId: { } copied }
+                    && copied.Value == ProposalIdField))
         {
             Navigation.NavigateTo(EditorUriWithFlags(ApprovedFlag));
             return true;

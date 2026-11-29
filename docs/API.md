@@ -524,7 +524,7 @@ repeat was skipped (the first attempt may have stopped before its rebuild).
   "waitingProposal": {
     "id": "0193...", "text": "Witaj w Śródziemiu, <--DO_NOT_TOUCH!-->!",
     "author": { "id": "0190...", "displayName": "Aragorn" },
-    "origin": "Save", "outcome": "Waiting", "createdAt": "2026-06-19T08:30:00+00:00",
+    "origin": "Save", "copiedFromProposalId": null, "outcome": "Waiting", "createdAt": "2026-06-19T08:30:00+00:00",
     "decidedBy": null, "decidedAt": null
   }
 }
@@ -532,7 +532,8 @@ repeat was skipped (the first attempt may have stopped before its rebuild).
 
 `translatedText` is the live text, or the waiting text on a row with nothing live (spec 0014).
 `liveProposal` and `waitingProposal` are the proposals behind them; both are `null` on a row the
-previous app revision wrote.
+previous app revision wrote. A copy names the proposal it copies in `copiedFromProposalId`, so the
+editor sees that a second click of „Zatwierdź ponownie stary tekst” already took effect.
 
 `TranslationListItemResponse` is the lighter `{ id, fileId, gossipId, sourceText, translatedText,
 status, submitter, updatedAt, place, proposalToApprove }`; `proposalToApprove` is `{ id, text,

@@ -509,10 +509,10 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
     }
 
     [Fact]
-    public async Task Post_Approve_ADoubleClickOnApproveAgain_SendsNoSecondApproveAndSaysThereIsNothingToApprove()
+    public async Task Post_Approve_ADoubleClickOnApproveAgain_RedirectsAsApprovedWithoutAnotherApprove()
     {
-        // Arrange: the first click approved the last approved text again, which made a new copy live, so the
-        // posted id is not the live one, and the fresh row offers no approve (spec 0014, "Retries").
+        // Arrange: the first click approved the last approved text again, which made a new copy of the posted
+        // proposal live, so the fresh row offers no approve (spec 0014, "Retries").
         StubTranslationSystem translationSystem = new() { AlreadyApproved = true, LiveIsAnApprovedAgainCopy = true };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
@@ -523,10 +523,8 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
             ApprovePost($"/editor/{RowId}", antiforgeryToken, ShownApproveFields()));
 
         // Assert
-        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
-        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
-        page.ShouldContain("Ten wiersz nie ma już nic do zatwierdzenia.");
-        page.ShouldNotContain("niczego nie zatwierdzono");
+        posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        posted.Headers.Location.ShouldNotBeNull().OriginalString.ShouldEndWith($"/editor/{RowId}?approved=true");
         translationSystem.Approves.ShouldBeEmpty();
     }
 
@@ -988,6 +986,7 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
                 text,
                 new TranslatorSummaryResponse(TranslatorId.Create(), "Frodo"),
                 TranslationProposalOrigin.Save,
+                CopiedFromProposalId: null,
                 outcome,
                 RowUpdatedAt,
                 DecidedBy: null,
@@ -1052,6 +1051,7 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
                     translatedText,
                     new TranslatorSummaryResponse(TranslatorId.Create(), "Frodo"),
                     TranslationProposalOrigin.Save,
+                    CopiedFromProposalId: null,
                     TranslationProposalOutcome.Waiting,
                     RowUpdatedAt,
                     DecidedBy: null,
@@ -1082,6 +1082,8 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
                     ? waiting with
                     {
                         Id = LiveIsAnApprovedAgainCopy ? TranslationProposalId.Create() : waiting.Id,
+                        Origin = LiveIsAnApprovedAgainCopy ? TranslationProposalOrigin.ApprovedAgain : waiting.Origin,
+                        CopiedFromProposalId = LiveIsAnApprovedAgainCopy ? waiting.Id : null,
                         Outcome = TranslationProposalOutcome.Approved,
                         Links = []
                     }

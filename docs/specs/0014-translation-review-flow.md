@@ -313,8 +313,9 @@ back.
   stored. The editor posts the proposal id and `updatedAt` it rendered as form fields (the date in
   the round-trip format); after its reload it takes only the href from the fresh data, never these
   two values, or the check would compare the current row with itself. When the posted proposal is
-  already the live text of an approved row (a double click, another admin), the editor redirects as
-  approved and sends nothing. When the fresh data has no `approve` link any more, it says so („Ten
+  already the live text of an approved row, or the live text is an approved-again copy of it (a double
+  click, another admin), the editor redirects as approved and sends nothing. So each proposal in the
+  detail names the proposal it copies (`copiedFromProposalId`). When the fresh data has no `approve` link any more, it says so („Ten
   wiersz nie ma już nic do zatwierdzenia.”), never a blank page (#1384). The
   removed-row 422 and the freeze 409 are tested before the repeat rules. 204, also for a repeat that
   already took effect ("Retries"); 403 for a plain translator; 403 with the error code

@@ -1418,6 +1418,7 @@ public sealed class EditorTests : BunitContext
             text,
             new TranslatorSummaryResponse(TranslatorId.Create(), author),
             TranslationProposalOrigin.Save,
+            CopiedFromProposalId: null,
             outcome,
             DateTimeOffset.UnixEpoch,
             DecidedBy: null,

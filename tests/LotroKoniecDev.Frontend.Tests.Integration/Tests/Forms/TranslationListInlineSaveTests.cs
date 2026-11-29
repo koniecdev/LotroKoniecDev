@@ -779,6 +779,7 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
                         upsert.TranslatedText,
                         new TranslatorSummaryResponse(TranslatorId.Create(), "Frodo"),
                         TranslationProposalOrigin.Save,
+                        CopiedFromProposalId: null,
                         TranslationProposalOutcome.Waiting,
                         DateTimeOffset.UnixEpoch,
                         DecidedBy: null,

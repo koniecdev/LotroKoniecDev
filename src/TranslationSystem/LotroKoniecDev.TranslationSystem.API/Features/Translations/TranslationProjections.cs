@@ -38,6 +38,7 @@ internal static class TranslationProjections
                     translation.LiveProposal.Text,
                     new TranslatorSummaryResponse(translation.LiveProposal.Author!.Id, translation.LiveProposal.Author.DisplayName),
                     translation.LiveProposal.Origin,
+                    translation.LiveProposal.CopiedFromProposalId,
                     translation.LiveProposal.Outcome,
                     translation.LiveProposal.CreatedAt,
                     translation.LiveProposal.DecidedBy == null
@@ -53,6 +54,7 @@ internal static class TranslationProjections
                     new TranslatorSummaryResponse(
                         translation.WaitingProposal.Author!.Id, translation.WaitingProposal.Author.DisplayName),
                     translation.WaitingProposal.Origin,
+                    translation.WaitingProposal.CopiedFromProposalId,
                     translation.WaitingProposal.Outcome,
                     translation.WaitingProposal.CreatedAt,
                     null,

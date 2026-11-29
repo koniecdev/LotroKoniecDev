@@ -459,7 +459,7 @@ The TMS has exactly **three aggregates**, all small:
 Rules that keep the model clean:
 
 - **Aggregates reference each other only by ID.** A `Translation` stores a `GameVersionId` and
-  `TranslatorId?`s — never an object reference to another aggregate.
+  `TranslatorId?`s — never an object reference to another aggregate (ADR-0079).
 - **Not everything is an aggregate.** The pre-built distribution file
   (`PrecomputedTranslationFile`) guards no business rule — it is derived data, fully regenerable
   from translations. It is a plain projection with its own small store interface, *not* an

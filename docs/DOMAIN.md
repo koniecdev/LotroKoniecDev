@@ -91,7 +91,8 @@ wersji, bez kopiowania wierszy przy każdym patchu (spec 0001).
 | `ShownText` | `string?` (wyliczane) | tekst, który pokazuje formularz: oczekujący, a bez niego `TranslatedText` (spec 0019) |
 
 Każde wczytanie daje wiersz z obiema propozycjami, także w imporcie: EF dołącza je do każdego
-zapytania o wiersz (`AutoInclude`, ADR-0078 §3), więc żadne wczytanie nie zwraca połowy agregatu.
+zapytania o wiersz (`AutoInclude`, ADR-0078 §3, ADR-0079), więc żadne wczytanie nie zwraca połowy
+agregatu.
 
 **Zachowania** (każde stempluje `UpdatedAt`):
 
@@ -357,6 +358,9 @@ Strona odczytu (`PrecomputedTranslationFileReadModel`) i typ zapisu mapują się
   agregatów** (`where TAggregateRoot : AggregateRoot<TId>`). Konkretnie: `ITranslationRepository`
   (wczytuje wiersz z obiema propozycjami, ADR-0078), `IGameVersionRepository`, `ITranslatorRepository` (interfejsy w Domain, implementacje w
   `…Persistence/DomainRepositories/` nad `GenericRepository`).
+- Metoda repozytorium nigdy nie wymienia `Include`: części agregatu wczytuje model kontekstu zapisu
+  (obiekt wartości jako typ złożony lub posiadany, encja podrzędna przez `AutoInclude`), a inny
+  agregat wskazuje się tylko jego id, bez nawigacji (ADR-0079).
 - `IUnitOfWork` (`…Persistence/DbContexts/Abstractions/IUnitOfWork.cs`) to punkt commitu.
   Implementuje go `ApplicationWriteDbContext`.
 - `IPrecomputedTranslationFileStore` to osobny **Store** (nie repozytorium) dla projekcji

@@ -376,7 +376,10 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
 - **The domain model stays whole until a measured bottleneck says otherwise (owner decision
   2026-11-29, #1600).** A load returns the whole aggregate, meaning everything its rules read (no
   rule reads a translation's older proposals, so no load brings them; ADR-0078 §2), and a write goes
-  through the aggregate's own methods. A new shortcut around that (a load that leaves part of an
+  through the aggregate's own methods. Parts of an aggregate load through the write context's model
+  (a value object as a complex or owned type, a child entity through `AutoInclude`), never through
+  an `Include` in a repository method; another aggregate is referenced by its id, never by a
+  navigation (ADR-0079). A new shortcut around the aggregate (a load that leaves part of an
   aggregate out, a set-based write that skips its methods) needs a bottleneck measured on realistic
   data, with the numbers in the ticket or ADR that takes it. "The table will grow" or "it loads
   5,000 rows at a time" is a guess, not a measurement. The rule is not retroactive: a shortcut that

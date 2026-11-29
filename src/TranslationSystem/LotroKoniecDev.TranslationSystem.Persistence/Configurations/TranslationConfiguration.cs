@@ -18,7 +18,7 @@ internal sealed class TranslationConfiguration : IEntityTypeConfiguration<Transl
 
     public void Configure(EntityTypeBuilder<Translation> builder)
     {
-        // Last line of defence behind UpsertTranslation.Validator and the ProvideTranslation guard
+        // Last line of defence behind UpsertTranslation.Validator and the Propose guard
         // (ADR-0043). A CHECK, not varchar(n): changing the type rewrites the ~780k-row table and its
         // trigram index under ACCESS EXCLUSIVE, the deploy outage ADR-0023 avoids. length() counts
         // code points and the DAT counts UTF-16 code units, so the exact check stays in C#.

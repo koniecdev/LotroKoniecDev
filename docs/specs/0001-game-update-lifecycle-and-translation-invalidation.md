@@ -187,7 +187,8 @@ For every row of the uploaded export, compared against the stored source state b
   Polish was written against — not overwritten by each intermediate source the translator never
   saw. It refreshes only when the row is re-drafted (upsert against the new English), so it always
   tracks the baseline the current Polish actually corresponds to. Per-patch history stays #50,
-  post-MVP.
+  post-MVP. *(Since #1384 a save keeps the row "Do ponownego sprawdzenia", so this refresh no longer
+  happens; spec 0014, "Costs this release accepts", holds the open question.)*
 - Worst case is by design: every patch may invalidate some translations; that is the system
   working, not failing.
 
@@ -366,7 +367,8 @@ For every row of the uploaded export, compared against the stored source state b
   `/translation-files/{lang}`, pre-built artifact + ETag/304, regenerate-on-write), #85
   (post-MVP M3-11 → **M2-18**: forum-only watcher creating `GameVersion`, vnum/`GameVersionReport`
   confirmation dropped), #101 (approve clears invalidation + triggers artifact regeneration),
-  #100 (upsert on `NeedsReview` → `Draft`, `PreviousSourceText` preserved until approve), #98
+  #100 (upsert on `NeedsReview` → `Draft`, `PreviousSourceText` preserved until approve; replaced
+  by spec 0014 in #1384: a save keeps `NeedsReview`), #98
   (NeedsReview filter; removed rows hidden by default), #28 (merge-only onto baseline rows),
   #104 (update-cycle integration scenario).
 - **New tickets:** **#107** (M2-19) GameVersion endpoints (list + manual register fallback),

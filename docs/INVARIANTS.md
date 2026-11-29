@@ -66,8 +66,8 @@ unieważnienia**, więc nielegalnej kombinacji (np. „Approved i unieważniony"
 | Z | Do | Metoda | Warunki / efekt |
 |---|----|--------|-----------------|
 | (nowy) | `Untranslated` | `CreateUntranslated` | samo angielskie źródło; stempluje `IntroducedInVersion` |
-| dowolny | `Draft` | `ProvideTranslation` | zapisuje polski, stempluje autora |
-| `Draft`/`NeedsReview` | `Approved` | `Approve` | wymaga polskiego i nieusuniętego wiersza; czyści `PreviousSourceText` |
+| `Untranslated`/`Draft` bez tekstu w grze | `Draft` | `Propose` | nowa oczekująca propozycja; `Approved` i `NeedsReview` zostają (INV-1.7, #1384) |
+| `Draft`/`NeedsReview`/`Approved` | `Approved` | `Approve` | zatwierdza wskazaną propozycję (też oczekującą poprawkę zatwierdzonego wiersza); wymaga polskiego i nieusuniętego wiersza; czyści `PreviousSourceText` |
 | `Draft`/`Approved` | `NeedsReview` | `ApplySourceChange` | unieważnienie: zamraża `PreviousSourceText` |
 
 | # | Invariant | Reguła | Błąd / lokalizacja |
@@ -75,7 +75,7 @@ unieważnienia**, więc nielegalnej kombinacji (np. „Approved i unieważniony"
 | INV-1.1 | 🟢 `FragmentKey` (tożsamość) jest **niezmienny** | Tylko `get`, ustawiany w konstruktorze; taki sam we wszystkich wersjach gry. | `Translation.cs` |
 | INV-1.2 | 🟢 Wiersz rodzi się jako `Untranslated` | Konstruktor domenowy ustawia `Status = Untranslated`. | `Translation.cs` |
 | INV-1.3 | 🟢 `ApplySourceChange` unieważnia polski **tylko** z `Draft`/`Approved` | Wtedy `PreviousSourceText = Source.Text` i `Status → NeedsReview`. Zawsze nadpisuje `Source`, czyści miękkie usunięcie i stempluje `LastSourceChangeInVersion`. | `Translation.cs` |
-| INV-1.4 | 🟢 ⚠️ `PreviousSourceText` **zamrożony** — kolejne zmiany źródła na `NeedsReview` go nie nadpisują | Tłumacz dalej widzi angielski, pod który napisano *obecny* polski. | `Translation.cs` |
+| INV-1.4 | 🟢 ⚠️ `PreviousSourceText` **zamrożony** — kolejne zmiany źródła na `NeedsReview` go nie nadpisują | Tłumacz dalej widzi angielski pierwszego unieważnienia. Od #1384 zapis zostawia `NeedsReview`, więc po nowym tłumaczeniu i kolejnej zmianie angielskiego panel pokazuje ten pierwszy angielski, a nie ten, pod który napisano obecny polski; to pytanie do właściciela (spec 0014). | `Translation.cs` |
 | INV-1.5 | 🟢 `MarkRemoved` to **miękkie** usunięcie | Ustawia `RemovedInVersion`; wiersz wypada z pracy i z pliku, nigdy nie jest kasowany. `IsRemoved => RemovedInVersion is not null`. | `Translation.cs` |
 | INV-1.6 | 🟢 `Restore` zachowuje poprzedni status | Czyści tylko `RemovedInVersion`; status (także `Approved`) zostaje, bo stary polski nadal pasuje. | `Translation.cs` |
 | INV-1.7 | 🟢 `Propose`: **każdy zapis to propozycja** (spec 0014, #1384) | Nowa propozycja czeka i zastępuje poprzednią oczekującą. Wiersz z tekstem w grze zostaje `Approved` (tekst w grze się nie zmienia), `NeedsReview` zostaje `NeedsReview`, a wiersz bez tekstu w grze dostaje `Draft`; `TranslatedText` i `SubmittedById` zmieniają się tylko na wierszu bez tekstu w grze. Pusty tekst, dłuższy niż `DatFormatConstants.MaxTranslatedTextLength` (32767) albo z inną liczbą znaczników `<--DO_NOT_TOUCH!-->` niż obecny angielski rzuca wyjątek — to guard programisty za walidatorem i za sprawdzeniem w handlerze (ADR-0043, #1437). Zapisany tekst traci końcowe znaki nowej linii (CR/LF), gdy angielski nie kończy się nową linią (#1476, `TranslationSource.RemoveTrailingLineBreaksFrom`); guardy liczą tekst w postaci wysłanej. | `Translation.cs` |

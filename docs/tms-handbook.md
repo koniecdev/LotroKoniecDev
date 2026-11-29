@@ -155,15 +155,15 @@ handbook.
 Every translation row is always in exactly **one** of four states:
 
 ```
-                  ProvideTranslation              Approve
-  Untranslated ───────────────────► Draft ───────────────────► Approved
-                                    ▲   │                       ▲    │
-               ProvideTranslation   │   │ English       Approve │    │ English
-               (translator fixes)   │   │ changes               │    │ changes
-                                    │   ▼                       │    ▼
+                  Propose (save)                  Approve
+  Untranslated ───────────────────► Draft ───────────────────► Approved ◄─┐ Propose: stays
+                                        │                       ▲    │    │ Approved, the
+                                        │ English       Approve │    │    │ change waits
+                                        │ changes               │    │ English changes
+                                        ▼                       │    ▼
                                 ┌──────────────────────────────────────┐
-                                │      NeedsReview (invalidated)       │
-                                └──────────────────────────────────────┘
+                                │      NeedsReview (invalidated)       │ ◄─ Propose: stays
+                                └──────────────────────────────────────┘    NeedsReview
 ```
 
 - **Untranslated** — the fragment exists, no Polish yet.
@@ -184,7 +184,9 @@ Three important design choices hide in this picture:
    *old English* is saved in `PreviousSourceText`. The editor then shows: old English → new
    English → current Polish, side by side. `PreviousSourceText` is **frozen at the first
    invalidation** — if the English changes three more times before a human looks, the field
-   still holds the English the current Polish was written against. Approving clears it.
+   still holds the English the current Polish was written against. Approving clears it. Since #1384 a
+   save keeps the row invalidated, so a text saved for a later English still shows the first one
+   (spec 0014 holds the question).
 3. **"Fallback to English" by exclusion.** An invalidated row is **left out** of the distributed
    file. We never copy English into the Polish field. The player's game shows the fresh English
    text, because the patcher never touches that fragment.
@@ -441,8 +443,9 @@ The TMS has exactly **three aggregates**, all small:
    `MarkSuperseded()`, `EnsureCanBeDeleted()` — each returns `Result` and refuses illegal moves.
 2. **`Translation`** — the rich one; the state machine from Part 2.2. Methods:
    `CreateUntranslated(...)` (factory), `ApplySourceChange(...)`, `MarkRemoved(...)`,
-   `Restore(...)`, `ProvideTranslation(...)`, `Approve(...)`. `Approve` carries the real guards
-   ("no Polish text → fail", "removed → fail") and returns `Result`.
+   `Restore(...)`, `Propose(...)`, `Approve(...)`. `Approve` carries the real guards
+   ("no Polish text → fail", "removed → fail", "not the proposal the page showed → conflict") and
+   returns `Result`.
 3. **`Translator`** — a lean local profile of an auth user: `IdentityId`, `DisplayName`,
    `Email?`, plus `RefreshProfile(...)` so a renamed account catches up, and `Erase()` for an
    account the auth system deleted (ADR-0065).

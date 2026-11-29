@@ -186,15 +186,15 @@ nielegalnej kombinacji, np. „Approved i jednocześnie unieważniony". Unieważ
                       ┌──────────────┐
                       │ Untranslated │
                       └──────┬───────┘
-            ProvideTranslation (upsert)
+                 Propose (zapis)
                               ▼
-   ┌──────────────────────▶ Draft ──────── Approve ────────▶ Approved
-   │                          ▲                                  │
-   │              ProvideTranslation (upsert)        ApplySourceChange (import:
-   │                          │                       zmiana źródła nad pracą polską)
-   │                          │                                  │
-   └── ProvideTranslation ── NeedsReview ◀───────────────────────┘
-        (re-translacja)        ▲   (unieważnienie: zamrożenie PreviousSourceText)
+                            Draft ──────── Approve ────────▶ Approved ── Propose: zostaje Approved,
+                                                               ▲   │      poprawka czeka (#1384)
+                                                       Approve │   │ ApplySourceChange (import:
+                                                               │   │ zmiana źródła nad pracą polską)
+                                                               │   ▼
+            Propose: zostaje NeedsReview (#1384) ─────── NeedsReview
+                               ▲   (unieważnienie: zamrożenie PreviousSourceText)
                                └── ApplySourceChange (kolejne zmiany źródła nadpisują
                                     Source, ale PreviousSourceText zostaje zamrożony)
 ```
@@ -203,7 +203,8 @@ nielegalnej kombinacji, np. „Approved i jednocześnie unieważniony". Unieważ
   trzyma angielski, pod który napisano *obecny* polski. Kolejne zmiany źródła go nie nadpisują.
 - **Approve** = `Draft`/`NeedsReview` → `Approved`. Czyści `PreviousSourceText` i wraca wiersz do
   pobieranego pliku.
-- **Upsert** na `NeedsReview` → `Draft` (`PreviousSourceText` zostaje do akceptacji).
+- **Zapis** (`Propose`, od #1384) na `NeedsReview` zostawia `NeedsReview`, a `PreviousSourceText`
+  zostaje do akceptacji (spec 0014).
 - **„Fallback do angielskiego":** angielski tekst nigdy nie trafia do pola polskiego. Unieważniony
   wiersz wypada z pobieranego pliku, więc `patch` nie nałoży nieaktualnego polskiego (spec 0001).
 

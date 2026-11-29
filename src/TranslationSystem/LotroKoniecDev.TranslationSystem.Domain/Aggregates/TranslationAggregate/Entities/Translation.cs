@@ -74,8 +74,9 @@ public sealed class Translation : AggregateRoot<TranslationId>
 
         bool wasInStep = !IsOutOfStep;
 
-        // From NeedsReview, keep PreviousSourceText: overwriting it would show a source the Polish
-        // was never written for.
+        // From NeedsReview, keep PreviousSourceText, the English of the first invalidation. A save keeps the
+        // row in NeedsReview (spec 0014), so a text saved for a later English still shows that first one;
+        // spec 0014 lists it as a question for the owner.
         if (Status is TranslationStatus.Draft or TranslationStatus.Approved)
         {
             PreviousSourceText = Source.Text;

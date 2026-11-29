@@ -59,11 +59,13 @@ authorized for + pagination/collection navigation) under the HATEOAS vendor medi
     from translation work; `upsert`/`approve` would be dead transitions). `GetTranslation` projects
     the removal flag to drive this; `ListTranslations` already excludes removed rows, so list items
     are never removed.
-  - `upsert` → `PUT /api/v1/translations` — for any non-removed row (the caller reaching a
-    translation read is already ≥ Translator).
-  - `approve` → `POST /api/v1/translations/{id}/approve` — only when the caller is **Admin** AND the
-    row has Polish awaiting review (`Status` is `Draft` or `NeedsReview`). Hidden for `Untranslated`
-    (nothing to approve) and `Approved` (idempotent dead-ish transition) — "don't advertise dead
+  - `upsert` → `PUT /api/v1/translations` — for any non-removed row the current release wrote (the
+    caller reaching a translation read is already ≥ Translator). A row the previous release wrote
+    gets none until #1388 reconciles it (spec 0014).
+  - `approve` → `POST /api/v1/translations/{id}/approve` — on a proposal, not on the row (spec
+    0014): on the waiting proposal, and on the live one of a `NeedsReview` row, only when the caller
+    is **Admin** and the row is neither removed nor written by the previous release. An `Approved`
+    row with nothing waiting and an `Untranslated` row get none — "don't advertise dead
     transitions".
 - **GameVersion rels:**
   - per item: `self` → `GET /api/v1/game-versions/{id}`.
@@ -71,7 +73,7 @@ authorized for + pagination/collection navigation) under the HATEOAS vendor medi
     only when the caller is **Admin**.
 - **Pagination:** `self`/`first`/`last` always when there is ≥1 page; `previous` when `Page > 1`;
   `next` when `Page < TotalPages`; every link preserves the active filters (`search`, `match`,
-  `status`, `sort`, `conflictsOnly`, `mine`) and `page`/`pageSize`, written by `ListTranslationsRequest`
+  `status`, `sort`, `conflictsOnly`, `mine`, `changeWaiting`) and `page`/`pageSize`, written by `ListTranslationsRequest`
   (#1478). The default `match=Contains` is left out (#1477).
 - **Role source:** the endpoint reads the caller's `ClaimsPrincipal` (`IsInRole(Admin)`), consistent
   with `CurrentUserAccessor`.

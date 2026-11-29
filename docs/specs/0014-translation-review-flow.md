@@ -782,7 +782,10 @@ The owner decisions made after 13 November, and the gaps the reviews of this spe
   answers 409 before it takes any permit, and its link is hidden.
 - **Costs this release accepts.**
   - A save with the same text as the waiting proposal still adds a proposal and spends an overwrite,
-    as every save is a proposal (wiki `Mechanizm-diff`, the 2026-11-25 decision).
+    as every save is a proposal (wiki `Mechanizm-diff`, the 2026-11-25 decision). So does a plain
+    „Zapisz” with the text in the game on an approved row with nothing waiting: the row shows
+    „Poprawka czeka” with the same text, and its approve credits the text to the person who saved it.
+    „Zapisz i następny” and the fill skip an unchanged text.
   - A waiting change on an approved row cannot be found by the search, which reads `TranslatedText`
     (the live text). The "Poprawka czeka" filter finds every such row.
   - The answer for a row out of step carries no proposals, so the editor shows the row's text and the

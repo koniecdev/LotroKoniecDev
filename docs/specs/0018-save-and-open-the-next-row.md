@@ -71,8 +71,8 @@ From the body of #1585 (2026-11-27):
 ## Business rules & edge cases
 
 - **The next row** is the first row after the saved row's place, read after the save. A save never moves
-  a row to a later place in either default order (a save sets the change time to now, and "Tylko moje"
-  shows the newest change first), so a second save of the same row, a save after warnings, „Zatwierdź”
+  a row to a later place in either default order (a save writes a proposal with the time now, and "Tylko
+  moje" shows the newest written first, spec 0014), so a second save of the same row, a save after warnings, „Zatwierdź”
   and then the button, or two posts one after the other all open the same next row.
 - **Only „Edytuj” on the list writes a place** into the editor's address, and the editor carries it on
   to the next row it opens. A bare `/editor/{id}`, a row opened with „Otwórz”, and a row opened with

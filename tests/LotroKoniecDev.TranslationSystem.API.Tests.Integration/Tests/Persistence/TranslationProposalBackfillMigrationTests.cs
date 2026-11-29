@@ -275,6 +275,7 @@ public sealed class TranslationProposalBackfillMigrationTests : IAsyncLifetime
     [InlineData("missing author")]
     [InlineData("missing approver")]
     [InlineData("whitespace only")]
+    [InlineData("another status")]
     public async Task Migrate_WhenARowCannotBecomeAProposal_ShouldStopRatherThanInventIt(string defect)
     {
         // Arrange: a proposal needs an author, an approved one a decider, and a text that is not blank.
@@ -288,6 +289,9 @@ public sealed class TranslationProposalBackfillMigrationTests : IAsyncLifetime
                 break;
             case "whitespace only":
                 await PlantAsync(1, "  \n", "Draft");
+                break;
+            case "another status":
+                await PlantAsync(1, "Polski bez statusu", "Untranslated");
                 break;
         }
 

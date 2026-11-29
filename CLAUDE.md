@@ -408,7 +408,10 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   `MIGRATION-SAFETY: acknowledged — <reason>` comment (CI gate: #338 / MIGR-03). Migration-touching
   PRs also run the N-1 proof: the previous release's integration suites against the HEAD schema
   (`n1-compat.yml` / `scripts/n1-compat.sh`, ADR-0024; the factories' seam is
-  `N1_COMPAT_SCHEMA_SCRIPTS_DIR`, inert in normal test runs).
+  `N1_COMPAT_SCHEMA_SCRIPTS_DIR`, inert in normal test runs). A migration that updates rows never
+  asks for a table lock (`ADD CONSTRAINT`, `CREATE INDEX`, `ALTER COLUMN`) later in the same
+  migration: a save of the running release that waits for one of those rows then deadlocks with it.
+  Put such a step in a migration of its own, which holds no row lock (#1384, a test pins it).
 - **Right-size the design: YAGNI by default.** Before proposing an abstraction, cache, config knob,
   queue, or new infra, check it solves a **real, present** need from the current spec/ticket. Pick
   the simple path and note the trade-off in one line. **YAGNI prices both sides (#1115).** A

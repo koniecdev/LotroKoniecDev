@@ -1054,6 +1054,42 @@ public sealed class TranslationTests
     }
 
     [Fact]
+    public void Approve_WithAClockBehindTheRow_ShouldGiveTheDecisionTheRowsNewLastChange()
+    {
+        // Arrange: the row's last change is later than the approver's clock, so the approval moves it one
+        // microsecond forward. The decision must carry that same time, or a retry from the same page is no
+        // repeat (spec 0014, "Retries").
+        Translation translation = CreateUntranslated();
+        TranslationProposal waiting = Propose(translation, "Witaj", Submitter, Later);
+        DateTimeOffset pageShowed = translation.UpdatedAt;
+        translation.Approve(waiting, null, pageShowed, Approver, Saved);
+
+        // Act
+        Result<TranslationApproval> retry = translation.Approve(waiting, waiting, pageShowed, Approver, Later.AddHours(1));
+
+        // Assert
+        translation.UpdatedAt.ShouldBe(Later.AddTicks(TimeSpan.TicksPerMicrosecond));
+        waiting.DecidedAt.ShouldBe(translation.UpdatedAt);
+        retry.Value.TookEffectBefore.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Propose_WithAClockBehindTheRow_ShouldGiveBothProposalsTheRowsNewLastChange()
+    {
+        // Arrange
+        Translation translation = CreateUntranslated();
+        TranslationProposal waiting = Propose(translation, "Witaj", Submitter, Later);
+
+        // Act
+        TranslationProposal proposal = Replace(translation, waiting, "Cześć", OtherTranslator, Saved);
+
+        // Assert
+        translation.UpdatedAt.ShouldBe(Later.AddTicks(TimeSpan.TicksPerMicrosecond));
+        proposal.CreatedAt.ShouldBe(translation.UpdatedAt);
+        waiting.DecidedAt.ShouldBe(translation.UpdatedAt);
+    }
+
+    [Fact]
     public void Approve_AnotherRowsProposalThatTheLiveCopyCopies_ShouldFailAsStale()
     {
         // Arrange: the live text is the caller's approved copy of an identical text from another row. Only an

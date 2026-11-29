@@ -86,7 +86,7 @@ public sealed class Translation : AggregateRoot<TranslationId>
         Source = newSource;
         LastSourceChangeInVersion = changedInVersion;
         RemovedInVersion = null;
-        Touch(now, wasInStep, writesProposal: false);
+        Touch(ChangeTime(now), wasInStep, writesProposal: false);
     }
 
     /// <summary>
@@ -100,7 +100,7 @@ public sealed class Translation : AggregateRoot<TranslationId>
         bool wasInStep = !IsOutOfStep;
 
         RemovedInVersion = removedInVersion;
-        Touch(now, wasInStep, writesProposal: false);
+        Touch(ChangeTime(now), wasInStep, writesProposal: false);
     }
 
     /// <summary>
@@ -112,7 +112,7 @@ public sealed class Translation : AggregateRoot<TranslationId>
         bool wasInStep = !IsOutOfStep;
 
         RemovedInVersion = null;
-        Touch(now, wasInStep, writesProposal: false);
+        Touch(ChangeTime(now), wasInStep, writesProposal: false);
     }
 
     /// <summary>
@@ -193,10 +193,11 @@ public sealed class Translation : AggregateRoot<TranslationId>
             throw new ArgumentException(textResult.Error.Message, nameof(typedText));
         }
 
-        waiting?.MarkReplaced(now);
+        DateTimeOffset changedAt = ChangeTime(now);
+        waiting?.MarkReplaced(changedAt);
 
         TranslationProposal proposal = TranslationProposal.CreateWaiting(
-            Id, textResult.Value, author, origin, copiedFromProposalId, now);
+            Id, textResult.Value, author, origin, copiedFromProposalId, changedAt);
         WaitingProposalId = proposal.Id;
 
         if (LiveProposalId is null)
@@ -210,7 +211,7 @@ public sealed class Translation : AggregateRoot<TranslationId>
             Status = LiveProposalId is null ? TranslationStatus.Draft : TranslationStatus.Approved;
         }
 
-        Touch(now, wasInStep: true, writesProposal: true);
+        Touch(changedAt, wasInStep: true, writesProposal: true);
 
         return Result.Success(proposal);
     }
@@ -265,6 +266,8 @@ public sealed class Translation : AggregateRoot<TranslationId>
             return Result.Failure<TranslationApproval>(DomainErrors.TranslationEntity.StaleProposal);
         }
 
+        DateTimeOffset changedAt = ChangeTime(now);
+
         if (named.Id == WaitingProposalId)
         {
             // Another write decided it after this row was read; the row's xmin would refuse the save.
@@ -273,9 +276,9 @@ public sealed class Translation : AggregateRoot<TranslationId>
                 return Result.Failure<TranslationApproval>(DomainErrors.TranslationEntity.ChangedMeanwhile);
             }
 
-            named.MarkApproved(approvedBy, now);
+            named.MarkApproved(approvedBy, changedAt);
             WaitingProposalId = null;
-            PublishLive(named, approvedBy, now);
+            PublishLive(named, approvedBy, changedAt);
 
             return Result.Success(new TranslationApproval(false, null));
         }
@@ -283,8 +286,8 @@ public sealed class Translation : AggregateRoot<TranslationId>
         if (named.Id == LiveProposalId && Status is TranslationStatus.NeedsReview)
         {
             TranslationProposal copy = TranslationProposal.CreateApprovedCopy(
-                named, TranslationProposalOrigin.ApprovedAgain, approvedBy, now);
-            PublishLive(copy, approvedBy, now);
+                named, TranslationProposalOrigin.ApprovedAgain, approvedBy, changedAt);
+            PublishLive(copy, approvedBy, changedAt);
 
             return Result.Success(new TranslationApproval(false, copy));
         }
@@ -333,8 +336,8 @@ public sealed class Translation : AggregateRoot<TranslationId>
     /// <summary>
     /// The caller's approve already took effect after the page was loaded: the named proposal is live and
     /// the caller decided it, or the live proposal is the caller's approved-again copy of it. Strictly
-    /// after, because an approval writes its decided-at and <see cref="UpdatedAt"/> together, so a page
-    /// loaded right after it shows that same time.
+    /// after, because an approval writes one time into its decided-at and <see cref="UpdatedAt"/>, so a page
+    /// loaded right after it shows that same time (<see cref="ChangeTime"/>).
     /// </summary>
     private bool IsRepeatOfOwnApproval(
         TranslationProposal? named,
@@ -356,7 +359,7 @@ public sealed class Translation : AggregateRoot<TranslationId>
             && live.DecidedAt > seenUpdatedAt;
     }
 
-    private void PublishLive(TranslationProposal proposal, TranslatorId approvedBy, DateTimeOffset now)
+    private void PublishLive(TranslationProposal proposal, TranslatorId approvedBy, DateTimeOffset changedAt)
     {
         LiveProposalId = proposal.Id;
         TranslatedText = proposal.Text.Value;
@@ -364,23 +367,29 @@ public sealed class Translation : AggregateRoot<TranslationId>
         ApprovedById = approvedBy;
         Status = TranslationStatus.Approved;
         PreviousSourceText = null;
-        Touch(now, wasInStep: true, writesProposal: true);
+        Touch(changedAt, wasInStep: true, writesProposal: true);
     }
+
+    /// <summary>
+    /// The one time a write stamps on the row and on every proposal it adds, replaces or decides. It never
+    /// goes back behind <see cref="UpdatedAt"/>: the import takes its time before its long transaction, and
+    /// the repeat rule needs every decision to carry the row's new last change (spec 0014, "Retries").
+    /// </summary>
+    private DateTimeOffset ChangeTime(DateTimeOffset now) =>
+        now < UpdatedAt ? UpdatedAt.AddTicks(TimeSpan.TicksPerMicrosecond) : now;
 
     /// <summary>
     /// The only setter of <see cref="UpdatedAt"/>, so the stamp follows every write of this revision
     /// (spec 0014, "The deploy window"). A row out of step keeps its stamp until #1388, and a row with no
-    /// stamp gets one only from the write that gives it a proposal. <see cref="UpdatedAt"/> never goes
-    /// back: the import takes its time before its long transaction, and the repeat rule needs a row's last
-    /// change to come after every decision on it (spec 0014, "Retries").
+    /// stamp gets one only from the write that gives it a proposal.
     /// </summary>
-    private void Touch(DateTimeOffset now, bool wasInStep, bool writesProposal)
+    private void Touch(DateTimeOffset changedAt, bool wasInStep, bool writesProposal)
     {
-        UpdatedAt = now < UpdatedAt ? UpdatedAt.AddTicks(TimeSpan.TicksPerMicrosecond) : now;
+        UpdatedAt = changedAt;
 
         if (wasInStep && (ProposalStampAt is not null || writesProposal))
         {
-            ProposalStampAt = UpdatedAt;
+            ProposalStampAt = changedAt;
             ProposalStampNeedsReview = Status is TranslationStatus.NeedsReview;
         }
     }

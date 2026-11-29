@@ -528,6 +528,35 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
         translationSystem.Approves.ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Post_Approve_WhenTheLiveTextIsAnotherProposal_SendsNoApproveAndSaysThereIsNothingToApprove(
+        bool aCopyOfAnotherProposal)
+    {
+        // Arrange: someone replaced the waiting text the page showed and another admin approved the new one,
+        // as itself or as a copy of another proposal. Nothing the caller saw was approved.
+        StubTranslationSystem translationSystem = new()
+        {
+            AlreadyApproved = true,
+            LiveIsAnotherProposal = true,
+            LiveCopiesAnotherProposal = aCopyOfAnotherProposal
+        };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(
+            ApprovePost($"/editor/{RowId}", antiforgeryToken, ShownApproveFields()));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldContain("Ten wiersz nie ma już nic do zatwierdzenia.");
+        translationSystem.Approves.ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task Post_Approve_WhenTheFreshRowOffersNoApproveAnyMore_SendsNoApproveAndSaysThereIsNothingToApprove()
     {
@@ -882,6 +911,12 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
         /// <summary>With <see cref="AlreadyApproved"/>, the live proposal is a new copy, as after an approval again.</summary>
         public bool LiveIsAnApprovedAgainCopy { get; init; }
 
+        /// <summary>With <see cref="AlreadyApproved"/>, the live proposal is another proposal than the posted one.</summary>
+        public bool LiveIsAnotherProposal { get; init; }
+
+        /// <summary>With <see cref="LiveIsAnotherProposal"/>, that proposal is an approved-again copy of yet another one.</summary>
+        public bool LiveCopiesAnotherProposal { get; init; }
+
         /// <summary>"Do ponownego sprawdzenia" with a last approved text the admin may approve again.</summary>
         public bool NeedsReviewWithALiveText { get; init; }
 
@@ -1081,9 +1116,13 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
                 LiveProposal = AlreadyApproved && waiting is not null
                     ? waiting with
                     {
-                        Id = LiveIsAnApprovedAgainCopy ? TranslationProposalId.Create() : waiting.Id,
-                        Origin = LiveIsAnApprovedAgainCopy ? TranslationProposalOrigin.ApprovedAgain : waiting.Origin,
-                        CopiedFromProposalId = LiveIsAnApprovedAgainCopy ? waiting.Id : null,
+                        Id = LiveIsAnApprovedAgainCopy || LiveIsAnotherProposal ? TranslationProposalId.Create() : waiting.Id,
+                        Origin = LiveIsAnApprovedAgainCopy || LiveCopiesAnotherProposal
+                            ? TranslationProposalOrigin.ApprovedAgain
+                            : waiting.Origin,
+                        CopiedFromProposalId = LiveIsAnApprovedAgainCopy ? waiting.Id
+                            : LiveCopiesAnotherProposal ? TranslationProposalId.Create()
+                            : null,
                         Outcome = TranslationProposalOutcome.Approved,
                         Links = []
                     }

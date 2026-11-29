@@ -185,6 +185,29 @@ public sealed class CoreLoopTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task UpdateCycle_AnImportThatRewordsAnApprovedRow_AddsNoProposal()
+    {
+        // Arrange: the import changes only the English; proposals come from people (spec 0014).
+        using HttpClient admin = AdminClient();
+        using HttpClient translator = TranslatorClient();
+        Guid firstVersion = await RegisterVersionAsync(admin, "48.0");
+        await ImportAsync(admin, firstVersion, Line(1, "English one"));
+        TranslationDetailResponse edited = await UpsertAsync(translator, gossipId: 1, polish: "Polski jeden");
+        await ApproveAsync(admin, edited);
+        Guid secondVersion = await RegisterVersionAsync(admin, "48.1");
+
+        // Act
+        await ImportAsync(admin, secondVersion, Line(1, "English one reworded"));
+
+        // Assert
+        TranslationDetailResponse row = (await (await translator.GetAsync($"{TranslationsRoute}/{edited.Id.Value}"))
+            .Content.ReadFromJsonAsync<TranslationDetailResponse>(JsonOptions))!;
+        row.Status.ShouldBe(TranslationStatus.NeedsReview);
+        row.WaitingProposal.ShouldBeNull();
+        row.LiveProposal.ShouldNotBeNull().Id.ShouldBe(edited.WaitingProposal.ShouldNotBeNull().Id);
+    }
+
+    [Fact]
     public async Task CoreLoop_ContentCarryingNewlinesAndBackslashes_SurvivesImportApproveDownloadAndPatcherParse()
     {
         // ADR-0039 end to end (#596): real newlines from the editor, and a literal backslash before 'n'.

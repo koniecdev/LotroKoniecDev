@@ -263,6 +263,28 @@ public sealed class ApproveTranslationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Approve_ARepeatOfTheCallersOwnApprovalAgain_ShouldReturn204AndNameTheCopiedProposal()
+    {
+        // Arrange: the website retries an approval again whose answer was lost (spec 0014, "Retries").
+        SeededRow row = await SeedAsync(gossipId: 2, SeedStatus.NeedsReview, polish: "Stary polski");
+        using HttpClient client = AdminClient(Guid.NewGuid());
+        (await client.PostAsJsonAsync(ApproveRoute(row.Id), row.ApproveRequest())).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+
+        // Act
+        HttpResponseMessage repeat = await client.PostAsJsonAsync(ApproveRoute(row.Id), row.ApproveRequest());
+
+        TranslationDetailResponse body = (await (await client.GetAsync($"/api/v1/translations/{row.Id}"))
+            .Content.ReadFromJsonAsync<TranslationDetailResponse>(JsonOptions))!;
+
+        // Assert: the seeded live text and one copy, no second copy.
+        repeat.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await ApprovedProposalCountAsync(row.Id)).ShouldBe(2);
+        TranslationProposalResponse live = body.LiveProposal.ShouldNotBeNull();
+        live.Origin.ShouldBe(TranslationProposalOrigin.ApprovedAgain);
+        live.CopiedFromProposalId.ShouldNotBeNull().Value.ShouldBe(row.ProposalId!.Value);
+    }
+
+    [Fact]
     public async Task Approve_ARepeatByAnotherAdmin_ShouldReturn409()
     {
         // Arrange

@@ -205,11 +205,14 @@ public sealed class BulkApproveTranslationsHandlerTests
         _rebuildScheduler.ScheduleCount.ShouldBe(1);
     }
 
-    [Fact]
-    public async Task Handle_WhenAFaultHidesTheCommit_ShouldAskWhetherAnApprovedRowsLivePointerMoved()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Handle_WhenAFaultHidesTheCommit_ShouldAskWhetherAnApprovedRowsLivePointerMoved(bool approveAgain)
     {
-        // Arrange: one transaction, so one approved row tells whether the commit landed.
-        (Translation row, TranslationProposal waiting) = Draft(1);
+        // Arrange: one transaction, so one approved row tells whether the commit landed. After an approval
+        // again the check must look for the copy, never the named proposal, which was live already.
+        (Translation row, TranslationProposal named) = approveAgain ? NeedsReview(1) : Draft(1);
         GivenStoredRows(row);
         List<TranslationReadModel> stored = [ReadModelOf(row)];
         Func<CancellationToken, Task<bool>>? verify = null;
@@ -218,7 +221,7 @@ public sealed class BulkApproveTranslationsHandlerTests
             .Do(call => verify = call.ArgAt<Func<CancellationToken, Task<bool>>>(0));
         IApplicationReadDbContext readDbContext = Substitute.For<IApplicationReadDbContext>();
         readDbContext.Translations.Returns(_ => new FakeReadDbContext(stored).Translations);
-        await CreateHandler(readDbContext).Handle(CommandFor(ItemFor(row, waiting)), CancellationToken.None);
+        await CreateHandler(readDbContext).Handle(CommandFor(ItemFor(row, named)), CancellationToken.None);
 
         // Act
         bool beforeTheCommit = await verify.ShouldNotBeNull()(CancellationToken.None);

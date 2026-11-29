@@ -1074,6 +1074,24 @@ public sealed class TranslationTests
     }
 
     [Fact]
+    public void Approve_TheLiveTextAgainWithAClockBehindTheRow_ShouldGiveTheCopyTheRowsNewLastChange()
+    {
+        // Arrange
+        Translation translation = CreateUntranslated();
+        TranslationProposal live = ApproveNew(translation, "Witaj", Submitter, Saved, Approved);
+        translation.ApplySourceChange(Source("New English"), ChangeVersion, Later);
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(live, live, translation.UpdatedAt, Approver, Changed);
+
+        // Assert
+        TranslationProposal copy = result.Value.AddedCopy.ShouldNotBeNull();
+        translation.UpdatedAt.ShouldBe(Later.AddTicks(TimeSpan.TicksPerMicrosecond));
+        copy.CreatedAt.ShouldBe(translation.UpdatedAt);
+        copy.DecidedAt.ShouldBe(translation.UpdatedAt);
+    }
+
+    [Fact]
     public void Propose_WithAClockBehindTheRow_ShouldGiveBothProposalsTheRowsNewLastChange()
     {
         // Arrange

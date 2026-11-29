@@ -664,6 +664,7 @@ public sealed class TranslationTests
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
+        result.Value.TookEffectBefore.ShouldBeFalse();
         TranslationProposal copy = result.Value.AddedCopy.ShouldNotBeNull();
         copy.Origin.ShouldBe(TranslationProposalOrigin.ApprovedAgain);
         copy.Outcome.ShouldBe(TranslationProposalOutcome.Approved);

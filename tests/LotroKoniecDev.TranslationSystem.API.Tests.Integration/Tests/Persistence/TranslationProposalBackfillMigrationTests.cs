@@ -247,6 +247,44 @@ public sealed class TranslationProposalBackfillMigrationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Migrate_AWriterThatReadTheTableBeforeTheFirstMigration_ShouldFinishWithoutADeadlock()
+    {
+        // Arrange: a transaction of the previous revision read the table (the import loads a chunk before it
+        // writes it), the first migration then asks for its table locks, and then that transaction writes. A
+        // weaker table lock the migration took before ACCESS EXCLUSIVE would close a cycle, and PostgreSQL
+        // would stop one of them with 40P01.
+        await PlantAsync(1, "Pierwszy", "Draft");
+
+        await using NpgsqlConnection previousRevision = new(_dbContext.Database.GetConnectionString());
+        await previousRevision.OpenAsync();
+        await using NpgsqlTransaction import = await previousRevision.BeginTransactionAsync();
+        await using (NpgsqlCommand readChunk = new(
+            """SELECT count(*) FROM translation."Translations" """,
+            previousRevision,
+            import))
+        {
+            await readChunk.ExecuteScalarAsync();
+        }
+
+        Task addTables = _dbContext.Database.MigrateAsync(MigrationId<AddTranslationProposals>());
+        await WaitUntilStatementsWaitForALockAsync(1);
+
+        await using NpgsqlCommand writeChunk = new(
+            """UPDATE translation."Translations" SET "TranslatedText" = 'Zapis importu' WHERE "GossipId" = 1""",
+            previousRevision,
+            import);
+
+        // Act
+        int written = await writeChunk.ExecuteNonQueryAsync();
+        await import.CommitAsync();
+        await addTables;
+
+        // Assert
+        written.ShouldBe(1);
+        (await ReadRowsAsync())[1].TranslatedText.ShouldBe("Zapis importu");
+    }
+
+    [Fact]
     public async Task Migrate_ShouldLeaveBothPointerKeysValidatedAndIndexed()
     {
         // Arrange

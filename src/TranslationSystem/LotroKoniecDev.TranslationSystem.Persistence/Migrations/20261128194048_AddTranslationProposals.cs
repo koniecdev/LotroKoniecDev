@@ -12,7 +12,7 @@ namespace LotroKoniecDev.TranslationSystem.Persistence.Migrations
     /// <remarks>
     /// Why three migrations: EF commits each migration in its own transaction, and ADD COLUMN holds a lock
     /// that blocks every read of <c>Translations</c> until the commit. So this migration does only quick
-    /// catalog work, with the ADD COLUMNs last. The backfill comes in <c>BackfillTranslationProposals</c>,
+    /// catalog work on an empty table after the ADD COLUMNs. The backfill comes in <c>BackfillTranslationProposals</c>,
     /// the pointer keys and their indexes in <c>AddTranslationProposalPointerKeys</c>; neither blocks a read.
     ///
     /// N-1 note (ADR-0023): the previous revision does not map the new table or columns, so it keeps
@@ -23,6 +23,37 @@ namespace LotroKoniecDev.TranslationSystem.Persistence.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            // First: ACCESS EXCLUSIVE before any weaker lock on Translations (the new table's foreign key
+            // takes one), so it never has to grow from one while a transaction of the previous revision
+            // waits to write (#1384). A test pins it.
+            migrationBuilder.AddColumn<Guid>(
+                name: "LiveProposalId",
+                schema: "translation",
+                table: "Translations",
+                type: "uuid",
+                nullable: true);
+
+            migrationBuilder.AddColumn<DateTimeOffset>(
+                name: "ProposalStampAt",
+                schema: "translation",
+                table: "Translations",
+                type: "timestamp with time zone",
+                nullable: true);
+
+            migrationBuilder.AddColumn<bool>(
+                name: "ProposalStampNeedsReview",
+                schema: "translation",
+                table: "Translations",
+                type: "boolean",
+                nullable: true);
+
+            migrationBuilder.AddColumn<Guid>(
+                name: "WaitingProposalId",
+                schema: "translation",
+                table: "Translations",
+                type: "uuid",
+                nullable: true);
+
             migrationBuilder.CreateTable(
                 name: "TranslationProposals",
                 schema: "translation",
@@ -106,35 +137,6 @@ namespace LotroKoniecDev.TranslationSystem.Persistence.Migrations
                 schema: "translation",
                 table: "TranslationProposals",
                 columns: new[] { "TranslationId", "CreatedAt" });
-
-            // Last, so the lock that blocks reads lasts only until the commit right after.
-            migrationBuilder.AddColumn<Guid>(
-                name: "LiveProposalId",
-                schema: "translation",
-                table: "Translations",
-                type: "uuid",
-                nullable: true);
-
-            migrationBuilder.AddColumn<DateTimeOffset>(
-                name: "ProposalStampAt",
-                schema: "translation",
-                table: "Translations",
-                type: "timestamp with time zone",
-                nullable: true);
-
-            migrationBuilder.AddColumn<bool>(
-                name: "ProposalStampNeedsReview",
-                schema: "translation",
-                table: "Translations",
-                type: "boolean",
-                nullable: true);
-
-            migrationBuilder.AddColumn<Guid>(
-                name: "WaitingProposalId",
-                schema: "translation",
-                table: "Translations",
-                type: "uuid",
-                nullable: true);
         }
 
         /// <inheritdoc />

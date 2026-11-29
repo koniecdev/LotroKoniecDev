@@ -411,7 +411,11 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   `N1_COMPAT_SCHEMA_SCRIPTS_DIR`, inert in normal test runs). A migration that updates rows never
   asks for a table lock (`ADD CONSTRAINT`, `CREATE INDEX`, `ALTER COLUMN`) later in the same
   migration: a save of the running release that waits for one of those rows then deadlocks with it.
-  Put such a step in a migration of its own, which holds no row lock (#1384, a test pins it).
+  Put such a step in a migration of its own, which holds no row lock (#1384, a test pins it). For
+  the same reason a migration never makes its lock on a table stronger: an `ADD COLUMN` (which takes
+  the strongest lock) comes before a foreign key that points at that table (which takes a weaker one
+  first), or a transaction of the running release that read the table and then writes deadlocks with
+  it (#1384, a test pins this too).
 - **Right-size the design: YAGNI by default.** Before proposing an abstraction, cache, config knob,
   queue, or new infra, check it solves a **real, present** need from the current spec/ticket. Pick
   the simple path and note the trade-off in one line. **YAGNI prices both sides (#1115).** A

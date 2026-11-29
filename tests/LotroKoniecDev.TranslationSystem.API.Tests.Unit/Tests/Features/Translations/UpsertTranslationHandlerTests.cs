@@ -23,6 +23,7 @@ using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposal
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Constants;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslationAggregate;
+using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslationProposalAggregate;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslatorAggregate;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
@@ -55,8 +56,8 @@ public sealed class UpsertTranslationHandlerTests
 
     public UpsertTranslationHandlerTests()
     {
-        _unitOfWork.When(unitOfWork => unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>()))
-            .Do(_ => _callOrder.Add(nameof(IUnitOfWork.SaveChangesAsync)));
+        _unitOfWork.When(unitOfWork => unitOfWork.SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>()))
+            .Do(_ => _callOrder.Add(nameof(IUnitOfWork.SaveChangesInTransactionAsync)));
     }
 
     [Fact]
@@ -68,7 +69,7 @@ public sealed class UpsertTranslationHandlerTests
         // Assert
         result.IsFailure.ShouldBeTrue();
         result.Error.Code.ShouldBe("Translations.Validation");
-        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -84,7 +85,7 @@ public sealed class UpsertTranslationHandlerTests
         // Assert
         result.IsFailure.ShouldBeTrue();
         result.Error.Code.ShouldBe("Translations.Validation");
-        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -119,7 +120,7 @@ public sealed class UpsertTranslationHandlerTests
         // Assert
         result.IsFailure.ShouldBeTrue();
         result.Error.Code.ShouldBe("Translators.Unauthenticated");
-        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -135,7 +136,7 @@ public sealed class UpsertTranslationHandlerTests
         // Assert
         result.IsFailure.ShouldBeTrue();
         result.Error.Code.ShouldBe("TranslationEntity.NotFound");
-        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -153,7 +154,7 @@ public sealed class UpsertTranslationHandlerTests
         // Assert
         result.IsFailure.ShouldBeTrue();
         result.Error.Code.ShouldBe("TranslationEntity.CannotEditRemoved");
-        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -178,7 +179,7 @@ public sealed class UpsertTranslationHandlerTests
         TranslationProposal proposal = _proposals.All.ShouldHaveSingleItem();
         row.WaitingProposalId.ShouldBe(proposal.Id);
         proposal.Text.Value.ShouldBe("Witaj");
-        await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _unitOfWork.Received(1).SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -238,7 +239,7 @@ public sealed class UpsertTranslationHandlerTests
         result.Error.Code.ShouldBe("TranslationEntity.ChangedMeanwhile");
         result.Error.Type.ShouldBe(TypeOfError.Conflict);
         _proposals.All.Count.ShouldBe(1);
-        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -258,7 +259,7 @@ public sealed class UpsertTranslationHandlerTests
         result.Error.Code.ShouldBe("TranslationEntity.OutOfStep");
         result.Error.Type.ShouldBe(TypeOfError.Conflict);
         _saveLedger.RecordCalls.ShouldBe(0);
-        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -304,7 +305,7 @@ public sealed class UpsertTranslationHandlerTests
         row.TranslatedText.ShouldBeNull();
         row.Status.ShouldBe(TranslationStatus.Untranslated);
         _saveLedger.RecordCalls.ShouldBe(0);
-        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -378,7 +379,7 @@ public sealed class UpsertTranslationHandlerTests
         result.Error.Code.ShouldBe("Translations.SaveBudgetExhausted");
         result.Error.Type.ShouldBe(TypeOfError.TooManyRequests);
         row.TranslatedText.ShouldBeNull();
-        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -429,7 +430,7 @@ public sealed class UpsertTranslationHandlerTests
         result.IsFailure.ShouldBeTrue();
         result.Error.Code.ShouldBe("Translations.OverwriteBudgetExhausted");
         row.TranslatedText.ShouldBe("Stary polski");
-        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -495,7 +496,7 @@ public sealed class UpsertTranslationHandlerTests
         Translation row = Translated(TranslationSeed.Approved);
         GivenStoredRow(row);
         GivenReadBack(row, "Nowy polski");
-        _unitOfWork.When(unitOfWork => unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>()))
+        _unitOfWork.When(unitOfWork => unitOfWork.SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>()))
             .Do(_ => _callOrder.Add($"log entries at commit: {OverwriteEntries().Count}"));
 
         // Act
@@ -614,13 +615,50 @@ public sealed class UpsertTranslationHandlerTests
     }
 
     [Fact]
+    public async Task Handle_WhenAFaultHidesTheCommit_ShouldAskWhetherTheNewProposalWasStored()
+    {
+        // Arrange: the check runs only when the commit's outcome is unknown; a plain retry would insert the
+        // proposal a second time and fail on its key.
+        Translation row = Untranslated();
+        GivenStoredRow(row);
+        GivenReadBack(row, "Witaj");
+        List<TranslationProposalReadModel> stored = [];
+        Func<CancellationToken, Task<bool>>? verify = null;
+        _unitOfWork.When(unitOfWork => unitOfWork.SaveChangesInTransactionAsync(
+                Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>()))
+            .Do(call => verify = call.ArgAt<Func<CancellationToken, Task<bool>>>(0));
+        await CreateHandler(new FakeReadDbContext(_readModels, proposals: stored)).Handle(Command(1, "Witaj"), CancellationToken.None);
+        TranslationProposal written = _proposals.All.ShouldHaveSingleItem();
+
+        // Act
+        bool beforeTheCommit = await verify.ShouldNotBeNull()(CancellationToken.None);
+        stored.Add(new TranslationProposalReadModel(
+            written.Id,
+            written.TranslationId,
+            written.Text.Value,
+            written.AuthorId,
+            written.CreatedAt,
+            written.WrittenAt,
+            written.Origin,
+            written.CopiedFromProposalId,
+            written.Outcome,
+            written.DecidedById,
+            written.DecidedAt));
+        bool afterTheCommit = await verify(CancellationToken.None);
+
+        // Assert
+        beforeTheCommit.ShouldBeFalse();
+        afterTheCommit.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task Handle_WhenTheSaveFailsAfterThePermit_ShouldKeepThePermitAndLogNoOverwrite()
     {
         // Arrange: a failed save changed no text, and handing the permit back could not run when the
         // database is what failed (ADR-0072 §4).
         GivenStoredRow(Translated(TranslationSeed.Draft));
-        _unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>())
-            .Returns(Task.FromException<int>(new InvalidOperationException("database down")));
+        _unitOfWork.SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new InvalidOperationException("database down")));
 
         // Act
         await Should.ThrowAsync<InvalidOperationException>(

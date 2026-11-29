@@ -16,9 +16,11 @@ using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Se
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Repositories;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.Abstractions;
+using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
+using Microsoft.EntityFrameworkCore;
 
 namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 
@@ -67,6 +69,7 @@ internal sealed class BulkApproveTranslations : IEndpoint
         private readonly ITranslationProposalRepository _proposalRepository;
         private readonly IUnitOfWork _unitOfWork;
         private readonly ITranslatorProvisioner _translatorProvisioner;
+        private readonly IApplicationReadDbContext _readDbContext;
         private readonly TimeProvider _timeProvider;
         private readonly ITranslationFileRebuildScheduler _rebuildScheduler;
 
@@ -76,6 +79,7 @@ internal sealed class BulkApproveTranslations : IEndpoint
             ITranslationProposalRepository proposalRepository,
             IUnitOfWork unitOfWork,
             ITranslatorProvisioner translatorProvisioner,
+            IApplicationReadDbContext readDbContext,
             TimeProvider timeProvider,
             ITranslationFileRebuildScheduler rebuildScheduler)
         {
@@ -84,6 +88,7 @@ internal sealed class BulkApproveTranslations : IEndpoint
             _proposalRepository = proposalRepository;
             _unitOfWork = unitOfWork;
             _translatorProvisioner = translatorProvisioner;
+            _readDbContext = readDbContext;
             _timeProvider = timeProvider;
             _rebuildScheduler = rebuildScheduler;
         }
@@ -125,6 +130,8 @@ internal sealed class BulkApproveTranslations : IEndpoint
             DateTimeOffset now = _timeProvider.GetUtcNow();
             int approved = 0;
             bool anyRepeat = false;
+            TranslationId? firstApprovedId = null;
+            TranslationProposalId? firstLiveId = null;
             foreach (Item item in items)
             {
                 if (!rowsById.TryGetValue(item.Id, out Translation? row))
@@ -154,12 +161,21 @@ internal sealed class BulkApproveTranslations : IEndpoint
                     _proposalRepository.Insert(copy);
                 }
 
+                firstApprovedId ??= row.Id;
+                firstLiveId ??= approveResult.Value.AddedCopy?.Id ?? item.ProposalId;
                 approved++;
             }
 
             if (approved > 0)
             {
-                await _unitOfWork.SaveChangesAsync(cancellationToken);
+                // One transaction, so one approved row's live pointer tells whether a commit hidden by a fault
+                // landed: a plain retry would insert the copies again and fail on their keys.
+                TranslationId verifyRowId = firstApprovedId!.Value;
+                TranslationProposalId verifyLiveId = firstLiveId!.Value;
+                await _unitOfWork.SaveChangesInTransactionAsync(
+                    verifyCancellationToken => _readDbContext.Translations
+                        .AnyAsync(row => row.Id == verifyRowId && row.LiveProposalId == verifyLiveId, verifyCancellationToken),
+                    cancellationToken);
             }
 
             // Scheduled, not awaited (PERF-04, ADR-0021 §1). A repeat saves nothing, but the first attempt's

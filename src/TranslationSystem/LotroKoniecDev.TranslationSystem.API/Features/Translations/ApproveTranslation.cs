@@ -17,9 +17,11 @@ using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggr
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Repositories;
 using LotroKoniecDev.TranslationSystem.Domain.Core.Errors;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.Abstractions;
+using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
+using Microsoft.EntityFrameworkCore;
 
 namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 
@@ -59,6 +61,7 @@ internal sealed class ApproveTranslation : IEndpoint
         private readonly ITranslationProposalRepository _proposalRepository;
         private readonly IUnitOfWork _unitOfWork;
         private readonly ITranslatorProvisioner _translatorProvisioner;
+        private readonly IApplicationReadDbContext _readDbContext;
         private readonly TimeProvider _timeProvider;
         private readonly ITranslationFileRebuildScheduler _rebuildScheduler;
 
@@ -68,6 +71,7 @@ internal sealed class ApproveTranslation : IEndpoint
             ITranslationProposalRepository proposalRepository,
             IUnitOfWork unitOfWork,
             ITranslatorProvisioner translatorProvisioner,
+            IApplicationReadDbContext readDbContext,
             TimeProvider timeProvider,
             ITranslationFileRebuildScheduler rebuildScheduler)
         {
@@ -76,6 +80,7 @@ internal sealed class ApproveTranslation : IEndpoint
             _proposalRepository = proposalRepository;
             _unitOfWork = unitOfWork;
             _translatorProvisioner = translatorProvisioner;
+            _readDbContext = readDbContext;
             _timeProvider = timeProvider;
             _rebuildScheduler = rebuildScheduler;
         }
@@ -135,7 +140,14 @@ internal sealed class ApproveTranslation : IEndpoint
                 _proposalRepository.Insert(copy);
             }
 
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            // When a fault hides whether the commit landed, the row's live pointer tells: a plain retry would
+            // insert the copy again and fail on its key.
+            TranslationId translationId = translation.Id;
+            TranslationProposalId newLiveId = approveResult.Value.AddedCopy?.Id ?? command.ProposalId;
+            await _unitOfWork.SaveChangesInTransactionAsync(
+                verifyCancellationToken => _readDbContext.Translations
+                    .AnyAsync(row => row.Id == translationId && row.LiveProposalId == newLiveId, verifyCancellationToken),
+                cancellationToken);
 
             // Scheduled, not awaited (PERF-04), so a client that disconnects cannot strand it.
             _rebuildScheduler.Schedule(SupportedLanguages.Polish);

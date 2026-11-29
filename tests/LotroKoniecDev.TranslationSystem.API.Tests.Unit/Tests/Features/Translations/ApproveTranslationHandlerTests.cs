@@ -9,12 +9,14 @@ using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Re
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.Abstractions;
+using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
+using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslationAggregate;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 
@@ -43,17 +45,18 @@ public sealed class ApproveTranslationHandlerTests
     public ApproveTranslationHandlerTests()
     {
         _rebuildScheduler = new RecordingScheduler(_callOrder);
-        _unitOfWork.When(unitOfWork => unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>()))
-            .Do(_ => _callOrder.Add(nameof(IUnitOfWork.SaveChangesAsync)));
+        _unitOfWork.When(unitOfWork => unitOfWork.SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>()))
+            .Do(_ => _callOrder.Add(nameof(IUnitOfWork.SaveChangesInTransactionAsync)));
     }
 
-    private ApproveTranslation.Handler CreateHandler()
+    private ApproveTranslation.Handler CreateHandler(IApplicationReadDbContext? readDbContext = null)
         => new(
             new ApproveTranslation.Validator(),
             _translationRepository,
             _proposals,
             _unitOfWork,
             _provisioner,
+            readDbContext ?? new FakeReadDbContext([]),
             new FakeTimeProvider(Now),
             _rebuildScheduler);
 
@@ -86,7 +89,7 @@ public sealed class ApproveTranslationHandlerTests
         // Assert
         result.IsFailure.ShouldBeTrue();
         result.Error.Code.ShouldBe("Translations.Validation");
-        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
         _rebuildScheduler.ScheduleCount.ShouldBe(0);
     }
 
@@ -107,7 +110,7 @@ public sealed class ApproveTranslationHandlerTests
         result.IsFailure.ShouldBeTrue();
         result.Error.Code.ShouldBe("Translators.Unauthenticated");
         row.Status.ShouldBe(TranslationStatus.Draft);
-        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
         _rebuildScheduler.ScheduleCount.ShouldBe(0);
     }
 
@@ -125,7 +128,7 @@ public sealed class ApproveTranslationHandlerTests
         // Assert
         result.IsFailure.ShouldBeTrue();
         result.Error.Code.ShouldBe("TranslationEntity.NotFound");
-        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
         _rebuildScheduler.ScheduleCount.ShouldBe(0);
     }
 
@@ -143,7 +146,7 @@ public sealed class ApproveTranslationHandlerTests
         // Assert
         result.IsFailure.ShouldBeTrue();
         result.Error.Code.ShouldBe("TranslationEntity.CannotApproveWithoutTranslation");
-        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
         _rebuildScheduler.ScheduleCount.ShouldBe(0);
     }
 
@@ -162,7 +165,7 @@ public sealed class ApproveTranslationHandlerTests
         // Assert
         result.IsFailure.ShouldBeTrue();
         result.Error.Code.ShouldBe("TranslationEntity.CannotApproveRemoved");
-        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
         _rebuildScheduler.ScheduleCount.ShouldBe(0);
     }
 
@@ -183,7 +186,7 @@ public sealed class ApproveTranslationHandlerTests
         row.ApprovedById.ShouldBe(Approver);
         row.LiveProposalId.ShouldBe(waiting.Id);
         waiting.Outcome.ShouldBe(TranslationProposalOutcome.Approved);
-        await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _unitOfWork.Received(1).SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
         _rebuildScheduler.ScheduleCount.ShouldBe(1);
     }
 
@@ -201,7 +204,7 @@ public sealed class ApproveTranslationHandlerTests
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
-        _callOrder.ShouldBe([nameof(IUnitOfWork.SaveChangesAsync), nameof(ITranslationFileRebuildScheduler.Schedule)]);
+        _callOrder.ShouldBe([nameof(IUnitOfWork.SaveChangesInTransactionAsync), nameof(ITranslationFileRebuildScheduler.Schedule)]);
     }
 
     [Fact]
@@ -226,6 +229,68 @@ public sealed class ApproveTranslationHandlerTests
         _rebuildScheduler.ScheduleCount.ShouldBe(1);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Handle_WhenAFaultHidesTheCommit_ShouldAskWhetherTheRowsLivePointerMoved(bool approveAgain)
+    {
+        // Arrange: the check runs only when the commit's outcome is unknown. It must look for this write's new
+        // live proposal, because a plain retry would insert an approved-again copy a second time.
+        Translation row = Untranslated(source: "Old English");
+        TranslationProposal named;
+        if (approveAgain)
+        {
+            named = _proposals.ProposeAndApprove(row, "Stary polski", Submitter, Approver, Saved, Saved.AddHours(1));
+            row.ApplySourceChange(TranslationSource.Create("New English", null, null).Value, VersionId, Saved.AddHours(2));
+        }
+        else
+        {
+            named = _proposals.Propose(row, "Witaj", Submitter, Saved);
+        }
+
+        GivenStoredRow(row);
+        List<TranslationReadModel> stored = [ReadModelOf(row)];
+        Func<CancellationToken, Task<bool>>? verify = null;
+        _unitOfWork.When(unitOfWork => unitOfWork.SaveChangesInTransactionAsync(
+                Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>()))
+            .Do(call => verify = call.ArgAt<Func<CancellationToken, Task<bool>>>(0));
+        IApplicationReadDbContext readDbContext = Substitute.For<IApplicationReadDbContext>();
+        readDbContext.Translations.Returns(_ => new FakeReadDbContext(stored).Translations);
+        await CreateHandler(readDbContext).Handle(Approve(row, named), CancellationToken.None);
+
+        // Act
+        bool beforeTheCommit = await verify.ShouldNotBeNull()(CancellationToken.None);
+        stored[0] = ReadModelOf(row);
+        bool afterTheCommit = await verify(CancellationToken.None);
+
+        // Assert
+        beforeTheCommit.ShouldBeFalse();
+        afterTheCommit.ShouldBeTrue();
+
+        static TranslationReadModel ReadModelOf(Translation translation) =>
+            new(
+                translation.Id,
+                translation.FragmentKey.FileId,
+                translation.FragmentKey.GossipId,
+                translation.Source.Text,
+                translation.Source.ArgsOrder,
+                translation.Source.ArgsId,
+                translation.TranslatedText,
+                translation.PreviousSourceText,
+                translation.SubmittedById,
+                translation.ApprovedById,
+                translation.Status,
+                translation.IntroducedInVersion,
+                translation.LastSourceChangeInVersion,
+                translation.RemovedInVersion,
+                translation.CreatedAt,
+                translation.UpdatedAt)
+            {
+                WaitingProposalId = translation.WaitingProposalId,
+                LiveProposalId = translation.LiveProposalId
+            };
+    }
+
     [Fact]
     public async Task Handle_FromAPageLoadedBeforeTheRowChanged_ShouldReturnConflictAndNotPersist()
     {
@@ -242,7 +307,7 @@ public sealed class ApproveTranslationHandlerTests
         result.IsFailure.ShouldBeTrue();
         result.Error.Code.ShouldBe("TranslationEntity.StaleProposal");
         result.Error.Type.ShouldBe(TypeOfError.Conflict);
-        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
         _rebuildScheduler.ScheduleCount.ShouldBe(0);
     }
 
@@ -262,7 +327,7 @@ public sealed class ApproveTranslationHandlerTests
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
-        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
         _rebuildScheduler.ScheduleCount.ShouldBe(1);
     }
 

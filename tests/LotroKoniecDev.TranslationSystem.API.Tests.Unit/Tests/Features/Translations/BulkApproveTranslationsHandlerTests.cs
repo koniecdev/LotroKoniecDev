@@ -10,12 +10,14 @@ using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Re
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.Abstractions;
+using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
+using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslationAggregate;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 
@@ -44,17 +46,18 @@ public sealed class BulkApproveTranslationsHandlerTests
     public BulkApproveTranslationsHandlerTests()
     {
         _rebuildScheduler = new RecordingScheduler(_callOrder);
-        _unitOfWork.When(unitOfWork => unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>()))
-            .Do(_ => _callOrder.Add(nameof(IUnitOfWork.SaveChangesAsync)));
+        _unitOfWork.When(unitOfWork => unitOfWork.SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>()))
+            .Do(_ => _callOrder.Add(nameof(IUnitOfWork.SaveChangesInTransactionAsync)));
     }
 
-    private BulkApproveTranslations.Handler CreateHandler()
+    private BulkApproveTranslations.Handler CreateHandler(IApplicationReadDbContext? readDbContext = null)
         => new(
             new BulkApproveTranslations.Validator(),
             _translationRepository,
             _proposals,
             _unitOfWork,
             _provisioner,
+            readDbContext ?? new FakeReadDbContext([]),
             new FakeTimeProvider(Now),
             _rebuildScheduler);
 
@@ -101,7 +104,7 @@ public sealed class BulkApproveTranslationsHandlerTests
         // Assert
         result.IsFailure.ShouldBeTrue();
         result.Error.Code.ShouldBe("Translations.Validation");
-        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
         _rebuildScheduler.ScheduleCount.ShouldBe(0);
     }
 
@@ -119,7 +122,7 @@ public sealed class BulkApproveTranslationsHandlerTests
         // Assert
         result.IsFailure.ShouldBeTrue();
         result.Error.Code.ShouldBe("Translations.Validation");
-        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -141,7 +144,7 @@ public sealed class BulkApproveTranslationsHandlerTests
         // Assert
         result.IsFailure.ShouldBeTrue();
         result.Error.Code.ShouldBe("Translations.Validation");
-        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -161,7 +164,7 @@ public sealed class BulkApproveTranslationsHandlerTests
         result.IsFailure.ShouldBeTrue();
         result.Error.Code.ShouldBe("Translators.Unauthenticated");
         row.Status.ShouldBe(TranslationStatus.Draft);
-        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
         _rebuildScheduler.ScheduleCount.ShouldBe(0);
     }
 
@@ -198,8 +201,56 @@ public sealed class BulkApproveTranslationsHandlerTests
         _proposals.All.Count(proposal => proposal.Origin is TranslationProposalOrigin.ApprovedAgain).ShouldBe(1);
         removed.Status.ShouldBe(TranslationStatus.Draft);
         changed.Status.ShouldBe(TranslationStatus.Draft);
-        await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _unitOfWork.Received(1).SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
         _rebuildScheduler.ScheduleCount.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Handle_WhenAFaultHidesTheCommit_ShouldAskWhetherAnApprovedRowsLivePointerMoved()
+    {
+        // Arrange: one transaction, so one approved row tells whether the commit landed.
+        (Translation row, TranslationProposal waiting) = Draft(1);
+        GivenStoredRows(row);
+        List<TranslationReadModel> stored = [ReadModelOf(row)];
+        Func<CancellationToken, Task<bool>>? verify = null;
+        _unitOfWork.When(unitOfWork => unitOfWork.SaveChangesInTransactionAsync(
+                Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>()))
+            .Do(call => verify = call.ArgAt<Func<CancellationToken, Task<bool>>>(0));
+        IApplicationReadDbContext readDbContext = Substitute.For<IApplicationReadDbContext>();
+        readDbContext.Translations.Returns(_ => new FakeReadDbContext(stored).Translations);
+        await CreateHandler(readDbContext).Handle(CommandFor(ItemFor(row, waiting)), CancellationToken.None);
+
+        // Act
+        bool beforeTheCommit = await verify.ShouldNotBeNull()(CancellationToken.None);
+        stored[0] = ReadModelOf(row);
+        bool afterTheCommit = await verify(CancellationToken.None);
+
+        // Assert
+        beforeTheCommit.ShouldBeFalse();
+        afterTheCommit.ShouldBeTrue();
+
+        static TranslationReadModel ReadModelOf(Translation translation) =>
+            new(
+                translation.Id,
+                translation.FragmentKey.FileId,
+                translation.FragmentKey.GossipId,
+                translation.Source.Text,
+                translation.Source.ArgsOrder,
+                translation.Source.ArgsId,
+                translation.TranslatedText,
+                translation.PreviousSourceText,
+                translation.SubmittedById,
+                translation.ApprovedById,
+                translation.Status,
+                translation.IntroducedInVersion,
+                translation.LastSourceChangeInVersion,
+                translation.RemovedInVersion,
+                translation.CreatedAt,
+                translation.UpdatedAt)
+            {
+                WaitingProposalId = translation.WaitingProposalId,
+                LiveProposalId = translation.LiveProposalId
+            };
     }
 
     [Fact]
@@ -220,7 +271,7 @@ public sealed class BulkApproveTranslationsHandlerTests
         result.Value.Approved.ShouldBe(0);
         result.Value.Skipped.ShouldBe(1);
         approved.ApprovedById.ShouldBe(Submitter);
-        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
         _rebuildScheduler.ScheduleCount.ShouldBe(0);
     }
 
@@ -241,7 +292,7 @@ public sealed class BulkApproveTranslationsHandlerTests
         // Assert
         result.Value.Approved.ShouldBe(0);
         result.Value.Skipped.ShouldBe(1);
-        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
         _rebuildScheduler.ScheduleCount.ShouldBe(1);
     }
 
@@ -279,7 +330,7 @@ public sealed class BulkApproveTranslationsHandlerTests
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
-        _callOrder.ShouldBe([nameof(IUnitOfWork.SaveChangesAsync), nameof(ITranslationFileRebuildScheduler.Schedule)]);
+        _callOrder.ShouldBe([nameof(IUnitOfWork.SaveChangesInTransactionAsync), nameof(ITranslationFileRebuildScheduler.Schedule)]);
     }
 
     private sealed class RecordingScheduler : ITranslationFileRebuildScheduler

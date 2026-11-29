@@ -18,6 +18,7 @@ using LotroKoniecDev.TranslationSystem.Domain.Core.Errors;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.Abstractions;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 using Microsoft.EntityFrameworkCore;
@@ -145,10 +146,16 @@ internal sealed class UpsertTranslation : IEndpoint
                 return Result.Failure<TranslationDetailResponse>(proposeResult.Error);
             }
 
+            TranslationProposalId writtenId = proposeResult.Value.Id;
             _proposalRepository.Insert(proposeResult.Value);
 
             // One SaveChanges: EF marks the old proposal replaced before it inserts the new one (spec 0014).
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            // When a fault hides whether the commit landed, the new proposal tells: a plain retry would insert
+            // it again and fail on its key.
+            await _unitOfWork.SaveChangesInTransactionAsync(
+                verifyCancellationToken => _readDbContext.TranslationProposals
+                    .AnyAsync(proposal => proposal.Id == writtenId, verifyCancellationToken),
+                cancellationToken);
 
             if (replacesPolish)
             {

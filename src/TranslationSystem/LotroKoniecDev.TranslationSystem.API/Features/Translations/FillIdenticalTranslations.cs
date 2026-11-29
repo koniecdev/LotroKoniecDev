@@ -11,16 +11,12 @@ using LotroKoniecDev.TranslationSystem.API.Extensions;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Repositories;
-using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities;
-using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Repositories;
 using LotroKoniecDev.TranslationSystem.Domain.Core.Errors;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.Abstractions;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
 using LotroKoniecDev.TranslationSystem.Persistence.SaveBudget;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
-using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate;
-using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 using Microsoft.EntityFrameworkCore;
 
@@ -57,7 +53,6 @@ internal sealed partial class FillIdenticalTranslations : IEndpoint
     {
         private readonly IValidator<Command> _validator;
         private readonly ITranslationRepository _translationRepository;
-        private readonly ITranslationProposalRepository _proposalRepository;
         private readonly IUnitOfWork _unitOfWork;
         private readonly ITranslatorProvisioner _translatorProvisioner;
         private readonly IApplicationReadDbContext _readDbContext;
@@ -101,13 +96,11 @@ internal sealed partial class FillIdenticalTranslations : IEndpoint
             TranslatorId translatorId = provisionResult.Value;
             TranslationStatus previousStatus = translation.Status;
             DateTimeOffset now = _timeProvider.GetUtcNow();
-            TranslationProposal? waiting = await LoadWaitingProposalAsync(translation, cancellationToken);
 
             // The text as the save stores it (#1476), made once and shared by every row. It is compared with the
             // text the form shows, so an untouched field adds no proposal and spends no overwrite.
             string storedText = translation.Source.RemoveTrailingLineBreaksFrom(command.TranslatedText);
-            string? shownText = waiting?.Text.Value ?? translation.TranslatedText;
-            bool changed = !string.Equals(shownText, storedText, StringComparison.Ordinal);
+            bool changed = !string.Equals(translation.ShownText, storedText, StringComparison.Ordinal);
             bool replacesPolish = changed && translation.TranslatedText is not null;
 
             // A copy that cannot fit is refused on two counts, before the rows to fill are loaded (ADR-0072
@@ -133,7 +126,7 @@ internal sealed partial class FillIdenticalTranslations : IEndpoint
             if (changed || emptyRows.Count > 0)
             {
                 Result saveResult = await SaveAsync(
-                    translation, waiting, emptyRows, command.TranslatedText, changed, replacesPolish, translatorId, now);
+                    translation, emptyRows, command.TranslatedText, changed, replacesPolish, translatorId, now);
                 if (saveResult.IsFailure)
                 {
                     return Result.Failure<FillIdenticalTranslationsResponse>(saveResult.Error);
@@ -164,7 +157,6 @@ internal sealed partial class FillIdenticalTranslations : IEndpoint
         public Handler(
             IValidator<Command> validator,
             ITranslationRepository translationRepository,
-            ITranslationProposalRepository proposalRepository,
             IUnitOfWork unitOfWork,
             ITranslatorProvisioner translatorProvisioner,
             IApplicationReadDbContext readDbContext,
@@ -174,27 +166,12 @@ internal sealed partial class FillIdenticalTranslations : IEndpoint
         {
             _validator = validator;
             _translationRepository = translationRepository;
-            _proposalRepository = proposalRepository;
             _unitOfWork = unitOfWork;
             _translatorProvisioner = translatorProvisioner;
             _readDbContext = readDbContext;
             _timeProvider = timeProvider;
             _saveBudgetGate = saveBudgetGate;
             _logger = logger;
-        }
-
-        private async Task<TranslationProposal?> LoadWaitingProposalAsync(
-            Translation translation,
-            CancellationToken cancellationToken)
-        {
-            if (translation.WaitingProposalId is not { } waitingId)
-            {
-                return null;
-            }
-
-            IReadOnlyList<TranslationProposal> proposals =
-                await _proposalRepository.GetByIdsAsync([waitingId], cancellationToken);
-            return proposals.SingleOrDefault();
         }
 
         /// <summary>
@@ -204,7 +181,6 @@ internal sealed partial class FillIdenticalTranslations : IEndpoint
         /// </summary>
         private async Task<Result> SaveAsync(
             Translation translation,
-            TranslationProposal? waiting,
             IReadOnlyList<Translation> emptyRows,
             string typedText,
             bool changed,
@@ -231,14 +207,13 @@ internal sealed partial class FillIdenticalTranslations : IEndpoint
                 if (changed)
                 {
                     Result<TranslationProposal> proposeResult = translation.Propose(
-                        typedText, translatorId, TranslationProposalOrigin.Save, null, waiting, now);
+                        typedText, translatorId, TranslationProposalOrigin.Save, null, now);
                     if (proposeResult.IsFailure)
                     {
                         await _saveBudgetGate.HandBackAsync(_logger, translatorId, permits);
                         return proposeResult;
                     }
 
-                    _proposalRepository.Insert(proposeResult.Value);
                     copiedFrom = proposeResult.Value.Id;
                     firstWrittenId = proposeResult.Value.Id;
                 }
@@ -251,8 +226,7 @@ internal sealed partial class FillIdenticalTranslations : IEndpoint
                 foreach (Translation emptyRow in emptyRows)
                 {
                     TranslationProposal copy = emptyRow.Propose(
-                        typedText, translatorId, TranslationProposalOrigin.IdenticalTextCopy, copiedFromId, null, now).Value;
-                    _proposalRepository.Insert(copy);
+                        typedText, translatorId, TranslationProposalOrigin.IdenticalTextCopy, copiedFromId, now).Value;
                     firstWrittenId ??= copy.Id;
                 }
 

@@ -3,14 +3,10 @@ using LotroKoniecDev.SharedKernel.Guards;
 using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Services;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
-using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities;
-using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Domain.Core.Errors;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
-using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate;
-using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Constants;
 
@@ -18,8 +14,8 @@ namespace LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregat
 
 /// <summary>
 /// One mutable row per <see cref="FragmentKey"/>, with version pointers, so rows are not duplicated on
-/// every patch (spec 0001). Every save is a <see cref="TranslationProposal"/>; the row points at the
-/// live one and the waiting one, and decides what an approve may take (spec 0014, ADR-0073).
+/// every patch (spec 0001). Every save is a <see cref="TranslationProposal"/> inside this aggregate; the
+/// row holds the live one and the waiting one, and decides what an approve may take (spec 0014, ADR-0078).
 /// </summary>
 public sealed class Translation : AggregateRoot<TranslationId>
 {
@@ -45,7 +41,17 @@ public sealed class Translation : AggregateRoot<TranslationId>
     public DateTimeOffset CreatedAt { get; }
     public DateTimeOffset UpdatedAt { get; private set; }
     public TranslationProposalId? WaitingProposalId { get; private set; }
+
+    /// <summary>
+    /// Loaded with the row by every repository load except the import's (ADR-0078), so it is
+    /// <c>null</c> on such a row even when <see cref="WaitingProposalId"/> is set.
+    /// </summary>
+    public TranslationProposal? WaitingProposal { get; private set; }
+
     public TranslationProposalId? LiveProposalId { get; private set; }
+
+    /// <summary>Loaded the same way as <see cref="WaitingProposal"/>.</summary>
+    public TranslationProposal? LiveProposal { get; private set; }
 
     /// <summary>
     /// The <see cref="UpdatedAt"/> this revision last wrote on a row with a proposal (spec 0014, "The
@@ -59,6 +65,16 @@ public sealed class Translation : AggregateRoot<TranslationId>
     public bool IsRemoved => RemovedInVersion is not null;
 
     public bool IsOutOfStep => ProposalStamp.IsOutOfStep(ProposalStampAt, UpdatedAt, TranslatedText is not null);
+
+    /// <summary>The text the edit form shows: the waiting text, else <see cref="TranslatedText"/> (spec 0019).</summary>
+    public string? ShownText
+    {
+        get
+        {
+            EnsureWaitingProposalLoaded();
+            return WaitingProposal?.Text.Value ?? TranslatedText;
+        }
+    }
 
     /// <summary>
     /// The English changed (spec 0001). Draft or approved Polish is parked as
@@ -140,13 +156,11 @@ public sealed class Translation : AggregateRoot<TranslationId>
     /// the translator gets the message from the handler's validator and its placeholder check (#1437).
     /// The stored text loses the trailing line breaks of #1476.
     /// </summary>
-    /// <param name="waiting">The row's waiting proposal, loaded by the caller, or <c>null</c> when none waits.</param>
     public Result<TranslationProposal> Propose(
         string typedText,
         TranslatorId author,
         TranslationProposalOrigin origin,
         TranslationProposalId? copiedFromProposalId,
-        TranslationProposal? waiting,
         DateTimeOffset now)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(typedText);
@@ -165,10 +179,7 @@ public sealed class Translation : AggregateRoot<TranslationId>
             throw new ArgumentException("A copy names the proposal it copies, and a save names none.", nameof(copiedFromProposalId));
         }
 
-        if (waiting?.Id != WaitingProposalId)
-        {
-            throw new ArgumentException("The caller must pass the row's own waiting proposal.", nameof(waiting));
-        }
+        EnsureWaitingProposalLoaded();
 
         Result placeholderCheck = Source.CheckPlaceholderCountOf(typedText);
         if (placeholderCheck.IsFailure)
@@ -182,6 +193,7 @@ public sealed class Translation : AggregateRoot<TranslationId>
             return Result.Failure<TranslationProposal>(canPropose.Error);
         }
 
+        TranslationProposal? waiting = WaitingProposal;
         if (waiting is { IsWaiting: false })
         {
             return Result.Failure<TranslationProposal>(DomainErrors.TranslationEntity.ChangedMeanwhile);
@@ -198,7 +210,7 @@ public sealed class Translation : AggregateRoot<TranslationId>
 
         TranslationProposal proposal = TranslationProposal.CreateWaiting(
             Id, textResult.Value, author, origin, copiedFromProposalId, changedAt);
-        WaitingProposalId = proposal.Id;
+        SetWaiting(proposal);
 
         if (LiveProposalId is null)
         {
@@ -221,23 +233,18 @@ public sealed class Translation : AggregateRoot<TranslationId>
     /// live one of a <see cref="TranslationStatus.NeedsReview"/> row is approved again as a new copy, and a
     /// waiting proposal stays waiting. Either way <see cref="PreviousSourceText"/> is cleared. A row that
     /// changed since <paramref name="seenUpdatedAt"/> is a conflict, except a repeat of the caller's own
-    /// approve that already took effect after it (spec 0014, "Retries").
+    /// approve that already took effect after it (spec 0014, "Retries"). Only the waiting and the live
+    /// proposal can be approved here; any other id is a stale page.
     /// </summary>
-    /// <param name="named">The proposal the request names, or <c>null</c> when no proposal has that id.</param>
-    /// <param name="live">The row's live proposal, loaded by the caller, or <c>null</c> when nothing is live.</param>
     public Result<TranslationApproval> Approve(
-        TranslationProposal? named,
-        TranslationProposal? live,
+        TranslationProposalId proposalId,
         DateTimeOffset seenUpdatedAt,
         TranslatorId approvedBy,
         DateTimeOffset now)
     {
         Ensure.NotEmpty(approvedBy);
-
-        if (live?.Id != LiveProposalId)
-        {
-            throw new ArgumentException("The caller must pass the row's own live proposal.", nameof(live));
-        }
+        EnsureWaitingProposalLoaded();
+        EnsureLiveProposalLoaded();
 
         if (IsRemoved)
         {
@@ -251,7 +258,7 @@ public sealed class Translation : AggregateRoot<TranslationId>
 
         if (UpdatedAt != seenUpdatedAt)
         {
-            return IsRepeatOfOwnApproval(named, live, seenUpdatedAt, approvedBy)
+            return IsRepeatOfOwnApproval(proposalId, seenUpdatedAt, approvedBy)
                 ? Result.Success(TranslationApproval.Repeat)
                 : Result.Failure<TranslationApproval>(DomainErrors.TranslationEntity.StaleProposal);
         }
@@ -261,35 +268,30 @@ public sealed class Translation : AggregateRoot<TranslationId>
             return Result.Failure<TranslationApproval>(DomainErrors.TranslationEntity.CannotApproveWithoutTranslation);
         }
 
-        if (named is null || named.TranslationId != Id)
-        {
-            return Result.Failure<TranslationApproval>(DomainErrors.TranslationEntity.StaleProposal);
-        }
-
         DateTimeOffset changedAt = ChangeTime(now);
 
-        if (named.Id == WaitingProposalId)
+        if (WaitingProposal is { } waiting && waiting.Id == proposalId)
         {
-            // Another write decided it after this row was read; the row's xmin would refuse the save.
-            if (!named.IsWaiting)
+            // A defensive check: the row and its proposals are read in one statement (ADR-0078).
+            if (!waiting.IsWaiting)
             {
                 return Result.Failure<TranslationApproval>(DomainErrors.TranslationEntity.ChangedMeanwhile);
             }
 
-            named.MarkApproved(approvedBy, changedAt);
-            WaitingProposalId = null;
-            PublishLive(named, approvedBy, changedAt);
+            waiting.MarkApproved(approvedBy, changedAt);
+            SetWaiting(null);
+            PublishLive(waiting, approvedBy, changedAt);
 
-            return Result.Success(new TranslationApproval(false, null));
+            return Result.Success(new TranslationApproval(false));
         }
 
-        if (named.Id == LiveProposalId && Status is TranslationStatus.NeedsReview)
+        if (LiveProposal is { } live && live.Id == proposalId && Status is TranslationStatus.NeedsReview)
         {
             TranslationProposal copy = TranslationProposal.CreateApprovedCopy(
-                named, TranslationProposalOrigin.ApprovedAgain, approvedBy, changedAt);
+                live, TranslationProposalOrigin.ApprovedAgain, approvedBy, changedAt);
             PublishLive(copy, approvedBy, changedAt);
 
-            return Result.Success(new TranslationApproval(false, copy));
+            return Result.Success(new TranslationApproval(false));
         }
 
         // An older approved proposal is a restore, which comes with #50.
@@ -335,24 +337,24 @@ public sealed class Translation : AggregateRoot<TranslationId>
 
     /// <summary>
     /// The caller's approve already took effect after the page was loaded: the named proposal is live and
-    /// the caller decided it, or the live proposal is the caller's approved-again copy of it. Strictly
-    /// after, because an approval writes one time into its decided-at and <see cref="UpdatedAt"/>, so a page
+    /// the caller decided it, or the live proposal is the caller's approved-again copy of it. The named
+    /// proposal of such a copy is no longer waiting or live, so only its id is compared. Strictly after,
+    /// because an approval writes one time into its decided-at and <see cref="UpdatedAt"/>, so a page
     /// loaded right after it shows that same time (<see cref="ChangeTime"/>).
     /// </summary>
     private bool IsRepeatOfOwnApproval(
-        TranslationProposal? named,
-        TranslationProposal? live,
+        TranslationProposalId proposalId,
         DateTimeOffset seenUpdatedAt,
         TranslatorId approvedBy)
     {
-        if (named is null || live is null)
+        if (LiveProposal is not { } live)
         {
             return false;
         }
 
-        bool namedIsLive = named.Id == live.Id;
+        bool namedIsLive = proposalId == live.Id;
         bool liveCopiesNamed = live.Origin is TranslationProposalOrigin.ApprovedAgain
-            && live.CopiedFromProposalId == named.Id;
+            && live.CopiedFromProposalId == proposalId;
 
         return (namedIsLive || liveCopiesNamed)
             && live.DecidedById == approvedBy
@@ -362,12 +364,41 @@ public sealed class Translation : AggregateRoot<TranslationId>
     private void PublishLive(TranslationProposal proposal, TranslatorId approvedBy, DateTimeOffset changedAt)
     {
         LiveProposalId = proposal.Id;
+        LiveProposal = proposal;
         TranslatedText = proposal.Text.Value;
         SubmittedById = proposal.AuthorId;
         ApprovedById = approvedBy;
         Status = TranslationStatus.Approved;
         PreviousSourceText = null;
         Touch(changedAt, wasInStep: true, writesProposal: true);
+    }
+
+    private void SetWaiting(TranslationProposal? proposal)
+    {
+        WaitingProposalId = proposal?.Id;
+        WaitingProposal = proposal;
+    }
+
+    /// <summary>
+    /// A row from the import's load has its proposal ids but not the proposals (ADR-0078). A method that
+    /// reads a proposal would then see none and write a wrong state, so it stops here.
+    /// </summary>
+    private void EnsureWaitingProposalLoaded()
+    {
+        if (WaitingProposalId is not null && WaitingProposal is null)
+        {
+            throw new InvalidOperationException(
+                $"Translation {Id} was loaded without its waiting proposal; load the whole aggregate (ADR-0078).");
+        }
+    }
+
+    private void EnsureLiveProposalLoaded()
+    {
+        if (LiveProposalId is not null && LiveProposal is null)
+        {
+            throw new InvalidOperationException(
+                $"Translation {Id} was loaded without its live proposal; load the whole aggregate (ADR-0078).");
+        }
     }
 
     /// <summary>

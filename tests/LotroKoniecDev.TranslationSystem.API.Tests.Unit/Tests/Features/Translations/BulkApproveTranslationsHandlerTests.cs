@@ -8,14 +8,11 @@ using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Repositories;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
-using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.Abstractions;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
-using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate;
-using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslationAggregate;
 using Microsoft.Extensions.Time.Testing;
@@ -36,7 +33,6 @@ public sealed class BulkApproveTranslationsHandlerTests
     // The provisioner and the rebuild scheduler are internal, which NSubstitute cannot proxy, so each
     // gets a hand-written double.
     private readonly ITranslationRepository _translationRepository = Substitute.For<ITranslationRepository>();
-    private readonly InMemoryTranslationProposalRepository _proposals = new();
     private readonly IUnitOfWork _unitOfWork = Substitute.For<IUnitOfWork>();
     private readonly List<string> _callOrder = [];
     private readonly RecordingScheduler _rebuildScheduler;
@@ -54,7 +50,6 @@ public sealed class BulkApproveTranslationsHandlerTests
         => new(
             new BulkApproveTranslations.Validator(),
             _translationRepository,
-            _proposals,
             _unitOfWork,
             _provisioner,
             readDbContext ?? new FakeReadDbContext([]),
@@ -75,14 +70,14 @@ public sealed class BulkApproveTranslationsHandlerTests
     private (Translation Row, TranslationProposal Waiting) Draft(int gossipId, string polish = "Polski")
     {
         Translation row = Untranslated(gossipId);
-        TranslationProposal waiting = _proposals.Propose(row, polish, Submitter, Saved);
+        TranslationProposal waiting = TranslationProposalSeed.Propose(row, polish, Submitter, Saved);
         return (row, waiting);
     }
 
     private (Translation Row, TranslationProposal Live) NeedsReview(int gossipId, string polish = "Stary polski")
     {
         Translation row = Untranslated(gossipId, source: "Old English");
-        TranslationProposal live = _proposals.ProposeAndApprove(row, polish, Submitter, Approver, Saved, Saved.AddHours(1));
+        TranslationProposal live = TranslationProposalSeed.ProposeAndApprove(row, polish, Submitter, Approver, Saved, Saved.AddHours(1));
         row.ApplySourceChange(TranslationSource.Create("New English", null, null).Value, VersionId, Saved.AddHours(2));
         return (row, live);
     }
@@ -180,7 +175,7 @@ public sealed class BulkApproveTranslationsHandlerTests
         removed.MarkRemoved(VersionId, Saved.AddHours(3));
         (Translation changed, TranslationProposal changedWaiting) = Draft(4, "Delta");
         BulkApproveTranslations.Item staleItem = ItemFor(changed, changedWaiting);
-        _proposals.Propose(changed, "Nowsza delta", Submitter, Saved.AddHours(4));
+        TranslationProposalSeed.Propose(changed, "Nowsza delta", Submitter, Saved.AddHours(4));
         GivenStoredRows(draft, needsReview, removed, changed);
         BulkApproveTranslations.Item unknownItem = new(TranslationId.Create(), TranslationProposalId.Create(), Saved);
 
@@ -198,7 +193,8 @@ public sealed class BulkApproveTranslationsHandlerTests
         draft.ApprovedById.ShouldBe(Approver);
         needsReview.Status.ShouldBe(TranslationStatus.Approved);
         needsReview.PreviousSourceText.ShouldBeNull();
-        _proposals.All.Count(proposal => proposal.Origin is TranslationProposalOrigin.ApprovedAgain).ShouldBe(1);
+        needsReview.LiveProposal.ShouldNotBeNull().Origin.ShouldBe(TranslationProposalOrigin.ApprovedAgain);
+        draft.LiveProposal.ShouldBeSameAs(draftWaiting);
         removed.Status.ShouldBe(TranslationStatus.Draft);
         changed.Status.ShouldBe(TranslationStatus.Draft);
         await _unitOfWork.Received(1).SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
@@ -261,7 +257,7 @@ public sealed class BulkApproveTranslationsHandlerTests
     {
         // Arrange: an approved row's live text is not approved again, and its approver stays.
         (Translation approved, TranslationProposal live) = Draft(1, "Zatwierdzony");
-        _proposals.ApproveWaiting(approved, Submitter, Saved.AddHours(1));
+        TranslationProposalSeed.ApproveWaiting(approved, Submitter, Saved.AddHours(1));
         GivenStoredRows(approved);
 
         // Act
@@ -285,7 +281,7 @@ public sealed class BulkApproveTranslationsHandlerTests
         // The first attempt's process may have stopped before its rebuild ran, so the rebuild comes again.
         (Translation row, TranslationProposal waiting) = Draft(1, "Witaj");
         BulkApproveTranslations.Item firstAttempt = ItemFor(row, waiting);
-        _proposals.ApproveWaiting(row, Approver, Saved.AddHours(1));
+        TranslationProposalSeed.ApproveWaiting(row, Approver, Saved.AddHours(1));
         GivenStoredRows(row);
 
         // Act

@@ -12,14 +12,11 @@ using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Repositories;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
-using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities;
-using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Repositories;
 using LotroKoniecDev.TranslationSystem.Domain.Core.Errors;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.Abstractions;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
-using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate;
-using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 using Microsoft.EntityFrameworkCore;
 
@@ -55,7 +52,6 @@ internal sealed class UpsertTranslation : IEndpoint
     {
         private readonly IValidator<Command> _validator;
         private readonly ITranslationRepository _translationRepository;
-        private readonly ITranslationProposalRepository _proposalRepository;
         private readonly IUnitOfWork _unitOfWork;
         private readonly ITranslatorProvisioner _translatorProvisioner;
         private readonly IApplicationReadDbContext _readDbContext;
@@ -66,7 +62,6 @@ internal sealed class UpsertTranslation : IEndpoint
         public Handler(
             IValidator<Command> validator,
             ITranslationRepository translationRepository,
-            ITranslationProposalRepository proposalRepository,
             IUnitOfWork unitOfWork,
             ITranslatorProvisioner translatorProvisioner,
             IApplicationReadDbContext readDbContext,
@@ -76,7 +71,6 @@ internal sealed class UpsertTranslation : IEndpoint
         {
             _validator = validator;
             _translationRepository = translationRepository;
-            _proposalRepository = proposalRepository;
             _unitOfWork = unitOfWork;
             _translatorProvisioner = translatorProvisioner;
             _readDbContext = readDbContext;
@@ -137,17 +131,14 @@ internal sealed class UpsertTranslation : IEndpoint
                 return Result.Failure<TranslationDetailResponse>(budgetResult.Error);
             }
 
-            TranslationProposal? waiting = await LoadWaitingProposalAsync(translation, cancellationToken);
-
             Result<TranslationProposal> proposeResult = translation.Propose(
-                command.TranslatedText, translatorId, TranslationProposalOrigin.Save, null, waiting, now);
+                command.TranslatedText, translatorId, TranslationProposalOrigin.Save, null, now);
             if (proposeResult.IsFailure)
             {
                 return Result.Failure<TranslationDetailResponse>(proposeResult.Error);
             }
 
             TranslationProposalId writtenId = proposeResult.Value.Id;
-            _proposalRepository.Insert(proposeResult.Value);
 
             // One SaveChanges: EF marks the old proposal replaced before it inserts the new one (spec 0014).
             // When a fault hides whether the commit landed, the new proposal tells: a plain retry would insert
@@ -171,20 +162,6 @@ internal sealed class UpsertTranslation : IEndpoint
             return row is null
                 ? Result.Failure<TranslationDetailResponse>(DomainErrors.TranslationEntity.NotFound(command.FileId, command.GossipId))
                 : Result.Success(row.ToResponse());
-        }
-
-        private async Task<TranslationProposal?> LoadWaitingProposalAsync(
-            Translation translation,
-            CancellationToken cancellationToken)
-        {
-            if (translation.WaitingProposalId is not { } waitingId)
-            {
-                return null;
-            }
-
-            IReadOnlyList<TranslationProposal> proposals =
-                await _proposalRepository.GetByIdsAsync([waitingId], cancellationToken);
-            return proposals.SingleOrDefault();
         }
     }
 

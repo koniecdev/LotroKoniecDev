@@ -8,6 +8,10 @@ using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregat
 
 namespace LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Repositories;
 
+/// <summary>
+/// Every load returns the whole aggregate, the row with its waiting and its live proposal, except
+/// <see cref="GetByIdsWithoutProposalsAsync"/> (ADR-0078).
+/// </summary>
 public interface ITranslationRepository : IRepository<Translation, TranslationId>
 {
     /// <summary>
@@ -16,11 +20,17 @@ public interface ITranslationRepository : IRepository<Translation, TranslationId
     /// </summary>
     IAsyncEnumerable<StoredSourceDigest> StreamSourceDigestsAsync(CancellationToken cancellationToken);
 
-    /// <summary>
-    /// Returns tracked aggregates. Callers keep chunks small (<c>ImportSettings.ApplyChunkSize</c>) and
-    /// clear the change tracker between them (spec 0006).
-    /// </summary>
     Task<IReadOnlyList<Translation>> GetByIdsAsync(IReadOnlyList<TranslationId> ids, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Tracked rows without their proposals, for the import: it never reads a proposal, and its chunks
+    /// must not carry them. A method that needs a proposal throws on such a row (ADR-0078). Callers keep
+    /// chunks small (<c>ImportSettings.ApplyChunkSize</c>) and clear the change tracker between them
+    /// (spec 0006).
+    /// </summary>
+    Task<IReadOnlyList<Translation>> GetByIdsWithoutProposalsAsync(
+        IReadOnlyList<TranslationId> ids,
+        CancellationToken cancellationToken);
 
     Task<Maybe<Translation>> GetByFragmentKeyAsync(FragmentKey fragmentKey, CancellationToken cancellationToken);
 

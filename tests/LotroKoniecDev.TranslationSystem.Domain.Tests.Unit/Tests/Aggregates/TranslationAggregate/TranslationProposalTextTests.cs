@@ -1,9 +1,9 @@
 using LotroKoniecDev.SharedKernel.Monads;
-using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.ValueObjects;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Domain.Core.Errors;
 using LotroKoniecDev.TranslationSystem.Primitives.Constants;
 
-namespace LotroKoniecDev.TranslationSystem.Domain.Tests.Unit.Tests.Aggregates.TranslationProposalAggregate;
+namespace LotroKoniecDev.TranslationSystem.Domain.Tests.Unit.Tests.Aggregates.TranslationAggregate;
 
 public sealed class TranslationProposalTextTests
 {

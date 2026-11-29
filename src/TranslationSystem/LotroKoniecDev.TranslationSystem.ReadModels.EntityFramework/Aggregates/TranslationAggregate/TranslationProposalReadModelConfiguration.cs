@@ -1,8 +1,8 @@
-using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslationProposalAggregate;
+using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslationAggregate;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
-namespace LotroKoniecDev.TranslationSystem.ReadModels.EntityFramework.Aggregates.TranslationProposalAggregate;
+namespace LotroKoniecDev.TranslationSystem.ReadModels.EntityFramework.Aggregates.TranslationAggregate;
 
 public sealed class TranslationProposalReadModelConfiguration : IEntityTypeConfiguration<TranslationProposalReadModel>
 {

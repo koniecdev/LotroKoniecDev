@@ -12,18 +12,15 @@ using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Repositories;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
-using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.Abstractions;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
 using LotroKoniecDev.TranslationSystem.Persistence.SaveBudget;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
-using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Constants;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslationAggregate;
-using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslationProposalAggregate;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslatorAggregate;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
@@ -42,7 +39,6 @@ public sealed class UpsertTranslationHandlerTests
     // The provisioner and the rebuild scheduler are internal, which NSubstitute cannot proxy, so each
     // gets a hand-written double.
     private readonly ITranslationRepository _translationRepository = Substitute.For<ITranslationRepository>();
-    private readonly InMemoryTranslationProposalRepository _proposals = new();
     private readonly IUnitOfWork _unitOfWork = Substitute.For<IUnitOfWork>();
     private readonly List<TranslationReadModel> _readModels = [];
     private readonly List<string> _callOrder = [];
@@ -144,7 +140,7 @@ public sealed class UpsertTranslationHandlerTests
     {
         // Arrange: a soft-removed row is excluded from translation work (spec 0001).
         Translation removed = Untranslated();
-        _proposals.Propose(removed, "Polski", CurrentTranslator, Now);
+        TranslationProposalSeed.Propose(removed, "Polski", CurrentTranslator, Now);
         removed.MarkRemoved(VersionId, Now.AddHours(1));
         GivenStoredRow(removed);
 
@@ -176,7 +172,7 @@ public sealed class UpsertTranslationHandlerTests
         result.Value.Submitter.Id.ShouldBe(CurrentTranslator);
         result.Value.Submitter.DisplayName.ShouldBe(SubmitterName);
         row.SubmittedById.ShouldBe(CurrentTranslator);
-        TranslationProposal proposal = _proposals.All.ShouldHaveSingleItem();
+        TranslationProposal proposal = row.WaitingProposal.ShouldNotBeNull();
         row.WaitingProposalId.ShouldBe(proposal.Id);
         proposal.Text.Value.ShouldBe("Witaj");
         await _unitOfWork.Received(1).SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
@@ -187,7 +183,7 @@ public sealed class UpsertTranslationHandlerTests
     {
         // Arrange: a save never changes what players get (spec 0014, Q1), so the handler takes no rebuild at all.
         Translation approved = Untranslated();
-        TranslationProposal live = _proposals.ProposeAndApprove(
+        TranslationProposal live = TranslationProposalSeed.ProposeAndApprove(
             approved, "Stary polski", CurrentTranslator, CurrentTranslator, Now, Now.AddHours(1));
         GivenStoredRow(approved);
         GivenReadBack(approved, "Stary polski", TranslationStatus.Approved);
@@ -200,7 +196,7 @@ public sealed class UpsertTranslationHandlerTests
         approved.Status.ShouldBe(TranslationStatus.Approved);
         approved.TranslatedText.ShouldBe("Stary polski");
         approved.LiveProposalId.ShouldBe(live.Id);
-        _proposals.All.Single(proposal => proposal.Id == approved.WaitingProposalId).Text.Value.ShouldBe("Nowy polski");
+        approved.WaitingProposal.ShouldNotBeNull().Text.Value.ShouldBe("Nowy polski");
     }
 
     [Fact]
@@ -208,7 +204,7 @@ public sealed class UpsertTranslationHandlerTests
     {
         // Arrange
         Translation row = Untranslated();
-        TranslationProposal first = _proposals.Propose(row, "Pierwszy", CurrentTranslator, Now);
+        TranslationProposal first = TranslationProposalSeed.Propose(row, "Pierwszy", CurrentTranslator, Now);
         GivenStoredRow(row);
         GivenReadBack(row, "Drugi");
 
@@ -219,7 +215,7 @@ public sealed class UpsertTranslationHandlerTests
         result.IsSuccess.ShouldBeTrue();
         first.Outcome.ShouldBe(TranslationProposalOutcome.Replaced);
         row.WaitingProposalId.ShouldNotBe(first.Id);
-        _proposals.All.Count.ShouldBe(2);
+        row.WaitingProposal.ShouldNotBeNull().Text.Value.ShouldBe("Drugi");
     }
 
     [Fact]
@@ -227,7 +223,7 @@ public sealed class UpsertTranslationHandlerTests
     {
         // Arrange: another request replaced the proposal through its own copy of the row and committed.
         Translation row = Untranslated();
-        TranslationProposal first = _proposals.Propose(row, "Pierwszy", CurrentTranslator, Now);
+        TranslationProposal first = TranslationProposalSeed.Propose(row, "Pierwszy", CurrentTranslator, Now);
         typeof(TranslationProposal).GetProperty(nameof(TranslationProposal.Outcome))!
             .SetValue(first, TranslationProposalOutcome.Replaced);
         GivenStoredRow(row);
@@ -238,7 +234,7 @@ public sealed class UpsertTranslationHandlerTests
         // Assert
         result.Error.Code.ShouldBe("TranslationEntity.ChangedMeanwhile");
         result.Error.Type.ShouldBe(TypeOfError.Conflict);
-        _proposals.All.Count.ShouldBe(1);
+        row.WaitingProposal.ShouldBeSameAs(first);
         await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
     }
 
@@ -247,7 +243,7 @@ public sealed class UpsertTranslationHandlerTests
     {
         // Arrange: the freeze is tested before the save permit, which commits on its own (spec 0014).
         Translation row = Untranslated();
-        _proposals.Propose(row, "Polski", CurrentTranslator, Now);
+        TranslationProposalSeed.Propose(row, "Polski", CurrentTranslator, Now);
         typeof(Translation).GetProperty(nameof(Translation.UpdatedAt))!.SetValue(row, Now.AddHours(1));
         GivenStoredRow(row);
 
@@ -267,7 +263,7 @@ public sealed class UpsertTranslationHandlerTests
     {
         // Arrange: stale Polish never goes back into the file under changed English (spec 0014, ADR-0047).
         Translation needsReview = Untranslated(source: "Old English");
-        _proposals.Propose(needsReview, "Stary polski", CurrentTranslator, Now);
+        TranslationProposalSeed.Propose(needsReview, "Stary polski", CurrentTranslator, Now);
         needsReview.ApplySourceChange(TranslationSource.Create("New English", null, null).Value, VersionId, Now.AddHours(1));
         GivenStoredRow(needsReview);
         GivenReadBack(needsReview, "Nowy polski", TranslationStatus.NeedsReview);
@@ -330,7 +326,7 @@ public sealed class UpsertTranslationHandlerTests
     {
         // Arrange: the old English had one placeholder and the new one has none.
         Translation needsReview = Untranslated(source: "Hail <--DO_NOT_TOUCH!-->!");
-        _proposals.Propose(needsReview, "Witaj <--DO_NOT_TOUCH!-->!", CurrentTranslator, Now);
+        TranslationProposalSeed.Propose(needsReview, "Witaj <--DO_NOT_TOUCH!-->!", CurrentTranslator, Now);
         needsReview.ApplySourceChange(TranslationSource.Create("Hail!", null, null).Value, VersionId, Now.AddHours(1));
         GivenStoredRow(needsReview);
         GivenReadBack(needsReview, "Witaj!");
@@ -348,7 +344,7 @@ public sealed class UpsertTranslationHandlerTests
     {
         // Arrange: the file ships against the current English, so the previous one never counts.
         Translation needsReview = Untranslated(source: "Hail <--DO_NOT_TOUCH!-->!");
-        _proposals.Propose(needsReview, "Witaj <--DO_NOT_TOUCH!-->!", CurrentTranslator, Now);
+        TranslationProposalSeed.Propose(needsReview, "Witaj <--DO_NOT_TOUCH!-->!", CurrentTranslator, Now);
         needsReview.ApplySourceChange(TranslationSource.Create("Hail!", null, null).Value, VersionId, Now.AddHours(1));
         GivenStoredRow(needsReview);
 
@@ -628,7 +624,7 @@ public sealed class UpsertTranslationHandlerTests
                 Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>()))
             .Do(call => verify = call.ArgAt<Func<CancellationToken, Task<bool>>>(0));
         await CreateHandler(new FakeReadDbContext(_readModels, proposals: stored)).Handle(Command(1, "Witaj"), CancellationToken.None);
-        TranslationProposal written = _proposals.All.ShouldHaveSingleItem();
+        TranslationProposal written = row.WaitingProposal.ShouldNotBeNull();
 
         // Act
         bool beforeTheCommit = await verify.ShouldNotBeNull()(CancellationToken.None);
@@ -741,7 +737,6 @@ public sealed class UpsertTranslationHandlerTests
         => new(
             new UpsertTranslation.Validator(),
             _translationRepository,
-            _proposals,
             _unitOfWork,
             _provisioner,
             readDbContext ?? new FakeReadDbContext(_readModels),
@@ -804,10 +799,10 @@ public sealed class UpsertTranslationHandlerTests
     private Translation Translated(TranslationSeed seed)
     {
         Translation row = Untranslated();
-        _proposals.Propose(row, "Stary polski", CurrentTranslator, Now);
+        TranslationProposalSeed.Propose(row, "Stary polski", CurrentTranslator, Now);
         if (seed is TranslationSeed.Approved)
         {
-            _proposals.ApproveWaiting(row, CurrentTranslator, Now.AddHours(1));
+            TranslationProposalSeed.ApproveWaiting(row, CurrentTranslator, Now.AddHours(1));
         }
 
         return row;

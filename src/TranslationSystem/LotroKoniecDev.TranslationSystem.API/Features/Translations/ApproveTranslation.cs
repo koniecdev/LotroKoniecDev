@@ -13,13 +13,10 @@ using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Repositories;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Services;
-using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities;
-using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Repositories;
 using LotroKoniecDev.TranslationSystem.Domain.Core.Errors;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.Abstractions;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
-using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 using Microsoft.EntityFrameworkCore;
 
@@ -58,7 +55,6 @@ internal sealed class ApproveTranslation : IEndpoint
     {
         private readonly IValidator<Command> _validator;
         private readonly ITranslationRepository _translationRepository;
-        private readonly ITranslationProposalRepository _proposalRepository;
         private readonly IUnitOfWork _unitOfWork;
         private readonly ITranslatorProvisioner _translatorProvisioner;
         private readonly IApplicationReadDbContext _readDbContext;
@@ -68,7 +64,6 @@ internal sealed class ApproveTranslation : IEndpoint
         public Handler(
             IValidator<Command> validator,
             ITranslationRepository translationRepository,
-            ITranslationProposalRepository proposalRepository,
             IUnitOfWork unitOfWork,
             ITranslatorProvisioner translatorProvisioner,
             IApplicationReadDbContext readDbContext,
@@ -77,7 +72,6 @@ internal sealed class ApproveTranslation : IEndpoint
         {
             _validator = validator;
             _translationRepository = translationRepository;
-            _proposalRepository = proposalRepository;
             _unitOfWork = unitOfWork;
             _translatorProvisioner = translatorProvisioner;
             _readDbContext = readDbContext;
@@ -109,20 +103,8 @@ internal sealed class ApproveTranslation : IEndpoint
                 return provisionResult;
             }
 
-            // The handler loads the named proposal and the live one; Translation decides (ADR-0073 §2).
-            List<TranslationProposalId> proposalIds = [command.ProposalId];
-            if (translation.LiveProposalId is { } liveId && liveId != command.ProposalId)
-            {
-                proposalIds.Add(liveId);
-            }
-
-            IReadOnlyList<TranslationProposal> proposals =
-                await _proposalRepository.GetByIdsAsync(proposalIds, cancellationToken);
-            TranslationProposal? named = proposals.SingleOrDefault(proposal => proposal.Id == command.ProposalId);
-            TranslationProposal? live = proposals.SingleOrDefault(proposal => proposal.Id == translation.LiveProposalId);
-
             Result<TranslationApproval> approveResult = translation.Approve(
-                named, live, command.UpdatedAt, provisionResult.Value, _timeProvider.GetUtcNow());
+                command.ProposalId, command.UpdatedAt, provisionResult.Value, _timeProvider.GetUtcNow());
             if (approveResult.IsFailure)
             {
                 return approveResult;
@@ -135,15 +117,10 @@ internal sealed class ApproveTranslation : IEndpoint
                 return Result.Success();
             }
 
-            if (approveResult.Value.AddedCopy is { } copy)
-            {
-                _proposalRepository.Insert(copy);
-            }
-
             // When a fault hides whether the commit landed, the row's live pointer tells: a plain retry would
-            // insert the copy again and fail on its key.
+            // insert an approved-again copy again and fail on its key.
             TranslationId translationId = translation.Id;
-            TranslationProposalId newLiveId = approveResult.Value.AddedCopy?.Id ?? command.ProposalId;
+            TranslationProposalId? newLiveId = translation.LiveProposalId;
             await _unitOfWork.SaveChangesInTransactionAsync(
                 verifyCancellationToken => _readDbContext.Translations
                     .AnyAsync(row => row.Id == translationId && row.LiveProposalId == newLiveId, verifyCancellationToken),

@@ -3,11 +3,9 @@ using LotroKoniecDev.Tests.Shared;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
-using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities;
-using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate;
-using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 
 namespace LotroKoniecDev.TranslationSystem.Domain.Tests.Unit.Tests;
@@ -131,7 +129,7 @@ public sealed class NaughtyStringValueObjectTests
 
         // Act
         TranslationProposal proposal = translation.Propose(
-            polish, TranslatorId.Create(), TranslationProposalOrigin.Save, null, null, Now).Value;
+            polish, TranslatorId.Create(), TranslationProposalOrigin.Save, null, Now).Value;
 
         // Assert
         proposal.Text.Value.ShouldBe(polish);
@@ -152,7 +150,7 @@ public sealed class NaughtyStringValueObjectTests
 
         // Act
         Action provide = () => translation.Propose(
-            blank, TranslatorId.Create(), TranslationProposalOrigin.Save, null, null, Now);
+            blank, TranslatorId.Create(), TranslationProposalOrigin.Save, null, Now);
 
         // Assert
         provide.ShouldThrow<ArgumentException>();

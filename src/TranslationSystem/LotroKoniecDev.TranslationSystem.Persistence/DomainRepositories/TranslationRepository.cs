@@ -1,5 +1,6 @@
 using System.Data;
 using System.Runtime.CompilerServices;
+using LotroKoniecDev.SharedKernel.Guards;
 using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Repositories;
@@ -35,6 +36,16 @@ internal sealed class TranslationRepository : GenericRepository<Translation, Tra
 
     public TranslationRepository(ApplicationWriteDbContext db) : base(db)
     {
+    }
+
+    public override async Task<Maybe<Translation>> GetByIdAsync(TranslationId id, CancellationToken cancellationToken)
+    {
+        Ensure.NotEmpty(id);
+
+        Translation? translation = await WithProposals(DbContext.Set<Translation>())
+            .FirstOrDefaultAsync(row => row.Id == id, cancellationToken);
+
+        return Maybe<Translation>.From(translation);
     }
 
     /// <summary>
@@ -84,6 +95,24 @@ internal sealed class TranslationRepository : GenericRepository<Translation, Tra
             return [];
         }
 
+        List<Translation> translations = await WithProposals(DbContext.Set<Translation>())
+            .Where(translation => ids.Contains(translation.Id))
+            .ToListAsync(cancellationToken);
+
+        return translations;
+    }
+
+    public async Task<IReadOnlyList<Translation>> GetByIdsWithoutProposalsAsync(
+        IReadOnlyList<TranslationId> ids,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
         List<Translation> translations = await DbContext.Set<Translation>()
             .Where(translation => ids.Contains(translation.Id))
             .ToListAsync(cancellationToken);
@@ -95,7 +124,7 @@ internal sealed class TranslationRepository : GenericRepository<Translation, Tra
     {
         ArgumentNullException.ThrowIfNull(fragmentKey);
 
-        Translation? translation = await DbContext.Set<Translation>()
+        Translation? translation = await WithProposals(DbContext.Set<Translation>())
             .FirstOrDefaultAsync(
                 row => row.FragmentKey.FileId == fragmentKey.FileId && row.FragmentKey.GossipId == fragmentKey.GossipId,
                 cancellationToken);
@@ -108,7 +137,8 @@ internal sealed class TranslationRepository : GenericRepository<Translation, Tra
         TranslationId exceptId,
         CancellationToken cancellationToken)
     {
-        List<Translation> translations = await EmptyRowsWithSource(source, exceptId).ToListAsync(cancellationToken);
+        List<Translation> translations = await WithProposals(EmptyRowsWithSource(source, exceptId))
+            .ToListAsync(cancellationToken);
 
         return translations;
     }
@@ -141,6 +171,15 @@ internal sealed class TranslationRepository : GenericRepository<Translation, Tra
 
         return referenced;
     }
+
+    /// <summary>
+    /// One statement: EF never splits reference includes, so the row and its proposals come from one
+    /// snapshot, and a write that lands after it fails on the row's xmin (ADR-0078).
+    /// </summary>
+    private static IQueryable<Translation> WithProposals(IQueryable<Translation> rows) =>
+        rows
+            .Include(translation => translation.WaitingProposal)
+            .Include(translation => translation.LiveProposal);
 
     /// <summary>
     /// The live rows with no Polish and the same text and args, so the count and the load cannot disagree.

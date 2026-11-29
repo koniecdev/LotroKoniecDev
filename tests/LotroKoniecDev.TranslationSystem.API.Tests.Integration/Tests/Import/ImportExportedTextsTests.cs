@@ -226,6 +226,47 @@ public sealed class ImportExportedTextsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Import_SourceChangeRemovalAndRestoreOnRowsWithProposals_ShouldNeverReadAProposal()
+    {
+        // Arrange: the import loads rows in chunks of 5,000 and never needs their proposals (ADR-0078). Row 1
+        // has a live text and gets reworded, row 2 has a waiting text and leaves the export, row 3 was removed
+        // and comes back with the same English.
+        GameVersionId firstVersion = await SeedVersionAsync("48.0");
+        using HttpClient client = AdminClient();
+        await client.PostAsync(
+            ImportRoute(firstVersion), ExportContent(Line(1, "Alpha"), Line(2, "Beta"), Line(3, "Gamma"), Line(4, "Delta")));
+        await AttachPolishAsync(gossipId: 1, polish: "Alfa");
+        await ApprovePolishAsync(gossipId: 1);
+        await AttachPolishAsync(gossipId: 2, polish: "Beta po polsku");
+        await AttachPolishAsync(gossipId: 3, polish: "Gamma po polsku");
+
+        GameVersionId secondVersion = await SeedVersionAsync("48.1");
+        await client.PostAsync(
+            $"{ImportRoute(secondVersion)}?allowMassRemoval=true",
+            ExportContent(Line(1, "Alpha"), Line(2, "Beta"), Line(4, "Delta")));
+        (await GetTranslationAsync(3))!.IsRemoved.ShouldBeTrue();
+
+        GameVersionId thirdVersion = await SeedVersionAsync("48.2");
+        _factory.WriteContextSqlRecorder.Clear();
+
+        // Act
+        HttpResponseMessage response = await client.PostAsync(
+            $"{ImportRoute(thirdVersion)}?allowMassRemoval=true",
+            ExportContent(Line(1, "Alpha reworded"), Line(3, "Gamma"), Line(4, "Delta")));
+        ImportSummary? summary = await response.Content.ReadFromJsonAsync<ImportSummary>();
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        summary.ShouldNotBeNull();
+        summary.SourceChanged.ShouldBe(1);
+        summary.Removed.ShouldBe(1);
+        summary.Warnings.ShouldContain(warning => warning.Contains("1 previously-removed row"));
+        IReadOnlyList<string> commands = _factory.WriteContextSqlRecorder.Commands;
+        commands.ShouldContain(command => command.Contains("UPDATE translation.\"Translations\""));
+        commands.ShouldNotContain(command => command.Contains("\"TranslationProposals\""));
+    }
+
+    [Fact]
     public async Task Import_ExportFromPatchedDat_ShouldTreatEchoesAsUnchangedAndInvalidateOnlyTheRealEnglishChange()
     {
         // Arrange: the U49 shape (spec 0012): an export from the admin's own patched DAT. Rows 1-2

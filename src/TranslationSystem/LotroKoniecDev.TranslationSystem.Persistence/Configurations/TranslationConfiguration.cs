@@ -1,7 +1,6 @@
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
-using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Persistence.Consts;
 using LotroKoniecDev.TranslationSystem.Primitives.Constants;
@@ -135,11 +134,12 @@ internal sealed class TranslationConfiguration : IEntityTypeConfiguration<Transl
         builder.Property(translation => translation.CreatedAt);
 
         // Plain keys: Translation sets each pointer only to a proposal of its own (spec 0014, "Database
-        // guards"). Partial indexes, because most rows have no proposal.
+        // guards"). Partial indexes, because most rows have no proposal. The navigations make the two
+        // proposals part of the aggregate (ADR-0078); they add no column, key or index.
         builder.Property(translation => translation.WaitingProposalId)
             .HasColumnName(nameof(Translation.WaitingProposalId));
 
-        builder.HasOne<TranslationProposal>()
+        builder.HasOne(translation => translation.WaitingProposal)
             .WithMany()
             .HasForeignKey(translation => translation.WaitingProposalId)
             .OnDelete(DeleteBehavior.Restrict);
@@ -150,7 +150,7 @@ internal sealed class TranslationConfiguration : IEntityTypeConfiguration<Transl
         builder.Property(translation => translation.LiveProposalId)
             .HasColumnName(nameof(Translation.LiveProposalId));
 
-        builder.HasOne<TranslationProposal>()
+        builder.HasOne(translation => translation.LiveProposal)
             .WithMany()
             .HasForeignKey(translation => translation.LiveProposalId)
             .OnDelete(DeleteBehavior.Restrict);

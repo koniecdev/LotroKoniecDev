@@ -3,7 +3,7 @@ using LotroKoniecDev.SharedKernel.Guards;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds.Common;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds.Json;
 
-namespace LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate;
+namespace LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 
 [JsonConverter(typeof(StronglyTypedIdJsonConverter<TranslationProposalId>))]
 public readonly record struct TranslationProposalId : IStronglyTypedId<TranslationProposalId>

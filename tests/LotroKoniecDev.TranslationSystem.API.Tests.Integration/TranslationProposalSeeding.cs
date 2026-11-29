@@ -1,9 +1,8 @@
 using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Services;
-using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.WriteDbContexts;
-using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 using Microsoft.EntityFrameworkCore;
 
@@ -12,7 +11,8 @@ namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration;
 /// <summary>
 /// Seeds a row's proposals through the domain, as the API writes them (spec 0014). A new row is saved on its
 /// own first: the row and its first proposal point at each other, and EF refuses to insert both in one save.
-/// Each step saves, so the row ends in step with its stamp.
+/// Each step loads the row's proposals first, as the repository does (ADR-0078), and saves, so the row ends in
+/// step with its stamp. EF inserts a new proposal through the row.
 /// </summary>
 internal static class TranslationProposalSeeding
 {
@@ -23,12 +23,9 @@ internal static class TranslationProposalSeeding
             Translation row, string text, TranslatorId author, DateTimeOffset at)
         {
             await dbContext.SaveRowFirstAsync(row);
+            await dbContext.LoadProposalsAsync(row);
 
-            TranslationProposal? waiting = row.WaitingProposalId is { } waitingId
-                ? await dbContext.TranslationProposals.SingleAsync(proposal => proposal.Id == waitingId)
-                : null;
-            TranslationProposal proposal = row.Propose(text, author, TranslationProposalOrigin.Save, null, waiting, at).Value;
-            dbContext.TranslationProposals.Add(proposal);
+            TranslationProposal proposal = row.Propose(text, author, TranslationProposalOrigin.Save, null, at).Value;
             await dbContext.SaveChangesAsync();
             return proposal;
         }
@@ -36,11 +33,11 @@ internal static class TranslationProposalSeeding
         /// <summary>An approve of the row's waiting proposal from a page that showed the row as it is.</summary>
         public async Task<TranslationProposal> SeedApprovalAsync(Translation row, TranslatorId approver, DateTimeOffset at)
         {
-            TranslationProposal waiting = await dbContext.TranslationProposals
-                .SingleAsync(proposal => proposal.Id == row.WaitingProposalId);
-            TranslationProposal? live = await dbContext.LiveProposalOfAsync(row);
+            await dbContext.LoadProposalsAsync(row);
+            TranslationProposal waiting = row.WaitingProposal
+                ?? throw new InvalidOperationException("The seed step needs a row with a waiting proposal.");
 
-            Result<TranslationApproval> approval = row.Approve(waiting, live, row.UpdatedAt, approver, at);
+            Result<TranslationApproval> approval = row.Approve(waiting.Id, row.UpdatedAt, approver, at);
             if (approval.IsFailure)
             {
                 throw new InvalidOperationException($"The seed step could not approve: {approval.Error.Code}.");
@@ -61,14 +58,14 @@ internal static class TranslationProposalSeeding
         /// <summary>An approval again of the live text of a row in "Do ponownego sprawdzenia".</summary>
         public async Task<TranslationProposal> SeedApprovalAgainAsync(Translation row, TranslatorId approver, DateTimeOffset at)
         {
-            TranslationProposal live = await dbContext.LiveProposalOfAsync(row)
+            await dbContext.LoadProposalsAsync(row);
+            TranslationProposal live = row.LiveProposal
                 ?? throw new InvalidOperationException("The seed step needs a row with a live text.");
 
-            Result<TranslationApproval> approval = row.Approve(live, live, row.UpdatedAt, approver, at);
-            TranslationProposal copy = approval.IsSuccess && approval.Value.AddedCopy is { } added
+            Result<TranslationApproval> approval = row.Approve(live.Id, row.UpdatedAt, approver, at);
+            TranslationProposal copy = approval.IsSuccess && row.LiveProposal is { } added && added != live
                 ? added
                 : throw new InvalidOperationException("The seed step could not approve the live text again.");
-            dbContext.TranslationProposals.Add(copy);
             await dbContext.SaveChangesAsync();
             return copy;
         }
@@ -84,9 +81,11 @@ internal static class TranslationProposalSeeding
             await dbContext.SaveChangesAsync();
         }
 
-        public async Task<TranslationProposal?> LiveProposalOfAsync(Translation row)
-            => row.LiveProposalId is { } liveId
-                ? await dbContext.TranslationProposals.SingleAsync(proposal => proposal.Id == liveId)
-                : null;
+        /// <summary>A row the test loaded on its own gets its proposals, as every repository load gives them.</summary>
+        public async Task LoadProposalsAsync(Translation row)
+        {
+            await dbContext.Entry(row).Reference(translation => translation.WaitingProposal).LoadAsync();
+            await dbContext.Entry(row).Reference(translation => translation.LiveProposal).LoadAsync();
+        }
     }
 }

@@ -17,7 +17,6 @@ using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregat
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
-using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationProposalAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 using NSubstitute;
 
@@ -37,7 +36,7 @@ public sealed class ImportExportedTextsHandlerTests
     {
         _translationRepository.StreamSourceDigestsAsync(Arg.Any<CancellationToken>())
             .Returns(DigestStream());
-        _translationRepository.GetByIdsAsync(Arg.Any<IReadOnlyList<TranslationId>>(), Arg.Any<CancellationToken>())
+        _translationRepository.GetByIdsWithoutProposalsAsync(Arg.Any<IReadOnlyList<TranslationId>>(), Arg.Any<CancellationToken>())
             .Returns([]);
 
         // No stacked older versions by default; the supersede tests override this per case.
@@ -96,7 +95,7 @@ public sealed class ImportExportedTextsHandlerTests
     {
         Translation translation = ExistingRow(gossipId, text);
         translation.Propose(
-            polish, TranslatorId.Create(), TranslationProposalOrigin.Save, null, null, new DateTimeOffset(2026, 6, 2, 0, 0, 0, TimeSpan.Zero));
+            polish, TranslatorId.Create(), TranslationProposalOrigin.Save, null, new DateTimeOffset(2026, 6, 2, 0, 0, 0, TimeSpan.Zero));
         return translation;
     }
 
@@ -350,7 +349,7 @@ public sealed class ImportExportedTextsHandlerTests
         Translation removed = ExistingRow(1, "A");
         removed.MarkRemoved(VersionId, new DateTimeOffset(2026, 6, 10, 0, 0, 0, TimeSpan.Zero));
         GivenExisting(removed);
-        _translationRepository.GetByIdsAsync(
+        _translationRepository.GetByIdsWithoutProposalsAsync(
                 Arg.Is<IReadOnlyList<TranslationId>>(ids => ids!.Contains(removed.Id)),
                 Arg.Any<CancellationToken>())
             .Returns([removed]);
@@ -375,7 +374,7 @@ public sealed class ImportExportedTextsHandlerTests
         Translation resident = TranslatedRow(1, "Alpha", "Alfa");
         GivenExisting(resident, ExistingRow(2, "Beta"));
         // Should the handler wrongly take the source-change path, the assertions see a real mutation.
-        _translationRepository.GetByIdsAsync(
+        _translationRepository.GetByIdsWithoutProposalsAsync(
                 Arg.Is<IReadOnlyList<TranslationId>>(ids => ids!.Contains(resident.Id)),
                 Arg.Any<CancellationToken>())
             .Returns([resident]);

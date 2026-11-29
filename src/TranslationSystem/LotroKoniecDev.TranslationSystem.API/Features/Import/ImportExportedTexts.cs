@@ -364,7 +364,7 @@ internal sealed partial class ImportExportedTexts : IEndpoint
             CancellationToken cancellationToken)
         {
             List<TranslationId> ids = chunk.Select(pair => pair.Id).ToList();
-            IReadOnlyList<Translation> translations = await _translationRepository.GetByIdsAsync(ids, cancellationToken);
+            IReadOnlyList<Translation> translations = await _translationRepository.GetByIdsWithoutProposalsAsync(ids, cancellationToken);
             Dictionary<TranslationId, Translation> translationsById = translations.ToDictionary(translation => translation.Id);
 
             foreach ((TranslationId id, TranslationSource newSource) in chunk)
@@ -389,7 +389,7 @@ internal sealed partial class ImportExportedTexts : IEndpoint
                     chunk.Add(ids[offset + index]);
                 }
 
-                IReadOnlyList<Translation> translations = await _translationRepository.GetByIdsAsync(chunk, cancellationToken);
+                IReadOnlyList<Translation> translations = await _translationRepository.GetByIdsWithoutProposalsAsync(chunk, cancellationToken);
                 foreach (Translation translation in translations)
                 {
                     mutate(translation);

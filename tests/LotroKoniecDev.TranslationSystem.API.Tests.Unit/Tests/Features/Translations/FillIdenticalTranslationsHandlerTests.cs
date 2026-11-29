@@ -222,10 +222,10 @@ public sealed class FillIdenticalTranslationsHandlerTests
     }
 
     [Fact]
-    public async Task Handle_WhenAnotherSaveReplacedTheWaitingProposalAfterTheRowWasRead_ShouldRefuseAndHandEveryPermitBack()
+    public async Task Handle_WhenTheDomainFindsTheWaitingProposalAlreadyDecided_ShouldRefuseAndHandEveryPermitBack()
     {
-        // Arrange: the permits are taken before the save checks the waiting proposal, so a refusal there hands
-        // them back.
+        // Arrange: the domain's defensive check (ADR-0078 §6). The permits are taken before the save checks
+        // the waiting proposal, so a refusal there hands them back.
         Translation row = Row(1);
         TranslationProposal waiting = TranslationProposalSeed.Propose(row, "Stara włócznia", CurrentTranslator, Now);
         typeof(TranslationProposal).GetProperty(nameof(TranslationProposal.Outcome))!

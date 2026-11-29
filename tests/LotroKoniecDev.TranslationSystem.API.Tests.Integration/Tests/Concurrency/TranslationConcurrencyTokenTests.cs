@@ -125,8 +125,8 @@ public sealed class TranslationConcurrencyTokenTests : IAsyncLifetime
     [Fact]
     public async Task Propose_WhenAnotherSaveReplacedTheWaitingProposalAfterTheRowWasRead_IsAConflictNotAServerError()
     {
-        // Arrange: no handler reads the row and its proposals apart any more (ADR-0078), so this plays that
-        // order, with the other save committing between the two reads, to pin the domain's own check.
+        // Arrange: the row and its proposal are read apart, with another save committing between the two
+        // reads. The handlers read them in one statement (ADR-0078); this pins the domain's own check.
         Guid id = await SeedDraftRowAsync(gossipId: 3, polish: "Pierwszy");
 
         using IServiceScope editorScope = _factory.Services.CreateScope();
@@ -151,8 +151,8 @@ public sealed class TranslationConcurrencyTokenTests : IAsyncLifetime
     [Fact]
     public async Task Approve_WhenAnotherApproveTookTheWaitingProposalAfterTheRowWasRead_IsAConflictNotAServerError()
     {
-        // Arrange: no handler reads the row and its proposals apart any more (ADR-0078), so this plays that
-        // order, with another approve between the two reads, to pin the domain's own check.
+        // Arrange: the row and its proposal are read apart, with another approve committing between the two
+        // reads. The handlers read them in one statement (ADR-0078); this pins the domain's own check.
         Guid id = await SeedDraftRowAsync(gossipId: 4, polish: "Witaj");
 
         using IServiceScope reviewerScope = _factory.Services.CreateScope();

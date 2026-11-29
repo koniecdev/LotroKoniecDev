@@ -23,8 +23,7 @@ public interface ITranslationRepository : IRepository<Translation, TranslationId
     Task<IReadOnlyList<Translation>> GetByIdsAsync(IReadOnlyList<TranslationId> ids, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Tracked rows without their proposals, for the import: it never reads a proposal, and its chunks
-    /// must not carry them. A method that needs a proposal throws on such a row (ADR-0078). Callers keep
+    /// Tracked rows without their proposals, for the import, which never reads one (ADR-0078). Callers keep
     /// chunks small (<c>ImportSettings.ApplyChunkSize</c>) and clear the change tracker between them
     /// (spec 0006).
     /// </summary>

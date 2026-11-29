@@ -1061,11 +1061,11 @@ public sealed class TranslationTests
     }
 
     [Theory]
-    [InlineData("source change")]
-    [InlineData("removal")]
-    [InlineData("restore")]
-    [InlineData("save check")]
-    public void ImportWriteOrSaveCheck_OnARowLoadedWithoutItsProposals_ShouldNotNeedThem(string write)
+    [InlineData(ProposalFreeCall.SourceChange)]
+    [InlineData(ProposalFreeCall.Removal)]
+    [InlineData(ProposalFreeCall.Restore)]
+    [InlineData(ProposalFreeCall.SaveCheck)]
+    public void ImportWriteOrSaveCheck_OnARowLoadedWithoutItsProposals_ShouldNotNeedThem(ProposalFreeCall call)
     {
         // Arrange: these never read a proposal, so the import's load without proposals is enough (ADR-0078).
         Translation translation = CreateUntranslated();
@@ -1074,12 +1074,13 @@ public sealed class TranslationTests
         LeaveProposalsUnloaded(translation);
 
         // Act
-        Action act = write switch
+        Action act = call switch
         {
-            "source change" => () => translation.ApplySourceChange(Source("New English"), ChangeVersion, Later),
-            "removal" => () => translation.MarkRemoved(ChangeVersion, Later),
-            "restore" => () => translation.Restore(Later),
-            _ => () => translation.CheckCanPropose().IsSuccess.ShouldBeTrue(),
+            ProposalFreeCall.SourceChange => () => translation.ApplySourceChange(Source("New English"), ChangeVersion, Later),
+            ProposalFreeCall.Removal => () => translation.MarkRemoved(ChangeVersion, Later),
+            ProposalFreeCall.Restore => () => translation.Restore(Later),
+            ProposalFreeCall.SaveCheck => () => translation.CheckCanPropose(),
+            _ => throw new ArgumentOutOfRangeException(nameof(call), call, null),
         };
 
         // Assert
@@ -1289,6 +1290,14 @@ public sealed class TranslationTests
         // Assert
         translation.IsOutOfStep.ShouldBeFalse();
         translation.ProposalStampAt.ShouldBe(Changed);
+    }
+
+    public enum ProposalFreeCall
+    {
+        SourceChange,
+        Removal,
+        Restore,
+        SaveCheck,
     }
 
     private static FragmentKey Key() => FragmentKey.Create(620756992, 1001).Value;

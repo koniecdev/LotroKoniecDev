@@ -219,9 +219,10 @@ public sealed class UpsertTranslationHandlerTests
     }
 
     [Fact]
-    public async Task Handle_WhenAnotherSaveReplacedTheWaitingProposalAfterTheRowWasRead_ShouldReturnAConflict()
+    public async Task Handle_WhenTheDomainFindsTheWaitingProposalAlreadyDecided_ShouldReturnAConflict()
     {
-        // Arrange: another request replaced the proposal through its own copy of the row and committed.
+        // Arrange: the domain's defensive check (ADR-0078 §6); the API reads the row and its proposals in one
+        // statement, so only a row in this state reaches it.
         Translation row = Untranslated();
         TranslationProposal first = TranslationProposalSeed.Propose(row, "Pierwszy", CurrentTranslator, Now);
         typeof(TranslationProposal).GetProperty(nameof(TranslationProposal.Outcome))!

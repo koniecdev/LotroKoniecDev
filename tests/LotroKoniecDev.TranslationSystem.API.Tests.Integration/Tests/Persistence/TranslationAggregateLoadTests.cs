@@ -111,6 +111,26 @@ public sealed class TranslationAggregateLoadTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task GetEmptyRowsWithSourceAsync_ShouldLoadTheRowsWithTheirProposals()
+    {
+        // Arrange: its rows have no proposal today, so only the statement shows that the load includes them.
+        (Translation seeded, _, _) = await SeedApprovedRowWithAWaitingProposalAsync(8);
+        await SeedEmptyRowAsync(9);
+        using IServiceScope scope = _factory.Services.CreateScope();
+        ITranslationRepository repository = scope.ServiceProvider.GetRequiredService<ITranslationRepository>();
+        TranslationSource source = TranslationSource.Create("English", null, null).Value;
+        _factory.WriteContextSqlRecorder.Clear();
+
+        // Act
+        IReadOnlyList<Translation> loaded = await repository.GetEmptyRowsWithSourceAsync(source, seeded.Id, CancellationToken.None);
+
+        // Assert
+        loaded.ShouldHaveSingleItem().FragmentKey.GossipId.ShouldBe(9);
+        _factory.WriteContextSqlRecorder.Commands.ShouldContain(command =>
+            command.Contains("FROM translation.\"Translations\"") && command.Contains("\"TranslationProposals\""));
+    }
+
+    [Fact]
     public async Task GetByIdsWithoutProposalsAsync_RowWithProposals_ShouldTrackNoProposal()
     {
         // Arrange: the import's load; its chunks of 5,000 rows must not carry the proposals (spec 0006).
@@ -198,6 +218,18 @@ public sealed class TranslationAggregateLoadTests : IAsyncLifetime
         TranslationProposal live = await dbContext.SeedApprovedTextAsync(row, "Polski", _seederId, _seederId, Now);
         TranslationProposal waiting = await dbContext.SeedProposalAsync(row, "Poprawka", _seederId, Now.AddHours(1));
         return (row, live, waiting);
+    }
+
+    private async Task SeedEmptyRowAsync(int gossipId)
+    {
+        using IServiceScope scope = _factory.Services.CreateScope();
+        ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
+        dbContext.Translations.Add(Translation.CreateUntranslated(
+            FragmentKey.Create(FileId, gossipId).Value,
+            TranslationSource.Create("English", null, null).Value,
+            _versionId,
+            Now).Value);
+        await dbContext.SaveChangesAsync();
     }
 
     private async Task ApplySourceChangeAsync(TranslationId id)

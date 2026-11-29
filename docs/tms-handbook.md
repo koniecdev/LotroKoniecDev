@@ -887,8 +887,8 @@ a *shadow* property: the domain class knows nothing about it.
 
 ### 5.6 Rebuilding the distributed file (background, debounced)
 
-Every write that changes what players get (import, approve, bulk approve, editing an approved
-row) does **not** rebuild the file inline. It drops a signal into an in-process queue and returns.
+Every write that changes what players get (import, approve, bulk approve) does **not** rebuild the
+file inline. A save never changes what players get (spec 0014), so it schedules nothing. It drops a signal into an in-process queue and returns.
 A background worker:
 
 1. waits a short **debounce window** (default 2 seconds) and collects everything that arrived —

@@ -317,8 +317,8 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
 - **TMS ships with auth from day 1.** Endpoints are authorized by default (public ones are
   explicit), and edited rows carry user attribution: each `TranslationProposal` names its author
   and the person who decided it, as `TranslatorId` foreign keys to the translator profile
-  (ADR-0004 §2, ADR-0073). `Translation.SubmittedById` and `ApprovedById` describe the live text
-  only. An answer of the translation API to a caller with no user carries no
+  (ADR-0004 §2, ADR-0073). `Translation.SubmittedById` and `ApprovedById` describe the text in
+  `TranslatedText`: the live text, or the waiting text on a row with nothing live. An answer of the translation API to a caller with no user carries no
   person's name or id, so the public list shows no author on any row (INV-0.7). The owner ruled
   this for no token and for a refused token such as an expired one (#1543); a service token names
   a client, not a user, so it gets the same answer. A new anonymous endpoint follows the rule.

@@ -305,8 +305,10 @@ back.
   sprawdzenia" (approve again). `updatedAt` is the row's `UpdatedAt` the page showed, compared as
   stored. The editor posts the proposal id and `updatedAt` it rendered as form fields (the date in
   the round-trip format); after its reload it takes only the href from the fresh data, never these
-  two values, or the check would compare the current row with itself. When the fresh data has no
-  `approve` link any more, the editor shows the conflict message instead of doing nothing. The
+  two values, or the check would compare the current row with itself. When the posted proposal is
+  already the live text of an approved row (a double click, another admin), the editor redirects as
+  approved and sends nothing. When the fresh data has no `approve` link any more, it says so („Ten
+  wiersz nie ma już nic do zatwierdzenia.”), never a blank page (#1384). The
   removed-row 422 and the freeze 409 are tested before the repeat rules. 204, also for a repeat that
   already took effect ("Retries"); 403 for a plain translator; 403 with the error code
   `TranslationProposal.OwnProposal` when the caller wrote the waiting proposal (from #1368, which
@@ -586,9 +588,9 @@ back.
       approves again the live text of rows in "Do ponownego sprawdzenia", and skips and counts the
       caller's own waiting proposals.
 - [ ] The editor and the list post the proposal ids and the `UpdatedAt` they rendered: a test that
-      changes the row between the render and the post gets the conflict message in the editor (also
-      when the fresh data has no `approve` link any more) and a skipped row in the list's summary,
-      and nothing is approved.
+      changes the row between the render and the post gets the conflict message in the editor (when
+      the fresh data has no `approve` link any more, the message that nothing is left to approve) and
+      a skipped row in the list's summary, and nothing is approved.
 - [ ] After the backfill, every row that had Polish, removed rows included, has exactly one proposal
       with that text and the origin "backfill", and a stamp, and `polish.txt` is byte-identical to
       the one before the migration, apart from the rows whose trailing line breaks the re-run of

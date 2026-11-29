@@ -47,8 +47,8 @@ namespace LotroKoniecDev.TranslationSystem.Persistence.Migrations
 
             // A proposal needs an author, an approved one a decider, and a text that is not blank. The
             // migration fails rather than invent them (spec 0014, "Backfill"). The backfill below reads its own
-            // snapshot, but the previous revision never writes such a row, and the table's NOT NULL and CHECK
-            // constraints refuse one anyway.
+            // snapshot, but the previous revision never writes such a row, and the table's NOT NULL author and
+            // its decision CHECK refuse a missing author or approver anyway.
             migrationBuilder.Sql(
                 """
                 DO $guard$

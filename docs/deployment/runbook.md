@@ -2199,7 +2199,10 @@ listed `NOT IN THE COPY`. A row the account approved after an import changed its
 (`undo approval, keep text`): a new translation and a rework went back to Draft, and an unchanged
 NeedsReview row went back to NeedsReview with its old English. (Since #1384 that block only prints
 the list; the rows go back through the editor.) The dry run changed nothing, the
-scratch container ran with its memory limit, and the clean-up left no container and no volume.
+scratch container ran with its memory limit, and the clean-up left no container and no volume. On 2026-11-29 the step-4 block as it stands now ran
+locally against a schema with proposals, on five damaged rows: it printed today's and the copy's
+status, told apart a draft, an empty row, a changed English, an added row and an approval, listed
+only the waiting proposal on another author's row, and changed nothing.
 
 On the real bucket, after the wiring and then every few months: [fetch and decrypt](#fetch-and-decrypt-a-dump)
 last night's dumps, [restore them into a scratch database](#restore-into-a-scratch-database) (the
@@ -2248,7 +2251,7 @@ times.
    a row whose `LockoutEnabled` is false, and a new security stamp ends the auth cookie and every
    refresh token (#848); the deletes are a second layer, as in
    [Admin account — first sign-in and rotation](#admin-account--first-sign-in-and-rotation). Then wait out
-   the five-minute access-token lifetime (ADR-0049) before you copy anything back.
+   the five-minute access-token lifetime (ADR-0049) before you put anything back.
 
    ```sql
    UPDATE authsystem."Users"
@@ -2284,8 +2287,8 @@ times.
 4. **List the rows.** After the [shell helpers](#shell-helpers-paste-first). `PROD` names the prod
    translation database's direct host (Neon console → **Connect**, not pooled), and `PGPASSWORD`
    holds `neondb_owner`'s password from the same page. The block changes nothing: it ends with
-   `ROLLBACK`. It lists every row the account wrote or approved since `SINCE`, with today's text, the
-   copy's text and what to do. An approval does not change `SubmittedById`, so the filter names
+   `ROLLBACK`. It lists every row the account wrote or approved since `SINCE`, with today's text and
+   status, the copy's text and status, and what to do. An approval does not change `SubmittedById`, so the filter names
    `ApprovedById` too: an admin account that approved other people's drafts is covered. When every row
    says `NOT IN THE COPY` and the copy step printed `COPY 0`, the export from the scratch database
    failed: check `SCRATCH`.
@@ -2298,15 +2301,16 @@ times.
    psql_in "$PROD" -At -c "\copy (SELECT \"Id\" FROM translation.\"Translations\" WHERE (\"SubmittedById\" = '$ACCOUNT' OR (\"ApprovedById\" = '$ACCOUNT' AND \"Status\" = 'Approved')) AND \"UpdatedAt\" >= '$SINCE') TO STDOUT" > damaged-ids.tsv
 
    { echo 'CREATE TEMP TABLE damaged (id uuid);'; echo '\copy damaged FROM STDIN'; cat damaged-ids.tsv; echo '\.'
-     echo '\copy (SELECT t."Id", t."SourceText", t."ArgsOrder", t."ArgsId", t."TranslatedText", t."SubmittedById" FROM translation."Translations" t JOIN damaged d ON d.id = t."Id") TO STDOUT'
+     echo '\copy (SELECT t."Id", t."SourceText", t."ArgsOrder", t."ArgsId", t."TranslatedText", t."Status" FROM translation."Translations" t JOIN damaged d ON d.id = t."Id") TO STDOUT'
    } | psql_in "$SCRATCH" -q -At > before.tsv
 
    { echo 'BEGIN;'
      echo 'CREATE TEMP TABLE damaged (id uuid PRIMARY KEY);'
      echo '\copy damaged FROM STDIN'; cat damaged-ids.tsv; echo '\.'
-     echo 'CREATE TEMP TABLE copy_rows ("Id" uuid PRIMARY KEY, "SourceText" text, "ArgsOrder" text, "ArgsId" text, "TranslatedText" text, "SubmittedById" uuid);'
+     echo 'CREATE TEMP TABLE copy_rows ("Id" uuid PRIMARY KEY, "SourceText" text, "ArgsOrder" text, "ArgsId" text, "TranslatedText" text, "Status" varchar(100));'
      echo '\copy copy_rows FROM STDIN'; cat before.tsv; echo '\.'
-     echo "SELECT t.\"FileId\", t.\"GossipId\", t.\"TranslatedText\" AS now, r.\"TranslatedText\" AS in_the_copy,
+     echo "SELECT t.\"FileId\", t.\"GossipId\", t.\"TranslatedText\" AS now, t.\"Status\" AS status_now,
+             r.\"TranslatedText\" AS in_the_copy, r.\"Status\" AS status_in_the_copy,
              CASE WHEN r.\"Id\" IS NULL THEN 'NOT IN THE COPY'
                   WHEN t.\"SourceText\" = r.\"SourceText\" AND t.\"ArgsOrder\" IS NOT DISTINCT FROM r.\"ArgsOrder\"
                        AND t.\"ArgsId\" IS NOT DISTINCT FROM r.\"ArgsId\"
@@ -2317,7 +2321,8 @@ times.
            LEFT JOIN copy_rows r ON r.\"Id\" = t.\"Id\" ORDER BY 1, 2;"
      echo "SELECT t.\"FileId\", t.\"GossipId\", p.\"Text\" AS waiting_text
            FROM translation.\"TranslationProposals\" p JOIN translation.\"Translations\" t ON t.\"WaitingProposalId\" = p.\"Id\"
-           WHERE p.\"AuthorId\" = '$ACCOUNT' AND p.\"CreatedAt\" >= '$SINCE' ORDER BY 1, 2;"
+           WHERE p.\"AuthorId\" = '$ACCOUNT' AND p.\"CreatedAt\" >= '$SINCE'
+             AND t.\"SubmittedById\" IS DISTINCT FROM '$ACCOUNT' ORDER BY 1, 2;"
      echo 'ROLLBACK;'
    } | psql_in "$PROD"
    ```
@@ -2326,7 +2331,15 @@ times.
    leaves the text in the game file until you approve the new one, and nothing takes a text out of the
    game before #50, so the fix for a bad text in the game is always: save the right text, then approve
    it.
-   - `restore`: the account wrote today's text. Save `in_the_copy` and approve it.
+   - `restore`: the account wrote today's text. What to do depends on the copy:
+     - `status_in_the_copy` is `Approved`: save `in_the_copy` and approve it.
+     - `Draft` or `NeedsReview`: save `in_the_copy`. Approve it only when `status_now` is `Approved`,
+       because then the account's text is in the game; otherwise the old text was never approved and
+       stays a draft.
+     - `in_the_copy` is empty (the row had no Polish): there is nothing to put back. When
+       `status_now` is not `Approved`, the account's text is a draft outside the game: leave it, or write
+       a real translation over it, never approve it, and leave it out of a bulk approve (a reject comes
+       with #1345). When it is `Approved`, write a real translation, save it and approve it.
    - `approved by the account`: the text is its author's, and the account approved it. Read it; if it
      is wrong, save the right text and approve it.
    - `source changed` and `source changed, approved by the account`: an import changed the English or
@@ -2334,8 +2347,9 @@ times.
      the new English, save it and approve it.
    - `NOT IN THE COPY`: an import added the row after the copy was made, so there is no earlier text.
      Fix it in the editor.
-   - The second list holds the account's proposals that still wait on rows that keep another author's
-     text. They are not in the game. Save the right text over each one (a reject comes with #1345).
+   - The second list holds the account's proposals that still wait on rows whose text in
+     `TranslatedText` another author wrote. They are not in the game. Save the right text over each one,
+     or leave them out of a bulk approve (a reject comes with #1345).
 
    The account's own honest edits after `SINCE` are in the list too; read before you replace them.
    The editor's save removes trailing line breaks itself (#1476), so a text from an older copy needs no

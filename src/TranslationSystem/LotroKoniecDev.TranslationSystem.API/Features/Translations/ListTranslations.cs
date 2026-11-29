@@ -265,7 +265,10 @@ internal sealed class ListTranslations : IEndpoint
                                        || proposal.Outcome == TranslationProposalOutcome.Approved))
                 .Select(proposal => proposal.TranslationId);
 
+            // A row the previous app revision wrote may hold stale pointers, so it is left out until #1388
+            // reconciles it, as "Poprawka czeka" leaves it out (spec 0014). Every row with a pointer has a stamp.
             return filtered.Where(translation => candidateRows.Contains(translation.Id)
+                                                 && translation.ProposalStampAt == translation.UpdatedAt
                                                  && (translation.WaitingProposalId != null
                                                      ? translation.WaitingProposal!.AuthorId == translatorId
                                                      : translation.LiveProposal!.AuthorId == translatorId));

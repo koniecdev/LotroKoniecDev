@@ -160,6 +160,36 @@ public sealed class TranslationProposalFlowTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task List_Mine_ShouldLeaveOutARowThePreviousRevisionWrote()
+    {
+        // Arrange: such a row's pointers may be stale until #1388 (spec 0014), so it is in nobody's list:
+        // (a) the previous revision saved Bartek's text over Anna's live proposal; (b) it saved Bartek's text
+        // on a row with no proposal. Anna's own row in step stays listed.
+        Guid annaSubject = Guid.NewGuid();
+        Guid bartekSubject = Guid.NewGuid();
+        TranslatorId anna = await SeedTranslatorAsync(annaSubject, "Anna");
+        TranslatorId bartek = await SeedTranslatorAsync(bartekSubject, "Bartek");
+        Translation overAnnasText = await SeedAsync(1, (dbContext, row) =>
+            dbContext.SeedApprovedTextAsync(row, "Anny", anna, _seederId, Now));
+        Translation withNoProposal = await SeedAsync(2, (_, _) => Task.CompletedTask);
+        Translation annasInStep = await SeedAsync(3, (dbContext, row) => dbContext.SeedProposalAsync(row, "Też Anny", anna, Now));
+        string previousRevisionSave =
+            $"\"TranslatedText\" = 'Bartka', \"Status\" = 'Draft', \"SubmittedById\" = '{bartek.Value}', \"UpdatedAt\" = '{Now.AddHours(1):O}'";
+        await WriteAsThePreviousRevisionAsync(overAnnasText.Id, previousRevisionSave);
+        await WriteAsThePreviousRevisionAsync(withNoProposal.Id, previousRevisionSave);
+
+        // Act
+        PaginationResponse<TranslationListItemResponse> annas = await ListAsync(
+            annaSubject, AuthConstants.Roles.Translator, new ListTranslationsRequest(Mine: true));
+        PaginationResponse<TranslationListItemResponse> barteks = await ListAsync(
+            bartekSubject, AuthConstants.Roles.Translator, new ListTranslationsRequest(Mine: true));
+
+        // Assert
+        annas.Items.Select(item => item.Id).ShouldBe([annasInStep.Id]);
+        barteks.Items.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task List_Mine_AfterThePlaceOfARow_ShouldReturnTheRowsWrittenBeforeIt()
     {
         // Arrange

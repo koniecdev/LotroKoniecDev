@@ -1,6 +1,7 @@
 # Spec 0014: Translation review flow: proposals, rejection with a reason, history
 
-- **Status:** Agreed (2026-11-13; every owner question answered)
+- **Status:** Agreed (2026-11-13; one question found in #1384's review waits for the owner, see
+  "Open questions")
 - **Date:** 2026-11-12, updated 2026-11-13 (owner decisions in #1345, #1368, #1369, #1372, #1373,
   the domain model, and the owner's answers to Q1–Q9) and 2026-11-21/22 (#1494: the decisions
   made after 13 November and the gaps the reviews found, see "Changes of 2026-11-21 and 2026-11-22")
@@ -630,7 +631,18 @@ back.
 
 ### Business decisions (owner)
 
-None open.
+- **The old English after a new translation (found in #1384's review, 2026-11-29).** A save keeps a "Do
+  ponownego sprawdzenia" row in that status, so `PreviousSourceText` no longer moves on to the English
+  the new Polish was written for: Polish for English A, the English becomes B, a translator saves
+  Polish for B, the English becomes C, and the editor's panel "Poprzednia wersja angielska" shows A
+  next to the Polish for B. The wiki page `Mechanizm-diff` says that panel shows the English the
+  current Polish was written for. Keeping that needs state the row does not hold today (whether the
+  shown text was written after the last English change). It is rare (two English changes with a save
+  between and no approval), and nothing wrong reaches the game, because an approve carries the time of
+  the page the reviewer saw. The ruling lands in the wiki first (`CLAUDE.md`, "Source of truth").
+  The recommended answer: accept it, and write in `Mechanizm-diff` that after a new translation the
+  panel keeps the English of the first invalidation until someone approves. An exact panel needs a new
+  column (the English each proposal was written for) and would be a ticket of its own.
 
 ### Business decisions (answered)
 
@@ -771,15 +783,10 @@ The owner decisions made after 13 November, and the gaps the reviews of this spe
     read-only note, and no approve button. "Zapisz i następny" can open such a row, and "Następny" lives
     in the save form, which a row nobody may save does not get (spec 0018), so the way on is „Wróć do
     listy”. It happens only in the deploy window.
-  - **An open question for the owner: the old English after a new translation.** A save keeps a "Do
-    ponownego sprawdzenia" row in that status, so `PreviousSourceText` no longer moves on to the English
-    the new Polish was written for: Polish for English A, the English becomes B, a translator saves
-    Polish for B, the English becomes C, and the editor's panel "Poprzednia wersja angielska" shows A
-    next to the Polish for B. The wiki page `Mechanizm-diff` says that panel shows the English the
-    current Polish was written for. Keeping that needs state the row does not hold today (whether the
-    shown text was written after the last English change). It is rare (two English changes with a save
-    between and no approval), and nothing wrong reaches the game, because an approve carries the time of
-    the page the reviewer saw. The ruling lands in the wiki first (`CLAUDE.md`, "Source of truth").
+  - The old English after a new translation is an open question for the owner, listed under "Open
+    questions, Business decisions (owner)".
+  - "Tylko moje" leaves out a row the previous app revision wrote until #1388 reconciles it, as
+    "Poprawka czeka" does: its pointers may be stale.
   - "Tylko moje" now scans the table: 43 ms for the first page and 41 ms for its count on the local
     copy, for an author who wrote every one of the 13,990 texts. "Poprawka czeka" uses the index on
     `WaitingProposalId` (1 ms).

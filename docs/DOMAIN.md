@@ -200,7 +200,9 @@ nielegalnej kombinacji, np. „Approved i jednocześnie unieważniony". Unieważ
 ```
 
 - **Unieważnienie** = `Draft`/`Approved` → `NeedsReview` w `ApplySourceChange`. `PreviousSourceText`
-  trzyma angielski, pod który napisano *obecny* polski. Kolejne zmiany źródła go nie nadpisują.
+  trzyma angielski, pod który napisano *obecny* polski. Kolejne zmiany źródła go nie nadpisują. Od
+  #1384 zapis zostawia `NeedsReview`, więc po nowym tłumaczeniu i kolejnej zmianie angielskiego jest
+  to angielski pierwszego unieważnienia (pytanie do właściciela w spec 0014).
 - **Approve** = `Draft`/`NeedsReview` → `Approved`. Czyści `PreviousSourceText` i wraca wiersz do
   pobieranego pliku.
 - **Zapis** (`Propose`, od #1384) na `NeedsReview` zostawia `NeedsReview`, a `PreviousSourceText`

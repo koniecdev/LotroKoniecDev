@@ -134,10 +134,8 @@ internal sealed class TranslationConfiguration : IEntityTypeConfiguration<Transl
         builder.Property(translation => translation.CreatedAt);
 
         // Plain keys: Translation sets each pointer only to a proposal of its own (spec 0014, "Database
-        // guards"). Partial indexes, because most rows have no proposal. The navigations make the two
-        // proposals part of the aggregate (ADR-0078); they add no column, key or index. AutoInclude puts
-        // both into every query of the row, so no load can return half an aggregate. EF never splits a
-        // reference include, so the row and its proposals come from one statement (ADR-0078 §6).
+        // guards"). Partial indexes, because most rows have no proposal. AutoInclude makes every query of
+        // the row bring both proposals in the same statement, so no load returns half an aggregate (ADR-0078).
         builder.Property(translation => translation.WaitingProposalId)
             .HasColumnName(nameof(Translation.WaitingProposalId));
 

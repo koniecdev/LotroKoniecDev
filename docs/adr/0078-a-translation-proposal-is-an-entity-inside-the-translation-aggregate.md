@@ -35,7 +35,9 @@ The cost reason is true for a list of the whole history, which only grows. It is
 proposals a row works with: the waiting one and the live one. Nobody had measured it, so it was
 measured on 2026-11-29: on a local PostgreSQL 18 with 800,000 rows, each with a waiting and a live
 proposal of 150 characters, one chunk of 5,000 random ids takes about 8 ms and 2.3 MB for the rows
-alone, and about 50 ms and 5.0 MB with both proposals. On prod 1.8% of the rows have Polish, and the
+alone, and about 50 ms and 5.0 MB with both proposals. These are PostgreSQL's own run time and row
+sizes; the time EF spends building the extra entities was not measured. On prod 1.8% of the rows have
+Polish, and the
 import loads only the rows whose English changed, that left the export or that came back. ADR-0073's
 alternative A weighed only a list.
 
@@ -81,7 +83,7 @@ whole history in one transaction. No planned ticket needs that: the restore of #
 proposal as read-only input; the reject of #1345 and the withdraw of #1385 change only the waiting
 proposal, and their repeats need the named proposal after it left that slot, which is one more
 read-only proposal, not a list; the author rule of #1368 is decided by the named proposal itself; and
-#1372 and #1373 add proposals through `Translation` in chunks (§5).
+#1372 and #1373 insert proposals set-based (§5).
 
 `Translation` enforces its rules on its own `xmin`:
 
@@ -138,26 +140,27 @@ So a save, an approve, a reject and a withdraw change one aggregate in one trans
   `TranslationProposalConflictExceptionHandler` answers a request that breaks it (two saves at once)
   with 409 `Db.ConcurrencyConflict`, never a 500.
 - A `CHECK` constraint on the length of the proposal text, like the one on `Translations` (ADR-0043
-  §2), because a set-based path skips the validator.
+  §2), because the set-based paths skip the validator.
 
 The `COPY` column list in `BulkTranslationInserter` (new `Translation` rows from an import) carries
 the pointer columns too. That list is not a guard, and the columns are nullable, so a list that misses
 one silently writes NULL; a test checks that the list matches the model.
 
-### 5. Bulk paths write through `Translation` in chunks and never load a history
+### 5. Bulk paths insert new proposal rows and never load a history (ADR-0073 §5, unchanged)
 
-The bulk paths of #1372 and #1373 load whole rows by id in chunks, like the import, and add each
-proposal through `Translation`. It marks the replaced proposal before the insert of the new one (§4),
-keeps the deploy-window stamp of spec 0014 and moves `UpdatedAt`, which an approve uses to tell a page
-that is out of date (spec 0014, "Approve and reject name the proposal"). They never load the history of
-a row to add to it. The largest group #1372 found on prod has 655 rows.
+The bulk paths of #1372 and #1373 insert proposals as new rows, set-based (`COPY` or a batched
+`INSERT`, their choice). They never load the history of a row to add to it. They come after #1497, so
+they never write while the deploy-window stamp of spec 0014 exists. Until #1497, every write to
+`Translations` goes through `Translation`, whose write methods keep the stamp, and a set-based `UPDATE`
+of `Translations` waits (#1421 and #378 write `Translations` through `Translation` in chunks if they run
+in that time). In the same transaction the bulk paths set `WaitingProposalId` and mark a replaced
+proposal, either through `Translation` in chunks or with set-based SQL that keeps the same rules, the
+mark before the insert (§4); the partial unique index is the backstop. Every such write moves
+`UpdatedAt`, like the write methods of `Translation`, because an approve tells a page that is out of
+date by it (spec 0014, "Approve and reject name the proposal").
 
-A set-based write that skips `Translation` (a `COPY` or batched `INSERT` of proposals, an `UPDATE` of
-the pointers) needs a bottleneck measured on realistic data first, with the numbers in its ticket
-(`CLAUDE.md`, "The domain model stays whole"). Such a write keeps the same rules: the mark before the
-insert, the partial unique index as the backstop, and `UpdatedAt` moved on every row it writes. It also
-waits for #1497, because until then every write to `Translations` goes through `Translation`, whose
-write methods keep the stamp (#1421 and #378 write through `Translation` in chunks too).
+This was decided before the rule in `CLAUDE.md` ("The domain model stays whole"), which is not
+retroactive, so it stands (owner decision of 2026-11-29).
 
 The text of every proposal they add is stored after the trailing line break rule of #1476 (when the
 row's English does not end with a line break, the run of CR and LF at the end goes). The empty and the
@@ -238,10 +241,10 @@ written down here, not a separate ruling.
 
 ### A. A collection of all proposals on `Translation`
 
-Every load would `Include` a history that only grows, in every import chunk and every bulk approve,
-or the aggregate would be half loaded with no way to tell: an unloaded list looks empty. Rejected
-(owner decision of 2026-11-29). Add a collection only when a write rule must see the whole history in
-one transaction.
+No write rule reads the whole history (§2), so it is not part of the aggregate. A collection would
+also make every load `Include` a history that only grows, or leave the aggregate half loaded with no
+way to tell: an unloaded list looks empty. Rejected (owner decision of 2026-11-29). Add a collection
+only when a write rule must see the whole history in one transaction.
 
 ### B. A separate aggregate root (ADR-0073)
 
@@ -256,8 +259,7 @@ checks and the two-aggregate writes stay. Rejected.
 ### D. Loads without proposals by default, and named loads with them
 
 Three new `…WithProposals` loads would sit next to loads that return half a row, and a new caller of
-`GetByIdAsync` would get half a row. Rejected: the whole aggregate is the default, and the one
-exception names itself.
+`GetByIdAsync` would get half a row. Rejected: every load returns the whole aggregate (§3).
 
 ### E. An `Include` in each load, and a load without proposals for the import
 
@@ -269,8 +271,9 @@ bottleneck).
 
 ### F. Ids derived from the navigations
 
-EF maps each navigation on its foreign key column, so the columns stay anyway, and paths that do not go
-through EF use them: the `COPY` list in `BulkTranslationInserter` (§4) and the read models. Not taken.
+EF maps each navigation on its foreign key column, so the columns stay anyway. Other code uses them
+without the navigations: the `COPY` list in `BulkTranslationInserter` (§4), which skips EF, and the
+read models, which map the columns on their own. Not taken.
 
 ### G. A composite key that ties a proposal to its own row
 

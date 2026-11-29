@@ -20,8 +20,8 @@ public interface ITranslationRepository : IRepository<Translation, TranslationId
     IAsyncEnumerable<StoredSourceDigest> StreamSourceDigestsAsync(CancellationToken cancellationToken);
 
     /// <summary>
-    /// The import calls it in chunks of <c>ImportSettings.ApplyChunkSize</c> and clears the change tracker
-    /// between them (spec 0006).
+    /// Tracked rows. A caller with many ids loads them in chunks and clears the change tracker between them
+    /// (spec 0006).
     /// </summary>
     Task<IReadOnlyList<Translation>> GetByIdsAsync(IReadOnlyList<TranslationId> ids, CancellationToken cancellationToken);
 

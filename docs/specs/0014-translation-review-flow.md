@@ -184,6 +184,11 @@ back.
     approved. So a retried bulk approve whose first attempt took effect reports its rows as skipped,
     and the list shows the real state.
 
+  These rules need a row's `UpdatedAt` to come after every decision on it. The import takes its time
+  before its long transaction, so a write whose time is earlier than the stored `UpdatedAt` moves it
+  one microsecond forward instead (#1384). An equal time is safe: a repeat needs a decision strictly
+  after the `UpdatedAt` the request carries.
+
   For an approve, a restore and an approval again, these repeat rules apply only when the row's
   `UpdatedAt` is no longer the one the request carries. When it is the same, nothing happened since
   the page was loaded, the request is new, and "Approve and reject name the proposal" decides. So a

@@ -370,15 +370,17 @@ public sealed class Translation : AggregateRoot<TranslationId>
     /// <summary>
     /// The only setter of <see cref="UpdatedAt"/>, so the stamp follows every write of this revision
     /// (spec 0014, "The deploy window"). A row out of step keeps its stamp until #1388, and a row with no
-    /// stamp gets one only from the write that gives it a proposal.
+    /// stamp gets one only from the write that gives it a proposal. <see cref="UpdatedAt"/> never goes
+    /// back: the import takes its time before its long transaction, and the repeat rule needs a row's last
+    /// change to come after every decision on it (spec 0014, "Retries").
     /// </summary>
     private void Touch(DateTimeOffset now, bool wasInStep, bool writesProposal)
     {
-        UpdatedAt = now;
+        UpdatedAt = now < UpdatedAt ? UpdatedAt.AddTicks(TimeSpan.TicksPerMicrosecond) : now;
 
         if (wasInStep && (ProposalStampAt is not null || writesProposal))
         {
-            ProposalStampAt = now;
+            ProposalStampAt = UpdatedAt;
             ProposalStampNeedsReview = Status is TranslationStatus.NeedsReview;
         }
     }

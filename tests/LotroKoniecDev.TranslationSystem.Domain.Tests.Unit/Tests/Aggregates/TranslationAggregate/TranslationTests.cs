@@ -1014,6 +1014,46 @@ public sealed class TranslationTests
     }
 
     [Fact]
+    public void Approve_TheLiveTextAfterAnImportThatTookItsTimeBeforeTheApproval_ShouldFailAsStale()
+    {
+        // Arrange: the import took its time before the approval and wrote the row after it. A save follows,
+        // then the admin clicks approve again on the page that showed the row after the import. That is a
+        // new request, not a repeat of the approval (spec 0014, "Retries").
+        Translation translation = CreateUntranslated();
+        TranslationProposal live = ApproveNew(translation, "Witaj", Submitter, Saved, Approved);
+        translation.ApplySourceChange(Source("New English"), ChangeVersion, Saved.AddHours(1));
+        DateTimeOffset pageShowed = translation.UpdatedAt;
+        Propose(translation, "Nowy", OtherTranslator, Later);
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(live, live, pageShowed, Approver, Later.AddHours(1));
+
+        // Assert
+        pageShowed.ShouldBeGreaterThan(Approved);
+        result.Error.ShouldBe(DomainErrors.TranslationEntity.StaleProposal);
+        translation.Status.ShouldBe(TranslationStatus.NeedsReview);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void AWrite_ShouldNeverMoveTheLastChangeBack(int hoursAfterTheLastChange)
+    {
+        // Arrange
+        Translation translation = CreateUntranslated();
+        Propose(translation, "Witaj", Submitter, Saved);
+        DateTimeOffset at = Saved.AddHours(hoursAfterTheLastChange);
+
+        // Act
+        translation.ApplySourceChange(Source("New English"), ChangeVersion, at);
+
+        // Assert
+        translation.UpdatedAt.ShouldBe(at < Saved ? Saved.AddTicks(TimeSpan.TicksPerMicrosecond) : at);
+        translation.ProposalStampAt.ShouldBe(translation.UpdatedAt);
+    }
+
+    [Fact]
     public void Approve_AnotherRowsProposalThatTheLiveCopyCopies_ShouldFailAsStale()
     {
         // Arrange: the live text is the caller's approved copy of an identical text from another row. Only an

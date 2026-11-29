@@ -438,7 +438,7 @@ Two details worth quoting in an interview:
   root*). All changes go through methods on the root, and those methods enforce the rules. There
   are no public setters.
 
-The TMS has exactly **four aggregates**, all small:
+The TMS has exactly **three aggregates**, all small:
 
 1. **`GameVersion`** — the version state machine from Part 2.3. Methods: `MarkAsProcessed()`,
    `MarkSuperseded()`, `EnsureCanBeDeleted()` — each returns `Result` and refuses illegal moves.
@@ -446,14 +446,15 @@ The TMS has exactly **four aggregates**, all small:
    `CreateUntranslated(...)` (factory), `ApplySourceChange(...)`, `MarkRemoved(...)`,
    `Restore(...)`, `Propose(...)`, `Approve(...)`. `Approve` carries the real guards
    ("no Polish text → fail", "removed → fail", "not the proposal the page showed → conflict") and
-   returns `Result`.
+   returns `Result`. Inside it live its **`TranslationProposal`** entities: each one saved text of
+   the row (spec 0014, ADR-0078), with its author, origin, outcome and decision. Proposals are only
+   added. The text never changes, and the outcome is set once. The row holds its waiting and its live
+   proposal and decides every rule; the repository loads the row with both (the import's load leaves
+   them out), so a save or an approve changes one aggregate in one transaction. A proposal has no
+   repository, so no code can delete one.
 3. **`Translator`** — a lean local profile of an auth user: `IdentityId`, `DisplayName`,
    `Email?`, plus `RefreshProfile(...)` so a renamed account catches up, and `Erase()` for an
    account the auth system deleted (ADR-0065).
-4. **`TranslationProposal`** — one saved text of a row (spec 0014, ADR-0073): its author, origin,
-   outcome and decision. Proposals are only added. The text never changes, and the outcome is set
-   once. `Translation` points at its waiting and its live proposal and decides every rule, so
-   save and approve change both aggregates in one transaction, on purpose.
 
 Rules that keep the model clean:
 

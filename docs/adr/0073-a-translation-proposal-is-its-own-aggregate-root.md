@@ -1,6 +1,6 @@
 # ADR-0073: A translation proposal is its own aggregate root
 
-**Status:** Accepted
+**Status:** Superseded by ADR-0078 (2026-11-29, #1600)
 **Date:** 2026-11-13, updated 2026-11-21 and 2026-11-22 (#1494), amended 2026-11-28 (#1384)
 **Decision-makers:** Solo maintainer (owner decision, 2026-11-13, after comparing both options)
 **Related:** spec 0014 (translation review flow);

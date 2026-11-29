@@ -85,7 +85,9 @@ not with the file or the catalog.
   stream once to a temp file on ephemeral storage and stream both passes from it — decided by a
   test during implementation, either way O(1) memory.
 - **Repository surface:** remove `ITranslationRepository.GetAllAsync` (#290 AC), add the streamed
-  compact-projection read and a chunked `GetByIdsAsync`.
+  compact-projection read and a chunked load of rows by id. Since #1600 that load is
+  `GetByIdsWithoutProposalsAsync`: the import never reads a proposal, so its chunks leave them out
+  (ADR-0078).
 - **The #300 revert is this ticket's DoD:** delete the `tms_api_cpu`/`tms_api_memory` override from
   `iac/env/staging.tfvars` so staging folds back to the 0.25 / 0.5Gi defaults.
 

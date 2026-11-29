@@ -55,7 +55,7 @@ API  ─▶  Domain  ─▶  Primitives        (Persistence / ReadModels(+EF) / 
         (ReadModels ─▶ Primitives — read modele nie znają Domain; ADR-0007 „read projections are not aggregates")
 ```
 
-Cztery agregaty (`Translation`, `TranslationProposal`, `GameVersion`, `Translator`) i jedna **projekcja**
+Trzy agregaty (`Translation` z encją `TranslationProposal` w środku, `GameVersion`, `Translator`) i jedna **projekcja**
 (`PrecomputedTranslationFile`): gotowy do pobrania plik `polish.txt`, który nie jest agregatem
 (ADR-0007).
 
@@ -79,8 +79,8 @@ wersji, bez kopiowania wierszy przy każdym patchu (spec 0001).
 | `PreviousSourceText` | `string?` | zamrożone angielskie źródło, do porównania po unieważnieniu |
 | `SubmittedById` | `TranslatorId?` | autor tekstu z `TranslatedText` (FK do `Translators`, **nie** `IdentityId` — ADR-0004) |
 | `ApprovedById` | `TranslatorId?` | kto zatwierdził tekst w grze (FK do `Translators`) |
-| `WaitingProposalId` | `TranslationProposalId?` | oczekująca propozycja (najwyżej jedna; ADR-0073) |
-| `LiveProposalId` | `TranslationProposalId?` | propozycja, której tekst jest w grze (ADR-0073, aneks z 2026-11-28) |
+| `WaitingProposalId` / `WaitingProposal` | `TranslationProposalId?` / `TranslationProposal?` | oczekująca propozycja (najwyżej jedna; ADR-0078) |
+| `LiveProposalId` / `LiveProposal` | `TranslationProposalId?` / `TranslationProposal?` | propozycja, której tekst jest w grze (ADR-0078) |
 | `ProposalStampAt` / `ProposalStampNeedsReview` | `DateTimeOffset?` / `bool?` | stempel okna wdrożenia: `UpdatedAt` i status z ostatniego zapisu wersji znającej propozycje (spec 0014, do #1497) |
 | `Status` | `TranslationStatus` | `Untranslated · Draft · Approved · NeedsReview` |
 | `IntroducedInVersion` | `GameVersionId` | wersja, w której fragment się pojawił |
@@ -88,6 +88,11 @@ wersji, bez kopiowania wierszy przy każdym patchu (spec 0001).
 | `RemovedInVersion` | `GameVersionId?` | wersja miękkiego usunięcia (`null` = aktywny) |
 | `CreatedAt` / `UpdatedAt` | `DateTimeOffset` | znaczniki czasu |
 | `IsRemoved` | `bool` (wyliczane) | `RemovedInVersion is not null` |
+| `ShownText` | `string?` (wyliczane) | tekst, który pokazuje formularz: oczekujący, a bez niego `TranslatedText` (spec 0019) |
+
+Każde wczytanie z repozytorium daje wiersz z obiema propozycjami, poza `GetByIdsWithoutProposalsAsync`,
+którego używa tylko import (ADR-0078 §3). `Propose`, `Approve` i `ShownText` rzucają
+`InvalidOperationException`, gdy id propozycji jest ustawione, a propozycji nie wczytano.
 
 **Zachowania** (każde stempluje `UpdatedAt`):
 
@@ -101,8 +106,8 @@ wersji, bez kopiowania wierszy przy każdym patchu (spec 0001).
   pliku, ale nigdy nie jest kasowany.
 - `Restore(now)` — para wraca z identycznym źródłem: czyści usunięcie, poprzedni status (także
   `Approved`) zostaje, bo stary polski nadal pasuje.
-- `Propose(typedText, author, origin, copiedFromProposalId, waiting, now)` — każdy zapis to nowa
-  oczekująca propozycja (`TranslationProposal`, osobny agregat, ADR-0073); poprzednia oczekująca
+- `Propose(typedText, author, origin, copiedFromProposalId, now)` — każdy zapis to nowa
+  oczekująca propozycja (`TranslationProposal`, encja w agregacie wiersza, ADR-0078); poprzednia oczekująca
   dostaje „zastąpiona”. Wiersz z tekstem w grze zostaje `Approved` i plik się nie zmienia,
   `NeedsReview` zostaje `NeedsReview`, wiersz bez tekstu w grze dostaje `Draft`. Tekst dłuższy, niż
   zmieści DAT, albo z inną liczbą znaczników `<--DO_NOT_TOUCH!-->` niż obecny angielski rzuca
@@ -110,10 +115,12 @@ wersji, bez kopiowania wierszy przy każdym patchu (spec 0001).
   (ADR-0043) i wywołanie `Source.CheckPlaceholderCountOf` (#1437). Zapisuje tekst bez końcowych
   znaków nowej linii, które usuwa `Source.RemoveTrailingLineBreaksFrom` (#1476). Wiersz usunięty
   albo zapisany przez poprzednią wersję aplikacji odmawia (`CheckCanPropose`).
-- `Approve(named, live, seenUpdatedAt, approvedBy, now)` — zatwierdza propozycję, którą widział
-  recenzent, przy `UpdatedAt` z jego strony; inaczej 409, poza powtórką własnego zatwierdzenia
-  (spec 0014). Wymaga polskiej treści i nieusuniętego wiersza. Ustawia `Approved`, stempluje
-  recenzenta, czyści `PreviousSourceText`, przesuwa `LiveProposalId`, zwraca `Result`.
+- `Approve(proposalId, seenUpdatedAt, approvedBy, now)` — zatwierdza propozycję o id, które widział
+  recenzent, przy `UpdatedAt` z jego strony; zatwierdzić można tylko oczekującą albo tę w grze,
+  inaczej 409, poza powtórką własnego zatwierdzenia (spec 0014). Wymaga polskiej treści i
+  nieusuniętego wiersza. Ustawia `Approved`, stempluje recenzenta, czyści `PreviousSourceText`,
+  przesuwa `LiveProposalId` (kopię z ponownego zatwierdzenia EF wstawia przez `LiveProposal`), zwraca
+  `Result`.
 
 ### 2. GameVersion
 
@@ -172,15 +179,16 @@ jest w cache (`HybridCache`, TTL 5 min, z odciskiem claimów — PERF-07). Szcze
 a `Translator.IdentityId → użytkownik Auth`. Jeden wiersz `Translator` zamiast kopii nazwy na każdym
 `Translation`: po zmianie nazwy nic się nie rozjeżdża (ADR-0004).
 
-### 4. TranslationProposal (spec 0014, ADR-0073)
+### 4. TranslationProposal — encja w agregacie Translation (spec 0014, ADR-0078)
 
-`src/TranslationSystem/…Domain/Aggregates/TranslationProposalAggregate/Entities/TranslationProposal.cs`
+`src/TranslationSystem/…Domain/Aggregates/TranslationAggregate/Entities/TranslationProposal.cs`
 
 Jeden zapisany tekst wiersza. Propozycje tylko przybywają: tekst się nie zmienia, a wynik ustawia się
-raz (oczekująca, potem zatwierdzona, zastąpiona, odrzucona albo wycofana). `Translation` trzyma
-`WaitingProposalId` i `LiveProposalId` i sam pilnuje reguł; handler wczytuje propozycje i podaje je
-do `Propose` i `Approve`. Zapis i zatwierdzenie zmieniają oba agregaty w jednej transakcji, celowo
-(ADR-0073 §3).
+raz (oczekująca, potem zatwierdzona, zastąpiona, odrzucona albo wycofana). To encja (`Entity`), nie
+agregat: nie ma repozytorium, więc żaden kod nie usunie jej przez domenę. `Translation` trzyma
+oczekującą i tę w grze (id i nawigację) i sam pilnuje reguł; repozytorium wczytuje je razem z
+wierszem, a nową propozycję EF wstawia przez nawigację wiersza. Zapis i zatwierdzenie zmieniają jeden
+agregat w jednej transakcji. Historii wszystkich propozycji `Translation` nie trzyma (ADR-0078 §2).
 
 | Właściwość | Typ | Rola |
 |---|---|---|
@@ -347,8 +355,8 @@ Strona odczytu (`PrecomputedTranslationFileReadModel`) i typ zapisu mapują się
 ## Repozytoria i Unit of Work
 
 - `IRepository<TAggregateRoot, TId>` (`SharedKernel/BuildingBlocks/IRepository.cs`) jest **tylko dla
-  agregatów** (`where TAggregateRoot : AggregateRoot<TId>`). Konkretnie: `ITranslationRepository`,
-  `ITranslationProposalRepository`, `IGameVersionRepository`, `ITranslatorRepository` (interfejsy w Domain, implementacje w
+  agregatów** (`where TAggregateRoot : AggregateRoot<TId>`). Konkretnie: `ITranslationRepository`
+  (wczytuje wiersz z obiema propozycjami, ADR-0078), `IGameVersionRepository`, `ITranslatorRepository` (interfejsy w Domain, implementacje w
   `…Persistence/DomainRepositories/` nad `GenericRepository`).
 - `IUnitOfWork` (`…Persistence/DbContexts/Abstractions/IUnitOfWork.cs`) to punkt commitu.
   Implementuje go `ApplicationWriteDbContext`.
@@ -385,7 +393,7 @@ Tabele (PostgreSQL, schemat `translation`): `GameVersions`, `Translations`, `Tra
 - **`Error`** = `(Code, Message, Type)`. Fabryki w `DomainErrors.*` (`…Domain/Core/Errors/*`):
   `BaseDomainErrors` (prywatne helpery, np. `Required`, `TooManyCharacters`, `AlreadyHasBeenTaken`,
   `InvalidOperation`, `HasNotBeenFound`, `TooManySegments`) i pliki per agregat
-  (`TranslationAggregateDomainErrors`, `TranslationProposalAggregateDomainErrors`,
+  (`TranslationAggregateDomainErrors`, w nim też `TranslationProposalEntity`,
   `GameVersionAggregateDomainErrors`, `TranslatorAggregateDomainErrors`).
 - **Mapowanie na HTTP** (`…API/Extensions/ErrorExtensions.cs`): `Validation→400`, `NotFound→404`,
   `Forbidden→403`, `DataConflict→422`, `Conflict→409`, `TooManyRequests→429`, reszta→`500`; jako `ProblemDetails`

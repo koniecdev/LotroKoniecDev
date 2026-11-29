@@ -68,6 +68,9 @@ single action, instead of opening each row in the editor.
   every requested row that is *still* approvable and **silently skips** the rest — a single stale row
   must never block the whole batch. Rationale: the FE only offers approvable rows, so the happy path
   approves all; skips absorb the race. Consistent with idempotent approve + errors-as-values.
+  This is about the time between the list render and the submit. A write that lands on a selected
+  row inside the request itself, after the handler read the rows, fails the whole batch with 409
+  `Db.ConcurrencyConflict` on the row's `xmin` (ADR-0078 §6); the batch is one transaction.
 - **What counts as skipped:** an id not found; a row in `Untranslated`/`Approved` (not offered by the
   FE, but tolerated on a stale submit — an already-`Approved` row is a no-op, we do **not** re-stamp
   its approver); a `Draft`/`NeedsReview` row whose `Approve` still fails its domain guard (e.g. a

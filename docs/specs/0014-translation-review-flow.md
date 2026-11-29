@@ -24,7 +24,7 @@
   right to approve; nobody approves their own text), #1476 (trailing line breaks), #1421 and #1422
   ("Nie do tłumaczenia"), #1369 (glossary), #1372 (pattern saves), #1373 (AI draft uploads), #378
   (copies of an identical text), wiki `Wersje-systemu`, `Mechanizm-diff` and `Import-do-TMS`.
-  ADR-0073 records the domain model.
+  ADR-0078 records the domain model (it supersedes ADR-0073).
 
 ## Business context
 
@@ -290,7 +290,7 @@ back.
   when prod runs a release with #1476, and its migration runs #1476's cleaning `UPDATE` once more
   right before the backfill (the `UPDATE` is safe to run twice), so rows the older revision saved
   before that release are clean too, with no hand step. After that, a proposal's text never changes
-  (ADR-0073 §1), and nobody runs that `UPDATE` by hand again: it would change `TranslatedText`
+  (ADR-0078 §1), and nobody runs that `UPDATE` by hand again: it would change `TranslatedText`
   without its proposal and without `UpdatedAt`, so the row would stay in step while its text matches
   no proposal. #1384 changes the migration's N-1 note and the runbook's restore section, whose other
   steps break with #1384 too: a raw `UPDATE` of `Translations` (never again, because it leaves a
@@ -374,8 +374,10 @@ back.
   one), a row that changed since the list was loaded, a repeat ("Retries") and a row out of step
   ("The deploy window") are skipped. Items are distinct by row id, as the ids are today: only the
   first item for a row counts, and `requested` counts rows, so the sum still holds.
-- **Domain (owner decision, 2026-11-13): `TranslationProposal` is its own aggregate root, not a
-  child of `Translation`.** ADR-0073 records it.
+- **Domain (owner decisions of 2026-11-13 and 2026-11-29): `TranslationProposal` is an entity inside
+  the `Translation` aggregate, reached through two references, not a separate aggregate root and not
+  a collection.** ADR-0078 records it; it supersedes ADR-0073, the separate root of 2026-11-13
+  (#1600).
   - `TranslationProposal`: text, author, created at, origin (a person's save, a pattern save, an AI
     draft, a copy of an identical text, the backfill, a restore, an approval again after an English
     change) with a link to the pattern save (#1372), the AI upload (#1373) or the proposal it copies
@@ -387,26 +389,26 @@ back.
     it does not know, and so does the frontend's JSON reader, so a value added later would break the
     previous revision.
   - `Translation` keeps the live text (as today), `WaitingProposalId` and `LiveProposalId` as plain
-    columns (`LiveProposalId`: owner decision of 2026-11-28, #1384). It
+    columns (`LiveProposalId`: owner decision of 2026-11-28, #1384), each with its navigation
+    (`WaitingProposal`, `LiveProposal`; #1600). It
     enforces "at most one waiting proposal" and "approve, reject and withdraw name a proposal they
     may take, and an approve carries the row's `UpdatedAt` the caller saw, otherwise 409, except a
-    repeat (Retries)" itself, on its own `xmin`. The handler loads the named proposal and the live
-    one and passes them in; `Translation` decides. `WaitingProposalId` is cleared when the waiting
-    proposal is approved, rejected or withdrawn, and an approve points `LiveProposalId` at the
-    proposal it makes live.
+    repeat (Retries)" itself, on its own `xmin`. The repository loads the row with both proposals in
+    one statement, and an approve passes only the id of the proposal the reviewer saw; `Translation`
+    decides. `WaitingProposalId` is cleared when the waiting proposal is approved, rejected or
+    withdrawn, and an approve points `LiveProposalId` at the proposal it makes live.
   - Names in code: the proposal's origin is not called "source" (`TranslationSource` is the
     English), and the restore step is not called `Restore` (`Translation.Restore` undoes a soft
     removal).
-  - Why: `Translation` stays small and is always fully loaded. The import (`ApplySourceChange`,
-    `MarkRemoved`, `Restore` through `GetByIdsAsync` in chunks of `ApplyChunkSize`) and
-    `BulkApproveTranslations` load `Translation` through EF. A child collection would mean either
-    an `Include` of a history that only grows, or a half-loaded aggregate where an empty list
-    silently passes the rules. The bulk paths of #1372 and #1373 add proposals and check exactly
-    those rules, and every later collection would add to that cost. The bulk paths insert new
+  - Why: a row works with two proposals only, the waiting one and the live one. Two references let
+    the import (`ApplySourceChange`, `MarkRemoved`, `Restore` through `GetByIdsWithoutProposalsAsync`
+    in chunks of `ApplyChunkSize`) load rows without them, and the row can tell when they were left
+    out: a member that reads a proposal throws when its id is set and the proposal is not loaded. A
+    child collection would mean an `Include` of a history that only grows, or a half-loaded aggregate
+    where an empty list silently passes the rules. The bulk paths of #1372 and #1373 insert new
     proposal rows set-based and never load a row's history.
-  - The trade-off, on purpose: save, approve, reject and withdraw change two aggregates in one
-    PostgreSQL transaction (one `DbContext`). The ADR records this as deliberate, so that no later
-    session "fixes" it with events and eventual consistency.
+  - Save, approve, reject and withdraw change one aggregate in one PostgreSQL transaction, and a
+    proposal has no repository, so no code deletes one through the domain (#1600).
   - Database guards: foreign keys from `WaitingProposalId` and `LiveProposalId` to the proposal, a
     partial unique index
     "at most one waiting proposal per translation", and the length `CHECK` on the proposal text. The
@@ -679,8 +681,9 @@ All answers below are the owner's, given on 2026-11-13.
 - **Does every approve and rejection go into the history.** Yes (#1345).
 - **Q6. "Zapisz i zatwierdź" for the admin.** No. It would mean approving your own new text, and
   #1368 says nobody does that, the admin included.
-- **Domain model.** `TranslationProposal` is its own aggregate root (owner decision, 2026-11-13;
-  see Contract → Domain).
+- **Domain model.** `TranslationProposal` is an entity inside the `Translation` aggregate, reached
+  through `WaitingProposal` and `LiveProposal` (owner decision of 2026-11-29, #1600, which replaced
+  the separate aggregate root of 2026-11-13; see Contract → Domain).
 
 ### Changes of 2026-11-21 and 2026-11-22 (#1494)
 
@@ -739,7 +742,7 @@ The owner decisions made after 13 November, and the gaps the reviews of this spe
 - **`LiveProposalId` (owner decision of 2026-11-28).** `Translation` points at its live proposal as
   it points at its waiting one. Approve, the 204 repeat, the "Poprawka czeka" filter and "Tylko moje"
   compare ids, and nothing looks up "the approved proposal with the latest decision time". The cost is
-  one more pointer that the previous revision leaves alone and #1388 must set. ADR-0073 §2 records it.
+  one more pointer that the previous revision leaves alone and #1388 must set. ADR-0078 §2 records it.
 - **The guard for "one waiting proposal" stays in the EF model (owner decision of 2026-11-28).** A
   deferrable constraint written only in a migration was weighed and not taken: "Wolę mimo wszystko by
   nie trzeba było zapamiętywać która migracja sql co customowego wprowadza, więc wolę explicit handler
@@ -841,4 +844,4 @@ The owner decisions made after 13 November, and the gaps the reviews of this spe
 - The column names in "The deploy window" are the ones #1384 uses.
 - The wiki is updated with the verdicts before any code (wiki-first rule), starting with the
   `Mechanizm-diff` rule that Q1 flips. Until that change reaches prod, the wiki marks the new rule
-  as coming with the ticket that ships it. ADR-0073 records the model.
+  as coming with the ticket that ships it. ADR-0078 records the model.

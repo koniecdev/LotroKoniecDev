@@ -7,17 +7,19 @@ using Shouldly;
 namespace LotroKoniecDev.Frontend.E2E.Tests.Flows;
 
 /// <summary>
-/// #1490: "Zapisz i następny", and #1585: "Następny", in a real browser, which alone posts the pressed button's
-/// value and the textarea's text the way the page tests assume. The rows come from the shared seed
-/// (<see cref="TranslationRowsSeed"/>); the flows touch different rows, so their order does not matter.
-/// The seeded English ends with no full stop, so the typed Polish has none either: a slip would keep the
-/// translator on the row (#1489).
+/// #1490: "Zapisz i następny", #1585: "Następny", and #1571: the slip stop before a save and „Zapisz mimo
+/// to”, in a real browser, which alone posts the pressed button's value and the textarea's text the way the
+/// page tests assume. The rows come from the shared seed (<see cref="TranslationRowsSeed"/>); the flows touch
+/// different rows, so their order does not matter. The seeded English ends with no full stop, so the typed
+/// Polish has none either, unless the flow wants the stop.
 /// </summary>
 public sealed class EditorSaveAndNextTests : E2ETestBase
 {
     private const string PageSize = "25";
     private const string SaveAndNext = "Zapisz i następny";
     private const string Next = "Następny";
+    private const string SaveAnyway = "Zapisz mimo to";
+    private const string StopLine = "Tekst nie jest jeszcze zapisany. Popraw go albo zapisz mimo to.";
     private static readonly LocatorWaitForOptions LongWait = new() { Timeout = 30_000 };
 
     [Fact]
@@ -67,12 +69,15 @@ public sealed class EditorSaveAndNextTests : E2ETestBase
     public async Task An_approved_row_passed_with_no_edit_stays_approved()
     {
         // Arrange: a text that starts with a line break, which a textarea drops unless the page writes one
-        // before it (spec 0018). The search finds only this row, so the press ends on the list.
+        // before it (spec 0018). An Enter is a slip (#1580), so the text goes through „Zapisz mimo to”. The
+        // search finds only this row, so the press ends on the list.
         await OpenListAsync($"Row 30 of {Fixture.TranslationRows.SaveAndNextToken}", status: null);
         await Page.GetByRole(AriaRole.Link, new() { Name = "Edytuj", Exact = true }).ClickAsync();
         await WaitForTheEnglishOfRowAsync(30);
         await Page.GetByLabel("Tłumaczenie polskie", new() { Exact = true }).FillAsync("\nLinia pierwsza\nLinia druga");
         await Page.GetByRole(AriaRole.Button, new() { Name = "Zapisz", Exact = true }).ClickAsync();
+        await Page.GetByText(StopLine, new() { Exact = true }).WaitForAsync(LongWait);
+        await Page.GetByRole(AriaRole.Button, new() { Name = SaveAnyway, Exact = true }).ClickAsync();
         await Page.GetByText("Tłumaczenie zapisano.", new() { Exact = true }).WaitForAsync(LongWait);
         await Page.GetByRole(AriaRole.Button, new() { Name = "Zatwierdź", Exact = true }).ClickAsync();
         await Page.GetByText("Tłumaczenie zatwierdzono i dołączono do dystrybucji.", new() { Exact = true })
@@ -112,6 +117,74 @@ public sealed class EditorSaveAndNextTests : E2ETestBase
         savedLineAfterTheEmptyField.ShouldBeFalse();
         (await ListRow(10).InnerTextAsync()).ShouldContain("Nieprzetłumaczone");
         (await ListRow(11).InnerTextAsync()).ShouldContain("Nieprzetłumaczone");
+    }
+
+    [Fact]
+    public async Task A_text_with_a_slip_stops_before_the_save_and_saves_once_it_is_fixed()
+    {
+        // Arrange: row 13, which no other flow opens. The full stop is a slip: the English has none.
+        await OpenListAsync(Fixture.TranslationRows.SaveAndNextToken, status: null);
+        await ListRow(13).GetByRole(AriaRole.Link, new() { Name = "Edytuj", Exact = true }).ClickAsync();
+        await WaitForTheEnglishOfRowAsync(13);
+        ILocator translation = Page.GetByLabel("Tłumaczenie polskie", new() { Exact = true });
+        await translation.FillAsync("Wiersz 13.");
+
+        // Act
+        await Page.GetByRole(AriaRole.Button, new() { Name = "Zapisz", Exact = true }).ClickAsync();
+        await Page.Locator(".slip-stop").GetByText(StopLine, new() { Exact = true }).WaitForAsync(LongWait);
+        string addressOfTheStop = Page.Url;
+        string textOfTheStop = await translation.InputValueAsync();
+        bool savedLineAtTheStop = await Page.GetByText("Tłumaczenie zapisano.", new() { Exact = true }).IsVisibleAsync();
+        await translation.FillAsync("Wiersz 13");
+        await Page.GetByRole(AriaRole.Button, new() { Name = "Zapisz", Exact = true }).ClickAsync();
+
+        // Assert: the stop saved nothing, and the fixed text went through.
+        await Page.GetByText("Tłumaczenie zapisano.", new() { Exact = true }).WaitForAsync(LongWait);
+        QueryOf(addressOfTheStop)["saved"].ShouldBeNull();
+        textOfTheStop.ShouldBe("Wiersz 13.");
+        savedLineAtTheStop.ShouldBeFalse();
+        QueryOf(Page.Url)["saved"].ShouldBe("true");
+        (await translation.InputValueAsync()).ShouldBe("Wiersz 13");
+    }
+
+    [Fact]
+    public async Task Zapisz_mimo_to_after_Zapisz_saves_the_text_as_it_stands()
+    {
+        // Arrange: row 14, which no other flow opens.
+        await OpenListAsync(Fixture.TranslationRows.SaveAndNextToken, status: null);
+        await ListRow(14).GetByRole(AriaRole.Link, new() { Name = "Edytuj", Exact = true }).ClickAsync();
+        await WaitForTheEnglishOfRowAsync(14);
+        await Page.GetByLabel("Tłumaczenie polskie", new() { Exact = true }).FillAsync("Wiersz 14.");
+        await Page.GetByRole(AriaRole.Button, new() { Name = "Zapisz", Exact = true }).ClickAsync();
+        await Page.GetByText(StopLine, new() { Exact = true }).WaitForAsync(LongWait);
+
+        // Act
+        await Page.GetByRole(AriaRole.Button, new() { Name = SaveAnyway, Exact = true }).ClickAsync();
+
+        // Assert: the saved row shows the slip as advice, as every page view does (#1489).
+        await Page.GetByText("Tłumaczenie zapisano.", new() { Exact = true }).WaitForAsync(LongWait);
+        (await Page.GetByLabel("Tłumaczenie polskie", new() { Exact = true }).InputValueAsync()).ShouldBe("Wiersz 14.");
+        (await Page.Locator(".translation-slips").InnerTextAsync()).ShouldContain("Inny znak na końcu niż w angielskim");
+        (await Page.Locator(".slip-stop").CountAsync()).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Zapisz_mimo_to_after_Zapisz_i_nastepny_saves_and_opens_the_next_row()
+    {
+        // Arrange: row 15, which no other flow opens; „Zapisz mimo to” repeats the pressed button (spec 0018).
+        await OpenListAsync(Fixture.TranslationRows.SaveAndNextToken, status: null);
+        await ListRow(15).GetByRole(AriaRole.Link, new() { Name = "Edytuj", Exact = true }).ClickAsync();
+        await WaitForTheEnglishOfRowAsync(15);
+        await Page.GetByLabel("Tłumaczenie polskie", new() { Exact = true }).FillAsync("Wiersz 15.");
+        await Page.GetByRole(AriaRole.Button, new() { Name = SaveAndNext, Exact = true }).ClickAsync();
+        await Page.GetByText(StopLine, new() { Exact = true }).WaitForAsync(LongWait);
+
+        // Act
+        await Page.GetByRole(AriaRole.Button, new() { Name = SaveAnyway, Exact = true }).ClickAsync();
+
+        // Assert
+        await WaitForTheEnglishOfRowAsync(16);
+        (await Page.GetByText("Poprzednie tłumaczenie zapisano.", new() { Exact = true }).IsVisibleAsync()).ShouldBeTrue();
     }
 
     public EditorSaveAndNextTests(PlaywrightStackFixture fixture) : base(fixture)

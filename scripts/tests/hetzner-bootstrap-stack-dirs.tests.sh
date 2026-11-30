@@ -67,18 +67,24 @@ run_leg() {
         bash -c '. "$0" && ensure_stack_directories' "$BOOTSTRAP_SH" 2>&1)" || LAST_STATUS=$?
 }
 
-# A group the current user may hand a file to, other than its own primary group. Root may use any.
+# Prints a group the current user can hand a file to, other than its own primary group, or nothing.
+# Each candidate is tried on a probe file: in a user namespace that maps one id, `id -G` lists
+# groups that chgrp then refuses.
 second_group() {
-    local gid
-    for gid in $(id -G); do
-        if [ "$gid" != "$GROUP" ]; then
+    local gid candidates probe="$TMP_ROOT/group-probe"
+    candidates="$(id -G)"
+    if [ "$(id -u)" -eq 0 ]; then
+        candidates="$candidates 1"
+    fi
+    : > "$probe"
+    for gid in $candidates; do
+        if [ "$gid" != "$GROUP" ] && chgrp "$gid" "$probe" 2> /dev/null; then
+            rm -f "$probe"
             printf '%s\n' "$gid"
             return 0
         fi
     done
-    if [ "$(id -u)" -eq 0 ]; then
-        printf '1\n'
-    fi
+    rm -f "$probe"
 }
 
 export BOOTSTRAP_SOURCE_ONLY=1
@@ -129,7 +135,7 @@ if [ -n "$other_gid" ]; then
         "$ROOT/opt/obs/grafana/dashboards/tks/services.json" "$ROOT/opt/lotro/deploy.sh" \
         "$ROOT/opt/tks/compose.hetzner.yaml"
     if [ "$(id -u)" -eq 0 ]; then
-        chown 502 "$ROOT/opt/obs/grafana/dashboards/tks/services.json"
+        chown 502 "$ROOT/opt/obs/grafana/dashboards/tks/services.json" 2> /dev/null || true
     fi
     run_leg
     [ "$LAST_STATUS" -eq 0 ] || fail "the leg failed (exit $LAST_STATUS)"
@@ -141,7 +147,7 @@ if [ -n "$other_gid" ]; then
     done
     pass 'gives every level of all three folders back to the deploy user and keeps each mode'
 else
-    printf -- '- [%s] not run: this user is in one group only (the CI runner is in several)\n' "$CASE"
+    printf -- '- [%s] not run: this user cannot give a file to a second group (one group only, or a user namespace that maps one id; the CI runner has several)\n' "$CASE"
 fi
 
 # ---------------------------------------------------------------------------------------------
@@ -158,15 +164,32 @@ run_leg
 pass 'changes nothing'
 
 # ---------------------------------------------------------------------------------------------
-# The cases above replace the defaults, so these lines pin what a real box gets.
+# The cases above replace the defaults, and without root they can only prove a change of group. So
+# this case runs the leg with no override, with install and chown stubbed to record their calls: the
+# two commands a real box runs, owner included.
 CASE='real-box defaults'
-grep -qF 'local root="${STACK_DIRS_ROOT:-}"' "$BOOTSTRAP_SH" \
-    || fail 'on a real box the folders no longer land under /opt'
-grep -qF 'local owner="${STACK_DIRS_OWNER:-deploy}"' "$BOOTSTRAP_SH" \
-    || fail 'on a real box the folders no longer go to the deploy user'
-grep -qF 'local group="${STACK_DIRS_GROUP:-deploy}"' "$BOOTSTRAP_SH" \
-    || fail 'on a real box the folders no longer go to the deploy group'
-pass 'on a real box the folders are /opt/lotro, /opt/tks and /opt/obs, owned by deploy:deploy'
+new_box
+mkdir -p "$ROOT/bin"
+for tool in install chown; do
+    cat > "$ROOT/bin/$tool" << EOF
+#!/usr/bin/env bash
+printf '%s\n' "$tool \$*" >> "$ROOT/calls.log"
+EOF
+    chmod +x "$ROOT/bin/$tool"
+done
+LAST_STATUS=0
+LAST_OUTPUT="$(unset STACK_DIRS_ROOT STACK_DIRS_OWNER STACK_DIRS_GROUP
+    PATH="$ROOT/bin:$PATH" bash -c '. "$0" && ensure_stack_directories' "$BOOTSTRAP_SH" 2>&1)" \
+    || LAST_STATUS=$?
+[ "$LAST_STATUS" -eq 0 ] || fail "the leg failed (exit $LAST_STATUS)"
+expected='install -d -m 0755 -o deploy -g deploy /opt/lotro /opt/tks /opt/obs
+chown -R deploy:deploy /opt/lotro /opt/tks /opt/obs'
+calls="$(cat "$ROOT/calls.log" 2> /dev/null || true)"
+[ "$calls" = "$expected" ] || fail 'a real box would run other commands' "expected:
+$expected
+got:
+$calls"
+pass 'a real box runs install -d and chown -R for deploy:deploy on /opt/lotro, /opt/tks and /opt/obs'
 
 # ---------------------------------------------------------------------------------------------
 CASE='bootstrap wiring'

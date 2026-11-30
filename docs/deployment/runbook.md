@@ -3316,7 +3316,8 @@ works for `up` too. It does not.
     deploy, as *"open /opt/obs/.env: permission denied"* or a failed `scp` or `rsync`. Any new file
     that a root login creates belongs to root: an `scp`, a `cp`, a shell redirect, or a `mv` of an
     edited copy over the old file. An `rsync -a` to a root login keeps the user number of the
-    machine the files came from. To repair it, copy the current script and run its stack-folder leg
+    machine the files came from. Docker also creates a missing short-syntax bind source as a
+    root-owned folder. To repair it, copy the current script and run its stack-folder leg
     alone, which gives all three stack folders back to `deploy` (#1623). The last command prints
     nothing once every file belongs to `deploy`:
 
@@ -3336,8 +3337,8 @@ works for `up` too. It does not.
   engine: apt removes the running engine, dockerd restarts, and every container on the host goes with
   it, every stack (`/opt/lotro`, `/opt/tks` **and** `/opt/obs`). So `bootstrap.sh` checks for
   `docker` + `docker compose` and installs `docker-ce` only when the box has no engine at all
-  (#502). Do not
-  "simplify" that guard away: the engine's vendor does not matter to us, its presence does.
+  (#502). Do not "simplify" that guard away: the engine's vendor does not matter to us, its
+  presence does.
 - **`denied` on a pull of a public image means a stored login was refused (#1330).** Docker sends
   the login it has stored for a registry even when the image is public. When the registry refuses
   that login (an expired token), Docker does not try again without it. On 2026-11-11 an expired token

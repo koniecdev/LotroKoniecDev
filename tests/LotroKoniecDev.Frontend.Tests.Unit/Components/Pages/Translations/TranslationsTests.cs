@@ -631,6 +631,7 @@ public sealed class TranslationsTests : BunitContext
 
         IElement line = component.Find(".page-head .lede").NextElementSibling.ShouldNotBeNull();
         line.ClassList.ShouldContain("guide-links");
+        line.TextContent.Trim().ShouldStartWith("Przed tłumaczeniem przeczytaj:");
         IHtmlCollection<IElement> links = line.QuerySelectorAll("a");
         links.Length.ShouldBe(2);
         links[0].TextContent.ShouldBe("Zasady tłumaczenia");

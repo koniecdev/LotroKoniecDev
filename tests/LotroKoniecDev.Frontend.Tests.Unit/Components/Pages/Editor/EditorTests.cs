@@ -228,16 +228,18 @@ public sealed class EditorTests : BunitContext
     }
 
     [Fact]
-    public void Render_WhenDetailCarriesTheUpsertRel_PutsTheGuideLinksRightAfterTheSaveForm()
+    public void Render_WhenDetailCarriesTheUpsertAndApproveRels_PutsTheGuideLinksBetweenTheSaveAndTheApproveForms()
     {
-        // Outside the form, so Tab from the text field still reaches "Zapisz" first (#1579).
-        StubLoad(BuildDetail(sourceText: "Hello.", translatedText: "Cześć.", canEdit: true));
+        // Outside the save form, so Tab from the text field still reaches "Zapisz" first (#1579).
+        StubLoad(BuildDetail(sourceText: "Hello.", translatedText: "Cześć.", canEdit: true, canApprove: true));
 
         IRenderedComponent<EditorComponent> component = RenderEditor();
 
         IElement saveForm = component.Find("textarea#translated").Closest("form").ShouldNotBeNull();
         IElement line = saveForm.NextElementSibling.ShouldNotBeNull();
         line.ClassList.ShouldContain("guide-links");
+        line.NextElementSibling.ShouldNotBeNull().ClassList.ShouldContain("editor-approve");
+        line.TextContent.Trim().ShouldStartWith("Przed tłumaczeniem przeczytaj:");
         IHtmlCollection<IElement> links = line.QuerySelectorAll("a");
         links.Length.ShouldBe(2);
         links[0].TextContent.ShouldBe("Zasady tłumaczenia");

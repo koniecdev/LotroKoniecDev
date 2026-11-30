@@ -228,6 +228,29 @@ public sealed class EditorTests : BunitContext
     }
 
     [Fact]
+    public void Render_WhenDetailCarriesTheUpsertAndApproveRels_PutsTheGuideLinksBetweenTheSaveAndTheApproveForms()
+    {
+        StubLoad(BuildDetail(sourceText: "Hello.", translatedText: "Cześć.", canEdit: true, canApprove: true));
+
+        IRenderedComponent<EditorComponent> component = RenderEditor();
+
+        IElement saveForm = component.Find("textarea#translated").Closest("form").ShouldNotBeNull();
+        IElement line = saveForm.NextElementSibling.ShouldNotBeNull();
+        line.ClassList.ShouldContain("guide-links");
+        line.NextElementSibling.ShouldNotBeNull().ClassList.ShouldContain("editor-approve");
+    }
+
+    [Fact]
+    public void Render_WhenDetailLacksTheUpsertRel_ShowsNoGuideLinks()
+    {
+        StubLoad(BuildDetail(sourceText: "Hello.", translatedText: "Cześć.", canEdit: false));
+
+        IRenderedComponent<EditorComponent> component = RenderEditor();
+
+        component.FindAll(".guide-links").ShouldBeEmpty();
+    }
+
+    [Fact]
     public void Render_WhenDetailCarriesTheApproveRel_ShowsTheApproveButton()
     {
         StubLoad(BuildDetail(sourceText: "Hello.", translatedText: "Cześć.", canApprove: true));

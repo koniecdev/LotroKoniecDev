@@ -623,6 +623,41 @@ public sealed class TranslationsTests : BunitContext
     }
 
     [Fact]
+    public void Render_ForASignedInUser_ShowsTheGuideLinksRightUnderTheLede()
+    {
+        StubPage(SinglePageOf(Row(canEdit: true)));
+
+        IRenderedComponent<TranslationsComponent> component = RenderPage();
+
+        component.Find(".page-head .lede").NextElementSibling.ShouldNotBeNull().ClassList.ShouldContain("guide-links");
+    }
+
+    [Fact]
+    public void Render_ForAVisitor_StillShowsTheGuideLinksRightUnderTheLede()
+    {
+        AddAuthorization().SetNotAuthorized();
+        StubPage(SinglePageOf(Row(canEdit: true)));
+
+        IRenderedComponent<TranslationsComponent> component = RenderPage();
+
+        component.Find(".page-head .lede").NextElementSibling.ShouldNotBeNull().ClassList.ShouldContain("guide-links");
+    }
+
+    [Fact]
+    public void Render_WhenTheListFailsToLoad_StillShowsTheGuideLinks()
+    {
+        _client
+            .GetApiResultAsync<PaginationResponse<TranslationListItemResponse>>(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(ApiResult.Failure<PaginationResponse<TranslationListItemResponse>>(
+                new ProblemDetails { Status = StatusCodes.Status503ServiceUnavailable }));
+
+        IRenderedComponent<TranslationsComponent> component = RenderPage();
+
+        component.FindAll(".error-message").Count.ShouldBe(1);
+        component.FindAll(".page-head .guide-links").Count.ShouldBe(1);
+    }
+
+    [Fact]
     public void Render_WhenMineIsInTheQuery_ChecksTheBoxAndAsksTheApiForTheCallersRows()
     {
         // Only a call that carries the option gets the page, so a rendered row proves it reached the API.

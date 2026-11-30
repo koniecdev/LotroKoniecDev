@@ -330,7 +330,6 @@ public sealed class TranslationSlipCheckerTests
 
     [Theory]
     [InlineData("Hello there.", "Cześć\u00A0wam.")]
-    [InlineData("Hello.\u00A0", "Cześć.")]
     [InlineData("Hello.", "\u00A0Cześć.")]
     [InlineData("Hello.", "Cześć.\u00A0")]
     [InlineData("'Hello.'", "\u00A0'Cześć.'")]
@@ -341,6 +340,14 @@ public sealed class TranslationSlipCheckerTests
     public void Check_WhenThePolishHasANoBreakSpace_FindsNoSlip(string sourceText, string translatedText)
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Check_WhenTheEnglishEndsWithANoBreakSpace_ReadsPastItAsPastASpace()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("Hello.\u00A0", "Cześć.");
 
         slips.ShouldBeEmpty();
     }
@@ -357,6 +364,43 @@ public sealed class TranslationSlipCheckerTests
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
 
         slips.ShouldHaveSingleItem().Kind.ShouldBe(TranslationSlipKind.InvisibleCharacter);
+    }
+
+    [Theory]
+    [InlineData("Hello.", "Cze\u200Bść.\u200B")]
+    [InlineData("'Hello.'", "\u200B'Cze\u200Bść.'\u200B")]
+    [InlineData("'Hello.'", "'Cześć.\u200B'")]
+    [InlineData("Stout-axe[D]", "Topór wojenny[D\u200B]")]
+    [InlineData("'Hello.'[m]", "'Cześć.'\u200B[m]")]
+    [InlineData("Hello. [D]", "Cześć.\u200B [D]")]
+    [InlineData("Hello." + Br + Br, "Cześć." + Br + "\u200B" + Br)]
+    public void Check_WhenAnInvisibleCharacterRepeatsOrStandsInsideTheTail_GivesNoFalseMarkQuoteOrLastSignLine(
+        string sourceText,
+        string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.ShouldHaveSingleItem().Kind.ShouldBe(TranslationSlipKind.InvisibleCharacter);
+    }
+
+    [Theory]
+    [InlineData("'Hello.'", "'Cześć.\r\n'")]
+    [InlineData("Hello.[D]", "Cześć.\r\n[D]")]
+    [InlineData("'Hello.'[m]", "'Cześć.'\n[m]")]
+    [InlineData("Stout-axe[D]", "Topór wojenny[D\r\n]")]
+    public void Check_WhenAnEnterStandsInsideTheTail_GivesNoFalseMarkQuoteOrLastSignLine(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.ShouldHaveSingleItem().Kind.ShouldBe(TranslationSlipKind.RealLineBreak);
+    }
+
+    [Fact]
+    public void Check_WhenAnEnterAndAnInvisibleCharacterEndThePolish_GivesOneLineForEach()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("Hello.", "Cześć.\r\n\u200B");
+
+        slips.Select(slip => slip.Kind).ShouldBe([TranslationSlipKind.RealLineBreak, TranslationSlipKind.InvisibleCharacter]);
     }
 
     [Fact]

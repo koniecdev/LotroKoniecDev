@@ -284,14 +284,13 @@ public sealed class TranslationProposalFlowTests : IAsyncLifetime
         using HttpClient admin = ClientFor(Guid.NewGuid(), AuthConstants.Roles.Admin);
 
         // Act
-        HttpResponseMessage save = await admin.PutAsJsonAsync(Route, new UpsertTranslationRequest(FileId, 1, "Nowy polski"));
-        TranslationDetailResponse saved = (await save.Content.ReadFromJsonAsync<TranslationDetailResponse>(JsonOptions))!;
         HttpResponseMessage approve = await admin.PostAsJsonAsync(
-            $"{Route}/{row.Id.Value}/approve", new ApproveTranslationRequest(saved.WaitingProposal!.Id.Value, saved.UpdatedAt));
+            $"{Route}/{row.Id.Value}/approve", new ApproveTranslationRequest(row.WaitingProposalId!.Value.Value, row.UpdatedAt));
+        HttpResponseMessage save = await admin.PutAsJsonAsync(Route, new UpsertTranslationRequest(FileId, 1, "Nowy polski"));
 
         // Assert
-        save.StatusCode.ShouldBe(HttpStatusCode.OK);
         approve.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        save.StatusCode.ShouldBe(HttpStatusCode.OK);
         using IServiceScope scope = _factory.Services.CreateScope();
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
         (await dbContext.Database.SqlQuery<DateTimeOffset?>(

@@ -318,7 +318,7 @@ internal static class TranslationSlipChecker
     /// <summary>Leaves the format characters out, turns each run of other invisible characters into one space and trims the ends.</summary>
     private static string Collapsed(ReadOnlySpan<char> text)
     {
-        StringBuilder collapsed = new(text.Length);
+        StringBuilder collapsed = new();
         bool spaceBefore = false;
         foreach (Rune rune in text.EnumerateRunes())
         {

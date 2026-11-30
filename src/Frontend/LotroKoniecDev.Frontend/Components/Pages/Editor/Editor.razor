@@ -196,27 +196,27 @@
             </div>
         }
 
-        @* The fill checks the slips before it sends anything (owner decision of 2026-11-27 on #1587). The
-           line sits right above the slips, which are drawn once. *@
-        @if (_fillStop is not FillStop.None)
+        @* Every save checks the slips before it sends anything (#1587, #1571). The line sits right above the
+           slips, which are drawn once. *@
+        @if (_saveStop is not SaveStop.None)
         {
-            <div class="status-message status-warning fill-stop" role="alert">
-                @if (_fillStop is FillStop.Slips && FillLink is not null)
+            <div class="status-message status-warning slip-stop" role="alert">
+                @if (StopOffersMimoTo)
                 {
                     <p>Tekst nie jest jeszcze zapisany. Popraw go albo zapisz mimo to.</p>
+                    @if (_saveStop is SaveStop.FillSlips && FillLink is null && _sameSourceText is not null)
+                    {
+                        <p>Nie ma już pustych wierszy z tym samym tekstem angielskim.</p>
+                    }
                 }
                 else
                 {
                     <p>@NotFilledLine(detail)</p>
-                    @if (_fillStop is FillStop.Slips && _sameSourceText is not null)
-                    {
-                        <p>Nie ma już pustych wierszy z tym samym tekstem angielskim. Ten wiersz zapiszesz przyciskiem „Zapisz”.</p>
-                    }
                 }
             </div>
         }
 
-        @* Only advice, so the save never waits for it (#1489). *@
+        @* The slips of the text on screen. They stop a save once; „mimo to” saves anyway (#1489, #1571). *@
         @if (slips.Count > 0)
         {
             <div class="status-message status-warning translation-slips" role="alert">
@@ -289,14 +289,18 @@
                                     <button type="submit" class="btn btn-primary" name="SaveAction" value="@NextSaveAction">Zapisz i następny</button>
                                     <button type="submit" class="btn btn-ghost" name="SaveAction" value="@SkipSaveAction">Następny</button>
                                 }
+                                @if (_saveAnywayAction is not null)
+                                {
+                                    <button type="submit" class="btn btn-primary" name="SaveAction" value="@_saveAnywayAction">Zapisz mimo to</button>
+                                }
                                 @* While a fill's outcome is unknown, it may still be running; a second press would race it. *@
                                 @if (FillLink is not null && !_fillOutcomeUnknown && _sameSourceText is { } fillPanel)
                                 {
-                                    <button type="submit" class="btn btn-primary editor-fill" name="SaveAction" value="@FillSaveAction">Zapisz we wszystkich identycznych (@fillPanel.EmptyIdenticalCount.ToString(CultureInfo.InvariantCulture))</button>
-                                    @if (_fillStop is FillStop.Slips)
+                                    @if (_saveStop is SaveStop.SaveSlips or SaveStop.FillSlips)
                                     {
                                         <button type="submit" class="btn btn-primary editor-fill" name="SaveAction" value="@FillAnywaySaveAction">Zapisz we wszystkich mimo to</button>
                                     }
+                                    <button type="submit" class="btn btn-primary editor-fill" name="SaveAction" value="@FillSaveAction">Zapisz we wszystkich identycznych (@fillPanel.EmptyIdenticalCount.ToString(CultureInfo.InvariantCulture))</button>
                                 }
                             </div>
                         </form>
@@ -469,6 +473,12 @@
     /// <summary>The fill after a slip stop: it fills the text as it stands.</summary>
     private const string FillAnywaySaveAction = "fill-anyway";
 
+    /// <summary>„Zapisz mimo to” after a slip stop: it saves this row's text as it stands (#1571).</summary>
+    private const string SaveAnywaySaveAction = "save-anyway";
+
+    /// <summary>„Zapisz mimo to” after "Zapisz i następny" stopped: it saves and opens the next row (spec 0018).</summary>
+    private const string NextAnywaySaveAction = "next-anyway";
+
     private const string SavedFlag = "saved";
     private const string ApprovedFlag = "approved";
     private const string PreviousSavedFlag = "previousSaved";
@@ -499,7 +509,11 @@
     /// <summary>The rows the last fill wrote, from the address of its redirect; read only on a GET.</summary>
     private int? _filledCount;
 
-    private FillStop _fillStop;
+    private SaveStop _saveStop;
+
+    /// <summary>The value „Zapisz mimo to” sends on this stop; null when the stop does not offer it.</summary>
+    private string? _saveAnywayAction;
+
     private bool _fillOutcomeUnknown;
 
     /// <summary>
@@ -570,6 +584,13 @@
     /// <summary>The panel offers the fill only while an empty row with the same source exists (ADR-0040 amendment).</summary>
     private LinkDto? FillLink => _sameSourceText?.Links.FindLink(Rels.FillIdentical);
 
+    /// <summary>
+    /// A slip stop with a „mimo to” button. A fill stop on the stored text with no fill link has none: a save
+    /// would write nothing new, and the fill cannot run (spec 0019).
+    /// </summary>
+    private bool StopOffersMimoTo =>
+        _saveAnywayAction is not null || _saveStop is SaveStop.FillSlips && FillLink is not null;
+
     protected override async Task OnParametersSetAsync()
     {
         _listQuery = TranslationListQuery.FromPageQuery(Navigation.Uri);
@@ -620,9 +641,9 @@
 
     /// <summary>
     /// Every form of this page posts through here. A good post redirects to a GET that loads the panel. A
-    /// post that stays on the page loads it after its write, so a good post costs no extra request (#1482).
-    /// The fill is the one post that reads the panel before its write, because its link lives there; that
-    /// read is then the post's only one, unless the fill's outcome is unknown.
+    /// post that stays on the page loads it after its write or its slip stop, so a good post costs no extra
+    /// request (#1482). The fill is the one post that reads the panel before its write, because its link lives
+    /// there; that read is then the post's only one, unless the fill's outcome is unknown.
     /// </summary>
     private async Task PostAsync(Func<Task<bool>> postOrRedirect)
     {
@@ -636,7 +657,7 @@
 
     /// <returns>
     /// <c>true</c> when the page redirects: after a good save, when "Zapisz i następny" moves on, and always
-    /// after "Następny".
+    /// after "Następny". A slip stop sends nothing and returns <c>false</c>.
     /// </returns>
     private async Task<bool> SaveOrRedirectAsync()
     {
@@ -664,12 +685,21 @@
         _saveProblem = null;
         _draftText = DraftField ?? string.Empty;
 
-        // Without a place there is no list to go on in, so "Zapisz i następny" is a plain save.
-        string? nextRowPlace = SaveAction == NextSaveAction ? _place : null;
+        // Without a place there is no list to go on in, so "Zapisz i następny" is a plain save. The unchanged
+        // check comes before the slip check, so a correct text with a slip is never a dead end (spec 0018).
+        string? nextRowPlace = SaveAction is NextSaveAction or NextAnywaySaveAction ? _place : null;
         if (nextRowPlace is not null && IsUnchanged(_draftText))
         {
             await OpenNextRowAsync(nextRowPlace, saved: false);
             return true;
+        }
+
+        if (SaveAction is not (SaveAnywaySaveAction or NextAnywaySaveAction) && StopsOnSlips(_draftText))
+        {
+            // „Zapisz mimo to” repeats the pressed button (owner decision of 2026-11-25 on #1490).
+            _saveStop = SaveStop.SaveSlips;
+            _saveAnywayAction = nextRowPlace is null ? SaveAnywaySaveAction : NextAnywaySaveAction;
+            return false;
         }
 
         ApiResult<string> upsertHref = await ResolveUpsertHrefAsync();
@@ -684,9 +714,11 @@
 
         if (result.IsSuccess)
         {
-            // Warnings keep the translator on the row to fix the slip; a second press with no change moves on.
+            // After the check, slips here mean it did not run (no row, no save link) or the English changed
+            // meanwhile. They keep the translator on the row; „Zapisz mimo to” moves on whatever the slips.
             if (nextRowPlace is not null
-                && TranslationSlipChecker.Check(result.Value.SourceText, ShownText(result.Value)).Count == 0)
+                && (SaveAction == NextAnywaySaveAction
+                    || TranslationSlipChecker.Check(result.Value.SourceText, ShownText(result.Value)).Count == 0))
             {
                 await OpenNextRowAsync(nextRowPlace, saved: true);
                 return true;
@@ -780,20 +812,23 @@
         {
             // With no empty row left, the stored text has nothing to stop: nothing would be written at all.
             await LoadSameSourceTextAsync(_detail);
-            if (_sameSourceText is not null && FillLink is null && IsStoredText(_detail, _draftText))
+            bool storedText = IsStoredText(_detail, _draftText);
+            if (_sameSourceText is not null && FillLink is null && storedText)
             {
                 Navigation.NavigateTo(FilledUri(saved: false, filled: 0));
                 return true;
             }
 
-            _fillStop = FillStop.Slips;
+            // „Zapisz mimo to” saves this row alone. For the stored text that would write nothing new.
+            _saveStop = SaveStop.FillSlips;
+            _saveAnywayAction = storedText ? null : SaveAnywaySaveAction;
             return false;
         }
 
         await LoadSameSourceTextAsync(_detail);
         if (_sameSourceText is not { } panel)
         {
-            _fillStop = FillStop.PanelFailed;
+            _saveStop = SaveStop.FillPanelFailed;
             return false;
         }
 
@@ -907,6 +942,15 @@
                 TrailingLineBreaks.RemoveFrom(shownText, _detail.SourceText),
                 StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// The check before a save, against the row loaded on this post, so it costs no request (#1571). A row that
+    /// did not load, or offers no save any more, gets no stop: its page draws no save row, and the API answers.
+    /// </summary>
+    private bool StopsOnSlips(string typedText) =>
+        _detail is { } detail
+        && detail.Links.HasLink(Rels.Upsert)
+        && TranslationSlipChecker.Check(detail.SourceText, typedText).Count > 0;
 
     /// <summary>
     /// Opens the first row after this row's place, or the list after the last row (spec 0018). The API names
@@ -1129,14 +1173,17 @@
         }
     };
 
-    private enum FillStop
+    private enum SaveStop
     {
         None,
 
-        /// <summary>The typed text has slips, so the fill sent nothing.</summary>
-        Slips,
+        /// <summary>"Zapisz" or "Zapisz i następny" met slips, so it sent nothing (#1571).</summary>
+        SaveSlips,
+
+        /// <summary>The fill met slips, so it sent nothing (#1587).</summary>
+        FillSlips,
 
         /// <summary>The panel could not be read, so the fill has no link to post to.</summary>
-        PanelFailed
+        FillPanelFailed
     }
 }

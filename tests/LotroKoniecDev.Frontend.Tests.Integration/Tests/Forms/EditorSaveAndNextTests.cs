@@ -22,8 +22,8 @@ namespace LotroKoniecDev.Frontend.Tests.Integration.Tests.Forms;
 
 /// <summary>
 /// "Zapisz i następny" (#1490, spec 0018) and "Następny" (#1585) on a posted form, which bUnit cannot bind:
-/// which button was pressed, the text the form showed, the save, the read of the rows after the place and the
-/// redirect.
+/// which button was pressed, the text the form showed, the slip stop and „Zapisz mimo to” (#1571), the save, the
+/// read of the rows after the place and the redirect.
 /// </summary>
 public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFrontendFactory>
 {
@@ -232,9 +232,9 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
     }
 
     [Fact]
-    public async Task Post_SaveAndNext_WhenTheSavedTextHasSlips_StaysOnTheRowWithTheSavedLine()
+    public async Task Post_SaveAndNext_WithSlips_SendsNoSaveAndStaysWithMimoToNextToNext()
     {
-        // Arrange: a space at the end and no full stop, which the English has.
+        // Arrange: a space at the end and no full stop, which the English has (#1571, spec 0018).
         StubTranslationSystem translationSystem = new() { RowsAfter = NextRowOnPage(2) };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
@@ -244,10 +244,79 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
         using HttpResponseMessage posted = await browser.SendAsync(
             SavePost(antiforgeryToken, typed: "Cześć ", shown: StoredText, saveAction: "next"));
 
+        // Assert: a stop sends nothing, which only the stand-in API can show.
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        translationSystem.Upserts.ShouldBeEmpty();
+        translationSystem.ListReads.ShouldBeEmpty();
+        page.ShouldContain("Tekst nie jest jeszcze zapisany. Popraw go albo zapisz mimo to.");
+        TranslatedTextarea().Match(page).Groups["text"].Value.ShouldBe("Cześć ");
+        ShownTextField().Match(page).Groups["text"].Value.ShouldBe(StoredText);
+        Match next = NextButton().Match(page);
+        Match nextAnyway = NextAnywayButton().Match(page);
+        next.Success.ShouldBeTrue();
+        nextAnyway.Success.ShouldBeTrue();
+        next.Index.ShouldBeLessThan(nextAnyway.Index);
+        page.ShouldNotContain("Tłumaczenie zapisano.");
+    }
+
+    [Fact]
+    public async Task Post_NextAnyway_WithSlips_SavesTheTextAsTypedAndOpensTheNextRow()
+    {
+        // Arrange: „Zapisz mimo to” repeats "Zapisz i następny" (owner decision of 2026-11-25 on #1490).
+        StubTranslationSystem translationSystem = new() { RowsAfter = NextRowOnPage(2) };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(
+            SavePost(antiforgeryToken, typed: "Cześć ", shown: StoredText, saveAction: "next-anyway"));
+
         // Assert
         posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
-        posted.Headers.Location.ShouldNotBeNull().OriginalString.ShouldEndWith($"{EditorAddress}&saved=true");
-        translationSystem.Upserts.Count.ShouldBe(1);
+        posted.Headers.Location.ShouldNotBeNull().OriginalString.ShouldEndWith(
+            $"/editor/{NextRowId}?page=2&search=axe&status=Untranslated&pageSize=25&place={NextPlace}&previousSaved=true");
+        translationSystem.Upserts.ShouldBe([new UpsertTranslationRequest(FileId, GossipId, "Cześć ")]);
+    }
+
+    [Fact]
+    public async Task Post_NextAnyway_WithTheShownTextUnchanged_SendsNoSaveAndOpensTheNextRow()
+    {
+        // Arrange: the translator undid the edit after the stop; the unchanged check still comes first.
+        StubTranslationSystem translationSystem = new() { StoredTranslatedText = "Cześć ", RowsAfter = NextRowOnPage(2) };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(
+            SavePost(antiforgeryToken, typed: "Cześć ", shown: "Cześć ", saveAction: "next-anyway"));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        posted.Headers.Location.ShouldNotBeNull().OriginalString.ShouldEndWith(
+            $"/editor/{NextRowId}?page=2&search=axe&status=Untranslated&pageSize=25&place={NextPlace}");
+        translationSystem.Upserts.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Post_NextAnyway_WithoutAPlace_SavesAndStaysAsSaveDoes()
+    {
+        // Arrange: a hand-made post, since the page draws no "next" button without a place.
+        StubTranslationSystem translationSystem = new() { RowsAfter = NextRowOnPage(2) };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(SavePost(
+            antiforgeryToken, typed: "Cześć ", shown: StoredText, saveAction: "next-anyway", address: $"/editor/{RowId}?{ListState}"));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        posted.Headers.Location.ShouldNotBeNull().OriginalString.ShouldEndWith($"/editor/{RowId}?{ListState}&saved=true");
+        translationSystem.Upserts.ShouldBe([new UpsertTranslationRequest(FileId, GossipId, "Cześć ")]);
         translationSystem.ListReads.ShouldBeEmpty();
     }
 
@@ -468,22 +537,29 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
     }
 
     [Fact]
-    public async Task Post_SaveAndNext_OnAnApprovedRow_JudgesTheSlipsOfTheWaitingTextNotOfTheTextInTheGame()
+    public async Task Post_SaveAndNext_WhenTheEnglishChangedDuringTheSave_JudgesTheWaitingTextAndStays()
     {
-        // Arrange: the API answers a save on an approved row with the text in the game and the new waiting one
-        // (spec 0014). The text in the game has no slip; the saved one ends with a space.
-        StubTranslationSystem translationSystem = new() { RowsAfter = NextRowOnPage(2), SaveKeepsTheLiveText = StoredText };
+        // Arrange: the typed text passes the check against the English loaded on the post, but an import changed
+        // the English before the save answered. On the approved row the API answers with the text in the game,
+        // which fits the new English, and the saved text, which waits (spec 0014) and lacks its full stop now.
+        StubTranslationSystem translationSystem = new()
+        {
+            RowsAfter = NextRowOnPage(2),
+            SaveKeepsTheLiveText = "Cześć",
+            SaveAnswersWithSourceText = "Hello"
+        };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
         string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
 
         // Act
         using HttpResponseMessage posted = await browser.SendAsync(
-            SavePost(antiforgeryToken, typed: "Cześć ", shown: StoredText, saveAction: "next"));
+            SavePost(antiforgeryToken, typed: "Witaj.", shown: StoredText, saveAction: "next"));
 
-        // Assert: the slips keep the translator on the row, as for any saved text with slips (#1490).
+        // Assert: the waiting text's slip keeps the translator on the row with the saved line (#1490).
         posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
         posted.Headers.Location.ShouldNotBeNull().OriginalString.ShouldEndWith($"{EditorAddress}&saved=true");
+        translationSystem.Upserts.Count.ShouldBe(1);
         translationSystem.ListReads.ShouldBeEmpty();
     }
 
@@ -798,6 +874,9 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
     [GeneratedRegex("""<button(?=[^>]*\bname="SaveAction")(?=[^>]*\bvalue="skip")[^>]*>Następny</button>""")]
     private static partial Regex NextButton();
 
+    [GeneratedRegex("""<button(?=[^>]*\bname="SaveAction")(?=[^>]*\bvalue="next-anyway")[^>]*>Zapisz mimo to</button>""")]
+    private static partial Regex NextAnywayButton();
+
     private WebApplicationFactory<Program> CreateHost(StubTranslationSystem translationSystem) =>
         _factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
@@ -924,6 +1003,9 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
         /// <summary>The save answers as the API does on an approved row: this text stays live, the saved one waits.</summary>
         public string? SaveKeepsTheLiveText { get; init; }
 
+        /// <summary>With <see cref="SaveKeepsTheLiveText"/>, the save answers with this English, as after an import.</summary>
+        public string? SaveAnswersWithSourceText { get; init; }
+
         /// <summary>The error code of a refused save, as the API writes it into its problem details.</summary>
         public string? UpsertErrorCode { get; init; }
 
@@ -983,7 +1065,7 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
                 if (UpsertAnswer == HttpStatusCode.OK)
                 {
                     return StubAnswers.HateoasJson(SaveKeepsTheLiveText is { } live
-                        ? ApprovedRowWithAWaitingSave(live, upsert.TranslatedText)
+                        ? ApprovedRowWithAWaitingSave(SaveAnswersWithSourceText ?? SourceText, live, upsert.TranslatedText)
                         : Row(upsert.TranslatedText));
                 }
 
@@ -1028,12 +1110,12 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
                 Links = approvable ? [new LinkDto(ApproveHref.AbsoluteUri, Rels.Approve, "POST")] : []
             };
 
-        private static TranslationDetailResponse ApprovedRowWithAWaitingSave(string live, string saved) =>
+        private static TranslationDetailResponse ApprovedRowWithAWaitingSave(string sourceText, string live, string saved) =>
             new(
                 TranslationId.Create(Guid.Parse(RowId)),
                 FileId,
                 GossipId,
-                SourceText,
+                sourceText,
                 ArgsOrder: null,
                 ArgsId: null,
                 live,

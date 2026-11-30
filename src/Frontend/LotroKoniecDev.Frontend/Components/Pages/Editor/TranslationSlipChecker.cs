@@ -6,9 +6,10 @@ namespace LotroKoniecDev.Frontend.Components.Pages.Editor;
 
 /// <summary>
 /// Compares the Polish text with the English text of the same row and lists the small slips that every
-/// review sends back (#1489), an Enter and an invisible character among them (#1580). It only warns: the save
-/// always goes through, because some differences are right in Polish. The shapes of checks 1, 6 and 7 follow the
-/// owner decision of 2026-11-22 on #1489; the invisible characters and U+00A0 follow the one of 2026-11-30 on #1580.
+/// review sends back (#1489), an Enter and an invisible character among them (#1580). A slip never refuses a
+/// save, because some differences are right in Polish: a save stops once on it, and „Zapisz mimo to” saves
+/// (#1571). The shapes of checks 1, 6 and 7 follow the owner decision of 2026-11-22 on #1489; the invisible
+/// characters and U+00A0 follow the one of 2026-11-30 on #1580.
 /// </summary>
 internal static class TranslationSlipChecker
 {

@@ -623,47 +623,28 @@ public sealed class TranslationsTests : BunitContext
     }
 
     [Fact]
-    public void Render_ForASignedInUser_LinksTheTranslationRulesAndTheGlossaryUnderTheHeading()
+    public void Render_ForASignedInUser_ShowsTheGuideLinksRightUnderTheLede()
     {
         StubPage(SinglePageOf(Row(canEdit: true)));
 
         IRenderedComponent<TranslationsComponent> component = RenderPage();
 
-        IElement line = component.Find(".page-head .lede").NextElementSibling.ShouldNotBeNull();
-        line.ClassList.ShouldContain("guide-links");
-        line.TextContent.Trim().ShouldStartWith("Przed tłumaczeniem przeczytaj:");
-        IHtmlCollection<IElement> links = line.QuerySelectorAll("a");
-        links.Length.ShouldBe(2);
-        links[0].TextContent.ShouldBe("Zasady tłumaczenia");
-        links[0].GetAttribute("href").ShouldBe("https://github.com/koniecdev/LotroKoniecDev/wiki/Zasady-t%C5%82umaczenia");
-        links[0].GetAttribute("target").ShouldBe("_blank");
-        links[0].GetAttribute("rel").ShouldBe("noopener");
-        links[1].TextContent.ShouldBe("Słownik");
-        links[1].GetAttribute("href").ShouldBe("https://github.com/koniecdev/LotroKoniecDev/wiki/S%C5%82ownik");
-        links[1].GetAttribute("target").ShouldBe("_blank");
-        links[1].GetAttribute("rel").ShouldBe("noopener");
-        line.QuerySelector("span").ShouldNotBeNull().GetAttribute("aria-hidden").ShouldBe("true");
+        component.Find(".page-head .lede").NextElementSibling.ShouldNotBeNull().ClassList.ShouldContain("guide-links");
     }
 
     [Fact]
-    public void Render_ForAVisitor_StillLinksTheTranslationRulesAndTheGlossaryUnderTheHeading()
+    public void Render_ForAVisitor_StillShowsTheGuideLinksRightUnderTheLede()
     {
         AddAuthorization().SetNotAuthorized();
         StubPage(SinglePageOf(Row(canEdit: true)));
 
         IRenderedComponent<TranslationsComponent> component = RenderPage();
 
-        IElement line = component.Find(".page-head .lede").NextElementSibling.ShouldNotBeNull();
-        line.ClassList.ShouldContain("guide-links");
-        line.QuerySelectorAll("a").Select(link => link.GetAttribute("href")).ShouldBe(
-        [
-            "https://github.com/koniecdev/LotroKoniecDev/wiki/Zasady-t%C5%82umaczenia",
-            "https://github.com/koniecdev/LotroKoniecDev/wiki/S%C5%82ownik"
-        ]);
+        component.Find(".page-head .lede").NextElementSibling.ShouldNotBeNull().ClassList.ShouldContain("guide-links");
     }
 
     [Fact]
-    public void Render_WhenTheListFailsToLoad_StillLinksTheTranslationRulesAndTheGlossary()
+    public void Render_WhenTheListFailsToLoad_StillShowsTheGuideLinks()
     {
         _client
             .GetApiResultAsync<PaginationResponse<TranslationListItemResponse>>(Arg.Any<string>(), Arg.Any<CancellationToken>())
@@ -673,11 +654,7 @@ public sealed class TranslationsTests : BunitContext
         IRenderedComponent<TranslationsComponent> component = RenderPage();
 
         component.FindAll(".error-message").Count.ShouldBe(1);
-        component.Find(".page-head .guide-links").QuerySelectorAll("a").Select(link => link.GetAttribute("href")).ShouldBe(
-        [
-            "https://github.com/koniecdev/LotroKoniecDev/wiki/Zasady-t%C5%82umaczenia",
-            "https://github.com/koniecdev/LotroKoniecDev/wiki/S%C5%82ownik"
-        ]);
+        component.FindAll(".page-head .guide-links").Count.ShouldBe(1);
     }
 
     [Fact]

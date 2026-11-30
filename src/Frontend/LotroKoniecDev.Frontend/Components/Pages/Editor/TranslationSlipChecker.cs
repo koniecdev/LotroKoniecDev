@@ -196,7 +196,7 @@ internal static class TranslationSlipChecker
         int index = 0;
         foreach (Rune rune in polish.EnumerateRunes())
         {
-            if (Rune.GetUnicodeCategory(rune) == UnicodeCategory.Format
+            if (Rune.GetUnicodeCategory(rune) is UnicodeCategory.Format
                 && (seen ??= []).Add(rune)
                 && !ContainsOrdinal(english, rune))
             {
@@ -227,7 +227,7 @@ internal static class TranslationSlipChecker
                     CultureInfo.InvariantCulture,
                     $"U+{character.Character.Value:X4} ({PlaceOf(polish, character.Index)})")));
 
-        if (characters.Count == 1)
+        if (characters.Count is 1)
         {
             return $"W tłumaczeniu jest niewidoczny znak, którego nie ma w angielskim: {named}.";
         }
@@ -307,7 +307,7 @@ internal static class TranslationSlipChecker
         while (start > 0)
         {
             Rune.DecodeLastFromUtf16(text.AsSpan(0, start), out Rune rune, out int length);
-            if (Rune.GetUnicodeCategory(rune) != UnicodeCategory.Format)
+            if (Rune.GetUnicodeCategory(rune) is not UnicodeCategory.Format)
             {
                 return IsVisible(rune);
             }
@@ -335,7 +335,7 @@ internal static class TranslationSlipChecker
                 spaceBefore = false;
                 collapsed.Append(rune.ToString());
             }
-            else if (Rune.GetUnicodeCategory(rune) != UnicodeCategory.Format)
+            else if (Rune.GetUnicodeCategory(rune) is not UnicodeCategory.Format)
             {
                 spaceBefore = true;
             }

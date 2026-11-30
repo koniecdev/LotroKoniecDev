@@ -111,6 +111,10 @@ jobs:
       - name: Hetzner bootstrap reboot self-test
         run: ./scripts/tests/hetzner-bootstrap-reboot.tests.sh
 
+      # Same bootstrap stack folders self-test as pr-verify (#1623) — backstops direct pushes to main.
+      - name: Hetzner bootstrap stack folders self-test
+        run: ./scripts/tests/hetzner-bootstrap-stack-dirs.tests.sh
+
       # Same backup self-test as pr-verify (#688) — CD copies backup.sh to the prod box after this.
       - name: Hetzner backup self-test
         run: ./scripts/tests/hetzner-backup.tests.sh

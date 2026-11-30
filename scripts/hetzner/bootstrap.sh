@@ -311,10 +311,25 @@ unattended_reboot_time() {
     printf '%s\n' "$reboot_time"
 }
 
+# Gives the three stack folders, with everything inside, to deploy. -R matters: `install -d` chowns
+# only the folder, and a root-owned 0600 `.env` inside is one deploy cannot read, so compose fails.
+# A re-run repairs files a root session left behind (#1623). Modes inside are left alone; the
+# folders themselves get 0755. The variables exist for the self-test, which runs without root.
+ensure_stack_directories() {
+    local root="${STACK_DIRS_ROOT:-}"
+    local owner="${STACK_DIRS_OWNER:-deploy}"
+    local group="${STACK_DIRS_GROUP:-deploy}"
+    local dirs=("$root/opt/lotro" "$root/opt/tks" "$root/opt/obs")
+
+    install -d -m 0755 -o "$owner" -g "$group" "${dirs[@]}"
+    chown -R "$owner:$group" "${dirs[@]}"
+}
+
 # Test seam: `BOOTSTRAP_SOURCE_ONLY=1 . bootstrap.sh` defines the helpers above and stops here,
 # before the script touches anything. It is what lets the self-tests drive ensure_swap,
-# ensure_docker_user_firewall and ensure_unattended_reboot against a temp root, and how an
-# already-bootstrapped box gets one leg without a full re-run (#708, #808, #1327).
+# ensure_docker_user_firewall, ensure_unattended_reboot and ensure_stack_directories against a temp
+# root, and how an already-bootstrapped box gets one leg without a full re-run (#708, #808, #1327,
+# #1623).
 if [ "${BOOTSTRAP_SOURCE_ONLY:-0}" = "1" ]; then
     # `return` is the sourced path; the fallback catches someone EXECUTING the script with the seam
     # set, where a bare `return` would be an error. SC2317: not dead code, just conditionally reached.
@@ -357,8 +372,8 @@ log "Docker Engine + compose plugin"
 # containerd + docker-compose-v2. Those packages CONFLICT with Docker's docker-ce stack, so
 # `apt-get install docker-ce containerd.io …` on such a box is not an install — it is an engine
 # SWAP: apt removes the running docker.io/containerd and dockerd restarts, bouncing every container
-# on the host (BOTH compose stacks — /opt/lotro and /opt/tks). `--no-upgrade` does not save us
-# here; it only skips packages that are already installed, and docker-ce is not one of them.
+# on the host (every compose stack: /opt/lotro, /opt/tks and /opt/obs). `--no-upgrade` does not
+# save us here; it only skips packages that are already installed, and docker-ce is not one of them.
 #
 # The script needs an engine and the compose plugin — not a specific vendor's packaging of them.
 # So: probe for the capability, and touch apt only when the capability is missing. This is what
@@ -403,16 +418,7 @@ if [ ! -s /home/deploy/.ssh/authorized_keys ]; then
 fi
 
 log "stack directories (/opt/lotro for LotroKoniecDev, /opt/tks for TheKittySaver — ADR-0034 §5, /opt/obs for observability — ADR-0050)"
-# -R, not just `install -d`: on a box where the stack was landed BEFORE the deploy user existed (the
-# Phase-0 pair — root scp'd the files in by hand), `install -d` chowns only the directory and leaves
-# every file inside it root-owned. Bootstrap then reports success while CD still cannot deploy: `.env`
-# is 0600 root, so deploy cannot read it (no compose run at all), and scp of compose.hetzner.yaml /
-# the Caddyfile / deploy.sh cannot truncate a root-owned file in a deploy-owned directory. Converging
-# the CONTENTS is what makes the deploy user real. Modes are left alone — only ownership moves.
-# /opt/obs is deployed by hand (ADR-0050 §2), so a root edit or a root rsync leaves files there that
-# nothing else repairs: a re-run gives them back (#1623).
-install -d -m 0755 -o deploy -g deploy /opt/lotro /opt/tks /opt/obs
-chown -R deploy:deploy /opt/lotro /opt/tks /opt/obs
+ensure_stack_directories
 
 log "sshd hardening (PasswordAuthentication no)"
 # Lockout guard: never disable password auth on a box where NO key-based path exists (a box

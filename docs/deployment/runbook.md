@@ -3312,16 +3312,28 @@ works for `up` too. It does not.
     `chown deploy:deploy /opt/lotro/.env && chmod 600 /opt/lotro/.env`).
   - `bootstrap.sh` gives `/opt/tks` and `/opt/obs` to `deploy` as well.
   - Nothing checks `/opt/obs` the way `deploy.sh` checks `/opt/lotro`, because CD never deploys
-    there. A root-owned file shows up only at the next hand deploy, as *"open /opt/obs/.env:
-    permission denied"* or a failed `rsync`. Two everyday commands leave one behind: `sed -i` on `.env` from a root login (it writes a new file),
-    and `rsync -a` to a root login (it keeps the user number of the machine the files came from).
-    Run `bootstrap.sh` again: it gives the whole folder back to `deploy` (#1623).
+    there. A file or folder there that does not belong to `deploy` shows up only at the next hand
+    deploy, as *"open /opt/obs/.env: permission denied"* or a failed `scp` or `rsync`. Two everyday
+    commands leave one behind: `sed -i` on `.env` from a root login (it writes a new file, owned by
+    root), and `rsync -a` to a root login (it keeps the user number of the machine the files came
+    from). To repair it, copy the current script and run its stack-folder leg alone, which gives
+    all three stack folders back to `deploy` (#1623):
+
+    ```bash
+    scp scripts/hetzner/bootstrap.sh root@<ip>:/root/
+    ssh root@<ip> "bash -c 'BOOTSTRAP_SOURCE_ONLY=1 . /root/bootstrap.sh && ensure_stack_directories'"
+    ```
+
+    Copy the script first: the copy that step 3 of
+    [(Re)provisioning a box](#reprovisioning-a-box) left in `/root/` may be older than this leg.
+    `scripts/tests/hetzner-bootstrap-stack-dirs.tests.sh` drives the real function against a
+    throwaway root, in `pr-verify` and `ci`.
 - **The bootstrap Docker leg adopts the box's engine; it does not install one.** The live pair runs
   **Ubuntu's** `docker.io` + `containerd` + `docker-compose-v2`, not Docker's `docker-ce` stack, and
   the two CONFLICT. An unguarded `apt-get install docker-ce containerd.io` on such a box swaps the
   engine: apt removes the running engine, dockerd restarts, and every container on the host goes with
-  it, *both* stacks (`/opt/lotro` **and** `/opt/tks`). So `bootstrap.sh` checks for `docker` +
-  `docker compose` and installs `docker-ce` only when the box has no engine at all (#502). Do not
+  it, every stack (`/opt/lotro`, `/opt/tks` **and** `/opt/obs`). So `bootstrap.sh` checks for
+  `docker` + `docker compose` and installs `docker-ce` only when the box has no engine at all (#502). Do not
   "simplify" that guard away: the engine's vendor does not matter to us, its presence does.
 - **`denied` on a pull of a public image means a stored login was refused (#1330).** Docker sends
   the login it has stored for a registry even when the image is public. When the registry refuses

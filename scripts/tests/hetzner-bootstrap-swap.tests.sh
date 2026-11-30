@@ -12,7 +12,7 @@
 # shape from every direction a box can be in — swap already on, an fstab line already there, a
 # swapfile enabled by hand, and swap coming from something that is not our file at all.
 #
-# CI runs this in the `guards` job, right next to the other bash gates.
+# pr-verify and CI run this with the other self-tests, all at the same time (#1622).
 
 set -euo pipefail
 

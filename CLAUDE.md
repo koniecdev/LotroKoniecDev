@@ -698,6 +698,10 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   - On a PC, run a guard or a self-test through `scripts/run-script-checks.sh <paths>` (#1473). It
     runs them directly on Linux and macOS, and in a Linux container on Windows: Git Bash is many
     times slower there, and it fails self-tests that pass in CI (it cannot make a symbolic link).
+    It starts them all at the same time and prints each one's output as one block (#1622).
+    `pr-verify` and `ci` run every `scripts/tests/*.tests.sh` through it in one step, so a new
+    self-test needs no step of its own, unless it must run on every PR whatever the verdict. A
+    self-test therefore never shares a fixed path, port or container name with another one.
   - In every bash script under `scripts/` (the engine copy `scripts/claude/` is fixed in the
     engine), check text that is already in a variable with a here-string, never by piping it into
     `grep -q`: `grep -qF -- "$1" <<< "$LAST_OUTPUT"`, not `printf '%s' "$LAST_OUTPUT" | grep -qF --

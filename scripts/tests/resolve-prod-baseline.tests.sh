@@ -22,7 +22,7 @@
 #     box disagrees, the resolver takes the OLDER of the two (the wider span) and an unorderable
 #     pair fails closed.
 #
-# CI runs this in the `guards` job, right next to the other bash gates.
+# pr-verify and CI run this with the other self-tests, all at the same time (#1622).
 
 set -euo pipefail
 

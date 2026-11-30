@@ -4,7 +4,7 @@
 #
 # The script runs only when a release fails or is cancelled, and two of its endings delete things on
 # GitHub. So each case runs it with a STUB `gh` first on PATH, and checks which calls it made, in
-# which order. CI runs this in the `guards` job, next to the other bash gates.
+# which order. pr-verify and CI run this with the other self-tests, all at the same time (#1622).
 
 set -euo pipefail
 export LC_ALL=C

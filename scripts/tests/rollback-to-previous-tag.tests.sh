@@ -13,7 +13,7 @@
 #     right reason in the summary; exit 1.
 #   * Every outcome writes its summary, a failed ssh included.
 #
-# CI runs this in the `guards` job, next to the other bash gates.
+# pr-verify and CI run this with the other self-tests, all at the same time (#1622).
 
 set -euo pipefail
 

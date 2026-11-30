@@ -13,7 +13,7 @@
 #   * A missing setting or a bad tag stops the script before any call, because an empty flag would
 #     make the check weaker, not stricter.
 #
-# CI runs this in the `guards` job, next to the other bash gates.
+# pr-verify and CI run this with the other self-tests, all at the same time (#1622).
 
 set -euo pipefail
 

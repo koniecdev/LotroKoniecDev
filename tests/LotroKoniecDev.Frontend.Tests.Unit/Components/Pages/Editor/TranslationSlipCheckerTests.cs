@@ -223,6 +223,15 @@ public sealed class TranslationSlipCheckerTests
         slips[0].Message.ShouldBe(@"Inna liczba \n niż w angielskim (0 zamiast 1).");
     }
 
+    [Fact]
+    public void Check_WhenBothSidesHaveARealLineBreak_TheCountLineStillSaysThatEnterIsNotALineBreak()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("A\nB" + Br + "C.", "A\nB C.");
+
+        slips.ShouldHaveSingleItem().Message
+            .ShouldBe(@"Inna liczba \n niż w angielskim (0 zamiast 1). Liczą się dwa wpisane znaki \n, nie Enter.");
+    }
+
     [Theory]
     [InlineData("Hello there.", "Cześć\r\nwam.")]
     [InlineData("Hello there.", "Cześć\nwam.")]
@@ -342,6 +351,7 @@ public sealed class TranslationSlipCheckerTests
     [InlineData("Stout-axe[D]", "Topór wojenny[D]\u200B")]
     [InlineData("Hello.", "Cześć.\u200B")]
     [InlineData("Hello." + Br, "Cześć." + Br + "\u2060")]
+    [InlineData("Hello.", "a\u200Bb\u200Cc\u200Dd\u2060e\uFEFFf.\u00AD")]
     public void Check_WhenAnInvisibleCharacterStandsAtAnEdge_GivesNoFalseMarkQuoteOrLastSignLine(string sourceText, string translatedText)
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
@@ -380,6 +390,9 @@ public sealed class TranslationSlipCheckerTests
     [InlineData(" Idź\u200B domu.", "U+200B (po „Idź”)")]
     [InlineData("\nIdź\u200B domu.", "U+200B (po „Idź”)")]
     [InlineData("Idź\u2028do\u200B domu.", "U+200B (po „Idź do”)")]
+    [InlineData("Idź\u2029do\u200B domu.", "U+200B (po „Idź do”)")]
+    [InlineData("abcdefghij klmnopqrst\u200B.", "U+200B (po „abcdefghij klmnopqrst”)")]
+    [InlineData("Cześć \u200Bwam.", "U+200B (po „Cześć”)")]
     [InlineData("xx abcdefghij klmnopqrst\u200B.", "U+200B (po „abcdefghij klmnopqrst”)")]
     [InlineData("Idź\u200B do\u200B domu.", "U+200B (po „Idź”)")]
     public void Check_TheInvisibleCharacterLine_SaysWhereTheCharacterFirstStandsWithVisibleTextOnly(string translatedText, string named)
@@ -395,6 +408,7 @@ public sealed class TranslationSlipCheckerTests
     [InlineData("Idź\u2060 do\u200B domu.", "U+2060 (po „Idź”), U+200B (po „Idź do”)")]
     [InlineData("Idź\u202E do\u200B domu.", "U+202E (po „Idź”), U+200B (po „Idź do”)")]
     [InlineData("xy\u2060abcdefghij klmnopqrst\u200B.", "U+2060 (po „xy”), U+200B (po „klmnopqrst”)")]
+    [InlineData("\u2060abcdefghij klmnopqrst\u200B.", "U+2060 (na początku), U+200B (po „abcdefghij klmnopqrst”)")]
     public void Check_WhenThePolishHasSeveralInvisibleCharacters_NamesEachWithNoInvisibleCharacterInTheQuotes(
         string translatedText,
         string named)
@@ -412,6 +426,16 @@ public sealed class TranslationSlipCheckerTests
 
         slips.ShouldHaveSingleItem().Message.ShouldBe(
             "W tłumaczeniu są niewidoczne znaki, których nie ma w angielskim: " +
+            "U+200B (po „a”), U+200C (po „ab”), U+200D (po „abc”), U+2060 (po „abcd”), U+FEFF (po „abcde”).");
+    }
+
+    [Fact]
+    public void Check_WhenThePolishHasSixInvisibleCharacters_NamesTheFirstFiveAndSaysThereAreSix()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("Hello.", "a\u200Bb\u200Cc\u200Dd\u2060e\uFEFFf\u00ADg.");
+
+        slips.ShouldHaveSingleItem().Message.ShouldBe(
+            "W tłumaczeniu są niewidoczne znaki, których nie ma w angielskim (pierwsze 5 z 6): " +
             "U+200B (po „a”), U+200C (po „ab”), U+200D (po „abc”), U+2060 (po „abcd”), U+FEFF (po „abcde”).");
     }
 
@@ -452,6 +476,17 @@ public sealed class TranslationSlipCheckerTests
             "W tłumaczeniu jest niewidoczny znak, którego nie ma w angielskim: U+2060 (na końcu).",
             "Inny znak na końcu niż w angielskim: w angielskim kropka (.), w tłumaczeniu brak znaku (na końcu jest niewidoczny znak U+200B)."
         ]);
+    }
+
+    [Theory]
+    [InlineData("Hello there.", "a \u200B b.")]
+    [InlineData("Hello.", "Cześć. \u200B")]
+    public void Check_WhenAReportedCharacterStandsNextToASpace_ReadsTheSpacesOfTheTextAsItIs(string sourceText, string translatedText)
+    {
+        // The space checks read the text as typed, so a space slip shows once the invisible character is gone.
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.ShouldHaveSingleItem().Kind.ShouldBe(TranslationSlipKind.InvisibleCharacter);
     }
 
     [Fact]

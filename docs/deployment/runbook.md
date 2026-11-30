@@ -1181,15 +1181,45 @@ back up against the **new** schema. That is safe because every migration is N-1 
 It is also why a bad *migration* is not a rollback case at all, but a roll-forward or a restore
 ([Database migrations](#database-migrations)).
 
-**A rollback to a release before #1384 freezes rows** (spec 0014, "The deploy window"). That
-release saves, approves, fills and imports without proposals, and every row with Polish that it
-writes is read-only in the newer release (409, and no save or approve button) until #1388
-reconciles it. CD's automatic rollback ("Roll back to the previous tag on failure" in `deploy.yml`)
-does the same when a deploy of #1384 fails its smoke. The release with #1384 runs three migrations
-(the table, the backfill, the keys), each in its own transaction, so a failure leaves the schema at
-the last one that committed, and the release before still runs on it. Do not import or bulk approve
-while that release deploys: a write that locks many rows can meet the backfill and be stopped and
-retried. Keep such a rollback short, and do not import during it unless it cannot wait.
+**A rollback to a release without #1497 freezes rows** (spec 0014, "Change of 2026-11-30").
+Since #1497 no release moves the proposal stamp, but every release that has #1384 and not #1497
+(v0.8.0, v0.9.0) still tests it. There, every row with Polish that a release from #1497 on changed in
+any way is out of step: a save, an approve or a bulk approve, a fill, an import that changed its
+English, a removal or a restore. A row that was changed but still has no Polish stays in step. The
+set grows with every write, so the longer #1497 has run, the more rows a rollback freezes.
+
+- On a frozen row that release answers 409 to a save, an approve and a fill. The editor shows no
+  proposals and no buttons, only „Ten wiersz jest tylko do odczytu.”. „Tylko moje” and „Poprawka
+  czeka” leave the row out, and bulk approve skips it.
+- Its 409 message („Ten wiersz zmieniła poprzednia wersja strony. Do czasu jego uporządkowania jest
+  tylko do odczytu.”) is wrong after such a rollback: a newer version changed the row, and nothing
+  will put it in order. Tell the translators that the row takes writes again when the newer release
+  is back.
+- Writes made during the rollback freeze no new rows: that release moves the stamp on every row it
+  writes, an import included.
+- Only moving forward makes the rows writable again, and it does not clean them: they stay out of
+  step in that release for good. A later rollback to it freezes them again, plus every row changed
+  since. The owner accepted this cost (#1497): keep such a rollback short, and use it to rescue a
+  broken site, not to work in.
+- CD's automatic rollback counts too. The box has no 0%-traffic candidate: the new containers serve
+  users before the readiness wait and the smoke, and any failure after `deploy.sh` started rolls the
+  box back to the image it ran before. Rows saved in those minutes are frozen in the restored
+  release until a deploy with #1497 passes its smoke on that box. This applies to every deploy that
+  starts from a box running an image without #1497: on each box on its own (staging at #1497's
+  merge, prod at the first promotion that carries it), again after a failed attempt, and again after
+  any hand rollback to an older image. So promote the first release with #1497 at a quiet time, and
+  do not import or bulk approve shortly before or during that deploy: one import can change
+  thousands of rows, and a rollback would freeze every one of them.
+- Once #1625 has dropped the two stamp columns, a release without #1497 cannot read translations
+  at all, and the first release with #1497 is the oldest one a rollback may go to.
+
+**Never roll back to a release before #1384 (v0.7.0 or older) once #1497 runs.** That release
+saves, approves, fills and imports without proposals, and since #1497 nothing catches it. The stamp
+no longer moves, so no count of rows out of step can tell its rows from the ones the newer release
+wrote. On a row that had an approved text, its save leaves a draft whose text is not the live
+proposal. Back on the newer release, the next save of that row marks it approved and keeps that
+text, and the next rebuild of the translation file puts a text nobody approved into the game. Roll
+forward instead.
 
 ### One-time setup per environment
 
@@ -2225,9 +2255,11 @@ Then [clean up](#restore-into-a-scratch-database): no plain copy stays behind.
 ### Rows vandalised on Tuesday, now it is Friday
 
 **Since #1384 (spec 0014), nothing here writes `Translations` with raw SQL.** Such a write leaves
-the row's text out of step with its proposals and makes the row read-only until #1388 runs. Until a
-restore that writes proposals exists (#50), step 4 only prints a list, and you put each listed row
-back in the editor: save the right text and approve it. Every proposal stays in the history, so
+the row's text out of step with its proposals, and since #1497 nothing catches it: the row keeps
+taking saves and approves, its text and its proposals can disagree with no sign of it, and on a
+draft row with an approved proposal the next save publishes the written text without an approval.
+Until a restore that writes proposals exists (#50), step 4 only prints a list, and you put each
+listed row back in the editor: save the right text and approve it. Every proposal stays in the history, so
 nothing the account wrote over is lost.
 
 What an account can break: a **translator** cannot approve, so it cannot put text into the game

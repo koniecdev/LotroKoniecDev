@@ -1,6 +1,9 @@
 # ADR-0073: A translation proposal is its own aggregate root
 
 **Status:** Superseded by ADR-0078 (2026-11-29, #1600)
+**Note (2026-11-30, #1497):** the deploy-window freeze below is gone. No row was ever written the old
+way, so #1388 (its reconcile) was closed as not needed, and #1497 removed the freeze and the stamp
+writes (ADR-0078, Amendment of 2026-11-30).
 **Date:** 2026-11-13, updated 2026-11-21 and 2026-11-22 (#1494), amended 2026-11-28 (#1384)
 **Decision-makers:** Solo maintainer (owner decision, 2026-11-13, after comparing both options)
 **Related:** spec 0014 (translation review flow);
@@ -71,10 +74,10 @@ the history, and the live text is always the approved proposal with the latest d
   `UpdatedAt` the caller saw (a row that changed since is a conflict); otherwise the request fails
   with 409, except a repeat of the caller's own request that already took effect, which answers 204
   (spec 0014, "Retries");
-- it refuses save, approve, reject and withdraw on a row that the previous app revision wrote and
-  #1388 has not yet reconciled (spec 0014, "The deploy window"); the import still writes such a
-  row. It can tell from a stamp that its own write methods keep equal to `UpdatedAt` on a row that
-  has a proposal.
+- it refused save, approve, reject and withdraw on a row that the previous app revision wrote and
+  #1388 had not yet reconciled (spec 0014, "The deploy window"; removed by #1497); the import still
+  wrote such a row. It could tell from a stamp that its own write methods kept equal to `UpdatedAt` on
+  a row that had a proposal.
 
 The handler loads the named proposal and the one `LiveProposalId` names and passes them in;
 `Translation` decides. The author
@@ -128,10 +131,8 @@ one silently writes NULL; a test checks that the list matches the model.
 
 The bulk paths of #1372 and #1373 insert proposals as new rows, set-based (`COPY` or a batched
 `INSERT`, their choice). They never load the history of a row to add to it. They come after #1497,
-so they never write while the deploy-window stamp of spec 0014 exists. Until #1497, every write to
-`Translations` goes through `Translation`, whose write methods keep the stamp, and a set-based
-`UPDATE` of `Translations` waits (#1421 and #378 write `Translations` through `Translation` in
-chunks if they run in that time). In the same transaction the bulk paths set `WaitingProposalId` and
+which removed the deploy-window stamp of spec 0014. Until #1497, every write to `Translations` went
+through `Translation`, whose write methods kept the stamp. In the same transaction the bulk paths set `WaitingProposalId` and
 mark a replaced proposal, either through `Translation` in chunks or with set-based SQL that keeps
 the same rules, the mark before the insert (§4); the partial unique index is the backstop. Every
 such write moves `UpdatedAt`, like the write methods of `Translation`, because an approve tells a
@@ -150,7 +151,7 @@ compares each row with that row's own English.
 - The history can grow without limit and never slows the paths that do not read it.
 - The rules live in one place (`Translation`), and the database also enforces the one-waiting rule.
 - An approval is never lost from the history, because it is a row (except an approval by the
-  previous app revision that the deploy-window reconcile cannot see, spec 0014).
+  previous app revision, spec 0014; none was ever made).
 
 ### Negative / Accepted Trade-offs
 
@@ -158,11 +159,10 @@ compares each row with that row's own English.
 - `TranslatedText` keeps today's meaning for good (the live text, or the waiting text when nothing
   is live), so the previous app revision can read every row (ADR-0023). The N-1 run of ADR-0024 runs
   the old tests against the new schema, but it cannot see rows the old revision writes during the
-  deploy or after a rollback. Spec 0014 ("The deploy window") gives `Translations` two temporary
-  stamp columns, freezes every row with Polish or a proposal that the old revision wrote,
-  status-only writes included (no save, approve, reject or withdraw; the import still writes it),
-  until #1388 reconciles it, and lets #1497 remove the stamp later. Only the first implementation
-  ticket writes in that window, and a set-based writer waits for #1497.
+  deploy or after a rollback. Spec 0014 ("The deploy window") gave `Translations` two temporary
+  stamp columns and froze every row with Polish or a proposal that the old revision wrote, for a
+  reconcile (#1388) to put in order. No such row was ever written: #1388 was closed as not needed,
+  and #1497 removed the freeze.
 - A row in "Do ponownego sprawdzenia" keeps that status through saves, rejects and withdraws while
   it has Polish, until an approval, so stale Polish never returns under changed English (ADR-0047).
   A row that loses its last Polish becomes `Untranslated` (spec 0014).
@@ -204,8 +204,7 @@ The first version of this ADR. Approve, the 204 repeat, the list's "change waiti
 "Tylko moje" would each find the live proposal by its decision time, through an index on
 (`TranslationId`, `DecidedAt`). Rejected in #1384 (owner decision of 2026-11-28): every reader would
 repeat the same "latest approved" query, and two approvals in the same microsecond would make it
-ambiguous. The pointer costs one more column that the previous app revision leaves alone and #1388
-sets, under the same stamp rule as the waiting pointer.
+ambiguous. The pointer costs one more column that the previous app revision leaves alone.
 
 ### E. A deferrable constraint for "one waiting proposal"
 

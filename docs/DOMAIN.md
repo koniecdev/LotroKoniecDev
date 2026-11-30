@@ -81,7 +81,6 @@ wersji, bez kopiowania wierszy przy każdym patchu (spec 0001).
 | `ApprovedById` | `TranslatorId?` | kto zatwierdził tekst w grze (FK do `Translators`) |
 | `WaitingProposalId` / `WaitingProposal` | `TranslationProposalId?` / `TranslationProposal?` | oczekująca propozycja (najwyżej jedna; ADR-0078) |
 | `LiveProposalId` / `LiveProposal` | `TranslationProposalId?` / `TranslationProposal?` | propozycja, której tekst jest w grze (ADR-0078) |
-| `ProposalStampAt` / `ProposalStampNeedsReview` | `DateTimeOffset?` / `bool?` | stempel okna wdrożenia: `UpdatedAt` i status z ostatniego zapisu wersji znającej propozycje (spec 0014, do #1497) |
 | `Status` | `TranslationStatus` | `Untranslated · Draft · Approved · NeedsReview` |
 | `IntroducedInVersion` | `GameVersionId` | wersja, w której fragment się pojawił |
 | `LastSourceChangeInVersion` | `GameVersionId?` | wersja ostatniej zmiany źródła |
@@ -114,7 +113,7 @@ agregatu.
   wyjątek, bo to błąd programisty; komunikat dla tłumacza daje `UpsertTranslation`: jego walidator
   (ADR-0043) i wywołanie `Source.CheckPlaceholderCountOf` (#1437). Zapisuje tekst bez końcowych
   znaków nowej linii, które usuwa `Source.RemoveTrailingLineBreaksFrom` (#1476). Wiersz usunięty
-  albo zapisany przez poprzednią wersję aplikacji odmawia (`CheckCanPropose`).
+  odmawia (`CheckCanPropose`).
 - `Approve(proposalId, seenUpdatedAt, approvedBy, now)` — zatwierdza propozycję o id, które widział
   recenzent, przy `UpdatedAt` z jego strony; zatwierdzić można tylko oczekującą albo tę w grze,
   inaczej 409, poza powtórką własnego zatwierdzenia (spec 0014). Wymaga polskiej treści i

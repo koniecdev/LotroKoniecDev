@@ -442,6 +442,9 @@ public sealed class TranslationSlipCheckerTests
     [InlineData("Cześć \u200Bwam.", "U+200B (po „Cześć”)")]
     [InlineData("\u0007\u200BCześć.", "U+200B (na początku)")]
     [InlineData("Cześć.\U000E0001", "U+E0001 (na końcu)")]
+    [InlineData("\U000E0001Cześć.", "U+E0001 (na początku)")]
+    [InlineData("xabcdefghij klmnopqrst\u200B.", "U+200B (po „klmnopqrst”)")]
+    [InlineData("AB😀cdefghijklmnopqrst\u200B.", "U+200B (po „B😀cdefghijklmnopqrst”)")]
     [InlineData("xx abcdefghij klmnopqrst\u200B.", "U+200B (po „abcdefghij klmnopqrst”)")]
     [InlineData("Idź\u200B do\u200B domu.", "U+200B (po „Idź”)")]
     public void Check_TheInvisibleCharacterLine_SaysWhereTheCharacterFirstStandsWithVisibleTextOnly(string translatedText, string named)

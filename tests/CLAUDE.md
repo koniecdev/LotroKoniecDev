@@ -342,8 +342,10 @@ row on a phone too narrow for it, and the links on a second row only when they d
 footer's columns and risk note (#1575), the page width up to
 1920 px and the gap between boxes on the home page and in the editor (#1572), the translation list's
 filter row layout, the editor's way back to the same list after a save (#1452), the list's save
-in place (#1493): the page scrolls back to the saved row below the navbar, a refused save stays in
-its row, a row that left the filter leaves a note, and bulk approve still works; and the editor's
+in place (#1493): the page scrolls back to the saved row below the navbar, the note sits in that
+row's Polish cell and the row is marked, also after the next page and Back (#1570), a refused save
+stays in its row with no mark, a row that left the filter leaves a note, and bulk approve still
+works; and the editor's
 "Zapisz i następny" (#1490): three presses through an untranslated search, the last row of a page to
 the first row of the next, and an approved row passed with no edit that stays approved; a save from the list on an approved row, with the same and with a new text, that keeps it approved until the change is approved (#1384); "Następny"
 (#1585) on an empty untranslated row, which opens the next row and saves nothing, and the editor's

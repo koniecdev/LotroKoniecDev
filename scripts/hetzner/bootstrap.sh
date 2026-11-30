@@ -19,7 +19,8 @@
 #   * unattended-upgrades (security patches apply themselves), plus a night reboot when an update
 #     needs one, at REBOOT_TIME (UTC; required on a box's first run — #1327)
 #   * non-root `deploy` user: docker group, ssh key auth only (key copied from root), locked
-#     password; owns /opt/lotro and /opt/tks (the two compose stacks — ADR-0034 §5)
+#     password; owns /opt/lotro and /opt/tks (the two compose stacks — ADR-0034 §5) and /opt/obs
+#     (the observability stack — ADR-0050)
 #   * sshd hardening: PasswordAuthentication no (root stays key-only via Ubuntu's default
 #     prohibit-password)
 #
@@ -401,15 +402,17 @@ if [ ! -s /home/deploy/.ssh/authorized_keys ]; then
     fi
 fi
 
-log "stack directories (/opt/lotro for LotroKoniecDev, /opt/tks for TheKittySaver — ADR-0034 §5)"
+log "stack directories (/opt/lotro for LotroKoniecDev, /opt/tks for TheKittySaver — ADR-0034 §5, /opt/obs for observability — ADR-0050)"
 # -R, not just `install -d`: on a box where the stack was landed BEFORE the deploy user existed (the
 # Phase-0 pair — root scp'd the files in by hand), `install -d` chowns only the directory and leaves
 # every file inside it root-owned. Bootstrap then reports success while CD still cannot deploy: `.env`
 # is 0600 root, so deploy cannot read it (no compose run at all), and scp of compose.hetzner.yaml /
 # the Caddyfile / deploy.sh cannot truncate a root-owned file in a deploy-owned directory. Converging
 # the CONTENTS is what makes the deploy user real. Modes are left alone — only ownership moves.
-install -d -m 0755 -o deploy -g deploy /opt/lotro /opt/tks
-chown -R deploy:deploy /opt/lotro /opt/tks
+# /opt/obs is deployed by hand (ADR-0050 §2), so a root edit or a root rsync leaves files there that
+# nothing else repairs: a re-run gives them back (#1623).
+install -d -m 0755 -o deploy -g deploy /opt/lotro /opt/tks /opt/obs
+chown -R deploy:deploy /opt/lotro /opt/tks /opt/obs
 
 log "sshd hardening (PasswordAuthentication no)"
 # Lockout guard: never disable password auth on a box where NO key-based path exists (a box

@@ -284,7 +284,11 @@
                         {
                             bool refused = _inlineRefused && _inlineSaveId == item.Id;
                             bool refusedWithoutItsForm = refused && !DrawsInlineForm(item);
-                            <tr id="@TranslationListQuery.RowElementId(item.Id)">
+                            @* The mark and the note both come from savedRow, never from the #row fragment: Back
+                               patches the page in place, so :target would not come back, and a refused save's
+                               address carries the fragment too (#1570). *@
+                            bool saved = _savedRow == item.Id;
+                            <tr id="@TranslationListQuery.RowElementId(item.Id)" class="@(saved ? "row-saved" : null)">
                                 @if (canBulkApprove)
                                 {
                                     <td class="col-check">
@@ -345,6 +349,15 @@
                                             </form>
                                         </details>
                                     }
+                                    @if (saved)
+                                    {
+                                        <div class="inline-save-note">
+                                            <div class="status-message status-success" role="status">
+                                                <p>Tłumaczenie zapisano.</p>
+                                            </div>
+                                            @SlipWarnings(TranslationSlipChecker.Check(item.SourceText, ShownText(item)))
+                                        </div>
+                                    }
                                 </td>
                                 <td class="col-status">
                                     <span class="badge @TranslationStatusDisplay.BadgeClass(item.Status)">
@@ -370,17 +383,6 @@
                                     <td colspan="@columnCount">
                                         <div class="inline-recovery">@InlineRecoveryForm(item.Id)</div>
                                         @SlipWarnings(TranslationSlipChecker.Check(item.SourceText, _inlineText))
-                                    </td>
-                                </tr>
-                            }
-                            else if (_savedRow == item.Id)
-                            {
-                                <tr class="row-note">
-                                    <td colspan="@columnCount">
-                                        <div class="status-message status-success" role="status">
-                                            <p>Tłumaczenie zapisano.</p>
-                                        </div>
-                                        @SlipWarnings(TranslationSlipChecker.Check(item.SourceText, ShownText(item)))
                                     </td>
                                 </tr>
                             }
@@ -467,7 +469,7 @@
     private ProblemDetails? _inlineProblem;
     private string? _inlineText;
 
-    /// <summary>The note after a good inline save, read only on a GET.</summary>
+    /// <summary>The note and the row mark after a good inline save, read only on a GET.</summary>
     private TranslationId? _savedRow;
 
     private TranslationId? _savedAfter;

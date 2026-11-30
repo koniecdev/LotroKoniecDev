@@ -464,6 +464,7 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
         page.ShouldContain("Zaznacz co najmniej jeden wiersz do zatwierdzenia.");
         page.ShouldNotContain("Tłumaczenie zapisano.");
         page.ShouldNotContain("row-note");
+        page.ShouldNotContain("row-saved");
     }
 
     [Fact]

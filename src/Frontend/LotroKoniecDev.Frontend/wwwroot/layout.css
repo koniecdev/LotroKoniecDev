@@ -1262,7 +1262,27 @@ main:has(> .home-banner) {
     margin-bottom: 16px;
 }
 
-/* The note after an inline save sits in its own row under the saved row, or in the saved row's place. */
+/* After a good inline save the note sits in the saved row's Polish cell, and the row is marked (#1570).
+   The fill differs from the badge and warning fills, so they stay visible. The bar sets the row apart
+   from a hovered one. */
+.inline-save-note {
+    margin-top: 8px;
+}
+
+.inline-save-note .status-message + .status-message {
+    margin-top: 8px;
+}
+
+.data-table tbody tr.row-saved > td {
+    background: color-mix(in oklch, var(--accent-soft) 60%, var(--surface));
+}
+
+.data-table tbody tr.row-saved > td:first-child {
+    box-shadow: inset 3px 0 0 var(--accent);
+}
+
+/* A note in a row of its own: in the place of a saved row that left this page, or under a refused row
+   that has no form. */
 .row-note .status-message + .status-message,
 .row-note-alone .status-message + .status-message {
     margin-top: 8px;

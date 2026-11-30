@@ -19,6 +19,10 @@ public sealed class TranslationListInlineSaveTests : E2ETestBase
 {
     private const string PageSize = "25";
     private const string Untranslated = "Untranslated";
+
+    /// <summary>The computed background of a cell with no fill of its own.</summary>
+    private const string Transparent = "rgba(0, 0, 0, 0)";
+
     private static readonly LocatorWaitForOptions LongWait = new() { Timeout = 30_000 };
 
     [Fact]
@@ -41,11 +45,26 @@ public sealed class TranslationListInlineSaveTests : E2ETestBase
         string rowText = await row.InnerTextAsync();
         rowText.ShouldContain("Row 20 of");
         rowText.ShouldContain("Zapisane w miejscu.");
-        (await row.Locator("xpath=following-sibling::tr[1]").InnerTextAsync()).ShouldContain("Tłumaczenie zapisano.");
+        (await PolishCellOf(row).Locator(".inline-save-note").InnerTextAsync()).ShouldContain("Tłumaczenie zapisano.");
+        (await Page.Locator("tr.row-note").CountAsync()).ShouldBe(0);
+        (await row.GetAttributeAsync("class")).ShouldBe("row-saved");
+        (await BackgroundOfAsync(PolishCellOf(row))).ShouldNotBe(Transparent);
+        (await BackgroundOfAsync(PolishCellOf(RowWithGossipId(21)))).ShouldBe(Transparent);
         ScrollPlace place = await ScrollPlaceOfAsync(row);
         place.ScrollY.ShouldBeGreaterThan(0);
         place.TargetTop.ShouldBeGreaterThanOrEqualTo(place.NavbarBottom - 1);
         place.TargetTop.ShouldBeLessThan(place.ViewportHeight);
+
+        // Act: the next page, then Back. Blazor loads the list again in place, where a :target mark would not
+        // come back (#1570).
+        await Page.Locator("nav.pager a[rel=next]").ClickAsync();
+        await Page.GetByText("Strona 2 z 2", new() { Exact = true }).WaitForAsync(LongWait);
+        await Page.GoBackAsync();
+
+        // Assert: the mark comes back with the note.
+        await Page.Locator($"tr#row-{savedRow}.row-saved .inline-save-note")
+            .GetByText("Tłumaczenie zapisano.", new() { Exact = true })
+            .WaitForAsync(LongWait);
     }
 
     [Fact]
@@ -63,6 +82,8 @@ public sealed class TranslationListInlineSaveTests : E2ETestBase
         ILocator row = RowWithGossipId(gossipId);
         (await row.Locator("details.inline-edit").GetAttributeAsync("open")).ShouldNotBeNull();
         (await TextBoxOf(row, gossipId).InputValueAsync()).ShouldBe("Bez znacznika.");
+        (await row.GetAttributeAsync("class")).ShouldBeNull();
+        (await BackgroundOfAsync(PolishCellOf(row))).ShouldBe(Transparent);
         new Uri(Page.Url).Fragment.ShouldBe($"#{await row.GetAttributeAsync("id")}");
         ScrollPlace place = await ScrollPlaceOfAsync(row);
         place.ScrollY.ShouldBeGreaterThan(0);
@@ -184,6 +205,13 @@ public sealed class TranslationListInlineSaveTests : E2ETestBase
                 CultureInfo.InvariantCulture,
                 $"Tłumaczenie polskie, FileId {TranslationRowsSeed.InlineSaveFileId}, GossipId {gossipId}"),
             new() { Exact = true });
+
+    private static ILocator PolishCellOf(ILocator row) =>
+        row.Locator("td.col-text").Nth(1);
+
+    /// <summary>The cell's own fill: hover paints the row behind it, never the cell.</summary>
+    private static Task<string> BackgroundOfAsync(ILocator cell) =>
+        cell.EvaluateAsync<string>("cell => getComputedStyle(cell).backgroundColor");
 
     private static async Task SaveInPlaceAsync(ILocator row, int gossipId, string text)
     {

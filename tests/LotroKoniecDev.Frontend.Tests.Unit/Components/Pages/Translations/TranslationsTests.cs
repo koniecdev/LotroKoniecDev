@@ -794,9 +794,9 @@ public sealed class TranslationsTests : BunitContext
     }
 
     [Fact]
-    public void Render_AfterTheSaveOfARowStillOnThePage_ConfirmsItAndShowsItsSlipsUnderIt()
+    public void Render_AfterTheSaveOfARowStillOnThePage_ShowsTheNoteAndItsSlipsInItsPolishCell()
     {
-        // The GET half of the redirect after an inline save (#1493); the host suite covers the post.
+        // The GET half of the redirect after an inline save (#1493, #1570); the host suite covers the post.
         TranslationListItemResponse saved = Row(canEdit: true, translatedText: "Witaj  w Śródziemiu!");
         TranslationListItemResponse other = Row(canEdit: true);
         StubPage(PageOf(saved, other));
@@ -804,13 +804,29 @@ public sealed class TranslationsTests : BunitContext
 
         IRenderedComponent<TranslationsComponent> component = RenderPage();
 
-        IElement note = component.Find($"tr#row-{saved.Id.Value}").NextElementSibling.ShouldNotBeNull();
-        note.ClassList.ShouldContain("row-note");
+        IElement row = component.Find($"tr#row-{saved.Id.Value}");
+        IElement note = row.QuerySelector("details.inline-edit + .inline-save-note").ShouldNotBeNull();
+        note.ParentElement.ShouldBe(row.QuerySelectorAll("td.col-text")[1]);
         note.QuerySelector(".status-message.status-success").ShouldNotBeNull().TextContent.Trim()
             .ShouldBe("Tłumaczenie zapisano.");
         note.QuerySelector(".translation-slips").ShouldNotBeNull().TextContent
             .ShouldContain("W tłumaczeniu są co najmniej dwie spacje z rzędu, a w angielskim nie ma.");
-        component.FindAll("tr.row-note").Count.ShouldBe(1);
+        row.NextElementSibling.ShouldNotBeNull().Id.ShouldBe($"row-{other.Id.Value}");
+        component.FindAll("tr.row-note").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Render_AfterTheSaveOfARowStillOnThePage_MarksThatRowOnly()
+    {
+        TranslationListItemResponse saved = Row(canEdit: true);
+        TranslationListItemResponse other = Row(canEdit: true);
+        StubPage(PageOf(saved, other));
+        Navigation().NavigateTo($"/translations?savedRow={saved.Id.Value}");
+
+        IRenderedComponent<TranslationsComponent> component = RenderPage();
+
+        component.FindAll(".row-saved").ShouldHaveSingleItem().Id.ShouldBe($"row-{saved.Id.Value}");
+        component.Find($"tr#row-{other.Id.Value}").HasAttribute("class").ShouldBeFalse();
     }
 
     [Fact]
@@ -822,8 +838,23 @@ public sealed class TranslationsTests : BunitContext
 
         IRenderedComponent<TranslationsComponent> component = RenderPage();
 
-        component.Find("tr.row-note").TextContent.ShouldContain("Tłumaczenie zapisano.");
+        component.Find($"tr#row-{saved.Id.Value} .inline-save-note").TextContent.ShouldContain("Tłumaczenie zapisano.");
         component.FindAll(".translation-slips").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Render_AfterTheSaveOfARowThatDrawsNoForm_StillShowsTheNoteInItsPolishCell()
+    {
+        TranslationListItemResponse saved = Row(canEdit: false);
+        StubPage(SinglePageOf(saved));
+        Navigation().NavigateTo($"/translations?savedRow={saved.Id.Value}");
+
+        IRenderedComponent<TranslationsComponent> component = RenderPage();
+
+        IElement polishCell = component.FindAll($"tr#row-{saved.Id.Value} td.col-text")[1];
+        polishCell.QuerySelector(".inline-save-note").ShouldNotBeNull().TextContent.ShouldContain("Tłumaczenie zapisano.");
+        polishCell.QuerySelector("details.inline-edit").ShouldBeNull();
+        component.FindAll("tr.row-note").ShouldBeEmpty();
     }
 
     [Fact]
@@ -843,6 +874,7 @@ public sealed class TranslationsTests : BunitContext
         note.TextContent.ShouldContain("Tłumaczenie zapisano. Tego wiersza nie ma już na tej stronie listy.");
         note.QuerySelectorAll("a").ShouldBeEmpty();
         note.NextElementSibling.ShouldNotBeNull().Id.ShouldBe($"row-{below.Id.Value}");
+        component.FindAll(".row-saved").ShouldBeEmpty();
     }
 
     [Fact]

@@ -139,6 +139,21 @@ public sealed class TranslationSlipCheckerTests
     }
 
     [Theory]
+    [InlineData("Hello.", "Cześć. \u00A0", "Na końcu tłumaczenia jest spacja, a w angielskim nie ma.")]
+    [InlineData("Hello.", "Cześć.\t\u00A0", "Na końcu tłumaczenia jest tabulator, a w angielskim nie ma.")]
+    [InlineData("'Hello.'", "\u00A0 'Cześć.'", "Na początku tłumaczenia jest spacja, a w angielskim nie ma.")]
+    [InlineData("Hello. \u00A0", "Cześć.", "Na końcu tekstu angielskiego jest spacja, a w tłumaczeniu nie ma.")]
+    public void Check_WhenASpaceOrTabStandsBehindANoBreakSpaceAtAnEdge_StillFindsTheBlank(
+        string sourceText,
+        string translatedText,
+        string expected)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.ShouldHaveSingleItem().Message.ShouldBe(expected);
+    }
+
+    [Theory]
     [InlineData("Hello there.", "Cześć  wam.")]
     [InlineData("Hello there.", "Cześć   wam.")]
     [InlineData("Hello. ", "Cześć.  ")]
@@ -165,6 +180,8 @@ public sealed class TranslationSlipCheckerTests
     [Theory]
     [InlineData("Hello.", "Cześć.  ")]
     [InlineData("Hello.", "  Cześć.")]
+    [InlineData("Hello.", "Cześć.  \u00A0")]
+    [InlineData("Hello.", "\u00A0  Cześć.")]
     public void Check_WhenTheTwoSpacesAreAnEdgeTheBlankCheckReports_GivesOnlyThatOneLine(string sourceText, string translatedText)
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);

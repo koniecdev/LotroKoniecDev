@@ -839,9 +839,9 @@ none, an invisible format character (Unicode category Cf, such as U+200B) the En
 with its code point and where it first stands (#1580), a different grammar mark at the end, a lost
 `'` at the start or a lost closing quote at the end of speech, and a different last sign. The mark,
 quote and last-sign checks read past the characters the Enter and invisible-character warnings
-report, and past a no-break space (U+00A0) at an edge, which never gives a warning. It checks the
-text the page shows (the saved one, or the typed one after a refused save), and a warning never
-blocks the save. Every warning counts the same: „Zapisz i następny” stays on the row, the copy
+report, and past a no-break space (U+00A0) at an edge, which never gives a warning; a space or tab
+behind it still does. It checks the text the page shows (the saved one, or the typed one after a
+refused save), and a warning never blocks the save. Every warning counts the same: „Zapisz i następny” stays on the row, the copy
 into identical rows stops, and a save in the list that took the row off the page points to the
 editor. For a NeedsReview row it also shows `PreviousSourceText`. Below the editor, the "Inne
 wiersze z tym samym tekstem" panel follows the row's `same-source-text` rel

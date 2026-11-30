@@ -25,9 +25,7 @@ internal static class TranslationSlipChecker
     private const int MaxNamedInvisibleCharacters = 5;
     private const int MaxVisibleCharactersBefore = 20;
 
-    private static readonly char[] Blanks = [' ', '\t'];
-
-    /// <summary>The mark, apostrophe and last-sign checks read past a no-break space as past a space (#1580).</summary>
+    /// <summary>The checks that trim an edge read past a no-break space as past a space (#1580).</summary>
     private static readonly char[] EdgeBlanks = [' ', '\t', NoBreakSpace];
 
     /// <summary>The slips in check order. A row with no Polish yet, or a blank one, has none.</summary>
@@ -48,18 +46,23 @@ internal static class TranslationSlipChecker
         string english = sourceText;
         List<TranslationSlip> slips = [];
 
-        bool englishStartsBlank = english.Length > 0 && IsBlank(english[0]);
-        bool polishStartsBlank = IsBlank(polish[0]);
-        bool englishEndsBlank = english.Length > 0 && IsBlank(english[^1]);
-        bool polishEndsBlank = IsBlank(polish[^1]);
+        // A no-break space never warns (#1580), so a space or tab behind one at an edge still does.
+        int englishFirst = english.AsSpan().IndexOfAnyExcept(NoBreakSpace);
+        int polishFirst = polish.AsSpan().IndexOfAnyExcept(NoBreakSpace);
+        int englishLast = english.AsSpan().LastIndexOfAnyExcept(NoBreakSpace);
+        int polishLast = polish.AsSpan().LastIndexOfAnyExcept(NoBreakSpace);
+        bool englishStartsBlank = englishFirst >= 0 && IsBlank(english[englishFirst]);
+        bool polishStartsBlank = polishFirst >= 0 && IsBlank(polish[polishFirst]);
+        bool englishEndsBlank = englishLast >= 0 && IsBlank(english[englishLast]);
+        bool polishEndsBlank = polishLast >= 0 && IsBlank(polish[polishLast]);
 
         if (polishStartsBlank != englishStartsBlank)
         {
             slips.Add(new TranslationSlip(
                 TranslationSlipKind.BlankAtStart,
                 polishStartsBlank
-                    ? $"Na początku tłumaczenia jest {BlankName(polish[0])}, a w angielskim nie ma."
-                    : $"Na początku tekstu angielskiego jest {BlankName(english[0])}, a w tłumaczeniu nie ma."));
+                    ? $"Na początku tłumaczenia jest {BlankName(polish[polishFirst])}, a w angielskim nie ma."
+                    : $"Na początku tekstu angielskiego jest {BlankName(english[englishFirst])}, a w tłumaczeniu nie ma."));
         }
 
         if (polishEndsBlank != englishEndsBlank)
@@ -67,13 +70,13 @@ internal static class TranslationSlipChecker
             slips.Add(new TranslationSlip(
                 TranslationSlipKind.BlankAtEnd,
                 polishEndsBlank
-                    ? $"Na końcu tłumaczenia jest {BlankName(polish[^1])}, a w angielskim nie ma."
-                    : $"Na końcu tekstu angielskiego jest {BlankName(english[^1])}, a w tłumaczeniu nie ma."));
+                    ? $"Na końcu tłumaczenia jest {BlankName(polish[polishLast])}, a w angielskim nie ma."
+                    : $"Na końcu tekstu angielskiego jest {BlankName(english[englishLast])}, a w tłumaczeniu nie ma."));
         }
 
         // An edge that check 1 already reports is left out, so one slip never gives two lines.
-        int middleStart = polishStartsBlank && !englishStartsBlank ? polish.Length - polish.TrimStart(Blanks).Length : 0;
-        int middleEnd = polishEndsBlank && !englishEndsBlank ? polish.TrimEnd(Blanks).Length : polish.Length;
+        int middleStart = polishStartsBlank && !englishStartsBlank ? polish.Length - polish.TrimStart(EdgeBlanks).Length : 0;
+        int middleEnd = polishEndsBlank && !englishEndsBlank ? polish.TrimEnd(EdgeBlanks).Length : polish.Length;
         if (!english.Contains(DoubleSpace, StringComparison.Ordinal)
             && polish[middleStart..middleEnd].Contains(DoubleSpace, StringComparison.Ordinal))
         {

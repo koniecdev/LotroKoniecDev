@@ -852,6 +852,24 @@ public sealed class TranslationsTests : BunitContext
     }
 
     [Fact]
+    public void Render_AfterTheSaveOfARowWithAnEnterAndAnInvisibleCharacter_ShowsALineForEachInItsNote()
+    {
+        TranslationListItemResponse saved = Row(canEdit: true, translatedText: "Witaj\r\nw\u200B Śródziemiu!");
+        StubPage(SinglePageOf(saved));
+        Navigation().NavigateTo($"/translations?savedRow={saved.Id.Value}");
+
+        IRenderedComponent<TranslationsComponent> component = RenderPage();
+
+        component.Find($"tr#row-{saved.Id.Value} .inline-save-note .translation-slips").QuerySelectorAll("p")
+            .Select(line => line.TextContent)
+            .ShouldBe(
+            [
+                @"W tłumaczeniu jest Enter. Nową linię w grze robi wpisane \n, nie Enter.",
+                "W tłumaczeniu jest niewidoczny znak, którego nie ma w angielskim: U+200B (po „Witaj w”)."
+            ]);
+    }
+
+    [Fact]
     public void Render_AfterTheSaveOfARowStillOnThePage_MarksThatRowOnly()
     {
         TranslationListItemResponse saved = Row(canEdit: true);

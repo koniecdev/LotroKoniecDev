@@ -123,6 +123,20 @@ public sealed class EditorTests : BunitContext
     }
 
     [Fact]
+    public void Render_WhenThePolishHasAnEnterAndAnInvisibleCharacter_ShowsALineForEach()
+    {
+        StubLoad(BuildDetail(sourceText: "Hello there, friend.", translatedText: "Cześć\r\nwam\u200B, przyjacielu."));
+
+        IRenderedComponent<EditorComponent> component = RenderEditor();
+
+        component.Find(".translation-slips").QuerySelectorAll("p").Select(line => line.TextContent).ShouldBe(
+        [
+            @"W tłumaczeniu jest Enter. Nową linię w grze robi wpisane \n, nie Enter.",
+            "W tłumaczeniu jest niewidoczny znak, którego nie ma w angielskim: U+200B (po „Cześć wam”)."
+        ]);
+    }
+
+    [Fact]
     public void Render_WhenThePolishMatchesTheEnglishOnEveryPoint_ShowsNoSlipWarning()
     {
         StubLoad(BuildDetail(sourceText: "'The Age of the Elves is over.'", translatedText: "'Czas elfów dobiegł końca.'"));

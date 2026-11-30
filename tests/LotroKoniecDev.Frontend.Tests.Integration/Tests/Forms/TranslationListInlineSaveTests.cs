@@ -208,6 +208,8 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
     [Theory]
     [InlineData("Hello, wanderer.", false)]
     [InlineData("Witaj,  wędrowcze.", true)]
+    [InlineData("Witaj,\nwędrowcze.", true)]
+    [InlineData("Witaj,\u00A0wędrowcze.", false)]
     public async Task Post_InlineSave_OnAnApprovedRow_PostsTheSaveAndJudgesTheSlipsOfTheWaitingText(string typed, bool expectSlips)
     {
         // Arrange: the API answers a save on an approved row with the text in the game ("Hello, wanderer.",

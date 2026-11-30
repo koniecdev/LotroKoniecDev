@@ -124,6 +124,8 @@ public sealed class TranslationSlipCheckerTests
     [InlineData("\tHello.", "Cześć.", "Na początku tekstu angielskiego jest tabulator, a w tłumaczeniu nie ma.")]
     [InlineData("Hello.", "Cześć.\t", "Na końcu tłumaczenia jest tabulator, a w angielskim nie ma.")]
     [InlineData("Hello. ", "Cześć.", "Na końcu tekstu angielskiego jest spacja, a w tłumaczeniu nie ma.")]
+    [InlineData("Hello. ", "Cześć.\u00A0", "Na końcu tekstu angielskiego jest spacja, a w tłumaczeniu nie ma.")]
+    [InlineData("\tHello.", "\u00A0Cześć.", "Na początku tekstu angielskiego jest tabulator, a w tłumaczeniu nie ma.")]
     public void Check_ABlankAtAnEdge_NamesTheSideAndTheCharacter(string sourceText, string translatedText, string expected)
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
@@ -557,12 +559,40 @@ public sealed class TranslationSlipCheckerTests
     [Theory]
     [InlineData("Hello there.", "a \u200B b.")]
     [InlineData("Hello.", "Cześć. \u200B")]
+    [InlineData("Hello.", "\u200B Cześć.")]
     public void Check_WhenAReportedCharacterStandsNextToASpace_ReadsTheSpacesOfTheTextAsItIs(string sourceText, string translatedText)
     {
         // The space checks read the text as typed, so a space slip shows once the invisible character is gone.
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
 
         slips.ShouldHaveSingleItem().Kind.ShouldBe(TranslationSlipKind.InvisibleCharacter);
+    }
+
+    [Theory]
+    [InlineData("Hello.", "\r\n Cześć.")]
+    [InlineData("Hello there.", "a \r\n b.")]
+    [InlineData("Hello.", "Cześć. \r\n\u00A0")]
+    public void Check_WhenAReportedEnterStandsNextToASpace_ReadsTheSpacesOfTheTextAsItIs(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.ShouldHaveSingleItem().Kind.ShouldBe(TranslationSlipKind.RealLineBreak);
+    }
+
+    [Fact]
+    public void Check_WhenAnInvisibleCharacterSplitsATypedLineBreak_CountsTheLineBreaksAsTyped()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("A" + Br + "B.", "A\\\u200BnB.");
+
+        slips.Select(slip => slip.Kind).ShouldBe([TranslationSlipKind.LineBreakCount, TranslationSlipKind.InvisibleCharacter]);
+    }
+
+    [Fact]
+    public void Check_WhenAnEnterSplitsATypedLineBreak_CountsTheLineBreaksAsTyped()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("A" + Br + "B.", "A\\\r\nnB.");
+
+        slips.Select(slip => slip.Kind).ShouldBe([TranslationSlipKind.LineBreakCount, TranslationSlipKind.RealLineBreak]);
     }
 
     [Fact]

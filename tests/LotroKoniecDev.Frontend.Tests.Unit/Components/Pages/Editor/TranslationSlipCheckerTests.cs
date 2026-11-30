@@ -16,6 +16,7 @@ public sealed class TranslationSlipCheckerTests
     [InlineData("")]
     [InlineData("   ")]
     [InlineData(" \t ")]
+    [InlineData("\u00A0")]
     [InlineData("\r\n")]
     [InlineData("\n\n")]
     public void Check_WhenThePolishIsMissingOrBlank_FindsNoSlip(string? translatedText)
@@ -143,6 +144,10 @@ public sealed class TranslationSlipCheckerTests
     [InlineData("Hello.", "Cześć.\t\u00A0", "Na końcu tłumaczenia jest tabulator, a w angielskim nie ma.")]
     [InlineData("'Hello.'", "\u00A0 'Cześć.'", "Na początku tłumaczenia jest spacja, a w angielskim nie ma.")]
     [InlineData("Hello. \u00A0", "Cześć.", "Na końcu tekstu angielskiego jest spacja, a w tłumaczeniu nie ma.")]
+    [InlineData("Hello.", "\u00A0\tCześć.", "Na początku tłumaczenia jest tabulator, a w angielskim nie ma.")]
+    [InlineData("Hello.\t\u00A0", "Cześć.", "Na końcu tekstu angielskiego jest tabulator, a w tłumaczeniu nie ma.")]
+    [InlineData("\u00A0 Hello.", "Cześć.", "Na początku tekstu angielskiego jest spacja, a w tłumaczeniu nie ma.")]
+    [InlineData("\u00A0\tHello.", "Cześć.", "Na początku tekstu angielskiego jest tabulator, a w tłumaczeniu nie ma.")]
     public void Check_WhenASpaceOrTabStandsBehindANoBreakSpaceAtAnEdge_StillFindsTheBlank(
         string sourceText,
         string translatedText,

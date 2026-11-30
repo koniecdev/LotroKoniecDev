@@ -321,6 +321,7 @@ public sealed class TranslationSlipCheckerTests
 
     [Theory]
     [InlineData("Hello there.", "Cześć\u00A0wam.")]
+    [InlineData("Hello.\u00A0", "Cześć.")]
     [InlineData("Hello.", "\u00A0Cześć.")]
     [InlineData("Hello.", "Cześć.\u00A0")]
     [InlineData("'Hello.'", "\u00A0'Cześć.'")]
@@ -358,7 +359,7 @@ public sealed class TranslationSlipCheckerTests
     }
 
     [Fact]
-    public void Check_WhenThePolishIsOnlyAnInvisibleCharacter_NamesItAtTheStartAndFindsNoLastSign()
+    public void Check_WhenThePolishIsOnlyAnInvisibleCharacter_NamesItAtTheStartAndSaysThePolishHasNoLastSign()
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("Hello.", "\u200B");
 
@@ -376,6 +377,7 @@ public sealed class TranslationSlipCheckerTests
     [InlineData("Najprawdopodobniejszymi\u200B.", "U+200B (po „prawdopodobniejszymi”)")]
     [InlineData("A😀bcdefghijklmnopqrst\u200B.", "U+200B (po „😀bcdefghijklmnopqrst”)")]
     [InlineData("Idź \t do\u200B domu.", "U+200B (po „Idź do”)")]
+    [InlineData("xx abcdefghij klmnopqrst\u200B.", "U+200B (po „abcdefghij klmnopqrst”)")]
     [InlineData("Idź\u200B do\u200B domu.", "U+200B (po „Idź”)")]
     public void Check_TheInvisibleCharacterLine_SaysWhereTheCharacterFirstStandsWithVisibleTextOnly(string translatedText, string named)
     {
@@ -397,6 +399,25 @@ public sealed class TranslationSlipCheckerTests
 
         slips.ShouldHaveSingleItem().Message
             .ShouldBe($"W tłumaczeniu są niewidoczne znaki, których nie ma w angielskim: {named}.");
+    }
+
+    [Fact]
+    public void Check_WhenThePolishHasExactlyFiveInvisibleCharacters_NamesAllFiveWithNoCount()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("Hello.", "a\u200Bb\u200Cc\u200Dd\u2060e\uFEFFf.");
+
+        slips.ShouldHaveSingleItem().Message.ShouldBe(
+            "W tłumaczeniu są niewidoczne znaki, których nie ma w angielskim: " +
+            "U+200B (po „a”), U+200C (po „ab”), U+200D (po „abc”), U+2060 (po „abcd”), U+FEFF (po „abcde”).");
+    }
+
+    [Fact]
+    public void Check_WhenTheEnglishHasOneOfTwoInvisibleCharacters_NamesOnlyTheOtherOne()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("Hello\u200B there.", "Cześć\u200B wam\u2060.");
+
+        slips.ShouldHaveSingleItem().Message
+            .ShouldBe("W tłumaczeniu jest niewidoczny znak, którego nie ma w angielskim: U+2060 (po „Cześć wam”).");
     }
 
     [Fact]
@@ -461,6 +482,7 @@ public sealed class TranslationSlipCheckerTests
     [InlineData("'Hello.'", GameQuote + "Cześć." + GameQuote)]
     [InlineData(" 'Hello.'", " Cześć.'")]
     [InlineData("\t'Hello.'", "\tCześć.'")]
+    [InlineData("\u00A0'Hello.'", "Cześć.'")]
     public void Check_WhenTheEnglishStartsWithAnApostropheAndThePolishDoesNot_FindsAnOpeningSlip(string sourceText, string translatedText)
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
@@ -572,6 +594,9 @@ public sealed class TranslationSlipCheckerTests
     [InlineData("Hello.", "Cześć.\u0007", "Inny znak na końcu niż w angielskim: w angielskim kropka (.), w tłumaczeniu brak znaku (na końcu jest niewidoczny znak U+0007).")]
     [InlineData("Hello.", "Cześć.\u2028", "Inny znak na końcu niż w angielskim: w angielskim kropka (.), w tłumaczeniu brak znaku (na końcu jest niewidoczny znak U+2028).")]
     [InlineData("Hello.", "Cześć.\u2029", "Inny znak na końcu niż w angielskim: w angielskim kropka (.), w tłumaczeniu brak znaku (na końcu jest niewidoczny znak U+2029).")]
+    [InlineData("'Hello.'", "'Cześć.\u00A0'", "Inny znak na końcu niż w angielskim: w angielskim kropka (.), w tłumaczeniu brak znaku (na końcu jest niewidoczny znak U+00A0).")]
+    [InlineData("Hello.", "Cześć.\u202F", "Inny znak na końcu niż w angielskim: w angielskim kropka (.), w tłumaczeniu brak znaku (na końcu jest niewidoczny znak U+202F).")]
+    [InlineData("Hel\u200Blo.", "Cześć.\u200B", "Inny znak na końcu niż w angielskim: w angielskim kropka (.), w tłumaczeniu brak znaku (na końcu jest niewidoczny znak U+200B).")]
     [InlineData("Hello.", "Cześć\u0903", "Inny znak na końcu niż w angielskim: w angielskim kropka (.), w tłumaczeniu brak znaku.")]
     [InlineData("Hello.", "Cześć\u20DD", "Inny znak na końcu niż w angielskim: w angielskim kropka (.), w tłumaczeniu brak znaku.")]
     [InlineData("Hello.\n", "Cześć.", "Inny znak na końcu niż w angielskim: w angielskim brak znaku (na końcu jest Enter), w tłumaczeniu kropka (.).")]

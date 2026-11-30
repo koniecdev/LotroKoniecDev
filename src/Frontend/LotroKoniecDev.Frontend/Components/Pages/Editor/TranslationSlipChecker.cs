@@ -358,7 +358,8 @@ internal static class TranslationSlipChecker
         foreach (Rune rune in polish.EnumerateRunes())
         {
             int length = rune.Utf16SequenceLength;
-            if (!(reportsEnter && rune.Value is '\r' or '\n') && !reported.Contains(rune))
+            bool isReportedEnter = reportsEnter && rune.Value is '\r' or '\n';
+            if (!isReportedEnter && !reported.Contains(rune))
             {
                 kept.Append(polish, index, length);
             }

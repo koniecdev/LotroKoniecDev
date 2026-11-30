@@ -955,6 +955,8 @@ public sealed class TranslationsTests : BunitContext
 
         component.FindAll("table.data-table tbody tr").Count.ShouldBe(1);
         component.FindAll("tr.row-note").ShouldBeEmpty();
+        component.FindAll(".inline-save-note").ShouldBeEmpty();
+        component.FindAll(".row-saved").ShouldBeEmpty();
     }
 
     [Fact]

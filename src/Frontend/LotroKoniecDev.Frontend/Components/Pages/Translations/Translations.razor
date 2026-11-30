@@ -321,7 +321,7 @@
                                         string textId = InlineTextElementId(item.Id);
                                         <details class="inline-edit" open="@refused">
                                             <summary>Edytuj tutaj</summary>
-                                            @* Never data-enhance: an enhanced post loses the #row fragment of its redirect. *@
+                                            @* Never data-enhance: an enhanced post loses the fragment of its redirect. *@
                                             <form method="post" class="inline-edit-form" @formname="@InlineSaveFormName(item.Id)"
                                                   @onsubmit="SaveInlineAsync" action="@_query.ToInlineSaveActionUri(item.Id)">
                                                 <AntiforgeryToken/>

@@ -50,6 +50,8 @@ public sealed class TranslationListInlineSaveTests : E2ETestBase
         (await row.GetAttributeAsync("class")).ShouldBe("row-saved");
         (await BackgroundOfAsync(PolishCellOf(row))).ShouldNotBe(Transparent);
         (await BackgroundOfAsync(PolishCellOf(RowWithGossipId(21)))).ShouldBe(Transparent);
+        (await row.Locator("td").First.EvaluateAsync<string>("cell => getComputedStyle(cell).boxShadow"))
+            .ShouldNotBe("none");
         ScrollPlace place = await ScrollPlaceOfAsync(row);
         place.ScrollY.ShouldBeGreaterThan(0);
         place.TargetTop.ShouldBeGreaterThanOrEqualTo(place.NavbarBottom - 1);

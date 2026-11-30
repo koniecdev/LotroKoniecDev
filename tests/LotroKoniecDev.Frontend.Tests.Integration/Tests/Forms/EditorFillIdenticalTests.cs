@@ -224,6 +224,31 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     }
 
     [Fact]
+    public async Task Post_Save_WithSlipsWhenNoEmptyRowIsLeft_StopsWithOnlyTheSaveMimoTo()
+    {
+        // Arrange: the most common stop: the panel loads, and no empty row offers the fill. The fill's own
+        // sentence about the empty rows does not belong on a stop of „Zapisz”.
+        StubTranslationSystem translationSystem = new() { EmptyRows = 0 };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(FillPost(antiforgeryToken, SlipText, saveAction: null));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        translationSystem.Upserts.ShouldBeEmpty();
+        translationSystem.PanelReads.ShouldBe(1);
+        Regex.Count(page, Regex.Escape(StopLine)).ShouldBe(1);
+        page.ShouldNotContain(NoEmptyRowLine);
+        SaveAnywayButton().IsMatch(page).ShouldBeTrue();
+        FillAnywayButton().IsMatch(page).ShouldBeFalse();
+        FillButton().IsMatch(page).ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task Post_FillAnyway_WithSlips_FillsTheTextAsItStands()
     {
         // Arrange

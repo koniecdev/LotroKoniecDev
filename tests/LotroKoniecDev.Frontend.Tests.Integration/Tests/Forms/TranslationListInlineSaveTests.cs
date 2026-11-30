@@ -118,6 +118,8 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
         cell.IndexOf(StopLine, StringComparison.Ordinal).ShouldBeLessThan(cell.IndexOf(DoubleSpaceSlip, StringComparison.Ordinal));
         SaveAnywayButton().IsMatch(cell).ShouldBeTrue();
         cell.ShouldNotContain("status-message status-error");
+        SaveAnywayButton().Matches(frame).Count.ShouldBe(1);
+        Regex.Count(frame, "slip-stop").ShouldBe(1);
         Regex.Count(frame, Regex.Escape($"value=\"inline-save-{RowId}\"")).ShouldBe(1);
         frame.ShouldNotContain("inline-recovery");
         frame.ShouldNotContain("row-saved");
@@ -179,10 +181,13 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
         using HttpResponseMessage posted = await browser.SendAsync(
             FormPost($"/translations?{ListState}", $"inline-save-{RowId}", antiforgeryToken, fields));
 
-        // Assert: the English has no end sign and the Polish has "!", so the save stops.
+        // Assert: the posted English has no end sign and the Polish has "!", so the save stops. The fresh row's
+        // English ends with "!" too, so the slip in the row is the posted English's.
         posted.StatusCode.ShouldBe(HttpStatusCode.OK);
         string frame = WebUtility.HtmlDecode(LastStreamedFrame(await posted.Content.ReadAsStringAsync()));
-        frame.ShouldContain(StopLine);
+        string cell = RowCell().Match(frame).Groups["cell"].Value;
+        cell.ShouldContain(StopLine);
+        cell.ShouldContain("Inny znak na końcu niż w angielskim: w angielskim brak znaku, w tłumaczeniu wykrzyknik (!).");
         translationSystem.Upserts.ShouldBeEmpty();
     }
 

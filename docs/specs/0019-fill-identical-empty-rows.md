@@ -191,9 +191,9 @@ From the gate comment (2026-11-27):
 ## Duties for #1571
 
 Done in #1571, as "Editor" above says. #1571 moves the slip check before „Zapisz”. This ticket already
-does it for the fill button. When #1571 lands, use one stop for both: the same line, the same yellow box, and „Zapisz mimo to” next to „Zapisz we
-wszystkich mimo to” only when the fill link is there. The two „mimo to” values differ from `next`, `skip`,
-`fill` and each other.
+does it for the fill button. When #1571 lands, use one stop for both: the same line, the same yellow box,
+and „Zapisz mimo to” next to „Zapisz we wszystkich mimo to” only when the fill link is there. The two
+„mimo to” values differ from `next`, `skip`, `fill` and each other.
 
 ## Duties for #1588 and #1589
 

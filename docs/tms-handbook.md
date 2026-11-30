@@ -860,8 +860,9 @@ post it loads after the write, and only when the page stays: a refused save or a
 it, and a good one, which redirects, costs no extra request (#1482). While other live rows with the
 same text and args have no Polish, the panel carries `fill-identical`, and the save row gets
 „Zapisz we wszystkich identycznych (N)” (#1587, spec 0019), always the last button. It shares the
-slip stop with „Zapisz”: the stop offers „Zapisz mimo to” (this row only, and only for a changed
-text) and, while the panel carries the link, „Zapisz we wszystkich mimo to”. Otherwise it reads the panel
+slip stop with „Zapisz”: while the panel carries the link, every stop offers „Zapisz we wszystkich
+mimo to”, and on the fill's own stop „Zapisz mimo to”, which saves this row alone, shows only for a
+changed text (on the stored text it would write nothing new). Otherwise it reads the panel
 (the post's only panel read, unless the outcome is unknown) and posts to its `fill-identical` href,
 which writes the text into this row, when it changed, and into every empty identical row
 (`docs/API.md`). When the panel has no link any more, no empty row is left: a changed text goes

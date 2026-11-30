@@ -238,7 +238,7 @@ public sealed class TranslationListInlineSaveTests : E2ETestBase
         // Act
         await row.GetByRole(AriaRole.Button, new() { Name = "Zapisz mimo to", Exact = true }).ClickAsync();
 
-        // Assert: the note after the save shows the slip as advice, as before #1571.
+        // Assert: the note after the save shows the slip as advice.
         string savedRow = await WaitForTheSaveAsync();
         ILocator savedRowLocator = Page.Locator($"tr#row-{savedRow}");
         (await savedRowLocator.InnerTextAsync()).ShouldContain("Zapisane mimo to.");

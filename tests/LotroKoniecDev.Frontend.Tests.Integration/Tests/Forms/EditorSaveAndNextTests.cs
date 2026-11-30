@@ -130,8 +130,9 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
     [Fact]
     public async Task Post_SaveAndNext_WithAnUnchangedTextThatHasSlips_MovesOnWithoutASave()
     {
-        // Arrange: the first press saved this text and stayed to show its slips (a space at the end, no full
-        // stop). Some slips are right in Polish, so a second press with no change must move on (Q4).
+        // Arrange: the row already holds this text with its slips (a space at the end, no full stop), as after
+        // „Zapisz mimo to”. Some slips are right in Polish, so a press with no change moves on before any slip
+        // check (Q4, spec 0018).
         StubTranslationSystem translationSystem = new() { StoredTranslatedText = "Cześć ", RowsAfter = NextRowOnPage(2) };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
@@ -258,6 +259,28 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
         nextAnyway.Success.ShouldBeTrue();
         next.Index.ShouldBeLessThan(nextAnyway.Index);
         page.ShouldNotContain("Tłumaczenie zapisano.");
+    }
+
+    [Fact]
+    public async Task Post_Save_WithSlipsOnARowWithAPlace_StopsWithTheMimoToThatStaysOnTheRow()
+    {
+        // Arrange: „Zapisz mimo to” repeats the pressed button, and „Zapisz” stays on the row (spec 0018).
+        StubTranslationSystem translationSystem = new() { RowsAfter = NextRowOnPage(2) };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(
+            SavePost(antiforgeryToken, typed: "Cześć ", shown: StoredText, saveAction: null));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        translationSystem.Upserts.ShouldBeEmpty();
+        SaveAnywayButton().IsMatch(page).ShouldBeTrue();
+        NextAnywayButton().IsMatch(page).ShouldBeFalse();
+        NextButton().IsMatch(page).ShouldBeTrue();
     }
 
     [Fact]
@@ -655,7 +678,8 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
     public async Task Post_Save_WhenTheRowBecameReadOnlyAfterThePageWasShown_ShowsTheRefusalAndKeepsTheTypedText()
     {
         // Arrange: the previous app revision wrote the row meanwhile, so the fresh row has no save link and the
-        // API refuses the save (spec 0014, "The deploy window").
+        // API refuses the save (spec 0014, "The deploy window"). The typed text has slips against "Hello.", so
+        // this also proves that a row with no save link gets no slip stop (#1571).
         StubTranslationSystem translationSystem = new()
         {
             RowEditable = false,
@@ -876,6 +900,9 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
 
     [GeneratedRegex("""<button(?=[^>]*\bname="SaveAction")(?=[^>]*\bvalue="next-anyway")[^>]*>Zapisz mimo to</button>""")]
     private static partial Regex NextAnywayButton();
+
+    [GeneratedRegex("""<button(?=[^>]*\bname="SaveAction")(?=[^>]*\bvalue="save-anyway")[^>]*>Zapisz mimo to</button>""")]
+    private static partial Regex SaveAnywayButton();
 
     private WebApplicationFactory<Program> CreateHost(StubTranslationSystem translationSystem) =>
         _factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>

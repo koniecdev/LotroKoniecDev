@@ -201,7 +201,7 @@
         @if (_saveStop is not SaveStop.None)
         {
             <div class="status-message status-warning slip-stop" role="alert">
-                @if (StopOffersMimoTo)
+                @if (StopOffersAnAnywayButton)
                 {
                     <p>Tekst nie jest jeszcze zapisany. Popraw go albo zapisz mimo to.</p>
                     @if (_saveStop is SaveStop.FillSlips && FillLink is null && _sameSourceText is not null)
@@ -588,7 +588,7 @@
     /// A slip stop with a „mimo to” button. A fill stop on the stored text with no fill link has none: a save
     /// would write nothing new, and the fill cannot run (spec 0019).
     /// </summary>
-    private bool StopOffersMimoTo =>
+    private bool StopOffersAnAnywayButton =>
         _saveAnywayAction is not null || _saveStop is SaveStop.FillSlips && FillLink is not null;
 
     protected override async Task OnParametersSetAsync()

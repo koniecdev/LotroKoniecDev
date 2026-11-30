@@ -693,7 +693,7 @@
     {
         string text = InlineText ?? string.Empty;
 
-        // A post with no English (a page drawn before the field existed) saves unchecked, as before.
+        // A post with no English (a page drawn before the field existed) saves unchecked.
         if (InlineSaveAction != InlineSaveAnywayAction
             && InlineSourceText is { } sourceText
             && TranslationSlipChecker.Check(sourceText, text) is { Count: > 0 } slips)

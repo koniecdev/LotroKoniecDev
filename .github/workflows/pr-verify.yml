@@ -29,7 +29,7 @@ name: Pull Request Verification
 # single verdict would conflate the first two: a change to a script that CI merely EXECUTES (e.g.
 # scripts/check-ssr-purity.sh, which its self-test drives) would force the whole .NET gate, as it
 # did for PR #497 (.claude/ + docs + two scripts, not one line of C#). Such a PR runs the guard
-# steps only, in seconds, and
+# steps only, and
 # the .NET steps are skipped by their step-level `if:` — the job (and therefore the required check)
 # still reports. The classifier's self-test runs UNCONDITIONALLY in the required job, before any
 # verdict is trusted: a classifier that mis-classifies real source as inert would skip the build
@@ -94,34 +94,39 @@ jobs:
       - name: Required-check shape self-test
         run: ./scripts/tests/pr-verify-required-check.tests.sh
 
-      # Fast, dependency-free gate: the Frontend must stay Static SSR, and must not carry an
-      # inline <script> our CSP would block (#670). Runs before the .NET setup so a stray
-      # @rendermode/@onclick/<script> fails in seconds, not minutes.
-      # The self-test runs FIRST: a guard that never fires passes a clean tree just as happily
-      # as a correct one, so its own cases are what prove it still catches anything.
-      - name: Frontend markup guard self-test
+      # The runner the next step sends every self-test through (#1473). It runs first and on its own:
+      # a runner that hid a failure would hide this self-test's failure too. Sessions run the checks
+      # through it on their PCs as well, and no hosted runner takes its Windows path, so this
+      # self-test is its only proof.
+      - name: Script-check runner self-test
         if: steps.diff.outputs.guards != 'false'
-        run: ./scripts/tests/check-ssr-purity.tests.sh
+        run: ./scripts/tests/run-script-checks.tests.sh
 
+      # Every self-test under scripts/tests/, all at the same time (#1622). Each one is the check of a
+      # script that CI otherwise never runs, or never sees fail: the guards below, the post-deploy
+      # smoke test, the box scripts and the scripts CD runs. Each file's header says why it exists.
+      # The runner prints each self-test's output as one block: a folded group when it passed, an
+      # error line with its name and exit code when it failed. The guards' own self-tests are in this
+      # batch, so they run before the guards (#1079). A self-test that must run on every PR, whatever
+      # the verdict, also keeps a step of its own with no `if:` (the classifier, shape, build-once and
+      # third-party list self-tests); this step runs those again, beside the others.
+      # Keep `run:` on one line: the shape self-test reads only a one-line run:. `exec` makes the
+      # runner the step's own process, so a cancel reaches it, and it prints what each self-test
+      # wrote before it stops them.
+      - name: Script self-tests
+        if: steps.diff.outputs.guards != 'false'
+        run: exec ./scripts/run-script-checks.sh scripts/tests/*.tests.sh
+
+      # Dependency-free gate: the Frontend must stay Static SSR, and must not carry an inline
+      # <script> our CSP would block (#670). It runs before the .NET setup, so a stray
+      # @rendermode/@onclick/<script> fails before the build starts.
       - name: Frontend markup guard
         if: steps.diff.outputs.guards != 'false'
         run: ./scripts/check-ssr-purity.sh
 
-      # The post-deploy smoke decides whether a bad deploy rolls the box back, and nothing else in
-      # CI executes smoke.sh. These cases pin its CSP ladders (#670, #693) and its discovery-link
-      # check (#898).
-      - name: Smoke test self-test
-        if: steps.diff.outputs.guards != 'false'
-        run: ./scripts/tests/smoke.tests.sh
-
       # Same shape, the other client invariant: no hardcoded API paths, in the Frontend and in
       # the CLI alike. There is no gateway (ADR-0041), so a client resolves every entry point by
       # rel — a compiled-in "/api/v1/..." only fails at runtime, and this catches it in seconds.
-      # The self-test runs first, as for the other guards (#1079).
-      - name: Client hypermedia guard self-test
-        if: steps.diff.outputs.guards != 'false'
-        run: ./scripts/tests/check-client-hypermedia.tests.sh
-
       - name: Client hypermedia guard
         if: steps.diff.outputs.guards != 'false'
         run: ./scripts/check-client-hypermedia.sh
@@ -129,24 +134,13 @@ jobs:
       # Build-cache analog of the SSR gate: every Dockerfile must COPY the full transitive
       # .csproj closure it restores. `dotnet restore` SKIPS a missing project file and still
       # exits 0, so a stale COPY list degrades the restore layer silently and stays green.
-      # The self-test runs first: it also proves that a run which finds no Dockerfile to check
-      # fails instead of passing (#1079).
-      - name: Docker restore-graph guard self-test
-        if: steps.diff.outputs.guards != 'false'
-        run: ./scripts/tests/check-dockerfile-restore-graph.tests.sh
-
       - name: Docker restore-graph guard
         if: steps.diff.outputs.guards != 'false'
         run: ./scripts/check-dockerfile-restore-graph.sh
 
       # Schema analog of the SSR gate (ADR-0023 / MIGR-03): a newly-added destructive
       # migration fails in seconds unless it carries the in-file acknowledgment marker
-      # (MIGRATION-SAFETY: acknowledged). The self-test runs first so the guard itself
-      # can never rot green.
-      - name: Migration-safety guard self-test
-        if: steps.diff.outputs.guards != 'false'
-        run: ./scripts/tests/check-migration-safety.tests.sh
-
+      # (MIGRATION-SAFETY: acknowledged).
       - name: Migration-safety guard
         if: steps.diff.outputs.guards != 'false'
         run: ./scripts/check-migration-safety.sh HEAD^1
@@ -158,59 +152,6 @@ jobs:
       # a second, so it runs on every PR: no classifier rule can then skip it.
       - name: Backlog-loop copy check
         run: ./scripts/claude/verify-copy.sh
-
-      # The Hetzner rollout script (HETZ-04) runs on a PROD box, driven by CD over ssh, and its real
-      # inputs (Docker daemon, GHCR, Neon) exist nowhere in CI. This suite stubs `docker` and pins the
-      # behavior CD leans on — above all that a pulled image which is not the digest CD attested
-      # aborts the roll before any container starts.
-      - name: Hetzner deploy script self-test
-        if: steps.diff.outputs.guards != 'false'
-        run: ./scripts/tests/hetzner-deploy.tests.sh
-
-      # The other half of the box scripts (OBS-01 / #708): bootstrap.sh's swap leg mutates
-      # persistent host state (a swapfile, /etc/fstab, a sysctl drop-in), so its idempotence is
-      # what this proves — the reason swap was kept out of bootstrap for a year.
-      - name: Hetzner bootstrap swap self-test
-        if: steps.diff.outputs.guards != 'false'
-        run: ./scripts/tests/hetzner-bootstrap-swap.tests.sh
-
-      # The bootstrap's firewall leg (#808): the DOCKER-USER rules are what stands between the
-      # internet and every container port published on 0.0.0.0 (Docker's DNAT bypasses ufw). The
-      # suite runs the rules script it writes and pins the rule set, the --noflush load that keeps
-      # ufw's and Docker's own rules alive, and the no-op second pass.
-      - name: Hetzner bootstrap DOCKER-USER self-test
-        if: steps.diff.outputs.guards != 'false'
-        run: ./scripts/tests/hetzner-bootstrap-docker-user.tests.sh
-
-      # The bootstrap's night-reboot leg (#1327): a box keeps its own reboot time across re-runs, a
-      # box without one is refused, and a bad time never reaches apt's config.
-      - name: Hetzner bootstrap reboot self-test
-        if: steps.diff.outputs.guards != 'false'
-        run: ./scripts/tests/hetzner-bootstrap-reboot.tests.sh
-
-      # The bootstrap's stack-folder leg (#1623): a re-run gives /opt/lotro, /opt/tks and /opt/obs,
-      # with every file inside, back to deploy. It is the only repair for /opt/obs, which CD never
-      # touches.
-      - name: Hetzner bootstrap stack folders self-test
-        if: steps.diff.outputs.guards != 'false'
-        run: ./scripts/tests/hetzner-bootstrap-stack-dirs.tests.sh
-
-      # The nightly database backup (#688, ADR-0071) runs on the prod box from cron. The suite stubs
-      # pg_dump and the bucket, and pins that the success metric the alert reads is written only when
-      # every database landed, and that no secret reaches argv or the output.
-      - name: Hetzner backup self-test
-        if: steps.diff.outputs.guards != 'false'
-        run: ./scripts/tests/hetzner-backup.tests.sh
-
-      # The prod-promotion N-1 gate (#534) runs inside CD's prod leg, where its real inputs (the
-      # deployments API, the box .env, a schema) exist nowhere in CI — so both halves get a stubbed
-      # suite here. The resolver's cases pin the properties the safety story rests on: an
-      # unresolvable baseline fails CLOSED, the bootstrap skip stays reachable ONLY while nothing is
-      # serving, and a baseline the box contradicts widens to the older commit instead of trusting a
-      # deployment record that names the workflow run rather than the rolled artifact.
-      - name: Prod-baseline resolution self-test
-        if: steps.diff.outputs.guards != 'false'
-        run: ./scripts/tests/resolve-prod-baseline.tests.sh
 
       # CD builds each commit once (ADR-0070, #1344). cd.yml cannot run on a PR, so its registry
       # decisions and its build job's shape are pinned here: no workflow starts on a tag, and no
@@ -225,64 +166,8 @@ jobs:
       - name: Third-party image list self-test
         run: ./scripts/tests/list-third-party-images.tests.sh
 
-      # The provenance check CD runs before every rollout and before every automatic rollback
-      # (#1336). Its real inputs (GHCR, the attestation service) exist nowhere in CI, so the suite
-      # stubs `docker` and `gh` and pins the exact check: the digest, never the tag, with the cd.yml
-      # signer and the run's ref, and an empty stdout on any refusal.
-      - name: Image provenance check self-test
-        if: steps.diff.outputs.guards != 'false'
-        run: ./scripts/tests/resolve-verified-digests.tests.sh
-
-      # CD's automatic rollback runs only during an incident, so this suite is the only thing that
-      # ever exercises it before a box does (#1336): every outcome, its remote command and its summary.
-      - name: Automatic rollback self-test
-        if: steps.diff.outputs.guards != 'false'
-        run: ./scripts/tests/rollback-to-previous-tag.tests.sh
-
-      # CD's CI-success gate (#1336): a fork's branch or a tag named `main` must never start a build
-      # of unmerged code with ref main.
-      - name: CD gate self-test
-        if: steps.diff.outputs.guards != 'false'
-        run: ./scripts/tests/cd-gate.tests.sh
-
-      # The desktop release's checks before it builds (spec 0016, #45). Three of its refusals run only
-      # on the day someone makes a mistake, so this is their only proof.
-      - name: Desktop release check self-test
-        if: steps.diff.outputs.guards != 'false'
-        run: ./scripts/tests/desktop-release-check.tests.sh
-
-      # The clean-up after a failed desktop release (spec 0016, #45). It runs only when a release
-      # stops after its tag, and two of its endings delete things on GitHub, so this is its only proof.
-      - name: Desktop release clean-up self-test
-        if: steps.diff.outputs.guards != 'false'
-        run: ./scripts/tests/desktop-release-cleanup.tests.sh
-
-      # The verdict mapping is its own gate: n1-compat.sh's exit 1 (schema proven incompatible) and
-      # exit 2 (the proof never ran) both block the promotion but demand OPPOSITE fixes, and the
-      # runbook tells the approver not to retry a RED. Collapsing them would send them to split a
-      # healthy batch — or to the image_tag dispatch, which skips the gate entirely.
-      - name: N-1 promotion gate verdict self-test
-        if: steps.diff.outputs.guards != 'false'
-        run: ./scripts/tests/n1-promotion-gate.tests.sh
-
-      # The proof the gate maps. Its two failures mean opposite things, and only the run itself can
-      # earn exit 1 — a previous release that no longer restores or builds has proven nothing. CD
-      # #236 is what a collapsed mapping costs: an advisory published after the serving release
-      # blocked every promotion under the message "your migrations break prod". Stubs `dotnet`, so
-      # the whole control flow runs here without Docker, .NET or a schema.
-      - name: N-1 proof classification self-test
-        if: steps.diff.outputs.guards != 'false'
-        run: ./scripts/tests/n1-compat.tests.sh
-
-      # On their PCs, sessions run the checks above through scripts/run-script-checks.sh (#1473). It
-      # runs them directly on Linux and macOS, and in a Linux container on Windows. No hosted runner
-      # takes the Windows path, so this self-test is its only proof.
-      - name: Script-check runner self-test
-        if: steps.diff.outputs.guards != 'false'
-        run: ./scripts/tests/run-script-checks.tests.sh
-
       # Everything below is the .NET gate: it runs only when the PR can actually affect it. A PR
-      # that merely edits a script CI executes (or a Dockerfile) stops here, green, in seconds.
+      # that merely edits a script CI executes (or a Dockerfile) stops here, green.
       - name: Setup .NET
         if: steps.diff.outputs.code != 'false'
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0

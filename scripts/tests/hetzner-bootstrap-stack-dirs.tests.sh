@@ -146,6 +146,8 @@ if [ -n "$other_gid" ]; then
             || fail "/opt/${entry% *} is '$(meta "$path")', not '$OWNER $GROUP ${entry##* }'"
     done
     pass 'gives every level of all three folders back to the deploy user and keeps each mode'
+elif [ -n "${CI:-}" ]; then
+    fail 'this CI runner cannot give a file to a second group, so the repair itself goes unproven'
 else
     printf -- '- [%s] not run: this user cannot give a file to a second group (one group only, or a user namespace that maps one id; the CI runner has several)\n' "$CASE"
 fi
@@ -194,7 +196,7 @@ pass 'a real box runs install -d and chown -R for deploy:deploy on /opt/lotro, /
 # ---------------------------------------------------------------------------------------------
 CASE='bootstrap wiring'
 # `|| true`: a non-matching grep would trip pipefail and kill the suite before fail() could say why.
-call_line="$(grep -n '^ensure_stack_directories$' "$BOOTSTRAP_SH" | cut -d: -f1 || true)"
+call_line="$(grep -n -m1 '^ensure_stack_directories$' "$BOOTSTRAP_SH" | cut -d: -f1 || true)"
 [ -n "$call_line" ] || fail 'bootstrap.sh never calls ensure_stack_directories, so no box gets its stack folders'
 seam_line="$(grep -n 'BOOTSTRAP_SOURCE_ONLY:-0' "$BOOTSTRAP_SH" | cut -d: -f1 || true)"
 [ -n "$seam_line" ] && [ "$call_line" -gt "$seam_line" ] \

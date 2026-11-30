@@ -2932,12 +2932,14 @@ in step.
 | The other box | pushes over **`obs.lotro-translator.pl`**: a Caddy vhost on the backend box with three ingest paths (the Loki push, the Prometheus remote-write, the OTLP trace gRPC method), each admitted only from the prod box's public `/32` **and** with one basic-auth credential. Everything else answers 404, and Grafana is not behind it (ADR-0050 §4, #755). Agent side: `alloy/ship.agent.alloy` (TLS + the credential) versus `alloy/ship.backend.alloy` (the containers next door), picked by `COMPOSE_PROFILES` |
 | Dashboards & alerts | provisioned as code: ours from `.docker/observability/`, TheKittySaver's from its own repo into `/opt/obs/grafana/dashboards/tks/` |
 
-**Deploying a change** to the configs, dashboards or alert rules, as `deploy` (staging box shown;
-the prod box takes the same `rsync` + `scp`; for a file that a root run left behind, see
-[Gotchas](#gotchas)):
+**Deploying a change** to the configs, dashboards or alert rules (staging box shown; the prod box
+takes the same two `rsync` lines). `--chown=deploy:deploy` gives every copied file to `deploy`, also
+when the ssh alias logs in as root. Without it, a root login leaves files that `deploy` cannot use
+([Gotchas](#gotchas)):
 
 ```bash
-rsync -az .docker/observability/ lotro-staging:/opt/obs/ && scp compose.observability.yaml lotro-staging:/opt/obs/
+rsync -az --chown=deploy:deploy .docker/observability/ lotro-staging:/opt/obs/
+rsync -az --chown=deploy:deploy compose.observability.yaml lotro-staging:/opt/obs/
 ssh lotro-staging 'cd /opt/obs && docker compose -f compose.observability.yaml up -d --force-recreate && docker compose -f compose.observability.yaml ps'
 ```
 
@@ -2967,8 +2969,8 @@ in the same tree, so run its two lines from a TheKittySaver checkout in the same
 keeps whatever version it had (`docs/observability/README.md` there):
 
 ```bash
-rsync -az docs/observability/dashboards/ lotro-staging:/opt/obs/grafana/dashboards/tks/
-rsync -az docs/observability/alerting/  lotro-staging:/opt/obs/grafana/provisioning/alerting/
+rsync -az --chown=deploy:deploy docs/observability/dashboards/ lotro-staging:/opt/obs/grafana/dashboards/tks/
+rsync -az --chown=deploy:deploy docs/observability/alerting/  lotro-staging:/opt/obs/grafana/provisioning/alerting/
 ```
 
 Run `docker restart obs-grafana` after TheKittySaver's two lines, so Grafana reads its new provisioning.
@@ -3208,7 +3210,8 @@ step 4 interrupts anything (telemetry, for about a minute).
    by an `up -d` that cannot find it leaves the whole backend, and all alerting for both environments,
    off until someone notices.
    ```bash
-   rsync -az .docker/observability/ lotro-staging:/opt/obs/ && scp compose.observability.yaml lotro-staging:/opt/obs/
+   rsync -az --chown=deploy:deploy .docker/observability/ lotro-staging:/opt/obs/
+   rsync -az --chown=deploy:deploy compose.observability.yaml lotro-staging:/opt/obs/
    ssh lotro-staging 'docker network inspect lotro-staging_obs >/dev/null'   # step 3 landed? if not, STOP
    ssh lotro-staging 'cd /opt/obs && grep -q "^OBS_NETWORK=" .env || printf "OBS_NETWORK=lotro-staging_obs\n" >> .env'
    ssh lotro-staging 'cd /opt/obs && docker compose -f compose.observability.yaml down && docker compose -f compose.observability.yaml up -d && docker compose -f compose.observability.yaml ps'
@@ -3216,9 +3219,10 @@ step 4 interrupts anything (telemetry, for about a minute).
    The network check is a separate command on purpose: on one `&&` chain, a failure anywhere after
    the `down` would leave the backend stopped and the rest not run. Run TheKittySaver's two `rsync`
    lines from [Deploying a change](#the-observability-stack) in the same sitting.
-5. **Prod box, `/opt/obs`** (`bootstrap.sh` created it and gave it to `deploy`): **as `deploy`**,
-   the same `rsync` + `scp` as above pointed at `lotro-prod` (never write into a `deploy`-owned
-   stack as root: see [Gotchas](#gotchas)), and a `/opt/obs/.env` in the agent-only form of
+5. **Prod box, `/opt/obs`** (`bootstrap.sh` created it and gave it to `deploy`; on a box
+   bootstrapped before #1623, run its stack-folder leg first, as [Gotchas](#gotchas) shows): the
+   same two `rsync` lines as above pointed at `lotro-prod`, and, **as `deploy`** (a new file that
+   root creates belongs to root), a `/opt/obs/.env` in the agent-only form of
    `.env.observability.example`: `COMPOSE_PROFILES=` empty, `OBS_BOX=lotro-prod`,
    `OBS_ENVIRONMENT=production`, `OBS_NETWORK=lotro-prod_obs`, `OBS_ALLOY_OOM_SCORE_ADJ=300`,
    `OBS_BACKEND_HOST=obs.lotro-translator.pl`, `OBS_PUSH_USER=prod-agent`,
@@ -3315,8 +3319,9 @@ works for `up` too. It does not.
     there. A file or folder there that does not belong to `deploy` shows up only at the next hand
     deploy, as *"open /opt/obs/.env: permission denied"* or a failed `scp` or `rsync`. Any new file
     that a root login creates belongs to root: an `scp`, a `cp`, a shell redirect, or a `mv` of an
-    edited copy over the old file. An `rsync -a` to a root login keeps the user number of the
-    machine the files came from. Docker also creates a missing short-syntax bind source as a
+    edited copy over the old file. An `rsync -a` to a root login without `--chown` keeps the owner
+    and group of the source files: by name when the box has that name, by number when it does not.
+    Docker also creates a missing short-syntax bind source as a
     root-owned folder. To repair it, copy the current script and run its stack-folder leg
     alone, which gives all three stack folders back to `deploy` (#1623). The last command prints
     nothing once every file belongs to `deploy`:

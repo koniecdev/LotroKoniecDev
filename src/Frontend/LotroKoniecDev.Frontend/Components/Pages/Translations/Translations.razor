@@ -220,7 +220,7 @@
         {
             @if (_savedRow is { } savedRowOffEmptyPage)
             {
-                <div class="row-note-alone" id="@TranslationListQuery.RowElementId(savedRowOffEmptyPage)">
+                <div class="row-note-alone" id="@TranslationListQuery.SavedNoteElementId(savedRowOffEmptyPage)">
                     @SavedRowLeftNote(savedRowOffEmptyPage)
                 </div>
             }
@@ -276,7 +276,7 @@
                     <tbody>
                         @if (_savedRow is { } savedRowOffTop && !IsRowOnPage(savedRowOffTop) && !IsRowOnPage(_savedAfter))
                         {
-                            <tr class="row-note" id="@TranslationListQuery.RowElementId(savedRowOffTop)">
+                            <tr class="row-note" id="@TranslationListQuery.SavedNoteElementId(savedRowOffTop)">
                                 <td colspan="@columnCount">@SavedRowLeftNote(savedRowOffTop)</td>
                             </tr>
                         }
@@ -284,9 +284,8 @@
                         {
                             bool refused = _inlineRefused && _inlineSaveId == item.Id;
                             bool refusedWithoutItsForm = refused && !DrawsInlineForm(item);
-                            @* The mark and the note both come from savedRow, never from the #row fragment: Back
-                               patches the page in place, so :target would not come back, and a refused save's
-                               address carries the fragment too (#1570). *@
+                            @* The mark comes from savedRow, like the note, never from the address's fragment: Back
+                               patches the page in place, so a :target mark would not come back (#1570). *@
                             bool saved = _savedRow == item.Id;
                             <tr id="@TranslationListQuery.RowElementId(item.Id)" class="@(saved ? "row-saved" : null)">
                                 @if (canBulkApprove)
@@ -308,7 +307,7 @@
                                 <td class="col-num mono">@item.FileId</td>
                                 <td class="col-num mono">@item.GossipId</td>
                                 <td class="col-text">@item.SourceText</td>
-                                <td class="col-text">
+                                <td class="col-text" id="@(saved ? TranslationListQuery.SavedNoteElementId(item.Id) : null)">
                                     @if (string.IsNullOrWhiteSpace(ShownText(item)))
                                     {
                                         <span class="text-dim">—</span>
@@ -388,7 +387,7 @@
                             }
                             else if (_savedRow is { } savedRowOff && _savedAfter == item.Id && !IsRowOnPage(savedRowOff))
                             {
-                                <tr class="row-note" id="@TranslationListQuery.RowElementId(savedRowOff)">
+                                <tr class="row-note" id="@TranslationListQuery.SavedNoteElementId(savedRowOff)">
                                     <td colspan="@columnCount">@SavedRowLeftNote(savedRowOff)</td>
                                 </tr>
                             }
@@ -666,7 +665,7 @@
         if (result.IsSuccess)
         {
             // Redirect after post (#321). The page is streamed, so after a slow save blazor.web.js follows
-            // the redirect, and the browser still scrolls to its #row fragment.
+            // the redirect, and the browser still scrolls to its fragment.
             TranslationDetailResponse saved = result.Value;
             bool hasSlips = TranslationSlipChecker.Check(saved.SourceText, saved.WaitingProposal?.Text ?? saved.TranslatedText).Count > 0;
             Navigation.NavigateTo(

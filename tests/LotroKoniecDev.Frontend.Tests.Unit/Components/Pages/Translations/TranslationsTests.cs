@@ -807,6 +807,7 @@ public sealed class TranslationsTests : BunitContext
         IElement row = component.Find($"tr#row-{saved.Id.Value}");
         IElement note = row.QuerySelector("details.inline-edit + .inline-save-note").ShouldNotBeNull();
         note.ParentElement.ShouldBe(row.QuerySelectorAll("td.col-text")[1]);
+        note.ParentElement.ShouldNotBeNull().Id.ShouldBe($"saved-{saved.Id.Value}");
         note.QuerySelector(".status-message.status-success").ShouldNotBeNull().TextContent.Trim()
             .ShouldBe("Tłumaczenie zapisano.");
         note.QuerySelector(".translation-slips").ShouldNotBeNull().TextContent
@@ -870,7 +871,7 @@ public sealed class TranslationsTests : BunitContext
         IRenderedComponent<TranslationsComponent> component = RenderPage();
 
         IElement note = component.Find($"tr#row-{above.Id.Value}").NextElementSibling.ShouldNotBeNull();
-        note.Id.ShouldBe($"row-{saved}");
+        note.Id.ShouldBe($"saved-{saved}");
         note.TextContent.ShouldContain("Tłumaczenie zapisano. Tego wiersza nie ma już na tej stronie listy.");
         note.QuerySelectorAll("a").ShouldBeEmpty();
         note.NextElementSibling.ShouldNotBeNull().Id.ShouldBe($"row-{below.Id.Value}");
@@ -887,7 +888,7 @@ public sealed class TranslationsTests : BunitContext
 
         IRenderedComponent<TranslationsComponent> component = RenderPage();
 
-        component.FindAll("table.data-table tbody tr")[0].Id.ShouldBe($"row-{saved}");
+        component.FindAll("table.data-table tbody tr")[0].Id.ShouldBe($"saved-{saved}");
         component.FindAll("tr.row-note").Count.ShouldBe(1);
     }
 
@@ -900,7 +901,7 @@ public sealed class TranslationsTests : BunitContext
 
         IRenderedComponent<TranslationsComponent> component = RenderPage();
 
-        IElement note = component.Find($"tr#row-{saved}");
+        IElement note = component.Find($"tr#saved-{saved}");
         note.QuerySelector(".status-message.status-warning").ShouldNotBeNull().TextContent
             .ShouldContain("Edytor pokazuje uwagi do tego tekstu.");
         IElement link = note.QuerySelector("a").ShouldNotBeNull();
@@ -922,7 +923,7 @@ public sealed class TranslationsTests : BunitContext
 
         IRenderedComponent<TranslationsComponent> component = RenderPage();
 
-        IElement note = component.Find($"tr#row-{saved}");
+        IElement note = component.Find($"tr#saved-{saved}");
         note.TextContent.ShouldContain("Tłumaczenie zapisano.");
         note.QuerySelectorAll("a").ShouldBeEmpty();
     }
@@ -936,7 +937,7 @@ public sealed class TranslationsTests : BunitContext
 
         IRenderedComponent<TranslationsComponent> component = RenderPage();
 
-        IElement note = component.Find($"#row-{saved}");
+        IElement note = component.Find($"#saved-{saved}");
         note.TextContent.ShouldContain("Tłumaczenie zapisano.");
         note.NextElementSibling.ShouldNotBeNull().ClassList.ShouldContain("empty");
     }

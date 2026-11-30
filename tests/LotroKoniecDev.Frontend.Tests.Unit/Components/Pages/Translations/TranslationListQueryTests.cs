@@ -726,7 +726,7 @@ public sealed class TranslationListQueryTests
 
         TranslationListQuery.FromPageQuery(uri).ShouldBe(EveryFieldSet);
         uri.ShouldEndWith(
-            $"&savedRow={RowId.Value}&savedAfter={rowAbove.Value}&savedSlips=true#row-{RowId.Value}");
+            $"&savedRow={RowId.Value}&savedAfter={rowAbove.Value}&savedSlips=true#saved-{RowId.Value}");
     }
 
     [Fact]
@@ -734,7 +734,7 @@ public sealed class TranslationListQueryTests
     {
         TranslationListQuery.From(search: "axe", status: null, page: 2)
             .ToPageRelativeUriWithSavedRow(RowId, savedAfter: null, hasSlips: false)
-            .ShouldBe($"/translations?page=2&search=axe&savedRow={RowId.Value}#row-{RowId.Value}");
+            .ShouldBe($"/translations?page=2&search=axe&savedRow={RowId.Value}#saved-{RowId.Value}");
     }
 
     [Fact]
@@ -742,14 +742,14 @@ public sealed class TranslationListQueryTests
     {
         // The editor link and the pager are written from the list state, so the note never travels on.
         TranslationListQuery query = TranslationListQuery.FromPageQuery(
-            $"/translations?search=axe&savedRow={RowId.Value}&savedAfter={RowId.Value}&savedSlips=true#row-{RowId.Value}");
+            $"/translations?search=axe&savedRow={RowId.Value}&savedAfter={RowId.Value}&savedSlips=true#saved-{RowId.Value}");
 
         query.ToListRelativeUri().ShouldBe("/translations?search=axe");
         query.ToEditorRelativeUri(RowId).ShouldBe($"/editor/{RowId.Value}?search=axe");
     }
 
     [Fact]
-    public void RowElementId_IsTheFragmentEveryInlineSaveAddressPointsAt()
+    public void RowElementId_IsTheFragmentARowsSaveFormPointsAt()
     {
         TranslationListQuery query = TranslationListQuery.From(search: null, status: null, page: 1);
 
@@ -757,6 +757,17 @@ public sealed class TranslationListQueryTests
 
         id.ShouldBe($"row-{RowId.Value}");
         query.ToInlineSaveActionUri(RowId).ShouldEndWith($"#{id}");
+    }
+
+    [Fact]
+    public void SavedNoteElementId_IsTheFragmentTheRedirectAfterAGoodSavePointsAt()
+    {
+        TranslationListQuery query = TranslationListQuery.From(search: null, status: null, page: 1);
+
+        string id = TranslationListQuery.SavedNoteElementId(RowId);
+
+        id.ShouldBe($"saved-{RowId.Value}");
+        id.ShouldNotBe(TranslationListQuery.RowElementId(RowId));
         query.ToPageRelativeUriWithSavedRow(RowId, savedAfter: null, hasSlips: false).ShouldEndWith($"#{id}");
     }
 

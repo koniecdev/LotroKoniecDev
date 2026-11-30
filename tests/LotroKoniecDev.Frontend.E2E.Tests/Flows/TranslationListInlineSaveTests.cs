@@ -10,10 +10,10 @@ namespace LotroKoniecDev.Frontend.E2E.Tests.Flows;
 
 /// <summary>
 /// #1493: a translator saves a short text from the list's own row form and stays on the same list. The page
-/// has no script of its own, so only the browser shows where it lands: the address's #row fragment scrolls
-/// to the row, clear of the sticky navbar. Each flow works on a row below the fold of a 25-row page, so a
-/// page that did not scroll fails. The rows come from the shared seed (<see cref="TranslationRowsSeed"/>);
-/// the flows touch different rows, so their order does not matter.
+/// has no script of its own, so only the browser shows where it lands: the address's fragment scrolls to
+/// the row, clear of the sticky navbar. Each flow works on a row below the fold of a 25-row page, so a
+/// page that did not scroll fails. The rows come from the shared seed (<see cref="TranslationRowsSeed"/>).
+/// The flows touch different rows, or a row whose status no flow checks, so their order does not matter.
 /// </summary>
 public sealed class TranslationListInlineSaveTests : E2ETestBase
 {
@@ -40,7 +40,7 @@ public sealed class TranslationListInlineSaveTests : E2ETestBase
         query["search"].ShouldBe(Fixture.TranslationRows.InlineSaveToken);
         query["pageSize"].ShouldBe(PageSize);
         query["page"].ShouldBe("1");
-        new Uri(Page.Url).Fragment.ShouldBe($"#row-{savedRow}");
+        new Uri(Page.Url).Fragment.ShouldBe($"#saved-{savedRow}");
         ILocator row = Page.Locator($"tr#row-{savedRow}");
         string rowText = await row.InnerTextAsync();
         rowText.ShouldContain("Row 20 of");
@@ -65,6 +65,29 @@ public sealed class TranslationListInlineSaveTests : E2ETestBase
         await Page.Locator($"tr#row-{savedRow}.row-saved .inline-save-note")
             .GetByText("Tłumaczenie zapisano.", new() { Exact = true })
             .WaitForAsync(LongWait);
+    }
+
+    [Fact]
+    public async Task On_a_phone_the_save_brings_the_note_into_view()
+    {
+        // Arrange: on a phone the table scrolls sideways, and its Polish column starts past the right edge
+        // (#1570). Row 20 again: no flow checks its status, so the status filter flow keeps its rows.
+        await Page.SetViewportSizeAsync(390, 844);
+        await OpenListAsync(status: null);
+
+        // Act
+        await SaveInPlaceAsync(RowWithGossipId(20), gossipId: 20, "Zapisane na telefonie.");
+
+        // Assert
+        string savedRow = await WaitForTheSaveAsync();
+        ILocator row = Page.Locator($"tr#row-{savedRow}");
+        ILocator confirmation = PolishCellOf(row).Locator(".inline-save-note .status-success p");
+        await Page.WaitForLoadStateAsync(LoadState.Load);
+        (await IsOnScreenAsync(confirmation)).ShouldBeTrue();
+        new Uri(Page.Url).Fragment.ShouldBe($"#saved-{savedRow}");
+        ScrollPlace place = await ScrollPlaceOfAsync(row);
+        place.TargetTop.ShouldBeGreaterThanOrEqualTo(place.NavbarBottom - 1);
+        place.TargetTop.ShouldBeLessThan(place.ViewportHeight);
     }
 
     [Fact]
@@ -106,7 +129,7 @@ public sealed class TranslationListInlineSaveTests : E2ETestBase
         string savedRow = await WaitForTheSaveAsync();
         QueryOf(Page.Url)["status"].ShouldBe(Untranslated);
         (await RowWithGossipId(18).CountAsync()).ShouldBe(0);
-        ILocator note = Page.Locator($"tr.row-note#row-{savedRow}");
+        ILocator note = Page.Locator($"tr.row-note#saved-{savedRow}");
         (await note.InnerTextAsync()).ShouldContain("Tego wiersza nie ma już na tej stronie listy.");
         (await note.Locator("xpath=preceding-sibling::tr[1]").InnerTextAsync()).ShouldContain("Row 17 of");
         ScrollPlace place = await ScrollPlaceOfAsync(note);
@@ -212,6 +235,19 @@ public sealed class TranslationListInlineSaveTests : E2ETestBase
     /// <summary>The cell's own fill: hover paints the row behind it, never the cell.</summary>
     private static Task<string> BackgroundOfAsync(ILocator cell) =>
         cell.EvaluateAsync<string>("cell => getComputedStyle(cell).backgroundColor");
+
+    /// <summary>
+    /// What the eye sees at the element's centre. A bounding box ignores the table's sideways scroll and the
+    /// navbar over it; a hit test does not.
+    /// </summary>
+    private static Task<bool> IsOnScreenAsync(ILocator element) =>
+        element.EvaluateAsync<bool>(
+            """
+            element => {
+                const box = element.getBoundingClientRect();
+                return element.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+            }
+            """);
 
     private static async Task SaveInPlaceAsync(ILocator row, int gossipId, string text)
     {

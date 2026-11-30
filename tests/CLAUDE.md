@@ -343,7 +343,8 @@ footer's columns and risk note (#1575), the page width up to
 1920 px and the gap between boxes on the home page and in the editor (#1572), the translation list's
 filter row layout, the editor's way back to the same list after a save (#1452), the list's save
 in place (#1493): the page scrolls back to the saved row below the navbar, the note sits in that
-row's Polish cell and the row is marked, also after the next page and Back (#1570), a refused save
+row's Polish cell and the row is marked, also after the next page and Back, and on a phone the
+note is in view (#1570), a refused save
 stays in its row with no mark, a row that left the filter leaves a note, and bulk approve still
 works; and the editor's
 "Zapisz i następny" (#1490): three presses through an untranslated search, the last row of a page to

@@ -308,6 +308,7 @@ public sealed class TranslationSlipCheckerTests
     [Theory]
     [InlineData("Cześć\u200E wam.", "U+200E")]
     [InlineData("Cześć\u202E wam.", "U+202E")]
+    [InlineData("Cześć\u2066 wam.", "U+2066")]
     [InlineData("Cześć\U000E0001 wam.", "U+E0001")]
     public void Check_WhenThePolishHasAnotherFormatCharacter_NamesItToo(string translatedText, string code)
     {
@@ -335,6 +336,8 @@ public sealed class TranslationSlipCheckerTests
     [InlineData("'Hello.'", "\u00A0'Cześć.'")]
     [InlineData("'Hello.'", "'Cześć.'\u00A0")]
     [InlineData("Hello [D]", "Cześć\u00A0[D]")]
+    [InlineData("Hello. [D]", "Cześć.\u00A0[D]")]
+    [InlineData("'Hello.' [m]", "'Cześć.'\u00A0[m]")]
     [InlineData("Stout-axe[D]", "Topór wojenny[D]\u00A0")]
     [InlineData("Hello." + Br + Br, "Cześć." + Br + "\u00A0" + Br)]
     public void Check_WhenThePolishHasANoBreakSpace_FindsNoSlip(string sourceText, string translatedText)
@@ -437,6 +440,8 @@ public sealed class TranslationSlipCheckerTests
     [InlineData("Idź\u2029do\u200B domu.", "U+200B (po „Idź do”)")]
     [InlineData("abcdefghij klmnopqrst\u200B.", "U+200B (po „abcdefghij klmnopqrst”)")]
     [InlineData("Cześć \u200Bwam.", "U+200B (po „Cześć”)")]
+    [InlineData("\u0007\u200BCześć.", "U+200B (na początku)")]
+    [InlineData("Cześć.\U000E0001", "U+E0001 (na końcu)")]
     [InlineData("xx abcdefghij klmnopqrst\u200B.", "U+200B (po „abcdefghij klmnopqrst”)")]
     [InlineData("Idź\u200B do\u200B domu.", "U+200B (po „Idź”)")]
     public void Check_TheInvisibleCharacterLine_SaysWhereTheCharacterFirstStandsWithVisibleTextOnly(string translatedText, string named)
@@ -452,6 +457,8 @@ public sealed class TranslationSlipCheckerTests
     [InlineData("Idź\u2060 do\u200B domu.", "U+2060 (po „Idź”), U+200B (po „Idź do”)")]
     [InlineData("Idź\u202E do\u200B domu.", "U+202E (po „Idź”), U+200B (po „Idź do”)")]
     [InlineData("xy\u2060abcdefghij klmnopqrst\u200B.", "U+2060 (po „xy”), U+200B (po „klmnopqrst”)")]
+    [InlineData("\uFEFF\u200BCześć.", "U+FEFF (na początku), U+200B (na początku)")]
+    [InlineData("Cześć.\u200B\u2060", "U+200B (na końcu), U+2060 (na końcu)")]
     [InlineData("\u2060abcdefghij klmnopqrst\u200B.", "U+2060 (na początku), U+200B (po „abcdefghij klmnopqrst”)")]
     public void Check_WhenThePolishHasSeveralInvisibleCharacters_NamesEachWithNoInvisibleCharacterInTheQuotes(
         string translatedText,

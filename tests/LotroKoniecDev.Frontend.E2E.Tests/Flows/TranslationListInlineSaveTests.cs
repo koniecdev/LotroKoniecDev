@@ -56,14 +56,22 @@ public sealed class TranslationListInlineSaveTests : E2ETestBase
         place.ScrollY.ShouldBeGreaterThan(0);
         place.TargetTop.ShouldBeGreaterThanOrEqualTo(place.NavbarBottom - 1);
         place.TargetTop.ShouldBeLessThan(place.ViewportHeight);
+    }
 
-        // Act: the next page, then Back. Blazor loads the list again in place, where a :target mark would not
-        // come back (#1570).
+    [Fact]
+    public async Task The_mark_and_the_note_come_back_after_the_next_page_and_Back()
+    {
+        // Arrange: row 20 again, whose status no flow checks.
+        await OpenListAsync(status: null);
+        await SaveInPlaceAsync(RowWithGossipId(20), gossipId: 20, "Zapisane przed powrotem.");
+        string savedRow = await WaitForTheSaveAsync();
+
+        // Act: Blazor loads the list again in place on Back, where a :target mark would not come back (#1570).
         await Page.Locator("nav.pager a[rel=next]").ClickAsync();
         await Page.GetByText("Strona 2 z 2", new() { Exact = true }).WaitForAsync(LongWait);
         await Page.GoBackAsync();
 
-        // Assert: the mark comes back with the note.
+        // Assert
         await Page.Locator($"tr#row-{savedRow}.row-saved .inline-save-note")
             .GetByText("Tłumaczenie zapisano.", new() { Exact = true })
             .WaitForAsync(LongWait);

@@ -248,7 +248,7 @@ internal sealed record TranslationListQuery
     /// <summary>
     /// The HTML id of the place of the note after a good save: the saved row's Polish cell, or the note
     /// that stands in for a row that left the page. On a phone the table scrolls sideways, and a jump to
-    /// the cell brings the note into view, where a jump to the row would not (#1570).
+    /// the cell scrolls the table to it, where a jump to the row leaves the cell off screen (#1570).
     /// </summary>
     public static string SavedNoteElementId(TranslationId id) =>
         string.Create(CultureInfo.InvariantCulture, $"{SavedNoteElementIdPrefix}{id.Value:D}");

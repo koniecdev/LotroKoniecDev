@@ -1264,8 +1264,8 @@ main:has(> .home-banner) {
 }
 
 /* After a good inline save the note sits in the saved row's Polish cell, and the row is marked (#1570).
-   The fill differs from the badge and warning fills, so they stay visible. The bar sets the row apart
-   from a hovered one. */
+   The fill is no closer to the badge and warning fills than a hovered row is, so they stay visible.
+   The bar sets the row apart from a hovered one; on a phone it can scroll away with the first column. */
 .inline-save-note {
     margin-top: 8px;
 }

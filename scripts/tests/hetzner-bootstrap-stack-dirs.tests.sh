@@ -96,7 +96,8 @@ done
 pass 'creates /opt/lotro, /opt/tks and /opt/obs at 0755 for the deploy user'
 
 # ---------------------------------------------------------------------------------------------
-# Both live boxes had /opt/obs at 0775 from the hand-made step this leg replaces.
+# Both live boxes had /opt/obs at 0775: the monitoring deploy's `rsync -az` copies the mode of the
+# checkout folder, which is 0775 on a machine with umask 002.
 CASE='an existing 0775 /opt/obs'
 new_box
 mkdir -p "$ROOT/opt/obs"
@@ -108,31 +109,37 @@ pass 'sets it to 0755, like the other two'
 
 # ---------------------------------------------------------------------------------------------
 # The repair itself: staging had a root-owned .env and dashboard files of a foreign user. Without
-# root the suite can only move the group, which is enough to prove the leg reaches every level.
-CASE='files of another group inside /opt/obs'
+# root the suite can only move the group, which is enough to prove the leg reaches every level of
+# every stack folder.
+CASE='files of another group inside the stack folders'
 other_gid="$(second_group)"
 if [ -n "$other_gid" ]; then
     new_box
-    mkdir -p "$ROOT/opt/obs/grafana/dashboards/tks"
+    mkdir -p "$ROOT/opt/obs/grafana/dashboards/tks" "$ROOT/opt/lotro" "$ROOT/opt/tks"
     printf 'KEY=value\n' > "$ROOT/opt/obs/.env"
     printf '{}\n' > "$ROOT/opt/obs/grafana/dashboards/tks/services.json"
+    printf 'x\n' > "$ROOT/opt/lotro/deploy.sh"
+    printf 'x\n' > "$ROOT/opt/tks/compose.hetzner.yaml"
     chmod 0600 "$ROOT/opt/obs/.env"
     chmod 0644 "$ROOT/opt/obs/grafana/dashboards/tks/services.json"
     chmod 0750 "$ROOT/opt/obs/grafana/dashboards/tks"
+    chmod 0755 "$ROOT/opt/lotro/deploy.sh"
+    chmod 0644 "$ROOT/opt/tks/compose.hetzner.yaml"
     chgrp "$other_gid" "$ROOT/opt/obs/.env" "$ROOT/opt/obs/grafana/dashboards/tks" \
-        "$ROOT/opt/obs/grafana/dashboards/tks/services.json"
+        "$ROOT/opt/obs/grafana/dashboards/tks/services.json" "$ROOT/opt/lotro/deploy.sh" \
+        "$ROOT/opt/tks/compose.hetzner.yaml"
     if [ "$(id -u)" -eq 0 ]; then
         chown 502 "$ROOT/opt/obs/grafana/dashboards/tks/services.json"
     fi
     run_leg
     [ "$LAST_STATUS" -eq 0 ] || fail "the leg failed (exit $LAST_STATUS)"
-    [ "$(meta "$ROOT/opt/obs/.env")" = "$OWNER $GROUP 600" ] \
-        || fail ".env is '$(meta "$ROOT/opt/obs/.env")', not '$OWNER $GROUP 600'"
-    [ "$(meta "$ROOT/opt/obs/grafana/dashboards/tks")" = "$OWNER $GROUP 750" ] \
-        || fail "the nested folder is '$(meta "$ROOT/opt/obs/grafana/dashboards/tks")'"
-    [ "$(meta "$ROOT/opt/obs/grafana/dashboards/tks/services.json")" = "$OWNER $GROUP 644" ] \
-        || fail "the nested file is '$(meta "$ROOT/opt/obs/grafana/dashboards/tks/services.json")'"
-    pass 'gives every level back to the deploy user and keeps each mode'
+    for entry in 'obs/.env 600' 'obs/grafana/dashboards/tks 750' \
+        'obs/grafana/dashboards/tks/services.json 644' 'lotro/deploy.sh 755' 'tks/compose.hetzner.yaml 644'; do
+        path="$ROOT/opt/${entry% *}"
+        [ "$(meta "$path")" = "$OWNER $GROUP ${entry##* }" ] \
+            || fail "/opt/${entry% *} is '$(meta "$path")', not '$OWNER $GROUP ${entry##* }'"
+    done
+    pass 'gives every level of all three folders back to the deploy user and keeps each mode'
 else
     printf -- '- [%s] not run: this user is in one group only (the CI runner is in several)\n' "$CASE"
 fi
@@ -149,6 +156,17 @@ run_leg
 [ "$LAST_STATUS" -eq 0 ] || fail "the second pass failed (exit $LAST_STATUS)"
 [ "$(snapshot)" = "$before" ] || fail 'the second pass changed an owner, a group or a mode' "$before"
 pass 'changes nothing'
+
+# ---------------------------------------------------------------------------------------------
+# The cases above replace the defaults, so these lines pin what a real box gets.
+CASE='real-box defaults'
+grep -qF 'local root="${STACK_DIRS_ROOT:-}"' "$BOOTSTRAP_SH" \
+    || fail 'on a real box the folders no longer land under /opt'
+grep -qF 'local owner="${STACK_DIRS_OWNER:-deploy}"' "$BOOTSTRAP_SH" \
+    || fail 'on a real box the folders no longer go to the deploy user'
+grep -qF 'local group="${STACK_DIRS_GROUP:-deploy}"' "$BOOTSTRAP_SH" \
+    || fail 'on a real box the folders no longer go to the deploy group'
+pass 'on a real box the folders are /opt/lotro, /opt/tks and /opt/obs, owned by deploy:deploy'
 
 # ---------------------------------------------------------------------------------------------
 CASE='bootstrap wiring'

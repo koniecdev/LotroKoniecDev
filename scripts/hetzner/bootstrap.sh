@@ -417,7 +417,7 @@ if [ ! -s /home/deploy/.ssh/authorized_keys ]; then
     fi
 fi
 
-log "stack directories (/opt/lotro for LotroKoniecDev, /opt/tks for TheKittySaver — ADR-0034 §5, /opt/obs for observability — ADR-0050)"
+log "stack directories (/opt/lotro, /opt/tks, /opt/obs)"
 ensure_stack_directories
 
 log "sshd hardening (PasswordAuthentication no)"

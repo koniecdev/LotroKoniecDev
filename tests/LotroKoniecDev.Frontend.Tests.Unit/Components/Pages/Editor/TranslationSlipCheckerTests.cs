@@ -377,6 +377,9 @@ public sealed class TranslationSlipCheckerTests
     [InlineData("Najprawdopodobniejszymi\u200B.", "U+200B (po „prawdopodobniejszymi”)")]
     [InlineData("A😀bcdefghijklmnopqrst\u200B.", "U+200B (po „😀bcdefghijklmnopqrst”)")]
     [InlineData("Idź \t do\u200B domu.", "U+200B (po „Idź do”)")]
+    [InlineData(" Idź\u200B domu.", "U+200B (po „Idź”)")]
+    [InlineData("\nIdź\u200B domu.", "U+200B (po „Idź”)")]
+    [InlineData("Idź\u2028do\u200B domu.", "U+200B (po „Idź do”)")]
     [InlineData("xx abcdefghij klmnopqrst\u200B.", "U+200B (po „abcdefghij klmnopqrst”)")]
     [InlineData("Idź\u200B do\u200B domu.", "U+200B (po „Idź”)")]
     public void Check_TheInvisibleCharacterLine_SaysWhereTheCharacterFirstStandsWithVisibleTextOnly(string translatedText, string named)
@@ -391,6 +394,7 @@ public sealed class TranslationSlipCheckerTests
     [InlineData("\uFEFFIdź do\u200B domu.", "U+FEFF (na początku), U+200B (po „Idź do”)")]
     [InlineData("Idź\u2060 do\u200B domu.", "U+2060 (po „Idź”), U+200B (po „Idź do”)")]
     [InlineData("Idź\u202E do\u200B domu.", "U+202E (po „Idź”), U+200B (po „Idź do”)")]
+    [InlineData("xy\u2060abcdefghij klmnopqrst\u200B.", "U+2060 (po „xy”), U+200B (po „klmnopqrst”)")]
     public void Check_WhenThePolishHasSeveralInvisibleCharacters_NamesEachWithNoInvisibleCharacterInTheQuotes(
         string translatedText,
         string named)
@@ -418,6 +422,36 @@ public sealed class TranslationSlipCheckerTests
 
         slips.ShouldHaveSingleItem().Message
             .ShouldBe("W tłumaczeniu jest niewidoczny znak, którego nie ma w angielskim: U+2060 (po „Cześć wam”).");
+    }
+
+    [Fact]
+    public void Check_WhenTheEnglishHasACharacterAboveFFFFWithTheSameFirstHalf_StillNamesThePolishOne()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("Hello\U000E0020.", "Cześć\U000E0001.");
+
+        slips.ShouldHaveSingleItem().Message
+            .ShouldBe("W tłumaczeniu jest niewidoczny znak, którego nie ma w angielskim: U+E0001 (po „Cześć”).");
+    }
+
+    [Fact]
+    public void Check_WhenTheEnglishHasARealLineBreak_KeepsThePolishEnterForTheLastSignLine()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("Hello\nthere.", "Cześć\nwam.\n\u200B");
+
+        slips.Select(slip => slip.Kind).ShouldBe([TranslationSlipKind.InvisibleCharacter, TranslationSlipKind.FinalSign]);
+        slips[1].Message.ShouldBe("Inny znak na końcu niż w angielskim: w angielskim kropka (.), w tłumaczeniu brak znaku (na końcu jest Enter).");
+    }
+
+    [Fact]
+    public void Check_WhenTheEnglishHasOneInvisibleCharacter_KeepsItForTheLastSignLineAndNamesTheOther()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("Hel\u200Blo.", "Cześć.\u200B\u2060");
+
+        slips.Select(slip => slip.Message).ShouldBe(
+        [
+            "W tłumaczeniu jest niewidoczny znak, którego nie ma w angielskim: U+2060 (na końcu).",
+            "Inny znak na końcu niż w angielskim: w angielskim kropka (.), w tłumaczeniu brak znaku (na końcu jest niewidoczny znak U+200B)."
+        ]);
     }
 
     [Fact]

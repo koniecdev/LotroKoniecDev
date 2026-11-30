@@ -26,7 +26,9 @@ namespace LotroKoniecDev.Frontend.Tests.Integration.Tests.Forms;
 /// <summary>
 /// #1493: a row's own save form on the translation list, posted as a browser posts it. The list page is
 /// streamed, so the answer starts before a slow save ends: the redirect comes as a streamed template that
-/// blazor.web.js follows, and a refused save arrives as a streamed update of the page. bUnit binds no form.
+/// blazor.web.js follows, and a refused save arrives as a streamed update of the page. The form posts the
+/// English it showed, so a text with slips stops before the save, and „Zapisz mimo to” saves it (#1571).
+/// bUnit binds no form.
 /// </summary>
 public sealed partial class TranslationListInlineSaveTests : IClassFixture<ProductionFrontendFactory>
 {
@@ -36,6 +38,12 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
     private const string AboveId = "0192a000-0000-7000-8000-0000000000aa";
     private const int FileId = 620756992;
     private const long GossipId = 1002;
+
+    /// <summary>The English of every listed row, which each row's form posts back.</summary>
+    private const string ListedSourceText = "Hello, <--DO_NOT_TOUCH!-->!";
+
+    private const string StopLine = "Tekst nie jest jeszcze zapisany. Popraw go albo zapisz mimo to.";
+    private const string DoubleSpaceSlip = "W tłumaczeniu są co najmniej dwie spacje z rzędu, a w angielskim nie ma.";
 
     /// <summary>Every list field away from its default, in the order the list writes them (#1452).</summary>
     private const string ListState = "page=2&search=Frodo%20%26%20Sam&match=WholeText&status=Draft&conflictsOnly=true&mine=true&pageSize=25";
@@ -70,7 +78,7 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
         string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
 
         // Act
-        using HttpResponseMessage posted = await browser.SendAsync(InlineSavePost(antiforgeryToken, "Witaj, wędrowcze."));
+        using HttpResponseMessage posted = await browser.SendAsync(InlineSavePost(antiforgeryToken, "Witaj, wędrowcze!"));
         string page = await posted.Content.ReadAsStringAsync();
         using HttpResponseMessage redirect = await browser.GetAsync(StreamedRedirectTarget(page));
 
@@ -80,12 +88,106 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
         redirect.StatusCode.ShouldBe(HttpStatusCode.Redirect);
         redirect.Headers.Location.ShouldNotBeNull().OriginalString
             .ShouldEndWith($"/translations?{ListState}&savedRow={RowId}&savedAfter={AboveId}#saved-{RowId}");
-        translationSystem.Upserts.ShouldBe([new UpsertTranslationRequest(FileId, GossipId, "Witaj, wędrowcze.")]);
+        translationSystem.Upserts.ShouldBe([new UpsertTranslationRequest(FileId, GossipId, "Witaj, wędrowcze!")]);
         translationSystem.ListReads.ShouldBe(0);
     }
 
     [Fact]
-    public async Task Post_InlineSave_WhenTheSavedTextHasSlips_SaysSoInTheRedirect()
+    public async Task Post_InlineSave_WithSlips_SendsNoSaveAndStopsInTheOpenRowWithAWarning()
+    {
+        // Arrange: two spaces in a row, which the English the form showed does not have.
+        StubTranslationSystem translationSystem = new() { UpsertAnswer = HttpStatusCode.OK };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(InlineSavePost(antiforgeryToken, "Witaj,  wędrowcze!"));
+
+        // Assert: a stop sends nothing, which only the stand-in API can show; it reads the list it draws.
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string frame = WebUtility.HtmlDecode(LastStreamedFrame(await posted.Content.ReadAsStringAsync()));
+        translationSystem.Upserts.ShouldBeEmpty();
+        translationSystem.ListReads.ShouldBe(1);
+        Match row = RowCell().Match(frame);
+        row.Success.ShouldBeTrue();
+        string cell = row.Groups["cell"].Value;
+        cell.ShouldContain("""<details class="inline-edit" open""");
+        InlineTextarea().Match(cell).Groups["text"].Value.ShouldBe("Witaj,  wędrowcze!");
+        WarningStop().Match(cell).Groups["line"].Value.ShouldBe(StopLine);
+        cell.IndexOf(StopLine, StringComparison.Ordinal).ShouldBeLessThan(cell.IndexOf(DoubleSpaceSlip, StringComparison.Ordinal));
+        SaveAnywayButton().IsMatch(cell).ShouldBeTrue();
+        cell.ShouldNotContain("status-message status-error");
+        Regex.Count(frame, Regex.Escape($"value=\"inline-save-{RowId}\"")).ShouldBe(1);
+        frame.ShouldNotContain("inline-recovery");
+        frame.ShouldNotContain("row-saved");
+    }
+
+    [Fact]
+    public async Task Post_InlineSave_AfterAStopAndAFix_SavesTheFixedTextOnce()
+    {
+        // Arrange
+        StubTranslationSystem translationSystem = new() { UpsertAnswer = HttpStatusCode.OK };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+        using HttpResponseMessage stopped = await browser.SendAsync(InlineSavePost(antiforgeryToken, "Witaj,  wędrowcze!"));
+        await stopped.Content.ReadAsStringAsync();
+
+        // Act: "Zapisz" again, after the translator removed the second space.
+        using HttpResponseMessage posted = await browser.SendAsync(InlineSavePost(antiforgeryToken, "Witaj, wędrowcze!"));
+        string redirectedTo = await RedirectAfterThePostAsync(browser, posted);
+
+        // Assert
+        redirectedTo.ShouldContain($"savedRow={RowId}");
+        translationSystem.Upserts.ShouldBe([new UpsertTranslationRequest(FileId, GossipId, "Witaj, wędrowcze!")]);
+    }
+
+    [Fact]
+    public async Task Post_InlineSave_WithoutTheEnglishField_SavesTheTextUnchecked()
+    {
+        // Arrange: a form drawn before the field existed, so the English is unknown.
+        StubTranslationSystem translationSystem = new() { UpsertAnswer = HttpStatusCode.OK };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+        Dictionary<string, string> fields = InlineFields("Witaj,  wędrowcze!");
+        fields.Remove("InlineSourceText");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(
+            FormPost($"/translations?{ListState}", $"inline-save-{RowId}", antiforgeryToken, fields));
+        string redirectedTo = await RedirectAfterThePostAsync(browser, posted);
+
+        // Assert
+        redirectedTo.ShouldContain($"savedRow={RowId}");
+        translationSystem.Upserts.ShouldBe([new UpsertTranslationRequest(FileId, GossipId, "Witaj,  wędrowcze!")]);
+    }
+
+    [Fact]
+    public async Task Post_InlineSave_WithAnEmptyEnglish_StillChecksTheText()
+    {
+        // Arrange: an empty English is valid game content, and the form posts it as an empty field.
+        StubTranslationSystem translationSystem = new() { UpsertAnswer = HttpStatusCode.OK };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+        Dictionary<string, string> fields = InlineFields("Witaj!");
+        fields["InlineSourceText"] = string.Empty;
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(
+            FormPost($"/translations?{ListState}", $"inline-save-{RowId}", antiforgeryToken, fields));
+
+        // Assert: the English has no end sign and the Polish has "!", so the save stops.
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string frame = WebUtility.HtmlDecode(LastStreamedFrame(await posted.Content.ReadAsStringAsync()));
+        frame.ShouldContain(StopLine);
+        translationSystem.Upserts.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Post_InlineSaveAnyway_WithSlips_SavesTheTextAsTypedAndSaysSoInTheRedirect()
     {
         // Arrange: two spaces in a row, which the English does not have (#1489).
         StubTranslationSystem translationSystem = new() { UpsertAnswer = HttpStatusCode.OK };
@@ -94,19 +196,28 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
         string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
 
         // Act
-        using HttpResponseMessage posted = await browser.SendAsync(InlineSavePost(antiforgeryToken, "Witaj,  wędrowcze."));
+        using HttpResponseMessage posted = await browser.SendAsync(InlineSaveAnywayPost(antiforgeryToken, "Witaj,  wędrowcze."));
         using HttpResponseMessage redirect = await browser.GetAsync(StreamedRedirectTarget(await posted.Content.ReadAsStringAsync()));
 
         // Assert
         redirect.Headers.Location.ShouldNotBeNull().OriginalString
             .ShouldEndWith($"&savedRow={RowId}&savedAfter={AboveId}&savedSlips=true#saved-{RowId}");
+        translationSystem.Upserts.ShouldBe([new UpsertTranslationRequest(FileId, GossipId, "Witaj,  wędrowcze.")]);
+        translationSystem.ListReads.ShouldBe(0);
     }
 
-    [Fact]
-    public async Task Post_InlineSave_WhenTheApiRefusesTheSave_ShowsTheErrorTheTypedTextAndItsSlipsInTheOpenRow()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Post_InlineSave_WithSlipsWhenTheRowLeftTheListOrItFailed_StopsInARecoveryFormThatCarriesTheEnglish(bool listLoads)
     {
-        // Arrange: the English has one placeholder and the typed Polish has none, and two spaces in a row.
-        StubTranslationSystem translationSystem = new() { UpsertAnswer = HttpStatusCode.BadRequest };
+        // Arrange: another save moved the row off this page, or the list is down (#1122).
+        StubTranslationSystem translationSystem = new()
+        {
+            UpsertAnswer = HttpStatusCode.OK,
+            ListHasTheRow = false,
+            ListAnswer = listLoads ? HttpStatusCode.OK : HttpStatusCode.ServiceUnavailable
+        };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
         string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
@@ -117,13 +228,87 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
         // Assert
         posted.StatusCode.ShouldBe(HttpStatusCode.OK);
         string frame = WebUtility.HtmlDecode(LastStreamedFrame(await posted.Content.ReadAsStringAsync()));
+        translationSystem.Upserts.ShouldBeEmpty();
+        frame.ShouldContain($"""<div class="inline-recovery" id="row-{RowId}">""");
+        WarningStop().Match(frame).Groups["line"].Value.ShouldBe(StopLine);
+        frame.ShouldContain(DoubleSpaceSlip);
+        RecoveryTextarea().Match(frame).Groups["text"].Value.ShouldBe("Witaj,  wędrowcze!");
+        InlineSourceTextField().Match(frame).Groups["text"].Value.ShouldBe(ListedSourceText);
+        SaveAnywayButton().IsMatch(frame).ShouldBeTrue();
+        frame.ShouldNotContain("Zapisz ponownie");
+        frame.ShouldNotContain("Tekstu nie zapisano.");
+        frame.ShouldNotContain("status-message status-error");
+        Regex.Count(frame, Regex.Escape($"value=\"inline-save-{RowId}\"")).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Post_InlineSave_WithSlipsWhenTheRowNoLongerOffersItsSave_StopsUnderTheRow()
+    {
+        // Arrange: the reloaded row draws no form, so the stop shows in a recovery form right under it. Its
+        // „Zapisz mimo to” then meets the API's refusal, as a refused save does today.
+        StubTranslationSystem translationSystem = new() { UpsertAnswer = HttpStatusCode.Forbidden, RowOffersItsSave = false };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(InlineSavePost(antiforgeryToken, "Witaj,  wędrowcze!"));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string frame = WebUtility.HtmlDecode(LastStreamedFrame(await posted.Content.ReadAsStringAsync()));
+        translationSystem.Upserts.ShouldBeEmpty();
+        Match noteUnderTheRow = RecoveryUnderTheRow().Match(frame);
+        noteUnderTheRow.Success.ShouldBeTrue();
+        noteUnderTheRow.Value.ShouldContain(StopLine);
+        Regex.Count(noteUnderTheRow.Value, Regex.Escape(DoubleSpaceSlip)).ShouldBe(1);
+        SaveAnywayButton().IsMatch(noteUnderTheRow.Value).ShouldBeTrue();
+        Regex.Count(frame, Regex.Escape($"value=\"inline-save-{RowId}\"")).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Get_TheList_PostsTheEnglishOfEachRowBackFromItsForm()
+    {
+        // Arrange
+        StubTranslationSystem translationSystem = new();
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+
+        // Act
+        using HttpResponseMessage response = await browser.GetAsync($"/translations?{ListState}");
+
+        // Assert: the placeholder's angle brackets survive the attribute's encoding.
+        string page = await response.Content.ReadAsStringAsync();
+        MatchCollection fields = InlineSourceTextField().Matches(page);
+        fields.Count.ShouldBe(2);
+        fields.Select(field => WebUtility.HtmlDecode(field.Groups["text"].Value)).ShouldAllBe(text => text == ListedSourceText);
+        page.ShouldNotContain("Zapisz mimo to");
+    }
+
+    [Fact]
+    public async Task Post_InlineSaveAnyway_WhenTheApiRefusesTheSave_ShowsTheErrorTheTypedTextAndItsSlipsInTheOpenRow()
+    {
+        // Arrange: the English has one placeholder and the typed Polish has none, and two spaces in a row.
+        StubTranslationSystem translationSystem = new() { UpsertAnswer = HttpStatusCode.BadRequest };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(InlineSaveAnywayPost(antiforgeryToken, "Witaj,  wędrowcze!"));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string frame = WebUtility.HtmlDecode(LastStreamedFrame(await posted.Content.ReadAsStringAsync()));
         Match row = RowCell().Match(frame);
         row.Success.ShouldBeTrue();
         string cell = row.Groups["cell"].Value;
         cell.ShouldContain("""<details class="inline-edit" open""");
         InlineTextarea().Match(cell).Groups["text"].Value.ShouldBe("Witaj,  wędrowcze!");
         cell.ShouldContain("Tłumaczenie musi mieć tyle samo znaczników <--DO_NOT_TOUCH!--> co tekst angielski.");
-        cell.ShouldContain("W tłumaczeniu są co najmniej dwie spacje z rzędu, a w angielskim nie ma.");
+        cell.ShouldContain(DoubleSpaceSlip);
+        cell.ShouldNotContain(StopLine);
+        SaveAnywayButton().IsMatch(cell).ShouldBeFalse();
         Regex.Count(frame, Regex.Escape($"value=\"inline-save-{RowId}\"")).ShouldBe(1);
         frame.ShouldNotContain("inline-recovery");
         translationSystem.ListReads.ShouldBe(1);
@@ -150,6 +335,7 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
         frame.ShouldContain($"name=\"InlineFileId\" value=\"{FileId}\"");
         frame.ShouldContain($"name=\"InlineGossipId\" value=\"{GossipId}\"");
         frame.ShouldContain($"name=\"InlineSavedAfter\" value=\"{AboveId}\"");
+        InlineSourceTextField().Match(frame).Groups["text"].Value.ShouldBe(ListedSourceText);
         frame.ShouldContain($"action=\"/translations?{ListState}#row-{RowId}\"");
         Regex.Count(frame, Regex.Escape($"value=\"inline-save-{RowId}\"")).ShouldBe(1);
     }
@@ -162,7 +348,7 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
         string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
-        using HttpResponseMessage posted = await browser.SendAsync(InlineSavePost(antiforgeryToken, "Witaj, wędrowcze."));
+        using HttpResponseMessage posted = await browser.SendAsync(InlineSavePost(antiforgeryToken, "Witaj, wędrowcze!"));
         using HttpResponseMessage redirect = await browser.GetAsync(StreamedRedirectTarget(await posted.Content.ReadAsStringAsync()));
         Uri redirectedTo = redirect.Headers.Location
             ?? throw new InvalidOperationException($"The redirect answered {redirect.StatusCode} with no address.");
@@ -210,18 +396,19 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
     [InlineData("Witaj,  wędrowcze.", true)]
     [InlineData("Witaj,\nwędrowcze.", true)]
     [InlineData("Witaj,\u00A0wędrowcze.", false)]
-    public async Task Post_InlineSave_OnAnApprovedRow_PostsTheSaveAndJudgesTheSlipsOfTheWaitingText(string typed, bool expectSlips)
+    public async Task Post_InlineSaveAnyway_OnAnApprovedRow_PostsTheSaveAndJudgesTheSlipsOfTheWaitingText(string typed, bool expectSlips)
     {
         // Arrange: the API answers a save on an approved row with the text in the game ("Hello, wanderer.",
         // which has no slip against this English) and the new waiting text (spec 0014). An unchanged save is
-        // still a save (wiki Mechanizm-diff).
-        StubTranslationSystem translationSystem = new() { SaveKeepsTheLiveText = "Hello, wanderer." };
+        // still a save (wiki Mechanizm-diff). „Zapisz mimo to” skips the check before the save, so every text
+        // reaches the API, whose English differs from the one the form showed.
+        StubTranslationSystem translationSystem = new() { SaveKeepsTheLiveText = "Hello, wanderer.", SavedSourceText = "Hello, wanderer." };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
         string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
 
         // Act
-        using HttpResponseMessage posted = await browser.SendAsync(InlineSavePost(antiforgeryToken, typed));
+        using HttpResponseMessage posted = await browser.SendAsync(InlineSaveAnywayPost(antiforgeryToken, typed));
         string redirectedTo = await RedirectAfterThePostAsync(browser, posted);
 
         // Assert
@@ -423,7 +610,7 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
     }
 
     [Fact]
-    public async Task Post_InlineSave_WhenTheSaveIsRefusedAndTheRowNoLongerOffersItsSave_ShowsTheTextUnderTheRow()
+    public async Task Post_InlineSaveAnyway_WhenTheSaveIsRefusedAndTheRowNoLongerOffersItsSave_ShowsTheTextUnderTheRow()
     {
         // Arrange: the API refused the caller, and the reloaded row has no upsert link, so it draws no form.
         // The answer's address points at the row, so the text, the error and the slips must be right under it.
@@ -433,7 +620,7 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
         string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
 
         // Act
-        using HttpResponseMessage posted = await browser.SendAsync(InlineSavePost(antiforgeryToken, "Witaj,  wędrowcze!"));
+        using HttpResponseMessage posted = await browser.SendAsync(InlineSaveAnywayPost(antiforgeryToken, "Witaj,  wędrowcze!"));
 
         // Assert
         posted.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -441,7 +628,8 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
         Match noteUnderTheRow = RecoveryUnderTheRow().Match(frame);
         noteUnderTheRow.Success.ShouldBeTrue();
         RecoveryTextarea().Match(noteUnderTheRow.Value).Groups["text"].Value.ShouldBe("Witaj,  wędrowcze!");
-        noteUnderTheRow.Value.ShouldContain("W tłumaczeniu są co najmniej dwie spacje z rzędu, a w angielskim nie ma.");
+        noteUnderTheRow.Value.ShouldContain(DoubleSpaceSlip);
+        noteUnderTheRow.Value.ShouldNotContain(StopLine);
         Regex.Count(frame, Regex.Escape($"id=\"row-{RowId}\"")).ShouldBe(1);
         Regex.Count(frame, Regex.Escape($"value=\"inline-save-{RowId}\"")).ShouldBe(1);
     }
@@ -529,6 +717,16 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
     [GeneratedRegex("""<textarea id="inline-text-recovery"[^>]*>(?<text>[^<]*)</textarea>""")]
     private static partial Regex RecoveryTextarea();
 
+    [GeneratedRegex("""<input type="hidden" name="InlineSourceText" value="(?<text>[^"]*)""")]
+    private static partial Regex InlineSourceTextField();
+
+    [GeneratedRegex("""<button(?=[^>]*\bname="InlineSaveAction")(?=[^>]*\bvalue="anyway")[^>]*>Zapisz mimo to</button>""")]
+    private static partial Regex SaveAnywayButton();
+
+    /// <summary>The stop's line inside a warning box, never an error box (#1571).</summary>
+    [GeneratedRegex("""<div class="status-message status-warning slip-stop" role="alert">\s*<p>(?<line>[^<]*)</p>""")]
+    private static partial Regex WarningStop();
+
     /// <summary>The posted row, then right under it a note row with the recovery form.</summary>
     [GeneratedRegex($"""<tr id="row-{RowId}">.*?</tr>\s*<tr class="row-note">\s*<td[^>]*>\s*<div class="inline-recovery">.*?</tr>""", RegexOptions.Singleline)]
     private static partial Regex RecoveryUnderTheRow();
@@ -589,12 +787,22 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
     private static HttpRequestMessage InlineSavePost(string antiforgeryToken, string text) =>
         FormPost($"/translations?{ListState}", $"inline-save-{RowId}", antiforgeryToken, InlineFields(text));
 
+    /// <summary>A press of „Zapisz mimo to”, which skips the slip check (#1571).</summary>
+    private static HttpRequestMessage InlineSaveAnywayPost(string antiforgeryToken, string text)
+    {
+        Dictionary<string, string> fields = InlineFields(text);
+        fields["InlineSaveAction"] = "anyway";
+        return FormPost($"/translations?{ListState}", $"inline-save-{RowId}", antiforgeryToken, fields);
+    }
+
+    /// <summary>The fields a row's form posts, the English it showed included.</summary>
     private static Dictionary<string, string> InlineFields(string text) =>
         new()
         {
             ["InlineFileId"] = FileId.ToString(CultureInfo.InvariantCulture),
             ["InlineGossipId"] = GossipId.ToString(CultureInfo.InvariantCulture),
             ["InlineSavedAfter"] = AboveId,
+            ["InlineSourceText"] = ListedSourceText,
             ["InlineText"] = text
         };
 
@@ -619,8 +827,6 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
     /// </summary>
     private sealed class StubTranslationSystem : HttpMessageHandler
     {
-        private const string SourceText = "Hello, <--DO_NOT_TOUCH!-->!";
-
         private readonly ConcurrentQueue<UpsertTranslationRequest> _upserts = new();
         private readonly ConcurrentQueue<BulkApproveTranslationsRequest> _bulkApproves = new();
         private int _listReads;
@@ -638,6 +844,9 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
 
         /// <summary>The save answers as the API does on an approved row: this text stays live, the saved one waits.</summary>
         public string? SaveKeepsTheLiveText { get; init; }
+
+        /// <summary>The English of the save's answer; another one than the list's stands for an import in between.</summary>
+        public string SavedSourceText { get; init; } = ListedSourceText;
 
         public IReadOnlyList<UpsertTranslationRequest> Upserts => [.. _upserts];
 
@@ -689,7 +898,7 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
                 _upserts.Enqueue(upsert);
                 return UpsertAnswer switch
                 {
-                    HttpStatusCode.OK => StubAnswers.HateoasJson(SavedRow(upsert, SaveKeepsTheLiveText)),
+                    HttpStatusCode.OK => StubAnswers.HateoasJson(SavedRow(upsert, SavedSourceText, SaveKeepsTheLiveText)),
                     HttpStatusCode.BadRequest => PlaceholderRefusal(),
                     _ => new HttpResponseMessage(UpsertAnswer)
                 };
@@ -739,7 +948,7 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
                 TranslationId.Create(Guid.Parse(id)),
                 FileId,
                 gossipId,
-                SourceText,
+                ListedSourceText,
                 TranslatedText: null,
                 TranslationStatus.Draft,
                 Submitter: null,
@@ -757,12 +966,12 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
             };
         }
 
-        private static TranslationDetailResponse SavedRow(UpsertTranslationRequest upsert, string? live) =>
+        private static TranslationDetailResponse SavedRow(UpsertTranslationRequest upsert, string sourceText, string? live) =>
             new(
                 TranslationId.Create(Guid.Parse(RowId)),
                 upsert.FileId,
                 upsert.GossipId,
-                SourceText: "Hello, wanderer.",
+                sourceText,
                 ArgsOrder: null,
                 ArgsId: null,
                 TranslatedText: live ?? upsert.TranslatedText,

@@ -1277,6 +1277,13 @@ main:has(> .home-banner) {
     font-size: 14px;
 }
 
+/* A slip stop adds „Zapisz mimo to” next to „Zapisz” (#1571). */
+.inline-edit-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
 .inline-recovery {
     display: flex;
     flex-direction: column;

@@ -189,8 +189,6 @@ public sealed class TranslationSlipCheckerTests
     [Theory]
     [InlineData("Line one" + Br + "Line two.", "Wiersz pierwszy, wiersz drugi.")]
     [InlineData("One line.", "Wiersz" + Br + Br + "drugi.")]
-    [InlineData("Line one" + Br + "Line two.", "Wiersz pierwszy\nWiersz drugi.")]
-    [InlineData("Line one" + Br + "Line two.", "Wiersz pierwszy\r\nWiersz drugi.")]
     [InlineData("Hello." + Br + "[m]", "Cześć.[m]")]
     public void Check_WhenTheCountOfTypedLineBreaksDiffers_FindsALineBreakSlip(string sourceText, string translatedText)
     {
@@ -205,6 +203,212 @@ public sealed class TranslationSlipCheckerTests
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("A" + Br + "B" + Br + "C.", "A" + Br + "B.");
 
         slips.Single().Message.ShouldBe(@"Inna liczba \n niż w angielskim (1 zamiast 2). Liczą się dwa wpisane znaki \n, nie Enter.");
+    }
+
+    [Theory]
+    [InlineData("Line one" + Br + "Line two.", "Wiersz pierwszy\nWiersz drugi.")]
+    [InlineData("Line one" + Br + "Line two.", "Wiersz pierwszy\r\nWiersz drugi.")]
+    public void Check_WhenAnEnterStandsInPlaceOfATypedLineBreak_FindsTheCountAndTheEnter(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.Select(slip => slip.Kind).ShouldBe([TranslationSlipKind.LineBreakCount, TranslationSlipKind.RealLineBreak]);
+    }
+
+    [Fact]
+    public void Check_WhenTheEnterLineShows_TheCountLineDoesNotSayAgainThatEnterIsNotALineBreak()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("A" + Br + "B.", "A\r\nB.");
+
+        slips[0].Message.ShouldBe(@"Inna liczba \n niż w angielskim (0 zamiast 1).");
+    }
+
+    [Theory]
+    [InlineData("Hello there.", "Cześć\r\nwam.")]
+    [InlineData("Hello there.", "Cześć\nwam.")]
+    [InlineData("Hello there.", "Cześć\rwam.")]
+    [InlineData("Hello there.", "\nCześć wam.")]
+    [InlineData("Hello there.", "\r\nCześć wam.")]
+    [InlineData("Hello." + Br + Br + "Go.", "Cześć.\r\n" + Br + Br + "Idź.")]
+    public void Check_WhenThePolishHasAnEnterAndTheEnglishHasNone_FindsOnlyTheEnterLine(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        TranslationSlip slip = slips.ShouldHaveSingleItem();
+        slip.Kind.ShouldBe(TranslationSlipKind.RealLineBreak);
+        slip.Message.ShouldBe(@"W tłumaczeniu jest Enter. Nową linię w grze robi wpisane \n, nie Enter.");
+    }
+
+    [Theory]
+    [InlineData("Hello\nthere.", "Cześć\nwam.")]
+    [InlineData("Hello\r\nthere.", "Cześć\nwam.")]
+    [InlineData("Hello\rthere.", "Cześć wam.\r\nTak.")]
+    public void Check_WhenTheEnglishHasARealLineBreakToo_FindsNoEnterLine(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("Hello.", "Cześć.\r\n ")]
+    [InlineData("'Hello.'", "'Cześć.'\r\n ")]
+    public void Check_WhenAnEnterStandsBeforeATrailingSpace_GivesTheSpaceAndTheEnterButNoLastSignLine(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.Select(slip => slip.Kind).ShouldBe([TranslationSlipKind.BlankAtEnd, TranslationSlipKind.RealLineBreak]);
+    }
+
+    public static TheoryData<string, string, string> EachListedInvisibleCharacterAtEachPlace()
+    {
+        TheoryData<string, string, string> data = [];
+        (string Character, string Code)[] listed =
+        [
+            ("\u200B", "U+200B"),
+            ("\u200C", "U+200C"),
+            ("\u200D", "U+200D"),
+            ("\u2060", "U+2060"),
+            ("\uFEFF", "U+FEFF"),
+            ("\u00AD", "U+00AD")
+        ];
+        foreach ((string character, string code) in listed)
+        {
+            data.Add(character + "Cześć wam.", code, "na początku");
+            data.Add("Cześć" + character + " wam.", code, "po „Cześć”");
+            data.Add("Cześć wam." + character, code, "na końcu");
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(EachListedInvisibleCharacterAtEachPlace))]
+    public void Check_WhenThePolishHasAnInvisibleCharacterTheEnglishLacks_NamesItAndWhereItStands(
+        string translatedText,
+        string code,
+        string place)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("Hello there.", translatedText);
+
+        TranslationSlip slip = slips.ShouldHaveSingleItem();
+        slip.Kind.ShouldBe(TranslationSlipKind.InvisibleCharacter);
+        slip.Message.ShouldBe($"W tłumaczeniu jest niewidoczny znak, którego nie ma w angielskim: {code} ({place}).");
+    }
+
+    [Theory]
+    [InlineData("Cześć\u200E wam.", "U+200E")]
+    [InlineData("Cześć\u202E wam.", "U+202E")]
+    [InlineData("Cześć\U000E0001 wam.", "U+E0001")]
+    public void Check_WhenThePolishHasAnotherFormatCharacter_NamesItToo(string translatedText, string code)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("Hello there.", translatedText);
+
+        slips.ShouldHaveSingleItem().Message
+            .ShouldBe($"W tłumaczeniu jest niewidoczny znak, którego nie ma w angielskim: {code} (po „Cześć”).");
+    }
+
+    [Theory]
+    [InlineData("Hello\u200B there.", "Cześć\u200B wam.")]
+    [InlineData("\uFEFFHello.", "\uFEFFCześć.")]
+    [InlineData("Hello\u00AD there.", "Cześć\u00AD wam.")]
+    public void Check_WhenTheEnglishHasTheSameInvisibleCharacter_FindsNoSlip(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("Hello there.", "Cześć\u00A0wam.")]
+    [InlineData("Hello.", "\u00A0Cześć.")]
+    [InlineData("Hello.", "Cześć.\u00A0")]
+    [InlineData("'Hello.'", "\u00A0'Cześć.'")]
+    [InlineData("'Hello.'", "'Cześć.'\u00A0")]
+    [InlineData("Hello [D]", "Cześć\u00A0[D]")]
+    [InlineData("Stout-axe[D]", "Topór wojenny[D]\u00A0")]
+    [InlineData("Hello." + Br + Br, "Cześć." + Br + "\u00A0" + Br)]
+    public void Check_WhenThePolishHasANoBreakSpace_FindsNoSlip(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("'Hello.'", "\uFEFF'Cześć.'")]
+    [InlineData("'Hello.'", "'Cześć.'\u200B")]
+    [InlineData("Stout-axe[D]", "Topór wojenny[D]\u200B")]
+    [InlineData("Hello.", "Cześć.\u200B")]
+    [InlineData("Hello." + Br, "Cześć." + Br + "\u2060")]
+    public void Check_WhenAnInvisibleCharacterStandsAtAnEdge_GivesNoFalseMarkQuoteOrLastSignLine(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.ShouldHaveSingleItem().Kind.ShouldBe(TranslationSlipKind.InvisibleCharacter);
+    }
+
+    [Fact]
+    public void Check_WhenAnInvisibleCharacterHidesAWrongLastSign_StillFindsTheLastSign()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("Hello", "Cześć.\u200B");
+
+        slips.Select(slip => slip.Kind).ShouldBe([TranslationSlipKind.InvisibleCharacter, TranslationSlipKind.FinalSign]);
+        slips[1].Message.ShouldBe("Inny znak na końcu niż w angielskim: w angielskim brak znaku, w tłumaczeniu kropka (.).");
+    }
+
+    [Fact]
+    public void Check_WhenThePolishIsOnlyAnInvisibleCharacter_NamesItAtTheStartAndFindsNoLastSign()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("Hello.", "\u200B");
+
+        slips.Select(slip => slip.Message).ShouldBe(
+        [
+            "W tłumaczeniu jest niewidoczny znak, którego nie ma w angielskim: U+200B (na początku).",
+            "Inny znak na końcu niż w angielskim: w angielskim kropka (.), w tłumaczeniu brak znaku."
+        ]);
+    }
+
+    [Theory]
+    [InlineData(" \u200BCześć.", "U+200B (na początku)")]
+    [InlineData("Cześć.\u200B ", "U+200B (na końcu)")]
+    [InlineData("Drużyna zaprowadziła ich do\u200B domu.", "U+200B (po „zaprowadziła ich do”)")]
+    [InlineData("Najprawdopodobniejszymi\u200B.", "U+200B (po „prawdopodobniejszymi”)")]
+    [InlineData("A😀bcdefghijklmnopqrst\u200B.", "U+200B (po „😀bcdefghijklmnopqrst”)")]
+    [InlineData("Idź \t do\u200B domu.", "U+200B (po „Idź do”)")]
+    [InlineData("Idź\u200B do\u200B domu.", "U+200B (po „Idź”)")]
+    public void Check_TheInvisibleCharacterLine_SaysWhereTheCharacterFirstStandsWithVisibleTextOnly(string translatedText, string named)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("Hello.", translatedText);
+
+        slips.Single(slip => slip.Kind == TranslationSlipKind.InvisibleCharacter).Message
+            .ShouldBe($"W tłumaczeniu jest niewidoczny znak, którego nie ma w angielskim: {named}.");
+    }
+
+    [Theory]
+    [InlineData("\uFEFFIdź do\u200B domu.", "U+FEFF (na początku), U+200B (po „Idź do”)")]
+    [InlineData("Idź\u2060 do\u200B domu.", "U+2060 (po „Idź”), U+200B (po „Idź do”)")]
+    [InlineData("Idź\u202E do\u200B domu.", "U+202E (po „Idź”), U+200B (po „Idź do”)")]
+    public void Check_WhenThePolishHasSeveralInvisibleCharacters_NamesEachWithNoInvisibleCharacterInTheQuotes(
+        string translatedText,
+        string named)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("Go home.", translatedText);
+
+        slips.ShouldHaveSingleItem().Message
+            .ShouldBe($"W tłumaczeniu są niewidoczne znaki, których nie ma w angielskim: {named}.");
+    }
+
+    [Fact]
+    public void Check_WhenThePolishHasMoreThanFiveInvisibleCharacters_NamesTheFirstFiveAndSaysHowManyThereAre()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(
+            "Hello.",
+            "a\u200Bb\u200Cc\u200Dd\u2060e\uFEFFf\u00ADg\u200Eh.");
+
+        slips.ShouldHaveSingleItem().Message.ShouldBe(
+            "W tłumaczeniu są niewidoczne znaki, których nie ma w angielskim (pierwsze 5 z 7): " +
+            "U+200B (po „a”), U+200C (po „ab”), U+200D (po „abc”), U+2060 (po „abcd”), U+FEFF (po „abcde”).");
     }
 
     [Theory]
@@ -365,8 +569,6 @@ public sealed class TranslationSlipCheckerTests
     [InlineData("'Hello.'", "'Cześć.\t'", "Inny znak na końcu niż w angielskim: w angielskim kropka (.), w tłumaczeniu brak znaku (na końcu jest tabulator).")]
     [InlineData("Hello.", "Cześć 😀", "Inny znak na końcu niż w angielskim: w angielskim kropka (.), w tłumaczeniu brak znaku.")]
     [InlineData("Hello.", "Czesc\u0301", "Inny znak na końcu niż w angielskim: w angielskim kropka (.), w tłumaczeniu brak znaku.")]
-    [InlineData("Hello.", "Cześć.\u00A0", "Inny znak na końcu niż w angielskim: w angielskim kropka (.), w tłumaczeniu brak znaku (na końcu jest niewidoczny znak U+00A0).")]
-    [InlineData("Hello.", "Cześć.\u200B", "Inny znak na końcu niż w angielskim: w angielskim kropka (.), w tłumaczeniu brak znaku (na końcu jest niewidoczny znak U+200B).")]
     [InlineData("Hello.", "Cześć.\u0007", "Inny znak na końcu niż w angielskim: w angielskim kropka (.), w tłumaczeniu brak znaku (na końcu jest niewidoczny znak U+0007).")]
     [InlineData("Hello.", "Cześć.\u2028", "Inny znak na końcu niż w angielskim: w angielskim kropka (.), w tłumaczeniu brak znaku (na końcu jest niewidoczny znak U+2028).")]
     [InlineData("Hello.", "Cześć.\u2029", "Inny znak na końcu niż w angielskim: w angielskim kropka (.), w tłumaczeniu brak znaku (na końcu jest niewidoczny znak U+2029).")]
@@ -415,7 +617,7 @@ public sealed class TranslationSlipCheckerTests
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(
             "'One" + Br + "two.'[D]",
-            " \"Jeden  dwa\" ");
+            " \"Jeden  dwa\u200B\r\ntrzy\" ");
 
         slips.Select(slip => slip.Kind).ShouldBe(
         [
@@ -424,6 +626,8 @@ public sealed class TranslationSlipCheckerTests
             TranslationSlipKind.DoubleSpace,
             TranslationSlipKind.StraightQuote,
             TranslationSlipKind.LineBreakCount,
+            TranslationSlipKind.RealLineBreak,
+            TranslationSlipKind.InvisibleCharacter,
             TranslationSlipKind.GrammarMark,
             TranslationSlipKind.OpeningApostrophe,
             TranslationSlipKind.ClosingQuote,

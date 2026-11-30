@@ -220,7 +220,7 @@
         {
             @if (_savedRow is { } savedRowOffEmptyPage)
             {
-                <div class="row-note-alone" id="@TranslationListQuery.RowElementId(savedRowOffEmptyPage)">
+                <div class="row-note-alone" id="@TranslationListQuery.SavedNoteElementId(savedRowOffEmptyPage)">
                     @SavedRowLeftNote(savedRowOffEmptyPage)
                 </div>
             }
@@ -276,7 +276,7 @@
                     <tbody>
                         @if (_savedRow is { } savedRowOffTop && !IsRowOnPage(savedRowOffTop) && !IsRowOnPage(_savedAfter))
                         {
-                            <tr class="row-note" id="@TranslationListQuery.RowElementId(savedRowOffTop)">
+                            <tr class="row-note" id="@TranslationListQuery.SavedNoteElementId(savedRowOffTop)">
                                 <td colspan="@columnCount">@SavedRowLeftNote(savedRowOffTop)</td>
                             </tr>
                         }
@@ -284,7 +284,10 @@
                         {
                             bool refused = _inlineRefused && _inlineSaveId == item.Id;
                             bool refusedWithoutItsForm = refused && !DrawsInlineForm(item);
-                            <tr id="@TranslationListQuery.RowElementId(item.Id)">
+                            @* The mark comes from savedRow, like the note, never from the address's fragment: Back
+                               patches the page in place, so a :target mark would not come back (#1570). *@
+                            bool saved = _savedRow == item.Id;
+                            <tr id="@TranslationListQuery.RowElementId(item.Id)" class="@(saved ? "row-saved" : null)">
                                 @if (canBulkApprove)
                                 {
                                     <td class="col-check">
@@ -304,7 +307,7 @@
                                 <td class="col-num mono">@item.FileId</td>
                                 <td class="col-num mono">@item.GossipId</td>
                                 <td class="col-text">@item.SourceText</td>
-                                <td class="col-text">
+                                <td class="col-text" id="@(saved ? TranslationListQuery.SavedNoteElementId(item.Id) : null)">
                                     @if (string.IsNullOrWhiteSpace(ShownText(item)))
                                     {
                                         <span class="text-dim">—</span>
@@ -318,7 +321,7 @@
                                         string textId = InlineTextElementId(item.Id);
                                         <details class="inline-edit" open="@refused">
                                             <summary>Edytuj tutaj</summary>
-                                            @* Never data-enhance: an enhanced post loses the #row fragment of its redirect. *@
+                                            @* Never data-enhance: an enhanced post loses the fragment of its redirect. *@
                                             <form method="post" class="inline-edit-form" @formname="@InlineSaveFormName(item.Id)"
                                                   @onsubmit="SaveInlineAsync" action="@_query.ToInlineSaveActionUri(item.Id)">
                                                 <AntiforgeryToken/>
@@ -344,6 +347,15 @@
                                                 </div>
                                             </form>
                                         </details>
+                                    }
+                                    @if (saved)
+                                    {
+                                        <div class="inline-save-note">
+                                            <div class="status-message status-success" role="status">
+                                                <p>Tłumaczenie zapisano.</p>
+                                            </div>
+                                            @SlipWarnings(TranslationSlipChecker.Check(item.SourceText, ShownText(item)))
+                                        </div>
                                     }
                                 </td>
                                 <td class="col-status">
@@ -373,20 +385,9 @@
                                     </td>
                                 </tr>
                             }
-                            else if (_savedRow == item.Id)
-                            {
-                                <tr class="row-note">
-                                    <td colspan="@columnCount">
-                                        <div class="status-message status-success" role="status">
-                                            <p>Tłumaczenie zapisano.</p>
-                                        </div>
-                                        @SlipWarnings(TranslationSlipChecker.Check(item.SourceText, ShownText(item)))
-                                    </td>
-                                </tr>
-                            }
                             else if (_savedRow is { } savedRowOff && _savedAfter == item.Id && !IsRowOnPage(savedRowOff))
                             {
-                                <tr class="row-note" id="@TranslationListQuery.RowElementId(savedRowOff)">
+                                <tr class="row-note" id="@TranslationListQuery.SavedNoteElementId(savedRowOff)">
                                     <td colspan="@columnCount">@SavedRowLeftNote(savedRowOff)</td>
                                 </tr>
                             }
@@ -467,7 +468,7 @@
     private ProblemDetails? _inlineProblem;
     private string? _inlineText;
 
-    /// <summary>The note after a good inline save, read only on a GET.</summary>
+    /// <summary>The note and the row mark after a good inline save, read only on a GET.</summary>
     private TranslationId? _savedRow;
 
     private TranslationId? _savedAfter;
@@ -664,7 +665,7 @@
         if (result.IsSuccess)
         {
             // Redirect after post (#321). The page is streamed, so after a slow save blazor.web.js follows
-            // the redirect, and the browser still scrolls to its #row fragment.
+            // the redirect, and the browser still scrolls to its fragment.
             TranslationDetailResponse saved = result.Value;
             bool hasSlips = TranslationSlipChecker.Check(saved.SourceText, saved.WaitingProposal?.Text ?? saved.TranslatedText).Count > 0;
             Navigation.NavigateTo(

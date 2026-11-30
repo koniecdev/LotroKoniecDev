@@ -48,6 +48,7 @@ internal sealed record TranslationListQuery
 
     private const string PagePath = "/translations";
     private const string RowElementIdPrefix = "row-";
+    private const string SavedNoteElementIdPrefix = "saved-";
     private const string EditorPathPrefix = "/editor/";
     private const string PageName = "page";
     private const string SearchName = "search";
@@ -218,7 +219,8 @@ internal sealed record TranslationListQuery
     /// <summary>
     /// The redirect after a good inline save (#1493). The note rides in the query string, as the bulk
     /// approve counts do (#322). <paramref name="savedAfter"/> is the row above the saved one, so the
-    /// note can stand in its place when the save took the row off this page.
+    /// note can stand in its place when the save took the row off this page. The fragment points at the
+    /// note's place, not at the row (#1570).
     /// </summary>
     public string ToPageRelativeUriWithSavedRow(TranslationId savedRow, TranslationId? savedAfter, bool hasSlips)
     {
@@ -236,12 +238,20 @@ internal sealed record TranslationListQuery
 
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"{QueryHelpers.AddQueryString(PagePath, parameters)}#{RowElementId(savedRow)}");
+            $"{QueryHelpers.AddQueryString(PagePath, parameters)}#{SavedNoteElementId(savedRow)}");
     }
 
-    /// <summary>The HTML id of a row on the list page, which the fragments above point at.</summary>
+    /// <summary>The HTML id of a row on the list page, which a row's save form points at.</summary>
     public static string RowElementId(TranslationId id) =>
         string.Create(CultureInfo.InvariantCulture, $"{RowElementIdPrefix}{id.Value:D}");
+
+    /// <summary>
+    /// The HTML id of the place of the note after a good save: the saved row's Polish cell, or the note
+    /// that stands in for a row that left the page. On a phone the table scrolls sideways, and a jump to
+    /// the cell scrolls the table to it, where a jump to the row leaves the cell off screen (#1570).
+    /// </summary>
+    public static string SavedNoteElementId(TranslationId id) =>
+        string.Create(CultureInfo.InvariantCulture, $"{SavedNoteElementIdPrefix}{id.Value:D}");
 
     /// <summary>
     /// An unknown status or <see cref="TranslationStatus.Unset"/> means "all";

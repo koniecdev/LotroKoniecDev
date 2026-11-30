@@ -79,7 +79,7 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
         page.ShouldNotContain("inline-recovery");
         redirect.StatusCode.ShouldBe(HttpStatusCode.Redirect);
         redirect.Headers.Location.ShouldNotBeNull().OriginalString
-            .ShouldEndWith($"/translations?{ListState}&savedRow={RowId}&savedAfter={AboveId}#row-{RowId}");
+            .ShouldEndWith($"/translations?{ListState}&savedRow={RowId}&savedAfter={AboveId}#saved-{RowId}");
         translationSystem.Upserts.ShouldBe([new UpsertTranslationRequest(FileId, GossipId, "Witaj, wędrowcze.")]);
         translationSystem.ListReads.ShouldBe(0);
     }
@@ -99,7 +99,7 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
 
         // Assert
         redirect.Headers.Location.ShouldNotBeNull().OriginalString
-            .ShouldEndWith($"&savedRow={RowId}&savedAfter={AboveId}&savedSlips=true#row-{RowId}");
+            .ShouldEndWith($"&savedRow={RowId}&savedAfter={AboveId}&savedSlips=true#saved-{RowId}");
     }
 
     [Fact]
@@ -464,6 +464,7 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
         page.ShouldContain("Zaznacz co najmniej jeden wiersz do zatwierdzenia.");
         page.ShouldNotContain("Tłumaczenie zapisano.");
         page.ShouldNotContain("row-note");
+        page.ShouldNotContain("row-saved");
     }
 
     [Fact]

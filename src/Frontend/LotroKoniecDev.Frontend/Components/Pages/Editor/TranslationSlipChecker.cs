@@ -1,12 +1,14 @@
 using System.Globalization;
+using System.Text;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 
 namespace LotroKoniecDev.Frontend.Components.Pages.Editor;
 
 /// <summary>
 /// Compares the Polish text with the English text of the same row and lists the small slips that every
-/// review sends back (#1489). It only warns: the save always goes through, because some differences are
-/// right in Polish. The shapes of checks 1, 6 and 7 follow the owner decision of 2026-11-22 on #1489.
+/// review sends back (#1489), an Enter and an invisible character among them (#1580). It only warns: the save
+/// always goes through, because some differences are right in Polish. The shapes of checks 1, 6 and 7 follow the
+/// owner decision of 2026-11-22 on #1489; the invisible characters and U+00A0 follow the one of 2026-11-30 on #1580.
 /// </summary>
 internal static class TranslationSlipChecker
 {
@@ -19,8 +21,12 @@ internal static class TranslationSlipChecker
     private const string DoubleSpace = "  ";
     private const string ThreeDots = "...";
     private const char Ellipsis = '…';
+    private const char NoBreakSpace = '\u00A0';
+    private const int MaxNamedInvisibleCharacters = 5;
+    private const int MaxVisibleCharactersBefore = 20;
 
-    private static readonly char[] Blanks = [' ', '\t'];
+    /// <summary>The checks that trim an edge read past a no-break space as past a space (#1580).</summary>
+    private static readonly char[] EdgeBlanks = [' ', '\t', NoBreakSpace];
 
     /// <summary>The slips in check order. A row with no Polish yet, or a blank one, has none.</summary>
     public static IReadOnlyList<TranslationSlip> Check(string sourceText, string? translatedText)
@@ -40,18 +46,23 @@ internal static class TranslationSlipChecker
         string english = sourceText;
         List<TranslationSlip> slips = [];
 
-        bool englishStartsBlank = english.Length > 0 && IsBlank(english[0]);
-        bool polishStartsBlank = IsBlank(polish[0]);
-        bool englishEndsBlank = english.Length > 0 && IsBlank(english[^1]);
-        bool polishEndsBlank = IsBlank(polish[^1]);
+        // A no-break space never warns (#1580), so a space or tab behind one at an edge still does.
+        int englishFirst = english.AsSpan().IndexOfAnyExcept(NoBreakSpace);
+        int polishFirst = polish.AsSpan().IndexOfAnyExcept(NoBreakSpace);
+        int englishLast = english.AsSpan().LastIndexOfAnyExcept(NoBreakSpace);
+        int polishLast = polish.AsSpan().LastIndexOfAnyExcept(NoBreakSpace);
+        bool englishStartsBlank = englishFirst >= 0 && IsBlank(english[englishFirst]);
+        bool polishStartsBlank = polishFirst >= 0 && IsBlank(polish[polishFirst]);
+        bool englishEndsBlank = englishLast >= 0 && IsBlank(english[englishLast]);
+        bool polishEndsBlank = polishLast >= 0 && IsBlank(polish[polishLast]);
 
         if (polishStartsBlank != englishStartsBlank)
         {
             slips.Add(new TranslationSlip(
                 TranslationSlipKind.BlankAtStart,
                 polishStartsBlank
-                    ? $"Na początku tłumaczenia jest {BlankName(polish[0])}, a w angielskim nie ma."
-                    : $"Na początku tekstu angielskiego jest {BlankName(english[0])}, a w tłumaczeniu nie ma."));
+                    ? $"Na początku tłumaczenia jest {BlankName(polish[polishFirst])}, a w angielskim nie ma."
+                    : $"Na początku tekstu angielskiego jest {BlankName(english[englishFirst])}, a w tłumaczeniu nie ma."));
         }
 
         if (polishEndsBlank != englishEndsBlank)
@@ -59,13 +70,13 @@ internal static class TranslationSlipChecker
             slips.Add(new TranslationSlip(
                 TranslationSlipKind.BlankAtEnd,
                 polishEndsBlank
-                    ? $"Na końcu tłumaczenia jest {BlankName(polish[^1])}, a w angielskim nie ma."
-                    : $"Na końcu tekstu angielskiego jest {BlankName(english[^1])}, a w tłumaczeniu nie ma."));
+                    ? $"Na końcu tłumaczenia jest {BlankName(polish[polishLast])}, a w angielskim nie ma."
+                    : $"Na końcu tekstu angielskiego jest {BlankName(english[englishLast])}, a w tłumaczeniu nie ma."));
         }
 
         // An edge that check 1 already reports is left out, so one slip never gives two lines.
-        int middleStart = polishStartsBlank && !englishStartsBlank ? polish.Length - polish.TrimStart(Blanks).Length : 0;
-        int middleEnd = polishEndsBlank && !englishEndsBlank ? polish.TrimEnd(Blanks).Length : polish.Length;
+        int middleStart = polishStartsBlank && !englishStartsBlank ? polish.Length - polish.TrimStart(EdgeBlanks).Length : 0;
+        int middleEnd = polishEndsBlank && !englishEndsBlank ? polish.TrimEnd(EdgeBlanks).Length : polish.Length;
         if (!english.Contains(DoubleSpace, StringComparison.Ordinal)
             && polish[middleStart..middleEnd].Contains(DoubleSpace, StringComparison.Ordinal))
         {
@@ -81,25 +92,48 @@ internal static class TranslationSlipChecker
                 "W tekstach gry nie ma znaku \". Mowa postaci zostaje w apostrofach ', inne cytaty piszemy w „…”."));
         }
 
+        bool reportsEnter = HasRealLineBreak(polish) && !HasRealLineBreak(english);
+
         int englishLineBreaks = CountGameLineBreaks(english);
         int polishLineBreaks = CountGameLineBreaks(polish);
         if (polishLineBreaks != englishLineBreaks)
         {
+            // The Enter line below says it already, so this line does not say it twice.
+            string notEnter = reportsEnter ? string.Empty : @" Liczą się dwa wpisane znaki \n, nie Enter.";
             slips.Add(new TranslationSlip(
                 TranslationSlipKind.LineBreakCount,
                 string.Create(
                     CultureInfo.InvariantCulture,
-                    $@"Inna liczba \n niż w angielskim ({polishLineBreaks} zamiast {englishLineBreaks}). Liczą się dwa wpisane znaki \n, nie Enter.")));
+                    $@"Inna liczba \n niż w angielskim ({polishLineBreaks} zamiast {englishLineBreaks}).{notEnter}")));
         }
 
+        if (reportsEnter)
+        {
+            slips.Add(new TranslationSlip(
+                TranslationSlipKind.RealLineBreak,
+                @"W tłumaczeniu jest Enter. Nową linię w grze robi wpisane \n, nie Enter."));
+        }
+
+        List<(Rune Character, int Index)>? invisibleCharacters = InvisibleCharactersMissingFrom(english, polish);
+        if (invisibleCharacters is not null)
+        {
+            slips.Add(new TranslationSlip(
+                TranslationSlipKind.InvisibleCharacter,
+                InvisibleCharacterMessage(polish, invisibleCharacters)));
+        }
+
+        // Checks 5 to 7 read the text without the characters the two lines above report, so such a character at
+        // an edge gives no second, false line about the mark, the quotes or the last sign.
+        string visiblePolish = WithoutReportedCharacters(polish, reportsEnter, invisibleCharacters);
+
         string? englishMark = TrailingMarkOf(english);
-        string? polishMark = TrailingMarkOf(polish);
+        string? polishMark = TrailingMarkOf(visiblePolish);
         if (!string.Equals(englishMark, polishMark, StringComparison.Ordinal))
         {
             slips.Add(new TranslationSlip(TranslationSlipKind.GrammarMark, GrammarMarkMessage(englishMark, polishMark)));
         }
 
-        if (english.TrimStart(Blanks).StartsWith('\'') && !polish.TrimStart(Blanks).StartsWith('\''))
+        if (english.TrimStart(EdgeBlanks).StartsWith('\'') && !visiblePolish.TrimStart(EdgeBlanks).StartsWith('\''))
         {
             slips.Add(new TranslationSlip(
                 TranslationSlipKind.OpeningApostrophe,
@@ -107,7 +141,7 @@ internal static class TranslationSlipChecker
         }
 
         string englishTail = TrimTail(english);
-        string polishTail = TrimTail(polish);
+        string polishTail = TrimTail(visiblePolish);
         if (englishTail.EndsWith('\'') && !EndsWithClosingQuote(polishTail))
         {
             slips.Add(new TranslationSlip(
@@ -132,6 +166,8 @@ internal static class TranslationSlipChecker
 
     private static bool IsBlank(char character) => character is ' ' or '\t';
 
+    private static bool IsEdgeBlank(char character) => character is ' ' or '\t' or NoBreakSpace;
+
     private static string BlankName(char blank) => blank == '\t' ? "tabulator" : "spacja";
 
     private static int CountGameLineBreaks(string text)
@@ -145,6 +181,196 @@ internal static class TranslationSlipChecker
         }
 
         return count;
+    }
+
+    private static bool HasRealLineBreak(string text) => text.AsSpan().ContainsAny('\r', '\n');
+
+    /// <summary>
+    /// The distinct format characters (Unicode category Cf) of the Polish that the English lacks, each with the
+    /// index where it first stands, or null when there are none.
+    /// </summary>
+    private static List<(Rune Character, int Index)>? InvisibleCharactersMissingFrom(string english, string polish)
+    {
+        List<(Rune Character, int Index)>? missing = null;
+        HashSet<Rune>? seen = null;
+        int index = 0;
+        foreach (Rune rune in polish.EnumerateRunes())
+        {
+            if (Rune.GetUnicodeCategory(rune) is UnicodeCategory.Format
+                && (seen ??= []).Add(rune)
+                && !ContainsOrdinal(english, rune))
+            {
+                (missing ??= []).Add((rune, index));
+            }
+
+            index += rune.Utf16SequenceLength;
+        }
+
+        return missing;
+    }
+
+    /// <summary>A culture search ignores format characters and would find one in every text, so this one is ordinal.</summary>
+    private static bool ContainsOrdinal(string text, Rune rune)
+    {
+        Span<char> encoded = stackalloc char[2];
+        int length = rune.EncodeToUtf16(encoded);
+        return text.AsSpan().IndexOf(encoded[..length], StringComparison.Ordinal) >= 0;
+    }
+
+    private static string InvisibleCharacterMessage(string polish, List<(Rune Character, int Index)> characters)
+    {
+        string named = string.Join(
+            ", ",
+            characters
+                .Take(MaxNamedInvisibleCharacters)
+                .Select(character => string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"U+{character.Character.Value:X4} ({PlaceOf(polish, character.Index)})")));
+
+        if (characters.Count is 1)
+        {
+            return $"W tłumaczeniu jest niewidoczny znak, którego nie ma w angielskim: {named}.";
+        }
+
+        string firstOnly = characters.Count > MaxNamedInvisibleCharacters
+            ? string.Create(CultureInfo.InvariantCulture, $" (pierwsze {MaxNamedInvisibleCharacters} z {characters.Count})")
+            : string.Empty;
+        return $"W tłumaczeniu są niewidoczne znaki, których nie ma w angielskim{firstOnly}: {named}.";
+    }
+
+    /// <summary>Where a character the translator cannot see stands: at the start, at the end, or after the text before it.</summary>
+    private static string PlaceOf(string text, int index)
+    {
+        if (!HasVisibleCharacter(text.AsSpan(0, index)))
+        {
+            return "na początku";
+        }
+
+        return HasVisibleCharacter(text.AsSpan(index)) ? $"po „{VisibleTextBefore(text, index)}”" : "na końcu";
+    }
+
+    private static bool HasVisibleCharacter(ReadOnlySpan<char> text)
+    {
+        foreach (Rune rune in text.EnumerateRunes())
+        {
+            if (IsVisible(rune))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Spaces, line breaks, controls and format characters show nothing in the text box.</summary>
+    private static bool IsVisible(Rune rune) =>
+        Rune.GetUnicodeCategory(rune) is not (UnicodeCategory.Format
+            or UnicodeCategory.Control
+            or UnicodeCategory.SpaceSeparator
+            or UnicodeCategory.LineSeparator
+            or UnicodeCategory.ParagraphSeparator);
+
+    /// <summary>
+    /// Up to <see cref="MaxVisibleCharactersBefore"/> visible characters before <paramref name="index"/>, with no
+    /// format character or line break in them, so nothing in the quote can hide or turn the line around. A word
+    /// the limit cuts is left out when a whole word is left.
+    /// </summary>
+    private static string VisibleTextBefore(string text, int index)
+    {
+        int start = index;
+        int visible = 0;
+        while (start > 0 && visible < MaxVisibleCharactersBefore)
+        {
+            Rune.DecodeLastFromUtf16(text.AsSpan(0, start), out Rune rune, out int length);
+            start -= length;
+            if (IsVisible(rune))
+            {
+                visible++;
+            }
+        }
+
+        string context = Collapsed(text.AsSpan(start, index - start));
+        if (StartsInsideAWord(text, start))
+        {
+            int firstSpace = context.IndexOf(' ');
+            if (firstSpace >= 0)
+            {
+                context = context[(firstSpace + 1)..];
+            }
+        }
+
+        return context;
+    }
+
+    private static bool StartsInsideAWord(string text, int start)
+    {
+        while (start > 0)
+        {
+            Rune.DecodeLastFromUtf16(text.AsSpan(0, start), out Rune rune, out int length);
+            if (Rune.GetUnicodeCategory(rune) is not UnicodeCategory.Format)
+            {
+                return IsVisible(rune);
+            }
+
+            start -= length;
+        }
+
+        return false;
+    }
+
+    /// <summary>Leaves the format characters out, turns each run of other invisible characters into one space and trims the ends.</summary>
+    private static string Collapsed(ReadOnlySpan<char> text)
+    {
+        StringBuilder collapsed = new();
+        bool spaceBefore = false;
+        foreach (Rune rune in text.EnumerateRunes())
+        {
+            if (IsVisible(rune))
+            {
+                if (spaceBefore && collapsed.Length > 0)
+                {
+                    collapsed.Append(' ');
+                }
+
+                spaceBefore = false;
+                collapsed.Append(rune.ToString());
+            }
+            else if (Rune.GetUnicodeCategory(rune) is not UnicodeCategory.Format)
+            {
+                spaceBefore = true;
+            }
+        }
+
+        return collapsed.ToString();
+    }
+
+    /// <summary>The same instance when nothing is reported, because a posted text can be far longer than the textarea allows.</summary>
+    private static string WithoutReportedCharacters(
+        string polish,
+        bool reportsEnter,
+        List<(Rune Character, int Index)>? invisibleCharacters)
+    {
+        if (!reportsEnter && invisibleCharacters is null)
+        {
+            return polish;
+        }
+
+        HashSet<Rune> reported = invisibleCharacters is null ? [] : [.. invisibleCharacters.Select(character => character.Character)];
+        StringBuilder kept = new(polish.Length);
+        int index = 0;
+        foreach (Rune rune in polish.EnumerateRunes())
+        {
+            int length = rune.Utf16SequenceLength;
+            bool isReportedEnter = reportsEnter && rune.Value is '\r' or '\n';
+            if (!isReportedEnter && !reported.Contains(rune))
+            {
+                kept.Append(polish, index, length);
+            }
+
+            index += length;
+        }
+
+        return kept.ToString();
     }
 
     private static string? TrailingMarkOf(string text)
@@ -177,7 +403,7 @@ internal static class TranslationSlipChecker
 
     private static int WithoutTrailingBlanks(string text, int end)
     {
-        while (end > 0 && IsBlank(text[end - 1]))
+        while (end > 0 && IsEdgeBlank(text[end - 1]))
         {
             end--;
         }
@@ -313,6 +539,8 @@ internal enum TranslationSlipKind
     DoubleSpace,
     StraightQuote,
     LineBreakCount,
+    RealLineBreak,
+    InvisibleCharacter,
     GrammarMark,
     OpeningApostrophe,
     ClosingQuote,

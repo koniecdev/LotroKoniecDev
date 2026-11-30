@@ -287,7 +287,7 @@ internal static class TranslationSlipChecker
         }
 
         string context = Collapsed(text.AsSpan(start, index - start));
-        if (visible == MaxVisibleCharactersBefore && StartsInsideAWord(text, start))
+        if (StartsInsideAWord(text, start))
         {
             int firstSpace = context.IndexOf(' ');
             if (firstSpace >= 0)

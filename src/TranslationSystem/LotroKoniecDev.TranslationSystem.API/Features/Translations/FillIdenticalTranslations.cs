@@ -80,7 +80,7 @@ internal sealed partial class FillIdenticalTranslations : IEndpoint
 
             Translation translation = translationMaybe.Value;
 
-            // Before any permit, so a refused fill spends nothing (ADR-0072 §4); a row out of step included.
+            // Before any permit, so a refused fill spends nothing (ADR-0072 §4).
             Result writableResult = TranslationSaveBudgetGate.CheckWritable(translation, command.TranslatedText);
             if (writableResult.IsFailure)
             {

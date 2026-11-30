@@ -11,7 +11,7 @@ namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration;
 /// <summary>
 /// Seeds a row's proposals through the domain, as the API writes them (spec 0014). A new row is saved on its
 /// own first: the row and its first proposal point at each other, and EF refuses to insert both in one save.
-/// Each step saves, so the row ends in step with its stamp. EF inserts a new proposal through the row.
+/// Each step saves. EF inserts a new proposal through the row.
 /// </summary>
 internal static class TranslationProposalSeeding
 {

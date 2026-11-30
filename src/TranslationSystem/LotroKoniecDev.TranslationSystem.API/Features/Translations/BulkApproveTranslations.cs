@@ -125,8 +125,8 @@ internal sealed class BulkApproveTranslations : IEndpoint
                     continue;
                 }
 
-                // The domain refuses a stale proposal, a changed row, a frozen row and a removed one; a repeat
-                // succeeds but changed nothing, so it is skipped as well.
+                // The domain refuses a stale proposal, a changed row and a removed one; a repeat succeeds but
+                // changed nothing, so it is skipped as well.
                 Result<TranslationApproval> approveResult = row.Approve(
                     item.ProposalId, item.UpdatedAt, provisionResult.Value, now);
                 if (approveResult.IsFailure)

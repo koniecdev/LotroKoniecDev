@@ -1,5 +1,4 @@
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
-using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Services;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
 
 namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
@@ -13,18 +12,9 @@ internal sealed record TranslationListRow(
     TranslationListItemResponse Item,
     TranslationProposalSummaryResponse? WaitingProposal,
     TranslationProposalSummaryResponse? LiveProposal,
-    DateTimeOffset? ShownWrittenAt,
-    DateTimeOffset? ProposalStampAt)
+    DateTimeOffset? ShownWrittenAt)
 {
-    public bool IsOutOfStep =>
-        ProposalStamp.IsOutOfStep(ProposalStampAt, Item.UpdatedAt, Item.TranslatedText is not null);
-
-    /// <summary>
-    /// The waiting proposal, else the live one of a row in "Do ponownego sprawdzenia" (approve again); none
-    /// on a row out of step, whose pointers may be stale.
-    /// </summary>
+    /// <summary>The waiting proposal, else the live one of a row in "Do ponownego sprawdzenia" (approve again).</summary>
     public TranslationProposalSummaryResponse? ProposalToApprove =>
-        IsOutOfStep
-            ? null
-            : WaitingProposal ?? (Item.Status is TranslationStatus.NeedsReview ? LiveProposal : null);
+        WaitingProposal ?? (Item.Status is TranslationStatus.NeedsReview ? LiveProposal : null);
 }

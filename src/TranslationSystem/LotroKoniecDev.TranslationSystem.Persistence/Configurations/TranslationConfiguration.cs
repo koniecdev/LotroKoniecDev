@@ -161,10 +161,5 @@ internal sealed class TranslationConfiguration : IEntityTypeConfiguration<Transl
 
         builder.HasIndex(translation => translation.LiveProposalId)
             .HasFilter($"\"{nameof(Translation.LiveProposalId)}\" IS NOT NULL");
-
-        // The deploy-window stamp (spec 0014); #1497 removes it.
-        builder.Property(translation => translation.ProposalStampAt);
-
-        builder.Property(translation => translation.ProposalStampNeedsReview);
     }
 }

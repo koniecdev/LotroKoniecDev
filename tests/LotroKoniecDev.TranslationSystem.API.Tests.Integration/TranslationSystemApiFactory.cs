@@ -136,8 +136,8 @@ public class TranslationSystemApiFactory : WebApplicationFactory<Program>, IAsyn
     }
 
     /// <summary>
-    /// Raw SQL, for a write the app cannot make itself: the previous app revision's, which moves
-    /// <c>UpdatedAt</c> and never the proposal stamp (spec 0014, "The deploy window").
+    /// Raw SQL, for a write the app cannot make itself, such as a value in a column the model no longer
+    /// maps.
     /// </summary>
     public async Task ExecuteSqlAsync(string sql)
     {

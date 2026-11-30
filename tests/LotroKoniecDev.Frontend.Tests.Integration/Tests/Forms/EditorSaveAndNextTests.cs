@@ -677,14 +677,14 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
     [Fact]
     public async Task Post_Save_WhenTheRowBecameReadOnlyAfterThePageWasShown_ShowsTheRefusalAndKeepsTheTypedText()
     {
-        // Arrange: the previous app revision wrote the row meanwhile, so the fresh row has no save link and the
-        // API refuses the save (spec 0014, "The deploy window"). The typed text has slips against "Hello.", so
-        // this also proves that a row with no save link gets no slip stop (#1571).
+        // Arrange: the game update removed the row meanwhile, so the fresh row has no save link and the API
+        // refuses the save (spec 0001). The typed text has slips against "Hello.", so this also proves that a
+        // row with no save link gets no slip stop (#1571).
         StubTranslationSystem translationSystem = new()
         {
             RowEditable = false,
-            UpsertAnswer = HttpStatusCode.Conflict,
-            UpsertErrorCode = "TranslationEntity.OutOfStep"
+            UpsertAnswer = HttpStatusCode.UnprocessableEntity,
+            UpsertErrorCode = "TranslationEntity.CannotEditRemoved"
         };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
@@ -706,7 +706,7 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
         // Assert: never Blazor's blank 400.
         posted.StatusCode.ShouldBe(HttpStatusCode.OK);
         string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
-        page.ShouldContain("Ten wiersz zmieniła poprzednia wersja strony. Do czasu jego uporządkowania jest tylko do odczytu.");
+        page.ShouldContain("Tego tłumaczenia nie można edytować — odpowiadający mu tekst został usunięty z gry.");
         page.ShouldContain("Ten wiersz jest tylko do odczytu.");
         page.ShouldContain("Mój niezapisany tekst");
         translationSystem.Upserts.ShouldHaveSingleItem().TranslatedText.ShouldBe("Mój niezapisany tekst");
@@ -1006,7 +1006,7 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
 
         public bool Approvable { get; init; }
 
-        /// <summary>False leaves the save link out, as on a row the previous app revision wrote.</summary>
+        /// <summary>False leaves the save link out, as on a removed row.</summary>
         public bool RowEditable { get; init; } = true;
 
         /// <summary>The row's text is live and nothing waits, as after an approve of the waiting proposal.</summary>

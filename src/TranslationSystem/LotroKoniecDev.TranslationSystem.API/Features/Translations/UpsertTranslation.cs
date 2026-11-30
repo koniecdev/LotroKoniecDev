@@ -103,7 +103,6 @@ internal sealed class UpsertTranslation : IEndpoint
             Translation translation = translationMaybe.Value;
 
             // Before the save permit, which commits on its own, so a refused save spends nothing (ADR-0072 §4).
-            // That includes a row out of step (spec 0014, "The deploy window").
             Result writableResult = TranslationSaveBudgetGate.CheckWritable(translation, command.TranslatedText);
             if (writableResult.IsFailure)
             {

@@ -59,8 +59,7 @@ internal static class TranslationProjections
                     translation.WaitingProposal.CreatedAt,
                     null,
                     null),
-            translation.RemovedInVersion != null,
-            translation.ProposalStampAt);
+            translation.RemovedInVersion != null);
 
     public static readonly Expression<Func<TranslationReadModel, TranslationListRow>> ToListRow =
         translation => new TranslationListRow(
@@ -87,8 +86,7 @@ internal static class TranslationProjections
                 ? (DateTimeOffset?)translation.WaitingProposal.WrittenAt
                 : translation.LiveProposal != null
                     ? translation.LiveProposal.WrittenAt
-                    : null,
-            translation.ProposalStampAt);
+                    : null);
 
     public static readonly Expression<Func<TranslationReadModel, TranslationListRow>> ToVisitorListRow =
         translation => new TranslationListRow(
@@ -113,8 +111,7 @@ internal static class TranslationProjections
                 ? (DateTimeOffset?)translation.WaitingProposal.WrittenAt
                 : translation.LiveProposal != null
                     ? translation.LiveProposal.WrittenAt
-                    : null,
-            translation.ProposalStampAt);
+                    : null);
 
     public static readonly Expression<Func<TranslationReadModel, SameSourceTextItemResponse>> ToSameSourceTextItem =
         translation => new SameSourceTextItemResponse(

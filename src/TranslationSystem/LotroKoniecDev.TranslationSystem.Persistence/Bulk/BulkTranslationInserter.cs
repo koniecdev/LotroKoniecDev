@@ -21,7 +21,7 @@ internal sealed class BulkTranslationInserter : IBulkTranslationInserter
             "TranslatedText", "PreviousSourceText", "SubmittedById", "ApprovedById",
             "IntroducedInVersion", "LastSourceChangeInVersion", "RemovedInVersion",
             "CreatedAt", "UpdatedAt",
-            "WaitingProposalId", "LiveProposalId", "ProposalStampAt", "ProposalStampNeedsReview")
+            "WaitingProposalId", "LiveProposalId")
         FROM STDIN (FORMAT BINARY)
         """;
 
@@ -77,8 +77,6 @@ internal sealed class BulkTranslationInserter : IBulkTranslationInserter
                 await writer.WriteAsync(translation.UpdatedAt.UtcDateTime, NpgsqlDbType.TimestampTz, cancellationToken);
                 await WriteNullableUuidAsync(writer, translation.WaitingProposalId?.Value, cancellationToken);
                 await WriteNullableUuidAsync(writer, translation.LiveProposalId?.Value, cancellationToken);
-                await WriteNullableTimestampAsync(writer, translation.ProposalStampAt, cancellationToken);
-                await WriteNullableBooleanAsync(writer, translation.ProposalStampNeedsReview, cancellationToken);
             }
 
             if (writer is not null)
@@ -115,30 +113,5 @@ internal sealed class BulkTranslationInserter : IBulkTranslationInserter
         }
 
         await writer.WriteAsync(value.Value, NpgsqlDbType.Uuid, cancellationToken);
-    }
-
-    private static async ValueTask WriteNullableTimestampAsync(
-        NpgsqlBinaryImporter writer,
-        DateTimeOffset? value,
-        CancellationToken cancellationToken)
-    {
-        if (value is null)
-        {
-            await writer.WriteNullAsync(cancellationToken);
-            return;
-        }
-
-        await writer.WriteAsync(value.Value.UtcDateTime, NpgsqlDbType.TimestampTz, cancellationToken);
-    }
-
-    private static async ValueTask WriteNullableBooleanAsync(NpgsqlBinaryImporter writer, bool? value, CancellationToken cancellationToken)
-    {
-        if (value is null)
-        {
-            await writer.WriteNullAsync(cancellationToken);
-            return;
-        }
-
-        await writer.WriteAsync(value.Value, NpgsqlDbType.Boolean, cancellationToken);
     }
 }

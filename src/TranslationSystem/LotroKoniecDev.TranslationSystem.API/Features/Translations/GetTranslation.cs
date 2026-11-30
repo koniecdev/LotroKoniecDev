@@ -16,8 +16,7 @@ using Microsoft.EntityFrameworkCore;
 namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 
 /// <summary>
-/// The handler also reports the state the links need (removed, out of step), so the Contracts DTO stays
-/// free of it.
+/// The handler also reports the state the links need (removed), so the Contracts DTO stays free of it.
 /// </summary>
 internal sealed class GetTranslation : IEndpoint
 {
@@ -73,13 +72,13 @@ internal sealed class GetTranslation : IEndpoint
                 return HateoasResults.Ok(row.ToResponse(), async response =>
                 {
                     response.Links = await translationLinkFactory.CreateTranslationLinksAsync(
-                        response.Id, row.IsRemoved, row.IsOutOfStep, callerIsTranslator);
+                        response.Id, row.IsRemoved, callerIsTranslator);
 
                     TranslationProposalResponse?[] proposals = [response.LiveProposal, response.WaitingProposal];
                     foreach (TranslationProposalResponse proposal in proposals.OfType<TranslationProposalResponse>())
                     {
                         proposal.Links = await translationLinkFactory.CreateProposalLinksAsync(
-                            response.Id, proposal.Outcome, response.Status, row.IsRemoved, row.IsOutOfStep, callerIsAdmin);
+                            response.Id, proposal.Outcome, response.Status, row.IsRemoved, callerIsAdmin);
                     }
                 });
             })

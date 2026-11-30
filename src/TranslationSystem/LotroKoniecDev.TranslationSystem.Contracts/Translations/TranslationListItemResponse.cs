@@ -10,8 +10,7 @@ namespace LotroKoniecDev.TranslationSystem.Contracts.Translations;
 /// refused (for example expired) token, or a service token (#1543). <see cref="Place"/> is opaque: a client
 /// only sends it back as <see cref="ListTranslationsRequest.After"/> (ADR-0077). It is <c>null</c> when the
 /// request has a sort. <see cref="ProposalToApprove"/> is the proposal a bulk approve would send: the waiting
-/// one, else the live one of a row in "Do ponownego sprawdzenia" (spec 0014); <c>null</c> on any other row and
-/// on a row the previous app revision wrote.
+/// one, else the live one of a row in "Do ponownego sprawdzenia" (spec 0014); <c>null</c> on any other row.
 /// </summary>
 public sealed record TranslationListItemResponse(
     TranslationId Id,

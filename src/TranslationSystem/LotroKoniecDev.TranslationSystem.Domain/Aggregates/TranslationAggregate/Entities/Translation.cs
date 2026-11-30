@@ -50,18 +50,7 @@ public sealed class Translation : AggregateRoot<TranslationId>
     /// <summary>Loaded with the row by every load (ADR-0078 §3).</summary>
     public TranslationProposal? LiveProposal { get; private set; }
 
-    /// <summary>
-    /// The <see cref="UpdatedAt"/> this revision last wrote on a row with a proposal (spec 0014, "The
-    /// deploy window"). #1497 removes it.
-    /// </summary>
-    public DateTimeOffset? ProposalStampAt { get; private set; }
-
-    /// <summary>Whether the row was <see cref="TranslationStatus.NeedsReview"/> after that write; #1388 reads it.</summary>
-    public bool? ProposalStampNeedsReview { get; private set; }
-
     public bool IsRemoved => RemovedInVersion is not null;
-
-    public bool IsOutOfStep => ProposalStamp.IsOutOfStep(ProposalStampAt, UpdatedAt, TranslatedText is not null);
 
     /// <summary>The text the edit form shows: the waiting text, else <see cref="TranslatedText"/> (spec 0019).</summary>
     public string? ShownText => WaitingProposal?.Text.Value ?? TranslatedText;
@@ -70,15 +59,12 @@ public sealed class Translation : AggregateRoot<TranslationId>
     /// The English changed (spec 0001). Draft or approved Polish is parked as
     /// <see cref="TranslationStatus.NeedsReview"/>, and the English it was written for is kept in
     /// <see cref="PreviousSourceText"/> so the translator can compare. It also clears a soft removal: a
-    /// pair that comes back with a different source lands here. It adds no proposal (spec 0014), and it
-    /// writes a row out of step too, because the import never stops.
+    /// pair that comes back with a different source lands here. It adds no proposal (spec 0014).
     /// </summary>
     public void ApplySourceChange(TranslationSource newSource, GameVersionId changedInVersion, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(newSource);
         Ensure.NotEmpty(changedInVersion);
-
-        bool wasInStep = !IsOutOfStep;
 
         // From NeedsReview, keep PreviousSourceText, the English of the first invalidation. A save keeps the
         // row in NeedsReview (spec 0014), so a text saved for a later English still shows that first one
@@ -92,7 +78,7 @@ public sealed class Translation : AggregateRoot<TranslationId>
         Source = newSource;
         LastSourceChangeInVersion = changedInVersion;
         RemovedInVersion = null;
-        Touch(ChangeTime(now), wasInStep, writesProposal: false);
+        UpdatedAt = ChangeTime(now);
     }
 
     /// <summary>
@@ -103,10 +89,8 @@ public sealed class Translation : AggregateRoot<TranslationId>
     {
         Ensure.NotEmpty(removedInVersion);
 
-        bool wasInStep = !IsOutOfStep;
-
         RemovedInVersion = removedInVersion;
-        Touch(ChangeTime(now), wasInStep, writesProposal: false);
+        UpdatedAt = ChangeTime(now);
     }
 
     /// <summary>
@@ -115,28 +99,19 @@ public sealed class Translation : AggregateRoot<TranslationId>
     /// </summary>
     public void Restore(DateTimeOffset now)
     {
-        bool wasInStep = !IsOutOfStep;
-
         RemovedInVersion = null;
-        Touch(ChangeTime(now), wasInStep, writesProposal: false);
+        UpdatedAt = ChangeTime(now);
     }
 
     /// <summary>
     /// The refusals a save and a copy share. A handler calls it before it takes a save permit, which
-    /// commits on its own (ADR-0072 §4), so a refused save spends nothing.
+    /// commits on its own (ADR-0072 §4), so a refused save spends nothing. A soft-removed row is out of
+    /// translation work (spec 0001).
     /// </summary>
-    public Result CheckCanPropose()
-    {
-        // A soft-removed row is out of translation work (spec 0001).
-        if (IsRemoved)
-        {
-            return Result.Failure(DomainErrors.TranslationEntity.CannotEditRemoved);
-        }
-
-        return IsOutOfStep
-            ? Result.Failure(DomainErrors.TranslationEntity.OutOfStep)
+    public Result CheckCanPropose() =>
+        IsRemoved
+            ? Result.Failure(DomainErrors.TranslationEntity.CannotEditRemoved)
             : Result.Success();
-    }
 
     /// <summary>
     /// Adds a waiting proposal and replaces the one that waited (spec 0014, Q2). A save never changes the
@@ -211,7 +186,7 @@ public sealed class Translation : AggregateRoot<TranslationId>
             Status = LiveProposalId is null ? TranslationStatus.Draft : TranslationStatus.Approved;
         }
 
-        Touch(changedAt, wasInStep: true, writesProposal: true);
+        UpdatedAt = changedAt;
 
         return Result.Success(proposal);
     }
@@ -235,11 +210,6 @@ public sealed class Translation : AggregateRoot<TranslationId>
         if (IsRemoved)
         {
             return Result.Failure<TranslationApproval>(DomainErrors.TranslationEntity.CannotApproveRemoved);
-        }
-
-        if (IsOutOfStep)
-        {
-            return Result.Failure<TranslationApproval>(DomainErrors.TranslationEntity.OutOfStep);
         }
 
         if (UpdatedAt != seenUpdatedAt)
@@ -356,7 +326,7 @@ public sealed class Translation : AggregateRoot<TranslationId>
         ApprovedById = approvedBy;
         Status = TranslationStatus.Approved;
         PreviousSourceText = null;
-        Touch(changedAt, wasInStep: true, writesProposal: true);
+        UpdatedAt = changedAt;
     }
 
     private void SetWaiting(TranslationProposal? proposal)
@@ -372,20 +342,4 @@ public sealed class Translation : AggregateRoot<TranslationId>
     /// </summary>
     private DateTimeOffset ChangeTime(DateTimeOffset now) =>
         now < UpdatedAt ? UpdatedAt.AddTicks(TimeSpan.TicksPerMicrosecond) : now;
-
-    /// <summary>
-    /// The only setter of <see cref="UpdatedAt"/>, so the stamp follows every write of this revision
-    /// (spec 0014, "The deploy window"). A row out of step keeps its stamp until #1388, and a row with no
-    /// stamp gets one only from the write that gives it a proposal.
-    /// </summary>
-    private void Touch(DateTimeOffset changedAt, bool wasInStep, bool writesProposal)
-    {
-        UpdatedAt = changedAt;
-
-        if (wasInStep && (ProposalStampAt is not null || writesProposal))
-        {
-            ProposalStampAt = changedAt;
-            ProposalStampNeedsReview = Status is TranslationStatus.NeedsReview;
-        }
-    }
 }

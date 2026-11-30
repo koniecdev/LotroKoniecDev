@@ -169,21 +169,22 @@ public sealed class UpsertTranslationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Upsert_OnARowThePreviousRevisionWrote_ShouldReturn409AndSpendNoPermit()
+    public async Task Upsert_OnARowWhoseStampDiffersFromItsLastChange_ShouldSave()
     {
-        // Arrange: the previous app revision moves UpdatedAt and never the stamp (spec 0014, "The deploy window").
+        // Arrange: the stamp columns stay in the database until a later release drops them, and nothing reads them (#1497).
         TranslationId id = await SeedAsync(gossipId: 1, source: "One", SeedStatus.Approved, polish: "Alfa");
         await _factory.ExecuteSqlAsync(
-            $"UPDATE translation.\"Translations\" SET \"UpdatedAt\" = '{Now.AddHours(5):O}' WHERE \"Id\" = '{id.Value}';");
+            $"UPDATE translation.\"Translations\" SET \"ProposalStampAt\" = '{Now.AddHours(-5):O}' WHERE \"Id\" = '{id.Value}';");
         using HttpClient client = TranslatorClient(Guid.NewGuid());
 
         // Act
         HttpResponseMessage response = await client.PutAsJsonAsync(Route, new UpsertTranslationRequest(FileId, 1, "Alfa nowa"));
-        using JsonDocument problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
 
         // Assert
-        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
-        problem.RootElement.GetProperty("errorCode").GetString().ShouldBe("TranslationEntity.OutOfStep");
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        TranslationDetailResponse body = (await response.Content.ReadFromJsonAsync<TranslationDetailResponse>(JsonOptions))!;
+        body.WaitingProposal.ShouldNotBeNull().Text.ShouldBe("Alfa nowa");
+        body.TranslatedText.ShouldBe("Alfa");
     }
 
     [Fact]

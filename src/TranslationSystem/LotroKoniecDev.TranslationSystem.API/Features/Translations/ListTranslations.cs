@@ -43,14 +43,6 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 internal sealed class ListTranslations : IEndpoint
 {
     /// <summary>
-    /// <see cref="OutOfStep"/> names the rows the previous app revision wrote, which take no action until #1388
-    /// (spec 0014, "The deploy window"); the link factory reads it, so the Contracts DTO stays free of it.
-    /// </summary>
-    internal sealed record QueryResult(
-        PaginationResponse<TranslationListItemResponse> Page,
-        IReadOnlySet<TranslationId> OutOfStep);
-
-    /// <summary>
     /// <see cref="ListTranslationsRequest"/> already holds the page limits, and the endpoint is the only
     /// place that builds this query. <see cref="Caller"/> is the token's subject, never a value from the
     /// address; without one, the items carry no author.
@@ -67,9 +59,9 @@ internal sealed class ListTranslations : IEndpoint
         string? After,
         bool ChangeWaiting,
         ValueMaybe<IdentityId> Caller)
-        : IQuery<Result<QueryResult>>, IPaginationable, ISortable;
+        : IQuery<Result<PaginationResponse<TranslationListItemResponse>>>, IPaginationable, ISortable;
 
-    internal sealed class Handler : IQueryHandler<Query, Result<QueryResult>>
+    internal sealed class Handler : IQueryHandler<Query, Result<PaginationResponse<TranslationListItemResponse>>>
     {
         private const string LikeEscapeCharacter = "\\";
 
@@ -97,14 +89,14 @@ internal sealed class ListTranslations : IEndpoint
             _readDbContext = readDbContext;
         }
 
-        public async ValueTask<Result<QueryResult>> Handle(
+        public async ValueTask<Result<PaginationResponse<TranslationListItemResponse>>> Handle(
             Query query,
             CancellationToken cancellationToken)
         {
             // Binding takes a number or a comma list too, so match=7 arrives here as an undefined value.
             if (!Enum.IsDefined(query.Match))
             {
-                return Result.Failure<QueryResult>(new Error(
+                return Result.Failure<PaginationResponse<TranslationListItemResponse>>(new Error(
                     "Translations.UnknownSearchMatch",
                     $"Search match '{query.Match}' is not supported; use Contains, WholeWord or WholeText.",
                     TypeOfError.Validation));
@@ -119,7 +111,7 @@ internal sealed class ListTranslations : IEndpoint
             {
                 if (order is null)
                 {
-                    return Result.Failure<QueryResult>(new Error(
+                    return Result.Failure<PaginationResponse<TranslationListItemResponse>>(new Error(
                         "Translations.AfterWithSort",
                         "'after' works only with the list's default order; leave out 'sort'.",
                         TypeOfError.Validation));
@@ -127,7 +119,7 @@ internal sealed class ListTranslations : IEndpoint
 
                 if (!order.TryReadPlace(query.After, out isAfterPlace))
                 {
-                    return Result.Failure<QueryResult>(new Error(
+                    return Result.Failure<PaginationResponse<TranslationListItemResponse>>(new Error(
                         "Translations.UnreadablePlace",
                         "'after' is not a place this list wrote for this order.",
                         TypeOfError.Validation));
@@ -143,8 +135,7 @@ internal sealed class ListTranslations : IEndpoint
                 TranslatorId? callerTranslatorId = await FindCallerTranslatorIdAsync(query.Caller, cancellationToken);
                 if (callerTranslatorId is not { } translatorId)
                 {
-                    return Result.Success(new QueryResult(
-                        EmptyPage(query, startsAfterAPlace: isAfterPlace is not null), new HashSet<TranslationId>()));
+                    return Result.Success(EmptyPage(query, startsAfterAPlace: isAfterPlace is not null));
                 }
 
                 filtered = WhereTheShownProposalIsBy(filtered, translatorId);
@@ -152,11 +143,8 @@ internal sealed class ListTranslations : IEndpoint
 
             if (query.ChangeWaiting)
             {
-                // A row with a waiting pointer always has a stamp, so the equality is "in step": a row the
-                // previous app revision wrote may hold a stale pointer (spec 0014).
                 filtered = filtered.Where(translation => translation.Status == TranslationStatus.Approved
-                                                         && translation.WaitingProposalId != null
-                                                         && translation.ProposalStampAt == translation.UpdatedAt);
+                                                         && translation.WaitingProposalId != null);
             }
 
             if (query.Status is { } status)
@@ -213,8 +201,7 @@ internal sealed class ListTranslations : IEndpoint
                 TotalCount = totalCount
             };
 
-            HashSet<TranslationId> outOfStep = [.. rows.Where(row => row.IsOutOfStep).Select(row => row.Item.Id)];
-            return Result.Success(new QueryResult(response, outOfStep));
+            return Result.Success(response);
         }
 
         /// <summary>
@@ -264,10 +251,7 @@ internal sealed class ListTranslations : IEndpoint
                                        || proposal.Outcome == TranslationProposalOutcome.Approved))
                 .Select(proposal => proposal.TranslationId);
 
-            // A row the previous app revision wrote may hold stale pointers, so it is left out until #1388
-            // reconciles it, as "Poprawka czeka" leaves it out (spec 0014). Every row with a pointer has a stamp.
             return filtered.Where(translation => candidateRows.Contains(translation.Id)
-                                                 && translation.ProposalStampAt == translation.UpdatedAt
                                                  && (translation.WaitingProposalId != null
                                                      ? translation.WaitingProposal!.AuthorId == translatorId
                                                      : translation.LiveProposal!.AuthorId == translatorId));
@@ -415,7 +399,7 @@ internal sealed class ListTranslations : IEndpoint
     {
         endpointRouteBuilder.MapGet("/api/v1/translations", async (
                 [AsParameters] ListTranslationsRequest request,
-                IQueryHandler<Query, Result<QueryResult>> handler,
+                IQueryHandler<Query, Result<PaginationResponse<TranslationListItemResponse>>> handler,
                 ITranslationAggregateLinkFactory translationLinkFactory,
                 IPaginationLinkFactory paginationLinkFactory,
                 ICurrentUserAccessor currentUserAccessor,
@@ -435,15 +419,14 @@ internal sealed class ListTranslations : IEndpoint
                     request.ChangeWaiting,
                     currentUserAccessor.MaybeIdentityId);
 
-                Result<QueryResult> result = await handler.Handle(query, cancellationToken);
+                Result<PaginationResponse<TranslationListItemResponse>> result = await handler.Handle(query, cancellationToken);
 
                 if (result.IsFailure)
                 {
                     return Results.Problem(result.Error.ToProblemDetails());
                 }
 
-                PaginationResponse<TranslationListItemResponse> response = result.Value.Page;
-                IReadOnlySet<TranslationId> outOfStep = result.Value.OutOfStep;
+                PaginationResponse<TranslationListItemResponse> response = result.Value;
                 bool callerIsAdmin = user.IsInRole(AuthConstants.Roles.Admin);
                 bool callerIsTranslator = callerIsAdmin || user.IsInRole(AuthConstants.Roles.Translator);
 
@@ -451,14 +434,13 @@ internal sealed class ListTranslations : IEndpoint
                 {
                     foreach (TranslationListItemResponse item in paged.Items)
                     {
-                        bool isOutOfStep = outOfStep.Contains(item.Id);
                         item.Links = await translationLinkFactory.CreateTranslationLinksAsync(
-                            item.Id, isRemoved: false, isOutOfStep, callerIsTranslator);
+                            item.Id, isRemoved: false, callerIsTranslator);
 
                         if (item.ProposalToApprove is { } proposal)
                         {
                             proposal.Links = await translationLinkFactory.CreateProposalLinksAsync(
-                                item.Id, proposal.Outcome, item.Status, isRemoved: false, isOutOfStep, callerIsAdmin);
+                                item.Id, proposal.Outcome, item.Status, isRemoved: false, callerIsAdmin);
                         }
                     }
 

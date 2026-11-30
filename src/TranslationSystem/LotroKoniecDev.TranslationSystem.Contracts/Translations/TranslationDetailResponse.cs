@@ -9,7 +9,7 @@ namespace LotroKoniecDev.TranslationSystem.Contracts.Translations;
 /// update invalidated the row. <see cref="Submitter"/> is <c>null</c> while the row is untranslated,
 /// <see cref="Approver"/> before the first approval. <see cref="TranslatedText"/> is the live text, or the
 /// waiting one when nothing is live; <see cref="LiveProposal"/> and <see cref="WaitingProposal"/> name them
-/// (spec 0014). Both are <c>null</c> on a row the previous app revision wrote, until #1388 reconciles it.
+/// (spec 0014).
 /// </summary>
 public sealed record TranslationDetailResponse(
     TranslationId Id,

@@ -51,15 +51,6 @@ public static partial class DomainErrors
                 "Someone else changed the translation at the same moment.",
                 TypeOfError.Conflict);
 
-        /// <summary>
-        /// The previous app revision wrote the row, so it waits for the reconcile of #1388 (spec 0014,
-        /// "The deploy window").
-        /// </summary>
-        public static Error OutOfStep
-            => new($"{nameof(TranslationEntity)}.{nameof(OutOfStep)}",
-                "The translation was changed by the previous app version and is read-only until it is reconciled.",
-                TypeOfError.Conflict);
-
         public static class FragmentKeyProperty
         {
             public static Error InvalidFileId

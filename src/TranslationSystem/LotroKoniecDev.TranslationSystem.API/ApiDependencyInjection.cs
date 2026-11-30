@@ -121,7 +121,7 @@ internal static class ApiDependencyInjection
         private void AddTranslationsFeature()
         {
             services.AddScoped<
-                IQueryHandler<ListTranslations.Query, Result<ListTranslations.QueryResult>>,
+                IQueryHandler<ListTranslations.Query, Result<PaginationResponse<TranslationListItemResponse>>>,
                 ListTranslations.Handler>();
             services.AddScoped<
                 IQueryHandler<GetTranslation.Query, Result<TranslationDetailRow>>,
@@ -130,7 +130,7 @@ internal static class ApiDependencyInjection
                 IQueryHandler<GetTranslationStats.Query, Result<TranslationStatsResponse>>,
                 GetTranslationStats.Handler>();
             services.AddScoped<
-                IQueryHandler<ListSameSourceTextTranslations.Query, Result<ListSameSourceTextTranslations.QueryResult>>,
+                IQueryHandler<ListSameSourceTextTranslations.Query, Result<SameSourceTextTranslationsResponse>>,
                 ListSameSourceTextTranslations.Handler>();
 
             // The per-account save budget (ADR-0072).

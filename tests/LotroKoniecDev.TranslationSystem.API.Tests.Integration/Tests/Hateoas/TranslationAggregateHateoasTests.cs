@@ -159,22 +159,21 @@ public sealed class TranslationAggregateHateoasTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task GetTranslation_AsAdmin_ARowThePreviousRevisionWrote_ShowsNoProposalsAndNoActions()
+    public async Task GetTranslation_AsAdmin_ARowWhoseStampDiffersFromItsLastChange_ShowsItsProposalAndActions()
     {
-        // Arrange: the previous app revision moves UpdatedAt and never the stamp (spec 0014, "The deploy window").
+        // Arrange: the stamp columns stay in the database until a later release drops them, and nothing reads them (#1497).
         Translation row = await SeedAsync(Row(1, "Aragorn", TranslationStatus.Draft));
         await _factory.ExecuteSqlAsync(
-            $"UPDATE translation.\"Translations\" SET \"UpdatedAt\" = '{Now.AddHours(5):O}' WHERE \"Id\" = '{row.Id.Value}';");
+            $"UPDATE translation.\"Translations\" SET \"ProposalStampAt\" = '{Now.AddHours(-5):O}' WHERE \"Id\" = '{row.Id.Value}';");
 
         // Act
         TranslationDetailResponse response = await GetHateoasAsync<TranslationDetailResponse>(
             AdminClient(), $"/api/v1/translations/{row.Id.Value}");
 
         // Assert
-        response.WaitingProposal.ShouldBeNull();
-        response.LiveProposal.ShouldBeNull();
+        response.WaitingProposal.ShouldNotBeNull().Links.ShouldContain(l => l.Rel == Rels.Approve && l.Method == "POST");
         response.Links.ShouldContain(l => l.Rel == Rels.Self);
-        response.Links.ShouldNotContain(l => l.Rel == Rels.Upsert);
+        response.Links.ShouldContain(l => l.Rel == Rels.Upsert);
     }
 
     [Fact]

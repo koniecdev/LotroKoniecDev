@@ -246,24 +246,23 @@ public sealed class BulkApproveTranslationsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task BulkApprove_ARowThePreviousRevisionWrote_ShouldSkipIt()
+    public async Task BulkApprove_ARowWhoseStampDiffersFromItsLastChange_ShouldApproveIt()
     {
-        // Arrange: the previous app revision moves UpdatedAt and never the stamp (spec 0014, "The deploy window").
+        // Arrange: the stamp columns stay in the database until a later release drops them, and nothing reads them (#1497).
         BulkApproveTranslationItem draft = await SeedAsync(gossipId: 1, SeedStatus.Draft, polish: "Witaj");
-        DateTimeOffset previousRevisionWrite = Now.AddHours(5);
         await _factory.ExecuteSqlAsync(
-            $"UPDATE translation.\"Translations\" SET \"UpdatedAt\" = '{previousRevisionWrite:O}' WHERE \"Id\" = '{draft.Id}';");
+            $"UPDATE translation.\"Translations\" SET \"ProposalStampAt\" = '{Now.AddHours(-5):O}' WHERE \"Id\" = '{draft.Id}';");
         using HttpClient client = AdminClient(Guid.NewGuid());
 
         // Act
         HttpResponseMessage response = await client.PostAsJsonAsync(
-            BulkApproveRoute, new BulkApproveTranslationsRequest([draft with { UpdatedAt = previousRevisionWrite }]), JsonOptions);
+            BulkApproveRoute, new BulkApproveTranslationsRequest([draft]), JsonOptions);
         BulkApproveTranslationsResponse? summary =
             await response.Content.ReadFromJsonAsync<BulkApproveTranslationsResponse>(JsonOptions);
 
         // Assert
-        summary!.Approved.ShouldBe(0);
-        summary.Skipped.ShouldBe(1);
+        summary!.Approved.ShouldBe(1);
+        summary.Skipped.ShouldBe(0);
     }
 
     [Fact]

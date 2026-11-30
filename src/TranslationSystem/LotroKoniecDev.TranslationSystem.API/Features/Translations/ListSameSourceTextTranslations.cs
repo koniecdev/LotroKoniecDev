@@ -6,7 +6,6 @@ using LotroKoniecDev.TranslationSystem.API.Common;
 using LotroKoniecDev.TranslationSystem.API.Extensions;
 using LotroKoniecDev.TranslationSystem.API.Hateoas.TranslationAggregateFactories;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
-using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Services;
 using LotroKoniecDev.TranslationSystem.Domain.Core.Errors;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
@@ -26,25 +25,19 @@ internal sealed class ListSameSourceTextTranslations : IEndpoint
     /// <summary>The list's default page size. An empty or one-word English text can have thousands of twins.</summary>
     internal const int MaxItems = 50;
 
-    /// <summary>
-    /// <see cref="AskedIsOutOfStep"/>: the previous app revision wrote the asked row, so it takes no copy
-    /// until #1388 (spec 0014, "The deploy window"); the link factory reads it.
-    /// </summary>
-    internal sealed record QueryResult(SameSourceTextTranslationsResponse Response, bool AskedIsOutOfStep);
+    internal sealed record Query(TranslationId Id) : IQuery<Result<SameSourceTextTranslationsResponse>>;
 
-    internal sealed record Query(TranslationId Id) : IQuery<Result<QueryResult>>;
-
-    internal sealed class Handler : IQueryHandler<Query, Result<QueryResult>>
+    internal sealed class Handler : IQueryHandler<Query, Result<SameSourceTextTranslationsResponse>>
     {
         private readonly IApplicationReadDbContext _readDbContext;
 
-        public async ValueTask<Result<QueryResult>> Handle(
+        public async ValueTask<Result<SameSourceTextTranslationsResponse>> Handle(
             Query query,
             CancellationToken cancellationToken)
         {
             if (query.Id == TranslationId.Empty)
             {
-                return Result.Failure<QueryResult>(DomainErrors.TranslationEntity.NotFound(query.Id));
+                return Result.Failure<SameSourceTextTranslationsResponse>(DomainErrors.TranslationEntity.NotFound(query.Id));
             }
 
             // A removed row is out of translation work, and it never carries the rel to this endpoint.
@@ -53,15 +46,12 @@ internal sealed class ListSameSourceTextTranslations : IEndpoint
                 .Select(translation => new AskedSource(
                     translation.SourceText,
                     translation.ArgsOrder,
-                    translation.ArgsId,
-                    translation.TranslatedText != null,
-                    translation.ProposalStampAt,
-                    translation.UpdatedAt))
+                    translation.ArgsId))
                 .FirstOrDefaultAsync(cancellationToken);
 
             if (asked is null)
             {
-                return Result.Failure<QueryResult>(DomainErrors.TranslationEntity.NotFound(query.Id));
+                return Result.Failure<SameSourceTextTranslationsResponse>(DomainErrors.TranslationEntity.NotFound(query.Id));
             }
 
             string sourceText = asked.SourceText;
@@ -94,7 +84,6 @@ internal sealed class ListSameSourceTextTranslations : IEndpoint
                         .Count(),
                     group.Count(translation => translation.Id != query.Id
                         && translation.TranslatedText == null
-                        && (translation.ProposalStampAt == null || translation.ProposalStampAt == translation.UpdatedAt)
                         && translation.ArgsOrder == argsOrder
                         && translation.ArgsId == argsId)))
                 .FirstOrDefaultAsync(cancellationToken);
@@ -105,9 +94,7 @@ internal sealed class ListSameSourceTextTranslations : IEndpoint
                 summary?.DistinctTranslations > 1,
                 summary?.EmptyIdenticalRows ?? 0);
 
-            return Result.Success(new QueryResult(
-                response,
-                ProposalStamp.IsOutOfStep(asked.ProposalStampAt, asked.UpdatedAt, asked.HasTranslatedText)));
+            return Result.Success(response);
         }
 
         public Handler(IApplicationReadDbContext readDbContext)
@@ -115,13 +102,7 @@ internal sealed class ListSameSourceTextTranslations : IEndpoint
             _readDbContext = readDbContext;
         }
 
-        private sealed record AskedSource(
-            string SourceText,
-            string? ArgsOrder,
-            string? ArgsId,
-            bool HasTranslatedText,
-            DateTimeOffset? ProposalStampAt,
-            DateTimeOffset UpdatedAt);
+        private sealed record AskedSource(string SourceText, string? ArgsOrder, string? ArgsId);
 
         private sealed record GroupSummary(int OtherRows, int DistinctTranslations, int EmptyIdenticalRows);
     }
@@ -130,18 +111,18 @@ internal sealed class ListSameSourceTextTranslations : IEndpoint
     {
         endpointRouteBuilder.MapGet("/api/v1/translations/{id:guid}/same-source-text", async (
                 Guid id,
-                IQueryHandler<Query, Result<QueryResult>> handler,
+                IQueryHandler<Query, Result<SameSourceTextTranslationsResponse>> handler,
                 ITranslationAggregateLinkFactory translationLinkFactory,
                 CancellationToken cancellationToken) =>
             {
                 TranslationId translationId = TranslationId.FromValue(id);
-                Result<QueryResult> result = await handler.Handle(new Query(translationId), cancellationToken);
+                Result<SameSourceTextTranslationsResponse> result = await handler.Handle(new Query(translationId), cancellationToken);
 
                 // A removed row is a 404 above, so every answer here is about a live row.
                 return result.IsSuccess
-                    ? HateoasResults.Ok(result.Value.Response, async response =>
+                    ? HateoasResults.Ok(result.Value, async response =>
                         response.Links = await translationLinkFactory.CreateSameSourceTextLinksAsync(
-                            translationId, response.EmptyIdenticalCount, result.Value.AskedIsOutOfStep))
+                            translationId, response.EmptyIdenticalCount))
                     : Results.Problem(result.Error.ToProblemDetails());
             })
             .WithName(nameof(ListSameSourceTextTranslations))

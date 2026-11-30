@@ -70,12 +70,6 @@ namespace LotroKoniecDev.TranslationSystem.Persistence.Migrations
                     b.Property<string>("PreviousSourceText")
                         .HasColumnType("text");
 
-                    b.Property<DateTimeOffset?>("ProposalStampAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<bool?>("ProposalStampNeedsReview")
-                        .HasColumnType("boolean");
-
                     b.Property<Guid?>("RemovedInVersion")
                         .HasColumnType("uuid")
                         .HasColumnName("RemovedInVersion");
@@ -137,7 +131,7 @@ namespace LotroKoniecDev.TranslationSystem.Persistence.Migrations
                         });
                 });
 
-            modelBuilder.Entity("LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities.TranslationProposal", b =>
+            modelBuilder.Entity("LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities.TranslationProposal", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
@@ -177,7 +171,7 @@ namespace LotroKoniecDev.TranslationSystem.Persistence.Migrations
                     b.Property<DateTimeOffset>("WrittenAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.ComplexProperty(typeof(Dictionary<string, object>), "Text", "LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities.TranslationProposal.Text#TranslationProposalText", b1 =>
+                    b.ComplexProperty(typeof(Dictionary<string, object>), "Text", "LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities.TranslationProposal.Text#TranslationProposalText", b1 =>
                         {
                             b1.IsRequired();
 
@@ -347,7 +341,7 @@ namespace LotroKoniecDev.TranslationSystem.Persistence.Migrations
                         .HasForeignKey("LastSourceChangeInVersion")
                         .OnDelete(DeleteBehavior.Restrict);
 
-                    b.HasOne("LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities.TranslationProposal", null)
+                    b.HasOne("LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities.TranslationProposal", "LiveProposal")
                         .WithMany()
                         .HasForeignKey("LiveProposalId")
                         .OnDelete(DeleteBehavior.Restrict);
@@ -362,7 +356,7 @@ namespace LotroKoniecDev.TranslationSystem.Persistence.Migrations
                         .HasForeignKey("SubmittedById")
                         .OnDelete(DeleteBehavior.Restrict);
 
-                    b.HasOne("LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities.TranslationProposal", null)
+                    b.HasOne("LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities.TranslationProposal", "WaitingProposal")
                         .WithMany()
                         .HasForeignKey("WaitingProposalId")
                         .OnDelete(DeleteBehavior.Restrict);
@@ -425,11 +419,15 @@ namespace LotroKoniecDev.TranslationSystem.Persistence.Migrations
                     b.Navigation("FragmentKey")
                         .IsRequired();
 
+                    b.Navigation("LiveProposal");
+
                     b.Navigation("Source")
                         .IsRequired();
+
+                    b.Navigation("WaitingProposal");
                 });
 
-            modelBuilder.Entity("LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities.TranslationProposal", b =>
+            modelBuilder.Entity("LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities.TranslationProposal", b =>
                 {
                     b.HasOne("LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.Entities.Translator", null)
                         .WithMany()
@@ -437,7 +435,7 @@ namespace LotroKoniecDev.TranslationSystem.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.HasOne("LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationProposalAggregate.Entities.TranslationProposal", null)
+                    b.HasOne("LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities.TranslationProposal", null)
                         .WithMany()
                         .HasForeignKey("CopiedFromProposalId")
                         .OnDelete(DeleteBehavior.Restrict);

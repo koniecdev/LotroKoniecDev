@@ -343,6 +343,27 @@ code {
     gap: 10px;
 }
 
+/* The translators' wiki pages (#1579). nowrap keeps a link name whole on a phone. */
+.guide-links {
+    font-size: 14px;
+    color: var(--text-mute);
+}
+
+.guide-links a {
+    color: var(--accent-hi);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    white-space: nowrap;
+}
+
+.guide-links a:hover {
+    color: var(--accent);
+}
+
+.page-head .guide-links {
+    margin-top: 8px;
+}
+
 /* ───────── Filter ───────── */
 .filter-wrap {
     padding-top: 16px;

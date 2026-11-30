@@ -228,6 +228,39 @@ public sealed class EditorTests : BunitContext
     }
 
     [Fact]
+    public void Render_WhenDetailCarriesTheUpsertRel_PutsTheGuideLinksRightAfterTheSaveForm()
+    {
+        // Outside the form, so Tab from the text field still reaches "Zapisz" first (#1579).
+        StubLoad(BuildDetail(sourceText: "Hello.", translatedText: "Cześć.", canEdit: true));
+
+        IRenderedComponent<EditorComponent> component = RenderEditor();
+
+        IElement saveForm = component.Find("textarea#translated").Closest("form").ShouldNotBeNull();
+        IElement line = saveForm.NextElementSibling.ShouldNotBeNull();
+        line.ClassList.ShouldContain("guide-links");
+        IHtmlCollection<IElement> links = line.QuerySelectorAll("a");
+        links.Length.ShouldBe(2);
+        links[0].TextContent.ShouldBe("Zasady tłumaczenia");
+        links[0].GetAttribute("href").ShouldBe("https://github.com/koniecdev/LotroKoniecDev/wiki/Zasady-t%C5%82umaczenia");
+        links[0].GetAttribute("target").ShouldBe("_blank");
+        links[0].GetAttribute("rel").ShouldBe("noopener");
+        links[1].TextContent.ShouldBe("Słownik");
+        links[1].GetAttribute("href").ShouldBe("https://github.com/koniecdev/LotroKoniecDev/wiki/S%C5%82ownik");
+        links[1].GetAttribute("target").ShouldBe("_blank");
+        links[1].GetAttribute("rel").ShouldBe("noopener");
+    }
+
+    [Fact]
+    public void Render_WhenDetailLacksTheUpsertRel_ShowsNoGuideLinks()
+    {
+        StubLoad(BuildDetail(sourceText: "Hello.", translatedText: "Cześć.", canEdit: false));
+
+        IRenderedComponent<EditorComponent> component = RenderEditor();
+
+        component.FindAll(".guide-links").ShouldBeEmpty();
+    }
+
+    [Fact]
     public void Render_WhenDetailCarriesTheApproveRel_ShowsTheApproveButton()
     {
         StubLoad(BuildDetail(sourceText: "Hello.", translatedText: "Cześć.", canApprove: true));

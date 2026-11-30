@@ -623,6 +623,63 @@ public sealed class TranslationsTests : BunitContext
     }
 
     [Fact]
+    public void Render_ForASignedInUser_LinksTheTranslationRulesAndTheGlossaryUnderTheHeading()
+    {
+        StubPage(SinglePageOf(Row(canEdit: true)));
+
+        IRenderedComponent<TranslationsComponent> component = RenderPage();
+
+        IElement line = component.Find(".page-head .lede").NextElementSibling.ShouldNotBeNull();
+        line.ClassList.ShouldContain("guide-links");
+        IHtmlCollection<IElement> links = line.QuerySelectorAll("a");
+        links.Length.ShouldBe(2);
+        links[0].TextContent.ShouldBe("Zasady tłumaczenia");
+        links[0].GetAttribute("href").ShouldBe("https://github.com/koniecdev/LotroKoniecDev/wiki/Zasady-t%C5%82umaczenia");
+        links[0].GetAttribute("target").ShouldBe("_blank");
+        links[0].GetAttribute("rel").ShouldBe("noopener");
+        links[1].TextContent.ShouldBe("Słownik");
+        links[1].GetAttribute("href").ShouldBe("https://github.com/koniecdev/LotroKoniecDev/wiki/S%C5%82ownik");
+        links[1].GetAttribute("target").ShouldBe("_blank");
+        links[1].GetAttribute("rel").ShouldBe("noopener");
+        line.QuerySelector("span").ShouldNotBeNull().GetAttribute("aria-hidden").ShouldBe("true");
+    }
+
+    [Fact]
+    public void Render_ForAVisitor_StillLinksTheTranslationRulesAndTheGlossaryUnderTheHeading()
+    {
+        AddAuthorization().SetNotAuthorized();
+        StubPage(SinglePageOf(Row(canEdit: true)));
+
+        IRenderedComponent<TranslationsComponent> component = RenderPage();
+
+        IElement line = component.Find(".page-head .lede").NextElementSibling.ShouldNotBeNull();
+        line.ClassList.ShouldContain("guide-links");
+        line.QuerySelectorAll("a").Select(link => link.GetAttribute("href")).ShouldBe(
+        [
+            "https://github.com/koniecdev/LotroKoniecDev/wiki/Zasady-t%C5%82umaczenia",
+            "https://github.com/koniecdev/LotroKoniecDev/wiki/S%C5%82ownik"
+        ]);
+    }
+
+    [Fact]
+    public void Render_WhenTheListFailsToLoad_StillLinksTheTranslationRulesAndTheGlossary()
+    {
+        _client
+            .GetApiResultAsync<PaginationResponse<TranslationListItemResponse>>(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(ApiResult.Failure<PaginationResponse<TranslationListItemResponse>>(
+                new ProblemDetails { Status = StatusCodes.Status503ServiceUnavailable }));
+
+        IRenderedComponent<TranslationsComponent> component = RenderPage();
+
+        component.FindAll(".error-message").Count.ShouldBe(1);
+        component.Find(".page-head .guide-links").QuerySelectorAll("a").Select(link => link.GetAttribute("href")).ShouldBe(
+        [
+            "https://github.com/koniecdev/LotroKoniecDev/wiki/Zasady-t%C5%82umaczenia",
+            "https://github.com/koniecdev/LotroKoniecDev/wiki/S%C5%82ownik"
+        ]);
+    }
+
+    [Fact]
     public void Render_WhenMineIsInTheQuery_ChecksTheBoxAndAsksTheApiForTheCallersRows()
     {
         // Only a call that carries the option gets the page, so a rendered row proves it reached the API.

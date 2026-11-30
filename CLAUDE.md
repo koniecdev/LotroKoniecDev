@@ -747,8 +747,9 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
 - **`GET / -> 200` never proves the Blazor frontend works.** A `[StreamRendering]` page returns 200
   with its spinner frame before it fetches anything. The sign of a healthy image is the
   **fingerprint**: `@Assets[]` renders `_framework/blazor.web.<hash>.js` only when
-  `MapStaticAssets` resolved its manifest. `scripts/smoke.{sh,ps1}` leg 2 asserts that, and CD
-  smokes the 0%-traffic candidate before any traffic shift.
+  `MapStaticAssets` resolved its manifest. `scripts/smoke.{sh,ps1}` leg 2 asserts that. CD smokes
+  the live origins right after the new containers start, because the box has no 0%-traffic
+  candidate, and a red smoke rolls the box back (runbook → "There is no blue/green").
 - **Git is rebase-based, and branches are never deleted.** Bring a feature branch up to date with
   `git rebase main`, never `git merge main`; no merge commits in feature branches, from any tool
   (remote `main` is squash-only). `/merge-train` updates a branch with GitHub's rebase, never falls

@@ -188,6 +188,13 @@ jobs:
         if: steps.diff.outputs.guards != 'false'
         run: ./scripts/tests/hetzner-bootstrap-reboot.tests.sh
 
+      # The bootstrap's stack-folder leg (#1623): a re-run gives /opt/lotro, /opt/tks and /opt/obs,
+      # with every file inside, back to deploy. It is the only repair for /opt/obs, which CD never
+      # touches.
+      - name: Hetzner bootstrap stack folders self-test
+        if: steps.diff.outputs.guards != 'false'
+        run: ./scripts/tests/hetzner-bootstrap-stack-dirs.tests.sh
+
       # The nightly database backup (#688, ADR-0071) runs on the prod box from cron. The suite stubs
       # pg_dump and the bucket, and pins that the success metric the alert reads is written only when
       # every database landed, and that no secret reaches argv or the output.

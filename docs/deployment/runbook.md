@@ -1196,8 +1196,8 @@ retried. Keep such a rollback short, and do not import during it unless it canno
 **Precondition: the box needs a `deploy` user that owns the stack.** CD connects as `deploy` and
 copies files over `/opt/lotro`, so a box brought up by hand as root cannot be deployed: there is no
 `deploy` to log in as, and even once created it cannot read the root-owned `0600` `.env` nor
-overwrite root-owned stack files. `bootstrap.sh` creates the user *and* gives it `/opt/lotro` +
-`/opt/tks` recursively. That is the fix, not a `chown` by hand.
+overwrite root-owned stack files. `bootstrap.sh` creates the user *and* gives it `/opt/lotro`,
+`/opt/tks` and `/opt/obs` recursively. That is the fix, not a `chown` by hand.
 
 CD fails closed with a "not wired for ssh deploys" error until each environment (`staging`,
 `production`) has these:
@@ -2932,11 +2932,14 @@ in step.
 | The other box | pushes over **`obs.lotro-translator.pl`**: a Caddy vhost on the backend box with three ingest paths (the Loki push, the Prometheus remote-write, the OTLP trace gRPC method), each admitted only from the prod box's public `/32` **and** with one basic-auth credential. Everything else answers 404, and Grafana is not behind it (ADR-0050 §4, #755). Agent side: `alloy/ship.agent.alloy` (TLS + the credential) versus `alloy/ship.backend.alloy` (the containers next door), picked by `COMPOSE_PROFILES` |
 | Dashboards & alerts | provisioned as code: ours from `.docker/observability/`, TheKittySaver's from its own repo into `/opt/obs/grafana/dashboards/tks/` |
 
-**Deploying a change** to the configs, dashboards or alert rules, as `deploy` (staging box shown;
-the prod box takes the same `rsync` + `scp`):
+**Deploying a change** to the configs, dashboards or alert rules (staging box shown; the prod box
+takes the same two `rsync` lines). `--chown=deploy:deploy` gives every copied file to `deploy`, also
+when the ssh alias logs in as root. Without it, a root login leaves files that `deploy` cannot use
+([Gotchas](#gotchas)):
 
 ```bash
-rsync -az .docker/observability/ lotro-staging:/opt/obs/ && scp compose.observability.yaml lotro-staging:/opt/obs/
+rsync -az --chown=deploy:deploy .docker/observability/ lotro-staging:/opt/obs/
+rsync -az --chown=deploy:deploy compose.observability.yaml lotro-staging:/opt/obs/
 ssh lotro-staging 'cd /opt/obs && docker compose -f compose.observability.yaml up -d --force-recreate && docker compose -f compose.observability.yaml ps'
 ```
 
@@ -2966,8 +2969,8 @@ in the same tree, so run its two lines from a TheKittySaver checkout in the same
 keeps whatever version it had (`docs/observability/README.md` there):
 
 ```bash
-rsync -az docs/observability/dashboards/ lotro-staging:/opt/obs/grafana/dashboards/tks/
-rsync -az docs/observability/alerting/  lotro-staging:/opt/obs/grafana/provisioning/alerting/
+rsync -az --chown=deploy:deploy docs/observability/dashboards/ lotro-staging:/opt/obs/grafana/dashboards/tks/
+rsync -az --chown=deploy:deploy docs/observability/alerting/  lotro-staging:/opt/obs/grafana/provisioning/alerting/
 ```
 
 Run `docker restart obs-grafana` after TheKittySaver's two lines, so Grafana reads its new provisioning.
@@ -3207,7 +3210,8 @@ step 4 interrupts anything (telemetry, for about a minute).
    by an `up -d` that cannot find it leaves the whole backend, and all alerting for both environments,
    off until someone notices.
    ```bash
-   rsync -az .docker/observability/ lotro-staging:/opt/obs/ && scp compose.observability.yaml lotro-staging:/opt/obs/
+   rsync -az --chown=deploy:deploy .docker/observability/ lotro-staging:/opt/obs/
+   rsync -az --chown=deploy:deploy compose.observability.yaml lotro-staging:/opt/obs/
    ssh lotro-staging 'docker network inspect lotro-staging_obs >/dev/null'   # step 3 landed? if not, STOP
    ssh lotro-staging 'cd /opt/obs && grep -q "^OBS_NETWORK=" .env || printf "OBS_NETWORK=lotro-staging_obs\n" >> .env'
    ssh lotro-staging 'cd /opt/obs && docker compose -f compose.observability.yaml down && docker compose -f compose.observability.yaml up -d && docker compose -f compose.observability.yaml ps'
@@ -3215,10 +3219,10 @@ step 4 interrupts anything (telemetry, for about a minute).
    The network check is a separate command on purpose: on one `&&` chain, a failure anywhere after
    the `down` would leave the backend stopped and the rest not run. Run TheKittySaver's two `rsync`
    lines from [Deploying a change](#the-observability-stack) in the same sitting.
-5. **Prod box, `/opt/obs`**: the first time, **as root**, `install -d -o deploy -g deploy /opt/obs`
-   (`bootstrap.sh` does not create this directory). Then, **as `deploy`**, the same `rsync` + `scp`
-   as above pointed at `lotro-prod` (never write into a `deploy`-owned stack as root: see
-   [Gotchas](#gotchas)), and a `/opt/obs/.env` in the agent-only form of
+5. **Prod box, `/opt/obs`** (`bootstrap.sh` created it and gave it to `deploy`; on a box
+   bootstrapped before #1623, run its stack-folder leg first, as [Gotchas](#gotchas) shows): the
+   same two `rsync` lines as above pointed at `lotro-prod`, and, **as `deploy`** (a new file that
+   root creates belongs to root), a `/opt/obs/.env` in the agent-only form of
    `.env.observability.example`: `COMPOSE_PROFILES=` empty, `OBS_BOX=lotro-prod`,
    `OBS_ENVIRONMENT=production`, `OBS_NETWORK=lotro-prod_obs`, `OBS_ALLOY_OOM_SCORE_ADJ=300`,
    `OBS_BACKEND_HOST=obs.lotro-translator.pl`, `OBS_PUSH_USER=prod-agent`,
@@ -3280,9 +3284,8 @@ Each box is **fully disposable**: nothing on it is the source of truth for anyth
 Recovery = **new VPS → `bootstrap.sh` → copy the stack files → restore or re-mint the box's `.env` →
 `IMAGE_TAG=<the tag the box ran> bash /opt/lotro/deploy.sh` as `deploy` → on the prod box, the
 backup's crontab line ([Database backups](#database-backups) → Wiring, step 6) → re-point the DNS A records →
-re-pin `HETZNER_SSH_KNOWN_HOSTS` → bring `/opt/obs` back**: as root `install -d -o deploy -g deploy
-/opt/obs`, restore its `.env`, then, as `deploy`, the commands under
-[Deploying a change](#the-observability-stack). On a rebuilt prod box follow
+re-pin `HETZNER_SSH_KNOWN_HOSTS` → bring `/opt/obs` back**: as `deploy`, restore its `.env`, then
+run the commands under [Deploying a change](#the-observability-stack). On a rebuilt prod box follow
 [the prod agent](#bringing-up-the-prod-agent-the-agent-only-role) steps 5–6, plus steps 1 and 3 when
 its public IP changed (the staging Caddy admits pushes only from `OBS_ALLOWED_PUSH_IP`). Use
 `deploy.sh`, not a plain `up -d`: the broker volume is new, and `deploy.sh` is what sets its policy for
@@ -3311,14 +3314,36 @@ works for `up` too. It does not.
     compose file it cannot read, and a `/opt/lotro` it cannot write to (#806): it exits 2 before it
     pulls anything and prints the owner, the mode and the fix (for `.env`:
     `chown deploy:deploy /opt/lotro/.env && chmod 600 /opt/lotro/.env`).
-  - `bootstrap.sh` gives `/opt/tks` to `deploy` as well.
+  - `bootstrap.sh` gives `/opt/tks` and `/opt/obs` to `deploy` as well.
+  - Nothing checks `/opt/obs` the way `deploy.sh` checks `/opt/lotro`, because CD never deploys
+    there. A file or folder there that does not belong to `deploy` shows up only at the next hand
+    deploy, as *"open /opt/obs/.env: permission denied"* or a failed `scp` or `rsync`. Any new file
+    that a root login creates belongs to root: an `scp`, a `cp`, a shell redirect, or a `mv` of an
+    edited copy over the old file. An `rsync -a` to a root login without `--chown` keeps the owner
+    and group of the source files: by name when the box has that name, by number when it does not.
+    Docker also creates a missing short-syntax bind source as a
+    root-owned folder. To repair it, copy the current script and run its stack-folder leg
+    alone, which gives all three stack folders back to `deploy` (#1623). The last command prints
+    nothing once every file belongs to `deploy`:
+
+    ```bash
+    scp scripts/hetzner/bootstrap.sh root@<ip>:/root/
+    ssh root@<ip> "bash -c 'BOOTSTRAP_SOURCE_ONLY=1 . /root/bootstrap.sh && ensure_stack_directories'"
+    ssh root@<ip> 'find /opt/lotro /opt/tks /opt/obs ! -user deploy -o ! -group deploy'
+    ```
+
+    Copy the script first: the copy that step 3 of
+    [(Re)provisioning a box](#reprovisioning-a-box) left in `/root/` may be older than this leg.
+    `scripts/tests/hetzner-bootstrap-stack-dirs.tests.sh` drives the real function against a
+    throwaway root, in `pr-verify` and `ci`.
 - **The bootstrap Docker leg adopts the box's engine; it does not install one.** The live pair runs
   **Ubuntu's** `docker.io` + `containerd` + `docker-compose-v2`, not Docker's `docker-ce` stack, and
   the two CONFLICT. An unguarded `apt-get install docker-ce containerd.io` on such a box swaps the
   engine: apt removes the running engine, dockerd restarts, and every container on the host goes with
-  it, *both* stacks (`/opt/lotro` **and** `/opt/tks`). So `bootstrap.sh` checks for `docker` +
-  `docker compose` and installs `docker-ce` only when the box has no engine at all (#502). Do not
-  "simplify" that guard away: the engine's vendor does not matter to us, its presence does.
+  it, every stack (`/opt/lotro`, `/opt/tks` **and** `/opt/obs`). So `bootstrap.sh` checks for
+  `docker` + `docker compose` and installs `docker-ce` only when the box has no engine at all
+  (#502). Do not "simplify" that guard away: the engine's vendor does not matter to us, its
+  presence does.
 - **`denied` on a pull of a public image means a stored login was refused (#1330).** Docker sends
   the login it has stored for a registry even when the image is public. When the registry refuses
   that login (an expired token), Docker does not try again without it. On 2026-11-11 an expired token

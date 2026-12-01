@@ -439,7 +439,9 @@ replay() {
     local flavor="$1" changed="$2" repo log i rc condition verdict value gate_ran=1
     repo="$(mktemp -d "$TMP_ROOT/replay.XXXXXX")" || return 1
     [ -d "$repo" ] || return 1
-    log="$repo.log"
+    # One path for every replay, so expect_replay can show what the last one printed.
+    log="$TMP_ROOT/last-replay.log"
+    : > "$log"
 
     cp -R "$REPO_ROOT/scripts" "$repo/scripts"
     install_classifier "$flavor" "$repo/scripts/ci/classify-changes.sh" || return 1
@@ -488,7 +490,7 @@ expect_replay() {
     if [ "$actual" = "$expected" ]; then
         pass "$description"
     else
-        fail "$description" "expected: $expected"$'\n'"actual:   $actual"
+        fail "$description" "expected: $expected"$'\n'"actual:   $actual"$'\n'"what the replayed steps printed:"$'\n'"$(cat "$TMP_ROOT/last-replay.log" 2> /dev/null)"
     fi
 }
 

@@ -848,8 +848,9 @@ typed text and shows, in a yellow box right above the warnings, „Tekst nie jes
 Popraw go albo zapisz mimo to.” and „Zapisz mimo to”, which repeats the pressed button without the
 check (`SaveAction` `save-anyway`, or `next-anyway` after „Zapisz i następny”). A slip is never an
 error and the save is never refused: one more click saves. A row that did not load, or no longer
-offers its save, gets no stop, the copy included: the press goes on as it would without the check, so
-the API answers a save. Plain „Zapisz” also stops an unchanged text with slips, so the stop spares a
+offers its save, gets no stop, the copy included: the press goes on as it would without the check. A
+save then reaches the API, which answers it; a copy on a row that did not load sends nothing and says
+so in the recovery form. Plain „Zapisz” also stops an unchanged text with slips, so the stop spares a
 write; „Zapisz i następny” moves on from an unchanged text before it checks. A refused save shows the
 error and the slips, with no „Zapisz mimo to”, so the next press checks again. Every warning counts the same, and a save in the list that took the
 row off the page points to the editor. For a NeedsReview row it also shows `PreviousSourceText`.

@@ -205,10 +205,11 @@ public sealed class TranslationListInlineSaveTests : E2ETestBase
     [Fact]
     public async Task A_text_with_a_slip_stops_before_the_save_and_saves_once_it_is_fixed()
     {
-        // Arrange: row 20, whose status no flow checks. The full stop is a slip: the English has none.
+        // Arrange: row 20, whose status no flow checks. The full stop and the Enter at the start are slips:
+        // the English has neither. The stop draws the typed text again, and the Enter at its start must stay.
         await OpenListAsync(status: null);
         ILocator row = RowWithGossipId(20);
-        await SaveInPlaceAsync(row, gossipId: 20, "Zatrzymane w miejscu.");
+        await SaveInPlaceAsync(row, gossipId: 20, "\nZatrzymane w miejscu.");
 
         // Act
         await row.Locator(".slip-stop").GetByText(StopLine, new() { Exact = true }).WaitForAsync(LongWait);
@@ -220,7 +221,7 @@ public sealed class TranslationListInlineSaveTests : E2ETestBase
 
         // Assert: the stop saved nothing, and the fixed text went through.
         addressOfTheStop.ShouldNotContain("savedRow=");
-        textOfTheStop.ShouldBe("Zatrzymane w miejscu.");
+        textOfTheStop.ShouldBe("\nZatrzymane w miejscu.");
         openAtTheStop.ShouldBeTrue();
         string savedRow = await WaitForTheSaveAsync();
         (await Page.Locator($"tr#row-{savedRow}").InnerTextAsync()).ShouldContain("Poprawione w miejscu");

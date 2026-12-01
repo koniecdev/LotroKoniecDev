@@ -27,7 +27,26 @@ WINDOWS='MINGW64_NT-10.0-26300'
 TMP_ROOT="$(mktemp -d)" || exit 1
 TMP_ROOT="$(cd -- "$TMP_ROOT" && pwd -P)" || exit 1
 [ -d "$TMP_ROOT" ] || exit 1
-trap 'rm -rf "$TMP_ROOT"' EXIT
+
+# A signal case starts a runner, and the INT and QUIT cases start it in a process group of its own.
+# If this suite stops in the middle of such a case, nothing else would stop that runner and the
+# scripts under it. IN_FLIGHT is 1 only while a case's runner may run: its pids are not reused then.
+IN_FLIGHT=0
+runner_pid=''
+MARKERS=''
+stop_all() {
+    [ "$IN_FLIGHT" -eq 1 ] || return 0
+    kill -KILL "$runner_pid" 2> /dev/null || true
+    if [ -s "$MARKERS/slow.pids" ]; then
+        # shellcheck disable=SC2046 # two pids, split on purpose
+        kill -KILL $(cat "$MARKERS/slow.pids") 2> /dev/null || true
+    fi
+    IN_FLIGHT=0
+}
+trap 'stop_all; rm -rf "$TMP_ROOT"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 
 # Git exports GIT_DIR and the like to a hook. Left in place, they would point every scratch repo
 # below at the real one.
@@ -345,7 +364,8 @@ pass 'exit 0'
 # --- Direct leg: at the same time ---------------------------------------------------------------
 # pair-a.sh and pair-b.sh each wait for the other's marker, so they pass only when both run at once.
 # cmds.sh prints workflow commands and ends without a newline. slow.sh starts a child, writes both
-# pids and waits for the child.
+# pids and waits for the child. late.sh waits for the marker `go`, then prints a line. ends.sh
+# writes its pid, waits for the marker `end`, then exits 5.
 PARALLEL_REPO="$(make_repo parallel)"
 for side in a b; do
     other=b
@@ -377,6 +397,29 @@ sleep 300 &
 printf '%s %s\n' "$$" "$!" > "$MARKERS/slow.pids.tmp"
 mv "$MARKERS/slow.pids.tmp" "$MARKERS/slow.pids"
 wait
+STUB
+cat > "$PARALLEL_REPO/scripts/late.sh" << 'STUB'
+#!/usr/bin/env bash
+tries=600
+until [ -e "$MARKERS/go" ]; do
+    tries=$((tries - 1))
+    [ "$tries" -gt 0 ] || exit 1
+    sleep 0.1
+done
+echo 'late ran'
+STUB
+cat > "$PARALLEL_REPO/scripts/ends.sh" << 'STUB'
+#!/usr/bin/env bash
+echo "$$" > "$MARKERS/ends.pid.tmp"
+mv "$MARKERS/ends.pid.tmp" "$MARKERS/ends.pid"
+tries=600
+until [ -e "$MARKERS/end" ]; do
+    tries=$((tries - 1))
+    [ "$tries" -gt 0 ] || exit 1
+    sleep 0.1
+done
+echo 'ends ran'
+exit 5
 STUB
 chmod +x "$PARALLEL_REPO/scripts/"*.sh
 RUNNER_TMP="$TMP_ROOT/runner-tmp"
@@ -441,13 +484,6 @@ grep -q '^== scripts/three.sh: exit 3 in [0-9]*s$' <<< "$(sed -n 2p <<< "$block"
 expect_out '::group::== scripts/ok.sh: exit 0 in '
 pass 'error line, header, stdout and stderr between stop and resume, no group; ok.sh still a group'
 
-stop_all() {
-    kill -KILL "$runner_pid" 2> /dev/null || true
-    if [ -s "$MARKERS/slow.pids" ]; then
-        # shellcheck disable=SC2046 # two pids, split on purpose
-        kill -KILL $(cat "$MARKERS/slow.pids") 2> /dev/null || true
-    fi
-}
 runner_gone() {
     ! kill -0 "$runner_pid" 2> /dev/null
 }
@@ -457,50 +493,66 @@ slow_gone() {
 
 # A signal ignored when this suite starts (`nohup`, or `&` from a shell without job control) stays
 # ignored in every child, and bash cannot trap it. GNU env can give the runner the default back;
-# where env cannot (macOS), such a start fails the INT or HUP case.
+# where env cannot (macOS), such a start fails the INT, QUIT or HUP case.
 DEFAULT_SIGNALS=()
-if env --default-signal=INT,HUP,TERM true > /dev/null 2>&1; then
-    DEFAULT_SIGNALS=('--default-signal=INT,HUP,TERM')
+if env --default-signal=INT,QUIT,HUP,TERM true > /dev/null 2>&1; then
+    DEFAULT_SIGNALS=('--default-signal=INT,QUIT,HUP,TERM')
 fi
 
-# stop_runner <signal> <job control: 0 or 1> — starts the runner in GitHub mode over ok.sh and
-# slow.sh, waits until slow.sh runs and the block of ok.sh is out, sends <signal> to the runner and
-# waits for it to end. Sets LAST_STATUS, slow_pid and child_pid. A job a script starts in the
-# background ignores SIGINT, so the INT case starts the runner with job control on. GitHub starts a
-# step's process with SIGINT not ignored, which is what that gives.
-stop_runner() {
-    local signal="$1" job_control="$2"
-    MARKERS="$TMP_ROOT/markers-$signal"
-    mkdir -p "$MARKERS"
+# start_runner <job control: 0 or 1> <script ...> — starts the runner in GitHub mode in the
+# background, its output into OUT_TARGET (default: OUT), and sets runner_pid and IN_FLIGHT. With
+# IGNORE_PIPE=1 the runner starts with SIGPIPE ignored, as some callers start it. The runner does
+# not get fd 3: the pipe case holds its FIFO there, and must be its only reader.
+OUT_TARGET=''
+IGNORE_PIPE=0
+start_runner() {
+    local job_control="$1"
+    shift
     rm -rf "$RUNNER_TMP" && mkdir -p "$RUNNER_TMP"
     LAST_STATUS=0
+    IN_FLIGHT=1
     [ "$job_control" -eq 0 ] || set -m
     (
         cd "$TMP_ROOT"
+        if [ "$IGNORE_PIPE" -eq 1 ]; then
+            trap '' PIPE
+        fi
         exec env ${DEFAULT_SIGNALS[@]+"${DEFAULT_SIGNALS[@]}"} PATH="$BIN:$PATH" GITHUB_ACTIONS=true \
             MARKERS="$MARKERS" TMPDIR="$RUNNER_TMP" \
-            "$PARALLEL_REPO/scripts/run-script-checks.sh" scripts/ok.sh scripts/slow.sh
-    ) < /dev/null > "$OUT" 2> "$ERR" &
+            "$PARALLEL_REPO/scripts/run-script-checks.sh" "$@"
+    ) < /dev/null > "${OUT_TARGET:-$OUT}" 2> "$ERR" 3<&- &
     runner_pid=$!
     set +m
-    if ! wait_for 60 test -s "$MARKERS/slow.pids" \
-        || ! wait_for 60 grep -qF '::group::== scripts/ok.sh: exit 0 in ' "$OUT"; then
-        stop_all
-        fail 'slow.sh never started, or the block of ok.sh never came'
-    fi
-    kill "-$signal" "$runner_pid"
-    if ! wait_for 30 runner_gone; then
-        stop_all
-        fail "the runner did not stop within 30 s of a $signal"
-    fi
-    wait "$runner_pid" || LAST_STATUS=$?
-    read -r slow_pid child_pid < "$MARKERS/slow.pids"
-    wait_for 10 slow_gone \
-        || { stop_all; fail "slow.sh ($slow_pid) or its child ($child_pid) still runs"; }
 }
 
-# GitHub cancels a step with SIGINT, then SIGTERM; a closed terminal sends SIGHUP.
-for stop in 'TERM 143 0' 'INT 130 1' 'HUP 129 0'; do
+# finish_runner <what stopped it> — waits up to 30 s for the runner to end, then up to 10 s for
+# slow.sh and its child to be gone. Sets LAST_STATUS, slow_pid and child_pid.
+finish_runner() {
+    wait_for 30 runner_gone || fail "the runner did not stop within 30 s of $1"
+    wait "$runner_pid" || LAST_STATUS=$?
+    read -r slow_pid child_pid < "$MARKERS/slow.pids"
+    wait_for 10 slow_gone || fail "slow.sh ($slow_pid) or its child ($child_pid) still runs"
+    IN_FLIGHT=0
+}
+
+# stop_runner <signal> <job control: 0 or 1> — starts the runner over ok.sh and slow.sh, waits
+# until slow.sh runs and the block of ok.sh is out, then sends <signal> to the runner. A job a
+# script starts in the background ignores SIGINT and SIGQUIT, so those cases start the runner with
+# job control on. GitHub starts a step's process with SIGINT not ignored, which is what that gives.
+stop_runner() {
+    MARKERS="$TMP_ROOT/markers-$1"
+    mkdir -p "$MARKERS"
+    start_runner "$2" scripts/ok.sh scripts/slow.sh
+    wait_for 60 test -s "$MARKERS/slow.pids" || fail 'slow.sh never started'
+    wait_for 60 grep -qF '::group::== scripts/ok.sh: exit 0 in ' "$OUT" \
+        || fail 'the block of ok.sh never came'
+    kill "-$1" "$runner_pid"
+    finish_runner "a $1"
+}
+
+# GitHub cancels a step with SIGINT, then SIGTERM; a closed terminal sends SIGHUP; Ctrl-\ sends
+# SIGQUIT.
+for stop in 'TERM 143 0' 'INT 130 1' 'HUP 129 0' 'QUIT 131 1'; do
     read -r signal code job_control <<< "$stop"
     CASE="github: $signal stops every script with its children and prints what each wrote"
     stop_runner "$signal" "$job_control"
@@ -516,6 +568,59 @@ for stop in 'TERM 143 0' 'INT 130 1' 'HUP 129 0'; do
     [ -z "$(ls -A "$RUNNER_TMP")" ] || fail "the runner left files in its temp folder: $(ls -A "$RUNNER_TMP")"
     pass "exit $code, slow.sh and its child gone, its log so far shown, nothing on stderr, no temp files"
 done
+
+# The output goes to a FIFO this suite holds open. Closing it while slow.sh runs, then letting
+# late.sh print, makes the runner write to a pipe nobody reads (`| head` does that). With SIGPIPE at
+# its default the runner's PIPE trap stops the scripts (on bash 5 its EXIT trap would too); with
+# SIGPIPE ignored the write fails, `set -e` ends the runner, and only its EXIT trap does.
+for IGNORE_PIPE in 0 1; do
+    CASE="direct: an output nobody reads stops every script (SIGPIPE ignored: $IGNORE_PIPE)"
+    MARKERS="$TMP_ROOT/markers-pipe-$IGNORE_PIPE"
+    mkdir -p "$MARKERS"
+    OUT_TARGET="$TMP_ROOT/runner-output-$IGNORE_PIPE"
+    mkfifo "$OUT_TARGET"
+    exec 3<> "$OUT_TARGET"
+    start_runner 0 scripts/slow.sh scripts/late.sh
+    OUT_TARGET=''
+    wait_for 60 test -s "$MARKERS/slow.pids" || fail 'slow.sh never started'
+    exec 3<&-
+    : > "$MARKERS/go"
+    finish_runner 'its output closing'
+    [ "$LAST_STATUS" -ne 0 ] || fail 'the runner exited 0 although it could not write its output'
+    [ -z "$(ls -A "$RUNNER_TMP")" ] || fail "the runner left files in its temp folder: $(ls -A "$RUNNER_TMP")"
+    pass "exit $LAST_STATUS, slow.sh and its child gone, no temp files"
+done
+IGNORE_PIPE=0
+
+# A stopped runner cannot see its scripts end, so ends.sh ends between two of its looks, as a script
+# can just before a cancel. Its parent is the runner, so until the runner runs again it is a zombie.
+is_zombie() {
+    case "$(ps -o stat= -p "$1" 2> /dev/null | tr -d ' ')" in
+        Z*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+CASE='github: a script that ended just before the signal keeps its own exit code'
+MARKERS="$TMP_ROOT/markers-ended"
+mkdir -p "$MARKERS"
+start_runner 0 scripts/slow.sh scripts/ends.sh
+wait_for 60 test -s "$MARKERS/slow.pids" || fail 'slow.sh never started'
+wait_for 60 test -s "$MARKERS/ends.pid" || fail 'ends.sh never started'
+read -r ends_pid < "$MARKERS/ends.pid"
+kill -STOP "$runner_pid"
+: > "$MARKERS/end"
+wait_for 30 is_zombie "$ends_pid" || fail 'ends.sh did not end'
+kill -TERM "$runner_pid"
+kill -CONT "$runner_pid"
+finish_runner 'a TERM'
+expect_status 143
+check_github_shape
+expect_out '::error::scripts/ends.sh failed with exit 5'
+expect_out 'ends ran'
+grep -qE '^== scripts/ends\.sh: exit 5 in [0-9]+s$' "$OUT" || fail 'the summary line of ends.sh is not its exit 5'
+! grep -qF 'scripts/ends.sh: did not finish' "$OUT" || fail 'ends.sh is reported as stopped'
+expect_out '::error::scripts/slow.sh did not finish: the runner got SIGTERM'
+pass 'exit 143, ends.sh with its own exit 5, slow.sh stopped'
 
 # --- Arguments ----------------------------------------------------------------------------------
 # outside.sh exists, so only the `..` rule can refuse it.

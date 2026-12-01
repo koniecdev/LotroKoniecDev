@@ -437,11 +437,12 @@ output_value() {
 # replayed against the verdicts the classifier step wrote. `gate-ran` means every gated step runs.
 replay() {
     local flavor="$1" changed="$2" repo log i rc condition verdict value gate_ran=1
-    repo="$(mktemp -d "$TMP_ROOT/replay.XXXXXX")" || return 1
-    [ -d "$repo" ] || return 1
-    # One path for every replay, so expect_replay can show what the last one printed.
+    # One path for every replay, so expect_replay can show what the last one printed. It is emptied
+    # first, so a replay that stops early never shows the one before it.
     log="$TMP_ROOT/last-replay.log"
     : > "$log"
+    repo="$(mktemp -d "$TMP_ROOT/replay.XXXXXX")" || return 1
+    [ -d "$repo" ] || return 1
 
     cp -R "$REPO_ROOT/scripts" "$repo/scripts"
     install_classifier "$flavor" "$repo/scripts/ci/classify-changes.sh" || return 1
@@ -461,6 +462,7 @@ replay() {
             bash --noprofile --norc -e -c "${STEP_RUN[i]}") >> "$log" 2>&1
         rc=$?
         if [ "$rc" -ne 0 ]; then
+            printf '>> replayed step %d (%s) ended with exit %d\n' "$i" "${STEP_RUN[i]}" "$rc" >> "$log"
             echo red
             return 0
         fi

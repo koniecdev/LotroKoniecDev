@@ -607,9 +607,17 @@ IGNORE_PIPE=0
 
 # A stopped runner cannot see its scripts end, so ends.sh ends between two of its looks, as a script
 # can just before a cancel. Its parent is the runner, so until the runner runs again it is a zombie.
+# A stop takes effect only when the runner next gets the CPU. Until then, its wait for its own sleep
+# can still collect ends.sh, so ends.sh ends only once ps shows the runner stopped (#1631).
 is_zombie() {
     case "$(ps -o stat= -p "$1" 2> /dev/null | tr -d ' ')" in
         Z*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+is_stopped() {
+    case "$(ps -o stat= -p "$1" 2> /dev/null | tr -d ' ')" in
+        [Tt]*) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -621,6 +629,7 @@ wait_for 60 test -s "$MARKERS/slow.pids" || fail 'slow.sh never started'
 wait_for 60 test -s "$MARKERS/ends.pid" || fail 'ends.sh never started'
 read -r ends_pid < "$MARKERS/ends.pid"
 kill -STOP "$runner_pid"
+wait_for 30 is_stopped "$runner_pid" || fail 'the runner did not stop'
 : > "$MARKERS/end"
 wait_for 30 is_zombie "$ends_pid" || fail 'ends.sh did not end'
 kill -TERM "$runner_pid"

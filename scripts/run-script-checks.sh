@@ -15,7 +15,8 @@
 #
 # Exit code: 0 when every script passed, otherwise the highest exit code of any script. 2 when it
 # cannot run them (a bad argument, no Docker on Windows). Never a silent fallback to Git Bash. On
-# SIGINT or SIGTERM it stops every script, prints what each one wrote so far, and exits 130 or 143.
+# SIGINT, SIGTERM or SIGHUP it stops every script, prints what each one wrote so far, and exits 130,
+# 143 or 129.
 set -euo pipefail
 
 PIN_FILE='src/TranslationSystem/LotroKoniecDev.TranslationSystem.API/Dockerfile'
@@ -107,6 +108,9 @@ run_directly() {
 
     trap 'on_signal INT 130' INT
     trap 'on_signal TERM 143' TERM
+    # A closed terminal or a dropped ssh session: the scripts sit in groups of their own, so without
+    # this they would keep running after the runner is gone.
+    trap 'on_signal HUP 129' HUP
     # Job control puts each script in a process group of its own, so the handler can stop a script
     # with everything it started. It is on only while the scripts start. Left on, each `sleep` below
     # would get a group of its own too, and Ctrl-C would stop only that sleep instead of reaching
@@ -214,7 +218,7 @@ print_summary() {
 # traps go first: a second signal then ends the runner at once.
 on_signal() {
     local name="$1" status="$2" i
-    trap - INT TERM
+    trap - INT TERM HUP
     set +m
     for ((i = 0; i < JOB_COUNT; i++)); do
         if [ "${JOB_STATES[i]}" = running ]; then

@@ -8,8 +8,9 @@
 # self-test through the runner: a runner that hid a failure would hide this suite's failure too.
 #
 # The cases that prove the scripts run at the same time wait for marker files, never for a fixed
-# time, because CI runs this next to the other self-tests. Ctrl-C cannot be tested here: a job a
-# script starts in the background ignores SIGINT, so the TERM case stands in for it.
+# time, because CI runs this next to the other self-tests. The signal cases send INT, TERM and HUP
+# to the runner's pid, as GitHub and a closed terminal do. Only Ctrl-C typed in a real terminal stays
+# a check by hand: it reaches the runner only because job control is off while the scripts run.
 
 set -euo pipefail
 export LC_ALL=C
@@ -174,8 +175,8 @@ chmod +x "$WINDOWS_TIMEOUT_BIN/timeout"
 
 # --- Scratch repos ------------------------------------------------------------------------------
 # make_repo <name> [pin file content] — prints the path of a new committed repo with the runner, a
-# pin file and these scripts: ok.sh (exit 0), red.sh (exit 1), three.sh (exit 3) and stdin.sh
-# (exit 9 when it can read a line).
+# pin file and these scripts: ok.sh (exit 0), red.sh (exit 1), three.sh (exit 3, a line on stdout
+# and one on stderr) and stdin.sh (exit 9 when it can read a line).
 make_repo() {
     local repo="$TMP_ROOT/$1"
     [ ! -e "$repo" ] || { echo "make_repo: $repo exists" >&2; exit 1; }
@@ -184,7 +185,7 @@ make_repo() {
     printf '%s\n' "${2-FROM $FAKE_PIN AS build}" > "$repo/$PIN_PATH"
     printf '#!/usr/bin/env bash\necho ok ran\n' > "$repo/scripts/ok.sh"
     printf '#!/usr/bin/env bash\necho red ran\nexit 1\n' > "$repo/scripts/red.sh"
-    printf '#!/usr/bin/env bash\necho three ran\nexit 3\n' > "$repo/scripts/three.sh"
+    printf '#!/usr/bin/env bash\necho three ran\necho three warned >&2\nexit 3\n' > "$repo/scripts/three.sh"
     printf '#!/usr/bin/env bash\nif read -r line; then exit 9; fi\n' > "$repo/scripts/stdin.sh"
     chmod +x "$repo/scripts/"*.sh
     # It runs inside $(…), where `set -e` does not reach, so every step checks itself.
@@ -304,7 +305,11 @@ for name in red three ok; do
 done
 expect_out '== scripts/three.sh: exit 3 in '
 expect_out 'highest exit 3'
-pass 'all three ran, exit 3'
+block="$(block_after '== scripts/three.sh: exit 3 in ' 3)"
+[ "$(sed -n '2,3p' <<< "$block")" = $'three ran\nthree warned' ] \
+    || fail "the stderr line of three.sh is not in its block: $block"
+[ ! -s "$ERR" ] || fail 'the runner wrote to stderr; a script'"'"'s stderr belongs in its block'
+pass 'all three ran, exit 3, the stderr of three.sh in its own block'
 
 CASE='direct: a script gets no input, as in CI'
 LAST_STATUS=0
@@ -421,30 +426,21 @@ CASE='github: a failing block names the script and its exit code outside any gro
 run_runner "$REPO" GITHUB_ACTIONS=true -- scripts/ok.sh scripts/three.sh
 expect_status 3
 check_github_shape
-block="$(block_after '::error::scripts/three.sh failed with exit 3' 5)"
+block="$(block_after '::error::scripts/three.sh failed with exit 3' 6)"
 token="$(sed -n '3s/^::stop-commands:://p' <<< "$block")"
 [ -n "$token" ] || fail "no stop line after the header: $block"
 [ "$block" = "::error::scripts/three.sh failed with exit 3
 $(sed -n 2p <<< "$block")
 ::stop-commands::$token
 three ran
+three warned
 ::$token::" ] || fail "the block of three.sh is: $block"
+[ ! -s "$ERR" ] || fail 'the runner wrote to stderr; a script'"'"'s stderr belongs in its block'
 grep -q '^== scripts/three.sh: exit 3 in [0-9]*s$' <<< "$(sed -n 2p <<< "$block")" \
     || fail "the header is '$(sed -n 2p <<< "$block")'"
 expect_out '::group::== scripts/ok.sh: exit 0 in '
-pass 'error line, header, the log between stop and resume, no group; ok.sh still a group'
+pass 'error line, header, stdout and stderr between stop and resume, no group; ok.sh still a group'
 
-CASE='github: TERM stops every script with its children and prints what each wrote'
-MARKERS="$TMP_ROOT/markers-term"
-mkdir -p "$MARKERS"
-rm -rf "$RUNNER_TMP" && mkdir -p "$RUNNER_TMP"
-LAST_STATUS=0
-(
-    cd "$TMP_ROOT"
-    exec env PATH="$BIN:$PATH" GITHUB_ACTIONS=true MARKERS="$MARKERS" TMPDIR="$RUNNER_TMP" \
-        "$PARALLEL_REPO/scripts/run-script-checks.sh" scripts/ok.sh scripts/slow.sh
-) < /dev/null > "$OUT" 2> "$ERR" &
-runner_pid=$!
 stop_all() {
     kill -KILL "$runner_pid" 2> /dev/null || true
     if [ -s "$MARKERS/slow.pids" ]; then
@@ -458,30 +454,59 @@ runner_gone() {
 slow_gone() {
     ! kill -0 "$slow_pid" 2> /dev/null && ! kill -0 "$child_pid" 2> /dev/null
 }
-if ! wait_for 60 test -s "$MARKERS/slow.pids" \
-    || ! wait_for 60 grep -qF '::group::== scripts/ok.sh: exit 0 in ' "$OUT"; then
-    stop_all
-    fail 'slow.sh never started, or the block of ok.sh never came'
-fi
-kill -TERM "$runner_pid"
-if ! wait_for 30 runner_gone; then
-    stop_all
-    fail 'the runner did not stop within 30 s of a TERM'
-fi
-wait "$runner_pid" || LAST_STATUS=$?
-expect_status 143
-read -r slow_pid child_pid < "$MARKERS/slow.pids"
-wait_for 10 slow_gone \
-    || { stop_all; fail "slow.sh ($slow_pid) or its child ($child_pid) still runs"; }
-check_github_shape
-expect_out '::error::scripts/slow.sh did not finish: the runner got SIGTERM'
-expect_out '== scripts/slow.sh: did not finish, stopped after '
-expect_out 'slow started'
-expect_out '== scripts/slow.sh: did not finish'
-expect_out '== stopped by SIGTERM before every script ended'
-[ ! -s "$ERR" ] || fail 'the runner wrote to stderr (a "Terminated" line?)'
-[ -z "$(ls -A "$RUNNER_TMP")" ] || fail "the runner left files in its temp folder: $(ls -A "$RUNNER_TMP")"
-pass 'exit 143, slow.sh and its child gone, its log so far shown, nothing on stderr, no temp files'
+
+# stop_runner <signal> <job control: 0 or 1> — starts the runner in GitHub mode over ok.sh and
+# slow.sh, waits until slow.sh runs and the block of ok.sh is out, sends <signal> to the runner and
+# waits for it to end. Sets LAST_STATUS, slow_pid and child_pid. A job a script starts in the
+# background ignores SIGINT, so the INT case starts the runner with job control on, as GitHub's own
+# start does.
+stop_runner() {
+    local signal="$1" job_control="$2"
+    MARKERS="$TMP_ROOT/markers-$signal"
+    mkdir -p "$MARKERS"
+    rm -rf "$RUNNER_TMP" && mkdir -p "$RUNNER_TMP"
+    LAST_STATUS=0
+    [ "$job_control" -eq 0 ] || set -m
+    (
+        cd "$TMP_ROOT"
+        exec env PATH="$BIN:$PATH" GITHUB_ACTIONS=true MARKERS="$MARKERS" TMPDIR="$RUNNER_TMP" \
+            "$PARALLEL_REPO/scripts/run-script-checks.sh" scripts/ok.sh scripts/slow.sh
+    ) < /dev/null > "$OUT" 2> "$ERR" &
+    runner_pid=$!
+    set +m
+    if ! wait_for 60 test -s "$MARKERS/slow.pids" \
+        || ! wait_for 60 grep -qF '::group::== scripts/ok.sh: exit 0 in ' "$OUT"; then
+        stop_all
+        fail 'slow.sh never started, or the block of ok.sh never came'
+    fi
+    kill "-$signal" "$runner_pid"
+    if ! wait_for 30 runner_gone; then
+        stop_all
+        fail "the runner did not stop within 30 s of a $signal"
+    fi
+    wait "$runner_pid" || LAST_STATUS=$?
+    read -r slow_pid child_pid < "$MARKERS/slow.pids"
+    wait_for 10 slow_gone \
+        || { stop_all; fail "slow.sh ($slow_pid) or its child ($child_pid) still runs"; }
+}
+
+# GitHub cancels a step with SIGINT, then SIGTERM; a closed terminal sends SIGHUP.
+for stop in 'TERM 143 0' 'INT 130 1' 'HUP 129 0'; do
+    read -r signal code job_control <<< "$stop"
+    CASE="github: $signal stops every script with its children and prints what each wrote"
+    stop_runner "$signal" "$job_control"
+    expect_status "$code"
+    check_github_shape
+    expect_out "::error::scripts/slow.sh did not finish: the runner got SIG$signal"
+    expect_out '== scripts/slow.sh: did not finish, stopped after '
+    expect_out 'slow started'
+    grep -qx '== scripts/slow.sh: did not finish' "$OUT" || fail 'the summary line of slow.sh is not "did not finish"'
+    grep -qx "== stopped by SIG$signal before every script ended" "$OUT" \
+        || fail "no line says the runner stopped on SIG$signal"
+    [ ! -s "$ERR" ] || fail 'the runner wrote to stderr (a "Terminated" line?)'
+    [ -z "$(ls -A "$RUNNER_TMP")" ] || fail "the runner left files in its temp folder: $(ls -A "$RUNNER_TMP")"
+    pass "exit $code, slow.sh and its child gone, its log so far shown, nothing on stderr, no temp files"
+done
 
 # --- Arguments ----------------------------------------------------------------------------------
 # outside.sh exists, so only the `..` rule can refuse it.

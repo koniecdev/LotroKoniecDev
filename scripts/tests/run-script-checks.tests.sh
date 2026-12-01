@@ -455,11 +455,19 @@ slow_gone() {
     ! kill -0 "$slow_pid" 2> /dev/null && ! kill -0 "$child_pid" 2> /dev/null
 }
 
+# A signal ignored when this suite starts (`nohup`, or `&` from a shell without job control) stays
+# ignored in every child, and bash cannot trap it. GNU env can give the runner the default back;
+# where env cannot (macOS), such a start fails the INT or HUP case.
+DEFAULT_SIGNALS=()
+if env --default-signal=INT,HUP,TERM true > /dev/null 2>&1; then
+    DEFAULT_SIGNALS=('--default-signal=INT,HUP,TERM')
+fi
+
 # stop_runner <signal> <job control: 0 or 1> — starts the runner in GitHub mode over ok.sh and
 # slow.sh, waits until slow.sh runs and the block of ok.sh is out, sends <signal> to the runner and
 # waits for it to end. Sets LAST_STATUS, slow_pid and child_pid. A job a script starts in the
-# background ignores SIGINT, so the INT case starts the runner with job control on, as GitHub's own
-# start does.
+# background ignores SIGINT, so the INT case starts the runner with job control on. GitHub starts a
+# step's process with SIGINT not ignored, which is what that gives.
 stop_runner() {
     local signal="$1" job_control="$2"
     MARKERS="$TMP_ROOT/markers-$signal"
@@ -469,7 +477,8 @@ stop_runner() {
     [ "$job_control" -eq 0 ] || set -m
     (
         cd "$TMP_ROOT"
-        exec env PATH="$BIN:$PATH" GITHUB_ACTIONS=true MARKERS="$MARKERS" TMPDIR="$RUNNER_TMP" \
+        exec env ${DEFAULT_SIGNALS[@]+"${DEFAULT_SIGNALS[@]}"} PATH="$BIN:$PATH" GITHUB_ACTIONS=true \
+            MARKERS="$MARKERS" TMPDIR="$RUNNER_TMP" \
             "$PARALLEL_REPO/scripts/run-script-checks.sh" scripts/ok.sh scripts/slow.sh
     ) < /dev/null > "$OUT" 2> "$ERR" &
     runner_pid=$!

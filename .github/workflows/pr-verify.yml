@@ -110,8 +110,8 @@ jobs:
       # the verdict, also keeps a step of its own with no `if:` (the classifier, shape, build-once and
       # third-party list self-tests); this step runs those again, beside the others.
       # Keep `run:` on one line: the shape self-test reads only a one-line run:. `exec` makes the
-      # runner the step's own process, so a cancel reaches it, and it prints what each self-test
-      # wrote before it stops them.
+      # runner the step's own process, so a cancel reaches it: it stops the self-tests, then prints
+      # what each one wrote so far.
       - name: Script self-tests
         if: steps.diff.outputs.guards != 'false'
         run: exec ./scripts/run-script-checks.sh scripts/tests/*.tests.sh

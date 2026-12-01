@@ -23,7 +23,8 @@
 # 2 = blocked, the proof could not run (fail closed).
 #
 # Tests: scripts/tests/n1-promotion-gate.tests.sh (stub n1-compat.sh over a fixture tree; CI runs
-# them in the guards job). CI-only, Linux runners — no .ps1 twin, same as classify-changes.sh.
+# them with the other self-tests). CI-only, Linux runners — no .ps1 twin, same as
+# classify-changes.sh.
 set -euo pipefail
 
 say() {

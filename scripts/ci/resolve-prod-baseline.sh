@@ -57,7 +57,8 @@
 # this gate exactly so the box legs have a transport.
 #
 # Tests: scripts/tests/resolve-prod-baseline.tests.sh (stub `gh` + `ssh` over a fixture repo; CI
-# runs them in the guards job). CI-only, Linux runners — no .ps1 twin, same as classify-changes.sh.
+# runs them with the other self-tests). CI-only, Linux runners — no .ps1 twin, same as
+# classify-changes.sh.
 set -euo pipefail
 
 # Same Migrations-directory shape as check-migration-safety.sh — deliberately broader than

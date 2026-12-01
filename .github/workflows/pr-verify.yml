@@ -29,9 +29,8 @@ name: Pull Request Verification
 # single verdict would conflate the first two: a change to a script that CI merely EXECUTES (e.g.
 # scripts/check-ssr-purity.sh, which its self-test drives) would force the whole .NET gate, as it
 # did for PR #497 (.claude/ + docs + two scripts, not one line of C#). Such a PR runs the guard
-# steps only, and
-# the .NET steps are skipped by their step-level `if:` — the job (and therefore the required check)
-# still reports. The classifier's self-test runs UNCONDITIONALLY in the required job, before any
+# steps only, and the .NET steps are skipped by their step-level `if:` — the job (and therefore the
+# required check) still reports. The classifier's self-test runs UNCONDITIONALLY in the required job, before any
 # verdict is trusted: a classifier that mis-classifies real source as inert would skip the build
 # silently, and nothing else in the pipeline would notice.
 #

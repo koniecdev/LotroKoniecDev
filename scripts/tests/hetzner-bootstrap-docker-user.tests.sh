@@ -15,8 +15,7 @@
 # FORWARD jump or with a failing load fails instead of reporting a filter that filters nothing, and a
 # second pass re-applies the live chain without reloading systemd.
 #
-# pr-verify and CI run this in their `build` job (the classifier's `guards` verdict), right after
-# the swap suite.
+# pr-verify and CI run this with the other self-tests, all at the same time (#1622).
 
 set -euo pipefail
 

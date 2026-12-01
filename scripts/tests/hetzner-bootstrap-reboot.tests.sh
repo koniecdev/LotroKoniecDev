@@ -6,8 +6,7 @@
 # be one box's slot), a box keeps its time across re-runs, a bad time never reaches the file, and apt
 # reads the file the way we mean it.
 #
-# pr-verify and CI run this in their `build` job (the classifier's `guards` verdict), next to the
-# other bootstrap suites.
+# pr-verify and CI run this with the other self-tests, all at the same time (#1622).
 
 set -euo pipefail
 

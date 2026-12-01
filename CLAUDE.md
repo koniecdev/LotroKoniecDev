@@ -627,7 +627,7 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   - `scripts/check-client-hypermedia.sh` (+ `.ps1` twin) flags an API path in any string literal
     under `src/Frontend/` **and** `src/Patcher/`, and a sign-in server path (`connect/…`,
     `.well-known/openid-configuration`) in one under `src/Frontend/`, in **both** `pr-verify` and
-    `ci`, right after its self-test; prose in comments stays allowed. The one bounded exception is
+    `ci`, after its self-test; prose in comments stays allowed. The one bounded exception is
     the editor's detail URI (`{discovered translations href}/{id}`): the `/editor/{id}` route hands
     over an id, not a link, as `TranslationEditorLoader` documents.
 - **A client's query options live in one Contracts record (#1478).** Every option a client

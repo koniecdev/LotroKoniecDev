@@ -30,7 +30,8 @@ TMP_ROOT="$(cd -- "$TMP_ROOT" && pwd -P)" || exit 1
 
 # A signal case starts a runner, and the INT and QUIT cases start it in a process group of its own.
 # If this suite stops in the middle of such a case, nothing else would stop that runner and the
-# scripts under it. IN_FLIGHT is 1 only while a case's runner may run: its pids are not reused then.
+# scripts under it. IN_FLIGHT is 1 only while a case's runner may run, so the EXIT trap never kills
+# the pid of a case that already ended.
 IN_FLIGHT=0
 runner_pid=''
 MARKERS=''
@@ -493,10 +494,10 @@ slow_gone() {
 
 # A signal ignored when this suite starts (`nohup`, or `&` from a shell without job control) stays
 # ignored in every child, and bash cannot trap it. GNU env can give the runner the default back;
-# where env cannot (macOS), such a start fails the INT, QUIT or HUP case.
-DEFAULT_SIGNALS=()
-if env --default-signal=INT,QUIT,HUP,TERM true > /dev/null 2>&1; then
-    DEFAULT_SIGNALS=('--default-signal=INT,QUIT,HUP,TERM')
+# where env cannot (macOS), such a start fails the INT, QUIT, HUP or SIGPIPE-at-default case.
+ENV_RESETS_SIGNALS=0
+if env --default-signal=INT,QUIT,HUP,TERM,PIPE true > /dev/null 2>&1; then
+    ENV_RESETS_SIGNALS=1
 fi
 
 # start_runner <job control: 0 or 1> <script ...> — starts the runner in GitHub mode in the
@@ -506,18 +507,23 @@ fi
 OUT_TARGET=''
 IGNORE_PIPE=0
 start_runner() {
-    local job_control="$1"
+    local job_control="$1" defaults=()
     shift
     rm -rf "$RUNNER_TMP" && mkdir -p "$RUNNER_TMP"
     LAST_STATUS=0
     IN_FLIGHT=1
+    if [ "$ENV_RESETS_SIGNALS" -eq 1 ] && [ "$IGNORE_PIPE" -eq 1 ]; then
+        defaults=('--default-signal=INT,QUIT,HUP,TERM')
+    elif [ "$ENV_RESETS_SIGNALS" -eq 1 ]; then
+        defaults=('--default-signal=INT,QUIT,HUP,TERM,PIPE')
+    fi
     [ "$job_control" -eq 0 ] || set -m
     (
         cd "$TMP_ROOT"
         if [ "$IGNORE_PIPE" -eq 1 ]; then
             trap '' PIPE
         fi
-        exec env ${DEFAULT_SIGNALS[@]+"${DEFAULT_SIGNALS[@]}"} PATH="$BIN:$PATH" GITHUB_ACTIONS=true \
+        exec env ${defaults[@]+"${defaults[@]}"} PATH="$BIN:$PATH" GITHUB_ACTIONS=true \
             MARKERS="$MARKERS" TMPDIR="$RUNNER_TMP" \
             "$PARALLEL_REPO/scripts/run-script-checks.sh" "$@"
     ) < /dev/null > "${OUT_TARGET:-$OUT}" 2> "$ERR" 3<&- &
@@ -586,6 +592,11 @@ for IGNORE_PIPE in 0 1; do
     exec 3<&-
     : > "$MARKERS/go"
     finish_runner 'its output closing'
+    # With SIGPIPE at its default the header promises 141. Ignored, the failed write ends it under
+    # `set -e`, with no fixed code.
+    if [ "$IGNORE_PIPE" -eq 0 ]; then
+        expect_status 141
+    fi
     [ "$LAST_STATUS" -ne 0 ] || fail 'the runner exited 0 although it could not write its output'
     [ -z "$(ls -A "$RUNNER_TMP")" ] || fail "the runner left files in its temp folder: $(ls -A "$RUNNER_TMP")"
     pass "exit $LAST_STATUS, slow.sh and its child gone, no temp files"

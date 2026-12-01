@@ -16,7 +16,8 @@
 # Exit code: 0 when every script passed, otherwise the highest exit code of any script. 2 when it
 # cannot run them (a bad argument, no Docker on Windows). Never a silent fallback to Git Bash. On
 # SIGINT, SIGTERM, SIGHUP, SIGQUIT or SIGPIPE it stops every script, prints what each one wrote so
-# far, and exits with 128 plus the signal's number (130, 143, 129, 131, 141).
+# far (not on SIGPIPE: nobody reads the output then), and exits with 128 plus the signal's number
+# (130, 143, 129, 131, 141).
 set -euo pipefail
 
 PIN_FILE='src/TranslationSystem/LotroKoniecDev.TranslationSystem.API/Dockerfile'
@@ -229,8 +230,8 @@ stop_running_scripts() {
 }
 
 # on_signal <name> <exit code> — stops every script that still runs, kills its whole process group,
-# and prints what it wrote so far. GitHub sends SIGINT on a cancel and SIGTERM 7.5 s later, so the
-# traps go first: a second signal then ends the runner at once.
+# and prints what it wrote so far (not on SIGPIPE). GitHub sends SIGINT on a cancel and SIGTERM
+# 7.5 s later, so the traps go first: a second signal then ends the runner at once.
 on_signal() {
     local name="$1" status="$2" i
     trap - INT TERM HUP QUIT

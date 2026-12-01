@@ -255,15 +255,15 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     [InlineData(false, 0)]
     public async Task Post_Fill_WithSlipsOnARowThatLostItsSaveLink_GetsNoStopAndNoMimoTo(bool offersPanel, int upsertAttempts)
     {
-        // Arrange: the row went out of step after the page was shown, so it has no save link and its panel no
-        // fill link (#1571). Its page draws no save row, so a stop could offer no „mimo to”. With the panel the
+        // Arrange: the game update removed the row after the page was shown, so it has no save link and its panel
+        // no fill link (#1571). Its page draws no save row, so a stop could offer no „mimo to”. With the panel the
         // press goes on to the plain save, which the API refuses; without it, nothing is sent.
         StubTranslationSystem translationSystem = new()
         {
             EmptyRows = 0,
             RowEditable = false,
             OffersPanel = offersPanel,
-            UpsertAnswer = HttpStatusCode.Conflict
+            UpsertAnswer = HttpStatusCode.UnprocessableEntity
         };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
@@ -826,7 +826,7 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
 
         public bool OffersPanel { get; init; } = true;
 
-        /// <summary>False leaves the save link out, as on a row that went out of step after the page was shown.</summary>
+        /// <summary>False leaves the save link out, as on a row removed after the page was shown.</summary>
         public bool RowEditable { get; init; } = true;
 
         public HttpStatusCode UpsertAnswer { get; init; } = HttpStatusCode.OK;

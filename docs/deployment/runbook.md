@@ -1195,8 +1195,8 @@ set grows with every write, so the longer #1497 has run, the more rows a rollbac
   tylko do odczytu.”) is wrong after such a rollback: a newer version changed the row, and nothing
   will put it in order. Tell the translators that the row takes writes again when the newer release
   is back.
-- Writes made during the rollback freeze no new rows: that release moves the stamp on every row it
-  writes, an import included.
+- Writes made during the rollback freeze no new rows: that release keeps every row it writes in
+  step, an import included, and a row that was already frozen stays frozen.
 - Only moving forward makes the rows writable again, and it does not clean them: they stay out of
   step in that release for good. A later rollback to it freezes them again, plus every row changed
   since. The owner accepted this cost (#1497): keep such a rollback short, and use it to rescue a

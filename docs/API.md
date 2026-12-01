@@ -255,9 +255,9 @@ them matters to clients: on `tms-api`, a write built on a row that changed in th
 example an import changed it) fails the concurrency check and returns **409**, and so do two saves at
 once on one row (`Db.ConcurrencyConflict` from the handler of the one-waiting-proposal index). The
 proposal rules of spec 0014 answer 409 too, with the type `Conflict`: `TranslationEntity.StaleProposal`.
-`TranslationEntity.ChangedMeanwhile` stays in the list, but the API does not send it in practice: it
-reads a row and its proposals in one statement, so a write that lands in between is a
-`Db.ConcurrencyConflict` (ADR-0078 §6). Branch on
+`TranslationEntity.ChangedMeanwhile` stays in the list, but only the previous app revision can still
+send it during a deploy: the API reads a row and its proposals in one statement, so a write that lands
+in between is now a `Db.ConcurrencyConflict` (ADR-0078 §6). Branch on
 `errorCode`, not on the `detail` text. The rules behind each `errorCode` are in [INVARIANTS.md](INVARIANTS.md).
 
 ---

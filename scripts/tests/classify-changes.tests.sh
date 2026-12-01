@@ -225,13 +225,13 @@ expect 'code=false guards=true images=false' 'the desktop release clean-up'     
 expect 'code=false guards=true images=false' 'the desktop release clean-up self-test'      'scripts/tests/desktop-release-cleanup.tests.sh'
 expect 'code=false guards=true images=false' 'the script-check runner'                    'scripts/run-script-checks.sh'
 expect 'code=false guards=true images=false' 'the script-check runner self-test'          'scripts/tests/run-script-checks.tests.sh'
-# The self-test step runs every scripts/tests/*.tests.sh, so each one is a guard input by name pattern
-# (#1622): a new one runs on its own PR, and so does one that also has a step of its own.
+# The self-test step runs every scripts/tests/*.tests.sh, so the whole folder is a guard input (#1622):
+# a new self-test runs on its own PR, and so do one with a step of its own and a file a self-test reads.
 expect 'code=false guards=true images=false' 'a self-test that also has a step of its own' 'scripts/tests/commit-image.tests.sh'
 expect 'code=false guards=true images=false' 'the classifier self-test'                   'scripts/tests/classify-changes.tests.sh'
 expect 'code=false guards=true images=false' 'a self-test no workflow names'              'scripts/tests/brand-new.tests.sh'
-expect 'code=false guards=false images=false' 'a helper beside the self-tests'            'scripts/tests/helper.sh'
-expect 'code=false guards=false images=false' 'a self-test in a subfolder the step skips' 'scripts/tests/sub/x.tests.sh'
+expect 'code=false guards=true images=false' 'a helper beside the self-tests'             'scripts/tests/helper.sh'
+expect 'code=false guards=true images=false' 'a helper in a subfolder of the self-tests'  'scripts/tests/lib/helpers.sh'
 expect 'code=true guards=true images=false'   'the desktop installer script (unknown path)' 'installer/LotroPoPolsku.iss'
 expect 'code=false guards=false images=false' 'the desktop release workflow'               '.github/workflows/desktop-release.yml'
 

@@ -1338,7 +1338,9 @@ Rolling back = deploying the previous tag. The tag that is live now is the `IMAG
 `/opt/lotro/.env` (written only after a successful roll, so it never lies), and every CD run prints the
 one it replaced (`PREVIOUS_IMAGE_TAG=…` in the job log, plus the deployed tag in the run summary).
 GHCR keeps every `sha-<short>`, so any commit built on `main` can still be deployed (an image built
-from a branch or a tag fails the check). The config that
+from a branch or a tag fails the check). Deployable is not the same as safe: since #1497, never roll
+back to a commit before #1384, and a rollback to one without #1497 freezes rows (see [What
+`deploy.yml` does](#what-deployyml-does)). The config that
 was live before the last deploy sits in `/opt/lotro/.previous/`: restore those three files first if
 you are undoing a compose or Caddyfile change, not just an image change.
 

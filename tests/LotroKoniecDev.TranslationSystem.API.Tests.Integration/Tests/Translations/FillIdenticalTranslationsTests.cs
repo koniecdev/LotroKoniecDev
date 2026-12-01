@@ -256,23 +256,36 @@ public sealed class FillIdenticalTranslationsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Fill_WhenTheRowAndItsEmptyTwinHaveAStampThatDiffersFromTheirLastChange_ShouldCountAndFillTheTwin()
+    public async Task SameSourceText_WhenAnEmptyTwinHasAStampThatDiffersFromItsLastChange_ShouldCountIt()
     {
-        // Arrange: the stamp columns stay in the database until a later release drops them, and nothing reads them (#1497).
+        // Arrange: the stamp columns stay in the database until #1625 drops them, and nothing reads them.
+        Translation row = Row(1, polish: Polish);
+        Translation twin = Row(2);
+        await SeedAsync(row, twin);
+        await _factory.SetProposalStampAsync(twin.Id.Value, Now.AddHours(-1));
+
+        // Act
+        SameSourceTextTranslationsResponse panel = (await TranslatorClient().GetFromJsonAsync<SameSourceTextTranslationsResponse>(
+            $"/api/v1/translations/{row.Id.Value}/same-source-text", JsonOptions))!;
+
+        // Assert
+        panel.EmptyIdenticalCount.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Fill_WhenTheRowAndItsEmptyTwinHaveAStampThatDiffersFromTheirLastChange_ShouldFillTheTwin()
+    {
+        // Arrange
         Translation row = Row(1, polish: Polish);
         Translation twin = Row(2);
         await SeedAsync(row, twin);
         await _factory.SetProposalStampAsync(row.Id.Value, Now.AddHours(-1));
         await _factory.SetProposalStampAsync(twin.Id.Value, Now.AddHours(-1));
-        using HttpClient client = TranslatorClient();
 
         // Act
-        SameSourceTextTranslationsResponse panel = (await client.GetFromJsonAsync<SameSourceTextTranslationsResponse>(
-            $"/api/v1/translations/{row.Id.Value}/same-source-text", JsonOptions))!;
-        HttpResponseMessage response = await FillAsync(client, row.Id, "Nowa włócznia");
+        HttpResponseMessage response = await FillAsync(TranslatorClient(), row.Id, "Nowa włócznia");
 
         // Assert
-        panel.EmptyIdenticalCount.ShouldBe(1);
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await response.Content.ReadFromJsonAsync<FillIdenticalTranslationsResponse>(JsonOptions))!.FilledCount.ShouldBe(1);
         (await ReadRowsAsync()).Single(translation => translation.FragmentKey.GossipId == 2).TranslatedText.ShouldBe("Nowa włócznia");

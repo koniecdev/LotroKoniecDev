@@ -171,7 +171,7 @@ public sealed class UpsertTranslationTests : IAsyncLifetime
     [Fact]
     public async Task Upsert_OnARowWhoseStampDiffersFromItsLastChange_ShouldSave()
     {
-        // Arrange: the stamp columns stay in the database until a later release drops them, and nothing reads them (#1497).
+        // Arrange
         TranslationId id = await SeedAsync(gossipId: 1, source: "One", SeedStatus.Approved, polish: "Alfa");
         await _factory.SetProposalStampAsync(id.Value, Now.AddHours(-5));
         using HttpClient client = TranslatorClient(Guid.NewGuid());

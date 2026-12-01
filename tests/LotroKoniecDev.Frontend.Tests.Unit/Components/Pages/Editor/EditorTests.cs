@@ -359,7 +359,7 @@ public sealed class EditorTests : BunitContext
     [Fact]
     public void Render_ForARowWithPolishAndNoSaveLink_ShowsTheTextReadOnly()
     {
-        // A row with no save link, such as a removed one (spec 0001).
+        // No save link and no proposals: the editor falls back to the row's own text.
         TranslationDetailResponse detail = BuildDetail(sourceText: "Hello.", translatedText: "Cześć.", canEdit: false) with
         {
             WaitingProposal = null

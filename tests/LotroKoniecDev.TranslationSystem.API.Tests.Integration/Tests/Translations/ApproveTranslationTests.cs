@@ -366,7 +366,7 @@ public sealed class ApproveTranslationTests : IAsyncLifetime
     [Fact]
     public async Task Approve_OnARowWhoseStampDiffersFromItsLastChange_ShouldApprove()
     {
-        // Arrange: the stamp columns stay in the database until a later release drops them, and nothing reads them (#1497).
+        // Arrange
         SeededRow row = await SeedAsync(gossipId: 1, SeedStatus.Draft, polish: "Witaj");
         await _factory.SetProposalStampAsync(row.Id, Now.AddHours(-5));
         using HttpClient client = AdminClient(Guid.NewGuid());

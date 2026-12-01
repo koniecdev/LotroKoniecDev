@@ -249,7 +249,7 @@ public sealed class TranslationProposalFlowTests : IAsyncLifetime
     [Fact]
     public void Model_TranslationsTable_ShouldMapNoProposalStampColumn()
     {
-        // Arrange: no code reads or writes the two columns since #1497, which a model that maps neither proves.
+        // Arrange: no code reads or writes the two columns (#1497); a model that maps neither proves it.
         using IServiceScope scope = _factory.Services.CreateScope();
         ApplicationWriteDbContext writeContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
         ApplicationReadDbContext readContext = scope.ServiceProvider.GetRequiredService<ApplicationReadDbContext>();
@@ -279,15 +279,26 @@ public sealed class TranslationProposalFlowTests : IAsyncLifetime
         IMigrationsAssembly migrationsAssembly = dbContext.GetService<IMigrationsAssembly>();
 
         // Act
-        string[] droppedColumns = [.. migrationsAssembly.Migrations.Values
-            .SelectMany(migrationType => migrationsAssembly.CreateMigration(migrationType, dbContext.Database.ProviderName!).UpOperations)
-            .OfType<DropColumnOperation>()
+        MigrationOperation[] operations = [.. migrationsAssembly.Migrations.Values
+            .SelectMany(migrationType => migrationsAssembly.CreateMigration(migrationType, dbContext.Database.ProviderName!).UpOperations)];
+        string[] removedColumns = [.. operations.OfType<DropColumnOperation>()
             .Where(operation => operation.Table == "Translations")
-            .Select(operation => operation.Name)];
+            .Select(operation => operation.Name)
+            .Concat(operations.OfType<RenameColumnOperation>()
+                .Where(operation => operation.Table == "Translations")
+                .Select(operation => operation.Name))];
+        bool tableDropped = operations.OfType<DropTableOperation>().Any(operation => operation.Name == "Translations");
+        string[] rawDrops = [.. operations.OfType<SqlOperation>()
+            .Select(operation => operation.Sql)
+            .Where(sql => sql.Contains("DROP COLUMN", StringComparison.OrdinalIgnoreCase)
+                && (sql.Contains(StampAtColumn, StringComparison.Ordinal)
+                    || sql.Contains(StampNeedsReviewColumn, StringComparison.Ordinal)))];
 
         // Assert
-        droppedColumns.ShouldNotContain(StampAtColumn);
-        droppedColumns.ShouldNotContain(StampNeedsReviewColumn);
+        removedColumns.ShouldNotContain(StampAtColumn);
+        removedColumns.ShouldNotContain(StampNeedsReviewColumn);
+        tableDropped.ShouldBeFalse();
+        rawDrops.ShouldBeEmpty();
     }
 
     public TranslationProposalFlowTests(TranslationSystemApiFactory factory)

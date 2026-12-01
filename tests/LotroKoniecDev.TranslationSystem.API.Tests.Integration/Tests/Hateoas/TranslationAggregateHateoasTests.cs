@@ -161,7 +161,7 @@ public sealed class TranslationAggregateHateoasTests : IAsyncLifetime
     [Fact]
     public async Task GetTranslation_AsAdmin_ARowWhoseStampDiffersFromItsLastChange_ShowsItsProposalAndActions()
     {
-        // Arrange: the stamp columns stay in the database until a later release drops them, and nothing reads them (#1497).
+        // Arrange
         Translation row = await SeedAsync(Row(1, "Aragorn", TranslationStatus.Draft));
         await _factory.SetProposalStampAsync(row.Id.Value, Now.AddHours(-5));
 
@@ -173,6 +173,24 @@ public sealed class TranslationAggregateHateoasTests : IAsyncLifetime
         response.WaitingProposal.ShouldNotBeNull().Links.ShouldContain(l => l.Rel == Rels.Approve && l.Method == "POST");
         response.Links.ShouldContain(l => l.Rel == Rels.Self);
         response.Links.ShouldContain(l => l.Rel == Rels.Upsert);
+    }
+
+    [Fact]
+    public async Task ListTranslations_AsAdmin_ARowWhoseStampDiffersFromItsLastChange_CarriesItsProposalAndActions()
+    {
+        // Arrange
+        Translation row = await SeedAsync(Row(1, "Aragorn", TranslationStatus.Draft));
+        await _factory.SetProposalStampAsync(row.Id.Value, Now.AddHours(-5));
+
+        // Act
+        PaginationResponse<TranslationListItemResponse> response =
+            await GetHateoasAsync<PaginationResponse<TranslationListItemResponse>>(
+                AdminClient(), "/api/v1/translations?page=1&pageSize=50");
+
+        // Assert
+        TranslationListItemResponse item = response.Items.Single(i => i.Id == row.Id);
+        item.Links.ShouldContain(l => l.Rel == Rels.Upsert && l.Method == "PUT");
+        item.ProposalToApprove.ShouldNotBeNull().Links.ShouldContain(l => l.Rel == Rels.Approve && l.Method == "POST");
     }
 
     [Fact]

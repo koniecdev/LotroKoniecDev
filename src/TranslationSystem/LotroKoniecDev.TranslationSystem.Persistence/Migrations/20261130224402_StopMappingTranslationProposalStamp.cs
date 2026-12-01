@@ -5,9 +5,9 @@
 namespace LotroKoniecDev.TranslationSystem.Persistence.Migrations
 {
     /// <summary>
-    /// No schema change: the model no longer maps the two proposal stamp columns of
-    /// <c>Translations</c> (#1497), and this migration only moves the model snapshot. The columns stay,
-    /// because the previous release still maps them (ADR-0023 §3); a later release drops them.
+    /// No schema change: the model does not map the two proposal stamp columns of <c>Translations</c>
+    /// (#1497), so this migration only moves the model snapshot. The columns stay, because the previous
+    /// release still maps them (ADR-0023 §3); #1625 drops them.
     /// </summary>
     public partial class StopMappingTranslationProposalStamp : Migration
     {

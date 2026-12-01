@@ -248,7 +248,7 @@ public sealed class BulkApproveTranslationsTests : IAsyncLifetime
     [Fact]
     public async Task BulkApprove_ARowWhoseStampDiffersFromItsLastChange_ShouldApproveIt()
     {
-        // Arrange: the stamp columns stay in the database until a later release drops them, and nothing reads them (#1497).
+        // Arrange
         BulkApproveTranslationItem draft = await SeedAsync(gossipId: 1, SeedStatus.Draft, polish: "Witaj");
         await _factory.SetProposalStampAsync(draft.Id, Now.AddHours(-5));
         using HttpClient client = AdminClient(Guid.NewGuid());

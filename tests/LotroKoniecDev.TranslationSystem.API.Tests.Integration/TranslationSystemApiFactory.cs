@@ -136,8 +136,8 @@ public class TranslationSystemApiFactory : WebApplicationFactory<Program>, IAsyn
     }
 
     /// <summary>
-    /// Raw SQL, for a write the app cannot make itself, such as a value in a column the model no longer
-    /// maps.
+    /// Raw SQL, for a write the app cannot make itself, such as a value in a column the model does not
+    /// map.
     /// </summary>
     public async Task ExecuteSqlAsync(string sql)
     {
@@ -147,21 +147,33 @@ public class TranslationSystemApiFactory : WebApplicationFactory<Program>, IAsyn
     }
 
     /// <summary>
-    /// Writes the proposal stamp that no model maps since #1497. It does nothing on a schema without the
-    /// column, so a test that uses it still passes when the next release's N-1 run puts it on the schema
-    /// that drops the column (#1625, ADR-0024).
+    /// Writes the proposal stamp, which the model does not map (#1497), on exactly one row. A schema without
+    /// the column is allowed only in the next release's N-1 run, which drops it (#1625, ADR-0024).
     /// </summary>
-    public Task SetProposalStampAsync(Guid translationId, DateTimeOffset stampAt) =>
-        ExecuteSqlAsync($"""
+    public async Task SetProposalStampAsync(Guid translationId, DateTimeOffset stampAt)
+    {
+        bool columnMayBeGone = !string.IsNullOrWhiteSpace(
+            Environment.GetEnvironmentVariable(N1CompatSchemaSeam.SchemaScriptsDirEnvVar));
+
+        await ExecuteSqlAsync($"""
             DO $$
+            DECLARE
+                updated integer;
             BEGIN
                 IF EXISTS (SELECT 1 FROM information_schema.columns
                            WHERE table_schema = 'translation' AND table_name = 'Translations'
                              AND column_name = 'ProposalStampAt') THEN
                     EXECUTE 'UPDATE translation."Translations" SET "ProposalStampAt" = ''{stampAt:O}'' WHERE "Id" = ''{translationId}''';
+                    GET DIAGNOSTICS updated = ROW_COUNT;
+                    IF updated <> 1 THEN
+                        RAISE EXCEPTION 'The stamp went to % rows, not to one', updated;
+                    END IF;
+                ELSIF NOT {(columnMayBeGone ? "true" : "false")} THEN
+                    RAISE EXCEPTION 'translation."Translations" has no ProposalStampAt column';
                 END IF;
             END $$;
             """);
+    }
 
     public void DeleteTranslationFileCopies()
     {

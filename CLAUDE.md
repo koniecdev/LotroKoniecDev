@@ -143,7 +143,7 @@ validator.
 | Deploy/operate the stack, or set env vars per environment | `docs/deployment/runbook.md`: env-var matrix, secret generation, the issuer/redirect/authority/CORS gotchas, bring-up sequence, DB migrations. Ingress: ADR-0034 (Caddy) + **ADR-0041** (no gateway behind it) |
 | Add a proxy/gateway, expose a new service, or wire a client to an API path | **ADR-0041**: no API gateway. Clients resolve endpoints by **rel name** (ADR-0040's vocabulary), never by hardcoded path |
 | Touch the update lifecycle (GameVersion, import diff, invalidation, distribution, CLI sync) | `docs/specs/0001-game-update-lifecycle-and-translation-invalidation.md` |
-| Touch a save, an approve, a fill or anything that reads the Polish text of a row | `docs/specs/0014-translation-review-flow.md` + **ADR-0078**: every save is a waiting proposal inside the row's aggregate, the row keeps the live text, every load brings the row with its two proposals (EF auto-includes them, the import's load too), and a row the previous app revision wrote is read-only until #1388 reconciles it |
+| Touch a save, an approve, a fill or anything that reads the Polish text of a row | `docs/specs/0014-translation-review-flow.md` + **ADR-0078**: every save is a waiting proposal inside the row's aggregate, the row keeps the live text, and every load brings the row with its two proposals (EF auto-includes them, the import's load too) |
 | Touch update-day behaviour on the client (sentinel, orchestrator, any new DAT write path) | `docs/specs/0012-update-resilience.md` (Tier 0/1 rules as amended 2026-08-17) + **ADR-0047**: every write goes through the per-row source guard; the no-masking invariant has no path exceptions |
 | Touch the game-content catalog (CatalogEntry/TextSlot, Companion zip import, catalog browser, memberships) | `docs/specs/0008-game-content-catalog-layer.md` + `docs/knowledge-base/lotro-companion-data-model.md` (the verified `key:<FileId>:<GossipId>` join; never join on text). Naming rule: **never "entity"** in this layer |
 | Implement a feature whose business rules are fuzzy | **`/spec`** first (seed → questions → agreed spec in `docs/specs/`) |
@@ -747,8 +747,9 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
 - **`GET / -> 200` never proves the Blazor frontend works.** A `[StreamRendering]` page returns 200
   with its spinner frame before it fetches anything. The sign of a healthy image is the
   **fingerprint**: `@Assets[]` renders `_framework/blazor.web.<hash>.js` only when
-  `MapStaticAssets` resolved its manifest. `scripts/smoke.{sh,ps1}` leg 2 asserts that, and CD
-  smokes the 0%-traffic candidate before any traffic shift.
+  `MapStaticAssets` resolved its manifest. `scripts/smoke.{sh,ps1}` leg 2 asserts that. CD smokes
+  the live origins right after the new containers start, because the box has no 0%-traffic
+  candidate, and a red smoke rolls the box back (runbook → "There is no blue/green").
 - **Git is rebase-based, and branches are never deleted.** Bring a feature branch up to date with
   `git rebase main`, never `git merge main`; no merge commits in feature branches, from any tool
   (remote `main` is squash-only). `/merge-train` updates a branch with GitHub's rebase, never falls

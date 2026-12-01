@@ -879,12 +879,10 @@ Saving sends `PUT /api/v1/translations` with `(FileId, GossipId, TranslatedText)
 3. rejects a Polish text whose number of `<--DO_NOT_TOUCH!-->` placeholders differs from the
    row's current English (400 `TranslationEntity.TranslatedText.PlaceholderCountMismatch`, #1437),
    before the save budget, whose permit commits on its own, so a refused save spends nothing;
-4. refuses a row the previous app revision wrote (409 `OutOfStep`, spec 0014 "The deploy
-   window"), before the save budget;
-5. provisions the caller's Translator profile (Part 5.2);
-6. calls `Propose(...)` → a new waiting proposal replaces the waiting one; an Approved row stays
+4. provisions the caller's Translator profile (Part 5.2);
+5. calls `Propose(...)` → a new waiting proposal replaces the waiting one; an Approved row stays
    Approved with its text in the game, a row with no live text becomes **Draft**;
-7. never schedules a rebuild: the file does not change.
+6. never schedules a rebuild: the file does not change.
 
 The text must not be empty and must fit the DAT (32,767 UTF-16 code units, ADR-0043). It must also
 keep the English placeholder count: the patcher cuts the text on the placeholder and the game puts
@@ -968,7 +966,7 @@ Import / Eksport page links. The home page sends players to the patcher instead 
 Every read endpoint can include a `links` array: *self*, plus **only the actions the caller may
 perform on that resource in its current state**. The link factory checks the target endpoint's
 own authorization policy before it emits a link (ADR-0040). Examples: a translation row carries
-`upsert` for translators (none on a row the previous release wrote, spec 0014); `approve` sits on a
+`upsert` for translators; `approve` sits on a
 proposal, for an admin only: on the waiting one, and on the live one of a NeedsReview row; the
 versions list carries `register` only for admins; a soft-removed row carries only `self`.
 

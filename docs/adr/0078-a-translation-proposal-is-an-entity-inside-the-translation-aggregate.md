@@ -1,6 +1,6 @@
 # ADR-0078: A translation proposal is an entity inside the translation aggregate
 
-**Status:** Accepted
+**Status:** Accepted (amended 2026-11-30, #1497)
 **Date:** 2026-11-29
 **Decision-makers:** Solo maintainer (owner decisions of 2026-11-29, written in #1600)
 **Supersedes:** ADR-0073. Its §1, §2 (except "the handler loads the proposals"), §4 and §5 and the
@@ -15,6 +15,26 @@ approve); spec 0019 (copy into identical rows);
 `TranslationSystem.API/Features/Import/ImportExportedTexts.cs`;
 tickets #1600, #1384, #1388, #1497, #50, #1345, #1385, #1368, #1372, #1373, #1421, #1422, #378;
 ADR-0023, ADR-0024, ADR-0040, ADR-0043, ADR-0047, ADR-0072
+
+## Amendment (2026-11-30): the deploy-window freeze is gone
+
+**#1497 removed the freeze of spec 0014's deploy window.** No row was ever written the old way (0 rows
+out of step on prod and on staging, 2026-11-30), so its reconcile, #1388, was closed as not needed.
+`Translation` no longer writes or tests the stamp: save, approve and fill take every row that is not
+removed, and the model no longer maps `ProposalStampAt` and `ProposalStampNeedsReview`. Both columns
+stay in the database for the release before #1497 (ADR-0023 §3), and #1625 drops them. A model-only
+migration moved the snapshot, which also rewrote the proposal type names it held under their old
+namespace.
+
+**§5's paths may go ahead.** The deploy-window reason that kept every write to `Translations` going
+through `Translation` is gone, so #1372 and #1373 no longer wait. This does not open other set-based
+writes: any other shortcut around the aggregate still needs a measured bottleneck (`CLAUDE.md`, "The
+domain model stays whole").
+
+**A rollback now has a cost the owner accepted on #1497.** A release with #1384 and without #1497
+treats every row with Polish that a newer release changed as out of step, and nothing heals those rows
+except moving forward. A rollback below #1384 is never allowed once #1497 runs: nothing would catch
+its writes. The runbook has the operator rules.
 
 ## Context
 
@@ -91,9 +111,6 @@ read-only proposal, not a list; the author rule of #1368 is decided by the named
   `UpdatedAt` the caller saw (a row that changed since is a conflict); otherwise the request fails with
   409, except a repeat of the caller's own request that already took effect, which answers 204 (spec
   0014, "Retries");
-- it refuses save, approve, reject and withdraw on a row that the previous app revision wrote and #1388
-  has not yet reconciled (spec 0014, "The deploy window"); the import still writes such a row. It can
-  tell from a stamp that its own write methods keep equal to `UpdatedAt` on a row that has a proposal.
 
 `Approve` takes the id of the proposal the reviewer saw. Only the waiting or the live proposal can be
 approved there; any other id is a stale page (an older proposal is a restore, #50). The repeat check
@@ -148,13 +165,11 @@ one silently writes NULL; a test checks that the list matches the model.
 ### 5. Bulk paths insert new proposal rows and never load a history (ADR-0073 §5, unchanged)
 
 The bulk paths of #1372 and #1373 insert proposals as new rows, set-based (`COPY` or a batched
-`INSERT`, their choice). They never load the history of a row to add to it. They come after #1497, so
-they never write while the deploy-window stamp of spec 0014 exists. Until #1497, every write to
-`Translations` goes through `Translation`, whose write methods keep the stamp, and a set-based `UPDATE`
-of `Translations` waits (#1421 and #378 write `Translations` through `Translation` in chunks if they run
-in that time). In the same transaction the bulk paths set `WaitingProposalId` and mark a replaced
-proposal, either through `Translation` in chunks or with set-based SQL that keeps the same rules, the
-mark before the insert (§4); the partial unique index is the backstop. Every such write moves
+`INSERT`, their choice). They never load the history of a row to add to it. They come after #1497,
+which removed the deploy-window stamp of spec 0014 (Amendment of 2026-11-30). In the same transaction
+the bulk paths set `WaitingProposalId` and mark a replaced proposal, either through `Translation` in
+chunks or with set-based SQL that keeps the same rules, the mark before the insert (§4); the partial
+unique index is the backstop. Every such write moves
 `UpdatedAt`, like the write methods of `Translation`, because an approve tells a page that is out of
 date by it (spec 0014, "Approve and reject name the proposal").
 
@@ -205,8 +220,7 @@ written down here, not a separate ruling.
 - Every load, the import's included, adds two joins on indexed keys and never reads the history, so
   the history can grow without slowing any load.
 - No load can return half an aggregate, because the includes live in the model, not in each query.
-- An approval is never lost from the history, because it is a row (except an approval by the
-  previous app revision that the deploy-window reconcile cannot see, spec 0014).
+- An approval is never lost from the history, because it is a row.
 
 ### Negative / Accepted Trade-offs
 
@@ -218,14 +232,10 @@ written down here, not a separate ruling.
   handlers get only repositories and `IUnitOfWork`, so "no delete" holds for the domain, not for raw
   persistence code.
 - One race answer changes (§6), bulk approve included.
-- The migration snapshot still names the proposal type by its old namespace, as a string. EF compares
-  tables, columns, keys and indexes, not type names, so this change has no migration
-  (`dotnet ef migrations has-pending-model-changes` reports none) and no N-1 run. The next real
-  migration rewrites the snapshot.
 - Carried over from ADR-0073: `TranslatedText` keeps its meaning for good, so the previous app revision
   can read every row (ADR-0023). The N-1 run of ADR-0024 cannot see rows the old revision writes during
-  the deploy or after a rollback, so spec 0014 ("The deploy window") freezes every row with Polish or a
-  proposal that the old revision wrote until #1388 reconciles it, and #1497 removes the stamp later.
+  the deploy or after a rollback. Spec 0014 ("The deploy window") froze such rows until #1497; no row
+  was ever written that way, and the runbook says what a rollback costs since (Amendment of 2026-11-30).
 - Carried over from ADR-0073: a row in "Do ponownego sprawdzenia" keeps that status through saves,
   rejects and withdraws while it has Polish, until an approval, so stale Polish never returns under
   changed English (ADR-0047). A row that loses its last Polish becomes `Untranslated` (spec 0014).

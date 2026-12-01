@@ -159,22 +159,38 @@ public sealed class TranslationAggregateHateoasTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task GetTranslation_AsAdmin_ARowThePreviousRevisionWrote_ShowsNoProposalsAndNoActions()
+    public async Task GetTranslation_AsAdmin_ARowWhoseStampDiffersFromItsLastChange_ShowsItsProposalAndActions()
     {
-        // Arrange: the previous app revision moves UpdatedAt and never the stamp (spec 0014, "The deploy window").
+        // Arrange
         Translation row = await SeedAsync(Row(1, "Aragorn", TranslationStatus.Draft));
-        await _factory.ExecuteSqlAsync(
-            $"UPDATE translation.\"Translations\" SET \"UpdatedAt\" = '{Now.AddHours(5):O}' WHERE \"Id\" = '{row.Id.Value}';");
+        await _factory.SetProposalStampAsync(row.Id.Value, Now.AddHours(-5));
 
         // Act
         TranslationDetailResponse response = await GetHateoasAsync<TranslationDetailResponse>(
             AdminClient(), $"/api/v1/translations/{row.Id.Value}");
 
         // Assert
-        response.WaitingProposal.ShouldBeNull();
-        response.LiveProposal.ShouldBeNull();
+        response.WaitingProposal.ShouldNotBeNull().Links.ShouldContain(l => l.Rel == Rels.Approve && l.Method == "POST");
         response.Links.ShouldContain(l => l.Rel == Rels.Self);
-        response.Links.ShouldNotContain(l => l.Rel == Rels.Upsert);
+        response.Links.ShouldContain(l => l.Rel == Rels.Upsert);
+    }
+
+    [Fact]
+    public async Task ListTranslations_AsAdmin_ARowWhoseStampDiffersFromItsLastChange_CarriesItsProposalAndActions()
+    {
+        // Arrange
+        Translation row = await SeedAsync(Row(1, "Aragorn", TranslationStatus.Draft));
+        await _factory.SetProposalStampAsync(row.Id.Value, Now.AddHours(-5));
+
+        // Act
+        PaginationResponse<TranslationListItemResponse> response =
+            await GetHateoasAsync<PaginationResponse<TranslationListItemResponse>>(
+                AdminClient(), "/api/v1/translations?page=1&pageSize=50");
+
+        // Assert
+        TranslationListItemResponse item = response.Items.Single(i => i.Id == row.Id);
+        item.Links.ShouldContain(l => l.Rel == Rels.Upsert && l.Method == "PUT");
+        item.ProposalToApprove.ShouldNotBeNull().Links.ShouldContain(l => l.Rel == Rels.Approve && l.Method == "POST");
     }
 
     [Fact]

@@ -1,4 +1,3 @@
-using System.Reflection;
 using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Services;
@@ -14,7 +13,7 @@ namespace LotroKoniecDev.TranslationSystem.Domain.Tests.Unit.Tests.Aggregates.Tr
 
 /// <summary>
 /// Every test that writes one row twice moves the clock: a fixed clock would give two writes the same
-/// <c>UpdatedAt</c> and hide the stale-page and deploy-window cases (spec 0014).
+/// <c>UpdatedAt</c> and hide the stale-page cases (spec 0014).
 /// </summary>
 public sealed class TranslationTests
 {
@@ -47,8 +46,6 @@ public sealed class TranslationTests
         translation.UpdatedAt.ShouldBe(Created);
         translation.WaitingProposalId.ShouldBeNull();
         translation.LiveProposalId.ShouldBeNull();
-        translation.ProposalStampAt.ShouldBeNull();
-        translation.IsOutOfStep.ShouldBeFalse();
     }
 
     [Fact]
@@ -66,7 +63,6 @@ public sealed class TranslationTests
         translation.PreviousSourceText.ShouldBeNull();
         translation.LastSourceChangeInVersion.ShouldBe(ChangeVersion);
         translation.UpdatedAt.ShouldBe(Changed);
-        translation.ProposalStampAt.ShouldBeNull();
     }
 
     [Fact]
@@ -90,7 +86,7 @@ public sealed class TranslationTests
     }
 
     [Fact]
-    public void ApplySourceChange_OnAnApprovedRow_ShouldInvalidateAndMoveTheStampWithTheFlag()
+    public void ApplySourceChange_OnAnApprovedRow_ShouldInvalidateAndKeepTheLiveProposal()
     {
         // Arrange
         Translation translation = CreateUntranslated();
@@ -102,9 +98,7 @@ public sealed class TranslationTests
         // Assert
         translation.Status.ShouldBe(TranslationStatus.NeedsReview);
         translation.LiveProposalId.ShouldBe(live.Id);
-        translation.ProposalStampAt.ShouldBe(Changed);
-        translation.ProposalStampNeedsReview.ShouldBe(true);
-        translation.IsOutOfStep.ShouldBeFalse();
+        translation.UpdatedAt.ShouldBe(Changed);
     }
 
     [Fact]
@@ -197,7 +191,7 @@ public sealed class TranslationTests
         translation.Status.ShouldBe(TranslationStatus.Draft);
         translation.TranslatedText.ShouldBe("Polski");
         translation.WaitingProposalId.ShouldBe(waiting.Id);
-        translation.ProposalStampAt.ShouldBe(Later);
+        translation.UpdatedAt.ShouldBe(Later);
     }
 
     [Fact]
@@ -244,21 +238,6 @@ public sealed class TranslationTests
         translation.SubmittedById.ShouldBe(Submitter);
         translation.Status.ShouldBe(TranslationStatus.Draft);
         translation.UpdatedAt.ShouldBe(Saved);
-    }
-
-    [Fact]
-    public void Propose_FirstProposalOfARow_ShouldStampTheRow()
-    {
-        // Arrange
-        Translation translation = CreateUntranslated();
-
-        // Act
-        Propose(translation, "Witaj", Submitter, Saved);
-
-        // Assert
-        translation.ProposalStampAt.ShouldBe(Saved);
-        translation.ProposalStampNeedsReview.ShouldBe(false);
-        translation.IsOutOfStep.ShouldBeFalse();
     }
 
     [Fact]
@@ -459,7 +438,6 @@ public sealed class TranslationTests
         translation.Status.ShouldBe(TranslationStatus.NeedsReview);
         translation.PreviousSourceText.ShouldBe("Old English");
         translation.TranslatedText.ShouldBe("Stary polski");
-        translation.ProposalStampNeedsReview.ShouldBe(true);
     }
 
     [Fact]
@@ -477,25 +455,6 @@ public sealed class TranslationTests
         result.IsFailure.ShouldBeTrue();
         result.Error.ShouldBe(DomainErrors.TranslationEntity.CannotEditRemoved);
         translation.WaitingProposalId.ShouldBeNull();
-        translation.UpdatedAt.ShouldBe(Changed);
-    }
-
-    [Fact]
-    public void Propose_OnARowThePreviousRevisionWrote_ShouldFailAsOutOfStep()
-    {
-        // Arrange
-        Translation translation = CreateUntranslated();
-        TranslationProposal waiting = Propose(translation, "Polski", Submitter, Saved);
-        WriteAsThePreviousRevision(translation, Changed);
-
-        // Act
-        Result<TranslationProposal> result = translation.Propose(
-            "Nowy", Submitter, TranslationProposalOrigin.Save, null, Later);
-
-        // Assert
-        result.IsFailure.ShouldBeTrue();
-        result.Error.ShouldBe(DomainErrors.TranslationEntity.OutOfStep);
-        waiting.Outcome.ShouldBe(TranslationProposalOutcome.Waiting);
         translation.UpdatedAt.ShouldBe(Changed);
     }
 
@@ -630,7 +589,6 @@ public sealed class TranslationTests
         translation.SubmittedById.ShouldBe(Submitter);
         translation.ApprovedById.ShouldBe(Approver);
         translation.UpdatedAt.ShouldBe(Approved);
-        translation.ProposalStampAt.ShouldBe(Approved);
     }
 
     [Fact]
@@ -688,7 +646,6 @@ public sealed class TranslationTests
         result.IsSuccess.ShouldBeTrue();
         translation.Status.ShouldBe(TranslationStatus.Approved);
         translation.PreviousSourceText.ShouldBeNull();
-        translation.ProposalStampNeedsReview.ShouldBe(false);
     }
 
     [Fact]
@@ -951,23 +908,6 @@ public sealed class TranslationTests
     }
 
     [Fact]
-    public void Approve_OnARowThePreviousRevisionWrote_ShouldFailAsOutOfStepEvenForARepeat()
-    {
-        // Arrange: the freeze is tested before the repeat rules (spec 0014, "Retries").
-        Translation translation = CreateUntranslated();
-        TranslationProposal waiting = Propose(translation, "Witaj", Submitter, Saved);
-        translation.Approve(waiting.Id, Saved, Approver, Approved).IsSuccess.ShouldBeTrue();
-        WriteAsThePreviousRevision(translation, Changed);
-
-        // Act
-        Result<TranslationApproval> result = translation.Approve(waiting.Id, Saved, Approver, Later);
-
-        // Assert
-        result.IsFailure.ShouldBeTrue();
-        result.Error.ShouldBe(DomainErrors.TranslationEntity.OutOfStep);
-    }
-
-    [Fact]
     public void Approve_TheLiveTextAgain_ShouldHoldTheCopyAsTheLiveProposalAndKeepTheOldOneAsIs()
     {
         // Arrange: the copy is reached only through the row, so the row must hold it for EF to insert it.
@@ -984,58 +924,6 @@ public sealed class TranslationTests
         copy.CopiedFromProposalId.ShouldBe(live.Id);
         translation.LiveProposalId.ShouldBe(copy.Id);
         live.Outcome.ShouldBe(TranslationProposalOutcome.Approved);
-    }
-
-    [Fact]
-    public void ImportWrite_OnARowThePreviousRevisionWrote_ShouldKeepTheStampSoTheRowStaysOutOfStep()
-    {
-        // Arrange: the import still writes a frozen row; the stamp waits for #1388 (spec 0014).
-        Translation translation = CreateUntranslated();
-        Propose(translation, "Polski", Submitter, Saved);
-        WriteAsThePreviousRevision(translation, Changed);
-
-        // Act
-        translation.ApplySourceChange(Source("New English"), ChangeVersion, Later);
-
-        // Assert
-        translation.ProposalStampAt.ShouldBe(Saved);
-        translation.ProposalStampNeedsReview.ShouldBe(false);
-        translation.IsOutOfStep.ShouldBeTrue();
-    }
-
-    [Theory]
-    [InlineData("source change")]
-    [InlineData("removal")]
-    [InlineData("restore")]
-    public void ImportWrite_OnARowWithNoPolish_ShouldNeverFreezeItNorStampIt(string write)
-    {
-        // Arrange: a row with no Polish and no proposal has nothing to reconcile, and only the write that
-        // adds its first proposal gives it a stamp (spec 0014, "The deploy window").
-        Translation translation = CreateUntranslated();
-        if (write == "restore")
-        {
-            translation.MarkRemoved(ChangeVersion, Saved);
-        }
-
-        WriteAsThePreviousRevision(translation, Changed);
-
-        // Act
-        switch (write)
-        {
-            case "source change":
-                translation.ApplySourceChange(Source("New English"), ChangeVersion, Later);
-                break;
-            case "removal":
-                translation.MarkRemoved(ChangeVersion, Later);
-                break;
-            default:
-                translation.Restore(Later);
-                break;
-        }
-
-        // Assert
-        translation.IsOutOfStep.ShouldBeFalse();
-        translation.ProposalStampAt.ShouldBeNull();
     }
 
     [Fact]
@@ -1098,7 +986,6 @@ public sealed class TranslationTests
 
         // Assert
         translation.UpdatedAt.ShouldBe(at < Saved ? Saved.AddTicks(TimeSpan.TicksPerMicrosecond) : at);
-        translation.ProposalStampAt.ShouldBe(translation.UpdatedAt);
     }
 
     [Fact]
@@ -1176,21 +1063,6 @@ public sealed class TranslationTests
         result.Error.ShouldBe(DomainErrors.TranslationEntity.StaleProposal);
     }
 
-    [Fact]
-    public void Propose_SecondSaveOnANewRow_ShouldKeepItInStep()
-    {
-        // Arrange
-        Translation translation = CreateUntranslated();
-        TranslationProposal first = Propose(translation, "Pierwszy", Submitter, Saved);
-
-        // Act
-        Propose(translation, "Drugi", Submitter, Changed);
-
-        // Assert
-        translation.IsOutOfStep.ShouldBeFalse();
-        translation.ProposalStampAt.ShouldBe(Changed);
-    }
-
     private static FragmentKey Key() => FragmentKey.Create(620756992, 1001).Value;
 
     private static TranslationSource Source(string text) => TranslationSource.Create(text, null, null).Value;
@@ -1211,15 +1083,5 @@ public sealed class TranslationTests
         return approval.IsSuccess
             ? proposal
             : throw new InvalidOperationException($"The arrange step could not approve: {approval.Error.Code}.");
-    }
-
-    /// <summary>
-    /// Plays a write of the previous app revision, which moves <c>UpdatedAt</c> and never the stamp, because
-    /// it does not map the stamp columns (spec 0014, "The deploy window").
-    /// </summary>
-    private static void WriteAsThePreviousRevision(Translation translation, DateTimeOffset at)
-    {
-        PropertyInfo updatedAt = typeof(Translation).GetProperty(nameof(Translation.UpdatedAt))!;
-        updatedAt.SetValue(translation, at);
     }
 }

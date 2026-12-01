@@ -217,8 +217,7 @@ Hypermedia links are **opt-in** (`Hateoas.Abstractions/MediaTypes.cs`, spec 0002
 
 A link appears only when the caller may follow it (ADR-0040): the link factory replays the target
 endpoint's own policy, and the slice adds the state rules (a soft-removed translation gets only
-`self`; `approve` sits on the proposal a reviewer may approve; a row the previous app revision
-wrote gets no `upsert` and no proposals, spec 0014). Pagination links appear only when they lead to
+`self`; `approve` sits on the proposal a reviewer may approve, spec 0014). Pagination links appear only when they lead to
 another page, so a boundary rel is left out on the page it points at (#545); an `after` answer is on
 no numbered page, so it keeps `first-page`, and `last-page` while the list has rows (ADR-0077). Treat the link set as
 "what can I do next", and never hard-code a URL you can read from a rel (ADR-0041).
@@ -255,10 +254,10 @@ Exceptions are caught by each API's `ExceptionHandlers/` and also returned as `P
 them matters to clients: on `tms-api`, a write built on a row that changed in the meantime (for
 example an import changed it) fails the concurrency check and returns **409**, and so do two saves at
 once on one row (`Db.ConcurrencyConflict` from the handler of the one-waiting-proposal index). The
-proposal rules of spec 0014 answer 409 too, with the type `Conflict`: `TranslationEntity.StaleProposal`
-and `TranslationEntity.OutOfStep`. `TranslationEntity.ChangedMeanwhile` stays in the list, but only the
-previous app revision can still send it during a deploy: the API reads a row and its proposals in one
-statement, so a write that lands in between is now a `Db.ConcurrencyConflict` (ADR-0078 §6). Branch on
+proposal rules of spec 0014 answer 409 too, with the type `Conflict`: `TranslationEntity.StaleProposal`.
+`TranslationEntity.ChangedMeanwhile` stays in the list, but only the previous app revision can still
+send it during a deploy: the API reads a row and its proposals in one statement, so a write that lands
+in between is now a `Db.ConcurrencyConflict` (ADR-0078 §6). Branch on
 `errorCode`, not on the `detail` text. The rules behind each `errorCode` are in [INVARIANTS.md](INVARIANTS.md).
 
 ---
@@ -446,8 +445,8 @@ unknown name, such as the old `lang`, is ignored.
 | `pageSize` | int | `50` | clamped to 1–100 |
 | `sort` | string? | — | multi-field sort, §6 (`fileId`, `gossipId`, `status`, `submittedAt`) |
 | `conflictsOnly` | bool | `false` | only rows with Polish whose **exactly identical** English text has two or more different Polish texts among the live rows (#1347). Untranslated rows never count as a difference and are not listed. Status and search narrow the listed rows; the conflict is judged on the whole live group. The pager links keep it |
-| `mine` | bool | `false` | only rows whose shown proposal (the waiting one, else the live one) the caller wrote; the caller's translator profile comes from the **token**, never from the address (#1491, #1384). Without `sort` the newest written text comes first, then `FileId`, then `GossipId`; an approval does not move a row, because its copy keeps the time of the text it copies. A row the previous app revision wrote is left out until #1388 reconciles it. It combines with every other filter. A caller with no token, a refused (for example expired) token or no translator profile gets **200** with an empty page, never a 401. The pager links keep it |
-| `changeWaiting` | bool | `false` | only `Approved` rows with a newer waiting proposal: the website's „Poprawka czeka” filter (spec 0014). A row the previous app revision wrote is left out. It combines with every other filter |
+| `mine` | bool | `false` | only rows whose shown proposal (the waiting one, else the live one) the caller wrote; the caller's translator profile comes from the **token**, never from the address (#1491, #1384). Without `sort` the newest written text comes first, then `FileId`, then `GossipId`; an approval does not move a row, because its copy keeps the time of the text it copies. It combines with every other filter. A caller with no token, a refused (for example expired) token or no translator profile gets **200** with an empty page, never a 401. The pager links keep it |
+| `changeWaiting` | bool | `false` | only `Approved` rows with a newer waiting proposal: the website's „Poprawka czeka” filter (spec 0014). It combines with every other filter |
 | `after` | string? | — | a row's `place` from an earlier answer of this list (ADR-0077, #1490): the answer holds at most `pageSize` rows that come **after** that place, with the same filters and the same default order, and `page` is ignored. A blank value counts as absent. A place the API cannot read (bad text, a number out of range), a place made for the other order (`mine` on or off), and `after` together with `sort` give **400** `Translations.UnreadablePlace` or `Translations.AfterWithSort`. A save never moves a row to a later place in either default order, so the first row after a saved row's old place is its next row. The pager links never carry it |
 
 Soft-removed rows are always left out. Default order `(FileId, GossipId)`, or newest written first with
@@ -474,8 +473,7 @@ the line breaks (CR and LF) at its end; spaces and breaks inside the text stay (
 amendment of 2026-11-21). The translator is taken from the **token**, never
 the body. Every save adds a waiting proposal that replaces the waiting one (spec 0014). An `Approved`
 row stays `Approved` and keeps its text in the file until someone approves the new proposal; a row
-with no live text becomes `Draft`. A save never rebuilds the file. A row the previous app revision
-wrote → **409** (`TranslationEntity.OutOfStep`), before any save permit is taken; two saves at once
+with no live text becomes `Draft`. A save never rebuilds the file. Two saves at once
 on one row → **409** for the second (`Db.ConcurrencyConflict`), and so does a save after another write
 changed the row it read. A soft-removed row → **422** (`TranslationEntity.CannotEditRemoved`); unknown
 fragment → **404**. `translatedText` must hold exactly as many `<--DO_NOT_TOUCH!-->` placeholders as
@@ -493,8 +491,7 @@ showed (spec 0014). A row that changed since, or a proposal that is not the wait
 one on a "Do ponownego sprawdzenia" row → **409** (`TranslationEntity.StaleProposal`); a repeat of the
 caller's own approval that already took effect → **204** with no write (it schedules the rebuild
 again, in case the first attempt stopped before it). Another write that changes the row after it was
-read → **409** (`Db.ConcurrencyConflict`). A row the previous app
-revision wrote → **409** (`TranslationEntity.OutOfStep`). A row with no Polish → **422**
+read → **409** (`Db.ConcurrencyConflict`). A row with no Polish → **422**
 (`CannotApproveWithoutTranslation`), a soft-removed row → **422** (`CannotApproveRemoved`), unknown id
 → **404**, success → **204**. The clients follow the `approve` link on the proposal. It schedules a background rebuild of the file (PERF-04, ADR-0021); the
 response does not wait for it, so a download can trail the commit for a moment.
@@ -536,8 +533,7 @@ repeat was skipped (the first attempt may have stopped before its rebuild).
 ```
 
 `translatedText` is the live text, or the waiting text on a row with nothing live (spec 0014).
-`liveProposal` and `waitingProposal` are the proposals behind them; both are `null` on a row the
-previous app revision wrote. A copy names the proposal it copies in `copiedFromProposalId`, so the
+`liveProposal` and `waitingProposal` are the proposals behind them. A copy names the proposal it copies in `copiedFromProposalId`, so the
 editor sees that a second click of „Zatwierdź ponownie stary tekst” already took effect.
 
 `TranslationListItemResponse` is the lighter `{ id, fileId, gossipId, sourceText, translatedText,
@@ -578,8 +574,7 @@ It writes the text into every other live row with no Polish whose `SourceText`, 
 (its waiting proposal, else its live text; the stored form, with the line breaks at the end removed
 as the save removes them). Rows with Polish and removed rows never change. Every write is a waiting
 proposal of the caller; a copy has the origin `IdenticalTextCopy` and links to the proposal it copies
-(spec 0014). A fill never rebuilds the game file. A row the previous app revision wrote → **409**
-(`TranslationEntity.OutOfStep`) before any permit; another write that changes this row after it was
+(spec 0014). A fill never rebuilds the game file. Another write that changes this row after it was
 read → **409** (`Db.ConcurrencyConflict`), and every permit is handed back. The rows are saved in one transaction: a parallel change of one of them is a **409** and no
 row changes. A plain translator spends one save permit per written row (ADR-0072 amendment of
 2026-11-27): a copy that does not fit is a **429** `Translations.SaveBudgetExhausted`, and every permit
@@ -749,8 +744,8 @@ Rels on resources and collections:
 | rel | Method | Target | Appears when |
 |---|---|---|---|
 | `self` | GET | the resource / list page | always — except on a translation for a caller who is not a translator (every link there needs a login) |
-| `upsert` | PUT | `/api/v1/translations` | caller is `Translator`/`Admin`, translation not soft-removed and not written by the previous app revision |
-| `approve` | POST | `/api/v1/translations/{id}/approve` | on a proposal: caller is `Admin` **and** the proposal is the waiting one, or the live one on a NeedsReview row; the row is not removed and not written by the previous app revision (spec 0014) |
+| `upsert` | PUT | `/api/v1/translations` | caller is `Translator`/`Admin`, translation not soft-removed |
+| `approve` | POST | `/api/v1/translations/{id}/approve` | on a proposal: caller is `Admin` **and** the proposal is the waiting one, or the live one on a NeedsReview row; the row is not removed (spec 0014) |
 | `same-source-text` | GET | `/api/v1/translations/{id}/same-source-text` | caller is `Translator`/`Admin`, translation not soft-removed (#1347) |
 | `fill-identical` | POST | `/api/v1/translations/{id}/fill-identical` | on the `same-source-text` answer: the caller passes the endpoint's policy **and** at least one other live row with no Polish has the same text and args (#1587, ADR-0040 amendment) |
 | `bulk-approve` | POST | `/api/v1/translations/approve` | on the translations collection, caller is `Admin` |

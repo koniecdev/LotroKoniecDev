@@ -240,26 +240,6 @@ public sealed class UpsertTranslationHandlerTests
     }
 
     [Fact]
-    public async Task Handle_OnARowThePreviousRevisionWrote_ShouldReturnConflictBeforeThePermit()
-    {
-        // Arrange: the freeze is tested before the save permit, which commits on its own (spec 0014).
-        Translation row = Untranslated();
-        TranslationProposalSeed.Propose(row, "Polski", CurrentTranslator, Now);
-        typeof(Translation).GetProperty(nameof(Translation.UpdatedAt))!.SetValue(row, Now.AddHours(1));
-        GivenStoredRow(row);
-
-        // Act
-        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command(1, "Nowy polski"), CancellationToken.None);
-
-        // Assert
-        result.IsFailure.ShouldBeTrue();
-        result.Error.Code.ShouldBe("TranslationEntity.OutOfStep");
-        result.Error.Type.ShouldBe(TypeOfError.Conflict);
-        _saveLedger.RecordCalls.ShouldBe(0);
-        await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
     public async Task Handle_OnNeedsReviewRow_ShouldKeepTheStatusAndThePreviousSource()
     {
         // Arrange: stale Polish never goes back into the file under changed English (spec 0014, ADR-0047).

@@ -59,12 +59,11 @@ authorized for + pagination/collection navigation) under the HATEOAS vendor medi
     from translation work; `upsert`/`approve` would be dead transitions). `GetTranslation` projects
     the removal flag to drive this; `ListTranslations` already excludes removed rows, so list items
     are never removed.
-  - `upsert` → `PUT /api/v1/translations` — for any non-removed row the current release wrote (the
-    caller reaching a translation read is already ≥ Translator). A row the previous release wrote
-    gets none until #1388 reconciles it (spec 0014).
+  - `upsert` → `PUT /api/v1/translations` — for any non-removed row (the caller reaching a
+    translation read is already ≥ Translator).
   - `approve` → `POST /api/v1/translations/{id}/approve` — on a proposal, not on the row (spec
     0014): on the waiting proposal, and on the live one of a `NeedsReview` row, only when the caller
-    is **Admin** and the row is neither removed nor written by the previous release. An `Approved`
+    is **Admin** and the row is not removed. An `Approved`
     row with nothing waiting and an `Untranslated` row get none — "don't advertise dead
     transitions".
 - **GameVersion rels:**

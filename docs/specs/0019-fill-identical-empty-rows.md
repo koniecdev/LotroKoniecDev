@@ -208,9 +208,10 @@ row only; the copies keep this spec's rule for rows filled in the meantime.
 Done in #1384 (spec 0014, "Change of 2026-11-28"): each write is a waiting proposal, and each copy has
 the origin "a copy of an identical text" and a link to the proposal it copies. The fill compares the
 typed text with the text the form shows (the waiting proposal, else the live text), never rebuilds the
-file, and answers 409 before any permit on a row the previous app revision wrote, where its link is
-hidden. It still writes every row through `Translation` (load, change, save); a set-based `UPDATE` of
-`Translations` is forbidden until #1497 (ADR-0078 §5).
+file, and answered 409 before any permit on a row the previous app revision wrote, until #1497
+removed that freeze. It writes every row through `Translation` (load, change, save). #1497 removed the
+deploy-window reason against a set-based `UPDATE` of `Translations`, but a shortcut around the
+aggregate still needs a measured bottleneck (`CLAUDE.md`, "The domain model stays whole").
 
 ## Duties for #1421
 

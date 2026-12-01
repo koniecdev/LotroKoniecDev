@@ -29,11 +29,6 @@ public sealed record TranslationReadModel(
 
     public TranslationProposalId? LiveProposalId { get; init; }
 
-    /// <summary>The deploy-window stamp (spec 0014); read with <c>ProposalStamp.IsOutOfStep</c>.</summary>
-    public DateTimeOffset? ProposalStampAt { get; init; }
-
-    public bool? ProposalStampNeedsReview { get; init; }
-
     /// <summary>The translator who sent the Polish, joined so the display name can be shown (ADR-0004).</summary>
     public TranslatorReadModel? SubmittedBy { get; init; }
 

@@ -14,21 +14,26 @@ using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Va
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Persistence.Bulk;
+using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.WriteDbContexts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
+using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslationAggregate;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration.Tests.Translations;
 
 /// <summary>
-/// The flows spec 0014 adds across the endpoints: „Poprawka czeka”, "Tylko moje" on the proposals, two saves
-/// at once, and the rows the previous app revision writes during a deploy or after a rollback. Every case
-/// that writes one row twice moves the clock: a fixed clock would hide the stale-page and deploy-window cases.
+/// The flows spec 0014 adds across the endpoints: „Poprawka czeka”, "Tylko moje" on the proposals and two
+/// saves at once. Every case that writes one row twice moves the clock: a fixed clock would hide the
+/// stale-page cases.
 /// </summary>
 [Collection("TranslationApi")]
 public sealed class TranslationProposalFlowTests : IAsyncLifetime
@@ -36,6 +41,8 @@ public sealed class TranslationProposalFlowTests : IAsyncLifetime
     private const int FileId = 620756992;
     private const string Route = "/api/v1/translations";
     private const int ConcurrentRequests = 8;
+    private const string StampAtColumn = "ProposalStampAt";
+    private const string StampNeedsReviewColumn = "ProposalStampNeedsReview";
     private static readonly DateTimeOffset Now = new(2026, 6, 13, 0, 0, 0, TimeSpan.Zero);
     private static readonly JsonSerializerOptions JsonOptions =
         new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
@@ -90,22 +97,22 @@ public sealed class TranslationProposalFlowTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task List_WithChangeWaiting_ShouldLeaveOutARowThePreviousRevisionWrote()
+    public async Task List_WithChangeWaiting_ShouldListARowWhoseStampDiffersFromItsLastChange()
     {
-        // Arrange: its waiting pointer may be stale until #1388 reconciles it (spec 0014).
+        // Arrange
         Translation change = await SeedAsync(1, async (dbContext, row) =>
         {
             await dbContext.SeedApprovedTextAsync(row, "Stary", _seederId, _seederId, Now);
             await dbContext.SeedProposalAsync(row, "Nowy", _seederId, Now.AddMinutes(1));
         });
-        await WriteAsThePreviousRevisionAsync(change.Id, "\"UpdatedAt\" = '2026-06-14T00:00:00Z'");
+        await _factory.SetProposalStampAsync(change.Id.Value, Now.AddHours(-1));
 
         // Act
         PaginationResponse<TranslationListItemResponse> page = await ListAsync(
             Guid.NewGuid(), AuthConstants.Roles.Translator, new ListTranslationsRequest(ChangeWaiting: true));
 
         // Assert
-        page.Items.ShouldBeEmpty();
+        page.Items.Select(item => item.Id).ShouldBe([change.Id]);
     }
 
     [Fact]
@@ -159,33 +166,22 @@ public sealed class TranslationProposalFlowTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task List_Mine_ShouldLeaveOutARowThePreviousRevisionWrote()
+    public async Task List_Mine_ShouldListTheCallersRowsWhateverTheirStamp()
     {
-        // Arrange: such a row's pointers may be stale until #1388 (spec 0014), so it is in nobody's list:
-        // (a) the previous revision saved Bartek's text over Anna's live proposal; (b) it saved Bartek's text
-        // on a row with no proposal. Anna's own row in step stays listed.
+        // Arrange: one row with a stamp that differs from its last change, one with no stamp.
         Guid annaSubject = Guid.NewGuid();
-        Guid bartekSubject = Guid.NewGuid();
         TranslatorId anna = await SeedTranslatorAsync(annaSubject, "Anna");
-        TranslatorId bartek = await SeedTranslatorAsync(bartekSubject, "Bartek");
-        Translation overAnnasText = await SeedAsync(1, (dbContext, row) =>
+        Translation stampDiffers = await SeedAsync(1, (dbContext, row) =>
             dbContext.SeedApprovedTextAsync(row, "Anny", anna, _seederId, Now));
-        Translation withNoProposal = await SeedAsync(2, (_, _) => Task.CompletedTask);
-        Translation annasInStep = await SeedAsync(3, (dbContext, row) => dbContext.SeedProposalAsync(row, "Też Anny", anna, Now));
-        string previousRevisionSave =
-            $"\"TranslatedText\" = 'Bartka', \"Status\" = 'Draft', \"SubmittedById\" = '{bartek.Value}', \"UpdatedAt\" = '{Now.AddHours(1):O}'";
-        await WriteAsThePreviousRevisionAsync(overAnnasText.Id, previousRevisionSave);
-        await WriteAsThePreviousRevisionAsync(withNoProposal.Id, previousRevisionSave);
+        Translation noStamp = await SeedAsync(2, (dbContext, row) => dbContext.SeedProposalAsync(row, "Też Anny", anna, Now.AddMinutes(1)));
+        await _factory.SetProposalStampAsync(stampDiffers.Id.Value, Now.AddHours(-1));
 
         // Act
         PaginationResponse<TranslationListItemResponse> annas = await ListAsync(
             annaSubject, AuthConstants.Roles.Translator, new ListTranslationsRequest(Mine: true));
-        PaginationResponse<TranslationListItemResponse> barteks = await ListAsync(
-            bartekSubject, AuthConstants.Roles.Translator, new ListTranslationsRequest(Mine: true));
 
         // Assert
-        annas.Items.Select(item => item.Id).ShouldBe([annasInStep.Id]);
-        barteks.Items.ShouldBeEmpty();
+        annas.Items.Select(item => item.Id).ShouldBe([noStamp.Id, stampDiffers.Id]);
     }
 
     [Fact]
@@ -228,92 +224,6 @@ public sealed class TranslationProposalFlowTests : IAsyncLifetime
         (await CountWaitingProposalsAsync()).ShouldBe(1);
     }
 
-    [Theory]
-    [InlineData(PreviousRevisionWrite.ApprovesADraftWhoseTextEqualsTheWaitingProposal)]
-    [InlineData(PreviousRevisionWrite.SavesTheSameTextOnAnApprovedRow)]
-    [InlineData(PreviousRevisionWrite.SavesTheSameTextOnABackfilledNeedsReviewRow)]
-    [InlineData(PreviousRevisionWrite.ApprovesAgainANeedsReviewRow)]
-    [InlineData(PreviousRevisionWrite.SavesOnARowWithNoProposal)]
-    [InlineData(PreviousRevisionWrite.ImportsANewEnglishOnARowWithProposals)]
-    public async Task ARowThePreviousRevisionWrote_ShouldTakeNoSaveOrApproveAndShowNoActionsUntilItIsReconciled(
-        PreviousRevisionWrite write)
-    {
-        // Arrange: the previous revision does not map the stamp, so its write moves UpdatedAt and never the
-        // stamp (spec 0014, "The deploy window"). Each write is played as raw SQL an hour later.
-        Translation row = await SeedForPreviousRevisionWriteAsync(write);
-        string previousRevisionTime = $"'{Now.AddHours(1):O}'";
-        string set = write switch
-        {
-            PreviousRevisionWrite.ApprovesADraftWhoseTextEqualsTheWaitingProposal =>
-                $"\"Status\" = 'Approved', \"ApprovedById\" = '{_seederId.Value}', \"UpdatedAt\" = {previousRevisionTime}",
-            PreviousRevisionWrite.SavesTheSameTextOnAnApprovedRow or PreviousRevisionWrite.SavesTheSameTextOnABackfilledNeedsReviewRow =>
-                $"\"Status\" = 'Draft', \"UpdatedAt\" = {previousRevisionTime}",
-            PreviousRevisionWrite.ApprovesAgainANeedsReviewRow =>
-                $"\"Status\" = 'Approved', \"PreviousSourceText\" = NULL, \"UpdatedAt\" = {previousRevisionTime}",
-            PreviousRevisionWrite.SavesOnARowWithNoProposal =>
-                $"\"TranslatedText\" = 'Stary zapis', \"Status\" = 'Draft', \"SubmittedById\" = '{_seederId.Value}', \"UpdatedAt\" = {previousRevisionTime}",
-            _ => $"\"SourceText\" = 'English changed by the previous revision', \"Status\" = 'NeedsReview', \"UpdatedAt\" = {previousRevisionTime}"
-        };
-        await WriteAsThePreviousRevisionAsync(row.Id, set);
-        using HttpClient admin = ClientFor(Guid.NewGuid(), AuthConstants.Roles.Admin);
-        TranslationDetailResponse detail = await GetHateoasAsync<TranslationDetailResponse>(admin, $"{Route}/{row.Id.Value}");
-
-        // Act
-        HttpResponseMessage save = await admin.PutAsJsonAsync(Route, new UpsertTranslationRequest(FileId, 1, "Nowy zapis"));
-        HttpResponseMessage approve = await admin.PostAsJsonAsync(
-            $"{Route}/{row.Id.Value}/approve", new ApproveTranslationRequest(row.WaitingProposalId?.Value ?? Guid.NewGuid(), detail.UpdatedAt));
-        HttpResponseMessage bulk = await admin.PostAsJsonAsync(
-            $"{Route}/approve",
-            new BulkApproveTranslationsRequest([new BulkApproveTranslationItem(row.Id.Value, row.WaitingProposalId?.Value ?? Guid.NewGuid(), detail.UpdatedAt)]));
-        BulkApproveTranslationsResponse? bulkSummary = await bulk.Content.ReadFromJsonAsync<BulkApproveTranslationsResponse>(JsonOptions);
-
-        // Assert
-        save.StatusCode.ShouldBe(HttpStatusCode.Conflict);
-        (await ErrorCodeOfAsync(save)).ShouldBe("TranslationEntity.OutOfStep");
-        approve.StatusCode.ShouldBe(HttpStatusCode.Conflict);
-        (await ErrorCodeOfAsync(approve)).ShouldBe("TranslationEntity.OutOfStep");
-        bulkSummary.ShouldNotBeNull().Skipped.ShouldBe(1);
-        detail.Links.ShouldNotContain(link => link.Rel == Rels.Upsert);
-        detail.WaitingProposal.ShouldBeNull();
-        detail.LiveProposal.ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task ARowThePreviousRevisionWrote_ShouldStillTakeTheImportsWrite()
-    {
-        // Arrange: the import never stops for a frozen row (spec 0014); the row stays frozen.
-        Translation row = await SeedAsync(1, (dbContext, seeded) => dbContext.SeedProposalAsync(seeded, "Polski", _seederId, Now));
-        await WriteAsThePreviousRevisionAsync(row.Id, $"\"UpdatedAt\" = '{Now.AddHours(1):O}'");
-
-        // Act
-        await UpdateRowAsync(row.Id, async (dbContext, loaded) =>
-        {
-            loaded.ApplySourceChange(TranslationSource.Create("New English", null, null).Value, _versionId, Now.AddHours(2));
-            await dbContext.SaveChangesAsync();
-        });
-
-        // Assert
-        Translation stored = await ReadRowAsync(row.Id);
-        stored.Source.Text.ShouldBe("New English");
-        stored.IsOutOfStep.ShouldBeTrue();
-    }
-
-    [Fact]
-    public async Task ARowWithNoPolishThePreviousRevisionImported_ShouldNeverBeFrozen()
-    {
-        // Arrange: a row with no Polish and no proposal has nothing to reconcile.
-        Translation row = await SeedAsync(1, (_, _) => Task.CompletedTask);
-        await WriteAsThePreviousRevisionAsync(
-            row.Id, $"\"SourceText\" = 'Imported by the previous revision', \"UpdatedAt\" = '{Now.AddHours(1):O}'");
-        using HttpClient translator = ClientFor(Guid.NewGuid(), AuthConstants.Roles.Translator);
-
-        // Act
-        HttpResponseMessage save = await translator.PutAsJsonAsync(Route, new UpsertTranslationRequest(FileId, 1, "Polski"));
-
-        // Assert
-        save.StatusCode.ShouldBe(HttpStatusCode.OK);
-    }
-
     [Fact]
     public async Task TheCopyColumnList_ShouldMatchTheTranslationsTableInTheModel()
     {
@@ -336,32 +246,65 @@ public sealed class TranslationProposalFlowTests : IAsyncLifetime
         copyColumns.ShouldBe(modelColumns);
     }
 
+    [Fact]
+    public void Model_TranslationsTable_ShouldMapNoProposalStampColumn()
+    {
+        // Arrange: no code reads or writes the two columns (#1497); a model that maps neither proves it.
+        using IServiceScope scope = _factory.Services.CreateScope();
+        ApplicationWriteDbContext writeContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
+        ApplicationReadDbContext readContext = scope.ServiceProvider.GetRequiredService<ApplicationReadDbContext>();
+
+        // Act
+        string?[] writeModelColumns = [.. writeContext.Model.FindEntityType(typeof(Translation))!
+            .GetProperties()
+            .Select(property => property.GetColumnName())];
+        string?[] readModelColumns = [.. readContext.Model.FindEntityType(typeof(TranslationReadModel))!
+            .GetProperties()
+            .Select(property => property.GetColumnName())];
+
+        // Assert
+        writeModelColumns.ShouldNotContain(StampAtColumn);
+        writeModelColumns.ShouldNotContain(StampNeedsReviewColumn);
+        readModelColumns.ShouldNotContain(StampAtColumn);
+        readModelColumns.ShouldNotContain(StampNeedsReviewColumn);
+    }
+
+    [Fact]
+    public void Migrations_ProposalStampColumns_ShouldNotBeDropped()
+    {
+        // Arrange: the release before #1497 still maps them, so they stay until #1625 drops them (ADR-0023 §3).
+        // The migrations are read, not the database, so the next release's N-1 run passes on its schema.
+        using IServiceScope scope = _factory.Services.CreateScope();
+        ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
+        IMigrationsAssembly migrationsAssembly = dbContext.GetService<IMigrationsAssembly>();
+
+        // Act
+        MigrationOperation[] operations = [.. migrationsAssembly.Migrations.Values
+            .SelectMany(migrationType => migrationsAssembly.CreateMigration(migrationType, dbContext.Database.ProviderName!).UpOperations)];
+        string[] removedColumns = [.. operations.OfType<DropColumnOperation>()
+            .Where(operation => operation.Table == "Translations")
+            .Select(operation => operation.Name)
+            .Concat(operations.OfType<RenameColumnOperation>()
+                .Where(operation => operation.Table == "Translations")
+                .Select(operation => operation.Name))];
+        bool tableDropped = operations.OfType<DropTableOperation>().Any(operation => operation.Name == "Translations");
+        string[] rawDrops = [.. operations.OfType<SqlOperation>()
+            .Select(operation => operation.Sql)
+            .Where(sql => sql.Contains("DROP COLUMN", StringComparison.OrdinalIgnoreCase)
+                && (sql.Contains(StampAtColumn, StringComparison.Ordinal)
+                    || sql.Contains(StampNeedsReviewColumn, StringComparison.Ordinal)))];
+
+        // Assert
+        removedColumns.ShouldNotContain(StampAtColumn);
+        removedColumns.ShouldNotContain(StampNeedsReviewColumn);
+        tableDropped.ShouldBeFalse();
+        rawDrops.ShouldBeEmpty();
+    }
+
     public TranslationProposalFlowTests(TranslationSystemApiFactory factory)
     {
         _factory = factory;
     }
-
-    private async Task<Translation> SeedForPreviousRevisionWriteAsync(PreviousRevisionWrite write)
-        => write switch
-        {
-            PreviousRevisionWrite.ApprovesADraftWhoseTextEqualsTheWaitingProposal =>
-                await SeedAsync(1, (dbContext, row) => dbContext.SeedProposalAsync(row, "Polski", _seederId, Now)),
-            PreviousRevisionWrite.SavesTheSameTextOnAnApprovedRow =>
-                await SeedAsync(1, (dbContext, row) => dbContext.SeedApprovedTextAsync(row, "Polski", _seederId, _seederId, Now)),
-            PreviousRevisionWrite.SavesTheSameTextOnABackfilledNeedsReviewRow or PreviousRevisionWrite.ImportsANewEnglishOnARowWithProposals =>
-                await SeedAsync(1, async (dbContext, row) =>
-                {
-                    await dbContext.SeedProposalAsync(row, "Polski", _seederId, Now);
-                    row.ApplySourceChange(TranslationSource.Create("Changed English", null, null).Value, _versionId, Now.AddMinutes(1));
-                }),
-            PreviousRevisionWrite.ApprovesAgainANeedsReviewRow =>
-                await SeedAsync(1, async (dbContext, row) =>
-                {
-                    await dbContext.SeedApprovedTextAsync(row, "Polski", _seederId, _seederId, Now);
-                    row.ApplySourceChange(TranslationSource.Create("Changed English", null, null).Value, _versionId, Now.AddMinutes(1));
-                }),
-            _ => await SeedAsync(1, (_, _) => Task.CompletedTask)
-        };
 
     /// <summary>Saves the bare row first, then runs <paramref name="steps"/> through the domain and saves again.</summary>
     private async Task<Translation> SeedAsync(long gossipId, Func<ApplicationWriteDbContext, Translation, Task> steps)
@@ -387,16 +330,6 @@ public sealed class TranslationProposalFlowTests : IAsyncLifetime
         Translation row = await dbContext.Translations.SingleAsync(translation => translation.Id == id);
         await change(dbContext, row);
     }
-
-    private async Task<Translation> ReadRowAsync(TranslationId id)
-    {
-        using IServiceScope scope = _factory.Services.CreateScope();
-        ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
-        return await dbContext.Translations.AsNoTracking().SingleAsync(translation => translation.Id == id);
-    }
-
-    private Task WriteAsThePreviousRevisionAsync(TranslationId id, string set)
-        => _factory.ExecuteSqlAsync($"UPDATE translation.\"Translations\" SET {set} WHERE \"Id\" = '{id.Value}';");
 
     private async Task<int> CountWaitingProposalsAsync()
     {
@@ -449,15 +382,5 @@ public sealed class TranslationProposalFlowTests : IAsyncLifetime
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
             "Bearer", TranslationSystemApiFactory.CreateAccessToken(role, AuthConstants.Scopes.Api, subject));
         return client;
-    }
-
-    public enum PreviousRevisionWrite
-    {
-        ApprovesADraftWhoseTextEqualsTheWaitingProposal,
-        SavesTheSameTextOnAnApprovedRow,
-        SavesTheSameTextOnABackfilledNeedsReviewRow,
-        ApprovesAgainANeedsReviewRow,
-        SavesOnARowWithNoProposal,
-        ImportsANewEnglishOnARowWithProposals
     }
 }

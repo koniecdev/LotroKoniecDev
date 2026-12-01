@@ -19,7 +19,6 @@ internal sealed class TranslationAggregateLinkFactory : ITranslationAggregateLin
     public async ValueTask<List<LinkDto>> CreateTranslationLinksAsync(
         TranslationId id,
         bool isRemoved,
-        bool isOutOfStep,
         bool callerIsTranslator)
     {
         List<LinkDto> links = [];
@@ -44,13 +43,10 @@ internal sealed class TranslationAggregateLinkFactory : ITranslationAggregateLin
         }
 
         // An upsert names the row in the body, so this is the collection PUT, not an item URL.
-        if (!isOutOfStep)
-        {
-            links.AddIfPresent(await _linkFactory.CreateAsync(
-                endpoint: nameof(UpsertTranslation),
-                rel: Rels.Upsert,
-                method: HttpMethods.Put));
-        }
+        links.AddIfPresent(await _linkFactory.CreateAsync(
+            endpoint: nameof(UpsertTranslation),
+            rel: Rels.Upsert,
+            method: HttpMethods.Put));
 
         links.AddIfPresent(await _linkFactory.CreateAsync(
             endpoint: nameof(ListSameSourceTextTranslations),
@@ -66,7 +62,6 @@ internal sealed class TranslationAggregateLinkFactory : ITranslationAggregateLin
         TranslationProposalOutcome outcome,
         TranslationStatus status,
         bool isRemoved,
-        bool isOutOfStep,
         bool callerIsAdmin)
     {
         List<LinkDto> links = [];
@@ -76,7 +71,7 @@ internal sealed class TranslationAggregateLinkFactory : ITranslationAggregateLin
 
         // ILinkFactory checks the approve policy (#608); the role check only saves work, as on the row. When
         // #1368 lets a reviewer approve, it changes this check with the policy.
-        if (callerIsAdmin && approvable && !isRemoved && !isOutOfStep)
+        if (callerIsAdmin && approvable && !isRemoved)
         {
             links.AddIfPresent(await _linkFactory.CreateAsync(
                 endpoint: nameof(ApproveTranslation),
@@ -90,12 +85,11 @@ internal sealed class TranslationAggregateLinkFactory : ITranslationAggregateLin
 
     public async ValueTask<List<LinkDto>> CreateSameSourceTextLinksAsync(
         TranslationId id,
-        int emptyIdenticalCount,
-        bool askedIsOutOfStep)
+        int emptyIdenticalCount)
     {
         List<LinkDto> links = [];
 
-        if (emptyIdenticalCount > 0 && !askedIsOutOfStep)
+        if (emptyIdenticalCount > 0)
         {
             links.AddIfPresent(await _linkFactory.CreateAsync(
                 endpoint: nameof(FillIdenticalTranslations),

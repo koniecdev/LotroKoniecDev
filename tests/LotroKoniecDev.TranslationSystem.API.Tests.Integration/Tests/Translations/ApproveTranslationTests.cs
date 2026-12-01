@@ -364,22 +364,19 @@ public sealed class ApproveTranslationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Approve_OnARowThePreviousRevisionWrote_ShouldReturn409OutOfStep()
+    public async Task Approve_OnARowWhoseStampDiffersFromItsLastChange_ShouldApprove()
     {
-        // Arrange: the previous app revision moves UpdatedAt and never the stamp (spec 0014, "The deploy window").
+        // Arrange
         SeededRow row = await SeedAsync(gossipId: 1, SeedStatus.Draft, polish: "Witaj");
-        DateTimeOffset previousRevisionWrite = Now.AddHours(5);
-        await _factory.ExecuteSqlAsync(
-            $"UPDATE translation.\"Translations\" SET \"UpdatedAt\" = '{previousRevisionWrite:O}' WHERE \"Id\" = '{row.Id}';");
+        await _factory.SetProposalStampAsync(row.Id, Now.AddHours(-5));
         using HttpClient client = AdminClient(Guid.NewGuid());
 
         // Act
-        HttpResponseMessage response = await client.PostAsJsonAsync(
-            ApproveRoute(row.Id), new ApproveTranslationRequest(row.ProposalId!.Value, previousRevisionWrite));
+        HttpResponseMessage response = await client.PostAsJsonAsync(ApproveRoute(row.Id), row.ApproveRequest());
 
         // Assert
-        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
-        (await ErrorCodeOfAsync(response)).ShouldBe("TranslationEntity.OutOfStep");
+        response.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await StatusOfAsync(row.Id)).ShouldBe(TranslationStatus.Approved);
     }
 
     [Fact]

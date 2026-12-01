@@ -136,14 +136,43 @@ public class TranslationSystemApiFactory : WebApplicationFactory<Program>, IAsyn
     }
 
     /// <summary>
-    /// Raw SQL, for a write the app cannot make itself: the previous app revision's, which moves
-    /// <c>UpdatedAt</c> and never the proposal stamp (spec 0014, "The deploy window").
+    /// Raw SQL, for a write the app cannot make itself, such as a value in a column the model does not
+    /// map.
     /// </summary>
     public async Task ExecuteSqlAsync(string sql)
     {
         using IServiceScope scope = Services.CreateScope();
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
         await dbContext.Database.ExecuteSqlRawAsync(sql);
+    }
+
+    /// <summary>
+    /// Writes the proposal stamp, which the model does not map (#1497), on exactly one row. A schema without
+    /// the column is allowed only in the next release's N-1 run, which drops it (#1625, ADR-0024).
+    /// </summary>
+    public async Task SetProposalStampAsync(Guid translationId, DateTimeOffset stampAt)
+    {
+        bool columnMayBeGone = !string.IsNullOrWhiteSpace(
+            Environment.GetEnvironmentVariable(N1CompatSchemaSeam.SchemaScriptsDirEnvVar));
+
+        await ExecuteSqlAsync($"""
+            DO $$
+            DECLARE
+                updated integer;
+            BEGIN
+                IF EXISTS (SELECT 1 FROM information_schema.columns
+                           WHERE table_schema = 'translation' AND table_name = 'Translations'
+                             AND column_name = 'ProposalStampAt') THEN
+                    EXECUTE 'UPDATE translation."Translations" SET "ProposalStampAt" = ''{stampAt:O}'' WHERE "Id" = ''{translationId}''';
+                    GET DIAGNOSTICS updated = ROW_COUNT;
+                    IF updated <> 1 THEN
+                        RAISE EXCEPTION 'The stamp went to % rows, not to one', updated;
+                    END IF;
+                ELSIF NOT {(columnMayBeGone ? "true" : "false")} THEN
+                    RAISE EXCEPTION 'translation."Translations" has no ProposalStampAt column';
+                END IF;
+            END $$;
+            """);
     }
 
     public void DeleteTranslationFileCopies()

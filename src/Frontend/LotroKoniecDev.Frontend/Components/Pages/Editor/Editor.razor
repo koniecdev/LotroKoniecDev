@@ -309,7 +309,7 @@
                     }
                     else
                     {
-                        @* A removed row, or one the previous app revision wrote, still shows its Polish (spec 0014). *@
+                        @* A removed row still shows its Polish (spec 0014). *@
                         @if (!string.IsNullOrEmpty(shownText))
                         {
                             <div class="editor-source editor-read-only">@RenderHighlighted(shownText)</div>
@@ -736,8 +736,8 @@
     /// <summary>
     /// Only the href comes from the row loaded on this post; the proposal and the time come from the page the
     /// reviewer saw (spec 0014). A posted proposal that is live already counts as approved. A row that offers
-    /// no approve any more says so, which is true after a double click, another admin's approve, a removal
-    /// or a write of the previous app revision.
+    /// no approve any more says so, which is true after a double click, another admin's approve or a
+    /// removal.
     /// </summary>
     /// <returns><c>true</c> when the page redirects as approved.</returns>
     private async Task<bool> ApproveOrRedirectAsync()

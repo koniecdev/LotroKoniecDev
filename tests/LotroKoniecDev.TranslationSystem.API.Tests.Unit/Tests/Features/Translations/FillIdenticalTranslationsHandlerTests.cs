@@ -242,24 +242,6 @@ public sealed class FillIdenticalTranslationsHandlerTests
         twin.TranslatedText.ShouldBeNull();
     }
 
-    [Fact]
-    public async Task Handle_OnARowThePreviousRevisionWrote_ShouldRefuseBeforeAnyPermit()
-    {
-        // Arrange: the freeze is tested before the permits (spec 0014, "The deploy window").
-        Translation row = Row(1, polish: Polish);
-        typeof(Translation).GetProperty(nameof(Translation.UpdatedAt))!.SetValue(row, Now.AddHours(3));
-        Translation twin = Row(2);
-        GivenRows(row, twin);
-
-        // Act
-        Result<FillIdenticalTranslationsResponse> result = await Fill(row, "Nowa włócznia");
-
-        // Assert
-        result.Error.Code.ShouldBe("TranslationEntity.OutOfStep");
-        _saveLedger.RecordCalls.ShouldBe(0);
-        twin.TranslatedText.ShouldBeNull();
-    }
-
     [Theory]
     [InlineData("Nowa włócznia", 3, 1)]
     [InlineData("Stara włócznia", 2, 0)]

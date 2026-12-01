@@ -274,9 +274,9 @@ echo '── git setup: a commit starts no git maintenance in the background (#1
 cases=$((cases + 1))
 trace=''
 probe="$TMP_ROOT/maintenance-probe"
-if ! git init -q -b main "$probe" > /dev/null 2>&1 \
+if ! trace="$(git init -q -b main "$probe" 2>&1)" \
     || ! trace="$(GIT_TRACE=1 git -C "$probe" commit -q --allow-empty -m probe 2>&1 > /dev/null)"; then
-    printf 'FAIL  %s\n        the probe could not make its commit:\n' 'a commit starts no git maintenance'
+    printf 'FAIL  %s\n        the probe could not make its repo or its commit:\n' 'a commit starts no git maintenance'
     sed 's/^/          /' <<< "$trace"
     failures=$((failures + 1))
 elif ! grep -qF -- 'built-in: git commit' <<< "$trace"; then

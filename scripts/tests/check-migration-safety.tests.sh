@@ -364,8 +364,8 @@ printf '✓ [%s] %s\n' "$LABEL" "expect_in_output finds a text on the first line
 # commit starts in the background holds a lock file in .git/objects for a moment, and `chmod -R`
 # fails when it goes away, which ends the trap under `set -e` (#1631).
 LABEL="git"
-probe="$(mktemp -d "$TMP_ROOT/probe.XXXXXX")"
-git -C "$probe" init -q -b main
+probe="$(mktemp -d "$TMP_ROOT/probe.XXXXXX")" || fail "the probe could not make its folder"
+git -C "$probe" init -q -b main || fail "the probe could not make its repo"
 trace="$(GIT_TRACE=1 git -C "$probe" commit -q --allow-empty -m probe 2>&1 > /dev/null)" \
     || fail "the probe could not make its commit" "$trace"
 grep -qF -- 'built-in: git commit' <<< "$trace" \

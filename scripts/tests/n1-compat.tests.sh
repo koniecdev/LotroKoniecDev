@@ -60,10 +60,11 @@ pass() {
 # background holds a lock file in .git/objects for a moment, and a copy fails when it goes away.
 CASE='git setup'
 PROBE="$TMP_ROOT/maintenance-probe"
-mkdir -p "$PROBE"
-git -C "$PROBE" init --quiet --initial-branch=main
-git -C "$PROBE" config user.email 'n1-compat-tests@example.invalid'
-git -C "$PROBE" config user.name 'n1-compat tests'
+mkdir -p "$PROBE" || fail 'the probe could not make its folder'
+git -C "$PROBE" init --quiet --initial-branch=main || fail 'the probe could not make its repo'
+git -C "$PROBE" config user.email 'n1-compat-tests@example.invalid' \
+    && git -C "$PROBE" config user.name 'n1-compat tests' \
+    || fail 'the probe could not set its git identity'
 trace="$(GIT_TRACE=1 git -C "$PROBE" commit --quiet --allow-empty -m probe 2>&1 > /dev/null)" \
     || fail 'the probe could not make its commit' "$trace"
 grep -qF -- 'built-in: git commit' <<< "$trace" \

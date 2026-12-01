@@ -44,7 +44,9 @@ TMP_ROOT="$(CDPATH='' cd -- "$TMP_ROOT" && pwd -P)" || exit 1
 trap 'rm -rf "$TMP_ROOT"' EXIT
 
 # Isolate from the developer's git config (gpg signing, hooks, defaults).
-export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+# No git maintenance in the background after a commit: its lock file can vanish under a copy (#1631).
+printf '[maintenance]\n\tauto = false\n' > "$TMP_ROOT/gitconfig" || exit 1
+export GIT_CONFIG_GLOBAL="$TMP_ROOT/gitconfig" GIT_CONFIG_SYSTEM=/dev/null
 export GIT_AUTHOR_NAME=pr-verify-tests GIT_AUTHOR_EMAIL=tests@localhost
 export GIT_COMMITTER_NAME=pr-verify-tests GIT_COMMITTER_EMAIL=tests@localhost
 

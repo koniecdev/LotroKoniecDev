@@ -33,7 +33,9 @@ for var in $(git rev-parse --local-env-vars); do
 done
 
 # Isolate from the developer's git config (gpg signing, hooks, defaults).
-export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+# No git maintenance in the background after a commit: its lock file can vanish under a copy (#1631).
+printf '[maintenance]\n\tauto = false\n' > "$TMP_ROOT/gitconfig" || exit 1
+export GIT_CONFIG_GLOBAL="$TMP_ROOT/gitconfig" GIT_CONFIG_SYSTEM=/dev/null
 export GIT_AUTHOR_NAME=classify-changes-tests GIT_AUTHOR_EMAIL=tests@localhost
 export GIT_COMMITTER_NAME=classify-changes-tests GIT_COMMITTER_EMAIL=tests@localhost
 
@@ -264,6 +266,30 @@ echo
 echo '── fail open ────────────────────────────────────────────────────────────────────────────────'
 expect 'code=true guards=true images=true'  'an empty diff runs everything' ''
 expect 'code=true guards=true images=false' 'docs + source together still build' 'docs/adr/0035.md' 'src/Patcher/LotroKoniecDev.Domain/Result.cs'
+
+echo
+echo '── git setup: a commit starts no git maintenance in the background (#1631) ───────────────────'
+# The group below copies its repo right after a commit. Since git 2.55 that maintenance holds a lock
+# file in .git/objects for a moment after the commit returns, and the copy fails when it goes away.
+cases=$((cases + 1))
+trace=''
+probe="$TMP_ROOT/maintenance-probe"
+if ! trace="$(git init -q -b main "$probe" 2>&1)" \
+    || ! trace="$(GIT_TRACE=1 git -C "$probe" commit -q --allow-empty -m probe 2>&1 > /dev/null)"; then
+    printf 'FAIL  %s\n        the probe could not make its repo or its commit:\n' 'a commit starts no git maintenance'
+    sed 's/^/          /' <<< "$trace"
+    failures=$((failures + 1))
+elif ! grep -qF -- 'built-in: git commit' <<< "$trace"; then
+    printf 'FAIL  %s\n        git traced no commit, so the probe tested nothing:\n' 'a commit starts no git maintenance'
+    sed 's/^/          /' <<< "$trace"
+    failures=$((failures + 1))
+elif grep -qF -- 'maintenance run' <<< "$trace"; then
+    printf 'FAIL  %s\n        the commit started it:\n' 'a commit starts no git maintenance'
+    sed 's/^/          /' <<< "$trace"
+    failures=$((failures + 1))
+else
+    printf 'PASS  %s\n' 'a commit starts no git maintenance'
+fi
 
 echo
 echo '── real git: every changed path reaches the rules, both ends of a move included (#1041) ──────'

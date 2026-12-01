@@ -701,7 +701,12 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
     It starts them all at the same time and prints each one's output as one block (#1622).
     `pr-verify` and `ci` run every `scripts/tests/*.tests.sh` through it in one step, so a new
     self-test needs no step of its own, unless it must run on every PR whatever the verdict. A
-    self-test therefore never shares a fixed path, port or container name with another one.
+    self-test therefore never shares a fixed path, port or container name with another one. A
+    self-test that runs a git command that writes to a repo (`commit`, `merge`, `rebase`, `am`,
+    `fetch`) points `GIT_CONFIG_GLOBAL` at a file in its own temp folder that sets
+    `maintenance.auto = false`: since git 2.55, the maintenance such a command starts in the
+    background holds a lock file in `.git` for a moment, and a copy of the repo, or a walk over its
+    folder, fails when the lock file goes away (#1631).
   - In every bash script under `scripts/` (the engine copy `scripts/claude/` is fixed in the
     engine), check text that is already in a variable with a here-string, never by piping it into
     `grep -q`: `grep -qF -- "$1" <<< "$LAST_OUTPUT"`, not `printf '%s' "$LAST_OUTPUT" | grep -qF --

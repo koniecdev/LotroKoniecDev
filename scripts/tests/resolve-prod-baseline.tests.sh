@@ -40,7 +40,9 @@ for var in $(git rev-parse --local-env-vars); do
 done
 
 # Isolate from the developer's git config (gpg signing, hooks, defaults).
-export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+# No git maintenance in the background after a commit: its lock file can vanish under a copy (#1631).
+printf '[maintenance]\n\tauto = false\n' > "$TMP_ROOT/gitconfig" || exit 1
+export GIT_CONFIG_GLOBAL="$TMP_ROOT/gitconfig" GIT_CONFIG_SYSTEM=/dev/null
 
 cases=0
 CASE=""

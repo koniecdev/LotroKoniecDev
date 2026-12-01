@@ -156,6 +156,7 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
         page.IndexOf(StopLine, StringComparison.Ordinal).ShouldBeLessThan(page.IndexOf(SlipMessage, StringComparison.Ordinal));
         Regex.Count(page, Regex.Escape(SlipMessage)).ShouldBe(1);
         Regex.Count(page, Regex.Escape(StopLine)).ShouldBe(1);
+        page.ShouldNotContain(NoEmptyRowLine);
         Match saveAnyway = SaveAnywayButton().Match(page);
         Match fillAnyway = FillAnywayButton().Match(page);
         Match fill = FillButton().Match(page);
@@ -188,6 +189,7 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
         posted.StatusCode.ShouldBe(HttpStatusCode.OK);
         string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
         page.ShouldContain(StopLine);
+        page.ShouldNotContain(NoEmptyRowLine);
         FillAnywayButton().IsMatch(page).ShouldBeTrue();
         SaveAnywayButton().IsMatch(page).ShouldBeFalse();
         translationSystem.Fills.ShouldBeEmpty();
@@ -439,8 +441,8 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     [Fact]
     public async Task Post_Fill_WithTheStoredSlipTextWhenThePanelFails_SaysOnlyTheEmptyRowsLackIt()
     {
-        // Arrange: the text is this row's already, so "not saved yet" would be false, and a save of it would
-        // write nothing new, so the page offers no „Zapisz mimo to”.
+        // Arrange: the text is this row's already, so "not saved yet" would be false. The fill never saves an
+        // unchanged text (spec 0019), so the page offers no „Zapisz mimo to” either.
         StubTranslationSystem translationSystem = new() { EmptyRows = 3, PanelFails = true, StoredTranslatedText = SlipText };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);

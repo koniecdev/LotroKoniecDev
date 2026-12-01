@@ -346,6 +346,37 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
     }
 
     [Fact]
+    public async Task Post_InlineSave_WithoutTheEnglishFieldWhenTheSaveIsRefused_KeepsTheRecoveryFormWithoutOne()
+    {
+        // Arrange: a form drawn before the field existed, so its English is unknown. The recovery form must not
+        // draw an empty English field, which the next press would check against (#1571). The list is down too,
+        // so the frame holds only the recovery form.
+        StubTranslationSystem translationSystem = new()
+        {
+            UpsertAnswer = HttpStatusCode.Conflict,
+            ListHasTheRow = false,
+            ListAnswer = HttpStatusCode.ServiceUnavailable
+        };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+        Dictionary<string, string> fields = InlineFields("Witaj,  wędrowcze!");
+        fields.Remove("InlineSourceText");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(
+            FormPost($"/translations?{ListState}", $"inline-save-{RowId}", antiforgeryToken, fields));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string frame = WebUtility.HtmlDecode(LastStreamedFrame(await posted.Content.ReadAsStringAsync()));
+        translationSystem.Upserts.ShouldBe([new UpsertTranslationRequest(FileId, GossipId, "Witaj,  wędrowcze!")]);
+        frame.ShouldContain($"""<div class="inline-recovery" id="row-{RowId}">""");
+        RecoveryTextarea().Match(frame).Groups["text"].Value.ShouldBe("Witaj,  wędrowcze!");
+        frame.ShouldNotContain("name=\"InlineSourceText\"");
+    }
+
+    [Fact]
     public async Task Post_InlineSave_WhenTheListCannotLoad_SavesAndTheRedirectedPageStillConfirmsTheSave()
     {
         // Arrange: #1122, the outage often lasts into the redirect.

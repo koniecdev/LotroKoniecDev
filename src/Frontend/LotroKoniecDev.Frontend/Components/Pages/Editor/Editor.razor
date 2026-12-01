@@ -585,8 +585,8 @@
     private LinkDto? FillLink => _sameSourceText?.Links.FindLink(Rels.FillIdentical);
 
     /// <summary>
-    /// A slip stop with a „mimo to” button. A fill stop on the stored text with no fill link has none: a save
-    /// would write nothing new, and the fill cannot run (spec 0019).
+    /// A slip stop with a „mimo to” button. A fill stop on the stored text with no fill link has none: the fill
+    /// never saves an unchanged text (spec 0019), and it cannot run without its link.
     /// </summary>
     private bool StopOffersAnAnywayButton =>
         _saveAnywayAction is not null || _saveStop is SaveStop.FillSlips && FillLink is not null;
@@ -819,7 +819,8 @@
                 return true;
             }
 
-            // „Zapisz mimo to” saves this row alone. For the stored text that would write nothing new.
+            // „Zapisz mimo to” saves this row alone. The fill never saves an unchanged text (spec 0019), so its
+            // stop offers no save of the stored text: that save would only add the same text as a new proposal.
             _saveStop = SaveStop.FillSlips;
             _saveAnywayAction = storedText ? null : SaveAnywaySaveAction;
             return false;

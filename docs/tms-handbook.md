@@ -863,7 +863,8 @@ same text and args have no Polish, the panel carries `fill-identical`, and the s
 „Zapisz we wszystkich identycznych (N)” (#1587, spec 0019), always the last button. It shares the
 slip stop with „Zapisz”: while the panel carries the link, every stop offers „Zapisz we wszystkich
 mimo to”, and on the fill's own stop „Zapisz mimo to”, which saves this row alone, shows only for a
-changed text (on the stored text it would write nothing new). Otherwise it reads the panel
+changed text: the fill never saves an unchanged text, and a save of it would only add the same text as a
+new proposal and spend an overwrite. Otherwise it reads the panel
 (the post's only panel read, unless the outcome is unknown) and posts to its `fill-identical` href,
 which writes the text into this row, when it changed, and into every empty identical row
 (`docs/API.md`). When the panel has no link any more, no empty row is left: a changed text goes

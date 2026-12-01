@@ -126,7 +126,8 @@ From the gate comment (2026-11-27):
   line, „Nie ma już pustych wierszy z tym samym tekstem angielskim.” and „Zapisz mimo to” (#1571: „Zapisz”
   would stop again). When the panel cannot be read on a slip stop, a changed text gets the stop's line
   and „Zapisz mimo to”, and the stored text keeps „Tekstu nie wpisano jeszcze w puste wiersze.” with no
-  „mimo to”: a save of it would write nothing new.
+  „mimo to”: the fill never saves an unchanged text, and a save of it would only add the same text as a
+  new proposal and spend an overwrite.
 - **Success.** The editor redirects to the same row (spec 0018's address) and shows, only on that GET:
   - this row saved, N ≥ 1: „Tłumaczenie zapisano. Ten sam tekst wpisano też w N pustych wierszach z tym
     samym angielskim tekstem.” (N = 1: „w 1 pustym wierszu”);

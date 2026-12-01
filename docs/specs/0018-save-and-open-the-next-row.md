@@ -80,10 +80,13 @@ From the body of #1585 (2026-11-27):
   list (Q2's reason). Page 1 of the unfiltered list does show it.
 - „Zapisz” and „Zatwierdź” keep the place in the address, so the button stays after them.
 - **A changed text** is saved as „Zapisz” saves it (the same API call, the same save budget, the same
-  checks). A failed save stays on the row with the error and the typed text. A good save whose text has
-  warnings (#1489) stays on the row with „Tłumaczenie zapisano.” and the warnings, so the translator can
-  fix the slip. A second press with no change then moves on. #1571 changes this rule later (see "Duties
-  for #1571").
+  checks). A failed save stays on the row with the error and the typed text. A text with warnings (#1489)
+  is not saved and does not move on (#1571): the editor stays on the row with the typed text, the
+  warnings, the line „Tekst nie jest jeszcze zapisany. Popraw go albo zapisz mimo to.” and „Zapisz mimo
+  to”, which saves the text as it stands and opens the next row. The check runs after the unchanged
+  check, so an unchanged text with a slip still moves on with no save. A saved text has warnings only
+  when the check could not run (the row did not load, or offers no save) or the English changed during
+  the save; then the editor stays on the row with „Tłumaczenie zapisano.” and the warnings.
 - **An unchanged text** is not sent. It spends nothing from the save budget and writes nothing.
   - The field is compared with the text the form showed, which the form carries in a hidden field. After
     a failed save the hidden field keeps the text first shown, so the next press still compares with it.
@@ -133,6 +136,8 @@ From the body of #1585 (2026-11-27):
 
 - **Trigger:** the editor's save form at `/editor/{id}?…&place=<place>`, with the pressed button's name
   `SaveAction`: value `next` for „Zapisz i następny”, `skip` for „Następny”; „Zapisz” sends no value.
+  „Zapisz mimo to” after a slip stop sends `next-anyway` after „Zapisz i następny” and `save-anyway`
+  after „Zapisz” (#1571).
 - **List API:** `GET /api/v1/translations` (`ListTranslationsRequest`):
   - Each item of `TranslationListItemResponse` has `place`, an opaque string, or `null` when the
     request has a `sort`.
@@ -155,8 +160,8 @@ From the body of #1585 (2026-11-27):
       page break. „Wróć do listy” on that row opens the page the API names.
 - [ ] After the last row it returns to the list with its state, on the last page that exists, with the
       last-row note (also on an empty page and when the list cannot load).
-- [ ] A saved text with warnings keeps the translator on the row; a second press with no change moves
-      on.
+- [ ] A text with warnings stops before the save and keeps the translator on the row; „Zapisz mimo to”
+      saves it and moves on; an unchanged text with warnings moves on with no save (#1571).
 - [ ] „Zapisz” still saves and stays on the row, and keeps the place.
 - [ ] A failed save stays on the row with the error and the typed text, and shows no new line.
 - [ ] An unchanged text is not saved and opens the next row; an empty field on an untranslated row is
@@ -192,8 +197,9 @@ Done in #1384 (spec 0014):
 
 ## Duties for #1571
 
-The owner decision of 2026-11-25 19:31 UTC on #1490 says #1571 moves the slip check before the save, in the
-editor and on the list, and that #1571 extends this button when this ticket lands first. Then:
+Done in #1571: the four duties below hold, and "Business rules & edge cases" and the contract above say
+how. The owner decision of 2026-11-25 19:31 UTC on #1490 says #1571 moves the slip check before the save,
+in the editor and on the list, and that #1571 extends this button when this ticket lands first. Then:
 
 1. A text with slips is not saved and does not move on: the editor stays on the row with the typed text
    and the warnings, as „Zapisz” does under #1571.

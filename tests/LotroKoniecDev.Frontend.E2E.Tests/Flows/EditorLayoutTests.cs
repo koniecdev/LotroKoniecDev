@@ -6,8 +6,8 @@ namespace LotroKoniecDev.Frontend.E2E.Tests.Flows;
 
 /// <summary>
 /// The editor's English and Polish boxes are never further apart than the page's side padding (#1572), and
-/// its save row fits a phone (#1585). The layout is the same for every row, so the flow opens the first seeded
-/// row (<see cref="TranslationRowsSeed"/>).
+/// its save row fits a phone (#1585), on a slip stop too (#1571). The layout is the same for every row, so the
+/// flow opens the first seeded row (<see cref="TranslationRowsSeed"/>).
 /// </summary>
 public sealed class EditorLayoutTests : E2ETestBase
 {
@@ -82,6 +82,32 @@ public sealed class EditorLayoutTests : E2ETestBase
     }
 
     [Fact]
+    public async Task Save_stop_on_a_phone_keeps_all_four_buttons_inside_the_form_with_their_labels_on_one_line()
+    {
+        // Arrange: every seeded English ends with no full stop, so the typed one is a slip and „Zapisz” stops,
+        // with „Zapisz mimo to” after „Następny” (spec 0018, "Duties for #1571"). A stop saves nothing.
+        await OpenEditorAsync(390, 844);
+        await Page.GetByLabel("Tłumaczenie polskie", new() { Exact = true }).FillAsync("Tekst z kropką.");
+        await Page.GetByRole(AriaRole.Button, new() { Name = "Zapisz", Exact = true }).ClickAsync();
+        await Page.GetByText("Tekst nie jest jeszcze zapisany. Popraw go albo zapisz mimo to.", new() { Exact = true })
+            .WaitForAsync(LongWait);
+        await Page.WaitForFontsAsync();
+
+        // Act
+        (LocatorBoundingBoxResult form, List<(LocatorBoundingBoxResult Box, int LabelLines)> buttons) =
+            await MeasureTheSaveRowAsync();
+
+        // Assert
+        buttons.Count.ShouldBe(4);
+        foreach ((LocatorBoundingBoxResult box, int labelLines) in buttons)
+        {
+            box.X.ShouldBeGreaterThanOrEqualTo(form.X - 0.5f);
+            (box.X + box.Width).ShouldBeLessThanOrEqualTo(form.X + form.Width + 0.5f);
+            labelLines.ShouldBe(1);
+        }
+    }
+
+    [Fact]
     public async Task Save_row_on_a_phone_with_the_fill_button_keeps_every_label_on_one_line()
     {
         // Arrange: a row of the seed's fill group shows four buttons. The page gets a five-digit count, the size
@@ -104,9 +130,10 @@ public sealed class EditorLayoutTests : E2ETestBase
     }
 
     [Fact]
-    public async Task Slip_stop_on_a_phone_keeps_all_five_buttons_inside_the_form_with_their_labels_on_one_line()
+    public async Task Fill_slip_stop_on_a_phone_keeps_all_six_buttons_inside_the_form_with_their_labels_on_one_line()
     {
-        // Arrange: two spaces in a row are a slip, so the fill stops and adds „Zapisz we wszystkich mimo to”.
+        // Arrange: two spaces in a row are a slip, so the fill stops and adds „Zapisz mimo to” and „Zapisz we
+        // wszystkich mimo to”, one stop for both (spec 0019, "Duties for #1571").
         await OpenFillGroupRowAsync();
         await Page.GetByLabel("Tłumaczenie polskie", new() { Exact = true }).FillAsync("Włócznia  wojenna");
         await Page.GetByRole(AriaRole.Button, new() { Name = $"Zapisz we wszystkich identycznych ({TranslationRowsSeed.FillGroupRows - 1})", Exact = true })
@@ -121,7 +148,7 @@ public sealed class EditorLayoutTests : E2ETestBase
             await MeasureTheSaveRowAsync();
 
         // Assert
-        buttons.Count.ShouldBe(5);
+        buttons.Count.ShouldBe(6);
         foreach ((LocatorBoundingBoxResult box, int labelLines) in buttons)
         {
             box.X.ShouldBeGreaterThanOrEqualTo(form.X - 0.5f);

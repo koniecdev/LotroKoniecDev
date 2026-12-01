@@ -121,10 +121,10 @@
 <section class="container content-wrap">
     @* Blazor sends a post only to a form on the page (#1122), and the save runs before the list loads. So
        the posted form is drawn here when its row does not draw it: hidden during the save, and with the
-       typed text after a refusal when the row left the list. *@
+       typed text after a refusal or a slip stop when the row left the list. *@
     @if (_inlineSaveId is { } postedRowId && !DrawsRowForm(postedRowId))
     {
-        @if (!_inlineRefused)
+        @if (!InlineTextKept)
         {
             <form method="post" @formname="@InlineSaveFormName(postedRowId)" @onsubmit="SaveInlineAsync" hidden></form>
         }
@@ -283,8 +283,8 @@
                         }
                         @foreach (TranslationListItemResponse item in pageData.Items)
                         {
-                            bool refused = _inlineRefused && _inlineSaveId == item.Id;
-                            bool refusedWithoutItsForm = refused && !DrawsInlineForm(item);
+                            bool kept = InlineTextKept && _inlineSaveId == item.Id;
+                            bool keptWithoutItsForm = kept && !DrawsInlineForm(item);
                             @* The mark comes from savedRow, like the note, never from the address's fragment: Back
                                patches the page in place, so a :target mark would not come back (#1570). *@
                             bool saved = _savedRow == item.Id;
@@ -320,7 +320,7 @@
                                     @if (DrawsInlineForm(item))
                                     {
                                         string textId = InlineTextElementId(item.Id);
-                                        <details class="inline-edit" open="@refused">
+                                        <details class="inline-edit" open="@kept">
                                             <summary>Edytuj tutaj</summary>
                                             @* Never data-enhance: an enhanced post loses the fragment of its redirect. *@
                                             <form method="post" class="inline-edit-form" @formname="@InlineSaveFormName(item.Id)"
@@ -328,6 +328,7 @@
                                                 <AntiforgeryToken/>
                                                 <input type="hidden" name="InlineFileId" value="@item.FileId"/>
                                                 <input type="hidden" name="InlineGossipId" value="@item.GossipId"/>
+                                                <input type="hidden" name="InlineSourceText" value="@item.SourceText"/>
                                                 @if (rowAbove is { } above)
                                                 {
                                                     <input type="hidden" name="InlineSavedAfter" value="@above.Value"/>
@@ -335,16 +336,24 @@
                                                 <label class="visually-hidden" for="@textId">Tłumaczenie polskie, FileId @item.FileId, GossipId @item.GossipId</label>
                                                 <textarea id="@textId" name="InlineText" class="editor-textarea mono" rows="3"
                                                           maxlength="@DatFormatConstants.MaxTranslatedTextLength"
-                                                          placeholder="Wpisz tłumaczenie…">@(refused ? _inlineText : ShownText(item))</textarea>
-                                                @if (refused)
+                                                          placeholder="Wpisz tłumaczenie…">@(kept ? _inlineText : ShownText(item))</textarea>
+                                                @if (kept && _inlineStopped)
+                                                {
+                                                    @InlineStop()
+                                                }
+                                                else if (kept)
                                                 {
                                                     <div class="status-message status-error" role="alert">
                                                         <ApiProblemAlert Problem="@_inlineProblem" Fallback="@SaveFailedMessage"/>
                                                     </div>
                                                     @SlipWarnings(TranslationSlipChecker.Check(item.SourceText, _inlineText))
                                                 }
-                                                <div>
+                                                <div class="inline-edit-actions">
                                                     <button type="submit" class="btn btn-primary btn-sm">Zapisz</button>
+                                                    @if (kept && _inlineStopped)
+                                                    {
+                                                        @SaveAnywayButton()
+                                                    }
                                                 </div>
                                             </form>
                                         </details>
@@ -377,12 +386,15 @@
                                     }
                                 </td>
                             </tr>
-                            @if (refusedWithoutItsForm)
+                            @if (keptWithoutItsForm)
                             {
                                 <tr class="row-note">
                                     <td colspan="@columnCount">
                                         <div class="inline-recovery">@InlineRecoveryForm(item.Id)</div>
-                                        @SlipWarnings(TranslationSlipChecker.Check(item.SourceText, _inlineText))
+                                        @if (!_inlineStopped)
+                                        {
+                                            @SlipWarnings(TranslationSlipChecker.Check(item.SourceText, _inlineText))
+                                        }
                                     </td>
                                 </tr>
                             }
@@ -457,6 +469,9 @@
     private const string InlineSaveFormNamePrefix = "inline-save-";
     private const string SaveFailedMessage = "Nie udało się zapisać tłumaczenia.";
 
+    /// <summary>The value of „Zapisz mimo to”, which saves a text with slips as it stands (#1571).</summary>
+    private const string InlineSaveAnywayAction = "anyway";
+
     private TranslationListQuery _query = TranslationListQuery.From(null, null, 1);
     private ApiResult<PaginationResponse<TranslationListItemResponse>>? _result;
     private ProblemDetails? _bulkProblem;
@@ -466,6 +481,11 @@
     private TranslationId? _inlineSaveId;
 
     private bool _inlineRefused;
+
+    /// <summary>The posted text had slips, so the save sent nothing (#1571).</summary>
+    private bool _inlineStopped;
+
+    private IReadOnlyList<TranslationSlip> _inlineSlips = [];
     private ProblemDetails? _inlineProblem;
     private string? _inlineText;
 
@@ -575,6 +595,19 @@
     [SupplyParameterFromForm]
     private string? InlineSavedAfter { get; set; }
 
+    /// <summary>
+    /// The English the form showed, so the slip check before the save needs no request (#1571). An empty
+    /// English binds as an empty string; only a form with no such field, drawn before it existed, binds null.
+    /// </summary>
+    [SupplyParameterFromForm]
+    private string? InlineSourceText { get; set; }
+
+    [SupplyParameterFromForm]
+    private string? InlineSaveAction { get; set; }
+
+    /// <summary>The typed text stays on the page: after a refused save, or after a slip stop.</summary>
+    private bool InlineTextKept => _inlineRefused || _inlineStopped;
+
     protected override async Task OnParametersSetAsync()
     {
         _query = TranslationListQuery.From(
@@ -604,7 +637,7 @@
             };
         }
 
-        // The save does not need the list, so a good save costs no list read. A refused one loads it.
+        // The save does not need the list, so a good save costs no list read. A refused or stopped one loads it.
         if (_inlineSaveId is not null)
         {
             return;
@@ -659,6 +692,21 @@
     private async Task SaveInlineAsync()
     {
         string text = InlineText ?? string.Empty;
+
+        // A post with no English (a page drawn before the field existed) saves unchecked.
+        if (InlineSaveAction != InlineSaveAnywayAction
+            && InlineSourceText is { } sourceText
+            && TranslationSlipChecker.Check(sourceText, text) is { Count: > 0 } slips)
+        {
+            // Nothing is sent. The stop draws the row as a refusal does, so the list loads before the flags
+            // are set, and the posted form stays on the page in every streamed render (#1122).
+            _result = await Loader.LoadAsync(_query, CancellationToken.None);
+            _inlineText = text;
+            _inlineSlips = slips;
+            _inlineStopped = true;
+            return;
+        }
+
         ApiResult<TranslationDetailResponse> result = await Loader.SaveAsync(
             new UpsertTranslationRequest(InlineFileId, InlineGossipId, text),
             CancellationToken.None);
@@ -782,34 +830,72 @@
         </text>;
 
     /// <summary>
-    /// The refused text of a row whose own form is not drawn: the row left the list, the list did not load, or
-    /// the row no longer offers its save. The key fields come from the post, as in the editor's recovery form.
+    /// The kept text of a row whose own form is not drawn: the row left the list, the list did not load, or
+    /// the row no longer offers its save. The key fields come from the post, as in the editor's recovery form,
+    /// and so does the English the slip check reads.
     /// </summary>
     private RenderFragment InlineRecoveryForm(TranslationId postedRowId) =>
         @<text>
-            <div class="status-message status-error" role="alert">
-                <ApiProblemAlert Problem="@_inlineProblem" Fallback="@SaveFailedMessage"/>
-            </div>
+            @if (_inlineStopped)
+            {
+                @InlineStop()
+            }
+            else
+            {
+                <div class="status-message status-error" role="alert">
+                    <ApiProblemAlert Problem="@_inlineProblem" Fallback="@SaveFailedMessage"/>
+                </div>
+            }
             <form method="post" class="inline-edit-form" @formname="@InlineSaveFormName(postedRowId)"
                   @onsubmit="SaveInlineAsync" action="@_query.ToInlineSaveActionUri(postedRowId)">
                 <AntiforgeryToken/>
                 <input type="hidden" name="InlineFileId" value="@InlineFileId"/>
                 <input type="hidden" name="InlineGossipId" value="@InlineGossipId"/>
+                @if (InlineSourceText is not null)
+                {
+                    <input type="hidden" name="InlineSourceText" value="@InlineSourceText"/>
+                }
                 @if (ParseRowId(InlineSavedAfter) is { } rowAbove)
                 {
                     <input type="hidden" name="InlineSavedAfter" value="@rowAbove.Value"/>
                 }
-                <p>Tekstu nie zapisano. Jest poniżej, więc możesz go poprawić i zapisać ponownie.</p>
+                @if (!_inlineStopped)
+                {
+                    <p>Tekstu nie zapisano. Jest poniżej, więc możesz go poprawić i zapisać ponownie.</p>
+                }
                 <label for="inline-text-recovery">Tłumaczenie polskie, FileId @InlineFileId, GossipId @InlineGossipId</label>
                 <textarea id="inline-text-recovery" name="InlineText" class="editor-textarea mono" rows="3"
                           maxlength="@DatFormatConstants.MaxTranslatedTextLength">@_inlineText</textarea>
-                <div>
-                    <button type="submit" class="btn btn-primary btn-sm">Zapisz ponownie</button>
+                <div class="inline-edit-actions">
+                    @if (_inlineStopped)
+                    {
+                        <button type="submit" class="btn btn-primary btn-sm">Zapisz</button>
+                        @SaveAnywayButton()
+                    }
+                    else
+                    {
+                        <button type="submit" class="btn btn-primary btn-sm">Zapisz ponownie</button>
+                    }
                 </div>
             </form>
         </text>;
 
-    /// <summary>Only advice, as in the editor (#1489).</summary>
+    /// <summary>
+    /// The stop before a save (#1571): a warning, never an error, because one more click saves. The slips are
+    /// the ones that stopped the save, judged against the English the form showed.
+    /// </summary>
+    private RenderFragment InlineStop() =>
+        @<text>
+            <div class="status-message status-warning slip-stop" role="alert">
+                <p>Tekst nie jest jeszcze zapisany. Popraw go albo zapisz mimo to.</p>
+            </div>
+            @SlipWarnings(_inlineSlips)
+        </text>;
+
+    private static RenderFragment SaveAnywayButton() =>
+        @<button type="submit" class="btn btn-primary btn-sm" name="InlineSaveAction" value="@InlineSaveAnywayAction">Zapisz mimo to</button>;
+
+    /// <summary>After a save they only advise; before one they stop it once, as in the editor (#1489, #1571).</summary>
     private static RenderFragment SlipWarnings(IReadOnlyList<TranslationSlip> slips) =>
         @<text>
             @if (slips.Count > 0)

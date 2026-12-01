@@ -22,8 +22,8 @@ namespace LotroKoniecDev.Frontend.Tests.Integration.Tests.Forms;
 
 /// <summary>
 /// The editor's „Zapisz we wszystkich identycznych (N)” (#1587, spec 0019) on a posted form, which bUnit
-/// cannot bind: the slip stop, „mimo to”, the href read from the panel, the refusals and the lines after the
-/// redirect.
+/// cannot bind: the slip stop it shares with „Zapisz” (#1571), both „mimo to” buttons, the href read from the
+/// panel, the refusals and the lines after the redirect.
 /// </summary>
 public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionFrontendFactory>
 {
@@ -42,8 +42,7 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     private const string SlipMessage = "W tłumaczeniu są co najmniej dwie spacje z rzędu, a w angielskim nie ma.";
     private const string StopLine = "Tekst nie jest jeszcze zapisany. Popraw go albo zapisz mimo to.";
     private const string NotSavedLine = "Tekst nie jest jeszcze zapisany.";
-    private const string NoEmptyRowLine =
-        "Nie ma już pustych wierszy z tym samym tekstem angielskim. Ten wiersz zapiszesz przyciskiem „Zapisz”.";
+    private const string NoEmptyRowLine = "Nie ma już pustych wierszy z tym samym tekstem angielskim.";
     private const string UnknownLine = "Nie wiadomo, czy tekst zapisano. Panel niżej pokazuje wiersze po tej próbie.";
     private const string ListState = "page=2&search=spear&pageSize=25";
     private const string EditorAddress = $"/editor/{RowId}?{ListState}";
@@ -156,8 +155,16 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
         translationSystem.Upserts.ShouldBeEmpty();
         page.IndexOf(StopLine, StringComparison.Ordinal).ShouldBeLessThan(page.IndexOf(SlipMessage, StringComparison.Ordinal));
         Regex.Count(page, Regex.Escape(SlipMessage)).ShouldBe(1);
-        FillAnywayButton().IsMatch(page).ShouldBeTrue();
-        FillButton().IsMatch(page).ShouldBeTrue();
+        Regex.Count(page, Regex.Escape(StopLine)).ShouldBe(1);
+        page.ShouldNotContain(NoEmptyRowLine);
+        Match saveAnyway = SaveAnywayButton().Match(page);
+        Match fillAnyway = FillAnywayButton().Match(page);
+        Match fill = FillButton().Match(page);
+        saveAnyway.Success.ShouldBeTrue();
+        fillAnyway.Success.ShouldBeTrue();
+        fill.Success.ShouldBeTrue();
+        saveAnyway.Index.ShouldBeLessThan(fillAnyway.Index);
+        fillAnyway.Index.ShouldBeLessThan(fill.Index);
         TranslatedTextarea().Match(page).Groups["text"].Value.ShouldBe(SlipText);
         page.ShouldNotContain("Tłumaczenie zapisano.");
         page.ShouldNotContain("Tłumaczenie zatwierdzono");
@@ -182,9 +189,97 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
         posted.StatusCode.ShouldBe(HttpStatusCode.OK);
         string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
         page.ShouldContain(StopLine);
+        page.ShouldNotContain(NoEmptyRowLine);
         FillAnywayButton().IsMatch(page).ShouldBeTrue();
+        SaveAnywayButton().IsMatch(page).ShouldBeFalse();
         translationSystem.Fills.ShouldBeEmpty();
         translationSystem.Upserts.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Post_Save_WithSlipsWhileEmptyRowsExist_StopsWithBothMimoToButtonsBeforeTheFillButton()
+    {
+        // Arrange: „Zapisz” and the fill share one stop (spec 0019, "Duties for #1571").
+        StubTranslationSystem translationSystem = new() { EmptyRows = 3 };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(FillPost(antiforgeryToken, SlipText, saveAction: null));
+
+        // Assert: the panel is read once, after the stop, as after any post that stays (#1482).
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        translationSystem.Upserts.ShouldBeEmpty();
+        translationSystem.Fills.ShouldBeEmpty();
+        translationSystem.PanelReads.ShouldBe(1);
+        Regex.Count(page, Regex.Escape(StopLine)).ShouldBe(1);
+        page.ShouldNotContain(NoEmptyRowLine);
+        Match saveAnyway = SaveAnywayButton().Match(page);
+        Match fillAnyway = FillAnywayButton().Match(page);
+        Match fill = FillButton().Match(page);
+        saveAnyway.Success.ShouldBeTrue();
+        fillAnyway.Success.ShouldBeTrue();
+        saveAnyway.Index.ShouldBeLessThan(fillAnyway.Index);
+        fillAnyway.Index.ShouldBeLessThan(fill.Index);
+    }
+
+    [Fact]
+    public async Task Post_Save_WithSlipsWhenNoEmptyRowIsLeft_StopsWithOnlyTheSaveMimoTo()
+    {
+        // Arrange: the most common stop: the panel loads, and no empty row offers the fill. The fill's own
+        // sentence about the empty rows does not belong on a stop of „Zapisz”.
+        StubTranslationSystem translationSystem = new() { EmptyRows = 0 };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(FillPost(antiforgeryToken, SlipText, saveAction: null));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        translationSystem.Upserts.ShouldBeEmpty();
+        translationSystem.PanelReads.ShouldBe(1);
+        Regex.Count(page, Regex.Escape(StopLine)).ShouldBe(1);
+        page.ShouldNotContain(NoEmptyRowLine);
+        SaveAnywayButton().IsMatch(page).ShouldBeTrue();
+        FillAnywayButton().IsMatch(page).ShouldBeFalse();
+        FillButton().IsMatch(page).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public async Task Post_Fill_WithSlipsOnARowThatLostItsSaveLink_GetsNoStopAndNoMimoTo(bool offersPanel, int upsertAttempts)
+    {
+        // Arrange: the row went out of step after the page was shown, so it has no save link and its panel no
+        // fill link (#1571). Its page draws no save row, so a stop could offer no „mimo to”. With the panel the
+        // press goes on to the plain save, which the API refuses; without it, nothing is sent.
+        StubTranslationSystem translationSystem = new()
+        {
+            EmptyRows = 0,
+            RowEditable = false,
+            OffersPanel = offersPanel,
+            UpsertAnswer = HttpStatusCode.Conflict
+        };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(FillPost(antiforgeryToken, SlipText, "fill"));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldNotContain("zapisz mimo to");
+        page.ShouldNotContain(StopLine);
+        page.ShouldContain("Ten wiersz jest tylko do odczytu.");
+        translationSystem.UpsertAttempts.ShouldBe(upsertAttempts);
+        translationSystem.Fills.ShouldBeEmpty();
     }
 
     [Fact]
@@ -205,7 +300,7 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     }
 
     [Fact]
-    public async Task Post_Fill_WithSlipsWhenThePanelHasNoLinkAnyMore_SaysNoEmptyRowIsLeftAndOffersNoMimoTo()
+    public async Task Post_Fill_WithSlipsWhenThePanelHasNoLinkAnyMore_SaysNoEmptyRowIsLeftAndOffersTheSaveMimoTo()
     {
         // Arrange
         StubTranslationSystem translationSystem = new() { EmptyRows = 0 };
@@ -219,10 +314,12 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
         // Assert
         posted.StatusCode.ShouldBe(HttpStatusCode.OK);
         string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
-        page.ShouldContain(NotSavedLine);
+        page.ShouldContain(StopLine);
         page.ShouldContain(NoEmptyRowLine);
-        page.ShouldNotContain(StopLine);
+        page.ShouldNotContain("Ten wiersz zapiszesz przyciskiem");
+        SaveAnywayButton().IsMatch(page).ShouldBeTrue();
         FillAnywayButton().IsMatch(page).ShouldBeFalse();
+        translationSystem.Upserts.ShouldBeEmpty();
     }
 
     [Fact]
@@ -318,7 +415,7 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     [Theory]
     [InlineData(SlipText)]
     [InlineData(StoredText + " ")]
-    public async Task Post_Fill_WithSlipsWhenThePanelFails_SendsNothingAndOffersNoMimoTo(string typed)
+    public async Task Post_Fill_WithSlipsInAChangedTextWhenThePanelFails_SendsNothingAndOffersTheSaveMimoTo(string typed)
     {
         // Arrange
         StubTranslationSystem translationSystem = new() { EmptyRows = 3, PanelFails = true };
@@ -332,9 +429,10 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
         // Assert
         posted.StatusCode.ShouldBe(HttpStatusCode.OK);
         string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
-        page.ShouldContain(NotSavedLine);
+        page.ShouldContain(StopLine);
         page.ShouldContain("Nie udało się wczytać innych wierszy z tym samym tekstem angielskim.");
         page.ShouldNotContain("Nie ma już pustych wierszy");
+        SaveAnywayButton().IsMatch(page).ShouldBeTrue();
         FillAnywayButton().IsMatch(page).ShouldBeFalse();
         translationSystem.Fills.ShouldBeEmpty();
         translationSystem.Upserts.ShouldBeEmpty();
@@ -343,7 +441,8 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     [Fact]
     public async Task Post_Fill_WithTheStoredSlipTextWhenThePanelFails_SaysOnlyTheEmptyRowsLackIt()
     {
-        // Arrange: the text is this row's already, so "not saved yet" would be false.
+        // Arrange: the text is this row's already, so "not saved yet" would be false. The fill never saves an
+        // unchanged text (spec 0019), so the page offers no „Zapisz mimo to” either.
         StubTranslationSystem translationSystem = new() { EmptyRows = 3, PanelFails = true, StoredTranslatedText = SlipText };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
@@ -357,6 +456,7 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
         string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
         page.ShouldContain("Tekstu nie wpisano jeszcze w puste wiersze.");
         page.ShouldNotContain(NotSavedLine);
+        SaveAnywayButton().IsMatch(page).ShouldBeFalse();
         translationSystem.Fills.ShouldBeEmpty();
     }
 
@@ -647,6 +747,9 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     [GeneratedRegex("""<button(?=[^>]*\bname="SaveAction")(?=[^>]*\bvalue="fill-anyway")[^>]*>Zapisz we wszystkich mimo to</button>""")]
     private static partial Regex FillAnywayButton();
 
+    [GeneratedRegex("""<button(?=[^>]*\bname="SaveAction")(?=[^>]*\bvalue="save-anyway")[^>]*>Zapisz mimo to</button>""")]
+    private static partial Regex SaveAnywayButton();
+
     private static async Task<string> ReadPageAsync(CookieJarBrowser browser, string address)
     {
         using HttpResponseMessage response = await browser.SendAsync(new HttpRequestMessage(HttpMethod.Get, address));
@@ -666,23 +769,28 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
                 .ConfigurePrimaryHttpMessageHandler(() => new StubAuthSystem());
         }));
 
+    /// <summary>A null <paramref name="saveAction"/> is a press of „Zapisz”, which sends no value.</summary>
     private static HttpRequestMessage FillPost(
         string antiforgeryToken,
         string typed,
-        string saveAction,
+        string? saveAction,
         string address = EditorAddress)
-        => new(HttpMethod.Post, address)
+    {
+        Dictionary<string, string> fields = new()
         {
-            Content = new FormUrlEncodedContent(new Dictionary<string, string>
-            {
-                ["_handler"] = "save-translation",
-                ["__RequestVerificationToken"] = antiforgeryToken,
-                ["FileIdField"] = FileId.ToString(CultureInfo.InvariantCulture),
-                ["GossipIdField"] = GossipId.ToString(CultureInfo.InvariantCulture),
-                ["DraftField"] = typed,
-                ["SaveAction"] = saveAction
-            })
+            ["_handler"] = "save-translation",
+            ["__RequestVerificationToken"] = antiforgeryToken,
+            ["FileIdField"] = FileId.ToString(CultureInfo.InvariantCulture),
+            ["GossipIdField"] = GossipId.ToString(CultureInfo.InvariantCulture),
+            ["DraftField"] = typed
         };
+        if (saveAction is not null)
+        {
+            fields["SaveAction"] = saveAction;
+        }
+
+        return new HttpRequestMessage(HttpMethod.Post, address) { Content = new FormUrlEncodedContent(fields) };
+    }
 
     private static HttpResponseMessage Problem(HttpStatusCode status, string errorCode)
     {
@@ -717,6 +825,9 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
         public bool RowLoads { get; init; } = true;
 
         public bool OffersPanel { get; init; } = true;
+
+        /// <summary>False leaves the save link out, as on a row that went out of step after the page was shown.</summary>
+        public bool RowEditable { get; init; } = true;
 
         public HttpStatusCode UpsertAnswer { get; init; } = HttpStatusCode.OK;
 
@@ -840,14 +951,24 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
                 CreatedAt: DateTimeOffset.UnixEpoch,
                 UpdatedAt: DateTimeOffset.UnixEpoch)
             {
-                Links = OffersPanel
-                    ?
-                    [
-                        new LinkDto(UpsertHref.AbsoluteUri, Rels.Upsert, "PUT"),
-                        new LinkDto(PanelHref.AbsoluteUri, Rels.SameSourceText, "GET")
-                    ]
-                    : [new LinkDto(UpsertHref.AbsoluteUri, Rels.Upsert, "PUT")]
+                Links = RowLinks()
             };
+
+        private List<LinkDto> RowLinks()
+        {
+            List<LinkDto> links = [];
+            if (RowEditable)
+            {
+                links.Add(new LinkDto(UpsertHref.AbsoluteUri, Rels.Upsert, "PUT"));
+            }
+
+            if (OffersPanel)
+            {
+                links.Add(new LinkDto(PanelHref.AbsoluteUri, Rels.SameSourceText, "GET"));
+            }
+
+            return links;
+        }
     }
 
     /// <summary>The auth API's service document, with no account links; nothing on this page needs more.</summary>

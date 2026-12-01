@@ -107,9 +107,12 @@ From the gate comment (2026-11-27):
 - **Slip stop.** On a press, the editor checks the typed text with the slip checker first, with no
   request. With slips it sends nothing and stays on the row: the typed text stays, the line „Tekst nie
   jest jeszcze zapisany. Popraw go albo zapisz mimo to.” sits right above the slip warnings (drawn once),
-  and the save row gets „Zapisz we wszystkich mimo to”. That button carries its own `SaveAction` value,
-  never a hidden field, so a later press of the plain fill button checks again. The stop is a warning
-  (yellow), as #1571 draws its own stop.
+  and the save row gets „Zapisz we wszystkich mimo to”, and, for a changed text, „Zapisz mimo to”, which
+  saves this row alone (#1571). Each button carries its own `SaveAction` value (`fill-anyway`,
+  `save-anyway`), never a hidden field, so a later press of the plain fill button checks again. The stop
+  is a warning (yellow). „Zapisz” stops on slips the same way since #1571, and its stop offers both „mimo
+  to” buttons too while the panel carries the link, „Zapisz we wszystkich mimo to” before the fill
+  button.
 - **The link.** With no slip (or after „mimo to”), the editor reads the panel and posts to the href of
   its `fill-identical` link. The fill button needs the link, so this read comes before the write; it is
   the post's only panel read, unless the outcome is unknown (below). When the panel has no link any
@@ -119,9 +122,12 @@ From the gate comment (2026-11-27):
   jest jeszcze zapisany.” (for the stored text: „Tekstu nie wpisano jeszcze w puste wiersze.”) and the
   panel's own failure line shows. When the row itself cannot be loaded, nothing is saved and the recovery
   form says so. A slip stop reads the panel too: with no empty row left and the stored text, nothing
-  would be written, so it shows the N = 0 line instead of a stop; with a changed text it says „Tekst nie
-  jest jeszcze zapisany.”, „Nie ma już pustych wierszy z tym samym tekstem angielskim. Ten wiersz
-  zapiszesz przyciskiem „Zapisz”.”, and offers no „mimo to”.
+  would be written, so it shows the N = 0 line instead of a stop; with a changed text it shows the stop's
+  line, „Nie ma już pustych wierszy z tym samym tekstem angielskim.” and „Zapisz mimo to” (#1571: „Zapisz”
+  would stop again). When the panel cannot be read on a slip stop, a changed text gets the stop's line
+  and „Zapisz mimo to”, and the stored text keeps „Tekstu nie wpisano jeszcze w puste wiersze.” with no
+  „mimo to”: the fill never saves an unchanged text, and a save of it would only add the same text as a
+  new proposal and spend an overwrite.
 - **Success.** The editor redirects to the same row (spec 0018's address) and shows, only on that GET:
   - this row saved, N ≥ 1: „Tłumaczenie zapisano. Ten sam tekst wpisano też w N pustych wierszach z tym
     samym angielskim tekstem.” (N = 1: „w 1 pustym wierszu”);
@@ -144,7 +150,7 @@ From the gate comment (2026-11-27):
   attempt would spend N + 1 permits, and a retry after a committed fill would report "no empty row
   left" for a fill that worked. It gets the long time limit of an upload (5 minutes).
 - **Phone.** At 390 px every button of the save row stays inside the form with its label on one line,
-  with a five-digit N and on the stop page's five buttons (spec 0018's rule).
+  with a five-digit N and on the stop page's six buttons, „Zapisz mimo to” included (spec 0018's rule).
 
 ## Contract
 
@@ -179,15 +185,16 @@ From the gate comment (2026-11-27):
 - [ ] The panel's link is absent when N is 0, for a removed row and for a caller without the role.
 - [ ] The editor's slip stop, „mimo to”, success, limit and "unknown" lines behave as above.
 - [ ] The website never retries a fill and gives it 5 minutes.
-- [ ] At 390 px the save row keeps every label on one line, with N = 14000 and on the stop page.
+- [ ] At 390 px the save row keeps every label on one line, with N = 14000 and on the stop page (six
+      buttons since #1571).
 - [ ] A fill of about 14,000 rows is timed locally, and the time is in the PR.
 
 ## Duties for #1571
 
-#1571 moves the slip check before „Zapisz”. This ticket already does it for the fill button. When #1571
-lands, use one stop for both: the same line, the same yellow box, and „Zapisz mimo to” next to „Zapisz we
-wszystkich mimo to” only when the fill link is there. The two „mimo to” values differ from `next`, `skip`,
-`fill` and each other.
+Done in #1571, as "Editor" above says. #1571 moves the slip check before „Zapisz”. This ticket already
+does it for the fill button. When #1571 lands, use one stop for both: the same line, the same yellow box,
+and „Zapisz mimo to” next to „Zapisz we wszystkich mimo to” only when the fill link is there. The two
+„mimo to” values differ from `next`, `skip`, `fill` and each other.
 
 ## Duties for #1588 and #1589
 

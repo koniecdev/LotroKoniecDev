@@ -14,11 +14,14 @@ namespace LotroKoniecDev.Frontend.E2E.Tests.Flows;
 /// the row, clear of the sticky navbar. Each flow works on a row below the fold of a 25-row page, so a
 /// page that did not scroll fails. The rows come from the shared seed (<see cref="TranslationRowsSeed"/>).
 /// The flows touch different rows, or a row whose status no flow checks, so their order does not matter.
+/// The seeded English ends with no full stop, so the typed Polish has none either: a slip stops the save
+/// (#1571), which two flows of their own check.
 /// </summary>
 public sealed class TranslationListInlineSaveTests : E2ETestBase
 {
     private const string PageSize = "25";
     private const string Untranslated = "Untranslated";
+    private const string StopLine = "Tekst nie jest jeszcze zapisany. Popraw go albo zapisz mimo to.";
 
     /// <summary>The computed background of a cell with no fill of its own.</summary>
     private const string Transparent = "rgba(0, 0, 0, 0)";
@@ -32,7 +35,7 @@ public sealed class TranslationListInlineSaveTests : E2ETestBase
         await OpenListAsync(status: null);
 
         // Act
-        await SaveInPlaceAsync(RowWithGossipId(20), gossipId: 20, "Zapisane w miejscu.");
+        await SaveInPlaceAsync(RowWithGossipId(20), gossipId: 20, "Zapisane w miejscu");
 
         // Assert
         string savedRow = await WaitForTheSaveAsync();
@@ -44,7 +47,7 @@ public sealed class TranslationListInlineSaveTests : E2ETestBase
         ILocator row = Page.Locator($"tr#row-{savedRow}");
         string rowText = await row.InnerTextAsync();
         rowText.ShouldContain("Row 20 of");
-        rowText.ShouldContain("Zapisane w miejscu.");
+        rowText.ShouldContain("Zapisane w miejscu");
         (await PolishCellOf(row).Locator(".inline-save-note").InnerTextAsync()).ShouldContain("Tłumaczenie zapisano.");
         (await Page.Locator("tr.row-note").CountAsync()).ShouldBe(0);
         (await row.GetAttributeAsync("class")).ShouldBe("row-saved");
@@ -63,7 +66,7 @@ public sealed class TranslationListInlineSaveTests : E2ETestBase
     {
         // Arrange: row 20 again, whose status no flow checks.
         await OpenListAsync(status: null);
-        await SaveInPlaceAsync(RowWithGossipId(20), gossipId: 20, "Zapisane przed powrotem.");
+        await SaveInPlaceAsync(RowWithGossipId(20), gossipId: 20, "Zapisane przed powrotem");
         string savedRow = await WaitForTheSaveAsync();
 
         // Act: Blazor loads the list again in place on Back, where a :target mark would not come back (#1570).
@@ -86,7 +89,7 @@ public sealed class TranslationListInlineSaveTests : E2ETestBase
         await OpenListAsync(status: null);
 
         // Act
-        await SaveInPlaceAsync(RowWithGossipId(20), gossipId: 20, "Zapisane na telefonie.");
+        await SaveInPlaceAsync(RowWithGossipId(20), gossipId: 20, "Zapisane na telefonie");
 
         // Assert
         string savedRow = await WaitForTheSaveAsync();
@@ -103,18 +106,19 @@ public sealed class TranslationListInlineSaveTests : E2ETestBase
     [Fact]
     public async Task A_refused_save_keeps_the_typed_text_and_the_error_in_the_open_row()
     {
-        // Arrange: this row's English has a placeholder, and the typed Polish has none (#1437).
+        // Arrange: this row's English has a placeholder, and the typed Polish has none (#1437). The text has no
+        // slip, so the save reaches the API, whose refusal this flow checks.
         int gossipId = TranslationRowsSeed.InlineSavePlaceholderGossipId;
         await OpenListAsync(status: null);
 
         // Act
-        await SaveInPlaceAsync(RowWithGossipId(gossipId), gossipId, "Bez znacznika.");
+        await SaveInPlaceAsync(RowWithGossipId(gossipId), gossipId, "Bez znacznika");
 
         // Assert
         await Page.GetByText("Tłumaczenie musi mieć tyle samo znaczników", new() { Exact = false }).WaitForAsync(LongWait);
         ILocator row = RowWithGossipId(gossipId);
         (await row.Locator("details.inline-edit").GetAttributeAsync("open")).ShouldNotBeNull();
-        (await TextBoxOf(row, gossipId).InputValueAsync()).ShouldBe("Bez znacznika.");
+        (await TextBoxOf(row, gossipId).InputValueAsync()).ShouldBe("Bez znacznika");
         (await row.GetAttributeAsync("class")).ShouldBeNull();
         (await BackgroundOfAsync(PolishCellOf(row))).ShouldBe(Transparent);
         new Uri(Page.Url).Fragment.ShouldBe($"#{await row.GetAttributeAsync("id")}");
@@ -133,7 +137,7 @@ public sealed class TranslationListInlineSaveTests : E2ETestBase
         await OpenListAsync(status: Untranslated);
 
         // Act
-        await SaveInPlaceAsync(RowWithGossipId(18), gossipId: 18, "Już nie czeka.");
+        await SaveInPlaceAsync(RowWithGossipId(18), gossipId: 18, "Już nie czeka");
 
         // Assert
         string savedRow = await WaitForTheSaveAsync();
@@ -153,7 +157,7 @@ public sealed class TranslationListInlineSaveTests : E2ETestBase
     {
         // Arrange: a saved row is a draft, so the admin can tick it.
         await OpenListAsync(status: null);
-        await SaveInPlaceAsync(RowWithGossipId(25), gossipId: 25, "Do zatwierdzenia.");
+        await SaveInPlaceAsync(RowWithGossipId(25), gossipId: 25, "Do zatwierdzenia");
         string savedRow = await WaitForTheSaveAsync();
 
         // Act
@@ -170,24 +174,24 @@ public sealed class TranslationListInlineSaveTests : E2ETestBase
     {
         // Arrange: an approved row on the first page (#1384, spec 0014).
         await OpenListAsync(status: null);
-        await SaveInPlaceAsync(RowWithGossipId(24), gossipId: 24, "Tekst w grze.");
+        await SaveInPlaceAsync(RowWithGossipId(24), gossipId: 24, "Tekst w grze");
         string savedRow = await WaitForTheSaveAsync();
         await Page.Locator($"tr#row-{savedRow}").GetByRole(AriaRole.Checkbox).CheckAsync();
         await Page.GetByRole(AriaRole.Button, new() { Name = "Zatwierdź zaznaczone", Exact = true }).ClickAsync();
         await Page.GetByText("Zatwierdzono 1 tłumaczenie.", new() { Exact = false }).WaitForAsync(LongWait);
 
         // Act: a save with the same text, then a changed one.
-        await SaveInPlaceAsync(RowWithGossipId(24), gossipId: 24, "Tekst w grze.");
+        await SaveInPlaceAsync(RowWithGossipId(24), gossipId: 24, "Tekst w grze");
         await WaitForTheSaveAsync();
         (await RowWithGossipId(24).Locator("td.col-status").InnerTextAsync()).ShouldContain("Zatwierdzone");
-        await SaveInPlaceAsync(RowWithGossipId(24), gossipId: 24, "Poprawka.");
+        await SaveInPlaceAsync(RowWithGossipId(24), gossipId: 24, "Poprawka");
         await WaitForTheSaveAsync();
 
         // Assert: the row stays approved, and the list shows the text that waits.
         ILocator status = RowWithGossipId(24).Locator("td.col-status");
         (await status.InnerTextAsync()).ShouldContain("Zatwierdzone");
         (await status.InnerTextAsync()).ShouldContain("Poprawka czeka");
-        (await RowWithGossipId(24).InnerTextAsync()).ShouldContain("Poprawka.");
+        (await RowWithGossipId(24).InnerTextAsync()).ShouldContain("Poprawka");
 
         // Act: the admin approves the change from the same list.
         await RowWithGossipId(24).GetByRole(AriaRole.Checkbox).CheckAsync();
@@ -196,6 +200,51 @@ public sealed class TranslationListInlineSaveTests : E2ETestBase
         // Assert
         await Page.GetByText("Zatwierdzono 1 tłumaczenie.", new() { Exact = false }).WaitForAsync(LongWait);
         (await RowWithGossipId(24).Locator("td.col-status").InnerTextAsync()).ShouldNotContain("Poprawka czeka");
+    }
+
+    [Fact]
+    public async Task A_text_with_a_slip_stops_before_the_save_and_saves_once_it_is_fixed()
+    {
+        // Arrange: row 20, whose status no flow checks. The full stop and the Enter at the start are slips:
+        // the English has neither. The stop draws the typed text again, and the Enter at its start must stay.
+        await OpenListAsync(status: null);
+        ILocator row = RowWithGossipId(20);
+        await SaveInPlaceAsync(row, gossipId: 20, "\nZatrzymane w miejscu.");
+
+        // Act
+        await row.Locator(".slip-stop").GetByText(StopLine, new() { Exact = true }).WaitForAsync(LongWait);
+        string addressOfTheStop = Page.Url;
+        string textOfTheStop = await TextBoxOf(row, 20).InputValueAsync();
+        bool openAtTheStop = await row.Locator("details.inline-edit").GetAttributeAsync("open") is not null;
+        await TextBoxOf(row, 20).FillAsync("Poprawione w miejscu");
+        await row.GetByRole(AriaRole.Button, new() { Name = "Zapisz", Exact = true }).ClickAsync();
+
+        // Assert: the stop saved nothing, and the fixed text went through.
+        addressOfTheStop.ShouldNotContain("savedRow=");
+        textOfTheStop.ShouldBe("\nZatrzymane w miejscu.");
+        openAtTheStop.ShouldBeTrue();
+        string savedRow = await WaitForTheSaveAsync();
+        (await Page.Locator($"tr#row-{savedRow}").InnerTextAsync()).ShouldContain("Poprawione w miejscu");
+    }
+
+    [Fact]
+    public async Task Zapisz_mimo_to_saves_a_text_with_a_slip_as_it_stands()
+    {
+        // Arrange: row 20 again.
+        await OpenListAsync(status: null);
+        ILocator row = RowWithGossipId(20);
+        await SaveInPlaceAsync(row, gossipId: 20, "Zapisane mimo to.");
+        await row.Locator(".slip-stop").GetByText(StopLine, new() { Exact = true }).WaitForAsync(LongWait);
+
+        // Act
+        await row.GetByRole(AriaRole.Button, new() { Name = "Zapisz mimo to", Exact = true }).ClickAsync();
+
+        // Assert: the note after the save shows the slip as advice.
+        string savedRow = await WaitForTheSaveAsync();
+        ILocator savedRowLocator = Page.Locator($"tr#row-{savedRow}");
+        (await savedRowLocator.InnerTextAsync()).ShouldContain("Zapisane mimo to.");
+        (await PolishCellOf(savedRowLocator).Locator(".inline-save-note .translation-slips").InnerTextAsync())
+            .ShouldContain("Inny znak na końcu niż w angielskim");
     }
 
     public TranslationListInlineSaveTests(PlaywrightStackFixture fixture) : base(fixture)

@@ -38,7 +38,7 @@ public sealed class TranslationListWayBackTests : E2ETestBase
         await Page.GetByRole(AriaRole.Link, new() { Name = "Edytuj", Exact = true }).First.ClickAsync();
         ILocator translation = Page.GetByLabel("Tłumaczenie polskie", new() { Exact = true });
         await translation.WaitForAsync(LongWait);
-        await translation.FillAsync("Wróciłem do tej samej listy.");
+        await translation.FillAsync("Wróciłem do tej samej listy");
         await Page.GetByRole(AriaRole.Button, new() { Name = "Zapisz", Exact = true }).ClickAsync();
         await Page.GetByText("Tłumaczenie zapisano.", new() { Exact = true }).WaitForAsync(LongWait);
         NameValueCollection savedQuery = QueryOf(Page.Url);

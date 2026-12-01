@@ -19,9 +19,9 @@ using AuthDiscoveryResponse = LotroKoniecDev.AuthSystem.Contracts.Discovery.Disc
 namespace LotroKoniecDev.Frontend.Tests.Integration.Tests.Forms;
 
 /// <summary>
-/// The editor's slip warnings (#1489) on a posted save, on a row that loads. They only warn, so a text with
-/// slips is saved as typed, and after a refused save they follow the typed text. bUnit cannot show either:
-/// it never binds the posted form.
+/// The editor's slip warnings (#1489) on a posted save. „Zapisz” stops once on a text with slips and sends
+/// nothing; „Zapisz mimo to” saves it as typed (#1571). After a refused save they follow the typed text. bUnit
+/// cannot show any of it: it never binds the posted form.
 /// </summary>
 public sealed partial class EditorSlipWarningTests : IClassFixture<ProductionFrontendFactory>
 {
@@ -35,6 +35,8 @@ public sealed partial class EditorSlipWarningTests : IClassFixture<ProductionFro
     private const string SourceText = "Hello.";
     private const string StoredTranslatedText = "Cześć.";
 
+    private const string StopLine = "Tekst nie jest jeszcze zapisany. Popraw go albo zapisz mimo to.";
+
     /// <summary>The names ASP.NET Core gives the typed clients, which are internal to the Frontend.</summary>
     private const string TranslationSystemClientName = "ITranslationSystemClient";
     private const string AuthSystemClientName = "IAuthSystemClient";
@@ -45,7 +47,7 @@ public sealed partial class EditorSlipWarningTests : IClassFixture<ProductionFro
     private readonly ProductionFrontendFactory _factory;
 
     [Fact]
-    public async Task Post_SaveForm_WhenTheTypedTextHasSlips_SavesItAsTypedAndRedirects()
+    public async Task Post_SaveForm_WhenTheTypedTextHasSlips_SendsNoSaveAndStopsWithAWarning()
     {
         // Arrange: a space at both ends, a straight quote and no full stop.
         const string typed = " \"Cześć\" ";
@@ -57,6 +59,33 @@ public sealed partial class EditorSlipWarningTests : IClassFixture<ProductionFro
         // Act
         using HttpResponseMessage posted = await browser.SendAsync(SavePost(antiforgeryToken, typed));
 
+        // Assert: a stop sends nothing, which only the stand-in API can show (#1571).
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        translationSystem.Upserts.ShouldBeEmpty();
+        TranslatedTextarea().Match(page).Groups["text"].Value.ShouldBe(typed);
+        WarningStop().Match(page).Groups["line"].Value.ShouldBe(StopLine);
+        page.IndexOf(StopLine, StringComparison.Ordinal)
+            .ShouldBeLessThan(page.IndexOf("Na początku tłumaczenia jest spacja, a w angielskim nie ma.", StringComparison.Ordinal));
+        page.ShouldContain("W tekstach gry nie ma znaku \".");
+        SaveAnywayButton().IsMatch(page).ShouldBeTrue();
+        page.ShouldNotContain("status-message status-error");
+        page.ShouldNotContain("Tłumaczenie zapisano.");
+    }
+
+    [Fact]
+    public async Task Post_SaveAnyway_WithSlips_SavesTheTextAsTypedAndRedirects()
+    {
+        // Arrange
+        const string typed = " \"Cześć\" ";
+        StubTranslationSystem translationSystem = new() { UpsertAnswer = HttpStatusCode.OK };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(SavePost(antiforgeryToken, typed, saveAction: "save-anyway"));
+
         // Assert
         posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
         posted.Headers.Location.ShouldNotBeNull().OriginalString.ShouldEndWith($"/editor/{RowId}?saved=true");
@@ -64,10 +93,53 @@ public sealed partial class EditorSlipWarningTests : IClassFixture<ProductionFro
     }
 
     [Fact]
-    public async Task Post_SaveForm_WhenTheApiRefusesTheSave_ShowsTheSlipsOfTheTypedText()
+    public async Task Post_SaveForm_AfterAStopAndAFix_SavesTheFixedTextOnce()
     {
         // Arrange
+        StubTranslationSystem translationSystem = new() { UpsertAnswer = HttpStatusCode.OK };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+        using HttpResponseMessage stopped = await browser.SendAsync(SavePost(antiforgeryToken, "Cześć"));
+
+        // Act: "Zapisz" again, after the translator added the full stop.
+        using HttpResponseMessage posted = await browser.SendAsync(SavePost(antiforgeryToken, "Cześć."));
+
+        // Assert
+        stopped.StatusCode.ShouldBe(HttpStatusCode.OK);
+        posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        posted.Headers.Location.ShouldNotBeNull().OriginalString.ShouldEndWith($"/editor/{RowId}?saved=true");
+        translationSystem.Upserts.ShouldBe([new UpsertTranslationRequest(FileId, GossipId, "Cześć.")]);
+    }
+
+    [Fact]
+    public async Task Post_SaveAnyway_WhenTheApiRefusesTheSave_ShowsTheSlipsOfTheTypedTextAndNoMimoTo()
+    {
+        // Arrange: the refusal is the API's, not a stop, so the next press checks again (#1571).
         StubTranslationSystem translationSystem = new() { UpsertAnswer = HttpStatusCode.Conflict };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(SavePost(antiforgeryToken, "Cześć ", saveAction: "save-anyway"));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        TranslatedTextarea().Match(page).Groups["text"].Value.ShouldBe("Cześć ");
+        page.ShouldContain("Na końcu tłumaczenia jest spacja, a w angielskim nie ma.");
+        page.ShouldContain("Inny znak na końcu niż w angielskim: w angielskim kropka (.), w tłumaczeniu brak znaku.");
+        page.ShouldNotContain(StopLine);
+        SaveAnywayButton().IsMatch(page).ShouldBeFalse();
+        translationSystem.Upserts.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Post_SaveForm_WhenTheRowDoesNotLoad_SavesTheTextWithSlipsUnchecked()
+    {
+        // Arrange: without the row the English is unknown, so there is nothing to check against (#1122).
+        StubTranslationSystem translationSystem = new() { UpsertAnswer = HttpStatusCode.OK, RowLoads = false };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
         string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
@@ -76,11 +148,8 @@ public sealed partial class EditorSlipWarningTests : IClassFixture<ProductionFro
         using HttpResponseMessage posted = await browser.SendAsync(SavePost(antiforgeryToken, "Cześć "));
 
         // Assert
-        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
-        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
-        TranslatedTextarea().Match(page).Groups["text"].Value.ShouldBe("Cześć ");
-        page.ShouldContain("Na końcu tłumaczenia jest spacja, a w angielskim nie ma.");
-        page.ShouldContain("Inny znak na końcu niż w angielskim: w angielskim kropka (.), w tłumaczeniu brak znaku.");
+        posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        translationSystem.Upserts.ShouldBe([new UpsertTranslationRequest(FileId, GossipId, "Cześć ")]);
     }
 
     public EditorSlipWarningTests(ProductionFrontendFactory factory)
@@ -90,6 +159,13 @@ public sealed partial class EditorSlipWarningTests : IClassFixture<ProductionFro
 
     [GeneratedRegex("""<textarea id="translated"[^>]*>\n(?<text>[^<]*)</textarea>""")]
     private static partial Regex TranslatedTextarea();
+
+    [GeneratedRegex("""<button(?=[^>]*\bname="SaveAction")(?=[^>]*\bvalue="save-anyway")[^>]*>Zapisz mimo to</button>""")]
+    private static partial Regex SaveAnywayButton();
+
+    /// <summary>The stop's line inside a warning box, never an error box (#1571).</summary>
+    [GeneratedRegex("""<div class="status-message status-warning slip-stop" role="alert">\s*<p>(?<line>[^<]*)</p>""")]
+    private static partial Regex WarningStop();
 
     private WebApplicationFactory<Program> CreateHost(StubTranslationSystem translationSystem) =>
         _factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
@@ -103,18 +179,23 @@ public sealed partial class EditorSlipWarningTests : IClassFixture<ProductionFro
                 .ConfigurePrimaryHttpMessageHandler(() => new StubAuthSystem());
         }));
 
-    private static HttpRequestMessage SavePost(string antiforgeryToken, string draft) =>
-        new(HttpMethod.Post, $"/editor/{RowId}")
+    private static HttpRequestMessage SavePost(string antiforgeryToken, string draft, string? saveAction = null)
+    {
+        Dictionary<string, string> fields = new()
         {
-            Content = new FormUrlEncodedContent(new Dictionary<string, string>
-            {
-                ["_handler"] = "save-translation",
-                ["__RequestVerificationToken"] = antiforgeryToken,
-                ["FileIdField"] = FileId.ToString(CultureInfo.InvariantCulture),
-                ["GossipIdField"] = GossipId.ToString(CultureInfo.InvariantCulture),
-                ["DraftField"] = draft
-            })
+            ["_handler"] = "save-translation",
+            ["__RequestVerificationToken"] = antiforgeryToken,
+            ["FileIdField"] = FileId.ToString(CultureInfo.InvariantCulture),
+            ["GossipIdField"] = GossipId.ToString(CultureInfo.InvariantCulture),
+            ["DraftField"] = draft
         };
+        if (saveAction is not null)
+        {
+            fields["SaveAction"] = saveAction;
+        }
+
+        return new HttpRequestMessage(HttpMethod.Post, $"/editor/{RowId}") { Content = new FormUrlEncodedContent(fields) };
+    }
 
     private static TranslationDetailResponse Row() =>
         new(
@@ -135,12 +216,14 @@ public sealed partial class EditorSlipWarningTests : IClassFixture<ProductionFro
             Links = [new LinkDto(UpsertHref.AbsoluteUri, Rels.Upsert, "PUT")]
         };
 
-    /// <summary>The service document and the row answer, and the upsert answers as the test sets.</summary>
+    /// <summary>The service document and the row answer as the test sets, and so does the upsert.</summary>
     private sealed class StubTranslationSystem : HttpMessageHandler
     {
         private readonly ConcurrentQueue<UpsertTranslationRequest> _upserts = new();
 
         public HttpStatusCode UpsertAnswer { get; init; } = HttpStatusCode.ServiceUnavailable;
+
+        public bool RowLoads { get; init; } = true;
 
         public IReadOnlyList<UpsertTranslationRequest> Upserts => [.. _upserts];
 
@@ -157,14 +240,17 @@ public sealed partial class EditorSlipWarningTests : IClassFixture<ProductionFro
                     Links =
                     [
                         new LinkDto($"{TmsOrigin}/advertised/translations", Rels.Translations, "GET"),
-                        new LinkDto(UpsertHref.AbsoluteUri, Rels.Upsert, "PUT")
+                        new LinkDto(UpsertHref.AbsoluteUri, Rels.Upsert, "PUT"),
+
+                        // The signed-in marker: without it the website takes the session for dead after this answer.
+                        new LinkDto($"{TmsOrigin}/advertised/contributions", Rels.ContributionDataExport, "GET")
                     ]
                 });
             }
 
             if (uri == RowHref && request.Method == HttpMethod.Get)
             {
-                return StubAnswers.HateoasJson(Row());
+                return RowLoads ? StubAnswers.HateoasJson(Row()) : new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
             }
 
             if (uri == UpsertHref && request.Method == HttpMethod.Put)

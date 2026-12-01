@@ -123,6 +123,19 @@ public sealed class EditorTests : BunitContext
     }
 
     [Fact]
+    public void Render_WhenTheStoredPolishHasSlips_ShowsThemWithNoStopAndNoMimoTo()
+    {
+        // The stop comes only from a press of a save button (#1571); a page view shows the slips as advice.
+        StubLoad(BuildDetail(sourceText: "Hello.", translatedText: "Cześć"));
+
+        IRenderedComponent<EditorComponent> component = RenderEditor();
+
+        component.Find(".translation-slips").TextContent.ShouldContain("Inny znak na końcu niż w angielskim");
+        component.FindAll(".slip-stop").ShouldBeEmpty();
+        component.FindAll("button").Select(button => button.TextContent).ShouldNotContain("Zapisz mimo to");
+    }
+
+    [Fact]
     public void Render_WhenThePolishHasAnEnterAndAnInvisibleCharacter_ShowsALineForEach()
     {
         StubLoad(BuildDetail(sourceText: "Hello there, friend.", translatedText: "Cześć\r\nwam\u200B, przyjacielu."));

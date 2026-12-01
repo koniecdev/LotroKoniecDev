@@ -783,6 +783,23 @@ public sealed class TranslationsTests : BunitContext
     }
 
     [Fact]
+    public void Render_SaveForm_PostsTheEnglishItShowsAndOffersOnlyZapisz()
+    {
+        // The slip check before the save reads the English from the post, so it costs no request (#1571).
+        // „Zapisz mimo to” shows only after a stop, which only a post can reach.
+        TranslationListItemResponse row = Row(canEdit: true);
+        StubPage(SinglePageOf(row));
+
+        IRenderedComponent<TranslationsComponent> component = RenderPage();
+
+        IElement form = component.Find($"tr#row-{row.Id.Value} details.inline-edit form");
+        form.QuerySelector("input[type=hidden][name=InlineSourceText]").ShouldNotBeNull()
+            .GetAttribute("value").ShouldBe("Welcome to Middle-earth!");
+        form.QuerySelectorAll("button[type=submit]").Select(button => button.TextContent).ShouldBe(["Zapisz"]);
+        component.FindAll(".slip-stop").ShouldBeEmpty();
+    }
+
+    [Fact]
     public void Render_WhenRowLacksTheUpsertRel_OffersNoSaveForm()
     {
         // The server gives `upsert` only to a caller who may save the row (ADR-0040), so a visitor's row and a

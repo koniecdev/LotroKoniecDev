@@ -13,7 +13,7 @@
 # DOWN instead of leaving the previous release serving (verified against Docker 29.6.1, #490 review).
 # Several cases below assert exactly that ordering and that a failed gate never reaches `up -d`.
 #
-# CI runs this in the `guards` job, right next to the other bash gates.
+# pr-verify and CI run this with the other self-tests, all at the same time (#1622).
 
 set -euo pipefail
 

@@ -6,7 +6,7 @@
 # prints the tag list a case sets. Every refusal gets its own case, because three of them never run on
 # a normal release: they run on the day someone makes a mistake.
 #
-# CI runs this in the `guards` job, next to the other bash gates.
+# pr-verify and CI run this with the other self-tests, all at the same time (#1622).
 
 set -euo pipefail
 export LC_ALL=C

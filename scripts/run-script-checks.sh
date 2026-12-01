@@ -1,17 +1,23 @@
 #!/usr/bin/env bash
 # Runs the repo's bash checks: the scripts/check-*.sh guards, scripts/claude/verify-copy.sh and the
-# scripts/tests/*.tests.sh self-tests (#1473).
+# scripts/tests/*.tests.sh self-tests (#1473). pr-verify and CI run every self-test through it too.
 #
-# On Linux and macOS it runs each script directly, in the caller's shell. On Windows (Git Bash) it
-# runs them all in one Linux container set up like CI's runner. Git Bash is many times slower, and
-# it copies a file when a script asks for a symbolic link, so some self-tests fail although nothing
-# is wrong. The container runs as a non-root user, because CI does, and some self-tests run other
-# cases as root.
+# It starts all the scripts at the same time, because they share nothing and CI's runner has four
+# cores (#1622). Each script writes to its own log, and the runner prints that log as one block when
+# the script ends, so lines of two scripts never mix. In GitHub Actions a passing block is a folded
+# group and a failing one gets an error line with its name and exit code. On Windows (Git Bash) it
+# runs the same thing in one Linux container set up like CI's runner. Git Bash is many times slower,
+# and it copies a file when a script asks for a symbolic link, so some self-tests fail although
+# nothing is wrong. The container runs as a non-root user, because CI does, and some self-tests run
+# other cases as root.
 #
 #   scripts/run-script-checks.sh <script path from the repo root>...
 #
 # Exit code: 0 when every script passed, otherwise the highest exit code of any script. 2 when it
-# cannot run them (a bad argument, no Docker on Windows). Never a silent fallback to Git Bash.
+# cannot run them (a bad argument, no Docker on Windows). Never a silent fallback to Git Bash. On
+# SIGINT, SIGTERM, SIGHUP, SIGQUIT or SIGPIPE it stops every script, prints what each one wrote so
+# far (not on SIGPIPE: nobody reads the output then), and exits with 128 plus the signal's number
+# (130, 143, 129, 131, 141).
 set -euo pipefail
 
 PIN_FILE='src/TranslationSystem/LotroKoniecDev.TranslationSystem.API/Dockerfile'
@@ -26,6 +32,21 @@ PIN=''
 IMAGE_TAG=''
 GITFILE=''
 REPO_ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
+
+# The scripts of run_directly, one entry per script. They are globals because the signal handler
+# reads them. A state is pending, running, finished (exit code known, block not printed yet),
+# printed, or stopped (the runner got a signal first).
+JOB_COUNT=0
+JOB_PATHS=()
+JOB_PIDS=()
+JOB_STATES=()
+JOB_CODES=()
+JOB_STARTS=()
+JOB_ENDS=()
+LOG_DIR=''
+STOP_TOKEN=''
+IN_GITHUB_ACTIONS=0
+RUN_STARTED=0
 
 die() {
     printf 'run-script-checks: %s\n' "$1" >&2
@@ -60,23 +81,194 @@ is_windows() {
 
 run_directly() {
     cd "$REPO_ROOT"
-    local path code started highest=0 summary='' line
-    local run_started=$SECONDS
+    RUN_STARTED=$SECONDS
+    if [ "${GITHUB_ACTIONS-}" = true ]; then
+        IN_GITHUB_ACTIONS=1
+    fi
+    LOG_DIR="$(mktemp -d)" || die 'could not make a folder for the logs'
+    # Every way out, an error under `set -e` included, stops what still runs: each script sits in a
+    # process group of its own, so nothing else would.
+    trap 'stop_running_scripts; rm -rf "$LOG_DIR"' EXIT
+    # A log printed in GitHub Actions sits between ::stop-commands::<token> and ::<token>::, so a
+    # ::group:: or ::error:: line a script prints is shown, not obeyed. The token is new on every
+    # run: a nested runner (the runner's own self-test) prints stop lines of its own.
+    STOP_TOKEN="$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')" || die 'could not read /dev/urandom'
+    [ -n "$STOP_TOKEN" ] || die 'could not read /dev/urandom'
+
+    local path i=0
     for path in "$@"; do
-        started=$SECONDS
-        code=0
+        JOB_PATHS[i]=$path
+        JOB_PIDS[i]=''
+        JOB_STATES[i]=pending
+        JOB_CODES[i]=''
+        JOB_STARTS[i]=0
+        JOB_ENDS[i]=0
+        i=$((i + 1))
+    done
+    JOB_COUNT=$i
+    printf '== %d script(s), started at the same time:\n' "$JOB_COUNT"
+    printf '   %s\n' "$@"
+
+    # Besides GitHub's INT and TERM: a closed terminal or a dropped ssh session (HUP), Ctrl-\ (QUIT)
+    # and a reader that closed the runner's output (PIPE, as in `| head`). The handler prints what
+    # each script wrote. For PIPE it is also the only stop on bash 3.2 (macOS): bash 5 runs the EXIT
+    # trap when SIGPIPE ends it, bash 3.2 does not.
+    trap 'on_signal INT 130' INT
+    trap 'on_signal TERM 143' TERM
+    trap 'on_signal HUP 129' HUP
+    trap 'on_signal QUIT 131' QUIT
+    trap 'on_signal PIPE 141' PIPE
+    # Job control puts each script in a process group of its own, so the handler can stop a script
+    # with everything it started. It is on only while the scripts start. Left on, each `sleep` below
+    # would get a group of its own too, and Ctrl-C would stop only that sleep instead of reaching
+    # the handler.
+    set -m
+    for ((i = 0; i < JOB_COUNT; i++)); do
         # CI gives a step no input; a script that waits for some must not hang here.
-        "./$path" < /dev/null || code=$?
-        line="== $path: exit $code in $((SECONDS - started))s"
-        printf '%s\n' "$line"
-        summary="$summary$line"$'\n'
-        if [ "$code" -gt "$highest" ]; then
-            highest=$code
+        "./${JOB_PATHS[i]}" < /dev/null > "$LOG_DIR/$i.log" 2>&1 &
+        JOB_PIDS[i]=$!
+        JOB_STARTS[i]=$SECONDS
+        JOB_STATES[i]=running
+    done
+    set +m
+
+    local remaining=$JOB_COUNT
+    while [ "$remaining" -gt 0 ]; do
+        for ((i = 0; i < JOB_COUNT; i++)); do
+            [ "${JOB_STATES[i]}" = running ] || continue
+            if kill -0 "${JOB_PIDS[i]}" 2> /dev/null; then
+                continue
+            fi
+            collect_job "$i"
+            print_block "$i" ''
+            remaining=$((remaining - 1))
+        done
+        if [ "$remaining" -gt 0 ]; then
+            sleep 0.2
         fi
     done
-    printf '\n%s== %d script(s) in %ds, highest exit %d\n' \
-        "$summary" "$#" "$((SECONDS - run_started))" "$highest"
+
+    print_summary
+}
+
+# collect_job <index> — records the exit code of a script that has ended.
+collect_job() {
+    local code=0
+    # Bash 3.2 and 5.2 print a "Terminated" line for a job a signal ended; its exit code says it.
+    { wait "${JOB_PIDS[$1]}"; } 2> /dev/null || code=$?
+    JOB_CODES[$1]=$code
+    JOB_ENDS[$1]=$SECONDS
+    JOB_STATES[$1]=finished
+}
+
+# print_block <index> <signal name, or empty when the script ended>
+# One printf per block: bash runs a trap only between commands, so a signal never cuts a block.
+print_block() {
+    local i="$1" signal="$2" path="${JOB_PATHS[$1]}" header log text=''
+    if [ -n "$signal" ]; then
+        header="== $path: did not finish, stopped after $((JOB_ENDS[i] - JOB_STARTS[i]))s"
+    else
+        header="== $path: exit ${JOB_CODES[i]} in $((JOB_ENDS[i] - JOB_STARTS[i]))s"
+    fi
+    log="$(< "$LOG_DIR/$i.log")"
+
+    if [ "$IN_GITHUB_ACTIONS" -eq 0 ]; then
+        text="$header"$'\n'
+        if [ -n "$log" ]; then
+            text="$text$log"$'\n'
+        fi
+    else
+        # A failing block stays outside any group: GitHub does not nest groups, so the error line
+        # and the log must not hide in a folded one.
+        if [ -n "$signal" ]; then
+            text="::error::$path did not finish: the runner got SIG$signal"$'\n'"$header"$'\n'
+        elif [ "${JOB_CODES[i]}" -ne 0 ]; then
+            text="::error::$path failed with exit ${JOB_CODES[i]}"$'\n'"$header"$'\n'
+        else
+            text="::group::$header"$'\n'
+        fi
+        if [ -n "$log" ]; then
+            text="$text::stop-commands::$STOP_TOKEN"$'\n'"$log"$'\n'"::$STOP_TOKEN::"$'\n'
+        fi
+        if [ -z "$signal" ] && [ "${JOB_CODES[i]}" -eq 0 ]; then
+            text="$text::endgroup::"$'\n'
+        fi
+    fi
+    printf '%s' "$text"
+    JOB_STATES[i]=printed
+}
+
+# Prints one line per script in argument order, then the totals. Returns the highest exit code of
+# the scripts that ended.
+print_summary() {
+    local i line highest=0 text=$'\n'
+    for ((i = 0; i < JOB_COUNT; i++)); do
+        case "${JOB_STATES[i]}" in
+            finished | printed)
+                line="== ${JOB_PATHS[i]}: exit ${JOB_CODES[i]} in $((JOB_ENDS[i] - JOB_STARTS[i]))s"
+                if [ "${JOB_CODES[i]}" -gt "$highest" ]; then
+                    highest=${JOB_CODES[i]}
+                fi
+                ;;
+            running | stopped) line="== ${JOB_PATHS[i]}: did not finish" ;;
+            *) line="== ${JOB_PATHS[i]}: did not start" ;;
+        esac
+        text="$text$line"$'\n'
+    done
+    printf '%s== %d script(s) in %ds, highest exit %d\n' \
+        "$text" "$JOB_COUNT" "$((SECONDS - RUN_STARTED))" "$highest"
     return "$highest"
+}
+
+# Sends TERM to the process group of every background job bash knows. That also covers a script a
+# signal cut in on before the runner stored its pid.
+stop_running_scripts() {
+    local pid
+    for pid in $(jobs -p); do
+        { kill -TERM -- "-$pid"; } 2> /dev/null || true
+    done
+}
+
+# on_signal <name> <exit code> — stops every script that still runs, kills its whole process group,
+# and prints what it wrote so far (not on SIGPIPE). GitHub sends SIGINT on a cancel and SIGTERM
+# 7.5 s later, so the traps go first: a second signal then ends the runner at once.
+on_signal() {
+    local name="$1" status="$2" i
+    trap - INT TERM HUP QUIT
+    # The output may be a pipe nobody reads any more. The handler must still finish, so a failed
+    # write neither kills it nor stops it under `set -e`.
+    trap '' PIPE
+    set +e
+    set +m
+    # A script that ended just before the signal keeps its own exit code.
+    for ((i = 0; i < JOB_COUNT; i++)); do
+        if [ "${JOB_STATES[i]}" = running ] && ! kill -0 "${JOB_PIDS[i]}" 2> /dev/null; then
+            collect_job "$i"
+        fi
+    done
+    stop_running_scripts
+    for ((i = 0; i < JOB_COUNT; i++)); do
+        if [ "${JOB_STATES[i]}" = running ]; then
+            { wait "${JOB_PIDS[i]}"; } 2> /dev/null
+            JOB_ENDS[i]=$SECONDS
+        fi
+    done
+    # Nobody reads the output any more, so there is nothing to print.
+    if [ "$name" = PIPE ]; then
+        exit "$status"
+    fi
+    for ((i = 0; i < JOB_COUNT; i++)); do
+        case "${JOB_STATES[i]}" in
+            finished) print_block "$i" '' ;;
+            running)
+                print_block "$i" "$name"
+                JOB_STATES[i]=stopped
+                ;;
+        esac
+    done
+    print_summary
+    printf '== stopped by SIG%s before every script ended\n' "$name"
+    exit "$status"
 }
 
 # Runs a command with MSYS path conversion off, so docker.exe gets /repo and the other container

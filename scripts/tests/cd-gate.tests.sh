@@ -7,7 +7,7 @@
 # branch and a tag can both be called `main`, so each of those checks gets its own refusal case, and
 # a failed API call refuses too.
 #
-# CI runs this in the `guards` job, next to the other bash gates.
+# pr-verify and CI run this with the other self-tests, all at the same time (#1622).
 
 set -euo pipefail
 

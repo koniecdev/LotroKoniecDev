@@ -58,113 +58,38 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
-      # Same Frontend markup gate as pr-verify — backstops direct pushes to main.
-      - name: Frontend markup guard self-test
-        run: ./scripts/tests/check-ssr-purity.tests.sh
+      # The runner the next step sends every self-test through (#1473). It runs first and on its own:
+      # a runner that hid a failure would hide this self-test's failure too.
+      - name: Script-check runner self-test
+        run: ./scripts/tests/run-script-checks.tests.sh
 
+      # Every self-test under scripts/tests/, all at the same time, as in pr-verify (#1622). CD starts
+      # only when this workflow is green, so every script CD is about to run on a box or in its prod
+      # leg gets checked here too, and the guards' self-tests run before the guards below. The
+      # required-check shape self-test is here as pr-verify's backstop: on a PR it runs inside the job
+      # it guards and in actionlint.yml, neither of which is required, so a shape broken on merge
+      # still turns main red here. `exec` makes the runner the step's own process, so a cancel
+      # reaches it.
+      - name: Script self-tests
+        run: exec ./scripts/run-script-checks.sh scripts/tests/*.tests.sh
+
+      # Same guards as pr-verify, after their self-tests above — backstops direct pushes to main.
       - name: Frontend markup guard
         run: ./scripts/check-ssr-purity.sh
-
-      - name: Smoke test self-test
-        run: ./scripts/tests/smoke.tests.sh
-
-      # Same hypermedia gate as pr-verify — backstops direct pushes to main.
-      - name: Client hypermedia guard self-test
-        run: ./scripts/tests/check-client-hypermedia.tests.sh
 
       - name: Client hypermedia guard
         run: ./scripts/check-client-hypermedia.sh
 
-      # Same restore-graph gate as pr-verify — backstops direct pushes to main.
-      - name: Docker restore-graph guard self-test
-        run: ./scripts/tests/check-dockerfile-restore-graph.tests.sh
-
       - name: Docker restore-graph guard
         run: ./scripts/check-dockerfile-restore-graph.sh
 
-      # Same migration-safety gate as pr-verify (ADR-0023 / MIGR-03) — backstops direct
-      # pushes to main.
-      - name: Migration-safety guard self-test
-        run: ./scripts/tests/check-migration-safety.tests.sh
-
+      # ADR-0023 / MIGR-03.
       - name: Migration-safety guard
         run: ./scripts/check-migration-safety.sh HEAD^1
 
       # Same copy check as pr-verify (ADR-0026 amendment) — backstops direct pushes to main.
       - name: Backlog-loop copy check
         run: ./scripts/claude/verify-copy.sh
-
-      # Same Hetzner rollout self-test as pr-verify (HETZ-04) — CD is triggered by THIS workflow
-      # concluding success, so the script CD is about to run on a prod box gets checked here too.
-      - name: Hetzner deploy script self-test
-        run: ./scripts/tests/hetzner-deploy.tests.sh
-
-      # Same bootstrap swap self-test as pr-verify (OBS-01 / #708) — backstops direct pushes to main.
-      - name: Hetzner bootstrap swap self-test
-        run: ./scripts/tests/hetzner-bootstrap-swap.tests.sh
-
-      # Same bootstrap DOCKER-USER self-test as pr-verify (#808) — backstops direct pushes to main.
-      - name: Hetzner bootstrap DOCKER-USER self-test
-        run: ./scripts/tests/hetzner-bootstrap-docker-user.tests.sh
-
-      # Same bootstrap reboot self-test as pr-verify (#1327) — backstops direct pushes to main.
-      - name: Hetzner bootstrap reboot self-test
-        run: ./scripts/tests/hetzner-bootstrap-reboot.tests.sh
-
-      # Same bootstrap stack folders self-test as pr-verify (#1623) — backstops direct pushes to main.
-      - name: Hetzner bootstrap stack folders self-test
-        run: ./scripts/tests/hetzner-bootstrap-stack-dirs.tests.sh
-
-      # Same backup self-test as pr-verify (#688) — CD copies backup.sh to the prod box after this.
-      - name: Hetzner backup self-test
-        run: ./scripts/tests/hetzner-backup.tests.sh
-
-      # Same build-once self-test as pr-verify (ADR-0070) — CD runs commit-image.sh after this.
-      - name: Build-once self-test
-        run: ./scripts/tests/commit-image.tests.sh
-
-      # Same third-party image list self-test as pr-verify (ADR-0076) — backstops direct pushes to main,
-      # except one that changes only .github/trivy/, which paths-ignore above skips; pr-verify checks
-      # those files on every PR.
-      - name: Third-party image list self-test
-        run: ./scripts/tests/list-third-party-images.tests.sh
-
-      # Same three N-1 promotion gate self-tests as pr-verify (#534, #679) — CD is triggered by THIS
-      # workflow concluding success, so every script the prod leg is about to run gets checked here too.
-      - name: Prod-baseline resolution self-test
-        run: ./scripts/tests/resolve-prod-baseline.tests.sh
-
-      # Same provenance check self-test as pr-verify (#1336) — every CD rollout runs the script.
-      - name: Image provenance check self-test
-        run: ./scripts/tests/resolve-verified-digests.tests.sh
-
-      # Same rollback and gate self-tests as pr-verify (#1336) — CD runs both scripts.
-      - name: Automatic rollback self-test
-        run: ./scripts/tests/rollback-to-previous-tag.tests.sh
-
-      - name: CD gate self-test
-        run: ./scripts/tests/cd-gate.tests.sh
-
-      - name: Desktop release check self-test
-        run: ./scripts/tests/desktop-release-check.tests.sh
-
-      - name: Desktop release clean-up self-test
-        run: ./scripts/tests/desktop-release-cleanup.tests.sh
-
-      - name: N-1 promotion gate verdict self-test
-        run: ./scripts/tests/n1-promotion-gate.tests.sh
-
-      - name: N-1 proof classification self-test
-        run: ./scripts/tests/n1-compat.tests.sh
-
-      - name: Script-check runner self-test
-        run: ./scripts/tests/run-script-checks.tests.sh
-
-      # The backstop for pr-verify's required-job shape (#791): on a PR it runs inside the job it
-      # guards and in actionlint.yml, neither of which is required, so a shape broken on merge
-      # still turns main red here.
-      - name: Required-check shape self-test
-        run: ./scripts/tests/pr-verify-required-check.tests.sh
 
       - name: Setup .NET
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0

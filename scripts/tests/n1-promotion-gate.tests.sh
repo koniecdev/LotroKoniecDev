@@ -16,7 +16,7 @@
 # mapping is exercised without Docker, .NET or a schema. The gate resolves the proof relative to its
 # own location, which is exactly what the fixture reproduces — no production test seam.
 #
-# CI runs this in the `guards` job, right next to the other bash gates.
+# pr-verify and CI run this with the other self-tests, all at the same time (#1622).
 
 set -euo pipefail
 

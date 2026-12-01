@@ -29,7 +29,7 @@
 # Usage: check-migration-safety.sh [<base-ref>]
 # Exit codes: 0 = clean, 1 = unacknowledged destructive migration, 2 = cannot run, or a new
 # migration that git holds cannot be read from disk.
-# Tests: scripts/tests/check-migration-safety.tests.sh (CI runs them right before this
+# Tests: scripts/tests/check-migration-safety.tests.sh (CI runs them before this
 # guard). Keep this in sync with its check-migration-safety.ps1 twin.
 
 set -euo pipefail

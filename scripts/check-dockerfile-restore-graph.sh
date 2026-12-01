@@ -27,7 +27,7 @@
 #
 # Exit codes: 0 = every checked COPY list is complete, 1 = a COPY list is incomplete,
 # 2 = cannot run, or nothing was checked.
-# Run it before pushing; CI (pr-verify + ci) runs it on every PR, right after its self-test
+# Run it before pushing; CI (pr-verify + ci) runs it on every PR, after its self-test
 # (scripts/tests/check-dockerfile-restore-graph.tests.sh).
 # Keep this in sync with its check-dockerfile-restore-graph.ps1 twin (run locally on Windows).
 

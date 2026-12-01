@@ -16,7 +16,7 @@
 # PATH, so the whole control flow is exercised without Docker, .NET, a schema or a container. git,
 # find and grep stay real — the worktree and the discovery loop are part of what is under test.
 #
-# CI runs this in the `guards` job, next to the other bash gates.
+# pr-verify and CI run this with the other self-tests, all at the same time (#1622).
 
 set -euo pipefail
 

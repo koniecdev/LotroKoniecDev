@@ -4,7 +4,7 @@
 # Each case builds a throwaway git repo whose initial commit already contains a
 # DESTRUCTIVE legacy migration — proving shipped migrations are never re-flagged —
 # then adds fixture migrations and asserts the guard's exit code and output.
-# CI runs this right before the guard itself, so the gate cannot rot silently.
+# CI runs this with the other self-tests, before the guard itself, so the gate cannot rot silently.
 # When pwsh is available (it is on the ubuntu runners), the whole suite re-runs
 # against the check-migration-safety.ps1 twin, keeping the two in sync mechanically.
 

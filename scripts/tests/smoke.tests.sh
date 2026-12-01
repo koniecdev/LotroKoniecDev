@@ -13,7 +13,7 @@
 # unrelated reasons.
 # When pwsh is available (it is on the ubuntu runners), every case runs again against smoke.ps1,
 # with Invoke-WebRequest replaced by a function that serves the same canned files.
-# CI runs this right before pr-verify's other guard tests.
+# pr-verify and CI run this with the other self-tests, all at the same time (#1622).
 
 set -euo pipefail
 

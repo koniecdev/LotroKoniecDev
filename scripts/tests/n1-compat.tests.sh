@@ -29,6 +29,11 @@ TMP_ROOT="$(CDPATH='' cd -- "$TMP_ROOT" && pwd -P)" || exit 1
 [ -d "$TMP_ROOT" ] || exit 1
 trap 'rm -rf "$TMP_ROOT"' EXIT
 
+# Isolate from the developer's git config (gpg signing, hooks, defaults).
+# No git maintenance in the background after a commit: its lock file can vanish under a copy (#1631).
+printf '[maintenance]\n\tauto = false\n' > "$TMP_ROOT/gitconfig" || exit 1
+export GIT_CONFIG_GLOBAL="$TMP_ROOT/gitconfig" GIT_CONFIG_SYSTEM=/dev/null
+
 cases=0
 CASE=""
 LAST_OUTPUT=""
@@ -49,6 +54,24 @@ pass() {
     cases=$((cases + 1))
     printf '✓ [%s] %s\n' "$CASE" "$1"
 }
+
+# --- Git setup ---------------------------------------------------------------------------------
+# A case below copies the fixture repo. Since git 2.55 the maintenance a commit starts in the
+# background holds a lock file in .git/objects for a moment, and a copy fails when it goes away.
+CASE='git setup'
+PROBE="$TMP_ROOT/maintenance-probe"
+mkdir -p "$PROBE"
+git -C "$PROBE" init --quiet --initial-branch=main
+git -C "$PROBE" config user.email 'n1-compat-tests@example.invalid'
+git -C "$PROBE" config user.name 'n1-compat tests'
+trace="$(GIT_TRACE=1 git -C "$PROBE" commit --quiet --allow-empty -m probe 2>&1 > /dev/null)" \
+    || fail 'the probe could not make its commit' "$trace"
+grep -qF -- 'built-in: git commit' <<< "$trace" \
+    || fail 'git traced no commit, so the probe tested nothing' "$trace"
+if grep -qF -- 'maintenance run' <<< "$trace"; then
+    fail 'a commit started git maintenance in the background' "$trace"
+fi
+pass 'a commit starts no git maintenance in the background'
 
 # --- Fixture: a real git repo carrying the seam, two integration suites and the real script -----
 FIXTURE="$TMP_ROOT/repo"

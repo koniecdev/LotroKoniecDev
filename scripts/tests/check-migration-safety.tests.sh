@@ -17,7 +17,9 @@ TMP_ROOT="$(mktemp -d)"
 trap 'chmod -R u+rwx "$TMP_ROOT" 2>/dev/null; rm -rf "$TMP_ROOT"' EXIT
 
 # Isolate from the developer's git config (gpg signing, hooks, defaults).
-export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+# No git maintenance in the background after a commit: its lock file can vanish under a copy (#1631).
+printf '[maintenance]\n\tauto = false\n' > "$TMP_ROOT/gitconfig" || exit 1
+export GIT_CONFIG_GLOBAL="$TMP_ROOT/gitconfig" GIT_CONFIG_SYSTEM=/dev/null
 export GIT_AUTHOR_NAME=migration-safety-tests GIT_AUTHOR_EMAIL=tests@localhost
 export GIT_COMMITTER_NAME=migration-safety-tests GIT_COMMITTER_EMAIL=tests@localhost
 
@@ -357,6 +359,22 @@ big_output="first line"$'\n'"$(head -c 1048576 /dev/zero | tr '\0' a | fold -w 1
     || fail "expect_in_output missed a text on the first line of a 1 MiB output"
 cases=$((cases + 1))
 printf '✓ [%s] %s\n' "$LABEL" "expect_in_output finds a text on the first line of a 1 MiB output"
+
+# The cleanup walks the temp folder right after the last commit. Since git 2.55 the maintenance a
+# commit starts in the background holds a lock file in .git/objects for a moment, and `chmod -R`
+# fails when it goes away, which ends the trap under `set -e` (#1631).
+LABEL="git"
+probe="$(mktemp -d "$TMP_ROOT/probe.XXXXXX")"
+git -C "$probe" init -q -b main
+trace="$(GIT_TRACE=1 git -C "$probe" commit -q --allow-empty -m probe 2>&1 > /dev/null)" \
+    || fail "the probe could not make its commit" "$trace"
+grep -qF -- 'built-in: git commit' <<< "$trace" \
+    || fail "git traced no commit, so the probe tested nothing" "$trace"
+if grep -qF -- 'maintenance run' <<< "$trace"; then
+    fail "a commit started git maintenance in the background" "$trace"
+fi
+cases=$((cases + 1))
+printf '✓ [%s] %s\n' "$LABEL" "a commit starts no git maintenance in the background"
 
 CHECKER="$SCRIPTS_DIR/check-migration-safety.sh"
 LABEL="sh"

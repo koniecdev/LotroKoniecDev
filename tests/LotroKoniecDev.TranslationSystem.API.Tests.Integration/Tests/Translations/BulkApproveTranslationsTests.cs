@@ -250,8 +250,7 @@ public sealed class BulkApproveTranslationsTests : IAsyncLifetime
     {
         // Arrange: the stamp columns stay in the database until a later release drops them, and nothing reads them (#1497).
         BulkApproveTranslationItem draft = await SeedAsync(gossipId: 1, SeedStatus.Draft, polish: "Witaj");
-        await _factory.ExecuteSqlAsync(
-            $"UPDATE translation.\"Translations\" SET \"ProposalStampAt\" = '{Now.AddHours(-5):O}' WHERE \"Id\" = '{draft.Id}';");
+        await _factory.SetProposalStampAsync(draft.Id, Now.AddHours(-5));
         using HttpClient client = AdminClient(Guid.NewGuid());
 
         // Act

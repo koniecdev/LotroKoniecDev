@@ -173,8 +173,7 @@ public sealed class UpsertTranslationTests : IAsyncLifetime
     {
         // Arrange: the stamp columns stay in the database until a later release drops them, and nothing reads them (#1497).
         TranslationId id = await SeedAsync(gossipId: 1, source: "One", SeedStatus.Approved, polish: "Alfa");
-        await _factory.ExecuteSqlAsync(
-            $"UPDATE translation.\"Translations\" SET \"ProposalStampAt\" = '{Now.AddHours(-5):O}' WHERE \"Id\" = '{id.Value}';");
+        await _factory.SetProposalStampAsync(id.Value, Now.AddHours(-5));
         using HttpClient client = TranslatorClient(Guid.NewGuid());
 
         // Act

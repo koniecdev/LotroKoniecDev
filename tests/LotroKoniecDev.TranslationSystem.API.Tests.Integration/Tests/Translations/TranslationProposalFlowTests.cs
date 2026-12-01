@@ -23,6 +23,9 @@ using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslationAggregate;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration.Tests.Translations;
@@ -102,7 +105,7 @@ public sealed class TranslationProposalFlowTests : IAsyncLifetime
             await dbContext.SeedApprovedTextAsync(row, "Stary", _seederId, _seederId, Now);
             await dbContext.SeedProposalAsync(row, "Nowy", _seederId, Now.AddMinutes(1));
         });
-        await SetStampAsync(change.Id, Now.AddHours(-1));
+        await _factory.SetProposalStampAsync(change.Id.Value, Now.AddHours(-1));
 
         // Act
         PaginationResponse<TranslationListItemResponse> page = await ListAsync(
@@ -171,7 +174,7 @@ public sealed class TranslationProposalFlowTests : IAsyncLifetime
         Translation stampDiffers = await SeedAsync(1, (dbContext, row) =>
             dbContext.SeedApprovedTextAsync(row, "Anny", anna, _seederId, Now));
         Translation noStamp = await SeedAsync(2, (dbContext, row) => dbContext.SeedProposalAsync(row, "Też Anny", anna, Now.AddMinutes(1)));
-        await SetStampAsync(stampDiffers.Id, Now.AddHours(-1));
+        await _factory.SetProposalStampAsync(stampDiffers.Id.Value, Now.AddHours(-1));
 
         // Act
         PaginationResponse<TranslationListItemResponse> annas = await ListAsync(
@@ -244,20 +247,14 @@ public sealed class TranslationProposalFlowTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task TheStampColumns_ShouldStayInTheDatabaseButInNeitherModel()
+    public void Model_TranslationsTable_ShouldMapNoProposalStampColumn()
     {
-        // Arrange: the previous release still maps them, so a later release drops them (ADR-0023 §3, #1497).
+        // Arrange: no code reads or writes the two columns since #1497, which a model that maps neither proves.
         using IServiceScope scope = _factory.Services.CreateScope();
         ApplicationWriteDbContext writeContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
         ApplicationReadDbContext readContext = scope.ServiceProvider.GetRequiredService<ApplicationReadDbContext>();
 
         // Act
-        List<string> databaseColumns = await writeContext.Database.SqlQuery<string>($"""
-            SELECT column_name AS "Value" FROM information_schema.columns
-            WHERE table_schema = 'translation' AND table_name = 'Translations'
-              AND column_name IN ({StampAtColumn}, {StampNeedsReviewColumn})
-            ORDER BY column_name
-            """).ToListAsync();
         string?[] writeModelColumns = [.. writeContext.Model.FindEntityType(typeof(Translation))!
             .GetProperties()
             .Select(property => property.GetColumnName())];
@@ -266,7 +263,6 @@ public sealed class TranslationProposalFlowTests : IAsyncLifetime
             .Select(property => property.GetColumnName())];
 
         // Assert
-        databaseColumns.ShouldBe([StampAtColumn, StampNeedsReviewColumn]);
         writeModelColumns.ShouldNotContain(StampAtColumn);
         writeModelColumns.ShouldNotContain(StampNeedsReviewColumn);
         readModelColumns.ShouldNotContain(StampAtColumn);
@@ -274,31 +270,24 @@ public sealed class TranslationProposalFlowTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ASaveAndAnApprove_ShouldLeaveTheStampColumnsAsTheyAre()
+    public void Migrations_ProposalStampColumns_ShouldNotBeDropped()
     {
-        // Arrange
-        Translation row = await SeedAsync(1, (dbContext, seeded) => dbContext.SeedProposalAsync(seeded, "Polski", _seederId, Now));
-        DateTimeOffset stampAt = Now.AddHours(-1);
-        await _factory.ExecuteSqlAsync(
-            $"UPDATE translation.\"Translations\" SET \"{StampAtColumn}\" = '{stampAt:O}', \"{StampNeedsReviewColumn}\" = true WHERE \"Id\" = '{row.Id.Value}';");
-        using HttpClient admin = ClientFor(Guid.NewGuid(), AuthConstants.Roles.Admin);
-
-        // Act
-        HttpResponseMessage approve = await admin.PostAsJsonAsync(
-            $"{Route}/{row.Id.Value}/approve", new ApproveTranslationRequest(row.WaitingProposalId!.Value.Value, row.UpdatedAt));
-        HttpResponseMessage save = await admin.PutAsJsonAsync(Route, new UpsertTranslationRequest(FileId, 1, "Nowy polski"));
-
-        // Assert
-        approve.StatusCode.ShouldBe(HttpStatusCode.NoContent);
-        save.StatusCode.ShouldBe(HttpStatusCode.OK);
+        // Arrange: the release before #1497 still maps them, so they stay until #1625 drops them (ADR-0023 §3).
+        // The migrations are read, not the database, so the next release's N-1 run passes on its schema.
         using IServiceScope scope = _factory.Services.CreateScope();
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
-        (await dbContext.Database.SqlQuery<DateTimeOffset?>(
-            $"SELECT \"ProposalStampAt\" AS \"Value\" FROM translation.\"Translations\" WHERE \"Id\" = {row.Id.Value}").SingleAsync())
-            .ShouldBe(stampAt);
-        (await dbContext.Database.SqlQuery<bool?>(
-            $"SELECT \"ProposalStampNeedsReview\" AS \"Value\" FROM translation.\"Translations\" WHERE \"Id\" = {row.Id.Value}").SingleAsync())
-            .ShouldBe(true);
+        IMigrationsAssembly migrationsAssembly = dbContext.GetService<IMigrationsAssembly>();
+
+        // Act
+        string[] droppedColumns = [.. migrationsAssembly.Migrations.Values
+            .SelectMany(migrationType => migrationsAssembly.CreateMigration(migrationType, dbContext.Database.ProviderName!).UpOperations)
+            .OfType<DropColumnOperation>()
+            .Where(operation => operation.Table == "Translations")
+            .Select(operation => operation.Name)];
+
+        // Assert
+        droppedColumns.ShouldNotContain(StampAtColumn);
+        droppedColumns.ShouldNotContain(StampNeedsReviewColumn);
     }
 
     public TranslationProposalFlowTests(TranslationSystemApiFactory factory)
@@ -330,11 +319,6 @@ public sealed class TranslationProposalFlowTests : IAsyncLifetime
         Translation row = await dbContext.Translations.SingleAsync(translation => translation.Id == id);
         await change(dbContext, row);
     }
-
-    /// <summary>The stamp columns stay in the database until a later release drops them, and nothing reads them (#1497).</summary>
-    private Task SetStampAsync(TranslationId id, DateTimeOffset stampAt)
-        => _factory.ExecuteSqlAsync(
-            $"UPDATE translation.\"Translations\" SET \"{StampAtColumn}\" = '{stampAt:O}' WHERE \"Id\" = '{id.Value}';");
 
     private async Task<int> CountWaitingProposalsAsync()
     {

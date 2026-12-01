@@ -262,8 +262,8 @@ public sealed class FillIdenticalTranslationsTests : IAsyncLifetime
         Translation row = Row(1, polish: Polish);
         Translation twin = Row(2);
         await SeedAsync(row, twin);
-        await _factory.ExecuteSqlAsync(
-            $"UPDATE translation.\"Translations\" SET \"ProposalStampAt\" = '{Now.AddHours(-1):O}' WHERE \"Id\" IN ('{row.Id.Value}', '{twin.Id.Value}');");
+        await _factory.SetProposalStampAsync(row.Id.Value, Now.AddHours(-1));
+        await _factory.SetProposalStampAsync(twin.Id.Value, Now.AddHours(-1));
         using HttpClient client = TranslatorClient();
 
         // Act

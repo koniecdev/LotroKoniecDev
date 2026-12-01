@@ -163,8 +163,7 @@ public sealed class TranslationAggregateHateoasTests : IAsyncLifetime
     {
         // Arrange: the stamp columns stay in the database until a later release drops them, and nothing reads them (#1497).
         Translation row = await SeedAsync(Row(1, "Aragorn", TranslationStatus.Draft));
-        await _factory.ExecuteSqlAsync(
-            $"UPDATE translation.\"Translations\" SET \"ProposalStampAt\" = '{Now.AddHours(-5):O}' WHERE \"Id\" = '{row.Id.Value}';");
+        await _factory.SetProposalStampAsync(row.Id.Value, Now.AddHours(-5));
 
         // Act
         TranslationDetailResponse response = await GetHateoasAsync<TranslationDetailResponse>(

@@ -253,8 +253,8 @@ back.
     "change waiting" while a proposal waits; no live text and a waiting proposal is `Draft`
     ("waiting for review"); no live text and nothing waiting is `Untranslated`, shown as
     "Odrzucone" while its latest proposal is rejected.
-  - No code may assume that `PreviousSourceText` is set on a `NeedsReview` row: the deploy window
-    below allowed one without it.
+  - No code may assume that `PreviousSourceText` is set on a `NeedsReview` row. Only the closed
+    deploy window below could have left one without it, and it never did.
 - **Dates** in the history and on rejections are shown in Polish time, like every other date.
 - **Who may do what.**
   - A translator proposes, withdraws their own waiting proposal, and reads the history of every

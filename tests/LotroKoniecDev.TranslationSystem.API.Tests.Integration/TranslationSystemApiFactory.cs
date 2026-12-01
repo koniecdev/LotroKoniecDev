@@ -146,6 +146,23 @@ public class TranslationSystemApiFactory : WebApplicationFactory<Program>, IAsyn
         await dbContext.Database.ExecuteSqlRawAsync(sql);
     }
 
+    /// <summary>
+    /// Writes the proposal stamp that no model maps since #1497. It does nothing on a schema without the
+    /// column, so a test that uses it still passes when the next release's N-1 run puts it on the schema
+    /// that drops the column (#1625, ADR-0024).
+    /// </summary>
+    public Task SetProposalStampAsync(Guid translationId, DateTimeOffset stampAt) =>
+        ExecuteSqlAsync($"""
+            DO $$
+            BEGIN
+                IF EXISTS (SELECT 1 FROM information_schema.columns
+                           WHERE table_schema = 'translation' AND table_name = 'Translations'
+                             AND column_name = 'ProposalStampAt') THEN
+                    EXECUTE 'UPDATE translation."Translations" SET "ProposalStampAt" = ''{stampAt:O}'' WHERE "Id" = ''{translationId}''';
+                END IF;
+            END $$;
+            """);
+
     public void DeleteTranslationFileCopies()
     {
         if (Directory.Exists(TranslationFileCopiesDirectory))

@@ -5,7 +5,7 @@
 # false-positive — never that it still FIRES, and never that it checked anything at all (#1079).
 # These cases prove both directions on throwaway fixture trees: a complete COPY list passes, a
 # missing one fails, and a tree where the guard finds nothing to check fails with exit 2.
-# CI runs this right before the guard itself, so the gate cannot rot silently.
+# CI runs this with the other self-tests, before the guard itself, so the gate cannot rot silently.
 # When pwsh is available (it is on the ubuntu runners), the whole suite re-runs against
 # the .ps1 twin, so both twins must give the same exit code on every case.
 

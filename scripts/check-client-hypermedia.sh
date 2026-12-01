@@ -12,7 +12,7 @@
 #
 # CLAUDE.md and ADR-0041 state this rule in prose; THIS script is the machine that
 # enforces it, so the rule can't rot. Run it before pushing; CI (pr-verify + ci) runs
-# it on every PR, right after its self-test (scripts/tests/check-client-hypermedia.tests.sh).
+# it on every PR, after its self-test (scripts/tests/check-client-hypermedia.tests.sh).
 # Keep this in sync with its check-client-hypermedia.ps1 twin.
 #
 # A run that scans no file is not a pass (#1079): a client folder that moved would switch the rule

@@ -5,7 +5,7 @@
 # false-positive — never that it still FIRES. These cases prove both directions on a
 # throwaway fixture tree, with one case per rule and per known trap:
 # HTML tag/attribute case (#670), the src= allow-pattern, and the <ImportMap literal.
-# CI runs this right before the guard itself, so the gate cannot rot silently.
+# CI runs this with the other self-tests, before the guard itself, so the gate cannot rot silently.
 # When pwsh is available (it is on the ubuntu runners), the whole suite re-runs against
 # the .ps1 twin, keeping the two in sync mechanically.
 

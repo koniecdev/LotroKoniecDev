@@ -1310,8 +1310,8 @@ main:has(> .home-banner) {
     box-shadow: inset 3px 0 0 var(--accent);
 }
 
-/* A note in a row of its own: in the place of a saved row that left this page, or under a refused row
-   that has no form. */
+/* A note in a row of its own: in the place of a saved row that left this page, or under a refused or
+   stopped row that has no form. */
 .row-note .status-message + .status-message,
 .row-note-alone .status-message + .status-message {
     margin-top: 8px;

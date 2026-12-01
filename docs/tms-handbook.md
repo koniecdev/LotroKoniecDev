@@ -849,10 +849,9 @@ Popraw go albo zapisz mimo to.” and „Zapisz mimo to”, which repeats the pr
 check (`SaveAction` `save-anyway`, or `next-anyway` after „Zapisz i następny”). A slip is never an
 error and the save is never refused: one more click saves. A row that did not load, or no longer
 offers its save, gets no stop, the copy included: the press goes on as it would without the check, so
-the API answers a save. Plain „Zapisz” also stops an
-unchanged text with slips, which saves a write; „Zapisz i następny” moves on from an unchanged
-text before it checks. A refused save shows the error and the slips, with no „Zapisz mimo to”, so
-the next press checks again. Every warning counts the same, and a save in the list that took the
+the API answers a save. Plain „Zapisz” also stops an unchanged text with slips, so the stop spares a
+write; „Zapisz i następny” moves on from an unchanged text before it checks. A refused save shows the
+error and the slips, with no „Zapisz mimo to”, so the next press checks again. Every warning counts the same, and a save in the list that took the
 row off the page points to the editor. For a NeedsReview row it also shows `PreviousSourceText`.
 Below the editor, the "Inne wiersze z tym samym tekstem" panel follows the row's `same-source-text` rel
 (`GET /api/v1/translations/{id}/same-source-text`, #1347): the other live rows with exactly the same
@@ -863,9 +862,9 @@ same text and args have no Polish, the panel carries `fill-identical`, and the s
 „Zapisz we wszystkich identycznych (N)” (#1587, spec 0019), always the last button. It shares the
 slip stop with „Zapisz”: while the panel carries the link, every stop offers „Zapisz we wszystkich
 mimo to”, and on the fill's own stop „Zapisz mimo to”, which saves this row alone, shows only for a
-changed text: the fill never saves an unchanged text, and a save of it would only add the same text as a
-new proposal and spend an overwrite. Otherwise it reads the panel
-(the post's only panel read, unless the outcome is unknown) and posts to its `fill-identical` href,
+changed text: the fill never saves an unchanged text, and a save of it would only add the same text
+as a new proposal and spend an overwrite. With no slip (or after „mimo to”) it reads the panel (the
+post's only panel read, unless the outcome is unknown) and posts to its `fill-identical` href,
 which writes the text into this row, when it changed, and into every empty identical row
 (`docs/API.md`). When the panel has no link any more, no empty row is left: a changed text goes
 through the plain save, and an unchanged one writes nothing. The panel shows at most 50 rows; when

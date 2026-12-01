@@ -210,8 +210,8 @@ internal sealed record TranslationListQuery
     }
 
     /// <summary>
-    /// Where a row's own save form posts (#1493). The fragment opens a refused save at its row. A bare
-    /// fragment would post to the site root, because the layout sets <c>&lt;base href="/"&gt;</c>.
+    /// Where a row's own save form posts (#1493). The fragment opens a refused save or a slip stop at its
+    /// row. A bare fragment would post to the site root, because the layout sets <c>&lt;base href="/"&gt;</c>.
     /// </summary>
     public string ToInlineSaveActionUri(TranslationId id) =>
         string.Create(CultureInfo.InvariantCulture, $"{ToPageRelativeUri(Page)}#{RowElementId(id)}");

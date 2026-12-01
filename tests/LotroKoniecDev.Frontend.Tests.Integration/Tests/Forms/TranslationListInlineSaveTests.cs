@@ -238,7 +238,7 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
         WarningStop().Match(frame).Groups["line"].Value.ShouldBe(StopLine);
         frame.ShouldContain(DoubleSpaceSlip);
         RecoveryTextarea().Match(frame).Groups["text"].Value.ShouldBe("Witaj,  wędrowcze!");
-        InlineSourceTextField().Match(frame).Groups["text"].Value.ShouldBe(ListedSourceText);
+        RecoverySourceTextField().Match(frame).Groups["text"].Value.ShouldBe(ListedSourceText);
         SaveAnywayButton().IsMatch(frame).ShouldBeTrue();
         frame.ShouldNotContain("Zapisz ponownie");
         frame.ShouldNotContain("Tekstu nie zapisano.");
@@ -340,7 +340,7 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
         frame.ShouldContain($"name=\"InlineFileId\" value=\"{FileId}\"");
         frame.ShouldContain($"name=\"InlineGossipId\" value=\"{GossipId}\"");
         frame.ShouldContain($"name=\"InlineSavedAfter\" value=\"{AboveId}\"");
-        InlineSourceTextField().Match(frame).Groups["text"].Value.ShouldBe(ListedSourceText);
+        RecoverySourceTextField().Match(frame).Groups["text"].Value.ShouldBe(ListedSourceText);
         frame.ShouldContain($"action=\"/translations?{ListState}#row-{RowId}\"");
         Regex.Count(frame, Regex.Escape($"value=\"inline-save-{RowId}\"")).ShouldBe(1);
     }
@@ -724,6 +724,10 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
 
     [GeneratedRegex("""<input type="hidden" name="InlineSourceText" value="(?<text>[^"]*)""")]
     private static partial Regex InlineSourceTextField();
+
+    /// <summary>The English inside the recovery form itself, never a listed row's form after it.</summary>
+    [GeneratedRegex("""<div class="inline-recovery"[^>]*>(?:(?!</form>).)*?name="InlineSourceText" value="(?<text>[^"]*)""", RegexOptions.Singleline)]
+    private static partial Regex RecoverySourceTextField();
 
     [GeneratedRegex("""<button(?=[^>]*\bname="InlineSaveAction")(?=[^>]*\bvalue="anyway")[^>]*>Zapisz mimo to</button>""")]
     private static partial Regex SaveAnywayButton();

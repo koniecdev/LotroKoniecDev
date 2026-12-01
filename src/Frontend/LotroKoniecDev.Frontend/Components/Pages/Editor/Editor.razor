@@ -808,7 +808,7 @@
             return false;
         }
 
-        if (checkSlips && TranslationSlipChecker.Check(_detail.SourceText, _draftText).Count > 0)
+        if (checkSlips && StopsOnSlips(_draftText))
         {
             // With no empty row left, the stored text has nothing to stop: nothing would be written at all.
             await LoadSameSourceTextAsync(_detail);
@@ -944,8 +944,9 @@
     }
 
     /// <summary>
-    /// The check before a save, against the row loaded on this post, so it costs no request (#1571). A row that
-    /// did not load, or offers no save any more, gets no stop: its page draws no save row, and the API answers.
+    /// The check before every save, against the row loaded on this post, so it costs no request (#1571). A row
+    /// that did not load has no English to check against, and one that offers no save any more draws no save
+    /// row for a „mimo to”. Neither gets a stop: the press goes on as it would without the check.
     /// </summary>
     private bool StopsOnSlips(string typedText) =>
         _detail is { } detail

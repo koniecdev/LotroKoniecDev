@@ -248,6 +248,38 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
         FillButton().IsMatch(page).ShouldBeFalse();
     }
 
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public async Task Post_Fill_WithSlipsOnARowThatLostItsSaveLink_GetsNoStopAndNoMimoTo(bool offersPanel, int upsertAttempts)
+    {
+        // Arrange: the row went out of step after the page was shown, so it has no save link and its panel no
+        // fill link (#1571). Its page draws no save row, so a stop could offer no „mimo to”. With the panel the
+        // press goes on to the plain save, which the API refuses; without it, nothing is sent.
+        StubTranslationSystem translationSystem = new()
+        {
+            EmptyRows = 0,
+            RowEditable = false,
+            OffersPanel = offersPanel,
+            UpsertAnswer = HttpStatusCode.Conflict
+        };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(FillPost(antiforgeryToken, SlipText, "fill"));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldNotContain("zapisz mimo to");
+        page.ShouldNotContain(StopLine);
+        page.ShouldContain("Ten wiersz jest tylko do odczytu.");
+        translationSystem.UpsertAttempts.ShouldBe(upsertAttempts);
+        translationSystem.Fills.ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task Post_FillAnyway_WithSlips_FillsTheTextAsItStands()
     {
@@ -792,6 +824,9 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
 
         public bool OffersPanel { get; init; } = true;
 
+        /// <summary>False leaves the save link out, as on a row that went out of step after the page was shown.</summary>
+        public bool RowEditable { get; init; } = true;
+
         public HttpStatusCode UpsertAnswer { get; init; } = HttpStatusCode.OK;
 
         public HttpStatusCode FillAnswer { get; init; } = HttpStatusCode.OK;
@@ -914,14 +949,24 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
                 CreatedAt: DateTimeOffset.UnixEpoch,
                 UpdatedAt: DateTimeOffset.UnixEpoch)
             {
-                Links = OffersPanel
-                    ?
-                    [
-                        new LinkDto(UpsertHref.AbsoluteUri, Rels.Upsert, "PUT"),
-                        new LinkDto(PanelHref.AbsoluteUri, Rels.SameSourceText, "GET")
-                    ]
-                    : [new LinkDto(UpsertHref.AbsoluteUri, Rels.Upsert, "PUT")]
+                Links = RowLinks()
             };
+
+        private List<LinkDto> RowLinks()
+        {
+            List<LinkDto> links = [];
+            if (RowEditable)
+            {
+                links.Add(new LinkDto(UpsertHref.AbsoluteUri, Rels.Upsert, "PUT"));
+            }
+
+            if (OffersPanel)
+            {
+                links.Add(new LinkDto(PanelHref.AbsoluteUri, Rels.SameSourceText, "GET"));
+            }
+
+            return links;
+        }
     }
 
     /// <summary>The auth API's service document, with no account links; nothing on this page needs more.</summary>

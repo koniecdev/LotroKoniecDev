@@ -200,10 +200,10 @@ The agent's checklist, in this order of authority:
     ticket names, check every assumption against `CLAUDE.md` and the wiki (hand the agent the wiki clone's absolute path: it sits beside the main checkout, not beside a worktree), and check whether an
     ADR the plan keeps really compared the better design;
   - the order to end the report with a numbered `CORRECTIONS` section: one concrete change to the
-    plan per defect, each with the `file:line` it rests on. In this step's runs only (not step 3's
-    or step 8's), add: a correction that changes an ADR or a spec on `origin/main`, a contract, a
-    domain rule or the ticket's scope sets `NEEDS OWNER: yes`, and with `BETTER DESIGN: none` the
-    report names that correction, why, and its `file:line`.
+    plan per defect, each with the `file:line` it rests on. In this step's second run only (not
+    the first, not step 3's or step 8's), add: a correction that changes an ADR or a spec on
+    `origin/main`, a contract, a domain rule or the ticket's scope sets `NEEDS OWNER: yes`, and
+    with `BETTER DESIGN: none` the report names each such correction, why, and its `file:line`.
 
   A lane-S plan gets a short brief, never none. A reproduction proves the symptom, not a claim about
   its cause or about what else the fix touches. A finding that `docs/knowledge-base/` settles is
@@ -234,18 +234,19 @@ The agent's checklist, in this order of authority:
     carries is applied as written. Drop a correction only when the fact it cites is false or
     cannot be found there, and name it with the reason; never drop one on its merits. Take the
     cases below in this order:
-    - With `NEEDS OWNER: yes`, check first the call `/buddy` names at its `file:line`. When it
-      holds, the verdict is **CLARIFY**, as for a better design that needs the maintainer (above):
-      the plan as built, without that correction, is the recommended answer, and the run's other
-      corrections follow the rest of this bullet. When it does not hold, go on as if it were `no`.
-      When the report names no call, the revision of the next case takes the whole run.
+    - With `NEEDS OWNER: yes`, check first each call `/buddy` names at its `file:line`. When one
+      holds, the verdict is **CLARIFY**, as for a better design that needs the maintainer (above),
+      whatever a revision below decides: the plan as built, without those corrections, is the
+      recommended answer, and the run's other corrections follow the rest of this bullet. When none
+      holds, go on as if it were `no`. When the report names no call, the revision of the next case
+      takes the whole run.
     - Only the triage may judge some corrections, so when any correction is one of these, a
-      revision with no further run folds in all of that run's corrections (except one sent to the
-      maintainer above), as before: it asks for another verdict; it goes against the wiki,
+      revision with no further run folds in all of that run's corrections (except those sent to
+      the maintainer above), as before: it asks for another verdict; it goes against the wiki,
       `docs/knowledge-base/`, an agreed spec, an ADR, a `CLAUDE.md` rule or an `Owner decision`
       comment; it sets a business rule or a design choice that nothing settles; you think it
-      harmful although its fact holds; it cites no fact and changes more than wording; or it is a
-      defect with no concrete correction.
+      harmful although its fact holds; it cites no fact and changes more than wording or what a
+      list carries; or it is a defect with no concrete correction.
     - A correction to a gate question or its recommended answer goes into that question as
       `/buddy`'s view. The recommended answer stays the one the plan as built implements.
   - **An earlier answer from the maintainer settles it**: a comment by the repo owner's login

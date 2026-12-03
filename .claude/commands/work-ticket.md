@@ -126,8 +126,8 @@ everything that matters must be committed and pushed.
      apply them as `/ticket` step 2 says, with the same drop rule and the same cases that still get
      a revision with no further run (that revision's verdict is acted on as above). The applied
      ones, each dropped one with its reason, and the ones such a revision folded in go into the
-     PR's `**Assumptions:**`. With `NEEDS OWNER: yes`, a call that holds at its `file:line` →
-     `BLOCKED` (design-choice), the correction under `QUESTIONS` in the shape above.
+     PR's `**Assumptions:**`. With `NEEDS OWNER: yes`, any call that holds at its `file:line` →
+     `BLOCKED` (design-choice), each such correction under `QUESTIONS` in the shape above.
 
    **After a CLARIFY**, the challenge runs once before the run ends, so the owner gets every
    question in one round, not a second block after the first answer (#1507). The brief is the one

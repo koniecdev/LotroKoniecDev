@@ -200,7 +200,8 @@ The agent's checklist, in this order of authority:
     ticket names, check every assumption against `CLAUDE.md` and the wiki (hand the agent the wiki clone's absolute path: it sits beside the main checkout, not beside a worktree), and check whether an
     ADR the plan keeps really compared the better design;
   - the order to end the report with a numbered `CORRECTIONS` section: one concrete change to the
-    plan per defect, each with the `file:line` it rests on, cited from `origin/main`.
+    plan per defect, each with the source it rests on: a code `file:line` from `origin/main`, a
+    wiki line, an issue or a doc.
 
   A lane-S plan gets a short brief, never none. A reproduction proves the symptom, not a claim about
   its cause or about what else the fix touches. A finding that `docs/knowledge-base/` settles is

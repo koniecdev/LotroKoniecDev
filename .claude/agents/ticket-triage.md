@@ -56,11 +56,12 @@ questions and posts every comment.
 
 The brief may carry your earlier report together with a `/buddy` report, the maintainer's answers
 from the gate, or both. The session never rewrites the plan itself, so it asks you for the revised
-one. It applies the second `/buddy` run's corrections itself, except those that need your
-judgment, which come to you (`/ticket` step 2). Do not redo the whole check: start from your earlier report and check only what the `/buddy` report or
-the answers touch. Check each `/buddy` finding at its `file:line` before you take it: a
-finding is a claim too. Take the ones that hold, say which ones you rejected and why, and change
-nothing they do not ask for. A claim of your own that is new goes under Claims for /buddy, marked
+one. It applies the second `/buddy` run's corrections itself, unless one of them needs your
+judgment: then that run's corrections come to you (`/ticket` step 2). Do not redo the whole
+check: start from your earlier report and check only what the `/buddy` report or the answers
+touch. Check each `/buddy` finding at its `file:line` before you take it: a finding is a claim
+too. Take the ones that hold, say which ones you rejected and why, and change nothing they do not
+ask for. A claim of your own that is new goes under Claims for /buddy, marked
 new. Then write the whole report again, not a list of changes. A maintainer's answer is a ruling,
 not a claim: follow it. When the brief carries the gate's answers, the gate is over and nobody can
 be asked again: a question you still have makes the verdict CLARIFY, and the session stops before

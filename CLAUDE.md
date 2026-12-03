@@ -448,9 +448,10 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   `ticket-triage`, which judges every ticket and writes its plan (`/ticket` step 2), is not pinned
   (the maintainer's decision of 2026-11-15): a blinded comparison of real loop runs found Fable
   better only at the review, and a Fable triage used up the Fable share the review needs. It still
-  writes the plan in its own fresh context, so the session that builds never writes its own plan.
-  Every ticket's plan also gets the `/buddy` challenge (#1306), `/code-review` stays the second
-  pass, and the pushed commit has a gate run of its own: a `gate-runner` run before the push when no
+  writes the plan in its own fresh context, so the session that builds never writes its own plan:
+  it only applies the second `/buddy` run's corrections, each checked against the code, with no
+  third triage run (#1641). Every ticket's plan also gets the `/buddy` challenge (#1306),
+  `/code-review` stays the second pass, and the pushed commit has a gate run of its own: a `gate-runner` run before the push when no
   `code-reviewer` or `gate-runner` report names that commit yet (`/ticket` step 8, #1319).
   `ticket-triage`, `gate-runner`, `dat-format-expert`, `/code-review` and `/security-review` follow
   the session's model and effort. When Fable is not available (its share of the weekly limit is

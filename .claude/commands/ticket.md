@@ -200,8 +200,9 @@ The agent's checklist, in this order of authority:
     ticket names, check every assumption against `CLAUDE.md` and the wiki (hand the agent the wiki clone's absolute path: it sits beside the main checkout, not beside a worktree), and check whether an
     ADR the plan keeps really compared the better design;
   - the order to end the report with a numbered `CORRECTIONS` section: one concrete change to the
-    plan per defect, each with the `file:line` it rests on, and with `BETTER DESIGN: none` and
-    `NEEDS OWNER: yes`, the correction that needs the maintainer, why, and its `file:line`.
+    plan per defect, each with the `file:line` it rests on. A correction that changes an ADR, a
+    contract, a domain rule or the scope sets `NEEDS OWNER: yes`; with `BETTER DESIGN: none`, the
+    report then names that correction, why, and its `file:line`.
 
   A lane-S plan gets a short brief, never none. A reproduction proves the symptom, not a claim about
   its cause or about what else the fix touches. A finding that `docs/knowledge-base/` settles is
@@ -210,9 +211,10 @@ The agent's checklist, in this order of authority:
   `/buddy`'s report in the brief. `/buddy` runs at most twice on a plan in this step:
   - NOT SOUND on the premise → a revision checks the premise again. NOT SOUND on the plan only → a
     revision fixes the plan, and `/buddy` runs once more (the last run); NOT SOUND again → CLARIFY.
-    The first run's Corrections → a revision folds them into the plan (the second run's are
-    below). A Corrections revision that adds a claim or a design that `/buddy` has not seen gets
-    one more `/buddy` run, the last.
+    The first run's Corrections → a revision folds them into the plan. When the second run names a
+    better design too, a revision with no further run folds in its Corrections; the second run's
+    other Corrections are below. A Corrections revision that adds a claim or a design that
+    `/buddy` has not seen gets one more `/buddy` run, the last.
   - `BETTER DESIGN` with `NEEDS OWNER: no` → a revision adopts it, and its plan goes through one
     more `/buddy` run (its claims and assumptions) before the verdict is posted; an adopted design can change
     the lane. That second run is the last: its NOT SOUND or another better design counts as
@@ -224,21 +226,25 @@ The agent's checklist, in this order of authority:
     ADR chose it: an ADR that never weighed the better option is a gap, not a ruling.
   - **The second run's Corrections get no revision** (SOUND WITH CORRECTIONS with `BETTER DESIGN:
     none`; #1641): a fresh triage would re-read the ticket and the code only to copy them. Check
-    the fact each correction cites on `origin/main` (`git show origin/main:<path>` when the
-    worktree is on the ticket's branch), and apply it to the last triage plan as written, a lane
-    change included, adding nothing of your own. Drop a correction only when that fact is false or
-    cannot be found, and name it with the reason; never drop one on its merits.
+    the fact each correction cites where it lives: the code on `origin/main` (`git show
+    origin/main:<path>` when the worktree is on the ticket's branch), the wiki clone, an issue or a
+    doc. Apply it to the last triage plan as written, a lane change included, adding nothing of
+    your own. A correction that cites no fact and changes only the plan's wording or what a list
+    carries is applied as written. Drop a correction only when the fact it cites is false or
+    cannot be found there, and name it with the reason; never drop one on its merits. Take the
+    cases below in this order:
+    - With `NEEDS OWNER: yes`, check first the call `/buddy` names at its `file:line`. When it
+      holds, the verdict is **CLARIFY**, as for a better design that needs the maintainer (above):
+      the plan as built, without that correction, is the recommended answer, and the run's other
+      corrections follow the rest of this bullet. When it does not hold, go on as if it were `no`.
     - Only the triage may judge some corrections, so when any correction is one of these, a
       revision with no further run folds in all of that run's corrections, as before: it asks for
-      another verdict; it goes against a wiki line, a `CLAUDE.md` rule or an `Owner decision`
-      comment that the triage report cites; it sets a business rule or a design choice that
-      nothing settles; you think it harmful although its fact holds; or it is a defect with no
-      concrete correction.
+      another verdict; it goes against the wiki, `docs/knowledge-base/`, an agreed spec, an ADR, a
+      `CLAUDE.md` rule or an `Owner decision` comment; it sets a business rule or a design choice
+      that nothing settles; you think it harmful although its fact holds; or it is a defect with
+      no concrete correction.
     - A correction to a gate question or its recommended answer goes into that question as
       `/buddy`'s view. The recommended answer stays the one the plan as built implements.
-    - With `NEEDS OWNER: yes`, check the call `/buddy` names at its `file:line`. When it holds, the
-      verdict is **CLARIFY**, as for a better design that needs the maintainer (above), with the
-      plan as built as the recommended answer. When it does not hold, apply the rest as above.
   - **An earlier answer from the maintainer settles it**: a comment by the repo owner's login
     (`gh repo view --json owner -q .owner.login`) whose first line that is not a quote (`>`), without its Markdown marks (`**`,
     `#`), starts with `Owner decision` (a date may follow). A first line that asks (`needed`,
@@ -702,7 +708,7 @@ The PR body (or the issue comment, when there is no PR) ends with:
 ## Ticket report
 **Shipped:** <what changed, behaviorally, 1-3 lines>
 **Proof:** <each gate with its actual result: build, the suite counts (from the last `code-reviewer` or `gate-runner` run on the pushed commit, step 8), guards, the model the triage ran on, the `code-reviewer` rounds with their verdicts and the model each ran on ("not named" when a report has no `Model:` line; for a fallback, why it ran in plain words, never the raw error), the second-pass `/code-review` split (fixed / filed / already decided / opinion, each rejection with its reason), CodeQL (see below)>
-**Assumptions:** <every judgment call made without the user, each with why + risk — "none" is a valid entry, silence is not; the second `/buddy` run's corrections applied without a revision, and each dropped one with its reason (step 2)>
+**Assumptions:** <every judgment call made without the user, each with why + risk — "none" is a valid entry, silence is not; the second `/buddy` run's corrections applied without a revision, and each dropped one with its reason (step 2), or none when the gate's revision replaced them>
 **Doubts:** <anything not fully verified or that smells — same rule>
 **Follow-ups:** <tickets filed, or bullets worth one>
 ```

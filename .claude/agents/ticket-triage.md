@@ -56,8 +56,8 @@ questions and posts every comment.
 
 The brief may carry your earlier report together with a `/buddy` report, the maintainer's answers
 from the gate, or both. The session never rewrites the plan itself, so it asks you for the revised
-one; it applies only the second `/buddy` run's corrections itself (`/ticket` step 2). Do not
-redo the whole check: start from your earlier report and check only what the `/buddy` report or
+one. It applies the second `/buddy` run's corrections itself, except those that need your
+judgment, which come to you (`/ticket` step 2). Do not redo the whole check: start from your earlier report and check only what the `/buddy` report or
 the answers touch. Check each `/buddy` finding at its `file:line` before you take it: a
 finding is a claim too. Take the ones that hold, say which ones you rejected and why, and change
 nothing they do not ask for. A claim of your own that is new goes under Claims for /buddy, marked

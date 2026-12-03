@@ -86,8 +86,9 @@ everything that matters must be committed and pushed.
    goes on.
 
    **Challenge the plan before the branch — every ticket.** Apply `/ticket` step 2 → "Challenge the
-   plan" as written: the same brief (the triage's report with its claims, assumptions and ADRs, and
-   `/buddy`'s design challenge), the same `/buddy` run or fallback agent, and the same bar for claims
+   plan" as written: the same brief (the triage's report with its claims, assumptions and ADRs,
+   `/buddy`'s design challenge and its `CORRECTIONS` section), the same `/buddy` run or fallback
+   agent, and the same bar for claims
    written into docs, tickets or UI copy. No ticket that reaches it skips it: this run asks
    nobody, so it is the only moment anything questions the plan. Run it in the FOREGROUND and
    never pass `name`: a named agent never hands its report back, and the turn ends with no `STATUS`
@@ -121,12 +122,12 @@ everything that matters must be committed and pushed.
      `**Assumptions:**`.
      A revision that adds a claim or a design that `/buddy` has not seen gets one more `/buddy`
      run, the last. `/buddy` runs at most twice on a plan.
-   - The second run's Corrections get no revision (#1641): check and apply them as `/ticket` step
-     2 says, with the same drop rule and the same cases that still get a revision with no further
-     run (that revision's verdict is acted on as above). The applied ones, and each dropped one
-     with its reason, go into the PR's `**Assumptions:**`. With `NEEDS OWNER: yes`, a call that
-     holds at its `file:line` → `BLOCKED` (design-choice), the correction under `QUESTIONS` in the
-     shape above.
+   - The second run's Corrections with `BETTER DESIGN: none` get no revision (#1641): check and
+     apply them as `/ticket` step 2 says, with the same drop rule and the same cases that still get
+     a revision with no further run (that revision's verdict is acted on as above). The applied
+     ones, each dropped one with its reason, and the ones such a revision folded in go into the
+     PR's `**Assumptions:**`. With `NEEDS OWNER: yes`, a call that holds at its `file:line` →
+     `BLOCKED` (design-choice), the correction under `QUESTIONS` in the shape above.
 
    **After a CLARIFY**, the challenge runs once before the run ends, so the owner gets every
    question in one round, not a second block after the first answer (#1507). The brief is the one

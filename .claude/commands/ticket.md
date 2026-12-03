@@ -236,17 +236,18 @@ The agent's checklist, in this order of authority:
     cases below in this order:
     - With `NEEDS OWNER: yes`, check first each call `/buddy` names at its `file:line`. When one
       holds, the verdict is **CLARIFY**, as for a better design that needs the maintainer (above),
-      whatever a revision below decides: the plan as built, without those corrections, is the
-      recommended answer, and the run's other corrections follow the rest of this bullet. When none
-      holds, go on as if it were `no`. When the report names no call, the revision of the next case
-      takes the whole run.
+      even when a revision below answers READY (its BOUNCE is a BOUNCE): the plan as built,
+      without those corrections, is the recommended answer, and the run's other corrections follow
+      the rest of this bullet. When none holds, go on as if it were `no`. When the report names no
+      call, the revision of the next case takes the whole run.
     - Only the triage may judge some corrections, so when any correction is one of these, a
       revision with no further run folds in all of that run's corrections (except those sent to
-      the maintainer above), as before: it asks for another verdict; it goes against the wiki,
-      `docs/knowledge-base/`, an agreed spec, an ADR, a `CLAUDE.md` rule or an `Owner decision`
-      comment; it sets a business rule or a design choice that nothing settles; you think it
-      harmful although its fact holds; it cites no fact and changes more than wording or what a
-      list carries; or it is a defect with no concrete correction.
+      the maintainer above, which its brief names so that it leaves them out), as before: it asks
+      for another verdict; it goes against the wiki, `docs/knowledge-base/`, an agreed spec, an
+      ADR, a `CLAUDE.md` rule or an `Owner decision` comment; it sets a business rule or a design
+      choice that nothing settles; you think it harmful although its fact holds; it cites no fact
+      and changes more than wording or what a list carries; or it is a defect with no concrete
+      correction.
     - A correction to a gate question or its recommended answer goes into that question as
       `/buddy`'s view. The recommended answer stays the one the plan as built implements.
   - **An earlier answer from the maintainer settles it**: a comment by the repo owner's login

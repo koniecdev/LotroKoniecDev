@@ -112,8 +112,8 @@ hurry; premises go stale and are sometimes flat wrong (TheKittySaver #766 was fi
 and later closed — on a false one). Before any branch, every factual claim is verified and the plan
 is written by the **`ticket-triage` agent** (`.claude/agents/ticket-triage.md`), on this session's
 model and effort (#1412). It works in its own fresh context, so this session stays small for the
-gate, and the session that builds never writes its own plan and changes it only by applying the
-second `/buddy` run's checked corrections (the binding rule below).
+gate, and the session that builds never writes its own plan. Before the branch it changes the
+plan only by applying the second `/buddy` run's checked corrections (the binding rule below).
 A session that itself runs on Fable says so under the report's **Doubts**: the triage, the code
 and the review then all run on one model. The agent works through this step's checks up to the
 verdict. This session spawns it, runs `/buddy` on its plan, holds the gate and posts the comments.
@@ -200,10 +200,7 @@ The agent's checklist, in this order of authority:
     ticket names, check every assumption against `CLAUDE.md` and the wiki (hand the agent the wiki clone's absolute path: it sits beside the main checkout, not beside a worktree), and check whether an
     ADR the plan keeps really compared the better design;
   - the order to end the report with a numbered `CORRECTIONS` section: one concrete change to the
-    plan per defect, each with the `file:line` it rests on. In this step's second run only (not
-    the first, not step 3's or step 8's), add: a correction that changes an ADR or a spec on
-    `origin/main`, a contract, a domain rule or the ticket's scope sets `NEEDS OWNER: yes`, and
-    with `BETTER DESIGN: none` the report names each such correction, why, and its `file:line`.
+    plan per defect, each with the `file:line` it rests on, cited from `origin/main`.
 
   A lane-S plan gets a short brief, never none. A reproduction proves the symptom, not a claim about
   its cause or about what else the fix touches. A finding that `docs/knowledge-base/` settles is
@@ -232,19 +229,12 @@ The agent's checklist, in this order of authority:
     doc. Apply it to the last triage plan as written, a lane change included, adding nothing of
     your own. A correction that cites no fact and changes only the plan's wording or what a list
     carries is applied as written. Drop a correction only when the fact it cites is false or
-    cannot be found there, and name it with the reason; never drop one on its merits. Take the
-    cases below in this order:
-    - With `NEEDS OWNER: yes`, check first each call `/buddy` names at its `file:line`. When one
-      holds, the verdict is **CLARIFY**, as for a better design that needs the maintainer (above),
-      even when a revision below answers READY (its BOUNCE is a BOUNCE): the plan as built,
-      without those corrections, is the recommended answer, and the run's other corrections follow
-      the rest of this bullet. When none holds, go on as if it were `no`. When the report names no
-      call, the revision of the next case takes the whole run.
-    - Only the triage may judge some corrections, so when any correction is one of these, a
-      revision with no further run folds in all of that run's corrections (except those sent to
-      the maintainer above, which its brief names so that it leaves them out), as before: it asks
-      for another verdict; it goes against the wiki, `docs/knowledge-base/`, an agreed spec, an
-      ADR, a `CLAUDE.md` rule or an `Owner decision` comment; it sets a business rule or a design
+    cannot be found there, and name it with the reason; never drop one on its merits.
+    - Only the triage may judge some corrections, so when the report says `NEEDS OWNER: yes`, or
+      any correction is one of these, a revision with no further run folds in all of that run's
+      corrections, as before: it asks for another verdict; it changes or goes against the wiki,
+      `docs/knowledge-base/`, an agreed spec, an ADR, a contract, a domain rule, the ticket's
+      scope, a `CLAUDE.md` rule or an `Owner decision` comment; it sets a business rule or a design
       choice that nothing settles; you think it harmful although its fact holds; it cites no fact
       and changes more than wording or what a list carries; or it is a defect with no concrete
       correction.
@@ -457,8 +447,9 @@ a non-trivial modeling decision emerges mid-flight. Honor every constraint the s
       reviewer runs the gates on it itself (`code-reviewer.md` Phase 0);
     - the maintainer's decisions, quoted from the gate's answers and the `Owner decision` comments on the issue that pass step 2's test, and the follow-up tickets already filed, so they are not raised again as blockers;
     - every assumption the plan made and every reason it gives for not taking an alternative the
-      ticket or `/buddy` names, and the second `/buddy` run's corrections it applied and dropped
-      with the reason (step 2): these are the session's own calls, and the reviewer checks them;
+      ticket or `/buddy` names, and the second `/buddy` run's corrections this session applied
+      and dropped, with the reason, unless the gate's revision replaced them (step 2): these are
+      the session's own calls, and the reviewer checks them;
     - the wiki clone's absolute path (beside the main checkout), so it can check them against the wiki;
     - the gates you already ran on that commit: each command as you ran it
       (`dotnet build LotroKoniecDev.slnx`, `dotnet test`, the guard call above with the result

@@ -55,9 +55,10 @@ questions and posts every comment.
 ## A revision
 
 The brief may carry your earlier report together with a `/buddy` report, the maintainer's answers
-from the gate, or both. The session never rewrites the plan itself, so it asks you for the revised
-one. It applies the second `/buddy` run's corrections itself, unless one of them needs your
-judgment: then that run's corrections come to you (`/ticket` step 2). Do not redo the whole
+from the gate, or both. The session never writes a plan itself, so it asks you for the revised
+one. The one change it makes is to apply the second `/buddy` run's corrections, unless one of them
+needs your judgment: then that run's corrections come to you (`/ticket` step 2). A revision after
+the gate takes those corrections too, checked like any finding. Do not redo the whole
 check: start from your earlier report and check only what the `/buddy` report or the answers
 touch. Check each `/buddy` finding at its `file:line` before you take it: a finding is a claim
 too. Take the ones that hold, say which ones you rejected and why, and change nothing they do not

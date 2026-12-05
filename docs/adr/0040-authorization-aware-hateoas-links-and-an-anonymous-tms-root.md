@@ -217,7 +217,9 @@ Owner decision on #1588 (written into the ticket on 2026-11-27): the save of a r
   sentence for a removed row, because removal is the only state rule that drops the link. The
   list's save form hands over only the row's id, so the website reads the row at its detail address
   (`{translations href}/{id}`, the one bounded exception the editor already had) and follows that
-  row's link.
+  row's link. That read is the price: a list save and its redirect now cost three API requests
+  instead of two, so a plain translator's 100 requests a minute per address (ADR-0054) still allow
+  about 33 list saves a minute.
 - **No shim.** Breaking API changes are free in 0.x (#1344), and only the website used `upsert`, so
   the old address is gone (405).
 - **What stays.** Every rule above. The link is replayed against the target endpoint's policy, and

@@ -138,10 +138,10 @@ internal static class ApiDependencyInjection
             services.AddOptionsWithFluentValidation<TranslationSaveBudgetSettings>(TranslationSaveBudgetSettings.ConfigurationSection);
             services.AddScoped<TranslationSaveBudgetGate>();
 
-            services.AddScoped<IValidator<UpsertTranslation.Command>, UpsertTranslation.Validator>();
+            services.AddScoped<IValidator<SaveTranslatedText.Command>, SaveTranslatedText.Validator>();
             services.AddScoped<
-                ICommandHandler<UpsertTranslation.Command, Result<TranslationDetailResponse>>,
-                UpsertTranslation.Handler>();
+                ICommandHandler<SaveTranslatedText.Command, Result<TranslationDetailResponse>>,
+                SaveTranslatedText.Handler>();
 
             services.AddScoped<IValidator<FillIdenticalTranslations.Command>, FillIdenticalTranslations.Validator>();
             services.AddScoped<

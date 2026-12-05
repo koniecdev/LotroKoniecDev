@@ -6,6 +6,7 @@ using LotroKoniecDev.TranslationSystem.Contracts.Common;
 using LotroKoniecDev.TranslationSystem.Contracts.GameVersions;
 using LotroKoniecDev.TranslationSystem.Contracts.Import;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.E2E.Tests.Extensions;
 
 namespace LotroKoniecDev.TranslationSystem.E2E.Tests.Clients;
@@ -73,10 +74,13 @@ public sealed class TranslationSystemApiClient : IDisposable
         return Deserialize<TranslationDetailResponse>(content);
     }
 
-    public async Task<TranslationDetailResponse> UpsertAsync(int fileId, long gossipId, string translatedText)
+    /// <summary>Saves the text at the row's own text address (#1588).</summary>
+    public async Task<TranslationDetailResponse> SaveTranslatedTextAsync(TranslationId id, string translatedText)
     {
         HttpResponseMessage response = await _client.PutAsJsonAsync(
-            TranslationsRoute, new UpsertTranslationRequest(fileId, gossipId, translatedText), _jsonOptions);
+            new Uri($"{TranslationsRoute}/{id.Value}/translated-text", UriKind.Relative),
+            new SaveTranslatedTextRequest(translatedText),
+            _jsonOptions);
         string content = await response.EnsureSuccessWithDetailsAsync();
         return Deserialize<TranslationDetailResponse>(content);
     }

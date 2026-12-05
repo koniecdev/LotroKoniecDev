@@ -8,7 +8,7 @@ public sealed class LinkExtensionsTests
     private static readonly IReadOnlyCollection<LinkDto> Links =
     [
         new LinkDto("https://tms.example/api/v1/translations/1", "self", "GET"),
-        new LinkDto("https://tms.example/api/v1/translations", "upsert", "PUT")
+        new LinkDto("https://tms.example/api/v1/translations/1/translated-text", "upsert", "PUT")
     ];
 
     [Theory]
@@ -37,7 +37,7 @@ public sealed class LinkExtensionsTests
         LinkDto? link = Links.FindLink("upsert");
 
         link.ShouldNotBeNull();
-        link.Href.ShouldBe("https://tms.example/api/v1/translations");
+        link.Href.ShouldBe("https://tms.example/api/v1/translations/1/translated-text");
         link.Method.ShouldBe("PUT");
     }
 

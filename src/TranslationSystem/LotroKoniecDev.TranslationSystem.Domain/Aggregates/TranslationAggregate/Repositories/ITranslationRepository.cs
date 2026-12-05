@@ -1,5 +1,4 @@
 using LotroKoniecDev.SharedKernel.BuildingBlocks;
-using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Services;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
@@ -24,8 +23,6 @@ public interface ITranslationRepository : IRepository<Translation, TranslationId
     /// (spec 0006).
     /// </summary>
     Task<IReadOnlyList<Translation>> GetByIdsAsync(IReadOnlyList<TranslationId> ids, CancellationToken cancellationToken);
-
-    Task<Maybe<Translation>> GetByFragmentKeyAsync(FragmentKey fragmentKey, CancellationToken cancellationToken);
 
     /// <summary>
     /// The live rows with no Polish whose source equals <paramref name="source"/> (text and both args

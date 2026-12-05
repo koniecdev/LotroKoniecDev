@@ -97,7 +97,7 @@ public sealed class TranslationEditorLoaderTests
             HttpStatusCode.OK,
             JsonSerializer.Serialize(DetailFixture(), ApiJsonOptions),
             out StubHttpMessageHandler handler);
-        UpsertTranslationRequest request = new(620756992, 1002, "Masz <--DO_NOT_TOUCH!--> złota");
+        SaveTranslatedTextRequest request = new("Masz <--DO_NOT_TOUCH!--> złota");
 
         await loader.SaveAsync(UpsertHref, request);
 
@@ -106,11 +106,8 @@ public sealed class TranslationEditorLoaderTests
         handler.LastRequest.RequestUri!.ToString().ShouldBe(UpsertHref);
         handler.LastRequestBody.ShouldNotBeNull();
         // System.Text.Json escapes '<', '>' and non-ASCII, so only a round trip can compare the text.
-        UpsertTranslationRequest sent =
-            JsonSerializer.Deserialize<UpsertTranslationRequest>(handler.LastRequestBody!, ApiJsonOptions)!;
-        sent.FileId.ShouldBe(620756992);
-        sent.GossipId.ShouldBe(1002);
-        sent.TranslatedText.ShouldBe("Masz <--DO_NOT_TOUCH!--> złota");
+        JsonSerializer.Deserialize<SaveTranslatedTextRequest>(handler.LastRequestBody!, ApiJsonOptions)
+            .ShouldBe(new SaveTranslatedTextRequest("Masz <--DO_NOT_TOUCH!--> złota"));
     }
 
     [Fact]
@@ -122,7 +119,7 @@ public sealed class TranslationEditorLoaderTests
             out _);
 
         ApiResult<TranslationDetailResponse> result =
-            await loader.SaveAsync(UpsertHref, new UpsertTranslationRequest(620756992, 1002, "x"));
+            await loader.SaveAsync(UpsertHref, new SaveTranslatedTextRequest("x"));
 
         result.IsSuccess.ShouldBeTrue();
         result.Value.Id.Value.ShouldBe(TranslationGuid);
@@ -137,7 +134,7 @@ public sealed class TranslationEditorLoaderTests
             out _);
 
         ApiResult<TranslationDetailResponse> result =
-            await loader.SaveAsync(UpsertHref, new UpsertTranslationRequest(620756992, 1002, ""));
+            await loader.SaveAsync(UpsertHref, new SaveTranslatedTextRequest(""));
 
         result.IsFailure.ShouldBeTrue();
         result.ProblemDetails!.Status.ShouldBe(422);
@@ -253,32 +250,6 @@ public sealed class TranslationEditorLoaderTests
     }
 
     [Fact]
-    public async Task ResolveCollectionUpsertHrefAsync_WhenTheUpsertRelIsAdvertised_ReturnsThatHref()
-    {
-        // A resubmit whose row could not be loaded reads the upsert rel from the service document.
-        TranslationEditorLoader loader = CreateLoader(HttpStatusCode.OK, "{}", out _);
-
-        ApiResult<string> result = await loader.ResolveCollectionUpsertHrefAsync();
-
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(StubDiscoveryCache.HrefFor(Rels.Upsert));
-    }
-
-    [Fact]
-    public async Task ResolveCollectionUpsertHrefAsync_WhenTheUpsertRelIsNotAdvertised_Fails()
-    {
-        // A read-only caller gets a failure the page can show, not a PUT to a guessed URL.
-        TranslationEditorLoader loader = new(
-            StubDiscoveryCache.AdvertisingGet(Rels.Translations),
-            CreateClient(StubHttpMessageHandler.RespondWith(HttpStatusCode.OK, "{}")));
-
-        ApiResult<string> result = await loader.ResolveCollectionUpsertHrefAsync();
-
-        result.IsFailure.ShouldBeTrue();
-        result.ProblemDetails!.Status.ShouldBe(403);
-    }
-
-    [Fact]
     public async Task LoadRowsAfterAsync_AsksTheTranslationsRelForTheRowsAfterThePlaceInTheSameList()
     {
         // The list's own filters and page size, so the API names the page in the list the editor came from.
@@ -333,7 +304,7 @@ public sealed class TranslationEditorLoaderTests
     {
         handler = StubHttpMessageHandler.RespondWith(statusCode, jsonBody);
         return new TranslationEditorLoader(
-            StubDiscoveryCache.AdvertisingGet(Rels.Translations, Rels.Upsert),
+            StubDiscoveryCache.AdvertisingGet(Rels.Translations),
             CreateClient(handler));
     }
 

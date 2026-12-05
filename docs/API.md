@@ -103,7 +103,7 @@ endpoint without its own metadata returns **401** to an anonymous caller. Public
 |---|---|---|
 | (fallback) | authenticated user | every endpoint without its own metadata |
 | `RequireAuthenticatedUser` | authenticated user, any role | `GET /api/v1/translators/me/data-export` |
-| `RequireTranslatorRole` | role `Admin` **or** `Translator` | translation detail and stats, game-version reads, translation upsert |
+| `RequireTranslatorRole` | role `Admin` **or** `Translator` | translation detail and stats, game-version reads, translation save |
 | `RequireAdminRole` | role `Admin` | approve, bulk approve, register and delete a game version, import |
 | `ApiScope` / `RequireServiceScope` | `scope` contains `api` / `service` | defined for service paths, used by no endpoint today |
 
@@ -426,7 +426,7 @@ number (#624). Otherwise **422** (`GameVersionEntity.ProcessedCannotBeDeleted` /
 | `GET` | `/api/v1/translations/stats` | `RequireTranslatorRole` | **200** `TranslationStatsResponse` |
 | `GET` | `/api/v1/translations/{id:guid}` | `RequireTranslatorRole` | **200** `TranslationDetailResponse` · **404** |
 | `GET` | `/api/v1/translations/{id:guid}/same-source-text` | `RequireTranslatorRole` | **200** `SameSourceTextTranslationsResponse` · **404** (unknown or soft-removed row) — see below |
-| `PUT` | `/api/v1/translations` | `RequireTranslatorRole` | **200** `TranslationDetailResponse` · **400** · **403** · **404** · **409** · **422** · **429** |
+| `PUT` | `/api/v1/translations/{id:guid}/translated-text` | `RequireTranslatorRole` | **200** `TranslationDetailResponse` · **400** · **403** · **404** · **409** · **422** · **429** |
 | `POST` | `/api/v1/translations/{id:guid}/fill-identical` | `RequireTranslatorRole` | **200** `FillIdenticalTranslationsResponse` · **400** · **403** · **404** · **409** · **422** · **429** — see below |
 | `POST` | `/api/v1/translations/{id:guid}/approve` | `RequireAdminRole` | **204** · **400** · **403** · **404** · **409** · **422** |
 | `POST` | `/api/v1/translations/approve` | `RequireAdminRole` | **200** `BulkApproveTranslationsResponse` · **400** · **403** — see below |
@@ -464,9 +464,11 @@ link, and the last page link whenever the list has a row. An `after` request run
 place, the items), so under a concurrent write `page` can be one off; it is kept inside the pages that
 exist. A "Tylko moje" request with `after` from a caller with no translator profile gets an empty page 1.
 
-**`PUT /translations`** body `UpsertTranslationRequest`: `{ fileId, gossipId, translatedText }`.
-Creates or replaces the Polish text of the row keyed by `(fileId, gossipId)`; the row must already
-exist (it comes from an import). `translatedText` must not be empty and must be at most 32767
+**`PUT /translations/{id}/translated-text`** body `SaveTranslatedTextRequest`: `{ translatedText }`.
+Replaces the row's Polish text: the text the edit form shows, which is the waiting proposal, else the
+live text. The address names the row, and the row must already exist (it comes from an import), so a
+save never creates one (#1588). Clients follow the row's `upsert` link, which carries this address;
+`PUT /translations` no longer exists (405). `translatedText` must not be empty and must be at most 32767
 characters, the most the DAT can hold (ADR-0043). Both checks count the text as sent, so a text of only
 line breaks is empty. When the row's English does not end with a line break, the stored text drops
 the line breaks (CR and LF) at its end; spaces and breaks inside the text stay (#1476, ADR-0039
@@ -476,14 +478,15 @@ row stays `Approved` and keeps its text in the file until someone approves the n
 with no live text becomes `Draft`. A save never rebuilds the file. Two saves at once
 on one row → **409** for the second (`Db.ConcurrencyConflict`), and so does a save after another write
 changed the row it read. A soft-removed row → **422** (`TranslationEntity.CannotEditRemoved`); unknown
-fragment → **404**. `translatedText` must hold exactly as many `<--DO_NOT_TOUCH!-->` placeholders as
+row id → **404**. `translatedText` must hold exactly as many `<--DO_NOT_TOUCH!-->` placeholders as
 the row's current English, never its previous English: otherwise → **400**
 (`TranslationEntity.TranslatedText.PlaceholderCountMismatch`), because the patcher cuts the text on
 the placeholder and the game puts an argument into each cut (#1437). A caller who is neither
 an admin nor a reviewer spends the per-account save budget (§2.4, ADR-0072): past it → **429**
 (`Translations.SaveBudgetExhausted`; `Translations.OverwriteBudgetExhausted` when only the budget for
 rows that already have Polish is spent, so a row with no Polish still saves). A refused save changes
-nothing and spends nothing.
+nothing and spends nothing. A repeated save of the same text still adds a proposal and spends a permit
+(spec 0014), so the PUT is not idempotent yet (#1589), and its answer carries no ETag.
 
 **`POST /translations/{id}/approve`** (admin only until #1368), body `ApproveTranslationRequest`:
 `{ proposalId, updatedAt }`, the proposal the reviewer approves and the row's `updatedAt` the page
@@ -696,8 +699,9 @@ uses to detect a token that never reached the API — see the warning on `Rels.C
 1. Frontend redirects to `connect/authorize` (auth code + PKCE); the user signs in at `/Account/Login`.
 2. `connect/token` returns the tokens; the cookie session stores them (`SaveTokens`).
 3. `GET /api/v1/translations?status=Untranslated` → pick a row → `GET /api/v1/translations/{id}`.
-4. `PUT /api/v1/translations { fileId, gossipId, translatedText }` → a waiting proposal; a row with
-   no live text becomes `Draft`, an `Approved` row stays `Approved`.
+4. `PUT` to the row's `upsert` href (`/api/v1/translations/{id}/translated-text`) with
+   `{ translatedText }` → a waiting proposal; a row with no live text becomes `Draft`, an `Approved` row
+   stays `Approved`.
 
 ### 9.2 The admin approves & the file ships
 
@@ -734,7 +738,6 @@ Entry points in the discovery document `GET /` (each shown only to a caller who 
 | `translation-file` | GET | `/api/v1/translation-files/pl` |
 | `progress` | GET | `/api/v1/progress` |
 | `translations` | GET | `/api/v1/translations` |
-| `upsert` | PUT | `/api/v1/translations` |
 | `translation-stats` | GET | `/api/v1/translations/stats` |
 | `bulk-approve` | POST | `/api/v1/translations/approve` |
 | `game-versions` | GET | `/api/v1/game-versions` |
@@ -746,7 +749,7 @@ Rels on resources and collections:
 | rel | Method | Target | Appears when |
 |---|---|---|---|
 | `self` | GET | the resource / list page | always — except on a translation for a caller who is not a translator (every link there needs a login) |
-| `upsert` | PUT | `/api/v1/translations` | caller is `Translator`/`Admin`, translation not soft-removed |
+| `upsert` | PUT | `/api/v1/translations/{id}/translated-text` | caller is `Translator`/`Admin`, translation not soft-removed (the save names its row, so it is not in the service document; #1588) |
 | `approve` | POST | `/api/v1/translations/{id}/approve` | on a proposal: caller is `Admin` **and** the proposal is the waiting one, or the live one on a NeedsReview row; the row is not removed (spec 0014) |
 | `same-source-text` | GET | `/api/v1/translations/{id}/same-source-text` | caller is `Translator`/`Admin`, translation not soft-removed (#1347) |
 | `fill-identical` | POST | `/api/v1/translations/{id}/fill-identical` | on the `same-source-text` answer: the caller passes the endpoint's policy **and** at least one other live row with no Polish has the same text and args (#1587, ADR-0040 amendment) |

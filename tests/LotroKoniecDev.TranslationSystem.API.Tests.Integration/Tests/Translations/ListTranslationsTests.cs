@@ -1254,7 +1254,7 @@ public sealed class ListTranslationsTests : IAsyncLifetime
 
         // Act
         HttpResponseMessage save = await ClientFor(otherSubject, AuthConstants.Roles.Translator)
-            .PutAsJsonAsync("/api/v1/translations", new UpsertTranslationRequest(FileId, 1, "Rozłożony"));
+            .SaveTranslatedTextAsync(_factory, FileId, 1, "Rozłożony");
         PaginationResponse<TranslationListItemResponse> callerPage = await ListAsAsync(
             callerSubject, AuthConstants.Roles.Translator, new ListTranslationsRequest(Mine: true));
         PaginationResponse<TranslationListItemResponse> otherPage = await ListAsAsync(
@@ -1522,7 +1522,7 @@ public sealed class ListTranslationsTests : IAsyncLifetime
 
         // Act
         HttpResponseMessage save = await TranslatorClient()
-            .PutAsJsonAsync("/api/v1/translations", new UpsertTranslationRequest(FileId, 2, "Polski"));
+            .SaveTranslatedTextAsync(_factory, FileId, 2, "Polski");
         PaginationResponse<TranslationListItemResponse> after = await ListAsync(
             new ListTranslationsRequest(Status: TranslationStatus.Untranslated, PageSize: 2, After: placeOfTheSavedRow));
 
@@ -1543,7 +1543,7 @@ public sealed class ListTranslationsTests : IAsyncLifetime
 
         // Act
         HttpResponseMessage save = await TranslatorClient()
-            .PutAsJsonAsync("/api/v1/translations", new UpsertTranslationRequest(FileId, 2, "Polski"));
+            .SaveTranslatedTextAsync(_factory, FileId, 2, "Polski");
         PaginationResponse<TranslationListItemResponse> after =
             await ListAsync(new ListTranslationsRequest(PageSize: 2, After: placeOfTheSavedRow));
 
@@ -1570,9 +1570,9 @@ public sealed class ListTranslationsTests : IAsyncLifetime
 
         // Act
         HttpResponseMessage firstSave =
-            await caller.PutAsJsonAsync("/api/v1/translations", new UpsertTranslationRequest(FileId, 1, "Pierwszy"));
+            await caller.SaveTranslatedTextAsync(_factory, FileId, 1, "Pierwszy");
         HttpResponseMessage secondSave =
-            await caller.PutAsJsonAsync("/api/v1/translations", new UpsertTranslationRequest(FileId, 1, "Drugi"));
+            await caller.SaveTranslatedTextAsync(_factory, FileId, 1, "Drugi");
         PaginationResponse<TranslationListItemResponse> after = await ListAsAsync(
             callerSubject, AuthConstants.Roles.Translator, new ListTranslationsRequest(Mine: true, After: placeOfTheSavedRow));
 
@@ -1599,7 +1599,7 @@ public sealed class ListTranslationsTests : IAsyncLifetime
 
         // Act
         HttpResponseMessage save = await TranslatorClient()
-            .PutAsJsonAsync("/api/v1/translations", new UpsertTranslationRequest(FileId, 1, "Siekiera"));
+            .SaveTranslatedTextAsync(_factory, FileId, 1, "Siekiera");
         PaginationResponse<TranslationListItemResponse> after =
             await ListAsync(new ListTranslationsRequest(ConflictsOnly: true, After: placeOfTheSavedRow));
 
@@ -1623,7 +1623,7 @@ public sealed class ListTranslationsTests : IAsyncLifetime
 
         // Act
         HttpResponseMessage save = await TranslatorClient()
-            .PutAsJsonAsync("/api/v1/translations", new UpsertTranslationRequest(FileId, lastRow.GossipId, "Polski"));
+            .SaveTranslatedTextAsync(_factory, FileId, lastRow.GossipId, "Polski");
         PaginationResponse<TranslationListItemResponse> after = await ListAsync(
             new ListTranslationsRequest(Status: untranslated.Status, PageSize: untranslated.PageSize, After: lastRow.Place));
 
@@ -1645,7 +1645,7 @@ public sealed class ListTranslationsTests : IAsyncLifetime
 
         // Act
         HttpResponseMessage save = await TranslatorClient()
-            .PutAsJsonAsync("/api/v1/translations", new UpsertTranslationRequest(FileId, 1, "Polski"));
+            .SaveTranslatedTextAsync(_factory, FileId, 1, "Polski");
         PaginationResponse<TranslationListItemResponse> after = await ListAsync(
             new ListTranslationsRequest(Status: TranslationStatus.Untranslated, Page: 4, After: placeOfTheOnlyRow));
 

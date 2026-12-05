@@ -1,6 +1,5 @@
 using System.Data;
 using System.Runtime.CompilerServices;
-using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Repositories;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Services;
@@ -89,18 +88,6 @@ internal sealed class TranslationRepository : GenericRepository<Translation, Tra
             .ToListAsync(cancellationToken);
 
         return translations;
-    }
-
-    public async Task<Maybe<Translation>> GetByFragmentKeyAsync(FragmentKey fragmentKey, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(fragmentKey);
-
-        Translation? translation = await DbContext.Set<Translation>()
-            .FirstOrDefaultAsync(
-                row => row.FragmentKey.FileId == fragmentKey.FileId && row.FragmentKey.GossipId == fragmentKey.GossipId,
-                cancellationToken);
-
-        return Maybe<Translation>.From(translation);
     }
 
     public async Task<IReadOnlyList<Translation>> GetEmptyRowsWithSourceAsync(

@@ -122,6 +122,41 @@ public sealed class TranslationAggregateHateoasTests : IAsyncLifetime
         response.WaitingProposal.ShouldNotBeNull().Links.ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task GetTranslation_AsTranslator_UpsertPointsAtTheRowsOwnTextAddress()
+    {
+        // Arrange: the address of the save names the row (#1588).
+        Translation row = await SeedAsync(Row(1, "Aragorn", TranslationStatus.Draft));
+
+        // Act
+        TranslationDetailResponse response = await GetHateoasAsync<TranslationDetailResponse>(
+            TranslatorClient(), $"/api/v1/translations/{row.Id.Value}");
+
+        // Assert
+        LinkDto upsertLink = response.Links.Single(l => l.Rel == Rels.Upsert);
+        upsertLink.Method.ShouldBe("PUT");
+        new Uri(upsertLink.Href).AbsolutePath.ShouldBe($"/api/v1/translations/{row.Id.Value}/translated-text");
+    }
+
+    [Fact]
+    public async Task ListTranslations_AsTranslator_EachItemsUpsertPointsAtThatRowsOwnTextAddress()
+    {
+        // Arrange
+        Translation first = await SeedAsync(Row(1, "Aragorn", TranslationStatus.Draft));
+        Translation second = await SeedAsync(Row(2, "Boromir", TranslationStatus.Untranslated));
+
+        // Act
+        PaginationResponse<TranslationListItemResponse> response =
+            await GetHateoasAsync<PaginationResponse<TranslationListItemResponse>>(
+                TranslatorClient(), "/api/v1/translations?page=1&pageSize=50");
+
+        // Assert
+        new Uri(response.Items.Single(i => i.Id == first.Id).Links.Single(l => l.Rel == Rels.Upsert).Href).AbsolutePath
+            .ShouldBe($"/api/v1/translations/{first.Id.Value}/translated-text");
+        new Uri(response.Items.Single(i => i.Id == second.Id).Links.Single(l => l.Rel == Rels.Upsert).Href).AbsolutePath
+            .ShouldBe($"/api/v1/translations/{second.Id.Value}/translated-text");
+    }
+
     [Theory]
     [InlineData(TranslationStatus.Untranslated)]
     [InlineData(TranslationStatus.Approved)]

@@ -50,11 +50,6 @@ internal sealed class DiscoveryLinkFactory : IDiscoveryLinkFactory
             method: HttpMethods.Get));
 
         links.AddIfPresent(await _linkFactory.CreateAsync(
-            endpoint: nameof(UpsertTranslation),
-            rel: Rels.Upsert,
-            method: HttpMethods.Put));
-
-        links.AddIfPresent(await _linkFactory.CreateAsync(
             endpoint: nameof(GetTranslationStats),
             rel: Rels.TranslationStats,
             method: HttpMethods.Get));

@@ -59,12 +59,17 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
     /// <summary>The Polish text a 503 from an API turns into (ApiProblemCopy).</summary>
     private const string ServiceUnavailableMessage = "Usługa jest chwilowo niedostępna. Spróbuj ponownie za chwilę.";
 
+    /// <summary>The Polish text of a save on a removed row (ApiProblemCopy).</summary>
+    private const string RemovedRowRefusal =
+        "Tego tłumaczenia nie można edytować — odpowiadający mu tekst został usunięty z gry.";
+
     /// <summary>The names ASP.NET Core gives the typed clients, which are internal to the Frontend.</summary>
     private const string TranslationSystemClientName = "ITranslationSystemClient";
     private const string AuthSystemClientName = "IAuthSystemClient";
 
-    private static readonly Uri UpsertHref = new($"{TmsOrigin}/advertised/upsert");
     private static readonly Uri ListHref = new($"{TmsOrigin}/advertised/translations");
+    private static readonly Uri RowHref = new($"{ListHref.AbsoluteUri}/{RowId}");
+    private static readonly Uri UpsertHref = new($"{RowHref.AbsoluteUri}/translated-text");
 
     private readonly ProductionFrontendFactory _factory;
 
@@ -88,7 +93,7 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
         redirect.StatusCode.ShouldBe(HttpStatusCode.Redirect);
         redirect.Headers.Location.ShouldNotBeNull().OriginalString
             .ShouldEndWith($"/translations?{ListState}&savedRow={RowId}&savedAfter={AboveId}#saved-{RowId}");
-        translationSystem.Upserts.ShouldBe([new UpsertTranslationRequest(FileId, GossipId, "Witaj, wędrowcze!")]);
+        translationSystem.Upserts.ShouldBe([new SaveTranslatedTextRequest("Witaj, wędrowcze!")]);
         translationSystem.ListReads.ShouldBe(0);
     }
 
@@ -108,6 +113,7 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
         posted.StatusCode.ShouldBe(HttpStatusCode.OK);
         string frame = WebUtility.HtmlDecode(LastStreamedFrame(await posted.Content.ReadAsStringAsync()));
         translationSystem.Upserts.ShouldBeEmpty();
+        translationSystem.RowReads.ShouldBe(0);
         translationSystem.ListReads.ShouldBe(1);
         Match row = RowCell().Match(frame);
         row.Success.ShouldBeTrue();
@@ -142,7 +148,7 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
 
         // Assert
         redirectedTo.ShouldContain($"savedRow={RowId}");
-        translationSystem.Upserts.ShouldBe([new UpsertTranslationRequest(FileId, GossipId, "Witaj, wędrowcze!")]);
+        translationSystem.Upserts.ShouldBe([new SaveTranslatedTextRequest("Witaj, wędrowcze!")]);
     }
 
     [Fact]
@@ -163,7 +169,7 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
 
         // Assert
         redirectedTo.ShouldContain($"savedRow={RowId}");
-        translationSystem.Upserts.ShouldBe([new UpsertTranslationRequest(FileId, GossipId, "Witaj,  wędrowcze!")]);
+        translationSystem.Upserts.ShouldBe([new SaveTranslatedTextRequest("Witaj,  wędrowcze!")]);
     }
 
     [Fact]
@@ -189,6 +195,7 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
         cell.ShouldContain(StopLine);
         cell.ShouldContain("Inny znak na końcu niż w angielskim: w angielskim brak znaku, w tłumaczeniu wykrzyknik (!).");
         translationSystem.Upserts.ShouldBeEmpty();
+        translationSystem.RowReads.ShouldBe(0);
     }
 
     [Fact]
@@ -207,7 +214,7 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
         // Assert
         redirect.Headers.Location.ShouldNotBeNull().OriginalString
             .ShouldEndWith($"&savedRow={RowId}&savedAfter={AboveId}&savedSlips=true#saved-{RowId}");
-        translationSystem.Upserts.ShouldBe([new UpsertTranslationRequest(FileId, GossipId, "Witaj,  wędrowcze.")]);
+        translationSystem.Upserts.ShouldBe([new SaveTranslatedTextRequest("Witaj,  wędrowcze.")]);
         translationSystem.ListReads.ShouldBe(0);
     }
 
@@ -234,6 +241,7 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
         posted.StatusCode.ShouldBe(HttpStatusCode.OK);
         string frame = WebUtility.HtmlDecode(LastStreamedFrame(await posted.Content.ReadAsStringAsync()));
         translationSystem.Upserts.ShouldBeEmpty();
+        translationSystem.RowReads.ShouldBe(0);
         frame.ShouldContain($"""<div class="inline-recovery" id="row-{RowId}">""");
         WarningStop().Match(frame).Groups["line"].Value.ShouldBe(StopLine);
         frame.ShouldContain(DoubleSpaceSlip);
@@ -250,8 +258,8 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
     public async Task Post_InlineSave_WithSlipsWhenTheRowNoLongerOffersItsSave_StopsUnderTheRow()
     {
         // Arrange: the reloaded row draws no form, so the stop shows in a recovery form right under it. Its
-        // „Zapisz mimo to” then meets the API's refusal, as a refused save does today.
-        StubTranslationSystem translationSystem = new() { UpsertAnswer = HttpStatusCode.Forbidden, RowOffersItsSave = false };
+        // „Zapisz mimo to” then gets the refusal for a row with no save link, and sends nothing (#1588).
+        StubTranslationSystem translationSystem = new() { RowOffersItsSave = false };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
         string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
@@ -263,6 +271,7 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
         posted.StatusCode.ShouldBe(HttpStatusCode.OK);
         string frame = WebUtility.HtmlDecode(LastStreamedFrame(await posted.Content.ReadAsStringAsync()));
         translationSystem.Upserts.ShouldBeEmpty();
+        translationSystem.RowReads.ShouldBe(0);
         Match noteUnderTheRow = RecoveryUnderTheRow().Match(frame);
         noteUnderTheRow.Success.ShouldBeTrue();
         noteUnderTheRow.Value.ShouldContain(StopLine);
@@ -370,7 +379,7 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
         // Assert
         posted.StatusCode.ShouldBe(HttpStatusCode.OK);
         string frame = WebUtility.HtmlDecode(LastStreamedFrame(await posted.Content.ReadAsStringAsync()));
-        translationSystem.Upserts.ShouldBe([new UpsertTranslationRequest(FileId, GossipId, "Witaj,  wędrowcze!")]);
+        translationSystem.Upserts.ShouldBe([new SaveTranslatedTextRequest("Witaj,  wędrowcze!")]);
         frame.ShouldContain($"""<div class="inline-recovery" id="row-{RowId}">""");
         RecoveryTextarea().Match(frame).Groups["text"].Value.ShouldBe("Witaj,  wędrowcze!");
         frame.ShouldNotContain("name=\"InlineSourceText\"");
@@ -448,7 +457,7 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
         string redirectedTo = await RedirectAfterThePostAsync(browser, posted);
 
         // Assert
-        translationSystem.Upserts.ShouldBe([new UpsertTranslationRequest(FileId, GossipId, typed)]);
+        translationSystem.Upserts.ShouldBe([new SaveTranslatedTextRequest(typed)]);
         redirectedTo.ShouldContain($"savedRow={RowId}");
         redirectedTo.Contains("savedSlips=true", StringComparison.Ordinal).ShouldBe(expectSlips);
     }
@@ -646,11 +655,11 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
     }
 
     [Fact]
-    public async Task Post_InlineSaveAnyway_WhenTheSaveIsRefusedAndTheRowNoLongerOffersItsSave_ShowsTheTextUnderTheRow()
+    public async Task Post_InlineSaveAnyway_WhenTheRowNoLongerOffersItsSave_SendsNothingAndShowsTheTextUnderTheRow()
     {
-        // Arrange: the API refused the caller, and the reloaded row has no upsert link, so it draws no form.
-        // The answer's address points at the row, so the text, the error and the slips must be right under it.
-        StubTranslationSystem translationSystem = new() { UpsertAnswer = HttpStatusCode.Forbidden, RowOffersItsSave = false };
+        // Arrange: the fresh row has no upsert link, so no save is sent (#1588) and the reloaded row draws no
+        // form. The answer's address points at the row, so the text, the refusal and the slips must be under it.
+        StubTranslationSystem translationSystem = new() { RowOffersItsSave = false };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
         string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
@@ -666,8 +675,50 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
         RecoveryTextarea().Match(noteUnderTheRow.Value).Groups["text"].Value.ShouldBe("Witaj,  wędrowcze!");
         noteUnderTheRow.Value.ShouldContain(DoubleSpaceSlip);
         noteUnderTheRow.Value.ShouldNotContain(StopLine);
+        noteUnderTheRow.Value.ShouldContain(RemovedRowRefusal);
         Regex.Count(frame, Regex.Escape($"id=\"row-{RowId}\"")).ShouldBe(1);
         Regex.Count(frame, Regex.Escape($"value=\"inline-save-{RowId}\"")).ShouldBe(1);
+        translationSystem.Upserts.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Post_InlineSave_WhenThePostedRowCannotBeRead_SendsNoSaveAndKeepsTheTextNextToTheLoadError()
+    {
+        // Arrange: only the row offers its save address, so with no row there is nothing to send (#1588).
+        StubTranslationSystem translationSystem = new() { RowAnswer = HttpStatusCode.ServiceUnavailable };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(InlineSavePost(antiforgeryToken, "Witaj, wędrowcze!"));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string frame = WebUtility.HtmlDecode(LastStreamedFrame(await posted.Content.ReadAsStringAsync()));
+        RowCell().Match(frame).Groups["cell"].Value.ShouldContain(ServiceUnavailableMessage);
+        frame.ShouldContain("Witaj, wędrowcze!");
+        translationSystem.Upserts.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Post_InlineSave_ForARowThatLeftTheList_SavesItThroughTheLinkOfItsOwnAddress()
+    {
+        // Arrange: the list is not read before a save, so the row is read at its own address (#1588).
+        StubTranslationSystem translationSystem = new() { ListHasTheRow = false };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(InlineSavePost(antiforgeryToken, "Witaj, wędrowcze!"));
+        string page = await posted.Content.ReadAsStringAsync();
+
+        // Assert
+        page.ShouldNotContain("inline-recovery");
+        translationSystem.Upserts.ShouldBe([new SaveTranslatedTextRequest("Witaj, wędrowcze!")]);
+        translationSystem.RowReads.ShouldBe(1);
+        translationSystem.ListReads.ShouldBe(0);
     }
 
     [Fact]
@@ -716,10 +767,10 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
     [Theory]
     [InlineData("InlineFileId", "abc")]
     [InlineData("InlineGossipId", "1e3")]
-    public async Task Post_InlineSave_WithAKeyFieldThatIsNoNumber_ShowsTheApisRefusalInTheRow(string field, string value)
+    public async Task Post_InlineSave_WithAKeyFieldThatIsNoNumber_StillSavesTheRowTheFormNames(string field, string value)
     {
-        // Arrange: the field binds as 0, and the API decides that no such row exists.
-        StubTranslationSystem translationSystem = new() { UpsertAnswer = HttpStatusCode.BadRequest };
+        // Arrange: the key fields only label the recovery form; the form's name names the row (#1588).
+        StubTranslationSystem translationSystem = new();
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
         string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
@@ -731,11 +782,8 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
             FormPost($"/translations?{ListState}", $"inline-save-{RowId}", antiforgeryToken, fields));
 
         // Assert
-        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
-        string frame = WebUtility.HtmlDecode(LastStreamedFrame(await posted.Content.ReadAsStringAsync()));
-        RowCell().Match(frame).Groups["cell"].Value
-            .ShouldContain("Tłumaczenie musi mieć tyle samo znaczników <--DO_NOT_TOUCH!--> co tekst angielski.");
-        translationSystem.Upserts.ShouldHaveSingleItem().TranslatedText.ShouldBe("Witaj, wędrowcze!");
+        (await posted.Content.ReadAsStringAsync()).ShouldNotContain("inline-recovery");
+        translationSystem.Upserts.ShouldBe([new SaveTranslatedTextRequest("Witaj, wędrowcze!")]);
     }
 
     public TranslationListInlineSaveTests(ProductionFrontendFactory factory)
@@ -867,9 +915,10 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
     /// </summary>
     private sealed class StubTranslationSystem : HttpMessageHandler
     {
-        private readonly ConcurrentQueue<UpsertTranslationRequest> _upserts = new();
+        private readonly ConcurrentQueue<SaveTranslatedTextRequest> _upserts = new();
         private readonly ConcurrentQueue<BulkApproveTranslationsRequest> _bulkApproves = new();
         private int _listReads;
+        private int _rowReads;
 
         public HttpStatusCode UpsertAnswer { get; init; } = HttpStatusCode.OK;
 
@@ -878,6 +927,9 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
         public bool ListHasTheRow { get; init; } = true;
 
         public bool RowOffersItsSave { get; init; } = true;
+
+        /// <summary>The answer to the read of the posted row, which comes before its save (#1588).</summary>
+        public HttpStatusCode RowAnswer { get; init; } = HttpStatusCode.OK;
 
         /// <summary>The admin's view: the page's bulk-approve link and an approvable proposal on each row.</summary>
         public bool ListOffersBulkApprove { get; init; }
@@ -888,11 +940,13 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
         /// <summary>The English of the save's answer; another one than the list's stands for an import in between.</summary>
         public string SavedSourceText { get; init; } = ListedSourceText;
 
-        public IReadOnlyList<UpsertTranslationRequest> Upserts => [.. _upserts];
+        public IReadOnlyList<SaveTranslatedTextRequest> Upserts => [.. _upserts];
 
         public IReadOnlyList<BulkApproveTranslationsRequest> BulkApproves => [.. _bulkApproves];
 
         public int ListReads => _listReads;
+
+        public int RowReads => _rowReads;
 
         protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
@@ -908,7 +962,6 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
                     Links =
                     [
                         new LinkDto(ListHref.AbsoluteUri, Rels.Translations, "GET"),
-                        new LinkDto(UpsertHref.AbsoluteUri, Rels.Upsert, "PUT"),
 
                         // The signed-in marker: without it the website takes the session for dead after this answer.
                         new LinkDto($"{TmsOrigin}/advertised/contributions", Rels.ContributionDataExport, "GET")
@@ -924,6 +977,14 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
                     : new HttpResponseMessage(ListAnswer);
             }
 
+            if (uri == RowHref && request.Method == HttpMethod.Get)
+            {
+                Interlocked.Increment(ref _rowReads);
+                return RowAnswer == HttpStatusCode.OK
+                    ? StubAnswers.HateoasJson(DetailRow())
+                    : new HttpResponseMessage(RowAnswer);
+            }
+
             if (uri == UpsertHref && request.Method == HttpMethod.Put && UpsertAnswer >= HttpStatusCode.InternalServerError)
             {
                 // The client retries a 5xx with the same request, whose body this stub can read only once.
@@ -932,8 +993,8 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
 
             if (uri == UpsertHref && request.Method == HttpMethod.Put)
             {
-                UpsertTranslationRequest upsert = await request.Content.ShouldNotBeNull()
-                    .ReadFromJsonAsync<UpsertTranslationRequest>(cancellationToken)
+                SaveTranslatedTextRequest upsert = await request.Content.ShouldNotBeNull()
+                    .ReadFromJsonAsync<SaveTranslatedTextRequest>(cancellationToken)
                     ?? throw new InvalidOperationException("An upsert with no body.");
                 _upserts.Enqueue(upsert);
                 return UpsertAnswer switch
@@ -981,7 +1042,7 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
             List<LinkDto> links = [];
             if (offersItsSave)
             {
-                links.Add(new LinkDto(UpsertHref.AbsoluteUri, Rels.Upsert, "PUT"));
+                links.Add(new LinkDto($"{ListHref.AbsoluteUri}/{id}/translated-text", Rels.Upsert, "PUT"));
             }
 
             return new TranslationListItemResponse(
@@ -1007,11 +1068,31 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
             };
         }
 
-        private static TranslationDetailResponse SavedRow(UpsertTranslationRequest upsert, string sourceText, string? live) =>
+        /// <summary>The posted row as its own address shows it, whether or not the list still holds it.</summary>
+        private TranslationDetailResponse DetailRow() =>
             new(
                 TranslationId.Create(Guid.Parse(RowId)),
-                upsert.FileId,
-                upsert.GossipId,
+                FileId,
+                GossipId,
+                ListedSourceText,
+                ArgsOrder: null,
+                ArgsId: null,
+                TranslatedText: null,
+                PreviousSourceText: null,
+                Submitter: null,
+                Approver: null,
+                TranslationStatus.Draft,
+                CreatedAt: DateTimeOffset.UnixEpoch,
+                UpdatedAt: DateTimeOffset.UnixEpoch)
+            {
+                Links = RowOffersItsSave ? [new LinkDto(UpsertHref.AbsoluteUri, Rels.Upsert, "PUT")] : []
+            };
+
+        private static TranslationDetailResponse SavedRow(SaveTranslatedTextRequest upsert, string sourceText, string? live) =>
+            new(
+                TranslationId.Create(Guid.Parse(RowId)),
+                FileId,
+                GossipId,
                 sourceText,
                 ArgsOrder: null,
                 ArgsId: null,

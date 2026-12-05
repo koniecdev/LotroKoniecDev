@@ -41,7 +41,6 @@ public sealed partial class FormPostWhileTheLoadFailsTests : IClassFixture<Produ
     private const string TranslationSystemClientName = "ITranslationSystemClient";
     private const string AuthSystemClientName = "IAuthSystemClient";
 
-    private static readonly Uri UpsertHref = new($"{TmsOrigin}/advertised/upsert");
 
     private readonly ProductionFrontendFactory _factory;
 
@@ -151,30 +150,10 @@ public sealed partial class FormPostWhileTheLoadFailsTests : IClassFixture<Produ
     }
 
     [Fact]
-    public async Task Post_SaveForm_WhenTheRowFailsToLoad_SavesThroughTheServiceDocumentAndRedirects()
+    public async Task Post_SaveForm_WhenTheRowFailsToLoad_SendsNothingAndKeepsTheTextNextToTheLoadError()
     {
-        // Arrange: the editor's recovery path. The upsert link comes from the service document, so the
-        // save does not need the row.
-        StubTranslationSystem translationSystem = new() { UpsertAnswer = HttpStatusCode.OK };
-        StubAuthSystem authSystem = new(HttpStatusCode.ServiceUnavailable);
-        using WebApplicationFactory<Program> host = CreateHost(translationSystem, authSystem);
-        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
-        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
-
-        // Act
-        using HttpResponseMessage posted = await browser.SendAsync(SavePost(antiforgeryToken, "Witaj, wędrowcze."));
-
-        // Assert
-        posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
-        posted.Headers.Location.ShouldNotBeNull().OriginalString.ShouldEndWith($"/editor/{RowId}?saved=true");
-        translationSystem.Upserts.ShouldBe([new UpsertTranslationRequest(620756992, 1002, "Witaj, wędrowcze.")]);
-    }
-
-    [Fact]
-    public async Task Post_SaveForm_WhenTheRowFailsToLoadAndTheSaveIsRefused_KeepsTheTextInTheRecoveryForm()
-    {
-        // Arrange
-        StubTranslationSystem translationSystem = new() { UpsertAnswer = HttpStatusCode.Conflict };
+        // Arrange: only the row offers its save address (#1588), so with no row there is nothing to send.
+        StubTranslationSystem translationSystem = new();
         StubAuthSystem authSystem = new(HttpStatusCode.ServiceUnavailable);
         using WebApplicationFactory<Program> host = CreateHost(translationSystem, authSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
@@ -186,27 +165,23 @@ public sealed partial class FormPostWhileTheLoadFailsTests : IClassFixture<Produ
         // Assert
         posted.StatusCode.ShouldBe(HttpStatusCode.OK);
         string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
-        page.ShouldContain("Operacja jest w konflikcie z aktualnym stanem danych.");
+        page.ShouldContain(ServiceUnavailableMessage);
         RecoveryTextarea().Match(page).Groups["text"].Value.ShouldBe("Witaj, wędrowcze.");
-        page.ShouldContain("name=\"FileIdField\" value=\"620756992\"");
-        page.ShouldContain("name=\"GossipIdField\" value=\"1002\"");
+        translationSystem.Writes.ShouldBe(0);
     }
 
     [Fact]
-    public async Task Get_TheRedirectAfterARecoverySave_WhenTheRowStillFailsToLoad_ShowsTheSaveConfirmation()
+    public async Task Get_TheEditorWithTheSavedFlag_WhenTheRowFailsToLoad_ShowsTheSaveConfirmation()
     {
-        // Arrange: the outage often lasts into the redirect, and the page must still say the text was saved.
-        StubTranslationSystem translationSystem = new() { UpsertAnswer = HttpStatusCode.OK };
+        // Arrange: an outage can start between a save and its redirect, and the page must still say the text
+        // was saved.
+        StubTranslationSystem translationSystem = new();
         StubAuthSystem authSystem = new(HttpStatusCode.ServiceUnavailable);
         using WebApplicationFactory<Program> host = CreateHost(translationSystem, authSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
-        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
-        using HttpResponseMessage posted = await browser.SendAsync(SavePost(antiforgeryToken, "Witaj, wędrowcze."));
-        Uri redirectedTo = posted.Headers.Location
-            ?? throw new InvalidOperationException($"The save answered {posted.StatusCode} with no redirect.");
 
         // Act
-        using HttpResponseMessage redirected = await browser.SendAsync(new HttpRequestMessage(HttpMethod.Get, redirectedTo));
+        using HttpResponseMessage redirected = await browser.GetAsync($"{EditorPath}?saved=true");
 
         // Assert
         redirected.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -238,32 +213,12 @@ public sealed partial class FormPostWhileTheLoadFailsTests : IClassFixture<Produ
     }
 
     [Fact]
-    public async Task Post_SaveForm_FromAnAddressWithTheListState_RedirectsWithTheListStateAndTheSavedFlag()
-    {
-        // Arrange: #1452. The editor reads the list state from the real request address on a post.
-        StubTranslationSystem translationSystem = new() { UpsertAnswer = HttpStatusCode.OK };
-        StubAuthSystem authSystem = new(HttpStatusCode.ServiceUnavailable);
-        using WebApplicationFactory<Program> host = CreateHost(translationSystem, authSystem);
-        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
-        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
-
-        // Act
-        using HttpResponseMessage posted = await browser.SendAsync(
-            SavePost(antiforgeryToken, "Witaj, wędrowcze.", $"{EditorPath}?{ListState}"));
-
-        // Assert
-        posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
-        posted.Headers.Location.ShouldNotBeNull().OriginalString
-            .ShouldEndWith($"{EditorPath}?{ListState}&saved=true");
-    }
-
-    [Fact]
-    public async Task Post_SaveForm_FromAnAddressWithTheListState_WhenTheSaveIsRefused_PostsTheRecoveryFormToThatAddress()
+    public async Task Post_SaveForm_FromAnAddressWithTheListState_WhenTheRowFailsToLoad_PostsTheRecoveryFormToThatAddress()
     {
         // Arrange: the browser posts a form to its action, so the next save keeps the list state only if
         // the host writes the address with its query there. bUnit draws no action, so only the real host
-        // shows it.
-        StubTranslationSystem translationSystem = new() { UpsertAnswer = HttpStatusCode.Conflict };
+        // shows it. A save's redirect with the list state is pinned in EditorSaveAndNextTests (#1452).
+        StubTranslationSystem translationSystem = new();
         StubAuthSystem authSystem = new(HttpStatusCode.ServiceUnavailable);
         using WebApplicationFactory<Program> host = CreateHost(translationSystem, authSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
@@ -377,29 +332,21 @@ public sealed partial class FormPostWhileTheLoadFailsTests : IClassFixture<Produ
             {
                 ["_handler"] = "save-translation",
                 ["__RequestVerificationToken"] = antiforgeryToken,
-                ["FileIdField"] = "620756992",
-                ["GossipIdField"] = "1002",
                 ["DraftField"] = draft
             })
         };
 
     /// <summary>
-    /// The service document still answers, every other read answers 503, and the upsert answers as the test
-    /// sets.
+    /// The service document still answers, and every other request answers 503.
     /// </summary>
     private sealed class StubTranslationSystem : HttpMessageHandler
     {
-        private readonly ConcurrentQueue<UpsertTranslationRequest> _upserts = new();
         private int _writes;
 
-        public HttpStatusCode UpsertAnswer { get; init; } = HttpStatusCode.ServiceUnavailable;
-
-        /// <summary>How many requests other than a read reached the API, the upserts included.</summary>
+        /// <summary>How many requests other than a read reached the API.</summary>
         public int Writes => _writes;
 
-        public IReadOnlyList<UpsertTranslationRequest> Upserts => [.. _upserts];
-
-        protected override async Task<HttpResponseMessage> SendAsync(
+        protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
@@ -411,49 +358,18 @@ public sealed partial class FormPostWhileTheLoadFailsTests : IClassFixture<Produ
 
             if (uri.GetLeftPart(UriPartial.Path) == $"{TmsOrigin}/")
             {
-                return StubAnswers.HateoasJson(new DiscoveryResponse("tms")
+                return Task.FromResult(StubAnswers.HateoasJson(new DiscoveryResponse("tms")
                 {
                     Links =
                     [
                         new LinkDto($"{TmsOrigin}/advertised/translations", Rels.Translations, "GET"),
                         new LinkDto($"{TmsOrigin}/advertised/game-versions", Rels.GameVersions, "GET"),
-                        new LinkDto(UpsertHref.AbsoluteUri, Rels.Upsert, "PUT"),
                         new LinkDto($"{TmsOrigin}/advertised/contributions", Rels.ContributionDataExport, "GET")
                     ]
-                });
+                }));
             }
 
-            if (uri == UpsertHref && request.Method == HttpMethod.Put)
-            {
-                return await UpsertAsync(request, cancellationToken);
-            }
-
-            return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
-        }
-
-        private async Task<HttpResponseMessage> UpsertAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            UpsertTranslationRequest upsert = await request.Content.ShouldNotBeNull()
-                .ReadFromJsonAsync<UpsertTranslationRequest>(cancellationToken)
-                ?? throw new InvalidOperationException("An upsert with no body.");
-            _upserts.Enqueue(upsert);
-
-            return UpsertAnswer == HttpStatusCode.OK
-                ? StubAnswers.HateoasJson(new TranslationDetailResponse(
-                    TranslationId.Create(Guid.Parse(RowId)),
-                    upsert.FileId,
-                    upsert.GossipId,
-                    SourceText: "Hello, wanderer.",
-                    ArgsOrder: null,
-                    ArgsId: null,
-                    TranslatedText: upsert.TranslatedText,
-                    PreviousSourceText: null,
-                    Submitter: null,
-                    Approver: null,
-                    TranslationStatus.Draft,
-                    CreatedAt: DateTimeOffset.UnixEpoch,
-                    UpdatedAt: DateTimeOffset.UnixEpoch))
-                : new HttpResponseMessage(UpsertAnswer);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
         }
     }
 

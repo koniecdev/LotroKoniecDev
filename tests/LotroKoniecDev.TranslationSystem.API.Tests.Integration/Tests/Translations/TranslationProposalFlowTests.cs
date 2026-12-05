@@ -210,11 +210,12 @@ public sealed class TranslationProposalFlowTests : IAsyncLifetime
     {
         // Arrange: every save replaces the waiting proposal, so two at once meet the one-waiting index.
         await SeedAsync(1, (dbContext, row) => dbContext.SeedProposalAsync(row, "Pierwszy", _seederId, Now));
+        string route = TranslatedTextSaving.RouteFor(await _factory.TranslationIdOfAsync(FileId, 1));
         using HttpClient client = ClientFor(Guid.NewGuid(), AuthConstants.Roles.Admin);
 
         // Act
         Task<HttpResponseMessage>[] tasks = Enumerable.Range(0, ConcurrentRequests)
-            .Select(index => client.PutAsJsonAsync(Route, new UpsertTranslationRequest(FileId, 1, $"Wersja {index}")))
+            .Select(index => client.PutAsJsonAsync(route, new SaveTranslatedTextRequest($"Wersja {index}")))
             .ToArray();
         HttpResponseMessage[] responses = await Task.WhenAll(tasks);
 

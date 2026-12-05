@@ -1,4 +1,3 @@
-using System.Globalization;
 using LotroKoniecDev.Frontend.Components.Pages.Translations;
 using LotroKoniecDev.Frontend.Infrastructure.Discovery;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients;
@@ -39,7 +38,7 @@ internal sealed class TranslationEditorLoader
         }
 
         return await _client.GetApiResultAsync<TranslationDetailResponse>(
-            DetailUri(collectionHref.Value, id),
+            TranslationDetailUri.For(collectionHref.Value, id),
             cancellationToken);
     }
 
@@ -78,18 +77,10 @@ internal sealed class TranslationEditorLoader
             cancellationToken);
     }
 
-    /// <summary>
-    /// For the one case with no row to offer the link: a resubmit whose row could not be loaded again.
-    /// </summary>
-    public Task<ApiResult<string>> ResolveCollectionUpsertHrefAsync(CancellationToken cancellationToken = default)
-    {
-        return _discoveryCache.ResolveTranslationSystemHrefAsync(Rels.Upsert, cancellationToken);
-    }
-
-    /// <summary>The row is named by <c>(FileId, GossipId)</c> in the body.</summary>
+    /// <summary>Follows the row's <c>upsert</c> href, the address of that row's text (#1588).</summary>
     public Task<ApiResult<TranslationDetailResponse>> SaveAsync(
         string upsertHref,
-        UpsertTranslationRequest request,
+        SaveTranslatedTextRequest request,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(upsertHref);
@@ -136,12 +127,4 @@ internal sealed class TranslationEditorLoader
             request,
             cancellationToken);
     }
-
-    /// <summary>
-    /// The one place this frontend assumes something about the API's URLs, a limited exception to
-    /// ADR-0041. The <c>/editor/{id}</c> route hands over an id, not a link, and the service document has
-    /// no templated per-row rel. It would break if the <c>translations</c> link gained a query string.
-    /// </summary>
-    private static string DetailUri(string collectionHref, TranslationId id) =>
-        string.Create(CultureInfo.InvariantCulture, $"{collectionHref.TrimEnd('/')}/{id.Value}");
 }

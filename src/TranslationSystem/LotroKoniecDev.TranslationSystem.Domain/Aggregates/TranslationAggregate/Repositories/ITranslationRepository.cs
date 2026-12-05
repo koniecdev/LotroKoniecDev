@@ -25,8 +25,6 @@ public interface ITranslationRepository : IRepository<Translation, TranslationId
     /// </summary>
     Task<IReadOnlyList<Translation>> GetByIdsAsync(IReadOnlyList<TranslationId> ids, CancellationToken cancellationToken);
 
-    Task<Maybe<Translation>> GetByFragmentKeyAsync(FragmentKey fragmentKey, CancellationToken cancellationToken);
-
     /// <summary>
     /// The live rows with no Polish whose source equals <paramref name="source"/> (text and both args
     /// columns), <paramref name="exceptId"/> left out. Tracked, for the copy into identical rows (#1587).

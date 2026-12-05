@@ -213,7 +213,7 @@ public sealed class AuthorizationDefaultsTests
     }
 
     [Theory]
-    [InlineData("PUT", "/api/v1/translations")]
+    [InlineData("PUT", "/api/v1/translations/11111111-1111-1111-1111-111111111111/translated-text")]
     [InlineData("GET", "/api/v1/translations/11111111-1111-1111-1111-111111111111")]
     [InlineData("GET", "/api/v1/translations/stats")]
     [InlineData("GET", "/api/v1/game-versions/11111111-1111-1111-1111-111111111111")]

@@ -39,8 +39,9 @@
     {
         @if (_draftText is not null)
         {
-            @* A save sent while the row could not be loaded still runs (#1122). When it fails, the typed
-               text stays in a form that can be sent again. The hidden key fields survived the post. *@
+            @* A save sent while the row could not be loaded sends nothing, because only the row offers its
+               save address (#1588). The load problem shows, and the typed text stays in a form that can be
+               sent again (#1122). *@
             @if (_saveProblem is not null)
             {
                 <div class="error-message" role="alert">
@@ -65,8 +66,6 @@
                 <div class="panel-body">
                     <form method="post" @formname="@SaveFormName" @onsubmit="SaveAsync">
                         <AntiforgeryToken/>
-                        <input type="hidden" name="FileIdField" value="@FileIdField"/>
-                        <input type="hidden" name="GossipIdField" value="@GossipIdField"/>
                         <label class="visually-hidden" for="translated-recovery">Tłumaczenie polskie</label>
                         <textarea id="translated-recovery" name="DraftField" class="editor-textarea mono" rows="8"
                                   maxlength="@DatFormatConstants.MaxTranslatedTextLength"
@@ -276,8 +275,6 @@
                     {
                         <form method="post" @formname="@SaveFormName" @onsubmit="SaveAsync">
                             <AntiforgeryToken/>
-                            <input type="hidden" name="FileIdField" value="@detail.FileId"/>
-                            <input type="hidden" name="GossipIdField" value="@detail.GossipId"/>
                             <label class="visually-hidden" for="translated">Tłumaczenie polskie</label>
                             <textarea id="translated" name="DraftField" class="editor-textarea mono" rows="8"
                                       maxlength="@DatFormatConstants.MaxTranslatedTextLength"
@@ -553,12 +550,6 @@
     private string? DraftField { get; set; }
 
     [SupplyParameterFromForm(FormName = SaveFormName)]
-    private int FileIdField { get; set; }
-
-    [SupplyParameterFromForm(FormName = SaveFormName)]
-    private long GossipIdField { get; set; }
-
-    [SupplyParameterFromForm(FormName = SaveFormName)]
     private string? ShownTextField { get; set; }
 
     [SupplyParameterFromForm(FormName = SaveFormName)]
@@ -717,20 +708,20 @@
             return false;
         }
 
-        ApiResult<string> upsertHref = await ResolveUpsertHrefAsync();
+        ApiResult<string> upsertHref = ResolveUpsertHref();
         if (upsertHref.IsFailure)
         {
             _saveProblem = upsertHref.ProblemDetails;
             return false;
         }
 
-        UpsertTranslationRequest request = new(FileIdField, GossipIdField, _draftText);
-        ApiResult<TranslationDetailResponse> result = await Loader.SaveAsync(upsertHref.Value, request, CancellationToken.None);
+        ApiResult<TranslationDetailResponse> result = await Loader.SaveAsync(
+            upsertHref.Value, new SaveTranslatedTextRequest(_draftText), CancellationToken.None);
 
         if (result.IsSuccess)
         {
-            // After the check, slips here mean it did not run (no row, no save link) or the English changed
-            // meanwhile. They keep the translator on the row; „Zapisz mimo to” moves on whatever the slips.
+            // After the check, slips here mean the English changed meanwhile. They keep the translator on the
+            // row; „Zapisz mimo to” moves on whatever the slips.
             if (nextRowPlace is not null
                 && (SaveAction == NextAnywaySaveAction
                     || TranslationSlipChecker.Check(result.Value.SourceText, ShownText(result.Value)).Count == 0))
@@ -885,7 +876,7 @@
             return true;
         }
 
-        ApiResult<string> upsertHref = await ResolveUpsertHrefAsync();
+        ApiResult<string> upsertHref = ResolveUpsertHref();
         if (upsertHref.IsFailure)
         {
             _saveProblem = upsertHref.ProblemDetails;
@@ -893,7 +884,7 @@
         }
 
         ApiResult<TranslationDetailResponse> result = await Loader.SaveAsync(
-            upsertHref.Value, new UpsertTranslationRequest(detail.FileId, detail.GossipId, _draftText!), CancellationToken.None);
+            upsertHref.Value, new SaveTranslatedTextRequest(_draftText!), CancellationToken.None);
         if (result.IsSuccess)
         {
             Navigation.NavigateTo(FilledUri(saved: true, filled: 0));
@@ -905,14 +896,21 @@
     }
 
     /// <summary>
-    /// Never an href that came with the post: a changed post could send the request, and its token, to another
-    /// host. The upsert rel always points at the collection PUT, so when the row cannot give it, the service
-    /// document does (#610). The server still decides on the request.
+    /// Only the <c>upsert</c> href of the row loaded on this post (#1588), never one that came with the post:
+    /// a changed post could send the request, and its token, to another host (#610). A row that did not load
+    /// gives its load problem and a row with no link the refusal for a removed row, so nothing is sent.
     /// </summary>
-    private async Task<ApiResult<string>> ResolveUpsertHrefAsync() =>
-        _detail?.Links.FindLink(Rels.Upsert)?.Href is { } upsertHref
+    private ApiResult<string> ResolveUpsertHref()
+    {
+        if (_detail is null)
+        {
+            return ApiResult.Failure<string>(_loadProblem!);
+        }
+
+        return _detail.Links.FindLink(Rels.Upsert)?.Href is { } upsertHref
             ? ApiResult.Success(upsertHref)
-            : await Loader.ResolveCollectionUpsertHrefAsync(CancellationToken.None);
+            : ApiResult.Failure<string>(ApiProblemCopy.RemovedRowRefusal());
+    }
 
     private string FilledUri(bool saved, int filled) =>
         QueryHelpers.AddQueryString(
@@ -962,7 +960,7 @@
     /// <summary>
     /// The check before every save, against the row loaded on this post, so it costs no request (#1571). A row
     /// that did not load has no English to check against, and one that offers no save any more draws no save
-    /// row for a „mimo to”. Neither gets a stop: the press goes on as it would without the check.
+    /// row for a „mimo to”. Neither gets a stop: the save then sends nothing and says why (#1588).
     /// </summary>
     private bool StopsOnSlips(string typedText) =>
         _detail is { } detail

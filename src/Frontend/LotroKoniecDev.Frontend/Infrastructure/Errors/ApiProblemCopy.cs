@@ -65,6 +65,12 @@ internal static partial class ApiProblemCopy
     internal const string StaleProposalCode = "TranslationEntity.StaleProposal";
 
     /// <summary>
+    /// The API's answer to a save on a removed row. The website gives it too, through
+    /// <see cref="RemovedRowRefusal"/>, when the row it loaded offers no save (#1588).
+    /// </summary>
+    internal const string CannotEditRemovedCode = "TranslationEntity.CannotEditRemoved";
+
+    /// <summary>
     /// The last resort, for a code with no text here and a status with none either. Reaching it means
     /// <see cref="PolishByErrorCode"/> is missing an entry; <see cref="ReportUnmappedErrorCode"/> logs it.
     /// </summary>
@@ -114,7 +120,7 @@ internal static partial class ApiProblemCopy
             // ── TMS · translations ─────────────────────────────────────────────────────────────
             ["TranslationEntity.NotFound"] =
                 "Nie znaleziono tego tłumaczenia.",
-            ["TranslationEntity.CannotEditRemoved"] =
+            [CannotEditRemovedCode] =
                 "Tego tłumaczenia nie można edytować — odpowiadający mu tekst został usunięty z gry.",
             ["TranslationEntity.CannotApproveWithoutTranslation"] =
                 "Nie można zatwierdzić pustego tłumaczenia — najpierw wpisz polski tekst.",
@@ -398,6 +404,18 @@ internal static partial class ApiProblemCopy
         => new()
         {
             Status = status
+        };
+
+    /// <summary>
+    /// A row loaded fresh for a save that offers no <c>upsert</c> link. Removal is the only state rule that
+    /// drops it (the TMS <c>TranslationAggregateLinkFactory</c>), so this is the API's own 422 for that case
+    /// and keeps one copy of its sentence. Nothing is sent (#1588).
+    /// </summary>
+    public static ProblemDetails RemovedRowRefusal()
+        => new()
+        {
+            Status = StatusCodes.Status422UnprocessableEntity,
+            Extensions = { [ErrorCodeExtensionKey] = CannotEditRemovedCode }
         };
 
     /// <summary>

@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.RegularExpressions;
@@ -92,7 +91,7 @@ public sealed partial class EditorSlipWarningTests : IClassFixture<ProductionFro
         // Assert
         posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
         posted.Headers.Location.ShouldNotBeNull().OriginalString.ShouldEndWith($"/editor/{RowId}?saved=true");
-        translationSystem.Upserts.ShouldBe([new UpsertTranslationRequest(FileId, GossipId, typed)]);
+        translationSystem.Upserts.ShouldBe([new SaveTranslatedTextRequest(typed)]);
     }
 
     [Fact]
@@ -112,7 +111,7 @@ public sealed partial class EditorSlipWarningTests : IClassFixture<ProductionFro
         stopped.StatusCode.ShouldBe(HttpStatusCode.OK);
         posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
         posted.Headers.Location.ShouldNotBeNull().OriginalString.ShouldEndWith($"/editor/{RowId}?saved=true");
-        translationSystem.Upserts.ShouldBe([new UpsertTranslationRequest(FileId, GossipId, "Cześć.")]);
+        translationSystem.Upserts.ShouldBe([new SaveTranslatedTextRequest("Cześć.")]);
     }
 
     [Fact]
@@ -139,9 +138,10 @@ public sealed partial class EditorSlipWarningTests : IClassFixture<ProductionFro
     }
 
     [Fact]
-    public async Task Post_SaveForm_WhenTheRowDoesNotLoad_SavesTheTextWithSlipsUnchecked()
+    public async Task Post_SaveForm_WhenTheRowDoesNotLoad_GetsNoSlipStopAndSendsNoSave()
     {
-        // Arrange: without the row the English is unknown, so there is nothing to check against (#1122).
+        // Arrange: without the row the English is unknown, so there is nothing to check against (#1122), and
+        // there is no save address either (#1588).
         StubTranslationSystem translationSystem = new() { UpsertAnswer = HttpStatusCode.OK, RowLoads = false };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
@@ -151,8 +151,11 @@ public sealed partial class EditorSlipWarningTests : IClassFixture<ProductionFro
         using HttpResponseMessage posted = await browser.SendAsync(SavePost(antiforgeryToken, "Cześć "));
 
         // Assert
-        posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
-        translationSystem.Upserts.ShouldBe([new UpsertTranslationRequest(FileId, GossipId, "Cześć ")]);
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldNotContain(StopLine);
+        page.ShouldContain("Cześć ");
+        translationSystem.Upserts.ShouldBeEmpty();
     }
 
     [Fact]
@@ -262,8 +265,6 @@ public sealed partial class EditorSlipWarningTests : IClassFixture<ProductionFro
         {
             ["_handler"] = "save-translation",
             ["__RequestVerificationToken"] = antiforgeryToken,
-            ["FileIdField"] = FileId.ToString(CultureInfo.InvariantCulture),
-            ["GossipIdField"] = GossipId.ToString(CultureInfo.InvariantCulture),
             ["DraftField"] = draft
         };
         if (saveAction is not null)
@@ -299,7 +300,7 @@ public sealed partial class EditorSlipWarningTests : IClassFixture<ProductionFro
     /// <summary>The service document and the row answer as the test sets, and so does the upsert.</summary>
     private sealed class StubTranslationSystem : HttpMessageHandler
     {
-        private readonly ConcurrentQueue<UpsertTranslationRequest> _upserts = new();
+        private readonly ConcurrentQueue<SaveTranslatedTextRequest> _upserts = new();
 
         public HttpStatusCode UpsertAnswer { get; init; } = HttpStatusCode.ServiceUnavailable;
 
@@ -307,7 +308,7 @@ public sealed partial class EditorSlipWarningTests : IClassFixture<ProductionFro
 
         public TranslationDetailResponse? RowAnswer { get; init; }
 
-        public IReadOnlyList<UpsertTranslationRequest> Upserts => [.. _upserts];
+        public IReadOnlyList<SaveTranslatedTextRequest> Upserts => [.. _upserts];
 
         protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
@@ -322,7 +323,6 @@ public sealed partial class EditorSlipWarningTests : IClassFixture<ProductionFro
                     Links =
                     [
                         new LinkDto($"{TmsOrigin}/advertised/translations", Rels.Translations, "GET"),
-                        new LinkDto(UpsertHref.AbsoluteUri, Rels.Upsert, "PUT"),
 
                         // The signed-in marker: without it the website takes the session for dead after this answer.
                         new LinkDto($"{TmsOrigin}/advertised/contributions", Rels.ContributionDataExport, "GET")
@@ -339,8 +339,8 @@ public sealed partial class EditorSlipWarningTests : IClassFixture<ProductionFro
 
             if (uri == UpsertHref && request.Method == HttpMethod.Put)
             {
-                UpsertTranslationRequest upsert = await request.Content.ShouldNotBeNull()
-                    .ReadFromJsonAsync<UpsertTranslationRequest>(cancellationToken)
+                SaveTranslatedTextRequest upsert = await request.Content.ShouldNotBeNull()
+                    .ReadFromJsonAsync<SaveTranslatedTextRequest>(cancellationToken)
                     ?? throw new InvalidOperationException("An upsert with no body.");
                 _upserts.Enqueue(upsert);
                 return UpsertAnswer == HttpStatusCode.OK

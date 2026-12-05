@@ -418,8 +418,7 @@ public sealed class FillIdenticalTranslationsTests : IAsyncLifetime
         using HttpClient client = TranslatorClient();
         SameSourceTextTranslationsResponse panel = (await client.GetFromJsonAsync<SameSourceTextTranslationsResponse>(
             $"/api/v1/translations/{row.Id.Value}/same-source-text", JsonOptions))!;
-        HttpResponseMessage otherSave = await client.PutAsJsonAsync(
-            "/api/v1/translations", new UpsertTranslationRequest(FileId, 3, "Cudza włócznia"));
+        HttpResponseMessage otherSave = await client.SaveTranslatedTextAsync(_factory, FileId, 3, "Cudza włócznia");
 
         // Act
         HttpResponseMessage response = await FillAsync(client, row.Id, Polish);

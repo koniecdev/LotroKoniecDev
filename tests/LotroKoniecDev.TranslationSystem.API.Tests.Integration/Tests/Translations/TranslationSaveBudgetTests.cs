@@ -37,11 +37,10 @@ namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration.Tests.Translati
 public sealed class TranslationSaveBudgetTests : IAsyncLifetime
 {
     private const int FileId = 620756992;
-    private const string Route = "/api/v1/translations";
     private static readonly DateTimeOffset Now = new(2026, 6, 13, 0, 0, 0, TimeSpan.Zero);
 
     // ILogger<T> writes a nested type with a dot, where Type.FullName has a plus.
-    private static readonly string HandlerLogCategory = typeof(UpsertTranslation.Handler).FullName!.Replace('+', '.');
+    private static readonly string HandlerLogCategory = typeof(SaveTranslatedText.Handler).FullName!.Replace('+', '.');
 
     private readonly TranslationSystemApiFactory _factory;
     private readonly CapturingLoggerFactory _loggerFactory = new();
@@ -461,8 +460,8 @@ public sealed class TranslationSaveBudgetTests : IAsyncLifetime
         return client;
     }
 
-    private static Task<HttpResponseMessage> SaveAsync(HttpClient client, int gossipId)
-        => client.PutAsJsonAsync(Route, new UpsertTranslationRequest(FileId, gossipId, $"Polski {gossipId}"));
+    private Task<HttpResponseMessage> SaveAsync(HttpClient client, int gossipId)
+        => client.SaveTranslatedTextAsync(_factory, FileId, gossipId, $"Polski {gossipId}");
 
     private static async Task<string?> ReadErrorCodeAsync(HttpResponseMessage response)
     {

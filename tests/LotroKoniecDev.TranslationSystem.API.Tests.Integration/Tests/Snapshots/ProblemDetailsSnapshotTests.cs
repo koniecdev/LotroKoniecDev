@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using LotroKoniecDev.SharedKernel.Authorization;
 using LotroKoniecDev.TranslationSystem.Contracts.GameVersions;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration.Tests.Snapshots;
 
@@ -32,12 +33,12 @@ public sealed class ProblemDetailsSnapshotTests : IAsyncLifetime
     public Task DisposeAsync() => Task.CompletedTask;
 
     [Fact]
-    public async Task UpsertTranslation_WithBlankText_MatchesTheValidationProblemContract()
+    public async Task SaveTranslatedText_WithBlankText_MatchesTheValidationProblemContract()
     {
         using HttpClient client = TranslatorClient();
 
         using HttpResponseMessage response = await client.PutAsJsonAsync(
-            "/api/v1/translations", new UpsertTranslationRequest(620756992, 1, "   "));
+            TranslatedTextSaving.RouteFor(TranslationId.Create()), new SaveTranslatedTextRequest("   "));
         string body = await ApiSnapshot.IndentAsync(response);
 
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);

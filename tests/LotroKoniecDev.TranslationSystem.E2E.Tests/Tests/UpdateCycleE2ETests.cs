@@ -3,6 +3,7 @@ using LotroKoniecDev.TranslationSystem.Contracts.GameVersions;
 using LotroKoniecDev.TranslationSystem.Contracts.Import;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.E2E.Tests.Clients;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
 using Shouldly;
 using Xunit.Abstractions;
@@ -37,7 +38,8 @@ public sealed class UpdateCycleE2ETests : E2ETestBase
             // Baseline: import, then translate and approve row 1.
             GameVersionResponse firstVersion = await admin.RegisterGameVersionAsync("48.0");
             await admin.ImportAsync(firstVersion.Id.Value, Line(1, "English one"), Line(2, "English two"));
-            TranslationDetailResponse edited = await admin.UpsertAsync(FileId, gossipId: 1, translatedText: "Polski jeden");
+            TranslationId rowOne = (await admin.ListTranslationsAsync()).Items.Single(item => item.GossipId == 1).Id;
+            TranslationDetailResponse edited = await admin.SaveTranslatedTextAsync(rowOne, "Polski jeden");
             await admin.ApproveRawAsync(edited);
 
             // The rebuild runs in the background (PERF-04), so poll.

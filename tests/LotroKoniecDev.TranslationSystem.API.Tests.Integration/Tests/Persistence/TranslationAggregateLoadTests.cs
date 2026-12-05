@@ -72,23 +72,6 @@ public sealed class TranslationAggregateLoadTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task GetByFragmentKeyAsync_RowWithAWaitingAndALiveProposal_ShouldLoadBoth()
-    {
-        // Arrange
-        (Translation seeded, TranslationProposal live, TranslationProposal waiting) = await SeedApprovedRowWithAWaitingProposalAsync(2);
-        using IServiceScope scope = _factory.Services.CreateScope();
-        ITranslationRepository repository = scope.ServiceProvider.GetRequiredService<ITranslationRepository>();
-
-        // Act
-        Maybe<Translation> loaded = await repository.GetByFragmentKeyAsync(seeded.FragmentKey, CancellationToken.None);
-
-        // Assert
-        loaded.HasValue.ShouldBeTrue();
-        loaded.Value.LiveProposal.ShouldNotBeNull().Id.ShouldBe(live.Id);
-        loaded.Value.WaitingProposal.ShouldNotBeNull().Id.ShouldBe(waiting.Id);
-    }
-
-    [Fact]
     public async Task GetByIdsAsync_RowsWithProposals_ShouldLoadEveryRowsProposals()
     {
         // Arrange

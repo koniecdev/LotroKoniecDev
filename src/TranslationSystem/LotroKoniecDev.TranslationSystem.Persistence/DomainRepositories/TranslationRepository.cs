@@ -91,18 +91,6 @@ internal sealed class TranslationRepository : GenericRepository<Translation, Tra
         return translations;
     }
 
-    public async Task<Maybe<Translation>> GetByFragmentKeyAsync(FragmentKey fragmentKey, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(fragmentKey);
-
-        Translation? translation = await DbContext.Set<Translation>()
-            .FirstOrDefaultAsync(
-                row => row.FragmentKey.FileId == fragmentKey.FileId && row.FragmentKey.GossipId == fragmentKey.GossipId,
-                cancellationToken);
-
-        return Maybe<Translation>.From(translation);
-    }
-
     public async Task<IReadOnlyList<Translation>> GetEmptyRowsWithSourceAsync(
         TranslationSource source,
         TranslationId exceptId,

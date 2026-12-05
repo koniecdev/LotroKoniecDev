@@ -28,7 +28,7 @@ namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration.Tests.Concurren
 public sealed class ConcurrencyEndpointsTests : IAsyncLifetime
 {
     private const int FileId = 620756992;
-    private const string UpsertRoute = "/api/v1/translations";
+    private const string TranslationsRoute = "/api/v1/translations";
     private const int ConcurrentRequests = 10;
     private static readonly DateTimeOffset Now = new(2026, 6, 13, 0, 0, 0, TimeSpan.Zero);
 
@@ -61,11 +61,12 @@ public sealed class ConcurrencyEndpointsTests : IAsyncLifetime
     {
         // Arrange: one new identity fires every write, so the provisioning insert races with itself.
         await SeedUntranslatedRowAsync(gossipId: 1);
+        string route = TranslatedTextSaving.RouteFor(await _factory.TranslationIdOfAsync(FileId, 1));
         using HttpClient client = TranslatorClient(Guid.NewGuid());
 
         // Act
         Task<HttpResponseMessage>[] tasks = Enumerable.Range(0, ConcurrentRequests)
-            .Select(i => client.PutAsJsonAsync(UpsertRoute, new UpsertTranslationRequest(FileId, 1, $"Polski {i}")))
+            .Select(i => client.PutAsJsonAsync(route, new SaveTranslatedTextRequest($"Polski {i}")))
             .ToArray();
         HttpResponseMessage[] responses = await Task.WhenAll(tasks);
 
@@ -93,7 +94,7 @@ public sealed class ConcurrencyEndpointsTests : IAsyncLifetime
 
         // Act
         Task<HttpResponseMessage>[] tasks = Enumerable.Range(0, ConcurrentRequests)
-            .Select(_ => client.PostAsJsonAsync($"{UpsertRoute}/{id}/approve", pageShowed))
+            .Select(_ => client.PostAsJsonAsync($"{TranslationsRoute}/{id}/approve", pageShowed))
             .ToArray();
         HttpResponseMessage[] responses = await Task.WhenAll(tasks);
 

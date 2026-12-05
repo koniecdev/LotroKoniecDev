@@ -24,7 +24,6 @@ namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration.Tests.Translati
 public sealed class TranslatorProvisioningTests : IAsyncLifetime
 {
     private const int FileId = 620756992;
-    private const string Route = "/api/v1/translations";
     private static readonly DateTimeOffset Now = new(2026, 6, 13, 0, 0, 0, TimeSpan.Zero);
     private static readonly JsonSerializerOptions JsonOptions =
         new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
@@ -157,10 +156,9 @@ public sealed class TranslatorProvisioningTests : IAsyncLifetime
         await dbContext.SaveChangesAsync();
     }
 
-    private static async Task Upsert(HttpClient client, int gossipId, string polish)
+    private async Task Upsert(HttpClient client, int gossipId, string polish)
     {
-        HttpResponseMessage response = await client.PutAsJsonAsync(
-            Route, new UpsertTranslationRequest(FileId, gossipId, polish));
+        HttpResponseMessage response = await client.SaveTranslatedTextAsync(_factory, FileId, gossipId, polish);
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 

@@ -11,7 +11,6 @@ using LotroKoniecDev.TranslationSystem.API.Extensions;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Repositories;
-using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Domain.Core.Errors;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.Abstractions;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
@@ -23,25 +22,23 @@ using Microsoft.EntityFrameworkCore;
 namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 
 /// <summary>
-/// Adds the translator's Polish to an imported row as a waiting proposal (spec 0014). It never creates a
-/// row: an unknown fragment is a 404. A save never changes what players get, so it schedules no rebuild.
-/// Polish with a different number of placeholders than the English is refused (#1437). A plain translator
-/// (neither Admin nor Reviewer) spends the per-account save budget of ADR-0072 first.
+/// Saves the translator's Polish for one row, at the row's own text address (#1588), as a waiting proposal
+/// (spec 0014). A save never changes what players get, so it schedules no rebuild. Polish with a different
+/// number of placeholders than the English is refused (#1437). A plain translator (neither Admin nor
+/// Reviewer) spends the per-account save budget of ADR-0072 first.
 /// </summary>
-internal sealed class UpsertTranslation : IEndpoint
+internal sealed class SaveTranslatedText : IEndpoint
 {
-    internal sealed record Command(int FileId, long GossipId, string TranslatedText)
+    internal sealed record Command(TranslationId Id, string TranslatedText)
         : ICommand<Result<TranslationDetailResponse>>;
 
     internal sealed class Validator : AbstractValidator<Command>
     {
         public Validator()
         {
-            RuleFor(command => command.FileId)
-                .GreaterThan(0);
-
-            RuleFor(command => command.GossipId)
-                .GreaterThanOrEqualTo(0);
+            RuleFor(command => command.Id)
+                .NotEqual(TranslationId.Empty)
+                .WithMessage("The translation id is required.");
 
             RuleFor(command => command.TranslatedText)
                 .MustBeAWritableTranslation();
@@ -59,26 +56,6 @@ internal sealed class UpsertTranslation : IEndpoint
         private readonly TranslationSaveBudgetGate _saveBudgetGate;
         private readonly ILogger<Handler> _logger;
 
-        public Handler(
-            IValidator<Command> validator,
-            ITranslationRepository translationRepository,
-            IUnitOfWork unitOfWork,
-            ITranslatorProvisioner translatorProvisioner,
-            IApplicationReadDbContext readDbContext,
-            TimeProvider timeProvider,
-            TranslationSaveBudgetGate saveBudgetGate,
-            ILogger<Handler> logger)
-        {
-            _validator = validator;
-            _translationRepository = translationRepository;
-            _unitOfWork = unitOfWork;
-            _translatorProvisioner = translatorProvisioner;
-            _readDbContext = readDbContext;
-            _timeProvider = timeProvider;
-            _saveBudgetGate = saveBudgetGate;
-            _logger = logger;
-        }
-
         public async ValueTask<Result<TranslationDetailResponse>> Handle(Command command, CancellationToken cancellationToken)
         {
             ValidationResult validationResult = await _validator.ValidateAsync(command, cancellationToken);
@@ -88,16 +65,10 @@ internal sealed class UpsertTranslation : IEndpoint
                 return Result.Failure<TranslationDetailResponse>(new Error("Translations.Validation", message, TypeOfError.Validation));
             }
 
-            Result<FragmentKey> keyResult = FragmentKey.Create(command.FileId, command.GossipId);
-            if (keyResult.IsFailure)
-            {
-                return Result.Failure<TranslationDetailResponse>(keyResult.Error);
-            }
-
-            Maybe<Translation> translationMaybe = await _translationRepository.GetByFragmentKeyAsync(keyResult.Value, cancellationToken);
+            Maybe<Translation> translationMaybe = await _translationRepository.GetByIdAsync(command.Id, cancellationToken);
             if (translationMaybe.HasNoValue)
             {
-                return Result.Failure<TranslationDetailResponse>(DomainErrors.TranslationEntity.NotFound(command.FileId, command.GossipId));
+                return Result.Failure<TranslationDetailResponse>(DomainErrors.TranslationEntity.NotFound(command.Id));
             }
 
             Translation translation = translationMaybe.Value;
@@ -149,7 +120,8 @@ internal sealed class UpsertTranslation : IEndpoint
 
             if (replacesPolish)
             {
-                _saveBudgetGate.LogOverwrite(_logger, translatorId, command.FileId, command.GossipId, previousStatus);
+                _saveBudgetGate.LogOverwrite(
+                    _logger, translatorId, translation.FragmentKey.FileId, translation.FragmentKey.GossipId, previousStatus);
             }
 
             // Through the read model, so the response carries the joined display names (ADR-0004).
@@ -159,19 +131,40 @@ internal sealed class UpsertTranslation : IEndpoint
                 .FirstOrDefaultAsync(cancellationToken);
 
             return row is null
-                ? Result.Failure<TranslationDetailResponse>(DomainErrors.TranslationEntity.NotFound(command.FileId, command.GossipId))
+                ? Result.Failure<TranslationDetailResponse>(DomainErrors.TranslationEntity.NotFound(command.Id))
                 : Result.Success(row.ToResponse());
+        }
+
+        public Handler(
+            IValidator<Command> validator,
+            ITranslationRepository translationRepository,
+            IUnitOfWork unitOfWork,
+            ITranslatorProvisioner translatorProvisioner,
+            IApplicationReadDbContext readDbContext,
+            TimeProvider timeProvider,
+            TranslationSaveBudgetGate saveBudgetGate,
+            ILogger<Handler> logger)
+        {
+            _validator = validator;
+            _translationRepository = translationRepository;
+            _unitOfWork = unitOfWork;
+            _translatorProvisioner = translatorProvisioner;
+            _readDbContext = readDbContext;
+            _timeProvider = timeProvider;
+            _saveBudgetGate = saveBudgetGate;
+            _logger = logger;
         }
     }
 
     public void MapEndpoint(IEndpointRouteBuilder endpointRouteBuilder)
     {
-        endpointRouteBuilder.MapPut("/api/v1/translations", async (
-                UpsertTranslationRequest request,
+        endpointRouteBuilder.MapPut("/api/v1/translations/{id:guid}/translated-text", async (
+                Guid id,
+                SaveTranslatedTextRequest request,
                 ICommandHandler<Command, Result<TranslationDetailResponse>> handler,
                 CancellationToken cancellationToken) =>
             {
-                Command command = new(request.FileId, request.GossipId, request.TranslatedText);
+                Command command = new(TranslationId.FromValue(id), request.TranslatedText);
 
                 Result<TranslationDetailResponse> result = await handler.Handle(command, cancellationToken);
 
@@ -179,7 +172,7 @@ internal sealed class UpsertTranslation : IEndpoint
                     ? Results.Ok(result.Value)
                     : Results.Problem(result.Error.ToProblemDetails());
             })
-            .WithName(nameof(UpsertTranslation))
+            .WithName(nameof(SaveTranslatedText))
             .WithTags("Translations")
             .RequireAuthorization(AuthorizationPolicies.RequireTranslatorRole)
             .Produces<TranslationDetailResponse>(StatusCodes.Status200OK)

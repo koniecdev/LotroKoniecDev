@@ -96,7 +96,7 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
         posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
         posted.Headers.Location.ShouldNotBeNull().OriginalString.ShouldEndWith(
             $"/editor/{NextRowId}?page=3&search=axe&status=Untranslated&pageSize=25&place={NextPlace}&previousSaved=true");
-        translationSystem.Upserts.ShouldBe([new UpsertTranslationRequest(FileId, GossipId, "Witaj.")]);
+        translationSystem.Upserts.ShouldBe([new SaveTranslatedTextRequest("Witaj.")]);
         translationSystem.ListReads.ShouldBe(
             [$"?search=axe&status=Untranslated&after={Place}&page=2&pageSize=25"]);
     }
@@ -194,7 +194,7 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
 
         // Assert
         posted.StatusCode.ShouldBe(HttpStatusCode.OK);
-        translationSystem.Upserts.ShouldBe([new UpsertTranslationRequest(FileId, GossipId, blank)]);
+        translationSystem.Upserts.ShouldBe([new SaveTranslatedTextRequest(blank)]);
         translationSystem.ListReads.ShouldBeEmpty();
         (await posted.Content.ReadAsStringAsync()).ShouldContain("status-message status-error");
     }
@@ -300,7 +300,7 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
         posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
         posted.Headers.Location.ShouldNotBeNull().OriginalString.ShouldEndWith(
             $"/editor/{NextRowId}?page=2&search=axe&status=Untranslated&pageSize=25&place={NextPlace}&previousSaved=true");
-        translationSystem.Upserts.ShouldBe([new UpsertTranslationRequest(FileId, GossipId, "Cześć ")]);
+        translationSystem.Upserts.ShouldBe([new SaveTranslatedTextRequest("Cześć ")]);
     }
 
     [Fact]
@@ -339,7 +339,7 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
         // Assert
         posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
         posted.Headers.Location.ShouldNotBeNull().OriginalString.ShouldEndWith($"/editor/{RowId}?{ListState}&saved=true");
-        translationSystem.Upserts.ShouldBe([new UpsertTranslationRequest(FileId, GossipId, "Cześć ")]);
+        translationSystem.Upserts.ShouldBe([new SaveTranslatedTextRequest("Cześć ")]);
         translationSystem.ListReads.ShouldBeEmpty();
     }
 
@@ -425,11 +425,12 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
     }
 
     [Theory]
-    [InlineData(StoredText, false)]
-    [InlineData(StoredText + "\r\n", true)]
-    public async Task Post_SaveAndNext_WhenTheRowDoesNotLoad_ComparesTheTextsExactly(string typed, bool expectSave)
+    [InlineData(StoredText, true)]
+    [InlineData(StoredText + "\r\n", false)]
+    public async Task Post_SaveAndNext_WhenTheRowDoesNotLoad_ComparesTheTextsExactlyAndSavesNothing(string typed, bool movesOn)
     {
-        // Arrange: without the row the English is unknown, so so is its rule for line breaks at the end.
+        // Arrange: without the row the English is unknown, so so is its rule for line breaks at the end. A
+        // changed text has no save address without the row, so it stays on the page (#1588).
         StubTranslationSystem translationSystem = new() { RowLoads = false, RowsAfter = NextRowOnPage(2) };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
@@ -440,9 +441,10 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
             SavePost(antiforgeryToken, typed, shown: StoredText, saveAction: "next"));
 
         // Assert
-        posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
-        posted.Headers.Location.ShouldNotBeNull().OriginalString.ShouldContain($"/editor/{NextRowId}?");
-        translationSystem.Upserts.Count.ShouldBe(expectSave ? 1 : 0);
+        posted.StatusCode.ShouldBe(movesOn ? HttpStatusCode.Redirect : HttpStatusCode.OK);
+        (posted.Headers.Location?.OriginalString ?? string.Empty).Contains($"/editor/{NextRowId}?", StringComparison.Ordinal)
+            .ShouldBe(movesOn);
+        translationSystem.Upserts.ShouldBeEmpty();
     }
 
     [Fact]
@@ -677,15 +679,10 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
     [Fact]
     public async Task Post_Save_WhenTheRowBecameReadOnlyAfterThePageWasShown_ShowsTheRefusalAndKeepsTheTypedText()
     {
-        // Arrange: the game update removed the row meanwhile, so the fresh row has no save link and the API
-        // refuses the save (spec 0001). The typed text has slips against "Hello.", so this also proves that a
-        // row with no save link gets no slip stop (#1571).
-        StubTranslationSystem translationSystem = new()
-        {
-            RowEditable = false,
-            UpsertAnswer = HttpStatusCode.UnprocessableEntity,
-            UpsertErrorCode = "TranslationEntity.CannotEditRemoved"
-        };
+        // Arrange: the game update removed the row meanwhile, so the fresh row has no save link and the page
+        // refuses the save itself, with the API's sentence for it (spec 0001, #1588). The typed text has slips
+        // against "Hello.", so this also proves that a row with no save link gets no slip stop (#1571).
+        StubTranslationSystem translationSystem = new() { RowEditable = false };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
         string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
@@ -697,8 +694,6 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
             {
                 ["_handler"] = "save-translation",
                 ["__RequestVerificationToken"] = antiforgeryToken,
-                ["FileIdField"] = FileId.ToString(CultureInfo.InvariantCulture),
-                ["GossipIdField"] = GossipId.ToString(CultureInfo.InvariantCulture),
                 ["DraftField"] = "Mój niezapisany tekst"
             })
         });
@@ -709,7 +704,7 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
         page.ShouldContain("Tego tłumaczenia nie można edytować — odpowiadający mu tekst został usunięty z gry.");
         page.ShouldContain("Ten wiersz jest tylko do odczytu.");
         page.ShouldContain("Mój niezapisany tekst");
-        translationSystem.Upserts.ShouldHaveSingleItem().TranslatedText.ShouldBe("Mój niezapisany tekst");
+        translationSystem.Upserts.ShouldBeEmpty();
     }
 
     [Theory]
@@ -927,8 +922,6 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
         {
             ["_handler"] = "save-translation",
             ["__RequestVerificationToken"] = antiforgeryToken,
-            ["FileIdField"] = FileId.ToString(CultureInfo.InvariantCulture),
-            ["GossipIdField"] = GossipId.ToString(CultureInfo.InvariantCulture),
             ["DraftField"] = typed,
             ["ShownTextField"] = shown
         };
@@ -996,7 +989,7 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
     /// </summary>
     private sealed class StubTranslationSystem : HttpMessageHandler
     {
-        private readonly ConcurrentQueue<UpsertTranslationRequest> _upserts = new();
+        private readonly ConcurrentQueue<SaveTranslatedTextRequest> _upserts = new();
         private readonly ConcurrentQueue<ApproveTranslationRequest> _approves = new();
         private readonly ConcurrentQueue<string> _listReads = new();
 
@@ -1041,7 +1034,7 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
         /// <summary>Null makes the list read fail.</summary>
         public PaginationResponse<TranslationListItemResponse>? RowsAfter { get; init; }
 
-        public IReadOnlyList<UpsertTranslationRequest> Upserts => [.. _upserts];
+        public IReadOnlyList<SaveTranslatedTextRequest> Upserts => [.. _upserts];
 
         public IReadOnlyList<ApproveTranslationRequest> Approves => [.. _approves];
 
@@ -1060,7 +1053,6 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
                     Links =
                     [
                         new LinkDto(CollectionHref.AbsoluteUri, Rels.Translations, "GET"),
-                        new LinkDto(UpsertHref.AbsoluteUri, Rels.Upsert, "PUT"),
 
                         // The signed-in marker: without it the website takes the session for dead after this answer.
                         new LinkDto($"{TmsOrigin}/advertised/contributions", Rels.ContributionDataExport, "GET")
@@ -1085,8 +1077,8 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
 
             if (uri == UpsertHref && request.Method == HttpMethod.Put)
             {
-                UpsertTranslationRequest upsert = await request.Content.ShouldNotBeNull()
-                    .ReadFromJsonAsync<UpsertTranslationRequest>(cancellationToken)
+                SaveTranslatedTextRequest upsert = await request.Content.ShouldNotBeNull()
+                    .ReadFromJsonAsync<SaveTranslatedTextRequest>(cancellationToken)
                     ?? throw new InvalidOperationException("An upsert with no body.");
                 _upserts.Enqueue(upsert);
                 if (UpsertAnswer == HttpStatusCode.OK)

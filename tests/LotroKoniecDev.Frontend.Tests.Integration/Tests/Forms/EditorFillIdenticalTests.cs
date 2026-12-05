@@ -522,7 +522,7 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
         translationSystem.Fills.ShouldBeEmpty();
         translationSystem.Upserts.ShouldBeEmpty();
         page.ShouldContain(NotSavedLine);
-        page.ShouldContain("„Zapisz ponownie” zapisze tylko ten wiersz.");
+        page.ShouldContain("Gdy wiersz się wczyta, „Zapisz ponownie” zapisze tylko ten wiersz.");
         RecoveryTextarea().Match(page).Groups["text"].Value.ShouldBe(CleanText);
         FillButton().IsMatch(page).ShouldBeFalse();
     }

@@ -1240,7 +1240,7 @@ public sealed class TranslationsTests : BunitContext
         List<LinkDto> links = [];
         if (canEdit)
         {
-            links.Add(new LinkDto("https://tms.example/api/v1/translations", Rels.Upsert, "PUT"));
+            links.Add(new LinkDto("https://tms.example/api/v1/translations/1/translated-text", Rels.Upsert, "PUT"));
         }
 
         TranslationListItemResponse row = new(

@@ -1,0 +1,23 @@
+---
+paths:
+  - "src/TranslationSystem/**"
+  - "src/SharedKernel/**"
+  - "tests/LotroKoniecDev.TranslationSystem.*/**"
+  - "tests/LotroKoniecDev.SharedKernel.*/**"
+---
+
+# Translation system (TMS) — detail
+
+The rules are in the root `CLAUDE.md` → "Project house rules" and "Anatomy of a feature slice".
+This file holds the detail a session needs when it changes the translation system.
+
+- `TranslationSystem.Projections` is the in-house precomputed translation-file store behind the
+  distribution endpoint.
+- **Who wrote a row.** `Translation.SubmittedById` and `ApprovedById` describe the text in
+  `TranslatedText`: the live text, or the waiting text on a row with nothing live (ADR-0078).
+- **The domain model stays whole** (#1600, ADR-0079). No rule reads a translation's older
+  proposals, so no load brings them (ADR-0078 §2). "The table will grow" or "it loads 5,000 rows at
+  a time" is a guess, not a measurement. The rule is not retroactive: a shortcut that an ADR or an
+  owner decision took before it stays, such as the import's `COPY` of new rows (a full import took
+  about 3 minutes through EF; ADR-0011, spec 0004) and the set-based bulk paths of ADR-0078 §5.
+  Data backfills in migrations (ADR-0023) are not domain writes.

@@ -1,0 +1,80 @@
+---
+paths:
+  - "src/AuthSystem/**"
+  - "tests/LotroKoniecDev.AuthSystem.*/**"
+---
+
+# Sign-in server (AuthSystem) — detail
+
+The rules are in the root `CLAUDE.md` → "Project house rules". This file holds the detail a
+session needs when it changes the sign-in server, its Razor Pages or its tests.
+
+## Caller values in `asp-route-*` (#681, #682)
+
+Razor writes a tag-helper attribute through `WriteLiteral`, the page-output sink CodeQL's
+`cs/web/xss` recognises, so `asp-route-returnUrl="@Model.ReturnUrl"` raised two high alerts that
+blocked every merge. It was never exploitable, but that does not clear an alert, and neither does a
+sanitizer that returns its input. Use a plain attribute:
+`<input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />` is HTML-encoded and not a sink.
+A `<form>` with no `asp-*` attribute still emits its antiforgery token and posts to the current
+URL, and handler binding reads the form field before the query string. `LocalReturnUrl.Sanitize`
+only answers "is this target local"; the encoding at each print site keeps these pages safe.
+(`Html.Raw` is a sink of its own.)
+
+## The auth origin's own CSP (#693, #833)
+
+`AuthSystem.API/Middleware/SecurityHeadersMiddleware` adds CSP, `X-Frame-Options: DENY`, nosniff
+and `Referrer-Policy: no-referrer` outside Development. `style-src` and `script-src` are plain
+`'self'`, with no nonce.
+
+- The account pages share `wwwroot/account.css`. A rule that changes a shared class for one page
+  goes at its end under that page's body class (`page-login`, `page-register`, `page-privacy`); a
+  class only one page uses needs no prefix. The error pages that `BrowserErrorPage` writes use
+  `wwwroot/error-page.css`. Page script goes in a file under `wwwroot` too (`login.js`). An inline
+  `<style>` is dropped and the page loads unstyled.
+- `form-action` lists the web client's origins, because the login POST ends in a redirect to the
+  frontend's `/callback` and Chrome checks every redirect of a form. That makes the frontend's
+  `ResponseMode.Query` load-bearing: OpenIddict's form_post page uses an inline script this CSP
+  blocks.
+- Guards: `check-ssr-purity` scans `src/AuthSystem/**/*.cshtml` (inline script and event handlers,
+  any `<style>`, a `style=` attribute); smoke leg 6 (the deployed pages, and that both stylesheets
+  are served); the integration suite on every Razor page endpoint; and the Frontend E2E suite (auth
+  runs in Testing there, with the CSP on) fails on any `securitypolicyviolation` or a stylesheet
+  that did not load.
+
+## Razor Pages are rate limited by default (#692)
+
+`app.MapRazorPages().RequireRateLimitingByDefault("auth-page-limit")` covers every account page, so
+a new page needs no attribute to be covered. A page that needs a different budget says
+`[EnableRateLimiting]`, one that needs none says `[DisableRateLimiting]`, and the convention leaves
+both alone.
+
+- **Never replace it with a plain `RequireRateLimiting` on that group:** `GetMetadata` returns the
+  last match, and a group convention is appended *after* a PageModel attribute, so the group would
+  silently eat the page's own policy (on a minimal-API endpoint the winner is the other way round).
+- A page budget counts **POSTs only**: a Razor Page is one endpoint for GET and POST, so a
+  send-sized budget would be spent on page views (ADR-0046's lesson, also in
+  `forgot-password-limit`).
+- **Mail sent to a caller-typed address gets a second budget keyed by the recipient's inbox**, not
+  the IP, because an attacker rotating IPs gets a fresh IP budget every time (ADR-0055;
+  registration, password reset, resend confirmation and e-mail change each have one). The key is a
+  **`MailboxKey`** (ADR-0057, #835): it folds a `+tag`, Gmail's dots and googlemail.com, since
+  those spellings reach one inbox. Build it from Identity's normalized form, never from the typed
+  text: `ApplicationUser.NormalizedEmail` where an account exists, `UserManager.NormalizeEmail` in
+  the handler where none does (the normalizer is scoped).
+- **The one exception is a confirmed account's password reset, which keys on the account id:** only
+  the inbox owner can confirm an account, so every permit a stranger spends mails her a working
+  link, and an inbox key would let a stranger's unconfirmed `anna+x@` account use up her recovery
+  budget.
+- Take the permit as the last check before the send, never in the dispatch leg.
+
+## Time floor for answers that hide an account (ADR-0059, #840)
+
+Login's general-failure answers, forgot-password, reset-password, confirm-email and cancel-deletion
+(500 ms), registration (1 s, #860) and resend-confirmation (3 s), page and API alike, hand the work
+from the address lookup onward to `IResponseTimeFloor.HoldAsync`. It starts the clock before the
+work and waits on every exit, a throw included. Every path after the lookup still verifies exactly
+one password hash (a dummy one where there is no real one) as the second layer. ADR-0059 says why
+"make every branch do the same work" is not enough (#314, ADR-0056 §4). A new anonymous page or
+endpoint joins the list with a test in `ResponseTimeFloorEndpointTests`. The integration host runs
+a no-op floor, so only those tests see the real one.

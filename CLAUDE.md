@@ -3,7 +3,8 @@
 > Project memory, **self-contained**: a fresh clone has everything the AI needs, with no
 > machine-local config. When a doc in this repo and the code disagree, **the code wins**: read the
 > file, use what's there, and fix or flag the stale doc. The **wiki** is the one exception and
-> outranks both (see "Source of truth").
+> outranks both (see "Source of truth"). The area rule files in `.claude/rules/` and
+> `tests/CLAUDE.md` have the same standing as this file (see "Area rule files").
 
 ## What this is
 
@@ -12,7 +13,7 @@ authoritative): **two bounded contexts in one repo**, integrating through a file
 
 1. **Patcher** (shipped, **stable**): a CLI that exports English texts from the game's binary DAT
    file (`export`), injects `||`-format Polish translations back (`patch`), and launches the game
-   (`launch`). An Avalonia player app (M4, ADR-0033) will reuse its Application handlers.
+   (`launch`). The Avalonia desktop app (M4, ADR-0033) is a GUI over the same Application handlers.
 2. **TMS — Translation Management System** (built and deployed): PostgreSQL + Web API + Blazor
    SSR + self-hosted OpenIddict auth. Translators import the CLI export, edit with a review
    workflow, and export `polish.txt` back for patching.
@@ -20,29 +21,22 @@ authoritative): **two bounded contexts in one repo**, integrating through a file
 **Architectural identity:** Vertical Slice Architecture, a DDD domain, the Result monad, a
 self-hosted OpenIddict sign-in server, Docker Compose and the testing discipline below. **This
 repo's own code is the only reference:** a new slice mirrors its nearest sibling here, and nothing
-outside the repo is a template. The TMS began as a copy of the patterns of TheKittySaver, the
-owner's earlier project, which is why older ADRs name it; that copy is finished and the two code
-bases have gone their own ways (ADR-0002 §4, amended 2026-10-11). **NO MEDIATOR, repo-wide
-(ADR-0001):** in-house `ICommand`/`IQuery` handlers; the `Mediator`/`MediatR` packages are
-forbidden. Never add them back.
+outside the repo is a template (ADR-0002 §4). **NO MEDIATOR, repo-wide (ADR-0001):** in-house
+`ICommand`/`IQuery` handlers; the `Mediator`/`MediatR` packages are forbidden. Never add them back.
 
 ## Project status — deployed, versions 0.x, first real users
 
-Active development, numbered **0.x** (v0.1.0 is cut once prod runs a commit with ADR-0070; the
-daily backup it waited for is live, ADR-0071); 1.0 is the release for players. The wiki page
-`Wersje-systemu` defines both, and epic #1346 tracks 1.0.
-What is done and what is open is in "Roadmap" below. Since 2026-11-11 an outside translator works
-on prod, so **prod data cannot be re-created by hand**. **API/code breaking changes stay free in
-0.x** (owner decision, #1344), because every client ships from this repo and deploys with it: no
-back-compat shims, no deprecation windows. A release is a git tag + a GitHub Release on the commit
-prod runs, and CD builds each commit once (ADR-0070; runbook → "Releases"). The desktop app has its
-own `desktop-vX.Y.Z` releases, made by "Run workflow" on `desktop-release.yml`, which creates the tag
-only after its Windows install test passes; no workflow starts on a tag (ADR-0070, 2026-11-16
-amendment; spec 0016). The one exception is
-the **database schema**: the stack is deployed with zero-downtime CD, so migrations
-follow ADR-0023 (forward-only, N-1 backward-compatible, expand→backfill→contract) whatever the user
-count. Live backlog: `gh issue list`. Where an issue body conflicts with this file, **this file
-wins**: align the ticket before coding.
+Active development, numbered **0.x**; 1.0 is the release for players (wiki page `Wersje-systemu`,
+epic #1346). Since 2026-11-11 an outside translator works on prod, so **prod data cannot be
+re-created by hand**. **API/code breaking changes stay free in 0.x** (owner decision, #1344),
+because every client ships from this repo and deploys with it: no back-compat shims, no deprecation
+windows. A release is a git tag + a GitHub Release on the commit prod runs, and CD builds each
+commit once (ADR-0070; runbook → "Releases"). The desktop app has its own `desktop-vX.Y.Z`
+releases, made by "Run workflow" on `desktop-release.yml`; no workflow starts on a tag (ADR-0070,
+2026-11-16 amendment; spec 0016). The one exception is the **database schema**: migrations follow
+ADR-0023 (forward-only, N-1 backward-compatible, expand→backfill→contract) whatever the user count.
+Live backlog: `gh issue list`. Where an issue body conflicts with this file, **this file wins**:
+align the ticket before coding.
 
 ## Architecture — two bounded contexts, one file contract
 
@@ -57,40 +51,22 @@ src/
   Utilities/LotroKoniecDev.{Hateoas,Hateoas.Abstractions,Logging,Options}
 ```
 
-(`TranslationSystem.Projections` is the in-house precomputed translation-file store behind the
-distribution endpoint.)
-
 **The contexts share a data contract, not code: the `||` translation file.** CLI `export` →
 `exported.txt` → TMS import; TMS export → `polish.txt` → CLI `patch`. Each context owns its own
 parser/serializer; **golden fixture files + round-trip tests on both sides** guard against format
 drift, and the format changes only via ADR. The TMS never references `datexport.dll`/DAT code (it
 runs in Linux containers); the patcher never touches the DB (it runs on a Windows gaming box).
 Distribution is HTTP, not integration: the CLI launch flow auto-downloads the current translation
-file from the TMS API (ETag-cached; M2-20), and the M4 app is a GUI over the same patcher handlers
-and download.
+file from the TMS API (ETag-cached; M2-20), and the M4 app uses the same download.
 
 ### Patcher — stable (shipped & empirically proven)
 
 Strict Clean Architecture; dependency rule: **Cli / Infrastructure → Application → Domain →
-Primitives**.
-
-| Project | Role |
-|---|---|
-| `LotroKoniecDev.Cli` | Spectre.Console commands; resolves paths, reports, maps `Error` → exit code |
-| `LotroKoniecDev.Application` | feature slices (`Features/<Area>/`): command/query records + slim handlers + services; `Abstractions/` ports incl. in-house `Messaging/` interfaces |
-| `LotroKoniecDev.Domain` | `Result`/`Maybe` monads, `Error` + `DomainErrors`, DAT models (`SubFile`, `Fragment`, `Translation`), `VarLenEncoder` |
-| `LotroKoniecDev.Infrastructure` | cross-platform adapters (`net10.0`): forum fetcher, TMS download and discovery, local stores, write and game-process checks, app-update download |
-| `LotroKoniecDev.Infrastructure.Windows` | native interop (`datexport.dll`, x86 Windows), DAT handler, registry locator, game launcher, installer start (ADR-0033, 2026-11-18 amendment) |
-| `LotroKoniecDev.Primitives` | constants + enums, zero dependencies |
-| `tests/LotroKoniecDev.Tests.{Unit,Infrastructure,E2E}`, `tests/LotroKoniecDev.Infrastructure.Tests.Integration` | patcher tests (`Tests.Infrastructure` and `Tests.E2E` run on Windows only; the cross-platform adapters' tests run everywhere) |
-
-**Stable, not frozen** (ADR-0002 amendment, 2026-06-25): the bar for touching the patcher is high,
-but refactors, renames and restructuring are allowed when they earn their keep. **Any change must
-keep every existing test green without touching its assertions**, and behaviour proven in
-`docs/knowledge-base/` must not regress. The TMS deliberately duplicates the few tiny building
-blocks it needs (Result/Maybe/Error shapes, messaging interfaces, in the SharedKernel);
-consolidating that is an opt-in cleanup, not a mandate. The DAT/`||` file format still changes only
-via ADR + updated golden fixtures.
+Primitives**. **Stable, not frozen** (ADR-0002 amendment, 2026-06-25): the bar for touching the
+patcher is high, but refactors, renames and restructuring are allowed when they earn their keep.
+**Any change must keep every existing test green without touching its assertions**, and behaviour
+proven in `docs/knowledge-base/` must not regress. The DAT/`||` file format changes only via ADR +
+updated golden fixtures.
 
 ### TMS — vertical slices in the API project
 
@@ -109,7 +85,7 @@ the project**: above `docs/specs/`, above `docs/adr/`, above the code. The code-
 settles a repo doc against the code; it does not outrank the wiki.
 
 **When the wiki and the product disagree, never fix it silently and never "just align the wiki".**
-The order is fixed:
+The order is fixed (precedent #726 → #728):
 
 1. **Open a ticket for the inconsistency.** State what the wiki says, what the product does, and
    where each is asserted (file, ADR section, wiki line). Do not decide it yourself: the wiki holds
@@ -120,11 +96,6 @@ The order is fixed:
    citing the wiki as its authority. An ADR that now contradicts the wiki is amended or superseded;
    it does not win because it was written first.
 
-Worked example (#726 → #728): the wiki said a LOTRO version has one to three segments, while
-`LotroNotationVersion` accepted any count and ADR-0003 §3 called that deliberate. The fix was not
-to soften the wiki: the owner ruled, the wiki stated it, and #728 amended ADR-0003 and the
-validator.
-
 ## Read-first routing (do this BEFORE touching the area)
 
 | You're about to… | Read first |
@@ -132,7 +103,7 @@ validator.
 | Build/change a **TMS slice** | the nearest existing sibling slice in `TranslationSystem.API/Features/…`; no fitting sibling → "Anatomy of a feature slice" below |
 | Work a GitHub ticket end-to-end | **`/ticket <number>`** (this file wins over the ticket — see Project status) |
 | Triage tickets before working them (premise check, no implementation) | **`/preflight <numbers…>`**: wiki-first READY/CLARIFY/BOUNCE verdict comment + lane per ticket; then `/ticket` per READY one, each in a fresh session |
-| Make a PR body, report or comment readable for a non-native reader | **`/b2-english <PR# / comment URL / file>`**; `/ticket` and `/work-ticket` run it on the PR body before `gh pr create`, so a PR opens with its final text (#1083) |
+| Make a PR body, report or comment readable for a non-native reader | **`/b2-english <PR# / comment URL / file>`**; `/ticket` and `/work-ticket` run it on the PR body before `gh pr create` (#1083) |
 | Touch the `\|\|` translation file (parser, serializer, a column) | `README.md` → "Translation file format", the rules digest below, ADRs 0039/0042/0043/0047; golden fixtures on both sides; the format changes only via ADR |
 | **File** an issue, label one, or title one | `docs/labels.md` *before* `gh issue create`: the five axes, the title convention, the three-signal epic rule and one bug class per ticket. It is shared 1:1 with the maintainer's other repo; a change in one is ported to the other in the same session |
 | Run the backlog autonomously (Loop mode) | **`scripts/claude/start-loop.sh <numbers>` in a plain terminal**, never from a session (#969); **`/backlog <numbers>`** prints that line, `/backlog` after the run reports the roll-up. Manual: `scripts/claude/LOOP.md`; this repo's settings: `docs/claude-loop.md` |
@@ -153,6 +124,30 @@ validator.
 | Understand the backlog / milestones | `gh issue list` + Roadmap below |
 | Compare with the Russian sister project | `docs/RUSSIAN_PROJECT_RESEARCH.md` + `docs/knowledge-base/russian-project.md` |
 
+## Area rule files
+
+The rules every session needs are in this file. The explanation and the detail of a rule that
+matters only in some folders are in a rule file under `.claude/rules/`, which Claude Code loads
+when a session reads a file its `paths:` list matches. `git diff` and `git show` load none. So an
+agent or a brief that checks a change reads the rule files below for the folders it touches.
+
+| Rule file | Loads for |
+|---|---|
+| `.claude/rules/frontend.md` | the website (`src/Frontend/`) and its tests |
+| `.claude/rules/auth.md` | the sign-in server (`src/AuthSystem/`) and its tests |
+| `.claude/rules/tms.md` | the translation system (`src/TranslationSystem/`, `src/SharedKernel/`) and their tests |
+| `.claude/rules/patcher.md` | the patcher and the desktop app (`src/Patcher/`, `src/Player/`) and their tests |
+| `.claude/rules/hypermedia.md` | all code under `src/`, the client-hypermedia guard, the hypermedia and query-option tests |
+| `.claude/rules/rate-limit-keys.md` | the three web apps, `src/Utilities/`, the env examples, the compose files, the scripts that set the frontend key, the rate-limit and HTTP-client tests |
+| `.claude/rules/hybridcache.md` | the website and the translation system |
+| `.claude/rules/migrations.md` | every `Migrations` folder, the migration-safety guard and the N-1 proof |
+| `.claude/rules/docker-dotnet.md` | every Dockerfile, project and props file, the solution file, `.dockerignore`, `global.json`, Dependabot and the workflows, the restore-graph guard |
+| `.claude/rules/scripts-ci.md` | `scripts/` and `.github/` |
+| `.claude/rules/testing.md` and `tests/CLAUDE.md` | `tests/` |
+
+A session on a branch cut before these files existed reads them from `origin/main` (`/ticket`
+step 4, `/work-ticket` step 2).
+
 ## Commands
 
 ```bash
@@ -166,12 +161,7 @@ dotnet test                                            # everything runnable on 
 dotnet test tests/LotroKoniecDev.Tests.Unit            # fast, pure unit (must always be green)
 dotnet test --filter "FullyQualifiedName~Fragment"     # filter by name
 
-# Run the CLI (Windows; needs LOTRO. `export` only reads and needs NO admin — #629; DAT writes do)
-dotnet run --project src/Patcher/LotroKoniecDev.Cli -- export                 # DAT → data/exported.txt
-dotnet run --project src/Patcher/LotroKoniecDev.Cli -- patch polish           # translations/polish.txt → DAT
-dotnet run --project src/Patcher/LotroKoniecDev.Cli -- launch polish          # download (may overwrite translations/polish.txt) → patch if changed → launch; --skip-sync = no download
-# or the .bat wrappers: export.bat (no elevation) / patch.bat, lotro.bat (self-elevate)
-dotnet run --project src/Player/LotroKoniecDev.DesktopApp                     # desktop app LotroPoPolsku.exe (Windows; M4, ADR-0033); asks for admin rights, so run it (or Rider) elevated, else error 740
+# Run the CLI or the desktop app (Windows; needs LOTRO): .claude/rules/patcher.md
 
 # GitHub tickets
 gh issue list --state open                             # backlog; titles follow "M{milestone}-{nn}: Title"
@@ -212,22 +202,9 @@ docker compose -f compose.prod.yaml --env-file .env.prod down            # add -
 # Browser OIDC login: https://app.lotro.test
 ```
 
-**Dev stack:** `compose.yaml` runs infrastructure only, and the three apps run on the host with the
-native ASP.NET Core dev cert. The browser, the host RP and the host resource server all reach
-`localhost:5003`/`:5002` the same way, so one OIDC `Authority`/`Issuer` serves every leg and the
-token `iss` matches (tms-api falls back from `Auth:Authority` to `Auth:Issuer`,
-`AuthSettings.EffectiveAuthority`). Dev uses ephemeral OpenIddict keys. `compose.prod.yaml` is the
-only compose stack that runs the apps themselves in containers, from the same Dockerfiles as the
-boxes: all four images plus Caddy under `ASPNETCORE_ENVIRONMENT=Production`, one origin per app
-(`app|auth|tms.lotro.test`), real OpenIddict keys, DP keyring volumes, Postgres over SSL. Both
-tms-api and the Frontend reach auth **through the proxy** (OpenIddict rejects plain HTTP in
-Production), and `.docker/trust-ca-entrypoint.sh` installs the local CA into their OS trust store,
-because .NET ignores `SSL_CERT_FILE` (parity stack only: real prod has a publicly trusted cert).
-Secrets live in the git-ignored `.env.prod`, TLS material in `.docker/prod-https/`. Full procedure:
-`docs/deployment/runbook.md` → "Bringing the stack up".
-
-Exit codes (CLI): `0` success, `1` invalid arguments (incl. `ErrorType.Validation`), `2` file not
-found, `3` operation failed, `4` cancelled.
+How the two stacks differ (one OIDC authority on `localhost` in dev; the parity stack runs the
+four images behind Caddy with real keys and a local CA): `docs/deployment/runbook.md` → "Bringing
+the stack up" and ADR-0006.
 
 ## DAT binary format
 
@@ -259,9 +236,9 @@ then GossipId for sequential DAT I/O. The rules below stay in force; each ADR ho
 - **The `<--DO_NOT_TOUCH!-->` count must match the English** (#1437, ADR-0043 amendment): the TMS
   save refuses Polish with a different count than the row's current English (400
   `TranslationEntity.TranslatedText.PlaceholderCountMismatch`, checked in the handler before the
-  save permit), and the patcher skips and reports a row whose piece count is
-  not the fragment's argument count + 1 (`Fragment.FitsPieceCount`). `ParserContractParityTests`
-  keeps the TMS copy of the marker and its count in step with the patcher's cut.
+  save permit), and the patcher skips and reports a row whose piece count is not the fragment's
+  argument count + 1 (`Fragment.FitsPieceCount`). `ParserContractParityTests` keeps the TMS copy of
+  the marker and its count in step with the patcher's cut.
 - **Stale Polish never lands over changed English: an INVARIANT enforced per row at write time**
   (ADR-0047, #659). The 7th column `source_digest` (16 hex of the framed SHA-256 `SourceHash`) must
   match the fragment's English or what the patcher last wrote there (`<file>.ledger`), whatever path
@@ -291,25 +268,17 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   admin did, or of time passing (an expired token, a token refused because the account was locked or
   deleted earlier), is Information. Production keeps Information, so nothing is lost; Debug is too
   low, because production drops it. When one log line covers both kinds, it is a Warning. A ticket
-  that asks for "a warning" means "a log line": pick the level by this rule (#944 got it wrong).
+  that asks for "a warning" means "a log line": pick the level by this rule.
 - **No mediator; slim SRP handlers (ADR-0001), repo-wide.** One use case = one record + one handler
   implementing the in-house `ICommandHandler<,>`/`IQueryHandler<,>`. Consumers inject the closed
   handler interface directly.
 - **DI validation is always on (#572).** Every composition root enables `ValidateScopes` +
   `ValidateOnBuild` in ALL environments (`builder.Host.UseDefaultServiceProvider` on the three web
-  hosts; `ServiceProviderOptions` in the CLI `TypeRegistrar`); a new host copies the pattern. It
+  hosts; the CLI and the desktop app: `.claude/rules/patcher.md`); a new host copies the pattern. It
   validates registered services only, so endpoint integration tests stay the guard for a forgotten
-  closed handler registration. **In the CLI, Spectre command types are registered `AddScoped` and
-  resolved through a single process-lifetime scope in `TypeResolver`**, because they inject scoped
-  handlers (`AddSingleton` + a root-provider resolve is a captive dependency that refuses to
-  build). A new CLI command follows suit. No CI covers that graph (the CLI is
-  `net10.0-windows/win-x86`), so changes to it need a Windows `export`/`patch`/`launch` smoke.
-  The desktop app (#41) is the same case: `DesktopAppDependencyInjection` validates the same way and
-  resolves its view models from one app-wide scope. `DesktopAppDependencyInjectionTests` checks that
-  graph, but only in the Windows-only `Tests.Infrastructure` suite, which only the non-required
-  `windows-tests` workflow runs in CI (#1450). The cross-platform part of both graphs (Application
-  plus `AddInfrastructureServices`, with stand-ins for the five Windows ports) is checked on Linux by
-  `InfrastructureDependencyInjectionTests`.
+  closed handler registration. In the CLI, Spectre command types are registered `AddScoped` and
+  resolved through one process-lifetime scope; a new CLI command follows suit, and a change to that
+  graph needs a Windows `export`/`patch`/`launch` smoke.
 - **CQRS read/write split, day 1 (ADR-0002 amendment).** Query handlers read POCO `ReadModels`
   through `IApplicationReadDbContext`; command handlers load and mutate aggregates via
   repositories + `IUnitOfWork`. The write model never serves list/search queries; every new
@@ -317,8 +286,7 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
 - **TMS ships with auth from day 1.** Endpoints are authorized by default (public ones are
   explicit), and edited rows carry user attribution: each `TranslationProposal` names its author
   and the person who decided it, as `TranslatorId` foreign keys to the translator profile
-  (ADR-0004 §2, ADR-0078). `Translation.SubmittedById` and `ApprovedById` describe the text in
-  `TranslatedText`: the live text, or the waiting text on a row with nothing live. An answer of the translation API to a caller with no user carries no
+  (ADR-0004 §2, ADR-0078). An answer of the translation API to a caller with no user carries no
   person's name or id, so the public list shows no author on any row (INV-0.7). The owner ruled
   this for no token and for a refused token such as an expired one (#1543); a service token names
   a client, not a user, so it gets the same answer. A new anonymous endpoint follows the rule.
@@ -340,27 +308,19 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   plain HTTP, a page, an e-mail, a log line); a resource server's check of a token it receives; and
   input from outside our trust boundary (browser, user, imported files, DAT bytes, the CLI and its
   settings, third-party services), except a check of who made the game launcher (ADR-0069). Least
-  privilege between our parts (#1086) is a separate, valid question. This ends the chain #974 → … →
-  #1067: eight tickets in thirteen days, each adding a check the next review audited.
-- **Hypermedia links are authorization-aware, not role-branched (ADR-0040).** `ILinkFactory` replays
-  the *target* endpoint's own policy (`IAllowAnonymous` → `AuthorizationPolicy.CombineAsync` incl.
-  the fallback → `IAuthorizationService`) before it emits a link, so a rel is never advertised to a
-  caller who would get 401/403 following it. Never restate a role rule inside a link factory: a
-  link factory encodes *state* rules only (removed, `Draft`/`NeedsReview`, `Unprocessed`). A write that
-  changes more rows than its address names gets its own endpoint and rel, never a flag on an existing
-  write, and its link sits where the server knows the state rule (`fill-identical` on the panel of
-  identical rows; ADR-0040 amendment, #1587). The TMS
-  service document (`GET /`) is the one deliberate `AllowAnonymous` hole in authorized-by-default:
-  it advertises only what the caller may already reach, and it lets the CLI (and M4) boot without
-  hardcoded paths. Only parameterless entry points belong in it; id-keyed affordances (`approve`,
-  `delete`, `import`) live on the representation that carries the id.
-- **No API gateway; the discovery document IS the client contract surface (ADR-0041).** Caddy owns
-  transport, each API's discovery root owns semantics, the SSR frontend owns aggregation; nothing
-  sits in the request path between them. So **rel names are a frozen public contract**: additions
-  are cheap, renames break every client. A client takes one root URL per service as config and
-  resolves everything else by rel (#610 frontend, #611 CLI). A service split does **not** justify a
-  gateway: the departing service hosts its own root, and the one it left links to it with one
-  configured absolute URI. Reopening triggers are listed in the ADR.
+  privilege between our parts (#1086) is a separate, valid question.
+- **Hypermedia links are authorization-aware, not role-branched (ADR-0040).** A link factory
+  replays the target endpoint's own policy before it emits a link, so a rel is never advertised to a
+  caller who would get 401/403 following it. Never restate a role rule inside a link factory: it
+  encodes *state* rules only. A write that changes more rows than its address names gets its own
+  endpoint and rel, never a flag on an existing write. The TMS service document (`GET /`) is the one
+  deliberate `AllowAnonymous` hole in authorized-by-default; only parameterless entry points belong
+  in it, and id-keyed affordances live on the representation that carries the id.
+- **No API gateway; the discovery document IS the client contract surface (ADR-0041).** Nothing sits
+  in the request path between Caddy, each API's discovery root and the SSR frontend. So **rel names
+  are a frozen public contract**: additions are cheap, renames break every client. A client takes
+  one root URL per service as config and resolves everything else by rel (#610 frontend, #611 CLI).
+  A service split does **not** justify a gateway.
 - **Validation:** FluentValidation **for commands only**: the command handler injects
   `IValidator<TCommand>` and maps failures to `Result` (never throws). Queries validate inline in
   their handler. Every validator must be registered in DI.
@@ -374,229 +334,128 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   that models its constrained version concept as a VO; its timestamp and enum stay primitive,
   because they carry no extra invariant).
 - **The domain model stays whole until a measured bottleneck says otherwise (owner decision
-  2026-11-29, #1600).** A load returns the whole aggregate, meaning everything its rules read (no
-  rule reads a translation's older proposals, so no load brings them; ADR-0078 §2), and a write goes
-  through the aggregate's own methods. Parts of an aggregate load through the write context's model
-  (a value object as a complex or owned type, a child entity through `AutoInclude`), never through
-  an `Include` in a repository method; another aggregate is referenced by its id, never by a
-  navigation (ADR-0079). A new shortcut around the aggregate (a load that leaves part of an
-  aggregate out, a set-based write that skips its methods) needs a bottleneck measured on realistic
-  data, with the numbers in the ticket or ADR that takes it. "The table will grow" or "it loads
-  5,000 rows at a time" is a guess, not a measurement. The rule is not retroactive: a shortcut that
-  an ADR or an owner decision took before it stays, such as the import's `COPY` of new rows (a full
-  import took about 3 minutes through EF; ADR-0011, spec 0004) and the set-based bulk paths of
-  ADR-0078 §5.
-  Data backfills in migrations (ADR-0023) are not domain writes. Precedent: the first plan of #1600
-  let the import load rows without their two proposals; nobody had measured it, and the worst case
-  was about 40 ms of database time per chunk of 5,000 rows.
+  2026-11-29, #1600).** A load returns the whole aggregate, meaning everything its rules read, and a
+  write goes through the aggregate's own methods. Parts of an aggregate load through the write
+  context's model (a value object as a complex or owned type, a child entity through
+  `AutoInclude`), never through an `Include` in a repository method; another aggregate is
+  referenced by its id, never by a navigation (ADR-0079). A new shortcut around the aggregate (a
+  load that leaves part of an aggregate out, a set-based write that skips its methods) needs a
+  bottleneck measured on realistic data, with the numbers in the ticket or ADR that takes it.
+  Shortcuts taken before the rule stay (`.claude/rules/tms.md`).
 - **EF Core (`TranslationSystem.Persistence`):** Fluent API only (never attributes), `nameof()` for
   column names, `MaxLength`/`Precision`+`Scale` over `HasColumnType`, no needless `IsRequired()`
   (value types & non-null strings are already required), FK property names parametrized with
   `nameof()`. Every database rule (a unique or partial index, a CHECK, a foreign key) is declared
   in the EF configuration, never only in a migration's raw SQL, so the model says what the
-  database enforces and nobody has to remember which migration added what. Code that answers a
-  broken rule matches it by its name from a `Consts` class, as
-  `TranslationProposalConflictExceptionHandler` does (owner decision 2026-11-28, #1384).
+  database enforces. Code that answers a broken rule matches it by its name from a `Consts` class,
+  as `TranslationProposalConflictExceptionHandler` does (owner decision 2026-11-28, #1384).
 - **VO persistence mapping: `ComplexProperty` by default, `OwnsOne` when an index is needed.**
   `ComplexProperty` is the right mapping for a VO (pure value, no identity tracking), but it cannot
   be indexed in EF Core 10 (fixed in EF Core 11). With `OwnsOne`, define `HasColumnName` explicitly
   and put `HasIndex` inside the owned builder.
 - **An id that another system owns is never our primary key (#1425).** That covers the game's
   `FileId`/`GossipId`, the DID in the LOTRO Companion data and any other outside id. It is an
-  ordinary column with an index, never the key or a part of it. Our tables key on our own id,
-  normally a GUIDv7 (`Guid.CreateVersion7()`, wrapped in a typed `<Name>Id` where the domain has
-  one). Then our key never depends on their numbering: if they renumber or reuse ids, or our guess
-  that their id is unique turns out wrong, we change a column or an index, not the primary key and
-  every foreign key that points at it. Check their data and decide, before the table ships, whether
-  the outside id's index is unique: making it unique later, over live data, is destructive
-  (ADR-0023). `Translation` is the template: `TranslationId` is the key, and `(FileId, GossipId)`
-  is a unique index on the owned `FragmentKey`. First case: #363. Tables that a library shapes
-  (ASP.NET Identity, OpenIddict, EF's migration history) keep the library's keys. The sign-in
-  session keys on a random GUID on purpose, because its id is the session key (ADR-0062,
-  `SignInSession.Create`).
-- **Migrations are forward-only and N-1 backward-compatible (ADR-0023).** The deploy gate commits
-  the schema **before** traffic moves, and rollback reverts code, never schema, so the running app
-  revision must survive every migration. Never rely on `Down()` outside local dev; recovery is
-  roll-forward or a Neon restore (PITR or the MIGR-04 pre-migration snapshot branch; runbook).
-  Destructive operations (drop/rename a column or table, change a type, add `NOT NULL`, tighten a
-  constraint / unique index over existing data) ship as **expand → backfill → contract across ≥ 2
-  deploys**; a deliberate destructive step carries an in-file
-  `MIGRATION-SAFETY: acknowledged — <reason>` comment (CI gate: #338 / MIGR-03). Migration-touching
-  PRs also run the N-1 proof: the previous release's integration suites against the HEAD schema
-  (`n1-compat.yml` / `scripts/n1-compat.sh`, ADR-0024; the factories' seam is
-  `N1_COMPAT_SCHEMA_SCRIPTS_DIR`, inert in normal test runs). A migration that updates rows never
-  asks for a table lock (`ADD CONSTRAINT`, `CREATE INDEX`, `ALTER COLUMN`) later in the same
-  migration: a save of the running release that waits for one of those rows then deadlocks with it.
-  Put such a step in a migration of its own, which holds no row lock (#1384, a test pins it). For
-  the same reason a migration never makes its lock on a table stronger: an `ADD COLUMN` (which takes
-  the strongest lock) comes before a foreign key that points at that table (which takes a weaker one
-  first), or a transaction of the running release that read the table and then writes deadlocks with
-  it (#1384, a test pins this too).
+  ordinary column with an index, never the key or a part of it, so their renumbering or a wrong
+  guess about their uniqueness changes a column or an index, not our keys. Our tables key on our own
+  id, normally a GUIDv7 (`Guid.CreateVersion7()`, wrapped in a typed `<Name>Id` where the domain has
+  one). Check their data and decide, before the table ships, whether the outside id's index is
+  unique: making it unique later, over live data, is destructive (ADR-0023). `Translation` is the
+  template: `TranslationId` is the key, and `(FileId, GossipId)` is a unique index on the owned
+  `FragmentKey` (first case: #363). Tables that a library shapes (ASP.NET Identity, OpenIddict, EF's
+  migration history) keep the library's keys. The sign-in session keys on a random GUID on
+  purpose, because its id is the session key (ADR-0062, `SignInSession.Create`).
+- **Migrations are forward-only and N-1 backward-compatible (ADR-0023).** The running app revision
+  must survive every migration. Never rely on `Down()` outside local dev. Destructive operations
+  ship as **expand → backfill → contract across ≥ 2 deploys**; a deliberate destructive step carries
+  an in-file `MIGRATION-SAFETY: acknowledged — <reason>` comment. Migration-touching PRs also run
+  the N-1 proof (ADR-0024). A migration that updates rows never asks for a table lock later in the
+  same migration, and never makes its lock on a table stronger (#1384). Detail:
+  `.claude/rules/migrations.md`.
 - **Right-size the design: YAGNI by default.** Before proposing an abstraction, cache, config knob,
   queue, or new infra, check it solves a **real, present** need from the current spec/ticket. Pick
   the simple path and note the trade-off in one line. **YAGNI prices both sides (#1115).** A
   convention every writer must remember is a cost too, and so is a guard or a test that polices it.
   When a ticket asks for a guard around a hand-kept convention, put the mechanism that would remove
-  the convention next to it, with rough sizes, and pick the smaller and more readable one (PR #952's
-  IL scanner was bigger than the interceptor it stood in for, and the owner closed it; ADR-0038 §6
-  amendment).
+  the convention next to it, with rough sizes, and pick the smaller and more readable one (ADR-0038
+  §6 amendment).
 - **Agent fan-out is budgeted; the code review runs on a second model (#1318, #1412).** Hard cap:
   **max 4 subagents in parallel**, no chained waves by default. One committed agent is pinned to
-  **Claude Fable 5.2 at `xhigh`** (the maintainer's decision of 2026-11-10): `code-reviewer`, which
-  reviews every diff, small ones too (`/ticket` step 7). The session that writes the code runs on
-  its own model (Opus 5.5 in the maintainer's runs), and one model has one set of blind spots.
-  `ticket-triage`, which judges every ticket and writes its plan (`/ticket` step 2), is not pinned
-  (the maintainer's decision of 2026-11-15): a blinded comparison of real loop runs found Fable
-  better only at the review, and a Fable triage used up the Fable share the review needs. It still
-  writes the plan in its own fresh context, so the session that builds never writes its own plan:
-  it only applies the second `/buddy` run's corrections, each checked against its source, and
-  sends them to a triage revision when one needs judgment (`/ticket` step 2, #1641). Every
-  ticket's plan also gets the `/buddy` challenge (#1306), `/code-review` stays the second pass,
-  and the whole suite runs once per commit, in a `gate-runner` run in its own throwaway worktree:
-  beside every review round, and before a push when no green gate report names that commit yet
-  (`/ticket` steps 7 and 8, #1319, #1594). The reviewer runs no gate, so its Fable time goes to the
-  review alone.
+  **Claude Fable 5.2 at `xhigh`**: `code-reviewer`, which reviews every diff, small ones too
+  (`/ticket` step 7), because the session that writes the code runs on its own model, and one model
+  has one set of blind spots. `ticket-triage`, which judges every ticket and writes its plan
+  (`/ticket` step 2), is not pinned. It writes the plan in its own fresh context, so the session
+  that builds never writes its own plan: it only applies the second `/buddy` run's corrections,
+  each checked against its source, and sends them to a triage revision when one needs judgment
+  (`/ticket` step 2, #1641). Every ticket's plan also gets the `/buddy` challenge (#1306),
+  `/code-review` stays the second pass, and the whole suite runs once per commit, in a
+  `gate-runner` run in its own throwaway worktree: beside every review round, and before a push
+  when no green gate report names that commit yet (`/ticket` steps 7 and 8, #1319, #1594). The
+  reviewer runs no gate, so its Fable time goes to the review alone.
   `ticket-triage`, `gate-runner`, `dat-format-expert`, `/code-review` and `/security-review` follow
-  the session's model and effort. When Fable is not available (its share of the weekly limit is
-  spent, or a contributor's account has no Fable), each review round falls back once to a
-  `general-purpose` agent that follows the same agent file, on the model a plain subagent gets
+  the session's model and effort. When Fable is not available, each review round falls back once
+  to a `general-purpose` agent that follows the same agent file, on the model a plain subagent gets
   (the session's, or `CLAUDE_CODE_SUBAGENT_MODEL` when it is set), and the report says so; the
-  triage has the same one retry on an error or a report with no `VERDICT:` line (`/ticket` step
-  2). That fallback answers
-  the reason #643 removed an older pin: a contributor without the tier still gets a review. Never
-  pass `model` or `effort` when you spawn `code-reviewer` or `ticket-triage`: either beats the
-  review's pin or replaces the session's model and effort that the triage follows. Never run Fable
-  at `max`. Loop-mode worker sessions take model and effort from the maintainer's machine-local
-  policy (Opus 5.5 at **xhigh** since 2026-09-22; without it the scripts fall back to **effort
-  high**, the `LOOP_EFFORT` default), unless the prompt for that run says otherwise, and the triage
-  follows them. This applies to interactive sessions and loop workers alike. The values live in
-  agent frontmatter and in the loop scripts' defaults; if this prose and the frontmatter disagree,
-  the frontmatter wins.
-- **Token discipline.** About half the spend is cache reads (context length × turn count), and this
-  repo boots the largest context of the owner's projects, so the levers are fewer turns and shorter
-  contexts. Batch independent tool calls into one message; chain dependent shell steps with `&&`
-  when only the final result gates (`build && test` is one call). One ticket = one session:
-  `/clear` after the PR, because a second ticket in the same context pays for the first one's whole
-  conversation on every turn. Questions to the user belong in `/ticket`'s step-2 gate and nowhere later:
-  the prompt cache dies after 1h idle, so deliver on documented assumptions and fix from the Ticket
-  report instead. Auto-compaction stays at its ~967k default on purpose: never set
-  `autoCompactWindow`, `CLAUDE_CODE_AUTO_COMPACT_WINDOW` or `CLAUDE_CODE_DISABLE_1M_CONTEXT`. Past
-  ~500k in `/context`, finish the ticket (a review in progress still runs until it ends as
-  `/ticket` step 7 says: an APPROVE or one of its named stops), report, `/clear`. Pick model and effort before the first prompt:
-  `/model` mid-session is a full cache miss on every model, and `/effort` too on every model except
-  Fable 5.1 (assume a miss on Opus 5.5). Back-to-back sessions reuse only the tool layer of the
-  cache, so batch them for focus, not for cache.
+  triage has the same one retry (`/ticket` step 2). Never pass `model` or `effort` when you spawn
+  `code-reviewer` or `ticket-triage`: either beats the review's pin or replaces the session's model
+  and effort that the triage follows. Never run Fable at `max`. Loop-mode worker sessions take
+  model and effort from the maintainer's machine-local policy (without it the scripts fall back to
+  **effort high**, the `LOOP_EFFORT` default), unless the prompt for that run says otherwise, and
+  the triage follows them. If this prose and the agent frontmatter disagree, the frontmatter wins.
+- **Token discipline.** About half the spend is cache reads (context length × turn count), so the
+  levers are fewer turns and shorter contexts. Batch independent tool calls into one message; chain
+  dependent shell steps with `&&` when only the final result gates (`build && test` is one call).
+  One ticket = one session: `/clear` after the PR, because a second ticket in the same context pays
+  for the first one's whole conversation on every turn. Questions to the user belong in `/ticket`'s
+  step-2 gate and nowhere later: the prompt cache dies after 1h idle, so deliver on documented
+  assumptions and fix from the Ticket report instead. Auto-compaction stays at its ~967k default on
+  purpose: never set `autoCompactWindow`, `CLAUDE_CODE_AUTO_COMPACT_WINDOW` or
+  `CLAUDE_CODE_DISABLE_1M_CONTEXT`. Past ~500k in `/context`, finish the ticket (a review in
+  progress still runs until it ends as `/ticket` step 7 says: an APPROVE or one of its named stops),
+  report, `/clear`. Pick model and effort before the first prompt: `/model` mid-session is a full
+  cache miss on every model, and `/effort` too on every model except Fable 5.1 (assume a miss on
+  Opus 5.5). Back-to-back sessions reuse only the tool layer of the cache, so batch them for focus,
+  not for cache.
 - **Frontend is Static SSR, enforced.** No WebAssembly, no SignalR circuit, no per-user server
-  state; forms post via `<form method="post" @formname @onsubmit>` (the SSR `@onsubmit` special
-  case) or `<EditForm OnValidSubmit>`, never interactive `@on*` handlers, `@rendermode`,
-  `StateHasChanged`, or `AddInteractive*`. **No inline `<script>` either (#670):** the Frontend's
-  CSP sends `script-src 'self'`, so an inline script is dead and only the browser console says so.
-  Put the code in a file under `wwwroot` and load it with `src=`; if one truly must be inline, add a
-  nonce in `SecurityHeadersMiddleware`, never `'unsafe-inline'`. That is also why `App.razor` has
-  no import-map component. `scripts/check-ssr-purity.sh` (+ `.ps1` twin) gates all of it in **both**
-  `pr-verify` and `ci`, and its self-test proves the guard still fires; smoke leg 2 fails if a
-  deployed page serves an inline script its own CSP blocks. Real interactivity or an inline script
-  is an ADR-first architecture change. A page that draws a named form only after its data loaded
-  puts `<PostedFormTarget>` in its load-failure branch (#1122). A page whose row forms change after
-  a post (the admin's account list, #1488) also redirects after a success, and puts it in its
-  loaded branch for its own forms the fresh list no longer draws, so a second click shows the list.
-  A page anyone may read that draws forms for a signed-in user carries
-  `[Authorize(Policy = ReadOnlyForVisitorsPolicy.Name)]`, not `[AllowAnonymous]`: the sign-in check
-  then runs before the form's token check, so a post from an ended session goes to sign-in and back
-  instead of a blank 400 (#1493).
-- **Never touch the request inside a `HybridCache` factory (#825).** For a token that can be
-  cancelled, `HybridCache` runs the factory on the thread pool without the request's context, so
-  `IHttpContextAccessor.HttpContext` is `null` there: a typed client sends no bearer and no caller
-  headers (ADR-0054), and nothing fails loudly. Read the cache with `DisableUnderlyingData`, make
-  the call in the request on a miss, and `SetAsync` only a good answer (`DiscoveryCache` is the
-  template). A factory may compute only from its `state` argument: even when it runs inline, every
-  caller that joins it gets the first caller's answer.
+  state; forms post via `<form method="post" @formname @onsubmit>` or `<EditForm OnValidSubmit>`,
+  never interactive `@on*` handlers, `@rendermode`, `StateHasChanged` or `AddInteractive*`.
+  **No inline `<script>` either (#670):** the Frontend's CSP sends `script-src 'self'`, so an
+  inline script is dead; put the code in a file under `wwwroot` (a nonce in
+  `SecurityHeadersMiddleware` if one truly must be inline), never `'unsafe-inline'`.
+  `scripts/check-ssr-purity.sh` gates it in both `pr-verify` and `ci`. Real interactivity or an
+  inline script is an ADR-first architecture change. A page that draws a named form only after its
+  data loaded puts `<PostedFormTarget>` in its load-failure branch (#1122); a page whose row forms
+  change after a post also redirects after a success (#1488); a page anyone may read that draws
+  forms for a signed-in user carries `[Authorize(Policy = ReadOnlyForVisitorsPolicy.Name)]`, not
+  `[AllowAnonymous]` (#1493). Why: `.claude/rules/frontend.md`.
+- **Never touch the request inside a `HybridCache` factory (#825).** Read the cache with
+  `DisableUnderlyingData`, make the call in the request on a miss, and `SetAsync` only a good answer
+  (`DiscoveryCache` is the template). A factory may compute only from its `state` argument. Why:
+  `.claude/rules/hybridcache.md`.
 - **Auth Razor Pages: never put a caller-supplied value in an `asp-route-*` attribute (#681,
-  #682).** Razor writes a tag-helper attribute through `WriteLiteral`, the page-output sink CodeQL's
-  `cs/web/xss` recognises, so `asp-route-returnUrl="@Model.ReturnUrl"` raised two high alerts that
-  blocked every merge. It was never exploitable, but that does not clear an alert, and neither does
-  a sanitizer that returns its input. Use a plain attribute:
-  `<input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />` is HTML-encoded and not a
-  sink. A `<form>` with no `asp-*` attribute still emits its antiforgery token and posts to the
-  current URL, and handler binding reads the form field before the query string.
-  `LocalReturnUrl.Sanitize` only answers "is this target local"; the encoding at each print site
-  keeps these pages safe. (`Html.Raw` is a sink of its own.)
-- **The auth origin sends its own CSP, so an auth page has no inline `<style>` or script (#693,
-  #833).** `AuthSystem.API/Middleware/SecurityHeadersMiddleware` adds CSP, `X-Frame-Options: DENY`,
-  nosniff and `Referrer-Policy: no-referrer` outside Development. `style-src` and `script-src` are
-  plain `'self'`, with no nonce. The account pages share `wwwroot/account.css`. A rule that changes a
-  shared class for one page goes at its end under that page's body class (`page-login`,
-  `page-register`, `page-privacy`); a class only one page uses needs no prefix. The error pages that
-  `BrowserErrorPage` writes use `wwwroot/error-page.css`. Page script goes in a file under `wwwroot`
-  too (`login.js`). An inline `<style>` is dropped and the page loads unstyled. `form-action` lists
-  the web client's origins, because the login POST ends in a redirect to the frontend's `/callback`
-  and Chrome checks every redirect of a form. That makes the frontend's `ResponseMode.Query`
-  load-bearing: OpenIddict's form_post page uses an inline script this CSP blocks. Guards:
-  `check-ssr-purity` scans `src/AuthSystem/**/*.cshtml` (inline script and event handlers, any
-  `<style>`, a `style=` attribute), smoke leg 6 (the deployed pages, and that both stylesheets are
-  served), the integration suite on every Razor page endpoint, and the Frontend E2E suite (auth runs
-  in Testing there, with the CSP on) fails on any `securitypolicyviolation` or a stylesheet that did
-  not load.
-- **Auth Razor Pages are rate limited by default; opting out is the explicit act (#692).**
-  `app.MapRazorPages().RequireRateLimitingByDefault("auth-page-limit")` covers every account page,
-  so a new page needs no attribute to be covered. A page that needs a different budget says
-  `[EnableRateLimiting]`, one that needs none says `[DisableRateLimiting]`, and the convention
-  leaves both alone. **Never replace it with a plain `RequireRateLimiting` on that group:**
-  `GetMetadata` returns the last match, and a group convention is appended *after* a PageModel
-  attribute, so the group would silently eat the page's own policy (on a minimal-API endpoint the
-  winner is the other way round). A page budget counts **POSTs only**: a Razor Page is one endpoint
-  for GET and POST, so a send-sized budget would be spent on page views (ADR-0046's lesson, also in
-  `forgot-password-limit`).
-  - **Mail sent to a caller-typed address gets a second budget keyed by the recipient's inbox**, not
-    the IP, because an attacker rotating IPs gets a fresh IP budget every time (ADR-0055;
-    registration, password reset, resend confirmation and e-mail change each have one). The key is a
-    **`MailboxKey`** (ADR-0057, #835): it folds a `+tag`, Gmail's dots and googlemail.com, since
-    those spellings reach one inbox. Build it from Identity's normalized form, never from the typed
-    text: `ApplicationUser.NormalizedEmail` where an account exists, `UserManager.NormalizeEmail` in
-    the handler where none does (the normalizer is scoped).
-  - **The one exception is a confirmed account's password reset, which keys on the account id:**
-    only the inbox owner can confirm an account, so every permit a stranger spends mails her a
-    working link, and an inbox key would let a stranger's unconfirmed `anna+x@` account use up her
-    recovery budget.
-  - Take the permit as the last check before the send, never in the dispatch leg.
+  #682)**: use a plain HTML-encoded attribute such as a hidden input (`Html.Raw` is a sink too).
+  **The auth origin sends its own CSP, so an auth page has no inline `<style>` or script (#693,
+  #833)**: styles go in `wwwroot/account.css` or `wwwroot/error-page.css`, page script in a file
+  under `wwwroot`, and the frontend keeps `ResponseMode.Query`. **Auth Razor Pages are rate limited
+  by default; opting out is the explicit act (#692)**: never replace the group default with a plain
+  `RequireRateLimiting` on that group, and a page budget counts POSTs only. Mail sent to a
+  caller-typed address gets a second budget keyed by the recipient's inbox, a `MailboxKey` built
+  from Identity's normalized form, never the typed text (ADR-0055, ADR-0057); a confirmed account's
+  password reset keys on the account id; the permit is the last check before the send, never in the
+  dispatch leg. Detail: `.claude/rules/auth.md`.
 - **An anonymous answer that hides whether an address has an account waits for a time floor
-  (ADR-0059, #840).** Login's general-failure answers, forgot-password, reset-password,
-  confirm-email and cancel-deletion (500 ms), registration (1 s, #860) and resend-confirmation
-  (3 s), page and API alike, hand the work from the address lookup onward to
-  `IResponseTimeFloor.HoldAsync`, which starts the clock before the work and waits on every exit, a
-  throw included. Every path after the lookup still verifies exactly one password hash (a dummy one
-  where there is no real one) as the second layer. "Make every branch do the same work" failed three
-  times (#314, ADR-0056 §4, #840): a database write or a live mail has no cheap twin. A new
+  (ADR-0059, #840)**, through `IResponseTimeFloor.HoldAsync`, and every path after the address
+  lookup verifies exactly one password hash (a dummy one where there is no real one). A new
   anonymous page or endpoint that looks an account up by a typed address and hides the result joins
-  the list, with a test in `ResponseTimeFloorEndpointTests`, in the same change. The integration
-  host runs a no-op floor, so only those tests see the real one.
+  the list in `.claude/rules/auth.md`, with a test in `ResponseTimeFloorEndpointTests`, in the same
+  change.
 - **A per-address rate limit the frontend can reach is keyed on the visitor, never on the frontend
-  container (ADR-0054, #819, #823).** Every frontend→API call arrives through Caddy from the
-  frontend container, so `Connection.RemoteIpAddress` there is one address for every user.
-  - The TMS API's two policies (`fixed-by-ip`, and `translation-file-download` on the download, #697)
-    and the three auth policies that traffic reaches (`fixed-by-ip`,
-    `auth-endpoint-limit`, `change-email-limit`) take their key from each API's own copy of
-    `RateLimitPartitionKeyResolver`: the visitor's address the frontend forwards in
-    `X-LOTRO-Client-Address`, honoured only next to the per-environment `X-LOTRO-Frontend-Key`
-    (SHA-256 digests, constant-time compare, exactly one value each, the address must parse);
-    otherwise the connection's own address.
-  - The one account key (#1488): on the TMS API's `fixed-by-ip`, a checked token with `Reviewer`
-    counts per account (`account:{sub}`, 300 a minute) and one with `Admin` has no limit
-    (`admin:{sub}`; `RequestRateLimitPartitioner`). So that limiter runs after authentication and
-    before authorization, which still counts the 401s and 403s (#829; ADR-0054 amendment of
-    2026-11-21). Every other caller keeps the address key.
-  - Every address becomes a key through that class's `KeyFor`: an IPv6 address counts as its /64
-    and `::ffff:a.b.c.d` as plain IPv4 (#831). A new per-address policy keys through it too, never
-    through `RemoteIpAddress.ToString()`.
-  - The browser-facing page policies and `register-limit` stay on the connection's address on
-    purpose: the frontend never posts to a Razor page nor to `auth/register`, and the key must never
-    become a bypass for the login brake or a fresh mail budget per invented address.
-  - A new outgoing path from the frontend to either API carries `FrontendCallerDelegatingHandler`
-    with that API's key, outside any resilience handler, so a retry never repeats a header. The
-    header names live once, in `Hateoas.Abstractions`.
-  - The key is one `FRONTEND_CALLER_KEY` per box `.env`, read by all three services. Compose
-    refuses to render without it and every app refuses to boot without it outside
-    Development/Testing, so it lands on the staging box before a change that needs it merges.
+  container (ADR-0054, #819, #823).** A new per-address policy keys through
+  `RateLimitPartitionKeyResolver.KeyFor`, never through `RemoteIpAddress.ToString()`. A new
+  outgoing path from the frontend to either API carries `FrontendCallerDelegatingHandler` with that
+  API's key, outside any resilience handler. The browser-facing page policies and `register-limit`
+  stay on the connection's address on purpose. `FRONTEND_CALLER_KEY` lands on the staging box
+  before a change that needs it merges. Which policies use which key:
+  `.claude/rules/rate-limit-keys.md`.
 - **Every user-visible date is Poland time, never raw UTC (#736).** Static SSR has no reader time
   zone: the container's zone is UTC and the request carries none. A stored instant is converted to
   `Europe/Warsaw` when it is printed (page, e-mail or download file name) through the context's own
@@ -605,154 +464,55 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   words `czasu polskiego`; a sentence that already names the zone uses the unlabelled overload. UTC
   stays the wire and storage format, and the runtime images ship `tzdata`.
 - **No client hardcodes an API path, enforced (#610 frontend, #611 CLI).** There is no gateway
-  (ADR-0041), so every entry point is resolved by **rel name** (the Frontend through
-  `IDiscoveryCache.ResolveTranslationSystemHrefAsync(Rels.<Name>)`, the CLI through
-  `ITranslationFileEndpointResolver`), and every id-keyed action follows the href the loaded
-  resource advertises. A missing rel is a failure (`ProblemDetails` in the Frontend, a `Result`
-  error in the CLI), never a locally composed path: an absent rel means the server does not offer
-  that affordance to this caller.
-  - An href off the client's configured origin is refused: by the CLI's resolver, and in the
-    frontend by `SameOriginDelegatingHandler`, the first handler on the TMS and auth typed clients
-    (#830) and on the token client, whose sign-out revoke follows the discovery document's
-    `revocation_endpoint` (#964). No frontend client to either API follows a redirect, so no bearer
-    token, refresh token or caller key leaves for another host. These guards decide where our
-    secrets go (ADR-0067 decision 4); they never judge what our own server answered.
-  - Every client `IHttpClientFactory` builds in the frontend starts on `CreatePrimaryHandler`
-    (`AddHttpClientDefaults`, #922), so a new client needs no setting of its own. A client given its
-    own `SocketsHttpHandler` or `HttpClientHandler` keeps it, with redirects and cookies switched off.
-    The OIDC back-channel (#899) starts on `CreatePrimaryHandler` too; a back-channel handler that
-    other code set first is kept, and the standard transport at its end gets the same switch (a
-    test's stand-in server is left as it is). `CreatePrimaryHandler` keeps no cookies (#924): one
-    handler serves every visitor.
-  - The same holds for the sign-in server (#1114): the website reads its token, revoke and
-    end-session addresses from the OIDC discovery document through `SignInServerDiscovery`, never
-    from a `connect/…` path, and `AuthSystem:BaseUrl` must share `AuthSystem:Authority`'s origin
-    (a startup check).
-  - `scripts/check-client-hypermedia.sh` (+ `.ps1` twin) flags an API path in any string literal
-    under `src/Frontend/` **and** `src/Patcher/`, and a sign-in server path (`connect/…`,
-    `.well-known/openid-configuration`) in one under `src/Frontend/`, in **both** `pr-verify` and
-    `ci`, after its self-test; prose in comments stays allowed. The one bounded exception is
-    the editor's detail URI (`{discovered translations href}/{id}`): the `/editor/{id}` route hands
-    over an id, not a link, as `TranslationEditorLoader` documents.
-- **A client's query options live in one Contracts record (#1478).** Every option a client
-  sends to the translation API in the query string is a property of an `<Action>Request` record in
-  `TranslationSystem.Contracts` (template: `ListTranslationsRequest`). The endpoint binds it with
-  `[AsParameters]` and maps it to its own `Query`/`Command`; never `[FromQuery]`, a plain lambda
-  parameter or a hand-read `Request.Query`. The client builds the address with the record's
-  `ToQueryParameters()`, whose keys come from `nameof`, so no API option name is a string literal in
-  the website. A record gets `ToQueryParameters()` when its first client needs it. Two hand spellings
-  failed silently: a rename on one side made the API ignore the option and return the whole list,
-  with every test green. The website's own page addresses (`/translations?…`) and OIDC parameters
-  are not API options and keep their own names. `QueryOptionContractTests` (TMS integration suite)
-  reads ApiExplorer and fails when an endpoint binds a query option outside a Contracts record, or
-  when a record's `ToQueryParameters()` misses an option the API binds from it. It cannot see a
-  hand-read `Request.Query` or a hand-written key in the website: review covers those two.
-- **The CLI resolves its download URL from discovery, and degrades without guessing (#611).**
-  `SyncTranslationFileCommand` takes one input, `TmsBaseUrl`; everything else comes from
-  `GET {baseUrl}/` with the HATEOAS vendor `Accept` (a plain-JSON request gets a link-less
-  document).
-  - Discovery is the primary path. The `.endpoint` sidecar next to `polish.txt`/`.etag` is the
-    **outage** fallback only: a server that answers but does not advertise `translation-file`, or
-    advertises an href off the configured origin, is a refusal, not an outage (no fallback, no
-    composed path). A resolved href is re-validated (absolute, https except loopback, same origin as
-    the base URL) whether it came from the wire or from disk.
-  - The launch must never block on the network (spec 0001 Q5), so an unresolvable endpoint reports
-    `EndpointUnresolvedUsedCache` and the launch continues on the local file; with no local file the
-    launch path reports it and exits 2. A failed `.endpoint` write is a logged warning (the next run
-    re-resolves it); a failed `Save` of the downloaded file stays fatal.
-  - The TMS adapters use their own keyed `HttpClient` with **`AllowAutoRedirect = false`**: a 302
-    could carry the request off the checked origin, and the redirect target would serve both the
-    body and the ETag that hashes it. The forum fetcher keeps redirects: it targets a third-party
-    site.
-  - **The patcher's one allowed shared reference is `Utilities/LotroKoniecDev.Hateoas.Abstractions`**
-    (`MediaTypes.HateoasJson`, and `LinkDto` in tests only), so the vendor media type cannot drift
-    between the two ends. The CLI still re-types the link envelope rather than linking
-    `TranslationSystem.Contracts`, with a parity test standing in for the compiler.
-    `BoundedContextIsolationTests` covers patcher Primitives/Domain/Application/Infrastructure and
-    the desktop app's Presentation only: Infrastructure.Windows, Cli and the desktop exe are
-    `net10.0-windows`, so nothing mechanically blocks the next reference added there.
+  (ADR-0041), so every entry point is resolved by **rel name**, and every id-keyed action follows
+  the href the loaded resource advertises. A missing rel is a failure, never a locally composed
+  path. An href off the client's configured origin is refused, and no frontend client to either API
+  follows a redirect: every frontend client starts on `CreatePrimaryHandler`, and one with its own
+  handler switches redirects and cookies off. The website reads the sign-in server's addresses from
+  its OIDC discovery document (`SignInServerDiscovery`), never from a `connect/…` path.
+  `scripts/check-client-hypermedia.sh` gates it in both `pr-verify` and `ci`. The CLI's download
+  resolves from discovery too: the `.endpoint` sidecar is an outage fallback only, the launch never
+  blocks on the network (spec 0001 Q5), its TMS clients never follow a redirect, and the patcher's
+  one allowed shared reference is `Utilities/LotroKoniecDev.Hateoas.Abstractions`. Detail:
+  `.claude/rules/hypermedia.md` and `.claude/rules/patcher.md`.
+- **A client's query options live in one Contracts record (#1478).** Every option a client sends to
+  the translation API in the query string is a property of an `<Action>Request` record in
+  `TranslationSystem.Contracts`, bound with `[AsParameters]`, and the client builds the address with
+  the record's `ToQueryParameters()`. Never `[FromQuery]`, a plain lambda parameter or a hand-read
+  `Request.Query`. Detail: `.claude/rules/hypermedia.md`.
 - **A .NET major moves only in a PR of our own, never through Dependabot (#1444).** The repo stays
-  on .NET 10, an LTS release. .NET 11 is a short-term release whose support ends in November 2028,
-  the same month as .NET 10's, so moving buys no support time. The .NET 11 sdk and aspnet images
-  cannot run our .NET 10 apps, `dotnet ef` or the tests, and some .NET 11 packages break our build
-  (#1446). So `.github/dependabot.yml` ignores major updates of the `dotnet/*` images and of the
-  NuGet packages whose major follows .NET's; its comments say what that holds back. A PR that adds
-  a package checks it against that list: a package whose major follows .NET's must be covered, and
-  no pattern may catch a package with its own version line, or its major updates stop and nothing
-  shows it. The move is one PR that changes the target frameworks, the images, the SDK version CI
-  installs, those packages and every `dependabot.yml` entry that waits for the move.
+  on .NET 10. A PR that adds a package checks it against the ignore list in
+  `.github/dependabot.yml`. The move is one PR that changes the target frameworks, the images, the
+  SDK version CI installs, those packages and every `dependabot.yml` entry that waits for it.
+  Detail: `.claude/rules/docker-dotnet.md`.
 - **Docker restore layers are loud and gated (ADR-0028, amended).** Every Dockerfile that lists
-  `.csproj` files must COPY the **full transitive closure** of the projects it restores, because
-  `dotnet restore` skips a missing project file and still **exits 0**. Two defences: image builds
-  run `dotnet build`/`publish` with **`--no-restore`**, which turns the gap into `NETSDK1004`; and
-  `scripts/check-dockerfile-restore-graph.sh` (+ `.ps1` twin) runs in **both** `pr-verify` and
-  `ci` (the image job fires only on Dockerfile/workflow edits, never on the project-graph changes
-  that stale a COPY list). A new project must join every Dockerfile whose restore graph reaches it.
-  - Every `scripts/check-*` guard exits 2, never passes, on a missing folder, a folder with nothing
-    to scan, or a file it cannot read (#1079), and its self-test runs first in both workflows; a new
-    guard copies that. The one deliberate pass on an empty input is `check-migration-safety` on a
-    diff that adds no migration.
-  - Every bash guard runs `export LC_ALL=C` (#1162): on the Linux runner GNU grep hides a matching
-    line that is not valid UTF-8. That makes `[[:space:]]` ASCII only, so a pattern for a space that
-    C#, Razor or Docker reads uses `[^!-~]` (any byte that is not visible ASCII). In a pattern that
-    flags something, its extra matches cost only a false alarm; in one that allows a line or ends a
-    scan, they can hide one (`void ÜDown(` ended the scan of `Up()`), so keep `[[:space:]]` there
-    unless nothing valid can stand in that place. macOS grep and sed act differently, so prove a
-    guard change on Linux with `LANG=C.UTF-8`.
-  - On a PC, run a guard or a self-test through `scripts/run-script-checks.sh <paths>` (#1473). It
-    runs them directly on Linux and macOS, and in a Linux container on Windows: Git Bash is many
-    times slower there, and it fails self-tests that pass in CI (it cannot make a symbolic link).
-    It starts them all at the same time and prints each one's output as one block (#1622).
-    `pr-verify` and `ci` run every `scripts/tests/*.tests.sh` through it in one step, so a new
-    self-test needs no step of its own, unless it must run on every PR whatever the verdict. A
-    self-test therefore never shares a fixed path, port or container name with another one. A
-    self-test that runs a git command that writes to a repo (`commit`, `merge`, `rebase`, `am`,
-    `fetch`) points `GIT_CONFIG_GLOBAL` at a file in its own temp folder that sets
-    `maintenance.auto = false`: since git 2.55, the maintenance such a command starts in the
-    background holds a lock file in `.git` for a moment, and a copy of the repo, or a walk over its
-    folder, fails when the lock file goes away (#1631).
-  - In every bash script under `scripts/` (the engine copy `scripts/claude/` is fixed in the
-    engine), check text that is already in a variable with a here-string, never by piping it into
-    `grep -q`: `grep -qF -- "$1" <<< "$LAST_OUTPUT"`, not `printf '%s' "$LAST_OUTPUT" | grep -qF --
-    "$1"` (#1365). `grep -q` stops reading at the first match. Under `pipefail`, the `printf` that
-    still has lines to write then dies of SIGPIPE (exit 141), and the whole pipe fails although the
-    text matched: a check that must find the text fails, and one that must not find it passes. A
-    short text of a few lines can hit this too. Any reader that stops early (`head`, `grep -m`, `awk
-    '… exit'`) does the same to a writer that is still writing: one that writes line by line
-    (`printf`, `ip`), or one whose output is bigger than its buffer. When a command's output can be
-    that big, capture it first and check the variable.
-  - `scripts/claude/verify-copy.sh` (+ `.ps1` twin), the backlog-loop copy check, is not one of
-    these guards: it is part of the copy of the loop engine, whose own CI runs its tests and both
-    twins. `pr-verify` runs it on every PR, with no verdict, and `ci` runs it too; there is no
-    self-test of it here.
-  - **The Blazor exception (#414):** the frontend image's `dotnet build` runs **without**
-    `--no-restore`, because `blazor.web.js` comes from a package the SDK references only once it
-    sees `.razor` files, never in the `.csproj`-only restore; with the flag every `_framework/*`
-    asset 404s at runtime. Never add the flag back to that `dotnet build`; `publish` keeps it.
-- **Required PR checks always report, and decide inside themselves what to run (#791).** The
-  `main` ruleset requires "Pull Request Verification", and GitHub counts a **skipped** job as
-  passed. So never path-filter a required check (`on.paths` / `paths-ignore`): it never reports and
-  the PR deadlocks (#285). Never put it behind a helper job either: when a job in its `needs:` fails
-  or never starts, the required job is skipped and the PR merges with no build and no tests. The
-  required job has no `needs:` and no job-level `if:`; it classifies the diff in its own first
-  steps, and every later step has no `if:` or exactly `steps.diff.outputs.<verdict> != 'false'`, so
-  a missing or garbled verdict runs the gate. A non-required job may take its verdict from a small
-  classify job of its own; the required job never waits on one. Exactly one job in all workflows
-  carries the required name (a second, skipped one would report the check as passed).
-  `scripts/tests/pr-verify-required-check.tests.sh` pins all of this
-  (and the `gitleaks` job's start checks), runs in pr-verify, `actionlint.yml` and `ci.yml`, and a
-  new required check joins it.
-- **CI runs what the diff can break, nothing more (`scripts/ci/classify-changes.sh`).** Every PR
-  gets three **independent** verdicts: `code` (restore + Release build + unit + integration tests),
-  `guards` (the cheap bash gates CI executes: SSR purity, client hypermedia, Dockerfile restore
-  graph, migration safety, the box scripts' self-tests) and `images`. Keep them independent: a change to a
-  script CI merely runs must not pay for the .NET gate. The failure that matters is the other
-  direction: a **build input** (`.editorconfig`, `Directory.*.props`, `global.json`, a fixture, a
-  script a test reads: #1163) in the inert list buys a silent false green, so `scripts/tests/classify-changes.tests.sh` pins both
-  directions and runs **unconditionally** in the required job before any verdict is trusted.
-  `ci.yml` (main) does **not** self-skip its .NET steps, because CD triggers on CI success and
-  "CI was green" must mean the build and both suites ran; it filters cheap content with
-  `paths-ignore` instead (no CI ⇒ no CD).
+  `.csproj` files must COPY the **full transitive closure** of the projects it restores, and image
+  builds run `dotnet build`/`publish` with **`--no-restore`**. A new project must join every
+  Dockerfile whose restore graph reaches it. **The Blazor exception (#414):** never add the flag
+  back to the frontend image's `dotnet build`; `publish` keeps it. Detail:
+  `.claude/rules/docker-dotnet.md`.
+- **Guard scripts and self-tests.** Every `scripts/check-*` guard exits 2, never passes, on a
+  missing folder, a folder with nothing to scan, or a file it cannot read (#1079), and its self-test
+  runs first in both workflows; a new guard copies that. Every bash guard runs `export LC_ALL=C`
+  (#1162), so a pattern for a space that C#, Razor or Docker reads uses `[^!-~]`, and a guard change
+  is proven on Linux with `LANG=C.UTF-8`. On a PC, run a guard or a self-test through
+  `scripts/run-script-checks.sh <paths>`
+  (#1473). A self-test never shares a fixed path, port or container name with another one. A
+  self-test that runs a git command that writes to a repo (`commit`, `merge`, `rebase`, `am`,
+  `fetch`) points `GIT_CONFIG_GLOBAL` at a file in its own temp folder that sets
+  `maintenance.auto = false` (#1631). In every bash script under `scripts/` (the engine copy
+  `scripts/claude/` is fixed in the engine), check text that is already in a variable with a
+  here-string, never by piping it into `grep -q` (#1365). Why: `.claude/rules/scripts-ci.md`.
+- **Required PR checks always report, and decide inside themselves what to run (#791).** Never
+  path-filter a required check (`on.paths` / `paths-ignore`), and never put it behind a helper job:
+  the required job has no `needs:` and no job-level `if:`, classifies the diff in its own first
+  steps, and every later step has no `if:` or exactly `steps.diff.outputs.<verdict> != 'false'`.
+  Exactly one job in all workflows carries the required name. A new required check joins
+  `scripts/tests/pr-verify-required-check.tests.sh`. Why: `.claude/rules/scripts-ci.md`.
+- **CI runs what the diff can break, nothing more (`scripts/ci/classify-changes.sh`).** Its three
+  verdicts (`code`, `guards`, `images`) stay independent, and a **build input** never goes in the
+  inert list. `ci.yml` (main) never self-skips its .NET steps, because CD triggers on CI success; it
+  filters cheap content with `paths-ignore` instead. Detail: `.claude/rules/scripts-ci.md`.
 - **`GET / -> 200` never proves the Blazor frontend works.** A `[StreamRendering]` page returns 200
   with its spinner frame before it fetches anything. The sign of a healthy image is the
   **fingerprint**: `@Assets[]` renders `_framework/blazor.web.<hash>.js` only when
@@ -793,14 +553,12 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   `<summary>` or `<param>` that repeats a name, and no test `<summary>` that repeats the test
   name. No story of how the code got here ("used to", "before #123", "the first attempt"): git,
   the PR and the ADR keep it, and a ticket number stays only as a pointer to the reason. A comment
-  that no longer matches the code is a defect, fixed in the same change. The 2026-10-23 sweep cut
-  about a third of all comment lines because these rules had drifted.
+  that no longer matches the code is a defect, fixed in the same change.
 - Code & identifiers in **English**.
 - **Log lines use the `[LoggerMessage]` source generator (#1143).** Each one is a
   `private static partial void Log…(ILogger logger, …)` method on a `partial` type, and it sits
   with the private helper methods. Never write a `LoggerMessage.Define` delegate in a static field:
-  CA1848 accepts both styles, so the build does not stop it (#1062 copied the old style from the
-  file around it).
+  CA1848 accepts both styles, so the build does not stop it (#1062).
 - **Member order: one order for every type, tests included** (golden template:
   `TranslationSystem.Domain/Aggregates/GameVersionAggregate/Entities/GameVersion.cs`). Top to
   bottom: (1) constants, right under the type declaration, (2) fields, (3) properties,
@@ -811,7 +569,7 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   adding a factory later never moves the constructors. Older code breaks this in many files and is
   not swept (owner decision, 2026-10-09), but no new case is added: a member you add goes in its
   right place even when its neighbours are wrong, and if it joins a group in the wrong place, move
-  the whole group. Never copy a wrong placement from the code around it (#1055 did).
+  the whole group. Never copy a wrong placement from the code around it (#1055).
 
 ## Anatomy of a feature slice
 
@@ -850,7 +608,8 @@ nearest existing sibling slice** rather than inventing structure.
 
 ## Testing philosophy — repo-authoritative
 
-Per-suite details (inventory, libraries, snapshots, E2E, conventions): `tests/CLAUDE.md`.
+Per-suite details (inventory, libraries, snapshots, E2E, conventions): `tests/CLAUDE.md`. Detail of
+the rules below: `.claude/rules/testing.md`.
 
 - **Black box over the public seam, never the implementation.** Assert observable behaviour:
   inputs in → `Result`/persisted state out. NSubstitute stubs **genuine boundaries**
@@ -863,53 +622,35 @@ Per-suite details (inventory, libraries, snapshots, E2E, conventions): `tests/CL
 - **The whole suite green locally before every push, unconditionally.** `dotnet test`, no filter:
   everything runnable on this OS, and it exits 0 when all of that passes. Off Windows the two
   Windows-only patcher suites (`.Tests.Infrastructure`, `.Tests.E2E`) are compiled but not run, and
-  each prints one "not run" line (#816). Never narrow it to the touched area, and never run integration only "when
-  the slice ships an endpoint": deciding from the diff which suites a change can reach is the
-  mistake, not the shortcut. `pr-verify` runs unit **and** integration on every PR, so a leg you
-  skip locally fails on a runner minutes later (in the sibling repo a CSS-only fix broke four
-  snapshot tests nobody thought it could reach). A suite that cannot run here is unproven: say
-  which, and do not open the PR. In a ticket run this whole-suite run happens once per commit, in a
-  `gate-runner` run (`/ticket` steps 7 and 8, #1594). Between review rounds the session runs only
-  quick checks (the build, the test projects the diff touches, the guards); they are not the gate.
+  each prints one "not run" line (#816). Never narrow it to the touched area, and never run
+  integration only "when the slice ships an endpoint": deciding from the diff which suites a change
+  can reach is the mistake, not the shortcut. `pr-verify` runs unit **and** integration on every
+  PR, so a leg you skip locally fails on a runner minutes later. A suite that cannot run here is
+  unproven: say which, and do not open the PR. In a ticket run this whole-suite run happens once per
+  commit, in a `gate-runner` run (`/ticket` steps 7 and 8, #1594). Between review rounds the
+  session runs only quick checks (the build, the test projects the diff touches, the guards); they
+  are not the gate.
 - **Edge cases are first-class.** The happy path is the floor. `[Theory]` + `[InlineData]` for the
   unhappy-path/boundary matrix (empty, max, malformed, already-in-state).
 - **AAA always; assertions inline in the test method.** DRY the Arrange (builders), never the
   Assert. One reason to fail per test.
 - **Tooling: xUnit + Shouldly + NSubstitute** for the framework, assertions and mocks. Naming:
-  `MethodName_Scenario_ExpectedResult`. Other tools only for their own job, each listed with where
-  it is used in `tests/CLAUDE.md` → "Framework & Libraries" (for example NetArchTest.Rules for
-  architecture rules, Verify.Xunit for snapshots, bUnit for components, Avalonia.Headless for the
-  desktop app's windows, FakeTimeProvider for timers no substitute can fire, Testcontainers and
-  Playwright for real databases and the E2E stacks).
+  `MethodName_Scenario_ExpectedResult`. Other tools only for their own job, each listed in
+  `tests/CLAUDE.md` → "Framework & Libraries".
 - **Snapshots pin shape; they never replace an assert (#571).** Golden fixtures own the `||` file
-  contract on both sides (a snapshot must not replace them), plain asserts own behaviour across
-  many inputs, and a Verify snapshot owns "did anything about this large payload change" (TMS API
-  response bodies, Blazor SSR markup). Deleting an assert because "the snapshot covers it" is
-  wrong. `*.verified.*` files are committed and ARE the pinned contract; `*.received.*` is
-  git-ignored scratch; **re-accepting a verified file is a deliberate, reviewed act**: read the
-  diff, then land it in the same PR as the change that caused it. One shared scrubber set
-  (`tests/Shared/VerifyModuleInitializer.cs`) keeps runs deterministic; a snapshot that churns is
-  worse than none.
+  contract on both sides (a snapshot must not replace them). Deleting an assert because "the
+  snapshot covers it" is wrong. `*.verified.*` files are committed and ARE the pinned contract;
+  **re-accepting a verified file is a deliberate, reviewed act**: read the diff, then land it in
+  the same PR as the change that caused it.
 - **The structural house rules are a TEST, not review memory.**
-  `tests/LotroKoniecDev.Architecture.Tests.Unit` enforces the patcher dependency rule, no-mediator
-  (ADR-0001), patcher/TMS isolation, the Frontend's contracts-only reach, the persistence direction,
-  the CQRS split and the sealed / `internal`-handler / commands-only-validator conventions over
-  assembly IL, in the normal unit gate. **A new production project must join
-  `ProductionAssemblies.All`** or it escapes every rule (a self-test fails until it does). Changing
-  a rule is an architecture decision: fix the code, or write the ADR first; never weaken the test to
-  green.
+  `tests/LotroKoniecDev.Architecture.Tests.Unit` enforces them over assembly IL, in the normal unit
+  gate. **A new production project must join `ProductionAssemblies.All`** or it escapes every rule.
+  Changing a rule is an architecture decision: fix the code, or write the ADR first; never weaken
+  the test to green.
 - Platform honesty: tests must pass on macOS, Linux AND Windows: `Path.Combine`, never a hardcoded
   `C:\`.
-- **TMS test projects follow one naming scheme**, all under `tests/LotroKoniecDev.<name>`. Unit
-  (pure): `TranslationSystem.Domain.Tests.Unit`, `TranslationSystem.API.Tests.Unit`,
-  `AuthSystem.API.Tests.Unit`, `SharedKernel.Tests.Unit`, `Logging.Tests.Unit`,
-  `Frontend.Tests.Unit`. Integration (real PostgreSQL or a booted host, never in a Unit project):
-  `TranslationSystem.API.Tests.Integration`, `AuthSystem.API.Tests.Integration`,
-  `Frontend.Tests.Integration` (the Frontend host in memory, no database; #915). Browser/E2E
-  (Testcontainers + Playwright, ADR-0009; Docker-required, off the PR gate by name):
-  `TranslationSystem.E2E.Tests`, `Frontend.E2E.Tests`. The patcher test projects (`Tests.Unit`,
-  `Tests.Infrastructure`, `Tests.E2E`) stay as they are; the patcher's cross-platform adapters are
-  tested in `Infrastructure.Tests.Integration` (real files, no Docker; ADR-0033).
+- **TMS test projects follow one naming scheme**, all under `tests/LotroKoniecDev.<name>`: unit,
+  integration (never in a Unit project) and E2E suites as `.claude/rules/testing.md` lists them.
 
 ## Workflow (the loop that compounds)
 
@@ -936,6 +677,13 @@ Per-suite details (inventory, libraries, snapshots, E2E, conventions): `tests/CL
 6. **Feed the flywheel.** A reusable correction is persisted: a global rule → **this file**; a real
    decision → a new ADR; an empirical DAT/update finding → `docs/knowledge-base/` (dated). The same
    mistake made twice means a rule is missing.
+   - **This file has no size cap.** A new piece goes in only if a session would decide worse
+     without it. The rule itself (what a session must or must never do) goes here, in as few words
+     as keep its meaning. Its explanation and detail for one area go to that area's rule file (see
+     "Area rule files"), and the story of how it came about goes to its ADR or ticket.
+   - A change to a rule file's `paths:` list updates its row in the "Area rule files" table in the
+     same change. New test text goes to `.claude/rules/testing.md` when it explains a rule, and to
+     `tests/CLAUDE.md` when it is a fact about one suite.
    - **An owner ruling that reaches past its own ticket goes into an ADR or this file in the same
      session (2026-10-11).** A ruling that lives only in an issue comment says nothing about how far
      it reaches, so the next session stretches it or misses it (PR #1068, #1023 vs #966, PR #952).
@@ -999,46 +747,24 @@ this repo's settings and their reasons are in `docs/claude-loop.md`.
 ## Roadmap (digest — details live as GitHub issues; `gh issue list`)
 
 - **M1 — Patcher: DONE**, empirically proven on live game updates.
-- **M2 — TMS backend: DONE** (core loop + update lifecycle, spec 0001): version-bound import of
-  `exported.txt` + diff/invalidation, list/get/upsert/approve translations (approve clears
-  invalidation and rebuilds the artifact), translation-file distribution (pre-built artifact +
-  ETag/304, `GET /translation-files/{lang}`), GameVersion endpoints, CLI auto-download (M2-20,
-  `Features/TranslationFileSyncing` + `UpdateChecking`). **The forum watcher (M2-18 / #85) is cut
-  to post-MVP** (owner decision 2026-06, ADR-0030): game-version registration stays manual, like the
-  export→import pipeline. Neither the loop nor a contributor works #85 without an explicit owner
-  go-ahead.
+- **M2 — TMS backend: DONE** (core loop + update lifecycle, spec 0001; CLI auto-download M2-20).
+  **The forum watcher (M2-18 / #85) is cut to post-MVP** (owner decision 2026-06, ADR-0030):
+  game-version registration stays manual, like the export→import pipeline. Neither the loop nor a
+  contributor works #85 without an explicit owner go-ahead.
 - **M3 — Frontend (Blazor Static SSR): DONE.**
-  OIDC sign-in; pages: dashboard, translation list, editor with `<--DO_NOT_TOUCH!-->` placeholder
-  validation + approve flow, import/export, game-versions admin, "Moje konto" and the legal pages.
 - **M6 — Deployment: DONE.** CD over ssh + `docker compose` to a **Hetzner VPS** (Caddy ingress,
-  Let's Encrypt TLS) + Neon Postgres, staging + prod two-stage promotion, secrets in a `chmod 600`
-  `/opt/lotro/.env` per box, daily health ping (ADRs 0008–0029 for the pipeline; **ADR-0034** moved
-  the hosting off Azure, epic #486). Ops details: `docs/deployment/runbook.md`.
-- **LEGAL — GDPR/compliance pack: DONE** (epic #459): two-phase account deletion (ADR-0031), data
-  export, terms of service + privacy policy, cookie banner, self-hosted fonts, e-mail change.
-  Account-takeover hardening continues under epic SEC-00 (#691).
+  Let's Encrypt TLS) + Neon Postgres, staging + prod two-stage promotion (ADRs 0008–0029 for the
+  pipeline; **ADR-0034** moved the hosting off Azure). Ops details: `docs/deployment/runbook.md`.
+- **LEGAL — GDPR/compliance pack: DONE** (epic #459). Account-takeover hardening continues under
+  epic SEC-00 (#691).
 - **M7 — Game-content catalog: NEXT UP** (spec 0008, agreed 2026-07-06; epic #362, tickets
-  #363–#375; not started). LOTRO Companion's lore XML imported as a catalog lens over the flat
-  rows: catalog entries (quest/deed + a registry-driven long tail incl. items) with role-tagged text
-  slots joined **by `(FileId, GossipId)` keys, never text**; admin zip import (replace-per-kind,
-  COPY idiom), catalog browser + per-entry/per-category Approved-based progress, atomic quest
-  translation UX (entry page + editor context + entry bulk approve), translation→entry
-  memberships. The lens never changes translations and never triggers the artifact. Naming rule:
-  **CatalogEntry, never "entity"** (the DDD-Entity misconception; user decision 2026-07-06).
-  **DoD:** import fixture → browse `/catalog` → translate a whole quest via editor context → entry
-  bulk approve → the artifact contains the rows (E2E).
-- **M4 — desktop player app (Avalonia, ADR-0033): started.** #41 is done: the shell, an x86 exe plus
-  a cross-platform UI project, a splash and a static main window. #43 is done: the first run finds
-  the game and asks before it uses a folder from outside the allow-list (ADR-0069 amendment), the
-  settings window saves `config.json`, and the main window always shows the risk note and the
-  launcher notice. Every new text is Polish, and #42 replaces the English labels #41 left (ADR-0033
-  amendment). #45 adds the Inno Setup installer, its release workflow and the update at start (spec
-  0016). #1464 makes the app ask for admin rights at start and keeps everything it writes under its
-  own folder (`data\`, `updates\`), which only administrators can change under Program Files; one
-  copy runs per PC (ADR-0069 amendment of 2026-11-18). #42 is open; #46 is closed (its tests ship
-  with each ticket). A
-  GUI over the patcher handlers + the same TMS auto-download the CLI ships. The MVP is Windows-only,
-  but the framework keeps the Steam Deck/Proton path open (WPF would close it).
+  #363–#375). Catalog entries join the flat rows **by `(FileId, GossipId)` keys, never text**, and
+  the lens never changes translations or triggers the artifact. Naming rule: **CatalogEntry, never
+  "entity"** (user decision 2026-07-06).
+- **M4 — desktop player app (Avalonia, ADR-0033): started** (epic #472). A GUI over the patcher
+  handlers + the same TMS auto-download the CLI ships. Every new text is Polish (ADR-0033
+  amendment). The MVP is Windows-only, but the framework keeps the Steam Deck/Proton path open (WPF
+  would close it).
 - **Post-MVP backlog (cut from MVP):** glossary, `TranslationHistory`, bulk operations, keyboard
   shortcuts, AI review, Discord notifications, public API versioning, crowdsourced game-version
   reports, per-language roles, Companion data auto-fetch from GitHub. **Epic TP-00 (#377)** parks

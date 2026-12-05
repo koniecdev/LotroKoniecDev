@@ -4,6 +4,7 @@ paths:
   - "tests/LotroKoniecDev.AuthSystem.*/**"
   - "scripts/**/check-ssr-purity*"
   - "scripts/smoke.*"
+  - "tests/LotroKoniecDev.Frontend.E2E.Tests/**"
 ---
 
 # Sign-in server (AuthSystem) — detail

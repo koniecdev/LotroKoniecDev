@@ -8,6 +8,7 @@ paths:
   - "installer/**"
   - "*.bat"
   - ".github/workflows/desktop-release.yml"
+  - ".github/workflows/windows-tests.yml"
   - "scripts/ci/desktop-release-*"
   - "scripts/tests/desktop-release-*"
 ---

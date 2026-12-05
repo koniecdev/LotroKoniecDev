@@ -134,9 +134,9 @@ agent or a brief that checks a change reads the rule files below for the folders
 | Rule file | Loads for |
 |---|---|
 | `.claude/rules/frontend.md` | the website (`src/Frontend/`), its tests, the SSR-purity guard and the smoke script |
-| `.claude/rules/auth.md` | the sign-in server (`src/AuthSystem/`), its tests, the SSR-purity guard and the smoke script |
+| `.claude/rules/auth.md` | the sign-in server (`src/AuthSystem/`), its tests, the Frontend E2E suite (it checks the auth pages' CSP), the SSR-purity guard and the smoke script |
 | `.claude/rules/tms.md` | the translation system (`src/TranslationSystem/`, `src/SharedKernel/`) and their tests |
-| `.claude/rules/patcher.md` | the patcher and the desktop app (`src/Patcher/`, `src/Player/`), their tests, the installer, the `.bat` wrappers and the desktop release workflow and scripts |
+| `.claude/rules/patcher.md` | the patcher and the desktop app (`src/Patcher/`, `src/Player/`), their tests, the installer, the `.bat` wrappers, the desktop release workflow and scripts, and the Windows test workflow |
 | `.claude/rules/hypermedia.md` | all code under `src/`, the client-hypermedia guard, the hypermedia, query-option, HTTP-client and discovery tests |
 | `.claude/rules/rate-limit-keys.md` | the three web apps, `src/Utilities/`, the env examples, the compose files, the scripts that set the frontend key, the rate-limit and HTTP-client tests |
 | `.claude/rules/hybridcache.md` | the website and the translation system, and the discovery tests |

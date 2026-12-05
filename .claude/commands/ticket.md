@@ -34,8 +34,8 @@ Run this before anything else, even before reading the ticket:
 - **Keep the main checkout's `main` current.** Claude Code loads `CLAUDE.md`, this command and the
   agents from the folder a session starts in, and that is the main checkout. After
   `EnterWorktree`, the area rule files (`.claude/rules/`) and nested `CLAUDE.md` files load from
-  the worktree, when the session reads a file they cover. When
-  it has `main` checked out and `git -C <main checkout> status --porcelain` prints nothing,
+  the worktree, when the session reads a file they cover. When the main checkout has `main`
+  checked out and `git -C <main checkout> status --porcelain` prints nothing,
   `git -C <main checkout> merge --ff-only --no-overwrite-ignore origin/main` (the switch stops the
   merge instead of overwriting an ignored local file, such as a settings file, that `main` starts
   to track). On any other branch, with changes, when the merge fails or the Bash tool refuses it,

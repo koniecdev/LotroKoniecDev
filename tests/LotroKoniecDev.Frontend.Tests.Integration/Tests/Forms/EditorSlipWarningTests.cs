@@ -179,10 +179,13 @@ public sealed partial class EditorSlipWarningTests : IClassFixture<ProductionFro
         page.ShouldNotContain(SaverLine);
     }
 
-    [Fact]
-    public async Task Post_SaveForm_WhenTheStoredTextItselfStops_StillNamesItsAuthor()
+    [Theory]
+    [InlineData("Cześć")]
+    [InlineData("Cześć\r\n")]
+    public async Task Post_SaveForm_WhenTheStoredTextItselfStops_StillNamesItsAuthor(string typed)
     {
-        // Arrange: the stored text has no full stop, so "Zapisz" on it unchanged stops on that slip.
+        // Arrange: the stored text has no full stop, so "Zapisz" on it unchanged stops on that slip. A trailing
+        // Enter is trimmed as the save trims it, so the text is still the stored one.
         StubTranslationSystem translationSystem = new()
         {
             UpsertAnswer = HttpStatusCode.OK,
@@ -193,7 +196,7 @@ public sealed partial class EditorSlipWarningTests : IClassFixture<ProductionFro
         string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
 
         // Act
-        using HttpResponseMessage posted = await browser.SendAsync(SavePost(antiforgeryToken, "Cześć"));
+        using HttpResponseMessage posted = await browser.SendAsync(SavePost(antiforgeryToken, typed));
 
         // Assert
         posted.StatusCode.ShouldBe(HttpStatusCode.OK);

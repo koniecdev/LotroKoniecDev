@@ -540,9 +540,9 @@ editor sees that a second click of „Zatwierdź ponownie stary tekst” already
 status, submitter, updatedAt, place, proposalToApprove }`; `proposalToApprove` is `{ id, text,
 author, outcome }` of the waiting proposal, or of the live one on a "Do ponownego sprawdzenia" row, with
 the `approve` link for an admin. When `proposalToApprove` is set, the website shows its text and its
-`author`, never `submitter`: `submitter` is the author of the live text, which a waiting change does not
+`author`, never `submitter`: `submitter` is the author of `translatedText`, which a waiting change does not
 replace (#1544). `submitter` is `null` for an untranslated row, and `submitter` and
-`proposalToApprove.author` are `null` on every row for a caller with no user (#1543). Its `place` is the opaque value for `after` (ADR-0077). `previousSourceText` is the **old English** kept for review after a
+`proposalToApprove.author` are `null` on every row for a caller with no user (#1543). Each item's `place` is the opaque value for `after` (ADR-0077). `previousSourceText` is the **old English** kept for review after a
 game update invalidated the row; it is set from the invalidation until the row is approved again.
 
 **`GET /translations/{id}/same-source-text`** (#1347) — the editor's "other rows with the same text"

@@ -11,7 +11,8 @@ namespace LotroKoniecDev.TranslationSystem.Contracts.Translations;
 /// only sends it back as <see cref="ListTranslationsRequest.After"/> (ADR-0077). It is <c>null</c> when the
 /// request has a sort. <see cref="ProposalToApprove"/> is the proposal a bulk approve would send: the waiting
 /// one, else the live one of a row in "Do ponownego sprawdzenia" (spec 0014); <c>null</c> on any other row. A
-/// client that shows its text names its author, never <see cref="Submitter"/>, who wrote the live text (#1544).
+/// client that shows its text names its author, not <see cref="Submitter"/>, who wrote <see cref="TranslatedText"/>
+/// (#1544).
 /// </summary>
 public sealed record TranslationListItemResponse(
     TranslationId Id,

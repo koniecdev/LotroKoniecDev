@@ -475,7 +475,7 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
 - **Token discipline.** About half the spend is cache reads (context length × turn count), and this
   repo boots the largest context of the owner's projects, so the levers are fewer turns and shorter
   contexts. Batch independent tool calls into one message; chain dependent shell steps with `&&`
-  when only the final result gates (build + the whole suite = one call). One ticket = one session:
+  when only the final result gates (`build && test` is one call). One ticket = one session:
   `/clear` after the PR, because a second ticket in the same context pays for the first one's whole
   conversation on every turn. Questions to the user belong in `/ticket`'s step-2 gate and nowhere later:
   the prompt cache dies after 1h idle, so deliver on documented assumptions and fix from the Ticket

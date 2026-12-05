@@ -218,7 +218,8 @@ everything that matters must be committed and pushed.
    - **A gate that cannot reach green, an unproven gate (two stalled or infrastructure-red
      `gate-runner` runs, Docker down, a gate folder git cannot add), or a rebase conflict you cannot
      settle (`git rebase --abort` first)** → `STATUS: BLOCKED` (category: red-build) with the
-     reason. For these cases push nothing, although `/ticket` step 8 would push the branch and
+     reason, and any open design or business question in its `QUESTIONS` too, in step 1's shape.
+     For these cases push nothing, although `/ticket` step 8 would push the branch and
      report with no PR. Never push broken or unproven work.
    - **A finding only the maintainer can settle** (`/ticket` step 7): a question that nothing
      answers (NEEDS DISCUSSION, or a Critical or Major whose fix depends on it) and that is a
@@ -313,7 +314,7 @@ The loop may resume this session with a prompt of one line of facts, such as
 (`scripts/claude/CONTRACT.md`, section 3). This section says what to do with it. For every reason:
 
 - This is a headless run: when you end your turn, the process exits and nothing wakes you again.
-- Background runs are off. If you were waiting for something (the test suite, a CodeQL check),
+- Background runs are off. If you were waiting for something (a test run, a CodeQL check),
   run it again now in the foreground, with a Bash timeout long enough for it and at most
   `bash_max_timeout_ms` ms.
 - Finish the steps that are still open (commit, push, step 9 on the body file, the PR, CodeQL)

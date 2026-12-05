@@ -450,15 +450,18 @@ a non-trivial modeling decision emerges mid-flight. Honor every constraint the s
   sizes it for the report. The base is always `origin/main`: a local `main` can be behind it (in a
   worktree it is never pulled), and a stale base pulls other merged work into the diff.
   - **Each round starts both agents in one message.** First the quick checks are green and the
-    spec and docs are committed (the first bullet). Then:
+    spec and docs are committed (the first two bullets of this step). Then:
     1. When this session already holds a `GATES: GREEN` report that names `HEAD` (checked as
        below), spawn only the reviewer: that report is this round's gate.
     2. Otherwise make the gate folder. Run `git worktree prune`; when
        `.claude/worktrees/ticket-<n>-gate` is left over from an earlier run, run
        `git worktree remove --force` on it. Then
        `git worktree add --detach .claude/worktrees/ticket-<n>-gate <SHA>`. When the path is still
-       taken, use `ticket-<n>-gate-2`, `-3` and so on. Any other failed `git worktree add` is an
-       unproven gate (step 8). The folder sits in this worktree's gitignored `.claude/worktrees/`,
+       taken, use `ticket-<n>-gate-2`, `-3` and so on. Every further gate run on a commit that
+       already had one (a stall re-run, step 8 after a round that did not approve) takes the next
+       folder number and adds `-<k>` to its file name, so a late write of the earlier run never
+       lands in its folder or file. Any other failed `git worktree add` is an unproven gate
+       (step 8). The folder sits in this worktree's gitignored `.claude/worktrees/`,
        so no build, test or guard of this worktree sees it. Its E2E image tags keep
        `-ticket-<n>-`, so the loop's cleanup and step 0 catch what a failed removal leaves.
     3. In one message, spawn `gate-runner` (brief: the commit, the gate folder's absolute path and
@@ -551,8 +554,9 @@ a non-trivial modeling decision emerges mid-flight. Honor every constraint the s
     **The review runs until the reviewer approves** (owner decision 2026-11-24, #1556). There is no
     round count and no round limit: never stop the review because of the number of rounds, the size
     of the context or the cost. It stops only where this step or step 8 names a stop: a business
-    rule or a design choice only the maintainer can make (above), a gate that cannot get green, a
-    rebase conflict you cannot settle, or a reviewer whose fallback fails too (above). A finding or
+    rule or a design choice only the maintainer can make (above), a gate that cannot get green, an
+    unproven gate (above), a rebase conflict you cannot settle, or a reviewer whose fallback fails
+    too (above). A finding or
     a plan that adds a limit on rounds, findings, time, context or cost is already decided (bucket 3
     below).
   - **Trust a verdict only after you check its file:** it exists, it is newer than the commit it

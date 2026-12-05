@@ -85,7 +85,7 @@ a local TMS concern.
 - **Out of scope (lives in Auth, or is post-MVP):** addresses, phone numbers,
   archival/anonymization, preferred language, per-language roles, statistics. *(Anonymization is in
   scope since ADR-0065, #1071: `Translator.Erase()` takes the person off the profile when the
-  AuthSystem erases the account.)* CLAUDE.md is explicit
+  AuthSystem erases the account.)* CLAUDE.md was explicit when this ADR was written
   — "our aggregates are far simpler than `Cat` — don't inflate them"; the same discipline applies to
   `Person`. The fat `Person` surface is deliberately **not** lifted.
 
@@ -179,6 +179,6 @@ to serve list/detail name resolution.
   `Person` provisioning keyed by the identity id (the lifted pattern)
 - TheKittySaver `PersonAggregate` (entity / `Username` + `Email` VOs / `IPersonRepository`) and
   `PersonReadModel` (+ EF config) — the lean subset mirrored here
-- CLAUDE.md — "our aggregates are far simpler than `Cat` — don't inflate them"; CQRS read/write split
+- CLAUDE.md — "Right-size the design: YAGNI by default"; CQRS read/write split
   (ADR-0002 amendment); the de-mediatorization recipe
 - Ticket #133 (M3-09); M3 consumers #34 / #35 / #36

@@ -336,7 +336,7 @@ if ($script:fail) {
     Write-Host "----------------------------------------------------------------------"
     Write-Host "Docker restore-graph guard FAILED."
     Write-Host 'Add the missing COPY ["...csproj", ".../"] lines, mirroring the sibling entries.'
-    Write-Host "See CLAUDE.md -> 'Docker restore layers are gated': a new project must join"
+    Write-Host "See CLAUDE.md -> 'Docker restore layers are loud and gated': a new project must join"
     Write-Host "every Dockerfile whose restore graph reaches it."
     exit 1
 }

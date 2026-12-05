@@ -262,9 +262,15 @@
                         <div class="editor-live">
                             <h3 class="editor-pane-subtitle">@LiveHeading(detail)</h3>
                             <div class="editor-source">@RenderHighlighted(liveProposal.Text)</div>
-                            <p class="text-dim editor-proposal-author">Autor: @liveProposal.Author.DisplayName</p>
+                            @ProposalCaption(liveProposal.Author, detail.Status is TranslationStatus.Approved ? detail.Approver : null)
                         </div>
                         <h3 class="editor-pane-subtitle">Czeka na zatwierdzenie</h3>
+                    }
+                    @if (CaptionsShownText(detail, upsertLink is not null))
+                    {
+                        @ProposalCaption(
+                            ShownAuthor(detail),
+                            detail is { Status: TranslationStatus.Approved, WaitingProposal: null } ? detail.Approver : null)
                     }
                     @if (upsertLink is not null)
                     {
@@ -388,7 +394,7 @@
                                     <th scope="col" class="col-num">GossipId</th>
                                     <th scope="col">Tłumaczenie polskie</th>
                                     <th scope="col" class="col-status">Status</th>
-                                    <th scope="col">Zapisane przez</th>
+                                    <th scope="col" class="col-author">Zapisane przez</th>
                                     <th scope="col" class="col-actions"><span class="visually-hidden">Akcje</span></th>
                                 </tr>
                             </thead>
@@ -413,7 +419,16 @@
                                                 <span class="dot"></span>@TranslationStatusDisplay.Label(other.Status)
                                             </span>
                                         </td>
-                                        <td>@(other.Submitter?.DisplayName ?? "—")</td>
+                                        <td class="col-author">
+                                            @if (other.Submitter is { } submitter)
+                                            {
+                                                <span class="author-name" title="@submitter.DisplayName">@submitter.DisplayName</span>
+                                            }
+                                            else
+                                            {
+                                                @:—
+                                            }
+                                        </td>
                                         <td class="col-actions">
                                             <a class="btn btn-ghost btn-sm" href="@OtherRowHref(other.Id)">Otwórz</a>
                                         </td>
@@ -1095,6 +1110,18 @@
     private static string? ShownText(TranslationDetailResponse detail) =>
         detail.WaitingProposal?.Text ?? detail.TranslatedText;
 
+    /// <summary>The author of <see cref="ShownText"/>, from the same object as the text (#1544).</summary>
+    private static TranslatorSummaryResponse? ShownAuthor(TranslationDetailResponse detail) =>
+        detail.WaitingProposal is { } waiting ? waiting.Author : detail.Submitter;
+
+    /// <summary>
+    /// A text typed over the stored one is not its author's, so the caption hides while the form holds it. A
+    /// read-only row shows the stored text on its own, and the typed text in its own box.
+    /// </summary>
+    private bool CaptionsShownText(TranslationDetailResponse detail, bool drawsForm) =>
+        !string.IsNullOrEmpty(ShownText(detail))
+        && (!drawsForm || _draftText is null || IsStoredText(detail, _draftText));
+
     private static bool HasChangeWaiting(TranslationDetailResponse detail) =>
         detail.Status is TranslationStatus.Approved && detail.WaitingProposal is not null;
 
@@ -1152,6 +1179,27 @@
             {
                 <div class="status-message status-warning" role="status">
                     <p>Nie udało się otworzyć następnego wiersza. Spróbuj jeszcze raz albo wróć do listy.</p>
+                </div>
+            }
+        </text>;
+
+    /// <summary>
+    /// Who saved a text and, on an approved row, who approved it (#1544). On any other status the stored
+    /// approver may belong to an older text, so the caller passes none.
+    /// </summary>
+    private static RenderFragment ProposalCaption(TranslatorSummaryResponse? author, TranslatorSummaryResponse? approver) =>
+        @<text>
+            @if (author is not null || approver is not null)
+            {
+                <div class="editor-proposal-captions">
+                    @if (author is not null)
+                    {
+                        <p class="text-dim editor-proposal-author">Zapisane przez: @author.DisplayName</p>
+                    }
+                    @if (approver is not null)
+                    {
+                        <p class="text-dim editor-proposal-approver">Zatwierdzone przez: @approver.DisplayName</p>
+                    }
                 </div>
             }
         </text>;

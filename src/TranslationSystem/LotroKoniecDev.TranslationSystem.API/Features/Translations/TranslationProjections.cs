@@ -6,8 +6,8 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 
 /// <summary>
 /// The shared views of a translation (ADR-0004), so every slice that returns one builds it the same way.
-/// <see cref="ToVisitorListRow"/> is <see cref="ToListRow"/> without the author (#1543): change the pair
-/// together. Proposals come from the two pointers (spec 0014).
+/// <see cref="ToVisitorListRow"/> is <see cref="ToListRow"/> without any author, its proposals' authors included
+/// (#1543): change the pair together. Proposals come from the two pointers (spec 0014).
 /// </summary>
 internal static class TranslationProjections
 {
@@ -77,11 +77,18 @@ internal static class TranslationProjections
             translation.WaitingProposal == null
                 ? null
                 : new TranslationProposalSummaryResponse(
-                    translation.WaitingProposal.Id, translation.WaitingProposal.Text, translation.WaitingProposal.Outcome),
+                    translation.WaitingProposal.Id,
+                    translation.WaitingProposal.Text,
+                    new TranslatorSummaryResponse(
+                        translation.WaitingProposal.Author!.Id, translation.WaitingProposal.Author.DisplayName),
+                    translation.WaitingProposal.Outcome),
             translation.LiveProposal == null
                 ? null
                 : new TranslationProposalSummaryResponse(
-                    translation.LiveProposal.Id, translation.LiveProposal.Text, translation.LiveProposal.Outcome),
+                    translation.LiveProposal.Id,
+                    translation.LiveProposal.Text,
+                    new TranslatorSummaryResponse(translation.LiveProposal.Author!.Id, translation.LiveProposal.Author.DisplayName),
+                    translation.LiveProposal.Outcome),
             translation.WaitingProposal != null
                 ? (DateTimeOffset?)translation.WaitingProposal.WrittenAt
                 : translation.LiveProposal != null
@@ -102,11 +109,11 @@ internal static class TranslationProjections
             translation.WaitingProposal == null
                 ? null
                 : new TranslationProposalSummaryResponse(
-                    translation.WaitingProposal.Id, translation.WaitingProposal.Text, translation.WaitingProposal.Outcome),
+                    translation.WaitingProposal.Id, translation.WaitingProposal.Text, null, translation.WaitingProposal.Outcome),
             translation.LiveProposal == null
                 ? null
                 : new TranslationProposalSummaryResponse(
-                    translation.LiveProposal.Id, translation.LiveProposal.Text, translation.LiveProposal.Outcome),
+                    translation.LiveProposal.Id, translation.LiveProposal.Text, null, translation.LiveProposal.Outcome),
             translation.WaitingProposal != null
                 ? (DateTimeOffset?)translation.WaitingProposal.WrittenAt
                 : translation.LiveProposal != null

@@ -238,7 +238,7 @@
         }
         else
         {
-            int columnCount = canBulkApprove ? 7 : 6;
+            int columnCount = (canBulkApprove ? 7 : 6) + (_signedIn ? 1 : 0);
             TranslationId? rowAbove = null;
 
             @* The table sits outside this form: each row holds its own save form, and HTML drops a form
@@ -271,6 +271,10 @@
                             <th scope="col">Tekst angielski</th>
                             <th scope="col">Tłumaczenie polskie</th>
                             <th scope="col" class="col-status">Status</th>
+                            @if (_signedIn)
+                            {
+                                <th scope="col" class="col-author">Zapisane przez</th>
+                            }
                             <th scope="col" class="col-actions"><span class="visually-hidden">Akcje</span></th>
                         </tr>
                     </thead>
@@ -379,6 +383,10 @@
                                         </span>
                                     }
                                 </td>
+                                @if (_signedIn)
+                                {
+                                    <td class="col-author">@AuthorCell(item)</td>
+                                }
                                 <td class="col-actions">
                                     @if (item.Links.HasLink(Rels.Upsert))
                                     {
@@ -488,6 +496,9 @@
     private IReadOnlyList<TranslationSlip> _inlineSlips = [];
     private ProblemDetails? _inlineProblem;
     private string? _inlineText;
+
+    /// <summary>Read once per request: it shows the author column and lets "Tylko moje" through (#1491, #1544).</summary>
+    private bool _signedIn;
 
     /// <summary>The note and the row mark after a good inline save, read only on a GET.</summary>
     private TranslationId? _savedRow;
@@ -610,6 +621,7 @@
 
     protected override async Task OnParametersSetAsync()
     {
+        _signedIn = await IsSignedInAsync();
         _query = TranslationListQuery.From(
             Search,
             Status,
@@ -617,7 +629,7 @@
             PageSize,
             TranslationListQuery.ParseConflictsOnly(ConflictsOnly),
             TranslationListQuery.ParseMatch(Match),
-            TranslationListQuery.ParseMine(Mine) && await IsSignedInAsync());
+            TranslationListQuery.ParseMine(Mine) && _signedIn);
 
         string? postedFormName = PostedForm.NameOf(HttpContext);
         _inlineSaveId = InlineSaveIdOf(postedFormName);
@@ -756,10 +768,16 @@
 
     /// <summary>
     /// The text a bulk approve would send, else the row's own text (spec 0014): a newer text that waits shows
-    /// instead of the live one, also to a visitor, as a draft's text does today.
+    /// instead of the live one, also to a visitor, as a draft's text does today. The author comes from the same
+    /// object as the text, so the list never names the person who wrote another text (#1544).
     /// </summary>
+    private static (string? Text, TranslatorSummaryResponse? Author) Shown(TranslationListItemResponse item) =>
+        item.ProposalToApprove is { } proposal
+            ? (proposal.Text, proposal.Author)
+            : (item.TranslatedText, item.Submitter);
+
     private static string? ShownText(TranslationListItemResponse item) =>
-        item.ProposalToApprove?.Text ?? item.TranslatedText;
+        Shown(item).Text;
 
     private static bool HasChangeWaiting(TranslationListItemResponse item) =>
         item.Status is TranslationStatus.Approved && item.ProposalToApprove is not null;
@@ -890,6 +908,22 @@
                 <p>Tekst nie jest jeszcze zapisany. Popraw go albo zapisz mimo to.</p>
             </div>
             @SlipWarnings(_inlineSlips)
+        </text>;
+
+    /// <summary>
+    /// "—" only where the row has no Polish, as in the Polish column. A text whose author the answer leaves out
+    /// gets an empty cell, because "—" would say nobody wrote it. CSS cuts a long name; <c>title</c> keeps it whole.
+    /// </summary>
+    private static RenderFragment AuthorCell(TranslationListItemResponse item) =>
+        @<text>
+            @if (string.IsNullOrWhiteSpace(Shown(item).Text))
+            {
+                <span class="text-dim">—</span>
+            }
+            else if (Shown(item).Author is { } author)
+            {
+                <span class="author-name" title="@author.DisplayName">@author.DisplayName</span>
+            }
         </text>;
 
     private static RenderFragment SaveAnywayButton() =>

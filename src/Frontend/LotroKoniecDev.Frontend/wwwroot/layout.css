@@ -1219,6 +1219,22 @@ main:has(> .home-banner) {
     text-align: right;
 }
 
+/* "Zapisane przez" (#1544). A username is one word with no place to break, so a long one is cut instead of
+   widening the table, and its title keeps it whole. The limit is a length: a percent would not cap the
+   column of a table that sizes itself to its content. */
+.col-author {
+    width: 1%;
+    white-space: nowrap;
+}
+
+.author-name {
+    display: block;
+    max-width: 180px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 /* The delete question sits in its own row under the version (#549). It wraps instead of widening the
    table, and its controls end at the right edge, under the actions column. */
 .data-table tbody tr.has-delete-question td {
@@ -1549,9 +1565,19 @@ main:has(> .home-banner) {
     margin-bottom: 14px;
 }
 
-.editor-proposal-author {
+/* A name of 150 letters has no place to break, and the panel cuts what overflows it. */
+.editor-proposal-author,
+.editor-proposal-approver {
     margin: 0;
     font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+/* One block, so the panel's gap falls around the pair, not between its lines. */
+.editor-proposal-captions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
 }
 
 .editor-pane-subtitle {

@@ -16,6 +16,10 @@
       "proposalToApprove": {
         "id": "Guid_3",
         "text": "Witaj w Śródziemiu!",
+        "author": {
+          "id": "Guid_2",
+          "displayName": "Seed Author"
+        },
         "outcome": "Waiting"
       }
     },

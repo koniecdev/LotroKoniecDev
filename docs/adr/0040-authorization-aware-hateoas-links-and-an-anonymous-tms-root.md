@@ -1,6 +1,6 @@
 # ADR-0040: Authorization-aware HATEOAS link emission, and an anonymous TMS service document
 
-**Status:** Accepted (amended 2026-11-27 — see "Amendment: a write that changes more than its address names")
+**Status:** Accepted (amended 2026-11-27 — see "Amendment: a write that changes more than its address names"; amended 2026-12-05 — see "Amendment: a save goes to the address of the row's text")
 **Date:** 2026-08-05
 **Decision-makers:** Solo maintainer
 **Related:** #608 (the ticket), #309 (anonymous translation browsing), #153 (link-driven frontend affordances), ADR-0031 (deletion grace window — the auth link set this must not disturb), `LinkFactory`, `DiscoveryLinkFactory` (both systems), `DiscoveryCache` (frontend)

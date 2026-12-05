@@ -849,8 +849,9 @@ Popraw go albo zapisz mimo to.” and „Zapisz mimo to”, which repeats the pr
 check (`SaveAction` `save-anyway`, or `next-anyway` after „Zapisz i następny”). A slip is never an
 error and the save is never refused: one more click saves. A row that did not load, or no longer
 offers its save, gets no stop, the copy included: the press goes on as it would without the check. A
-save then reaches the API, which answers it; a copy on a row that did not load sends nothing and says
-so in the recovery form. Plain „Zapisz” also stops an unchanged text with slips, so the stop spares a
+save then sends nothing (#1588): a row that did not load shows its load problem in the recovery form,
+and a row with no save link shows the refusal for a removed row; a copy on a row that did not load
+sends nothing and says so in the recovery form. Plain „Zapisz” also stops an unchanged text with slips, so the stop spares a
 write; „Zapisz i następny” moves on from an unchanged text before it checks. A refused save shows the
 error and the slips, with no „Zapisz mimo to”, so the next press checks again. Every warning counts the same, and a save in the list that took the
 row off the page points to the editor. For a NeedsReview row it also shows `PreviousSourceText`.

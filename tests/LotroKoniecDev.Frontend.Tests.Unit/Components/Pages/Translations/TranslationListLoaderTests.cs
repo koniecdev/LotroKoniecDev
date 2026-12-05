@@ -289,6 +289,7 @@ public sealed class TranslationListLoaderTests
         ApiResult<TranslationDetailResponse> result = await loader.SaveAsync(SavedRow(offersItsSave: true).Id, "x");
 
         result.IsFailure.ShouldBeTrue();
+        result.ProblemDetails!.Status.ShouldBe(403);
         handler.LastRequest.ShouldBeNull();
     }
 

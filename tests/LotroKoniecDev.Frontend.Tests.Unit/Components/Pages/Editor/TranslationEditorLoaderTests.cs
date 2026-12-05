@@ -304,7 +304,7 @@ public sealed class TranslationEditorLoaderTests
     {
         handler = StubHttpMessageHandler.RespondWith(statusCode, jsonBody);
         return new TranslationEditorLoader(
-            StubDiscoveryCache.AdvertisingGet(Rels.Translations, Rels.Upsert),
+            StubDiscoveryCache.AdvertisingGet(Rels.Translations),
             CreateClient(handler));
     }
 

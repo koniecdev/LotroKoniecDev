@@ -46,7 +46,7 @@ public sealed class EditorTests : BunitContext
     {
         Services.AddAntiforgery();
         Services.AddSingleton(_client);
-        Services.AddSingleton(StubDiscoveryCache.AdvertisingGet(Rels.Translations, Rels.Upsert));
+        Services.AddSingleton(StubDiscoveryCache.AdvertisingGet(Rels.Translations));
         Services.AddScoped<TranslationEditorLoader>();
         AddAuthorization().SetAuthorized("Frodo");
     }

@@ -251,7 +251,7 @@ public sealed class EditorTests : BunitContext
         IRenderedComponent<EditorComponent> component = RenderEditor();
 
         component.FindAll("textarea#translated").ShouldBeEmpty();
-        component.Find(".text-dim").TextContent.ShouldContain("tylko do odczytu");
+        component.FindAll(".text-dim").ShouldContain(note => note.TextContent.Contains("tylko do odczytu"));
     }
 
     [Fact]
@@ -336,6 +336,134 @@ public sealed class EditorTests : BunitContext
         component.FindAll(".editor-approve button")
             .Select(approve => (approve.GetAttribute("value"), approve.TextContent.Trim()))
             .ShouldBe([(WaitingProposalId.ToString(), "Zatwierdź"), (LiveProposalId.ToString(), "Zatwierdź ponownie stary tekst")]);
+    }
+
+    [Fact]
+    public void Render_ForADraft_NamesTheAuthorOfItsTextAndNoApprover()
+    {
+        // An approver the data still holds belongs to an older text on any status but Zatwierdzone (#1544).
+        StubLoad(BuildDetail(sourceText: "Hello.", translatedText: "Cześć.") with { Approver = Translator("Gandalf") });
+
+        IRenderedComponent<EditorComponent> component = RenderEditor();
+
+        component.FindAll(".editor-proposal-author").Select(line => line.TextContent.Trim()).ShouldBe(["Zapisane przez: Frodo"]);
+        component.FindAll(".editor-proposal-approver").ShouldBeEmpty();
+        component.Markup.ShouldNotContain("Gandalf");
+    }
+
+    [Fact]
+    public void Render_ForAnApprovedRowWithNothingWaiting_NamesWhoSavedAndWhoApprovedTheText()
+    {
+        StubLoad(ApprovedDetail());
+
+        IRenderedComponent<EditorComponent> component = RenderEditor();
+
+        component.FindAll(".editor-proposal-author").Select(line => line.TextContent.Trim()).ShouldBe(["Zapisane przez: Bilbo"]);
+        component.FindAll(".editor-proposal-approver").Select(line => line.TextContent.Trim()).ShouldBe(["Zatwierdzone przez: Gandalf"]);
+    }
+
+    [Fact]
+    public void Render_ForAnApprovedRowWithAWaitingChange_NamesEachTextsAuthorAndTheLiveTextsApproverOnce()
+    {
+        StubLoad(ApprovedDetail() with
+        {
+            WaitingProposal = Proposal(WaitingProposalId, "Witaj.", "Frodo", TranslationProposalOutcome.Waiting, approvable: false)
+        });
+
+        IRenderedComponent<EditorComponent> component = RenderEditor();
+
+        component.Find(".editor-live .editor-proposal-author").TextContent.Trim().ShouldBe("Zapisane przez: Bilbo");
+        component.Find(".editor-live .editor-proposal-approver").TextContent.Trim().ShouldBe("Zatwierdzone przez: Gandalf");
+        component.FindAll(".editor-proposal-approver").Count.ShouldBe(1);
+        component.FindAll(".panel-body > .editor-proposal-author").Select(line => line.TextContent.Trim())
+            .ShouldBe(["Zapisane przez: Frodo"]);
+    }
+
+    [Fact]
+    public void Render_ForANeedsReviewRowWithOnlyALiveText_NamesItsAuthorButNoApprover()
+    {
+        StubLoad(ApprovedDetail() with { Status = TranslationStatus.NeedsReview, PreviousSourceText = "Hi." });
+
+        IRenderedComponent<EditorComponent> component = RenderEditor();
+
+        component.FindAll(".editor-proposal-author").Select(line => line.TextContent.Trim()).ShouldBe(["Zapisane przez: Bilbo"]);
+        component.FindAll(".editor-proposal-approver").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Render_ForANeedsReviewRowWithAWaitingChange_NamesEachTextsAuthorButNoApprover()
+    {
+        StubLoad(ApprovedDetail() with
+        {
+            Status = TranslationStatus.NeedsReview,
+            PreviousSourceText = "Hi.",
+            WaitingProposal = Proposal(WaitingProposalId, "Witaj.", "Frodo", TranslationProposalOutcome.Waiting, approvable: false)
+        });
+
+        IRenderedComponent<EditorComponent> component = RenderEditor();
+
+        component.Find(".editor-live .editor-proposal-author").TextContent.Trim().ShouldBe("Zapisane przez: Bilbo");
+        component.FindAll(".panel-body > .editor-proposal-author").Select(line => line.TextContent.Trim())
+            .ShouldBe(["Zapisane przez: Frodo"]);
+        component.FindAll(".editor-proposal-approver").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Render_ForANeedsReviewRowWithOnlyAWaitingText_NamesItsAuthor()
+    {
+        StubLoad(BuildDetail(sourceText: "Hello.", translatedText: "Cześć.", previousSourceText: "Hi.") with
+        {
+            Status = TranslationStatus.NeedsReview,
+            Approver = Translator("Gandalf")
+        });
+
+        IRenderedComponent<EditorComponent> component = RenderEditor();
+
+        component.FindAll(".editor-proposal-author").Select(line => line.TextContent.Trim()).ShouldBe(["Zapisane przez: Frodo"]);
+        component.FindAll(".editor-proposal-approver").ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public void Render_ForARowWithNoPolish_NamesNobody(string? translatedText)
+    {
+        StubLoad(BuildDetail(sourceText: "Hello.", translatedText: translatedText) with { Status = TranslationStatus.Untranslated });
+
+        IRenderedComponent<EditorComponent> component = RenderEditor();
+
+        component.FindAll(".editor-proposal-author").ShouldBeEmpty();
+        component.FindAll(".editor-proposal-approver").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Render_ForAReadOnlyApprovedRow_NamesWhoSavedAndWhoApprovedTheText()
+    {
+        StubLoad(ApprovedDetail() with { Links = [] });
+
+        IRenderedComponent<EditorComponent> component = RenderEditor();
+
+        component.Find(".editor-read-only").TextContent.ShouldBe("Cześć.");
+        component.FindAll(".editor-proposal-author").Select(line => line.TextContent.Trim()).ShouldBe(["Zapisane przez: Bilbo"]);
+        component.FindAll(".editor-proposal-approver").Select(line => line.TextContent.Trim()).ShouldBe(["Zatwierdzone przez: Gandalf"]);
+    }
+
+    [Fact]
+    public void Render_ForALongName_ShowsItWhole()
+    {
+        // CSS wraps it inside the panel; the browser suite checks that it fits (#1544).
+        string longName = new('a', 150);
+        StubLoad(ApprovedDetail() with
+        {
+            Submitter = Translator(longName),
+            Approver = Translator(longName),
+            LiveProposal = Proposal(LiveProposalId, "Cześć.", longName, TranslationProposalOutcome.Approved, approvable: false)
+        });
+
+        IRenderedComponent<EditorComponent> component = RenderEditor();
+
+        component.Find(".editor-proposal-author").TextContent.Trim().ShouldBe($"Zapisane przez: {longName}");
+        component.Find(".editor-proposal-approver").TextContent.Trim().ShouldBe($"Zatwierdzone przez: {longName}");
     }
 
     [Theory]
@@ -702,6 +830,24 @@ public sealed class EditorTests : BunitContext
 
         component.Find("section.same-source tbody tr").TextContent.ShouldContain("Topór wojenny");
         component.FindAll(".same-source-conflict").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Render_WhenAnotherRowsSaverHasALongName_MarksItForTheCutAndKeepsTheWholeNameInTheTitle()
+    {
+        // The same rule as the list's column (#1544): a name of 150 letters must not widen the panel's table.
+        string longName = new('a', 150);
+        StubLoad(BuildDetail(sourceText: "Stout-axe[D]", translatedText: "Topór wojenny", hasSameSourceText: true));
+        StubSameSourceText(new SameSourceTextTranslationsResponse(
+            [Other(TranslationId.Create(Guid.NewGuid()), 2, "Topór wojenny", TranslationStatus.Approved, longName)],
+            TotalCount: 1,
+            HasConflictingTranslations: false));
+
+        IRenderedComponent<EditorComponent> component = RenderEditor();
+
+        IElement name = component.Find("section.same-source tbody td.col-author span.author-name");
+        name.TextContent.ShouldBe(longName);
+        name.GetAttribute("title").ShouldBe(longName);
     }
 
     [Fact]
@@ -1454,6 +1600,20 @@ public sealed class EditorTests : BunitContext
                 : Proposal(WaitingProposalId, translatedText, "Frodo", TranslationProposalOutcome.Waiting, canApprove)
         };
     }
+
+    /// <summary>An approved row with nothing waiting: Bilbo wrote the text and Gandalf approved it.</summary>
+    private static TranslationDetailResponse ApprovedDetail() =>
+        BuildDetail(sourceText: "Hello.", translatedText: "Cześć.") with
+        {
+            Status = TranslationStatus.Approved,
+            Submitter = Translator("Bilbo"),
+            Approver = Translator("Gandalf"),
+            LiveProposal = Proposal(LiveProposalId, "Cześć.", "Bilbo", TranslationProposalOutcome.Approved, approvable: false),
+            WaitingProposal = null
+        };
+
+    private static TranslatorSummaryResponse Translator(string displayName) =>
+        new(TranslatorId.Create(), displayName);
 
     private static TranslationProposalResponse Proposal(
         Guid id,

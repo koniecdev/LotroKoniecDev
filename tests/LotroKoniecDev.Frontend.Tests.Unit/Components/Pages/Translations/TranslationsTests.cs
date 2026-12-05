@@ -12,6 +12,7 @@ using LotroKoniecDev.TranslationSystem.Contracts.Hateoas;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Http;
@@ -623,6 +624,110 @@ public sealed class TranslationsTests : BunitContext
     }
 
     [Fact]
+    public void Render_ForASignedInUser_ShowsTheSaverColumnRightAfterStatus()
+    {
+        StubPage(SinglePageOf(Row(canEdit: true) with { Status = TranslationStatus.Approved, Submitter = Translator("Bilbo") }));
+
+        IRenderedComponent<TranslationsComponent> component = RenderPage();
+
+        component.FindAll("table.data-table thead th").Select(header => header.TextContent.Trim())
+            .ShouldBe(["FileId", "GossipId", "Tekst angielski", "Tłumaczenie polskie", "Status", "Zapisane przez", "Akcje"]);
+        component.Find("table.data-table tbody td.col-author").TextContent.Trim().ShouldBe("Bilbo");
+    }
+
+    [Fact]
+    public void Render_ForAnApprovedRowWithAWaitingChange_NamesTheAuthorOfTheWaitingTextNotOfTheLiveOne()
+    {
+        // The list shows the waiting text, so it names that text's author (#1544, spec 0014).
+        TranslationListItemResponse row = Row(canEdit: true, translatedText: "Stary tekst") with
+        {
+            Status = TranslationStatus.Approved,
+            Submitter = Translator("Bilbo"),
+            ProposalToApprove = new TranslationProposalSummaryResponse(
+                TranslationProposalId.Create(), "Nowy tekst", Translator("Frodo"), TranslationProposalOutcome.Waiting)
+        };
+        StubPage(SinglePageOf(row));
+
+        IRenderedComponent<TranslationsComponent> component = RenderPage();
+
+        IElement author = component.Find("table.data-table tbody td.col-author");
+        author.TextContent.Trim().ShouldBe("Frodo");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Render_ForARowWithNoPolish_ShowsADashInTheSaverColumn(string? translatedText)
+    {
+        StubPage(SinglePageOf(Row(canEdit: true, translatedText: translatedText) with { Status = TranslationStatus.Untranslated }));
+
+        IRenderedComponent<TranslationsComponent> component = RenderPage();
+
+        component.Find("table.data-table tbody td.col-author").TextContent.Trim().ShouldBe("—");
+    }
+
+    [Fact]
+    public void Render_WhenTheAnswerLeavesOutTheAuthorOfAText_LeavesTheSaverCellEmpty()
+    {
+        // The API sends no author when it finds no user in the token (#1543); "—" would say nobody wrote the text.
+        StubPage(SinglePageOf(Row(canEdit: true, translatedText: "Witaj!") with { Submitter = null }));
+
+        IRenderedComponent<TranslationsComponent> component = RenderPage();
+
+        IElement author = component.Find("table.data-table tbody td.col-author");
+        author.TextContent.Trim().ShouldBeEmpty();
+        author.QuerySelector(".author-name").ShouldBeNull();
+    }
+
+    [Fact]
+    public void Render_ForALongName_MarksItForTheCutAndKeepsTheWholeNameInTheTitle()
+    {
+        string longName = new('a', 150);
+        StubPage(SinglePageOf(Row(canEdit: true) with { Submitter = Translator(longName) }));
+
+        IRenderedComponent<TranslationsComponent> component = RenderPage();
+
+        IElement name = component.Find("table.data-table tbody td.col-author span.author-name");
+        name.TextContent.ShouldBe(longName);
+        name.GetAttribute("title").ShouldBe(longName);
+    }
+
+    [Fact]
+    public void Render_ForAVisitor_DrawsNoSaverColumn()
+    {
+        AddAuthorization().SetNotAuthorized();
+        StubPage(SinglePageOf(Row(canEdit: false) with { Submitter = Translator("Bilbo") }));
+
+        IRenderedComponent<TranslationsComponent> component = RenderPage();
+
+        component.FindAll("table.data-table thead th").ShouldNotContain(header => header.TextContent.Contains("Zapisane przez"));
+        component.FindAll("td.col-author").ShouldBeEmpty();
+        component.Find("table.data-table tbody tr").TextContent.ShouldNotContain("Bilbo");
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Render_ANoteRow_SpansEveryColumnTheHeaderDraws(bool signedIn, bool admin)
+    {
+        if (!signedIn)
+        {
+            AddAuthorization().SetNotAuthorized();
+        }
+
+        TranslationListItemResponse row = Row(canEdit: signedIn, canApprove: admin);
+        StubPage(admin ? AdminPageOf(row) : SinglePageOf(row));
+        Navigation().NavigateTo($"/translations?savedRow={Guid.NewGuid()}");
+
+        IRenderedComponent<TranslationsComponent> component = RenderPage();
+
+        int headerCount = component.FindAll("table.data-table thead th").Count;
+        component.Find("tr.row-note td").GetAttribute("colspan").ShouldBe(headerCount.ToString(CultureInfo.InvariantCulture));
+    }
+
+    [Fact]
     public void Render_ForASignedInUser_ShowsTheGuideLinksRightUnderTheLede()
     {
         StubPage(SinglePageOf(Row(canEdit: true)));
@@ -1161,6 +1266,9 @@ public sealed class TranslationsTests : BunitContext
         };
         return row;
     }
+
+    private static TranslatorSummaryResponse Translator(string displayName) =>
+        new(TranslatorId.Create(), displayName);
 
     private static LinkDto PageLink(string rel) =>
         new($"https://tms.example/api/v1/translations?rel={rel}", rel, "GET");

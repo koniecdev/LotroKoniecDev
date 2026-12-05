@@ -50,6 +50,9 @@ Phase 0 comes first so that the other phases keep their numbers (ADR-0067 cites 
 5. Read `docs/adr/0067-who-checks-what-each-of-our-parts-checks-only-what-it-owns.md` (who checks
    what, and §8 "Not a finding") and the ADRs that govern the area the diff touches (`ls docs/adr/`),
    so you do not report a decision as a defect.
+6. For each changed path, Read the rule files that the "Area rule files" table in this checkout's
+   `CLAUDE.md` names (for `tests/`, also `tests/CLAUDE.md`). `git diff` loads none of them, and
+   they hold the detail of the house rules for that area.
 
 ### Phase 2: Verify acceptance criteria
 
@@ -60,7 +63,7 @@ For each acceptance criterion:
 
 **The plan's assumptions are claims too.** Read the assumptions in the brief (or the PR's
 `**Assumptions:**` when you review a PR), and every reason given for not taking an alternative the
-ticket or `/buddy` names. Check each one against `CLAUDE.md`, the wiki (its path is in the brief) and the code. A false one that decided
+ticket or `/buddy` names. Check each one against `CLAUDE.md` and the matching `.claude/rules/` files, the wiki (its path is in the brief) and the code. A false one that decided
 the design is **Major**, whatever the code quality: the design rests on it (#1306: "existing data
 still needs the old path" when there was none). A reason that only says an ADR chose otherwise, or that the better design
 needs a new ADR, is no merit: an ADR that never weighed the better design is a gap. Such a reason

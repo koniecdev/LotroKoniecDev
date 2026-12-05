@@ -159,7 +159,9 @@ everything that matters must be committed and pushed.
 2. **Ground it in the repo.** Read the areas the ticket touches; identify the nearest sibling
    slice in this repo to mirror (no fitting sibling → "Anatomy of a feature slice" in `CLAUDE.md`).
    DAT/update work → `docs/knowledge-base/` FIRST (vnum, translation survival, launch flow are
-   empirically settled — never re-test). Skim `docs/adr/` for constraints.
+   empirically settled — never re-test). Skim `docs/adr/` for constraints. On a branch where
+   `git ls-tree HEAD .claude/rules` prints nothing (cut before the area rule files existed), read
+   the area's rule files with `git show origin/main:.claude/rules/<file>`.
 3. **Spec — decide the weight.** Spec-worthy (new feature, fuzzy rules, contract change) → copy
    `docs/specs/_TEMPLATE.md` → `docs/specs/NNNN-kebab-title.md`, fill it concretely, apply the
    Prime directive to every open question. Trivial (crisp bug/refactor) → 3-line inline brief in
@@ -306,7 +308,7 @@ everything that matters must be committed and pushed.
   2026-11-24, #1556). Never end a run because the review took many rounds, the context grew large
   or the run cost a lot.
 - Reusable lesson learned the hard way this run → put it in the `LESSONS:` line of your final
-  message (the flywheel); the user folds it into CLAUDE.md / agent memory / an ADR.
+  message (the flywheel); the user folds it into CLAUDE.md / a rule file / agent memory / an ADR.
 
 ## When the loop resumes you
 

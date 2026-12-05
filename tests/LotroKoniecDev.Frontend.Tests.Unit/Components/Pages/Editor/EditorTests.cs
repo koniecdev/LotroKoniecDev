@@ -375,7 +375,7 @@ public sealed class EditorTests : BunitContext
         component.Find(".editor-live .editor-proposal-author").TextContent.Trim().ShouldBe("Zapisane przez: Bilbo");
         component.Find(".editor-live .editor-proposal-approver").TextContent.Trim().ShouldBe("Zatwierdzone przez: Gandalf");
         component.FindAll(".editor-proposal-approver").Count.ShouldBe(1);
-        component.FindAll(".panel-body > .editor-proposal-author").Select(line => line.TextContent.Trim())
+        component.FindAll(".panel-body > .editor-proposal-captions .editor-proposal-author").Select(line => line.TextContent.Trim())
             .ShouldBe(["Zapisane przez: Frodo"]);
     }
 
@@ -403,7 +403,7 @@ public sealed class EditorTests : BunitContext
         IRenderedComponent<EditorComponent> component = RenderEditor();
 
         component.Find(".editor-live .editor-proposal-author").TextContent.Trim().ShouldBe("Zapisane przez: Bilbo");
-        component.FindAll(".panel-body > .editor-proposal-author").Select(line => line.TextContent.Trim())
+        component.FindAll(".panel-body > .editor-proposal-captions .editor-proposal-author").Select(line => line.TextContent.Trim())
             .ShouldBe(["Zapisane przez: Frodo"]);
         component.FindAll(".editor-proposal-approver").ShouldBeEmpty();
     }
@@ -432,8 +432,7 @@ public sealed class EditorTests : BunitContext
 
         IRenderedComponent<EditorComponent> component = RenderEditor();
 
-        component.FindAll(".editor-proposal-author").ShouldBeEmpty();
-        component.FindAll(".editor-proposal-approver").ShouldBeEmpty();
+        component.FindAll(".editor-proposal-captions").ShouldBeEmpty();
     }
 
     [Fact]

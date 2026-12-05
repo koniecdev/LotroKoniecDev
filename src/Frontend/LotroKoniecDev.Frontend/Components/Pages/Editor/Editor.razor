@@ -1189,13 +1189,18 @@
     /// </summary>
     private static RenderFragment ProposalCaption(TranslatorSummaryResponse? author, TranslatorSummaryResponse? approver) =>
         @<text>
-            @if (author is not null)
+            @if (author is not null || approver is not null)
             {
-                <p class="text-dim editor-proposal-author">Zapisane przez: @author.DisplayName</p>
-            }
-            @if (approver is not null)
-            {
-                <p class="text-dim editor-proposal-approver">Zatwierdzone przez: @approver.DisplayName</p>
+                <div class="editor-proposal-captions">
+                    @if (author is not null)
+                    {
+                        <p class="text-dim editor-proposal-author">Zapisane przez: @author.DisplayName</p>
+                    }
+                    @if (approver is not null)
+                    {
+                        <p class="text-dim editor-proposal-approver">Zatwierdzone przez: @approver.DisplayName</p>
+                    }
+                </div>
             }
         </text>;
 

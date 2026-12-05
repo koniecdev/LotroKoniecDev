@@ -1573,10 +1573,11 @@ main:has(> .home-banner) {
     overflow-wrap: anywhere;
 }
 
-/* The lines above the form or the read-only text; the live block spaces its own. */
-.panel-body > .editor-proposal-author,
-.panel-body > .editor-proposal-approver {
-    margin-bottom: 8px;
+/* One block, so the panel's gap falls around the pair, not between its lines. */
+.editor-proposal-captions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
 }
 
 .editor-pane-subtitle {

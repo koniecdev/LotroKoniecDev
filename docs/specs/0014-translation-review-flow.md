@@ -362,10 +362,11 @@ back.
   `{ items: [{ id, proposalId, updatedAt }] }`, where each id names the waiting proposal or the live
   one of a row in "Do ponownego sprawdzenia", and `updatedAt` follows the rule of a single approve.
   The list item (`TranslationListItemResponse`) carries the id, the text and the author of the
-  proposal a bulk approve would send (the author only for a caller with a user, #1544), and the list
-  shows that text, and to a signed-in user its author, next to the checkbox: the waiting proposal when
-  one waits, also on a row in "Do ponownego sprawdzenia" that has a live text, and otherwise the
-  live text of a row in "Do ponownego sprawdzenia" (approve again). A row shows a checkbox only when
+  proposal a bulk approve would send (the author only for a caller with a user, #1544). The list
+  shows that text next to the checkbox: the waiting proposal when one waits, also on a row in "Do
+  ponownego sprawdzenia" that has a live text, and otherwise the live text of a row in "Do ponownego
+  sprawdzenia" (approve again). A signed-in user sees that text's author in the "Zapisane przez"
+  column after "Status". A row shows a checkbox only when
   that proposal has an `approve` link for the caller (spec 0007), and the page posts the ids and
   `updatedAt` it rendered as form fields. So nobody bulk approves a text the list did not show.
   Summary `{ requested, approved, skipped, skippedOwn }`: `skipped` stays the total, so

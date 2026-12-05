@@ -85,8 +85,9 @@ From the body of #1585 (2026-11-27):
   warnings, the line „Tekst nie jest jeszcze zapisany. Popraw go albo zapisz mimo to.” and „Zapisz mimo
   to”, which saves the text as it stands and opens the next row. The check runs after the unchanged
   check, so an unchanged text with a slip still moves on with no save. A saved text has warnings only
-  when the check could not run (the row did not load, or offers no save) or the English changed during
-  the save; then the editor stays on the row with „Tłumaczenie zapisano.” and the warnings.
+  when the English changed during the save; then the editor stays on the row with „Tłumaczenie
+  zapisano.” and the warnings. A row that did not load, or offers no save, gets no check and sends no
+  save (#1588).
 - **An unchanged text** is not sent. It spends nothing from the save budget and writes nothing.
   - The field is compared with the text the form showed, which the form carries in a hidden field. After
     a failed save the hidden field keeps the text first shown, so the next press still compares with it.

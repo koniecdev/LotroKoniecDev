@@ -25,10 +25,10 @@ using Npgsql;
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration.Tests.Translations;
 
 [Collection("TranslationApi")]
-public sealed class UpsertTranslationTests : IAsyncLifetime
+public sealed class SaveTranslatedTextTests : IAsyncLifetime
 {
     private const int FileId = 620756992;
-    private const string Route = "/api/v1/translations";
+    private const string TranslationsRoute = "/api/v1/translations";
     private const string FileRoute = "/api/v1/translation-files/pl";
     private static readonly DateTimeOffset Now = new(2026, 6, 13, 0, 0, 0, TimeSpan.Zero);
     private static readonly JsonSerializerOptions JsonOptions =
@@ -38,7 +38,7 @@ public sealed class UpsertTranslationTests : IAsyncLifetime
     private GameVersionId _versionId;
     private TranslatorId _seederId;
 
-    public UpsertTranslationTests(TranslationSystemApiFactory factory)
+    public SaveTranslatedTextTests(TranslationSystemApiFactory factory)
     {
         _factory = factory;
     }
@@ -67,15 +67,14 @@ public sealed class UpsertTranslationTests : IAsyncLifetime
     public Task DisposeAsync() => Task.CompletedTask;
 
     [Fact]
-    public async Task Upsert_OnUntranslatedRow_ShouldReturn200DraftAndStampSubmitter()
+    public async Task Save_OnUntranslatedRow_ShouldReturn200DraftAndStampSubmitter()
     {
         // Arrange
         await SeedAsync(gossipId: 1, source: "Welcome to Middle-earth!", SeedStatus.Untranslated);
         using HttpClient client = TranslatorClient(Guid.NewGuid());
 
         // Act
-        HttpResponseMessage response = await client.PutAsJsonAsync(
-            Route, new UpsertTranslationRequest(FileId, 1, "Witaj w Srodziemiu!"));
+        HttpResponseMessage response = await client.SaveTranslatedTextAsync(_factory, FileId, 1, "Witaj w Srodziemiu!");
         TranslationDetailResponse? body = await response.Content.ReadFromJsonAsync<TranslationDetailResponse>(JsonOptions);
 
         // Assert: the submitter is the provisioned Translator with the token's display name.
@@ -88,7 +87,7 @@ public sealed class UpsertTranslationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Upsert_OnApprovedRow_ShouldKeepItApprovedAndLeaveTheFileUnchanged()
+    public async Task Save_OnApprovedRow_ShouldKeepItApprovedAndLeaveTheFileUnchanged()
     {
         // Arrange: a save never changes what players get; only an approve does (spec 0014, Q1).
         await SeedAsync(gossipId: 1, source: "One", SeedStatus.Approved, polish: "Alfa");
@@ -99,8 +98,7 @@ public sealed class UpsertTranslationTests : IAsyncLifetime
         using HttpClient client = TranslatorClient(Guid.NewGuid());
 
         // Act
-        HttpResponseMessage response = await client.PutAsJsonAsync(
-            Route, new UpsertTranslationRequest(FileId, 1, "Alfa nowa"));
+        HttpResponseMessage response = await client.SaveTranslatedTextAsync(_factory, FileId, 1, "Alfa nowa");
         TranslationDetailResponse? body = await response.Content.ReadFromJsonAsync<TranslationDetailResponse>(JsonOptions);
         // A rebuild after the save still builds the same file: the live text did not change.
         await RebuildArtifactAsync();
@@ -118,14 +116,14 @@ public sealed class UpsertTranslationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Upsert_OnApprovedRowWithTheSameText_ShouldKeepItApprovedAndAddAWaitingProposal()
+    public async Task Save_OnApprovedRowWithTheSameText_ShouldKeepItApprovedAndAddAWaitingProposal()
     {
         // Arrange: every save is a proposal, an unchanged one included (owner decision of 2026-11-25).
         await SeedAsync(gossipId: 1, source: "One", SeedStatus.Approved, polish: "Alfa");
         using HttpClient client = TranslatorClient(Guid.NewGuid());
 
         // Act
-        HttpResponseMessage response = await client.PutAsJsonAsync(Route, new UpsertTranslationRequest(FileId, 1, "Alfa"));
+        HttpResponseMessage response = await client.SaveTranslatedTextAsync(_factory, FileId, 1, "Alfa");
         TranslationDetailResponse? body = await response.Content.ReadFromJsonAsync<TranslationDetailResponse>(JsonOptions);
 
         // Assert
@@ -135,17 +133,15 @@ public sealed class UpsertTranslationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Upsert_WhileAProposalWaits_ShouldReplaceIt()
+    public async Task Save_WhileAProposalWaits_ShouldReplaceIt()
     {
         // Arrange
         await SeedAsync(gossipId: 1, source: "One", SeedStatus.Untranslated, polish: null);
         using HttpClient client = TranslatorClient(Guid.NewGuid());
-        TranslationDetailResponse first = (await (await client.PutAsJsonAsync(
-            Route, new UpsertTranslationRequest(FileId, 1, "Pierwszy"))).Content.ReadFromJsonAsync<TranslationDetailResponse>(JsonOptions))!;
+        TranslationDetailResponse first = (await (await client.SaveTranslatedTextAsync(_factory, FileId, 1, "Pierwszy")).Content.ReadFromJsonAsync<TranslationDetailResponse>(JsonOptions))!;
 
         // Act
-        TranslationDetailResponse second = (await (await client.PutAsJsonAsync(
-            Route, new UpsertTranslationRequest(FileId, 1, "Drugi"))).Content.ReadFromJsonAsync<TranslationDetailResponse>(JsonOptions))!;
+        TranslationDetailResponse second = (await (await client.SaveTranslatedTextAsync(_factory, FileId, 1, "Drugi")).Content.ReadFromJsonAsync<TranslationDetailResponse>(JsonOptions))!;
 
         // Assert
         second.WaitingProposal.ShouldNotBeNull().Text.ShouldBe("Drugi");
@@ -154,22 +150,21 @@ public sealed class UpsertTranslationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Upsert_WithTrailingLineBreaksOnARowWhoseEnglishHasNone_ShouldStoreTheProposalWithoutThem()
+    public async Task Save_WithTrailingLineBreaksOnARowWhoseEnglishHasNone_ShouldStoreTheProposalWithoutThem()
     {
         // Arrange (#1476, spec 0014 "Trailing line breaks")
         await SeedAsync(gossipId: 1, source: "One", SeedStatus.Untranslated, polish: null);
         using HttpClient client = TranslatorClient(Guid.NewGuid());
 
         // Act
-        TranslationDetailResponse body = (await (await client.PutAsJsonAsync(
-            Route, new UpsertTranslationRequest(FileId, 1, "Jeden\r\n\n"))).Content.ReadFromJsonAsync<TranslationDetailResponse>(JsonOptions))!;
+        TranslationDetailResponse body = (await (await client.SaveTranslatedTextAsync(_factory, FileId, 1, "Jeden\r\n\n")).Content.ReadFromJsonAsync<TranslationDetailResponse>(JsonOptions))!;
 
         // Assert
         body.WaitingProposal.ShouldNotBeNull().Text.ShouldBe("Jeden");
     }
 
     [Fact]
-    public async Task Upsert_OnARowWhoseStampDiffersFromItsLastChange_ShouldSave()
+    public async Task Save_OnARowWhoseStampDiffersFromItsLastChange_ShouldSave()
     {
         // Arrange
         TranslationId id = await SeedAsync(gossipId: 1, source: "One", SeedStatus.Approved, polish: "Alfa");
@@ -177,7 +172,7 @@ public sealed class UpsertTranslationTests : IAsyncLifetime
         using HttpClient client = TranslatorClient(Guid.NewGuid());
 
         // Act
-        HttpResponseMessage response = await client.PutAsJsonAsync(Route, new UpsertTranslationRequest(FileId, 1, "Alfa nowa"));
+        HttpResponseMessage response = await client.SaveTranslatedTextAsync(_factory, FileId, 1, "Alfa nowa");
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -187,75 +182,72 @@ public sealed class UpsertTranslationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Upsert_ForUnknownFragment_ShouldReturn404()
+    public async Task Save_ForUnknownRowId_ShouldReturn404()
     {
-        // Arrange: rows come only from import.
+        // Arrange: rows come only from import, so a save never creates one.
+        await SeedAsync(gossipId: 1, source: "One", SeedStatus.Untranslated);
         using HttpClient client = TranslatorClient(Guid.NewGuid());
 
         // Act
         HttpResponseMessage response = await client.PutAsJsonAsync(
-            Route, new UpsertTranslationRequest(FileId, 999, "Polski"));
+            TranslatedTextSaving.RouteFor(TranslationId.Create()), new SaveTranslatedTextRequest("Polski"));
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
 
     [Fact]
-    public async Task Upsert_OnRemovedRow_ShouldReturn422()
+    public async Task Save_OnRemovedRow_ShouldReturn422()
     {
         // Arrange
         await SeedAsync(gossipId: 3, source: "Three", SeedStatus.ApprovedThenRemoved, polish: "Gamma");
         using HttpClient client = TranslatorClient(Guid.NewGuid());
 
         // Act
-        HttpResponseMessage response = await client.PutAsJsonAsync(
-            Route, new UpsertTranslationRequest(FileId, 3, "Gamma nowa"));
+        HttpResponseMessage response = await client.SaveTranslatedTextAsync(_factory, FileId, 3, "Gamma nowa");
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
     }
 
     [Fact]
-    public async Task Upsert_WithEmptyText_ShouldReturn400()
+    public async Task Save_WithEmptyText_ShouldReturn400()
     {
         // Arrange
         await SeedAsync(gossipId: 1, source: "One", SeedStatus.Untranslated);
         using HttpClient client = TranslatorClient(Guid.NewGuid());
 
         // Act
-        HttpResponseMessage response = await client.PutAsJsonAsync(
-            Route, new UpsertTranslationRequest(FileId, 1, "   "));
+        HttpResponseMessage response = await client.SaveTranslatedTextAsync(_factory, FileId, 1, "   ");
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
 
     [Fact]
-    public async Task Upsert_WithOnlyLineBreaks_ShouldReturn400()
+    public async Task Save_WithOnlyLineBreaks_ShouldReturn400()
     {
         // Arrange
         await SeedAsync(gossipId: 1, source: "One", SeedStatus.Untranslated);
         using HttpClient client = TranslatorClient(Guid.NewGuid());
 
         // Act
-        HttpResponseMessage response = await client.PutAsJsonAsync(
-            Route, new UpsertTranslationRequest(FileId, 1, "\r\n"));
+        HttpResponseMessage response = await client.SaveTranslatedTextAsync(_factory, FileId, 1, "\r\n");
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
 
     [Fact]
-    public async Task Upsert_WithEnterAtTheEnd_ShouldStoreTheTextWithoutTheLineBreak()
+    public async Task Save_WithEnterAtTheEnd_ShouldStoreTheTextWithoutTheLineBreak()
     {
         // Arrange: a textarea sends Enter as CR LF, and the English never ends with a break (#1476).
         TranslationId id = await SeedAsync(gossipId: 1, source: "Show all", SeedStatus.Untranslated);
         using HttpClient client = TranslatorClient(Guid.NewGuid());
 
         // Act
-        HttpResponseMessage response = await client.PutAsJsonAsync(
-            Route, new UpsertTranslationRequest(FileId, 1, "Pokaż wszystko\r\n"));
-        HttpResponseMessage readBack = await client.GetAsync($"{Route}/{id.Value}");
+        HttpResponseMessage response = await client.SaveTranslatedTextAsync(_factory, FileId, 1, "Pokaż wszystko\r\n");
+        HttpResponseMessage readBack = await client.GetAsync($"{TranslationsRoute}/{id.Value}");
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -267,15 +259,14 @@ public sealed class UpsertTranslationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Upsert_WhenTheEnglishEndsWithALineBreak_ShouldKeepThePolishLineBreak()
+    public async Task Save_WhenTheEnglishEndsWithALineBreak_ShouldKeepThePolishLineBreak()
     {
         // Arrange
         await SeedAsync(gossipId: 1, source: "Line one\n", SeedStatus.Untranslated);
         using HttpClient client = TranslatorClient(Guid.NewGuid());
 
         // Act
-        HttpResponseMessage response = await client.PutAsJsonAsync(
-            Route, new UpsertTranslationRequest(FileId, 1, "Linia pierwsza\r\n"));
+        HttpResponseMessage response = await client.SaveTranslatedTextAsync(_factory, FileId, 1, "Linia pierwsza\r\n");
         TranslationDetailResponse? saved = await response.Content.ReadFromJsonAsync<TranslationDetailResponse>(JsonOptions);
 
         // Assert
@@ -284,23 +275,22 @@ public sealed class UpsertTranslationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Upsert_WithTextLongerThanTheDatAllows_ShouldReturn400()
+    public async Task Save_WithTextLongerThanTheDatAllows_ShouldReturn400()
     {
         // Arrange: the patcher could never write this row, so the API refuses it (#598).
         await SeedAsync(gossipId: 1, source: "One", SeedStatus.Untranslated);
         using HttpClient client = TranslatorClient(Guid.NewGuid());
 
         // Act
-        HttpResponseMessage response = await client.PutAsJsonAsync(
-            Route,
-            new UpsertTranslationRequest(FileId, 1, new string('ż', DatFormatConstants.MaxTranslatedTextLength + 1)));
+        HttpResponseMessage response = await client.SaveTranslatedTextAsync(
+            _factory, FileId, 1, new string('ż', DatFormatConstants.MaxTranslatedTextLength + 1));
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
 
     [Fact]
-    public async Task Upsert_WithTextExactlyAtTheDatLimit_ShouldPersistTheWholeText()
+    public async Task Save_WithTextExactlyAtTheDatLimit_ShouldPersistTheWholeText()
     {
         // Arrange: the CHECK constraint must accept the boundary too.
         await SeedAsync(gossipId: 1, source: "One", SeedStatus.Untranslated);
@@ -308,8 +298,7 @@ public sealed class UpsertTranslationTests : IAsyncLifetime
         string atLimit = new('ż', DatFormatConstants.MaxTranslatedTextLength);
 
         // Act
-        HttpResponseMessage response = await client.PutAsJsonAsync(
-            Route, new UpsertTranslationRequest(FileId, 1, atLimit));
+        HttpResponseMessage response = await client.SaveTranslatedTextAsync(_factory, FileId, 1, atLimit);
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -321,7 +310,7 @@ public sealed class UpsertTranslationTests : IAsyncLifetime
     [Theory]
     [InlineData("Hail <--DO_NOT_TOUCH!-->!", "Witaj!")]
     [InlineData("Hail!", "Witaj <--DO_NOT_TOUCH!-->!")]
-    public async Task Upsert_WithADifferentPlaceholderCountThanTheEnglish_ShouldReturn400AndLeaveNoTrace(
+    public async Task Save_WithADifferentPlaceholderCountThanTheEnglish_ShouldReturn400AndLeaveNoTrace(
         string english, string polish)
     {
         // Arrange: a plain translator, so a permit would be spent if the refusal came late (#1437).
@@ -329,7 +318,7 @@ public sealed class UpsertTranslationTests : IAsyncLifetime
         using HttpClient client = TranslatorClient(Guid.NewGuid());
 
         // Act
-        HttpResponseMessage response = await client.PutAsJsonAsync(Route, new UpsertTranslationRequest(FileId, 1, polish));
+        HttpResponseMessage response = await client.SaveTranslatedTextAsync(_factory, FileId, 1, polish);
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
@@ -345,15 +334,14 @@ public sealed class UpsertTranslationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Upsert_WithTheSamePlaceholderCountAsTheEnglish_ShouldReturn200AndStoreTheText()
+    public async Task Save_WithTheSamePlaceholderCountAsTheEnglish_ShouldReturn200AndStoreTheText()
     {
         // Arrange
         await SeedAsync(gossipId: 1, source: "Hail <--DO_NOT_TOUCH!-->!", SeedStatus.Untranslated);
         using HttpClient client = TranslatorClient(Guid.NewGuid());
 
         // Act
-        HttpResponseMessage response = await client.PutAsJsonAsync(
-            Route, new UpsertTranslationRequest(FileId, 1, "<--DO_NOT_TOUCH!--> wita!"));
+        HttpResponseMessage response = await client.SaveTranslatedTextAsync(_factory, FileId, 1, "<--DO_NOT_TOUCH!--> wita!");
         TranslationDetailResponse? saved = await response.Content.ReadFromJsonAsync<TranslationDetailResponse>(JsonOptions);
 
         // Assert
@@ -382,17 +370,35 @@ public sealed class UpsertTranslationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Upsert_WithoutToken_ShouldReturn401()
+    public async Task Save_WithoutToken_ShouldReturn401()
     {
         // Arrange
         await SeedAsync(gossipId: 1, source: "One", SeedStatus.Untranslated);
 
         // Act
-        HttpResponseMessage response = await _factory.CreateClient().PutAsJsonAsync(
-            Route, new UpsertTranslationRequest(FileId, 1, "Polski"));
+        HttpResponseMessage response = await _factory.CreateClient().SaveTranslatedTextAsync(_factory, FileId, 1, "Polski");
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task Save_ToTheAddressOfTheWholeList_ShouldReturn405AndSaveNothing()
+    {
+        // Arrange: the old save named its row in the body (#1588); the list's address now only reads.
+        await SeedAsync(gossipId: 1, source: "One", SeedStatus.Untranslated);
+        TranslationId id = await _factory.TranslationIdOfAsync(FileId, 1);
+        using HttpClient client = TranslatorClient(Guid.NewGuid());
+
+        // Act
+        HttpResponseMessage response = await client.PutAsJsonAsync(
+            TranslationsRoute, new { FileId, GossipId = 1, TranslatedText = "Polski" });
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.MethodNotAllowed);
+        HttpResponseMessage readBack = await client.GetAsync($"{TranslationsRoute}/{id.Value}");
+        TranslationDetailResponse? row = await readBack.Content.ReadFromJsonAsync<TranslationDetailResponse>(JsonOptions);
+        row.ShouldNotBeNull().TranslatedText.ShouldBeNull();
     }
 
     private async Task<TranslationProposalOutcome> OutcomeOfAsync(TranslationProposalId id)

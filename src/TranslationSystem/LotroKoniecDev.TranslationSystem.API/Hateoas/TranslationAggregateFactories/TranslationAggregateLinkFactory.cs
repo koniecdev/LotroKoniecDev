@@ -36,17 +36,18 @@ internal sealed class TranslationAggregateLinkFactory : ITranslationAggregateLin
             method: HttpMethods.Get,
             values: new { id = id.Value }));
 
-        // A soft-removed row can be neither edited nor approved (spec 0001).
+        // A soft-removed row can be neither edited nor approved (spec 0001). The website reads a loaded row
+        // with no upsert as removed (ApiProblemCopy.RemovedRowRefusal), so a new state rule here changes that copy.
         if (isRemoved)
         {
             return links;
         }
 
-        // An upsert names the row in the body, so this is the collection PUT, not an item URL.
         links.AddIfPresent(await _linkFactory.CreateAsync(
-            endpoint: nameof(UpsertTranslation),
+            endpoint: nameof(SaveTranslatedText),
             rel: Rels.Upsert,
-            method: HttpMethods.Put));
+            method: HttpMethods.Put,
+            values: new { id = id.Value }));
 
         links.AddIfPresent(await _linkFactory.CreateAsync(
             endpoint: nameof(ListSameSourceTextTranslations),

@@ -1,6 +1,7 @@
 using System.Globalization;
 using FluentValidation.Results;
 using LotroKoniecDev.TranslationSystem.API.Features.Translations;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Constants;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Tests.Features.Translations;
@@ -9,10 +10,8 @@ namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Tests.Features.Transla
 /// The text rules, and #1092: the default messages stay English on a machine whose OS has another
 /// language (<see cref="ValidationMessageLanguage"/>).
 /// </summary>
-public sealed class UpsertTranslationValidatorTests
+public sealed class SaveTranslatedTextValidatorTests
 {
-    private const int FileId = 620756992;
-
     [Theory]
     [InlineData("pl-PL")]
     [InlineData("de-DE")]
@@ -20,7 +19,7 @@ public sealed class UpsertTranslationValidatorTests
     public void Validate_BlankTextOnAMachineInAnotherLanguage_ShouldAnswerInEnglish(string machineCulture)
     {
         // Arrange
-        UpsertTranslation.Command command = new(FileId, 1, "   ");
+        SaveTranslatedText.Command command = new(TranslationId.Create(), "   ");
 
         // Act
         ValidationResult result = ValidateIn(CultureInfo.GetCultureInfo(machineCulture), command);
@@ -37,7 +36,7 @@ public sealed class UpsertTranslationValidatorTests
     {
         // Arrange: the limit and the entered length are the numbers FluentValidation writes into the
         // message with the culture of the machine.
-        UpsertTranslation.Command command = new(FileId, 1, new string('a', DatFormatConstants.MaxTranslatedTextLength + 1));
+        SaveTranslatedText.Command command = new(TranslationId.Create(), new string('a', DatFormatConstants.MaxTranslatedTextLength + 1));
 
         // Act
         ValidationResult result = ValidateIn(CultureInfo.GetCultureInfo(machineCulture), command);
@@ -54,10 +53,10 @@ public sealed class UpsertTranslationValidatorTests
     public void Validate_TextOfOnlyLineBreaks_ShouldBeRefusedAsEmpty(string lineBreaks)
     {
         // Arrange: #1476 removes trailing breaks at the save, so a text of only breaks is an empty save.
-        UpsertTranslation.Command command = new(FileId, 1, lineBreaks);
+        SaveTranslatedText.Command command = new(TranslationId.Create(), lineBreaks);
 
         // Act
-        ValidationResult result = new UpsertTranslation.Validator().Validate(command);
+        ValidationResult result = new SaveTranslatedText.Validator().Validate(command);
 
         // Assert
         result.Errors.ShouldHaveSingleItem().ErrorCode.ShouldBe("NotEmptyValidator");
@@ -69,16 +68,29 @@ public sealed class UpsertTranslationValidatorTests
         // Arrange: the validator cannot see the English, which decides whether the break stays (#1476),
         // so it counts the text as sent, like the domain guard behind it.
         string text = new string('a', DatFormatConstants.MaxTranslatedTextLength - 1) + "\r\n";
-        UpsertTranslation.Command command = new(FileId, 1, text);
+        SaveTranslatedText.Command command = new(TranslationId.Create(), text);
 
         // Act
-        ValidationResult result = new UpsertTranslation.Validator().Validate(command);
+        ValidationResult result = new SaveTranslatedText.Validator().Validate(command);
 
         // Assert
         result.Errors.ShouldHaveSingleItem().ErrorCode.ShouldBe("MaximumLengthValidator");
     }
 
-    private static ValidationResult ValidateIn(CultureInfo culture, UpsertTranslation.Command command)
+    [Fact]
+    public void Validate_EmptyRowId_ShouldBeRefused()
+    {
+        // Arrange: the route accepts any GUID, the empty one included.
+        SaveTranslatedText.Command command = new(TranslationId.Empty, "Polski");
+
+        // Act
+        ValidationResult result = new SaveTranslatedText.Validator().Validate(command);
+
+        // Assert
+        result.Errors.ShouldHaveSingleItem().PropertyName.ShouldBe(nameof(SaveTranslatedText.Command.Id));
+    }
+
+    private static ValidationResult ValidateIn(CultureInfo culture, SaveTranslatedText.Command command)
     {
         CultureInfo originalCulture = CultureInfo.CurrentCulture;
         CultureInfo originalUiCulture = CultureInfo.CurrentUICulture;
@@ -86,7 +98,7 @@ public sealed class UpsertTranslationValidatorTests
         {
             CultureInfo.CurrentCulture = culture;
             CultureInfo.CurrentUICulture = culture;
-            UpsertTranslation.Validator validator = new();
+            SaveTranslatedText.Validator validator = new();
             return validator.Validate(command);
         }
         finally

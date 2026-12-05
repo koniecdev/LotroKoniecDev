@@ -230,7 +230,7 @@ then GossipId for sequential DAT I/O. The rules below stay in force; each ADR ho
 - **Content escape `\`→`\\`, CR→`\r`, LF→`\n`, injective** (ADR-0039): every writer escapes, every
   reader unescapes, via each context's `TranslationLineEscaper`; text held anywhere else is RAW.
 - **Content ≤ 32767 UTF-16 code units, bounded by the DAT, not the file** (ADR-0043): refused at
-  the TMS API (`UpsertTranslation.Validator` + a `CHECK` constraint, never a `varchar(n)`
+  the TMS API (`SaveTranslatedText.Validator` + a `CHECK` constraint, never a `varchar(n)`
   narrowing), warn-skipped by the patcher before any write (`Fragment.IsWritablePiece`);
   `Fragment.Write` still throws as the last resort.
 - **The `<--DO_NOT_TOUCH!-->` count must match the English** (#1437, ADR-0043 amendment): the TMS

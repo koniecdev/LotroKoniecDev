@@ -15,7 +15,7 @@ namespace LotroKoniecDev.Architecture.Tests.Unit.Tests;
 /// handler's dependency list.
 /// </summary>
 /// <remarks>
-/// A command handler may use the read context: <c>UpsertTranslation</c> reads the committed row back
+/// A command handler may use the read context: <c>SaveTranslatedText</c> reads the committed row back
 /// through the read model, so the response carries the submitter's and approver's display names
 /// (ADR-0004). The split goes one way only: the write model never serves a query.
 /// </remarks>

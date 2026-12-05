@@ -28,7 +28,7 @@ using NSubstitute;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Tests.Features.Translations;
 
-public sealed class UpsertTranslationHandlerTests
+public sealed class SaveTranslatedTextHandlerTests
 {
     private const int FileId = 620756992;
     private const string SubmitterName = "Aragorn";
@@ -50,7 +50,7 @@ public sealed class UpsertTranslationHandlerTests
     private TranslationSaveBudgetSettings _budgetSettings = new();
     private bool _callerIsAdmin;
 
-    public UpsertTranslationHandlerTests()
+    public SaveTranslatedTextHandlerTests()
     {
         _unitOfWork.When(unitOfWork => unitOfWork.SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>()))
             .Do(_ => _callOrder.Add(nameof(IUnitOfWork.SaveChangesInTransactionAsync)));
@@ -60,7 +60,7 @@ public sealed class UpsertTranslationHandlerTests
     public async Task Handle_WhenTranslatedTextEmpty_ShouldReturnValidationError()
     {
         // Act
-        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command(1, "   "), CancellationToken.None);
+        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command("   "), CancellationToken.None);
 
         // Assert
         result.IsFailure.ShouldBeTrue();
@@ -76,7 +76,7 @@ public sealed class UpsertTranslationHandlerTests
         string tooLong = new('ż', DatFormatConstants.MaxTranslatedTextLength + 1);
 
         // Act
-        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command(1, tooLong), CancellationToken.None);
+        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command(tooLong), CancellationToken.None);
 
         // Assert
         result.IsFailure.ShouldBeTrue();
@@ -94,7 +94,7 @@ public sealed class UpsertTranslationHandlerTests
         GivenReadBack(row, atLimit);
 
         // Act
-        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command(1, atLimit), CancellationToken.None);
+        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command(atLimit), CancellationToken.None);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -111,7 +111,7 @@ public sealed class UpsertTranslationHandlerTests
             "Translators.Unauthenticated", "no subject", TypeOfError.Forbidden)));
 
         // Act
-        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command(1, "Polski"), CancellationToken.None);
+        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command("Polski"), CancellationToken.None);
 
         // Assert
         result.IsFailure.ShouldBeTrue();
@@ -123,11 +123,11 @@ public sealed class UpsertTranslationHandlerTests
     public async Task Handle_WhenRowUnknown_ShouldReturnNotFound()
     {
         // Arrange
-        _translationRepository.GetByFragmentKeyAsync(Arg.Any<FragmentKey>(), Arg.Any<CancellationToken>())
+        _translationRepository.GetByIdAsync(Arg.Any<TranslationId>(), Arg.Any<CancellationToken>())
             .Returns(Maybe<Translation>.None);
 
         // Act
-        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command(404, "Polski"), CancellationToken.None);
+        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command("Polski"), CancellationToken.None);
 
         // Assert
         result.IsFailure.ShouldBeTrue();
@@ -145,7 +145,7 @@ public sealed class UpsertTranslationHandlerTests
         GivenStoredRow(removed);
 
         // Act
-        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command(1, "Nowy polski"), CancellationToken.None);
+        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command("Nowy polski"), CancellationToken.None);
 
         // Assert
         result.IsFailure.ShouldBeTrue();
@@ -162,7 +162,7 @@ public sealed class UpsertTranslationHandlerTests
         GivenReadBack(row, "Witaj");
 
         // Act
-        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command(1, "Witaj"), CancellationToken.None);
+        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command("Witaj"), CancellationToken.None);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -189,7 +189,7 @@ public sealed class UpsertTranslationHandlerTests
         GivenReadBack(approved, "Stary polski", TranslationStatus.Approved);
 
         // Act
-        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command(1, "Nowy polski"), CancellationToken.None);
+        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command("Nowy polski"), CancellationToken.None);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -209,7 +209,7 @@ public sealed class UpsertTranslationHandlerTests
         GivenReadBack(row, "Drugi");
 
         // Act
-        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command(1, "Drugi"), CancellationToken.None);
+        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command("Drugi"), CancellationToken.None);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -230,7 +230,7 @@ public sealed class UpsertTranslationHandlerTests
         GivenStoredRow(row);
 
         // Act
-        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command(1, "Drugi"), CancellationToken.None);
+        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command("Drugi"), CancellationToken.None);
 
         // Assert
         result.Error.Code.ShouldBe("TranslationEntity.ChangedMeanwhile");
@@ -250,7 +250,7 @@ public sealed class UpsertTranslationHandlerTests
         GivenReadBack(needsReview, "Nowy polski", TranslationStatus.NeedsReview);
 
         // Act
-        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command(1, "Nowy polski"), CancellationToken.None);
+        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command("Nowy polski"), CancellationToken.None);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -273,7 +273,7 @@ public sealed class UpsertTranslationHandlerTests
         GivenStoredRow(row);
 
         // Act
-        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command(1, polish), CancellationToken.None);
+        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command(polish), CancellationToken.None);
 
         // Assert
         result.IsFailure.ShouldBeTrue();
@@ -295,7 +295,7 @@ public sealed class UpsertTranslationHandlerTests
         GivenReadBack(row, polish);
 
         // Act
-        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command(1, polish), CancellationToken.None);
+        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command(polish), CancellationToken.None);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -313,7 +313,7 @@ public sealed class UpsertTranslationHandlerTests
         GivenReadBack(needsReview, "Witaj!");
 
         // Act
-        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command(1, "Witaj!"), CancellationToken.None);
+        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command("Witaj!"), CancellationToken.None);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -331,7 +331,7 @@ public sealed class UpsertTranslationHandlerTests
 
         // Act
         Result<TranslationDetailResponse> result = await CreateHandler().Handle(
-            Command(1, "Witaj ponownie <--DO_NOT_TOUCH!-->!"), CancellationToken.None);
+            Command("Witaj ponownie <--DO_NOT_TOUCH!-->!"), CancellationToken.None);
 
         // Assert
         result.Error.Code.ShouldBe("TranslationEntity.TranslatedText.PlaceholderCountMismatch");
@@ -349,7 +349,7 @@ public sealed class UpsertTranslationHandlerTests
         GivenStoredRow(row);
 
         // Act
-        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command(1, "Witaj"), CancellationToken.None);
+        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command("Witaj"), CancellationToken.None);
 
         // Assert
         result.IsFailure.ShouldBeTrue();
@@ -368,7 +368,7 @@ public sealed class UpsertTranslationHandlerTests
         GivenStoredRow(Untranslated());
 
         // Act
-        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command(1, "Witaj"), CancellationToken.None);
+        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command("Witaj"), CancellationToken.None);
 
         // Assert
         result.Error.Message.ShouldBe(TranslationSaveBudgetErrors.SaveBudgetExhausted(2, 24).Message);
@@ -383,7 +383,7 @@ public sealed class UpsertTranslationHandlerTests
         GivenStoredRow(Untranslated());
 
         // Act
-        await CreateHandler().Handle(Command(1, "Witaj"), CancellationToken.None);
+        await CreateHandler().Handle(Command("Witaj"), CancellationToken.None);
 
         // Assert
         _saveLedger.CountFor(CurrentTranslator).ShouldBe(new TranslationSaveCounts(2, 0));
@@ -401,7 +401,7 @@ public sealed class UpsertTranslationHandlerTests
         GivenStoredRow(row);
 
         // Act
-        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command(1, "Nowy polski"), CancellationToken.None);
+        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command("Nowy polski"), CancellationToken.None);
 
         // Assert
         result.IsFailure.ShouldBeTrue();
@@ -421,7 +421,7 @@ public sealed class UpsertTranslationHandlerTests
         GivenReadBack(row, "Witaj");
 
         // Act
-        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command(1, "Witaj"), CancellationToken.None);
+        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command("Witaj"), CancellationToken.None);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -438,7 +438,7 @@ public sealed class UpsertTranslationHandlerTests
         GivenStoredRow(Translated(TranslationSeed.Draft));
 
         // Act
-        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command(1, "Nowy polski"), CancellationToken.None);
+        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command("Nowy polski"), CancellationToken.None);
 
         // Assert
         result.Error.Code.ShouldBe("Translations.SaveBudgetExhausted");
@@ -459,7 +459,7 @@ public sealed class UpsertTranslationHandlerTests
         GivenReadBack(row, "Nowy polski");
 
         // Act
-        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command(1, "Nowy polski"), CancellationToken.None);
+        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command("Nowy polski"), CancellationToken.None);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -477,7 +477,7 @@ public sealed class UpsertTranslationHandlerTests
             .Do(_ => _callOrder.Add($"log entries at commit: {OverwriteEntries().Count}"));
 
         // Act
-        await CreateHandler().Handle(Command(1, "Nowy polski"), CancellationToken.None);
+        await CreateHandler().Handle(Command("Nowy polski"), CancellationToken.None);
 
         // Assert
         CapturingLoggerFactory.LogEntry entry = OverwriteEntries().ShouldHaveSingleItem();
@@ -498,7 +498,7 @@ public sealed class UpsertTranslationHandlerTests
         GivenReadBack(row, "Nowy polski");
 
         // Act
-        await CreateHandler().Handle(Command(1, "Nowy polski"), CancellationToken.None);
+        await CreateHandler().Handle(Command("Nowy polski"), CancellationToken.None);
 
         // Assert
         OverwriteEntries().ShouldHaveSingleItem().Message.ShouldContain("budgeted False");
@@ -513,7 +513,7 @@ public sealed class UpsertTranslationHandlerTests
         GivenReadBack(row, "Witaj");
 
         // Act
-        await CreateHandler().Handle(Command(1, "Witaj"), CancellationToken.None);
+        await CreateHandler().Handle(Command("Witaj"), CancellationToken.None);
 
         // Assert
         OverwriteEntries().ShouldBeEmpty();
@@ -528,7 +528,7 @@ public sealed class UpsertTranslationHandlerTests
         GivenStoredRow(Translated(TranslationSeed.Draft));
 
         // Act
-        await CreateHandler().Handle(Command(1, "Nowy polski"), CancellationToken.None);
+        await CreateHandler().Handle(Command("Nowy polski"), CancellationToken.None);
 
         // Assert
         OverwriteEntries().ShouldBeEmpty();
@@ -546,7 +546,7 @@ public sealed class UpsertTranslationHandlerTests
         _saveLedger.CancelAfterRecord = request;
 
         // Act
-        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command(1, "Witaj"), request.Token);
+        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command("Witaj"), request.Token);
 
         // Assert
         result.Error.Code.ShouldBe("Translations.SaveBudgetExhausted");
@@ -569,7 +569,7 @@ public sealed class UpsertTranslationHandlerTests
                 text = "   ";
                 break;
             case RejectedBeforeTheSave.UnknownRow:
-                _translationRepository.GetByFragmentKeyAsync(Arg.Any<FragmentKey>(), Arg.Any<CancellationToken>())
+                _translationRepository.GetByIdAsync(Arg.Any<TranslationId>(), Arg.Any<CancellationToken>())
                     .Returns(Maybe<Translation>.None);
                 break;
             case RejectedBeforeTheSave.RemovedRow:
@@ -584,7 +584,7 @@ public sealed class UpsertTranslationHandlerTests
         }
 
         // Act
-        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command(1, text), CancellationToken.None);
+        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command(text), CancellationToken.None);
 
         // Assert
         result.IsFailure.ShouldBeTrue();
@@ -604,7 +604,7 @@ public sealed class UpsertTranslationHandlerTests
         _unitOfWork.When(unitOfWork => unitOfWork.SaveChangesInTransactionAsync(
                 Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>()))
             .Do(call => verify = call.ArgAt<Func<CancellationToken, Task<bool>>>(0));
-        await CreateHandler(new FakeReadDbContext(_readModels, proposals: stored)).Handle(Command(1, "Witaj"), CancellationToken.None);
+        await CreateHandler(new FakeReadDbContext(_readModels, proposals: stored)).Handle(Command("Witaj"), CancellationToken.None);
         TranslationProposal written = row.WaitingProposal.ShouldNotBeNull();
 
         // Act
@@ -639,7 +639,7 @@ public sealed class UpsertTranslationHandlerTests
 
         // Act
         await Should.ThrowAsync<InvalidOperationException>(
-            async () => await CreateHandler().Handle(Command(1, "Nowy polski"), CancellationToken.None));
+            async () => await CreateHandler().Handle(Command("Nowy polski"), CancellationToken.None));
 
         // Assert
         _saveLedger.CountFor(CurrentTranslator).ShouldBe(new TranslationSaveCounts(1, 1));
@@ -662,7 +662,7 @@ public sealed class UpsertTranslationHandlerTests
         GivenReadBack(row, "Witaj");
 
         // Act
-        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command(1, "Witaj"), CancellationToken.None);
+        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command("Witaj"), CancellationToken.None);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -687,7 +687,7 @@ public sealed class UpsertTranslationHandlerTests
         GivenReadBack(row, "Witaj");
 
         // Act
-        await CreateHandler().Handle(Command(1, "Witaj"), CancellationToken.None);
+        await CreateHandler().Handle(Command("Witaj"), CancellationToken.None);
 
         // Assert
         BudgetEntries().ShouldBeEmpty();
@@ -707,16 +707,16 @@ public sealed class UpsertTranslationHandlerTests
         GivenReadBack(row, "Nowy polski");
 
         // Act
-        await CreateHandler().Handle(Command(1, "Nowy polski"), CancellationToken.None);
+        await CreateHandler().Handle(Command("Nowy polski"), CancellationToken.None);
 
         // Assert
         BudgetEntries().ShouldHaveSingleItem().Message
             .ShouldContain("budget Overwrites, outcome AlertThreshold, 2 with this save, limit 5 per 24 h");
     }
 
-    private UpsertTranslation.Handler CreateHandler(IApplicationReadDbContext? readDbContext = null)
+    private SaveTranslatedText.Handler CreateHandler(IApplicationReadDbContext? readDbContext = null)
         => new(
-            new UpsertTranslation.Validator(),
+            new SaveTranslatedText.Validator(),
             _translationRepository,
             _unitOfWork,
             _provisioner,
@@ -726,10 +726,10 @@ public sealed class UpsertTranslationHandlerTests
                 new StubCurrentUserAccessor(ValueMaybe<IdentityId>.From(IdentityId.Create()), isAdmin: _callerIsAdmin),
                 _saveLedger,
                 Microsoft.Extensions.Options.Options.Create(_budgetSettings)),
-            new Logger<UpsertTranslation.Handler>(_loggerFactory));
+            new Logger<SaveTranslatedText.Handler>(_loggerFactory));
 
-    private static UpsertTranslation.Command Command(int gossipId, string text)
-        => new(FileId, gossipId, text);
+    private static SaveTranslatedText.Command Command(string text)
+        => new(TranslationId.Create(), text);
 
     private static Translation Untranslated(int gossipId = 1, string source = "English")
         => Translation.CreateUntranslated(
@@ -739,7 +739,7 @@ public sealed class UpsertTranslationHandlerTests
             Now).Value;
 
     private void GivenStoredRow(Translation translation)
-        => _translationRepository.GetByFragmentKeyAsync(Arg.Any<FragmentKey>(), Arg.Any<CancellationToken>())
+        => _translationRepository.GetByIdAsync(Arg.Any<TranslationId>(), Arg.Any<CancellationToken>())
             .Returns(Maybe<Translation>.From(translation));
 
     // Mirrors what the write just persisted, because the handler reads the response back through the

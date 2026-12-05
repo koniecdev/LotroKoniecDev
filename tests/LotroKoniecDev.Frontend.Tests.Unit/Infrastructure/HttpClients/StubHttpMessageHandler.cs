@@ -30,21 +30,22 @@ internal sealed class StubHttpMessageHandler : HttpMessageHandler
     }
 
     /// <summary>
-    /// For a flow that loads a resource with a GET and then follows one of its links with a POST.
+    /// For a flow that loads a resource with a GET and then follows one of its links with a write (a POST
+    /// or a PUT).
     /// </summary>
     public static StubHttpMessageHandler RespondWith(
         HttpStatusCode getStatusCode,
         string getJsonBody,
-        HttpStatusCode postStatusCode,
-        string postJsonBody)
+        HttpStatusCode writeStatusCode,
+        string writeJsonBody)
     {
         return new StubHttpMessageHandler(request =>
         {
-            bool isPost = request.Method == HttpMethod.Post;
-            return new HttpResponseMessage(isPost ? postStatusCode : getStatusCode)
+            bool isWrite = request.Method != HttpMethod.Get;
+            return new HttpResponseMessage(isWrite ? writeStatusCode : getStatusCode)
             {
                 Content = new StringContent(
-                    isPost ? postJsonBody : getJsonBody,
+                    isWrite ? writeJsonBody : getJsonBody,
                     System.Text.Encoding.UTF8,
                     "application/json")
             };

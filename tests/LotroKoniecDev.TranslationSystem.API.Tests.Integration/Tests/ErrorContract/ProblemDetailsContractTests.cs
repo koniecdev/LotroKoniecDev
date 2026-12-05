@@ -4,6 +4,7 @@ using System.Text.Json;
 using LotroKoniecDev.SharedKernel.Authorization;
 using LotroKoniecDev.TranslationSystem.Contracts.GameVersions;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -51,14 +52,14 @@ public sealed class ProblemDetailsContractTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task UpsertTranslation_WithEmptyText_ShouldReturn400ValidationProblem()
+    public async Task SaveTranslatedText_WithEmptyText_ShouldReturn400ValidationProblem()
     {
         // Arrange
         using HttpClient client = TranslatorClient();
 
         // Act
         HttpResponseMessage response = await client.PutAsJsonAsync(
-            "/api/v1/translations", new UpsertTranslationRequest(620756992, 1, "   "));
+            TranslatedTextSaving.RouteFor(TranslationId.Create()), new SaveTranslatedTextRequest("   "));
         JsonElement problem = await ReadProblemDetailsAsync(response);
 
         // Assert
@@ -71,7 +72,7 @@ public sealed class ProblemDetailsContractTests : IAsyncLifetime
     [InlineData("pl-PL")]
     [InlineData("de-DE")]
     [InlineData("fr-FR")]
-    public async Task UpsertTranslation_WithEmptyTextOnAServerInAnotherLanguage_ShouldAnswerInEnglish(string serverCulture)
+    public async Task SaveTranslatedText_WithEmptyTextOnAServerInAnotherLanguage_ShouldAnswerInEnglish(string serverCulture)
     {
         // Arrange: on such a server every request runs in that culture (#1092).
         await using WebApplicationFactory<Program> host =
@@ -80,7 +81,7 @@ public sealed class ProblemDetailsContractTests : IAsyncLifetime
 
         // Act
         HttpResponseMessage response = await client.PutAsJsonAsync(
-            "/api/v1/translations", new UpsertTranslationRequest(620756992, 1, "   "));
+            TranslatedTextSaving.RouteFor(TranslationId.Create()), new SaveTranslatedTextRequest("   "));
         JsonElement problem = await ReadProblemDetailsAsync(response);
 
         // Assert

@@ -707,9 +707,12 @@
             return;
         }
 
-        ApiResult<TranslationDetailResponse> result = await Loader.SaveAsync(
-            new UpsertTranslationRequest(InlineFileId, InlineGossipId, text),
-            CancellationToken.None);
+        // The form's name carries the row's id, so the post never names the row to save in its fields (#1588).
+        // Blazor runs this handler only for a form drawn with that name.
+        TranslationId rowId = _inlineSaveId
+            ?? throw new InvalidOperationException("An inline save always comes from a form that names its row.");
+
+        ApiResult<TranslationDetailResponse> result = await Loader.SaveAsync(rowId, text, CancellationToken.None);
 
         if (result.IsSuccess)
         {
@@ -831,8 +834,8 @@
 
     /// <summary>
     /// The kept text of a row whose own form is not drawn: the row left the list, the list did not load, or
-    /// the row no longer offers its save. The key fields come from the post, as in the editor's recovery form,
-    /// and so does the English the slip check reads.
+    /// the row no longer offers its save. The key fields come from the post and only name the row in the label;
+    /// the save takes the row from the form's name (#1588). The English the slip check reads comes from the post.
     /// </summary>
     private RenderFragment InlineRecoveryForm(TranslationId postedRowId) =>
         @<text>

@@ -22,11 +22,6 @@
       "method": "GET"
     },
     {
-      "href": "http://localhost/api/v1/translations",
-      "rel": "upsert",
-      "method": "PUT"
-    },
-    {
       "href": "http://localhost/api/v1/translations/stats",
       "rel": "translation-stats",
       "method": "GET"

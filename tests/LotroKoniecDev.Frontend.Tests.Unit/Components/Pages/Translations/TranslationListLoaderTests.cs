@@ -3,10 +3,12 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using LotroKoniecDev.Frontend.Components.Pages.Translations;
 using LotroKoniecDev.Frontend.Infrastructure.Discovery;
+using LotroKoniecDev.Frontend.Infrastructure.Errors;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients.TranslationSystemHttpClients;
 using LotroKoniecDev.Frontend.Tests.Unit.Infrastructure.Discovery;
 using LotroKoniecDev.Frontend.Tests.Unit.Infrastructure.HttpClients;
+using LotroKoniecDev.Hateoas.Abstractions;
 using LotroKoniecDev.TranslationSystem.Contracts.Common;
 using LotroKoniecDev.TranslationSystem.Contracts.Hateoas;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
@@ -22,6 +24,9 @@ public sealed class TranslationListLoaderTests
 
     private static readonly string ResolvedTranslationsUri =
         BaseUrl.TrimEnd('/') + StubDiscoveryCache.HrefFor(Rels.Translations);
+
+    private static readonly string SavedRowTextHref =
+        $"{BaseUrl}api/v1/translations/0192a000-0000-7000-8000-000000000002/translated-text";
 
     // The same JSON options as HttpClientApiExtensions.
     private static readonly JsonSerializerOptions ApiJsonOptions = new(JsonSerializerDefaults.Web)
@@ -205,35 +210,83 @@ public sealed class TranslationListLoaderTests
     }
 
     [Fact]
-    public async Task SaveAsync_PutsTheRequestToTheUpsertHrefTheServiceDocumentAdvertises()
+    public async Task SaveAsync_ReadsThePostedRowAndPutsTheTextToTheUpsertHrefItOffers()
     {
-        // #1493: the list does not load on that post, so the href comes from the service document.
+        // #1493: the list does not load on that post. The row is read at its own address and offers the
+        // address of its text (#1588).
         StubHttpMessageHandler handler = StubHttpMessageHandler.RespondWith(
             HttpStatusCode.OK,
-            JsonSerializer.Serialize(SavedRow(), ApiJsonOptions));
-        TranslationListLoader loader = new(StubDiscoveryCache.AdvertisingGet(Rels.Upsert), CreateClient(handler));
-
-        ApiResult<TranslationDetailResponse> result =
-            await loader.SaveAsync(new UpsertTranslationRequest(620756992, 1002, "Masz <--DO_NOT_TOUCH!--> złota"));
-
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.Id.ShouldBe(SavedRow().Id);
-        handler.LastRequest!.Method.ShouldBe(HttpMethod.Put);
-        handler.LastRequest.RequestUri!.ToString()
-            .ShouldBe(BaseUrl.TrimEnd('/') + StubDiscoveryCache.HrefFor(Rels.Upsert));
-        // System.Text.Json escapes '<', '>' and non-ASCII, so only a round trip can compare the text.
-        JsonSerializer.Deserialize<UpsertTranslationRequest>(handler.LastRequestBody!, ApiJsonOptions)
-            .ShouldBe(new UpsertTranslationRequest(620756992, 1002, "Masz <--DO_NOT_TOUCH!--> złota"));
-    }
-
-    [Fact]
-    public async Task SaveAsync_WhenTheUpsertRelIsNotAdvertised_FailsWithoutCallingTheApi()
-    {
-        StubHttpMessageHandler handler = StubHttpMessageHandler.RespondWith(HttpStatusCode.OK, "{}");
+            JsonSerializer.Serialize(SavedRow(offersItsSave: true), ApiJsonOptions),
+            HttpStatusCode.OK,
+            JsonSerializer.Serialize(SavedRow(offersItsSave: true), ApiJsonOptions));
         TranslationListLoader loader = new(StubDiscoveryCache.AdvertisingGet(Rels.Translations), CreateClient(handler));
 
         ApiResult<TranslationDetailResponse> result =
-            await loader.SaveAsync(new UpsertTranslationRequest(620756992, 1002, "x"));
+            await loader.SaveAsync(SavedRow(offersItsSave: true).Id, "Masz <--DO_NOT_TOUCH!--> złota");
+
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.Id.ShouldBe(SavedRow(offersItsSave: true).Id);
+        handler.LastRequest!.Method.ShouldBe(HttpMethod.Put);
+        handler.LastRequest.RequestUri!.ToString().ShouldBe(SavedRowTextHref);
+        // System.Text.Json escapes '<', '>' and non-ASCII, so only a round trip can compare the text.
+        JsonSerializer.Deserialize<SaveTranslatedTextRequest>(handler.LastRequestBody!, ApiJsonOptions)
+            .ShouldBe(new SaveTranslatedTextRequest("Masz <--DO_NOT_TOUCH!--> złota"));
+    }
+
+    [Fact]
+    public async Task SaveAsync_ReadsThePostedRowAtItsDetailAddress()
+    {
+        StubHttpMessageHandler handler = StubHttpMessageHandler.RespondWith(
+            HttpStatusCode.ServiceUnavailable,
+            """{ "status": 503 }""");
+        TranslationListLoader loader = new(StubDiscoveryCache.AdvertisingGet(Rels.Translations), CreateClient(handler));
+
+        await loader.SaveAsync(SavedRow(offersItsSave: true).Id, "x");
+
+        handler.LastRequest!.Method.ShouldBe(HttpMethod.Get);
+        handler.LastRequest.RequestUri!.ToString()
+            .ShouldBe($"{ResolvedTranslationsUri}/{SavedRow(offersItsSave: true).Id.Value}");
+    }
+
+    [Fact]
+    public async Task SaveAsync_WhenThePostedRowCannotBeRead_PassesTheLoadProblemOnAndSendsNoSave()
+    {
+        StubHttpMessageHandler handler = StubHttpMessageHandler.RespondWith(
+            HttpStatusCode.ServiceUnavailable,
+            """{ "status": 503 }""");
+        TranslationListLoader loader = new(StubDiscoveryCache.AdvertisingGet(Rels.Translations), CreateClient(handler));
+
+        ApiResult<TranslationDetailResponse> result = await loader.SaveAsync(SavedRow(offersItsSave: true).Id, "x");
+
+        result.IsFailure.ShouldBeTrue();
+        result.ProblemDetails!.Status.ShouldBe(503);
+        handler.LastRequest!.Method.ShouldBe(HttpMethod.Get);
+    }
+
+    [Fact]
+    public async Task SaveAsync_WhenTheRowOffersNoSave_FailsWithTheRemovedRowRefusalAndSendsNoSave()
+    {
+        // Removal is the only state rule that drops the link, so the website gives the API's own 422.
+        StubHttpMessageHandler handler = StubHttpMessageHandler.RespondWith(
+            HttpStatusCode.OK,
+            JsonSerializer.Serialize(SavedRow(offersItsSave: false), ApiJsonOptions));
+        TranslationListLoader loader = new(StubDiscoveryCache.AdvertisingGet(Rels.Translations), CreateClient(handler));
+
+        ApiResult<TranslationDetailResponse> result = await loader.SaveAsync(SavedRow(offersItsSave: false).Id, "x");
+
+        result.IsFailure.ShouldBeTrue();
+        result.ProblemDetails!.Status.ShouldBe(422);
+        result.ProblemDetails.Extensions[ApiProblemCopy.ErrorCodeExtensionKey].ShouldBe(ApiProblemCopy.CannotEditRemovedCode);
+        handler.LastRequest!.Method.ShouldBe(HttpMethod.Get);
+    }
+
+    [Fact]
+    public async Task SaveAsync_WhenTheTranslationsRelIsNotAdvertised_FailsWithoutCallingTheApi()
+    {
+        StubHttpMessageHandler handler = StubHttpMessageHandler.RespondWith(HttpStatusCode.OK, "{}");
+        TranslationListLoader loader = new(StubDiscoveryCache.AdvertisingGet(Rels.BulkApprove), CreateClient(handler));
+
+        ApiResult<TranslationDetailResponse> result = await loader.SaveAsync(SavedRow(offersItsSave: true).Id, "x");
 
         result.IsFailure.ShouldBeTrue();
         result.ProblemDetails!.Status.ShouldBe(403);
@@ -244,18 +297,19 @@ public sealed class TranslationListLoaderTests
     public async Task SaveAsync_WhenTheApiRefusesTheSave_ReturnsFailureWithProblemDetails()
     {
         StubHttpMessageHandler handler = StubHttpMessageHandler.RespondWith(
+            HttpStatusCode.OK,
+            JsonSerializer.Serialize(SavedRow(offersItsSave: true), ApiJsonOptions),
             HttpStatusCode.TooManyRequests,
             """{ "title": "Too many saves", "status": 429 }""");
-        TranslationListLoader loader = new(StubDiscoveryCache.AdvertisingGet(Rels.Upsert), CreateClient(handler));
+        TranslationListLoader loader = new(StubDiscoveryCache.AdvertisingGet(Rels.Translations), CreateClient(handler));
 
-        ApiResult<TranslationDetailResponse> result =
-            await loader.SaveAsync(new UpsertTranslationRequest(620756992, 1002, "x"));
+        ApiResult<TranslationDetailResponse> result = await loader.SaveAsync(SavedRow(offersItsSave: true).Id, "x");
 
         result.IsFailure.ShouldBeTrue();
         result.ProblemDetails!.Status.ShouldBe(429);
     }
 
-    private static TranslationDetailResponse SavedRow() =>
+    private static TranslationDetailResponse SavedRow(bool offersItsSave) =>
         new(
             TranslationId.Create(Guid.Parse("0192a000-0000-7000-8000-000000000002")),
             FileId: 620756992,
@@ -269,7 +323,10 @@ public sealed class TranslationListLoaderTests
             Approver: null,
             TranslationStatus.Draft,
             CreatedAt: DateTimeOffset.UnixEpoch,
-            UpdatedAt: DateTimeOffset.UnixEpoch);
+            UpdatedAt: DateTimeOffset.UnixEpoch)
+        {
+            Links = offersItsSave ? [new LinkDto(SavedRowTextHref, Rels.Upsert, "PUT")] : []
+        };
 
     private static PaginationResponse<TranslationListItemResponse> EmptyPage() =>
         PageOf([], page: 1, pageSize: 50, totalCount: 0);

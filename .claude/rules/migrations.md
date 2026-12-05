@@ -1,6 +1,7 @@
 ---
 paths:
-  - "src/**/Migrations/**"
+  - "src/**/*.Persistence/**"
+  - "tests/**/Persistence/**"
   - "scripts/**/check-migration-safety*"
   - "scripts/**/n1-compat*"
   - ".github/workflows/n1-compat.yml"
@@ -14,9 +15,8 @@ The rule is in the root `CLAUDE.md` → "Migrations are forward-only and N-1 bac
 - Why: the deploy gate commits the schema **before** traffic moves, and rollback reverts code,
   never schema, so the running app revision must survive every migration. Recovery is roll-forward
   or a Neon restore (PITR or the MIGR-04 pre-migration snapshot branch; runbook).
-- Destructive operations are: drop or rename a column or table, change a type, add `NOT NULL`,
-  tighten a constraint or a unique index over existing data. The `MIGRATION-SAFETY: acknowledged —
-  <reason>` comment is checked by the CI gate (#338 / MIGR-03, `scripts/check-migration-safety.sh`).
+- The `MIGRATION-SAFETY: acknowledged — <reason>` comment on a destructive step is checked by the
+  CI gate (#338 / MIGR-03, `scripts/check-migration-safety.sh`).
 - The N-1 proof runs the previous release's integration suites against the HEAD schema
   (`n1-compat.yml` / `scripts/n1-compat.sh`, ADR-0024). The factories' seam is
   `N1_COMPAT_SCHEMA_SCRIPTS_DIR`, inert in normal test runs (`tests/CLAUDE.md` → "N-1 schema seam").

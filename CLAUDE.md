@@ -140,7 +140,7 @@ agent or a brief that checks a change reads the rule files below for the folders
 | `.claude/rules/hypermedia.md` | all code under `src/`, the client-hypermedia guard, the hypermedia, query-option, HTTP-client and discovery tests |
 | `.claude/rules/rate-limit-keys.md` | the three web apps, `src/Utilities/`, the env examples, the compose files, the scripts that set the frontend key, the rate-limit and HTTP-client tests |
 | `.claude/rules/hybridcache.md` | the website and the translation system, and the discovery tests |
-| `.claude/rules/migrations.md` | every `Migrations` folder, the migration-safety guard and the N-1 proof |
+| `.claude/rules/migrations.md` | every `*.Persistence` project (its EF configuration and its migrations), the persistence tests, the migration-safety guard and the N-1 proof |
 | `.claude/rules/docker-dotnet.md` | every Dockerfile, project and props file, the solution file, `.dockerignore`, `global.json`, the local tool manifest, Dependabot and the workflows, the restore-graph guard |
 | `.claude/rules/scripts-ci.md` | `scripts/` and `.github/` |
 | `.claude/rules/testing.md` and `tests/CLAUDE.md` | `tests/` |
@@ -367,10 +367,12 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   purpose, because its id is the session key (ADR-0062, `SignInSession.Create`).
 - **Migrations are forward-only and N-1 backward-compatible (ADR-0023).** The running app revision
   must survive every migration. Never rely on `Down()` outside local dev. Destructive operations
-  ship as **expand → backfill → contract across ≥ 2 deploys**; a deliberate destructive step carries
-  an in-file `MIGRATION-SAFETY: acknowledged — <reason>` comment. Migration-touching PRs also run
-  the N-1 proof (ADR-0024). A migration that updates rows never asks for a table lock later in the
-  same migration, and no migration makes its lock on a table stronger (#1384). Detail:
+  (drop/rename a column or table, change a type, add `NOT NULL`, tighten a constraint / unique index
+  over existing data) ship as **expand → backfill → contract across ≥ 2 deploys**; a deliberate
+  destructive step carries an in-file `MIGRATION-SAFETY: acknowledged — <reason>` comment.
+  Migration-touching PRs also run the N-1 proof (ADR-0024). A migration that updates rows never asks
+  for a table lock later in the same migration, and no migration makes its lock on a table stronger
+  (#1384). Detail:
   `.claude/rules/migrations.md`.
 - **Right-size the design: YAGNI by default.** Before proposing an abstraction, cache, config knob,
   queue, or new infra, check it solves a **real, present** need from the current spec/ticket. Pick
@@ -401,7 +403,8 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   and effort that the triage follows. Never run Fable at `max`. Loop-mode worker sessions take
   model and effort from the maintainer's machine-local policy (without it the scripts fall back to
   **effort high**, the `LOOP_EFFORT` default), unless the prompt for that run says otherwise, and
-  the triage follows them. If this prose and the agent frontmatter disagree, the frontmatter wins.
+  the triage follows them. This applies to interactive sessions and loop workers alike. If this
+  prose and the agent frontmatter disagree, the frontmatter wins.
 - **Token discipline.** About half the spend is cache reads (context length × turn count), so the
   levers are fewer turns and shorter contexts. Batch independent tool calls into one message; chain
   dependent shell steps with `&&` when only the final result gates (`build && test` is one call).
@@ -417,7 +420,8 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   Opus 5.5). Back-to-back sessions reuse only the tool layer of the cache, so batch them for focus,
   not for cache.
 - **Frontend is Static SSR, enforced.** No WebAssembly, no SignalR circuit, no per-user server
-  state; forms post via `<form method="post" @formname @onsubmit>` or `<EditForm OnValidSubmit>`,
+  state; forms post via `<form method="post" @formname @onsubmit>` (the SSR `@onsubmit` special
+  case) or `<EditForm OnValidSubmit>`,
   never interactive `@on*` handlers, `@rendermode`, `StateHasChanged` or `AddInteractive*`.
   **No inline `<script>` either (#670):** the Frontend's CSP sends `script-src 'self'`, so an
   inline script is dead; put the code in a file under `wwwroot` (a nonce in
@@ -438,7 +442,8 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   **The auth origin sends its own CSP, so an auth page has no inline `<style>` or script (#693,
   #833)**: styles go in `wwwroot/account.css` or `wwwroot/error-page.css` (a rule that changes a
   shared class for one page goes at the end of `account.css` under that page's body class), page
-  script in a file under `wwwroot`, and the frontend keeps `ResponseMode.Query`. **Auth Razor Pages
+  script in a file under `wwwroot`, and the frontend keeps `ResponseMode.Query` (OpenIddict's
+  form_post page uses an inline script this CSP blocks). **Auth Razor Pages
   are rate limited by default; opting out is the explicit act (#692)**: never replace the group
   default with a plain `RequireRateLimiting` on that group, and a page budget counts POSTs only.
   Mail sent to a caller-typed address gets a second budget keyed by the recipient's inbox, a
@@ -496,8 +501,9 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   `.claude/rules/docker-dotnet.md`.
 - **Guard scripts and self-tests.** Every `scripts/check-*` guard exits 2, never passes, on a
   missing folder, a folder with nothing to scan, or a file it cannot read (#1079), and its self-test
-  runs first in both workflows; a new guard copies that. Every bash guard runs `export LC_ALL=C`
-  (#1162), so a pattern for a space that C#, Razor or Docker reads uses `[^!-~]`, except in a
+  runs first in both workflows; a new guard copies that. The one deliberate pass on an empty input
+  is `check-migration-safety` on a diff that adds no migration. Every bash guard runs
+  `export LC_ALL=C` (#1162), so a pattern for a space that C#, Razor or Docker reads uses `[^!-~]`, except in a
   pattern that allows a line or ends a scan, which keeps `[[:space:]]` unless nothing valid can
   stand in that place; a guard change is proven on Linux with `LANG=C.UTF-8`. On a PC, run a guard
   or a self-test through `scripts/run-script-checks.sh <paths>` (#1473). A self-test never shares a
@@ -643,7 +649,9 @@ the rules below: `.claude/rules/testing.md`.
   `MethodName_Scenario_ExpectedResult`. Other tools only for their own job, each listed in
   `tests/CLAUDE.md` → "Framework & Libraries".
 - **Snapshots pin shape; they never replace an assert (#571).** Golden fixtures own the `||` file
-  contract on both sides (a snapshot must not replace them). Deleting an assert because "the
+  contract on both sides (a snapshot must not replace them), plain asserts own behaviour across
+  many inputs, and a Verify snapshot owns "did anything about this large payload change" (TMS API
+  response bodies, Blazor SSR markup). Deleting an assert because "the
   snapshot covers it" is wrong. `*.verified.*` files are committed and ARE the pinned contract;
   **re-accepting a verified file is a deliberate, reviewed act**: read the diff, then land it in
   the same PR as the change that caused it.

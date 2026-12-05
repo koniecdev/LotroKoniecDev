@@ -398,7 +398,10 @@ a non-trivial modeling decision emerges mid-flight. Honor every constraint the s
   project takes minutes (the auth integration suite about five); you may limit it with `--filter`
   to the test classes the diff touches. Run them before each review round and after every later
   commit (a review fix, another rebase). Before a round, the spec and every doc the PR body will
-  name are committed too, because the round's gate run is the commit's one whole-suite run.
+  name are committed too, because the round's gate run is the commit's one whole-suite run. A
+  test that fails only in the whole suite then shows up in the round's gate run and costs one
+  more round: the owner accepted that trade for a shorter round and a Fable share that lasts
+  longer (#1594).
 - `dotnet build LotroKoniecDev.slnx` — green with **zero warnings** (TreatWarningsAsErrors).
 - **The whole suite, locally, on every ticket — unconditional.** `dotnet test` (no filter) runs
   everything runnable on this OS and exits 0 when it all passes; off Windows the two Windows-only
@@ -409,7 +412,10 @@ a non-trivial modeling decision emerges mid-flight. Honor every constraint the s
   or in step 8. Never in this session's own folder, and never by the reviewer. New behavior
   covered (happy path + failure modes + boundary `[Theory]` cases), and report the counts from
   that run rather than "tests pass". A test project that is red only in the full run: the
-  `gate-runner` runs it again alone and sorts the failure. Local minutes cost nothing; GitHub Actions minutes
+  `gate-runner` runs it again alone and sorts the failure. On Windows the gate folder is a fresh
+  checkout with no ignored `tests/LotroKoniecDev.Tests.E2E/TestData/client_local_English.dat`, so
+  `Tests.E2E` skips there: a Windows session that does the Windows check (step 8) runs that
+  project in its own folder, with the DAT, and reports those counts. Local minutes cost nothing; GitHub Actions minutes
   are the scarce resource, so a suite skipped here and run on a runner is pure waste. Anything
   that will not run locally is unproven: say which, and do not open the PR. The one exception is
   the two Windows-only patcher suites in a session that is not on Windows: for a diff that changes
@@ -453,15 +459,15 @@ a non-trivial modeling decision emerges mid-flight. Honor every constraint the s
     spec and docs are committed (the first two bullets of this step). Then:
     1. When this session already holds a `GATES: GREEN` report that names `HEAD` (checked as
        below), spawn only the reviewer: that report is this round's gate.
-    2. Otherwise make the gate folder. Run `git worktree prune`; when
-       `.claude/worktrees/ticket-<n>-gate` is left over from an earlier run, run
-       `git worktree remove --force` on it. Then
-       `git worktree add --detach .claude/worktrees/ticket-<n>-gate <SHA>`. When the path is still
-       taken, use `ticket-<n>-gate-2`, `-3` and so on. Every further gate run on a commit that
-       already had one (a stall re-run, step 8 after a round that did not approve) takes the next
-       folder number and adds `-<k>` to its file name, so a late write of the earlier run never
-       lands in its folder or file. Any other failed `git worktree add` is an unproven gate
-       (step 8). The folder sits in this worktree's gitignored `.claude/worktrees/`,
+    2. Otherwise make the gate folder. Run `git worktree prune`. A gate folder that an earlier
+       session of this ticket left (its run cannot still be going) gets `git worktree remove
+       --force` first. Then `git worktree add --detach .claude/worktrees/ticket-<n>-gate <SHA>`,
+       using the first free name: `ticket-<n>-gate`, then `-2`, `-3` and so on. Never remove a
+       gate folder whose run may still be going (one that went to the background or stalled in
+       this session); its own end, or step 9, removes it. Every further gate run on a commit that
+       already had one (a re-run, step 8 after a round that did not approve) also adds `-<k>` to
+       its file name, so a late write of the earlier run never lands in its file. Any other failed
+       `git worktree add` is an unproven gate (step 8). The folder sits in this worktree's gitignored `.claude/worktrees/`,
        so no build, test or guard of this worktree sees it. Its E2E image tags keep
        `-ticket-<n>-`, so the loop's cleanup and step 0 catch what a failed removal leaves.
     3. In one message, spawn `gate-runner` (brief: the commit, the gate folder's absolute path and
@@ -477,18 +483,21 @@ a non-trivial modeling decision emerges mid-flight. Honor every constraint the s
        reviewer's. A round is an APPROVE only when the verdict is APPROVE and a gate report that
        names the commit (this round's, or the one item 1 found) ends `GATES: GREEN`.
 
-    **An agent that comes back with no report.** In a headless session, an agent that went to the
-    background never hands its report back: spawn it again alone, in the foreground, with a new
-    file name (add `-<k>`) and, for a `gate-runner`, a new folder number. The other agent's report
-    stands when it names the same commit. When the pair goes to the background again, spawn them
-    one after the other. In an interactive session, wait for the background agent's notification
-    and its file instead.
+    **An agent that went to the background** (the tool says it runs in the background instead of
+    returning its report). In an interactive session, wait for its notification and its file. In a
+    headless session it never hands its report back, so spawn it again alone, in the foreground,
+    with a new file name (add `-<k>`) and, for a `gate-runner`, a new folder: the reviewer always,
+    a `gate-runner` only when the round's verdict is APPROVE (otherwise the next round's gate
+    covers the fix commit). The other agent's report stands when it names the same commit. When an
+    agent goes to the background again, spawn the next pair one after the other. A run that went to
+    the background is not a stall and does not count toward the second stall below.
 
-    **A gate run that stalled, or a `GATES: RED` with no code to fix** (an infrastructure error,
-    such as a container that did not start) gets one fresh `gate-runner` alone, with a new folder
-    number and `<scratchpad>/<n>-gates-<short SHA>-<k>.md`. It runs only when the round's verdict
-    is APPROVE: otherwise the next round's gate covers the fix commit. A second stall or
-    infrastructure red is an unproven gate (step 8).
+    **A gate run that stalled** (it ended in the foreground with no good file), **or a `GATES: RED`
+    with no code to fix** (an infrastructure error, such as a container that did not start), gets
+    one fresh `gate-runner` alone, with a new folder and `<scratchpad>/<n>-gates-<short SHA>-<k>.md`.
+    It runs only when the round's verdict is APPROVE: otherwise the next round's gate covers the
+    fix commit. A second stall or infrastructure red on the same commit is an unproven gate
+    (step 8).
   - **The repo's `code-reviewer` agent** (`.claude/agents/code-reviewer.md`) is pinned to Claude
     Fable 5.2 at `xhigh`: the code comes from this session's model, and a review on the same model
     shares its blind spots. Never pass `model` or `effort` when you spawn it: either beats the pin,
@@ -572,8 +581,9 @@ a non-trivial modeling decision emerges mid-flight. Honor every constraint the s
     the same round.
   - **Trust a gate report the same way:** its file exists, it is newer than the commit it names,
     that commit is the one its brief named, and its last line is `GATES: GREEN` or `GATES: RED`.
-    Only a `GATES: GREEN` report proves the commit. A file with no such line, or no file, is a
-    stalled run; a file that names another commit is stale and counts as a stall too.
+    Only a `GATES: GREEN` report proves the commit. A run that ended with a file with no such line,
+    or with no file, has stalled (a run that went to the background has its own rule above); a file
+    that names another commit is stale and counts as a stall too.
   - **`/security-review`** on top for anything touching native interop, file protection, or auth.
 - **Second pass — after the `code-reviewer` APPROVE, on every diff: run
   `/code-review xhigh origin/main...HEAD`.** It runs once per review: after it has run, a later
@@ -660,18 +670,19 @@ a non-trivial modeling decision emerges mid-flight. Honor every constraint the s
   - **When this session holds no such report for `HEAD`** (Minor fixes, second-pass fixes, a
     rebase or a CodeQL fix moved it), run the gate before the push. First check that the spec says
     `Status: Implemented` (when the ticket has one) and that every doc the PR body names is
-    committed: a commit after this run is only a fix of a finding (a `gate-runner` Minor, a CodeQL
-    alert, a conflict). Then make the gate folder as step 7's round does, spawn a fresh
+    committed: a commit after this run is only a fix of a finding (a CodeQL alert, a conflict), and
+    it gets a gate run of its own before its push. Then make the gate folder as step 7's round does, spawn a fresh
     `gate-runner` alone (brief: the commit, the folder, `<scratchpad>/<n>-gates-<short SHA>.md`),
     and remove the folder and its images afterwards as step 7 says. It is not a review round. Wait
     for it and commit nothing meanwhile: a new commit is one the run does not cover.
-  - **Its file is checked as step 7 says.** A run without a good file has stalled: spawn one fresh
-    run, with a new folder number and file name, and a second stall is an unproven gate (no PR,
-    below). `GATES: RED` → fix what it found. A fix that changes code goes back to step 7's rounds
+  - **Its file is checked as step 7 says.** A run that went to the background follows step 7's
+    rule for it (wait for it, or in a headless session spawn it again), and that is not a stall. A
+    run that ended without a good file has stalled: spawn one fresh run, with a new folder and file
+    name, and a second stall on the same commit is an unproven gate (no PR, below). `GATES: RED` → fix what it found. A fix that changes code goes back to step 7's rounds
     (a fresh `code-reviewer`, until APPROVE). A red with no code to fix (an infrastructure error)
     gets one fresh run; a second one is an unproven gate.
-  - **After `GATES: GREEN`**, act on its Minor findings as step 7 says, then push without another
-    rebase, even when `origin/main` moved during the run: a branch that is behind opens fine, and
+  - **After `GATES: GREEN`**, file its Minor findings as step 7's bucket 2 says (a gate Minor is an
+    older defect, so it needs no commit here), then push without another rebase, even when `origin/main` moved during the run: a branch that is behind opens fine, and
     pr-verify tests the merge with `main`. Only when `git fetch origin` and then
     `git merge-tree --write-tree HEAD origin/main` report a conflict, rebase as the sync bullet
     above says (a resolved conflict needs a fresh `code-reviewer` round), then run this check
@@ -773,7 +784,9 @@ failed run), step 8 replaces it with what happened. A report comment with no PR 
 entry.
 
 This report is the hand-off contract: a later session fixes what it lists without re-deriving the
-whole ticket. Your final reply to the user, once CodeQL is clear: the verdicts in one line each,
+whole ticket. Before the final reply, run `git worktree remove --force` on every gate folder
+(`.claude/worktrees/ticket-<n>-gate*`) this session left, and on every probe folder
+(`ticket-<n>-probe-*`) a reviewer left, then remove their E2E images as step 7 says. Your final reply to the user, once CodeQL is clear: the verdicts in one line each,
 the PR link, the worktree's full path (step 0; open it in Rider to see the change), the line step
 0 asks for when it could not fast-forward the main checkout, and
 "session done — `/clear` before the next ticket". If at any point

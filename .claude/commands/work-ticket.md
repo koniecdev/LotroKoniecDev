@@ -193,8 +193,8 @@ everything that matters must be committed and pushed.
      anything slower (a CodeQL wait).
    - **Every agent runs in the foreground, and none gets a `name`:** a background or named agent
      never hands its report back. A round's `gate-runner` and `code-reviewer` go in one message;
-     one that still comes back with no report is spawned again alone, and when the pair goes to the
-     background again they run one after the other (`/ticket` step 7). A second-pass `/code-review` that still ends up in the background
+     one that still goes to the background is spawned again alone, and after that the pair runs
+     one after the other, as `/ticket` step 7 says ("An agent that went to the background"). A second-pass `/code-review` that still ends up in the background
      → run it as a foreground `general-purpose` agent instead, on the model a plain subagent gets, with only the
      order to find correctness bugs in `git diff origin/main...HEAD` and the code around it: no
      plan, no ticket and no earlier review, so it stays blind. Never a `code-reviewer`, which runs
@@ -208,7 +208,8 @@ everything that matters must be committed and pushed.
      on an error before its file (`/ticket` step 7) never reviewed: the same fallback is that
      round's reviewer. A fallback that ends on an error, stalls or writes a stale file too →
      `STATUS: BLOCKED` (category: review-unclean), push nothing. A stalled `gate-runner` is not a
-     reviewer failure: it follows `/ticket` step 7's gate stall rule.
+     reviewer failure: beside a round it follows `/ticket` step 7's gate stall rule, and before a
+     push step 8's.
    - **A ticket you file from bucket 2** (a new one, or an open ticket that gets a case added) gets
      the `audit` label as well: nobody checked the case live, and the owner triages it before the
      loop may pick it up.

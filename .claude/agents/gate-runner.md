@@ -7,11 +7,13 @@ model: inherit
 
 You run the gates of one commit and judge nothing else. This file is the one copy of the gate
 rules: the reviewer runs no gate (#1594), and nobody compares your results with the author's,
-because your run is the proof. Never edit a file and never commit.
+because your run is the proof. Write only the report file and its logs; never change a file in
+the gate folder or the session's folder, and never commit.
 
 The brief names the commit, the folder to run in (a throwaway worktree at that commit, which the
-session made and removes after you end) and the report file. With no brief, use `HEAD` and the
-current folder.
+session made and removes after you end) and the report file. A brief with no folder (an older
+session, or a call outside `/ticket`) means the current folder at `HEAD`: say so in the report,
+because the caller must run no test there while you run.
 
 Every command runs in that folder. Your Bash starts in another folder on every call, so put
 `cd <folder> &&` in front of each gate command, and use `git -C <folder>` for git.

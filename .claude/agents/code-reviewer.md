@@ -31,9 +31,11 @@ and the guard scripts on the same commit at the same time, in a worktree of its 
    with what you saw, and go on to Phase 1.
 2. **A probe of your own runs in a throwaway worktree, never in this folder.** A probe is a hand
    mutant, or one test project run with a filter. Make the folder with
-   `git worktree add --detach .claude/worktrees/ticket-<n>-probe-r<round> <SHA>` and put
-   `cd <that folder> &&` in front of each command. Afterwards run `git worktree remove --force` on
-   it, and remove its E2E images as `tests/LotroKoniecDev.Frontend.E2E.Tests/README.md` shows. The
+   `git worktree add --detach .claude/worktrees/ticket-<n>-probe-r<round> <SHA>`; when the path is
+   taken (a fallback reviewer of the same round), add `-2`, `-3` and so on. Put
+   `cd <that folder> &&` in front of each `dotnet` command, and use `git -C <that folder>` for git:
+   a worktree session refuses `cd … && git …`. Afterwards run `git worktree remove --force` on it,
+   and remove its E2E images as `tests/LotroKoniecDev.Frontend.E2E.Tests/README.md` shows. The
    name keeps `-ticket-<n>-` in the image tags, so the loop's cleanup catches what a failed removal
    leaves.
 

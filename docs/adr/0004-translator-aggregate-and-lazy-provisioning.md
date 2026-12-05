@@ -168,8 +168,8 @@ to serve list/detail name resolution.
   broader than the present need and puts a write on the read path; first-touch in the write handlers
   covers every case that actually stamps a `TranslatorId`.
 - **Lift KittySaver's `Person` wholesale.** Rejected — its addresses/phone/archival/anonymization
-  surface is adoption-domain weight the TMS does not carry; CLAUDE.md mandates mirroring the pattern,
-  not the surface.
+  surface is adoption-domain weight the TMS does not carry; CLAUDE.md then mandated mirroring the
+  pattern, not the surface.
 
 ## References
 

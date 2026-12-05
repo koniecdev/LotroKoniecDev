@@ -86,7 +86,8 @@ via ADR, updating fixtures in both contexts in the same change.
 ### 4. TheKittySaver is the canonical reference — lift 1:1, then de-mediatorize
 
 Every TMS pattern is mirrored from the nearest KittySaver sibling (the lift map that CLAUDE.md →
-Architecture held at the time). One repo-wide deviation, carried over from ADR-0001: **no mediator**. Every lifted
+Architecture held at the time). One repo-wide deviation, carried over from ADR-0001: **no
+mediator**. Every lifted
 slice is transformed on entry per the de-mediatorization recipe — in-house
 `ICommand`/`IQuery` + closed handler interfaces, explicit DI registration, endpoints inject the
 closed handler; validation via `IValidator<TCommand>` mapped to `Result` in command handlers,

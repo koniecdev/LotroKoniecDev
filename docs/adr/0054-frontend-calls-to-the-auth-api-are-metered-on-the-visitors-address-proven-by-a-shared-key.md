@@ -62,8 +62,8 @@ shaped this decision:
   `compose config --quiet` before it pulls, migrates or recreates anything, and `deploy.yml`'s
   rollback puts the last green compose file back and re-runs the previous tag.
 - TheKittySaver hit the identical problem on its Adoption API nine days earlier and settled it in its
-  ADR-0044. Every TMS-side pattern is lifted from there (CLAUDE.md), and this one arrives with its
-  tests.
+  ADR-0044. Every TMS-side pattern is lifted from there (CLAUDE.md at the time), and this one
+  arrives with its tests.
 
 ## Decision
 

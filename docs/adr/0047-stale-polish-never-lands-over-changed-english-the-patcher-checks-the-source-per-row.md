@@ -298,7 +298,8 @@ can and does rewrite. Rejected; the sidecar is keyed to the translation file nex
   digest is present, verifies it against `SourceHash.Compute` of the parsed triple (mismatch =
   per-row rejection, ADR-0042 style — a wrong-file upload or an implementation drift fails loudly);
   `ParserContractParityTests` gets a seven-column line; golden fixtures + round-trip tests on both
-  sides; the CLAUDE.md format block shows seven columns.
+  sides; the format block (in CLAUDE.md then, in `README.md` → "Translation file format" now) shows
+  seven columns.
 - **Export:** `ExportTextsQueryHandler` writes the digest of the exported triple as the seventh
   column (same function as the guard's — one `SourceDigest` type shared by export and guard, so they
   cannot drift).

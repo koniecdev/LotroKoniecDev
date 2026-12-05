@@ -372,8 +372,7 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   destructive step carries an in-file `MIGRATION-SAFETY: acknowledged — <reason>` comment.
   Migration-touching PRs also run the N-1 proof (ADR-0024). A migration that updates rows never asks
   for a table lock later in the same migration, and no migration makes its lock on a table stronger
-  (#1384). Detail:
-  `.claude/rules/migrations.md`.
+  (#1384). Detail: `.claude/rules/migrations.md`.
 - **Right-size the design: YAGNI by default.** Before proposing an abstraction, cache, config knob,
   queue, or new infra, check it solves a **real, present** need from the current spec/ticket. Pick
   the simple path and note the trade-off in one line. **YAGNI prices both sides (#1115).** A
@@ -421,8 +420,8 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   not for cache.
 - **Frontend is Static SSR, enforced.** No WebAssembly, no SignalR circuit, no per-user server
   state; forms post via `<form method="post" @formname @onsubmit>` (the SSR `@onsubmit` special
-  case) or `<EditForm OnValidSubmit>`,
-  never interactive `@on*` handlers, `@rendermode`, `StateHasChanged` or `AddInteractive*`.
+  case) or `<EditForm OnValidSubmit>`, never interactive `@on*` handlers, `@rendermode`,
+  `StateHasChanged` or `AddInteractive*`.
   **No inline `<script>` either (#670):** the Frontend's CSP sends `script-src 'self'`, so an
   inline script is dead; put the code in a file under `wwwroot` (a nonce in
   `SecurityHeadersMiddleware` if one truly must be inline), never `'unsafe-inline'`.
@@ -443,9 +442,9 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   #833)**: styles go in `wwwroot/account.css` or `wwwroot/error-page.css` (a rule that changes a
   shared class for one page goes at the end of `account.css` under that page's body class), page
   script in a file under `wwwroot`, and the frontend keeps `ResponseMode.Query` (OpenIddict's
-  form_post page uses an inline script this CSP blocks). **Auth Razor Pages
-  are rate limited by default; opting out is the explicit act (#692)**: never replace the group
-  default with a plain `RequireRateLimiting` on that group, and a page budget counts POSTs only.
+  form_post page uses an inline script this CSP blocks). **Auth Razor Pages are rate limited by
+  default; opting out is the explicit act (#692)**: never replace the group default with a plain
+  `RequireRateLimiting` on that group, and a page budget counts POSTs only.
   Mail sent to a caller-typed address gets a second budget keyed by the recipient's inbox, a
   `MailboxKey` built from Identity's normalized form, never the typed text (ADR-0055, ADR-0057); a
   confirmed account's password reset keys on the account id; the permit is the last check before
@@ -503,9 +502,9 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   missing folder, a folder with nothing to scan, or a file it cannot read (#1079), and its self-test
   runs first in both workflows; a new guard copies that. The one deliberate pass on an empty input
   is `check-migration-safety` on a diff that adds no migration. Every bash guard runs
-  `export LC_ALL=C` (#1162), so a pattern for a space that C#, Razor or Docker reads uses `[^!-~]`, except in a
-  pattern that allows a line or ends a scan, which keeps `[[:space:]]` unless nothing valid can
-  stand in that place; a guard change is proven on Linux with `LANG=C.UTF-8`. On a PC, run a guard
+  `export LC_ALL=C` (#1162), so a pattern for a space that C#, Razor or Docker reads uses `[^!-~]`,
+  except in a pattern that allows a line or ends a scan, which keeps `[[:space:]]` unless nothing
+  valid can stand in that place; a guard change is proven on Linux with `LANG=C.UTF-8`. On a PC, run a guard
   or a self-test through `scripts/run-script-checks.sh <paths>` (#1473). A self-test never shares a
   fixed path, port or container name with another one. A self-test that runs a git command that
   writes to a repo (`commit`, `merge`, `rebase`, `am`, `fetch`) points `GIT_CONFIG_GLOBAL` at a file
@@ -651,8 +650,8 @@ the rules below: `.claude/rules/testing.md`.
 - **Snapshots pin shape; they never replace an assert (#571).** Golden fixtures own the `||` file
   contract on both sides (a snapshot must not replace them), plain asserts own behaviour across
   many inputs, and a Verify snapshot owns "did anything about this large payload change" (TMS API
-  response bodies, Blazor SSR markup). Deleting an assert because "the
-  snapshot covers it" is wrong. `*.verified.*` files are committed and ARE the pinned contract;
+  response bodies, Blazor SSR markup). Deleting an assert because "the snapshot covers it" is
+  wrong. `*.verified.*` files are committed and ARE the pinned contract;
   **re-accepting a verified file is a deliberate, reviewed act**: read the diff, then land it in
   the same PR as the change that caused it.
 - **The structural house rules are a TEST, not review memory.**

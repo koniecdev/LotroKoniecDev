@@ -1,14 +1,9 @@
-using System.Collections.Concurrent;
 using System.Net;
-using System.Net.Http.Json;
 using System.Text.RegularExpressions;
 using LotroKoniecDev.Frontend.Tests.Integration.Shared;
 using LotroKoniecDev.Hateoas.Abstractions;
 using LotroKoniecDev.TranslationSystem.Contracts.Discovery;
 using LotroKoniecDev.TranslationSystem.Contracts.Hateoas;
-using LotroKoniecDev.TranslationSystem.Contracts.Translations;
-using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
-using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -40,7 +35,6 @@ public sealed partial class FormPostWhileTheLoadFailsTests : IClassFixture<Produ
     /// <summary>The names ASP.NET Core gives the typed clients, which are internal to the Frontend.</summary>
     private const string TranslationSystemClientName = "ITranslationSystemClient";
     private const string AuthSystemClientName = "IAuthSystemClient";
-
 
     private readonly ProductionFrontendFactory _factory;
 

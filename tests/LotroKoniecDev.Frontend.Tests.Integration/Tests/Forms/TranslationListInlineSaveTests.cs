@@ -113,6 +113,7 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
         posted.StatusCode.ShouldBe(HttpStatusCode.OK);
         string frame = WebUtility.HtmlDecode(LastStreamedFrame(await posted.Content.ReadAsStringAsync()));
         translationSystem.Upserts.ShouldBeEmpty();
+        translationSystem.RowReads.ShouldBe(0);
         translationSystem.ListReads.ShouldBe(1);
         Match row = RowCell().Match(frame);
         row.Success.ShouldBeTrue();
@@ -194,6 +195,7 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
         cell.ShouldContain(StopLine);
         cell.ShouldContain("Inny znak na końcu niż w angielskim: w angielskim brak znaku, w tłumaczeniu wykrzyknik (!).");
         translationSystem.Upserts.ShouldBeEmpty();
+        translationSystem.RowReads.ShouldBe(0);
     }
 
     [Fact]
@@ -239,6 +241,7 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
         posted.StatusCode.ShouldBe(HttpStatusCode.OK);
         string frame = WebUtility.HtmlDecode(LastStreamedFrame(await posted.Content.ReadAsStringAsync()));
         translationSystem.Upserts.ShouldBeEmpty();
+        translationSystem.RowReads.ShouldBe(0);
         frame.ShouldContain($"""<div class="inline-recovery" id="row-{RowId}">""");
         WarningStop().Match(frame).Groups["line"].Value.ShouldBe(StopLine);
         frame.ShouldContain(DoubleSpaceSlip);
@@ -255,8 +258,8 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
     public async Task Post_InlineSave_WithSlipsWhenTheRowNoLongerOffersItsSave_StopsUnderTheRow()
     {
         // Arrange: the reloaded row draws no form, so the stop shows in a recovery form right under it. Its
-        // „Zapisz mimo to” then meets the API's refusal, as a refused save does today.
-        StubTranslationSystem translationSystem = new() { UpsertAnswer = HttpStatusCode.Forbidden, RowOffersItsSave = false };
+        // „Zapisz mimo to” then gets the refusal for a row with no save link, and sends nothing (#1588).
+        StubTranslationSystem translationSystem = new() { RowOffersItsSave = false };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
         string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
@@ -268,6 +271,7 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
         posted.StatusCode.ShouldBe(HttpStatusCode.OK);
         string frame = WebUtility.HtmlDecode(LastStreamedFrame(await posted.Content.ReadAsStringAsync()));
         translationSystem.Upserts.ShouldBeEmpty();
+        translationSystem.RowReads.ShouldBe(0);
         Match noteUnderTheRow = RecoveryUnderTheRow().Match(frame);
         noteUnderTheRow.Success.ShouldBeTrue();
         noteUnderTheRow.Value.ShouldContain(StopLine);

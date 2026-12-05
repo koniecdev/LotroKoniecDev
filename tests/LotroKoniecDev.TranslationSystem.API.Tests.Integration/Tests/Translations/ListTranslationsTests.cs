@@ -34,6 +34,7 @@ public sealed class ListTranslationsTests : IAsyncLifetime
     private const string SeederDisplayName = "Seed Author";
     private const string AuthorName = "Quentin Author";
     private const string ApproverName = "Rosalind Approver";
+    private const string WaitingAuthorName = "Wendell Waiting";
     private static readonly DateTimeOffset Now = new(2026, 6, 13, 0, 0, 0, TimeSpan.Zero);
     private static readonly JsonSerializerOptions JsonOptions =
         new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
@@ -914,12 +915,16 @@ public sealed class ListTranslationsTests : IAsyncLifetime
     {
         // Arrange: the terms share the translation without naming who wrote which part (#1543). The
         // expired token names the author, and the valid service token names a client, not a user. The
-        // list has no approver field today; the approver checks catch one if it is added later.
+        // list has no approver field today; the approver checks catch one if it is added later. Rows 2 and 3
+        // carry a proposal to approve, so the body checks cover its author too (#1544).
         Guid authorSubject = Guid.NewGuid();
         Guid approverSubject = Guid.NewGuid();
         TranslatorId authorId = await SeedTranslatorAsync(authorSubject, AuthorName);
         TranslatorId approverId = await SeedTranslatorAsync(approverSubject, ApproverName);
-        await SeedAsync(Saved(1, "Decayed", "Zgniły", authorId, Now, approvedBy: approverId));
+        await SeedAsync(
+            Saved(1, "Decayed", "Zgniły", authorId, Now, approvedBy: approverId),
+            WithChangeWaiting(Saved(2, "Rotten", "Zepsuty", authorId, Now, approvedBy: approverId), "Zgniły do cna", authorId),
+            Reworded(Saved(3, "Mouldy", "Spleśniały", authorId, Now, approvedBy: approverId)));
         HttpClient client = _factory.CreateClient();
         if (TokenWithNoUser(tokenKind, authorSubject) is { } token)
         {
@@ -934,9 +939,12 @@ public sealed class ListTranslationsTests : IAsyncLifetime
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        TranslationListItemResponse item = page.Items.ShouldHaveSingleItem();
-        item.TranslatedText.ShouldBe("Zgniły");
-        item.Submitter.ShouldBeNull();
+        TranslationListItemResponse[] items = page.Items.ToArray();
+        items.Select(item => item.GossipId).ShouldBe([1L, 2L, 3L]);
+        items[0].TranslatedText.ShouldBe("Zgniły");
+        items.ShouldAllBe(item => item.Submitter == null);
+        items[1].ProposalToApprove.ShouldNotBeNull().Author.ShouldBeNull();
+        items[2].ProposalToApprove.ShouldNotBeNull().Author.ShouldBeNull();
         body.ShouldNotContain(AuthorName, Case.Insensitive);
         body.ShouldNotContain(ApproverName, Case.Insensitive);
         body.ShouldNotContain(authorId.ToString(), Case.Insensitive);
@@ -969,6 +977,68 @@ public sealed class ListTranslationsTests : IAsyncLifetime
         TranslatorSummaryResponse submitter = page.Items.ShouldHaveSingleItem().Submitter.ShouldNotBeNull();
         submitter.Id.ShouldBe(authorId);
         submitter.DisplayName.ShouldBe(AuthorName);
+    }
+
+    [Fact]
+    public async Task List_ForASignedInCaller_NamesTheAuthorOfTheWaitingChangeOnItsProposal()
+    {
+        // Arrange: the row keeps its live text and its live author while a newer text waits (spec 0014).
+        TranslatorId liveAuthorId = await SeedTranslatorAsync(Guid.NewGuid(), AuthorName);
+        TranslatorId waitingAuthorId = await SeedTranslatorAsync(Guid.NewGuid(), WaitingAuthorName);
+        await SeedAsync(WithChangeWaiting(
+            Saved(1, "Decayed", "Zgniły", liveAuthorId, Now, approvedBy: _seederId), "Zgniły do cna", waitingAuthorId));
+
+        // Act
+        PaginationResponse<TranslationListItemResponse> page =
+            await ListAsAsync(Guid.NewGuid(), AuthConstants.Roles.Translator, new ListTranslationsRequest());
+
+        // Assert
+        TranslationListItemResponse item = page.Items.ShouldHaveSingleItem();
+        item.Submitter.ShouldNotBeNull().Id.ShouldBe(liveAuthorId);
+        TranslationProposalSummaryResponse proposal = item.ProposalToApprove.ShouldNotBeNull();
+        proposal.Text.ShouldBe("Zgniły do cna");
+        TranslatorSummaryResponse author = proposal.Author.ShouldNotBeNull();
+        author.Id.ShouldBe(waitingAuthorId);
+        author.DisplayName.ShouldBe(WaitingAuthorName);
+    }
+
+    [Fact]
+    public async Task List_ForASignedInCaller_NamesTheAuthorOfTheLiveTextARewordedRowOffersAgain()
+    {
+        // Arrange: a reworded row with nothing waiting offers its live text for approval again (spec 0014).
+        TranslatorId authorId = await SeedTranslatorAsync(Guid.NewGuid(), AuthorName);
+        await SeedAsync(Reworded(Saved(1, "Decayed", "Zgniły", authorId, Now, approvedBy: _seederId)));
+
+        // Act
+        PaginationResponse<TranslationListItemResponse> page =
+            await ListAsAsync(Guid.NewGuid(), AuthConstants.Roles.Translator, new ListTranslationsRequest());
+
+        // Assert
+        TranslationProposalSummaryResponse proposal = page.Items.ShouldHaveSingleItem().ProposalToApprove.ShouldNotBeNull();
+        proposal.Text.ShouldBe("Zgniły");
+        proposal.Author.ShouldNotBeNull().Id.ShouldBe(authorId);
+    }
+
+    [Fact]
+    public async Task List_WithMine_NamesTheCallerAsTheAuthorOfEveryShownText()
+    {
+        // Arrange: "mine" and the shown author follow the same rule, the waiting text else the live one (#1491).
+        Guid callerSubject = Guid.NewGuid();
+        TranslatorId callerId = await SeedTranslatorAsync(callerSubject, "Anna");
+        TranslatorId otherId = await SeedTranslatorAsync(Guid.NewGuid(), AuthorName);
+        await SeedAsync(
+            Saved(1, "Decayed", "Zgniły", callerId, Now),
+            WithChangeWaiting(Saved(2, "Rotten", "Zepsuty", otherId, Now, approvedBy: _seederId), "Zepsuty do cna", callerId),
+            Reworded(Saved(3, "Mouldy", "Spleśniały", callerId, Now, approvedBy: _seederId)));
+
+        // Act
+        PaginationResponse<TranslationListItemResponse> page = await ListAsAsync(
+            callerSubject, AuthConstants.Roles.Translator, new ListTranslationsRequest(Mine: true));
+
+        // Assert
+        page.Items.Select(item => item.GossipId).ShouldBe([1L, 2L, 3L], ignoreOrder: true);
+        page.Items.Select(item => (item.ProposalToApprove is { } proposal ? proposal.Author : item.Submitter)?.Id)
+            .ShouldAllBe(authorId => authorId == callerId);
     }
 
     [Fact]
@@ -1961,6 +2031,25 @@ public sealed class ListTranslationsTests : IAsyncLifetime
             }
         });
 
+        return row;
+    }
+
+    /// <summary>A save by <paramref name="author"/> on top of the row's other steps, so a newer text waits.</summary>
+    private Translation WithChangeWaiting(Translation row, string polish, TranslatorId author)
+    {
+        AddSeedStep(row, (dbContext, seeded) => dbContext.SeedProposalAsync(seeded, polish, author, Now));
+        return row;
+    }
+
+    /// <summary>An import that rewords the English after the row's other steps (ADR-0047).</summary>
+    private Translation Reworded(Translation row)
+    {
+        AddSeedStep(row, (_, seeded) =>
+        {
+            seeded.ApplySourceChange(
+                TranslationSource.Create($"{seeded.Source.Text} (reworded)", null, null).Value, _versionId, Now);
+            return Task.CompletedTask;
+        });
         return row;
     }
 

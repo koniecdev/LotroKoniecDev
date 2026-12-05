@@ -244,7 +244,7 @@ public sealed class TranslationsTests : BunitContext
         {
             Status = TranslationStatus.Approved,
             ProposalToApprove = new TranslationProposalSummaryResponse(
-                TranslationProposalId.Create(), "Nowy tekst", TranslationProposalOutcome.Waiting)
+                TranslationProposalId.Create(), "Nowy tekst", Author: null, TranslationProposalOutcome.Waiting)
             {
                 Links = [new LinkDto("https://tms.example/api/v1/translations/abc/approve", Rels.Approve, "POST")]
             }
@@ -1152,7 +1152,8 @@ public sealed class TranslationsTests : BunitContext
 
             // Approve sits on the proposal the list shows (spec 0014, ADR-0040).
             ProposalToApprove = canApprove && translatedText is not null
-                ? new TranslationProposalSummaryResponse(TranslationProposalId.Create(), translatedText, TranslationProposalOutcome.Waiting)
+                ? new TranslationProposalSummaryResponse(
+                    TranslationProposalId.Create(), translatedText, Author: null, TranslationProposalOutcome.Waiting)
                 {
                     Links = [new LinkDto("https://tms.example/api/v1/translations/abc/approve", Rels.Approve, "POST")]
                 }

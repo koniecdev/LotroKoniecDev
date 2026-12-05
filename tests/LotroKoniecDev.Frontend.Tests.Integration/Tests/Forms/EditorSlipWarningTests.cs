@@ -10,6 +10,7 @@ using LotroKoniecDev.TranslationSystem.Contracts.Hateoas;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -20,7 +21,8 @@ namespace LotroKoniecDev.Frontend.Tests.Integration.Tests.Forms;
 
 /// <summary>
 /// The editor's slip warnings (#1489) on a posted save. „Zapisz” stops once on a text with slips and sends
-/// nothing; „Zapisz mimo to” saves it as typed (#1571). After a refused save they follow the typed text. bUnit
+/// nothing; „Zapisz mimo to” saves it as typed (#1571). After a refused save they follow the typed text, and
+/// the line that names who saved the stored text hides while the field holds another text (#1544). bUnit
 /// cannot show any of it: it never binds the posted form.
 /// </summary>
 public sealed partial class EditorSlipWarningTests : IClassFixture<ProductionFrontendFactory>
@@ -36,6 +38,7 @@ public sealed partial class EditorSlipWarningTests : IClassFixture<ProductionFro
     private const string StoredTranslatedText = "Cześć.";
 
     private const string StopLine = "Tekst nie jest jeszcze zapisany. Popraw go albo zapisz mimo to.";
+    private const string SaverLine = "Zapisane przez: Bilbo";
 
     /// <summary>The names ASP.NET Core gives the typed clients, which are internal to the Frontend.</summary>
     private const string TranslationSystemClientName = "ITranslationSystemClient";
@@ -152,6 +155,80 @@ public sealed partial class EditorSlipWarningTests : IClassFixture<ProductionFro
         translationSystem.Upserts.ShouldBe([new UpsertTranslationRequest(FileId, GossipId, "Cześć ")]);
     }
 
+    [Fact]
+    public async Task Post_SaveForm_WhenTheApiRefusesAChangedText_DoesNotNameTheStoredTextsAuthorNextToIt()
+    {
+        // Arrange: the field holds the typed text, which Bilbo never saved (#1544).
+        StubTranslationSystem translationSystem = new()
+        {
+            UpsertAnswer = HttpStatusCode.Conflict,
+            RowAnswer = Row() with { Submitter = Bilbo() }
+        };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(SavePost(antiforgeryToken, "Witaj."));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        TranslatedTextarea().Match(page).Groups["text"].Value.ShouldBe("Witaj.");
+        translationSystem.Upserts.Count.ShouldBe(1);
+        page.ShouldNotContain(SaverLine);
+    }
+
+    [Theory]
+    [InlineData("Cześć")]
+    [InlineData("Cześć\r\n")]
+    public async Task Post_SaveForm_WhenTheStoredTextItselfStops_StillNamesItsAuthor(string typed)
+    {
+        // Arrange: the stored text has no full stop, so "Zapisz" on it unchanged stops on that slip. A trailing
+        // Enter is trimmed as the save trims it, so the text is still the stored one.
+        StubTranslationSystem translationSystem = new()
+        {
+            UpsertAnswer = HttpStatusCode.OK,
+            RowAnswer = Row() with { TranslatedText = "Cześć", Submitter = Bilbo() }
+        };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(SavePost(antiforgeryToken, typed));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        translationSystem.Upserts.ShouldBeEmpty();
+        WarningStop().Match(page).Groups["line"].Value.ShouldBe(StopLine);
+        page.ShouldContain(SaverLine);
+    }
+
+    [Fact]
+    public async Task Post_SaveForm_WhenTheRowBecameReadOnly_StillNamesTheAuthorOfTheStoredText()
+    {
+        // Arrange: a read-only row shows its stored text on its own, and the refused typed text in a box below it.
+        StubTranslationSystem translationSystem = new()
+        {
+            UpsertAnswer = HttpStatusCode.Conflict,
+            RowAnswer = Row() with { Submitter = Bilbo(), Links = [] }
+        };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(SavePost(antiforgeryToken, "Witaj."));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldContain("Tekst, którego nie zapisano");
+        page.ShouldContain(SaverLine);
+    }
+
     public EditorSlipWarningTests(ProductionFrontendFactory factory)
     {
         _factory = factory;
@@ -197,6 +274,9 @@ public sealed partial class EditorSlipWarningTests : IClassFixture<ProductionFro
         return new HttpRequestMessage(HttpMethod.Post, $"/editor/{RowId}") { Content = new FormUrlEncodedContent(fields) };
     }
 
+    private static TranslatorSummaryResponse Bilbo() =>
+        new(TranslatorId.Create(), "Bilbo");
+
     private static TranslationDetailResponse Row() =>
         new(
             TranslationId.Create(Guid.Parse(RowId)),
@@ -225,6 +305,8 @@ public sealed partial class EditorSlipWarningTests : IClassFixture<ProductionFro
 
         public bool RowLoads { get; init; } = true;
 
+        public TranslationDetailResponse? RowAnswer { get; init; }
+
         public IReadOnlyList<UpsertTranslationRequest> Upserts => [.. _upserts];
 
         protected override async Task<HttpResponseMessage> SendAsync(
@@ -250,7 +332,9 @@ public sealed partial class EditorSlipWarningTests : IClassFixture<ProductionFro
 
             if (uri == RowHref && request.Method == HttpMethod.Get)
             {
-                return RowLoads ? StubAnswers.HateoasJson(Row()) : new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+                return RowLoads
+                    ? StubAnswers.HateoasJson(RowAnswer ?? Row())
+                    : new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
             }
 
             if (uri == UpsertHref && request.Method == HttpMethod.Put)

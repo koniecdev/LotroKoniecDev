@@ -452,7 +452,7 @@ unknown name, such as the old `lang`, is ignored.
 Soft-removed rows are always left out. Default order `(FileId, GossipId)`, or newest written first with
 `mine=true`. Anonymous callers get the items without any links. A caller with no user (no token, a
 refused (for example expired) token, or a service token) gets every item with `submitter: null`
-(#1543).
+and `proposalToApprove.author: null` (#1543, #1544).
 
 Every item has `place`, an opaque string for `after` (ADR-0077), visitors included; it is `null` when the
 request has a `sort`. Clients copy it and never read it. With `after`, the response's `page` is the page
@@ -538,9 +538,11 @@ editor sees that a second click of „Zatwierdź ponownie stary tekst” already
 
 `TranslationListItemResponse` is the lighter `{ id, fileId, gossipId, sourceText, translatedText,
 status, submitter, updatedAt, place, proposalToApprove }`; `proposalToApprove` is `{ id, text,
-outcome }` of the waiting proposal, or of the live one on a "Do ponownego sprawdzenia" row, with
-the `approve` link for an admin; its `submitter` is `null` for an untranslated row and on every row
-for a caller with no user (#1543), and its `place` is the opaque value for `after` (ADR-0077). `previousSourceText` is the **old English** kept for review after a
+author, outcome }` of the waiting proposal, or of the live one on a "Do ponownego sprawdzenia" row, with
+the `approve` link for an admin. When `proposalToApprove` is set, the website shows its text and its
+`author`, never `submitter`: `submitter` is the author of `translatedText`, and on a row with a live text
+that is the live text, which a waiting change does not replace (#1544). `submitter` is `null` for an untranslated row, and `submitter` and
+`proposalToApprove.author` are `null` on every row for a caller with no user (#1543). Each item's `place` is the opaque value for `after` (ADR-0077). `previousSourceText` is the **old English** kept for review after a
 game update invalidated the row; it is set from the invalidation until the row is approved again.
 
 **`GET /translations/{id}/same-source-text`** (#1347) — the editor's "other rows with the same text"

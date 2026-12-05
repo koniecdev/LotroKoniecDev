@@ -13,6 +13,7 @@
       "proposalToApprove": {
         "id": "Guid_2",
         "text": "Witaj w Śródziemiu!",
+        "author": null,
         "outcome": "Waiting"
       }
     },

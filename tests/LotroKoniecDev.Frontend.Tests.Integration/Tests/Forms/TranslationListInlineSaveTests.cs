@@ -998,7 +998,8 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
 
                 // The fresh values differ from the ones a test posts, so a test can tell which were sent.
                 ProposalToApprove = ListOffersBulkApprove
-                    ? new TranslationProposalSummaryResponse(TranslationProposalId.Create(), "Fresh", TranslationProposalOutcome.Waiting)
+                    ? new TranslationProposalSummaryResponse(
+                        TranslationProposalId.Create(), "Fresh", Author: null, TranslationProposalOutcome.Waiting)
                     {
                         Links = [new LinkDto($"{ListHref.AbsoluteUri}/{id}/approve", Rels.Approve, "POST")]
                     }

@@ -284,7 +284,7 @@ back.
   AI upload, the domain removes the run of CR and LF characters at the end of the text when the
   row's English does not end with a line break (`TranslationSource.RemoveTrailingLineBreaksFrom`),
   and the proposal stores the trimmed text. The empty and the length checks count the text as sent,
-  as `UpsertTranslation.Validator` and `Translation.Propose` do since #1476. A set-based
+  as `SaveTranslatedText.Validator` and `Translation.Propose` do since #1476. A set-based
   path compares each row with that row's own English. #1476 landed before #1384, so its one-off
   cleaning of the saved rows runs before the backfill turns them into proposals. #1384 starts only
   when prod runs a release with #1476, and its migration runs #1476's cleaning `UPDATE` once more
@@ -301,7 +301,7 @@ back.
 ## Contract
 
 - **Trigger:** TMS API and the editor (`/editor/{id}`), translations list (`/translations`).
-- **Save:** `PUT /api/v1/translations` (`UpsertTranslation.Command`, rel `upsert`, unchanged). It
+- **Save:** `PUT /api/v1/translations/{id}/translated-text` (`SaveTranslatedText.Command`, rel `upsert`; the address moved to the row in #1588). It
   adds a proposal. It no longer changes an `Approved` row to `Draft` and no longer schedules a
   rebuild. Response: `TranslationDetailResponse` with the live proposal and the waiting proposal,
   each with its id and text, and the row's `UpdatedAt` (it has it today).

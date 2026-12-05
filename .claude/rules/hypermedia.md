@@ -23,8 +23,8 @@ encodes *state* rules only (removed, `Draft`/`NeedsReview`, `Unprocessed`). A wr
 more rows than its address names gets its own endpoint and rel, and its link sits where the server
 knows the state rule (`fill-identical` on the panel of identical rows; ADR-0040 amendment, #1587).
 The TMS service document (`GET /`) advertises only what the caller may already reach, and it lets
-the CLI (and M4) boot without hardcoded paths. Id-keyed affordances (`approve`, `delete`, `import`)
-live on the representation that carries the id.
+the CLI (and M4) boot without hardcoded paths. Id-keyed affordances (`upsert`, `approve`,
+`delete`, `import`) live on the representation that carries the id.
 
 ## No gateway (ADR-0041)
 
@@ -60,9 +60,10 @@ server does not offer that affordance to this caller.
 - `scripts/check-client-hypermedia.sh` (+ `.ps1` twin) flags an API path in any string literal
   under `src/Frontend/` **and** `src/Patcher/`, and a sign-in server path (`connect/…`,
   `.well-known/openid-configuration`) in one under `src/Frontend/`, in **both** `pr-verify` and
-  `ci`, after its self-test; prose in comments stays allowed. The one bounded exception is the
-  editor's detail URI (`{discovered translations href}/{id}`): the `/editor/{id}` route hands over
-  an id, not a link, as `TranslationEditorLoader` documents.
+  `ci`, after its self-test; prose in comments stays allowed. The one bounded exception is a
+  row's detail URI (`{discovered translations href}/{id}`): the editor's `/editor/{id}` route and
+  the list's save form hand over an id, not a link (#1588), as `TranslationDetailUri` documents.
+  The save itself follows the `upsert` link of the row read there.
 
 ## Query options in one Contracts record (#1478)
 

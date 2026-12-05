@@ -59,7 +59,7 @@ authorized for + pagination/collection navigation) under the HATEOAS vendor medi
     from translation work; `upsert`/`approve` would be dead transitions). `GetTranslation` projects
     the removal flag to drive this; `ListTranslations` already excludes removed rows, so list items
     are never removed.
-  - `upsert` → `PUT /api/v1/translations` — for any non-removed row (the caller reaching a
+  - `upsert` → `PUT /api/v1/translations/{id}/translated-text` (the row's own address since #1588) — for any non-removed row (the caller reaching a
     translation read is already ≥ Translator).
   - `approve` → `POST /api/v1/translations/{id}/approve` — on a proposal, not on the row (spec
     0014): on the waiting proposal, and on the live one of a `NeedsReview` row, only when the caller

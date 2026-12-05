@@ -127,12 +127,14 @@ Kebab-case, matching the existing style. These names are a frozen public contrac
 | `translation-file` | `GET /api/v1/translation-files/pl` | everyone |
 | `progress` | `GET /api/v1/progress` | everyone |
 | `translations` | `GET /api/v1/translations` | everyone |
-| `upsert` | `PUT /api/v1/translations` | translator+ |
 | `translation-stats` | `GET /api/v1/translations/stats` | translator+ |
 | `game-versions` | `GET /api/v1/game-versions` | translator+ |
 | `contribution-data-export` | `GET /api/v1/translators/me/data-export` | any authenticated caller |
 | `bulk-approve` | `POST /api/v1/translations/approve` | admin |
 | `register` | `POST /api/v1/game-versions` | admin |
+
+`upsert` was in this table until the 2026-12-05 amendment below: it now lives on each row, at
+`PUT /api/v1/translations/{id}/translated-text`, and the service document no longer offers it.
 
 `translation-file` resolves with `lang = SupportedLanguages.Polish`. Polish is the only language the
 platform serves, and the constant already exists; a second language means a second rel or a templated
@@ -194,3 +196,29 @@ its **own endpoint and its own rel**. It is never a flag or an option on an exis
   document (§3).
 - **What stays.** Every rule above: the link is replayed against the target's policy, and a link
   factory adds only state rules. Adding the rel is cheap (ADR-0041); its name is frozen once shipped.
+
+## Amendment: a save goes to the address of the row's text (2026-12-05, #1588)
+
+Owner decision on #1588 (written into the ticket on 2026-11-27): the save of a row's Polish moves from
+`PUT /api/v1/translations`, which named the row in its body, to the row's own address,
+`PUT /api/v1/translations/{id}/translated-text`, with only `{ translatedText }` in the body.
+
+- **Why.** The old save broke §3: it changed one row, but its address was the list's, so the
+  service document offered it as if it were an entry point. Its body was not what the address holds,
+  so it was a function call sent with a `PUT`. Now the address names the row, the body is the whole
+  text the edit form shows (the waiting proposal, else the live text), and a save is a real `PUT` on
+  that small resource.
+- **The rel.** It keeps the name `upsert`, because rel names are frozen (ADR-0041); only its href
+  changes. It sits on each row (the detail and the list items) that is not removed, and it leaves
+  the service document, as §3 requires for an id-keyed affordance. No `GET` is added on the new
+  address: the row already carries its text.
+- **What the website does.** It follows only the `upsert` link of the row it loaded for that request
+  (#610). A row that does not load sends no save; a loaded row with no link gets the API's own 422
+  sentence for a removed row, because removal is the only state rule that drops the link. The
+  list's save form hands over only the row's id, so the website reads the row at its detail address
+  (`{translations href}/{id}`, the one bounded exception the editor already had) and follows that
+  row's link.
+- **No shim.** Breaking API changes are free in 0.x (#1344), and only the website used `upsert`, so
+  the old address is gone (405).
+- **What stays.** Every rule above. The link is replayed against the target endpoint's policy, and
+  the link factory adds only the state rule (removed).

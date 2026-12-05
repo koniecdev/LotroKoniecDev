@@ -110,7 +110,7 @@ agregatu.
   dostaje „zastąpiona”. Wiersz z tekstem w grze zostaje `Approved` i plik się nie zmienia,
   `NeedsReview` zostaje `NeedsReview`, wiersz bez tekstu w grze dostaje `Draft`. Tekst dłuższy, niż
   zmieści DAT, albo z inną liczbą znaczników `<--DO_NOT_TOUCH!-->` niż obecny angielski rzuca
-  wyjątek, bo to błąd programisty; komunikat dla tłumacza daje `UpsertTranslation`: jego walidator
+  wyjątek, bo to błąd programisty; komunikat dla tłumacza daje `SaveTranslatedText`: jego walidator
   (ADR-0043) i wywołanie `Source.CheckPlaceholderCountOf` (#1437). Zapisuje tekst bez końcowych
   znaków nowej linii, które usuwa `Source.RemoveTrailingLineBreaksFrom` (#1476). Wiersz usunięty
   odmawia (`CheckCanPropose`).
@@ -274,7 +274,7 @@ wraca pusty, więc wołający najpierw odrzuca pusty tekst.
 `TranslationEntity.TranslatedText.PlaceholderCountMismatch`, gdy polski ma inną liczbę znaczników
 `<--DO_NOT_TOUCH!-->` niż ten angielski. Patcher tnie tekst na znaczniku, a gra wstawia argument
 w każde cięcie, więc inna liczba nie zadziała w grze. Liczy się obecny angielski, nigdy
-`PreviousSourceText`. Dziś woła ją `UpsertTranslation` przed limitem zapisów, a `Propose` pilnuje
+`PreviousSourceText`. Dziś woła ją `SaveTranslatedText` przed limitem zapisów, a `Propose` pilnuje
 tego samego jako guard programisty. Każda nowa ścieżka, w której człowiek albo plik wysyła polski,
 woła ją na `Translation.Source`, zanim cokolwiek zapisze. Ścieżka,
 która tylko kopiuje istniejący tekst (np. ponowne zatwierdzenie wiersza `NeedsReview`), nie może

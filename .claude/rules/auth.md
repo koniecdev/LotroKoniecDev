@@ -2,6 +2,7 @@
 paths:
   - "src/AuthSystem/**"
   - "tests/LotroKoniecDev.AuthSystem.*/**"
+  - "scripts/**/check-ssr-purity*"
 ---
 
 # Sign-in server (AuthSystem) — detail

@@ -133,15 +133,15 @@ agent or a brief that checks a change reads the rule files below for the folders
 
 | Rule file | Loads for |
 |---|---|
-| `.claude/rules/frontend.md` | the website (`src/Frontend/`) and its tests |
-| `.claude/rules/auth.md` | the sign-in server (`src/AuthSystem/`) and its tests |
+| `.claude/rules/frontend.md` | the website (`src/Frontend/`), its tests and the SSR-purity guard |
+| `.claude/rules/auth.md` | the sign-in server (`src/AuthSystem/`), its tests and the SSR-purity guard |
 | `.claude/rules/tms.md` | the translation system (`src/TranslationSystem/`, `src/SharedKernel/`) and their tests |
-| `.claude/rules/patcher.md` | the patcher and the desktop app (`src/Patcher/`, `src/Player/`) and their tests |
-| `.claude/rules/hypermedia.md` | all code under `src/`, the client-hypermedia guard, the hypermedia and query-option tests |
+| `.claude/rules/patcher.md` | the patcher and the desktop app (`src/Patcher/`, `src/Player/`), their tests, the installer, the `.bat` wrappers and the desktop release workflow |
+| `.claude/rules/hypermedia.md` | all code under `src/`, the client-hypermedia guard, the hypermedia, query-option and HTTP-client tests |
 | `.claude/rules/rate-limit-keys.md` | the three web apps, `src/Utilities/`, the env examples, the compose files, the scripts that set the frontend key, the rate-limit and HTTP-client tests |
 | `.claude/rules/hybridcache.md` | the website and the translation system |
 | `.claude/rules/migrations.md` | every `Migrations` folder, the migration-safety guard and the N-1 proof |
-| `.claude/rules/docker-dotnet.md` | every Dockerfile, project and props file, the solution file, `.dockerignore`, `global.json`, Dependabot and the workflows, the restore-graph guard |
+| `.claude/rules/docker-dotnet.md` | every Dockerfile, project and props file, the solution file, `.dockerignore`, `global.json`, the local tool manifest, Dependabot and the workflows, the restore-graph guard |
 | `.claude/rules/scripts-ci.md` | `scripts/` and `.github/` |
 | `.claude/rules/testing.md` and `tests/CLAUDE.md` | `tests/` |
 
@@ -313,7 +313,8 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   replays the target endpoint's own policy before it emits a link, so a rel is never advertised to a
   caller who would get 401/403 following it. Never restate a role rule inside a link factory: it
   encodes *state* rules only. A write that changes more rows than its address names gets its own
-  endpoint and rel, never a flag on an existing write. The TMS service document (`GET /`) is the one
+  endpoint and rel, never a flag on an existing write, and its link sits where the server knows the
+  state rule (#1587). The TMS service document (`GET /`) is the one
   deliberate `AllowAnonymous` hole in authorized-by-default; only parameterless entry points belong
   in it, and id-keyed affordances live on the representation that carries the id.
 - **No API gateway; the discovery document IS the client contract surface (ADR-0041).** Nothing sits
@@ -424,7 +425,8 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   `scripts/check-ssr-purity.sh` gates it in both `pr-verify` and `ci`. Real interactivity or an
   inline script is an ADR-first architecture change. A page that draws a named form only after its
   data loaded puts `<PostedFormTarget>` in its load-failure branch (#1122); a page whose row forms
-  change after a post also redirects after a success (#1488); a page anyone may read that draws
+  change after a post also redirects after a success, and puts `<PostedFormTarget>` in its loaded
+  branch for its own forms the fresh list no longer draws (#1488); a page anyone may read that draws
   forms for a signed-in user carries `[Authorize(Policy = ReadOnlyForVisitorsPolicy.Name)]`, not
   `[AllowAnonymous]` (#1493). Why: `.claude/rules/frontend.md`.
 - **Never touch the request inside a `HybridCache` factory (#825).** Read the cache with
@@ -434,8 +436,9 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
 - **Auth Razor Pages: never put a caller-supplied value in an `asp-route-*` attribute (#681,
   #682)**: use a plain HTML-encoded attribute such as a hidden input (`Html.Raw` is a sink too).
   **The auth origin sends its own CSP, so an auth page has no inline `<style>` or script (#693,
-  #833)**: styles go in `wwwroot/account.css` or `wwwroot/error-page.css`, page script in a file
-  under `wwwroot`, and the frontend keeps `ResponseMode.Query`. **Auth Razor Pages are rate limited
+  #833)**: styles go in `wwwroot/account.css` or `wwwroot/error-page.css` (a rule that changes a
+  shared class for one page goes at the end of `account.css` under that page's body class), page
+  script in a file under `wwwroot`, and the frontend keeps `ResponseMode.Query`. **Auth Razor Pages are rate limited
   by default; opting out is the explicit act (#692)**: never replace the group default with a plain
   `RequireRateLimiting` on that group, and a page budget counts POSTs only. Mail sent to a
   caller-typed address gets a second budget keyed by the recipient's inbox, a `MailboxKey` built
@@ -494,10 +497,11 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
 - **Guard scripts and self-tests.** Every `scripts/check-*` guard exits 2, never passes, on a
   missing folder, a folder with nothing to scan, or a file it cannot read (#1079), and its self-test
   runs first in both workflows; a new guard copies that. Every bash guard runs `export LC_ALL=C`
-  (#1162), so a pattern for a space that C#, Razor or Docker reads uses `[^!-~]`, and a guard change
-  is proven on Linux with `LANG=C.UTF-8`. On a PC, run a guard or a self-test through
-  `scripts/run-script-checks.sh <paths>`
-  (#1473). A self-test never shares a fixed path, port or container name with another one. A
+  (#1162), so a pattern for a space that C#, Razor or Docker reads uses `[^!-~]`, except in a
+  pattern that allows a line or ends a scan, which keeps `[[:space:]]` unless nothing valid can
+  stand in that place; a guard change is proven on Linux with `LANG=C.UTF-8`. On a PC, run a guard
+  or a self-test through `scripts/run-script-checks.sh <paths>` (#1473). A self-test never shares a
+  fixed path, port or container name with another one. A
   self-test that runs a git command that writes to a repo (`commit`, `merge`, `rebase`, `am`,
   `fetch`) points `GIT_CONFIG_GLOBAL` at a file in its own temp folder that sets
   `maintenance.auto = false` (#1631). In every bash script under `scripts/` (the engine copy

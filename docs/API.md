@@ -39,7 +39,7 @@ In dev, `compose.yaml` runs only the infrastructure, and the three apps run on t
 In the containerized stacks (`compose.prod.yaml`, the Hetzner boxes) Caddy gives each app its own
 HTTPS origin, and `tms-api` and the frontend reach `auth-api` through that public origin
 (`Auth:Authority` / `AuthSystem:Authority`), so the token `iss` matches on every leg. The full setup
-is in `CLAUDE.md` → "Commands" and `docs/deployment/runbook.md`.
+is in `docs/deployment/runbook.md` ("Bringing the stack up"); the commands are in `CLAUDE.md` → "Commands".
 
 - `tms-api` domain routes are under **`/api/v1/...`**. Its root `GET /` is the discovery document.
 - `auth-api` routes live at the root: **`connect/*`** (OpenIddict) and **`auth/*`** (our own).

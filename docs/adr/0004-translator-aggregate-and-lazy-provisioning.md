@@ -180,5 +180,5 @@ to serve list/detail name resolution.
 - TheKittySaver `PersonAggregate` (entity / `Username` + `Email` VOs / `IPersonRepository`) and
   `PersonReadModel` (+ EF config) — the lean subset mirrored here
 - CLAUDE.md — "Right-size the design: YAGNI by default"; CQRS read/write split
-  (ADR-0002 amendment); the de-mediatorization recipe
+  (ADR-0002 amendment)
 - Ticket #133 (M3-09); M3 consumers #34 / #35 / #36

@@ -5,6 +5,9 @@ paths:
   - "tests/LotroKoniecDev.Tests.*/**"
   - "tests/LotroKoniecDev.Infrastructure.Tests.Integration/**"
   - "tests/LotroKoniecDev.DesktopApp.*/**"
+  - "installer/**"
+  - "*.bat"
+  - ".github/workflows/desktop-release.yml"
 ---
 
 # Patcher and desktop app — detail

@@ -6,6 +6,7 @@ paths:
   - "LotroKoniecDev.slnx"
   - ".dockerignore"
   - "global.json"
+  - ".config/dotnet-tools.json"
   - ".github/dependabot.yml"
   - ".github/workflows/**"
   - "scripts/**/check-dockerfile-restore-graph*"

@@ -4,6 +4,7 @@ paths:
   - "scripts/**/check-client-hypermedia*"
   - "tests/**/Hateoas/**"
   - "tests/**/QueryOptions/**"
+  - "tests/**/HttpClients/**"
 ---
 
 # Hypermedia, discovery and client addresses — detail

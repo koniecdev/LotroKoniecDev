@@ -13,6 +13,9 @@ This file holds the detail a session needs when it changes the translation syste
 
 - `TranslationSystem.Projections` is the in-house precomputed translation-file store behind the
   distribution endpoint.
+- The TMS deliberately duplicates the few tiny building blocks it needs from the patcher
+  (Result/Maybe/Error shapes, messaging interfaces, in the SharedKernel); consolidating that is an
+  opt-in cleanup, not a mandate.
 - **Who wrote a row.** `Translation.SubmittedById` and `ApprovedById` describe the text in
   `TranslatedText`: the live text, or the waiting text on a row with nothing live (ADR-0078).
 - **The domain model stays whole** (#1600, ADR-0079). No rule reads a translation's older

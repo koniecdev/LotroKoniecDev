@@ -179,47 +179,54 @@ everything that matters must be committed and pushed.
    columns, sealed types, explicit ctors, LINQ methods, zero warnings). A clear modeling decision
    emerging mid-flight → author an ADR in the house format; a genuinely contested one → `BLOCKED`.
 6. **Verify "done": run `/ticket` step 7 as written** (read `.claude/commands/ticket.md` → step
-   7). That is: commit and sync with `origin/main` before any gate, the zero-warning build, the
-   whole suite with its counts, the guard scripts, the regression-test proof, the `code-reviewer`
-   rounds (on every diff, with their fallback), the second pass with its four buckets (whose job
+   7). That is: commit and sync with `origin/main` before any gate, the quick checks between
+   rounds (the zero-warning build, the test projects the diff touches, the guard scripts), the
+   regression-test proof, the `code-reviewer` rounds (on every diff, with their fallback), each
+   with a `gate-runner` beside it that runs the whole suite with its counts, the second pass with its four buckets (whose job
    the check is comes first: ADR-0067), and `/security-review` when the diff touches native
    interop, file protection, or auth. Every commit message references the ticket and ends with the
    `Co-Authored-By:` footer. Loop-mode differences:
-   - **The whole suite runs in the foreground** with the longest Bash `timeout` the loop allows
+   - **Every test run is in the foreground** with the longest Bash `timeout` the loop allows
      (`BASH_MAX_TIMEOUT_MS`, 3600000 ms unless the owner changed it): the loop turns background
-     runs off, and a command that reaches its timeout is stopped. A call with no timeout gets ten
-     minutes; name a longer one for anything slower (a CodeQL wait).
+     runs off, and a command that reaches its timeout is stopped. The `gate-runner`'s whole suite
+     runs under the same settings. A call with no timeout gets ten minutes; name a longer one for
+     anything slower (a CodeQL wait).
    - **Every agent runs in the foreground, and none gets a `name`:** a background or named agent
-     never hands its report back. A second-pass `/code-review` that still ends up in the background
+     never hands its report back. A round's `gate-runner` and `code-reviewer` go in one message;
+     one that still goes to the background is spawned again alone, and after that the pair runs
+     one after the other, as `/ticket` step 7 says ("An agent that went to the background"). A second-pass `/code-review` that still ends up in the background
      → run it as a foreground `general-purpose` agent instead, on the model a plain subagent gets, with only the
      order to find correctness bugs in `git diff origin/main...HEAD` and the code around it: no
      plan, no ticket and no earlier review, so it stays blind. Never a `code-reviewer`, which runs
      on Fable with the full brief (#1318).
    - **A reviewer that ends with no verdict file has stalled:** its replacement is `/ticket` step
      7's fallback (a `general-purpose` agent told to follow `.claude/agents/code-reviewer.md`),
-     with the full brief and the gate results, told to write the file before it ends its turn. Never
+     with the full brief, told to write the file before it ends its turn. Never
      message the stalled one: its answer would arrive after your turn has ended. The replacement
      is that round's reviewer and writes `<n>-review-r<round>-fallback.md`. A stale file (it names
      a commit other than the one its brief named) gets the same replacement. A reviewer that ended
      on an error before its file (`/ticket` step 7) never reviewed: the same fallback is that
      round's reviewer. A fallback that ends on an error, stalls or writes a stale file too →
-     `STATUS: BLOCKED` (category: review-unclean), push nothing. A stalled
-     `gate-runner` run (`/ticket` step 8) is no round: it follows step 8's own stall rule.
+     `STATUS: BLOCKED` (category: review-unclean), push nothing. A stalled `gate-runner` is not a
+     reviewer failure: beside a round it follows `/ticket` step 7's gate stall rule, and before a
+     push step 8's.
    - **A ticket you file from bucket 2** (a new one, or an open ticket that gets a case added) gets
      the `audit` label as well: nobody checked the case live, and the owner triages it before the
      loop may pick it up.
    - **A review skill's closing order** ("reply with the report and nothing else") covers only its
      own output: save the report and go on to step 7. A headless session that ends its turn on a
      review report dies with no PR and no `STATUS` block.
-   - **A gate that cannot reach green, or a rebase conflict you cannot settle (`git rebase --abort`
-     first)** → `STATUS: BLOCKED` (category: red-build) with the reason. For these two cases push
-     nothing, although `/ticket` step 8 would push the branch and report with no PR. Never push
-     broken work.
+   - **A gate that cannot reach green, an unproven gate (two stalled or infrastructure-red
+     `gate-runner` runs, Docker down, a gate folder git cannot add), or a rebase conflict you cannot
+     settle (`git rebase --abort` first)** → `STATUS: BLOCKED` (category: red-build) with the
+     reason, and any open design or business question in its `QUESTIONS` too, in step 1's shape.
+     For these cases push nothing, although `/ticket` step 8 would push the branch and
+     report with no PR. Never push broken or unproven work.
    - **A finding only the maintainer can settle** (`/ticket` step 7): a question that nothing
      answers (NEEDS DISCUSSION, or a Critical or Major whose fix depends on it) and that is a
      business rule or a design choice only the maintainer can make. The rounds have no limit, so
-     first fix the round's other Critical or Major findings, commit them and get the gates green.
-     Then push the branch and end with `STATUS: BLOCKED` (category: design-choice, or
+     first fix the round's other Critical or Major findings, commit them, run the quick checks and
+     get a `GATES: GREEN` report on that commit (`/ticket` step 8's push rule). Then push the branch and end with `STATUS: BLOCKED` (category: design-choice, or
      business-questions for a business rule), each question with your recommended answer under
      `QUESTIONS` in step 1's shape (ending with "Answer in a comment that starts with
      `**Owner decision:**`."). Another Critical or Major still open that you cannot fix makes it
@@ -227,15 +234,15 @@ everything that matters must be committed and pushed.
      question becomes a documented assumption, in the report and in the next round's brief, and
      the review goes on.
 7. **Close out — git steps BEFORE the final message.** The review gate is a gate, not the finish
-   line: once it passes, commit any remaining (Minor) fixes and re-run the gates, sync with
-   `origin/main` again, run `gate-runner` on the commit you push unless the last
-   `code-reviewer` or `gate-runner` report already names it, push, and re-read the issue, all as `/ticket` step 8 says (a case added
+   line: once it passes, commit any remaining (Minor) fixes and run the quick checks, sync with
+   `origin/main` again, run `gate-runner` on the commit you push unless a `GATES: GREEN` report
+   already names it, push, and re-read the issue, all as `/ticket` step 8 says (a case added
    after you started moves to a new ticket). Check the report's assumptions as `/ticket` step 8
    says. A false one that decided the design, or a reviewer's Major for one, whose fix needs the
-   maintainer → push the branch (the work is green; only its design waits), then `STATUS: BLOCKED`
+   maintainer → push the branch after its gate run (the work is green; only its design waits), then `STATUS: BLOCKED`
    (category: design-choice) with the choice under `QUESTIONS` in step 1's shape (no comment of your own,
    ending with "Answer in a comment that starts with `**Owner decision:**`."), instead of a redesign inside the review rounds. Fix the
-   round's other Critical or Major findings first, with the gates green; if one is still open that
+   round's other Critical or Major findings first, with a `GATES: GREEN` report on the commit; if one is still open that
    you cannot fix, the block is `review-unclean` instead (push nothing), with the design question
    in its `QUESTIONS` too, in step 1's shape.
    Write the PR body to `/tmp/claude-ticket-$ARGUMENTS/pr-body.md`: outside the worktree, so no
@@ -308,7 +315,7 @@ The loop may resume this session with a prompt of one line of facts, such as
 (`scripts/claude/CONTRACT.md`, section 3). This section says what to do with it. For every reason:
 
 - This is a headless run: when you end your turn, the process exits and nothing wakes you again.
-- Background runs are off. If you were waiting for something (the test suite, a CodeQL check),
+- Background runs are off. If you were waiting for something (a test run, a CodeQL check),
   run it again now in the foreground, with a Bash timeout long enough for it and at most
   `bash_max_timeout_ms` ms.
 - Finish the steps that are still open (commit, push, step 9 on the body file, the PR, CodeQL)

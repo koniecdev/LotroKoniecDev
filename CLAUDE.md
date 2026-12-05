@@ -148,7 +148,7 @@ validator.
 | Touch the game-content catalog (CatalogEntry/TextSlot, Companion zip import, catalog browser, memberships) | `docs/specs/0008-game-content-catalog-layer.md` + `docs/knowledge-base/lotro-companion-data-model.md` (the verified `key:<FileId>:<GossipId>` join; never join on text). Naming rule: **never "entity"** in this layer |
 | Implement a feature whose business rules are fuzzy | **`/spec`** first (seed → questions → agreed spec in `docs/specs/`) |
 | Plan any ticket's fix, or act on a negative claim, a cause outside the repo, or a ticket's own conclusion | the **`ticket-triage`** agent writes the verdict and the plan, then **`/buddy`** with its design challenge, before the verdict is posted, on every ticket (no `/buddy` → its fallback agent): `/ticket` step 2 |
-| Review a finished change | the **`code-reviewer`** agent (on Fable) on every diff, small ones too, a fresh one per round until it approves (no round limit, #1556), then `/code-review` as the second pass (`/ticket` step 7); before the push, a **`gate-runner`** run on the pushed commit unless a `code-reviewer` or `gate-runner` report already names it (`/ticket` step 8) |
+| Review a finished change | the **`code-reviewer`** agent (on Fable) on every diff, small ones too, a fresh one per round until it approves (no round limit, #1556), then `/code-review` as the second pass (`/ticket` step 7); the whole suite runs once per commit in a **`gate-runner`** run in its own throwaway worktree, beside every round and before a push no green gate report covers (`/ticket` steps 7 and 8) |
 | Sort review findings, file one, or triage an `audit` ticket | **ADR-0067 §8** (what is not a finding) + ADR-0008 §3 (the bar for a startup check) + ADR-0069 (the game launcher is not checked) + `docs/labels.md` → "One bug class per ticket" |
 | Understand the backlog / milestones | `gh issue list` + Roadmap below |
 | Compare with the Russian sister project | `docs/RUSSIAN_PROJECT_RESEARCH.md` + `docs/knowledge-base/russian-project.md` |
@@ -452,8 +452,10 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   it only applies the second `/buddy` run's corrections, each checked against its source, and
   sends them to a triage revision when one needs judgment (`/ticket` step 2, #1641). Every
   ticket's plan also gets the `/buddy` challenge (#1306), `/code-review` stays the second pass,
-  and the pushed commit has a gate run of its own: a `gate-runner` run before the push when no
-  `code-reviewer` or `gate-runner` report names that commit yet (`/ticket` step 8, #1319).
+  and the whole suite runs once per commit, in a `gate-runner` run in its own throwaway worktree:
+  beside every review round, and before a push when no green gate report names that commit yet
+  (`/ticket` steps 7 and 8, #1319, #1594). The reviewer runs no gate, so its Fable time goes to the
+  review alone.
   `ticket-triage`, `gate-runner`, `dat-format-expert`, `/code-review` and `/security-review` follow
   the session's model and effort. When Fable is not available (its share of the weekly limit is
   spent, or a contributor's account has no Fable), each review round falls back once to a
@@ -473,7 +475,7 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
 - **Token discipline.** About half the spend is cache reads (context length × turn count), and this
   repo boots the largest context of the owner's projects, so the levers are fewer turns and shorter
   contexts. Batch independent tool calls into one message; chain dependent shell steps with `&&`
-  when only the final result gates (build + the whole suite = one call). One ticket = one session:
+  when only the final result gates (`build && test` is one call). One ticket = one session:
   `/clear` after the PR, because a second ticket in the same context pays for the first one's whole
   conversation on every turn. Questions to the user belong in `/ticket`'s step-2 gate and nowhere later:
   the prompt cache dies after 1h idle, so deliver on documented assumptions and fix from the Ticket
@@ -866,7 +868,9 @@ Per-suite details (inventory, libraries, snapshots, E2E, conventions): `tests/CL
   mistake, not the shortcut. `pr-verify` runs unit **and** integration on every PR, so a leg you
   skip locally fails on a runner minutes later (in the sibling repo a CSS-only fix broke four
   snapshot tests nobody thought it could reach). A suite that cannot run here is unproven: say
-  which, and do not open the PR.
+  which, and do not open the PR. In a ticket run this whole-suite run happens once per commit, in a
+  `gate-runner` run (`/ticket` steps 7 and 8, #1594). Between review rounds the session runs only
+  quick checks (the build, the test projects the diff touches, the guards); they are not the gate.
 - **Edge cases are first-class.** The happy path is the floor. `[Theory]` + `[InlineData]` for the
   unhappy-path/boundary matrix (empty, max, malformed, already-in-state).
 - **AAA always; assertions inline in the test method.** DRY the Arrange (builders), never the
@@ -919,7 +923,7 @@ Per-suite details (inventory, libraries, snapshots, E2E, conventions): `tests/CL
 4. **Slice, mirror, test, review.** Branch as `/ticket` step 5 says (`gh issue develop <n> --list`
    first). Implement by mirroring the nearest sibling slice, add tests, commit and rebase on
    `origin/main`, then run the review gate (`/ticket` step 7: the **`code-reviewer`** agent on
-   every diff, then `/code-review` as the second pass; **`/security-review`** for
+   every diff with a `gate-runner` beside each round, then `/code-review` as the second pass; **`/security-review`** for
    anything touching native interop, file protection, or auth).
    **Green build + zero warnings + clean review = "done", not before.**
 5. **PR closes the ticket.** Title mirrors the ticket; body contains `Closes #<n>`. Push and open

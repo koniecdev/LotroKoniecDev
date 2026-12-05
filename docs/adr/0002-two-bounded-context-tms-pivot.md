@@ -85,8 +85,9 @@ via ADR, updating fixtures in both contexts in the same change.
 
 ### 4. TheKittySaver is the canonical reference — lift 1:1, then de-mediatorize
 
-Every TMS pattern is mirrored from the nearest KittySaver sibling (lift map in CLAUDE.md →
-Architecture). One repo-wide deviation, carried over from ADR-0001: **no mediator**. Every lifted
+Every TMS pattern is mirrored from the nearest KittySaver sibling (the lift map that CLAUDE.md →
+Architecture held at the time). One repo-wide deviation, carried over from ADR-0001: **no
+mediator**. Every lifted
 slice is transformed on entry per the de-mediatorization recipe — in-house
 `ICommand`/`IQuery` + closed handler interfaces, explicit DI registration, endpoints inject the
 closed handler; validation via `IValidator<TCommand>` mapped to `Result` in command handlers,
@@ -247,7 +248,7 @@ a future config-level swap if the forces ever materialize.
   lifted slice obeys)
 - Ticket #90 (M2-01); PR #89 — CLAUDE.md pivot + planning-doc removal; PR #106 (M1-14) — `||`
   parser hardening
-- `CLAUDE.md` — Architecture, lift map, de-mediatorization recipe, house rules (the operational
+- `CLAUDE.md` — Architecture and house rules (the operational
   form of this ADR)
 - TheKittySaver (`~/RiderProjects/TheKittySaver`) — canonical reference; its
   `docs/adr/0007-adopt-entra-external-id-retire-openiddict.md` (§3 provider-agnostic seam,

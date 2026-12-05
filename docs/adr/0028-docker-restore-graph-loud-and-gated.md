@@ -183,7 +183,7 @@ today. This is the alternative to revisit first if the guard ever becomes a main
 
 - `scripts/check-dockerfile-restore-graph.sh`, `scripts/check-dockerfile-restore-graph.ps1`
 - `.github/workflows/pr-verify.yml`, `.github/workflows/ci.yml`
-- CLAUDE.md → house rule "Docker restore layers are gated"
+- CLAUDE.md → house rule "Docker restore layers are loud and gated"
 - ADR-0024 (twin-script precedent), ADR-0023 (rule + pre-merge gate precedent)
 - #136 (added `TranslationSystem.Projections`; the TMS API image never learned about it)
 - #414 (the Blazor exception; `scripts/smoke.sh` / `scripts/smoke.ps1` leg 2)

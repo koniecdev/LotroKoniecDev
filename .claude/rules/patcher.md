@@ -1,0 +1,100 @@
+---
+paths:
+  - "src/Patcher/**"
+  - "src/Player/**"
+  - "tests/LotroKoniecDev.Tests.*/**"
+  - "tests/LotroKoniecDev.Infrastructure.Tests.Integration/**"
+  - "tests/LotroKoniecDev.DesktopApp.*/**"
+  - "installer/**"
+  - "*.bat"
+  - ".github/workflows/desktop-release.yml"
+  - ".github/workflows/windows-tests.yml"
+  - "scripts/ci/desktop-release-*"
+  - "scripts/tests/desktop-release-*"
+---
+
+# Patcher and desktop app — detail
+
+The rules are in the root `CLAUDE.md` → "Patcher — stable" and "Project house rules". DAT binary
+work goes through the `dat-format-expert` agent.
+
+## Projects
+
+| Project | Role |
+|---|---|
+| `LotroKoniecDev.Cli` | Spectre.Console commands; resolves paths, reports, maps `Error` → exit code |
+| `LotroKoniecDev.Application` | feature slices (`Features/<Area>/`): command/query records + slim handlers + services; `Abstractions/` ports incl. in-house `Messaging/` interfaces |
+| `LotroKoniecDev.Domain` | `Result`/`Maybe` monads, `Error` + `DomainErrors`, DAT models (`SubFile`, `Fragment`, `Translation`), `VarLenEncoder` |
+| `LotroKoniecDev.Infrastructure` | cross-platform adapters (`net10.0`): forum fetcher, TMS download and discovery, local stores, write and game-process checks, app-update download |
+| `LotroKoniecDev.Infrastructure.Windows` | native interop (`datexport.dll`, x86 Windows), DAT handler, registry locator, game launcher, installer start (ADR-0033, 2026-11-18 amendment) |
+| `LotroKoniecDev.Primitives` | constants + enums, zero dependencies |
+| `tests/LotroKoniecDev.Tests.{Unit,Infrastructure,E2E}`, `tests/LotroKoniecDev.Infrastructure.Tests.Integration` | patcher tests (`Tests.Infrastructure` and `Tests.E2E` run on Windows only; the cross-platform adapters' tests run everywhere) |
+
+The TMS deliberately duplicates the few tiny building blocks it needs (Result/Maybe/Error shapes,
+messaging interfaces, in the SharedKernel); consolidating that is an opt-in cleanup, not a mandate.
+
+## The desktop app (M4, ADR-0033)
+
+- The first run finds the game and asks before it uses a folder from outside the allow-list
+  (#43, ADR-0069 amendment). The settings window saves `config.json`, and the main window always
+  shows the risk note and the launcher notice.
+- The app asks for admin rights at start and keeps everything it writes under its own folder
+  (`data\`, `updates\`), which only administrators can change under Program Files; one copy runs
+  per PC (#1464, ADR-0069 amendment of 2026-11-18).
+- The Inno Setup installer, its release workflow and the update at start: spec 0016 (#45). The
+  release workflow creates the `desktop-vX.Y.Z` tag only after its Windows install test passes.
+
+## Run it (Windows; needs LOTRO)
+
+```bash
+# `export` only reads and needs NO admin (#629); DAT writes do
+dotnet run --project src/Patcher/LotroKoniecDev.Cli -- export                 # DAT → data/exported.txt
+dotnet run --project src/Patcher/LotroKoniecDev.Cli -- patch polish           # translations/polish.txt → DAT
+dotnet run --project src/Patcher/LotroKoniecDev.Cli -- launch polish          # download (may overwrite translations/polish.txt) → patch if changed → launch; --skip-sync = no download
+# or the .bat wrappers: export.bat (no elevation) / patch.bat, lotro.bat (self-elevate)
+dotnet run --project src/Player/LotroKoniecDev.DesktopApp                     # desktop app LotroPoPolsku.exe (M4, ADR-0033); asks for admin rights, so run it (or Rider) elevated, else error 740
+```
+
+Exit codes (CLI): `0` success, `1` invalid arguments (incl. `ErrorType.Validation`), `2` file not
+found, `3` operation failed, `4` cancelled.
+
+## Dependency injection in the CLI and the desktop app (#572)
+
+The CLI enables `ValidateScopes` + `ValidateOnBuild` through `ServiceProviderOptions` in its
+`TypeRegistrar`. **Spectre command types are registered `AddScoped` and resolved through a single
+process-lifetime scope in `TypeResolver`**, because they inject scoped handlers (`AddSingleton` +
+a root-provider resolve is a captive dependency that refuses to build). A new CLI command follows
+suit. No CI covers that graph (the CLI is `net10.0-windows/win-x86`), so changes to it need a
+Windows `export`/`patch`/`launch` smoke.
+
+The desktop app (#41) is the same case: `DesktopAppDependencyInjection` validates the same way and
+resolves its view models from one app-wide scope. `DesktopAppDependencyInjectionTests` checks that
+graph, but only in the Windows-only `Tests.Infrastructure` suite, which only the non-required
+`windows-tests` workflow runs in CI (#1450). The cross-platform part of both graphs (Application
+plus `AddInfrastructureServices`, with stand-ins for the five Windows ports) is checked on Linux by
+`InfrastructureDependencyInjectionTests`.
+
+## The download URL comes from discovery (#611)
+
+`SyncTranslationFileCommand` takes one input, `TmsBaseUrl`; everything else comes from
+`GET {baseUrl}/` with the HATEOAS vendor `Accept` (a plain-JSON request gets a link-less document).
+
+- Discovery is the primary path. The `.endpoint` sidecar next to `polish.txt`/`.etag` is the
+  **outage** fallback only: a server that answers but does not advertise `translation-file`, or
+  advertises an href off the configured origin, is a refusal, not an outage (no fallback, no
+  composed path). A resolved href is re-validated (absolute, https except loopback, same origin as
+  the base URL) whether it came from the wire or from disk.
+- The launch must never block on the network (spec 0001 Q5), so an unresolvable endpoint reports
+  `EndpointUnresolvedUsedCache` and the launch continues on the local file; with no local file the
+  launch path reports it and exits 2. A failed `.endpoint` write is a logged warning (the next run
+  re-resolves it); a failed `Save` of the downloaded file stays fatal.
+- The TMS adapters use their own keyed `HttpClient` with **`AllowAutoRedirect = false`**: a 302
+  could carry the request off the checked origin, and the redirect target would serve both the body
+  and the ETag that hashes it. The forum fetcher keeps redirects: it targets a third-party site.
+- **The patcher's one allowed shared reference is `Utilities/LotroKoniecDev.Hateoas.Abstractions`**
+  (`MediaTypes.HateoasJson`, and `LinkDto` in tests only), so the vendor media type cannot drift
+  between the two ends. The CLI still re-types the link envelope rather than linking
+  `TranslationSystem.Contracts`, with a parity test standing in for the compiler.
+  `BoundedContextIsolationTests` covers patcher Primitives/Domain/Application/Infrastructure and
+  the desktop app's Presentation only: Infrastructure.Windows, Cli and the desktop exe are
+  `net10.0-windows`, so nothing mechanically blocks the next reference added there.

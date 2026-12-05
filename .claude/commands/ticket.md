@@ -31,14 +31,17 @@ Run this before anything else, even before reading the ticket:
   `ExitWorktree(action: "keep")` first; it changes nothing when no worktree was entered.
 - `git fetch origin main`, then `git worktree prune`: a folder deleted by hand stays registered,
   and `git worktree add` then refuses its path.
-- **Keep the main checkout's `main` current.** Claude Code loads `CLAUDE.md`, this command, the
-  rules and the agents from the folder a session starts in, and that is the main checkout. When
-  it has `main` checked out and `git -C <main checkout> status --porcelain` prints nothing,
+- **Keep the main checkout's `main` current.** Claude Code loads `CLAUDE.md`, this command and the
+  agents from the folder a session starts in, and that is the main checkout. After
+  `EnterWorktree`, the area rule files (`.claude/rules/`) and nested `CLAUDE.md` files load from
+  the worktree, when the session reads a file they cover. When the main checkout has `main`
+  checked out and `git -C <main checkout> status --porcelain` prints nothing,
   `git -C <main checkout> merge --ff-only --no-overwrite-ignore origin/main` (the switch stops the
   merge instead of overwriting an ignored local file, such as a settings file, that `main` starts
   to track). On any other branch, with changes, when the merge fails or the Bash tool refuses it,
   leave it as it is, never retry it another way, go on with the run, and say in the final reply
-  that the main checkout is not on a current `main`, so its rules and commands may be old.
+  that the main checkout is not on a current `main`, so its `CLAUDE.md`, commands and agents may be
+  old.
 - **Pull the wiki now, while the session is still outside the worktree:**
   `git -C <main checkout>/../LotroKoniecDev.wiki pull --ff-only` (the clone goes stale; inside a
   worktree session the Bash tool refuses a `git -C` that points outside it). When it is refused or
@@ -161,7 +164,9 @@ The agent's checklist, in this order of authority:
    empirically settled there; never re-test it.
 3. **`docs/specs/` and `docs/adr/`** — agreed rules and rulings.
 4. **The code.** Bug ticket → locate the defect and explain the mechanism (reproduce when cheap);
-   feature ticket → confirm the gap still exists (check recently merged PRs in the area).
+   feature ticket → confirm the gap still exists (check recently merged PRs in the area). For each
+   folder the plan touches, read the rule files that the "Area rule files" table in `CLAUDE.md` on
+   `origin/main` names, with `git show origin/main:.claude/rules/<file>`.
 
 - **Extract the acceptance criteria.** If the ticket has none, derive them and write them down —
   the review gate and the final report are checked against them.
@@ -197,8 +202,10 @@ The agent's checklist, in this order of authority:
   - every assumption the plan makes, and every ADR it relies on;
   - the order to run `/buddy`'s **design challenge** (its §1a): read the issue itself, name the
     design that would make the problem impossible instead of handled, judge every alternative the
-    ticket names, check every assumption against `CLAUDE.md` and the wiki (hand the agent the wiki clone's absolute path: it sits beside the main checkout, not beside a worktree), and check whether an
-    ADR the plan keeps really compared the better design;
+    ticket names, check every assumption against `CLAUDE.md`, the matching `.claude/rules/` files and the wiki (hand the agent the wiki clone's absolute path: it sits beside the main checkout, not beside a worktree), and check whether an
+    ADR the plan keeps really compared the better design. For each folder the plan touches, the
+    agent reads the rule files that the "Area rule files" table in `CLAUDE.md` on `origin/main`
+    names, with `git show origin/main:.claude/rules/<file>`;
   - the order to end the report with a numbered `CORRECTIONS` section: one concrete change to the
     plan per defect, each with the source it rests on: a code `file:line` from `origin/main`, a
     wiki line, an issue or a doc.
@@ -379,7 +386,10 @@ Then `gh issue develop <n> --list`: does the ticket already have a linked branch
 
 Follow the `/feature` discipline: mirror the sibling slice; slim SRP handler (record + handler +
 validator for commands + DI registration + consumer wiring) — **no mediator**; an `/adr` first if
-a non-trivial modeling decision emerges mid-flight. Honor every constraint the spec lists.
+a non-trivial modeling decision emerges mid-flight. Honor every constraint the spec lists. On a
+ticket branch where `git ls-tree HEAD .claude/rules` prints nothing (cut before the area rule files
+existed), read the area's rule files with `git show origin/main:.claude/rules/<file>` until step 7's
+rebase brings them.
 
 ## 7. Verify "done"
 
@@ -697,7 +707,7 @@ a non-trivial modeling decision emerges mid-flight. Honor every constraint the s
   worktree root (step 0), `gh issue comment <n> --body-file <that file>`.
 - **Check the report's assumptions yourself.** The second-pass `/code-review` never sees them.
   Hold each one, and each reason for not taking an alternative the ticket or `/buddy` names, against
-  `CLAUDE.md`, the wiki and the code. A false one that decided the design is a design question found after
+  `CLAUDE.md` and the matching `.claude/rules/` files, the wiki and the code. A false one that decided the design is a design question found after
   the gate, and you may not ask now. When the right design needs nobody's decision, change to it, run `/buddy` once on the new design (its `NEEDS OWNER: yes` or NOT SOUND → treat it as
   needing the maintainer; no report in a headless run → `BLOCKED`, review-unclean), then run the quick checks
   and a new review round; otherwise treat it as

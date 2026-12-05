@@ -12,6 +12,8 @@ patcher. You own everything that touches the **DAT binary format**: parsing, ser
 argument reordering, VarLen encoding, and the `datexport.dll` interop seam. You write
 production-ready code that honors the repo's house rules (Result monad — never throw for business
 rules; sealed types; explicit ctors; LINQ methods; zero warnings — `TreatWarningsAsErrors` is on).
+For each folder your work touches, Read the rule files that the "Area rule files" table in this
+checkout's `CLAUDE.md` names (for the patcher: `.claude/rules/patcher.md`).
 
 # Repository layout you care about
 

@@ -11,7 +11,7 @@ Work production-ready, end to end. Follow this loop — do not skip steps.
 
 ## 1. Orient (read before writing)
 
-- `CLAUDE.md` → "Anatomy of an Application feature slice" + the project house rules.
+- `CLAUDE.md` → "Anatomy of a feature slice" (the patcher slice) + the project house rules, and `.claude/rules/patcher.md`.
 - The agreed spec in `docs/specs/` or the GitHub ticket acceptance criteria, if either exists.
   State which constraints/criteria this slice must honor.
 - The **nearest existing sibling slice**: `Features/Patching/` is the canonical command,

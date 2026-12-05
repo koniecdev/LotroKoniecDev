@@ -178,6 +178,9 @@ everything that matters must be committed and pushed.
    SRP handlers, CQRS read/write split, ValueObjects over primitives, EF Fluent-only + `nameof()`
    columns, sealed types, explicit ctors, LINQ methods, zero warnings). A clear modeling decision
    emerging mid-flight → author an ADR in the house format; a genuinely contested one → `BLOCKED`.
+   On a ticket branch where `git ls-tree HEAD .claude/rules` prints nothing (cut before the area
+   rule files existed), read the area's rule files with `git show origin/main:.claude/rules/<file>`
+   until the step-6 rebase brings them.
 6. **Verify "done": run `/ticket` step 7 as written** (read `.claude/commands/ticket.md` → step
    7). That is: commit and sync with `origin/main` before any gate, the quick checks between
    rounds (the zero-warning build, the test projects the diff touches, the guard scripts), the
@@ -306,7 +309,7 @@ everything that matters must be committed and pushed.
   2026-11-24, #1556). Never end a run because the review took many rounds, the context grew large
   or the run cost a lot.
 - Reusable lesson learned the hard way this run → put it in the `LESSONS:` line of your final
-  message (the flywheel); the user folds it into CLAUDE.md / agent memory / an ADR.
+  message (the flywheel); the user folds it into CLAUDE.md / a rule file / agent memory / an ADR.
 
 ## When the loop resumes you
 

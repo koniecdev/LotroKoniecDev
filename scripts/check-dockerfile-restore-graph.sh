@@ -301,7 +301,7 @@ if [ "$fail" -ne 0 ]; then
     echo "──────────────────────────────────────────────────────────────────────"
     echo "Docker restore-graph guard FAILED."
     echo "Add the missing COPY [\"…csproj\", \"…/\"] lines, mirroring the sibling entries."
-    echo "See CLAUDE.md → 'Docker restore layers are gated': a new project must join"
+    echo "See CLAUDE.md → 'Docker restore layers are loud and gated': a new project must join"
     echo "every Dockerfile whose restore graph reaches it."
     exit 1
 fi

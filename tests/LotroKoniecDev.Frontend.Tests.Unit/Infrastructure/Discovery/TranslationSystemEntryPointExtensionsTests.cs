@@ -62,14 +62,14 @@ public sealed class TranslationSystemEntryPointExtensionsTests
     [Fact]
     public async Task ResolveTranslationSystemHrefAsync_WhenTheRelIsANonGetAffordance_StillResolvesIt()
     {
-        // A write action (the PUT upsert) resolves just as a GET does.
+        // A write action (the POST bulk approve) resolves just as a GET does.
         IDiscoveryCache cache = StubDiscoveryCache.Advertising(
             new LinkDto("/advertised/translations", Rels.Translations, HttpMethods.Get),
-            new LinkDto("/advertised/upsert", Rels.Upsert, HttpMethods.Put));
+            new LinkDto("/advertised/bulk-approve", Rels.BulkApprove, HttpMethods.Post));
 
-        ApiResult<string> result = await cache.ResolveTranslationSystemHrefAsync(Rels.Upsert);
+        ApiResult<string> result = await cache.ResolveTranslationSystemHrefAsync(Rels.BulkApprove);
 
         result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe("/advertised/upsert");
+        result.Value.ShouldBe("/advertised/bulk-approve");
     }
 }

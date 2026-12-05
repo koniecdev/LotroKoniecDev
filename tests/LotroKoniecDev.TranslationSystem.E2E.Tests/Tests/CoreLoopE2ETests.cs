@@ -5,6 +5,7 @@ using LotroKoniecDev.TranslationSystem.Contracts.GameVersions;
 using LotroKoniecDev.TranslationSystem.Contracts.Import;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.E2E.Tests.Clients;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
 using Shouldly;
 using Xunit.Abstractions;
@@ -47,7 +48,8 @@ public sealed class CoreLoopE2ETests : E2ETestBase
             list.Items.ShouldAllBe(item => item.Status == TranslationStatus.Untranslated);
 
             // Translate row 1, which provisions the translator, then approve it.
-            TranslationDetailResponse edited = await admin.UpsertAsync(FileId, gossipId: 1, translatedText: "Polski jeden");
+            TranslationId rowOne = list.Items.Single(item => item.GossipId == 1).Id;
+            TranslationDetailResponse edited = await admin.SaveTranslatedTextAsync(rowOne, "Polski jeden");
             edited.Status.ShouldBe(TranslationStatus.Draft);
             edited.Submitter.ShouldNotBeNull();
 
@@ -71,7 +73,7 @@ public sealed class CoreLoopE2ETests : E2ETestBase
             conditional.StatusCode.ShouldBe(HttpStatusCode.NotModified);
 
             // A save on the approved row waits for approval; players keep the approved text (#1384, spec 0014).
-            TranslationDetailResponse changed = await admin.UpsertAsync(FileId, gossipId: 1, translatedText: "Polski jeden, poprawiony");
+            TranslationDetailResponse changed = await admin.SaveTranslatedTextAsync(edited.Id, "Polski jeden, poprawiony");
             changed.Status.ShouldBe(TranslationStatus.Approved);
             changed.TranslatedText.ShouldBe("Polski jeden");
             changed.WaitingProposal.ShouldNotBeNull().Text.ShouldBe("Polski jeden, poprawiony");

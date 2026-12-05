@@ -196,8 +196,6 @@ public sealed partial class EditorRefusedPostPanelTests : IClassFixture<Producti
             {
                 ["_handler"] = "save-translation",
                 ["__RequestVerificationToken"] = antiforgeryToken,
-                ["FileIdField"] = FileId.ToString(CultureInfo.InvariantCulture),
-                ["GossipIdField"] = GossipId.ToString(CultureInfo.InvariantCulture),
                 ["DraftField"] = draft
             })
         };
@@ -256,8 +254,7 @@ public sealed partial class EditorRefusedPostPanelTests : IClassFixture<Producti
                     {
                         Links =
                         [
-                            new LinkDto($"{TmsOrigin}/advertised/translations", Rels.Translations, "GET"),
-                            new LinkDto(UpsertHref.AbsoluteUri, Rels.Upsert, "PUT")
+                            new LinkDto($"{TmsOrigin}/advertised/translations", Rels.Translations, "GET")
                         ]
                     }),
                 _ when uri == RowHref && request.Method == HttpMethod.Get => StubAnswers.HateoasJson(Row()),

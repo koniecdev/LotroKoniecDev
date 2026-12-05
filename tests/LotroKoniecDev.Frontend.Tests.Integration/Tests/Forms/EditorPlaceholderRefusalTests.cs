@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -62,7 +61,7 @@ public sealed partial class EditorPlaceholderRefusalTests : IClassFixture<Produc
         page.ShouldContain("w tłumaczeniu 0.");
         page.ShouldNotContain("The Polish text has 0 placeholder(s)");
         TranslatedTextarea().Match(page).Groups["text"].Value.ShouldBe("Witaj, wędrowcze!");
-        translationSystem.Upserts.ShouldBe([new UpsertTranslationRequest(FileId, GossipId, "Witaj, wędrowcze!")]);
+        translationSystem.Upserts.ShouldBe([new SaveTranslatedTextRequest("Witaj, wędrowcze!")]);
     }
 
     public EditorPlaceholderRefusalTests(ProductionFrontendFactory factory)
@@ -92,8 +91,6 @@ public sealed partial class EditorPlaceholderRefusalTests : IClassFixture<Produc
             {
                 ["_handler"] = "save-translation",
                 ["__RequestVerificationToken"] = antiforgeryToken,
-                ["FileIdField"] = FileId.ToString(CultureInfo.InvariantCulture),
-                ["GossipIdField"] = GossipId.ToString(CultureInfo.InvariantCulture),
                 ["DraftField"] = draft
             })
         };
@@ -104,9 +101,9 @@ public sealed partial class EditorPlaceholderRefusalTests : IClassFixture<Produc
     /// </summary>
     private sealed class StubTranslationSystem : HttpMessageHandler
     {
-        private readonly ConcurrentQueue<UpsertTranslationRequest> _upserts = new();
+        private readonly ConcurrentQueue<SaveTranslatedTextRequest> _upserts = new();
 
-        public IReadOnlyList<UpsertTranslationRequest> Upserts => [.. _upserts];
+        public IReadOnlyList<SaveTranslatedTextRequest> Upserts => [.. _upserts];
 
         protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
@@ -120,8 +117,7 @@ public sealed partial class EditorPlaceholderRefusalTests : IClassFixture<Produc
                 {
                     Links =
                     [
-                        new LinkDto($"{TmsOrigin}/advertised/translations", Rels.Translations, "GET"),
-                        new LinkDto(UpsertHref.AbsoluteUri, Rels.Upsert, "PUT")
+                        new LinkDto($"{TmsOrigin}/advertised/translations", Rels.Translations, "GET")
                     ]
                 });
             }
@@ -133,8 +129,8 @@ public sealed partial class EditorPlaceholderRefusalTests : IClassFixture<Produc
 
             if (uri == UpsertHref && request.Method == HttpMethod.Put)
             {
-                UpsertTranslationRequest upsert = await request.Content.ShouldNotBeNull()
-                    .ReadFromJsonAsync<UpsertTranslationRequest>(cancellationToken)
+                SaveTranslatedTextRequest upsert = await request.Content.ShouldNotBeNull()
+                    .ReadFromJsonAsync<SaveTranslatedTextRequest>(cancellationToken)
                     ?? throw new InvalidOperationException("An upsert with no body.");
                 _upserts.Enqueue(upsert);
                 return PlaceholderRefusal();

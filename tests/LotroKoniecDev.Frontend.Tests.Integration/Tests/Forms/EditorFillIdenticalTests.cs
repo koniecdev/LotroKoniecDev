@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -251,13 +250,14 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     }
 
     [Theory]
-    [InlineData(true, 1)]
-    [InlineData(false, 0)]
-    public async Task Post_Fill_WithSlipsOnARowThatLostItsSaveLink_GetsNoStopAndNoMimoTo(bool offersPanel, int upsertAttempts)
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Post_Fill_WithSlipsOnARowThatLostItsSaveLink_GetsNoStopAndNoMimoTo(bool offersPanel)
     {
         // Arrange: the game update removed the row after the page was shown, so it has no save link and its panel
         // no fill link (#1571). Its page draws no save row, so a stop could offer no „mimo to”. With the panel the
-        // press goes on to the plain save, which the API refuses; without it, nothing is sent.
+        // press goes on to the plain save, which has no address on such a row (#1588); without it, nothing is
+        // sent either.
         StubTranslationSystem translationSystem = new()
         {
             EmptyRows = 0,
@@ -278,7 +278,7 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
         page.ShouldNotContain("zapisz mimo to");
         page.ShouldNotContain(StopLine);
         page.ShouldContain("Ten wiersz jest tylko do odczytu.");
-        translationSystem.UpsertAttempts.ShouldBe(upsertAttempts);
+        translationSystem.UpsertAttempts.ShouldBe(0);
         translationSystem.Fills.ShouldBeEmpty();
     }
 
@@ -339,7 +339,7 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
         posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
         posted.Headers.Location.ShouldNotBeNull().OriginalString.ShouldEndWith(
             $"/editor/{RowId}?{ListState}&saved=true&filled=0");
-        translationSystem.Upserts.ShouldBe([new UpsertTranslationRequest(FileId, GossipId, CleanText)]);
+        translationSystem.Upserts.ShouldBe([new SaveTranslatedTextRequest(CleanText)]);
         translationSystem.Fills.ShouldBeEmpty();
         translationSystem.PanelReads.ShouldBe(1);
     }
@@ -780,8 +780,6 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
         {
             ["_handler"] = "save-translation",
             ["__RequestVerificationToken"] = antiforgeryToken,
-            ["FileIdField"] = FileId.ToString(CultureInfo.InvariantCulture),
-            ["GossipIdField"] = GossipId.ToString(CultureInfo.InvariantCulture),
             ["DraftField"] = typed
         };
         if (saveAction is not null)
@@ -809,7 +807,7 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     private sealed class StubTranslationSystem : HttpMessageHandler
     {
         private readonly ConcurrentQueue<FillIdenticalTranslationsRequest> _fills = new();
-        private readonly ConcurrentQueue<UpsertTranslationRequest> _upserts = new();
+        private readonly ConcurrentQueue<SaveTranslatedTextRequest> _upserts = new();
         private int _panelReads;
         private int _fillAttempts;
         private int _upsertAttempts;
@@ -843,7 +841,7 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
 
         public IReadOnlyList<FillIdenticalTranslationsRequest> Fills => [.. _fills];
 
-        public IReadOnlyList<UpsertTranslationRequest> Upserts => [.. _upserts];
+        public IReadOnlyList<SaveTranslatedTextRequest> Upserts => [.. _upserts];
 
         public int PanelReads => _panelReads;
 
@@ -864,7 +862,6 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
                     Links =
                     [
                         new LinkDto(CollectionHref.AbsoluteUri, Rels.Translations, "GET"),
-                        new LinkDto(UpsertHref.AbsoluteUri, Rels.Upsert, "PUT"),
 
                         // The signed-in marker: without it the website takes the session for dead after this answer.
                         new LinkDto($"{TmsOrigin}/advertised/contributions", Rels.ContributionDataExport, "GET")
@@ -914,8 +911,8 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
                     return Problem(UpsertAnswer, "Some.Code");
                 }
 
-                UpsertTranslationRequest upsert = await request.Content.ShouldNotBeNull()
-                    .ReadFromJsonAsync<UpsertTranslationRequest>(cancellationToken)
+                SaveTranslatedTextRequest upsert = await request.Content.ShouldNotBeNull()
+                    .ReadFromJsonAsync<SaveTranslatedTextRequest>(cancellationToken)
                     ?? throw new InvalidOperationException("An upsert with no body.");
                 _upserts.Enqueue(upsert);
                 return StubAnswers.HateoasJson(Row(upsert.TranslatedText));

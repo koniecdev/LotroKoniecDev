@@ -534,8 +534,6 @@ public sealed class EditorTests : BunitContext
 
         component.Find(".error-message").TextContent.ShouldContain("Zapis odrzucony.");
         IElement recoveryForm = component.Find("form");
-        recoveryForm.QuerySelectorAll("input[type=hidden][name=FileIdField]").Length.ShouldBe(1);
-        recoveryForm.QuerySelectorAll("input[type=hidden][name=GossipIdField]").Length.ShouldBe(1);
         recoveryForm.QuerySelectorAll("textarea[name=DraftField]").Length.ShouldBe(1);
         recoveryForm.QuerySelector("button[type=submit]")!.TextContent.ShouldContain("Zapisz ponownie");
         component.FindAll(".editor-grid").ShouldBeEmpty();
@@ -585,10 +583,10 @@ public sealed class EditorTests : BunitContext
     }
 
     [Fact]
-    public async Task Save_FromTheRecoveryFormWithNoLoadedRow_PutsToTheUpsertHrefFromTheServiceDocument()
+    public async Task Save_FromTheRecoveryFormWithNoLoadedRow_SendsNoSaveAndShowsTheLoadProblem()
     {
-        // With no row, the resubmit reads the upsert rel from discovery (#610). Only a PUT to that href is
-        // stubbed to succeed.
+        // Only the row offers its save address, so with no row there is nothing to send, and no guessed or
+        // posted address stands in for it (#610, #1588).
         Guid id = Guid.NewGuid();
         _client
             .GetApiResultAsync<TranslationDetailResponse>(Arg.Any<string>(), Arg.Any<CancellationToken>())
@@ -596,12 +594,8 @@ public sealed class EditorTests : BunitContext
                 ApiResult.Success(BuildDetail(sourceText: "Hello.", translatedText: "Cześć.", canEdit: true)),
                 ApiResult.Failure<TranslationDetailResponse>(new() { Title = "Nie znaleziono." }));
         _client
-            .PutApiResultAsync<TranslationDetailResponse>(SaveHref, Arg.Any<object>(), Arg.Any<CancellationToken>())
+            .PutApiResultAsync<TranslationDetailResponse>(Arg.Any<string>(), Arg.Any<object>(), Arg.Any<CancellationToken>())
             .Returns(ApiResult.Failure<TranslationDetailResponse>(new() { Title = "Zapis odrzucony." }));
-        _client
-            .PutApiResultAsync<TranslationDetailResponse>(
-                StubDiscoveryCache.HrefFor(Rels.Upsert), Arg.Any<object>(), Arg.Any<CancellationToken>())
-            .Returns(ApiResult.Success(BuildDetail("Hello.", "Cześć.", canEdit: true)));
         BunitNavigationManager navigation = Navigation();
         IRenderedComponent<EditorComponent> component = RenderEditor(id);
 
@@ -610,40 +604,12 @@ public sealed class EditorTests : BunitContext
         component.Render();
         await component.Find("form").SubmitAsync();
 
-        navigation.Uri.ShouldEndWith($"/editor/{id}?saved=true");
-    }
-
-    [Fact]
-    public async Task Save_FromTheRecoveryFormWhenTheUpsertRelIsNotAdvertised_ShowsTheErrorAndDoesNotPut()
-    {
-        // Discovery leaves `upsert` out, as for a read-only caller. The page must say so instead of
-        // sending a PUT to a guessed URL (#610).
-        BunitContext context = new();
-        context.Services.AddAntiforgery();
-        ITranslationSystemClient client = Substitute.For<ITranslationSystemClient>();
-        context.Services.AddSingleton(client);
-        context.Services.AddSingleton(StubDiscoveryCache.AdvertisingGet(Rels.Translations));
-        context.Services.AddScoped<TranslationEditorLoader>();
-        context.AddAuthorization().SetAuthorized("Frodo");
-        client
-            .GetApiResultAsync<TranslationDetailResponse>(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(
-                ApiResult.Success(BuildDetail(sourceText: "Hello.", translatedText: "Cześć.", canEdit: true)),
-                ApiResult.Failure<TranslationDetailResponse>(new() { Title = "Nie znaleziono." }));
-        client
-            .PutApiResultAsync<TranslationDetailResponse>(Arg.Any<string>(), Arg.Any<object>(), Arg.Any<CancellationToken>())
-            .Returns(ApiResult.Failure<TranslationDetailResponse>(new() { Title = "Zapis odrzucony." }));
-        IRenderedComponent<EditorComponent> component =
-            context.Render<EditorComponent>(parameters => parameters.Add(p => p.Id, Guid.NewGuid()));
-
-        await component.Find("form").SubmitAsync();
-        component.Render();
-        await component.Find("form").SubmitAsync();
-
         // Only the first submit's PUT: the resubmit never reached the client.
-        await client.Received(1).PutApiResultAsync<TranslationDetailResponse>(
+        await _client.Received(1).PutApiResultAsync<TranslationDetailResponse>(
             Arg.Any<string>(), Arg.Any<object>(), Arg.Any<CancellationToken>());
-        component.Markup.ShouldContain("Ta funkcja jest niedostępna");
+        component.Find(".error-message").TextContent.ShouldContain("Nie znaleziono.");
+        component.FindAll("textarea#translated-recovery").Count.ShouldBe(1);
+        navigation.Uri.ShouldNotContain("saved=true");
     }
 
     [Fact]

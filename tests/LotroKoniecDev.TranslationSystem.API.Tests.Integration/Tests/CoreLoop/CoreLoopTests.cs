@@ -292,8 +292,7 @@ public sealed class CoreLoopTests : IAsyncLifetime
 
     private async Task<TranslationDetailResponse> UpsertAsync(HttpClient translator, int gossipId, string polish)
     {
-        HttpResponseMessage response = await translator.PutAsJsonAsync(
-            TranslationsRoute, new UpsertTranslationRequest(FileId, gossipId, polish));
+        HttpResponseMessage response = await translator.SaveTranslatedTextAsync(_factory, FileId, gossipId, polish);
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         TranslationDetailResponse? body = await response.Content.ReadFromJsonAsync<TranslationDetailResponse>(JsonOptions);
         body.ShouldNotBeNull();

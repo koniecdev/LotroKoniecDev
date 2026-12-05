@@ -28,7 +28,6 @@ public sealed class DiscoveryHateoasTests
     /// <summary>On top of the anonymous set.</summary>
     private static readonly string[] TranslatorOnlyRels =
     [
-        Rels.Upsert,
         Rels.TranslationStats,
         Rels.GameVersions,
         Rels.ContributionDataExport
@@ -110,6 +109,19 @@ public sealed class DiscoveryHateoasTests
     }
 
     [Fact]
+    public async Task Discovery_AsAdmin_ShouldNotOfferTheSave()
+    {
+        // Arrange: a save names its row in the address, so it lives on the row, not here (#1588, ADR-0040).
+        using HttpClient client = ClientForRole(AuthConstants.Roles.Admin);
+
+        // Act
+        DiscoveryResponse response = await GetDiscoveryAsync(client);
+
+        // Assert
+        response.Links.ShouldNotContain(link => link.Rel == Rels.Upsert);
+    }
+
+    [Fact]
     public async Task Discovery_WithAnUnrecognizedRole_ShouldSeeOnlyWhatAnAuthenticatedCallerMayReach()
     {
         // Arrange: clears RequireAuthenticatedUser but no role policy, the case a hand-written role check
@@ -173,7 +185,6 @@ public sealed class DiscoveryHateoasTests
         DiscoveryResponse response = await GetDiscoveryAsync(client);
 
         // Assert
-        response.Links.ShouldContain(link => link.Rel == Rels.Upsert && link.Method == "PUT");
         response.Links.ShouldContain(link => link.Rel == Rels.BulkApprove && link.Method == "POST");
         response.Links.ShouldContain(link => link.Rel == Rels.Register && link.Method == "POST");
     }

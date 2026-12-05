@@ -1,9 +1,12 @@
 using LotroKoniecDev.Frontend.Infrastructure.Discovery;
+using LotroKoniecDev.Frontend.Infrastructure.Errors;
+using LotroKoniecDev.Frontend.Infrastructure.Hateoas;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients.TranslationSystemHttpClients;
 using LotroKoniecDev.TranslationSystem.Contracts.Common;
 using LotroKoniecDev.TranslationSystem.Contracts.Hateoas;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 
 namespace LotroKoniecDev.Frontend.Components.Pages.Translations;
 
@@ -60,27 +63,41 @@ internal sealed class TranslationListLoader
     }
 
     /// <summary>
-    /// A row's save from the list (#1493). The list is not loaded on that post, so the href comes from the
-    /// service document. It is the same collection PUT each row's <c>upsert</c> link names, and the
-    /// editor uses it the same way when its row cannot be loaded. The server alone decides who may save.
+    /// A row's save from the list (#1493). The list is not loaded on that post, so the row is read first and
+    /// the save follows the <c>upsert</c> href it offers (#1588). A row that cannot be read gives its load
+    /// problem, and a row with no link the refusal for a removed row; neither sends a save.
     /// </summary>
     public async Task<ApiResult<TranslationDetailResponse>> SaveAsync(
-        UpsertTranslationRequest request,
+        TranslationId id,
+        string translatedText,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(translatedText);
 
-        ApiResult<string> href = await _discoveryCache.ResolveTranslationSystemHrefAsync(
-            Rels.Upsert,
+        ApiResult<string> collectionHref = await _discoveryCache.ResolveTranslationSystemHrefAsync(
+            Rels.Translations,
             cancellationToken);
-        if (href.IsFailure)
+        if (collectionHref.IsFailure)
         {
-            return ApiResult.Failure<TranslationDetailResponse>(href.ProblemDetails!);
+            return ApiResult.Failure<TranslationDetailResponse>(collectionHref.ProblemDetails!);
+        }
+
+        ApiResult<TranslationDetailResponse> row = await _client.GetApiResultAsync<TranslationDetailResponse>(
+            TranslationDetailUri.For(collectionHref.Value, id),
+            cancellationToken);
+        if (row.IsFailure)
+        {
+            return row;
+        }
+
+        if (row.Value.Links.FindLink(Rels.Upsert) is not { } upsertLink)
+        {
+            return ApiResult.Failure<TranslationDetailResponse>(ApiProblemCopy.RemovedRowRefusal());
         }
 
         return await _client.PutApiResultAsync<TranslationDetailResponse>(
-            href.Value,
-            request,
+            upsertLink.Href,
+            new SaveTranslatedTextRequest(translatedText),
             cancellationToken);
     }
 }

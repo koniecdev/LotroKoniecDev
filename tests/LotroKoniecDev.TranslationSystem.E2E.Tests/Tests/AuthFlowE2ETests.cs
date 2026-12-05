@@ -2,6 +2,7 @@ using System.Net;
 using LotroKoniecDev.TranslationSystem.Contracts.GameVersions;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.E2E.Tests.Clients;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
 using Shouldly;
 using Xunit.Abstractions;
@@ -36,7 +37,8 @@ public sealed class AuthFlowE2ETests : E2ETestBase
             GameVersionResponse version = await admin.RegisterGameVersionAsync("48.0");
             await admin.ImportAsync(version.Id.Value, $"{FileId}||1||English one||NULL||NULL||1");
 
-            TranslationDetailResponse edited = await admin.UpsertAsync(FileId, gossipId: 1, translatedText: "Polski jeden");
+            TranslationId rowOne = (await admin.ListTranslationsAsync()).Items.Single(item => item.GossipId == 1).Id;
+            TranslationDetailResponse edited = await admin.SaveTranslatedTextAsync(rowOne, "Polski jeden");
 
             edited.Status.ShouldBe(TranslationStatus.Draft);
             edited.Submitter.ShouldNotBeNull("the first authenticated write must lazily provision a translator and stamp it");

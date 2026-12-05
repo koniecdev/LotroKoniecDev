@@ -2,6 +2,7 @@
 paths:
   - "src/Frontend/**"
   - "src/TranslationSystem/**"
+  - "tests/**/Discovery/**"
 ---
 
 # HybridCache factories — detail

@@ -8,6 +8,8 @@ paths:
   - "installer/**"
   - "*.bat"
   - ".github/workflows/desktop-release.yml"
+  - "scripts/ci/desktop-release-*"
+  - "scripts/tests/desktop-release-*"
 ---
 
 # Patcher and desktop app — detail

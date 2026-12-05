@@ -133,20 +133,20 @@ agent or a brief that checks a change reads the rule files below for the folders
 
 | Rule file | Loads for |
 |---|---|
-| `.claude/rules/frontend.md` | the website (`src/Frontend/`), its tests and the SSR-purity guard |
-| `.claude/rules/auth.md` | the sign-in server (`src/AuthSystem/`), its tests and the SSR-purity guard |
+| `.claude/rules/frontend.md` | the website (`src/Frontend/`), its tests, the SSR-purity guard and the smoke script |
+| `.claude/rules/auth.md` | the sign-in server (`src/AuthSystem/`), its tests, the SSR-purity guard and the smoke script |
 | `.claude/rules/tms.md` | the translation system (`src/TranslationSystem/`, `src/SharedKernel/`) and their tests |
-| `.claude/rules/patcher.md` | the patcher and the desktop app (`src/Patcher/`, `src/Player/`), their tests, the installer, the `.bat` wrappers and the desktop release workflow |
-| `.claude/rules/hypermedia.md` | all code under `src/`, the client-hypermedia guard, the hypermedia, query-option and HTTP-client tests |
+| `.claude/rules/patcher.md` | the patcher and the desktop app (`src/Patcher/`, `src/Player/`), their tests, the installer, the `.bat` wrappers and the desktop release workflow and scripts |
+| `.claude/rules/hypermedia.md` | all code under `src/`, the client-hypermedia guard, the hypermedia, query-option, HTTP-client and discovery tests |
 | `.claude/rules/rate-limit-keys.md` | the three web apps, `src/Utilities/`, the env examples, the compose files, the scripts that set the frontend key, the rate-limit and HTTP-client tests |
-| `.claude/rules/hybridcache.md` | the website and the translation system |
+| `.claude/rules/hybridcache.md` | the website and the translation system, and the discovery tests |
 | `.claude/rules/migrations.md` | every `Migrations` folder, the migration-safety guard and the N-1 proof |
 | `.claude/rules/docker-dotnet.md` | every Dockerfile, project and props file, the solution file, `.dockerignore`, `global.json`, the local tool manifest, Dependabot and the workflows, the restore-graph guard |
 | `.claude/rules/scripts-ci.md` | `scripts/` and `.github/` |
 | `.claude/rules/testing.md` and `tests/CLAUDE.md` | `tests/` |
 
 A session on a branch cut before these files existed reads them from `origin/main` (`/ticket`
-step 4, `/work-ticket` step 2).
+step 6, `/work-ticket` step 5).
 
 ## Commands
 
@@ -314,9 +314,9 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   caller who would get 401/403 following it. Never restate a role rule inside a link factory: it
   encodes *state* rules only. A write that changes more rows than its address names gets its own
   endpoint and rel, never a flag on an existing write, and its link sits where the server knows the
-  state rule (#1587). The TMS service document (`GET /`) is the one
-  deliberate `AllowAnonymous` hole in authorized-by-default; only parameterless entry points belong
-  in it, and id-keyed affordances live on the representation that carries the id.
+  state rule (#1587). The TMS service document (`GET /`) is the one deliberate `AllowAnonymous` hole
+  in authorized-by-default; only parameterless entry points belong in it, and id-keyed affordances
+  live on the representation that carries the id.
 - **No API gateway; the discovery document IS the client contract surface (ADR-0041).** Nothing sits
   in the request path between Caddy, each API's discovery root and the SSR frontend. So **rel names
   are a frozen public contract**: additions are cheap, renames break every client. A client takes
@@ -370,7 +370,7 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   ship as **expand → backfill → contract across ≥ 2 deploys**; a deliberate destructive step carries
   an in-file `MIGRATION-SAFETY: acknowledged — <reason>` comment. Migration-touching PRs also run
   the N-1 proof (ADR-0024). A migration that updates rows never asks for a table lock later in the
-  same migration, and never makes its lock on a table stronger (#1384). Detail:
+  same migration, and no migration makes its lock on a table stronger (#1384). Detail:
   `.claude/rules/migrations.md`.
 - **Right-size the design: YAGNI by default.** Before proposing an abstraction, cache, config knob,
   queue, or new infra, check it solves a **real, present** need from the current spec/ticket. Pick
@@ -438,13 +438,13 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   **The auth origin sends its own CSP, so an auth page has no inline `<style>` or script (#693,
   #833)**: styles go in `wwwroot/account.css` or `wwwroot/error-page.css` (a rule that changes a
   shared class for one page goes at the end of `account.css` under that page's body class), page
-  script in a file under `wwwroot`, and the frontend keeps `ResponseMode.Query`. **Auth Razor Pages are rate limited
-  by default; opting out is the explicit act (#692)**: never replace the group default with a plain
-  `RequireRateLimiting` on that group, and a page budget counts POSTs only. Mail sent to a
-  caller-typed address gets a second budget keyed by the recipient's inbox, a `MailboxKey` built
-  from Identity's normalized form, never the typed text (ADR-0055, ADR-0057); a confirmed account's
-  password reset keys on the account id; the permit is the last check before the send, never in the
-  dispatch leg. Detail: `.claude/rules/auth.md`.
+  script in a file under `wwwroot`, and the frontend keeps `ResponseMode.Query`. **Auth Razor Pages
+  are rate limited by default; opting out is the explicit act (#692)**: never replace the group
+  default with a plain `RequireRateLimiting` on that group, and a page budget counts POSTs only.
+  Mail sent to a caller-typed address gets a second budget keyed by the recipient's inbox, a
+  `MailboxKey` built from Identity's normalized form, never the typed text (ADR-0055, ADR-0057); a
+  confirmed account's password reset keys on the account id; the permit is the last check before
+  the send, never in the dispatch leg. Detail: `.claude/rules/auth.md`.
 - **An anonymous answer that hides whether an address has an account waits for a time floor
   (ADR-0059, #840)**, through `IResponseTimeFloor.HoldAsync`, and every path after the address
   lookup verifies exactly one password hash (a dummy one where there is no real one). A new
@@ -501,12 +501,13 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   pattern that allows a line or ends a scan, which keeps `[[:space:]]` unless nothing valid can
   stand in that place; a guard change is proven on Linux with `LANG=C.UTF-8`. On a PC, run a guard
   or a self-test through `scripts/run-script-checks.sh <paths>` (#1473). A self-test never shares a
-  fixed path, port or container name with another one. A
-  self-test that runs a git command that writes to a repo (`commit`, `merge`, `rebase`, `am`,
-  `fetch`) points `GIT_CONFIG_GLOBAL` at a file in its own temp folder that sets
-  `maintenance.auto = false` (#1631). In every bash script under `scripts/` (the engine copy
-  `scripts/claude/` is fixed in the engine), check text that is already in a variable with a
-  here-string, never by piping it into `grep -q` (#1365). Why: `.claude/rules/scripts-ci.md`.
+  fixed path, port or container name with another one. A self-test that runs a git command that
+  writes to a repo (`commit`, `merge`, `rebase`, `am`, `fetch`) points `GIT_CONFIG_GLOBAL` at a file
+  in its own temp folder that sets `maintenance.auto = false` (#1631). In every bash script under
+  `scripts/` (the engine copy `scripts/claude/` is fixed in the engine), check text that is already
+  in a variable with a here-string, never by piping it into `grep -q` or another reader that stops
+  early (`head`, `grep -m`, `awk '… exit'`); when a command's output can be big, capture it first
+  and check the variable (#1365). Why: `.claude/rules/scripts-ci.md`.
 - **Required PR checks always report, and decide inside themselves what to run (#791).** Never
   path-filter a required check (`on.paths` / `paths-ignore`), and never put it behind a helper job:
   the required job has no `needs:` and no job-level `if:`, classifies the diff in its own first

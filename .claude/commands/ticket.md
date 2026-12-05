@@ -357,8 +357,6 @@ the open GET beside it, and only review round 1 saw it, after the code and the t
 
 - Read the code areas the ticket touches; identify the **nearest sibling slice** in this repo to
   mirror (no fitting sibling → "Anatomy of a feature slice" in `CLAUDE.md`).
-- On a branch where `git ls-tree HEAD .claude/rules` prints nothing (cut before the area rule
-  files existed), read the area's rule files with `git show origin/main:.claude/rules/<file>`.
 - DAT/update-related? `docs/knowledge-base/` BEFORE planning — vnum semantics, translation
   survival, update detection and the launch flow are **already empirically settled** there.
 - Skim `docs/adr/` for rulings that constrain the approach (ADR-0001: no mediator, slim handlers).
@@ -388,7 +386,10 @@ Then `gh issue develop <n> --list`: does the ticket already have a linked branch
 
 Follow the `/feature` discipline: mirror the sibling slice; slim SRP handler (record + handler +
 validator for commands + DI registration + consumer wiring) — **no mediator**; an `/adr` first if
-a non-trivial modeling decision emerges mid-flight. Honor every constraint the spec lists.
+a non-trivial modeling decision emerges mid-flight. Honor every constraint the spec lists. On a
+ticket branch where `git ls-tree HEAD .claude/rules` prints nothing (cut before the area rule files
+existed), read the area's rule files with `git show origin/main:.claude/rules/<file>` until step 7's
+rebase brings them.
 
 ## 7. Verify "done"
 

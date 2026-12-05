@@ -159,9 +159,7 @@ everything that matters must be committed and pushed.
 2. **Ground it in the repo.** Read the areas the ticket touches; identify the nearest sibling
    slice in this repo to mirror (no fitting sibling → "Anatomy of a feature slice" in `CLAUDE.md`).
    DAT/update work → `docs/knowledge-base/` FIRST (vnum, translation survival, launch flow are
-   empirically settled — never re-test). Skim `docs/adr/` for constraints. On a branch where
-   `git ls-tree HEAD .claude/rules` prints nothing (cut before the area rule files existed), read
-   the area's rule files with `git show origin/main:.claude/rules/<file>`.
+   empirically settled — never re-test). Skim `docs/adr/` for constraints.
 3. **Spec — decide the weight.** Spec-worthy (new feature, fuzzy rules, contract change) → copy
    `docs/specs/_TEMPLATE.md` → `docs/specs/NNNN-kebab-title.md`, fill it concretely, apply the
    Prime directive to every open question. Trivial (crisp bug/refactor) → 3-line inline brief in
@@ -180,6 +178,9 @@ everything that matters must be committed and pushed.
    SRP handlers, CQRS read/write split, ValueObjects over primitives, EF Fluent-only + `nameof()`
    columns, sealed types, explicit ctors, LINQ methods, zero warnings). A clear modeling decision
    emerging mid-flight → author an ADR in the house format; a genuinely contested one → `BLOCKED`.
+   On a ticket branch where `git ls-tree HEAD .claude/rules` prints nothing (cut before the area
+   rule files existed), read the area's rule files with `git show origin/main:.claude/rules/<file>`
+   until the step-6 rebase brings them.
 6. **Verify "done": run `/ticket` step 7 as written** (read `.claude/commands/ticket.md` → step
    7). That is: commit and sync with `origin/main` before any gate, the quick checks between
    rounds (the zero-warning build, the test projects the diff touches, the guard scripts), the

@@ -5,6 +5,7 @@ paths:
   - "tests/**/Hateoas/**"
   - "tests/**/QueryOptions/**"
   - "tests/**/HttpClients/**"
+  - "tests/**/Discovery/**"
 ---
 
 # Hypermedia, discovery and client addresses — detail

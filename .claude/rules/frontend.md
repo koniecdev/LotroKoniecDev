@@ -3,6 +3,7 @@ paths:
   - "src/Frontend/**"
   - "tests/LotroKoniecDev.Frontend.*/**"
   - "scripts/**/check-ssr-purity*"
+  - "scripts/smoke.*"
 ---
 
 # Frontend (Blazor Static SSR) — detail

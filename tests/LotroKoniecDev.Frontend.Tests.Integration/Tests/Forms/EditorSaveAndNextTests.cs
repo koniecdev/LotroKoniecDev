@@ -1026,9 +1026,6 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
         /// <summary>With <see cref="SaveKeepsTheLiveText"/>, the save answers with this English, as after an import.</summary>
         public string? SaveAnswersWithSourceText { get; init; }
 
-        /// <summary>The error code of a refused save, as the API writes it into its problem details.</summary>
-        public string? UpsertErrorCode { get; init; }
-
         public HttpStatusCode UpsertAnswer { get; init; } = HttpStatusCode.OK;
 
         /// <summary>Null makes the list read fail.</summary>
@@ -1088,14 +1085,7 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
                         : Row(upsert.TranslatedText));
                 }
 
-                return UpsertErrorCode is null
-                    ? new HttpResponseMessage(UpsertAnswer)
-                    : new HttpResponseMessage(UpsertAnswer)
-                    {
-                        Content = JsonContent.Create(
-                            new Dictionary<string, object> { ["status"] = (int)UpsertAnswer, ["errorCode"] = UpsertErrorCode },
-                            mediaType: new System.Net.Http.Headers.MediaTypeHeaderValue("application/problem+json"))
-                    };
+                return new HttpResponseMessage(UpsertAnswer);
             }
 
             if (uri == ApproveHref && request.Method == HttpMethod.Post)

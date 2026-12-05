@@ -426,7 +426,7 @@ number (#624). Otherwise **422** (`GameVersionEntity.ProcessedCannotBeDeleted` /
 | `GET` | `/api/v1/translations/stats` | `RequireTranslatorRole` | **200** `TranslationStatsResponse` |
 | `GET` | `/api/v1/translations/{id:guid}` | `RequireTranslatorRole` | **200** `TranslationDetailResponse` · **404** |
 | `GET` | `/api/v1/translations/{id:guid}/same-source-text` | `RequireTranslatorRole` | **200** `SameSourceTextTranslationsResponse` · **404** (unknown or soft-removed row) — see below |
-| `PUT` | `/api/v1/translations` | `RequireTranslatorRole` | **200** `TranslationDetailResponse` · **400** · **403** · **404** · **409** · **422** · **429** |
+| `PUT` | `/api/v1/translations/{id:guid}/translated-text` | `RequireTranslatorRole` | **200** `TranslationDetailResponse` · **400** · **403** · **404** · **409** · **422** · **429** |
 | `POST` | `/api/v1/translations/{id:guid}/fill-identical` | `RequireTranslatorRole` | **200** `FillIdenticalTranslationsResponse` · **400** · **403** · **404** · **409** · **422** · **429** — see below |
 | `POST` | `/api/v1/translations/{id:guid}/approve` | `RequireAdminRole` | **204** · **400** · **403** · **404** · **409** · **422** |
 | `POST` | `/api/v1/translations/approve` | `RequireAdminRole` | **200** `BulkApproveTranslationsResponse` · **400** · **403** — see below |

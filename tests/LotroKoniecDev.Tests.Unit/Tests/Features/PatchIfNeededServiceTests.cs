@@ -57,6 +57,142 @@ public sealed class PatchIfNeededServiceTests
     }
 
     [Fact]
+    public void PatchIfNeeded_TranslationChanged_ClearsTheOldHashBeforeThePatchWrites()
+    {
+        // Spec 0012 "Built" note: the patch replaces the snapshot, so a stored hash may never outlive it.
+        _fileHasher.ComputeHash(TranslationFilePath).Returns(Result.Success(NewTranslationHash));
+        _versionStore.ReadStoredVersion(VersionFilePath).Returns(Result.Success<StoredVersionInfo?>(StoredWithHash));
+        _patchingService.ApplyTranslations(TranslationFilePath, DatFilePath, _progress)
+            .Returns(Result.Success(new PatchSummaryResponse(100, 90, 10, [])));
+        _datVersionReader.ReadVersion(DatFilePath).Returns(Result.Success(CurrentVnum));
+        _versionStore.SaveVersion(VersionFilePath, "40.2", CurrentVnum.VnumDatFile, CurrentVnum.VnumGameData, NewTranslationHash)
+            .Returns(Result.Success());
+
+        _sut.PatchIfNeeded(DatFilePath, VersionFilePath, TranslationFilePath, _progress);
+
+        Received.InOrder(() =>
+        {
+            _versionStore.SaveVersion(VersionFilePath, "40.2", StoredWithHash.VnumDatFile!.Value, StoredWithHash.VnumGameData!.Value, null);
+            _patchingService.ApplyTranslations(TranslationFilePath, DatFilePath, _progress);
+            _versionStore.SaveVersion(VersionFilePath, "40.2", CurrentVnum.VnumDatFile, CurrentVnum.VnumGameData, NewTranslationHash);
+        });
+    }
+
+    [Fact]
+    public void PatchIfNeeded_TheOldHashCannotBeCleared_ReturnsThatErrorAndPatchesNothing()
+    {
+        _fileHasher.ComputeHash(TranslationFilePath).Returns(Result.Success(NewTranslationHash));
+        _versionStore.ReadStoredVersion(VersionFilePath).Returns(Result.Success<StoredVersionInfo?>(StoredWithHash));
+        Error saveError = DomainErrors.GameUpdateCheck.VersionFileError(VersionFilePath, "denied");
+        _versionStore.SaveVersion(VersionFilePath, "40.2", 100, 200, null).Returns(Result.Failure(saveError));
+
+        Result<PatchIfNeededResponse> result = _sut.PatchIfNeeded(DatFilePath, VersionFilePath, TranslationFilePath, _progress);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(saveError);
+        _patchingService.DidNotReceive().ApplyTranslations(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<IProgress<OperationProgress>?>());
+    }
+
+    [Fact]
+    public void PatchIfNeeded_TranslationChangedButNothingApplied_ReportsItAndRecordsNoHash()
+    {
+        // Owner decision on #42 (2026-12-06): the next run must patch again and fail the same way.
+        _fileHasher.ComputeHash(TranslationFilePath).Returns(Result.Success(NewTranslationHash));
+        _versionStore.ReadStoredVersion(VersionFilePath).Returns(Result.Success<StoredVersionInfo?>(StoredWithHash));
+        _patchingService.ApplyTranslations(TranslationFilePath, DatFilePath, _progress)
+            .Returns(Result.Success(new PatchSummaryResponse(1200, 0, 1200, [])));
+
+        Result<PatchIfNeededResponse> result = _sut.PatchIfNeeded(DatFilePath, VersionFilePath, TranslationFilePath, _progress);
+
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.ShouldBe(new PatchIfNeededResponse(true, true, 0, 1200, 0, null));
+        _versionStore.DidNotReceive().SaveVersion(
+            Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Is<string?>(hash => hash != null));
+        _datVersionReader.DidNotReceive().ReadVersion(Arg.Any<string>());
+    }
+
+    [Fact]
+    public void PatchIfNeeded_NothingAppliedWithNoVersionStored_SavesNothing()
+    {
+        _fileHasher.ComputeHash(TranslationFilePath).Returns(Result.Success(NewTranslationHash));
+        _versionStore.ReadStoredVersion(VersionFilePath).Returns(Result.Success<StoredVersionInfo?>(null));
+        _patchingService.ApplyTranslations(TranslationFilePath, DatFilePath, _progress)
+            .Returns(Result.Success(new PatchSummaryResponse(10, 0, 10, [])));
+
+        Result<PatchIfNeededResponse> result = _sut.PatchIfNeeded(DatFilePath, VersionFilePath, TranslationFilePath, _progress);
+
+        result.IsSuccess.ShouldBeTrue();
+        _versionStore.DidNotReceive().SaveVersion(
+            Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<string?>());
+    }
+
+    [Fact]
+    public void PatchIfNeeded_RepairAppliedNothing_ClearsTheStoredHash()
+    {
+        // The repair saved a new snapshot; with the hash kept, the next click would call the file unchanged.
+        _fileHasher.ComputeHash(TranslationFilePath).Returns(Result.Success(TranslationHash));
+        _versionStore.ReadStoredVersion(VersionFilePath).Returns(Result.Success<StoredVersionInfo?>(StoredWithHash));
+        _wipeDetector.Detect(DatFilePath, TranslationFilePath).Returns(TwoWipedSubFiles);
+        _patchingService.ApplyTranslations(TranslationFilePath, DatFilePath, _progress)
+            .Returns(Result.Success(new PatchSummaryResponse(40, 0, 40, [])));
+
+        Result<PatchIfNeededResponse> result = _sut.PatchIfNeeded(DatFilePath, VersionFilePath, TranslationFilePath, _progress);
+
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.ShouldBe(new PatchIfNeededResponse(false, true, 0, 40, 2, null));
+        _versionStore.Received(1).SaveVersion(VersionFilePath, "40.2", 100, 200, null);
+    }
+
+    [Fact]
+    public void PatchIfNeeded_RepairAppliedNothingAndTheClearFails_ReturnsThatError()
+    {
+        _fileHasher.ComputeHash(TranslationFilePath).Returns(Result.Success(TranslationHash));
+        _versionStore.ReadStoredVersion(VersionFilePath).Returns(Result.Success<StoredVersionInfo?>(StoredWithHash));
+        _wipeDetector.Detect(DatFilePath, TranslationFilePath).Returns(TwoWipedSubFiles);
+        _patchingService.ApplyTranslations(TranslationFilePath, DatFilePath, _progress)
+            .Returns(Result.Success(new PatchSummaryResponse(40, 0, 40, [])));
+        Error saveError = DomainErrors.GameUpdateCheck.VersionFileError(VersionFilePath, "denied");
+        _versionStore.SaveVersion(VersionFilePath, "40.2", 100, 200, null).Returns(Result.Failure(saveError));
+
+        Result<PatchIfNeededResponse> result = _sut.PatchIfNeeded(DatFilePath, VersionFilePath, TranslationFilePath, _progress);
+
+        // A kept hash next to the new snapshot would turn the next click into "unchanged".
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(saveError);
+    }
+
+    [Fact]
+    public void PatchIfNeeded_BackToAnEarlierFileAfterAFileThatAppliedNothing_PatchesInFullInsteadOfTrustingTheSnapshot()
+    {
+        // H1 applied → a game update moves the game file → an override H2 applies 0 rows and saves a new
+        // snapshot → the player clears the override. Tier 0 would compare that snapshot with itself.
+        StoredVersionInfo? stored = null;
+        _versionStore.ReadStoredVersion(VersionFilePath).Returns(_ => Result.Success<StoredVersionInfo?>(stored));
+        _versionStore.SaveVersion(VersionFilePath, Arg.Any<string?>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<string?>())
+            .Returns(call =>
+            {
+                stored = new StoredVersionInfo(call.ArgAt<string?>(1), call.ArgAt<int>(2), call.ArgAt<int>(3), call.ArgAt<string?>(4));
+                return Result.Success();
+            });
+        _datVersionReader.ReadVersion(DatFilePath).Returns(Result.Success(CurrentVnum));
+        _fileHasher.ComputeHash(TranslationFilePath).Returns(
+            Result.Success(TranslationHash), Result.Success(NewTranslationHash), Result.Success(TranslationHash));
+        _patchingService.ApplyTranslations(TranslationFilePath, DatFilePath, _progress).Returns(
+            Result.Success(new PatchSummaryResponse(100, 90, 10, [])),
+            Result.Success(new PatchSummaryResponse(10, 0, 10, [])),
+            Result.Success(new PatchSummaryResponse(100, 90, 10, [])));
+
+        _sut.PatchIfNeeded(DatFilePath, VersionFilePath, TranslationFilePath, _progress);
+        _sut.PatchIfNeeded(DatFilePath, VersionFilePath, TranslationFilePath, _progress);
+        Result<PatchIfNeededResponse> third = _sut.PatchIfNeeded(DatFilePath, VersionFilePath, TranslationFilePath, _progress);
+
+        third.IsSuccess.ShouldBeTrue();
+        third.Value.ShouldBe(new PatchIfNeededResponse(true, true, 90, 10, 0, null));
+        _wipeDetector.DidNotReceive().Detect(Arg.Any<string>(), Arg.Any<string>());
+        stored.ShouldBe(new StoredVersionInfo(null, CurrentVnum.VnumDatFile, CurrentVnum.VnumGameData, TranslationHash));
+    }
+
+    [Fact]
     public void PatchIfNeeded_TranslationUnchangedAndNothingReplaced_ChangesNothing()
     {
         _fileHasher.ComputeHash(TranslationFilePath).Returns(Result.Success(TranslationHash));
@@ -116,7 +252,7 @@ public sealed class PatchIfNeededServiceTests
     }
 
     [Fact]
-    public void PatchIfNeeded_PatchFails_ReturnsRepatchFailedWithTheReasonAndKeepsTheStoredHash()
+    public void PatchIfNeeded_PatchFails_ReturnsRepatchFailedWithTheReasonAndRecordsNoHash()
     {
         _fileHasher.ComputeHash(TranslationFilePath).Returns(Result.Success(NewTranslationHash));
         _versionStore.ReadStoredVersion(VersionFilePath).Returns(Result.Success<StoredVersionInfo?>(StoredWithHash));
@@ -131,7 +267,7 @@ public sealed class PatchIfNeededServiceTests
         result.Error.Message.ShouldBe("Applying the translations failed: Bad format");
         result.Error.Type.ShouldBe(ErrorType.Failure);
         _versionStore.DidNotReceive().SaveVersion(
-            Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<string?>());
+            Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Is<string?>(hash => hash != null));
     }
 
     [Fact]
@@ -147,7 +283,7 @@ public sealed class PatchIfNeededServiceTests
 
         Result<PatchIfNeededResponse> result = _sut.PatchIfNeeded(DatFilePath, VersionFilePath, TranslationFilePath, _progress);
 
-        // The desktop app deletes the version file when the game file changes, and relies on this.
+        // A game file the desktop app has not patched yet has no version file in its folder.
         result.IsSuccess.ShouldBeTrue();
         result.Value.TranslationChanged.ShouldBeTrue();
         result.Value.TranslationsApplied.ShouldBeTrue();
@@ -169,7 +305,7 @@ public sealed class PatchIfNeededServiceTests
     }
 
     [Fact]
-    public void PatchIfNeeded_TheGameFileVersionCannotBeReadAfterThePatch_ReturnsThatErrorAndSavesNothing()
+    public void PatchIfNeeded_TheGameFileVersionCannotBeReadAfterThePatch_ReturnsThatErrorAndLeavesNoHashStored()
     {
         _fileHasher.ComputeHash(TranslationFilePath).Returns(Result.Success(NewTranslationHash));
         _versionStore.ReadStoredVersion(VersionFilePath).Returns(Result.Success<StoredVersionInfo?>(StoredWithHash));
@@ -180,11 +316,12 @@ public sealed class PatchIfNeededServiceTests
 
         Result<PatchIfNeededResponse> result = _sut.PatchIfNeeded(DatFilePath, VersionFilePath, TranslationFilePath, _progress);
 
-        // With no saved hash the next run patches the whole file again, so nothing is skipped by mistake.
+        // The old hash went before the patch, so the next run patches the whole file again.
         result.IsFailure.ShouldBeTrue();
         result.Error.ShouldBe(vnumError);
+        _versionStore.Received(1).SaveVersion(VersionFilePath, "40.2", 100, 200, null);
         _versionStore.DidNotReceive().SaveVersion(
-            Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<string?>());
+            Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Is<string?>(hash => hash != null));
     }
 
     [Fact]
@@ -207,6 +344,8 @@ public sealed class PatchIfNeededServiceTests
 
     public PatchIfNeededServiceTests()
     {
+        _versionStore.SaveVersion(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Is<string?>(hash => hash == null))
+            .Returns(Result.Success());
         _sut = new PatchIfNeededService(
             _processDetector,
             _fileHasher,

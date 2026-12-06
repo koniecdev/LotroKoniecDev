@@ -124,6 +124,11 @@ corrections with stale Polish — and TMS imports stay correct at any corpus sca
   succeeds while one subfile failed to load or to write still saves the snapshot, so that subfile
   waits for the next patch; otherwise a subfile our parser cannot read would start a full repair on
   every launch.
+- *Built 2026-12-06 (#42).* A stored translation hash means the file applied rows on this game file,
+  so the launch trusts the snapshot. When the file changed, the old hash is cleared before the patch,
+  which replaces the snapshot, and the new hash is saved only after a patch that applied rows. A
+  repair that applies no row clears the hash too: the repair and the full patch apply the same rows,
+  so the next launch patches in full and reports the same result (owner decision on #42).
 
 ### Tier 1 — update-day orchestrator (atomic UX; branches A/B/C)
 

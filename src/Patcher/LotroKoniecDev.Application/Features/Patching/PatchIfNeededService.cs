@@ -81,6 +81,16 @@ internal sealed partial class PatchIfNeededService : IPatchIfNeededService
         {
             LogPatchingTranslationChanged(_logger);
 
+            // A stored hash says "this file applied rows on this game file", and the next run then
+            // trusts the snapshot instead of patching. The patch below replaces the snapshot, so the old
+            // hash goes first: no exit after the write (a failed save, a killed process) can leave it
+            // beside a snapshot of another file's run (spec 0012, "Built" note).
+            Result cleared = ClearStoredHash(gameVersionFilePath, storedInfo);
+            if (cleared.IsFailure)
+            {
+                return Result.Failure<PatchIfNeededResponse>(cleared.Error);
+            }
+
             Result<PatchSummaryResponse> patchResult =
                 _patchingService.ApplyTranslations(translationFilePath, datFilePath, progress);
             if (patchResult.IsFailure)
@@ -105,30 +115,20 @@ internal sealed partial class PatchIfNeededService : IPatchIfNeededService
 
             LogTranslationsPatched(_logger, appliedCount, skippedCount);
 
-            LogReadingDatVnum(_logger);
-
-            Result<DatVersionInfo> vnumResult = _datVersionReader.ReadVersion(datFilePath);
-            if (vnumResult.IsFailure)
+            if (appliedCount == 0)
             {
-                LogReadVersionFailed(_logger, vnumResult.Error.Message);
-                return Result.Failure<PatchIfNeededResponse>(vnumResult.Error);
+                // Owner decision on #42 (2026-12-06): a patch that applied nothing is a failure, so the
+                // file is not recorded and the next run patches it again.
+                LogNothingAppliedHashNotRecorded(_logger);
             }
-            DatVersionInfo datVersion = vnumResult.Value;
-
-            LogDatVnumRead(_logger, datVersion.VnumDatFile, datVersion.VnumGameData);
-
-            Result saveResult = _gameVersionFileStore.SaveVersion(
-                gameVersionFilePath,
-                storedResult.Value?.ForumVersion,
-                datVersion.VnumDatFile,
-                datVersion.VnumGameData,
-                currentHash);
-            if (saveResult.IsFailure)
+            else
             {
-                LogSaveVersionFailed(_logger, saveResult.Error.Message);
-                return Result.Failure<PatchIfNeededResponse>(saveResult.Error);
+                Result saved = SaveAppliedHash(datFilePath, gameVersionFilePath, storedInfo?.ForumVersion, currentHash);
+                if (saved.IsFailure)
+                {
+                    return Result.Failure<PatchIfNeededResponse>(saved.Error);
+                }
             }
-            LogVersionSaved(_logger);
         }
         else
         {
@@ -171,6 +171,20 @@ internal sealed partial class PatchIfNeededService : IPatchIfNeededService
                     skippedCount = repairSummary.SkippedTranslations;
 
                     LogWipedSubFilesRepaired(_logger, appliedCount, skippedCount);
+
+                    if (appliedCount == 0)
+                    {
+                        // The repair saved a new snapshot, so with the hash kept the next run would
+                        // find no replaced subfile and call the file unchanged. The repair and the full
+                        // patch apply the same rows, so the next run's full patch fails the same way
+                        // (owner decision on #42, 2026-12-06).
+                        LogNothingAppliedHashNotRecorded(_logger);
+                        Result cleared = ClearStoredHash(gameVersionFilePath, storedInfo);
+                        if (cleared.IsFailure)
+                        {
+                            return Result.Failure<PatchIfNeededResponse>(cleared.Error);
+                        }
+                    }
                 }
             }
         }
@@ -200,6 +214,63 @@ internal sealed partial class PatchIfNeededService : IPatchIfNeededService
         _patchingService = patchingService;
         _wipeDetector = wipeDetector;
         _logger = logger;
+    }
+
+    private Result SaveAppliedHash(string datFilePath, string gameVersionFilePath, string? forumVersion, string currentHash)
+    {
+        LogReadingDatVnum(_logger);
+
+        Result<DatVersionInfo> vnumResult = _datVersionReader.ReadVersion(datFilePath);
+        if (vnumResult.IsFailure)
+        {
+            LogReadVersionFailed(_logger, vnumResult.Error.Message);
+            return Result.Failure(vnumResult.Error);
+        }
+        DatVersionInfo datVersion = vnumResult.Value;
+
+        LogDatVnumRead(_logger, datVersion.VnumDatFile, datVersion.VnumGameData);
+
+        Result saveResult = _gameVersionFileStore.SaveVersion(
+            gameVersionFilePath,
+            forumVersion,
+            datVersion.VnumDatFile,
+            datVersion.VnumGameData,
+            currentHash);
+        if (saveResult.IsFailure)
+        {
+            LogSaveVersionFailed(_logger, saveResult.Error.Message);
+            return saveResult;
+        }
+
+        LogVersionSaved(_logger);
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Keeps the forum version and the vnums. The store reads a hash only when both vnums are there, so
+    /// a stored hash always has vnums to write back.
+    /// </summary>
+    private Result ClearStoredHash(string gameVersionFilePath, StoredVersionInfo? storedInfo)
+    {
+        if (storedInfo is not { TranslationFileHash: not null, VnumDatFile: int vnumDatFile, VnumGameData: int vnumGameData })
+        {
+            return Result.Success();
+        }
+
+        Result saveResult = _gameVersionFileStore.SaveVersion(
+            gameVersionFilePath,
+            storedInfo.ForumVersion,
+            vnumDatFile,
+            vnumGameData,
+            translationFileHash: null);
+        if (saveResult.IsFailure)
+        {
+            LogClearStoredHashFailed(_logger, saveResult.Error.Message);
+            return saveResult;
+        }
+
+        LogStoredHashCleared(_logger);
+        return Result.Success();
     }
 
     [LoggerMessage(EventId = EventIds.LaunchBlockedGameAlreadyRunning, Level = LogLevel.Warning, Message = "BLOCKED: LOTRO already running")]
@@ -264,4 +335,13 @@ internal sealed partial class PatchIfNeededService : IPatchIfNeededService
 
     [LoggerMessage(EventId = EventIds.LaunchWipedSubFilesRepaired, Level = LogLevel.Information, Message = "Repaired translations: {Applied} applied, {Skipped} skipped")]
     private static partial void LogWipedSubFilesRepaired(ILogger logger, int applied, int skipped);
+
+    [LoggerMessage(EventId = EventIds.LaunchStoredHashCleared, Level = LogLevel.Information, Message = "Stored translation hash cleared, so the next patch or launch applies the whole file")]
+    private static partial void LogStoredHashCleared(ILogger logger);
+
+    [LoggerMessage(EventId = EventIds.LaunchClearStoredHashFailed, Level = LogLevel.Error, Message = "Clearing the stored translation hash FAILED: {Error}")]
+    private static partial void LogClearStoredHashFailed(ILogger logger, string error);
+
+    [LoggerMessage(EventId = EventIds.LaunchNothingAppliedHashNotRecorded, Level = LogLevel.Warning, Message = "No translation was applied, so the translation file is not recorded as applied; the next patch or launch tries again")]
+    private static partial void LogNothingAppliedHashNotRecorded(ILogger logger);
 }

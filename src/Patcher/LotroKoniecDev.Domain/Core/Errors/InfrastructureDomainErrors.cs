@@ -68,6 +68,9 @@ public static partial class DomainErrors
     {
         public const string ResponseTooLargeCode = "GameUpdateCheck.ResponseTooLarge";
 
+        /// <summary>The desktop app names its data folder for this code (#42).</summary>
+        public const string VersionFileErrorCode = "GameUpdateCheck.VersionFileError";
+
         public static Error NetworkError(string message) =>
             IoError("GameUpdateCheck", "NetworkError", message);
 
@@ -84,6 +87,6 @@ public static partial class DomainErrors
                 "Game update is required");
 
         public static Error VersionFileError(string path, string message) =>
-            IoError("GameUpdateCheck", "VersionFileError", $"'{path}': {message}");
+            Error.IoError(VersionFileErrorCode, $"VersionFileError failed for gameupdatecheck: '{path}': {message}");
     }
 }

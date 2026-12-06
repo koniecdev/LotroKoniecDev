@@ -365,11 +365,34 @@ public sealed class SimplifiedGameLaunchingStrategyTests
             + "The next launch tries again. Launcher started.");
     }
 
+    [Fact]
+    public async Task ExecuteAsync_TranslationChangedButNothingApplied_LaunchesSaysSoAndRecordsNoHash()
+    {
+        // Owner decision on #42 (2026-12-06): the file is not recorded, so the next launch patches again.
+        _fileHasher.ComputeHash(TranslationFilePath).Returns(Result.Success(NewTranslationHash));
+        _versionStore.ReadStoredVersion(VersionFilePath)
+            .Returns(Result.Success<StoredVersionInfo?>(StoredWithHash));
+        _patchingService.ApplyTranslations(TranslationFilePath, DatFilePath, null)
+            .Returns(Result.Success(new PatchSummaryResponse(1200, 0, 1200, [])));
+        _launcher.Launch(DatFilePath).Returns(Result.Success());
+
+        Result<GameLaunchingResponse> result = await _sut.ExecuteAsync(CreateCommand(), CancellationToken.None);
+
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.ToString().ShouldBe(
+            "No translation was applied (1200 skipped, the reasons are in the log). The next launch tries again. Launcher started.");
+        _launcher.Received(1).Launch(DatFilePath);
+        _versionStore.DidNotReceive().SaveVersion(
+            Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Is<string?>(hash => hash != null));
+    }
+
     public SimplifiedGameLaunchingStrategyTests()
     {
         _processDetector = Substitute.For<IGameProcessDetector>();
         _fileHasher = Substitute.For<IFileHasher>();
         _versionStore = Substitute.For<IGameVersionFileStore>();
+        _versionStore.SaveVersion(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Is<string?>(hash => hash == null))
+            .Returns(Result.Success());
         _datVersionReader = Substitute.For<IDatVersionReader>();
         _patchingService = Substitute.For<IPatchingService>();
         _wipeDetector = Substitute.For<ISubFileWipeDetector>();

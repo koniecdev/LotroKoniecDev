@@ -275,6 +275,11 @@ the amendment of 2026-11-17.
    - The game folder. On Steam and in custom folders the player can already write it
      (Consequences). The rule above protects the app's own files; it does not make such a game
      folder safe.
+   - The player's own translation file, from #42 on. The app reads it with admin rights and
+     copies it into `data\games\`, which every account can read (item 7). When it sits in a folder
+     another account can change, that account can point the read at a file only an administrator
+     can read, and then read the copy. As with the game folder, the player's choice of folder is
+     trusted; the default (no own file) reads only the app's download.
 7. **What players see.** The settings and the log are per PC now, not per Windows account: several
    admin accounts on one PC share one game folder and one set of settings, and every account can
    read them. Editing `config.json` by hand needs an editor started as administrator. The

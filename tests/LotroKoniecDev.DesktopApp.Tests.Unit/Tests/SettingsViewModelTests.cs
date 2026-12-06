@@ -376,6 +376,42 @@ public sealed class SettingsViewModelTests
         viewModel.BrowseTranslationFileCommand.CanExecute(null).ShouldBeTrue();
     }
 
+    [Fact]
+    public void Save_WhileAnotherOperationHoldsTheGate_SavesNothingAndSaysWhy()
+    {
+        // Arrange: a patch is running, so the game folder must not change under it (#42).
+        _builder.Files.AddGame(GameFolder);
+        SettingsViewModel viewModel = Editing(GameFolder, string.Empty, true, string.Empty);
+        _builder.Gate.TryEnter();
+
+        // Act
+        bool saved = viewModel.Save();
+
+        // Assert: the button stays enabled, so a click shows this reason instead of doing nothing.
+        saved.ShouldBeFalse();
+        viewModel.ErrorText.ShouldBe("Trwa inna operacja. Zapisz, gdy się skończy.");
+        viewModel.SaveCommand.CanExecute(null).ShouldBeTrue();
+        _builder.SettingsFile.Contents.ShouldBeNull();
+    }
+
+    [Fact]
+    public void Save_WhenTheGateIsFree_TakesItOnlyForTheSave()
+    {
+        // Arrange
+        _builder.Files.AddGame(GameFolder);
+        SettingsViewModel viewModel = Editing(GameFolder, string.Empty, true, string.Empty);
+        List<bool> gateStates = [];
+        _builder.Store.Saved += (_, _) => gateStates.Add(_builder.Gate.IsBusy);
+
+        // Act
+        bool saved = viewModel.Save();
+
+        // Assert
+        saved.ShouldBeTrue();
+        gateStates.ShouldBe([true]);
+        _builder.Gate.IsBusy.ShouldBeFalse();
+    }
+
     private SettingsViewModel Editing(string gameFolder, string translationFile, bool autoPatch, string serverAddress)
     {
         SettingsViewModel viewModel = _builder.Settings();

@@ -195,6 +195,54 @@ call shown before Avalonia starts. Wine has `MessageBoxW`, so the Proton path in
 For developers, `dotnet run` and Rider's Run of the app need an elevated session from now on;
 otherwise Windows refuses to start it (error 740).
 
+## Amendment (2026-11-18) — Patch and Play
+
+**Ticket:** #42 (M4-02); owner decisions on #42 of 2026-11-16, 2026-11-18 and 2026-12-06.
+
+- **The view model composes the steps itself**, as the CLI's `launch` composes the sync and the
+  launch: the download (`SyncTranslationFileCommand`), the app's copy of the translation file, then
+  `PatchIfNeededCommand` for Patch or `GameLaunchingCommand` for Play. §3 holds: the handlers are
+  injected closed. The view model also injects four ports where no rule needs a handler:
+  `IGameProcessDetector` for the check that the game is not running and, with `IGameLauncher`, for
+  Play with auto-patch off; `IDesktopPatchWorkspace` for the copies under `data\`, as
+  `GameFolderViewModel` injects `IDatFileLocator`; and `ISessionEndHold` for the shutdown hold
+  (below).
+- **Patch runs the launch's patch steps without the launch.** The steps that patch when the
+  translation file changed, and otherwise repair the subfiles a game update replaced (spec 0012
+  Tier 0), moved out of `SimplifiedGameLaunchingStrategy` into `IPatchIfNeededService`. The launch
+  calls it with no progress, so the CLI prints what it printed before; the Patch button passes the
+  progress bar.
+- **With auto-patch off, Play uses no translation file.** It checks that the game is not running and
+  starts the launcher: no download, no copy, no Tier 0 repair. Owner decision 3 of 2026-11-18 (a
+  missing override stops Patch and Play) is about a file the run uses, so it does not stop this
+  Play.
+- **The game's exit is not tracked.** The launch does not wait for the game (the settled flow), so
+  Play's last status says that the launcher started, and the buttons come back at once.
+- **A close waits for a run.** Closing the last window ends the app, and the end of its one scope
+  disposes the game file's handler, which closes the native handles while a write may still be
+  going. So the main window refuses every close during Patch or Play, with a Polish line. A close
+  during an update download is not refused. The update's own shutdown is a forced close, which
+  ignores the refusal, and it never overlaps a run, because both take the busy gate.
+- **Windows' shutdown or log-off waits for a run too** (owner decision on #42 of 2026-12-06). It
+  reaches the lifetime's `ShutdownRequested` before any window closes, and the splash hand-over
+  cancels it while a run goes. Avalonia answers Windows' question from a hidden window of its own,
+  with no reason, so the run also starts an `ISessionEndHold`: the exe's Windows adapter makes the
+  main window say no too and sets the reason „Trwa nakładanie spolszczenia” on it, and ends both
+  when the run ends. Windows-only code lives in the exe (§2), so the rule that answers the message
+  sits in Presentation and the native calls in the exe. A failure there is logged and never stops
+  the run. Windows can still end the session: the player may choose "Shut down anyway", and a
+  critical shutdown is not held. Whether Windows lists the hidden window as a second entry with no
+  reason is checked by hand on Windows.
+- **A run that applies no row records no translation file.** Patch shows it as a failure (owner
+  decision on #42 of 2026-12-06), and the stored hash goes, so the next run patches again. When the
+  translation file changed, the old hash goes before the patch writes, because the patch replaces
+  the snapshot (spec 0012 Tier 0, "Built" notes). The CLI's `launch` shares the step: it records no
+  hash either, still starts the game and says that nothing was applied.
+- **Each game file has its own patch state** under `data\games\` (ADR-0069 amendment of 2026-11-18,
+  item 2), so one install's ledger and stored hash never judge another.
+- **The busy gate covers every write:** Patch, Play, the update, the settings window's save and the
+  first-run panel's save.
+
 ## Amendment (2026-11-18) — the patcher Infrastructure is two projects
 
 **Ticket:** #1321 (M4-07).

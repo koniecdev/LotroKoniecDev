@@ -21,6 +21,11 @@ public sealed record GameLaunchingResponse(
             ? $"A game update replaced {WipedSubFileCount} text subfile(s) since the last patch. "
             : string.Empty;
 
+        if (TranslationsApplied && AppliedCount == 0)
+        {
+            return $"{wipeInfo}No translation was applied ({SkippedCount} skipped, the reasons are in the log). The next launch tries again. Launcher started.";
+        }
+
         if (TranslationsApplied)
         {
             return WipedSubFileCount > 0

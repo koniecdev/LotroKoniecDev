@@ -9,6 +9,10 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <Compile Include="..\Shared\CapturingLoggerFactory.cs" Link="Shared\CapturingLoggerFactory.cs" />
+    </ItemGroup>
+
+    <ItemGroup>
         <PackageReference Include="Avalonia.Headless" />
         <PackageReference Include="coverlet.collector">
             <PrivateAssets>all</PrivateAssets>

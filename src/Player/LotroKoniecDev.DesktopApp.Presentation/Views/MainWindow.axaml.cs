@@ -49,6 +49,25 @@ public sealed partial class MainWindow : Window
         Dispatcher.UIThread.Post(FitIntoWorkArea);
     }
 
+    /// <summary>
+    /// Every close waits for a Patch or Play run, whatever its reason: the end of the app disposes the
+    /// game file's handler, which closes its native handles under a write still in progress. A Windows
+    /// log-off closes windows as an application shutdown, not an OS one. The update's shutdown is forced
+    /// and ignores the refusal, and it never overlaps a run, because both take the busy gate.
+    /// </summary>
+    protected override void OnClosing(WindowClosingEventArgs e)
+    {
+        ArgumentNullException.ThrowIfNull(e);
+
+        if (DataContext is MainWindowViewModel viewModel
+            && viewModel.PatchAndPlay.RefuseClose())
+        {
+            e.Cancel = true;
+        }
+
+        base.OnClosing(e);
+    }
+
     private void OnSettingsClick(object? sender, RoutedEventArgs e)
     {
         if (DataContext is MainWindowViewModel viewModel)

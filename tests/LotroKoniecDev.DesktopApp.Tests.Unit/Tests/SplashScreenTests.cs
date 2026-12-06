@@ -1,9 +1,11 @@
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using LotroKoniecDev.Application.Features.Patching;
 using LotroKoniecDev.DesktopApp.Presentation;
 using LotroKoniecDev.DesktopApp.Presentation.ViewModels;
 using LotroKoniecDev.DesktopApp.Presentation.Views;
 using LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
+using LotroKoniecDev.Domain.Core.Monads;
 
 namespace LotroKoniecDev.DesktopApp.Tests.Unit.Tests;
 
@@ -86,6 +88,54 @@ public sealed class SplashScreenTests
     }
 
     [Fact]
+    public async Task Show_AWindowsShutdownDuringAPatch_IsHeldUntilTheRunEnds()
+    {
+        // Arrange: Windows' shutdown or log-off reaches the lifetime before any window closes.
+        ViewModelBuilder builder = ViewModelBuilder.WithASavedGame();
+        TaskCompletionSource<Result<PatchIfNeededResponse>> patch = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        builder.PatchHandler.Handle(Arg.Any<PatchIfNeededCommand>(), Arg.Any<CancellationToken>())
+            .Returns(_ => new ValueTask<Result<PatchIfNeededResponse>>(patch.Task));
+        MainWindowViewModel viewModel = builder.MainWindow();
+
+        (bool HeldBefore, bool HeldDuring, bool HeldAfter) state = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                IClassicDesktopStyleApplicationLifetime desktop = Substitute.For<IClassicDesktopStyleApplicationLifetime>();
+                SplashScreen.Show(desktop, () => viewModel, TimeSpan.Zero);
+                Window splash = desktop.MainWindow.ShouldBeOfType<SplashWindow>();
+                splash.Show();
+
+                try
+                {
+                    await WaitUntilAsync(() => desktop.MainWindow is MainWindow && viewModel.PatchAndPlay.PatchCommand.CanExecute(null));
+                    bool heldBefore = RequestShutdown(desktop);
+
+                    // Act
+                    Task run = viewModel.PatchAndPlay.PatchAsync();
+                    await WaitUntilAsync(() => viewModel.PatchAndPlay.StatusText == "Nakładam spolszczenie…");
+                    bool heldDuring = RequestShutdown(desktop);
+
+                    patch.SetResult(Result.Success(new PatchIfNeededResponse(false, false, 0, 0, 0, null)));
+                    await run;
+                    return (heldBefore, heldDuring, RequestShutdown(desktop));
+                }
+                finally
+                {
+                    // The session is shared, so neither window may stay open, not even after a failure.
+                    patch.TrySetResult(Result.Success(new PatchIfNeededResponse(false, false, 0, 0, 0, null)));
+                    desktop.MainWindow?.Close();
+                    splash.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Assert
+        state.HeldBefore.ShouldBeFalse();
+        state.HeldDuring.ShouldBeTrue();
+        state.HeldAfter.ShouldBeFalse();
+    }
+
+    [Fact]
     public void Show_WithoutALifetime_Throws()
     {
         Should.Throw<ArgumentNullException>(
@@ -102,6 +152,13 @@ public sealed class SplashScreenTests
     public SplashScreenTests(HeadlessSessionFixture fixture)
     {
         _fixture = fixture;
+    }
+
+    private static bool RequestShutdown(IClassicDesktopStyleApplicationLifetime desktop)
+    {
+        ShutdownRequestedEventArgs request = new();
+        desktop.ShutdownRequested += Raise.EventWith(desktop, request);
+        return request.Cancel;
     }
 
     /// <summary>

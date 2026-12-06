@@ -215,10 +215,28 @@ the amendment of 2026-11-17.
    exe's folder (`AppContext.BaseDirectory`):
    - `data\`: `config.json` and `LotroPoPolsku.log`;
    - `updates\`: one folder per downloaded installer, and the installer's `update-install.log`;
-   - from #42 on, the downloaded `polish.txt` with its sidecars (`.etag`, `.endpoint`, `.ledger`,
-     `.iterations`) and `last_known_game_version.txt`, under `data\`. The rule: no elevated write
-     next to a path the player chose. When the settings name a translation file of the player's,
-     the app may read it, but its sidecars stay in `data\`; #42 names those files (ADR-0047 §4).
+   - from #42 on, Patch and Play's files, all under `data\`. The patcher writes its small files
+     next to the translation file it reads, so the app gives it only paths in `data\`:
+     - `download\polish.txt` with `.etag` and `.endpoint`: the download from the server, shared by
+       every game file;
+     - `games\<key>\`, one folder per game file, where `<key>` is 16 hex characters of the
+       SHA-256 of the game file's full path in upper case (Windows paths ignore case). It holds
+       `polish.txt` with `.ledger` and `.iterations`, the working copy every patch of that game file
+       reads, and `last_known_game_version.txt`, the version and the hash of the last translation
+       file that applied rows there. Each run copies the download, or the player's own translation
+       file read as it is, over that working copy, through a temp file with a random name in the
+       same folder.
+
+     The rule: no elevated write next to a path the player chose. The player's own translation file
+     is only read, and nothing is written next to it. One working copy per game file means one ledger
+     for both sources on each install, so switching between them never leaves rows as
+     `source moved` (ADR-0047 §4). One ledger shared by two installs would: our older Polish on the
+     second install matches neither its English digest nor the ledger, which describes the first. A
+     ledger next to the game file would travel with it, but that is an elevated write in a folder the
+     player can write on Steam and in custom folders (item 6). Folders of game files no longer used
+     stay; each holds a few MB. One install reached through two paths (a junction, a mapped drive)
+     gets two folders: a full patch, and rows that keep our older Polish until the game replaces
+     their subfile, the safe direction.
 
    Installed, that folder is `{autopf}\LotroPoPolsku`, under Program Files (x86). Windows' default
    rights there let only administrators create, change or delete anything, and a folder the
@@ -257,6 +275,11 @@ the amendment of 2026-11-17.
    - The game folder. On Steam and in custom folders the player can already write it
      (Consequences). The rule above protects the app's own files; it does not make such a game
      folder safe.
+   - The player's own translation file, from #42 on. The app reads it with admin rights and
+     copies it into `data\games\`, which every account can read (item 7). When it sits in a folder
+     another account can change, that account can point the read at a file only an administrator
+     can read, and then read the copy. As with the game folder, the player's choice of folder is
+     trusted; the default (no own file) reads only the app's download.
 7. **What players see.** The settings and the log are per PC now, not per Windows account: several
    admin accounts on one PC share one game folder and one set of settings, and every account can
    read them. Editing `config.json` by hand needs an editor started as administrator. The

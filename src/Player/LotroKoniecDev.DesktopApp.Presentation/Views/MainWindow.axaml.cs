@@ -50,16 +50,16 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// The player's close waits for a Patch or Play run: the end of the app disposes the game file's
-    /// handler, which closes its native handles under a write still in progress. No code of ours closes
-    /// this window, and the update's shutdown is not a window close, so it is never refused.
+    /// Every close waits for a Patch or Play run, whatever its reason: the end of the app disposes the
+    /// game file's handler, which closes its native handles under a write still in progress. A Windows
+    /// log-off closes windows as an application shutdown, not an OS one. The update's shutdown is forced
+    /// and ignores the refusal, and it never overlaps a run, because both take the busy gate.
     /// </summary>
     protected override void OnClosing(WindowClosingEventArgs e)
     {
         ArgumentNullException.ThrowIfNull(e);
 
-        if (e.CloseReason == WindowCloseReason.WindowClosing
-            && DataContext is MainWindowViewModel viewModel
+        if (DataContext is MainWindowViewModel viewModel
             && viewModel.PatchAndPlay.RefuseClose())
         {
             e.Cancel = true;

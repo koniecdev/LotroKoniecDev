@@ -40,6 +40,7 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
     private readonly GameFolderViewModel _gameFolder;
     private readonly OperationGate _gate;
     private readonly ProgressBarViewModel _progress;
+    private readonly ISessionEndHold _sessionEndHold;
     private readonly ILogger<PatchAndPlayViewModel> _logger;
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -62,6 +63,7 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
 
         try
         {
+            _sessionEndHold.Begin(PatchAndPlayTexts.SessionEndReason);
             DesktopSettings settings = _store.Current;
             if (DatFilePathIn(settings) is not { } datFilePath)
             {
@@ -69,8 +71,15 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
                 return;
             }
 
+            if (await GameRunningTextAsync() is { } gameRunningText)
+            {
+                EndWithFailure(gameRunningText);
+                return;
+            }
+
+            DesktopPatchFiles files = _workspace.FilesFor(datFilePath);
             ShowStatus(PatchAndPlayTexts.Preparing);
-            PreparedTranslationFile prepared = await PrepareTranslationFileAsync(settings, datFilePath);
+            PreparedTranslationFile prepared = await PrepareTranslationFileAsync(settings, files);
             if (prepared.FailureText is { } failureText)
             {
                 EndWithFailure(failureText);
@@ -82,7 +91,7 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
             Result<PatchIfNeededResponse> result = await RunAsync(
                 "patch",
                 () => _patchHandler.Handle(
-                    new PatchIfNeededCommand(datFilePath, _workspace.GameVersionFilePath, _workspace.WorkingTranslationFilePath),
+                    new PatchIfNeededCommand(datFilePath, files.GameVersionFilePath, files.WorkingTranslationFilePath),
                     CancellationToken.None));
             if (result.IsFailure)
             {
@@ -115,6 +124,7 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
 
         try
         {
+            _sessionEndHold.Begin(PatchAndPlayTexts.SessionEndReason);
             DesktopSettings settings = _store.Current;
             if (DatFilePathIn(settings) is not { } datFilePath)
             {
@@ -136,8 +146,15 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
                 return;
             }
 
+            if (await GameRunningTextAsync() is { } gameRunningText)
+            {
+                EndWithFailure(gameRunningText);
+                return;
+            }
+
+            DesktopPatchFiles files = _workspace.FilesFor(datFilePath);
             ShowStatus(PatchAndPlayTexts.Launching);
-            PreparedTranslationFile prepared = await PrepareTranslationFileAsync(settings, datFilePath);
+            PreparedTranslationFile prepared = await PrepareTranslationFileAsync(settings, files);
             if (prepared.FailureText is { } failureText)
             {
                 EndWithFailure(failureText);
@@ -147,7 +164,7 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
             Result<GameLaunchingResponse> result = await RunAsync(
                 "launch",
                 () => _launchHandler.Handle(
-                    new GameLaunchingCommand(datFilePath, _workspace.GameVersionFilePath, _workspace.WorkingTranslationFilePath),
+                    new GameLaunchingCommand(datFilePath, files.GameVersionFilePath, files.WorkingTranslationFilePath),
                     CancellationToken.None));
             if (result.IsFailure)
             {
@@ -166,8 +183,8 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
 
     /// <summary>
     /// Closing the last window ends the app, and the end of the app's one scope disposes the game file's
-    /// handler, which closes its native handles while the run may still be writing. So the player's own
-    /// close waits for the run; a close during an update download is not refused.
+    /// handler, which closes its native handles while the run may still be writing. So a close waits for
+    /// the run; a close during an update download is not refused.
     /// </summary>
     /// <returns><c>true</c> when the close must be cancelled.</returns>
     public bool RefuseClose()
@@ -178,6 +195,22 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
         }
 
         ShowStatus(PatchAndPlayTexts.CloseRefused);
+        return true;
+    }
+
+    /// <summary>
+    /// Windows' shutdown or log-off reaches the app's lifetime before any window closes, so the hold
+    /// starts here. The status keeps the run's text: the player sees Windows' screen, not a close.
+    /// </summary>
+    /// <returns><c>true</c> when the session end must be held.</returns>
+    public bool HoldSessionEnd()
+    {
+        if (!IsRunning)
+        {
+            return false;
+        }
+
+        LogSessionEndHeld(_logger);
         return true;
     }
 
@@ -192,6 +225,7 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
         GameFolderViewModel gameFolder,
         OperationGate gate,
         ProgressBarViewModel progress,
+        ISessionEndHold sessionEndHold,
         ILogger<PatchAndPlayViewModel> logger)
     {
         _syncHandler = syncHandler;
@@ -204,6 +238,7 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
         _gameFolder = gameFolder;
         _gate = gate;
         _progress = progress;
+        _sessionEndHold = sessionEndHold;
         _logger = logger;
 
         PatchCommand = new DelegateCommand(() => _ = PatchAsync(), CanStart);
@@ -217,12 +252,12 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
     /// The source step both buttons share. A download that fails falls back to the last download (spec
     /// 0001 Q5), never to the working copy: that copy may hold an override the player has cleared.
     /// </summary>
-    private async Task<PreparedTranslationFile> PrepareTranslationFileAsync(DesktopSettings settings, string datFilePath)
+    private async Task<PreparedTranslationFile> PrepareTranslationFileAsync(DesktopSettings settings, DesktopPatchFiles files)
     {
         bool usedEarlierDownload = false;
         if (settings.TranslationFileOverride is { } overridePath)
         {
-            Result copied = await RunAsync("copy the player's translation file", () => _workspace.UseTranslationFile(overridePath));
+            Result copied = await RunAsync("copy the player's translation file", () => _workspace.UseTranslationFile(overridePath, files));
             if (copied.IsFailure)
             {
                 return PreparedTranslationFile.Failed(copied.Error.Code switch
@@ -246,14 +281,16 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
 
             LogSyncOutcome(_logger, synced.Value.Outcome, synced.Value.Detail ?? string.Empty);
 
-            Result copied = await RunAsync("copy the downloaded translation file", () => _workspace.UseTranslationFile(downloadPath));
+            Result copied = await RunAsync("copy the downloaded translation file", () => _workspace.UseTranslationFile(downloadPath, files));
             if (copied.IsFailure)
             {
-                return PreparedTranslationFile.Failed(copied.Error.Code != DomainErrors.DesktopPatchWorkspace.SourceNotFoundCode
-                    ? PatchAndPlayTexts.ForError(copied.Error)
-                    : synced.Value.Outcome == TranslationFileSyncOutcome.UpToDate
-                        ? PatchAndPlayTexts.DownloadMissing(downloadPath)
-                        : PatchAndPlayTexts.NoDownloadYet);
+                return PreparedTranslationFile.Failed((copied.Error.Code, synced.Value.Outcome) switch
+                {
+                    (not DomainErrors.DesktopPatchWorkspace.SourceNotFoundCode, _) => PatchAndPlayTexts.ForError(copied.Error),
+                    (_, TranslationFileSyncOutcome.UpToDate) => PatchAndPlayTexts.DownloadMissing(downloadPath),
+                    (_, TranslationFileSyncOutcome.IntegrityCheckFailedUsedCache) => PatchAndPlayTexts.DownloadRefused,
+                    _ => PatchAndPlayTexts.NoDownloadYet
+                });
             }
 
             usedEarlierDownload = synced.Value.Outcome is TranslationFileSyncOutcome.OfflineUsedCache
@@ -261,16 +298,29 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
                 or TranslationFileSyncOutcome.EndpointUnresolvedUsedCache;
         }
 
-        Result reset = await RunAsync("check which game file was patched", () => _workspace.ResetPatchStateIfGameFileChanged(datFilePath));
-        return reset.IsFailure
-            ? PreparedTranslationFile.Failed(PatchAndPlayTexts.ForError(reset.Error))
-            : new PreparedTranslationFile(null, usedEarlierDownload);
+        return new PreparedTranslationFile(null, usedEarlierDownload);
     }
 
-    private Result StartLauncher(string datFilePath) =>
+    /// <summary>
+    /// Checked before the download and the copy, so a running game costs no work. The patch step checks
+    /// again, because the game may start in between.
+    /// </summary>
+    private async Task<string?> GameRunningTextAsync()
+    {
+        Result notRunning = await RunAsync("check that the game is not running", EnsureGameNotRunning);
+        return notRunning.IsFailure ? PatchAndPlayTexts.ForError(notRunning.Error) : null;
+    }
+
+    private Result StartLauncher(string datFilePath)
+    {
+        Result notRunning = EnsureGameNotRunning();
+        return notRunning.IsFailure ? notRunning : _launcher.Launch(datFilePath);
+    }
+
+    private Result EnsureGameNotRunning() =>
         _processDetector.IsLotroRunning()
             ? Result.Failure(DomainErrors.GameLaunch.GameAlreadyRunning)
-            : _launcher.Launch(datFilePath);
+            : Result.Success();
 
     /// <summary>
     /// A handler or port answers with a <see cref="Result"/>, so an exception here is a bug. It is
@@ -364,6 +414,7 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
         _progress.SetIndeterminate(false);
         _gate.Exit();
         SetRunning(false);
+        _sessionEndHold.End();
     }
 
     private void SetRunning(bool isRunning)
@@ -396,6 +447,9 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The desktop app's step '{Step}' threw instead of returning a result")]
     private static partial void LogUnexpectedFailure(ILogger logger, string step, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Windows asked to end the session during a Patch or Play run; the app holds it until the run ends")]
+    private static partial void LogSessionEndHeld(ILogger logger);
 
     /// <param name="FailureText">The Polish text to show when the step failed, or <c>null</c> when the working copy is ready.</param>
     private sealed record PreparedTranslationFile(string? FailureText, bool UsedEarlierDownload)

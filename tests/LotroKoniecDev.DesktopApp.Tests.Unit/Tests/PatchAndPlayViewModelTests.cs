@@ -1,8 +1,10 @@
 using Avalonia.Threading;
 using LotroKoniecDev.Application;
+using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Application.Features.GameLaunching;
 using LotroKoniecDev.Application.Features.Patching;
 using LotroKoniecDev.Application.Features.TranslationFileSyncing;
+using LotroKoniecDev.DesktopApp.Presentation;
 using LotroKoniecDev.DesktopApp.Presentation.ViewModels;
 using LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
 using LotroKoniecDev.Domain.Core.BuildingBlocks;
@@ -131,9 +133,9 @@ public sealed class PatchAndPlayViewModelTests
         builder.SyncHandler.Handle(
                 new SyncTranslationFileCommand(Server, ViewModelBuilder.DownloadedTranslationFilePath), Arg.Any<CancellationToken>())
             .Returns(Result.Success(new TranslationFileSyncResponse(TranslationFileSyncOutcome.Updated, null)));
-        builder.Workspace.UseTranslationFile(Arg.Any<string>())
+        builder.Workspace.UseTranslationFile(Arg.Any<string>(), Arg.Any<DesktopPatchFiles>())
             .Returns(Result.Failure(DomainErrors.DesktopPatchWorkspace.FileSystemError("wrong source", "not the download")));
-        builder.Workspace.UseTranslationFile(ViewModelBuilder.DownloadedTranslationFilePath).Returns(Result.Success());
+        builder.Workspace.UseTranslationFile(ViewModelBuilder.DownloadedTranslationFilePath, ViewModelBuilder.GameFiles).Returns(Result.Success());
 
         // Act
         RunResult run = await PatchAsync(builder);
@@ -147,9 +149,9 @@ public sealed class PatchAndPlayViewModelTests
     {
         // Arrange
         ViewModelBuilder builder = SavedGameWithTheOverride();
-        builder.Workspace.UseTranslationFile(Arg.Any<string>())
+        builder.Workspace.UseTranslationFile(Arg.Any<string>(), Arg.Any<DesktopPatchFiles>())
             .Returns(Result.Failure(DomainErrors.DesktopPatchWorkspace.FileSystemError("wrong source", "not the override")));
-        builder.Workspace.UseTranslationFile(OverrideFile).Returns(Result.Success());
+        builder.Workspace.UseTranslationFile(OverrideFile, ViewModelBuilder.GameFiles).Returns(Result.Success());
 
         // Act
         RunResult run = await PatchAsync(builder);
@@ -164,7 +166,7 @@ public sealed class PatchAndPlayViewModelTests
     {
         // Arrange
         ViewModelBuilder builder = SavedGameWithTheOverride();
-        builder.Workspace.UseTranslationFile(OverrideFile)
+        builder.Workspace.UseTranslationFile(OverrideFile, ViewModelBuilder.GameFiles)
             .Returns(Result.Failure(DomainErrors.DesktopPatchWorkspace.SourceNotFound(OverrideFile)));
 
         // Act
@@ -181,7 +183,6 @@ public sealed class PatchAndPlayViewModelTests
 
     [Theory]
     [InlineData(TranslationFileSyncOutcome.OfflineUsedCache)]
-    [InlineData(TranslationFileSyncOutcome.IntegrityCheckFailedUsedCache)]
     [InlineData(TranslationFileSyncOutcome.EndpointUnresolvedUsedCache)]
     public async Task PatchAsync_DownloadFailedAndNoEarlierDownload_SaysSoAndPatchesNothing(TranslationFileSyncOutcome outcome)
     {
@@ -189,7 +190,7 @@ public sealed class PatchAndPlayViewModelTests
         ViewModelBuilder builder = SavedGameUsingTheDownload();
         builder.SyncHandler.Handle(Arg.Any<SyncTranslationFileCommand>(), Arg.Any<CancellationToken>())
             .Returns(Result.Success(new TranslationFileSyncResponse(outcome, "the server could not be reached")));
-        builder.Workspace.UseTranslationFile(ViewModelBuilder.DownloadedTranslationFilePath)
+        builder.Workspace.UseTranslationFile(ViewModelBuilder.DownloadedTranslationFilePath, ViewModelBuilder.GameFiles)
             .Returns(Result.Failure(DomainErrors.DesktopPatchWorkspace.SourceNotFound(ViewModelBuilder.DownloadedTranslationFilePath)));
 
         // Act
@@ -203,7 +204,28 @@ public sealed class PatchAndPlayViewModelTests
     }
 
     [Fact]
-    public async Task PatchAsync_TheDownloadCannotBeSaved_ShowsTheGeneralTextAndPatchesNothing()
+    public async Task PatchAsync_TheServerSentAFileThatFailedTheCheckAndNoEarlierDownload_SaysSoAndPatchesNothing()
+    {
+        // Arrange: the server answered, so the connection advice would send the player the wrong way.
+        ViewModelBuilder builder = SavedGameUsingTheDownload();
+        builder.SyncHandler.Handle(Arg.Any<SyncTranslationFileCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success(new TranslationFileSyncResponse(TranslationFileSyncOutcome.IntegrityCheckFailedUsedCache, "hash mismatch")));
+        builder.Workspace.UseTranslationFile(ViewModelBuilder.DownloadedTranslationFilePath, ViewModelBuilder.GameFiles)
+            .Returns(Result.Failure(DomainErrors.DesktopPatchWorkspace.SourceNotFound(ViewModelBuilder.DownloadedTranslationFilePath)));
+
+        // Act
+        RunResult run = await PatchAsync(builder);
+
+        // Assert
+        run.Status.ShouldBe(
+            "Serwer przysłał plik spolszczenia, który nie przeszedł sprawdzenia, a na tym komputerze nie ma jeszcze " +
+            "pobranego pliku. Spróbuj ponownie później. Szczegóły są w pliku data\\LotroPoPolsku.log w folderze programu.");
+        run.Percent.ShouldBe(0);
+        await builder.PatchHandler.DidNotReceive().Handle(Arg.Any<PatchIfNeededCommand>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task PatchAsync_TheDownloadCannotBeSaved_SaysTheProgramFolderFailedAndPatchesNothing()
     {
         // Arrange: a full disk or a locked file in the data folder.
         ViewModelBuilder builder = SavedGameUsingTheDownload();
@@ -215,7 +237,7 @@ public sealed class PatchAndPlayViewModelTests
         RunResult run = await PatchAsync(builder);
 
         // Assert
-        run.Status.ShouldBe("Coś poszło nie tak. Szczegóły są w pliku data\\LotroPoPolsku.log w folderze programu.");
+        run.Status.ShouldBe("Nie udało się przygotować plików spolszczenia w folderze programu. Szczegóły są w pliku data\\LotroPoPolsku.log w folderze programu.");
         run.Percent.ShouldBe(0);
         await builder.PatchHandler.DidNotReceive().Handle(Arg.Any<PatchIfNeededCommand>(), Arg.Any<CancellationToken>());
     }
@@ -225,7 +247,7 @@ public sealed class PatchAndPlayViewModelTests
     {
         // Arrange: another program locks the player's file.
         ViewModelBuilder builder = SavedGameWithTheOverride();
-        builder.Workspace.UseTranslationFile(OverrideFile)
+        builder.Workspace.UseTranslationFile(OverrideFile, ViewModelBuilder.GameFiles)
             .Returns(Result.Failure(DomainErrors.DesktopPatchWorkspace.SourceUnreadable(OverrideFile, "locked")));
 
         // Act
@@ -244,7 +266,7 @@ public sealed class PatchAndPlayViewModelTests
     {
         // Arrange
         ViewModelBuilder builder = SavedGameWithTheOverride();
-        builder.Workspace.UseTranslationFile(OverrideFile)
+        builder.Workspace.UseTranslationFile(OverrideFile, ViewModelBuilder.GameFiles)
             .Returns(Result.Failure(DomainErrors.DesktopPatchWorkspace.FileSystemError(ViewModelBuilder.WorkingTranslationFilePath, "denied")));
 
         // Act
@@ -268,7 +290,7 @@ public sealed class PatchAndPlayViewModelTests
     {
         // Arrange: the download sits in the program's own folder, so either failure is the folder's.
         ViewModelBuilder builder = SavedGameUsingTheDownload();
-        builder.Workspace.UseTranslationFile(ViewModelBuilder.DownloadedTranslationFilePath).Returns(Result.Failure(error));
+        builder.Workspace.UseTranslationFile(ViewModelBuilder.DownloadedTranslationFilePath, ViewModelBuilder.GameFiles).Returns(Result.Failure(error));
 
         // Act
         RunResult run = await PatchAsync(builder);
@@ -284,7 +306,7 @@ public sealed class PatchAndPlayViewModelTests
     {
         // Arrange
         ViewModelBuilder builder = SavedGameUsingTheDownload();
-        builder.Workspace.UseTranslationFile(ViewModelBuilder.DownloadedTranslationFilePath)
+        builder.Workspace.UseTranslationFile(ViewModelBuilder.DownloadedTranslationFilePath, ViewModelBuilder.GameFiles)
             .Returns(Result.Failure(DomainErrors.DesktopPatchWorkspace.SourceNotFound(ViewModelBuilder.DownloadedTranslationFilePath)));
 
         // Act
@@ -293,8 +315,8 @@ public sealed class PatchAndPlayViewModelTests
         // Assert
         string download = ViewModelBuilder.DownloadedTranslationFilePath;
         run.Status.ShouldBe(
-            $"Brakuje pobranego pliku spolszczenia {download}. Usuń też plik {download}.etag i spróbuj ponownie, " +
-            "a program pobierze spolszczenie od nowa.");
+            $"Brakuje pobranego pliku spolszczenia {download}. Usuń też plik {download}.etag (Windows poprosi o zgodę " +
+            "administratora) i spróbuj ponownie, a program pobierze spolszczenie od nowa.");
     }
 
     [Theory]
@@ -325,7 +347,11 @@ public sealed class PatchAndPlayViewModelTests
             DomainErrors.DesktopPatchWorkspace.FileSystemError("data", "denied"),
             "Nie udało się przygotować plików spolszczenia w folderze programu. Szczegóły są w pliku data\\LotroPoPolsku.log w folderze programu."
         },
-        { Error.Failure("GameUpdateCheck.VersionFileError", "unreadable"), "Coś poszło nie tak. Szczegóły są w pliku data\\LotroPoPolsku.log w folderze programu." }
+        {
+            DomainErrors.GameUpdateCheck.VersionFileError(ViewModelBuilder.GameVersionFilePath, "denied"),
+            "Nie udało się przygotować plików spolszczenia w folderze programu. Szczegóły są w pliku data\\LotroPoPolsku.log w folderze programu."
+        },
+        { Error.Failure("Test.Unknown", "a code with no text of its own"), "Coś poszło nie tak. Szczegóły są w pliku data\\LotroPoPolsku.log w folderze programu." }
     };
 
     [Theory]
@@ -366,20 +392,122 @@ public sealed class PatchAndPlayViewModelTests
     }
 
     [Fact]
-    public async Task PatchAsync_TheGameFileCheckFails_StopsBeforeThePatch()
+    public async Task PatchAsync_TheSavedGameFile_PatchesWithThatGameFilesOwnCopyAndVersionFile()
     {
-        // Arrange: the check of which game file was patched runs between the copy and the patch.
+        // Arrange: each game file has its own patch state, so another install's ledger never judges this one.
         ViewModelBuilder builder = SavedGameUsingTheDownload();
-        builder.Workspace.ResetPatchStateIfGameFileChanged(ViewModelBuilder.SavedDatFilePath)
-            .Returns(Result.Failure(DomainErrors.DesktopPatchWorkspace.FileSystemError("data", "denied")));
+        DesktopPatchFiles otherGame = new(ViewModelBuilder.Rooted("other", "polish.txt"), ViewModelBuilder.Rooted("other", "version.txt"));
+        DesktopPatchFiles savedGame = new(ViewModelBuilder.Rooted("saved", "polish.txt"), ViewModelBuilder.Rooted("saved", "version.txt"));
+        builder.Workspace.FilesFor(Arg.Any<string>()).Returns(otherGame);
+        builder.Workspace.FilesFor(ViewModelBuilder.SavedDatFilePath).Returns(savedGame);
+        builder.Workspace.UseTranslationFile(Arg.Any<string>(), Arg.Any<DesktopPatchFiles>())
+            .Returns(Result.Failure(DomainErrors.DesktopPatchWorkspace.FileSystemError("wrong game", "not the saved game's copy")));
+        builder.Workspace.UseTranslationFile(ViewModelBuilder.DownloadedTranslationFilePath, savedGame).Returns(Result.Success());
+        builder.PatchHandler.Handle(Arg.Any<PatchIfNeededCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Failure<PatchIfNeededResponse>(Error.Failure("Test.WrongCommand", "not the saved game's files")));
+        builder.PatchHandler.Handle(
+                new PatchIfNeededCommand(ViewModelBuilder.SavedDatFilePath, savedGame.GameVersionFilePath, savedGame.WorkingTranslationFilePath),
+                Arg.Any<CancellationToken>())
+            .Returns(Result.Success(new PatchIfNeededResponse(true, true, 10, 0, 0, null)));
 
         // Act
         RunResult run = await PatchAsync(builder);
 
         // Assert
-        run.Status.ShouldBe(
-            "Nie udało się przygotować plików spolszczenia w folderze programu. Szczegóły są w pliku data\\LotroPoPolsku.log w folderze programu.");
-        await builder.PatchHandler.DidNotReceive().Handle(Arg.Any<PatchIfNeededCommand>(), Arg.Any<CancellationToken>());
+        run.Status.ShouldBe("Spolszczenie nałożone.");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Run_TheGameIsRunning_SaysSoBeforeTheDownloadOrTheCopy(bool play)
+    {
+        // Arrange
+        ViewModelBuilder builder = SavedGameUsingTheDownload();
+        builder.ProcessDetector.IsLotroRunning().Returns(true);
+
+        // Act
+        RunResult run = play ? await PlayAsync(builder) : await PatchAsync(builder);
+
+        // Assert
+        run.Status.ShouldBe("Gra albo jej launcher już działa. Zamknij je i spróbuj ponownie.");
+        run.Percent.ShouldBe(0);
+        run.GateBusy.ShouldBeFalse();
+        await builder.SyncHandler.DidNotReceive().Handle(Arg.Any<SyncTranslationFileCommand>(), Arg.Any<CancellationToken>());
+        builder.Workspace.DidNotReceive().UseTranslationFile(Arg.Any<string>(), Arg.Any<DesktopPatchFiles>());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Run_WhileItGoes_HoldsTheSessionEndWithTheReasonAndReleasesItAtTheEnd(bool play)
+    {
+        // Arrange
+        ViewModelBuilder builder = SavedGameUsingTheDownload();
+        TaskCompletionSource<Result<PatchIfNeededResponse>> patch = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<Result<GameLaunchingResponse>> launch = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        builder.PatchHandler.Handle(Arg.Any<PatchIfNeededCommand>(), Arg.Any<CancellationToken>())
+            .Returns(_ => new ValueTask<Result<PatchIfNeededResponse>>(patch.Task));
+        builder.LaunchHandler.Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>())
+            .Returns(_ => new ValueTask<Result<GameLaunchingResponse>>(launch.Task));
+
+        (bool HeldDuring, bool EndedDuring, bool HeldAfter) hold = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                PatchAndPlayViewModel viewModel = Create(builder);
+
+                // Act
+                Task run = play ? viewModel.PlayAsync() : viewModel.PatchAsync();
+                await WaitUntil(() => viewModel.StatusText is "Nakładam spolszczenie…" or "Sprawdzam spolszczenie i uruchamiam grę…"
+                    && builder.SyncHandler.ReceivedCalls().Any());
+                bool heldDuring = viewModel.HoldSessionEnd();
+                bool endedDuring = builder.SessionEndHold.ReceivedCalls().Any(call => call.GetMethodInfo().Name == nameof(ISessionEndHold.End));
+
+                patch.SetResult(Result.Success(new PatchIfNeededResponse(false, false, 0, 0, 0, null)));
+                launch.SetResult(Result.Success(new GameLaunchingResponse(null, false, 0)));
+                await run;
+                return (heldDuring, endedDuring, viewModel.HoldSessionEnd());
+            },
+            CancellationToken.None);
+
+        // Assert: Windows' screen needs the reason, and a hold left on would block every later log-off.
+        builder.SessionEndHold.Received(1).Begin("Trwa nakładanie spolszczenia");
+        hold.HeldDuring.ShouldBeTrue();
+        hold.EndedDuring.ShouldBeFalse();
+        builder.SessionEndHold.Received(1).End();
+        hold.HeldAfter.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Run_AFailedRun_StillReleasesTheSessionEndHold()
+    {
+        // Arrange
+        ViewModelBuilder builder = SavedGameUsingTheDownload();
+        builder.PatchHandler.Handle(Arg.Any<PatchIfNeededCommand>(), Arg.Any<CancellationToken>())
+            .Returns<ValueTask<Result<PatchIfNeededResponse>>>(_ => throw new InvalidOperationException("a bug"));
+
+        // Act
+        await PatchAsync(builder);
+
+        // Assert
+        builder.SessionEndHold.Received(1).End();
+    }
+
+    [Fact]
+    public async Task HoldSessionEnd_WhenNothingRuns_LetsWindowsEndTheSession()
+    {
+        bool held = await _fixture.Session.Dispatch(
+            () =>
+            {
+                ViewModelBuilder builder = SavedGameUsingTheDownload();
+                PatchAndPlayViewModel viewModel = Create(builder);
+                builder.Gate.TryEnter();
+                return viewModel.HoldSessionEnd();
+            },
+            CancellationToken.None);
+
+        // An update holds the gate too, but its installer closes the app on purpose.
+        held.ShouldBeFalse();
     }
 
     [Theory]
@@ -407,7 +535,7 @@ public sealed class PatchAndPlayViewModelTests
     {
         // Arrange: a hand-edited override path with a character no file system accepts throws in the copy.
         ViewModelBuilder builder = SavedGameWithTheOverride();
-        builder.Workspace.UseTranslationFile(OverrideFile).Returns(_ => throw new ArgumentException("Null character in path."));
+        builder.Workspace.UseTranslationFile(OverrideFile, ViewModelBuilder.GameFiles).Returns(_ => throw new ArgumentException("Null character in path."));
 
         // Act
         RunResult run = await PatchAsync(builder);
@@ -585,7 +713,7 @@ public sealed class PatchAndPlayViewModelTests
         run.Percent.ShouldBe(100);
         builder.Launcher.Received(1).Launch(ViewModelBuilder.SavedDatFilePath);
         await builder.SyncHandler.DidNotReceive().Handle(Arg.Any<SyncTranslationFileCommand>(), Arg.Any<CancellationToken>());
-        builder.Workspace.DidNotReceive().UseTranslationFile(Arg.Any<string>());
+        builder.Workspace.DidNotReceive().UseTranslationFile(Arg.Any<string>(), Arg.Any<DesktopPatchFiles>());
         await builder.LaunchHandler.DidNotReceive().Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>());
     }
 
@@ -628,7 +756,7 @@ public sealed class PatchAndPlayViewModelTests
     {
         // Arrange: with auto-patch off, Play uses no translation file, so a gone override cannot stop it.
         ViewModelBuilder builder = SavedGame(autoPatch: false, translationFile: OverrideFile);
-        builder.Workspace.UseTranslationFile(OverrideFile)
+        builder.Workspace.UseTranslationFile(OverrideFile, ViewModelBuilder.GameFiles)
             .Returns(Result.Failure(DomainErrors.DesktopPatchWorkspace.SourceNotFound(OverrideFile)));
 
         // Act
@@ -659,7 +787,7 @@ public sealed class PatchAndPlayViewModelTests
     {
         // Arrange
         ViewModelBuilder builder = SavedGameWithTheOverride();
-        builder.Workspace.UseTranslationFile(OverrideFile)
+        builder.Workspace.UseTranslationFile(OverrideFile, ViewModelBuilder.GameFiles)
             .Returns(Result.Failure(DomainErrors.DesktopPatchWorkspace.SourceNotFound(OverrideFile)));
 
         // Act

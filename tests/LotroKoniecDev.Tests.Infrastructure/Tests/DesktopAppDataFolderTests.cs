@@ -80,9 +80,10 @@ public sealed class DesktopAppDataFolderTests : IDisposable
 
         // Assert: the elevated app writes small files next to these, so none may sit in a folder the player chose (#42).
         string dataFolder = Path.Combine(ExeFolder, "data");
+        DesktopPatchFiles files = sut.FilesFor(Path.Combine(ExeFolder, "LOTRO", "client_local_English.dat"));
         sut.DownloadedTranslationFilePath.ShouldBe(Path.Combine(dataFolder, "download", "polish.txt"));
-        sut.WorkingTranslationFilePath.ShouldBe(Path.Combine(dataFolder, "polish.txt"));
-        sut.GameVersionFilePath.ShouldBe(Path.Combine(dataFolder, "last_known_game_version.txt"));
+        Path.GetDirectoryName(Path.GetDirectoryName(files.WorkingTranslationFilePath)).ShouldBe(Path.Combine(dataFolder, "games"));
+        Path.GetDirectoryName(files.GameVersionFilePath).ShouldBe(Path.GetDirectoryName(files.WorkingTranslationFilePath));
     }
 
     public DesktopAppDataFolderTests()

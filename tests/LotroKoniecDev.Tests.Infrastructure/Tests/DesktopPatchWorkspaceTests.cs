@@ -1,3 +1,4 @@
+using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
 using LotroKoniecDev.Infrastructure.Storage;
@@ -28,8 +29,10 @@ public sealed class DesktopPatchWorkspaceTests : IDisposable
     {
         // Arrange: another program locks a range of the file, so the open works and the read fails.
         DesktopPatchWorkspace sut = new(DataFolder);
-        Directory.CreateDirectory(DataFolder);
-        File.WriteAllText(sut.WorkingTranslationFilePath, "earlier copy");
+        DesktopPatchFiles files = sut.FilesFor(Path.Combine(_root, "LOTRO", "client_local_English.dat"));
+        string gameFolder = Path.GetDirectoryName(files.WorkingTranslationFilePath)!;
+        Directory.CreateDirectory(gameFolder);
+        File.WriteAllText(files.WorkingTranslationFilePath, "earlier copy");
         string playersFolder = Path.Combine(_root, "player");
         Directory.CreateDirectory(playersFolder);
         string playersFile = Path.Combine(playersFolder, "polish.txt");
@@ -38,13 +41,13 @@ public sealed class DesktopPatchWorkspaceTests : IDisposable
         locker.Lock(0, locker.Length);
 
         // Act
-        Result result = sut.UseTranslationFile(playersFile);
+        Result result = sut.UseTranslationFile(playersFile, files);
 
         // Assert
         result.IsFailure.ShouldBeTrue();
         result.Error.Code.ShouldBe(DomainErrors.DesktopPatchWorkspace.SourceUnreadableCode);
         result.Error.Message.ShouldContain(playersFile);
-        File.ReadAllText(sut.WorkingTranslationFilePath).ShouldBe("earlier copy");
-        Directory.GetFiles(DataFolder).ShouldBe([sut.WorkingTranslationFilePath]);
+        File.ReadAllText(files.WorkingTranslationFilePath).ShouldBe("earlier copy");
+        Directory.GetFiles(gameFolder).ShouldBe([files.WorkingTranslationFilePath]);
     }
 }

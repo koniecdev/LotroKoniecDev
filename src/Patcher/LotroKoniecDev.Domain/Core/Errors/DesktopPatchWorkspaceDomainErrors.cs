@@ -16,7 +16,10 @@ public static partial class DomainErrors
         public static Error SourceNotFound(string path) =>
             Error.NotFound(SourceNotFoundCode, $"The translation file '{path}' does not exist.");
 
-        /// <summary>The file exists, but it cannot be opened: another program locks it, or access is denied.</summary>
+        /// <summary>
+        /// The file exists, but it cannot be read: another program locks it or a part of it, access is
+        /// denied, or the read fails after the open.
+        /// </summary>
         public static Error SourceUnreadable(string path, string message) =>
             Error.IoError(SourceUnreadableCode, $"The translation file '{path}' cannot be read: {message}");
 

@@ -1,3 +1,4 @@
+using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
 using LotroKoniecDev.Infrastructure.Storage;
@@ -6,7 +7,8 @@ namespace LotroKoniecDev.Infrastructure.Tests.Integration.Tests;
 
 /// <summary>
 /// The desktop app's copies of the translation file and its patch state, against the real filesystem
-/// (#42). Every file the adapter writes stays in the data folder, never next to the player's file.
+/// (#42). Every file the adapter writes stays in the data folder, never next to the player's file, and
+/// each game file has its own working copy and version file.
 /// </summary>
 public sealed class DesktopPatchWorkspaceTests : IDisposable
 {
@@ -15,8 +17,6 @@ public sealed class DesktopPatchWorkspaceTests : IDisposable
     private string DataFolder => Path.Combine(_root, "data");
 
     private string PlayerFolder => Path.Combine(_root, "player");
-
-    private string MarkerPath => Path.Combine(DataFolder, DesktopPatchWorkspace.PatchedGameFileName);
 
     public void Dispose()
     {
@@ -35,16 +35,75 @@ public sealed class DesktopPatchWorkspaceTests : IDisposable
     }
 
     [Fact]
-    public void Constructor_AnyFolder_PutsEveryFileUnderTheDataFolder()
+    public void Constructor_AnyFolder_PutsTheDownloadUnderTheDataFolder()
     {
         // Act
         DesktopPatchWorkspace sut = new(DataFolder);
 
         // Assert
-        string data = Path.GetFullPath(DataFolder);
-        sut.DownloadedTranslationFilePath.ShouldBe(Path.Combine(data, "download", "polish.txt"));
-        sut.WorkingTranslationFilePath.ShouldBe(Path.Combine(data, "polish.txt"));
-        sut.GameVersionFilePath.ShouldBe(Path.Combine(data, "last_known_game_version.txt"));
+        sut.DownloadedTranslationFilePath.ShouldBe(Path.Combine(Path.GetFullPath(DataFolder), "download", "polish.txt"));
+    }
+
+    [Fact]
+    public void FilesFor_AGameFile_PutsItsFilesTogetherInOneFolderUnderTheGamesFolder()
+    {
+        // Arrange
+        DesktopPatchWorkspace sut = new(DataFolder);
+
+        // Act
+        DesktopPatchFiles files = sut.FilesFor(GameFile("LOTRO"));
+
+        // Assert
+        string gameFolder = Path.GetDirectoryName(files.WorkingTranslationFilePath)!;
+        Path.GetDirectoryName(gameFolder).ShouldBe(Path.Combine(Path.GetFullPath(DataFolder), "games"));
+        Path.GetFileName(gameFolder).ShouldMatch("^[0-9a-f]{16}$");
+        Path.GetFileName(files.WorkingTranslationFilePath).ShouldBe("polish.txt");
+        files.GameVersionFilePath.ShouldBe(Path.Combine(gameFolder, "last_known_game_version.txt"));
+    }
+
+    [Fact]
+    public void FilesFor_TwoGameFiles_GivesEachItsOwnFolder()
+    {
+        // Arrange
+        DesktopPatchWorkspace sut = new(DataFolder);
+
+        // Act
+        DesktopPatchFiles first = sut.FilesFor(GameFile("LOTRO"));
+        DesktopPatchFiles second = sut.FilesFor(GameFile("LOTRO-copy"));
+
+        // Assert
+        Path.GetDirectoryName(second.WorkingTranslationFilePath)
+            .ShouldNotBe(Path.GetDirectoryName(first.WorkingTranslationFilePath));
+    }
+
+    [Theory]
+    [InlineData("lotro")]
+    [InlineData("LoTrO")]
+    public void FilesFor_TheSameGameFileInOtherLetterCase_GivesTheSameFolder(string folderInOtherCase)
+    {
+        // Arrange: Windows paths ignore case, so a second folder would start a second ledger.
+        DesktopPatchWorkspace sut = new(DataFolder);
+
+        // Act
+        DesktopPatchFiles typed = sut.FilesFor(GameFile("LOTRO"));
+        DesktopPatchFiles otherCase = sut.FilesFor(GameFile(folderInOtherCase));
+
+        // Assert
+        otherCase.ShouldBe(typed);
+    }
+
+    [Fact]
+    public void FilesFor_APathWithDotSegments_GivesTheSameFolderAsTheFullPath()
+    {
+        // Arrange
+        DesktopPatchWorkspace sut = new(DataFolder);
+        string withDots = Path.Combine(_root, "other", "..", "LOTRO", "client_local_English.dat");
+
+        // Act
+        DesktopPatchFiles files = sut.FilesFor(withDots);
+
+        // Assert
+        files.ShouldBe(sut.FilesFor(GameFile("LOTRO")));
     }
 
     [Fact]
@@ -52,32 +111,57 @@ public sealed class DesktopPatchWorkspaceTests : IDisposable
     {
         // Arrange
         DesktopPatchWorkspace sut = new(DataFolder);
+        DesktopPatchFiles files = sut.FilesFor(GameFile("LOTRO"));
         string playersFile = WritePlayersFile("polish.txt", "1||2||Nowy tekst||NULL||NULL||0||abc");
-        Directory.CreateDirectory(DataFolder);
-        File.WriteAllText(sut.WorkingTranslationFilePath, "old copy");
+        WriteFile(files.WorkingTranslationFilePath, "old copy");
 
         // Act
-        Result result = sut.UseTranslationFile(playersFile);
+        Result result = sut.UseTranslationFile(playersFile, files);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
-        File.ReadAllText(sut.WorkingTranslationFilePath).ShouldBe("1||2||Nowy tekst||NULL||NULL||0||abc");
+        File.ReadAllText(files.WorkingTranslationFilePath).ShouldBe("1||2||Nowy tekst||NULL||NULL||0||abc");
         Directory.GetFiles(PlayerFolder).ShouldBe([playersFile]);
     }
 
     [Fact]
-    public void UseTranslationFile_TheFirstTime_CreatesTheDataFolder()
+    public void UseTranslationFile_TheFirstTime_CreatesTheGameFilesFolder()
     {
         // Arrange
         DesktopPatchWorkspace sut = new(DataFolder);
+        DesktopPatchFiles files = sut.FilesFor(GameFile("LOTRO"));
         string playersFile = WritePlayersFile("polish.txt", "content");
 
         // Act
-        Result result = sut.UseTranslationFile(playersFile);
+        Result result = sut.UseTranslationFile(playersFile, files);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
-        File.Exists(sut.WorkingTranslationFilePath).ShouldBeTrue();
+        File.Exists(files.WorkingTranslationFilePath).ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(81_920)]
+    [InlineData(81_921)]
+    [InlineData(200_003)]
+    public void UseTranslationFile_AFileOfAnySize_CopiesEveryByte(int length)
+    {
+        // Arrange: the lengths sit around the copy buffer's size and cross it more than once.
+        DesktopPatchWorkspace sut = new(DataFolder);
+        DesktopPatchFiles files = sut.FilesFor(GameFile("LOTRO"));
+        byte[] content = new byte[length];
+        new Random(length).NextBytes(content);
+        Directory.CreateDirectory(PlayerFolder);
+        string playersFile = Path.Combine(PlayerFolder, "polish.txt");
+        File.WriteAllBytes(playersFile, content);
+
+        // Act
+        Result result = sut.UseTranslationFile(playersFile, files);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        File.ReadAllBytes(files.WorkingTranslationFilePath).ShouldBe(content);
     }
 
     [Fact]
@@ -85,17 +169,39 @@ public sealed class DesktopPatchWorkspaceTests : IDisposable
     {
         // Arrange: the ledger and the snapshot describe the game file, not the source of the copy.
         DesktopPatchWorkspace sut = new(DataFolder);
-        Directory.CreateDirectory(DataFolder);
-        File.WriteAllText(sut.WorkingTranslationFilePath + ".ledger", "ledger");
-        File.WriteAllText(sut.WorkingTranslationFilePath + ".iterations", "snapshot");
+        DesktopPatchFiles files = sut.FilesFor(GameFile("LOTRO"));
+        WriteFile(files.WorkingTranslationFilePath + ".ledger", "ledger");
+        WriteFile(files.WorkingTranslationFilePath + ".iterations", "snapshot");
 
         // Act
-        Result result = sut.UseTranslationFile(WritePlayersFile("polish.txt", "content"));
+        Result result = sut.UseTranslationFile(WritePlayersFile("polish.txt", "content"), files);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
-        File.ReadAllText(sut.WorkingTranslationFilePath + ".ledger").ShouldBe("ledger");
-        File.ReadAllText(sut.WorkingTranslationFilePath + ".iterations").ShouldBe("snapshot");
+        File.ReadAllText(files.WorkingTranslationFilePath + ".ledger").ShouldBe("ledger");
+        File.ReadAllText(files.WorkingTranslationFilePath + ".iterations").ShouldBe("snapshot");
+    }
+
+    [Fact]
+    public void UseTranslationFile_ForAnotherGameFile_LeavesTheFirstGameFilesStateAlone()
+    {
+        // Arrange: one install's ledger and stored hash must never judge or lose to another (finding 1).
+        DesktopPatchWorkspace sut = new(DataFolder);
+        DesktopPatchFiles first = sut.FilesFor(GameFile("LOTRO"));
+        WriteFile(first.WorkingTranslationFilePath, "first copy");
+        WriteFile(first.WorkingTranslationFilePath + ".ledger", "first ledger");
+        WriteFile(first.GameVersionFilePath, "40.2|100|200|abc");
+        DesktopPatchFiles second = sut.FilesFor(GameFile("LOTRO-copy"));
+
+        // Act
+        Result result = sut.UseTranslationFile(WritePlayersFile("polish.txt", "second copy"), second);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        File.ReadAllText(second.WorkingTranslationFilePath).ShouldBe("second copy");
+        File.ReadAllText(first.WorkingTranslationFilePath).ShouldBe("first copy");
+        File.ReadAllText(first.WorkingTranslationFilePath + ".ledger").ShouldBe("first ledger");
+        File.ReadAllText(first.GameVersionFilePath).ShouldBe("40.2|100|200|abc");
     }
 
     [Theory]
@@ -105,21 +211,21 @@ public sealed class DesktopPatchWorkspaceTests : IDisposable
     {
         // Arrange
         DesktopPatchWorkspace sut = new(DataFolder);
-        Directory.CreateDirectory(DataFolder);
-        File.WriteAllText(sut.WorkingTranslationFilePath, "earlier copy");
+        DesktopPatchFiles files = sut.FilesFor(GameFile("LOTRO"));
+        WriteFile(files.WorkingTranslationFilePath, "earlier copy");
         string missingPath = missing.EndsWith(".txt", StringComparison.Ordinal)
             ? Path.Combine(PlayerFolder, missing)
             : Path.Combine(_root, missing, "polish.txt");
 
         // Act
-        Result result = sut.UseTranslationFile(missingPath);
+        Result result = sut.UseTranslationFile(missingPath, files);
 
         // Assert
         result.IsFailure.ShouldBeTrue();
         result.Error.Code.ShouldBe(DomainErrors.DesktopPatchWorkspace.SourceNotFoundCode);
         result.Error.Message.ShouldContain(missingPath);
-        File.ReadAllText(sut.WorkingTranslationFilePath).ShouldBe("earlier copy");
-        Directory.GetFiles(DataFolder).ShouldBe([sut.WorkingTranslationFilePath]);
+        File.ReadAllText(files.WorkingTranslationFilePath).ShouldBe("earlier copy");
+        Directory.GetFiles(GameFolderOf(files)).ShouldBe([files.WorkingTranslationFilePath]);
     }
 
     [Fact]
@@ -130,7 +236,7 @@ public sealed class DesktopPatchWorkspaceTests : IDisposable
         Directory.CreateDirectory(PlayerFolder);
 
         // Act
-        Result result = sut.UseTranslationFile(PlayerFolder);
+        Result result = sut.UseTranslationFile(PlayerFolder, sut.FilesFor(GameFile("LOTRO")));
 
         // Assert
         result.IsFailure.ShouldBeTrue();
@@ -146,7 +252,7 @@ public sealed class DesktopPatchWorkspaceTests : IDisposable
         string onShare = $@"\\localhost\no-such-share-{Guid.NewGuid():N}\polish.txt";
 
         // Act
-        Result result = sut.UseTranslationFile(onShare);
+        Result result = sut.UseTranslationFile(onShare, sut.FilesFor(GameFile("LOTRO")));
 
         // Assert
         result.IsFailure.ShouldBeTrue();
@@ -158,15 +264,16 @@ public sealed class DesktopPatchWorkspaceTests : IDisposable
     {
         // Arrange: an editor may keep the file open while the player clicks Patch.
         DesktopPatchWorkspace sut = new(DataFolder);
+        DesktopPatchFiles files = sut.FilesFor(GameFile("LOTRO"));
         string playersFile = WritePlayersFile("polish.txt", "content");
         using FileStream editor = new(playersFile, FileMode.Open, FileAccess.Write, FileShare.ReadWrite);
 
         // Act
-        Result result = sut.UseTranslationFile(playersFile);
+        Result result = sut.UseTranslationFile(playersFile, files);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
-        File.ReadAllText(sut.WorkingTranslationFilePath).ShouldBe("content");
+        File.ReadAllText(files.WorkingTranslationFilePath).ShouldBe("content");
     }
 
     [Fact]
@@ -174,20 +281,20 @@ public sealed class DesktopPatchWorkspaceTests : IDisposable
     {
         // Arrange
         DesktopPatchWorkspace sut = new(DataFolder);
-        Directory.CreateDirectory(DataFolder);
-        File.WriteAllText(sut.WorkingTranslationFilePath, "earlier copy");
+        DesktopPatchFiles files = sut.FilesFor(GameFile("LOTRO"));
+        WriteFile(files.WorkingTranslationFilePath, "earlier copy");
         string playersFile = WritePlayersFile("polish.txt", "content");
         using FileStream locker = new(playersFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
 
         // Act
-        Result result = sut.UseTranslationFile(playersFile);
+        Result result = sut.UseTranslationFile(playersFile, files);
 
         // Assert
         result.IsFailure.ShouldBeTrue();
         result.Error.Code.ShouldBe(DomainErrors.DesktopPatchWorkspace.SourceUnreadableCode);
         result.Error.Message.ShouldContain(playersFile);
-        File.ReadAllText(sut.WorkingTranslationFilePath).ShouldBe("earlier copy");
-        Directory.GetFiles(DataFolder).ShouldBe([sut.WorkingTranslationFilePath]);
+        File.ReadAllText(files.WorkingTranslationFilePath).ShouldBe("earlier copy");
+        Directory.GetFiles(GameFolderOf(files)).ShouldBe([files.WorkingTranslationFilePath]);
     }
 
     [Fact]
@@ -195,22 +302,23 @@ public sealed class DesktopPatchWorkspaceTests : IDisposable
     {
         // Arrange: the player's file may carry the Read-only flag (a file from a CD, a hand-set flag).
         DesktopPatchWorkspace sut = new(DataFolder);
+        DesktopPatchFiles files = sut.FilesFor(GameFile("LOTRO"));
         string readOnlyFile = WritePlayersFile("polish.txt", "first");
         File.SetAttributes(readOnlyFile, FileAttributes.ReadOnly);
         string plainFile = WritePlayersFile("second.txt", "second");
 
         // Act
-        Result first = sut.UseTranslationFile(readOnlyFile);
-        bool readOnlyAfterFirst = File.GetAttributes(sut.WorkingTranslationFilePath).HasFlag(FileAttributes.ReadOnly);
-        Result second = sut.UseTranslationFile(plainFile);
+        Result first = sut.UseTranslationFile(readOnlyFile, files);
+        bool readOnlyAfterFirst = File.GetAttributes(files.WorkingTranslationFilePath).HasFlag(FileAttributes.ReadOnly);
+        Result second = sut.UseTranslationFile(plainFile, files);
 
         // Assert
         first.IsSuccess.ShouldBeTrue();
         readOnlyAfterFirst.ShouldBeFalse();
         second.IsSuccess.ShouldBeTrue();
-        File.ReadAllText(sut.WorkingTranslationFilePath).ShouldBe("second");
-        File.GetAttributes(sut.WorkingTranslationFilePath).HasFlag(FileAttributes.ReadOnly).ShouldBeFalse();
-        Directory.GetFiles(DataFolder).ShouldBe([sut.WorkingTranslationFilePath]);
+        File.ReadAllText(files.WorkingTranslationFilePath).ShouldBe("second");
+        File.GetAttributes(files.WorkingTranslationFilePath).HasFlag(FileAttributes.ReadOnly).ShouldBeFalse();
+        Directory.GetFiles(GameFolderOf(files)).ShouldBe([files.WorkingTranslationFilePath]);
     }
 
     [Fact]
@@ -218,16 +326,16 @@ public sealed class DesktopPatchWorkspaceTests : IDisposable
     {
         // Arrange
         DesktopPatchWorkspace sut = new(DataFolder);
-        Directory.CreateDirectory(DataFolder);
-        File.WriteAllText(sut.WorkingTranslationFilePath, "old copy");
-        File.SetAttributes(sut.WorkingTranslationFilePath, FileAttributes.ReadOnly);
+        DesktopPatchFiles files = sut.FilesFor(GameFile("LOTRO"));
+        WriteFile(files.WorkingTranslationFilePath, "old copy");
+        File.SetAttributes(files.WorkingTranslationFilePath, FileAttributes.ReadOnly);
 
         // Act
-        Result result = sut.UseTranslationFile(WritePlayersFile("polish.txt", "new copy"));
+        Result result = sut.UseTranslationFile(WritePlayersFile("polish.txt", "new copy"), files);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
-        File.ReadAllText(sut.WorkingTranslationFilePath).ShouldBe("new copy");
+        File.ReadAllText(files.WorkingTranslationFilePath).ShouldBe("new copy");
     }
 
     [Fact]
@@ -235,16 +343,17 @@ public sealed class DesktopPatchWorkspaceTests : IDisposable
     {
         // Arrange: a folder where the working copy should be cannot be replaced by a file.
         DesktopPatchWorkspace sut = new(DataFolder);
-        Directory.CreateDirectory(sut.WorkingTranslationFilePath);
+        DesktopPatchFiles files = sut.FilesFor(GameFile("LOTRO"));
+        Directory.CreateDirectory(files.WorkingTranslationFilePath);
 
         // Act
-        Result result = sut.UseTranslationFile(WritePlayersFile("polish.txt", "content"));
+        Result result = sut.UseTranslationFile(WritePlayersFile("polish.txt", "content"), files);
 
         // Assert
         result.IsFailure.ShouldBeTrue();
         result.Error.Code.ShouldBe(DomainErrors.DesktopPatchWorkspace.FileSystemErrorCode);
-        result.Error.Message.ShouldContain(sut.WorkingTranslationFilePath);
-        Directory.GetFiles(DataFolder).ShouldBeEmpty();
+        result.Error.Message.ShouldContain(files.WorkingTranslationFilePath);
+        Directory.GetFiles(GameFolderOf(files)).ShouldBeEmpty();
     }
 
     [Fact]
@@ -256,7 +365,7 @@ public sealed class DesktopPatchWorkspaceTests : IDisposable
         File.WriteAllText(DataFolder, "not a folder");
 
         // Act
-        Result result = sut.UseTranslationFile(playersFile);
+        Result result = sut.UseTranslationFile(playersFile, sut.FilesFor(GameFile("LOTRO")));
 
         // Assert
         result.IsFailure.ShouldBeTrue();
@@ -264,123 +373,12 @@ public sealed class DesktopPatchWorkspaceTests : IDisposable
         result.Error.Message.ShouldContain(Path.GetFullPath(DataFolder));
     }
 
-    [Fact]
-    public void ResetPatchStateIfGameFileChanged_NoMarkerYet_DeletesTheStoredVersionAndRecordsTheGameFile()
+    private static string GameFolderOf(DesktopPatchFiles files) => Path.GetDirectoryName(files.WorkingTranslationFilePath)!;
+
+    private static void WriteFile(string path, string content)
     {
-        // Arrange: a version file with no marker was saved for a game file nobody recorded.
-        DesktopPatchWorkspace sut = new(DataFolder);
-        Directory.CreateDirectory(DataFolder);
-        File.WriteAllText(sut.GameVersionFilePath, "40.2|100|200|abc");
-        string gameFile = GameFile("LOTRO");
-
-        // Act
-        Result result = sut.ResetPatchStateIfGameFileChanged(gameFile);
-
-        // Assert
-        result.IsSuccess.ShouldBeTrue();
-        File.Exists(sut.GameVersionFilePath).ShouldBeFalse();
-        File.ReadAllText(MarkerPath).ShouldBe(Path.GetFullPath(gameFile));
-    }
-
-    [Fact]
-    public void ResetPatchStateIfGameFileChanged_BeforeTheDataFolderExists_RecordsTheGameFile()
-    {
-        // Arrange
-        DesktopPatchWorkspace sut = new(DataFolder);
-        string gameFile = GameFile("LOTRO");
-
-        // Act
-        Result result = sut.ResetPatchStateIfGameFileChanged(gameFile);
-
-        // Assert
-        result.IsSuccess.ShouldBeTrue();
-        File.ReadAllText(MarkerPath).ShouldBe(Path.GetFullPath(gameFile));
-    }
-
-    [Fact]
-    public void ResetPatchStateIfGameFileChanged_TheSameGameFile_KeepsTheStoredVersion()
-    {
-        // Arrange
-        DesktopPatchWorkspace sut = new(DataFolder);
-        string gameFile = GameFile("LOTRO");
-        sut.ResetPatchStateIfGameFileChanged(gameFile);
-        File.WriteAllText(sut.GameVersionFilePath, "40.2|100|200|abc");
-
-        // Act
-        Result result = sut.ResetPatchStateIfGameFileChanged(gameFile);
-
-        // Assert
-        result.IsSuccess.ShouldBeTrue();
-        File.ReadAllText(sut.GameVersionFilePath).ShouldBe("40.2|100|200|abc");
-    }
-
-    [Fact]
-    public void ResetPatchStateIfGameFileChanged_AnotherGameFile_DeletesTheStoredVersionAndRecordsTheNewOne()
-    {
-        // Arrange: a second install of the same game version would otherwise inherit the hash.
-        DesktopPatchWorkspace sut = new(DataFolder);
-        sut.ResetPatchStateIfGameFileChanged(GameFile("LOTRO"));
-        File.WriteAllText(sut.GameVersionFilePath, "40.2|100|200|abc");
-        string secondInstall = GameFile("LOTRO-copy");
-
-        // Act
-        Result result = sut.ResetPatchStateIfGameFileChanged(secondInstall);
-
-        // Assert
-        result.IsSuccess.ShouldBeTrue();
-        File.Exists(sut.GameVersionFilePath).ShouldBeFalse();
-        File.ReadAllText(MarkerPath).ShouldBe(Path.GetFullPath(secondInstall));
-    }
-
-    [Fact]
-    public void ResetPatchStateIfGameFileChanged_AnotherGameFile_KeepsTheLedger()
-    {
-        // Arrange: the ledger admits only text this patcher wrote, so it can stay (ADR-0047 §4).
-        DesktopPatchWorkspace sut = new(DataFolder);
-        sut.ResetPatchStateIfGameFileChanged(GameFile("LOTRO"));
-        File.WriteAllText(sut.WorkingTranslationFilePath + ".ledger", "ledger");
-
-        // Act
-        Result result = sut.ResetPatchStateIfGameFileChanged(GameFile("LOTRO-copy"));
-
-        // Assert
-        result.IsSuccess.ShouldBeTrue();
-        File.ReadAllText(sut.WorkingTranslationFilePath + ".ledger").ShouldBe("ledger");
-    }
-
-    [Fact]
-    public void ResetPatchStateIfGameFileChanged_TheStoredVersionCannotBeDeleted_FailsAndRecordsNothing()
-    {
-        // Arrange: a folder where the version file should be cannot be deleted as a file.
-        DesktopPatchWorkspace sut = new(DataFolder);
-        Directory.CreateDirectory(sut.GameVersionFilePath);
-
-        // Act
-        Result result = sut.ResetPatchStateIfGameFileChanged(GameFile("LOTRO"));
-
-        // Assert: with no marker written, the next run tries the delete again.
-        result.IsFailure.ShouldBeTrue();
-        result.Error.Code.ShouldBe(DomainErrors.DesktopPatchWorkspace.FileSystemErrorCode);
-        result.Error.Message.ShouldContain(sut.GameVersionFilePath);
-        File.Exists(MarkerPath).ShouldBeFalse();
-    }
-
-    [Fact]
-    public void ResetPatchStateIfGameFileChanged_AMarkerThatCannotBeRead_CountsAsAnotherGameFile()
-    {
-        // Arrange: a folder where the marker should be cannot be read as text.
-        DesktopPatchWorkspace sut = new(DataFolder);
-        Directory.CreateDirectory(MarkerPath);
-        Directory.CreateDirectory(DataFolder);
-        File.WriteAllText(sut.GameVersionFilePath, "40.2|100|200|abc");
-
-        // Act
-        Result result = sut.ResetPatchStateIfGameFileChanged(GameFile("LOTRO"));
-
-        // Assert: the version goes, so the next patch is a full one; the marker cannot replace a folder.
-        result.IsFailure.ShouldBeTrue();
-        result.Error.Code.ShouldBe(DomainErrors.DesktopPatchWorkspace.FileSystemErrorCode);
-        File.Exists(sut.GameVersionFilePath).ShouldBeFalse();
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, content);
     }
 
     private string WritePlayersFile(string name, string content)

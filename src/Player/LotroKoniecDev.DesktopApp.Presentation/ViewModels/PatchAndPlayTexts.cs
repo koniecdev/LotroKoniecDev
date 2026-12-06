@@ -54,6 +54,11 @@ internal static class PatchAndPlayTexts
         "Nie udało się pobrać spolszczenia, a na tym komputerze nie ma jeszcze pobranego pliku. " +
         "Sprawdź połączenie z internetem i adres serwera w „Ustawieniach”, a potem spróbuj ponownie.";
 
+    /// <summary>The server answered, but its file failed the integrity check, and no earlier download exists.</summary>
+    public const string DownloadRefused =
+        "Serwer przysłał plik spolszczenia, który nie przeszedł sprawdzenia, a na tym komputerze nie ma jeszcze " +
+        "pobranego pliku. Spróbuj ponownie później. " + LogHint;
+
     public const string GameFileMissing = "Nie znaleziono pliku gry w wybranym folderze. Sprawdź folder gry w „Ustawieniach”.";
 
     public const string GameRunning = "Gra albo jej launcher już działa. Zamknij je i spróbuj ponownie.";
@@ -71,6 +76,9 @@ internal static class PatchAndPlayTexts
 
     public const string CloseRefused = "Poczekaj, aż ta operacja się skończy. Potem zamknij okno.";
 
+    /// <summary>Windows shows it on its "this app is preventing shutdown" screen (owner decision of 2026-12-06).</summary>
+    public const string SessionEndReason = "Trwa nakładanie spolszczenia";
+
     private const string LogHint = "Szczegóły są w pliku data\\LotroPoPolsku.log w folderze programu.";
 
     /// <summary>Owner decision 3 of 2026-11-18: name the file, say how to clear it, never fall back to the download.</summary>
@@ -82,10 +90,14 @@ internal static class PatchAndPlayTexts
         $"Nie udało się odczytać pliku {path}, wybranego w „Ustawieniach”. Zamknij program, który może go blokować, " +
         "i spróbuj ponownie. " + LogHint;
 
-    /// <summary>The server confirmed a download that is no longer on disk, so it sends nothing new.</summary>
+    /// <summary>
+    /// The server confirmed a download that is no longer on disk, so it sends nothing new. The folder
+    /// is the program's own, so Windows asks for administrator permission to delete the file; #1380
+    /// removes the need.
+    /// </summary>
     public static string DownloadMissing(string path) =>
-        $"Brakuje pobranego pliku spolszczenia {path}. Usuń też plik {path}.etag i spróbuj ponownie, " +
-        "a program pobierze spolszczenie od nowa.";
+        $"Brakuje pobranego pliku spolszczenia {path}. Usuń też plik {path}.etag (Windows poprosi o zgodę " +
+        "administratora) i spróbuj ponownie, a program pobierze spolszczenie od nowa.";
 
     public static string ForError(Error error) => error.Code switch
     {
@@ -95,6 +107,8 @@ internal static class PatchAndPlayTexts
         DomainErrors.GameLaunch.RepatchFailedCode => PatchFailed,
         DomainErrors.DesktopPatchWorkspace.FileSystemErrorCode => WorkspaceFailed,
         DomainErrors.DesktopPatchWorkspace.SourceUnreadableCode => WorkspaceFailed,
+        DomainErrors.GameUpdateCheck.VersionFileErrorCode => WorkspaceFailed,
+        DomainErrors.TranslationFileSync.CacheWriteErrorCode => WorkspaceFailed,
         _ => Failed
     };
 

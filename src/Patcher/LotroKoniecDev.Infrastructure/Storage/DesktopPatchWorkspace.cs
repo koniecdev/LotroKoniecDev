@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Domain.Core.BuildingBlocks;
@@ -7,31 +8,39 @@ using LotroKoniecDev.Domain.Core.Monads;
 namespace LotroKoniecDev.Infrastructure.Storage;
 
 /// <summary>
-/// The desktop app's translation files and patch state in one folder (#42). The game version file
-/// does not say which game file it describes, so <see cref="PatchedGameFileName"/> records that next
-/// to it. A folder chosen in the settings and a hand edit of <c>config.json</c> are both caught, because
-/// the check runs before every patch.
+/// The desktop app's translation files and patch state (#42). The download is shared, and each game
+/// file gets its own folder under <c>games</c>, named by a hash of its full path. The ledger of one
+/// install would otherwise judge another: rows holding our older Polish there match neither its
+/// English digest nor the ledger, and stay skipped as "source moved" (ADR-0047 §4).
 /// </summary>
 public sealed class DesktopPatchWorkspace : IDesktopPatchWorkspace
 {
-    public const string PatchedGameFileName = "patched_game_file.txt";
-
     private const string TranslationFileName = "polish.txt";
 
     private const string DownloadFolderName = "download";
 
+    private const string GamesFolderName = "games";
+
     private const string GameVersionFileName = "last_known_game_version.txt";
 
-    private static readonly UTF8Encoding Utf8WithoutBom = new(encoderShouldEmitUTF8Identifier: false);
+    /// <summary>16 hex characters: a collision between a player's few game folders is out of reach.</summary>
+    private const int GameFolderKeyBytes = 8;
 
-    private readonly string _dataFolder;
-    private readonly string _patchedGameFilePath;
+    private const int CopyBufferSize = 81920;
+
+    private readonly string _gamesFolder;
 
     public string DownloadedTranslationFilePath { get; }
 
-    public string WorkingTranslationFilePath { get; }
+    public DesktopPatchFiles FilesFor(string datFilePath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(datFilePath);
 
-    public string GameVersionFilePath { get; }
+        string gameFolder = Path.Combine(_gamesFolder, GameFolderKey(datFilePath));
+        return new DesktopPatchFiles(
+            Path.Combine(gameFolder, TranslationFileName),
+            Path.Combine(gameFolder, GameVersionFileName));
+    }
 
     /// <remarks>
     /// The bytes are copied through streams, so the copy never takes the source's attributes: a
@@ -39,9 +48,10 @@ public sealed class DesktopPatchWorkspace : IDesktopPatchWorkspace
     /// later run fails to replace. The source is shared for reading and writing, as <c>File.Copy</c>
     /// shares it, so a file another program holds open is still read.
     /// </remarks>
-    public Result UseTranslationFile(string sourcePath)
+    public Result UseTranslationFile(string sourcePath, DesktopPatchFiles files)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourcePath);
+        ArgumentNullException.ThrowIfNull(files);
 
         FileStream source;
         try
@@ -55,13 +65,15 @@ public sealed class DesktopPatchWorkspace : IDesktopPatchWorkspace
             return Result.Failure(SourceFailure(sourcePath, ex));
         }
 
-        string tempPath = TempPath();
+        string workingCopy = files.WorkingTranslationFilePath;
+        string gameFolder = Path.GetDirectoryName(workingCopy)!;
+        string tempPath = Path.Combine(gameFolder, $"{Guid.NewGuid():N}.tmp");
         Result copied;
         using (source)
         {
             try
             {
-                Directory.CreateDirectory(_dataFolder);
+                Directory.CreateDirectory(gameFolder);
                 copied = CopyToNewFile(source, sourcePath, tempPath);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -78,50 +90,14 @@ public sealed class DesktopPatchWorkspace : IDesktopPatchWorkspace
 
         try
         {
-            ClearReadOnly(WorkingTranslationFilePath);
-            File.Move(tempPath, WorkingTranslationFilePath, overwrite: true);
+            ClearReadOnly(workingCopy);
+            File.Move(tempPath, workingCopy, overwrite: true);
             return Result.Success();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             DeleteQuietly(tempPath);
-            return Result.Failure(DomainErrors.DesktopPatchWorkspace.FileSystemError(WorkingTranslationFilePath, ex.Message));
-        }
-    }
-
-    public Result ResetPatchStateIfGameFileChanged(string datFilePath)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(datFilePath);
-
-        string gameFile = Path.GetFullPath(datFilePath);
-        if (string.Equals(ReadPatchedGameFile(), gameFile, StringComparison.Ordinal))
-        {
-            return Result.Success();
-        }
-
-        // The version file goes first: a failed write of the marker after it then costs one more full
-        // patch, never a skipped one. File.Delete throws on a missing folder, so the folder comes first.
-        try
-        {
-            Directory.CreateDirectory(_dataFolder);
-            File.Delete(GameVersionFilePath);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return Result.Failure(DomainErrors.DesktopPatchWorkspace.FileSystemError(GameVersionFilePath, ex.Message));
-        }
-
-        string tempPath = TempPath();
-        try
-        {
-            File.WriteAllText(tempPath, gameFile, Utf8WithoutBom);
-            File.Move(tempPath, _patchedGameFilePath, overwrite: true);
-            return Result.Success();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            DeleteQuietly(tempPath);
-            return Result.Failure(DomainErrors.DesktopPatchWorkspace.FileSystemError(_patchedGameFilePath, ex.Message));
+            return Result.Failure(DomainErrors.DesktopPatchWorkspace.FileSystemError(workingCopy, ex.Message));
         }
     }
 
@@ -130,27 +106,20 @@ public sealed class DesktopPatchWorkspace : IDesktopPatchWorkspace
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dataFolder);
 
-        _dataFolder = Path.GetFullPath(dataFolder);
-        _patchedGameFilePath = Path.Combine(_dataFolder, PatchedGameFileName);
-        DownloadedTranslationFilePath = Path.Combine(_dataFolder, DownloadFolderName, TranslationFileName);
-        WorkingTranslationFilePath = Path.Combine(_dataFolder, TranslationFileName);
-        GameVersionFilePath = Path.Combine(_dataFolder, GameVersionFileName);
+        string fullDataFolder = Path.GetFullPath(dataFolder);
+        _gamesFolder = Path.Combine(fullDataFolder, GamesFolderName);
+        DownloadedTranslationFilePath = Path.Combine(fullDataFolder, DownloadFolderName, TranslationFileName);
     }
 
-    /// <summary>A missing or unreadable marker counts as another game file: one extra patch is safe.</summary>
-    private string? ReadPatchedGameFile()
+    /// <summary>
+    /// Windows paths ignore letter case, so the key does too: a second folder for the same install
+    /// would start a second ledger, and our older Polish there would stay skipped.
+    /// </summary>
+    private static string GameFolderKey(string datFilePath)
     {
-        try
-        {
-            return File.Exists(_patchedGameFilePath) ? File.ReadAllText(_patchedGameFilePath, Utf8WithoutBom).Trim() : null;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
+        byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(datFilePath).ToUpperInvariant()));
+        return Convert.ToHexStringLower(hash, 0, GameFolderKeyBytes);
     }
-
-    private string TempPath() => Path.Combine(_dataFolder, $"{Guid.NewGuid():N}.tmp");
 
     /// <summary>
     /// A read that fails after the open (a range another program locked, a drive lost during the copy)
@@ -160,7 +129,7 @@ public sealed class DesktopPatchWorkspace : IDesktopPatchWorkspace
     private static Result CopyToNewFile(FileStream source, string sourcePath, string targetPath)
     {
         using FileStream target = new(targetPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-        byte[] buffer = new byte[81920];
+        byte[] buffer = new byte[CopyBufferSize];
         while (true)
         {
             int read;

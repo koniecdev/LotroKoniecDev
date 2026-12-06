@@ -35,9 +35,11 @@ internal sealed class ViewModelBuilder
 
     public static readonly string DownloadedTranslationFilePath = Rooted("App", "data", "download", "polish.txt");
 
-    public static readonly string WorkingTranslationFilePath = Rooted("App", "data", "polish.txt");
+    public static readonly string WorkingTranslationFilePath = Rooted("App", "data", "games", "0123456789abcdef", "polish.txt");
 
-    public static readonly string GameVersionFilePath = Rooted("App", "data", "last_known_game_version.txt");
+    public static readonly string GameVersionFilePath = Rooted("App", "data", "games", "0123456789abcdef", "last_known_game_version.txt");
+
+    public static readonly DesktopPatchFiles GameFiles = new(WorkingTranslationFilePath, GameVersionFilePath);
 
     public InMemorySettingsFile SettingsFile { get; } = new();
 
@@ -65,6 +67,8 @@ internal sealed class ViewModelBuilder
     public IGameProcessDetector ProcessDetector { get; } = Substitute.For<IGameProcessDetector>();
 
     public IGameLauncher Launcher { get; } = Substitute.For<IGameLauncher>();
+
+    public ISessionEndHold SessionEndHold { get; } = Substitute.For<ISessionEndHold>();
 
     public DesktopSettingsStore Store =>
         field ??= new DesktopSettingsStore(SettingsFile, Files, NullLogger<DesktopSettingsStore>.Instance);
@@ -127,6 +131,7 @@ internal sealed class ViewModelBuilder
             gameFolder,
             Gate,
             Progress,
+            SessionEndHold,
             NullLogger<PatchAndPlayViewModel>.Instance);
 
     public MainWindowViewModel MainWindow(AppUpdateViewModel? appUpdate = null)
@@ -194,10 +199,8 @@ internal sealed class ViewModelBuilder
             .Returns(Result.Failure<IReadOnlyList<DatFileLocation>>(DomainErrors.DatFileLocation.NoneFound));
 
         Workspace.DownloadedTranslationFilePath.Returns(DownloadedTranslationFilePath);
-        Workspace.WorkingTranslationFilePath.Returns(WorkingTranslationFilePath);
-        Workspace.GameVersionFilePath.Returns(GameVersionFilePath);
-        Workspace.UseTranslationFile(Arg.Any<string>()).Returns(Result.Success());
-        Workspace.ResetPatchStateIfGameFileChanged(Arg.Any<string>()).Returns(Result.Success());
+        Workspace.FilesFor(Arg.Any<string>()).Returns(GameFiles);
+        Workspace.UseTranslationFile(Arg.Any<string>(), Arg.Any<DesktopPatchFiles>()).Returns(Result.Success());
         SyncHandler.Handle(Arg.Any<SyncTranslationFileCommand>(), Arg.Any<CancellationToken>())
             .Returns(Result.Success(new TranslationFileSyncResponse(TranslationFileSyncOutcome.UpToDate, null)));
         PatchHandler.Handle(Arg.Any<PatchIfNeededCommand>(), Arg.Any<CancellationToken>())

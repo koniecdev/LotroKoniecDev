@@ -11,7 +11,8 @@ public static class PresentationDependencyInjection
     /// Scoped, like the patcher handlers the view models inject. The exe resolves them from one scope
     /// that lives as long as the app, as the CLI does. The exe also registers the
     /// <see cref="ISettingsFile"/> and <see cref="IFileProbe"/> adapters, the
-    /// <see cref="InstalledAppVersion"/> it was built with and the patch workspace in its data folder.
+    /// <see cref="InstalledAppVersion"/> it was built with, the patch workspace in its data folder and
+    /// the Windows <see cref="ISessionEndHold"/>.
     /// </remarks>
     public static IServiceCollection AddPresentationServices(this IServiceCollection services)
     {

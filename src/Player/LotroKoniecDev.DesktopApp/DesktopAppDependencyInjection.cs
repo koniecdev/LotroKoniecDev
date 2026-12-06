@@ -46,6 +46,7 @@ internal static class DesktopAppDependencyInjection
         services.AddSingleton<IFileProbe, FileProbe>();
         services.AddSingleton(new InstalledAppVersion(ReadStampedVersion()));
         services.AddSingleton<IDesktopPatchWorkspace>(new DesktopPatchWorkspace(DataFolder));
+        services.AddSingleton<ISessionEndHold, WindowsSessionEndHold>();
 
         // DI validation runs in every environment (#572). A handler that cannot be built stops the app
         // before any window opens, and Program writes the reason to the log file.

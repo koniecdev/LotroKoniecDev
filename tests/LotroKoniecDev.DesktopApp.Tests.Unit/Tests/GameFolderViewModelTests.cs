@@ -394,7 +394,7 @@ public sealed class GameFolderViewModelTests
     public async Task StartAsync_WithADroppedValueAndOneKnownInstall_KeepsTheNoteAfterTheSave()
     {
         // Arrange: a save the player did not make must not hide what the load dropped.
-        _builder.SettingsFile.Contents = ViewModelBuilder.SettingsJson(serverAddress: "http://tms.example.com/");
+        _builder.SettingsFile.Contents = ViewModelBuilder.SettingsJson(translationFile: Path.Combine("translations", "polish.txt"));
         GameFolderViewModel viewModel = _builder.Locating(ViewModelBuilder.Location(KnownFolder, DatFileSource.Registry)).GameFolder();
 
         // Act
@@ -402,7 +402,7 @@ public sealed class GameFolderViewModelTests
 
         // Assert
         _builder.Store.Current.GameFolder.ShouldBe(KnownFolder);
-        viewModel.StatusText.ShouldBe(SettingsTexts.ServerAddressDropped);
+        viewModel.StatusText.ShouldBe(SettingsTexts.TranslationFileDropped);
     }
 
     [Fact]
@@ -411,7 +411,7 @@ public sealed class GameFolderViewModelTests
         // Arrange
         ViewModelBuilder builder = ViewModelBuilder.WithASavedGame();
         builder.SettingsFile.Contents = ViewModelBuilder.SettingsJson(
-            ViewModelBuilder.SavedGameFolder, serverAddress: "http://tms.example.com/");
+            ViewModelBuilder.SavedGameFolder, Path.Combine("translations", "polish.txt"));
         GameFolderViewModel viewModel = builder.GameFolder();
         await viewModel.StartAsync();
         builder.SettingsFile.WriteFailure = new IOException("disk full");
@@ -420,7 +420,7 @@ public sealed class GameFolderViewModelTests
         builder.Store.Save(builder.Store.Current with { AutoPatchOnLaunch = false });
 
         // Assert
-        viewModel.StatusText.ShouldBe(SettingsTexts.ServerAddressDropped);
+        viewModel.StatusText.ShouldBe(SettingsTexts.TranslationFileDropped);
     }
 
     [Fact]
@@ -632,7 +632,7 @@ public sealed class GameFolderViewModelTests
         // Arrange
         ViewModelBuilder builder = ViewModelBuilder.WithASavedGame();
         builder.SettingsFile.Contents = ViewModelBuilder.SettingsJson(
-            ViewModelBuilder.SavedGameFolder, serverAddress: "http://tms.example.com/");
+            ViewModelBuilder.SavedGameFolder, Path.Combine("translations", "polish.txt"));
         GameFolderViewModel viewModel = builder.GameFolder();
 
         // Act
@@ -640,7 +640,7 @@ public sealed class GameFolderViewModelTests
 
         // Assert
         viewModel.IsStatusVisible.ShouldBeTrue();
-        viewModel.StatusText.ShouldBe(SettingsTexts.ServerAddressDropped);
+        viewModel.StatusText.ShouldBe(SettingsTexts.TranslationFileDropped);
     }
 
     [Fact]

@@ -2,7 +2,6 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Unicode;
-using LotroKoniecDev.Application.Features.TranslationFileSyncing;
 using LotroKoniecDev.Primitives.Constants;
 using Microsoft.Extensions.Logging;
 
@@ -39,7 +38,6 @@ public sealed partial class DesktopSettingsStore
     private static readonly string GameFolderField = FieldName(nameof(SettingsFileDocument.GameFolder));
     private static readonly string TranslationFileField = FieldName(nameof(SettingsFileDocument.TranslationFile));
     private static readonly string AutoPatchField = FieldName(nameof(SettingsFileDocument.AutoPatch));
-    private static readonly string ServerAddressField = FieldName(nameof(SettingsFileDocument.ServerAddress));
 
     private readonly ISettingsFile _file;
     private readonly IFileProbe _probe;
@@ -99,8 +97,7 @@ public sealed partial class DesktopSettingsStore
                 Current = new DesktopSettings(
                     ReadGameFolder(ReadString(root, GameFolderField, SettingsTexts.GameFolderDropped, notes), notes),
                     ReadTranslationFile(ReadString(root, TranslationFileField, SettingsTexts.TranslationFileDropped, notes), notes),
-                    ReadAutoPatch(root, notes),
-                    ReadServerAddress(ReadString(root, ServerAddressField, SettingsTexts.ServerAddressDropped, notes), notes));
+                    ReadAutoPatch(root, notes));
             }
             catch (InvalidOperationException ex)
             {
@@ -260,24 +257,6 @@ public sealed partial class DesktopSettingsStore
         }
 
         return path;
-    }
-
-    private string ReadServerAddress(string? address, List<string> notes)
-    {
-        if (string.IsNullOrWhiteSpace(address))
-        {
-            return TmsConstants.DefaultBaseUrl;
-        }
-
-        if (!Uri.TryCreate(address, UriKind.Absolute, out Uri? uri) || !TranslationServerAddress.HasAllowedScheme(uri))
-        {
-            LogValueRefused(_logger, ServerAddressField);
-            notes.Add(SettingsTexts.ServerAddressDropped);
-            return TmsConstants.DefaultBaseUrl;
-        }
-
-        // Uri ignores spaces around the address; the parsed form keeps the load and the save the same.
-        return uri.AbsoluteUri;
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The desktop app could not read its settings file; it uses the defaults")]

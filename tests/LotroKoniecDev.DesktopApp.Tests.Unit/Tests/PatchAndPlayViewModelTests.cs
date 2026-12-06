@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Avalonia.Threading;
 using LotroKoniecDev.Application;
 using LotroKoniecDev.Application.Abstractions;
@@ -10,6 +11,7 @@ using LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
 using LotroKoniecDev.Domain.Core.BuildingBlocks;
 using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
+using LotroKoniecDev.Primitives.Constants;
 using LotroKoniecDev.Tests.Shared;
 using Microsoft.Extensions.Logging;
 
@@ -22,7 +24,7 @@ namespace LotroKoniecDev.DesktopApp.Tests.Unit.Tests;
 [Collection(HeadlessSessionCollection.Name)]
 public sealed class PatchAndPlayViewModelTests
 {
-    /// <summary>Not the default address, so a view model that ignored the saved one would fail.</summary>
+    /// <summary>An address the app must ignore: a <c>config.json</c> written before #1481 may still hold one.</summary>
     private const string Server = "https://tms.staging.example.com/";
 
     private static readonly string OverrideFile = ViewModelBuilder.Rooted("Pendrive", "polish.txt");
@@ -126,14 +128,18 @@ public sealed class PatchAndPlayViewModelTests
     }
 
     [Fact]
-    public async Task PatchAsync_WithNoOverride_DownloadsIntoTheDataFolderFromTheSavedServer()
+    public async Task PatchAsync_WithAnotherServerInTheSettingsFile_DownloadsFromTheBuiltInServerIntoTheDataFolder()
     {
         // Arrange
         ViewModelBuilder builder = SavedGameUsingTheDownload();
+        JsonObject settingsFile = JsonNode.Parse(builder.SettingsFile.Contents!)!.AsObject();
+        settingsFile["serverAddress"] = Server;
+        builder.SettingsFile.Contents = settingsFile.ToJsonString();
         builder.SyncHandler.Handle(Arg.Any<SyncTranslationFileCommand>(), Arg.Any<CancellationToken>())
             .Returns(Result.Failure<TranslationFileSyncResponse>(Error.Failure("Test.WrongCommand", "not the expected command")));
         builder.SyncHandler.Handle(
-                new SyncTranslationFileCommand(Server, ViewModelBuilder.DownloadedTranslationFilePath), Arg.Any<CancellationToken>())
+                new SyncTranslationFileCommand(TmsConstants.DefaultBaseUrl, ViewModelBuilder.DownloadedTranslationFilePath),
+                Arg.Any<CancellationToken>())
             .Returns(Result.Success(new TranslationFileSyncResponse(TranslationFileSyncOutcome.Updated, null)));
         builder.Workspace.UseTranslationFile(Arg.Any<string>(), Arg.Any<DesktopPatchFiles>())
             .Returns(Result.Failure(DomainErrors.DesktopPatchWorkspace.FileSystemError("wrong source", "not the download")));
@@ -201,7 +207,7 @@ public sealed class PatchAndPlayViewModelTests
         // Assert
         run.Status.ShouldBe(
             "Nie udało się pobrać spolszczenia, a na tym komputerze nie ma jeszcze pobranego pliku. " +
-            "Sprawdź połączenie z internetem i adres serwera w „Ustawieniach”, a potem spróbuj ponownie.");
+            "Sprawdź połączenie z internetem albo spróbuj ponownie później.");
         await builder.PatchHandler.DidNotReceive().Handle(Arg.Any<PatchIfNeededCommand>(), Arg.Any<CancellationToken>());
     }
 
@@ -901,8 +907,7 @@ public sealed class PatchAndPlayViewModelTests
         builder.SettingsFile.Contents = ViewModelBuilder.SettingsJson(
             gameFolder: ViewModelBuilder.SavedGameFolder,
             translationFile: translationFile,
-            autoPatch: autoPatch,
-            serverAddress: Server);
+            autoPatch: autoPatch);
         return builder;
     }
 

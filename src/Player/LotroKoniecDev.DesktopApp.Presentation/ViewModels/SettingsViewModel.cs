@@ -1,8 +1,6 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
-using LotroKoniecDev.Application.Features.TranslationFileSyncing;
 using LotroKoniecDev.DesktopApp.Presentation.Settings;
-using LotroKoniecDev.Primitives.Constants;
 using Microsoft.Extensions.Logging;
 
 namespace LotroKoniecDev.DesktopApp.Presentation.ViewModels;
@@ -52,16 +50,6 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
         }
     }
 
-    /// <summary>An empty field means the default server: the player never has to type an address (wiki: Wersje systemu).</summary>
-    public string ServerAddress
-    {
-        get;
-        set
-        {
-            SetField(ref field, value);
-        }
-    } = string.Empty;
-
     public string? ErrorText { get; private set; }
 
     public bool IsErrorVisible => ErrorText is not null;
@@ -81,7 +69,6 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
         GameFolder = current.GameFolder ?? string.Empty;
         TranslationFile = current.TranslationFileOverride ?? string.Empty;
         AutoPatchOnLaunch = current.AutoPatchOnLaunch;
-        ServerAddress = current.ServerAddress;
         ShowError(null);
     }
 
@@ -133,7 +120,6 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     {
         string folder = WithoutQuotes(GameFolder);
         string translationFile = WithoutQuotes(TranslationFile);
-        string address = ServerAddress.Trim();
 
         if (!_store.ContainsGame(folder))
         {
@@ -147,21 +133,10 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
             return false;
         }
 
-        if (address.Length == 0)
-        {
-            address = TmsConstants.DefaultBaseUrl;
-        }
-        else if (!TranslationServerAddress.IsAllowed(address))
-        {
-            ShowError(SettingsTexts.ServerAddressRefused);
-            return false;
-        }
-
         bool saved = _store.Save(new DesktopSettings(
             folder,
             translationFile.Length == 0 ? null : translationFile,
-            AutoPatchOnLaunch,
-            address));
+            AutoPatchOnLaunch));
         if (!saved)
         {
             ShowError(SettingsTexts.SaveFailed);

@@ -34,12 +34,6 @@
         <CheckBox Name="AutoPatchBox" Content="Nakładaj spolszczenie przy uruchamianiu gry"
                   IsChecked="{Binding AutoPatchOnLaunch}" />
 
-        <StackPanel Spacing="4">
-            <TextBlock Text="Adres serwera tłumaczeń" />
-            <TextBox Name="ServerAddressBox" Text="{Binding ServerAddress}" />
-            <TextBlock Text="Puste pole przywraca adres domyślny." FontSize="12" Opacity="0.7" />
-        </StackPanel>
-
         <TextBlock Name="SettingsErrorText" Text="{Binding ErrorText}" IsVisible="{Binding IsErrorVisible}"
                    TextWrapping="Wrap" FontWeight="SemiBold" />
 

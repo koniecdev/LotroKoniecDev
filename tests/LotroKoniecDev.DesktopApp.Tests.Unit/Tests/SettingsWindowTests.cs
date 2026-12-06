@@ -41,11 +41,35 @@ public sealed class SettingsWindowTests
         shown.Title.ShouldBe("Ustawienia");
         shown.Labels.ShouldContain("Folder gry");
         shown.Labels.ShouldContain("Własny plik polish.txt (opcjonalnie)");
-        shown.Labels.ShouldContain("Adres serwera tłumaczeń");
         shown.GameFolder.ShouldBe(ViewModelBuilder.SavedGameFolder);
         shown.AutoPatch.ShouldBe(true);
         shown.Save.ShouldBe("Zapisz");
         shown.Cancel.ShouldBe("Anuluj");
+    }
+
+    [Fact]
+    public async Task Show_Always_OffersNoFieldForTheServerAddress()
+    {
+        // The address is built in, so nothing in the window may send the app to another server (#1481).
+        (List<string?> TextBoxes, List<string?> Labels) shown = await _fixture.Session.Dispatch(
+            () =>
+            {
+                SettingsWindow window = ShowWith(Editing(ViewModelBuilder.WithASavedGame()));
+                try
+                {
+                    return (
+                        window.GetLogicalDescendants().OfType<TextBox>().Select(box => box.Name).ToList(),
+                        window.GetLogicalDescendants().OfType<TextBlock>().Select(text => text.Text).ToList());
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+
+        shown.TextBoxes.ShouldBe(["GameFolderBox", "TranslationFileBox"]);
+        shown.Labels.ShouldNotContain("Adres serwera tłumaczeń");
     }
 
     [Fact]

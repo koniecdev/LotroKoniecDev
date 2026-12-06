@@ -1,9 +1,9 @@
 namespace LotroKoniecDev.Application.Features.TranslationFileSyncing;
 
 /// <summary>
-/// The one rule for a translation-server address, shared by the CLI's sync, the discovered link and the
-/// desktop app's settings. Over plain http anyone on the path can change the downloaded file (#391), so
-/// only loopback, with no network hop, may skip TLS.
+/// The one rule for a translation-server address, shared by the sync's base address and the discovered
+/// link. Over plain http anyone on the path can change the downloaded file (#391), so only loopback,
+/// with no network hop, may skip TLS.
 /// </summary>
 public static class TranslationServerAddress
 {

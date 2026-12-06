@@ -290,6 +290,40 @@ Windows will not delete while a file in it is open) and the desktop exe's tests.
 
 §4 is unchanged: the player app is still a Windows exe, and `datexport.dll` still needs one.
 
+## Amendment (2026-12-06) — no setting chooses the translation server
+
+**Ticket:** #1481 (M4-14); owner decisions on #1481 of 2026-11-19.
+
+The desktop app has no setting that chooses its translation server. The address is built in: Patch
+and Play always download from `TmsConstants.DefaultBaseUrl`. The settings window has no address
+field, `config.json` has no address key, and there is no hidden setting for testing either. A later
+ticket that wants a server setting in the desktop app needs a new owner decision and an amendment
+that replaces this one.
+
+- **Why.** No player needs the field: the player installs one program, clicks Play and never types
+  a server address (wiki, `Wersje-systemu`). But a field that can send the app to any server looks
+  like a backdoor we left in on purpose, and someone could talk a player into using it ("type this
+  address, the translation is better there"). That server could then put any text into the game,
+  for example a phishing link. The per-row source guard (ADR-0047) does not stop it: the source
+  digest is a plain SHA-256 of the English text, with no key, so anyone with the English file can
+  compute it. The app's own updates come from GitHub releases, not from this address (spec 0016),
+  so the field could never install code.
+- **The root URL is built in, not configuration.** For the desktop app, ADR-0041 §2's "one root URL
+  per service" is this constant. The app still finds every endpoint by rel in the service document
+  there, and the discovered link and the `.endpoint` fallback must keep that origin (#611), so every
+  download ends at our server.
+- **What it reverses.** In the owner decision on #43 of 2026-11-16, the address part of decision 2
+  (the settings window keeps a server address field) goes, and so does decision 3's default for that
+  field. The rest of decision 3 still holds: the address is `TmsConstants.DefaultBaseUrl`, with no
+  second constant.
+- **An old `config.json`.** A file with a `serverAddress` key loads as before. The store reads only
+  the fields it knows, so the key is ignored with no note and no log line, and the next save leaves
+  it out. No desktop release had shipped, so no player had the field.
+- **The player's own file stays** (owner decision on #43, point 2). It is a path the player picks
+  and sees in the settings window. It is read again on every run and may be a network share, so it
+  can carry hostile text too. #1456 (flow 4) reviews it.
+- **The CLI is not part of this change.** Its `--tms-url` option stays.
+
 ## References
 
 - `docs/knowledge-base/russian-project.md` + `docs/RUSSIAN_PROJECT_RESEARCH.md` §3, §9.1 —

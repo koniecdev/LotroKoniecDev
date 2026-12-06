@@ -320,8 +320,8 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
 - **No API gateway; the discovery document IS the client contract surface (ADR-0041).** Nothing sits
   in the request path between Caddy, each API's discovery root and the SSR frontend. So **rel names
   are a frozen public contract**: additions are cheap, renames break every client. A client takes
-  one root URL per service as config and resolves everything else by rel (#610 frontend, #611 CLI).
-  A service split does **not** justify a gateway.
+  one root URL per service (from its config; the desktop app's is built in, ADR-0033) and resolves
+  everything else by rel (#610 frontend, #611 CLI). A service split does **not** justify a gateway.
 - **Validation:** FluentValidation **for commands only**: the command handler injects
   `IValidator<TCommand>` and maps failures to `Result` (never throws). Queries validate inline in
   their handler. Every validator must be registered in DI.

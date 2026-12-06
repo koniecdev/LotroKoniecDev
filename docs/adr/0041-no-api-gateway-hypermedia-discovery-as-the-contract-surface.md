@@ -70,6 +70,10 @@ collapses the frozen public contract from "every path, forever" down to "one roo
 rel names" — which is what makes a service split cheap without a proxy in the middle: paths may be
 reorganised freely as long as the rel keeps resolving.
 
+> **Amended by #1481 (2026-12-06):** the desktop app's root URL is built in, not configuration. It
+> always uses `TmsConstants.DefaultBaseUrl`, and no setting changes it (ADR-0033, amendment of
+> 2026-12-06). The frontend and the CLI still take theirs as configuration.
+
 This is not aspirational. The frontend already holds exactly two configured base URLs
 (`TranslationSystemSettings.BaseUrl`, `AuthSystemSettings.BaseUrl`) for two independently deployed
 services, with no gateway between them, and `DiscoveryCache` already consumes the auth service

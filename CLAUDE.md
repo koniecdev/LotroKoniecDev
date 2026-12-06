@@ -32,8 +32,9 @@ re-created by hand**. **API/code breaking changes stay free in 0.x** (owner deci
 because every client ships from this repo and deploys with it: no back-compat shims, no deprecation
 windows. A release is a git tag + a GitHub Release on the commit prod runs, and CD builds each
 commit once (ADR-0070; runbook → "Releases"). The desktop app has its own `desktop-vX.Y.Z`
-releases, made by "Run workflow" on `desktop-release.yml`; no workflow starts on a tag (ADR-0070,
-2026-11-16 amendment; spec 0016). The one exception is the **database schema**: migrations follow
+releases, made by "Run workflow" on `desktop-release.yml` and published only after the owner
+approves the run in the `desktop-release` environment; no workflow starts on a tag (ADR-0070,
+2026-11-16 and 2026-12-07 amendments; spec 0016). The one exception is the **database schema**: migrations follow
 ADR-0023 (forward-only, N-1 backward-compatible, expand→backfill→contract) whatever the user count.
 Live backlog: `gh issue list`. Where an issue body conflicts with this file, **this file wins**:
 align the ticket before coding.

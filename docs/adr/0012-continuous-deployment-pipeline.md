@@ -1,6 +1,6 @@
 # ADR-0012: Continuous deployment pipeline (automated ACA rollout + GitHub approval gate + IaC in CI)
 
-**Status:** Accepted — **but its rollout target is superseded by ADR-0034** (2026-07-13 / #492): the pipeline's shape (CI-success gate → build once → Trivy + cosign + attest → auto staging → gated prod promotion) stands exactly as decided here, while the last hop moved from an ACA revision rollout + `infra.yml` Terraform apply to **ssh + `docker compose`** on a Hetzner box (no revisions, no blue/green, no IaC job). Also amended: audit 0001 C2/H7/H9; §8 secrets superseded by ADR-0013 (itself now obsolete-by-platform); §4 migration wording by ADR-0023/#337; §5 R8 reversed by ADR-0027; the H7 rollout extended by ADR-0029/#407 (both now obsolete-by-platform); §5's `smoke.yml` lost its `workflow_call` entry in #1335; §1's semver images on `v*` and Alternative D's tag build removed by ADR-0070 (2026-11-12); only `main` may deploy, the verify gate pins the signer workflow and the source ref, and the CI gate needs a push in this repository for a commit on `main` (#1336) — see the in-body notes
+**Status:** Accepted — **but its rollout target is superseded by ADR-0034** (2026-07-13 / #492): the pipeline's shape (CI-success gate → build once → Trivy + cosign + attest → auto staging → gated prod promotion) stands exactly as decided here, while the last hop moved from an ACA revision rollout + `infra.yml` Terraform apply to **ssh + `docker compose`** on a Hetzner box (no revisions, no blue/green, no IaC job). Also amended: audit 0001 C2/H7/H9; §8 secrets superseded by ADR-0013 (itself now obsolete-by-platform); §4 migration wording by ADR-0023/#337; §5 R8 reversed by ADR-0027; the H7 rollout extended by ADR-0029/#407 (both now obsolete-by-platform); §5's `smoke.yml` lost its `workflow_call` entry in #1335; §1's semver images on `v*` and Alternative D's tag build removed by ADR-0070 (2026-11-12); only `main` may deploy, the verify gate pins the signer workflow and the source ref, and the CI gate needs a push in this repository for a commit on `main` (#1336); administrator bypass is off on `production` (#1637) — see the in-body notes
 **Date:** 2026-06-28
 **Decision-makers:** Solo maintainer
 **Related:** ADR-0008 (cloud-agnostic deployment & environment strategy — **superseded** here on its
@@ -91,6 +91,11 @@ artifacts only — it does not deploy (no longer: ADR-0070 removed the tag trigg
 > but its deploy jobs are refused before they start, and a job on any other branch never gets an
 > environment's secrets. An explicit `image_tag` must be an image built from `main` (§1 note), and
 > the run ships main's current stack files with it.
+
+> **Amended by #1637 (2026-12-07):** administrator bypass is off on `production`, as on every
+> environment of this repo. The owner approves as the required reviewer, so the bypass gave the
+> owner nothing and was one more way past the gate. The same switch is off on `staging` (ADR-0018) and on
+> the desktop release's own gate (ADR-0070, 2026-12-07 amendment).
 
 **Amendment (2026-06-29, audit 0001 C2 — CI success is a hard pre-condition of deploy):** the CD
 trigger changed from `on: push: main` to `on: workflow_run` of the **CI** workflow (`types:

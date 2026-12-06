@@ -288,6 +288,7 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
                 {
                     (not DomainErrors.DesktopPatchWorkspace.SourceNotFoundCode, _) => PatchAndPlayTexts.ForError(copied.Error),
                     (_, TranslationFileSyncOutcome.UpToDate) => PatchAndPlayTexts.DownloadMissing(downloadPath),
+                    (_, TranslationFileSyncOutcome.Updated) => PatchAndPlayTexts.WorkspaceFailed,
                     (_, TranslationFileSyncOutcome.IntegrityCheckFailedUsedCache) => PatchAndPlayTexts.DownloadRefused,
                     _ => PatchAndPlayTexts.NoDownloadYet
                 });

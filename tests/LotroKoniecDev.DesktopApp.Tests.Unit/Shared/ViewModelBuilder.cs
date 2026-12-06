@@ -15,6 +15,7 @@ using LotroKoniecDev.Domain.Core.Monads;
 using LotroKoniecDev.Domain.Models;
 using LotroKoniecDev.Primitives.Constants;
 using LotroKoniecDev.Primitives.Enums;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
@@ -69,6 +70,8 @@ internal sealed class ViewModelBuilder
     public IGameLauncher Launcher { get; } = Substitute.For<IGameLauncher>();
 
     public ISessionEndHold SessionEndHold { get; } = Substitute.For<ISessionEndHold>();
+
+    public ILogger<PatchAndPlayViewModel> PatchAndPlayLogger { get; set; } = NullLogger<PatchAndPlayViewModel>.Instance;
 
     public DesktopSettingsStore Store =>
         field ??= new DesktopSettingsStore(SettingsFile, Files, NullLogger<DesktopSettingsStore>.Instance);
@@ -132,7 +135,7 @@ internal sealed class ViewModelBuilder
             Gate,
             Progress,
             SessionEndHold,
-            NullLogger<PatchAndPlayViewModel>.Instance);
+            PatchAndPlayLogger);
 
     public MainWindowViewModel MainWindow(AppUpdateViewModel? appUpdate = null)
     {

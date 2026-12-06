@@ -10,6 +10,8 @@ using LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
 using LotroKoniecDev.Domain.Core.BuildingBlocks;
 using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
+using LotroKoniecDev.Tests.Shared;
+using Microsoft.Extensions.Logging;
 
 namespace LotroKoniecDev.DesktopApp.Tests.Unit.Tests;
 
@@ -392,6 +394,42 @@ public sealed class PatchAndPlayViewModelTests
     }
 
     [Fact]
+    public async Task PatchAsync_AHandlerThrows_WritesTheExceptionToTheLog()
+    {
+        // Arrange: the log is the player's bug report (#41 review note 2).
+        ViewModelBuilder builder = SavedGameUsingTheDownload();
+        using CapturingLoggerFactory loggerFactory = new();
+        builder.PatchAndPlayLogger = new Logger<PatchAndPlayViewModel>(loggerFactory);
+        InvalidOperationException bug = new("a bug");
+        builder.PatchHandler.Handle(Arg.Any<PatchIfNeededCommand>(), Arg.Any<CancellationToken>())
+            .Returns<ValueTask<Result<PatchIfNeededResponse>>>(_ => throw bug);
+
+        // Act
+        await PatchAsync(builder);
+
+        // Assert
+        loggerFactory.Entries.ShouldContain(entry => entry.Level == LogLevel.Error && entry.Exception == bug);
+    }
+
+    [Fact]
+    public async Task PatchAsync_TheDownloadIsGoneRightAfterItWasSaved_SaysTheProgramFolderFailed()
+    {
+        // Arrange: the server sent a new file, so the connection advice would send the player the wrong way.
+        ViewModelBuilder builder = SavedGameUsingTheDownload();
+        builder.SyncHandler.Handle(Arg.Any<SyncTranslationFileCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success(new TranslationFileSyncResponse(TranslationFileSyncOutcome.Updated, null)));
+        builder.Workspace.UseTranslationFile(ViewModelBuilder.DownloadedTranslationFilePath, ViewModelBuilder.GameFiles)
+            .Returns(Result.Failure(DomainErrors.DesktopPatchWorkspace.SourceNotFound(ViewModelBuilder.DownloadedTranslationFilePath)));
+
+        // Act
+        RunResult run = await PatchAsync(builder);
+
+        // Assert
+        run.Status.ShouldBe("Nie udało się przygotować plików spolszczenia w folderze programu. Szczegóły są w pliku data\\LotroPoPolsku.log w folderze programu.");
+        await builder.PatchHandler.DidNotReceive().Handle(Arg.Any<PatchIfNeededCommand>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task PatchAsync_TheSavedGameFile_PatchesWithThatGameFilesOwnCopyAndVersionFile()
     {
         // Arrange: each game file has its own patch state, so another install's ledger never judges this one.
@@ -648,8 +686,9 @@ public sealed class PatchAndPlayViewModelTests
         // Act
         RunResult run = await PlayAsync(builder);
 
-        // Assert
+        // Assert: the launcher started, so even a Play that wrote nothing ends at 100; only Patch ends at 0.
         run.Status.ShouldBe(expectedStatus);
+        run.Percent.ShouldBe(100);
     }
 
     public static TheoryData<Error, string> LaunchFailures() => new()

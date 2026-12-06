@@ -69,9 +69,11 @@ public sealed class SettingsWindowTests
             CancellationToken.None);
 
         shown.TextBoxes.ShouldBe(["GameFolderBox", "TranslationFileBox"]);
-        shown.Labels.ShouldNotContain(text =>
-            text != null
-            && (text.Contains("serwer", StringComparison.OrdinalIgnoreCase) || text.Contains("adres", StringComparison.OrdinalIgnoreCase)));
+        shown.Labels
+            .Where(text =>
+                text is not null
+                && (text.Contains("serwer", StringComparison.OrdinalIgnoreCase) || text.Contains("adres", StringComparison.OrdinalIgnoreCase)))
+            .ShouldBeEmpty();
     }
 
     [Fact]

@@ -316,9 +316,9 @@ that replaces this one.
   (the settings window keeps a server address field) goes, and so does decision 3's default for that
   field. The rest of decision 3 still holds: the address is `TmsConstants.DefaultBaseUrl`, with no
   second constant.
-- **An old `config.json`.** A file with a `serverAddress` key loads as before. The store reads only
-  the fields it knows, so the key is ignored with no note and no log line, and the next save leaves
-  it out. No desktop release had shipped, so no player had the field.
+- **An old `config.json`.** A file with a `serverAddress` key loads normally, with every other value
+  kept. The store reads only the fields it knows, so the key is ignored with no note and no log
+  line, and the next save leaves it out. No desktop release had shipped, so no player had the field.
 - **The player's own file stays** (owner decision on #43, point 2). It is a path the player picks
   and sees in the settings window. It is read again on every run and may be a network share, so it
   can carry hostile text too. #1456 (flow 4) reviews it.

@@ -24,7 +24,7 @@ namespace LotroKoniecDev.DesktopApp.Tests.Unit.Tests;
 [Collection(HeadlessSessionCollection.Name)]
 public sealed class PatchAndPlayViewModelTests
 {
-    /// <summary>An address the app must ignore: a <c>config.json</c> written before #1481 may still hold one.</summary>
+    /// <summary>An address the app must ignore when <c>config.json</c> holds one (#1481).</summary>
     private const string Server = "https://tms.staging.example.com/";
 
     private static readonly string OverrideFile = ViewModelBuilder.Rooted("Pendrive", "polish.txt");

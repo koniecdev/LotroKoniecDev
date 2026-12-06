@@ -72,7 +72,8 @@ reorganised freely as long as the rel keeps resolving.
 
 > **Amended by #1481 (2026-12-06):** the desktop app's root URL is built in, not configuration. It
 > always uses `TmsConstants.DefaultBaseUrl`, and no setting changes it (ADR-0033, amendment of
-> 2026-12-06). The frontend and the CLI still take theirs as configuration.
+> 2026-12-06). The frontend takes its root as configuration. The CLI's `launch` uses the same
+> built-in root unless `--tms-url` names another (ADR-0045).
 
 This is not aspirational. The frontend already holds exactly two configured base URLs
 (`TranslationSystemSettings.BaseUrl`, `AuthSystemSettings.BaseUrl`) for two independently deployed

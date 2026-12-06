@@ -256,7 +256,7 @@ public sealed class DesktopSettingsStoreTests
     [InlineData("\"https://\\uD800.example.com/\"")]
     public void Load_WithAnOldServerAddress_IgnoresItAndKeepsEveryOtherValue(string oldValue)
     {
-        // Arrange: the app has no server setting since #1481, so a key an earlier build wrote is never read.
+        // Arrange: the app has no server setting (#1481), so this key is never read.
         _builder.Files.Add(TranslationFile);
         string json = ViewModelBuilder.SettingsJson(GameFolder, TranslationFile, autoPatch: false);
         _builder.SettingsFile.Contents = json[..^1] + ",\"serverAddress\":" + oldValue + "}";

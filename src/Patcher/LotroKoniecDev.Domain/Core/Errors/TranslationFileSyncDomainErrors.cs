@@ -16,6 +16,9 @@ public static partial class DomainErrors
 
         public const string EndpointRejectedCode = "TranslationFileSync.EndpointRejected";
 
+        /// <summary>The desktop app names its data folder for this code (#42).</summary>
+        public const string CacheWriteErrorCode = "TranslationFileSync.CacheWriteError";
+
         public static Error NetworkError(string message) =>
             IoError("TranslationFileSync", "NetworkError", message);
 
@@ -24,7 +27,7 @@ public static partial class DomainErrors
                 $"The response body exceeds the maximum allowed size of {maxResponseBytes} bytes.");
 
         public static Error CacheWriteError(string path, string message) =>
-            IoError("TranslationFileSync", "CacheWriteError", $"'{path}': {message}");
+            Error.IoError(CacheWriteErrorCode, $"CacheWriteError failed for translationfilesync: '{path}': {message}");
 
         public static Error IntegrityCheckFailed(string message) =>
             Error.IoError(IntegrityCheckFailedCode, $"The downloaded translation file failed the integrity check: {message}");

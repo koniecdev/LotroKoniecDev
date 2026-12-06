@@ -47,6 +47,9 @@ internal static class EventIds
     public const int LaunchRepairFailed = 5133;
     public const int LaunchWipedSubFilesRepaired = 5134;
     public const int LaunchWipeSnapshotEmpty = 5135;
+    public const int LaunchStoredHashCleared = 5136;
+    public const int LaunchClearStoredHashFailed = 5137;
+    public const int LaunchNothingAppliedHashNotRecorded = 5138;
 
     // Translation File Syncing (5200–5299)
     public const int TranslationFileEndpointFallbackToCache = 5200;

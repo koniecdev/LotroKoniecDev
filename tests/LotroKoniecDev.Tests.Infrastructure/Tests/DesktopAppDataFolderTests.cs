@@ -69,6 +69,23 @@ public sealed class DesktopAppDataFolderTests : IDisposable
         installerLog.Value.ShouldBe(Path.Combine(_updatesFolder, "update-install.log"));
     }
 
+    [Fact]
+    public void BuildServiceProvider_ThePatchWorkspace_KeepsEveryTranslationCopyInTheDataFolderNextToTheExe()
+    {
+        // Arrange
+        using ServiceProvider serviceProvider = DesktopAppDependencyInjection.BuildServiceProvider();
+
+        // Act
+        IDesktopPatchWorkspace sut = serviceProvider.GetRequiredService<IDesktopPatchWorkspace>();
+
+        // Assert: the elevated app writes small files next to these, so none may sit in a folder the player chose (#42).
+        string dataFolder = Path.Combine(ExeFolder, "data");
+        DesktopPatchFiles files = sut.FilesFor(Path.Combine(ExeFolder, "LOTRO", "client_local_English.dat"));
+        sut.DownloadedTranslationFilePath.ShouldBe(Path.Combine(dataFolder, "download", "polish.txt"));
+        Path.GetDirectoryName(Path.GetDirectoryName(files.WorkingTranslationFilePath)).ShouldBe(Path.Combine(dataFolder, "games"));
+        Path.GetDirectoryName(files.GameVersionFilePath).ShouldBe(Path.GetDirectoryName(files.WorkingTranslationFilePath));
+    }
+
     public DesktopAppDataFolderTests()
     {
         _updatesFolderExisted = Directory.Exists(_updatesFolder);

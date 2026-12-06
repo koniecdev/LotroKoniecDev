@@ -127,8 +127,12 @@ public sealed class PatchAndPlayViewModelTests
         bar.PercentShownDuringSecond.ShouldBeTrue();
     }
 
-    [Fact]
-    public async Task PatchAsync_WithAnotherServerInTheSettingsFile_DownloadsFromTheBuiltInServerIntoTheDataFolder()
+    [Theory]
+    [InlineData(false, "Plik spolszczenia się nie zmienił, więc pliki gry zostały bez zmian.")]
+    [InlineData(true, "Uruchomiono launcher gry.")]
+    public async Task Run_WithAnotherServerInTheSettingsFile_DownloadsFromTheBuiltInServerIntoTheDataFolder(
+        bool play,
+        string expectedStatus)
     {
         // Arrange
         ViewModelBuilder builder = SavedGameUsingTheDownload();
@@ -146,10 +150,10 @@ public sealed class PatchAndPlayViewModelTests
         builder.Workspace.UseTranslationFile(ViewModelBuilder.DownloadedTranslationFilePath, ViewModelBuilder.GameFiles).Returns(Result.Success());
 
         // Act
-        RunResult run = await PatchAsync(builder);
+        RunResult run = play ? await PlayAsync(builder) : await PatchAsync(builder);
 
         // Assert
-        run.Status.ShouldBe("Plik spolszczenia się nie zmienił, więc pliki gry zostały bez zmian.");
+        run.Status.ShouldBe(expectedStatus);
     }
 
     [Fact]

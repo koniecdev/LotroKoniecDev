@@ -69,7 +69,9 @@ public sealed class SettingsWindowTests
             CancellationToken.None);
 
         shown.TextBoxes.ShouldBe(["GameFolderBox", "TranslationFileBox"]);
-        shown.Labels.ShouldNotContain("Adres serwera tłumaczeń");
+        shown.Labels.ShouldNotContain(text =>
+            text != null
+            && (text.Contains("serwer", StringComparison.OrdinalIgnoreCase) || text.Contains("adres", StringComparison.OrdinalIgnoreCase)));
     }
 
     [Fact]

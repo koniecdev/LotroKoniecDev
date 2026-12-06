@@ -2,7 +2,8 @@ namespace LotroKoniecDev.DesktopApp.Presentation.Settings;
 
 /// <summary>
 /// The shape of <c>config.json</c>. Every field may be missing, because an administrator can edit the file.
-/// A key the app does not know, such as an old <c>serverAddress</c>, is never read, and the next save drops it.
+/// The value of a key the app does not know, such as an old <c>serverAddress</c>, is never read, and the next
+/// save drops the key.
 /// </summary>
 internal sealed record SettingsFileDocument(
     string? GameFolder,

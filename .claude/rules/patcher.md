@@ -45,6 +45,9 @@ messaging interfaces, in the SharedKernel); consolidating that is an opt-in clea
   `data\games\`, Patch shares the launch's patch steps (`IPatchIfNeededService`), a run holds a
   Windows shutdown or log-off, and every label is Polish (#42, ADR-0033 amendment of 2026-11-18,
   "Patch and Play").
+- No setting chooses the translation server: Patch and Play always download from
+  `TmsConstants.DefaultBaseUrl`, and a hidden setting for testing is ruled out too (#1481, ADR-0033
+  amendment of 2026-12-06). Adding one back needs a new owner decision.
 - The Inno Setup installer, its release workflow and the update at start: spec 0016 (#45). The
   release workflow creates the `desktop-vX.Y.Z` tag only after its Windows install test passes.
 

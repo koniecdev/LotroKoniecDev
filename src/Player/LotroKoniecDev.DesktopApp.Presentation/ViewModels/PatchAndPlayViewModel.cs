@@ -273,7 +273,7 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
             string downloadPath = _workspace.DownloadedTranslationFilePath;
             Result<TranslationFileSyncResponse> synced = await RunAsync(
                 "download the translation file",
-                () => _syncHandler.Handle(new SyncTranslationFileCommand(settings.ServerAddress, downloadPath), CancellationToken.None));
+                () => _syncHandler.Handle(new SyncTranslationFileCommand(TmsConstants.DefaultBaseUrl, downloadPath), CancellationToken.None));
             if (synced.IsFailure)
             {
                 return PreparedTranslationFile.Failed(PatchAndPlayTexts.ForError(synced.Error));

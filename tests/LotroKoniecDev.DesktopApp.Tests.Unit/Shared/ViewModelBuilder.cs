@@ -82,15 +82,13 @@ internal sealed class ViewModelBuilder
     public static string SettingsJson(
         string? gameFolder = null,
         string? translationFile = null,
-        bool? autoPatch = null,
-        string? serverAddress = null)
+        bool? autoPatch = null)
     {
         Dictionary<string, object?> document = new()
         {
             ["gameFolder"] = gameFolder,
             ["translationFile"] = translationFile,
-            ["autoPatch"] = autoPatch,
-            ["serverAddress"] = serverAddress
+            ["autoPatch"] = autoPatch
         };
         return JsonSerializer.Serialize(document);
     }

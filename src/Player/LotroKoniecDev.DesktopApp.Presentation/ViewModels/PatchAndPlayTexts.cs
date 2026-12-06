@@ -52,7 +52,7 @@ internal static class PatchAndPlayTexts
 
     public const string NoDownloadYet =
         "Nie udało się pobrać spolszczenia, a na tym komputerze nie ma jeszcze pobranego pliku. " +
-        "Sprawdź połączenie z internetem i adres serwera w „Ustawieniach”, a potem spróbuj ponownie.";
+        "Sprawdź połączenie z internetem albo spróbuj ponownie później.";
 
     /// <summary>The server answered, but its file failed the integrity check, and no earlier download exists.</summary>
     public const string DownloadRefused =

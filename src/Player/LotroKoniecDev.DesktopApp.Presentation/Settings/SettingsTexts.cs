@@ -26,16 +26,10 @@ internal static class SettingsTexts
     public const string AutoPatchDropped =
         "Ustawienie nakładania spolszczenia w pliku ustawień jest nieprawidłowe, więc program używa ustawienia domyślnego (włączone).";
 
-    public const string ServerAddressDropped =
-        "Adres serwera w pliku ustawień jest nieprawidłowy, więc program używa adresu domyślnego.";
-
     public const string NoGameFolder =
         $"Wskaż folder gry, czyli folder z plikiem {DatFileConstants.DatFileName}.";
 
     public const string TranslationFileMissingOnSave = "Nie ma takiego pliku tłumaczenia. Wskaż istniejący plik albo zostaw pole puste.";
-
-    public const string ServerAddressRefused =
-        "Adres serwera musi zaczynać się od https:// (http:// tylko dla localhost).";
 
     public const string SaveFailed =
         "Nie udało się zapisać pliku ustawień. Zmiany działają do zamknięcia programu.";

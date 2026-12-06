@@ -1,7 +1,6 @@
 using LotroKoniecDev.DesktopApp.Presentation.Settings;
 using LotroKoniecDev.DesktopApp.Presentation.ViewModels;
 using LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
-using LotroKoniecDev.Primitives.Constants;
 
 namespace LotroKoniecDev.DesktopApp.Tests.Unit.Tests;
 
@@ -17,7 +16,7 @@ public sealed class SettingsViewModelTests
     {
         // Arrange
         _builder.Files.AddGame(GameFolder);
-        _builder.Store.Save(new DesktopSettings(GameFolder, TranslationFile, false, "https://staging.tms.example.com/"));
+        _builder.Store.Save(new DesktopSettings(GameFolder, TranslationFile, false));
         SettingsViewModel viewModel = _builder.Settings();
 
         // Act
@@ -27,7 +26,6 @@ public sealed class SettingsViewModelTests
         viewModel.GameFolder.ShouldBe(GameFolder);
         viewModel.TranslationFile.ShouldBe(TranslationFile);
         viewModel.AutoPatchOnLaunch.ShouldBeFalse();
-        viewModel.ServerAddress.ShouldBe("https://staging.tms.example.com/");
         viewModel.IsErrorVisible.ShouldBeFalse();
     }
 
@@ -44,7 +42,6 @@ public sealed class SettingsViewModelTests
         viewModel.GameFolder.ShouldBeEmpty();
         viewModel.TranslationFile.ShouldBeEmpty();
         viewModel.AutoPatchOnLaunch.ShouldBeTrue();
-        viewModel.ServerAddress.ShouldBe(TmsConstants.DefaultBaseUrl);
     }
 
     [Fact]
@@ -53,7 +50,7 @@ public sealed class SettingsViewModelTests
         // Arrange
         _builder.Files.AddGame(GameFolder);
         _builder.Files.Add(TranslationFile);
-        SettingsViewModel viewModel = Editing(GameFolder, TranslationFile, autoPatch: false, "https://staging.tms.example.com/");
+        SettingsViewModel viewModel = Editing(GameFolder, TranslationFile, autoPatch: false);
         int closeRequests = 0;
         viewModel.CloseRequested += (_, _) => closeRequests++;
 
@@ -61,7 +58,7 @@ public sealed class SettingsViewModelTests
         viewModel.SaveCommand.Execute(null);
 
         // Assert
-        _builder.Store.Current.ShouldBe(new DesktopSettings(GameFolder, TranslationFile, false, "https://staging.tms.example.com/"));
+        _builder.Store.Current.ShouldBe(new DesktopSettings(GameFolder, TranslationFile, false));
         _builder.SettingsFile.Contents.ShouldNotBeNull();
         closeRequests.ShouldBe(1);
     }
@@ -71,14 +68,14 @@ public sealed class SettingsViewModelTests
     {
         // Arrange
         _builder.Files.AddGame(GameFolder);
-        SettingsViewModel viewModel = Editing($"  {GameFolder}  ", "   ", autoPatch: true, " https://staging.tms.example.com/ ");
+        SettingsViewModel viewModel = Editing($"  {GameFolder}  ", "   ", autoPatch: true);
 
         // Act
         bool saved = viewModel.Save();
 
         // Assert
         saved.ShouldBeTrue();
-        _builder.Store.Current.ShouldBe(new DesktopSettings(GameFolder, null, true, "https://staging.tms.example.com/"));
+        _builder.Store.Current.ShouldBe(new DesktopSettings(GameFolder, null, true));
     }
 
     [Theory]
@@ -93,8 +90,7 @@ public sealed class SettingsViewModelTests
         SettingsViewModel viewModel = Editing(
             string.Format(System.Globalization.CultureInfo.InvariantCulture, format, GameFolder),
             string.Format(System.Globalization.CultureInfo.InvariantCulture, format, TranslationFile),
-            autoPatch: true,
-            string.Empty);
+            autoPatch: true);
 
         // Act
         bool saved = viewModel.Save();
@@ -110,7 +106,7 @@ public sealed class SettingsViewModelTests
     {
         // Arrange
         _builder.Files.AddGame(GameFolder);
-        SettingsViewModel viewModel = Editing(GameFolder, "\"\"", autoPatch: true, string.Empty);
+        SettingsViewModel viewModel = Editing(GameFolder, "\"\"", autoPatch: true);
 
         // Act
         bool saved = viewModel.Save();
@@ -125,7 +121,7 @@ public sealed class SettingsViewModelTests
     {
         // Arrange
         _builder.Files.AddGame(GameFolder);
-        SettingsViewModel viewModel = Editing($"\"{GameFolder}", string.Empty, autoPatch: true, string.Empty);
+        SettingsViewModel viewModel = Editing($"\"{GameFolder}", string.Empty, autoPatch: true);
 
         // Act
         bool saved = viewModel.Save();
@@ -139,7 +135,7 @@ public sealed class SettingsViewModelTests
     public void Save_WithNoGameFolder_RefusesAndSaysWhatIsMissing()
     {
         // Arrange
-        SettingsViewModel viewModel = Editing(string.Empty, string.Empty, autoPatch: true, string.Empty);
+        SettingsViewModel viewModel = Editing(string.Empty, string.Empty, autoPatch: true);
 
         // Act
         bool saved = viewModel.Save();
@@ -154,7 +150,7 @@ public sealed class SettingsViewModelTests
     public void Save_WithAFolderWithoutTheGame_RefusesIt()
     {
         // Arrange
-        SettingsViewModel viewModel = Editing(GameFolder, string.Empty, autoPatch: true, string.Empty);
+        SettingsViewModel viewModel = Editing(GameFolder, string.Empty, autoPatch: true);
 
         // Act
         bool saved = viewModel.Save();
@@ -171,7 +167,7 @@ public sealed class SettingsViewModelTests
         // Arrange
         string relative = Path.Combine("Games", "LOTRO");
         _builder.Files.AddGame(relative);
-        SettingsViewModel viewModel = Editing(relative, string.Empty, autoPatch: true, string.Empty);
+        SettingsViewModel viewModel = Editing(relative, string.Empty, autoPatch: true);
 
         // Act
         bool saved = viewModel.Save();
@@ -194,7 +190,7 @@ public sealed class SettingsViewModelTests
             _builder.Files.Add(path);
         }
 
-        SettingsViewModel viewModel = Editing(GameFolder, path, autoPatch: true, string.Empty);
+        SettingsViewModel viewModel = Editing(GameFolder, path, autoPatch: true);
 
         // Act
         bool saved = viewModel.Save();
@@ -205,49 +201,13 @@ public sealed class SettingsViewModelTests
         _builder.SettingsFile.Contents.ShouldBeNull();
     }
 
-    [Theory]
-    [InlineData("http://tms.example.com/")]
-    [InlineData("ftp://tms.example.com/")]
-    [InlineData("tms.example.com")]
-    public void Save_WithARefusedServerAddress_RefusesIt(string address)
-    {
-        // Arrange
-        _builder.Files.AddGame(GameFolder);
-        SettingsViewModel viewModel = Editing(GameFolder, string.Empty, autoPatch: true, address);
-
-        // Act
-        bool saved = viewModel.Save();
-
-        // Assert
-        saved.ShouldBeFalse();
-        viewModel.ErrorText.ShouldBe(SettingsTexts.ServerAddressRefused);
-        _builder.SettingsFile.Contents.ShouldBeNull();
-    }
-
-    [Theory]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void Save_WithAnEmptyServerAddress_UsesTheDefault(string address)
-    {
-        // Arrange: the player never has to type an address (wiki, Wersje systemu).
-        _builder.Files.AddGame(GameFolder);
-        SettingsViewModel viewModel = Editing(GameFolder, string.Empty, autoPatch: true, address);
-
-        // Act
-        bool saved = viewModel.Save();
-
-        // Assert
-        saved.ShouldBeTrue();
-        _builder.Store.Current.ServerAddress.ShouldBe(TmsConstants.DefaultBaseUrl);
-    }
-
     [Fact]
     public void Save_WhenTheFileCannotBeWritten_SaysSoAndStaysOpen()
     {
         // Arrange
         _builder.Files.AddGame(GameFolder);
         _builder.SettingsFile.WriteFailure = new UnauthorizedAccessException();
-        SettingsViewModel viewModel = Editing(GameFolder, string.Empty, autoPatch: true, string.Empty);
+        SettingsViewModel viewModel = Editing(GameFolder, string.Empty, autoPatch: true);
         int closeRequests = 0;
         viewModel.CloseRequested += (_, _) => closeRequests++;
 
@@ -264,7 +224,7 @@ public sealed class SettingsViewModelTests
     public void Save_AfterARefusal_ClearsTheError()
     {
         // Arrange
-        SettingsViewModel viewModel = Editing(GameFolder, string.Empty, autoPatch: true, string.Empty);
+        SettingsViewModel viewModel = Editing(GameFolder, string.Empty, autoPatch: true);
         viewModel.Save();
         _builder.Files.AddGame(GameFolder);
 
@@ -281,7 +241,7 @@ public sealed class SettingsViewModelTests
     {
         // Arrange
         _builder.Files.AddGame(GameFolder);
-        SettingsViewModel viewModel = Editing(GameFolder, string.Empty, autoPatch: false, string.Empty);
+        SettingsViewModel viewModel = Editing(GameFolder, string.Empty, autoPatch: false);
         int closeRequests = 0;
         viewModel.CloseRequested += (_, _) => closeRequests++;
 
@@ -381,7 +341,7 @@ public sealed class SettingsViewModelTests
     {
         // Arrange: a patch is running, so the game folder must not change under it (#42).
         _builder.Files.AddGame(GameFolder);
-        SettingsViewModel viewModel = Editing(GameFolder, string.Empty, true, string.Empty);
+        SettingsViewModel viewModel = Editing(GameFolder, string.Empty, true);
         _builder.Gate.TryEnter();
 
         // Act
@@ -399,7 +359,7 @@ public sealed class SettingsViewModelTests
     {
         // Arrange
         _builder.Files.AddGame(GameFolder);
-        SettingsViewModel viewModel = Editing(GameFolder, string.Empty, true, string.Empty);
+        SettingsViewModel viewModel = Editing(GameFolder, string.Empty, true);
         List<bool> gateStates = [];
         _builder.Store.Saved += (_, _) => gateStates.Add(_builder.Gate.IsBusy);
 
@@ -412,14 +372,13 @@ public sealed class SettingsViewModelTests
         _builder.Gate.IsBusy.ShouldBeFalse();
     }
 
-    private SettingsViewModel Editing(string gameFolder, string translationFile, bool autoPatch, string serverAddress)
+    private SettingsViewModel Editing(string gameFolder, string translationFile, bool autoPatch)
     {
         SettingsViewModel viewModel = _builder.Settings();
         viewModel.BeginEdit();
         viewModel.GameFolder = gameFolder;
         viewModel.TranslationFile = translationFile;
         viewModel.AutoPatchOnLaunch = autoPatch;
-        viewModel.ServerAddress = serverAddress;
         return viewModel;
     }
 }

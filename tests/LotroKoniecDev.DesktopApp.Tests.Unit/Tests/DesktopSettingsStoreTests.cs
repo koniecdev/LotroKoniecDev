@@ -1,7 +1,6 @@
 using System.Text.Json.Nodes;
 using LotroKoniecDev.DesktopApp.Presentation.Settings;
 using LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
-using LotroKoniecDev.Primitives.Constants;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LotroKoniecDev.DesktopApp.Tests.Unit.Tests;
@@ -23,7 +22,6 @@ public sealed class DesktopSettingsStoreTests
         notes.ShouldBeEmpty();
         _builder.Store.Current.ShouldBe(DesktopSettings.Default);
         _builder.Store.Current.AutoPatchOnLaunch.ShouldBeTrue();
-        _builder.Store.Current.ServerAddress.ShouldBe(TmsConstants.DefaultBaseUrl);
     }
 
     [Fact]
@@ -31,15 +29,14 @@ public sealed class DesktopSettingsStoreTests
     {
         // Arrange
         _builder.Files.Add(TranslationFile);
-        _builder.SettingsFile.Contents = ViewModelBuilder.SettingsJson(
-            GameFolder, TranslationFile, autoPatch: false, serverAddress: "https://staging.tms.example.com/");
+        _builder.SettingsFile.Contents = ViewModelBuilder.SettingsJson(GameFolder, TranslationFile, autoPatch: false);
 
         // Act
         IReadOnlyList<string> notes = _builder.Store.Load();
 
         // Assert
         notes.ShouldBeEmpty();
-        _builder.Store.Current.ShouldBe(new DesktopSettings(GameFolder, TranslationFile, false, "https://staging.tms.example.com/"));
+        _builder.Store.Current.ShouldBe(new DesktopSettings(GameFolder, TranslationFile, false));
     }
 
     [Fact]
@@ -87,24 +84,19 @@ public sealed class DesktopSettingsStoreTests
     [InlineData("autoPatch", "\"yes\"")]
     [InlineData("autoPatch", "\"false\"")]
     [InlineData("autoPatch", "0")]
-    [InlineData("serverAddress", "443")]
-    [InlineData("serverAddress", "[]")]
     public void Load_WithAValueOfTheWrongJsonKind_DropsOnlyThatValue(string field, string wrongValue)
     {
         // Arrange: a hand edit like "autoPatch": "yes" must not cost the player the saved game folder.
-        const string ServerAddress = "https://staging.tms.example.com/";
         _builder.Files.Add(TranslationFile);
-        JsonObject document = JsonNode.Parse(ViewModelBuilder.SettingsJson(
-            GameFolder, TranslationFile, autoPatch: false, serverAddress: ServerAddress))!.AsObject();
+        JsonObject document = JsonNode.Parse(ViewModelBuilder.SettingsJson(GameFolder, TranslationFile, autoPatch: false))!.AsObject();
         document[field] = JsonNode.Parse(wrongValue);
         _builder.SettingsFile.Contents = document.ToJsonString();
-        DesktopSettings everyValue = new(GameFolder, TranslationFile, false, ServerAddress);
+        DesktopSettings everyValue = new(GameFolder, TranslationFile, false);
         (DesktopSettings expected, string expectedNote) = field switch
         {
             "gameFolder" => (everyValue with { GameFolder = null }, SettingsTexts.GameFolderDropped),
             "translationFile" => (everyValue with { TranslationFileOverride = null }, SettingsTexts.TranslationFileDropped),
-            "autoPatch" => (everyValue with { AutoPatchOnLaunch = true }, SettingsTexts.AutoPatchDropped),
-            _ => (everyValue with { ServerAddress = TmsConstants.DefaultBaseUrl }, SettingsTexts.ServerAddressDropped)
+            _ => (everyValue with { AutoPatchOnLaunch = true }, SettingsTexts.AutoPatchDropped)
         };
 
         // Act
@@ -118,7 +110,6 @@ public sealed class DesktopSettingsStoreTests
     [Theory]
     [InlineData("{\"gameFolder\":\"\\uD800\",\"autoPatch\":false}")]
     [InlineData("{\"translationFile\":\"a\\uDC00b\",\"autoPatch\":false}")]
-    [InlineData("{\"serverAddress\":\"https://\\uD800.example.com/\",\"autoPatch\":false}")]
     [InlineData("{\"game\\uD800Folde\":1,\"autoPatch\":false}")]
     [InlineData("{\"auto\\uD800Patc\":1}")]
     public void Load_WithAnEscapeThatIsNotText_GivesTheDefaultsAndSaysSo(string contents)
@@ -169,7 +160,7 @@ public sealed class DesktopSettingsStoreTests
     {
         // Arrange
         _builder.SettingsFile.Contents =
-            "{\"gameFolder\":null,\"translationFile\":null,\"autoPatch\":null,\"serverAddress\":null}";
+            "{\"gameFolder\":null,\"translationFile\":null,\"autoPatch\":null}";
 
         // Act
         IReadOnlyList<string> notes = _builder.Store.Load();
@@ -215,15 +206,14 @@ public sealed class DesktopSettingsStoreTests
     public void Load_WithAMissingTranslationFile_KeepsItAndSaysSo()
     {
         // Arrange: the file may be on a drive that is unplugged for now. That is a normal act, not a broken file.
-        _builder.SettingsFile.Contents = ViewModelBuilder.SettingsJson(
-            GameFolder, TranslationFile, autoPatch: false, serverAddress: "https://staging.tms.example.com/");
+        _builder.SettingsFile.Contents = ViewModelBuilder.SettingsJson(GameFolder, TranslationFile, autoPatch: false);
 
         // Act
         IReadOnlyList<string> notes = _builder.Store.Load();
 
         // Assert
         notes.ShouldBe([SettingsTexts.TranslationFileMissing(TranslationFile)]);
-        _builder.Store.Current.ShouldBe(new DesktopSettings(GameFolder, TranslationFile, false, "https://staging.tms.example.com/"));
+        _builder.Store.Current.ShouldBe(new DesktopSettings(GameFolder, TranslationFile, false));
     }
 
     [Fact]
@@ -247,65 +237,36 @@ public sealed class DesktopSettingsStoreTests
     public void Load_WithACommentAndATrailingComma_ReadsEveryValue()
     {
         // Arrange: a hand edit may leave either; neither is a bad value.
-        _builder.SettingsFile.Contents =
-            "{\n  // my staging server\n  \"autoPatch\": false,\n  \"serverAddress\": \"https://staging.tms.example.com/\",\n}";
+        _builder.SettingsFile.Contents = "{\n  // a hand edit\n  \"autoPatch\": false,\n}";
 
         // Act
         IReadOnlyList<string> notes = _builder.Store.Load();
 
         // Assert
         notes.ShouldBeEmpty();
-        _builder.Store.Current.ShouldBe(new DesktopSettings(null, null, false, "https://staging.tms.example.com/"));
+        _builder.Store.Current.ShouldBe(new DesktopSettings(null, null, false));
     }
 
     [Theory]
-    [InlineData(" https://staging.tms.example.com\t", "https://staging.tms.example.com/")]
-    [InlineData("HTTPS://Staging.TMS.example.com", "https://staging.tms.example.com/")]
-    public void Load_WithAnAddressUriAccepts_KeepsItsParsedForm(string address, string expected)
+    [InlineData("\"https://staging.tms.example.com/\"")]
+    [InlineData("\"http://tms.example.com/\"")]
+    [InlineData("443")]
+    [InlineData("[]")]
+    [InlineData("null")]
+    [InlineData("\"https://\\uD800.example.com/\"")]
+    public void Load_WithAnOldServerAddress_IgnoresItAndKeepsEveryOtherValue(string oldValue)
     {
-        // Arrange
-        _builder.SettingsFile.Contents = ViewModelBuilder.SettingsJson(serverAddress: address);
+        // Arrange: the app has no server setting (#1481), so this key is never read.
+        _builder.Files.Add(TranslationFile);
+        string json = ViewModelBuilder.SettingsJson(GameFolder, TranslationFile, autoPatch: false);
+        _builder.SettingsFile.Contents = json[..^1] + ",\"serverAddress\":" + oldValue + "}";
 
         // Act
         IReadOnlyList<string> notes = _builder.Store.Load();
 
         // Assert
         notes.ShouldBeEmpty();
-        _builder.Store.Current.ServerAddress.ShouldBe(expected);
-    }
-
-    [Theory]
-    [InlineData("http://tms.example.com/")]
-    [InlineData("ftp://tms.example.com/")]
-    [InlineData("tms.example.com")]
-    [InlineData("not a url")]
-    public void Load_WithARefusedServerAddress_UsesTheDefaultAndKeepsTheRest(string address)
-    {
-        // Arrange
-        _builder.SettingsFile.Contents = ViewModelBuilder.SettingsJson(GameFolder, autoPatch: false, serverAddress: address);
-
-        // Act
-        IReadOnlyList<string> notes = _builder.Store.Load();
-
-        // Assert
-        notes.ShouldBe([SettingsTexts.ServerAddressDropped]);
-        _builder.Store.Current.ShouldBe(new DesktopSettings(GameFolder, null, false, TmsConstants.DefaultBaseUrl));
-    }
-
-    [Theory]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void Load_WithABlankServerAddress_UsesTheDefaultWithNoNote(string address)
-    {
-        // Arrange
-        _builder.SettingsFile.Contents = ViewModelBuilder.SettingsJson(GameFolder, serverAddress: address);
-
-        // Act
-        IReadOnlyList<string> notes = _builder.Store.Load();
-
-        // Assert
-        notes.ShouldBeEmpty();
-        _builder.Store.Current.ServerAddress.ShouldBe(TmsConstants.DefaultBaseUrl);
+        _builder.Store.Current.ShouldBe(new DesktopSettings(GameFolder, TranslationFile, false));
     }
 
     [Fact]
@@ -356,8 +317,9 @@ public sealed class DesktopSettingsStoreTests
     public void Load_WithSeveralBadValues_GivesOneNoteForEach()
     {
         // Arrange
-        _builder.SettingsFile.Contents = ViewModelBuilder.SettingsJson(
-            Path.Combine("Games", "LOTRO"), TranslationFile, serverAddress: "http://tms.example.com/");
+        JsonObject document = JsonNode.Parse(ViewModelBuilder.SettingsJson(Path.Combine("Games", "LOTRO"), TranslationFile))!.AsObject();
+        document["autoPatch"] = "yes";
+        _builder.SettingsFile.Contents = document.ToJsonString();
 
         // Act
         IReadOnlyList<string> notes = _builder.Store.Load();
@@ -367,7 +329,7 @@ public sealed class DesktopSettingsStoreTests
         [
             SettingsTexts.GameFolderDropped,
             SettingsTexts.TranslationFileMissing(TranslationFile),
-            SettingsTexts.ServerAddressDropped
+            SettingsTexts.AutoPatchDropped
         ]);
     }
 
@@ -388,8 +350,7 @@ public sealed class DesktopSettingsStoreTests
     [Fact]
     public void Save_TheDefaultsWithAFolder_ThenLoad_GivesTheSameSettings()
     {
-        // Arrange: the file the app writes most often leaves out the override and the default address,
-        // and has auto-patch on.
+        // Arrange: the file the app writes most often leaves out the override and has auto-patch on.
         DesktopSettings settings = DesktopSettings.Default with { GameFolder = GameFolder };
         _builder.Store.Save(settings);
         DesktopSettingsStore reopened = new(_builder.SettingsFile, _builder.Files, NullLogger<DesktopSettingsStore>.Instance);
@@ -407,7 +368,7 @@ public sealed class DesktopSettingsStoreTests
     {
         // Arrange
         _builder.Files.Add(TranslationFile);
-        DesktopSettings settings = new(GameFolder, TranslationFile, false, "https://staging.tms.example.com/");
+        DesktopSettings settings = new(GameFolder, TranslationFile, false);
         _builder.Store.Save(settings);
         DesktopSettingsStore reopened = new(_builder.SettingsFile, _builder.Files, NullLogger<DesktopSettingsStore>.Instance);
 
@@ -420,25 +381,20 @@ public sealed class DesktopSettingsStoreTests
     }
 
     [Fact]
-    public void Save_WithTheDefaultServerAddress_LeavesItOutOfTheFile()
+    public void Save_AfterAFileWithAnOldServerAddress_LeavesItOutOfTheFile()
     {
-        // Act
-        _builder.Store.Save(DesktopSettings.Default with { GameFolder = GameFolder });
+        // Arrange
+        string json = ViewModelBuilder.SettingsJson(GameFolder);
+        _builder.SettingsFile.Contents = json[..^1] + ",\"serverAddress\":\"https://staging.tms.example.com/\"}";
+        _builder.Store.Load();
 
-        // Assert: a later change of the default then reaches every player.
-        _builder.SettingsFile.Contents.ShouldNotBeNull().ShouldNotContain("serverAddress");
-    }
-
-    [Theory]
-    [InlineData("https://tms.lotro-translator.pl")]
-    [InlineData("HTTPS://TMS.lotro-translator.pl/")]
-    public void Save_TheDefaultAddressSpelledAnotherWay_LeavesItOutOfTheFile(string address)
-    {
         // Act
-        _builder.Store.Save(DesktopSettings.Default with { GameFolder = GameFolder, ServerAddress = address });
+        bool written = _builder.Store.Save(_builder.Store.Current with { AutoPatchOnLaunch = false });
 
         // Assert
+        written.ShouldBeTrue();
         _builder.SettingsFile.Contents.ShouldNotBeNull().ShouldNotContain("serverAddress");
+        _builder.SettingsFile.SetAsideContents.ShouldBeNull();
     }
 
     [Fact]

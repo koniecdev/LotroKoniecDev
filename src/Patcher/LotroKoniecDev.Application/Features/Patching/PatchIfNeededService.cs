@@ -174,12 +174,9 @@ internal sealed partial class PatchIfNeededService : IPatchIfNeededService
                     {
                         // The repair saved a new snapshot, so a kept hash would make the next run call
                         // the file unchanged (spec 0012, "Built" note of 2026-12-06; owner decision on #42).
+                        // A failed clear is logged and ignored: nothing on the repair path stops the launch.
                         LogNothingAppliedHashNotRecorded(_logger);
-                        Result cleared = ClearStoredHash(gameVersionFilePath, storedInfo);
-                        if (cleared.IsFailure)
-                        {
-                            return Result.Failure<PatchIfNeededResponse>(cleared.Error);
-                        }
+                        _ = ClearStoredHash(gameVersionFilePath, storedInfo);
                     }
                 }
             }
@@ -332,7 +329,7 @@ internal sealed partial class PatchIfNeededService : IPatchIfNeededService
     [LoggerMessage(EventId = EventIds.LaunchWipedSubFilesRepaired, Level = LogLevel.Information, Message = "Repaired translations: {Applied} applied, {Skipped} skipped")]
     private static partial void LogWipedSubFilesRepaired(ILogger logger, int applied, int skipped);
 
-    [LoggerMessage(EventId = EventIds.LaunchStoredHashCleared, Level = LogLevel.Information, Message = "Stored translation hash cleared, so the next patch or launch applies the whole file")]
+    [LoggerMessage(EventId = EventIds.LaunchStoredHashCleared, Level = LogLevel.Information, Message = "Stored translation hash cleared")]
     private static partial void LogStoredHashCleared(ILogger logger);
 
     [LoggerMessage(EventId = EventIds.LaunchClearStoredHashFailed, Level = LogLevel.Error, Message = "Clearing the stored translation hash FAILED: {Error}")]

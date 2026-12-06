@@ -404,6 +404,26 @@ public sealed class SimplifiedGameLaunchingStrategyTests
             + "No translation was applied (40 skipped, the reasons are in the log). The next launch tries again. Launcher started.");
     }
 
+    [Fact]
+    public async Task ExecuteAsync_RepairAppliedNothingAndTheHashCannotBeCleared_StillLaunches()
+    {
+        // Spec 0012 Tier 0: nothing on the repair path stops the start of the game.
+        _fileHasher.ComputeHash(TranslationFilePath).Returns(Result.Success(TranslationHash));
+        _versionStore.ReadStoredVersion(VersionFilePath)
+            .Returns(Result.Success<StoredVersionInfo?>(StoredWithHash));
+        _wipeDetector.Detect(DatFilePath, TranslationFilePath).Returns(TwoWipedSubFiles);
+        _patchingService.ApplyTranslations(TranslationFilePath, DatFilePath, null)
+            .Returns(Result.Success(new PatchSummaryResponse(40, 0, 40, [])));
+        _versionStore.SaveVersion(VersionFilePath, "40.2", 100, 200, null)
+            .Returns(Result.Failure(DomainErrors.GameUpdateCheck.VersionFileError(VersionFilePath, "denied")));
+        _launcher.Launch(DatFilePath).Returns(Result.Success());
+
+        Result<GameLaunchingResponse> result = await _sut.ExecuteAsync(CreateCommand(), CancellationToken.None);
+
+        result.IsSuccess.ShouldBeTrue();
+        _launcher.Received(1).Launch(DatFilePath);
+    }
+
     public SimplifiedGameLaunchingStrategyTests()
     {
         _processDetector = Substitute.For<IGameProcessDetector>();

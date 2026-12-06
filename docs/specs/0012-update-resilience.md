@@ -128,7 +128,8 @@ corrections with stale Polish — and TMS imports stay correct at any corpus sca
   so the launch trusts the snapshot. When the file changed, the old hash is cleared before the patch,
   which replaces the snapshot, and the new hash is saved only after a patch that applied rows. A
   repair that applies no row clears the hash too: the repair and the full patch apply the same rows,
-  so the next launch patches in full and reports the same result (owner decision on #42).
+  so the next launch patches in full and reports the same result (owner decision on #42). A failed
+  clear there is logged and does not stop the launch, like a failed repair.
 
 ### Tier 1 — update-day orchestrator (atomic UX; branches A/B/C)
 

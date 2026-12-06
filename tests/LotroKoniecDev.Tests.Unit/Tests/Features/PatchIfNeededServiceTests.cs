@@ -143,7 +143,7 @@ public sealed class PatchIfNeededServiceTests
     }
 
     [Fact]
-    public void PatchIfNeeded_RepairAppliedNothingAndTheClearFails_ReturnsThatError()
+    public void PatchIfNeeded_RepairAppliedNothingAndTheClearFails_StillSucceedsSoTheLaunchGoesOn()
     {
         _fileHasher.ComputeHash(TranslationFilePath).Returns(Result.Success(TranslationHash));
         _versionStore.ReadStoredVersion(VersionFilePath).Returns(Result.Success<StoredVersionInfo?>(StoredWithHash));
@@ -155,9 +155,9 @@ public sealed class PatchIfNeededServiceTests
 
         Result<PatchIfNeededResponse> result = _sut.PatchIfNeeded(DatFilePath, VersionFilePath, TranslationFilePath, _progress);
 
-        // A kept hash next to the new snapshot would turn the next click into "unchanged".
-        result.IsFailure.ShouldBeTrue();
-        result.Error.ShouldBe(saveError);
+        // Spec 0012: nothing on the repair path stops the launch; the failed clear is in the log.
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.ShouldBe(new PatchIfNeededResponse(false, true, 0, 40, 2, null));
     }
 
     [Fact]

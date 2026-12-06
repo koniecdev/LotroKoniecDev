@@ -8,9 +8,9 @@ namespace LotroKoniecDev.DesktopApp;
 
 /// <summary>
 /// The main window says no to Windows' end-of-session question during a run, and carries the reason.
-/// The calls come on the UI thread, which created the window: Windows accepts the reason only from that
-/// thread. Whether Windows also lists Avalonia's hidden window, which says no with no reason, is checked
-/// by hand on Windows (#42).
+/// The calls come on the UI thread, which created the window, as Microsoft's documentation of the
+/// reason asks. Whether Windows also lists Avalonia's hidden window, which says no with no reason, is
+/// checked by hand on Windows (#42).
 /// </summary>
 internal sealed partial class WindowsSessionEndHold : ISessionEndHold
 {

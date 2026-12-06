@@ -278,8 +278,10 @@ Desktop app suites sit here too, because only this Windows suite can load the x8
 `DesktopAppManifestTests` reads the built `LotroPoPolsku.exe`, `DesktopSettingsFileTests`
 saves and reads `config.json` and checks files on the real disk, `DesktopAppDataFolderTests`
 checks that the app keeps its files under the exe's folder (#1464), `DesktopAppLogTemplateTests`
-that every log line carries its date (#42), `WindowsSessionEndHoldTests` that the shutdown hold
-never throws (#42), and
+that every log line carries its date (#42), `WindowsSessionEndHoldTests` what a real, hidden
+Avalonia window answers to Windows' end-of-session question and which reason it carries, during a
+run and after it (#42; one Avalonia app per test run on its own STA thread, `AvaloniaWin32Fixture`),
+and
 `DesktopAppRunningMutexTests` checks the Windows mutex answers behind the one-copy rule.
 
 The project targets `net10.0-windows` with an x86 `PlatformTarget`. It builds everywhere and

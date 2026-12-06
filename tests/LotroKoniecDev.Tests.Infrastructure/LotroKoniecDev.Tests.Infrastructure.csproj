@@ -7,6 +7,8 @@
     <PropertyGroup>
         <IsPackable>false</IsPackable>
         <RootNamespace>LotroKoniecDev.Tests.Infrastructure</RootNamespace>
+        <!-- The shutdown hold's tests read the window's reason back through user32 (#42). -->
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     </PropertyGroup>
 
     <Import Project="..\Shared\WindowsOnlyTestRun.targets" />
@@ -26,6 +28,9 @@
         <PackageReference Include="Xunit.SkippableFact" />
     </ItemGroup>
 
+    <ItemGroup>
+        <Compile Include="..\Shared\CapturingLoggerFactory.cs" Link="Shared\CapturingLoggerFactory.cs" />
+    </ItemGroup>
     <ItemGroup>
         <Using Include="Xunit"/>
         <Using Include="Shouldly"/>

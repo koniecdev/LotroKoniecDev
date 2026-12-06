@@ -197,7 +197,7 @@ otherwise Windows refuses to start it (error 740).
 
 ## Amendment (2026-11-18) — Patch and Play
 
-**Ticket:** #42 (M4-02); owner decisions on #42 of 2026-11-16 and 2026-11-18.
+**Ticket:** #42 (M4-02); owner decisions on #42 of 2026-11-16, 2026-11-18 and 2026-12-06.
 
 - **The view model composes the steps itself**, as the CLI's `launch` composes the sync and the
   launch: the download (`SyncTranslationFileCommand`), the app's copy of the translation file, then

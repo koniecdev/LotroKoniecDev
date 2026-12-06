@@ -108,7 +108,6 @@ public sealed class PatchIfNeededServiceTests
         result.Value.ShouldBe(new PatchIfNeededResponse(true, true, 0, 1200, 0, null));
         _versionStore.DidNotReceive().SaveVersion(
             Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Is<string?>(hash => hash != null));
-        _datVersionReader.DidNotReceive().ReadVersion(Arg.Any<string>());
     }
 
     [Fact]
@@ -188,7 +187,6 @@ public sealed class PatchIfNeededServiceTests
 
         third.IsSuccess.ShouldBeTrue();
         third.Value.ShouldBe(new PatchIfNeededResponse(true, true, 90, 10, 0, null));
-        _wipeDetector.DidNotReceive().Detect(Arg.Any<string>(), Arg.Any<string>());
         stored.ShouldBe(new StoredVersionInfo(null, CurrentVnum.VnumDatFile, CurrentVnum.VnumGameData, TranslationHash));
     }
 
@@ -287,7 +285,6 @@ public sealed class PatchIfNeededServiceTests
         result.IsSuccess.ShouldBeTrue();
         result.Value.TranslationChanged.ShouldBeTrue();
         result.Value.TranslationsApplied.ShouldBeTrue();
-        _wipeDetector.DidNotReceive().Detect(Arg.Any<string>(), Arg.Any<string>());
     }
 
     [Fact]

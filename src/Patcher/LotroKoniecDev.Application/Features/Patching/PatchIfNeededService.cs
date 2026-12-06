@@ -81,10 +81,8 @@ internal sealed partial class PatchIfNeededService : IPatchIfNeededService
         {
             LogPatchingTranslationChanged(_logger);
 
-            // A stored hash says "this file applied rows on this game file", and the next run then
-            // trusts the snapshot instead of patching. The patch below replaces the snapshot, so the old
-            // hash goes first: no exit after the write (a failed save, a killed process) can leave it
-            // beside a snapshot of another file's run (spec 0012, "Built" note).
+            // The patch replaces the snapshot, so the old hash goes first: no exit after the write can
+            // leave it beside a snapshot of another file's run (spec 0012, "Built" note of 2026-12-06).
             Result cleared = ClearStoredHash(gameVersionFilePath, storedInfo);
             if (cleared.IsFailure)
             {
@@ -174,10 +172,8 @@ internal sealed partial class PatchIfNeededService : IPatchIfNeededService
 
                     if (appliedCount == 0)
                     {
-                        // The repair saved a new snapshot, so with the hash kept the next run would
-                        // find no replaced subfile and call the file unchanged. The repair and the full
-                        // patch apply the same rows, so the next run's full patch fails the same way
-                        // (owner decision on #42, 2026-12-06).
+                        // The repair saved a new snapshot, so a kept hash would make the next run call
+                        // the file unchanged (spec 0012, "Built" note of 2026-12-06; owner decision on #42).
                         LogNothingAppliedHashNotRecorded(_logger);
                         Result cleared = ClearStoredHash(gameVersionFilePath, storedInfo);
                         if (cleared.IsFailure)

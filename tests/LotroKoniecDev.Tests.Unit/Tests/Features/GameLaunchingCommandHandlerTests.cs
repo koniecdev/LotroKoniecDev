@@ -386,6 +386,24 @@ public sealed class SimplifiedGameLaunchingStrategyTests
             Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Is<string?>(hash => hash != null));
     }
 
+    [Fact]
+    public async Task ExecuteAsync_ResponseToString_AfterARepairThatAppliedNothing_ShouldSayWhatWasReplacedAndThatItTriesAgain()
+    {
+        _fileHasher.ComputeHash(TranslationFilePath).Returns(Result.Success(TranslationHash));
+        _versionStore.ReadStoredVersion(VersionFilePath)
+            .Returns(Result.Success<StoredVersionInfo?>(StoredWithHash));
+        _wipeDetector.Detect(DatFilePath, TranslationFilePath).Returns(TwoWipedSubFiles);
+        _patchingService.ApplyTranslations(TranslationFilePath, DatFilePath, null)
+            .Returns(Result.Success(new PatchSummaryResponse(40, 0, 40, [])));
+        _launcher.Launch(DatFilePath).Returns(Result.Success());
+
+        Result<GameLaunchingResponse> result = await _sut.ExecuteAsync(CreateCommand(), CancellationToken.None);
+
+        result.Value.ToString().ShouldBe(
+            "A game update replaced 2 text subfile(s) since the last patch. "
+            + "No translation was applied (40 skipped, the reasons are in the log). The next launch tries again. Launcher started.");
+    }
+
     public SimplifiedGameLaunchingStrategyTests()
     {
         _processDetector = Substitute.For<IGameProcessDetector>();

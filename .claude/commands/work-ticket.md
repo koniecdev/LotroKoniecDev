@@ -206,11 +206,16 @@ everything that matters must be committed and pushed.
      7's fallback (a `general-purpose` agent told to follow `.claude/agents/code-reviewer.md`),
      with the full brief, told to write the file before it ends its turn. Never
      message the stalled one: its answer would arrive after your turn has ended. The replacement
-     is that round's reviewer and writes `<n>-review-r<round>-fallback.md`. A stale file (it names
-     a commit other than the one its brief named) gets the same replacement. A reviewer that ended
+     is that round's reviewer and writes `<n>-review-r<round>-fallback.md` (with `-2`, `-3` when
+     an earlier run left that file, `/ticket` step 7). A stale file (it names
+     a commit other than the one its brief named), and a reviewer that changed the worktree
+     (`/ticket` step 7's tree check), get the same replacement. A reviewer that ended
      on an error before its file (`/ticket` step 7) never reviewed: the same fallback is that
-     round's reviewer. A fallback that ends on an error, stalls or writes a stale file too →
-     `STATUS: BLOCKED` (category: review-unclean), push nothing. A stalled `gate-runner` is not a
+     round's reviewer. A fallback that ends on an error, stalls, writes a stale file or changes the
+     worktree too →
+     `STATUS: BLOCKED` (category: review-unclean), push nothing. So does a change in the worktree
+     that is not clearly an agent's, or one the put-back does not clear (`/ticket` step 7's tree
+     check). A stalled `gate-runner` is not a
      reviewer failure: beside a round it follows `/ticket` step 7's gate stall rule, and before a
      push step 8's.
    - **A ticket you file from bucket 2** (a new one, or an open ticket that gets a case added) gets

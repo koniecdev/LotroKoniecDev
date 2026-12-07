@@ -465,8 +465,11 @@ rebase brings them.
   `gate-runner` beside it on the same commit** (#1594). `git diff --shortstat origin/main...HEAD`
   sizes it for the report. The base is always `origin/main`: a local `main` can be behind it (in a
   worktree it is never pulled), and a stale base pulls other merged work into the diff.
-  - **Each round starts both agents in one message.** First the quick checks are green and the
-    spec and docs are committed (the first two bullets of this step). Then:
+  - **Each round starts both agents in one message.** First the quick checks are green, the spec
+    and docs are committed (the first two bullets of this step), and the tree is the commit the
+    briefs will name: `git status --porcelain` prints nothing, `git rev-parse HEAD` prints that
+    commit and `git branch --show-current` prints the branch under review. Commit your work, or remove
+    your own stray file, first. Then:
     1. When this session already holds a `GATES: GREEN` report that names `HEAD` (checked as
        below), spawn only the reviewer: that report is this round's gate.
     2. Otherwise make the gate folder. Run `git worktree prune`. A gate folder that an earlier
@@ -485,8 +488,9 @@ rebase brings them.
        foreground, and neither gets a `name`. A session whose agent list has no `gate-runner` (it
        started in an older checkout) spawns `general-purpose` instead, told to read
        `.claude/agents/gate-runner.md`, to follow it and to use only the tools it lists.
-    4. When both have ended, check both files (below). Then run `git worktree remove --force` on
-       the gate folder, whatever the outcome, and remove its E2E images, best effort, as
+    4. When both have ended, check both files and the tree (below). Then run
+       `git worktree remove --force` on the gate folder, whatever the outcome, and remove its E2E
+       images, best effort, as
        `tests/LotroKoniecDev.Frontend.E2E.Tests/README.md` shows (the filter `-<folder>-<hash>`
        of that one folder). After a full run the folder holds 3–4 GB.
     5. Join the two reports. A `GATES: RED` is a Critical of the round, and its findings join the
@@ -529,8 +533,10 @@ rebase brings them.
       unhappy paths included; wording and taste anywhere, text a user sees included, are Minor and do
       not block APPROVE; only text a user sees that is wrong (false, misleading or broken) is visible
       wrong behaviour (`code-reviewer.md` → Severities);
-    - "write the report, the reviewed SHA and a final `VERDICT:` line to
-      `<scratchpad>/<n>-review-r<round>.md`, and end your turn only after the file exists".
+    - "write the report, the reviewed SHA and a final `VERDICT:` line with the Write tool to
+      `<scratchpad>/<n>-review-r<round>.md`, and end your turn only after the file exists". When
+      that file already exists (an earlier reviewer or run left it), the brief names the first
+      free one with `-2`, `-3` and so on, as gate files do; the same holds for a fallback's file.
 
     Wait for both agents: while they run, do not edit, commit or run tests in this worktree. The
     reviewer reads this folder, and its tree check must find the commit its brief names.
@@ -541,10 +547,12 @@ rebase brings them.
     `.claude/agents/code-reviewer.md`, to follow it as its instructions and to use only the tools
     its frontmatter lists, and it is that round's reviewer, writing
     `<scratchpad>/<n>-review-r<round>-fallback.md`. It runs on the model a plain subagent gets
-    (step 2's triage fallback). A reviewer that stalled or wrote a stale file (below) gets the same
+    (step 2's triage fallback). A reviewer that stalled, wrote a stale file or changed this folder
+    (below) gets the same
     `general-purpose` agent as its replacement for that round. The cause may be Fable's share of the
     weekly limit running out, or an account with no Fable. The fallback runs once per round: when it
-    too ends on an error, writes a stale file, or stalls and the one message below does not fix it,
+    too ends on an error, writes a stale file, changes this folder (the tree check below), or
+    stalls and the one message below does not fix it,
     the round has no verdict, so stop as step 8 says for an
     unproven gate (`/work-ticket`: `BLOCKED`, review-unclean). The report's Proof names the model of
     each round (its report's `Model:` line) and, for a fallback, why it ran in a few plain words,
@@ -578,8 +586,10 @@ rebase brings them.
     too (above). A finding or
     a plan that adds a limit on rounds, findings, time, context or cost is already decided (bucket 3
     below).
-  - **Trust a verdict only after you check its file:** it exists, it is newer than the commit it
-    names, and that commit is `HEAD` or differs from it only by Minor fixes, the second pass's
+  - **Trust a verdict only after you check its file** (the `-<k>` file the reviewer's final
+    message names, when it names one; that file wins over the path its brief named, which then
+    holds an earlier reviewer's report): it exists, it is newer than
+    the commit it names, and that commit is `HEAD` or differs from it only by Minor fixes, the second pass's
     bucket-1 fixes (below) or a rebase with no conflict (step 8), with the gates green again (step
     8's `gate-runner` run proves them on the commit you push). A
     reviewer that reports "completed" with no file, or with a file that has no `VERDICT:` line, has
@@ -587,8 +597,27 @@ rebase brings them.
     message asking it to write the file now is the fix; its answer comes back as a notification,
     which a headless session never gets (`/work-ticket` spawns the replacement at once). A file
     that names a commit other than the one its brief named is stale. A stall that one message does
-    not fix and a stale file are reviewer failures: the fallback above replaces that reviewer for
-    the same round.
+    not fix, a stale file and a changed tree (below) are reviewer failures: the fallback above
+    replaces that reviewer for the same round.
+  - **The tree right after each reviewer ends, a fallback included** (not at a later check of a
+    verdict, when your own commits have moved `HEAD`): check it the same way as before the round
+    (`git status --porcelain`, `git rev-parse HEAD`, `git branch --show-current`). Gitignored
+    paths do not show there, so the check does not cover them: the gate and probe folders, `bin/`,
+    `obj/`, `.claude/settings.local.json`. When a check fails, the reviewer changed this folder:
+    it is the only agent that works here.
+    - First look at the change: `git -C <this worktree> diff <SHA>` (the tree against the reviewed
+      commit, so committed, staged and unstaged changes all show), the new files, and for a moved
+      `HEAD` `git -C <this worktree> log --oneline --left-right <SHA>...HEAD`. When it is not
+      clearly the reviewer's (a probe, a mutant, a report, build or test output), stop and report
+      it, as step 0 does for a dirty worktree (`/work-ticket`: `BLOCKED`, review-unclean).
+    - Otherwise put it back with these plain calls, one at a time, in this order, never a chain
+      and never `-x`: `git -C <this worktree> switch <the branch under review>` when `HEAD` is not
+      on it; `git -C <this worktree> reset --hard <SHA>`; `git worktree remove --force <folder>`
+      for each new worktree inside this folder that `git worktree list` names (`git clean` skips
+      them); `git -C <this worktree> clean -f -d`. The round started clean at `<SHA>` on that
+      branch, so this loses nothing the look above did not clear.
+    - Then run the checks again. When one still fails, stop and report it as above.
+    - That reviewer has failed (a reviewer failure).
   - **Trust a gate report the same way:** its file exists, it is newer than the commit it names,
     that commit is the one its brief named, and its last line is `GATES: GREEN` or `GATES: RED`.
     Only a `GATES: GREEN` report proves the commit. A run that ended with a file with no such line,

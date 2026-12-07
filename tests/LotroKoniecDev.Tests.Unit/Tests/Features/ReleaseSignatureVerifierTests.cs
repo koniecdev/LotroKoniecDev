@@ -202,6 +202,20 @@ public sealed class ReleaseSignatureVerifierTests : IDisposable
     }
 
     [Fact]
+    public void Verify_AGoodBlobUnderAnotherBeginLine_IsRefused()
+    {
+        // Arrange: only the end line is right.
+        string armored = _signer.Sign(ChecksumFile).Replace("BEGIN SSH SIGNATURE", "BEGIN PGP SIGNATURE", StringComparison.Ordinal);
+
+        // Act
+        Result result = _sut.Verify(ChecksumFile, armored);
+
+        // Assert
+        result.Error.Code.ShouldBe(DomainErrors.AppUpdate.SignatureInvalidCode);
+        result.Error.Message.ShouldContain("not an armored SSH signature");
+    }
+
+    [Fact]
     public void Verify_TextBeforeTheArmor_IsRefused()
     {
         // Act

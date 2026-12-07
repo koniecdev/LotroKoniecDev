@@ -217,8 +217,9 @@ groups:
         noDataState: OK
         execErrState: Error
 
-      # The nightly database backup (#688, ADR-0071). backup.sh on the prod box writes the metric
-      # only after every database landed in the bucket, and the agent's host exporter reads it.
+      # The nightly database backup (#688, #1595, ADR-0071). backup.sh on the prod box writes the
+      # metric only after every database landed in both buckets (R2 and B2), and the agent's host
+      # exporter reads it.
       - uid: lotro-backup-missing
         title: LOTRO — the nightly database backup did not land
         condition: C
@@ -229,11 +230,13 @@ groups:
         annotations:
           summary: 'No good database backup from {{ $labels.box }} in the last 26 hours'
           description: >-
-            The last run of /opt/lotro/backup.sh that landed every database is more than 26 hours
-            old, or its metric is gone. Until a run succeeds, nothing older than Neon's history
-            window can be restored. Read the last runs with `journalctl -t lotro-backup` on the
-            prod box, then run `bash /opt/lotro/backup.sh` there by hand (runbook → Database
-            backups). If "a box has gone silent" fires for the prod box too, this one only repeats it.
+            The last run of /opt/lotro/backup.sh that landed every database in both R2 and B2 is
+            more than 26 hours old, or its metric is gone. One place may still have last night's
+            dumps; the log line of each failure names the database and the place. Until a run
+            succeeds, the newest copy in the place that failed only gets older. Read the last runs
+            with `journalctl -t lotro-backup` on the prod box, then run `bash /opt/lotro/backup.sh`
+            there by hand (runbook → Database backups). If "a box has gone silent" fires for the
+            prod box too, this one only repeats it.
         data:
           - refId: A
             relativeTimeRange: { from: 1800, to: 0 }
@@ -253,6 +256,58 @@ groups:
                 ) or (
                   absent_over_time(lotro_backup_last_success_timestamp_seconds{box="lotro-prod"}[30m])
                   and on() count(count_over_time(lotro_backup_last_success_timestamp_seconds{box="lotro-prod"}[14d])) > 0
+                )
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+                  operator: { type: and }
+                  query: { params: [C] }
+                  reducer: { type: last, params: [] }
+                  type: query
+        noDataState: OK
+        execErrState: Error
+
+      # The nightly copy of the repository and the wiki to B2 (#1595, ADR-0071). backup.sh writes
+      # this metric after both bundles landed. It has its own rule so that a GitHub outage is never
+      # read as a missing database backup.
+      - uid: lotro-repo-backup-missing
+        title: LOTRO — the nightly copy of the repository and the wiki did not land
+        condition: C
+        for: 5m
+        labels:
+          project: lotrokoniecdev
+          severity: page
+        annotations:
+          summary: 'No good copy of the repository and the wiki from {{ $labels.box }} in the last 26 hours'
+          description: >-
+            The last run of /opt/lotro/backup.sh that put both git bundles into B2 is more than 26
+            hours old, or its metric is gone. The database dumps have their own rule, so this says
+            nothing about them. Read the last runs with `journalctl -t lotro-backup` on the prod
+            box: a failed clone often means GitHub was down, and the next night fixes it. A run
+            that hangs holds only the repository lock: find its container with
+            `docker ps | grep alpine/git` and `docker stop` it; the run then fails and frees the
+            lock (runbook → Database backups).
+        data:
+          - refId: A
+            relativeTimeRange: { from: 1800, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              editorMode: code
+              # Self-arming, as the database rule above: it starts to count after the first good
+              # copy.
+              expr: >-
+                (
+                  time() - max by (box) (lotro_repo_backup_last_success_timestamp_seconds{box="lotro-prod"}) > 26 * 3600
+                ) or (
+                  absent_over_time(lotro_repo_backup_last_success_timestamp_seconds{box="lotro-prod"}[30m])
+                  and on() count(count_over_time(lotro_repo_backup_last_success_timestamp_seconds{box="lotro-prod"}[14d])) > 0
                 )
           - refId: C
             datasourceUid: __expr__

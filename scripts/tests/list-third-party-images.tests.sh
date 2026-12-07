@@ -159,14 +159,20 @@ write_backup() {
 }
 write_backup "POSTGRES_IMAGE=\"\${POSTGRES_IMAGE:-postgres:18.7-alpine@${D2}}\""
 expect_output "postgres:18.7-alpine@${D2}" 'reads the default of POSTGRES_IMAGE' --backup "$BACKUP"
+write_backup "POSTGRES_IMAGE=\"\${POSTGRES_IMAGE:-postgres:18.7-alpine@${D2}}\""$'\n'"GIT_IMAGE=\"\${GIT_IMAGE:-alpine/git:2.56.1@${D1}}\""
+expect_output "postgres:18.7-alpine@${D2}"$'\n'"alpine/git:2.56.1@${D1}" 'reads the default of every image line, GIT_IMAGE included' --backup "$BACKUP"
 write_backup 'POSTGRES_ARGS="--clean"'
-expect_exit 2 'no POSTGRES_IMAGE line stops the list' --backup "$BACKUP"
+expect_exit 2 'no image line stops the list' --backup "$BACKUP"
 write_backup "POSTGRES_IMAGE=\"\${POSTGRES_IMAGE:-postgres:18}\""$'\n'"POSTGRES_IMAGE=\"\${POSTGRES_IMAGE:-postgres:17}\""
 expect_exit 2 'two POSTGRES_IMAGE lines stop the list' --backup "$BACKUP"
 write_backup 'POSTGRES_IMAGE="${POSTGRES_IMAGE:-postgres}"'
 expect_exit 2 'a default with no tag stops the list' --backup "$BACKUP"
 write_backup 'POSTGRES_IMAGE=postgres:18.7-alpine'
 expect_exit 2 'a line in another form stops the list' --backup "$BACKUP"
+write_backup "POSTGRES_IMAGE=\"\${POSTGRES_IMAGE:-postgres:18.7-alpine@${D2}}\""$'\n'"GIT_IMAGE=alpine/git:2.56.1"
+expect_exit 2 'a second image line in another form stops the list' --backup "$BACKUP"
+write_backup "GIT_IMAGE=\"\${OTHER_IMAGE:-alpine/git:2.56.1}\""
+expect_exit 2 'an image line whose default reads another name stops the list' --backup "$BACKUP"
 expect_exit 2 'a missing file stops the list' --backup "$TMP_ROOT/missing.sh"
 expect_exit 2 '--backup takes exactly one file' --backup "$BACKUP" "$BACKUP"
 
@@ -346,6 +352,7 @@ expect_exit 2 'an unknown mode is a wrong call' --list
 CASE='repo'
 cd -- "$REPO_ROOT" || exit 1
 EXPECTED_REPOSITORIES='alpine
+alpine/git
 caddy
 grafana/alloy
 grafana/grafana
@@ -363,10 +370,10 @@ SERVER_REFS="${compose_refs}"$'\n'"${LAST_STDOUT}"
 LAST_OUTPUT="$SERVER_REFS"
 repositories="$(sed -E 's/@.*$//; s/:[^:]*$//' <<< "$SERVER_REFS" | sort -u)"
 if [ "$compose_status" -eq 0 ] && [ "$backup_status" -eq 0 ] && [ "$repositories" = "$EXPECTED_REPOSITORIES" ] \
-    && [ "$(wc -l <<< "$SERVER_REFS")" -eq 9 ]; then
-    pass 'the servers run exactly the nine expected third-party images'
+    && [ "$(wc -l <<< "$SERVER_REFS")" -eq 10 ]; then
+    pass 'the servers run exactly the ten expected third-party images'
 else
-    fail 'the servers run exactly the nine expected third-party images (a new one joins this list and ADR-0076)'
+    fail 'the servers run exactly the ten expected third-party images (a new one joins this list and ADR-0076)'
 fi
 if ! grep -qvE '@sha256:[0-9a-f]{64}$' <<< "$SERVER_REFS"; then
     pass 'every third-party server image is pinned by digest'

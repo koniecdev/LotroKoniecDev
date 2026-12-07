@@ -7,8 +7,9 @@
 #                       a ref this reader cannot trust (another `${`, a quote, a comment, no tag),
 #                       or has an image key in another form (`- image:`, `{image: …}`, `"image":`,
 #                       `image :`).
-#   --backup <file>     Prints the default of POSTGRES_IMAGE in scripts/hetzner/backup.sh. Exit 2
-#                       unless exactly one such line holds a plain ref.
+#   --backup <file>     Prints the default of every <NAME>_IMAGE line in scripts/hetzner/backup.sh.
+#                       Exit 2 when there is none, when one is not <NAME>_IMAGE="${<NAME>_IMAGE:-<ref>}"
+#                       with a plain ref, or when a name is set twice.
 #   --matrix staging=<sha> production=<sha>
 #                       Run from the repo. Reads compose.hetzner.yaml at each deployed commit,
 #                       backup.sh at prod's (only prod runs the backup) and
@@ -90,23 +91,34 @@ read_compose() {
 }
 
 read_backup() {
-    local file="$1" name="$2" matches ref
+    local file="$1" name="$2" matches line image ref
+    local -A seen=()
     if [ ! -f "$file" ] || [ ! -r "$file" ]; then
         log "${name}: the file is missing or cannot be read."
         return 2
     fi
-    matches="$(grep -E '^POSTGRES_IMAGE=' "$file" || true)"
-    if [ -z "$matches" ] || [ "$(wc -l <<< "$matches")" -ne 1 ]; then
-        log "${name}: expected exactly one line that sets POSTGRES_IMAGE."
+    # Every image line counts, so a new image cannot escape the scan by its name. One written any
+    # other way stops the list, as one written twice does.
+    matches="$(grep -E '^[A-Z][A-Z0-9_]*_IMAGE=' "$file" || true)"
+    if [ -z "$matches" ]; then
+        log "${name}: expected at least one line that sets an image (<NAME>_IMAGE=…)."
         return 2
     fi
-    if [[ ! "$matches" =~ ^POSTGRES_IMAGE=\"\$\{POSTGRES_IMAGE:-([^}]*)\}\"$ ]]; then
-        log "${name}: the POSTGRES_IMAGE line is not POSTGRES_IMAGE=\"\${POSTGRES_IMAGE:-<ref>}\"."
-        return 2
-    fi
-    ref="${BASH_REMATCH[1]}"
-    check_ref "$ref" "$name" || return 2
-    printf '%s\n' "$ref"
+    while IFS= read -r line; do
+        image="${line%%=*}"
+        if [ -n "${seen[$image]+set}" ]; then
+            log "${name}: ${image} is set on more than one line."
+            return 2
+        fi
+        seen[$image]=1
+        if [[ ! "$line" =~ ^${image}=\"\$\{${image}:-([^}]*)\}\"$ ]]; then
+            log "${name}: the ${image} line is not ${image}=\"\${${image}:-<ref>}\"."
+            return 2
+        fi
+        ref="${BASH_REMATCH[1]}"
+        check_ref "$ref" "$name" || return 2
+        printf '%s\n' "$ref"
+    done <<< "$matches"
 }
 
 # ── --matrix ───────────────────────────────────────────────────────────────────────────────────

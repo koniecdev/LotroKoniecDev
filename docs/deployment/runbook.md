@@ -2239,8 +2239,7 @@ run without the B2 keys.
 
 1. **The account, kept apart.** A Backblaze account of its own, created in the **EU Central** region
    (the region is picked at sign-up and cannot change). It signs in with its own password and its
-   own second factor (an authenticator app, no SMS fallback), never through Google or any other
-   provider's sign-in. Its e-mail address and its recovery codes are reachable from none of the
+   own second factor (never SMS), never through Google or any other provider's sign-in. Its e-mail address and its recovery codes are reachable from none of the
    accounts the backups protect. Its sign-in is used only from a device that is not the main
    computer, in a private window, and it never goes on the paper sheet. Closing this account is the
    one way to delete a locked dump, so this step is what the lock rests on. Accept Backblaze's data
@@ -2303,6 +2302,7 @@ run without the B2 keys.
    cd /opt/lotro/backups && head -c 1024 /dev/urandom > wiring-check.bin
    version="$(b2s3 -H "Content-MD5: $(openssl dgst -md5 -binary wiring-check.bin | openssl base64 -A)" \
      -T wiring-check.bin -D - -o /dev/null "$B2/wiring-check/wiring-check.bin" | tr -d '\r' | sed -n 's/^x-amz-version-id: //Ip')"
+   [ -n "$version" ] && echo "version id: $version" || echo 'NO VERSION ID: stop here, the checks below would prove nothing'
    b2s3 -o wiring-check.back "$B2/wiring-check/wiring-check.bin" && cmp wiring-check.bin wiring-check.back \
      && echo 'the box key uploads and downloads'
    b2s3 -o /dev/null -w '%{http_code}\n' -X DELETE "$B2/wiring-check/wiring-check.bin?versionId=$version"
@@ -2333,15 +2333,30 @@ run without the B2 keys.
    Key** again, and keep nothing of it: that makes the one typed on the box invalid. Then, still in
    the console (the B2 sign-in's own device): the key list holds exactly `lotro-prod-box` and
    `lotro-prod-paper`; delete any other key. The bucket card still reads "Default 29 Days" and the
-   lifecycle rule is still hide 29 / delete 1. Back on the box, prove both keys survived the new
-   master key: run the upload and download lines of step 4 again (`rm` the two files after), then
-   list the bucket with the paper key, typed from the paper:
+   lifecycle rule is still hide 29 / delete 1. Back on the box as `deploy` (a new shell is fine:
+   the block sets up what it needs), prove that both keys survived the new master key, and that the
+   paper restore's listing reads B2's answer:
 
    ```bash
-   read -rs PAPER_ID && read -rs PAPER_KEY
-   printf 'user = "%s:%s"\n' "$PAPER_ID" "$PAPER_KEY" | curl -fsS -K - --aws-sigv4 'aws:amz:eu-central-003:s3' \
-     "$B2?versions&prefix=wiring-check/" | grep -o '<VersionId>[^<]*</VersionId>'   # the dummy's versions
-   unset PAPER_ID PAPER_KEY
+   eval "$(bash /opt/lotro/backup.sh --helpers)"
+   B2=https://s3.eu-central-003.backblazeb2.com/lotro-backups-prod
+   b2s3() { printf 'user = "%s:%s"\n' "$(env_value BACKUP_B2_ACCESS_KEY_ID)" "$(env_value BACKUP_B2_SECRET_ACCESS_KEY)" \
+     | curl -fsS -K - --aws-sigv4 'aws:amz:eu-central-003:s3' "$@"; }
+   cd /opt/lotro/backups && head -c 1024 /dev/urandom > wiring-check.bin
+   b2s3 -H "Content-MD5: $(openssl dgst -md5 -binary wiring-check.bin | openssl base64 -A)" -T wiring-check.bin \
+     -o /dev/null "$B2/wiring-check/wiring-check-2.bin" && b2s3 -o wiring-check.back "$B2/wiring-check/wiring-check-2.bin" \
+     && cmp wiring-check.bin wiring-check.back && echo 'the box key still uploads and downloads'
+   rm -f wiring-check.bin wiring-check.back
+   read -rs PAPER_ID && read -rs PAPER_KEY                  # typed from the paper
+   b2() { printf 'user = "%s:%s"\n' "$PAPER_ID" "$PAPER_KEY" | curl -fsS -K - --aws-sigv4 'aws:amz:eu-central-003:s3' "$@"; }
+   versions() {    # upload time, version id and name of each version under a prefix, oldest first; no hide markers
+     b2 "$B2?versions&prefix=$1" > list.xml
+     grep -q '<IsTruncated>true</IsTruncated>' list.xml && echo 'MORE THAN 1000 ENTRIES: list a narrower prefix, such as one month of names' >&2
+     tr -d '\n' < list.xml | sed 's/<Version>/\n&/g; s/<\/Version>/&\n/g' | grep '^<Version>' \
+       | awk -F'[<>]' '{ t = v = k = ""; for (i = 2; i < NF; i++) { if ($i == "LastModified") t = $(i + 1); if ($i == "VersionId") v = $(i + 1); if ($i == "Key") k = $(i + 1) } print t, v, k }' | sort
+   }
+   versions wiring-check/      # must print two lines: upload time, version id, name of each dummy
+   rm -f list.xml && unset PAPER_ID PAPER_KEY
    ```
 
    The dummies stay until the lifecycle rule removes them, about 30 days later.
@@ -2380,8 +2395,9 @@ keep the alert quiet (ADR-0071, amendment of 2026-12-07). Every two weeks, from 
 sign-in lives on and in a private window: **Browse Files** → `lotro-backups-prod` →
 `lotro_auth/` and `lotro_translation/`. The newest file of each is from the last night (its name
 carries the UTC time) and about its usual size (the sizes before it). `repo/` and `wiki/` have a file
-from the last night too. With this check, someone who stops or hides the uploads has at least about
-two weeks before the last good copy is gone. It does not catch a forged dump of the usual size.
+from the last night too. With this check, the owner learns that uploads stopped or were hidden at
+least about two weeks (29 − 14 − 1 days) before the last good copy is gone. It does not catch a
+forged dump of the usual size.
 
 When the check fails:
 
@@ -2510,9 +2526,11 @@ after the B2 wiring and then every few months.
 ### Restore with nothing but the paper sheet
 
 For the day everything else is gone: the box, the R2 account, GitHub, the password manager. It runs
-on a **clean computer**, one that has none of the maintainer's accounts signed in, with curl 7.75 or
-newer (for `--aws-sigv4`), OpenSSL 1.1.1 or newer, git, and `pg_restore` from PostgreSQL 18 (from
-packages, or the `postgres:18-alpine` image as below). The dump is decrypted into a pipe, so no
+on a **clean computer**, one that has none of the maintainer's accounts signed in, with curl 8.5 or
+newer, OpenSSL 1.1.1 or newer, git, and `pg_restore` from PostgreSQL 18 (from packages, or the
+`postgres:18-alpine` image as below). Older curl signs the listing below wrongly, and B2 answers
+403; on such a system, define `b2` with `docker run --rm -i --user "$(id -u):$(id -g)" -v "$PWD":/w
+-w /w curlimages/curl` in the place of `curl`. The dump is decrypted into a pipe, so no
 plain copy is written to disk. The account has no card, so B2 gives 1 GB of download a day; one
 night's dumps are about 40 MB and the repository bundle about 50 MB.
 
@@ -2521,9 +2539,11 @@ umask 077 && mkdir restore && cd restore
 read -rs PAPER_ID && read -rs PAPER_KEY                  # from the paper: the paper key's id, then the key
 B2=https://s3.eu-central-003.backblazeb2.com/lotro-backups-prod
 b2() { printf 'user = "%s:%s"\n' "$PAPER_ID" "$PAPER_KEY" | curl -fsS -K - --aws-sigv4 'aws:amz:eu-central-003:s3' "$@"; }
-versions() {    # upload time, version id and name of every version under a prefix, oldest first
-  b2 "$B2?versions&prefix=$1" | sed 's/<Version>/\n<Version>/g' | grep '^<Version>' \
-    | sed -E 's|.*<Key>([^<]*)</Key>.*<VersionId>([^<]*)</VersionId>.*<LastModified>([^<]*)</LastModified>.*|\3 \2 \1|' | sort
+versions() {    # upload time, version id and name of each version under a prefix, oldest first; no hide markers
+  b2 "$B2?versions&prefix=$1" > list.xml
+  grep -q '<IsTruncated>true</IsTruncated>' list.xml && echo 'MORE THAN 1000 ENTRIES: list a narrower prefix, such as one month of names' >&2
+  tr -d '\n' < list.xml | sed 's/<Version>/\n&/g; s/<\/Version>/&\n/g' | grep '^<Version>' \
+    | awk -F'[<>]' '{ t = v = k = ""; for (i = 2; i < NF; i++) { if ($i == "LastModified") t = $(i + 1); if ($i == "VersionId") v = $(i + 1); if ($i == "Key") k = $(i + 1) } print t, v, k }' | sort
 }
 
 # 1. Every version of one database's dumps:

@@ -58,9 +58,10 @@ internal sealed partial class CheckForAppUpdateQueryHandler
     }
 
     /// <summary>
-    /// The highest published desktop release that carries both files at GitHub's own release
-    /// addresses. Drafts, prereleases, the server's <c>v</c> releases and anything off the naming
-    /// contract are skipped, so a half-done release is never offered.
+    /// The highest published desktop release that carries all three files at GitHub's own release
+    /// addresses. Drafts, prereleases, the server's <c>v</c> releases, a release the maintainer has not
+    /// signed yet and anything off the naming contract are skipped, so a half-done release is never
+    /// offered. The signature itself is checked by the install (ADR-0080).
     /// </summary>
     private static AvailableAppUpdate? FindNewestRelease(IReadOnlyList<GitHubRelease> releases)
     {
@@ -76,7 +77,8 @@ internal sealed partial class CheckForAppUpdateQueryHandler
 
             Uri? installerUri = FindAssetUri(release, version, DesktopReleasePolicy.InstallerAssetName(version));
             Uri? checksumUri = FindAssetUri(release, version, DesktopReleasePolicy.ChecksumAssetName(version));
-            if (installerUri is null || checksumUri is null)
+            Uri? signatureUri = FindAssetUri(release, version, DesktopReleasePolicy.SignatureAssetName(version));
+            if (installerUri is null || checksumUri is null || signatureUri is null)
             {
                 continue;
             }

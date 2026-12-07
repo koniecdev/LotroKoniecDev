@@ -10,7 +10,7 @@ public enum AppUpdateCheckOutcome
     /// <summary>No desktop release is newer than the app.</summary>
     UpToDate,
 
-    /// <summary>A newer desktop release with both files exists.</summary>
+    /// <summary>A newer desktop release with all three files exists.</summary>
     UpdateAvailable,
 
     /// <summary>
@@ -20,7 +20,10 @@ public enum AppUpdateCheckOutcome
     CheckFailed
 }
 
-/// <summary>A release the app may install: both download addresses already passed the policy.</summary>
+/// <summary>
+/// A release the app may install: both download addresses already passed the policy, and the release
+/// carries its signature file, whose address the install builds from the version.
+/// </summary>
 public sealed record AvailableAppUpdate(DesktopVersion Version, Uri InstallerUri, Uri ChecksumUri);
 
 public sealed record AppUpdateCheckResponse(

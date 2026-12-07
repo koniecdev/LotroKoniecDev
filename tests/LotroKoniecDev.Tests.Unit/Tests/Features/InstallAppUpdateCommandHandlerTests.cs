@@ -5,11 +5,12 @@ using LotroKoniecDev.Domain.Core.BuildingBlocks;
 using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
 using LotroKoniecDev.Primitives.Enums;
+using LotroKoniecDev.Tests.Unit.Shared;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LotroKoniecDev.Tests.Unit.Tests.Features;
 
-public sealed class InstallAppUpdateCommandHandlerTests
+public sealed class InstallAppUpdateCommandHandlerTests : IDisposable
 {
     private const string InstallerName = "LotroPoPolsku-Setup-0.3.0.exe";
 
@@ -23,6 +24,9 @@ public sealed class InstallAppUpdateCommandHandlerTests
     private static readonly Uri ChecksumUri =
         new("https://github.com/koniecdev/LotroKoniecDev/releases/download/desktop-v0.3.0/LotroPoPolsku-Setup-0.3.0.exe.sha256");
 
+    private static readonly Uri SignatureUri =
+        new("https://github.com/koniecdev/LotroKoniecDev/releases/download/desktop-v0.3.0/LotroPoPolsku-Setup-0.3.0.exe.sha256.sig");
+
     private static readonly string DownloadFolder = Path.Combine("updates", "abc");
 
     private static readonly string LogPath = Path.Combine("LotroPoPolsku", "update-install.log");
@@ -32,6 +36,7 @@ public sealed class InstallAppUpdateCommandHandlerTests
     private readonly IInstallerFileOpener _opener = Substitute.For<IInstallerFileOpener>();
     private readonly IOpenedInstaller _installer = Substitute.For<IOpenedInstaller>();
     private readonly IProgress<OperationProgress> _progress = Substitute.For<IProgress<OperationProgress>>();
+    private readonly ReleaseSignatureBuilder _signer = new();
     private readonly InstallAppUpdateCommandHandler _sut;
 
     [Fact]
@@ -66,8 +71,7 @@ public sealed class InstallAppUpdateCommandHandlerTests
     public async Task Handle_TheHashInUpperCase_StillMatches()
     {
         // Arrange
-        _releaseClient.DownloadTextAsync(ChecksumUri, Arg.Any<long>(), Arg.Any<CancellationToken>())
-            .Returns(Result.Success($"{Hash.ToUpperInvariant()}  {InstallerName}\n"));
+        ReleaseHasChecksumFile($"{Hash.ToUpperInvariant()}  {InstallerName}\n");
 
         // Act
         Result result = await Install(Command());
@@ -109,9 +113,8 @@ public sealed class InstallAppUpdateCommandHandlerTests
     [InlineData(Hash + "  LotroPoPolsku-Setup-0.2.0.exe\n")]
     public async Task Handle_ABrokenChecksumFile_RefusesBeforeTheInstallerIsDownloaded(string content)
     {
-        // Arrange
-        _releaseClient.DownloadTextAsync(ChecksumUri, Arg.Any<long>(), Arg.Any<CancellationToken>())
-            .Returns(Result.Success(content));
+        // Arrange: signed, so only the file's own content is wrong.
+        ReleaseHasChecksumFile(content);
 
         // Act
         Result result = await Install(Command());
@@ -268,6 +271,102 @@ public sealed class InstallAppUpdateCommandHandlerTests
         result.Error.Code.ShouldBe(DomainErrors.AppUpdate.InstallerStartCancelledCode);
     }
 
+    [Fact]
+    public async Task Handle_TheSignatureFile_IsReadFromThisVersionsReleaseWithItsFourKibLimit()
+    {
+        // Act
+        await Install(Command());
+
+        // Assert
+        await _releaseClient.Received(1).DownloadTextAsync(SignatureUri, 4096, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_ASignatureByAnotherKey_RefusesBeforeTheInstallerIsDownloaded()
+    {
+        // Arrange
+        using ReleaseSignatureBuilder stranger = new();
+        ReleaseHasSignature(stranger.Sign($"{Hash}  {InstallerName}\n"));
+
+        // Act
+        Result result = await Install(Command());
+
+        // Assert
+        result.Error.Code.ShouldBe(DomainErrors.AppUpdate.SignatureInvalidCode);
+        await _releaseClient.DidNotReceive().DownloadFileAsync(
+            Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<long>(), Arg.Any<IProgress<OperationProgress>>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_AChecksumFileChangedAfterItWasSigned_IsRefusedAndNothingIsStarted()
+    {
+        // Arrange: the signature is the maintainer's, over the file as it was before someone swapped the hash.
+        ReleaseHasSignature(_signer.Sign($"{"bb" + Hash[2..]}  {InstallerName}\n"));
+
+        // Act
+        Result result = await Install(Command());
+
+        // Assert
+        result.Error.Code.ShouldBe(DomainErrors.AppUpdate.SignatureInvalidCode);
+        _installer.DidNotReceive().Start(Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task Handle_ASignatureMadeWithoutThePin_IsRefused()
+    {
+        // Arrange
+        ReleaseHasSignature(_signer.Sign($"{Hash}  {InstallerName}\n", new SignatureParts { Flags = 0x01 }));
+
+        // Act
+        Result result = await Install(Command());
+
+        // Assert
+        result.Error.Code.ShouldBe(DomainErrors.AppUpdate.SignatureInvalidCode);
+    }
+
+    [Fact]
+    public async Task Handle_ABrokenChecksumFileWithABadSignature_IsRefusedForTheSignature()
+    {
+        // Arrange: the signature is checked first, so an unsigned file is never parsed.
+        _releaseClient.DownloadTextAsync(ChecksumUri, Arg.Any<long>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success("not a checksum"));
+
+        // Act
+        Result result = await Install(Command());
+
+        // Assert
+        result.Error.Code.ShouldBe(DomainErrors.AppUpdate.SignatureInvalidCode);
+    }
+
+    [Fact]
+    public async Task Handle_ARefusedSignature_DeletesTheDownloadFolder()
+    {
+        // Arrange
+        ReleaseHasSignature("not a signature");
+
+        // Act
+        await Install(Command());
+
+        // Assert: the folder is the only trace the refusal could leave.
+        _workspace.Received(1).DeleteDownloadFolder(DownloadFolder);
+    }
+
+    [Fact]
+    public async Task Handle_TheSignatureFileCannotBeDownloaded_ReturnsThatReasonAndDownloadsNoInstaller()
+    {
+        // Arrange
+        _releaseClient.DownloadTextAsync(SignatureUri, Arg.Any<long>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Failure<string>(DomainErrors.AppUpdate.UnexpectedStatus(404)));
+
+        // Act
+        Result result = await Install(Command());
+
+        // Assert
+        result.Error.Code.ShouldBe(DomainErrors.AppUpdate.UnexpectedStatusCode);
+        await _releaseClient.DidNotReceive().DownloadFileAsync(
+            Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<long>(), Arg.Any<IProgress<OperationProgress>>(), Arg.Any<CancellationToken>());
+    }
+
     public static TheoryData<InstallAppUpdateCommand> CommandsThatAreRefused() =>
     [
         new(DesktopVersion.DevelopmentBuild, InstallerUri, ChecksumUri),
@@ -296,12 +395,13 @@ public sealed class InstallAppUpdateCommandHandlerTests
         await _releaseClient.DidNotReceive().DownloadTextAsync(Arg.Any<Uri>(), Arg.Any<long>(), Arg.Any<CancellationToken>());
     }
 
+    public void Dispose() => _signer.Dispose();
+
     public InstallAppUpdateCommandHandlerTests()
     {
         _workspace.CreateDownloadFolder().Returns(Result.Success(DownloadFolder));
         _workspace.PrepareInstallerLogPath().Returns(Result.Success(LogPath));
-        _releaseClient.DownloadTextAsync(ChecksumUri, Arg.Any<long>(), Arg.Any<CancellationToken>())
-            .Returns(Result.Success($"{Hash}  {InstallerName}\n"));
+        ReleaseHasChecksumFile($"{Hash}  {InstallerName}\n");
         _releaseClient.DownloadFileAsync(
                 Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<long>(), Arg.Any<IProgress<OperationProgress>>(), Arg.Any<CancellationToken>())
             .Returns(Result.Success());
@@ -311,6 +411,7 @@ public sealed class InstallAppUpdateCommandHandlerTests
 
         _sut = new InstallAppUpdateCommandHandler(
             _releaseClient,
+            new ReleaseSignatureVerifier(_signer.SignersLine),
             _workspace,
             _opener,
             _progress,
@@ -319,6 +420,18 @@ public sealed class InstallAppUpdateCommandHandlerTests
     }
 
     private static InstallAppUpdateCommand Command() => new(Version, InstallerUri, ChecksumUri);
+
+    /// <summary>The release's SHA-256 file, signed by the trusted test key, as the maintainer would sign it.</summary>
+    private void ReleaseHasChecksumFile(string content)
+    {
+        _releaseClient.DownloadTextAsync(ChecksumUri, Arg.Any<long>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success(content));
+        ReleaseHasSignature(_signer.Sign(content));
+    }
+
+    private void ReleaseHasSignature(string signature) =>
+        _releaseClient.DownloadTextAsync(SignatureUri, Arg.Any<long>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success(signature));
 
     private Task<Result> Install(InstallAppUpdateCommand command) => _sut.Handle(command, CancellationToken.None).AsTask();
 }

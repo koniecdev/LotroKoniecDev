@@ -324,6 +324,68 @@ that replaces this one.
   can carry hostile text too. #1456 (flow 4) reviews it.
 - **The CLI is not part of this change.** Its `--tms-url` option stays.
 
+## Amendment (2026-12-07) — one button, „Graj”
+
+**Ticket:** #1668 (M4-19); owner decisions on #1668 of 2026-12-07.
+
+The main window has one run button, „Graj”. The „Nałóż spolszczenie” button is gone, and so is the
+settings checkbox „Nakładaj spolszczenie przy uruchamianiu gry” with its setting. „Graj” always does
+what it did with the checkbox on: it downloads the translation (or uses the player's own file),
+applies it when it changed, repairs what a game update replaced, and starts the launcher. Two equal
+buttons made a new player guess which one to click, and the wiki describes one click (`Wersje-systemu`).
+This amendment replaces these parts of the 2026-11-18 "Patch and Play" amendment:
+
+- **The view model runs one flow.** It composes the download (`SyncTranslationFileCommand`), the
+  app's copy of the translation file and `GameLaunchingCommand`. It injects three ports where no
+  rule needs a handler: `IGameProcessDetector`, `IDesktopPatchWorkspace` and `ISessionEndHold`.
+  `IGameLauncher` is not one of them any more: only the launch's strategy starts the launcher. This
+  replaces the first bullet.
+- **The launch command carries the caller's progress.** `GameLaunchingCommand` has an optional
+  `Progress`, and the strategy hands it to `IPatchIfNeededService`. The app passes the main window's
+  progress bar. The CLI's `launch` passes nothing, so it prints what it printed before. The other
+  handlers that report (`ApplyPatchCommandHandler`, `ExportTextsQueryHandler`,
+  `InstallAppUpdateCommandHandler`) still take the port from DI. The launch cannot: in the CLI that
+  port prints a line per report, and `launch` prints none. `PatchIfNeededCommand`, its handler and
+  its validator had no caller left, so they are gone. This replaces the second bullet.
+- **What the bar shows.** The bar moves with no percent while „Graj” checks the game, downloads and
+  copies the file. `IPatchIfNeededService` reports 0% right before each write (a patch of a changed
+  file, or a repair), the patcher then reports every 1000 applied rows, and the run ends at 100. A
+  write under 1000 rows goes from 0% to 100. A run that writes nothing keeps the moving bar until
+  it ends at 100. The 0% report reaches only a caller that passes a progress, and the CLI's `patch`
+  never calls that service, so no CLI output changes.
+- **No setting turns the patch off.** The third bullet ("With auto-patch off…") goes. An old
+  `config.json` with an `autoPatch` key loads with every other value kept: the store reads only the
+  fields it knows, so the key is ignored with no note, and the next save leaves it out (the same
+  rule as `serverAddress` in the amendment above). No desktop release had shipped, so no player had
+  the key.
+- **A run that applies no row.** The hash rule of the 2026-11-18 bullet stays: the translation file
+  is not recorded, so the next run patches again. The launcher still starts, and „Graj” ends at 100
+  with its warning text, as Play did (#42). "Patch shows it as a failure" goes with the button.
+- **A close, Windows' shutdown and the busy gate.** In those bullets, "Patch or Play" now reads "a
+  „Graj” run". The busy gate covers „Graj”, the update, the settings window's save and the first-run
+  panel's save.
+
+**What it reverses.** Decision 2 on #43 of 2026-11-16, as far as it kept an auto-patch checkbox that
+is on by default, and #42's Patch button. Whether „Graj” works for a game installed through Steam is
+not checked. If it does not, a way to apply the translation without starting the game comes back as
+its own ticket.
+
+**Alternatives that were not chosen.**
+
+- *The view model runs `PatchIfNeededCommand`, then starts the launcher itself.* It keeps a second
+  copy of the launch order in the app, next to the strategy the CLI uses, and keeps `IGameLauncher`
+  in the view model and a command only the app uses.
+- *The launch handler or strategy takes the progress port from DI.* In the CLI that port prints a
+  line per report, so `launch` would print new lines.
+- *A keyed progress port in each host.* More wiring in two hosts for what one optional property does.
+- *A flag on the command, with the strategy taking the port from DI.* The command stays plain data,
+  but the strategy would hold the CLI's printing port and depend on a flag to stay silent.
+- *`PatchingService` reports 0 at the start, or more often.* The CLI's `patch` prints a line per
+  report, so its output would change for no player need.
+- *The view model switches the bar to a percent before the launch call.* A run that writes nothing
+  would show a still 0% next to steps that write nothing, and the view model cannot know whether a
+  write will happen.
+
 ## References
 
 - `docs/knowledge-base/russian-project.md` + `docs/RUSSIAN_PROJECT_RESEARCH.md` §3, §9.1 —

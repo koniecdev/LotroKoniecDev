@@ -273,8 +273,9 @@ the maintainer's own systems, and the code and the wiki lived only on GitHub and
 5. **The owner checks B2 by hand every two weeks** (Owner decision on #1595, 2026-12-07), from a
    device that is not his main computer: the newest dump of each database must be from the last
    night and about its usual size. The alert cannot do this, because the box writes its metric.
-   Someone who stops or hides the uploads therefore has at least about two weeks (29 − 14 − 1 days)
-   before the last good copy is gone. The check does not catch a forged dump of the usual size.
+   When someone stops or hides the uploads, the owner therefore learns of it at least about two weeks
+   (29 − 14 − 1 days) before the last good copy is gone. The check does not catch a forged dump of
+   the usual size.
 6. **The free tier is the spending cap.** The account has no payment card while the data fits in
    B2's free 10 GB (about 3 GB today). The console then shows the free limits as caps: 10 GB stored,
    1 GB of download a day, 2,500 Class B and 2,500 Class C calls a day, with alerts to the account's
@@ -287,18 +288,20 @@ the maintainer's own systems, and the code and the wiki lived only on GitHub and
    is simpler than two. This replaces step 5 of §2. A B2 upload also sends its `Content-MD5`.
 8. **Dumps first, then uploads.** Both databases are dumped, auth first as §2 says, before the first
    upload starts, so no upload runs while a dump holds its table locks. The encrypted files now stay
-   in the work folder until both uploads end: minutes, not the "seconds" the alternatives below
-   name.
+   in the work folder until both uploads end: minutes, not the "seconds" that the alternatives
+   above name.
 9. **A box without its B2 keys stops before any dump, R2 included** (#1595). A night with one place
    is a failed night, and a run that skipped B2 in silence would hide that.
 10. **The repository and the wiki are copied too.** After the database lock is released, under a
-    lock of its own, the run mirrors both public repositories, packs each into a git bundle,
-    verifies it inside its mirror and sends it to B2 under `repo/` and `wiki/`. Not encrypted: both
-    are public. `git bundle verify` checks only the header, and it needs a repository; a clone of
+    lock of its own, the run clones the branches and tags of both public repositories, packs each
+    into a git bundle, verifies it inside its clone and sends it to B2 under `repo/` and `wiki/`. Not
+    encrypted: both are public. Not a `--mirror` clone: GitHub adds a ref under `refs/pull` for every
+    pull request, from any fork, so anyone could grow a bundle that B2 locks for 29 days until the
+    free 10 GB are full and the dumps fail too. `git bundle verify` checks only the header, and it needs a repository; a clone of
     the bundle and `git fsck` are the real proof, which the paper drill runs. git runs in
     `alpine/git` pinned by digest (ADR-0076, amendment of 2026-12-07), as `deploy`'s user, with no
     capabilities and only its work folder mounted: it never sees `.env`, while it reads data that
-    whoever holds the GitHub account controls. A stalled transfer stops after a minute below
+    anyone who can push to the repository controls. A stalled transfer stops after a minute below
     1 kB/s. The copy has its own metric and alert, it runs on a night a database failed too, and
     neither part can change the other's metric.
 11. **The paper sheet.** It holds the encryption key, the B2 endpoint and bucket, a read-only "paper
@@ -328,8 +331,9 @@ the maintainer's own systems, and the code and the wiki lived only on GitHub and
   the container keeps `.env` and the rest of the box away from a clone of data an attacker may
   control. Rejected.
 - **A separate script and crontab line for the repository copy.** It needs a `deploy.yml` change and
-  another owner step; releasing the database lock inside the same run gives the same separation.
-  Rejected.
+  another owner step. Releasing the database lock inside the same run gives the copy its own lock,
+  so a slow GitHub never costs a dump. The one case it does not separate: a database part that hangs
+  keeps its lock, so the next night copies no repository either; both alerts page then. Rejected.
 - **The console's "Read and Write" key for the box.** It can delete. Rejected.
 - **R2 still uploads when the B2 keys are missing.** One more copy on such a night, but the ticket
   chose refusal (item 9).

@@ -468,7 +468,7 @@ rebase brings them.
   - **Each round starts both agents in one message.** First the quick checks are green, the spec
     and docs are committed (the first two bullets of this step), and the tree is the commit the
     briefs will name: `git status --porcelain` prints nothing, `git rev-parse HEAD` prints that
-    commit and `git branch --show-current` prints the ticket branch. Commit your work, or remove
+    commit and `git branch --show-current` prints the branch under review. Commit your work, or remove
     your own stray file, first. Then:
     1. When this session already holds a `GATES: GREEN` report that names `HEAD` (checked as
        below), spawn only the reviewer: that report is this round's gate.
@@ -548,7 +548,8 @@ rebase brings them.
     `.claude/agents/code-reviewer.md`, to follow it as its instructions and to use only the tools
     its frontmatter lists, and it is that round's reviewer, writing
     `<scratchpad>/<n>-review-r<round>-fallback.md`. It runs on the model a plain subagent gets
-    (step 2's triage fallback). A reviewer that stalled or wrote a stale file (below) gets the same
+    (step 2's triage fallback). A reviewer that stalled, wrote a stale file or changed this folder
+    (below) gets the same
     `general-purpose` agent as its replacement for that round. The cause may be Fable's share of the
     weekly limit running out, or an account with no Fable. The fallback runs once per round: when it
     too ends on an error, writes a stale file, changes this folder (the tree check below), or
@@ -587,7 +588,7 @@ rebase brings them.
     a plan that adds a limit on rounds, findings, time, context or cost is already decided (bucket 3
     below).
   - **Trust a verdict only after you check its file** (the path its brief named, or the `-<k>`
-    file the reviewer's final message names) **and the tree:** the file exists, it is newer than
+    file the reviewer's final message names): it exists, it is newer than
     the commit it names, and that commit is `HEAD` or differs from it only by Minor fixes, the second pass's
     bucket-1 fixes (below) or a rebase with no conflict (step 8), with the gates green again (step
     8's `gate-runner` run proves them on the commit you push). A
@@ -598,23 +599,28 @@ rebase brings them.
     that names a commit other than the one its brief named is stale. A stall that one message does
     not fix, a stale file and a changed tree (below) are reviewer failures: the fallback above
     replaces that reviewer for the same round.
-  - **The tree after every reviewer, a fallback included:** it is checked the same way as before
-    the round (`git status --porcelain`, `git rev-parse HEAD`, `git branch --show-current`;
-    gitignored folders, such as the gate and probe folders, do not show there). When a check fails,
-    an agent changed this folder. First look at the change (`git -C <this worktree> diff` and the
-    new files): when it is not clearly an agent's (a probe, a mutant, a report, build or test
-    output), stop and report it, as step 0 does for a dirty worktree. Otherwise put it back with
-    separate plain calls, never a chain and never `git clean -x`:
-    `git -C <this worktree> restore --source=<SHA> --staged --worktree -- <path>` for each path
-    `git status --porcelain` shows with a letter (a staged new file included),
-    `git -C <this worktree> clean -f -- <path>` for each `??` path,
-    `git worktree remove --force <folder>` for a new folder that holds a `.git` file, and for a
-    moved HEAD `git -C <this worktree> switch <the ticket branch>`, then
-    `git -C <this worktree> reset --hard <SHA>` when the branch itself moved. Then run the checks
-    again. The round started clean, so this loses nothing. The reviewer is then a reviewer failure.
-    When a `gate-runner` ran in this round and every changed path is build or test output, it
-    points at the `gate-runner` instead: its report counts as a stall (the gate stall rule above),
-    and the review stands.
+  - **The tree right after each reviewer ends, a fallback included** (not at a later check of a
+    verdict, when your own commits have moved `HEAD`): check it the same way as before the round
+    (`git status --porcelain`, `git rev-parse HEAD`, `git branch --show-current`; gitignored
+    folders, such as the gate and probe folders, do not show there). When a check fails, an agent
+    changed this folder.
+    - First look at the change: `git -C <this worktree> diff HEAD`, the new files, and for a moved
+      `HEAD` `git -C <this worktree> log --oneline <SHA>..HEAD`. When it is not clearly an agent's
+      (a probe, a mutant, a report, build or test output), stop and report it, as step 0 does for
+      a dirty worktree (`/work-ticket`: `BLOCKED`, review-unclean).
+    - Otherwise put it back with separate plain calls, never a chain and never `git clean -x`.
+      Each path `git status --porcelain` shows with a letter (a staged new file included):
+      `git -C <this worktree> restore --source=<SHA> --staged --worktree -- <path>`. Each `??`
+      path: `git -C <this worktree> clean -f -- <path>`. A new folder that holds a `.git` file:
+      `git worktree remove --force <folder>`. A moved `HEAD`:
+      `git -C <this worktree> switch <the branch under review>`, then
+      `git -C <this worktree> reset --hard <SHA>` when that branch itself moved. The round started
+      clean, so this loses nothing.
+    - Then run the checks again. When one still fails, stop and report it as above.
+    - That reviewer has failed (a reviewer failure). But when a `gate-runner` ran at the same time
+      as this reviewer and every changed path is build or test output, it points at the
+      `gate-runner` instead: its report counts as a stall (the gate stall rule above), and the
+      review stands.
   - **Trust a gate report the same way:** its file exists, it is newer than the commit it names,
     that commit is the one its brief named, and its last line is `GATES: GREEN` or `GATES: RED`.
     Only a `GATES: GREEN` report proves the commit. A run that ended with a file with no such line,

@@ -213,7 +213,9 @@ everything that matters must be committed and pushed.
      on an error before its file (`/ticket` step 7) never reviewed: the same fallback is that
      round's reviewer. A fallback that ends on an error, stalls, writes a stale file or changes the
      worktree too →
-     `STATUS: BLOCKED` (category: review-unclean), push nothing. A stalled `gate-runner` is not a
+     `STATUS: BLOCKED` (category: review-unclean), push nothing. So does a change in the worktree
+     that is not clearly an agent's, or one the put-back does not clear (`/ticket` step 7's tree
+     check). A stalled `gate-runner` is not a
      reviewer failure: beside a round it follows `/ticket` step 7's gate stall rule, and before a
      push step 8's.
    - **A ticket you file from bucket 2** (a new one, or an open ticket that gets a case added) gets

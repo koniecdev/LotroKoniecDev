@@ -130,6 +130,7 @@ printf '%s\n' "$GOOD_PUB" > "$KEY.pub"
 # STUB_SIGNATURE      — the file the stub ssh-keygen writes as the signature (missing: sign fails)
 # STUB_VERIFY_FAIL    — `ssh-keygen -Y verify` exits 1
 # STUB_FINGERPRINT_FAIL — `ssh-keygen -l` exits 1
+# STUB_FINGERPRINT_FAIL_FOR — `ssh-keygen -l` exits 1 for this one key
 # STUB_LOG            — what `git log` prints (printf %b; default: one plain commit)
 BIN="$TMP_ROOT/bin"
 mkdir -p "$BIN"
@@ -226,6 +227,7 @@ printf 'ssh-keygen %s\n' "$*" >> "$STUB_CALLS"
 if [ "$1" = "-l" ]; then
     [ -z "${STUB_FINGERPRINT_FAIL:-}" ] || { echo 'stub: not a key' >&2; exit 1; }
     read -r _ blob name < "$3"
+    [ "${STUB_FINGERPRINT_FAIL_FOR:-}" != "$blob" ] || { echo 'stub: not a key' >&2; exit 1; }
     echo "256 SHA256:fp-${blob} ${name} (ECDSA-SK)"
     exit 0
 fi
@@ -330,6 +332,7 @@ grep -qF -- 'Keys in the signers file of desktop-v0.2.0 (2), compared with deskt
     || fail 'expected the number of keys and what they are compared with'
 grep -qxF -- "  256 SHA256:fp-${SIGNER_BLOB} main (ECDSA-SK)" "$OUT" || fail 'expected each key by its fingerprint'
 grep -qF -- '<- NEW' "$OUT" && fail 'a key an earlier release trusts is not new'
+grep -qF -- '<- DROPPED' "$OUT" && fail 'a release that keeps every key drops none'
 pass 'it signs the compared .sha256 over SHA-256, shows the keys and the changes, and uploads'
 
 CASE='allowed signers'
@@ -392,7 +395,7 @@ CASE='first release'
 run_sign STUB_TAGS="refs/tags/desktop-v0.2.0 ${COMMIT}"
 expect_status 0
 grep -qF -- 'GitHub shows no earlier signed desktop release' "$OUT" || fail 'expected the first-release line'
-grep -qF -- 'There is no earlier release to compare them' "$OUT" || fail 'expected the notice that nothing was compared'
+grep -qF -- 'There is no earlier signed release to compare' "$OUT" || fail 'expected the notice that nothing was compared'
 grep -qF -- 'Commits since' "$OUT" && fail 'with no earlier release, there is no commit list'
 grep -qF -- '<- NEW' "$OUT" && fail 'with no earlier release, no key is marked new'
 pass 'the first release has no earlier one to compare with and still signs'
@@ -433,7 +436,29 @@ run_sign STUB_SIGNERS="${COMMIT}=main-only ${OLDER}=trusts-key"
 expect_status 0
 grep -qxF -- "  256 SHA256:fp-${OTHER_SIGNER_BLOB} spare (ECDSA-SK)   <- DROPPED" "$OUT" \
     || fail 'expected the key the previous release trusted and this one dropped'
+grep -qxF -- "  256 SHA256:fp-${SIGNER_BLOB} main (ECDSA-SK)" "$OUT" || fail 'a key the release kept has no mark'
+[ "$(grep -cF -- '<- DROPPED' "$OUT")" -eq 1 ] || fail 'only the dropped key is marked DROPPED'
 pass 'a key the release no longer trusts is shown as DROPPED'
+
+CASE='a dropped key whose name has control bytes'
+run_sign STUB_SIGNERS="${COMMIT}=main-only ${OLDER}=control-byte-name"
+expect_status 0
+grep -qxF -- "  256 SHA256:fp-${OTHER_SIGNER_BLOB} spare?[1A (ECDSA-SK)   <- DROPPED" "$OUT" \
+    || fail 'expected the control byte of the dropped key shown as ?'
+LC_ALL=C grep -q $'\033' "$OUT" && fail 'no escape byte may reach the screen'
+pass 'the name of a dropped key cannot move the cursor either'
+
+CASE='a dropped key the release holds only as a longer key'
+run_sign STUB_SIGNERS="${COMMIT}=longer-spare ${OLDER}=trusts-key"
+expect_status 0
+grep -qxF -- "  256 SHA256:fp-${OTHER_SIGNER_BLOB} spare (ECDSA-SK)   <- DROPPED" "$OUT" \
+    || fail 'expected the key marked DROPPED: keys are compared whole'
+pass 'the DROPPED mark compares whole keys'
+
+CASE='a dropped key the script cannot read'
+run_sign STUB_SIGNERS="${COMMIT}=main-only ${OLDER}=trusts-key" STUB_FINGERPRINT_FAIL_FOR="$OTHER_SIGNER_BLOB"
+expect_not_signed 'a key in the signers file of desktop-v0.1.0 could not be read.'
+pass "a previous release's key ssh-keygen cannot read stops the signing"
 
 CASE='a signature asset under another name'
 run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 ${OLDEST}\nrefs/tags/desktop-v0.1.1 ${OLDER}\nrefs/tags/desktop-v0.2.0 ${COMMIT}" \
@@ -574,6 +599,15 @@ cp "$FIX/release/$CHECKSUM" "$TMP_ROOT/swapped-installer/"
 run_sign STUB_RELEASE_DIR="$TMP_ROOT/swapped-installer"
 expect_not_signed "does not match its ${CHECKSUM}"
 pass 'an installer that does not match the .sha256 is refused'
+
+CASE='a checksum file with a broken extra line'
+mkdir -p "$TMP_ROOT/extra-line-release" "$TMP_ROOT/extra-line-artifact"
+cp "$FIX/release/$INSTALLER" "$TMP_ROOT/extra-line-release/"
+{ cat "$FIX/release/$CHECKSUM"; echo 'not a checksum line'; } > "$TMP_ROOT/extra-line-release/$CHECKSUM"
+cp "$TMP_ROOT/extra-line-release/$CHECKSUM" "$TMP_ROOT/extra-line-artifact/$CHECKSUM"
+run_sign STUB_RELEASE_DIR="$TMP_ROOT/extra-line-release" STUB_ARTIFACT_DIR="$TMP_ROOT/extra-line-artifact"
+expect_not_signed "does not match its ${CHECKSUM}"
+pass 'a .sha256 with a line sha256sum cannot read is refused, even when the build has it too'
 
 CASE='the tag list lacks the release'
 run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 ${OLDER}"

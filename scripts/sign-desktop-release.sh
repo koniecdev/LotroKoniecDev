@@ -21,12 +21,13 @@
 #   5. every earlier desktop release on main that carries the signers file trusts this key, so no
 #      installed app is left on a release it cannot verify (ADR-0080, rotation).
 # Then it prints the keys in the release's signers file, by fingerprint, each one the previous
-# desktop release did not trust marked NEW and each one it dropped marked DROPPED, and the commits
-# since that previous release, for you to read before the touch. The previous release is the highest earlier one that has a signature, or that
-# came before signing existed; an unsigned one is skipped and named. Both lists start at its tag,
-# which anyone with write access can move, so check that it is the last release you signed. They are
-# a reading aid, not a lock: once this computer runs code from a changed main, this script included,
-# the lists can lie (ADR-0080, "Remaining risks").
+# desktop release did not trust marked NEW and each one this release dropped marked DROPPED, and the
+# commits since that previous release, for you to read before the touch. The previous release is the
+# highest earlier one that has a signature, or that came before signing existed; an unsigned one is
+# skipped and named. Both lists start at its tag, which anyone with write access can move, so check
+# that it is the last release you signed. They are a reading aid, not a lock: once this computer
+# runs code from a changed main, this script included, the lists can lie (ADR-0080, "Remaining
+# risks").
 # After the touch it checks the signature against the release's own signers file (SHA-256, touch and
 # PIN) and uploads it; a failure there stops it with nothing uploaded.
 #
@@ -186,7 +187,7 @@ tags="$(gh api "repos/${REPO}/git/matching-refs/tags/desktop-v" --paginate --jq 
     || refuse "the list of desktop-v tags could not be read."
 grep -qxF -- "refs/tags/${TAG} ${commit}" <<< "$tags" \
     || refuse "GitHub's list of desktop-v tags does not show ${TAG} at ${commit}. Find out why before you sign."
-# "<tag> <asset>" for every signature asset, to tell a release that was signed from one that was not.
+# "<tag> <asset>" for every signature asset, to tell a signed release from one that was not signed.
 signatures="$(gh api "repos/${REPO}/releases" --paginate --jq '.[] | .tag_name as $tag | .assets[] | select(.name | endswith(".sig")) | "\($tag) \(.name)"')" \
     || refuse "the list of releases could not be read."
 previous_version=""
@@ -234,7 +235,7 @@ echo "Release:  ${TAG}"
 echo "Commit:   ${commit}"
 echo "Built by: ${run_url} (started ${run_created})"
 # By fingerprint, never by name: a key swapped for another under the same name must stand out. Only
-# the previous release counts, the same one the commit list starts at: a key that any other tag holds
+# the previous release counts, the same one the commit list starts at: a key any other tag holds
 # proves nothing, because anyone with write access can add a tag.
 previous_keys=""
 if [ -n "$unsigned" ]; then
@@ -261,8 +262,8 @@ elif [ -n "$previous_commit" ]; then
     echo "Keys in the signers file of ${TAG} (${key_count}). desktop-v${previous_version} has no signers file to"
     echo "compare them with, so check every fingerprint yourself:"
 else
-    echo "Keys in the signers file of ${TAG} (${key_count}). There is no earlier release to compare them"
-    echo "with, so check every fingerprint yourself:"
+    echo "Keys in the signers file of ${TAG} (${key_count}). There is no earlier signed release to compare"
+    echo "them with, so check every fingerprint yourself:"
 fi
 while read -r line_type line_blob line_name; do
     printf '%s %s %s\n' "$line_type" "$line_blob" "$line_name" > "$WORK/key.pub"
@@ -311,4 +312,5 @@ read -r hash_algorithm flags <<< "$fields"
 
 gh release upload "$TAG" "$WORK/release/$SIGNATURE" --repo "$REPO" \
     || refuse_upload "the signature could not be uploaded. Check the release on GitHub: if it has no ${SIGNATURE}, run the script again."
-echo "Signed and uploaded ${SIGNATURE}. Installed apps will offer ${VERSION} at their next start."
+echo "Signed and uploaded ${SIGNATURE}. Installed apps older than ${VERSION} will offer it at their next"
+echo "start, unless a higher signed release is out."

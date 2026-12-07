@@ -12,6 +12,7 @@ namespace LotroKoniecDev.Application.Features.AppUpdating;
 internal sealed partial class InstallAppUpdateCommandHandler : ICommandHandler<InstallAppUpdateCommand, Result>
 {
     private readonly IGitHubReleaseClient _releaseClient;
+    private readonly ReleaseSignatureVerifier _signatureVerifier;
     private readonly IAppUpdateWorkspace _workspace;
     private readonly IInstallerFileOpener _installerFileOpener;
     private readonly IProgress<OperationProgress> _progress;
@@ -47,6 +48,7 @@ internal sealed partial class InstallAppUpdateCommandHandler : ICommandHandler<I
 
     public InstallAppUpdateCommandHandler(
         IGitHubReleaseClient releaseClient,
+        ReleaseSignatureVerifier signatureVerifier,
         IAppUpdateWorkspace workspace,
         IInstallerFileOpener installerFileOpener,
         IProgress<OperationProgress> progress,
@@ -54,6 +56,7 @@ internal sealed partial class InstallAppUpdateCommandHandler : ICommandHandler<I
         ILogger<InstallAppUpdateCommandHandler> logger)
     {
         _releaseClient = releaseClient;
+        _signatureVerifier = signatureVerifier;
         _workspace = workspace;
         _installerFileOpener = installerFileOpener;
         _progress = progress;
@@ -71,6 +74,25 @@ internal sealed partial class InstallAppUpdateCommandHandler : ICommandHandler<I
         if (checksumFile.IsFailure)
         {
             return NotInstalled(checksumFile.Error);
+        }
+
+        // The command carries no address for the signature: the validator pins every address to the
+        // version anyway, so one built from the version is the same one (ADR-0080).
+        Uri signatureUri = DesktopReleasePolicy.DownloadUri(command.Version, DesktopReleasePolicy.SignatureAssetName(command.Version));
+        Result<string> signatureFile = await _releaseClient.DownloadTextAsync(
+            signatureUri, DesktopReleasePolicy.MaxSignatureFileBytes, cancellationToken);
+        if (signatureFile.IsFailure)
+        {
+            return NotInstalled(signatureFile.Error);
+        }
+
+        // Checked before the text is parsed and before the installer is downloaded, so a release the
+        // maintainer's key did not sign never reaches the admin prompt (ADR-0080).
+        Result signature = _signatureVerifier.Verify(checksumFile.Value, signatureFile.Value);
+        if (signature.IsFailure)
+        {
+            LogSignatureInvalid(_logger, command.Version.ToString(), signature.Error.Message);
+            return signature;
         }
 
         if (!DesktopReleasePolicy.TryParseChecksumFile(checksumFile.Value, installerName, out string? expectedHash))
@@ -143,6 +165,13 @@ internal sealed partial class InstallAppUpdateCommandHandler : ICommandHandler<I
         Level = LogLevel.Warning,
         Message = "The downloaded {FileName} for desktop release {Version} does not match its SHA-256 file; it was not started")]
     private static partial void LogHashMismatch(ILogger logger, string fileName, string version);
+
+    /// <summary>A signature that does not verify means the release was changed or forged: a Warning.</summary>
+    [LoggerMessage(
+        EventId = EventIds.AppUpdateSignatureInvalid,
+        Level = LogLevel.Warning,
+        Message = "Desktop release {Version} was not installed: {Reason}")]
+    private static partial void LogSignatureInvalid(ILogger logger, string version, string reason);
 
     [LoggerMessage(
         EventId = EventIds.AppUpdateChecksumFileInvalid,

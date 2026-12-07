@@ -32,6 +32,7 @@ public static class ApplicationDependencyInjection
         services.AddSingleton<IValidator<SyncTranslationFileCommand>, SyncTranslationFileCommandValidator>();
         services.AddSingleton<IValidator<InstallAppUpdateCommand>, InstallAppUpdateCommandValidator>();
 
+        services.AddSingleton<ReleaseSignatureVerifier>();
         services.AddSingleton<ITranslationParser, TranslationFileParser>();
         services.AddSingleton<IGameUpdateChecker, GameUpdateChecker>();
         services.AddScoped<IPatchingService, PatchingService>();

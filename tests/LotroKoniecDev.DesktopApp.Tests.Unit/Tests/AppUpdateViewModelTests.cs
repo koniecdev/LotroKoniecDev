@@ -176,6 +176,7 @@ public sealed class AppUpdateViewModelTests
 
     [Theory]
     [InlineData(DomainErrors.AppUpdate.HashMismatchCode, "pobrany instalator nie zgadza się z sumą kontrolną")]
+    [InlineData(DomainErrors.AppUpdate.SignatureInvalidCode, "brak ważnego podpisu autora programu")]
     [InlineData(DomainErrors.AppUpdate.ChecksumFileInvalidCode, "plik z sumą kontrolną jest nieprawidłowy")]
     [InlineData(DomainErrors.AppUpdate.FileSystemErrorCode, "błąd zapisu lub odczytu pliku na dysku (szczegóły w logu programu)")]
     [InlineData(DomainErrors.AppUpdate.InstallerStartCancelledCode, "nie zgodzono się na uruchomienie instalatora")]

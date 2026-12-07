@@ -92,7 +92,9 @@ INERT='^[^/]*\.md$|(^|/)(README|CLAUDE)\.md$|^scripts/.*\.(md|sh|ps1)$|^scripts/
 # rollback-to-previous-tag.sh and cd-gate.sh because CD runs them as its provenance gate, its
 # automatic rollback and its CI-success gate (#1336); desktop-release-check.sh because a desktop
 # release runs it before it builds and tags, and desktop-release-cleanup.sh because a failed one runs
-# it to delete its tag (#45); and scripts/n1-compat.sh, the proof
+# it to delete its tag (#45); scripts/sign-desktop-release.sh because it is the last check before the
+# maintainer's key signs a release that every installed app then runs as admin, and its self-test is
+# the only check of it before a real signing (ADR-0080); and scripts/n1-compat.sh, the proof
 # those halves call, whose verdict classification decides whether a blocked promotion reads as
 # "your migrations break prod" or as "the proof never ran" (#679). scripts/run-script-checks.sh is
 # here because pr-verify and CI run every self-test through it, and sessions run every check above
@@ -100,7 +102,7 @@ INERT='^[^/]*\.md$|(^|/)(README|CLAUDE)\.md$|^scripts/.*\.(md|sh|ps1)$|^scripts/
 # scripts/tests/ is here by one rule: the self-test step runs every scripts/tests/*.tests.sh, so a new
 # self-test runs on its own PR without an entry of its own, and so does anything a self-test reads
 # from that folder (#1622). The script a self-test checks still needs an entry of its own.
-GUARD_INPUTS='^scripts/tests/|^scripts/run-script-checks\.sh$|^scripts/check-ssr-purity\.(sh|ps1)$|^scripts/smoke\.(sh|ps1)$|^scripts/check-client-hypermedia\.(sh|ps1)$|^scripts/check-migration-safety\.(sh|ps1)$|^scripts/check-dockerfile-restore-graph\.(sh|ps1)$|^scripts/hetzner/(deploy|bootstrap|backup)\.sh$|^scripts/ci/(resolve-prod-baseline|n1-promotion-gate|resolve-verified-digests|rollback-to-previous-tag|cd-gate|desktop-release-check|desktop-release-cleanup)\.sh$|^scripts/n1-compat\.sh$|(^|/)Dockerfile[^/]*$|^\.github/workflows/(pr-verify|ci)\.yml$'
+GUARD_INPUTS='^scripts/tests/|^scripts/run-script-checks\.sh$|^scripts/check-ssr-purity\.(sh|ps1)$|^scripts/smoke\.(sh|ps1)$|^scripts/check-client-hypermedia\.(sh|ps1)$|^scripts/check-migration-safety\.(sh|ps1)$|^scripts/check-dockerfile-restore-graph\.(sh|ps1)$|^scripts/hetzner/(deploy|bootstrap|backup)\.sh$|^scripts/ci/(resolve-prod-baseline|n1-promotion-gate|resolve-verified-digests|rollback-to-previous-tag|cd-gate|desktop-release-check|desktop-release-cleanup)\.sh$|^scripts/sign-desktop-release\.sh$|^scripts/n1-compat\.sh$|(^|/)Dockerfile[^/]*$|^\.github/workflows/(pr-verify|ci)\.yml$'
 
 # Build-relevant despite matching INERT:
 #   * the two workflows that DEFINE the .NET gate;

@@ -7,6 +7,7 @@ using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
 using LotroKoniecDev.Infrastructure.Network;
 using LotroKoniecDev.Infrastructure.Tests.Integration.Shared;
+using LotroKoniecDev.Tests.Shared;
 
 namespace LotroKoniecDev.Infrastructure.Tests.Integration.Tests;
 
@@ -388,6 +389,24 @@ public sealed class GitHubReleaseClientTests : IDisposable
 
         // Assert
         result.Error.Code.ShouldBe(DomainErrors.AppUpdate.HostRefusedCode);
+    }
+
+    [Theory]
+    [InlineData("application/octet-stream")]
+    [InlineData(null)]
+    public async Task DownloadTextAsync_TheSignedChecksumFileAsGitHubServesIt_ReturnsItsExactText(string? contentType)
+    {
+        // Arrange: the signature covers these bytes, so the text must come back unchanged (ADR-0080).
+        ByteArrayContent content = new(Encoding.UTF8.GetBytes(DesktopReleaseSignatureGoldenCases.SignedChecksumFile));
+        content.Headers.ContentType = contentType is null ? null : new System.Net.Http.Headers.MediaTypeHeaderValue(contentType);
+        using HttpResponseMessage response = Answer(HttpStatusCode.OK, content, AssetHostUri);
+        GitHubReleaseClient sut = Create(response, out _);
+
+        // Act
+        Result<string> result = await sut.DownloadTextAsync(InstallerUri, DesktopReleasePolicy.MaxChecksumFileBytes, CancellationToken.None);
+
+        // Assert
+        result.Value.ShouldBe(DesktopReleaseSignatureGoldenCases.SignedChecksumFile);
     }
 
     [Fact]

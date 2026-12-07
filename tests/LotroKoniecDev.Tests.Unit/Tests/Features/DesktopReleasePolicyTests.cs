@@ -26,6 +26,18 @@ public sealed class DesktopReleasePolicyTests
     }
 
     [Fact]
+    public void SignatureAssetName_ForAVersion_SignsTheChecksumFile()
+    {
+        DesktopReleasePolicy.SignatureAssetName(Version).ShouldBe(InstallerName + ".sha256.sig");
+    }
+
+    [Fact]
+    public void SignatureNamespace_IsTheOneTheSigningScriptPasses()
+    {
+        DesktopReleasePolicy.SignatureNamespace.ShouldBe("lotro-desktop-release");
+    }
+
+    [Fact]
     public void DownloadUri_ForAnAsset_IsGitHubsOwnReleaseAddress()
     {
         DesktopReleasePolicy.DownloadUri(Version, InstallerName).ToString().ShouldBe(

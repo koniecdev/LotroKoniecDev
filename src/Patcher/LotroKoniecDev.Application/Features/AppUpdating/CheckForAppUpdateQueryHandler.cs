@@ -32,10 +32,14 @@ internal sealed partial class CheckForAppUpdateQueryHandler
             return Result.Success(Failed(releases.Error));
         }
 
-        AvailableAppUpdate? newest = FindNewestRelease(releases.Value);
+        AvailableAppUpdate? newest = FindNewestRelease(releases.Value, out bool awaitsSignature);
         if (newest is null)
         {
-            return Result.Success(Failed(DomainErrors.AppUpdate.NoDesktopRelease));
+            // A release the maintainer has not signed yet is not offered, and it is no failure either:
+            // the check shows nothing until he signs it (ADR-0080).
+            return awaitsSignature
+                ? Result.Success(AppUpdateCheckResponse.UpToDate())
+                : Result.Success(Failed(DomainErrors.AppUpdate.NoDesktopRelease));
         }
 
         if (!newest.Version.IsNewerThan(installed))
@@ -58,12 +62,14 @@ internal sealed partial class CheckForAppUpdateQueryHandler
     }
 
     /// <summary>
-    /// The highest published desktop release that carries both files at GitHub's own release
-    /// addresses. Drafts, prereleases, the server's <c>v</c> releases and anything off the naming
-    /// contract are skipped, so a half-done release is never offered.
+    /// The highest published desktop release that carries all three files at GitHub's own release
+    /// addresses. Drafts, prereleases, the server's <c>v</c> releases, a release the maintainer has not
+    /// signed yet and anything off the naming contract are skipped, so a half-done release is never
+    /// offered. The signature itself is checked by the install (ADR-0080).
     /// </summary>
-    private static AvailableAppUpdate? FindNewestRelease(IReadOnlyList<GitHubRelease> releases)
+    private static AvailableAppUpdate? FindNewestRelease(IReadOnlyList<GitHubRelease> releases, out bool awaitsSignature)
     {
+        awaitsSignature = false;
         AvailableAppUpdate? newest = null;
         foreach (GitHubRelease release in releases)
         {
@@ -76,8 +82,15 @@ internal sealed partial class CheckForAppUpdateQueryHandler
 
             Uri? installerUri = FindAssetUri(release, version, DesktopReleasePolicy.InstallerAssetName(version));
             Uri? checksumUri = FindAssetUri(release, version, DesktopReleasePolicy.ChecksumAssetName(version));
+            Uri? signatureUri = FindAssetUri(release, version, DesktopReleasePolicy.SignatureAssetName(version));
             if (installerUri is null || checksumUri is null)
             {
+                continue;
+            }
+
+            if (signatureUri is null)
+            {
+                awaitsSignature = true;
                 continue;
             }
 

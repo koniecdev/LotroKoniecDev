@@ -91,6 +91,14 @@ mutation score drops below it. It is a calibrated starting point; adjust it in t
 - **coverlet.collector**: code coverage.
 - Versions: `Directory.Packages.props` is the single source of truth.
 
+## Real-key release signatures (`tests/Shared/DesktopReleaseSignatureGoldenCases.cs` — #1598)
+
+Two signatures that the maintainer's two hardware keys made over a SHA-256 file for version 0.0.0
+with an all-zero hash (ADR-0080). The file is linked into `Tests.Unit`, `Tests.Infrastructure` and
+`Infrastructure.Tests.Integration`, so the verifier is proven on what `ssh-keygen -Y sign` really
+writes, on Linux and on Windows x86. Never regenerate them with a software key: a new pair needs the
+real keys again.
+
 ## Hostile-string theories (`tests/Shared/NaughtyStringCases.cs` — #569)
 
 String-heavy seams are tested with the **Big List of Naughty Strings**: emoji and other surrogate
@@ -196,13 +204,16 @@ message.
 
 ## Unit Tests (LotroKoniecDev.Tests.Unit)
 
-- `Shared/`: `TestDataFactory` (binary SubFile builder; extend it, do not hand-roll bytes) and
-  `InMemoryDatFileHandler` (a DAT in memory that keeps state across a patch, an update and launches).
+- `Shared/`: `TestDataFactory` (binary SubFile builder; extend it, do not hand-roll bytes),
+  `InMemoryDatFileHandler` (a DAT in memory that keeps state across a patch, an update and launches)
+  and `ReleaseSignatureBuilder` (desktop release signatures made with a software key, with one part
+  broken at a time, #1598).
 - `Tests/Core/`: `Error`, `ValueObject`, `Result`, `VarLenEncoder`, the default TMS address.
 - `Tests/Extensions/`: the `Result` extensions and the `LoadSubFile` guards against corrupt data.
 - `Tests/Features/`: the handlers and services (export, patch, launch with the Tier 0 wipe repair,
   preflight, TMS file sync, endpoint resolution, integrity, version baseline, update check, and the
-  desktop app's own update: its version, the release policy, the check and the install, #45).
+  desktop app's own update: its version, the release policy, the check and the install, #45, and
+  the release signature's verifier, #1598).
 - `Tests/Models/`: `Fragment`, `SubFile`, `Translation`, the source digest, the iteration
   snapshot and which game folders need the player's confirmation (`DatFileLocation`, ADR-0069).
 - `Tests/Parsers/`: the translation file parser, `TranslationLineCarver` and
@@ -252,10 +263,12 @@ Tests of the patcher's cross-platform adapters (`LotroKoniecDev.Infrastructure`,
 2026-11-18 amendment): the sidecar stores (ledger, file cache, iteration snapshot), the check of why
 the game file refuses a write (Read-only flag, a missing file), the network adapters (downloader,
 discovery client, forum fetcher, the desktop app's GitHub release client), the desktop update's
-download folders (#45) and Patch and Play's copies of the translation file (#42). The network tests
-drive the adapters' integrity, response-size and timeout checks over an in-memory stub
-`HttpMessageHandler`, with no real network. A test that asserts on
-real file output belongs here or in `Tests.Infrastructure`, never in `Tests.Unit`.
+download folders (#45) and Patch and Play's copies of the translation file (#42). The GitHub client
+must hand back the signed `.sha256` text byte for byte, served as `application/octet-stream` or with
+no content type (#1598).
+The network tests drive the adapters' integrity, response-size and timeout checks over an in-memory
+stub `HttpMessageHandler`, with no real network. A test that asserts on real file output belongs
+here or in `Tests.Infrastructure`, never in `Tests.Unit`.
 `InfrastructureDependencyInjectionTests` builds Application and `AddInfrastructureServices()` with
 validation on and stand-ins for the five Windows ports, and resolves every patcher handler. It runs
 in the PR gate on Linux, picked up by its `*.Tests.Integration` name, and needs no Docker. The
@@ -268,7 +281,8 @@ delete while a file in it is open) stays in `Tests.Infrastructure`, in a class w
 ## Infrastructure Tests (LotroKoniecDev.Tests.Infrastructure)
 
 Tests of the patcher's Windows adapters (`LotroKoniecDev.Infrastructure.Windows`): the game
-launcher, the `datexport.dll` interop and the desktop update's held installer (#45), plus the
+launcher, the `datexport.dll` interop, the desktop update's held installer (#45) and the real
+keys' release signatures through the verifier in a 32-bit process (#1598), plus the
 cases of the cross-platform adapters that need Windows file semantics: the write check's ACL and
 held-file refusals (#1248), the update folder clean-up while an installer holds its file, and a
 read of the player's translation file that fails after the open (a range another program locked,

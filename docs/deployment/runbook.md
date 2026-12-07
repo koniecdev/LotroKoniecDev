@@ -1426,7 +1426,7 @@ live since 2026-11-15 (ADR-0071), so v0.1.0 needs only a prod commit that has AD
 
 The desktop app has its own numbers, `desktop-vX.Y.Z`, separate from the server's (ADR-0070,
 2026-11-16 and 2026-12-07 amendments; spec 0016). A desktop release is made by a workflow, never by
-hand, and the owner approves each one:
+hand, and the owner approves each one and then signs it with a hardware key (ADR-0080):
 
 1. **Check `main`.** The workflow builds the tip of `main`. Look at the last `CI` run on `main` in the
    Actions tab: when a code change is still red or running, wait. The workflow does not check this
@@ -1447,7 +1447,7 @@ hand, and the owner approves each one:
    app, uninstalls it, and checks each step. Then the release job waits for your approval (#1637).
    Only after the approval does the job create the tag `desktop-vX.Y.Z` on that commit and publish
    the release with `LotroPoPolsku-Setup-X.Y.Z.exe` and its `.sha256`. The release is not marked
-   Latest. Every installed app sees it at its next start.
+   Latest. Installed apps do not offer it until you sign it (step 5).
 4. **Approve it.** Open your run → *Review deployments* → tick `desktop-release` → *Approve and
    deploy*. Before you approve, check that it is your run (its number), that its title shows the
    version you meant, and that the run page shows the commit you meant. Approve only your own run,
@@ -1460,9 +1460,48 @@ hand, and the owner approves each one:
      release, and the version number stays free. *Cancel* does not end a waiting run: it stays
      waiting (#592) and blocks the next dispatch, which stays pending behind it.
    - The approval is your check on this workflow's path, not a lock: the `desktop-release`
-     environment holds no secret. #1598 will make the app refuse an installer that did not come
-     from you.
-5. **When it fails** before the release, nothing was published and the version number is still free:
+     environment holds no secret. The lock is your signature in step 5: the app refuses a release
+     your key did not sign (ADR-0080).
+5. **Sign it.** On your Linux computer, from a checkout of this repo, with the hardware key plugged
+   in, once the release is published and within 14 days of the run's build (its artifact, which the
+   script compares with, is gone after that; then cut a new version, and the unsigned release stays
+   unsigned: the next signing leaves it out of its lists and still checks that it trusts the key):
+
+   ```bash
+   scripts/sign-desktop-release.sh X.Y.Z --key <the key file you made for desktop releases>
+   ```
+
+   `gh` must be able to read workflow runs and their artifacts and to upload release files. Before
+   the key asks for anything, the script checks that the release, its tag, its run and its files are
+   the ones one successful run built from `main`, and that every `desktop-v` release trusts this key.
+   It does not check who started or approved that run: compare the run it prints under "Built by"
+   with the one you approved in step 4.
+   Then it names the previous desktop release (the last one with a signature, or from before signing
+   existed; it names any it skipped as never signed) and prints the keys in this release's signers
+   file, by fingerprint, each one the previous release did not trust marked NEW (and each one it
+   trusted that this release dropped marked DROPPED), and the commits since that release. **Read
+   both lists.** First check that the previous release it names is the last one you signed: both
+   lists start there, and anyone with write access can move or add a tag. The checks prove the files
+   come from `main`, not that `main` holds only your changes. A key marked NEW that you did not add
+   yourself, any key whose fingerprint you do not know when it says it compared nothing, or a commit
+   that is not yours, means: press Ctrl-C and do not touch the key. A key someone else added would
+   let them sign every later update. The lists are a help, not a lock: code from a changed `main`
+   that already ran on this computer can change what the script prints (ADR-0080, "Remaining
+   risks"). Otherwise enter the key's PIN and touch it. The script checks the new signature
+   (SHA-256, touch and PIN) and uploads `LotroPoPolsku-Setup-X.Y.Z.exe.sha256.sig`. From then on,
+   every installed app sees the release at its next start.
+   - Use the daily key. The spare signs only when the daily one is lost (ADR-0080 §5); the script
+     refuses a key that any `desktop-v` release does not trust.
+   - A release you stopped at, or that the script refused, stays published and unsigned. No app's
+     update check offers it, but anyone can download it by hand, and every later signing still
+     needs it to trust your key. Once you know why it is wrong, take it down with its tag:
+     `gh release delete desktop-vX.Y.Z --cleanup-tag --yes`.
+   - A message that starts with "Not signed" means the key signed nothing and nothing was uploaded.
+     One that starts with "Not uploaded" came after the touch: that signature was thrown away, and
+     after a failed upload, check on GitHub whether the release got its `.sig` anyway. A message
+     that says someone changed the release, or a tag that is not on `main`, means: stop, do not
+     sign, and find out who changed it.
+6. **When it fails** before the release, nothing was published and the version number is still free:
    fix, merge, run again. The failed run keeps the Inno logs and the app's log as an artifact. A
    release job that fails or is cancelled after it made the tag deletes that tag itself, unless the
    release already went public: then the release and its tag stay, because apps may already have
@@ -1475,7 +1514,7 @@ hand, and the owner approves each one:
    before you run the version again: `git push origin --delete refs/tags/desktop-vX.Y.Z`. A draft
    that a killed run left behind counts as no release: `gh release view` shows it with
    `isDraft: true`. Delete it first with `gh release delete desktop-vX.Y.Z --yes`, then the tag.
-6. **Prefer "Run workflow" to "Re-run jobs".** The release job checks the version again before it
+7. **Prefer "Run workflow" to "Re-run jobs".** The release job checks the version again before it
    makes the tag, so a re-run of an old release run refuses a version that is no longer the next
    one. A re-run still publishes the installer that old run built, so run the workflow again when
    `main` has changed since. A re-run waits for your approval again.
@@ -1483,15 +1522,17 @@ hand, and the owner approves each one:
 A published release that turns out broken: installed apps offer it until a higher one exists, so the
 fix is the next version. To take a release down (a legal request, LEGAL-09), delete it with its tag:
 `gh release delete desktop-vX.Y.Z --cleanup-tag --yes`. Releases in this repo are not immutable, so
-this works.
+this works. Keep them that way: the signature is uploaded after the release is published (step 5),
+and an immutable release would refuse it (ADR-0080). A signature cannot be taken back: anyone with
+write access who kept a deleted signed release's files can publish it again.
 
 The first real update (from `desktop-v0.1.0` to `desktop-v0.1.1`) is the first proof of the whole
 update path against GitHub. Do not announce `desktop-v0.1.0` to players before these steps passed
 on a real Windows machine, with the app started from its shortcut. The app asks for admin rights
 when it starts (#1464), so the update itself shows no prompt:
 
-1. With 0.1.0 installed, publish 0.1.1 and start 0.1.0. Windows asks for admin rights; "No" there
-   means the app does not start. Click "Yes". The panel offers 0.1.1.
+1. With 0.1.0 installed, publish and sign 0.1.1, and start 0.1.0. Windows asks for admin rights;
+   "No" there means the app does not start. Click "Yes". The panel offers 0.1.1.
 2. Click "Tak". The app closes with no second prompt, the install shows only its progress, 0.1.1
    starts, and `C:\Program Files (x86)\LotroPoPolsku\updates\update-install.log` exists.
 3. Start the app again while it runs. A message says that it already runs, and the first window

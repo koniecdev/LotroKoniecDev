@@ -27,6 +27,10 @@
     </ItemGroup>
 
     <ItemGroup>
+        <Compile Include="..\Shared\DesktopReleaseSignatureGoldenCases.cs" Link="Shared\DesktopReleaseSignatureGoldenCases.cs"/>
+    </ItemGroup>
+
+    <ItemGroup>
         <Using Include="Xunit"/>
         <Using Include="Shouldly"/>
         <Using Include="NSubstitute"/>

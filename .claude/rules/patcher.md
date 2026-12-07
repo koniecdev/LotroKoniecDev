@@ -11,6 +11,8 @@ paths:
   - ".github/workflows/windows-tests.yml"
   - "scripts/ci/desktop-release-*"
   - "scripts/tests/desktop-release-*"
+  - "scripts/sign-desktop-release.sh"
+  - "scripts/tests/sign-desktop-release.tests.sh"
 ---
 
 # Patcher and desktop app — detail
@@ -53,6 +55,13 @@ messaging interfaces, in the SharedKernel); consolidating that is an opt-in clea
   the owner approves the run in the `desktop-release` environment (#1637). Every job that creates a
   `desktop-v` tag or its release runs under that environment (ADR-0070, 2026-12-07 amendment;
   `scripts/tests/commit-image.tests.sh` checks it).
+- The app runs an update only when the owner's hardware key signed the release's `.sha256`
+  (ADR-0080; spec 0016, "Signing"): the owner signs each published release with
+  `scripts/sign-desktop-release.sh`. The pinned keys live in
+  `Application/Features/AppUpdating/desktop-release-signers.pub`, which the app embeds and the
+  script reads. That file changes only by ADR-0080 §5 (every release is signed by a key every
+  shipped version trusts), and it keeps its path. No text the app shows for a failed or refused
+  update tells the player to download an installer by hand (owner decision on #1598).
 
 ## Run it (Windows; needs LOTRO)
 

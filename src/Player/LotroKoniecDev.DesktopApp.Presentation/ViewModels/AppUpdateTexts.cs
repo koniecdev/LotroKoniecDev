@@ -31,6 +31,7 @@ internal static class AppUpdateTexts
         DomainErrors.AppUpdate.NoDesktopReleaseCode => "na GitHubie nie ma jeszcze wydania aplikacji",
         DomainErrors.AppUpdate.ChecksumFileInvalidCode => "plik z sumą kontrolną jest nieprawidłowy",
         DomainErrors.AppUpdate.HashMismatchCode => "pobrany instalator nie zgadza się z sumą kontrolną",
+        DomainErrors.AppUpdate.SignatureInvalidCode => "brak ważnego podpisu autora programu",
         DomainErrors.AppUpdate.FileSystemErrorCode => "błąd zapisu lub odczytu pliku na dysku (szczegóły w logu programu)",
         DomainErrors.AppUpdate.InstallerStartCancelledCode => "nie zgodzono się na uruchomienie instalatora",
         DomainErrors.AppUpdate.InstallerStartFailedCode => "nie udało się uruchomić instalatora",

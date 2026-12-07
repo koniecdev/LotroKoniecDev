@@ -1,0 +1,5 @@
+# The public keys whose signature a desktop update must carry (ADR-0080, spec 0016).
+# The app embeds this file, and scripts/sign-desktop-release.sh checks every new signature against it.
+# A change here is a change of the trust anchor: it follows ADR-0080's rotation rule.
+sk-ecdsa-sha2-nistp256@openssh.com AAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAAAIbmlzdHAyNTYAAABBBDMIAFJIpMUf5hBr5ajC0DXNs4WPHw4ZRfkToho0YU2GFEpXQa8xZzvLg8hGTHGB/VUnkbcihiJ4RzpxssVVmPQAAAAZc3NoOmxvdHJvLWRlc2t0b3AtcmVsZWFzZQ== lotro-desktop-release-main
+sk-ecdsa-sha2-nistp256@openssh.com AAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAAAIbmlzdHAyNTYAAABBBAKVfmuRv56rk7o+sRNCv36563+6fTyyz7ngAzVxRGzXCWWQEnH1Z/Mj+MiBDDZWyJ6mvGqARLcFdpkLO3cEi3sAAAAZc3NoOmxvdHJvLWRlc2t0b3AtcmVsZWFzZQ== lotro-desktop-release-spare

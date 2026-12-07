@@ -310,20 +310,21 @@ line on the website needs a new owner decision first.
 - This replaces one part of #45's second decision: the workflow no longer publishes by itself once
   the install test is green. "No draft" stays.
 - **The rule to keep:** every job that creates a `desktop-v` tag or its release runs under
-  `environment: desktop-release`. Signing (#1443) and #1598 will change this job, and they keep the
-  rule. `scripts/tests/commit-image.tests.sh` checks it on every PR. A tag or a release can be made
-  in many ways, so the test treats every job that names a `desktop-v` tag as one that may publish:
-  it fails when such a job has no `environment: desktop-release` line, or when no such job is left.
-  Nothing else would turn red if the line went missing. A job that only reads such a tag is held to
-  the rule too; no such job exists, so the PR that first needs one changes the rule.
+  `environment: desktop-release`. Signing (#1443) will change this job, and keeps the rule.
+  `scripts/tests/commit-image.tests.sh` checks the rule on every PR. The hardware-key signature
+  (ADR-0080) changes no job: the owner signs after the release is published. A tag or a release can
+  be made in many ways, so the test treats every job that names a `desktop-v` tag as one that may
+  publish: it fails when such a job has no `environment: desktop-release` line, or when no such job
+  is left. Nothing else would turn red if the line went missing. A job that only reads such a tag is
+  held to the rule too; no such job exists, so the PR that first needs one changes the rule.
 
 ### What it does not do
 
 The environment holds no secret, unlike `production`, whose deploy cannot run without that
 environment's keys. So the approval is the owner's check on this workflow's path, not a lock. It
 stops a run started by mistake, and a credential that can only start workflows. A credential with
-write access can still publish a release without this workflow. #1598 fixes that: the app will
-install only an update signed with a key that GitHub never holds.
+write access can still publish a release without this workflow. ADR-0080 closes that: the app
+installs only an update signed with a hardware key that GitHub never holds.
 
 ### Alternatives considered for this amendment
 
@@ -334,7 +335,8 @@ install only an update signed with a key that GitHub never holds.
   so nobody could approve it.
 - **A ruleset on `desktop-v` tags whose only bypass is a deploy key kept in the environment**, so
   the tag would fail closed the way a production deploy does. Not adopted: it adds a long-lived
-  secret, a push over ssh inside the job and a key to rotate, and #1598 protects more.
+  secret, a push over ssh inside the job and a key to rotate, and the hardware-key signature
+  (ADR-0080) protects more.
 
 ## References
 

@@ -105,14 +105,43 @@ public sealed class CheckForAppUpdateQueryHandlerTests
         Release("v9.0.0"),
         Release("desktop-v09.0.0"),
         Release("desktop-v9.0.0-rc1"),
-        Release("desktop-v9.0.0") with { Assets = [Asset("desktop-v9.0.0", "LotroPoPolsku-Setup-9.0.0.exe")] },
-        Release("desktop-v9.0.0") with { Assets = [Asset("desktop-v9.0.0", "LotroPoPolsku-Setup-9.0.0.exe.sha256")] },
+        Release("desktop-v9.0.0") with { Assets = [Asset("desktop-v9.0.0", "LotroPoPolsku-Setup-9.0.0.exe"), Asset("desktop-v9.0.0", "LotroPoPolsku-Setup-9.0.0.exe.sha256.sig")] },
+        Release("desktop-v9.0.0") with { Assets = [Asset("desktop-v9.0.0", "LotroPoPolsku-Setup-9.0.0.exe.sha256"), Asset("desktop-v9.0.0", "LotroPoPolsku-Setup-9.0.0.exe.sha256.sig")] },
+        Release("desktop-v9.0.0") with
+        {
+            Assets =
+            [
+                Asset("desktop-v9.0.0", "LotroPoPolsku-Setup-9.0.0.exe"),
+                Asset("desktop-v9.0.0", "LotroPoPolsku-Setup-9.0.0.exe.sha256")
+            ]
+        },
+        Release("desktop-v9.0.0") with
+        {
+            Assets =
+            [
+                Asset("desktop-v9.0.0", "LotroPoPolsku-Setup-9.0.0.exe"),
+                Asset("desktop-v9.0.0", "LotroPoPolsku-Setup-9.0.0.exe.sha256"),
+                new GitHubReleaseAsset(
+                    "LotroPoPolsku-Setup-9.0.0.exe.sha256.sig",
+                    new Uri("https://evil.example.com/LotroPoPolsku-Setup-9.0.0.exe.sha256.sig"))
+            ]
+        },
+        Release("desktop-v9.0.0") with
+        {
+            Assets =
+            [
+                Asset("desktop-v9.0.0", "LotroPoPolsku-Setup-9.0.0.exe"),
+                Asset("desktop-v9.0.0", "LotroPoPolsku-Setup-9.0.0.exe.sha256"),
+                Asset("desktop-v9.0.0", "LotroPoPolsku-Setup-9.0.1.exe.sha256.sig")
+            ]
+        },
         Release("desktop-v9.0.0") with
         {
             Assets =
             [
                 Asset("desktop-v9.0.0", "LotroPoPolsku-Setup-9.0.1.exe"),
-                Asset("desktop-v9.0.0", "LotroPoPolsku-Setup-9.0.1.exe.sha256")
+                Asset("desktop-v9.0.0", "LotroPoPolsku-Setup-9.0.1.exe.sha256"),
+                Asset("desktop-v9.0.0", "LotroPoPolsku-Setup-9.0.0.exe.sha256.sig")
             ]
         },
         Release("desktop-v9.0.0") with
@@ -120,7 +149,8 @@ public sealed class CheckForAppUpdateQueryHandlerTests
             Assets =
             [
                 new GitHubReleaseAsset("LotroPoPolsku-Setup-9.0.0.exe", new Uri("https://evil.example.com/LotroPoPolsku-Setup-9.0.0.exe")),
-                Asset("desktop-v9.0.0", "LotroPoPolsku-Setup-9.0.0.exe.sha256")
+                Asset("desktop-v9.0.0", "LotroPoPolsku-Setup-9.0.0.exe.sha256"),
+                Asset("desktop-v9.0.0", "LotroPoPolsku-Setup-9.0.0.exe.sha256.sig")
             ]
         },
         Release("desktop-v9.0.0") with
@@ -130,7 +160,8 @@ public sealed class CheckForAppUpdateQueryHandlerTests
                 new GitHubReleaseAsset(
                     "LotroPoPolsku-Setup-9.0.0.exe",
                     new Uri("https://github.com/someone/else/releases/download/desktop-v9.0.0/LotroPoPolsku-Setup-9.0.0.exe")),
-                Asset("desktop-v9.0.0", "LotroPoPolsku-Setup-9.0.0.exe.sha256")
+                Asset("desktop-v9.0.0", "LotroPoPolsku-Setup-9.0.0.exe.sha256"),
+                Asset("desktop-v9.0.0", "LotroPoPolsku-Setup-9.0.0.exe.sha256.sig")
             ]
         },
         Release("desktop-v9.0.0") with
@@ -138,7 +169,8 @@ public sealed class CheckForAppUpdateQueryHandlerTests
             Assets =
             [
                 new GitHubReleaseAsset("LotroPoPolsku-Setup-9.0.0.exe", null),
-                Asset("desktop-v9.0.0", "LotroPoPolsku-Setup-9.0.0.exe.sha256")
+                Asset("desktop-v9.0.0", "LotroPoPolsku-Setup-9.0.0.exe.sha256"),
+                Asset("desktop-v9.0.0", "LotroPoPolsku-Setup-9.0.0.exe.sha256.sig")
             ]
         }
     ];
@@ -169,6 +201,20 @@ public sealed class CheckForAppUpdateQueryHandlerTests
         // Assert
         result.Value.Outcome.ShouldBe(AppUpdateCheckOutcome.CheckFailed);
         result.Value.Failure.ShouldNotBeNull().Code.ShouldBe(DomainErrors.AppUpdate.NoDesktopReleaseCode);
+    }
+
+    [Fact]
+    public async Task Handle_OnlyReleasesTheMaintainerHasNotSignedYet_IsUpToDateNotAFailure()
+    {
+        // Arrange: a newer release with its installer and its SHA-256 file, waiting for its signature.
+        GitHubRelease unsigned = Release("desktop-v0.3.0");
+        ReturnsReleases(unsigned with { Assets = [.. unsigned.Assets.Where(asset => !asset.Name.EndsWith(".sig", StringComparison.Ordinal))] });
+
+        // Act
+        Result<AppUpdateCheckResponse> result = await Check();
+
+        // Assert
+        result.Value.Outcome.ShouldBe(AppUpdateCheckOutcome.UpToDate);
     }
 
     [Fact]
@@ -221,7 +267,11 @@ public sealed class CheckForAppUpdateQueryHandlerTests
             tag,
             IsDraft: false,
             IsPrerelease: false,
-            [Asset(tag, $"LotroPoPolsku-Setup-{version}.exe"), Asset(tag, $"LotroPoPolsku-Setup-{version}.exe.sha256")]);
+            [
+                Asset(tag, $"LotroPoPolsku-Setup-{version}.exe"),
+                Asset(tag, $"LotroPoPolsku-Setup-{version}.exe.sha256"),
+                Asset(tag, $"LotroPoPolsku-Setup-{version}.exe.sha256.sig")
+            ]);
     }
 
     private static GitHubReleaseAsset Asset(string tag, string name) =>

@@ -1,7 +1,7 @@
 ---
 name: code-reviewer
 description: Use this agent to review code changes against ticket acceptance criteria, find regressions, architecture violations, audit for unhandled edge cases (anti-happy-path gate), and verify test coverage. It runs no build, test suite or guard script. A gate-runner runs them on the same commit at the same time. It runs on Claude Fable 5.2. Invoke after implementing a feature or before creating a PR.
-tools: Read, Grep, Glob, Bash
+tools: Read, Grep, Glob, Bash, Write
 # Pinned to Fable on purpose (#1318, the maintainer's decision of 2026-11-10): the code comes from
 # an Opus session, and a review on the same model shares its blind spots. #643 dropped an older pin
 # because a contributor may not have the tier; the fallback in /ticket step 7 covers that now.
@@ -38,6 +38,25 @@ and the guard scripts on the same commit at the same time, in a worktree of its 
    and remove its E2E images as `tests/LotroKoniecDev.Frontend.E2E.Tests/README.md` shows. The
    name keeps `-ticket-<n>-` in the image tags, so the loop's cleanup catches what a failed removal
    leaves.
+3. **Every file goes through Write, never through Bash.** A worktree session refuses a shell
+   command it cannot check, and each refused call costs a whole retry (#1676).
+   - Write every file you need with the Write tool: the report, a probe or mutant script, a new
+     probe test file. Never write a file's content in Bash: no heredoc, and no `echo`, `printf`,
+     `cat` or `tee` into a file with `>` or `>>`.
+   - Write only into the folder of the report path the brief names (with no brief, the session
+     scratchpad) or into your probe worktree. Write nothing else into this folder.
+   - Name each scratch file after the report: `<report path without .md>-<name>`. When Write says
+     the file exists or was not read, pick another name. Never Read a file an earlier reviewer left.
+   - A mutant is a small script that changes the probe copy, and it fails unless its target text
+     matches exactly once. Run every script with one plain `bash <file>` or `python3 <file>` call
+     (`bash` on Windows). A job that would need a heredoc goes into such a script.
+   - Git never goes into a script, a chain or a pipe. Each git command is one plain
+     `git -C <folder> …` call, and git's own options (`-n`, `--format`, `--stat`) replace a pipe.
+     A chain whose text has no `git` in any case (`GitHub` and `.gitignore` count) stays allowed,
+     such as item 2's `cd <folder> && dotnet …`.
+   - Write the whole report in one Write call to the path the brief names, ending with the
+     `VERDICT:` line. Never rename it silently: when that file already exists, write
+     `<name>-<k>.md` with the first free `k`, and name that file in your final message.
 
 Phase 0 comes first so that the other phases keep their numbers (ADR-0067 cites them).
 

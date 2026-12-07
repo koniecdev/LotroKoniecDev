@@ -1450,7 +1450,7 @@ hand, and the owner approves each one:
    deploy*. Before you approve, check that it is your run (its number), that its title shows the
    version you meant, and that the run page shows the commit you meant. Approve only your own run,
    and Reject every other run that waits for an approval. If your run shows as pending, an older run
-   holds the gate: Reject it, and yours goes on. If your run shows as cancelled, a newer dispatch
+   is ahead of it: Reject that run when it reaches the approval, and yours goes on. If your run shows as cancelled, a newer dispatch
    replaced it while it was pending: Reject the other runs as they reach the approval, then start
    yours again. Approve within 14 days: after that the installer artifact is gone, so Reject the
    run, then start a new one.
@@ -1468,8 +1468,8 @@ hand, and the owner approves each one:
    release, it keeps the tag and says so in a warning. If that happened, if the step that makes the
    tag failed after GitHub had already made it (the clean-up runs only for a tag the job knows it
    made), or a run was killed so hard that it could not clean up (a force-cancel does that), check
-   by hand. Only when `gh release view desktop-vX.Y.Z` finds no
-   release and `git ls-remote --tags origin desktop-vX.Y.Z` still lists the tag, delete the tag
+   by hand. Only when `gh release view desktop-vX.Y.Z` finds no release and
+   `git ls-remote --tags origin desktop-vX.Y.Z` still lists the tag, delete the tag
    before you run the version again: `git push origin --delete refs/tags/desktop-vX.Y.Z`. A draft
    that a killed run left behind counts as no release: `gh release view` shows it with
    `isDraft: true`. Delete it first with `gh release delete desktop-vX.Y.Z --yes`, then the tag.

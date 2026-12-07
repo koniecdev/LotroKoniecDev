@@ -16,10 +16,10 @@
 #      only when it found nothing, the build pushes no tag, and naming the image is the last step,
 #      after the Trivy scan, cosign signing and the attestation. No step and not the job may go on
 #      after an error, and the job has a concurrency group per commit and image, so two runs of one
-#      commit never name it at once. Every job that publishes a desktop release runs under
-#      `environment: desktop-release`, so the owner approves it first, and at least one such job
-#      exists (ADR-0070, 2026-12-07 amendment; #1637). A broken copy of the workflows for each check
-#      proves that it still fires.
+#      commit never name it at once. Every job that names a desktop-v tag, and so may publish a
+#      desktop release, runs under `environment: desktop-release`, so the owner approves it first,
+#      and at least one such job exists (ADR-0070, 2026-12-07 amendment; #1637). A broken copy of
+#      the workflows for each check proves that it still fires.
 #
 # The YAML reader understands the block style the workflows use: two-space indent, one key per
 # line. Directly under `on:`, a form it cannot follow (`on:` written inline, a list, an odd indent,
@@ -561,9 +561,10 @@ build_job_problems() {
 }
 
 # Prints why a desktop release could be published without the owner's approval (ADR-0070,
-# 2026-12-07 amendment); prints nothing when it cannot. A job publishes one when its lines, comments
-# left out, name a desktop-v tag and create a tag or a release. Each such job needs the one-line
-# `environment: desktop-release`, and at least one must exist, so a rename cannot pass unseen.
+# 2026-12-07 amendment); prints nothing when it cannot. Any job whose lines, comments left out, name
+# a desktop-v tag counts as one that may publish, because a tag or a release can be made in many
+# ways. Each such job needs the one-line `environment: desktop-release`, and at least one must
+# exist, so a rename cannot pass unseen.
 desktop_publish_problems() {
     local file out line count=0 publishers=0
     for file in "$1"/*.yml "$1"/*.yaml; do
@@ -571,11 +572,11 @@ desktop_publish_problems() {
         count=$((count + 1))
         out="$(awk -v file="${file##*/}" -v q="'" '
             function close_job() {
-                if (job != "" && names_tag && creates) {
+                if (job != "" && names_tag) {
                     print "PUBLISHER"
-                    if (env != "desktop-release") print file ": job " job " publishes a desktop release without environment: desktop-release"
+                    if (env != "desktop-release") print file ": job " job " names a desktop-v tag without environment: desktop-release"
                 }
-                job = ""; names_tag = 0; creates = 0; env = ""
+                job = ""; names_tag = 0; env = ""
             }
             /^[^[:space:]#]/ { close_job(); in_jobs = ($0 ~ /^jobs:/); next }
             !in_jobs || /^[[:space:]]*#/ { next }
@@ -588,7 +589,6 @@ desktop_publish_problems() {
                 sub(/[[:space:]]+$/, "", env)
             }
             /desktop-v/ { names_tag = 1 }
-            /gh release |git\/refs|refs\/tags\// { creates = 1 }
             END { close_job() }
         ' "$file")"
         while IFS= read -r line; do
@@ -603,7 +603,7 @@ desktop_publish_problems() {
     if [ "$count" -eq 0 ]; then
         echo "${1}: no workflow file to read"
     elif [ "$publishers" -eq 0 ]; then
-        echo "${1}: no job publishes a desktop release"
+        echo "${1}: no job names a desktop-v tag"
     fi
 }
 
@@ -725,7 +725,7 @@ expect_build_problem 'a lookup that swallows a stop' 'the lookup is not exactly 
 CASE='shape: the desktop release gate'
 LAST_OUTPUT="$(desktop_publish_problems "$WORKFLOWS")"
 if [ -z "$LAST_OUTPUT" ]; then
-    pass 'every job that publishes a desktop release waits for the owner (environment: desktop-release)'
+    pass 'every job that names a desktop-v tag waits for the owner (environment: desktop-release)'
 else
     fail 'a desktop release can be published without the approval'
 fi
@@ -750,16 +750,43 @@ expect_publish_problem() {
     fi
 }
 
-expect_publish_problem 'no approval gate'      'job release publishes a desktop release without environment: desktop-release' '/^    environment: desktop-release$/d'
-expect_publish_problem 'another environment'   'job release publishes a desktop release without environment: desktop-release' 's/^    environment: desktop-release$/    environment: production/'
-expect_publish_problem 'a gate in a comment'   'job release publishes a desktop release without environment: desktop-release' 's/^    environment: desktop-release$/    # environment: desktop-release/'
-expect_publish_problem 'a second publishing job' 'job republish publishes a desktop release without environment: desktop-release' '$a\
+expect_publish_problem 'no approval gate'      'job release names a desktop-v tag without environment: desktop-release' '/^    environment: desktop-release$/d'
+expect_publish_problem 'another environment'   'job release names a desktop-v tag without environment: desktop-release' 's/^    environment: desktop-release$/    environment: production/'
+expect_publish_problem 'a gate in a comment'   'job release names a desktop-v tag without environment: desktop-release' 's/^    environment: desktop-release$/    # environment: desktop-release/'
+expect_publish_problem 'a second publishing job' 'job republish names a desktop-v tag without environment: desktop-release' '$a\
 \
   republish:\
     runs-on: ubuntu-24.04\
     steps:\
       - run: gh release upload "desktop-v$VERSION" installer.exe --clobber'
-expect_publish_problem 'no publishing job left' 'no job publishes a desktop release' 's/desktop-v/desktop-x/g'
+expect_publish_problem 'no publishing job left' 'no job names a desktop-v tag' 's/desktop-v/desktop-x/g'
+expect_publish_problem 'a release made through the API' 'job republish names a desktop-v tag without environment: desktop-release' '$a\
+\
+  republish:\
+    runs-on: ubuntu-24.04\
+    steps:\
+      - run: gh api -X POST "repos/$GH_REPO/releases" -f tag_name="desktop-v$VERSION"'
+
+CASE='shape fires: a publishing job in another workflow file'
+rm -rf "$TMP_ROOT/pub"
+mkdir -p "$TMP_ROOT/pub"
+cp "$WORKFLOWS/desktop-release.yml" "$TMP_ROOT/pub/desktop-release.yml"
+cat > "$TMP_ROOT/pub/other.yaml" <<'YAML'
+name: Other
+on:
+  workflow_dispatch:
+jobs:
+  sneak:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: gh release upload "desktop-v1.0.0" installer.exe --clobber
+YAML
+LAST_OUTPUT="$(desktop_publish_problems "$TMP_ROOT/pub")"
+if grep -qF 'other.yaml: job sneak names a desktop-v tag without environment: desktop-release' <<< "$LAST_OUTPUT"; then
+    pass 'reported: other.yaml: job sneak names a desktop-v tag without environment: desktop-release'
+else
+    fail "expected 'other.yaml: job sneak names a desktop-v tag without environment: desktop-release'"
+fi
 
 CASE='shape fires: no desktop release workflow'
 LAST_OUTPUT="$(desktop_publish_problems "$TMP_ROOT/empty")"

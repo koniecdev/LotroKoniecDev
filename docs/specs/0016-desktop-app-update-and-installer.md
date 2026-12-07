@@ -9,9 +9,9 @@
   the publish waits for the owner's approval in the `desktop-release` environment. See "Publish".
 - **Related:** ADR-0070 (amended 2026-11-16 for desktop releases and 2026-12-07 for their
   approval), ADR-0033 (the two desktop projects), ADR-0067 §7 (GitHub is outside our trust
-  boundary), ADR-0069 (amended 2026-11-18 for the app's folders), wiki `Wersje-systemu`, #42 (the Patch and Play buttons), #43 (settings), #1443
-  (signing), #1321 (moves the
-  patcher's network adapters to a cross-platform project). Sibling slice to mirror:
+  boundary), ADR-0069 (amended 2026-11-18 for the app's folders), wiki `Wersje-systemu`, #42 (the
+  Patch and Play buttons), #43 (settings), #1443 (signing), #1321 (moves the patcher's network
+  adapters to a cross-platform project). Sibling slice to mirror:
   `Application/Features/TranslationFileSyncing/`.
 
 ## Business context
@@ -321,8 +321,8 @@ never calls them.
       the tag `desktop-vX.Y.Z` names the dispatched commit and a published release, not Latest,
       carries the installer and a `.sha256` that `sha256sum -c` accepts. A rejected run leaves no
       tag and no release (#1637).
-- [ ] No workflow starts on a tag, a release or a created ref; `commit-image.tests.sh` is unchanged
-      and green; actionlint passes.
+- [ ] No workflow starts on a tag, a release or a created ref; `commit-image.tests.sh` stays green
+      (since #1637 it also checks the approval gate); actionlint passes.
 - [ ] The build and smoke test run on a pull request that touches the app's inputs, with version
       0.0.0, no release and no wait for an approval.
 - [ ] A 0.0.0 build shows no panel and makes no request.

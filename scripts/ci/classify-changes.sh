@@ -86,7 +86,9 @@ INERT='^[^/]*\.md$|(^|/)(README|CLAUDE)\.md$|^scripts/.*\.(md|sh|ps1)$|^scripts/
 # (/etc/fstab) and its DOCKER-USER leg is the firewall in front of every published container port,
 # and their self-tests are the only things that see those edits before a box does (OBS-01, #808);
 # backup.sh because the prod box runs it every night, and its self-test is the only check that a
-# failed or half-uploaded dump never passes as a good one (#688);
+# failed or half-uploaded dump never passes as a good one (#688); list-third-party-images.sh
+# because that self-test also runs it, to check that every container backup.sh starts is on the
+# daily scan's list (#1595);
 # the two scripts/ci/ halves of the N-1 promotion gate because CD's prod leg runs them (#534) and
 # their self-tests are the only pre-deploy check they face; resolve-verified-digests.sh,
 # rollback-to-previous-tag.sh and cd-gate.sh because CD runs them as its provenance gate, its
@@ -102,7 +104,7 @@ INERT='^[^/]*\.md$|(^|/)(README|CLAUDE)\.md$|^scripts/.*\.(md|sh|ps1)$|^scripts/
 # scripts/tests/ is here by one rule: the self-test step runs every scripts/tests/*.tests.sh, so a new
 # self-test runs on its own PR without an entry of its own, and so does anything a self-test reads
 # from that folder (#1622). The script a self-test checks still needs an entry of its own.
-GUARD_INPUTS='^scripts/tests/|^scripts/run-script-checks\.sh$|^scripts/check-ssr-purity\.(sh|ps1)$|^scripts/smoke\.(sh|ps1)$|^scripts/check-client-hypermedia\.(sh|ps1)$|^scripts/check-migration-safety\.(sh|ps1)$|^scripts/check-dockerfile-restore-graph\.(sh|ps1)$|^scripts/hetzner/(deploy|bootstrap|backup)\.sh$|^scripts/ci/(resolve-prod-baseline|n1-promotion-gate|resolve-verified-digests|rollback-to-previous-tag|cd-gate|desktop-release-check|desktop-release-cleanup)\.sh$|^scripts/sign-desktop-release\.sh$|^scripts/n1-compat\.sh$|(^|/)Dockerfile[^/]*$|^\.github/workflows/(pr-verify|ci)\.yml$'
+GUARD_INPUTS='^scripts/tests/|^scripts/run-script-checks\.sh$|^scripts/check-ssr-purity\.(sh|ps1)$|^scripts/smoke\.(sh|ps1)$|^scripts/check-client-hypermedia\.(sh|ps1)$|^scripts/check-migration-safety\.(sh|ps1)$|^scripts/check-dockerfile-restore-graph\.(sh|ps1)$|^scripts/hetzner/(deploy|bootstrap|backup)\.sh$|^scripts/ci/(resolve-prod-baseline|n1-promotion-gate|resolve-verified-digests|rollback-to-previous-tag|cd-gate|desktop-release-check|desktop-release-cleanup|list-third-party-images)\.sh$|^scripts/sign-desktop-release\.sh$|^scripts/n1-compat\.sh$|(^|/)Dockerfile[^/]*$|^\.github/workflows/(pr-verify|ci)\.yml$'
 
 # Build-relevant despite matching INERT:
 #   * the two workflows that DEFINE the .NET gate;

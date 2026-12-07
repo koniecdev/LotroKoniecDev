@@ -19,7 +19,8 @@
 #
 # After that the database lock is released, and the branches and tags of the repository and the
 # wiki are cloned in a git container, packed into git bundles and sent to B2 the same way, under a
-# lock and a metric of their own. So a slow GitHub never costs a night's dump, and a failed dump never stops this copy.
+# lock and a metric of their own. So a slow GitHub never costs a night's dump, and a failed dump
+# never stops this copy.
 #
 # Retention is not here: it is each bucket's lifecycle rule, and in B2 its default lock
 # (runbook → Database backups). No secret reaches argv or the output: the password goes to the

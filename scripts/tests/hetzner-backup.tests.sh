@@ -290,7 +290,7 @@ first_dump="$(grep -m1 -o 'PGDATABASE=[a-z_]*' "$STACK/env.log")"
 pass "the auth database is dumped before the translation database"
 
 last_dump_line="$(grep -n ' pg_dump ' "$STACK/calls.log" | tail -1 | cut -d: -f1)"
-first_upload_line="$(grep -n '^curl .* -T ' "$STACK/calls.log" | head -1 | cut -d: -f1)"
+first_upload_line="$(grep -n -m1 '^curl .* -T ' "$STACK/calls.log" | cut -d: -f1)"
 [ "$last_dump_line" -lt "$first_upload_line" ] \
     || fail "no upload may start before every database is dumped (last pg_dump on line $last_dump_line, first upload on line $first_upload_line)"
 pass "every database is dumped before the first upload, so no upload holds the dump's table locks"

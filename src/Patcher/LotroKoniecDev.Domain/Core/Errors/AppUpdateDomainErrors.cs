@@ -27,6 +27,8 @@ public static partial class DomainErrors
 
         public const string HashMismatchCode = "AppUpdate.HashMismatch";
 
+        public const string SignatureInvalidCode = "AppUpdate.SignatureInvalid";
+
         public const string FileSystemErrorCode = "AppUpdate.FileSystemError";
 
         public const string InstallerStartCancelledCode = "AppUpdate.InstallerStartCancelled";
@@ -61,10 +63,14 @@ public static partial class DomainErrors
             Error.IoError(InvalidResponseCode, $"GitHub's answer could not be read: {message}");
 
         public static Error NoDesktopRelease =>
-            Error.NotFound(NoDesktopReleaseCode, "No desktop release with both files is among the releases GitHub listed.");
+            Error.NotFound(NoDesktopReleaseCode, "No signed desktop release with all three files is among the releases GitHub listed.");
 
         public static Error ChecksumFileInvalid(string fileName) =>
             Error.Failure(ChecksumFileInvalidCode, $"The SHA-256 file does not hold one hash for '{fileName}'.");
+
+        /// <summary>The reason names the exact check for the log; the app shows one text for all of them.</summary>
+        public static Error SignatureInvalid(string reason) =>
+            Error.Failure(SignatureInvalidCode, $"The release's signature was refused: {reason}.");
 
         public static Error HashMismatch(string fileName) =>
             Error.Failure(HashMismatchCode, $"The downloaded '{fileName}' does not match its SHA-256 file.");

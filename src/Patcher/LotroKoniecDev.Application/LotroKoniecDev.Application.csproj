@@ -20,6 +20,10 @@
         <InternalsVisibleTo Include="LotroKoniecDev.TranslationSystem.API.Tests.Unit" />
     </ItemGroup>
     <ItemGroup>
+        <!-- The pinned release signers (ADR-0080). scripts/sign-desktop-release.sh reads the same file. -->
+        <EmbeddedResource Include="Features\AppUpdating\desktop-release-signers.pub" LogicalName="LotroKoniecDev.Application.DesktopReleaseSigners" />
+    </ItemGroup>
+    <ItemGroup>
         <ProjectReference Include="..\LotroKoniecDev.Domain\LotroKoniecDev.Domain.csproj"/>
     </ItemGroup>
 </Project>

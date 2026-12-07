@@ -64,4 +64,5 @@ internal static class EventIds
     public const int AppUpdateInstallerStarted = 5305;
     public const int AppUpdateInstallerNotStarted = 5306;
     public const int AppUpdateChecksumFileInvalid = 5307;
+    public const int AppUpdateSignatureInvalid = 5308;
 }

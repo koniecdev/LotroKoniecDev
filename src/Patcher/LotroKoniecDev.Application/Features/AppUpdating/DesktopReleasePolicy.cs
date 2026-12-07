@@ -5,7 +5,7 @@ namespace LotroKoniecDev.Application.Features.AppUpdating;
 
 /// <summary>
 /// The contract between the release workflow and every app it ever shipped (spec 0016): where the
-/// releases are, how a desktop release and its two files are named, which hosts may serve them, and
+/// releases are, how a desktop release and its three files are named, which hosts may serve them, and
 /// how the installer is started. A shipped app keeps these rules for good, so change them only with
 /// the spec and the workflow.
 /// </summary>
@@ -21,6 +21,9 @@ public static partial class DesktopReleasePolicy
 
     public const long MaxChecksumFileBytes = 1024;
 
+    /// <summary>An armored signature of a FIDO2 P-256 key is about 500 bytes.</summary>
+    public const long MaxSignatureFileBytes = 4 * 1024;
+
     public const long MaxInstallerBytes = 256 * 1024 * 1024;
 
     /// <summary>
@@ -28,6 +31,12 @@ public static partial class DesktopReleasePolicy
     /// held file and a "No" comes back to the app (spec 0016, "Why runas").
     /// </summary>
     public const string InstallerStartVerb = "runas";
+
+    /// <summary>
+    /// The <c>-n</c> of <c>ssh-keygen -Y sign</c>, so a signature the keys make for anything else is
+    /// never read as a release signature (ADR-0080).
+    /// </summary>
+    public const string SignatureNamespace = "lotro-desktop-release";
 
     private const string GitHubHost = "github.com";
 
@@ -59,6 +68,12 @@ public static partial class DesktopReleasePolicy
     }
 
     public static string ChecksumAssetName(DesktopVersion version) => InstallerAssetName(version) + ".sha256";
+
+    /// <summary>
+    /// Signs the SHA-256 file, not the installer: the file names the installer with its version, so a
+    /// signed old installer cannot come back under a higher tag (ADR-0080).
+    /// </summary>
+    public static string SignatureAssetName(DesktopVersion version) => ChecksumAssetName(version) + ".sig";
 
     /// <summary>The only download address accepted for a release file: GitHub's own release URL.</summary>
     public static Uri DownloadUri(DesktopVersion version, string assetName)

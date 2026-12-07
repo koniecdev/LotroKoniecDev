@@ -2281,9 +2281,11 @@ run without the B2 keys.
      | python3 -c 'import json, sys; print(json.load(sys.stdin)["buckets"][0]["bucketId"])')"
    box="$(b2api b2_create_key "{\"accountId\":\"$account\",\"keyName\":\"lotro-prod-box\",\"bucketIds\":[\"$bucket_id\"],\"capabilities\":[\"listFiles\",\"readFiles\",\"writeFiles\"]}")"
    paper="$(b2api b2_create_key "{\"accountId\":\"$account\",\"keyName\":\"lotro-prod-paper\",\"bucketIds\":[\"$bucket_id\"],\"capabilities\":[\"listFiles\",\"readFiles\"]}")"
+   sed -i '/^BACKUP_B2_/d' /opt/lotro/.env               # a second run of this step replaces the lines of the first
+   [ -z "$(tail -c1 /opt/lotro/.env)" ] || echo >> /opt/lotro/.env   # end the last line before appending
    printf 'BACKUP_B2_REGION=eu-central-003\nBACKUP_B2_BUCKET=lotro-backups-prod\nBACKUP_B2_ACCESS_KEY_ID=%s\nBACKUP_B2_SECRET_ACCESS_KEY=%s\n' \
      "$(field applicationKeyId <<< "$box")" "$(field applicationKey <<< "$box")" >> /opt/lotro/.env
-   grep -c '^BACKUP_B2_' /opt/lotro/.env                   # must print 4; more means an older empty line hides the value
+   grep -c '^BACKUP_B2_' /opt/lotro/.env                   # must print 4
    printf 'paper key id: %s\npaper key:    %s\n' "$(field applicationKeyId <<< "$paper")" "$(field applicationKey <<< "$paper")"
    unset box paper                                         # copy the paper key onto the sheet first, then: clear
    ```
@@ -2349,14 +2351,23 @@ run without the B2 keys.
    rm -f wiring-check.bin wiring-check.back
    read -rs PAPER_ID && read -rs PAPER_KEY                  # typed from the paper
    b2() { printf 'user = "%s:%s"\n' "$PAPER_ID" "$PAPER_KEY" | curl -fsS -K - --aws-sigv4 'aws:amz:eu-central-003:s3' "$@"; }
-   versions() {    # upload time, version id and name of each version under a prefix, oldest first; no hide markers
-     b2 "$B2?versions&prefix=$1" > list.xml
-     grep -q '<IsTruncated>true</IsTruncated>' list.xml && echo 'MORE THAN 1000 ENTRIES: list a narrower prefix, such as one month of names' >&2
+   versions() {    # versions <prefix> [page size]: upload time, version id and name of every version, oldest first; no hide markers
+     local query="versions&prefix=$1${2:+&max-keys=$2}" key version
+     : > list.xml
+     while :; do
+       b2 "$B2?$query" > page.xml || { echo 'THE LISTING FAILED: see the note on 403 above' >&2; return 1; }
+       cat page.xml >> list.xml
+       grep -q '<IsTruncated>true</IsTruncated>' page.xml || break
+       key="$(sed -n 's|.*<NextKeyMarker>\([^<]*\)</NextKeyMarker>.*|\1|p' page.xml)"
+       version="$(sed -n 's|.*<NextVersionIdMarker>\([^<]*\)</NextVersionIdMarker>.*|\1|p' page.xml)"
+       [ -n "$key" ] || { echo 'A CUT LIST WITH NO NEXT MARKER: read page.xml by hand' >&2; return 1; }
+       query="versions&prefix=$1${2:+&max-keys=$2}&key-marker=$key&version-id-marker=$version"
+     done
      tr -d '\n' < list.xml | sed 's/<Version>/\n&/g; s/<\/Version>/&\n/g' | grep '^<Version>' \
        | awk -F'[<>]' '{ t = v = k = ""; for (i = 2; i < NF; i++) { if ($i == "LastModified") t = $(i + 1); if ($i == "VersionId") v = $(i + 1); if ($i == "Key") k = $(i + 1) } print t, v, k }' | sort
    }
-   versions wiring-check/      # must print two lines: upload time, version id, name of each dummy
-   rm -f list.xml && unset PAPER_ID PAPER_KEY
+   versions wiring-check/ 1    # one entry a page, so it pages: must print both dummies (time, version id, name)
+   rm -f list.xml page.xml && unset PAPER_ID PAPER_KEY
    ```
 
    The dummies stay until the lifecycle rule removes them, about 30 days later.
@@ -2370,13 +2381,16 @@ run without the B2 keys.
    lotro-backup --since yesterday` shows "every database landed in R2 … and B2 …" and "the
    repository and the wiki landed in B2 …", and Grafana → **Explore** shows
    `lotro_repo_backup_last_success_timestamp_seconds{box="lotro-prod"}`. That rule arms itself on its
-   first value.
+   first value. On GitHub, the repository's **Settings** → **General** → **Features** → **Wikis**:
+   "Restrict editing to collaborators only" stays ticked. Without it anyone could grow the wiki
+   bundle that B2 locks for 29 days, and nothing in the code can see that setting.
 9. **Later.** Run the [paper restore](#restore-with-nothing-but-the-paper-sheet) once, from a clean
    computer. About 33 days after the first B2 upload, check once in the console (Browse Files) that
    nothing older than 32 days is left. From then on, the [two-weekly check](#the-two-weekly-check-owner).
 
 A hung repository copy holds only its own lock (`/opt/lotro/backups/.repo.lock`), never the
-database one: find its container with `docker ps | grep alpine/git` and `docker stop` it; the run
+database one: `docker stop` its container (`docker ps | grep alpine/git`), or, when there is none
+yet because the image pull hangs, kill the `docker run` that `pgrep -af alpine/git` shows. The run
 then fails, frees the lock and the alert pages until the next good night.
 
 ### The paper sheet
@@ -2530,7 +2544,9 @@ on a **clean computer**, one that has none of the maintainer's accounts signed i
 newer, OpenSSL 1.1.1 or newer, git, and `pg_restore` from PostgreSQL 18 (from packages, or the
 `postgres:18-alpine` image as below). Older curl signs the listing below wrongly, and B2 answers
 403; on such a system, define `b2` with `docker run --rm -i --user "$(id -u):$(id -g)" -v "$PWD":/w
--w /w curlimages/curl` in the place of `curl`. The dump is decrypted into a pipe, so no
+-w /w curlimages/curl` in the place of `curl`. A 403 on every call with a key typed right can also
+mean that the day's free download (1 GB) or calls (2,500) are used up, for example by a box key still
+in someone else's hands: delete `lotro-prod-box` in the console and go on the next day. The dump is decrypted into a pipe, so no
 plain copy is written to disk. The account has no card, so B2 gives 1 GB of download a day; one
 night's dumps are about 40 MB and the repository bundle about 50 MB.
 
@@ -2539,9 +2555,18 @@ umask 077 && mkdir restore && cd restore
 read -rs PAPER_ID && read -rs PAPER_KEY                  # from the paper: the paper key's id, then the key
 B2=https://s3.eu-central-003.backblazeb2.com/lotro-backups-prod
 b2() { printf 'user = "%s:%s"\n' "$PAPER_ID" "$PAPER_KEY" | curl -fsS -K - --aws-sigv4 'aws:amz:eu-central-003:s3' "$@"; }
-versions() {    # upload time, version id and name of each version under a prefix, oldest first; no hide markers
-  b2 "$B2?versions&prefix=$1" > list.xml
-  grep -q '<IsTruncated>true</IsTruncated>' list.xml && echo 'MORE THAN 1000 ENTRIES: list a narrower prefix, such as one month of names' >&2
+versions() {    # versions <prefix> [page size]: upload time, version id and name of every version, oldest first; no hide markers
+  local query="versions&prefix=$1${2:+&max-keys=$2}" key version
+  : > list.xml
+  while :; do
+    b2 "$B2?$query" > page.xml || { echo 'THE LISTING FAILED: see the note on 403 above' >&2; return 1; }
+    cat page.xml >> list.xml
+    grep -q '<IsTruncated>true</IsTruncated>' page.xml || break
+    key="$(sed -n 's|.*<NextKeyMarker>\([^<]*\)</NextKeyMarker>.*|\1|p' page.xml)"
+    version="$(sed -n 's|.*<NextVersionIdMarker>\([^<]*\)</NextVersionIdMarker>.*|\1|p' page.xml)"
+    [ -n "$key" ] || { echo 'A CUT LIST WITH NO NEXT MARKER: read page.xml by hand' >&2; return 1; }
+    query="versions&prefix=$1${2:+&max-keys=$2}&key-marker=$key&version-id-marker=$version"
+  done
   tr -d '\n' < list.xml | sed 's/<Version>/\n&/g; s/<\/Version>/&\n/g' | grep '^<Version>' \
     | awk -F'[<>]' '{ t = v = k = ""; for (i = 2; i < NF; i++) { if ($i == "LastModified") t = $(i + 1); if ($i == "VersionId") v = $(i + 1); if ($i == "Key") k = $(i + 1) } print t, v, k }' | sort
 }
@@ -2563,7 +2588,7 @@ versions lotro_translation/
    read -rs KEY                                           # from the paper: the encryption key
    BACKUP_ENCRYPTION_KEY="$KEY" openssl enc -d -aes-256-cbc -md sha256 -pbkdf2 -iter 600000 \
      -pass env:BACKUP_ENCRYPTION_KEY -in translation.dump.enc \
-     | docker run --rm -i postgres:18-alpine pg_restore --file=/dev/null \
+     | docker run --rm -i --network none postgres:18-alpine pg_restore --file=/dev/null \
      && echo 'the dump decrypts and is a complete archive'
    ```
 

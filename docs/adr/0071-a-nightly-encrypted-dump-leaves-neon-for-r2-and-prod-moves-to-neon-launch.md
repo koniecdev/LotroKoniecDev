@@ -297,7 +297,8 @@ the maintainer's own systems, and the code and the wiki lived only on GitHub and
     into a git bundle, verifies it inside its clone and sends it to B2 under `repo/` and `wiki/`. Not
     encrypted: both are public. Not a `--mirror` clone: GitHub adds a ref under `refs/pull` for every
     pull request, from any fork, so anyone could grow a bundle that B2 locks for 29 days until the
-    free 10 GB are full and the dumps fail too. `git bundle verify` checks only the header, and it needs a repository; a clone of
+    free 10 GB are full and the dumps fail too. The wiki stays editable by collaborators only, a
+    GitHub setting the wiring reads back, for the same reason. `git bundle verify` checks only the header, and it needs a repository; a clone of
     the bundle and `git fsck` are the real proof, which the paper drill runs. git runs in
     `alpine/git` pinned by digest (ADR-0076, amendment of 2026-12-07), as `deploy`'s user, with no
     capabilities and only its work folder mounted: it never sees `.env`, while it reads data that

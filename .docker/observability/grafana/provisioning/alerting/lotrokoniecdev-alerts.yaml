@@ -289,9 +289,10 @@ groups:
             hours old, or its metric is gone. The database dumps have their own rule, so this says
             nothing about them. Read the last runs with `journalctl -t lotro-backup` on the prod
             box: a failed clone often means GitHub was down, and the next night fixes it. A run
-            that hangs holds only the repository lock: find its container with
-            `docker ps | grep alpine/git` and `docker stop` it; the run then fails and frees the
-            lock (runbook → Database backups).
+            that hangs holds only the repository lock: `docker stop` its container
+            (`docker ps | grep alpine/git`), or kill the `docker run` that `pgrep -af alpine/git`
+            shows when an image pull hangs; the run then fails and frees the lock (runbook →
+            Database backups).
         data:
           - refId: A
             relativeTimeRange: { from: 1800, to: 0 }

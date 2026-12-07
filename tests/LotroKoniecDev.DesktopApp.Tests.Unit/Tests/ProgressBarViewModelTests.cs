@@ -77,7 +77,7 @@ public sealed class ProgressBarViewModelTests
         bool? changedOnUiThread = await _fixture.Session.Dispatch(
             async () =>
             {
-                // Arrange: a patch handler reports from the thread it runs on, never the UI thread.
+                // Arrange: the patcher reports from the thread it runs on, never the UI thread.
                 ProgressBarViewModel progress = new();
                 bool? onUiThread = null;
                 progress.PropertyChanged += (_, _) => onUiThread = Dispatcher.UIThread.CheckAccess();
@@ -180,6 +180,52 @@ public sealed class ProgressBarViewModelTests
 
         // Assert
         percent.ShouldBe(100);
+    }
+
+    [Fact]
+    public async Task Report_WhileTheBarMovesWithNoPercent_ShowsThePercent()
+    {
+        (bool Moving, int Percent) state = await _fixture.Session.Dispatch(
+            () =>
+            {
+                // Arrange: „Graj” moves the bar through its checks, and the write's first report shows a percent (#1668).
+                ProgressBarViewModel progress = new();
+                progress.SetIndeterminate(true);
+                Dispatcher.UIThread.RunJobs();
+
+                // Act
+                progress.Report(new OperationProgress(0, 1));
+                Dispatcher.UIThread.RunJobs();
+
+                return (progress.IsIndeterminate, progress.Percent);
+            },
+            CancellationToken.None);
+
+        // Assert
+        state.Moving.ShouldBeFalse();
+        state.Percent.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task SetIndeterminate_AfterAReport_MovesTheBarWithNoPercent()
+    {
+        bool moving = await _fixture.Session.Dispatch(
+            () =>
+            {
+                // Arrange: a run reports 0 first and then starts the moving bar; the two posts land in that order.
+                ProgressBarViewModel progress = new();
+                progress.Report(new OperationProgress(0, 1));
+
+                // Act
+                progress.SetIndeterminate(true);
+                Dispatcher.UIThread.RunJobs();
+
+                return progress.IsIndeterminate;
+            },
+            CancellationToken.None);
+
+        // Assert
+        moving.ShouldBeTrue();
     }
 
     public ProgressBarViewModelTests(HeadlessSessionFixture fixture)

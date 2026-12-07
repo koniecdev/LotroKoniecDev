@@ -41,15 +41,6 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
         }
     } = string.Empty;
 
-    public bool AutoPatchOnLaunch
-    {
-        get;
-        set
-        {
-            SetField(ref field, value);
-        }
-    }
-
     public string? ErrorText { get; private set; }
 
     public bool IsErrorVisible => ErrorText is not null;
@@ -68,7 +59,6 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
         DesktopSettings current = _store.Current;
         GameFolder = current.GameFolder ?? string.Empty;
         TranslationFile = current.TranslationFileOverride ?? string.Empty;
-        AutoPatchOnLaunch = current.AutoPatchOnLaunch;
         ShowError(null);
     }
 
@@ -135,8 +125,7 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
 
         bool saved = _store.Save(new DesktopSettings(
             folder,
-            translationFile.Length == 0 ? null : translationFile,
-            AutoPatchOnLaunch));
+            translationFile.Length == 0 ? null : translationFile));
         if (!saved)
         {
             ShowError(SettingsTexts.SaveFailed);

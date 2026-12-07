@@ -27,7 +27,7 @@ Full project inventory (17 projects):
 | `LotroKoniecDev.TranslationSystem.Domain.Tests.Unit` | TMS domain unit | nothing (pure); Stryker target |
 | `LotroKoniecDev.TranslationSystem.API.Tests.Unit` | TMS handlers, auth and endpoints (fake read DbContext, stub accessor and provisioner), and the account event consumer's pauses on a fake clock (#1223) | nothing (pure) |
 | `LotroKoniecDev.Frontend.Tests.Unit` | Blazor SSR components and infrastructure (bUnit) | nothing (pure) |
-| `LotroKoniecDev.DesktopApp.Tests.Unit` | desktop app UI (#41, #43, #45): the view models (incl. the progress bar the patcher handlers report to, the busy gate and the update panel, the first-run search and its questions, the settings and their store over an in-memory `config.json`, and Patch and Play over stubbed handlers with a fake shutdown hold, #42), the dialog adapter's answers when no dialog can open, the main window and settings window layouts, a run's disabled buttons, bar and refused close, the splash hand-over and its hold of a Windows shutdown during a run, and the rule that answers Windows' end-of-session question, on Avalonia's headless platform; the one-running-copy rule over a fake mutex opener (#1464) | nothing (no screen; runs on Linux too) |
+| `LotroKoniecDev.DesktopApp.Tests.Unit` | desktop app UI (#41, #43, #45): the view models (incl. the progress bar the update and „Graj” report to, the busy gate and the update panel, the first-run search and its questions, the settings and their store over an in-memory `config.json`, and „Graj” over stubbed handlers with a fake shutdown hold, #42, #1668), the dialog adapter's answers when no dialog can open, the main window and settings window layouts, a run's disabled buttons, bar and refused close, the splash hand-over and its hold of a Windows shutdown during a run, and the rule that answers Windows' end-of-session question, on Avalonia's headless platform; the one-running-copy rule over a fake mutex opener (#1464) | nothing (no screen; runs on Linux too) |
 | `LotroKoniecDev.AuthSystem.API.Tests.Unit` | auth-api: startup settings checks, handlers, middleware, pages, services, outbox and inbox, seed retry policy, when the timed jobs run (#948) | nothing (pure) |
 | `LotroKoniecDev.TranslationSystem.API.Tests.Integration` | in-process API against real PostgreSQL (Testcontainers; forged test tokens) | Docker |
 | `LotroKoniecDev.AuthSystem.API.Tests.Integration` | in-process auth-api against real PostgreSQL (Testcontainers) | Docker |
@@ -263,7 +263,7 @@ Tests of the patcher's cross-platform adapters (`LotroKoniecDev.Infrastructure`,
 2026-11-18 amendment): the sidecar stores (ledger, file cache, iteration snapshot), the check of why
 the game file refuses a write (Read-only flag, a missing file), the network adapters (downloader,
 discovery client, forum fetcher, the desktop app's GitHub release client), the desktop update's
-download folders (#45) and Patch and Play's copies of the translation file (#42). The GitHub client
+download folders (#45) and the copies of the translation file „Graj” uses (#42). The GitHub client
 must hand back the signed `.sha256` text byte for byte, served as `application/octet-stream` or with
 no content type (#1598).
 The network tests drive the adapters' integrity, response-size and timeout checks over an in-memory

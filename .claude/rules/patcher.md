@@ -43,11 +43,13 @@ messaging interfaces, in the SharedKernel); consolidating that is an opt-in clea
 - The app asks for admin rights at start and keeps everything it writes under its own folder
   (`data\`, `updates\`), which only administrators can change under Program Files; one copy runs
   per PC (#1464, ADR-0069 amendment of 2026-11-18).
-- Patch and Play work on the app's own copy of the translation file, one per game file under
-  `data\games\`, Patch shares the launch's patch steps (`IPatchIfNeededService`), a run holds a
-  Windows shutdown or log-off, and every label is Polish (#42, ADR-0033 amendment of 2026-11-18,
-  "Patch and Play").
-- No setting chooses the translation server: Patch and Play always download from
+- The main window has one run button, „Graj”, and no setting turns the patch off (#1668). „Graj”
+  works on the app's own copy of the translation file, one per game file under `data\games\`, and
+  runs the settled launch flow. It passes the main window's progress bar in
+  `GameLaunchingCommand.Progress`, because the CLI's progress port in DI prints a line per report.
+  A run holds a Windows shutdown or log-off, and every label is Polish (#42; ADR-0033 amendments of
+  2026-11-18, "Patch and Play", and 2026-12-07, "one button").
+- No setting chooses the translation server: „Graj” always downloads from
   `TmsConstants.DefaultBaseUrl`, and a hidden setting for testing is ruled out too (#1481, ADR-0033
   amendment of 2026-12-06). Adding one back needs a new owner decision.
 - The Inno Setup installer, its release workflow and the update at start: spec 0016 (#45). The

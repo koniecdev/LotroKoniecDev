@@ -20,14 +20,12 @@ public static class ApplicationDependencyInjection
         services.AddScoped<IQueryHandler<ExportTextsQuery, Result<ExportSummaryResponse>>, ExportTextsQueryHandler>();
         services.AddScoped<IQueryHandler<PreflightCheckQuery, Result<PreflightReportResponse>>, PreflightCheckQueryHandler>();
         services.AddScoped<ICommandHandler<ApplyPatchCommand, Result<PatchSummaryResponse>>, ApplyPatchCommandHandler>();
-        services.AddScoped<ICommandHandler<PatchIfNeededCommand, Result<PatchIfNeededResponse>>, PatchIfNeededCommandHandler>();
         services.AddScoped<ICommandHandler<GameLaunchingCommand, Result<GameLaunchingResponse>>, GameLaunchingCommandHandler>();
         services.AddScoped<ICommandHandler<SyncTranslationFileCommand, Result<TranslationFileSyncResponse>>, SyncTranslationFileCommandHandler>();
         services.AddScoped<IQueryHandler<CheckForAppUpdateQuery, Result<AppUpdateCheckResponse>>, CheckForAppUpdateQueryHandler>();
         services.AddScoped<ICommandHandler<InstallAppUpdateCommand, Result>, InstallAppUpdateCommandHandler>();
 
         services.AddSingleton<IValidator<ApplyPatchCommand>, ApplyPatchCommandValidator>();
-        services.AddSingleton<IValidator<PatchIfNeededCommand>, PatchIfNeededCommandValidator>();
         services.AddSingleton<IValidator<GameLaunchingCommand>, GameLaunchingCommandValidator>();
         services.AddSingleton<IValidator<SyncTranslationFileCommand>, SyncTranslationFileCommandValidator>();
         services.AddSingleton<IValidator<InstallAppUpdateCommand>, InstallAppUpdateCommandValidator>();

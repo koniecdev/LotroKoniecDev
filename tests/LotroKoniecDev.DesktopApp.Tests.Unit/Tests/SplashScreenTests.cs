@@ -1,6 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
-using LotroKoniecDev.Application.Features.Patching;
+using LotroKoniecDev.Application.Features.GameLaunching;
 using LotroKoniecDev.DesktopApp.Presentation;
 using LotroKoniecDev.DesktopApp.Presentation.ViewModels;
 using LotroKoniecDev.DesktopApp.Presentation.Views;
@@ -88,13 +88,13 @@ public sealed class SplashScreenTests
     }
 
     [Fact]
-    public async Task Show_AWindowsShutdownDuringAPatch_IsHeldUntilTheRunEnds()
+    public async Task Show_AWindowsShutdownDuringARun_IsHeldUntilTheRunEnds()
     {
         // Arrange: Windows' shutdown or log-off reaches the lifetime before any window closes.
         ViewModelBuilder builder = ViewModelBuilder.WithASavedGame();
-        TaskCompletionSource<Result<PatchIfNeededResponse>> patch = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        builder.PatchHandler.Handle(Arg.Any<PatchIfNeededCommand>(), Arg.Any<CancellationToken>())
-            .Returns(_ => new ValueTask<Result<PatchIfNeededResponse>>(patch.Task));
+        TaskCompletionSource<Result<GameLaunchingResponse>> launch = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        builder.LaunchHandler.Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>())
+            .Returns(_ => new ValueTask<Result<GameLaunchingResponse>>(launch.Task));
         MainWindowViewModel viewModel = builder.MainWindow();
 
         (bool HeldBefore, bool HeldDuring, bool HeldAfter) state = await _fixture.Session.Dispatch(
@@ -107,22 +107,22 @@ public sealed class SplashScreenTests
 
                 try
                 {
-                    await WaitUntilAsync(() => desktop.MainWindow is MainWindow && viewModel.PatchAndPlay.PatchCommand.CanExecute(null));
+                    await WaitUntilAsync(() => desktop.MainWindow is MainWindow && viewModel.PatchAndPlay.PlayCommand.CanExecute(null));
                     bool heldBefore = RequestShutdown(desktop);
 
                     // Act
-                    Task run = viewModel.PatchAndPlay.PatchAsync();
-                    await WaitUntilAsync(() => viewModel.PatchAndPlay.StatusText == "Nakładam spolszczenie…");
+                    Task run = viewModel.PatchAndPlay.PlayAsync();
+                    await WaitUntilAsync(() => builder.LaunchHandler.ReceivedCalls().Any());
                     bool heldDuring = RequestShutdown(desktop);
 
-                    patch.SetResult(Result.Success(new PatchIfNeededResponse(false, false, 0, 0, 0, null)));
+                    launch.SetResult(Result.Success(new GameLaunchingResponse(null, false, 0)));
                     await run;
                     return (heldBefore, heldDuring, RequestShutdown(desktop));
                 }
                 finally
                 {
                     // The session is shared, so neither window may stay open, not even after a failure.
-                    patch.TrySetResult(Result.Success(new PatchIfNeededResponse(false, false, 0, 0, 0, null)));
+                    launch.TrySetResult(Result.Success(new GameLaunchingResponse(null, false, 0)));
                     desktop.MainWindow?.Close();
                     splash.Close();
                 }

@@ -16,7 +16,7 @@ public sealed class SettingsViewModelTests
     {
         // Arrange
         _builder.Files.AddGame(GameFolder);
-        _builder.Store.Save(new DesktopSettings(GameFolder, TranslationFile, false));
+        _builder.Store.Save(new DesktopSettings(GameFolder, TranslationFile));
         SettingsViewModel viewModel = _builder.Settings();
 
         // Act
@@ -25,7 +25,6 @@ public sealed class SettingsViewModelTests
         // Assert
         viewModel.GameFolder.ShouldBe(GameFolder);
         viewModel.TranslationFile.ShouldBe(TranslationFile);
-        viewModel.AutoPatchOnLaunch.ShouldBeFalse();
         viewModel.IsErrorVisible.ShouldBeFalse();
     }
 
@@ -41,7 +40,6 @@ public sealed class SettingsViewModelTests
         // Assert
         viewModel.GameFolder.ShouldBeEmpty();
         viewModel.TranslationFile.ShouldBeEmpty();
-        viewModel.AutoPatchOnLaunch.ShouldBeTrue();
     }
 
     [Fact]
@@ -50,7 +48,7 @@ public sealed class SettingsViewModelTests
         // Arrange
         _builder.Files.AddGame(GameFolder);
         _builder.Files.Add(TranslationFile);
-        SettingsViewModel viewModel = Editing(GameFolder, TranslationFile, autoPatch: false);
+        SettingsViewModel viewModel = Editing(GameFolder, TranslationFile);
         int closeRequests = 0;
         viewModel.CloseRequested += (_, _) => closeRequests++;
 
@@ -58,7 +56,7 @@ public sealed class SettingsViewModelTests
         viewModel.SaveCommand.Execute(null);
 
         // Assert
-        _builder.Store.Current.ShouldBe(new DesktopSettings(GameFolder, TranslationFile, false));
+        _builder.Store.Current.ShouldBe(new DesktopSettings(GameFolder, TranslationFile));
         _builder.SettingsFile.Contents.ShouldNotBeNull();
         closeRequests.ShouldBe(1);
     }
@@ -68,14 +66,14 @@ public sealed class SettingsViewModelTests
     {
         // Arrange
         _builder.Files.AddGame(GameFolder);
-        SettingsViewModel viewModel = Editing($"  {GameFolder}  ", "   ", autoPatch: true);
+        SettingsViewModel viewModel = Editing($"  {GameFolder}  ", "   ");
 
         // Act
         bool saved = viewModel.Save();
 
         // Assert
         saved.ShouldBeTrue();
-        _builder.Store.Current.ShouldBe(new DesktopSettings(GameFolder, null, true));
+        _builder.Store.Current.ShouldBe(new DesktopSettings(GameFolder, null));
     }
 
     [Theory]
@@ -89,8 +87,7 @@ public sealed class SettingsViewModelTests
         _builder.Files.Add(TranslationFile);
         SettingsViewModel viewModel = Editing(
             string.Format(System.Globalization.CultureInfo.InvariantCulture, format, GameFolder),
-            string.Format(System.Globalization.CultureInfo.InvariantCulture, format, TranslationFile),
-            autoPatch: true);
+            string.Format(System.Globalization.CultureInfo.InvariantCulture, format, TranslationFile));
 
         // Act
         bool saved = viewModel.Save();
@@ -106,7 +103,7 @@ public sealed class SettingsViewModelTests
     {
         // Arrange
         _builder.Files.AddGame(GameFolder);
-        SettingsViewModel viewModel = Editing(GameFolder, "\"\"", autoPatch: true);
+        SettingsViewModel viewModel = Editing(GameFolder, "\"\"");
 
         // Act
         bool saved = viewModel.Save();
@@ -121,7 +118,7 @@ public sealed class SettingsViewModelTests
     {
         // Arrange
         _builder.Files.AddGame(GameFolder);
-        SettingsViewModel viewModel = Editing($"\"{GameFolder}", string.Empty, autoPatch: true);
+        SettingsViewModel viewModel = Editing($"\"{GameFolder}", string.Empty);
 
         // Act
         bool saved = viewModel.Save();
@@ -135,7 +132,7 @@ public sealed class SettingsViewModelTests
     public void Save_WithNoGameFolder_RefusesAndSaysWhatIsMissing()
     {
         // Arrange
-        SettingsViewModel viewModel = Editing(string.Empty, string.Empty, autoPatch: true);
+        SettingsViewModel viewModel = Editing(string.Empty, string.Empty);
 
         // Act
         bool saved = viewModel.Save();
@@ -150,7 +147,7 @@ public sealed class SettingsViewModelTests
     public void Save_WithAFolderWithoutTheGame_RefusesIt()
     {
         // Arrange
-        SettingsViewModel viewModel = Editing(GameFolder, string.Empty, autoPatch: true);
+        SettingsViewModel viewModel = Editing(GameFolder, string.Empty);
 
         // Act
         bool saved = viewModel.Save();
@@ -167,7 +164,7 @@ public sealed class SettingsViewModelTests
         // Arrange
         string relative = Path.Combine("Games", "LOTRO");
         _builder.Files.AddGame(relative);
-        SettingsViewModel viewModel = Editing(relative, string.Empty, autoPatch: true);
+        SettingsViewModel viewModel = Editing(relative, string.Empty);
 
         // Act
         bool saved = viewModel.Save();
@@ -190,7 +187,7 @@ public sealed class SettingsViewModelTests
             _builder.Files.Add(path);
         }
 
-        SettingsViewModel viewModel = Editing(GameFolder, path, autoPatch: true);
+        SettingsViewModel viewModel = Editing(GameFolder, path);
 
         // Act
         bool saved = viewModel.Save();
@@ -207,7 +204,7 @@ public sealed class SettingsViewModelTests
         // Arrange
         _builder.Files.AddGame(GameFolder);
         _builder.SettingsFile.WriteFailure = new UnauthorizedAccessException();
-        SettingsViewModel viewModel = Editing(GameFolder, string.Empty, autoPatch: true);
+        SettingsViewModel viewModel = Editing(GameFolder, string.Empty);
         int closeRequests = 0;
         viewModel.CloseRequested += (_, _) => closeRequests++;
 
@@ -224,7 +221,7 @@ public sealed class SettingsViewModelTests
     public void Save_AfterARefusal_ClearsTheError()
     {
         // Arrange
-        SettingsViewModel viewModel = Editing(GameFolder, string.Empty, autoPatch: true);
+        SettingsViewModel viewModel = Editing(GameFolder, string.Empty);
         viewModel.Save();
         _builder.Files.AddGame(GameFolder);
 
@@ -241,7 +238,7 @@ public sealed class SettingsViewModelTests
     {
         // Arrange
         _builder.Files.AddGame(GameFolder);
-        SettingsViewModel viewModel = Editing(GameFolder, string.Empty, autoPatch: false);
+        SettingsViewModel viewModel = Editing(GameFolder, string.Empty);
         int closeRequests = 0;
         viewModel.CloseRequested += (_, _) => closeRequests++;
 
@@ -341,7 +338,7 @@ public sealed class SettingsViewModelTests
     {
         // Arrange: a patch is running, so the game folder must not change under it (#42).
         _builder.Files.AddGame(GameFolder);
-        SettingsViewModel viewModel = Editing(GameFolder, string.Empty, true);
+        SettingsViewModel viewModel = Editing(GameFolder, string.Empty);
         _builder.Gate.TryEnter();
 
         // Act
@@ -359,7 +356,7 @@ public sealed class SettingsViewModelTests
     {
         // Arrange
         _builder.Files.AddGame(GameFolder);
-        SettingsViewModel viewModel = Editing(GameFolder, string.Empty, true);
+        SettingsViewModel viewModel = Editing(GameFolder, string.Empty);
         List<bool> gateStates = [];
         _builder.Store.Saved += (_, _) => gateStates.Add(_builder.Gate.IsBusy);
 
@@ -372,13 +369,12 @@ public sealed class SettingsViewModelTests
         _builder.Gate.IsBusy.ShouldBeFalse();
     }
 
-    private SettingsViewModel Editing(string gameFolder, string translationFile, bool autoPatch)
+    private SettingsViewModel Editing(string gameFolder, string translationFile)
     {
         SettingsViewModel viewModel = _builder.Settings();
         viewModel.BeginEdit();
         viewModel.GameFolder = gameFolder;
         viewModel.TranslationFile = translationFile;
-        viewModel.AutoPatchOnLaunch = autoPatch;
         return viewModel;
     }
 }

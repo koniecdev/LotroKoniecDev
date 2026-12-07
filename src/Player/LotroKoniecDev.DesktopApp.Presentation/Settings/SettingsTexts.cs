@@ -23,9 +23,6 @@ internal static class SettingsTexts
     public const string TranslationFileDropped =
         "Ścieżka do własnego pliku tłumaczenia w pliku ustawień nie jest pełną ścieżką, więc program ją pominął.";
 
-    public const string AutoPatchDropped =
-        "Ustawienie nakładania spolszczenia w pliku ustawień jest nieprawidłowe, więc program używa ustawienia domyślnego (włączone).";
-
     public const string NoGameFolder =
         $"Wskaż folder gry, czyli folder z plikiem {DatFileConstants.DatFileName}.";
 

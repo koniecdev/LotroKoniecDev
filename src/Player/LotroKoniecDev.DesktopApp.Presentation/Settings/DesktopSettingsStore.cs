@@ -37,7 +37,6 @@ public sealed partial class DesktopSettingsStore
 
     private static readonly string GameFolderField = FieldName(nameof(SettingsFileDocument.GameFolder));
     private static readonly string TranslationFileField = FieldName(nameof(SettingsFileDocument.TranslationFile));
-    private static readonly string AutoPatchField = FieldName(nameof(SettingsFileDocument.AutoPatch));
 
     private readonly ISettingsFile _file;
     private readonly IFileProbe _probe;
@@ -96,8 +95,7 @@ public sealed partial class DesktopSettingsStore
             {
                 Current = new DesktopSettings(
                     ReadGameFolder(ReadString(root, GameFolderField, SettingsTexts.GameFolderDropped, notes), notes),
-                    ReadTranslationFile(ReadString(root, TranslationFileField, SettingsTexts.TranslationFileDropped, notes), notes),
-                    ReadAutoPatch(root, notes));
+                    ReadTranslationFile(ReadString(root, TranslationFileField, SettingsTexts.TranslationFileDropped, notes), notes));
             }
             catch (InvalidOperationException ex)
             {
@@ -194,28 +192,6 @@ public sealed partial class DesktopSettingsStore
                 LogValueRefused(_logger, field);
                 notes.Add(droppedNote);
                 return null;
-        }
-    }
-
-    private bool ReadAutoPatch(JsonElement root, List<string> notes)
-    {
-        if (!root.TryGetProperty(AutoPatchField, out JsonElement value))
-        {
-            return DesktopSettings.Default.AutoPatchOnLaunch;
-        }
-
-        switch (value.ValueKind)
-        {
-            case JsonValueKind.True:
-                return true;
-            case JsonValueKind.False:
-                return false;
-            case JsonValueKind.Null:
-                return DesktopSettings.Default.AutoPatchOnLaunch;
-            default:
-                LogValueRefused(_logger, AutoPatchField);
-                notes.Add(SettingsTexts.AutoPatchDropped);
-                return DesktopSettings.Default.AutoPatchOnLaunch;
         }
     }
 

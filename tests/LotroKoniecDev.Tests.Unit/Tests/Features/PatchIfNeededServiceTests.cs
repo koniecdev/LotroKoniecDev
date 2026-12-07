@@ -12,8 +12,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace LotroKoniecDev.Tests.Unit.Tests.Features;
 
 /// <summary>
-/// What the desktop app's Patch button gets from the launch's patch steps (#42): the same verdicts as
-/// the launch, with the progress port passed to every patch. The launch itself is covered in
+/// The launch's patch steps on their own (#42): the verdicts, and the progress the desktop app's „Graj”
+/// passes to every write (#1668). The launch itself is covered in
 /// <see cref="GameLaunchingCommandHandlerTests"/>.
 /// </summary>
 public sealed class PatchIfNeededServiceTests
@@ -337,6 +337,60 @@ public sealed class PatchIfNeededServiceTests
 
         result.IsFailure.ShouldBeTrue();
         result.Error.ShouldBe(saveError);
+    }
+
+    [Fact]
+    public void PatchIfNeeded_TranslationChanged_ReportsZeroBeforeThePatchWrites()
+    {
+        // The patcher reports only every 1000 rows, so without this the bar would show no percent yet.
+        _fileHasher.ComputeHash(TranslationFilePath).Returns(Result.Success(NewTranslationHash));
+        _versionStore.ReadStoredVersion(VersionFilePath).Returns(Result.Success<StoredVersionInfo?>(StoredWithHash));
+        _patchingService.ApplyTranslations(TranslationFilePath, DatFilePath, _progress)
+            .Returns(Result.Success(new PatchSummaryResponse(100, 90, 10, [])));
+        _datVersionReader.ReadVersion(DatFilePath).Returns(Result.Success(CurrentVnum));
+        _versionStore.SaveVersion(VersionFilePath, "40.2", CurrentVnum.VnumDatFile, CurrentVnum.VnumGameData, NewTranslationHash)
+            .Returns(Result.Success());
+
+        _sut.PatchIfNeeded(DatFilePath, VersionFilePath, TranslationFilePath, _progress);
+
+        Received.InOrder(() =>
+        {
+            _progress.Report(new OperationProgress(0, 1));
+            _patchingService.ApplyTranslations(TranslationFilePath, DatFilePath, _progress);
+        });
+    }
+
+    [Fact]
+    public void PatchIfNeeded_SubFilesReplaced_ReportsZeroBeforeTheRepairWrites()
+    {
+        _fileHasher.ComputeHash(TranslationFilePath).Returns(Result.Success(TranslationHash));
+        _versionStore.ReadStoredVersion(VersionFilePath).Returns(Result.Success<StoredVersionInfo?>(StoredWithHash));
+        _wipeDetector.Detect(DatFilePath, TranslationFilePath).Returns(TwoWipedSubFiles);
+        _patchingService.ApplyTranslations(TranslationFilePath, DatFilePath, _progress)
+            .Returns(Result.Success(new PatchSummaryResponse(100, 95, 5, [])));
+
+        _sut.PatchIfNeeded(DatFilePath, VersionFilePath, TranslationFilePath, _progress);
+
+        Received.InOrder(() =>
+        {
+            _progress.Report(new OperationProgress(0, 1));
+            _patchingService.ApplyTranslations(TranslationFilePath, DatFilePath, _progress);
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PatchIfNeeded_NothingToWrite_ReportsNothing(bool gameRunning)
+    {
+        _processDetector.IsLotroRunning().Returns(gameRunning);
+        _fileHasher.ComputeHash(TranslationFilePath).Returns(Result.Success(TranslationHash));
+        _versionStore.ReadStoredVersion(VersionFilePath).Returns(Result.Success<StoredVersionInfo?>(StoredWithHash));
+        _wipeDetector.Detect(DatFilePath, TranslationFilePath).Returns(WipedSubFileSet.None);
+
+        _sut.PatchIfNeeded(DatFilePath, VersionFilePath, TranslationFilePath, _progress);
+
+        _progress.DidNotReceive().Report(Arg.Any<OperationProgress>());
     }
 
     public PatchIfNeededServiceTests()

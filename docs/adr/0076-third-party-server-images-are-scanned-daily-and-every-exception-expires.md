@@ -1,6 +1,7 @@
 # ADR-0076: Third-Party Server Images Are Scanned Daily, and Every Exception Expires
 
-**Status:** Accepted (amended 2026-11-24: Grafana gets patches only, see the amendment below)
+**Status:** Accepted (amended 2026-11-24: Grafana gets patches only; amended 2026-12-07: a tenth
+image, and the backup reader reads every image line; see the amendments below)
 **Date:** 2026-11-24
 **Decision-makers:** Solo maintainer (ticket #1325, owner decision of 2026-11-24 on the issue)
 **Related:** `.github/workflows/image-scan.yml`, `scripts/ci/list-third-party-images.sh`,

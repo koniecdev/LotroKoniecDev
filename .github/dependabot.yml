@@ -115,8 +115,8 @@ updates:
   # `x-caddy-image` in compose.hetzner.yaml.
   # RabbitMQ and the backup's postgres and git images stay manual: each has a pin that Dependabot
   # cannot move (tests/Shared/RabbitMqImage.cs, scripts/hetzner/backup.sh). The daily image scan
-  # watches them (ADR-0076). A postgres major also needs a data migration. The ghcr.io app images take their
-  # tag from variables, and Dependabot skips them.
+  # watches them (ADR-0076). A postgres major also needs a data migration. The ghcr.io app images
+  # take their tag from variables, and Dependabot skips them.
   - package-ecosystem: "docker-compose"
     directory: "/"
     schedule:

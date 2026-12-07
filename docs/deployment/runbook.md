@@ -372,7 +372,7 @@ volumes and not bind mounts.
 | `OBS_PUSH_PASSWORD` (prod `/opt/obs/.env`) ↔ `OBS_PUSH_PASSWORD_HASH` (staging `/opt/lotro/.env`) | the prod agent (Alloy, `ship.agent.alloy`) ↔ the staging Caddy's ingest vhost | **box-local**: `openssl rand -base64 24`; hash it with `docker run --rm -it caddy:2-alpine caddy hash-password` (it prompts, never on argv) | One password in two forms; the plaintext exists on the prod box only. Rotate hash first: new hash into the staging `.env` → `deploy.sh` (reloads Caddy) → new password into the prod `.env` → `docker compose -f compose.observability.yaml up -d` in `/opt/obs`. **Telemetry sent in between is lost, not delayed**: all three writers treat a 401 as permanent and drop the batch. So pick a window you accept a hole in, or give the vhost a second `basic_auth` account first so the two credentials overlap. **Single-quote the hash in `.env`**: see [Bringing up the prod agent](#bringing-up-the-prod-agent-the-agent-only-role) step 3, which also has the probe that proves it landed. |
 | `BACKUP_ENCRYPTION_KEY` (prod box only) | `backup.sh` | **the owner's password manager** first, then the [paper sheet](#the-paper-sheet), then the prod `.env`: `openssl rand -base64 32` | The one value here that cannot be minted again: without it every dump in both buckets is unreadable ([Database backups](#database-backups)). Rotate: put the new key into the password manager **next to** the old one, print the paper sheet again, then put it into `.env`. Keep the old key for 32 days, until both lifecycle rules have deleted the last dump encrypted with it. |
 | `BACKUP_R2_ACCESS_KEY_ID` / `BACKUP_R2_SECRET_ACCESS_KEY` (prod box only; `BACKUP_R2_ACCOUNT_ID` and `BACKUP_R2_BUCKET` beside them are not secret) | `backup.sh` | **Cloudflare** → R2 → Manage API tokens: the Account API token `lotro-prod-backup`, Object Read & Write on `lotro-backups-prod` only | Cloudflare shows the secret **once**. Rotate: create a token with the same settings → replace both lines in `.env` → `bash /opt/lotro/backup.sh` must print "every database landed" → delete the old token. The bucket lock rule stops any token from overwriting or deleting a dump younger than 29 days, so a leaked token can read encrypted dumps and add objects, but cannot wipe the backups. |
-| `BACKUP_B2_ACCESS_KEY_ID` / `BACKUP_B2_SECRET_ACCESS_KEY` (prod box only; `BACKUP_B2_REGION` and `BACKUP_B2_BUCKET` beside them are not secret) | `backup.sh` | **Backblaze B2**: the application key `lotro-prod-box`, `listFiles`, `readFiles` and `writeFiles` on `lotro-backups-prod` only, made with `b2_create_key` ([B2 wiring](#b2-wiring-once-prod-owner), step 3) | B2 shows the secret **once**, in the answer of `b2_create_key`. Rotate: [B2 wiring](#b2-wiring-once-prod-owner) steps 3–6 for the box key alone (replace both lines in `.env` instead of appending) → `bash /opt/lotro/backup.sh` must print "every database landed" → delete the old key in the console. The compliance lock stops every key, the master key included, from deleting or unlocking a dump younger than 29 days, so a leaked box key can read encrypted dumps, add and hide files, and use up the free tier, but cannot wipe the backups. |
+| `BACKUP_B2_ACCESS_KEY_ID` / `BACKUP_B2_SECRET_ACCESS_KEY` (prod box only; `BACKUP_B2_REGION` and `BACKUP_B2_BUCKET` beside them are not secret) | `backup.sh` | **Backblaze B2**: the application key `lotro-prod-box`, `listFiles`, `readFiles` and `writeFiles` on `lotro-backups-prod` only, made with `b2_create_key` ([B2 wiring](#b2-wiring-once-prod-owner), step 3) | B2 shows the secret **once**, in the answer of `b2_create_key`. Rotate: a throwaway master key and the `b2_create_key` line for `lotro-prod-box` of [B2 wiring](#b2-wiring-once-prod-owner) step 3 → replace the `BACKUP_B2_ACCESS_KEY_ID` and `BACKUP_B2_SECRET_ACCESS_KEY` lines in `.env` → step 4 → delete the old key and make a new master key (step 6) → `bash /opt/lotro/backup.sh` must print "every database landed". The compliance lock stops every key, the master key included, from deleting or unlocking a dump younger than 29 days, so a leaked box key can read encrypted dumps, add and hide files, and use up the free tier, but cannot wipe the backups. |
 | `SMOKE_CLIENT_SECRET` *(GitHub secret, per environment — **not** a box variable)* | `scripts/smoke.sh`, CD | == `OpenIddict__ApiClientSecret` of that environment | `gh secret set SMOKE_CLIENT_SECRET --env <staging\|production> --body "$VALUE"`. **Never `--body -`**: gh takes `-` literally and the smoke then gets 401. |
 | `HETZNER_SSH_KEY` *(GitHub secret, per environment — **not** a box variable)* | CD over ssh (`deploy.yml`) | generated for CD, one key per box | The `deploy` user's key, never `root`'s. Mint + install + pin the host key: [One-time setup per environment](#one-time-setup-per-environment). |
 
@@ -2239,8 +2239,8 @@ run without the B2 keys.
 
 1. **The account, kept apart.** A Backblaze account of its own, created in the **EU Central** region
    (the region is picked at sign-up and cannot change). It signs in with its own password and its
-   own second factor (never SMS), never through Google or any other provider's sign-in. Its e-mail address and its recovery codes are reachable from none of the
-   accounts the backups protect. Its sign-in is used only from a device that is not the main
+   own second factor (never SMS), never through Google or any other provider's sign-in. Its e-mail
+   address and its recovery codes are reachable from none of the accounts the backups protect. Its sign-in is used only from a device that is not the main
    computer, in a private window, and it never goes on the paper sheet. Closing this account is the
    one way to delete a locked dump, so this step is what the lock rests on. Accept Backblaze's data
    processing addendum. **No payment card** while the data fits in the free 10 GB: Caps & Alerts
@@ -2345,9 +2345,12 @@ run without the B2 keys.
    b2s3() { printf 'user = "%s:%s"\n' "$(env_value BACKUP_B2_ACCESS_KEY_ID)" "$(env_value BACKUP_B2_SECRET_ACCESS_KEY)" \
      | curl -fsS -K - --aws-sigv4 'aws:amz:eu-central-003:s3' "$@"; }
    cd /opt/lotro/backups && head -c 1024 /dev/urandom > wiring-check.bin
-   b2s3 -H "Content-MD5: $(openssl dgst -md5 -binary wiring-check.bin | openssl base64 -A)" -T wiring-check.bin \
-     -o /dev/null "$B2/wiring-check/wiring-check-2.bin" && b2s3 -o wiring-check.back "$B2/wiring-check/wiring-check-2.bin" \
-     && cmp wiring-check.bin wiring-check.back && echo 'the box key still uploads and downloads'
+   for upload in 1 2; do                                  # two versions of one name, for the paging below
+     b2s3 -H "Content-MD5: $(openssl dgst -md5 -binary wiring-check.bin | openssl base64 -A)" -T wiring-check.bin \
+       -o /dev/null "$B2/wiring-check/wiring-check-2.bin"
+   done
+   b2s3 -o wiring-check.back "$B2/wiring-check/wiring-check-2.bin" && cmp wiring-check.bin wiring-check.back \
+     && echo 'the box key still uploads and downloads'
    rm -f wiring-check.bin wiring-check.back
    read -rs PAPER_ID && read -rs PAPER_KEY                  # typed from the paper
    b2() { printf 'user = "%s:%s"\n' "$PAPER_ID" "$PAPER_KEY" | curl -fsS -K - --aws-sigv4 'aws:amz:eu-central-003:s3' "$@"; }
@@ -2362,10 +2365,11 @@ run without the B2 keys.
        version="$(sed -n 's|.*<NextVersionIdMarker>\([^<]*\)</NextVersionIdMarker>.*|\1|p' page.xml)"
        # Our names hold only these characters. Any other one in a marker is someone else's file, and
        # sending it back could skip a real one.
-       if [[ ! "$key$version" =~ ^[A-Za-z0-9._~/-]+$ ]] || [ "$key $version" = "$before" ]; then
+       if [[ ! "$key$version" =~ ^[A-Za-z0-9._~/-]+$ ]]; then
          stopped="THE LIST STOPPED at a name that is not ours ($key): list again with a longer prefix, step by step along the dump's name"
          break
        fi
+       if [ "$key $version" = "$before" ]; then stopped='THE LIST STOPPED: B2 sent the same page twice; read page.xml by hand'; break; fi
        before="$key $version"
        query="versions&prefix=$1${2:+&max-keys=$2}&key-marker=$key&version-id-marker=$version"
      done
@@ -2373,7 +2377,7 @@ run without the B2 keys.
        | awk -F'[<>]' '{ t = v = k = ""; for (i = 2; i < NF; i++) { if ($i == "LastModified") t = $(i + 1); if ($i == "VersionId") v = $(i + 1); if ($i == "Key") k = $(i + 1) } print t, v, k }' | sort
      [ -z "$stopped" ] || { echo "$stopped" >&2; return 1; }
    }
-   versions wiring-check/ 1    # one entry a page, so it pages: must print both dummies (time, version id, name)
+   versions wiring-check/ 1    # one entry a page, so it pages, also within one name: must print three lines
    rm -f list.xml page.xml && unset PAPER_ID PAPER_KEY
    ```
 
@@ -2552,10 +2556,10 @@ newer, OpenSSL 1.1.1 or newer, git, and `pg_restore` from PostgreSQL 18 (from pa
 `postgres:18-alpine` image as below). Older curl signs the listing below wrongly, and B2 answers
 403; on such a system, define `b2` with `docker run --rm -i --user "$(id -u):$(id -g)" -v "$PWD":/w
 -w /w curlimages/curl` in the place of `curl`. A 403 on every call with a key typed right can also
-mean that the day's free download (1 GB) or calls (2,500) are used up, for example by a box key still
-in someone else's hands: delete `lotro-prod-box` in the console and go on the next day. The dump is decrypted into a pipe, so no
-plain copy is written to disk. The account has no card, so B2 gives 1 GB of download a day; one
-night's dumps are about 40 MB and the repository bundle about 50 MB.
+mean that the day's free download (1 GB) or calls (2,500) are used up, for example by a box key
+still in someone else's hands: delete `lotro-prod-box` in the console and go on the next day. The
+dump is decrypted into a pipe, so no plain copy is written to disk. One night's dumps are about
+40 MB and the repository bundle about 50 MB.
 
 ```bash
 umask 077 && mkdir restore && cd restore
@@ -2573,10 +2577,11 @@ versions() {    # versions <prefix> [page size]: upload time, version id and nam
     version="$(sed -n 's|.*<NextVersionIdMarker>\([^<]*\)</NextVersionIdMarker>.*|\1|p' page.xml)"
     # Our names hold only these characters. Any other one in a marker is someone else's file, and
     # sending it back could skip a real one.
-    if [[ ! "$key$version" =~ ^[A-Za-z0-9._~/-]+$ ]] || [ "$key $version" = "$before" ]; then
+    if [[ ! "$key$version" =~ ^[A-Za-z0-9._~/-]+$ ]]; then
       stopped="THE LIST STOPPED at a name that is not ours ($key): list again with a longer prefix, step by step along the dump's name"
       break
     fi
+    if [ "$key $version" = "$before" ]; then stopped='THE LIST STOPPED: B2 sent the same page twice; read page.xml by hand'; break; fi
     before="$key $version"
     query="versions&prefix=$1${2:+&max-keys=$2}&key-marker=$key&version-id-marker=$version"
   done
@@ -2601,7 +2606,7 @@ versions lotro_translation/
 3. Fetch it by its version id, decrypt it into a pipe and let `pg_restore` read all of it:
 
    ```bash
-   b2 -o translation.dump.enc "$B2/lotro_translation/<name>?versionId=<version id>"
+   b2 -o translation.dump.enc "$B2/<name>?versionId=<version id>"   # <name> as versions prints it, folder included
    read -rs KEY                                           # from the paper: the encryption key
    BACKUP_ENCRYPTION_KEY="$KEY" openssl enc -d -aes-256-cbc -md sha256 -pbkdf2 -iter 600000 \
      -pass env:BACKUP_ENCRYPTION_KEY -in translation.dump.enc \
@@ -2615,7 +2620,7 @@ versions lotro_translation/
    `bundle verify` needs a repository, so it runs inside the clone, and `fsck` is the real proof:
 
    ```bash
-   b2 -o repo.bundle "$B2/repo/<name>?versionId=<version id>"
+   b2 -o repo.bundle "$B2/<name>?versionId=<version id>"
    git clone --mirror repo.bundle check.git && git -C check.git fsck --full \
      && git -C check.git bundle verify ../repo.bundle
    git clone check.git LotroKoniecDev                     # a working copy, with the full history

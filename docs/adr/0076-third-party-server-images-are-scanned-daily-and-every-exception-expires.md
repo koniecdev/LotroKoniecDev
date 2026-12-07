@@ -233,14 +233,15 @@ repository and wiki into the second backup place (ADR-0071, amendment of 2026-12
 third-party images run on the servers, and §4's self-test counts ten.
 
 The lister read exactly one `POSTGRES_IMAGE=` line from `backup.sh`. A second image there would
-never have reached the scan, and every test would have stayed green. It now reads every
-`<NAME>_IMAGE=` line, and stops the list (exit 2) when one is not written as
-`<NAME>_IMAGE="${<NAME>_IMAGE:-<ref>}"` or a name is set twice. An image written straight into a
-`docker run` line would still escape it, as before; the self-test's count of ten is the check on
-that.
+never have reached the scan, and every test would have stayed green. It now reads every line that
+starts with `<NAME>_IMAGE=`, and stops the list (exit 2) when one is not written as
+`<NAME>_IMAGE="${<NAME>_IMAGE:-<ref>}"` or a name is set twice. An image set any other way (an
+indented line, a ref written into a `docker run` line) is not read by the lister. So the backup's
+own suite checks the other direction: every container a test run of `backup.sh` starts must run an
+image the lister prints.
 
-The git image clones only public data and never sees `.env`, but what it reads is controlled by
-whoever holds the GitHub account, so it is pinned and scanned like the `postgres` one. Like
+The git image clones only public data and never sees `.env`, but what it reads is whatever anyone
+who can push to the repository put there, so it is pinned and scanned like the `postgres` one. Like
 `postgres` it stays manual under §5: its pin is in `backup.sh`, which Dependabot does not read. On
 2026-12-07 Trivy found no HIGH or CRITICAL finding in it, so it has no exception file.
 

@@ -97,8 +97,10 @@ read_backup() {
         log "${name}: the file is missing or cannot be read."
         return 2
     fi
-    # Every image line counts, so a new image cannot escape the scan by its name. One written any
-    # other way stops the list, as one written twice does.
+    # Every line that starts with <NAME>_IMAGE= counts, whatever the name. Such a line in another
+    # form stops the list, as a name set twice does. An image set any other way (an indented line, a
+    # ref inside a docker run line) is not read here: the backup suite checks that every container
+    # backup.sh starts runs an image this reader prints.
     matches="$(grep -E '^[A-Z][A-Z0-9_]*_IMAGE=' "$file" || true)"
     if [ -z "$matches" ]; then
         log "${name}: expected at least one line that sets an image (<NAME>_IMAGE=…)."

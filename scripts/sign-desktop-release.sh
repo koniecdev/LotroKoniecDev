@@ -15,6 +15,7 @@
 # with nothing signed:
 #   1. the release exists, is published, has the installer and its .sha256, and has no signature;
 #   2. its tag points straight at a commit, that commit is on main, and GitHub's tag list agrees;
+#      every other desktop-v release tag must point straight at a commit on main too;
 #   3. exactly one successful "Desktop release X.Y.Z" run built that commit from main;
 #   4. the release's .sha256 is byte for byte the one that run built, and the release's installer
 #      matches it;
@@ -173,7 +174,7 @@ read -r run_id run_url run_created <<< "$runs"
 
 # 4. The files against that run's build.
 gh run download "$run_id" --repo "$REPO" --name desktop-installer --dir "$WORK/artifact" \
-    || refuse "the build of run ${run_id} could not be downloaded. After 14 days it is gone: cut a new version. This release then stays unsigned, and the next signing skips it."
+    || refuse "the build of run ${run_id} could not be downloaded. After 14 days it is gone: cut a new version. This release then stays unsigned: the next signing leaves it out of its lists and still checks that it trusts the key."
 [ -f "$WORK/artifact/$CHECKSUM" ] || refuse "the build of run ${run_id} has no ${CHECKSUM}."
 gh release download "$TAG" --repo "$REPO" --pattern "$INSTALLER" --pattern "$CHECKSUM" --dir "$WORK/release" \
     || refuse "the files of ${TAG} could not be downloaded."
@@ -245,7 +246,7 @@ if [ -n "$unsigned" ]; then
     echo "Skipped as never signed:${unsigned}."
 fi
 if [ -n "$previous_commit" ]; then
-    previous_date="$(git show -s --format=%cs "${previous_commit}^{commit}" | plain)" || refuse "the commit ${previous_commit} could not be read."
+    previous_date="$(git show -s --no-show-signature --format=%cs "${previous_commit}^{commit}" | plain)" || refuse "the commit ${previous_commit} could not be read."
     echo "Previous release: desktop-v${previous_version} (${previous_commit}, committed ${previous_date})."
     echo "Both lists below start there. A tag on GitHub can be moved by anyone with write access: check"
     if git cat-file -e "${previous_commit}:${SIGNERS_PATH}" 2>/dev/null; then
@@ -290,7 +291,7 @@ if [ -n "$previous_keys" ]; then
     done <<< "$previous_signers" | plain
 fi
 if [ -n "$previous_commit" ]; then
-    changes="$(git log --format='  %h %cs %s' "${previous_commit}..${commit}")" \
+    changes="$(git log --no-show-signature --format='  %h %cs %s' "${previous_commit}..${commit}")" \
         || refuse "the commits since desktop-v${previous_version} could not be read."
     echo "Commits since desktop-v${previous_version}:"
     echo "${changes:-  (none: both releases were built from the same commit, or the previous tag was moved)}" | plain

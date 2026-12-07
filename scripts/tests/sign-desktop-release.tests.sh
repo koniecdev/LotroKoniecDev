@@ -121,7 +121,7 @@ printf '%s\n' "$GOOD_PUB" > "$KEY.pub"
 # STUB_RELEASE        — what `gh release view` prints (draft=… then the asset names)
 # STUB_TAG_REF        — what the tag ref prints ("<type> <sha>")
 # STUB_RUNS           — what `gh run list` prints, one run a line
-# STUB_TAGS           — what the desktop-v tag list prints ("<ref> <sha>" a line)
+# STUB_TAGS           — what the desktop-v tag list prints ("<ref> <type> <sha>" a line)
 # STUB_SIGNED         — what the release list prints: "<tag> <signature asset>" a line
 # STUB_ARTIFACT_DIR   — the folder `gh run download` copies from
 # STUB_RELEASE_DIR    — the folder `gh release download` copies from
@@ -328,7 +328,7 @@ grep -qF -- 'A change on main' "$OUT" || fail 'expected the commits'
 grep -qF -- 'can be moved by anyone with write access' "$OUT" || fail 'expected the warning that a tag can move'
 grep -qF -- 'that this is the last release you signed.' "$OUT" || fail 'expected the ask to check the start'
 grep -qF -- 'stop now (Ctrl-C) and do not' "$OUT" || fail 'expected the ask to stop on a key or commit that is not yours'
-grep -qF -- "git log --format=  %h %cs %s ${OLDER}..${COMMIT}" "$CALLS" || fail 'expected the range from the previous release'
+grep -qF -- "git log --no-show-signature --format=  %h %cs %s ${OLDER}..${COMMIT}" "$CALLS" || fail 'expected the range from the previous release'
 grep -qF -- 'Keys in the signers file of desktop-v0.2.0 (2), compared with desktop-v0.1.0:' "$OUT" \
     || fail 'expected the number of keys and what they are compared with'
 grep -qxF -- "  256 SHA256:fp-${SIGNER_BLOB} main (ECDSA-SK)" "$OUT" || fail 'expected each key by its fingerprint'
@@ -474,6 +474,12 @@ run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 commit ${OLDER}\nrefs/tags/desktop-
 expect_status 0
 grep -qF -- "Previous release: desktop-v0.1.0 (${OLDER}" "$OUT" || fail 'expected the tags off the version grammar to be ignored'
 pass 'a tag off the version grammar is ignored, even off main'
+
+CASE="an earlier release that was never signed does not trust the key"
+run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 commit ${OLDEST}\nrefs/tags/desktop-v0.1.1 commit ${OLDER}\nrefs/tags/desktop-v0.2.0 commit ${COMMIT}" \
+    STUB_SIGNERS="${COMMIT}=trusts-key ${OLDER}=lacks-key ${OLDEST}=trusts-key"
+expect_not_signed "desktop-v0.1.1 does not trust this key"
+pass "a release that was never signed must trust the key too: it was published, so someone may have installed it by hand"
 
 CASE='a release from before signing is still the previous one'
 run_sign STUB_SIGNED='' STUB_SIGNERS="${COMMIT}=trusts-key"

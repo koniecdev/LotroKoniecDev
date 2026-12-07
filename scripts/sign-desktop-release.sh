@@ -13,19 +13,20 @@
 #
 # Every check runs before the key asks for its touch and PIN, and the first one that fails stops it
 # with nothing signed:
-#   1. the release exists, is published, has the installer and its .sha256, and has no signature yet;
+#   1. the release exists, is published, has the installer and its .sha256, and has no signature;
 #   2. its tag points straight at a commit, that commit is on main, and GitHub's tag list agrees;
 #   3. exactly one successful "Desktop release X.Y.Z" run built that commit from main;
 #   4. the release's .sha256 is byte for byte the one that run built, and the release's installer
 #      matches it;
 #   5. every earlier desktop release on main that carries the signers file trusts this key, so no
 #      installed app is left on a release it cannot verify (ADR-0080, rotation).
-# Then it prints the keys in the release's signers file, by fingerprint, each one the previous desktop
-# release did not trust marked NEW, and the commits since that previous release, for you to read
-# before the touch. The previous release is the highest earlier one that has a signature, or that
+# Then it prints the keys in the release's signers file, by fingerprint, each one the previous
+# desktop release did not trust marked NEW and each one it dropped marked DROPPED, and the commits
+# since that previous release, for you to read before the touch. The previous release is the highest earlier one that has a signature, or that
 # came before signing existed; an unsigned one is skipped and named. Both lists start at its tag,
-# which anyone with write access can move, so check that it is the last release you signed. They are a reading aid, not a lock: once this computer runs
-# code from a changed main, this script included, the lists can lie (ADR-0080, "Remaining risks").
+# which anyone with write access can move, so check that it is the last release you signed. They are
+# a reading aid, not a lock: once this computer runs code from a changed main, this script included,
+# the lists can lie (ADR-0080, "Remaining risks").
 # After the touch it checks the signature against the release's own signers file (SHA-256, touch and
 # PIN) and uploads it; a failure there stops it with nothing uploaded.
 #
@@ -69,7 +70,8 @@ higher_of() {
 signer_lines() {
     local line
     local -a fields
-    while IFS= read -r line || [ -n "$line" ]; do
+    # A here-string always ends with a line feed, so a last line without one is read too.
+    while IFS= read -r line; do
         read -r -a fields <<< "$line"
         [ "${#fields[@]}" -ge 2 ] || continue
         case "${fields[0]}" in '#'*) continue ;; esac
@@ -205,8 +207,8 @@ while read -r ref sha; do
             || refuse "desktop-v${other} does not trust this key. Sign with a key every release trusts (ADR-0080)."
     fi
     [ "$other" != "$VERSION" ] && [ "$(higher_of "$other" "$VERSION")" = "$VERSION" ] || continue
-    # A release that could carry a signature but has none was never offered to an app, so the lists
-    # must not start there. One from before signing existed keeps its place.
+    # A release that could carry a signature but has none was never offered by an app's update check,
+    # so the lists must not start there. One from before signing existed keeps its place.
     if [ "$has_signers" = true ] \
         && ! grep -qxF -- "desktop-v${other} LotroPoPolsku-Setup-${other}.exe.sha256.sig" <<< "$signatures"; then
         unsigned+=" desktop-v${other}"
@@ -242,20 +244,24 @@ if [ -n "$previous_commit" ]; then
     previous_date="$(git show -s --format=%cs "$previous_commit")" || refuse "the commit ${previous_commit} could not be read."
     echo "Previous release: desktop-v${previous_version} (${previous_commit}, ${previous_date})."
     echo "Both lists below start there. A tag on GitHub can be moved by anyone with write access: check"
-    echo "that this is the last release you signed."
     if git cat-file -e "${previous_commit}:${SIGNERS_PATH}" 2>/dev/null; then
-        previous_keys="$(signer_lines "$(git show "${previous_commit}:${SIGNERS_PATH}")" | cut -d ' ' -f 2)"
+        echo "that this is the last release you signed."
+        previous_signers="$(signer_lines "$(git show "${previous_commit}:${SIGNERS_PATH}")")"
+        previous_keys="$(cut -d ' ' -f 2 <<< "$previous_signers")"
+    else
+        echo "that this is the last release you published before signing started."
     fi
 else
     echo "GitHub shows no earlier signed desktop release."
 fi
+key_count="$(wc -l <<< "$release_signers")"
 if [ -n "$previous_keys" ]; then
-    echo "Keys in its signers file ($(wc -l <<< "$release_signers")), a key desktop-v${previous_version} did not trust marked NEW:"
+    echo "Keys in the signers file of ${TAG} (${key_count}), compared with desktop-v${previous_version}:"
 elif [ -n "$previous_commit" ]; then
-    echo "Keys in its signers file ($(wc -l <<< "$release_signers")). desktop-v${previous_version} has no signers file to"
+    echo "Keys in the signers file of ${TAG} (${key_count}). desktop-v${previous_version} has no signers file to"
     echo "compare them with, so check every fingerprint yourself:"
 else
-    echo "Keys in its signers file ($(wc -l <<< "$release_signers")). There is no earlier release to compare them"
+    echo "Keys in the signers file of ${TAG} (${key_count}). There is no earlier release to compare them"
     echo "with, so check every fingerprint yourself:"
 fi
 while read -r line_type line_blob line_name; do
@@ -268,6 +274,17 @@ while read -r line_type line_blob line_name; do
         echo "  ${fingerprint}"
     fi
 done <<< "$release_signers" | plain
+# A key the previous release trusted and this one dropped: no risk to the apps, but not one to miss.
+if [ -n "$previous_keys" ]; then
+    release_keys="$(cut -d ' ' -f 2 <<< "$release_signers")"
+    while read -r line_type line_blob line_name; do
+        grep -qxF -- "$line_blob" <<< "$release_keys" && continue
+        printf '%s %s %s\n' "$line_type" "$line_blob" "$line_name" > "$WORK/key.pub"
+        fingerprint="$(ssh-keygen -l -f "$WORK/key.pub")" \
+            || refuse "a key in the signers file of desktop-v${previous_version} could not be read."
+        echo "  ${fingerprint}   <- DROPPED"
+    done <<< "$previous_signers" | plain
+fi
 if [ -n "$previous_commit" ]; then
     changes="$(git log --format='  %h %cs %s' "${previous_commit}..${commit}")" \
         || refuse "the commits since desktop-v${previous_version} could not be read."

@@ -371,8 +371,8 @@ volumes and not bind mounts.
 | `HEALTH_CHECK_KEY` (→ auth-api and tms-api `HealthCheck__Key`) | auth-api, tms-api, **and on the prod box the daily health ping** | **box-local**: `openssl rand -base64 32`, one per environment (not one per API) | Opens the full `/health` (ADR-0058); without it both APIs answer 404 there and run no check. **Required**, with the same format rules as `FRONTEND_CALLER_KEY`. **Prod only: the same value is the `PROD_HEALTH_CHECK_KEY` repository secret** the daily health ping sends. Set or rotate it without the value reaching argv or the screen: `ssh deploy@<prod-box> "grep '^HEALTH_CHECK_KEY=' /opt/lotro/.env \| cut -d= -f2-" \| tr -d '"\r\n' \| gh secret set PROD_HEALTH_CHECK_KEY` (gh reads stdin when there is no `--body`; **never `--body -`**). The command copies the raw `.env` line, so write the value **unquoted**: `tr` drops double quotes, but single quotes would reach the secret and turn the ping red. Rotate: new value into the prod `.env` → redeploy → that command. Between the two steps the ping gets 404 and goes red, so rotate outside its 06:40 UTC slot. A leaked key lets its holder run the database, SMTP and broker checks at will, and nothing more: rotate it. |
 | `OBS_PUSH_PASSWORD` (prod `/opt/obs/.env`) ↔ `OBS_PUSH_PASSWORD_HASH` (staging `/opt/lotro/.env`) | the prod agent (Alloy, `ship.agent.alloy`) ↔ the staging Caddy's ingest vhost | **box-local**: `openssl rand -base64 24`; hash it with `docker run --rm -it caddy:2-alpine caddy hash-password` (it prompts, never on argv) | One password in two forms; the plaintext exists on the prod box only. Rotate hash first: new hash into the staging `.env` → `deploy.sh` (reloads Caddy) → new password into the prod `.env` → `docker compose -f compose.observability.yaml up -d` in `/opt/obs`. **Telemetry sent in between is lost, not delayed**: all three writers treat a 401 as permanent and drop the batch. So pick a window you accept a hole in, or give the vhost a second `basic_auth` account first so the two credentials overlap. **Single-quote the hash in `.env`**: see [Bringing up the prod agent](#bringing-up-the-prod-agent-the-agent-only-role) step 3, which also has the probe that proves it landed. |
 | `BACKUP_ENCRYPTION_KEY` (prod box only) | `backup.sh` | **the owner's password manager** first, then the [paper sheet](#the-paper-sheet), then the prod `.env`: `openssl rand -base64 32` | The one value here that cannot be minted again: without it every dump in both buckets is unreadable ([Database backups](#database-backups)). Rotate: put the new key into the password manager **next to** the old one, print the paper sheet again, then put it into `.env`. Keep the old key for 32 days, until both lifecycle rules have deleted the last dump encrypted with it. |
-| `BACKUP_R2_ACCESS_KEY_ID` / `BACKUP_R2_SECRET_ACCESS_KEY` (prod box only; `BACKUP_R2_ACCOUNT_ID` and `BACKUP_R2_BUCKET` beside them are not secret) | `backup.sh` | **Cloudflare** → R2 → Manage API tokens: the Account API token `lotro-prod-backup`, Object Read & Write on `lotro-backups-prod` only | Cloudflare shows the secret **once**. Rotate: create a token with the same settings → replace both lines in `.env` → `bash /opt/lotro/backup.sh` must print "every database landed" → delete the old token. The bucket lock rule stops any token from overwriting or deleting a dump younger than 29 days, so a leaked token can read encrypted dumps and add objects, but cannot wipe the backups. |
-| `BACKUP_B2_ACCESS_KEY_ID` / `BACKUP_B2_SECRET_ACCESS_KEY` (prod box only; `BACKUP_B2_REGION` and `BACKUP_B2_BUCKET` beside them are not secret) | `backup.sh` | **Backblaze B2**: the application key `lotro-prod-box`, `listFiles`, `readFiles` and `writeFiles` on `lotro-backups-prod` only, made with `b2_create_key` ([B2 wiring](#b2-wiring-once-prod-owner), step 3) | B2 shows the secret **once**, in the answer of `b2_create_key`. Rotate: a throwaway master key and the `b2_create_key` line for `lotro-prod-box` of [B2 wiring](#b2-wiring-once-prod-owner) step 3 → replace the `BACKUP_B2_ACCESS_KEY_ID` and `BACKUP_B2_SECRET_ACCESS_KEY` lines in `.env` → step 4 → delete the old key and make a new master key (step 6) → `bash /opt/lotro/backup.sh` must print "every database landed". The compliance lock stops every key, the master key included, from deleting or unlocking a dump younger than 29 days, so a leaked box key can read encrypted dumps, add and hide files, and use up the free tier, but cannot wipe the backups. |
+| `BACKUP_R2_ACCESS_KEY_ID` / `BACKUP_R2_SECRET_ACCESS_KEY` (prod box only; `BACKUP_R2_ACCOUNT_ID` and `BACKUP_R2_BUCKET` beside them are not secret) | `backup.sh` | **Cloudflare** → R2 → Manage API tokens: the Account API token `lotro-prod-backup`, Object Read & Write on `lotro-backups-prod` only | Cloudflare shows the secret **once**. Rotate: create a token with the same settings → replace both lines in `.env` → `bash /opt/lotro/backup.sh; echo $?` must print "every database landed in R2 … and B2 …" and end with 0 → delete the old token. The bucket lock rule stops any token from overwriting or deleting a dump younger than 29 days, so a leaked token can read encrypted dumps and add objects, but cannot wipe the backups. |
+| `BACKUP_B2_ACCESS_KEY_ID` / `BACKUP_B2_SECRET_ACCESS_KEY` (prod box only; `BACKUP_B2_REGION` and `BACKUP_B2_BUCKET` beside them are not secret) | `backup.sh` | **Backblaze B2**: the application key `lotro-prod-box`, `listFiles`, `readFiles` and `writeFiles` on `lotro-backups-prod` only, made with `b2_create_key` ([B2 wiring](#b2-wiring-once-prod-owner), step 3) | B2 shows the secret **once**, in the answer of `b2_create_key`. Rotate: a throwaway master key and the `b2_create_key` line for `lotro-prod-box` of [B2 wiring](#b2-wiring-once-prod-owner) step 3 → replace the `BACKUP_B2_ACCESS_KEY_ID` and `BACKUP_B2_SECRET_ACCESS_KEY` lines in `.env` → step 4 → delete the old key and make a new master key (step 6) → `bash /opt/lotro/backup.sh; echo $?` must print "every database landed in R2 … and B2 …" and end with 0. The compliance lock stops every key, the master key included, from deleting or unlocking a dump younger than 29 days, so a leaked box key can read encrypted dumps, add and hide files, and use up the free tier, but cannot wipe the backups. |
 | `SMOKE_CLIENT_SECRET` *(GitHub secret, per environment — **not** a box variable)* | `scripts/smoke.sh`, CD | == `OpenIddict__ApiClientSecret` of that environment | `gh secret set SMOKE_CLIENT_SECRET --env <staging\|production> --body "$VALUE"`. **Never `--body -`**: gh takes `-` literally and the smoke then gets 401. |
 | `HETZNER_SSH_KEY` *(GitHub secret, per environment — **not** a box variable)* | CD over ssh (`deploy.yml`) | generated for CD, one key per box | The `deploy` user's key, never `root`'s. Mint + install + pin the host key: [One-time setup per environment](#one-time-setup-per-environment). |
 
@@ -2270,9 +2270,7 @@ run without the B2 keys.
    read -rs B2_MASTER_ID && read -rs B2_MASTER_KEY        # the throwaway master key's id, then the key
    auth="$(printf 'user = "%s:%s"\n' "$B2_MASTER_ID" "$B2_MASTER_KEY" \
      | curl -fsS -K - https://api.backblazeb2.com/b2api/v4/b2_authorize_account)"
-   field() { python3 -c 'import json, sys; d = json.load(sys.stdin)
-   for k in sys.argv[1].split("."): d = d[k]
-   print(d)' "$1"; }
+   field() { python3 -c 'import json, sys, functools; print(functools.reduce(lambda d, k: d[k], sys.argv[1].split("."), json.load(sys.stdin)))' "$1"; }
    api="$(field apiInfo.storageApi.apiUrl <<< "$auth")"
    token="$(field authorizationToken <<< "$auth")"
    account="$(field accountId <<< "$auth")"
@@ -2288,7 +2286,8 @@ run without the B2 keys.
      "$(field applicationKeyId <<< "$box")" "$(field applicationKey <<< "$box")" >> /opt/lotro/.env
    grep -c '^BACKUP_B2_[A-Z_]*=.' /opt/lotro/.env          # must print 4: four lines, each with a value
    printf 'paper key id: %s\npaper key:    %s\n' "$(field applicationKeyId <<< "$paper")" "$(field applicationKey <<< "$paper")"
-   unset box paper                                         # copy the paper key onto the sheet first, then: clear
+   unset box paper     # copy the paper key onto the sheet first, then empty the terminal and its scrollback:
+   clear && printf '\033[3J'                                # the terminal runs on a computer the backups must not trust
    ```
 
    B2 shows a key's secret only in this answer. When a step fails, `b2api b2_list_keys
@@ -2329,6 +2328,10 @@ run without the B2 keys.
    # must show mode compliance and a retainUntilTimestamp (in milliseconds) about 29 days ahead
    b2api b2_delete_file_version "{\"fileName\":\"wiring-check/wiring-check.bin\",\"fileId\":\"$version\"}"
    # must fail (curl: (22) … 401 or 403)
+   b2api b2_list_keys "{\"accountId\":\"$account\"}" | python3 -c 'import json, sys; [print(k["keyName"], sorted(k["capabilities"]), k.get("bucketIds", k.get("bucketId"))) for k in json.load(sys.stdin)["keys"]]'
+   # The lock refuses the delete above whatever the key may do, so the rights are read here. Must
+   # print lotro-prod-box with exactly listFiles, readFiles, writeFiles and lotro-prod-paper with
+   # listFiles, readFiles, each on this bucket only, and no other key.
    unset B2_MASTER_ID B2_MASTER_KEY auth token
    ```
 
@@ -2395,8 +2398,9 @@ run without the B2 keys.
      rollback does not take it back. So before you approve the prod deploy, keep the old script on
      the box: `cp -p /opt/lotro/backup.sh /opt/lotro/backup.sh.before-b2`.
    - When the deploy ends red or is rolled back, put the old script back before 01:00 UTC with
-     `cp -p /opt/lotro/backup.sh.before-b2 /opt/lotro/backup.sh` (a copy, so it is still there for
-     the next try). The old script ignores the B2 keys and keeps the nightly R2 dump. Do not take
+     `cp -p /opt/lotro/backup.sh.before-b2 /opt/lotro/backup.sh.new && mv -f /opt/lotro/backup.sh.new
+     /opt/lotro/backup.sh` (a copy, so it is still there for the next try, and a rename, as CD does,
+     so a run that is going on keeps reading its own file). The old script ignores the B2 keys and keeps the nightly R2 dump. Do not take
      the B2 lines out instead: the new script then refuses to run, R2 included.
    - When the deploy is green, send the e-mail, then `rm /opt/lotro/backup.sh.before-b2`.
    - The next morning: `journalctl -t lotro-backup --since yesterday` shows "every database landed
@@ -2442,7 +2446,9 @@ When the check fails:
    ([Restore with nothing but the paper sheet](#restore-with-nothing-but-the-paper-sheet), steps 1–3),
    and keep the encrypted files until the cause is found or a restore is done.
 2. If the box may be in someone else's hands, delete `lotro-prod-box` in the console: nothing can
-   then add files or use up the day's free download.
+   then add files or use up the day's free download. If the main computer may be too, delete
+   `lotro-prod-paper` as well, make a new one with step 3's `b2_create_key` line of
+   [B2 wiring](#b2-wiring-once-prod-owner) and a throwaway master key, and print a new sheet.
 3. Then find the cause: `journalctl -t lotro-backup` on the box, the alert history, the box itself.
 
 ### Shell helpers (paste first)
@@ -2475,11 +2481,16 @@ s3() { printf 'user = "%s:%s"\n' "$(env_value BACKUP_R2_ACCESS_KEY_ID)" "$(env_v
          | curl -fsS -K - --aws-sigv4 'aws:amz:auto:s3' "$@"; }
 R2="https://$(env_value BACKUP_R2_ACCOUNT_ID).eu.r2.cloudflarestorage.com/$(env_value BACKUP_R2_BUCKET)"
 
-# The objects of one database, oldest first (the names carry the UTC time of the dump):
-s3 "$R2?list-type=2&prefix=lotro_translation/" | grep -o '<Key>[^<]*</Key>' | sed 's/<[^>]*>//g' | sort
+# Upload time and name of every object of one database, oldest first. Whoever held the box could
+# upload a validly encrypted fake under a new name, so pick by the upload time, never by the name alone.
+s3 "$R2?list-type=2&prefix=lotro_translation/" > list.xml
+grep -q '<IsTruncated>true</IsTruncated>' list.xml && echo 'MORE THAN 1000 OBJECTS: list a longer prefix, such as lotro_translation/lotro_translation-202612' >&2
+tr -d '\n' < list.xml | sed 's/<Contents>/\n&/g; s/<\/Contents>/&\n/g' | grep '^<Contents>' \
+  | awk -F'[<>]' '{ t = k = ""; for (i = 2; i < NF; i++) { if ($i == "LastModified") t = $(i + 1); if ($i == "Key") k = $(i + 1) } print t, k }' | sort
 
-# Take the newest one from BEFORE the damage:
-s3 -o translation.dump.enc "$R2/lotro_translation/lotro_translation-<UTC stamp>.dump.enc"
+# Take the newest one from BEFORE the damage whose upload time is the night its name gives (a name
+# lotro_translation-20261207T010312Z belongs to an upload on 2026-12-07 around 01:0x UTC):
+s3 -o translation.dump.enc "$R2/<name as listed>"
 BACKUP_ENCRYPTION_KEY="$(env_value BACKUP_ENCRYPTION_KEY)" openssl enc -d -aes-256-cbc -md sha256 \
   -pbkdf2 -iter 600000 -pass env:BACKUP_ENCRYPTION_KEY -in translation.dump.enc -out translation.dump
 ```
@@ -2564,8 +2575,9 @@ after the B2 wiring and then every few months.
 
 For the day everything else is gone: the box, the R2 account, GitHub, the password manager. It runs
 on a **clean computer**, one that has none of the maintainer's accounts signed in, with bash, GNU
-`sed`, curl 8.5 or newer, OpenSSL 1.1.1 or newer, git, and `pg_restore` from PostgreSQL 18 (from
-packages, or the `postgres:18-alpine` image as below). Older curl signs the listing below wrongly, and B2 answers
+`sed`, curl 8.5 or newer, OpenSSL 1.1.1 or newer, git, and Docker for `pg_restore` from the
+`postgres:18-alpine` image as below (with a PostgreSQL 18 client package, call `pg_restore` itself
+instead of `docker run … postgres:18-alpine pg_restore`). Older curl signs the listing below wrongly, and B2 answers
 403; on such a system, define `b2` with `docker run --rm -i --user "$(id -u):$(id -g)" -v "$PWD":/w
 -w /w curlimages/curl` in the place of `curl`. A 403 on every call with a key typed right can also
 mean that the day's free download (1 GB) or calls (2,500) are used up, for example by a box key
@@ -2809,7 +2821,8 @@ and that procedure puts auth back as it was just before the restore.
    ```
 
    [Fetch and decrypt](#fetch-and-decrypt-a-dump) the newest dump of **both** databases (the same
-   night), then restore each into the new project, auth first. With the new project's password in
+   night, before the damage, each picked by its upload time as that section says), then restore each
+   into the new project, auth first. With the new project's password in
    `PGPASSWORD` (`read -rs PGPASSWORD && export PGPASSWORD`):
 
    ```bash

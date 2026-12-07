@@ -118,6 +118,7 @@ public sealed class MainWindowTests
         // "Graj" is the wiki's word for the one click a player makes (Wersje systemu).
         button.Content.ShouldBe("Graj");
         button.IsEnabled.ShouldBeTrue();
+        button.RowWidth.ShouldBeGreaterThan(0);
         button.Width.ShouldBe(button.RowWidth);
     }
 

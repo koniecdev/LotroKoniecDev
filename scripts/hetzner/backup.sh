@@ -1,22 +1,30 @@
 #!/usr/bin/env bash
-# Nightly encrypted dump of both Neon databases to the environment's R2 bucket (ADR-0071, #688).
-# Runs ON the prod box as the `deploy` user, from its crontab. CD copies it next to deploy.sh, and an
-# operator runs the same command by hand to prove the wiring:
+# Nightly encrypted dump of both Neon databases to two buckets: Cloudflare R2 and a Backblaze B2
+# bucket under a compliance lock (ADR-0071, #688, #1595). Then a copy of the public repository and
+# wiki to B2. Runs ON the prod box as the `deploy` user, from its crontab. CD copies it next to
+# deploy.sh, and an operator runs the same command by hand to prove the wiring:
 #
 #   bash /opt/lotro/backup.sh
 #
-# For each database, auth first (so an erasure is never newer in the auth dump than in the other):
+# First every database is dumped, auth first (so an erasure is never newer in the auth dump than in
+# the other). No upload runs while a dump holds its locks on the tables. For each database:
 #   1. a table that is never empty on prod must have rows, so an empty database never counts;
 #   2. pg_dump --format=custom in a postgres container, against the direct host (never the pooler);
 #   3. pg_restore reads the whole dump, so a file that is not a complete archive never counts;
-#   4. AES-256 encryption under BACKUP_ENCRYPTION_KEY, and a decrypt that must give the same bytes;
-#   5. a PUT to the bucket, then a HEAD that must show the same size and MD5 (the ETag).
-# Only when every database landed does it write the success metric that the agent on the box
-# exports and the "backup did not land" alert reads. A failed database does not stop the next one.
+#   4. AES-256 encryption under BACKUP_ENCRYPTION_KEY, and a decrypt that must give the same bytes.
+# Then each encrypted dump goes to R2 and to B2 under the same name: a PUT, then a GET whose bytes
+# must be the bytes that were sent. Only when every database landed in both places does it write the
+# success metric that the agent on the box exports and the "backup did not land" alert reads. A
+# failure does not stop the next database or the other place.
 #
-# Retention is not here: it is the bucket's 30-day lifecycle rule (runbook → Database backups).
-# No secret reaches argv or the output: the password goes to the container as an environment
-# variable, the key to openssl as `-pass env:`, and the R2 key pair to curl on stdin.
+# After that the database lock is released, and the repository and the wiki are cloned in a git
+# container, packed into git bundles and sent to B2 the same way, under a lock and a metric of their
+# own. So a slow GitHub never costs a night's dump, and a failed dump never stops this copy.
+#
+# Retention is not here: it is each bucket's lifecycle rule, and in B2 its default lock
+# (runbook → Database backups). No secret reaches argv or the output: the password goes to the
+# container as an environment variable, the key to openssl as `-pass env:`, and each key pair to
+# curl on stdin.
 #
 # No .ps1 twin: it runs only on the Linux server, like deploy.sh.
 
@@ -37,10 +45,16 @@ METRICS_DIR="${METRICS_DIR:-$BACKUP_DIR/metrics}"
 # hand with `docker buildx imagetools inspect postgres:18.<n>-alpine`. deploy.sh prunes it two weeks
 # after its build date, and the next run pulls it again.
 POSTGRES_IMAGE="${POSTGRES_IMAGE:-postgres:18.7-alpine@sha256:75dcac3dfb1cd01ca3536910bbc84128759362f8b118bf8c55b38a94f68f3b73}"
+# Clones only public repositories and never sees .env, but what it reads is in the hands of whoever
+# holds the GitHub account. Pinned by digest for the same reason, and bumped the same way.
+GIT_IMAGE="${GIT_IMAGE:-alpine/git:2.56.1@sha256:e4b3f90659bd0bb4f68a3ebbefe976ec5d7b65e9299ec7f11448ecb876b719ec}"
 DATABASE_KEYS="${DATABASE_KEYS:-ConnectionStrings__AuthDatabase ConnectionStrings__TranslationDatabase}"
-# Only the restore drill and the tests set these three; a box derives the EU endpoint of R2.
+REPOSITORIES='repo=https://github.com/koniecdev/LotroKoniecDev.git wiki=https://github.com/koniecdev/LotroKoniecDev.wiki.git'
+# Only the restore drill and the tests set these four; a box derives the EU endpoint of R2 and the
+# endpoint of the B2 region.
 BACKUP_S3_ENDPOINT="${BACKUP_S3_ENDPOINT:-}"
 BACKUP_S3_REGION="${BACKUP_S3_REGION:-auto}"
+BACKUP_B2_ENDPOINT="${BACKUP_B2_ENDPOINT:-}"
 BACKUP_DOCKER_NETWORK="${BACKUP_DOCKER_NETWORK:-}"
 
 log() { printf '==> %s\n' "$*"; }
@@ -89,13 +103,20 @@ done
 
 BACKUP_ENCRYPTION_KEY="$(env_value BACKUP_ENCRYPTION_KEY)"
 r2_account_id="$(env_value BACKUP_R2_ACCOUNT_ID)"
-bucket="$(env_value BACKUP_R2_BUCKET)"
+r2_bucket="$(env_value BACKUP_R2_BUCKET)"
 r2_access_key_id="$(env_value BACKUP_R2_ACCESS_KEY_ID)"
 r2_secret_access_key="$(env_value BACKUP_R2_SECRET_ACCESS_KEY)"
+b2_region="$(env_value BACKUP_B2_REGION)"
+b2_bucket="$(env_value BACKUP_B2_BUCKET)"
+b2_access_key_id="$(env_value BACKUP_B2_ACCESS_KEY_ID)"
+b2_secret_access_key="$(env_value BACKUP_B2_SECRET_ACCESS_KEY)"
 export BACKUP_ENCRYPTION_KEY
 
+# A box without the B2 keys stops here, R2 included (#1595): a night with one place is a failed
+# night, and a run that skipped B2 in silence would hide that.
 missing=''
-for key in BACKUP_ENCRYPTION_KEY BACKUP_R2_BUCKET BACKUP_R2_ACCESS_KEY_ID BACKUP_R2_SECRET_ACCESS_KEY; do
+for key in BACKUP_ENCRYPTION_KEY BACKUP_R2_BUCKET BACKUP_R2_ACCESS_KEY_ID BACKUP_R2_SECRET_ACCESS_KEY \
+        BACKUP_B2_REGION BACKUP_B2_BUCKET BACKUP_B2_ACCESS_KEY_ID BACKUP_B2_SECRET_ACCESS_KEY; do
     if [ -z "$(env_value "$key")" ]; then
         missing="$missing $key"
     fi
@@ -109,6 +130,9 @@ if [ -n "$missing" ]; then
 fi
 if [ -z "$BACKUP_S3_ENDPOINT" ]; then
     BACKUP_S3_ENDPOINT="https://${r2_account_id}.eu.r2.cloudflarestorage.com"
+fi
+if [ -z "$BACKUP_B2_ENDPOINT" ]; then
+    BACKUP_B2_ENDPOINT="https://s3.${b2_region}.backblazeb2.com"
 fi
 
 umask 077
@@ -213,17 +237,56 @@ parse_connection_string() {
     export PGHOST PGPORT PGDATABASE PGUSER PGPASSWORD PGSSLMODE
 }
 
-# The R2 key pair reaches curl through a config on stdin: `--user` would put the secret in argv.
+# The key pair reaches curl through a config on stdin: `--user` would put the secret in argv.
 s3_curl() {
-    printf 'user = "%s:%s"\n' "$r2_access_key_id" "$r2_secret_access_key" \
+    local place="$1" access_key_id secret_access_key region
+    shift
+    case "$place" in
+        R2) access_key_id="$r2_access_key_id" secret_access_key="$r2_secret_access_key" region="$BACKUP_S3_REGION" ;;
+        B2) access_key_id="$b2_access_key_id" secret_access_key="$b2_secret_access_key" region="$b2_region" ;;
+    esac
+    printf 'user = "%s:%s"\n' "$access_key_id" "$secret_access_key" \
         | curl -fsS --max-time 900 --retry 3 --retry-delay 5 --retry-connrefused \
-            -K - --aws-sigv4 "aws:amz:${BACKUP_S3_REGION}:s3" "$@"
+            -K - --aws-sigv4 "aws:amz:${region}:s3" "$@"
 }
 
-# With --retry, `curl -I` prints the headers of every attempt, a 503 included: only the last block is
-# the answer that counted. R2 answers over HTTP/2, so the names come in lower case.
-last_header() {
-    awk -v name="$1" '$1 ~ /^HTTP\// { value = "" } tolower($1) == name { value = $2 } END { print value }'
+object_url() {
+    case "$1" in
+        R2) printf '%s/%s/%s' "$BACKUP_S3_ENDPOINT" "$r2_bucket" "$2" ;;
+        B2) printf '%s/%s/%s' "$BACKUP_B2_ENDPOINT" "$b2_bucket" "$2" ;;
+    esac
+}
+
+# A PUT, then a GET whose bytes must be the file's: the restore needs exactly that. B2 encrypts
+# every upload on its side and documents no ETag for that case, so the ETag proves nothing there.
+# The GET decides, not curl's exit code on the PUT: when a PUT landed but its answer was lost, R2's
+# bucket lock refuses the retry, and B2 keeps the retry as a newer version of the same bytes.
+put_and_check() {
+    local place="$1" file="$2" object_key="$3" label="$4" url check upload_failed='' put_args=()
+    url="$(object_url "$place" "$object_key")"
+    check="$file.check"
+    if [ "$place" = B2 ]; then
+        put_args=(-H "Content-MD5: $(openssl dgst -md5 -binary "$file" | openssl base64 -A)")
+    fi
+    if ! s3_curl "$place" "${put_args[@]}" -T "$file" -o /dev/null "$url"; then
+        upload_failed=1
+        log "$label: the upload to $place reported an error; checking whether the object landed"
+    fi
+    if ! s3_curl "$place" -o "$check" "$url"; then
+        rm -f "$check"
+        if [ -n "$upload_failed" ]; then
+            fail "$label: the upload to $place failed."
+        else
+            fail "$label: the object in $place cannot be read back."
+        fi
+        return 1
+    fi
+    if ! cmp -s "$check" "$file"; then
+        rm -f "$check"
+        fail "$label: the object in $place is not what was sent."
+        return 1
+    fi
+    rm -f "$check"
 }
 
 postgres_container() {
@@ -247,11 +310,13 @@ required_table() {
     esac
 }
 
-metric_lines=''
 
-backup_database() {
-    local env_key="$1" connection_string table has_rows dump enc object_key object_url upload_failed size \
-        etag_expected head_response etag_actual size_actual
+# Each dumped database: its name, the object key both places get, and the size of its file.
+dumped_databases=()
+declare -A object_key_of=() size_of=()
+
+dump_database() {
+    local env_key="$1" connection_string table has_rows dump enc
     connection_string="$(env_value "$env_key")"
     if [ -z "$connection_string" ]; then
         fail "$ENV_FILE has no value for $env_key."
@@ -270,8 +335,6 @@ backup_database() {
 
     dump="$WORK_DIR/$PGDATABASE.dump"
     enc="$dump.enc"
-    object_key="$PGDATABASE/$PGDATABASE-$(date -u +%Y%m%dT%H%M%SZ).dump.enc"
-    object_url="${BACKUP_S3_ENDPOINT}/${bucket}/${object_key}"
 
     # An empty database dumps into a valid archive too. Counted as good every night, it would let
     # the 30-day lifecycle rule remove every real dump.
@@ -309,60 +372,132 @@ backup_database() {
     fi
     rm -f "$dump"
 
-    size="$(stat -c %s "$enc")"
-    etag_expected="$(openssl dgst -md5 -r "$enc" | cut -d' ' -f1)"
-
-    log "$PGDATABASE: uploading $object_key ($size bytes)"
-    # The read-back decides, not curl's exit code: when a PUT landed but its answer was lost, curl's
-    # retry is refused by the bucket lock, and the object is still good.
-    upload_failed=''
-    if ! s3_curl -T "$enc" -o /dev/null "$object_url"; then
-        upload_failed=1
-        log "$PGDATABASE: the upload reported an error; checking whether the object landed"
-    fi
-    # A single-part PUT's ETag is the MD5 of the body, on R2 as on S3.
-    if ! head_response="$(s3_curl -I "$object_url")"; then
-        if [ -n "$upload_failed" ]; then
-            fail "$PGDATABASE: the upload failed."
-        else
-            fail "$PGDATABASE: the uploaded object cannot be read back."
-        fi
-        return 1
-    fi
-    head_response="$(printf '%s' "$head_response" | tr -d '\r')"
-    etag_actual="$(printf '%s\n' "$head_response" | last_header etag: | tr -d '"')"
-    size_actual="$(printf '%s\n' "$head_response" | last_header content-length:)"
-    if [ "$etag_actual" != "$etag_expected" ] || [ "$size_actual" != "$size" ]; then
-        fail "$PGDATABASE: the object in the bucket is not what was sent (ETag ${etag_actual:-none} vs $etag_expected, size ${size_actual:-none} vs $size)."
-        return 1
-    fi
-    rm -f "$enc"
-
-    metric_lines="${metric_lines}lotro_backup_object_size_bytes{database=\"$PGDATABASE\"} $size"$'\n'
-    log "$PGDATABASE: done"
+    dumped_databases+=("$PGDATABASE")
+    object_key_of[$PGDATABASE]="$PGDATABASE/$PGDATABASE-$(date -u +%Y%m%dT%H%M%SZ).dump.enc"
+    size_of[$PGDATABASE]="$(stat -c %s "$enc")"
 }
 
 failed=''
 for env_key in $DATABASE_KEYS; do
-    if ! backup_database "$env_key"; then
+    if ! dump_database "$env_key"; then
         failed="$failed $env_key"
     fi
 done
 
+metric_lines=''
+for database in "${dumped_databases[@]}"; do
+    enc="$WORK_DIR/$database.dump.enc"
+    landed=1
+    for place in R2 B2; do
+        log "$database: uploading ${object_key_of[$database]} to $place (${size_of[$database]} bytes)"
+        if ! put_and_check "$place" "$enc" "${object_key_of[$database]}" "$database"; then
+            failed="$failed $database($place)"
+            landed=''
+        fi
+    done
+    rm -f "$enc"
+    if [ -n "$landed" ]; then
+        metric_lines="${metric_lines}lotro_backup_object_size_bytes{database=\"$database\"} ${size_of[$database]}"$'\n'
+        log "$database: done"
+    fi
+done
+
 if [ -n "$failed" ]; then
-    fail "not every database landed (failed:$failed); the success metric was not updated."
-    exit 1
+    fail "not every database landed in both places (failed:$failed); the success metric was not updated."
+else
+    metric_file="$METRICS_DIR/lotro_backup.prom"
+    {
+        echo '# HELP lotro_backup_last_success_timestamp_seconds Unix time of the last run in which every database dump landed in both buckets.'
+        echo '# TYPE lotro_backup_last_success_timestamp_seconds gauge'
+        echo "lotro_backup_last_success_timestamp_seconds $(date -u +%s)"
+        echo '# HELP lotro_backup_object_size_bytes Size of the encrypted dump that the last good run uploaded.'
+        echo '# TYPE lotro_backup_object_size_bytes gauge'
+        printf '%s' "$metric_lines"
+    } > "$metric_file.tmp"
+    chmod 644 "$metric_file.tmp"
+    mv -f "$metric_file.tmp" "$metric_file"
+    log "every database landed in R2 ${r2_bucket} and B2 ${b2_bucket}"
 fi
 
-metric_file="$METRICS_DIR/lotro_backup.prom"
-{
-    echo '# HELP lotro_backup_last_success_timestamp_seconds Unix time of the last run in which every database dump landed in the bucket.'
-    echo '# TYPE lotro_backup_last_success_timestamp_seconds gauge'
-    echo "lotro_backup_last_success_timestamp_seconds $(date -u +%s)"
-    echo '# HELP lotro_backup_object_size_bytes Size of the encrypted dump that the last good run uploaded.'
-    echo '# TYPE lotro_backup_object_size_bytes gauge'
-    printf '%s' "$metric_lines"
-} > "$metric_file.tmp"
-chmod 644 "$metric_file.tmp"
-mv -f "$metric_file.tmp" "$metric_file"
-log "every database landed in ${bucket}"
+# The dumps are done. The work folder goes and its trap with it, before the lock does: a run that
+# starts after the release must not lose its work folder to this run's exit.
+rm -rf "$WORK_DIR"
+trap - EXIT
+flock -u 9
+exec 9>&-
+
+# Only the mounted folder reaches the container, never .env. It runs as deploy, so the next run can
+# remove what git wrote. A stalled transfer ends after a minute below 1 kB/s. Nothing else times it,
+# because a slow copy holds only its own lock.
+git_container() {
+    docker run --rm --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
+        -e HOME=/work -v "$REPO_WORK_DIR:/work" -w /work "$GIT_IMAGE" \
+        -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 "$@"
+}
+
+repo_metric_lines=''
+
+# `bundle verify` needs a repository, so it runs inside the mirror the bundle came from. It checks
+# the header only: a clone of the bundle is the real proof (runbook → the paper restore).
+copy_repository() {
+    local name="$1" url="$2" bundle size
+    bundle="$name-$(date -u +%Y%m%dT%H%M%SZ).bundle"
+    log "$name: cloning $url"
+    if ! git_container clone --quiet --mirror "$url" "/work/$name.git"; then
+        fail "$name: git clone failed."
+        return 1
+    fi
+    if ! git_container -C "/work/$name.git" bundle create --quiet "/work/$bundle" --all; then
+        fail "$name: git bundle create failed."
+        return 1
+    fi
+    if ! git_container -C "/work/$name.git" bundle verify --quiet "/work/$bundle"; then
+        fail "$name: the bundle does not verify."
+        return 1
+    fi
+    size="$(stat -c %s "$REPO_WORK_DIR/$bundle")"
+    log "$name: uploading $name/$bundle to B2 ($size bytes)"
+    if ! put_and_check B2 "$REPO_WORK_DIR/$bundle" "$name/$bundle" "$name"; then
+        return 1
+    fi
+    repo_metric_lines="${repo_metric_lines}lotro_repo_backup_bundle_size_bytes{repository=\"$name\"} $size"$'\n'
+    log "$name: done"
+}
+
+repo_failed=''
+exec 8>"$BACKUP_DIR/.repo.lock"
+if ! flock -n 8; then
+    fail "another run holds $BACKUP_DIR/.repo.lock; the repository and the wiki were not copied."
+    repo_failed=1
+else
+    # Wiped only under the lock: the run that holds it may still be writing here.
+    REPO_WORK_DIR="$BACKUP_DIR/repo-work"
+    rm -rf "$REPO_WORK_DIR"
+    mkdir -m 700 "$REPO_WORK_DIR"
+    trap 'rm -rf "$REPO_WORK_DIR"' EXIT
+    for repository in $REPOSITORIES; do
+        if ! copy_repository "${repository%%=*}" "${repository#*=}"; then
+            repo_failed=1
+        fi
+    done
+    if [ -z "$repo_failed" ]; then
+        repo_metric_file="$METRICS_DIR/lotro_repo_backup.prom"
+        {
+            echo '# HELP lotro_repo_backup_last_success_timestamp_seconds Unix time of the last run in which the repository and the wiki landed in B2.'
+            echo '# TYPE lotro_repo_backup_last_success_timestamp_seconds gauge'
+            echo "lotro_repo_backup_last_success_timestamp_seconds $(date -u +%s)"
+            echo '# HELP lotro_repo_backup_bundle_size_bytes Size of the git bundle that the last good run uploaded.'
+            echo '# TYPE lotro_repo_backup_bundle_size_bytes gauge'
+            printf '%s' "$repo_metric_lines"
+        } > "$repo_metric_file.tmp"
+        chmod 644 "$repo_metric_file.tmp"
+        mv -f "$repo_metric_file.tmp" "$repo_metric_file"
+        log "the repository and the wiki landed in B2 ${b2_bucket}"
+    else
+        fail "the repository copy failed; its metric was not updated."
+    fi
+fi
+
+if [ -n "$failed" ] || [ -n "$repo_failed" ]; then
+    exit 1
+fi

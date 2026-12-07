@@ -226,6 +226,24 @@ The pin stayed on 13.0 that day, although 13.1.11 also passed the scan: the stag
 13.0, and a minor move needs a changelog read and a local boot first. The other observability
 images keep the rule of §5.
 
+## Amendment (2026-12-07, #1595): a tenth image, and the backup reader reads every image line
+
+`scripts/hetzner/backup.sh` now also runs `alpine/git`, pinned by digest, to copy the public
+repository and wiki into the second backup place (ADR-0071, amendment of 2026-12-07). So ten
+third-party images run on the servers, and §4's self-test counts ten.
+
+The lister read exactly one `POSTGRES_IMAGE=` line from `backup.sh`. A second image there would
+never have reached the scan, and every test would have stayed green. It now reads every
+`<NAME>_IMAGE=` line, and stops the list (exit 2) when one is not written as
+`<NAME>_IMAGE="${<NAME>_IMAGE:-<ref>}"` or a name is set twice. An image written straight into a
+`docker run` line would still escape it, as before; the self-test's count of ten is the check on
+that.
+
+The git image clones only public data and never sees `.env`, but what it reads is controlled by
+whoever holds the GitHub account, so it is pinned and scanned like the `postgres` one. Like
+`postgres` it stays manual under §5: its pin is in `backup.sh`, which Dependabot does not read. On
+2026-12-07 Trivy found no HIGH or CRITICAL finding in it, so it has no exception file.
+
 ## References
 
 - #1325 (this decision and the owner's answers), #1326 (the daily scan of our own images), #1001

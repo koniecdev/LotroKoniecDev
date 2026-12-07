@@ -229,3 +229,113 @@ The redo after the loss of the Neon project changes too:
   erased after it.
 - A cancellation that no source shows any more stays a known gap, listed in the runbook under
   "Still not covered".
+
+## Amendment (2026-12-07, #1595): a second copy that its own account cannot delete, and a copy of the code
+
+### Why
+
+Someone who takes over the maintainer's computer controls every account the backups depend on. An
+admin of the Cloudflare account can remove the R2 bucket lock rule and then delete the dumps
+([Cloudflare: bucket locks](https://developers.cloudflare.com/r2/buckets/bucket-locks/)). The same
+person can delete the Neon project and the servers. §3 protects the dumps from the box's token,
+but not from the storage account itself. Its alternatives never weighed that threat, nor storage
+that even its own account owner cannot delete from. Also, the encryption key had no copy outside
+the maintainer's own systems, and the code and the wiki lived only on GitHub and on his disk.
+
+### Decision
+
+1. **A second place: Backblaze B2.** A private bucket in the EU Central region (Amsterdam), with
+   Object Lock in compliance mode and a default retention of 29 days. In compliance mode no user,
+   and not even the account owner, can remove the lock or delete a version before the lock ends
+   ([Backblaze: Object Lock](https://www.backblaze.com/docs/cloud-storage-object-lock)). Every dump
+   goes to R2 and to B2 under the same name. A lifecycle rule hides a file 29 days after upload and
+   deletes it one day later. Lifecycle rules run once a day, so a dump is gone 30 to 32 days after
+   upload; the privacy policy says "within two days" after the 30.
+2. **What the lock does not cover: closing the account.** Backblaze names closing the account as the
+   only way out of a compliance lock, and closing it deletes every file. So the B2 account is kept
+   apart from the accounts it protects: it signs in with its own password and second factor, never
+   through another provider's sign-in; its e-mail and recovery codes are not reachable from any of
+   the other accounts; its sign-in is used only from a device that is not the maintainer's main
+   computer; and it is never on the paper sheet (item 11). This is the one hole left, and only
+   someone signed in to that account can use it.
+3. **The box key cannot delete.** It has `listFiles`, `readFiles` and `writeFiles` on that bucket
+   only, made with `b2_create_key`. The console's ready-made key types do not document their
+   rights, and "Read and Write" includes deleting. Without `writeFileRetentions` and
+   `writeFileLegalHolds` the key also cannot lock a dump for years, past the 30 days the privacy
+   policy states. A key limited to one bucket cannot change bucket settings at all
+   ([Backblaze: application key capabilities](https://www.backblaze.com/docs/cloud-storage-application-key-capabilities)).
+4. **What a holder of the box can still do.** Add new versions under a dump's name (validly
+   encrypted, because the box holds the key), hide files, upload old dumps again so they live past
+   30 days, fill the bucket, use up the day's free download, and write the success metric without
+   uploading anything. Nothing on the box can delete a version or shorten its lock. The answers: the
+   restore picks a version by its upload time, never "the newest" (runbook → "Restore with nothing
+   but the paper sheet"), the owner's check (item 5), and the free tier as the cap (item 6).
+5. **The owner checks B2 by hand every two weeks** (Owner decision on #1595, 2026-12-07), from a
+   device that is not his main computer: the newest dump of each database must be from the last
+   night and about its usual size. The alert cannot do this, because the box writes its metric.
+   Someone who stops or hides the uploads therefore has at least about two weeks (29 − 14 − 1 days)
+   before the last good copy is gone. The check does not catch a forged dump of the usual size.
+6. **The free tier is the spending cap.** The account has no payment card while the data fits in
+   B2's free 10 GB (about 3 GB today). The console then shows the free limits as caps: 10 GB stored,
+   1 GB of download a day, 2,500 Class B and 2,500 Class C calls a day, with alerts to the account's
+   own e-mail. A hostile box can fill at most 10 GB, after which every upload fails and the alert
+   pages. A cap on a paid account needs a card, and a hostile box could then run up a bill nobody
+   can delete.
+7. **Every read-back is a download.** In both places the run downloads the object it just sent and
+   compares the bytes. B2 encrypts every upload on its side (SSE-B2, which cannot be turned off for
+   new uploads since 2026-09-14) and documents no ETag for that case, and one path for both places
+   is simpler than two. This replaces step 5 of §2. A B2 upload also sends its `Content-MD5`.
+8. **Dumps first, then uploads.** Both databases are dumped, auth first as §2 says, before the first
+   upload starts, so no upload runs while a dump holds its table locks. The encrypted files now stay
+   in the work folder until both uploads end: minutes, not the "seconds" the alternatives below
+   name.
+9. **A box without its B2 keys stops before any dump, R2 included** (#1595). A night with one place
+   is a failed night, and a run that skipped B2 in silence would hide that.
+10. **The repository and the wiki are copied too.** After the database lock is released, under a
+    lock of its own, the run mirrors both public repositories, packs each into a git bundle,
+    verifies it inside its mirror and sends it to B2 under `repo/` and `wiki/`. Not encrypted: both
+    are public. `git bundle verify` checks only the header, and it needs a repository; a clone of
+    the bundle and `git fsck` are the real proof, which the paper drill runs. git runs in
+    `alpine/git` pinned by digest (ADR-0076, amendment of 2026-12-07), as `deploy`'s user, with no
+    capabilities and only its work folder mounted: it never sees `.env`, while it reads data that
+    whoever holds the GitHub account controls. A stalled transfer stops after a minute below
+    1 kB/s. The copy has its own metric and alert, it runs on a night a database failed too, and
+    neither part can change the other's metric.
+11. **The paper sheet.** It holds the encryption key, the B2 endpoint and bucket, a read-only "paper
+    key" (`listFiles`, `readFiles` on that bucket) and the first commands. The runbook's "Restore
+    with nothing but the paper sheet" runs on a clean computer that has none of the maintainer's
+    accounts, and streams the decrypted dump, so nothing plain is written to disk.
+
+### Consequences
+
+- A takeover of every other account cannot delete the dumps already in B2 for 29 days, and the code
+  and the wiki survive the loss of the GitHub account.
+- New owner work: the two-weekly check, and a paper drill after the wiring and every few months.
+- A restore from B2 is limited to 1 GB of download a day while the account has no card. A day's
+  dumps are about 40 MB.
+- The B2 wiring is in the console and in one-off key commands; nothing in the code can see it. The
+  wiring steps read it back.
+
+### Alternatives considered
+
+- **Storage that no single person can delete from, the account owner included.** It needs a second
+  party: a second person with an account of their own, or a machine outside all of the maintainer's
+  accounts that pulls the copies. There is none today, so an account kept apart with a compliance
+  lock is the closest design.
+- **B2 only, R2 dropped.** Less code and one recipient fewer, but R2 still covers the loss of the B2
+  account or a Backblaze outage. Rejected.
+- **git installed on the box instead of a container.** git already ships in the server image, but
+  the container keeps `.env` and the rest of the box away from a clone of data an attacker may
+  control. Rejected.
+- **A separate script and crontab line for the repository copy.** It needs a `deploy.yml` change and
+  another owner step; releasing the database lock inside the same run gives the same separation.
+  Rejected.
+- **The console's "Read and Write" key for the box.** It can delete. Rejected.
+- **R2 still uploads when the B2 keys are missing.** One more copy on such a night, but the ticket
+  chose refusal (item 9).
+- **A spending cap set in the console.** It needs a payment card, which item 6 avoids.
+
+Implementation: `scripts/hetzner/backup.sh` and its suite, `scripts/ci/list-third-party-images.sh`
+and its self-test, the alert rule `lotro-repo-backup-missing` (hand-deployed, ADR-0050), the privacy
+policy sections 04 and 07 with `PrivacyPolicyPageTests`, `.env.hetzner.example`, and the runbook →
+"Database backups".

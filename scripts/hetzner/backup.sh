@@ -353,11 +353,13 @@ dump_database() {
 
     log "$PGDATABASE: dumping"
     if ! postgres_container pg_dump --format=custom < /dev/null > "$dump"; then
+        rm -f "$dump"
         fail "$PGDATABASE: pg_dump failed."
         return 1
     fi
     # Without a database pg_restore writes the whole restore script, so it reads every data block.
     if ! postgres_container pg_restore --file=/dev/null < "$dump"; then
+        rm -f "$dump"
         fail "$PGDATABASE: the dump is not a complete archive."
         return 1
     fi
@@ -365,11 +367,13 @@ dump_database() {
     log "$PGDATABASE: encrypting"
     if ! openssl enc -aes-256-cbc -md sha256 -pbkdf2 -iter 600000 -salt \
             -pass env:BACKUP_ENCRYPTION_KEY -in "$dump" -out "$enc"; then
+        rm -f "$dump" "$enc"
         fail "$PGDATABASE: encryption failed."
         return 1
     fi
     if ! openssl enc -d -aes-256-cbc -md sha256 -pbkdf2 -iter 600000 \
             -pass env:BACKUP_ENCRYPTION_KEY -in "$enc" | cmp -s - "$dump"; then
+        rm -f "$dump" "$enc"
         fail "$PGDATABASE: the encrypted file does not decrypt to the dump."
         return 1
     fi

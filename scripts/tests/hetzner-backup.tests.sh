@@ -164,6 +164,9 @@ object="$STUB_STATE/$place/$path"
 what="$place:$path"
 echo "$place $key_id" >> "$STUB_STATE/key-ids.log"
 if [ -n "$upload" ]; then
+    for plain in "$STUB_STATE"/backups/work/*.dump; do
+        [ -e "$plain" ] && echo "plain dump during an upload: ${plain##*/}" >> "$STUB_STATE/plain-dumps.log"
+    done
     case "$what" in
         ${FAIL_UPLOAD:-<none>}) echo "curl: (22) The requested URL returned error: 403" >&2; exit 22 ;;
     esac
@@ -370,7 +373,9 @@ while IFS= read -r git_call; do
         || fail "a stalled transfer must end, or a hung copy holds its lock for good: $git_call"
     [ "$(grep -o -- ' -v ' <<< "$git_call" | wc -l)" = 1 ] && grep -qF -- " -v $STACK/backups/repo-work:/work " <<< "$git_call" \
         || fail "only the repository work folder may be mounted: $git_call"
-    grep -qF -e '.env' -e ' -e PG' -e '--env-file' <<< "$git_call" && fail "git must never see .env or a database variable: $git_call"
+    grep -qF -e '.env' -e '--env-file' <<< "$git_call" && fail "git must never see .env: $git_call"
+    [ "$(grep -oE -- ' -e [^ ]+' <<< "$git_call")" = ' -e HOME=/work' ] \
+        || fail "the only variable git may get is HOME: $git_call"
 done <<< "$git_calls"
 [ "$(sort -u "$STACK/git.log")" = 'git-db-lock free' ] || fail "git must never run while the database lock is held"
 [ "$(sort -u "$STACK/git-metric.log")" = 'db-metric written' ] \
@@ -580,7 +585,8 @@ run_backup GARBAGE_DUMP_DB=lotro_translation
 [ -z "$(dump_in r2 lotro_translation)" ] && [ -z "$(dump_in b2 lotro_translation)" ] \
     || fail "a dump that is not an archive must not be uploaded"
 metric_untouched || fail "the metric must keep the last good run"
-pass "a dump that pg_restore cannot read is never uploaded"
+[ ! -s "$STACK/plain-dumps.log" ] || fail "a plain dump must not wait in the work folder while the other database uploads: $(cat "$STACK/plain-dumps.log")"
+pass "a dump that pg_restore cannot read is never uploaded, and its plain file is gone before any upload"
 
 CASE="encryption"
 new_stack encrypt-fails

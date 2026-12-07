@@ -20,10 +20,11 @@
 #      matches it;
 #   5. every earlier desktop release on main that carries the signers file trusts this key, so no
 #      installed app is left on a release it cannot verify (ADR-0080, rotation).
-# Then it prints the keys the release trusts, by fingerprint, with every key no earlier release
-# trusted marked NEW, and the commits since the previous desktop release, for you to read before the
-# touch. They are a reading aid, not a lock: once this computer runs code from a changed main, this
-# script included, the lists can lie (ADR-0080, "Remaining risks").
+# Then it prints the keys the release trusts, by fingerprint, each one the previous desktop release did
+# not trust marked NEW, and the commits since that previous release, for you to read before the touch.
+# Both lists start at the previous release's tag, which anyone with write access can move, so check
+# that it is the last release you signed. They are a reading aid, not a lock: once this computer runs
+# code from a changed main, this script included, the lists can lie (ADR-0080, "Remaining risks").
 # After the touch it checks the signature against the release's own signers file (SHA-256, touch and
 # PIN) and uploads it; a failure there stops it with nothing uploaded.
 #
@@ -118,7 +119,7 @@ KEY_FILE="$3"
 [ -f "$KEY_FILE.pub" ] || usage "no public key at ${KEY_FILE}.pub."
 key_line="$(signer_lines "$(cat "$KEY_FILE.pub")")"
 read -r key_type key_blob _ <<< "$key_line"
-[ "${key_type:-}" = "$KEY_TYPE" ] && [ -n "${key_blob:-}" ] \
+[ "$(wc -l <<< "$key_line")" -eq 1 ] && [ "${key_type:-}" = "$KEY_TYPE" ] && [ -n "${key_blob:-}" ] \
     || usage "${KEY_FILE}.pub does not hold one ${KEY_TYPE} key."
 
 TAG="desktop-v${VERSION}"
@@ -178,20 +179,17 @@ grep -qxF -- "refs/tags/${TAG} ${commit}" <<< "$tags" \
     || refuse "GitHub's list of desktop-v tags does not show ${TAG} at ${commit}. Find out why before you sign."
 previous_version=""
 previous_commit=""
-earlier_keys=""
 while read -r ref sha; do
     [ -n "$ref" ] || continue
     other="${ref#refs/tags/desktop-v}"
     [[ "$other" =~ $VERSION_PATTERN ]] || continue
     git merge-base --is-ancestor "$sha" "$main_head" 2>/dev/null \
         || refuse "the tag desktop-v${other} points at ${sha}, which is not on main. Find out why before you sign."
+    # The release's own tag is in this list too (checked above), so this also refuses a key the
+    # release itself does not trust.
     if git cat-file -e "${sha}:${SIGNERS_PATH}" 2>/dev/null; then
-        signers="$(git show "${sha}:${SIGNERS_PATH}")"
-        trusts_key "$signers" "$key_blob" \
+        trusts_key "$(git show "${sha}:${SIGNERS_PATH}")" "$key_blob" \
             || refuse "desktop-v${other} does not trust this key. Sign with a key every release trusts (ADR-0080)."
-        if [ "$other" != "$VERSION" ]; then
-            earlier_keys+="$(signer_lines "$signers" | cut -d ' ' -f 2)"$'\n'
-        fi
     fi
     if [ "$other" != "$VERSION" ] && [ "$(higher_of "$other" "$VERSION")" = "$VERSION" ] \
         && { [ -z "$previous_version" ] || [ "$(higher_of "$other" "$previous_version")" = "$other" ]; }; then
@@ -207,36 +205,50 @@ while read -r line_type line_blob _; do
     [ -n "$line_type" ] || continue
     printf '%s namespaces="%s" %s %s\n' "$PRINCIPAL" "$NAMESPACE" "$line_type" "$line_blob"
 done <<< "$release_signers" > "$WORK/allowed_signers"
-trusts_key "$release_signers" "$key_blob" || refuse "${TAG} itself does not trust this key."
 
 # 6. What you are about to vouch for.
 echo
 echo "Release:  ${TAG}"
 echo "Commit:   ${commit}"
 echo "Built by: ${run_url} (started ${run_created})"
-# By fingerprint, never by name: a key swapped for another under the same name must stand out.
-echo "Keys it trusts ($(wc -l <<< "$release_signers")):"
+# By fingerprint, never by name: a key swapped for another under the same name must stand out. Only
+# the previous release counts, the same one the commit list starts at: a key that any other tag holds
+# proves nothing, because anyone with write access can add a tag.
+previous_keys=""
+if [ -n "$previous_commit" ]; then
+    echo "Previous release: desktop-v${previous_version} (${previous_commit}, $(git show -s --format=%cs "$previous_commit"))."
+    echo "Both lists below start there. A tag on GitHub can be moved by anyone with write access: check"
+    echo "that this is the last release you signed."
+    if git cat-file -e "${previous_commit}:${SIGNERS_PATH}" 2>/dev/null; then
+        previous_keys="$(signer_lines "$(git show "${previous_commit}:${SIGNERS_PATH}")" | cut -d ' ' -f 2)"
+    fi
+else
+    echo "GitHub shows no earlier desktop release."
+fi
+if [ -n "$previous_keys" ]; then
+    echo "Keys it trusts ($(wc -l <<< "$release_signers")), a key desktop-v${previous_version} did not trust marked NEW:"
+else
+    echo "Keys it trusts ($(wc -l <<< "$release_signers")). No earlier release has a signers file to compare"
+    echo "them with, so check every fingerprint yourself:"
+fi
 while read -r line_type line_blob line_name; do
     printf '%s %s %s\n' "$line_type" "$line_blob" "$line_name" > "$WORK/key.pub"
     fingerprint="$(ssh-keygen -l -f "$WORK/key.pub")" \
         || refuse "a key in the signers file of ${TAG} could not be read."
-    if [ -n "$earlier_keys" ] && ! grep -qxF -- "$line_blob" <<< "$earlier_keys"; then
-        echo "  ${fingerprint}   <- NEW: no earlier release trusts this key"
+    if [ -n "$previous_keys" ] && ! grep -qxF -- "$line_blob" <<< "$previous_keys"; then
+        echo "  ${fingerprint}   <- NEW"
     else
         echo "  ${fingerprint}"
     fi
 done <<< "$release_signers"
 if [ -n "$previous_commit" ]; then
-    echo "Changes since desktop-v${previous_version} (${previous_commit}, $(git show -s --format=%cs "$previous_commit")):"
-    git log --format='  %h %cs %s' "${previous_commit}..${commit}"
-    echo "This list starts at a tag on GitHub, which anyone with write access can move. Check that it"
-    echo "starts at the last release you signed."
-else
-    echo "GitHub shows no earlier desktop release, so there is no list of changes to compare."
+    changes="$(git log --format='  %h %cs %s' "${previous_commit}..${commit}")"
+    echo "Commits since desktop-v${previous_version}:"
+    echo "${changes:-  (none: both releases were built from the same commit, or the previous tag was moved)}"
 fi
 echo
 echo "Read the lists above. If a key or a commit in them is not yours, stop now (Ctrl-C) and do not"
-echo "touch the key. A NEW key you did not add yourself would let someone else sign every later update."
+echo "touch the key. A key you did not add yourself would let someone else sign every later update."
 echo "Signing ${CHECKSUM}: enter the key's PIN, then touch it."
 
 ssh-keygen -Y sign -f "$KEY_FILE" -n "$NAMESPACE" -O hashalg=sha256 "$WORK/release/$CHECKSUM" \

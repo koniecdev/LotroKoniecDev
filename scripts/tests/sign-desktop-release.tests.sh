@@ -120,6 +120,7 @@ printf '%s\n' "$GOOD_PUB" > "$KEY.pub"
 # STUB_SIGNERS        — "<sha>=<fixture>" pairs: the signers file at that commit
 # STUB_SIGNATURE      — the file the stub ssh-keygen writes as the signature (missing: sign fails)
 # STUB_VERIFY_FAIL    — `ssh-keygen -Y verify` exits 1
+# STUB_FINGERPRINT_FAIL — `ssh-keygen -l` exits 1
 BIN="$TMP_ROOT/bin"
 mkdir -p "$BIN"
 cat > "$BIN/gh" <<'STUB'
@@ -201,6 +202,7 @@ cat > "$BIN/ssh-keygen" <<'STUB'
 #!/usr/bin/env bash
 printf 'ssh-keygen %s\n' "$*" >> "$STUB_CALLS"
 if [ "$1" = "-l" ]; then
+    [ -z "${STUB_FINGERPRINT_FAIL:-}" ] || { echo 'stub: not a key' >&2; exit 1; }
     read -r _ blob name < "$3"
     echo "256 SHA256:fp-${blob} ${name} (ECDSA-SK)"
     exit 0
@@ -285,12 +287,14 @@ grep -qE -- "^ssh-keygen -Y sign .*/release/${CHECKSUM}\$" "$CALLS" \
     || fail 'expected the compared copy of the .sha256 to be signed'
 grep -qE -- "^gh release upload desktop-v0\.2\.0 .*/release/${CHECKSUM}\.sig --repo koniecdev/LotroKoniecDev\$" "$CALLS" \
     || fail 'expected one upload of the .sig, without --clobber'
-grep -qF -- "Changes since desktop-v0.1.0 (${OLDER}, 2026-12-01):" "$OUT" \
-    || fail 'expected the list to name its start tag, commit and date'
-grep -qF -- 'A change on main' "$OUT" || fail 'expected the commit list'
-grep -qF -- 'anyone with write access can move' "$OUT" || fail 'expected the warning that a tag can move'
+grep -qF -- "Previous release: desktop-v0.1.0 (${OLDER}, 2026-12-01)." "$OUT" \
+    || fail 'expected the lists to name their start tag, commit and date'
+grep -qF -- 'Commits since desktop-v0.1.0:' "$OUT" || fail 'expected the commit list'
+grep -qF -- 'A change on main' "$OUT" || fail 'expected the commits'
+grep -qF -- 'can be moved by anyone with write access' "$OUT" || fail 'expected the warning that a tag can move'
 grep -qF -- "git log --format=  %h %cs %s ${OLDER}..${COMMIT}" "$CALLS" || fail 'expected the range from the previous release'
-grep -qF -- 'Keys it trusts (2):' "$OUT" || fail 'expected the number of keys the release trusts'
+grep -qF -- 'Keys it trusts (2), a key desktop-v0.1.0 did not trust marked NEW:' "$OUT" \
+    || fail 'expected the number of keys and what they are compared with'
 grep -qxF -- "  256 SHA256:fp-${SIGNER_BLOB} main (ECDSA-SK)" "$OUT" || fail 'expected each key by its fingerprint'
 grep -qF -- '<- NEW' "$OUT" && fail 'a key an earlier release trusts is not new'
 pass 'it signs the compared .sha256 over SHA-256, shows the keys and the changes, and uploads'
@@ -319,15 +323,33 @@ pass 'a public key file with no final line feed is read'
 CASE='a key swapped under the same name'
 run_sign STUB_SIGNERS="${COMMIT}=spare-swapped ${OLDER}=trusts-key"
 expect_status 0
-grep -qxF -- "  256 SHA256:fp-swapped-test-signer spare (ECDSA-SK)   <- NEW: no earlier release trusts this key" "$OUT" \
+grep -qxF -- "  256 SHA256:fp-swapped-test-signer spare (ECDSA-SK)   <- NEW" "$OUT" \
     || fail 'expected the swapped key marked NEW, whatever its name'
 grep -qxF -- "  256 SHA256:fp-${SIGNER_BLOB} main (ECDSA-SK)" "$OUT" || fail 'expected the old key without a mark'
-pass 'a key no earlier release trusts is marked NEW, even under an old name'
+pass 'a key the previous release did not trust is marked NEW, even under an old name'
+
+for extra in "refs/tags/desktop-v0.0.5 ${OLDEST}" "refs/tags/desktop-v0.3.0 ${OLDEST}"; do
+    CASE="a swapped key and an extra tag '${extra%% *}'"
+    run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 ${OLDER}\n${extra}\nrefs/tags/desktop-v0.2.0 ${COMMIT}" \
+        STUB_SIGNERS="${COMMIT}=spare-swapped ${OLDER}=trusts-key ${OLDEST}=spare-swapped"
+    expect_status 0
+    grep -qxF -- "  256 SHA256:fp-swapped-test-signer spare (ECDSA-SK)   <- NEW" "$OUT" \
+        || fail 'a tag other than the previous release must not hide the mark'
+    pass 'only the previous release decides what is NEW, so an added tag cannot hide a key'
+done
+
+CASE='a swapped key, previous release without signers'
+run_sign STUB_SIGNERS="${COMMIT}=spare-swapped"
+expect_status 0
+grep -qF -- 'No earlier release has a signers file to compare' "$OUT" || fail 'expected the notice that nothing was compared'
+grep -qF -- '<- NEW' "$OUT" && fail 'with nothing to compare, no key is marked'
+pass 'with no signers file in the previous release, the script says it compared nothing'
 
 CASE='first release'
 run_sign STUB_TAGS="refs/tags/desktop-v0.2.0 ${COMMIT}"
 expect_status 0
 grep -qF -- 'GitHub shows no earlier desktop release' "$OUT" || fail 'expected the first-release line'
+grep -qF -- 'No earlier release has a signers file to compare' "$OUT" || fail 'expected the notice that nothing was compared'
 grep -qF -- '<- NEW' "$OUT" && fail 'with no earlier release, no key is marked new'
 pass 'the first release has no earlier one to compare with and still signs'
 
@@ -335,7 +357,7 @@ CASE='the previous release is the highest one below'
 run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 ${OLDEST}\nrefs/tags/desktop-v0.1.10 ${OLDER}\nrefs/tags/desktop-v0.1.9 ${OLDEST}\nrefs/tags/desktop-v0.2.0 ${COMMIT}" \
     STUB_SIGNERS="${COMMIT}=trusts-key"
 expect_status 0
-grep -qF -- 'Changes since desktop-v0.1.10' "$OUT" || fail 'expected version order, 0.1.10 above 0.1.9'
+grep -qF -- 'Commits since desktop-v0.1.10' "$OUT" || fail 'expected version order, 0.1.10 above 0.1.9'
 pass 'the commit list starts at the highest earlier version, in version order'
 
 CASE='an older release without signers'
@@ -355,9 +377,10 @@ for arguments in '' '0.2.0' '0.2.0 --key' "0.2.0 --file $KEY" "0.0.0 --key $KEY"
     pass 'bad arguments are a usage error (exit 2), before any call'
 done
 
-for pub in '' 'sk-ecdsa-sha2-nistp256@openssh.com' 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 x' '# sk-ecdsa-sha2-nistp256@openssh.com x y'; do
+for pub in '' 'sk-ecdsa-sha2-nistp256@openssh.com' 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 x' '# sk-ecdsa-sha2-nistp256@openssh.com x y' \
+           "${GOOD_PUB}\nsk-ecdsa-sha2-nistp256@openssh.com ${OTHER_SIGNER_BLOB} spare"; do
     CASE="public key '${pub}'"
-    printf '%s\n' "$pub" > "$KEY.pub"
+    printf '%b\n' "$pub" > "$KEY.pub"
     run_sign
     printf '%s\n' "$GOOD_PUB" > "$KEY.pub"
     expect_status 2
@@ -477,8 +500,13 @@ pass 'a release no app could verify is not signed'
 
 CASE='the release does not trust the key'
 run_sign STUB_SIGNERS="${COMMIT}=lacks-key"
-expect_not_signed 'does not trust this key'
+expect_not_signed 'desktop-v0.2.0 does not trust this key. Sign with a key every release trusts (ADR-0080).'
 pass 'a key the release itself does not trust is refused'
+
+CASE='a key the script cannot read'
+run_sign STUB_FINGERPRINT_FAIL=1
+expect_not_signed 'a key in the signers file of desktop-v0.2.0 could not be read.'
+pass 'a signers file with a key ssh-keygen cannot read stops the signing'
 
 for failing in release-view:'the release desktop-v0.2.0 could not be read.' \
                tag-ref:'the tag desktop-v0.2.0 could not be read.' \

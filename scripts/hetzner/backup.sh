@@ -51,8 +51,9 @@ POSTGRES_IMAGE="${POSTGRES_IMAGE:-postgres:18.7-alpine@sha256:75dcac3dfb1cd01ca3
 GIT_IMAGE="${GIT_IMAGE:-alpine/git:2.56.1@sha256:e4b3f90659bd0bb4f68a3ebbefe976ec5d7b65e9299ec7f11448ecb876b719ec}"
 DATABASE_KEYS="${DATABASE_KEYS:-ConnectionStrings__AuthDatabase ConnectionStrings__TranslationDatabase}"
 REPOSITORIES='repo=https://github.com/koniecdev/LotroKoniecDev.git wiki=https://github.com/koniecdev/LotroKoniecDev.wiki.git'
-# Only the restore drill and the tests set these four; a box derives the EU endpoint of R2 and the
-# endpoint of the B2 region.
+# Only the tests and a local proof against stand-in buckets set these four; a box derives the EU
+# endpoint of R2 and the endpoint of the B2 region. Such a proof still needs the B2 keys set (any
+# values) and still clones the real repositories.
 BACKUP_S3_ENDPOINT="${BACKUP_S3_ENDPOINT:-}"
 BACKUP_S3_REGION="${BACKUP_S3_REGION:-auto}"
 BACKUP_B2_ENDPOINT="${BACKUP_B2_ENDPOINT:-}"

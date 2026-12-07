@@ -61,7 +61,8 @@ internal sealed class ReleaseSignatureBuilder : IDisposable
             SshString(Encoding.ASCII.GetBytes(parts.SignatureType)),
             SshString(scalars),
             [parts.Flags],
-            counter);
+            counter,
+            parts.SignatureTrailer);
 
         return Concat(
             "SSHSIG"u8.ToArray(),
@@ -143,6 +144,9 @@ internal sealed record SignatureParts
 
     /// <summary>Another key's blob in place of the signer's, as a forger would claim.</summary>
     public byte[]? PublicKeyBlob { get; init; }
+
+    /// <summary>Bytes after the counter, inside the signature string, where nothing may follow.</summary>
+    public byte[] SignatureTrailer { get; init; } = [];
 
     /// <summary>Writes the inner (r, s) part from the raw 32-byte values, for the mpint edge cases.</summary>
     public Func<byte[], byte[], byte[]>? EncodeScalars { get; init; }

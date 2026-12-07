@@ -36,6 +36,7 @@
         <Compile Include="..\Shared\NaughtyStringCases.cs" Link="Shared\NaughtyStringCases.cs"/>
         <Compile Include="..\Shared\SourceDigestGoldenCases.cs" Link="Shared\SourceDigestGoldenCases.cs"/>
         <Compile Include="..\Shared\DesktopReleaseSignatureGoldenCases.cs" Link="Shared\DesktopReleaseSignatureGoldenCases.cs"/>
+        <Compile Include="..\Shared\CapturingLoggerFactory.cs" Link="Shared\CapturingLoggerFactory.cs"/>
     </ItemGroup>
 
     <ItemGroup>

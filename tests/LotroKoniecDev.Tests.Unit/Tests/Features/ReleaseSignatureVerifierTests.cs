@@ -16,6 +16,8 @@ public sealed class ReleaseSignatureVerifierTests : IDisposable
     private readonly ReleaseSignatureBuilder _stranger = new();
     private readonly ReleaseSignatureVerifier _sut;
 
+    public static TheoryData<string> ScalarEncodingsThatAreRefused => ["zero r", "zero s", "empty r", "too long r", "r only", "r, s and more"];
+
     [Fact]
     public void Verify_ASignatureByTheFirstTrustedKey_IsAccepted()
     {
@@ -93,7 +95,7 @@ public sealed class ReleaseSignatureVerifierTests : IDisposable
 
     [Theory]
     [InlineData(0x01)]
-    [InlineData(0x05 & ~0x04 | 0x20)]
+    [InlineData(0x21)]
     public void Verify_ASignatureMadeWithoutThePin_IsRefused(byte flags)
     {
         // Arrange: a correct signature over flags that say no PIN was given.
@@ -110,7 +112,7 @@ public sealed class ReleaseSignatureVerifierTests : IDisposable
     [Fact]
     public void Verify_OtherFlagsBesideTouchAndPin_AreAccepted()
     {
-        // Arrange: 0x20 is "extension data"-free attestation noise a key may set; only 0x01 and 0x04 count.
+        // Arrange: only the touch (0x01) and the PIN (0x04) count; a key may set other bits too.
         string signature = _signer.Sign(ChecksumFile, new SignatureParts { Flags = 0x25 });
 
         // Act
@@ -189,6 +191,7 @@ public sealed class ReleaseSignatureVerifierTests : IDisposable
     [InlineData("-----BEGIN SSH SIGNATURE-----\nU1NIU0lH!!!\n-----END SSH SIGNATURE-----\n")]
     [InlineData("-----BEGIN SSH SIGNATURE-----\nU1NIU0lH\n")]
     [InlineData("-----BEGIN PGP SIGNATURE-----\nU1NIU0lH\n-----END PGP SIGNATURE-----\n")]
+    [InlineData("-----BEGIN SSH SIGNATURE-----END SSH SIGNATURE-----")]
     public void Verify_AFileThatIsNotAnArmoredSignature_IsRefused(string signatureFile)
     {
         // Act
@@ -236,6 +239,35 @@ public sealed class ReleaseSignatureVerifierTests : IDisposable
         // Assert
         result.Error.Code.ShouldBe(DomainErrors.AppUpdate.SignatureInvalidCode);
         result.Error.Message.ShouldContain("not an SSHSIG");
+    }
+
+    [Fact]
+    public void Verify_AnotherMagic_IsRefused()
+    {
+        // Arrange: "SSHSIX" instead of "SSHSIG".
+        byte[] blob = _signer.SignatureBlob(ChecksumFile, new SignatureParts());
+        blob[5] = (byte)'X';
+
+        // Act
+        Result result = _sut.Verify(ChecksumFile, ReleaseSignatureBuilder.Armor(blob));
+
+        // Assert
+        result.Error.Code.ShouldBe(DomainErrors.AppUpdate.SignatureInvalidCode);
+        result.Error.Message.ShouldContain("not an SSHSIG");
+    }
+
+    [Fact]
+    public void Verify_BytesAfterTheCounterInsideTheSignature_AreRefused()
+    {
+        // Arrange
+        string signature = _signer.Sign(ChecksumFile, new SignatureParts { SignatureTrailer = [0] });
+
+        // Act
+        Result result = _sut.Verify(ChecksumFile, signature);
+
+        // Assert
+        result.Error.Code.ShouldBe(DomainErrors.AppUpdate.SignatureInvalidCode);
+        result.Error.Message.ShouldContain("not a FIDO2");
     }
 
     [Theory]
@@ -311,8 +343,6 @@ public sealed class ReleaseSignatureVerifierTests : IDisposable
         result.Error.Code.ShouldBe(DomainErrors.AppUpdate.SignatureInvalidCode);
         result.Error.Message.ShouldContain("not a FIDO2");
     }
-
-    public static TheoryData<string> ScalarEncodingsThatAreRefused => ["zero r", "zero s", "empty r", "too long r", "r only", "r, s and more"];
 
     [Theory]
     [MemberData(nameof(ScalarEncodingsThatAreRefused))]

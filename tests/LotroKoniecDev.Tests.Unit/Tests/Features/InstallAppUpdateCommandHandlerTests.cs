@@ -5,7 +5,9 @@ using LotroKoniecDev.Domain.Core.BuildingBlocks;
 using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
 using LotroKoniecDev.Primitives.Enums;
+using LotroKoniecDev.Tests.Shared;
 using LotroKoniecDev.Tests.Unit.Shared;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LotroKoniecDev.Tests.Unit.Tests.Features;
@@ -349,6 +351,31 @@ public sealed class InstallAppUpdateCommandHandlerTests : IDisposable
 
         // Assert: the folder is the only trace the refusal could leave.
         _workspace.Received(1).DeleteDownloadFolder(DownloadFolder);
+    }
+
+    [Fact]
+    public async Task Handle_ARefusedSignature_LogsAWarningWithTheExactCause()
+    {
+        // Arrange: the player sees one text for every cause, so the log is the only place that names it.
+        ReleaseHasSignature(_signer.Sign($"{Hash}  {InstallerName}\n", new SignatureParts { Flags = 0x01 }));
+        using CapturingLoggerFactory logs = new();
+        InstallAppUpdateCommandHandler sut = new(
+            _releaseClient,
+            new ReleaseSignatureVerifier(_signer.SignersLine),
+            _workspace,
+            _opener,
+            _progress,
+            new InstallAppUpdateCommandValidator(),
+            logs.CreateLogger<InstallAppUpdateCommandHandler>());
+
+        // Act
+        await sut.Handle(Command(), CancellationToken.None);
+
+        // Assert
+        CapturingLoggerFactory.LogEntry entry = logs.Entries.ShouldHaveSingleItem();
+        entry.Level.ShouldBe(LogLevel.Warning);
+        entry.EventId.Id.ShouldBe(5308);
+        entry.Message.ShouldContain("without the key's PIN");
     }
 
     [Fact]

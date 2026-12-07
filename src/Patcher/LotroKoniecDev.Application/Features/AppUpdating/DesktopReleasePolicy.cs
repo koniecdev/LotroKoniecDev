@@ -70,8 +70,8 @@ public static partial class DesktopReleasePolicy
     public static string ChecksumAssetName(DesktopVersion version) => InstallerAssetName(version) + ".sha256";
 
     /// <summary>
-    /// Signs the SHA-256 file, not the installer: the file names the installer with its version, so a
-    /// signed old installer cannot come back under a higher tag (ADR-0080).
+    /// The signature is over the SHA-256 file, not the installer: the file names the installer with its
+    /// version, so a signed old installer cannot come back under a higher tag (ADR-0080).
     /// </summary>
     public static string SignatureAssetName(DesktopVersion version) => ChecksumAssetName(version) + ".sig";
 

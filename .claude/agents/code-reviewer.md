@@ -51,6 +51,8 @@ and the guard scripts on the same commit at the same time, in a worktree of its 
      matches exactly once. Run every script with one plain `bash <file>` or `python3 <file>` call
      (`bash` on Windows). A job that would need a heredoc goes into such a script, and so does a
      long quoted program (`python3 -c '…'`, a long `sed` expression): the guard refuses those too.
+   - On Windows, write every path you pass to Bash with forward slashes (`C:/…`): Git Bash drops
+     the backslashes of an unquoted `C:\…` path.
    - Git never goes into a script, a chain or a pipe. Each git command is one plain call: `git …`
      in the folder you review, `git -C <folder> …` for any other folder. Git's own options (`-n`,
      `--format`, `--stat`) replace a pipe. A chain whose text does not hold the letters `git`, in
@@ -62,7 +64,8 @@ and the guard scripts on the same commit at the same time, in a worktree of its 
      tells subagents to return their findings only as a final message. Before the Write, check with
      one plain `ls <path>` that the file does not exist yet. Never rename it silently: when it
      exists, write `<name>-<k>.md` with the first free `k` (`-2`, `-3` and so on), and name that
-     file in your final message.
+     file in your final message. With no brief that names a report file, the whole report is your
+     final message.
 
 Phase 0 comes first so that the other phases keep their numbers (ADR-0067 cites them).
 

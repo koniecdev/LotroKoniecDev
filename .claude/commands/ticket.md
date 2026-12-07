@@ -535,9 +535,8 @@ rebase brings them.
       wrong behaviour (`code-reviewer.md` → Severities);
     - "write the report, the reviewed SHA and a final `VERDICT:` line with the Write tool to
       `<scratchpad>/<n>-review-r<round>.md`, and end your turn only after the file exists". When
-      an earlier run already left that file (the loop's `/tmp/claude-ticket-<n>/` keeps every
-      run's files), the brief names the first free one with `-2`, `-3` and so on, as gate files
-      do; the same holds for a fallback's file.
+      that file already exists (an earlier reviewer or run left it), the brief names the first
+      free one with `-2`, `-3` and so on, as gate files do; the same holds for a fallback's file.
 
     Wait for both agents: while they run, do not edit, commit or run tests in this worktree. The
     reviewer reads this folder, and its tree check must find the commit its brief names.
@@ -587,8 +586,9 @@ rebase brings them.
     too (above). A finding or
     a plan that adds a limit on rounds, findings, time, context or cost is already decided (bucket 3
     below).
-  - **Trust a verdict only after you check its file** (the path its brief named, or the `-<k>`
-    file the reviewer's final message names): it exists, it is newer than
+  - **Trust a verdict only after you check its file** (the `-<k>` file the reviewer's final
+    message names, when it names one; that file wins over the path its brief named, which then
+    holds an earlier reviewer's report): it exists, it is newer than
     the commit it names, and that commit is `HEAD` or differs from it only by Minor fixes, the second pass's
     bucket-1 fixes (below) or a rebase with no conflict (step 8), with the gates green again (step
     8's `gate-runner` run proves them on the commit you push). A
@@ -601,26 +601,23 @@ rebase brings them.
     replaces that reviewer for the same round.
   - **The tree right after each reviewer ends, a fallback included** (not at a later check of a
     verdict, when your own commits have moved `HEAD`): check it the same way as before the round
-    (`git status --porcelain`, `git rev-parse HEAD`, `git branch --show-current`; gitignored
-    folders, such as the gate and probe folders, do not show there). When a check fails, an agent
-    changed this folder.
-    - First look at the change: `git -C <this worktree> diff HEAD`, the new files, and for a moved
-      `HEAD` `git -C <this worktree> log --oneline <SHA>..HEAD`. When it is not clearly an agent's
-      (a probe, a mutant, a report, build or test output), stop and report it, as step 0 does for
-      a dirty worktree (`/work-ticket`: `BLOCKED`, review-unclean).
-    - Otherwise put it back with separate plain calls, never a chain and never `git clean -x`.
-      Each path `git status --porcelain` shows with a letter (a staged new file included):
-      `git -C <this worktree> restore --source=<SHA> --staged --worktree -- <path>`. Each `??`
-      path: `git -C <this worktree> clean -f -- <path>`. A new folder that holds a `.git` file:
-      `git worktree remove --force <folder>`. A moved `HEAD`:
-      `git -C <this worktree> switch <the branch under review>`, then
-      `git -C <this worktree> reset --hard <SHA>` when that branch itself moved. The round started
-      clean, so this loses nothing.
+    (`git status --porcelain`, `git rev-parse HEAD`, `git branch --show-current`). Gitignored
+    paths do not show there, so the check does not cover them: the gate and probe folders, `bin/`,
+    `obj/`, `.claude/settings.local.json`. When a check fails, the reviewer changed this folder:
+    it is the only agent that works here.
+    - First look at the change: `git -C <this worktree> diff <SHA>` (the tree against the reviewed
+      commit, so committed, staged and unstaged changes all show), the new files, and for a moved
+      `HEAD` `git -C <this worktree> log --oneline --left-right <SHA>...HEAD`. When it is not
+      clearly the reviewer's (a probe, a mutant, a report, build or test output), stop and report
+      it, as step 0 does for a dirty worktree (`/work-ticket`: `BLOCKED`, review-unclean).
+    - Otherwise put it back with these plain calls, one at a time, in this order, never a chain
+      and never `-x`: `git -C <this worktree> switch <the branch under review>` when `HEAD` is not
+      on it; `git -C <this worktree> reset --hard <SHA>`; `git worktree remove --force <folder>`
+      for each new worktree inside this folder that `git worktree list` names (`git clean` skips
+      them); `git -C <this worktree> clean -f -d`. The round started clean at `<SHA>` on that
+      branch, so this loses nothing the look above did not clear.
     - Then run the checks again. When one still fails, stop and report it as above.
-    - That reviewer has failed (a reviewer failure). But when a `gate-runner` ran at the same time
-      as this reviewer and every changed path is build or test output, it points at the
-      `gate-runner` instead: its report counts as a stall (the gate stall rule above), and the
-      review stands.
+    - That reviewer has failed (a reviewer failure).
   - **Trust a gate report the same way:** its file exists, it is newer than the commit it names,
     that commit is the one its brief named, and its last line is `GATES: GREEN` or `GATES: RED`.
     Only a `GATES: GREEN` report proves the commit. A run that ended with a file with no such line,

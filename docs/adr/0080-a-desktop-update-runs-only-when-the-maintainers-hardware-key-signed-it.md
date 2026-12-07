@@ -107,6 +107,7 @@ for its touch and PIN, the script stops at the first failed check:
 
 1. the release exists, is published, has the installer and the `.sha256`, and has no `.sig` yet;
 2. the tag points straight at a commit, that commit is on `main`, and GitHub's tag list agrees;
+   every other `desktop-v` release tag must point straight at a commit on `main` too;
 3. exactly one successful "Desktop release X.Y.Z" run built that commit from `main`;
 4. the release's `.sha256` is byte for byte the one in that run's build artifact, and the release's
    installer matches it. GitHub's API offers no way to add an artifact to a run, so a file swapped

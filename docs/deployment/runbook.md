@@ -1465,7 +1465,7 @@ hand, and the owner approves each one and then signs it with a hardware key (ADR
 5. **Sign it.** On your Linux computer, from a checkout of this repo, with the hardware key plugged
    in, once the release is published and within 14 days of the run's build (its artifact, which the
    script compares with, is gone after that; then cut a new version, and the unsigned release stays
-   unsigned: the next signing skips it):
+   unsigned: the next signing leaves it out of its lists and still checks that it trusts the key):
 
    ```bash
    scripts/sign-desktop-release.sh X.Y.Z --key <the key file you made for desktop releases>
@@ -1490,6 +1490,10 @@ hand, and the owner approves each one and then signs it with a hardware key (ADR
    every installed app sees the release at its next start.
    - Use the daily key. The spare signs only when the daily one is lost (ADR-0080 §5); the script
      refuses a key that any `desktop-v` release does not trust.
+   - A release you stopped at, or that the script refused, stays published and unsigned. No app's
+     update check offers it, but anyone can download it by hand, and every later signing still
+     needs it to trust your key. Once you know why it is wrong, take it down with its tag:
+     `gh release delete desktop-vX.Y.Z --cleanup-tag --yes`.
    - A message that starts with "Not signed" means the key signed nothing and nothing was uploaded.
      One that starts with "Not uploaded" came after the touch: that signature was thrown away, and
      after a failed upload, check on GitHub whether the release got its `.sig` anyway. A message

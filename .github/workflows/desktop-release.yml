@@ -7,14 +7,14 @@ run-name: ${{ github.event_name == 'workflow_dispatch' && format('Desktop releas
 # - "Run workflow" on main with a version X.Y.Z: check the version, build the exe and the Inno Setup
 #   installer on Windows, install it, install it again over the running app, uninstall it. Then the
 #   release job waits for the owner's approval in the desktop-release environment (#1637). Only after
-#   it does that job create the tag desktop-vX.Y.Z on this commit and publish the release with the
-#   installer and its .sha256. A run that fails or is rejected before that leaves no tag and no
-#   release. So does an approval after the installer artifact expired (14 days): the download fails
-#   before the tag.
-# - Keep this rule: every job that creates a desktop-v tag or a release runs under
-#   environment: desktop-release.
+#   the approval does that job create the tag desktop-vX.Y.Z on this commit and publish the release
+#   with the installer and its .sha256. A run that fails or is rejected before that leaves no tag and
+#   no release. So does an approval after the installer artifact expired (14 days): the download
+#   fails before the tag.
+# - Keep this rule: every job that creates a desktop-v tag or its release runs under
+#   environment: desktop-release (scripts/tests/commit-image.tests.sh checks it).
 # - That environment holds no secret. Its approval is the owner's check on this workflow's path, not
-#   a lock: it cannot stop a write credential that publishes without this workflow (#1598 does that).
+#   a lock: it cannot stop a write credential that publishes without this workflow (#1598 will).
 # - A pull request that touches what goes into the installer runs the same build and smoke test with
 #   version 0.0.0 and publishes nothing. It skips the release job, so it never waits for an approval.
 #   A dispatch from any branch but main is refused, so the PR leg is the only proof of a change

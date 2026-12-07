@@ -8,8 +8,8 @@
   own folder, one running copy. See "Where the app keeps its files". 2026-12-07 by #1637 (M4-17):
   the publish waits for the owner's approval in the `desktop-release` environment. See "Publish".
 - **Related:** ADR-0070 (amended 2026-11-16 for desktop releases and 2026-12-07 for their
-  approval), ADR-0033 (the two desktop projects), ADR-0067 §7 (GitHub is outside our trust boundary), ADR-0069 (amended 2026-11-18 for
-  the app's folders), wiki `Wersje-systemu`, #42 (the Patch and Play buttons), #43 (settings), #1443
+  approval), ADR-0033 (the two desktop projects), ADR-0067 §7 (GitHub is outside our trust
+  boundary), ADR-0069 (amended 2026-11-18 for the app's folders), wiki `Wersje-systemu`, #42 (the Patch and Play buttons), #43 (settings), #1443
   (signing), #1321 (moves the
   patcher's network adapters to a cross-platform project). Sibling slice to mirror:
   `Application/Features/TranslationFileSyncing/`.

@@ -51,7 +51,8 @@ messaging interfaces, in the SharedKernel); consolidating that is an opt-in clea
 - The Inno Setup installer, its release workflow and the update at start: spec 0016 (#45). The
   release workflow creates the `desktop-vX.Y.Z` tag only after its Windows install test passes and
   the owner approves the run in the `desktop-release` environment (#1637). Every job that creates a
-  `desktop-v` tag or release runs under that environment (ADR-0070, 2026-12-07 amendment).
+  `desktop-v` tag or its release runs under that environment (ADR-0070, 2026-12-07 amendment;
+  `scripts/tests/commit-image.tests.sh` checks it).
 
 ## Run it (Windows; needs LOTRO)
 

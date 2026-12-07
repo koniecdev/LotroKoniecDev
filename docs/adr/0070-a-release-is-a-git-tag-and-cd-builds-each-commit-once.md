@@ -309,10 +309,11 @@ line on the website needs a new owner decision first.
   skip it. Administrator bypass is off on `production` and `staging` too (ADR-0012 §3, ADR-0018).
 - This replaces one part of #45's second decision: the workflow no longer publishes by itself once
   the install test is green. "No draft" stays.
-- **The rule to keep:** every job that creates a `desktop-v` tag or a release runs under
+- **The rule to keep:** every job that creates a `desktop-v` tag or its release runs under
   `environment: desktop-release`. Signing (#1443) and #1598 will change this job, and they keep the
-  rule. No test pins it: a test would catch only an accidental removal, and a written rule costs
-  less (#1115).
+  rule. `scripts/tests/commit-image.tests.sh` checks it on every PR: it fails when a job that names
+  a `desktop-v` tag and creates a tag or a release has no such line, or when no such job is left.
+  Nothing else would turn red if the line went missing.
 
 ### What it does not do
 
@@ -325,7 +326,8 @@ install only an update signed with a key that GitHub never holds.
 ### Alternatives considered for this amendment
 
 - **Gate the build job, or the whole workflow.** Rejected: the owner would approve before the
-  install test ran, and every pull-request run would wait for an approval.
+  install test ran, and every pull-request run would be refused, because only `main` may use the
+  environment.
 - **"Prevent self-review" on.** Rejected: the owner is the only reviewer and also starts each run,
   so nobody could approve it.
 - **A ruleset on `desktop-v` tags whose only bypass is a deploy key kept in the environment**, so

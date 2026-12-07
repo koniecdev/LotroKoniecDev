@@ -16,8 +16,10 @@
 #      only when it found nothing, the build pushes no tag, and naming the image is the last step,
 #      after the Trivy scan, cosign signing and the attestation. No step and not the job may go on
 #      after an error, and the job has a concurrency group per commit and image, so two runs of one
-#      commit never name it at once. A broken copy of the workflows for each check proves that it
-#      still fires.
+#      commit never name it at once. Every job that publishes a desktop release runs under
+#      `environment: desktop-release`, so the owner approves it first, and at least one such job
+#      exists (ADR-0070, 2026-12-07 amendment; #1637). A broken copy of the workflows for each check
+#      proves that it still fires.
 #
 # The YAML reader understands the block style the workflows use: two-space indent, one key per
 # line. Directly under `on:`, a form it cannot follow (`on:` written inline, a list, an odd indent,
@@ -558,6 +560,53 @@ build_job_problems() {
     ' "$1"
 }
 
+# Prints why a desktop release could be published without the owner's approval (ADR-0070,
+# 2026-12-07 amendment); prints nothing when it cannot. A job publishes one when its lines, comments
+# left out, name a desktop-v tag and create a tag or a release. Each such job needs the one-line
+# `environment: desktop-release`, and at least one must exist, so a rename cannot pass unseen.
+desktop_publish_problems() {
+    local file out line count=0 publishers=0
+    for file in "$1"/*.yml "$1"/*.yaml; do
+        [ -f "$file" ] || continue
+        count=$((count + 1))
+        out="$(awk -v file="${file##*/}" -v q="'" '
+            function close_job() {
+                if (job != "" && names_tag && creates) {
+                    print "PUBLISHER"
+                    if (env != "desktop-release") print file ": job " job " publishes a desktop release without environment: desktop-release"
+                }
+                job = ""; names_tag = 0; creates = 0; env = ""
+            }
+            /^[^[:space:]#]/ { close_job(); in_jobs = ($0 ~ /^jobs:/); next }
+            !in_jobs || /^[[:space:]]*#/ { next }
+            /^  [A-Za-z0-9_-]+:/ { close_job(); job = $0; sub(/^  /, "", job); sub(/:.*/, "", job); next }
+            /^    environment:/ {
+                env = $0
+                sub(/^    environment:[[:space:]]*/, "", env)
+                sub(/[[:space:]]+#.*$/, "", env)
+                gsub("[\"" q "]", "", env)
+                sub(/[[:space:]]+$/, "", env)
+            }
+            /desktop-v/ { names_tag = 1 }
+            /gh release |git\/refs|refs\/tags\// { creates = 1 }
+            END { close_job() }
+        ' "$file")"
+        while IFS= read -r line; do
+            [ -n "$line" ] || continue
+            if [ "$line" = 'PUBLISHER' ]; then
+                publishers=$((publishers + 1))
+            else
+                printf '%s\n' "$line"
+            fi
+        done <<< "$out"
+    done
+    if [ "$count" -eq 0 ]; then
+        echo "${1}: no workflow file to read"
+    elif [ "$publishers" -eq 0 ]; then
+        echo "${1}: no job publishes a desktop release"
+    fi
+}
+
 CASE='usage: an unknown mode'
 for mode in '' build; do
     reset_state
@@ -672,6 +721,53 @@ expect_build_problem 'a step after naming'  'the naming step is not the last ste
 expect_build_problem 'no attestation'       'does not come after the attestation' 's#actions/attest-build-provenance@#actions/attest-other@#'
 expect_build_problem 'a lookup that builds' 'the lookup is not exactly run' 's#scripts/ci/commit-image.sh find#true#'
 expect_build_problem 'a lookup that swallows a stop' 'the lookup is not exactly run' 's#run: ./scripts/ci/commit-image.sh find#run: ./scripts/ci/commit-image.sh find || true#'
+
+CASE='shape: the desktop release gate'
+LAST_OUTPUT="$(desktop_publish_problems "$WORKFLOWS")"
+if [ -z "$LAST_OUTPUT" ]; then
+    pass 'every job that publishes a desktop release waits for the owner (environment: desktop-release)'
+else
+    fail 'a desktop release can be published without the approval'
+fi
+
+# $1 = case, $2 = what the broken copy must report, $3 = a sed program that breaks a copy of
+# desktop-release.yml.
+expect_publish_problem() {
+    CASE="shape fires: $1"
+    rm -rf "$TMP_ROOT/pub"
+    mkdir -p "$TMP_ROOT/pub"
+    sed "$3" "$WORKFLOWS/desktop-release.yml" > "$TMP_ROOT/pub/desktop-release.yml"
+    if cmp -s "$WORKFLOWS/desktop-release.yml" "$TMP_ROOT/pub/desktop-release.yml"; then
+        LAST_OUTPUT='the sed program changed nothing'
+        fail 'the broken copy is not broken'
+        return
+    fi
+    LAST_OUTPUT="$(desktop_publish_problems "$TMP_ROOT/pub")"
+    if grep -qF "$2" <<< "$LAST_OUTPUT"; then
+        pass "reported: $2"
+    else
+        fail "expected '$2'"
+    fi
+}
+
+expect_publish_problem 'no approval gate'      'job release publishes a desktop release without environment: desktop-release' '/^    environment: desktop-release$/d'
+expect_publish_problem 'another environment'   'job release publishes a desktop release without environment: desktop-release' 's/^    environment: desktop-release$/    environment: production/'
+expect_publish_problem 'a gate in a comment'   'job release publishes a desktop release without environment: desktop-release' 's/^    environment: desktop-release$/    # environment: desktop-release/'
+expect_publish_problem 'a second publishing job' 'job republish publishes a desktop release without environment: desktop-release' '$a\
+\
+  republish:\
+    runs-on: ubuntu-24.04\
+    steps:\
+      - run: gh release upload "desktop-v$VERSION" installer.exe --clobber'
+expect_publish_problem 'no publishing job left' 'no job publishes a desktop release' 's/desktop-v/desktop-x/g'
+
+CASE='shape fires: no desktop release workflow'
+LAST_OUTPUT="$(desktop_publish_problems "$TMP_ROOT/empty")"
+if grep -qF 'no workflow file to read' <<< "$LAST_OUTPUT"; then
+    pass 'reported: no workflow file to read'
+else
+    fail "expected 'no workflow file to read'"
+fi
 
 echo
 if [ "$failures" -ne 0 ]; then

@@ -1075,12 +1075,12 @@ nothing ([Post-deploy smoke test](#post-deploy-smoke-test) → "In CI").
 **The switches** (repo Variables): `CD_ENABLED=true` arms the deploy jobs at all; `STAGING_ENABLED=true`
 arms the staging leg and makes prod wait on it (ADR-0018).
 
-**Only `main` may deploy (#1336).** Both deploy environments have a deployment branch rule that allows only
-`main` ([One-time setup per environment](#one-time-setup-per-environment)). A job on any other branch
-or tag that names `staging` or `production` is refused before it starts, so it never gets the
-environment's secrets: the deploy key, the Neon key and the smoke secret. The desktop app's release
-environment, `desktop-release`, has the same rule, so a desktop release is published only from
-`main`; it holds no secret ([Cutting a desktop release](#cutting-a-desktop-release)). The deploy also checks that
+**Only `main` may deploy (#1336).** Both deploy environments have a deployment branch rule that
+allows only `main` ([One-time setup per environment](#one-time-setup-per-environment)). A job on
+any other branch or tag that names `staging` or `production` is refused before it starts, so it
+never gets the environment's secrets: the deploy key, the Neon key and the smoke secret. The desktop
+app's release environment, `desktop-release`, has the same rule and holds no secret
+([Cutting a desktop release](#cutting-a-desktop-release)). The deploy also checks that
 every image was built and attested by `cd.yml` from `main` (`scripts/ci/resolve-verified-digests.sh`),
 so an image that a branch built cannot be deployed by naming it as `image_tag`, and a tag that a branch
 moved fails the check. What this does not cover:
@@ -1264,7 +1264,8 @@ reviewer, so without this rule a workflow on any pushed branch would get the sta
 once. Set it on **all three** environments: Settings → Environments → `staging` (then `production`,
 then `desktop-release`) → **Deployment branches and tags** → **Selected branches and tags** → **Add
 deployment branch or tag rule** → Ref type **Branch**, name pattern `main` → **Add rule**. On
-`desktop-release` the rule keeps the desktop publish on `main`.
+`desktop-release` the rule refuses a job from any other branch that names it; the release workflow
+also refuses every ref but `main` itself.
 
 On `production` and `desktop-release`, the owner is the only required reviewer, with "Prevent
 self-review" off, so the owner can approve a run the owner started. Untick "Allow administrators to
@@ -1422,7 +1423,8 @@ live since 2026-11-15 (ADR-0071), so v0.1.0 needs only a prod commit that has AD
 ### Cutting a desktop release
 
 The desktop app has its own numbers, `desktop-vX.Y.Z`, separate from the server's (ADR-0070,
-2026-11-16 amendment; spec 0016). A desktop release is made by a workflow, never by hand:
+2026-11-16 and 2026-12-07 amendments; spec 0016). A desktop release is made by a workflow, never by
+hand, and the owner approves each one:
 
 1. **Check `main`.** The workflow builds the tip of `main`. Look at the last `CI` run on `main` in the
    Actions tab: when a code change is still red or running, wait. The workflow does not check this
@@ -1441,15 +1443,17 @@ The desktop app has its own numbers, `desktop-vX.Y.Z`, separate from the server'
 3. **What it does:** on a Windows runner it builds, with a .NET 10 SDK, the exe stamped with the
    version and the Inno Setup installer, installs it silently, installs it again over the running
    app, uninstalls it, and checks each step. Then the release job waits for your approval (#1637).
-   Only after it does the job create the tag `desktop-vX.Y.Z` on that commit and publish the release
-   with `LotroPoPolsku-Setup-X.Y.Z.exe` and its `.sha256`. The release is not marked Latest. Every
-   installed app sees it at its next start.
+   Only after the approval does the job create the tag `desktop-vX.Y.Z` on that commit and publish
+   the release with `LotroPoPolsku-Setup-X.Y.Z.exe` and its `.sha256`. The release is not marked
+   Latest. Every installed app sees it at its next start.
 4. **Approve it.** Open your run → *Review deployments* → tick `desktop-release` → *Approve and
    deploy*. Before you approve, check that it is your run (its number), that its title shows the
-   version you meant, and that the run page shows the commit you meant. Approve only your own run.
-   If your run shows as queued (pending) or cancelled, an older run holds the gate: it is not yours,
-   so Reject that one. Approve within 14 days: after that the installer artifact is gone, so Reject
-   the run, then start a new one.
+   version you meant, and that the run page shows the commit you meant. Approve only your own run,
+   and Reject every other run that waits for an approval. If your run shows as pending, an older run
+   holds the gate: Reject it, and yours goes on. If your run shows as cancelled, a newer dispatch
+   replaced it while it was pending: Reject the other runs as they reach the approval, then start
+   yours again. Approve within 14 days: after that the installer artifact is gone, so Reject the
+   run, then start a new one.
    - **To drop a waiting run, Reject it** in the same dialog. A rejected run creates no tag and no
      release, and the version number stays free. *Cancel* does not end a waiting run: it stays
      waiting (#592) and blocks the next dispatch, which stays pending behind it.

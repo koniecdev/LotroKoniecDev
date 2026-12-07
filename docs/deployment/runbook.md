@@ -1075,10 +1075,12 @@ nothing ([Post-deploy smoke test](#post-deploy-smoke-test) → "In CI").
 **The switches** (repo Variables): `CD_ENABLED=true` arms the deploy jobs at all; `STAGING_ENABLED=true`
 arms the staging leg and makes prod wait on it (ADR-0018).
 
-**Only `main` may deploy (#1336).** Both environments have a deployment branch rule that allows only
-`main` ([One-time setup per environment](#one-time-setup-per-environment)). A job on any other branch
-or tag that names `staging` or `production` is refused before it starts, so it never gets the
-environment's secrets: the deploy key, the Neon key and the smoke secret. The deploy also checks that
+**Only `main` may deploy (#1336).** Both deploy environments have a deployment branch rule that
+allows only `main` ([One-time setup per environment](#one-time-setup-per-environment)). A job on
+any other branch or tag that names `staging` or `production` is refused before it starts, so it
+never gets the environment's secrets: the deploy key, the Neon key and the smoke secret. The desktop
+app's release environment, `desktop-release`, has the same rule and holds no secret
+([Cutting a desktop release](#cutting-a-desktop-release)). The deploy also checks that
 every image was built and attested by `cd.yml` from `main` (`scripts/ci/resolve-verified-digests.sh`),
 so an image that a branch built cannot be deployed by naming it as `image_tag`, and a tag that a branch
 moved fails the check. What this does not cover:
@@ -1259,21 +1261,32 @@ CD fails closed with a "not wired for ssh deploys" error until each environment 
 **Allow only `main` to use the environment (#1336).** GitHub gives an environment's secrets to any
 job that names it, from any branch, unless the environment limits the branches. `staging` has no
 reviewer, so without this rule a workflow on any pushed branch would get the staging deploy key at
-once. Set it on **both** environments: Settings → Environments → `staging` (then `production`) →
-**Deployment branches and tags** → **Selected branches and tags** → **Add deployment branch or tag
-rule** → Ref type **Branch**, name pattern `main` → **Add rule**. On `production`, keep the required
-reviewer, with "Prevent self-review" off and administrator bypass on. Check it:
+once. Set it on **all three** environments: Settings → Environments → `staging` (then `production`,
+then `desktop-release`) → **Deployment branches and tags** → **Selected branches and tags** → **Add
+deployment branch or tag rule** → Ref type **Branch**, name pattern `main` → **Add rule**. On
+`desktop-release` the rule refuses a job from any other branch that names it; the release workflow
+also refuses every ref but `main` itself.
+
+On `production` and `desktop-release`, the owner is the only required reviewer, with "Prevent
+self-review" off, so the owner can approve a run the owner started. Untick "Allow administrators to
+bypass configured protection rules" on all three (#1637). The owner approves as the reviewer, so the
+bypass adds nothing for the owner and is one more way past the gate. GitHub creates a missing
+environment with no rules the first time a job names it, so create `desktop-release` with these
+settings before a workflow that names it reaches `main`. Check it:
 
 ```bash
 gh api repos/koniecdev/LotroKoniecDev/environments \
-  --jq '.environments[] | {name, deployment_branch_policy, rules: [.protection_rules[].type]}'
-# both: "deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}
-# production's rules still include "required_reviewers"
-for e in staging production; do
+  --jq '.environments[] | {name, can_admins_bypass, deployment_branch_policy,
+        rules: [.protection_rules[] | {type, prevent_self_review, reviewers: [.reviewers[]?.reviewer.login]}]}'
+# all three: "can_admins_bypass": false,
+#            "deployment_branch_policy": {"custom_branch_policies": true, "protected_branches": false}
+# production and desktop-release also have
+#   {"type": "required_reviewers", "prevent_self_review": false, "reviewers": ["koniecdev"]}
+for e in staging production desktop-release; do
   gh api "repos/koniecdev/LotroKoniecDev/environments/$e/deployment-branch-policies" \
     --jq '[.branch_policies[] | {name, type}]'
 done
-# both: [{"name":"main","type":"branch"}]
+# all three: [{"name":"main","type":"branch"}]
 ```
 
 - **No tag rule.** Nothing deploys from a tag, and no rule limits who may push one, so a tag rule
@@ -1291,6 +1304,10 @@ works, because the rollback checks its target against `main`. But after a proof 
 the branch's images, and the next `main` deploy cannot roll back to them. So after you delete the
 rule, put a `main` build back on staging at once: dispatch `cd.yml` from `main` and reject its
 production step.
+
+The release job of `desktop-release.yml` is proven only after the merge: start a run from `main`,
+see it wait at the approval, and Reject it ([Cutting a desktop release](#cutting-a-desktop-release)).
+A temporary rule does not help there, because the workflow itself refuses every ref but `main`.
 
 **Mint a CD deploy key per box**: one key per environment, so a staging compromise cannot touch prod.
 It is the `deploy` user's key, never `root`'s:
@@ -1408,7 +1425,8 @@ live since 2026-11-15 (ADR-0071), so v0.1.0 needs only a prod commit that has AD
 ### Cutting a desktop release
 
 The desktop app has its own numbers, `desktop-vX.Y.Z`, separate from the server's (ADR-0070,
-2026-11-16 amendment; spec 0016). A desktop release is made by a workflow, never by hand:
+2026-11-16 and 2026-12-07 amendments; spec 0016). A desktop release is made by a workflow, never by
+hand, and the owner approves each one:
 
 1. **Check `main`.** The workflow builds the tip of `main`. Look at the last `CI` run on `main` in the
    Actions tab: when a code change is still red or running, wait. The workflow does not check this
@@ -1422,28 +1440,45 @@ The desktop app has its own numbers, `desktop-vX.Y.Z`, separate from the server'
 
    Before it builds anything, it refuses a branch other than `main`, a version that is not three
    plain numbers, 0.0.0, a version whose tag exists, and a version not above the highest
-   `desktop-v` tag.
+   `desktop-v` tag. Note your run's number in the Actions list, where the run is titled
+   `Desktop release X.Y.Z`.
 3. **What it does:** on a Windows runner it builds, with a .NET 10 SDK, the exe stamped with the
    version and the Inno Setup installer, installs it silently, installs it again over the running
-   app, uninstalls it, and checks each step. Only then does it create the tag `desktop-vX.Y.Z` on
-   that commit and publish the release with `LotroPoPolsku-Setup-X.Y.Z.exe` and its `.sha256`. The
-   release is not marked Latest. Every installed app sees it at its next start.
-4. **When it fails** before the release, nothing was published and the version number is still free:
+   app, uninstalls it, and checks each step. Then the release job waits for your approval (#1637).
+   Only after the approval does the job create the tag `desktop-vX.Y.Z` on that commit and publish
+   the release with `LotroPoPolsku-Setup-X.Y.Z.exe` and its `.sha256`. The release is not marked
+   Latest. Every installed app sees it at its next start.
+4. **Approve it.** Open your run → *Review deployments* → tick `desktop-release` → *Approve and
+   deploy*. Before you approve, check that it is your run (its number), that its title shows the
+   version you meant, and that the run page shows the commit you meant. Approve only your own run,
+   and Reject every other run that waits for an approval. If your run shows as pending, an older run
+   is ahead of it: Reject that run when it reaches the approval, and yours goes on. If your run shows as cancelled, a newer dispatch
+   replaced it while it was pending: Reject the other runs as they reach the approval, then start
+   yours again. Approve within 14 days: after that the installer artifact is gone, so Reject the
+   run, then start a new one.
+   - **To drop a waiting run, Reject it** in the same dialog. A rejected run creates no tag and no
+     release, and the version number stays free. *Cancel* does not end a waiting run: it stays
+     waiting (#592) and blocks the next dispatch, which stays pending behind it.
+   - The approval is your check on this workflow's path, not a lock: the `desktop-release`
+     environment holds no secret. #1598 will make the app refuse an installer that did not come
+     from you.
+5. **When it fails** before the release, nothing was published and the version number is still free:
    fix, merge, run again. The failed run keeps the Inno logs and the app's log as an artifact. A
    release job that fails or is cancelled after it made the tag deletes that tag itself, unless the
    release already went public: then the release and its tag stay, because apps may already have
    taken the file, and the fix is the next version. When the job could not ask GitHub about the
    release, it keeps the tag and says so in a warning. If that happened, if the step that makes the
    tag failed after GitHub had already made it (the clean-up runs only for a tag the job knows it
-   made), or a run was killed so hard that it could not clean up, check by hand. Only when `gh release view desktop-vX.Y.Z` finds no
-   release and `git ls-remote --tags origin desktop-vX.Y.Z` still lists the tag, delete the tag
+   made), or a run was killed so hard that it could not clean up (a force-cancel does that), check
+   by hand. Only when `gh release view desktop-vX.Y.Z` finds no release and
+   `git ls-remote --tags origin desktop-vX.Y.Z` still lists the tag, delete the tag
    before you run the version again: `git push origin --delete refs/tags/desktop-vX.Y.Z`. A draft
    that a killed run left behind counts as no release: `gh release view` shows it with
    `isDraft: true`. Delete it first with `gh release delete desktop-vX.Y.Z --yes`, then the tag.
-5. **Prefer "Run workflow" to "Re-run jobs".** The release job checks the version again before it
+6. **Prefer "Run workflow" to "Re-run jobs".** The release job checks the version again before it
    makes the tag, so a re-run of an old release run refuses a version that is no longer the next
    one. A re-run still publishes the installer that old run built, so run the workflow again when
-   `main` has changed since.
+   `main` has changed since. A re-run waits for your approval again.
 
 A published release that turns out broken: installed apps offer it until a higher one exists, so the
 fix is the next version. To take a release down (a legal request, LEGAL-09), delete it with its tag:

@@ -1,7 +1,8 @@
 # ADR-0070: A release is a git tag, and CD builds each commit once
 
-**Status:** Accepted (amended 2026-11-16 for desktop releases, #45, and 2026-11-25 for the website,
-#1575: see the amendments below)
+**Status:** Accepted (amended 2026-11-16 for desktop releases, #45, 2026-11-25 for the website,
+#1575, and 2026-12-07 for the owner's approval of a desktop release, #1637: see the amendments
+below)
 **Date:** 2026-11-12
 **Decision-makers:** Solo maintainer (owner decisions recorded in #1344, 2026-11-12)
 **Amends:** [ADR-0012](0012-continuous-deployment-pipeline.md) §1 and Alternative D (semver images
@@ -267,8 +268,10 @@ no workflow listens to tags or releases anyway. The desktop workflow builds no i
   the owner's second decision. A failed build would leave a used-up tag, the trigger test would need
   an exception for one file and one pattern, and the run would use the workflow file of the tagged
   commit, not `main`'s.
-- **A draft release the owner checks by hand.** Rejected by the owner: a hand step on every release
-  gets forgotten, and the runner already installs and uninstalls the exact file.
+- **A draft release the owner checks by hand.** Rejected by the owner: "No draft for a manual check"
+  (#45). Since #1637 the owner approves each run instead (the 2026-12-07 amendment). That is better
+  than a draft: a draft needs the tag first (the refs API rule below), so a rejected draft leaves a
+  tag and a draft to delete by hand, while the approval comes before anything is created.
 - **A separate repository for desktop releases**, so `/releases/latest` would mean the desktop app.
   Rejected: it needs a write credential for another repo, and splits the code from its releases.
 - **The translation server as the update source.** Rejected: every desktop release would need a
@@ -290,11 +293,55 @@ each commit's image once, before any tag exists, so the image cannot know the re
 later ships as. A commit hash in its place gives players nothing. A ticket that asks for a version
 line on the website needs a new owner decision first.
 
+## Amendment (2026-12-07): the owner approves each desktop release
+
+**Ticket:** #1637 (M4-17). **Owner decisions:** the "Owner decisions (2026-12-02)" section of
+#1637, and the owner's comment there of 2026-12-06 (the environments are set up).
+
+### What changes
+
+- The job that creates the `desktop-v` tag and publishes the release runs under the GitHub
+  environment `desktop-release`, and waits there until the owner approves the run. The build and the
+  Windows install test still run at once; only the publish waits. A rejected run creates no tag and
+  no release, so its version number stays free.
+- The environment's settings: the owner is the only required reviewer, "Prevent self-review" is off
+  (the owner both starts and approves each run), only `main` may use it, and administrators cannot
+  skip it. Administrator bypass is off on `production` and `staging` too (ADR-0012 §3, ADR-0018).
+- This replaces one part of #45's second decision: the workflow no longer publishes by itself once
+  the install test is green. "No draft" stays.
+- **The rule to keep:** every job that creates a `desktop-v` tag or its release runs under
+  `environment: desktop-release`. Signing (#1443) and #1598 will change this job, and they keep the
+  rule. `scripts/tests/commit-image.tests.sh` checks it on every PR. A tag or a release can be made
+  in many ways, so the test treats every job that names a `desktop-v` tag as one that may publish:
+  it fails when such a job has no `environment: desktop-release` line, or when no such job is left.
+  Nothing else would turn red if the line went missing. A job that only reads such a tag is held to
+  the rule too; no such job exists, so the PR that first needs one changes the rule.
+
+### What it does not do
+
+The environment holds no secret, unlike `production`, whose deploy cannot run without that
+environment's keys. So the approval is the owner's check on this workflow's path, not a lock. It
+stops a run started by mistake, and a credential that can only start workflows. A credential with
+write access can still publish a release without this workflow. #1598 fixes that: the app will
+install only an update signed with a key that GitHub never holds.
+
+### Alternatives considered for this amendment
+
+- **Gate the build job, or the whole workflow.** Rejected: the owner would approve before the
+  install test ran, and every pull-request run would be refused, because only `main` may use the
+  environment.
+- **"Prevent self-review" on.** Rejected: the owner is the only reviewer and also starts each run,
+  so nobody could approve it.
+- **A ruleset on `desktop-v` tags whose only bypass is a deploy key kept in the environment**, so
+  the tag would fail closed the way a production deploy does. Not adopted: it adds a long-lived
+  secret, a push over ssh inside the job and a key to rotate, and #1598 protects more.
+
 ## References
 
 - #1344 (the bug and both owner decisions), epic #1346, wiki page `Wersje-systemu`
 - #45 and spec 0016 (desktop releases, the 2026-11-16 amendment)
 - #1575 (no release version on the website, the 2026-11-25 amendment)
+- #1637 (the owner approves each desktop release, the 2026-12-07 amendment)
 - ADR-0012 §1, ADR-0008 §6, ADR-0024 Decision 1, ADR-0023, ADR-0071 (the backup)
 - #1336 (which refs may deploy, and the rollout's provenance check), #1424 (a hand run with
   `image_tag` still builds first)

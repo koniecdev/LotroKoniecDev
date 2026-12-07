@@ -1,14 +1,24 @@
 name: Desktop release
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('Desktop release {0}', inputs.version) || github.event.pull_request.title }}
 
-# The desktop app's installer and its GitHub Release (spec 0016; ADR-0070, 2026-11-16 amendment).
+# The desktop app's installer and its GitHub Release (spec 0016; ADR-0070, amendments of 2026-11-16
+# and 2026-12-07).
 #
 # - "Run workflow" on main with a version X.Y.Z: check the version, build the exe and the Inno Setup
-#   installer on Windows, install it, install it again over the running app, uninstall it. Only then
-#   does the release job create the tag desktop-vX.Y.Z on this commit and publish the release with the
-#   installer and its .sha256. A run that fails before that leaves no tag and no release.
+#   installer on Windows, install it, install it again over the running app, uninstall it. Then the
+#   release job waits for the owner's approval in the desktop-release environment (#1637). Only after
+#   the approval does that job create the tag desktop-vX.Y.Z on this commit and publish the release
+#   with the installer and its .sha256. A run that fails or is rejected before that leaves no tag and
+#   no release. So does an approval after the installer artifact expired (14 days): the download
+#   fails before the tag.
+# - Keep this rule: every job that creates a desktop-v tag or its release runs under
+#   environment: desktop-release (scripts/tests/commit-image.tests.sh checks it).
+# - That environment holds no secret. Its approval is the owner's check on this workflow's path, not
+#   a lock: it cannot stop a write credential that publishes without this workflow (#1598 will).
 # - A pull request that touches what goes into the installer runs the same build and smoke test with
-#   version 0.0.0 and publishes nothing. This workflow cannot run from a branch before it is on main,
-#   so the PR leg is its only proof before a merge, and the first CI run that starts the desktop app.
+#   version 0.0.0 and publishes nothing. It skips the release job, so it never waits for an approval.
+#   A dispatch from any branch but main is refused, so the PR leg is the only proof of a change
+#   before its merge, and the first CI run that starts the desktop app.
 #
 # No workflow starts on a tag or a release (scripts/tests/commit-image.tests.sh checks it), and a
 # release made with GITHUB_TOKEN starts no other run. Not a required check, so the path filter is
@@ -40,8 +50,9 @@ on:
       - 'LICENSE'
       - 'THIRD-PARTY-NOTICES.md'
 
-# A new push to a PR cancels its older run. A running release is never cancelled; GitHub keeps one
-# waiting run per group, so a third dispatch replaces the one that waits.
+# A new push to a PR cancels its older run. A dispatch run is never cancelled by a newer one: while it
+# runs, or is "waiting" for the approval, it holds the group. GitHub keeps one more run "pending"
+# behind it, and a third dispatch replaces that pending run.
 concurrency:
   group: ${{ github.event_name == 'workflow_dispatch' && 'desktop-release-dispatch' || format('desktop-release-{0}', github.ref) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -343,6 +354,7 @@ jobs:
     name: Tag and publish the release
     needs: build
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    environment: desktop-release
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

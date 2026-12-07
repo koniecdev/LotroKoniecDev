@@ -5,12 +5,13 @@
 - **Author:** koniecdev
 - **Ticket:** #45 (M4-05)
 - **Amended:** 2026-11-18 by #1464 (M4-13): admin rights at start, every file of the app under its
-  own folder, one running copy. See "Where the app keeps its files".
-- **Related:** ADR-0070 (amended 2026-11-16 for desktop releases), ADR-0033 (the two desktop
-  projects), ADR-0067 §7 (GitHub is outside our trust boundary), ADR-0069 (amended 2026-11-18 for
-  the app's folders), wiki `Wersje-systemu`, #42 (the Patch and Play buttons), #43 (settings), #1443
-  (signing), #1321 (moves the
-  patcher's network adapters to a cross-platform project). Sibling slice to mirror:
+  own folder, one running copy. See "Where the app keeps its files". 2026-12-07 by #1637 (M4-17):
+  the publish waits for the owner's approval in the `desktop-release` environment. See "Publish".
+- **Related:** ADR-0070 (amended 2026-11-16 for desktop releases and 2026-12-07 for their
+  approval), ADR-0033 (the two desktop projects), ADR-0067 §7 (GitHub is outside our trust
+  boundary), ADR-0069 (amended 2026-11-18 for the app's folders), wiki `Wersje-systemu`, #42 (the
+  Patch and Play buttons), #43 (settings), #1443 (signing), #1321 (moves the patcher's network
+  adapters to a cross-platform project). Sibling slice to mirror:
   `Application/Features/TranslationFileSyncing/`.
 
 ## Business context
@@ -30,8 +31,9 @@ When a newer version is out, the app offers it at start and installs it after on
 
 - An Inno Setup installer, in Polish, for all users, with a desktop shortcut, a Start Menu entry and
   an uninstaller.
-- A GitHub Actions workflow that builds, tests and publishes a desktop release from "Run workflow"
-  on `main`, and runs the same build and install test on pull requests that touch the app.
+- A GitHub Actions workflow that builds, tests and, after the owner's approval, publishes a desktop
+  release from "Run workflow" on `main`, and runs the same build and install test on pull requests
+  that touch the app.
 - The update check at start and the update itself (download, SHA-256 check, run the installer).
 - The ADR-0070 amendment, the runbook section "Cutting a desktop release", the CLAUDE.md lines and
   one sentence in the wiki page `Wersje-systemu`.
@@ -90,11 +92,16 @@ When a newer version is out, the app offers it at start and installs it after on
   copy (it must show its message and end), try a silent uninstall while the app runs (it must
   refuse), uninstall it, and check what each step left behind (the AC list below). The SHA-256 file
   is written on this job, from the very file it installed.
-- **Publish:** only after the smoke test, a job with `contents: write` runs the version check again
-  (so a re-run of that job alone refuses a version that is no longer the next one), then creates the
-  ref `refs/tags/desktop-vX.Y.Z` on the dispatched commit through the git refs API (GitHub refuses
-  an existing ref, so two runs cannot both win), then `gh release create --verify-tag
-  --latest=false` with both files. The release is published at once, with no draft (owner decision).
+- **Publish:** only after the smoke test, a job with `contents: write` waits for the owner's approval
+  in the `desktop-release` environment (#1637: the owner is its only reviewer, only `main` may use
+  it, and administrators cannot skip it). A rejected run creates nothing. After the approval the job
+  runs the version check again (so a re-run of that job alone refuses a version that is no longer
+  the next one), then creates the ref `refs/tags/desktop-vX.Y.Z` on the dispatched commit through
+  the git refs API (GitHub refuses an existing ref, so two runs cannot both win), then
+  `gh release create --verify-tag --latest=false` with both files. The release is published at
+  once, with no draft (owner decisions on #45 and #1637). The environment holds no secret, so the
+  approval is the owner's check on this workflow's path, not a lock: a write credential can still
+  publish a release without this workflow until the app checks a signature (#1598).
   If the release step fails or is cancelled after the tag was made, the job deletes the tag it made,
   and a draft release with it (`scripts/ci/desktop-release-cleanup.sh`, with a stub-`gh` self-test
   that pr-verify and CI run). A release that already went public stays, with its tag: apps may
@@ -103,8 +110,9 @@ When a newer version is out, the app offers it at start and installs it after on
 - **Not Latest:** a desktop release is never marked Latest. GitHub's "Latest" stays on the server's
   releases, and the server's release step passes `--latest` explicitly. The app never reads Latest.
 - **Pull request leg:** the same build and smoke test, with version 0.0.0 and `contents: read`. It
-  is not a required check. It is the only proof of the workflow before it reaches `main`, and the
-  first CI run that starts the desktop app (and so its composition root with `ValidateOnBuild`).
+  skips the release job, so it never waits for an approval. It is not a required check. It is the
+  only proof of the workflow before it reaches `main`, and the first CI run that starts the desktop
+  app (and so its composition root with `ValidateOnBuild`).
 
 ### Installer (`installer/LotroPoPolsku.iss`)
 
@@ -309,12 +317,14 @@ never calls them.
 - [ ] After install 2, a second start from another folder shows the "already running" message,
       does not keep that folder as its working folder, and ends with exit code 0 once the message
       is closed; the first copy keeps running.
-- [ ] Only then the tag `desktop-vX.Y.Z` names the dispatched commit and a published release, not
-      Latest, carries the installer and a `.sha256` that `sha256sum -c` accepts.
-- [ ] No workflow starts on a tag, a release or a created ref; `commit-image.tests.sh` is unchanged
-      and green; actionlint passes.
+- [ ] Only then, and only after the owner approves the run in the `desktop-release` environment,
+      the tag `desktop-vX.Y.Z` names the dispatched commit and a published release, not Latest,
+      carries the installer and a `.sha256` that `sha256sum -c` accepts. A rejected run leaves no
+      tag and no release (#1637).
+- [ ] No workflow starts on a tag, a release or a created ref; `commit-image.tests.sh` stays green
+      (since #1637 it also checks the approval gate); actionlint passes.
 - [ ] The build and smoke test run on a pull request that touches the app's inputs, with version
-      0.0.0 and no release.
+      0.0.0, no release and no wait for an approval.
 - [ ] A 0.0.0 build shows no panel and makes no request.
 - [ ] The check picks the highest valid desktop release with both assets, and ignores drafts,
       prereleases, server releases, bad tags, missing or misnamed assets and foreign download URLs.

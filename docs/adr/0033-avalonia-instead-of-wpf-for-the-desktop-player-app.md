@@ -361,9 +361,10 @@ This amendment replaces these parts of the 2026-11-18 "Patch and Play" amendment
 - **A run that applies no row.** The hash rule of the 2026-11-18 bullet stays: the translation file
   is not recorded, so the next run patches again. The launcher still starts, and „Graj” ends at 100
   with its warning text, as Play did (#42). "Patch shows it as a failure" goes with the button.
-- **A close, Windows' shutdown and the busy gate.** In those bullets, "Patch or Play" now reads "a
-  „Graj” run". The busy gate covers „Graj”, the update, the settings window's save and the first-run
-  panel's save.
+- **The game's exit, a close, Windows' shutdown and the busy gate.** In those bullets, "Play" and
+  "Patch or Play" now read "„Graj”" and "a „Graj” run", and "the buttons come back at once" reads
+  "the button comes back at once". The busy gate covers „Graj”, the update, the settings window's
+  save and the first-run panel's save.
 
 **What it reverses.** Decision 2 on #43 of 2026-11-16, as far as it kept an auto-patch checkbox that
 is on by default, and #42's Patch button. Whether „Graj” works for a game installed through Steam is

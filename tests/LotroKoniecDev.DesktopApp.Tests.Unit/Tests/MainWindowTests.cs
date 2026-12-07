@@ -21,9 +21,9 @@ using LotroKoniecDev.Primitives.Enums;
 namespace LotroKoniecDev.DesktopApp.Tests.Unit.Tests;
 
 /// <summary>
-/// The layout #41 asks for: a title, three status lines, the „Graj” button and a progress bar with its
-/// percent. #43 adds the first-run panel, the two notices and the settings button, #45 the update panel,
-/// #42 the Polish labels and a working „Graj”, and #1668 leaves „Graj” as the one run button.
+/// The main window: a title, three status lines, the one run button „Graj” and a progress bar with its
+/// percent, the first-run panel, the two notices, the settings button and the update panel, with
+/// Polish labels (#41, #42, #43, #45, #1668).
 /// </summary>
 /// <remarks>
 /// Every window closes in a <c>finally</c>: the session is shared, so a failed check must not leave a

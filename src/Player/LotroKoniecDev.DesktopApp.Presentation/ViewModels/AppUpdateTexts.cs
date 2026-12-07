@@ -28,7 +28,7 @@ internal static class AppUpdateTexts
         DomainErrors.AppUpdate.HostRefusedCode => "odpowiedź przyszła spoza GitHuba",
         DomainErrors.AppUpdate.ResponseTooLargeCode => "odpowiedź GitHuba jest za duża",
         DomainErrors.AppUpdate.InvalidResponseCode => "GitHub odpowiedział w nieznanym formacie",
-        DomainErrors.AppUpdate.NoDesktopReleaseCode => "na GitHubie nie ma jeszcze podpisanego wydania aplikacji",
+        DomainErrors.AppUpdate.NoDesktopReleaseCode => "na GitHubie nie ma jeszcze wydania aplikacji",
         DomainErrors.AppUpdate.ChecksumFileInvalidCode => "plik z sumą kontrolną jest nieprawidłowy",
         DomainErrors.AppUpdate.HashMismatchCode => "pobrany instalator nie zgadza się z sumą kontrolną",
         DomainErrors.AppUpdate.SignatureInvalidCode => "brak ważnego podpisu autora programu",

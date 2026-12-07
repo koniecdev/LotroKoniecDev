@@ -204,6 +204,20 @@ public sealed class CheckForAppUpdateQueryHandlerTests
     }
 
     [Fact]
+    public async Task Handle_OnlyReleasesTheMaintainerHasNotSignedYet_IsUpToDateNotAFailure()
+    {
+        // Arrange: a newer release with its installer and its SHA-256 file, waiting for its signature.
+        GitHubRelease unsigned = Release("desktop-v0.3.0");
+        ReturnsReleases(unsigned with { Assets = [.. unsigned.Assets.Where(asset => !asset.Name.EndsWith(".sig", StringComparison.Ordinal))] });
+
+        // Act
+        Result<AppUpdateCheckResponse> result = await Check();
+
+        // Assert
+        result.Value.Outcome.ShouldBe(AppUpdateCheckOutcome.UpToDate);
+    }
+
+    [Fact]
     public async Task Handle_AnEmptyList_IsAFailedCheck()
     {
         // Arrange

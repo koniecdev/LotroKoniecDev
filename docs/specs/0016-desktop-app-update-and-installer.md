@@ -213,7 +213,8 @@ When a newer version is out, the app offers it at start and installs it after on
   `https://github.com/koniecdev/LotroKoniecDev/releases/download/desktop-vX.Y.Z/<asset name>`.
 - Newer than the app → the panel asks "Dostępna jest wersja X.Y.Z. Zaktualizować?" with "Tak" and
   "Nie". The same or older → nothing is shown. No desktop release among the 100 → the check failed
-  (never "up to date").
+  (never "up to date"). A release that has its installer and its `.sha256` but no signature yet is
+  not offered and is no failure either: nothing is shown until the maintainer signs it (#1598).
 - The whole check has 10 seconds. A failure (offline, a timeout, GitHub's limit of 60 anonymous
   requests an hour, an error status such as a 404 or a 5xx, an answer too large or not readable)
   shows a short Polish reason in the panel's status line, and the app keeps running on its
@@ -359,7 +360,8 @@ never calls them.
 - [ ] The check picks the highest valid desktop release with all three assets, and ignores drafts,
       prereleases, server releases, bad tags, missing or misnamed assets and foreign download URLs.
 - [ ] A newer release shows "Dostępna jest wersja X.Y.Z. Zaktualizować?"; the same or an older one
-      shows nothing; no desktop release among the 100 is a failed check.
+      shows nothing; no desktop release among the 100 is a failed check; a release with no
+      signature yet shows nothing (#1598).
 - [ ] A failed or slow check shows a Polish reason and leaves Patch and Play as they were.
 - [ ] "Tak" refuses a hash mismatch, a host outside GitHub, an unfollowed redirect, a file over its
       limit and a broken `.sha256`, starts nothing then, and shows a Polish reason.

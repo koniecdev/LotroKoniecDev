@@ -7,7 +7,10 @@ public enum AppUpdateCheckOutcome
     /// <summary>An unstamped build (0.0.0). Nothing was asked.</summary>
     DevelopmentBuild,
 
-    /// <summary>No desktop release is newer than the app.</summary>
+    /// <summary>
+    /// No desktop release the app may install is newer than the app. A newer one the maintainer has
+    /// not signed yet counts as none.
+    /// </summary>
     UpToDate,
 
     /// <summary>A newer desktop release with all three files exists.</summary>

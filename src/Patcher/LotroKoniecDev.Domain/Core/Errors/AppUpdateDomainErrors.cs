@@ -63,7 +63,7 @@ public static partial class DomainErrors
             Error.IoError(InvalidResponseCode, $"GitHub's answer could not be read: {message}");
 
         public static Error NoDesktopRelease =>
-            Error.NotFound(NoDesktopReleaseCode, "No signed desktop release with all three files is among the releases GitHub listed.");
+            Error.NotFound(NoDesktopReleaseCode, "No desktop release with both files is among the releases GitHub listed.");
 
         public static Error ChecksumFileInvalid(string fileName) =>
             Error.Failure(ChecksumFileInvalidCode, $"The SHA-256 file does not hold one hash for '{fileName}'.");

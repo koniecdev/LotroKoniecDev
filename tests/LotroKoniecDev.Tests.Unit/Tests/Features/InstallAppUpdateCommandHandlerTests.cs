@@ -151,6 +151,7 @@ public sealed class InstallAppUpdateCommandHandlerTests : IDisposable
     [Theory]
     [InlineData("folder")]
     [InlineData("checksum")]
+    [InlineData("signature")]
     [InlineData("installer")]
     [InlineData("log")]
     [InlineData("open")]
@@ -165,6 +166,10 @@ public sealed class InstallAppUpdateCommandHandlerTests : IDisposable
                 break;
             case "checksum":
                 _releaseClient.DownloadTextAsync(Arg.Any<Uri>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
+                    .Returns(Result.Failure<string>(error));
+                break;
+            case "signature":
+                _releaseClient.DownloadTextAsync(SignatureUri, Arg.Any<long>(), Arg.Any<CancellationToken>())
                     .Returns(Result.Failure<string>(error));
                 break;
             case "installer":
@@ -207,6 +212,7 @@ public sealed class InstallAppUpdateCommandHandlerTests : IDisposable
 
     [Theory]
     [InlineData("checksum")]
+    [InlineData("signature")]
     [InlineData("installer")]
     [InlineData("start")]
     public async Task Handle_AFailureAfterTheFolderWasMade_DeletesTheFolder(string step)
@@ -217,6 +223,10 @@ public sealed class InstallAppUpdateCommandHandlerTests : IDisposable
         {
             case "checksum":
                 _releaseClient.DownloadTextAsync(Arg.Any<Uri>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
+                    .Returns(Result.Failure<string>(error));
+                break;
+            case "signature":
+                _releaseClient.DownloadTextAsync(SignatureUri, Arg.Any<long>(), Arg.Any<CancellationToken>())
                     .Returns(Result.Failure<string>(error));
                 break;
             case "installer":

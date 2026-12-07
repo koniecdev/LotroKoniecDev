@@ -94,7 +94,7 @@ public sealed class AppUpdateViewModelTests
     [InlineData(DomainErrors.AppUpdate.HostRefusedCode, "odpowiedź przyszła spoza GitHuba")]
     [InlineData(DomainErrors.AppUpdate.ResponseTooLargeCode, "odpowiedź GitHuba jest za duża")]
     [InlineData(DomainErrors.AppUpdate.InvalidResponseCode, "GitHub odpowiedział w nieznanym formacie")]
-    [InlineData(DomainErrors.AppUpdate.NoDesktopReleaseCode, "na GitHubie nie ma jeszcze podpisanego wydania aplikacji")]
+    [InlineData(DomainErrors.AppUpdate.NoDesktopReleaseCode, "na GitHubie nie ma jeszcze wydania aplikacji")]
     [InlineData("Something.Else", "nieoczekiwany błąd")]
     public async Task CheckAsync_AFailedCheck_SaysWhyInPolishAndKeepsTheVersion(string code, string reason)
     {

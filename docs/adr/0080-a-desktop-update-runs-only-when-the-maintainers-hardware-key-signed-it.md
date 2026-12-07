@@ -74,7 +74,8 @@ app parses next, so a change made while the text is read can only make the check
 ### 4. Where it is checked
 
 - The update check offers only a release that has all three files at GitHub's own addresses. A
-  release the maintainer has not signed yet is not offered.
+  release the maintainer has not signed yet is not offered, and the check shows nothing for it: it
+  is waiting for the owner, not a failure.
 - The install downloads the `.sha256` and the `.sig`, checks the signature before it parses the
   checksum and before it downloads the installer, and only then downloads, hashes and starts the
   installer. Nothing that fails the check reaches the `runas` start.

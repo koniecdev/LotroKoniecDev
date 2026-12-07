@@ -238,7 +238,8 @@ When a newer version is out, the app offers it at start and installs it after on
   itself: a fixed list would lock out every installed app the day GitHub moves its download host.
   The `.sha256` and the installer both come from the same content host, after the same redirect
   from `github.com` over TLS. So the wider rule trusts no one beyond GitHub itself: whoever could
-  send the redirect elsewhere could change both files.
+  send the redirect elsewhere could change both files, and the maintainer's signature then refuses
+  them (see "Signing").
 - The app opens the downloaded installer once, read-only, sharing only read access, hashes it
   through that handle and keeps the handle until Windows has started the installer. A hash mismatch
   is refused.

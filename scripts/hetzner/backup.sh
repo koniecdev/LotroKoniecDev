@@ -7,7 +7,8 @@
 #   bash /opt/lotro/backup.sh
 #
 # First every database is dumped, auth first (so an erasure is never newer in the auth dump than in
-# the other). No upload runs while a dump holds its locks on the tables. For each database:
+# the other), so slow uploads to two places never push the second dump and its table locks later
+# into the night. For each database:
 #   1. a table that is never empty on prod must have rows, so an empty database never counts;
 #   2. pg_dump --format=custom in a postgres container, against the direct host (never the pooler);
 #   3. pg_restore reads the whole dump, so a file that is not a complete archive never counts;
@@ -354,13 +355,11 @@ dump_database() {
 
     log "$PGDATABASE: dumping"
     if ! postgres_container pg_dump --format=custom < /dev/null > "$dump"; then
-        rm -f "$dump"
         fail "$PGDATABASE: pg_dump failed."
         return 1
     fi
     # Without a database pg_restore writes the whole restore script, so it reads every data block.
     if ! postgres_container pg_restore --file=/dev/null < "$dump"; then
-        rm -f "$dump"
         fail "$PGDATABASE: the dump is not a complete archive."
         return 1
     fi
@@ -368,13 +367,11 @@ dump_database() {
     log "$PGDATABASE: encrypting"
     if ! openssl enc -aes-256-cbc -md sha256 -pbkdf2 -iter 600000 -salt \
             -pass env:BACKUP_ENCRYPTION_KEY -in "$dump" -out "$enc"; then
-        rm -f "$dump" "$enc"
         fail "$PGDATABASE: encryption failed."
         return 1
     fi
     if ! openssl enc -d -aes-256-cbc -md sha256 -pbkdf2 -iter 600000 \
             -pass env:BACKUP_ENCRYPTION_KEY -in "$enc" | cmp -s - "$dump"; then
-        rm -f "$dump" "$enc"
         fail "$PGDATABASE: the encrypted file does not decrypt to the dump."
         return 1
     fi
@@ -389,6 +386,8 @@ failed=''
 for env_key in $DATABASE_KEYS; do
     if ! dump_database "$env_key"; then
         failed="$failed $env_key"
+        # A plain dump of a failed database must not wait for the other one's uploads.
+        rm -f "$WORK_DIR"/*.dump
     fi
 done
 

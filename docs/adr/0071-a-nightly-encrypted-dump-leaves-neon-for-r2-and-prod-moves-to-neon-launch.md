@@ -287,7 +287,8 @@ the maintainer's own systems, and the code and the wiki lived only on GitHub and
    new uploads since 2026-09-14) and documents no ETag for that case, and one path for both places
    is simpler than two. This replaces step 5 of §2. A B2 upload also sends its `Content-MD5`.
 8. **Dumps first, then uploads.** Both databases are dumped, auth first as §2 says, before the first
-   upload starts, so no upload runs while a dump holds its table locks. The encrypted files now stay
+   upload starts, so slow uploads to two places never push the second dump and its table locks later
+   into the night. The encrypted files now stay
    in the work folder until both uploads end: minutes, not the "seconds" that the alternatives
    above name.
 9. **A box without its B2 keys stops before any dump, R2 included** (#1595). A night with one place

@@ -310,12 +310,13 @@ line on the website needs a new owner decision first.
 - This replaces one part of #45's second decision: the workflow no longer publishes by itself once
   the install test is green. "No draft" stays.
 - **The rule to keep:** every job that creates a `desktop-v` tag or its release runs under
-  `environment: desktop-release`. Signing (#1443) will change this job, and keeps the rule. The
-  hardware-key signature (ADR-0080) changes no job: the owner signs after the release is published. `scripts/tests/commit-image.tests.sh` checks it on every PR. A tag or a release can be made
-  in many ways, so the test treats every job that names a `desktop-v` tag as one that may publish:
-  it fails when such a job has no `environment: desktop-release` line, or when no such job is left.
-  Nothing else would turn red if the line went missing. A job that only reads such a tag is held to
-  the rule too; no such job exists, so the PR that first needs one changes the rule.
+  `environment: desktop-release`. Signing (#1443) will change this job, and keeps the rule.
+  `scripts/tests/commit-image.tests.sh` checks the rule on every PR. The hardware-key signature
+  (ADR-0080) changes no job: the owner signs after the release is published. A tag or a release can
+  be made in many ways, so the test treats every job that names a `desktop-v` tag as one that may
+  publish: it fails when such a job has no `environment: desktop-release` line, or when no such job
+  is left. Nothing else would turn red if the line went missing. A job that only reads such a tag is
+  held to the rule too; no such job exists, so the PR that first needs one changes the rule.
 
 ### What it does not do
 

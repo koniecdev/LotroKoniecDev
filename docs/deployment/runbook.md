@@ -1473,17 +1473,22 @@ hand, and the owner approves each one and then signs it with a hardware key (ADR
    `gh` must be able to read workflow runs and their artifacts and to upload release files. Before
    the key asks for anything, the script checks that the release, its tag, its run and its files are
    the ones your approved run built from `main`, and that every earlier release trusts this key. Then
-   it prints the commits since the previous desktop release. **Read that list.** The checks prove the
-   files come from `main`, not that `main` holds only your changes: if a commit in it is not yours,
-   press Ctrl-C and do not touch the key. Otherwise enter the key's PIN and touch it. The script
-   checks the new signature (SHA-256, touch and PIN) and uploads
+   it prints the keys the release trusts, by fingerprint, and the commits since the previous desktop
+   release. **Read both lists.** The checks prove the files come from `main`, not that `main` holds
+   only your changes. A key marked NEW that you did not add yourself, or a commit that is not yours,
+   means: press Ctrl-C and do not touch the key. A NEW key someone else added would let them sign
+   every later update. The lists are a help, not a lock: the commit list starts at a tag anyone with
+   write access can move, and code from a changed `main` that already ran on this computer can change
+   what the script prints (ADR-0080, "Remaining risks"). Otherwise enter the key's PIN and touch it.
+   The script checks the new signature (SHA-256, touch and PIN) and uploads
    `LotroPoPolsku-Setup-X.Y.Z.exe.sha256.sig`. From then on, every installed app sees the release at
    its next start.
    - Use the daily key. The spare signs only when the daily one is lost (ADR-0080 §5); the script
      refuses a key that an earlier release does not trust.
-   - When the script stops, nothing was signed and nothing was uploaded. Its message says why. A
-     message that says someone changed the release, or a tag that is not on `main`, means: stop,
-     do not sign, and find out who changed it.
+   - When the script stops, nothing was uploaded. A message that starts with "Not signed" came
+     before the touch; one that starts with "Not uploaded" came after it, and that signature was
+     thrown away. A message that says someone changed the release, or a tag that is not on `main`,
+     means: stop, do not sign, and find out who changed it.
 6. **When it fails** before the release, nothing was published and the version number is still free:
    fix, merge, run again. The failed run keeps the Inno logs and the app's log as an artifact. A
    release job that fails or is cancelled after it made the tag deletes that tag itself, unless the

@@ -367,10 +367,13 @@ never calls them.
       autora programu" (#1598). Tests cover each case, and two fixtures signed by the real keys
       verify on Linux and on Windows x86.
 - [ ] `scripts/sign-desktop-release.sh` refuses, before the touch, a release that is a draft, lacks
-      a file or is signed already, a tag that is not a commit on `main`, a release no single
-      successful run built, a `.sha256` or installer that differs from that run's build, and a key
-      an earlier release does not trust; after the touch, a signature that does not verify, is over
-      sha512 or lacks a flag. Its self-test covers each case.
+      a file or is signed already, a tag that is not a commit on `main` or that GitHub's tag list
+      does not show there, a release no single successful run built, a `.sha256` or installer that
+      differs from that run's build, a failed read, and a key an earlier release on `main` does not
+      trust; after the touch, a signature that does not verify, cannot be read, is over sha512 or
+      lacks a flag, and a failed upload. Before the touch it prints the release's keys by
+      fingerprint, marks a key no earlier release trusted as NEW, and lists the commits since the
+      previous release, as a reading aid (ADR-0080). Its self-test covers each case.
 - [ ] On a match, the installer starts with the `runas` verb and exactly the pinned argument string,
       and the app closes.
 - [ ] A "No" at the Windows admin prompt starts nothing, releases the gate, shows "nie zgodzono się

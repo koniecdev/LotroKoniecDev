@@ -105,17 +105,19 @@ After the owner approves the release run and it publishes, he runs
 for its touch and PIN, the script stops at the first failed check:
 
 1. the release exists, is published, has the installer and the `.sha256`, and has no `.sig` yet;
-2. the tag points straight at a commit, and that commit is on `main`;
+2. the tag points straight at a commit, that commit is on `main`, and GitHub's tag list agrees;
 3. exactly one successful "Desktop release X.Y.Z" run built that commit from `main`;
 4. the release's `.sha256` is byte for byte the one in that run's build artifact, and the release's
    installer matches it. No token can upload an artifact to a run, so a file swapped after the build
    is caught here;
-5. the key is trusted by every earlier release (§5).
+5. the key is trusted by every earlier release on `main` (§5), read the way the app reads the file.
 
-Then it prints the commits since the previous desktop release, signs the `.sha256` it compared,
-checks the new signature against the release's own signers file (the hash algorithm and both flags
-included) and uploads it. The artifact is kept for 14 days after the build, so the owner signs within
-14 days, or cuts a new version.
+Then it prints the keys the release trusts, by fingerprint, with every key that no earlier release
+trusted marked NEW, and the commits since the previous desktop release. Both lists are a reading aid
+for the owner, not a lock (see "Remaining risks"). After the touch it checks the new signature
+against the release's own signers file (the hash algorithm and both flags included) and uploads it.
+The artifact is kept for 14 days after the build, so the owner signs within 14 days, or cuts a new
+version.
 
 ### 7. What the app never tells a player
 
@@ -127,7 +129,8 @@ instructions, the slow-line note in spec 0016 and the both-keys-lost path (§5) 
 
 ### Positive
 
-- A hijacked GitHub account or token can still publish a release, but no installed app runs it.
+- A hijacked GitHub account or token can still publish a release, but no installed app runs it,
+  unless the owner signs a release built from a `main` the attacker changed (see "Remaining risks").
 - An old signed installer cannot come back under a higher version.
 - The trust anchor lives outside GitHub, on two devices that need a touch and a PIN.
 
@@ -144,16 +147,24 @@ instructions, the slow-line note in spec 0016 and the both-keys-lost path (§5) 
 ### Remaining risks
 
 - **A changed `main`.** `main` takes a pull request with no approving review, and a token with the
-  right rights can approve the release environment through the API. A stolen token alone can
-  therefore get a build from a changed `main` through every check in the script. Only the owner
-  reading the printed commit list before the touch stands in the way.
+  right rights can approve the release environment through the API. So a stolen token alone can get
+  a build from a changed `main` through every check in the script: the checks prove that the files
+  are what `main` built, not that `main` holds only the owner's changes. The worst such change is
+  one line: a key swapped in the signers file. After one signature by the owner, the attacker can
+  sign every later update himself. The script shows the keys by fingerprint and marks a key that no
+  earlier release trusted, and it lists the commits since the previous release. That is a reading
+  aid, not a lock. The list starts at a tag that anyone with write access can move. And once the
+  signing computer builds, tests or runs anything from the changed `main`, the script included, the
+  attacker's code decides what the owner sees. Closing this needs either a signing environment that
+  never runs code from this repository, with a pinned copy of the script, or a review of every change
+  on `main` that a GitHub login alone cannot give. Both are outside this ADR.
 - **The signing computer.** The key has no screen. A computer under someone else's control can ask it
   to sign a file of their choice while the owner believes he signs his own.
 - **A stolen key whose PIN is known** signs like the owner. Rotation (§5) races the attacker, and an
   app that never installed the rotation keeps trusting the stolen key.
 - **A freeze.** Someone with write access can delete releases, or publish a higher release with a
-  junk `.sig`. The app then refuses that release at every start until it is removed. This stops
-  updates; it does not run anything.
+  junk `.sig`. The app then offers that release at every start and refuses it at "Tak", until it is
+  removed. This stops updates; it does not run anything.
 - **Mix and match.** Deleting newer releases makes an older signed one the newest. It is still a
   release the owner signed, and never older than the installed version.
 - **First installs and installs by hand** are not covered by this check (#1443, #1456 item 1).
@@ -203,6 +214,21 @@ assertion and the validator for nothing the version does not already decide.
 
 The touch and the PIN already stop him right after the commit list, and a second prompt goes against
 "one manual step per desktop release".
+
+### J. A local record of each signed release, or a pinned copy of the script
+
+The script could keep, in the owner's checkout, the commit of every release it signed and start the
+commit list there, and the owner could run the copy of the script from the last signed release. Both
+stop a moved tag only until the signing computer runs code from the changed `main`; after that,
+the attacker's code can change the record, the pinned copy or the tools they call. They would cost a
+record protocol, a second way to start the script and a script change that takes effect one release
+late, for a window the attacker chooses. The real fix is the separate signing environment named
+under "Remaining risks".
+
+### K. Check each earlier tag against the run that built it
+
+GitHub does not keep run records for good, so a long gap between two releases would leave nothing to
+check against, and a deleted and re-created release would pass anyway.
 
 ## Implementation Notes
 

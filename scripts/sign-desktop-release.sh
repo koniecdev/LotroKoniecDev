@@ -76,6 +76,12 @@ signer_lines() {
     done <<< "$1"
 }
 
+# Text from main shown before the touch, with every byte that is not plain printable ASCII or a line
+# feed turned into "?": a commit subject must not be able to move the cursor and rewrite the lists.
+plain() {
+    tr -c '\n -~' '?'
+}
+
 # Whether the signers file in $1 trusts the key $2, compared as the app compares it: the whole key.
 trusts_key() {
     local keys
@@ -227,9 +233,12 @@ else
 fi
 if [ -n "$previous_keys" ]; then
     echo "Keys it trusts ($(wc -l <<< "$release_signers")), a key desktop-v${previous_version} did not trust marked NEW:"
-else
-    echo "Keys it trusts ($(wc -l <<< "$release_signers")). No earlier release has a signers file to compare"
+elif [ -n "$previous_commit" ]; then
+    echo "Keys it trusts ($(wc -l <<< "$release_signers")). desktop-v${previous_version} has no signers file to compare"
     echo "them with, so check every fingerprint yourself:"
+else
+    echo "Keys it trusts ($(wc -l <<< "$release_signers")). There is no earlier release to compare them with,"
+    echo "so check every fingerprint yourself:"
 fi
 while read -r line_type line_blob line_name; do
     printf '%s %s %s\n' "$line_type" "$line_blob" "$line_name" > "$WORK/key.pub"
@@ -240,11 +249,11 @@ while read -r line_type line_blob line_name; do
     else
         echo "  ${fingerprint}"
     fi
-done <<< "$release_signers"
+done <<< "$release_signers" | plain
 if [ -n "$previous_commit" ]; then
     changes="$(git log --format='  %h %cs %s' "${previous_commit}..${commit}")"
     echo "Commits since desktop-v${previous_version}:"
-    echo "${changes:-  (none: both releases were built from the same commit, or the previous tag was moved)}"
+    echo "${changes:-  (none: both releases were built from the same commit, or the previous tag was moved)}" | plain
 fi
 echo
 echo "Read the lists above. If a key or a commit in them is not yours, stop now (Ctrl-C) and do not"
@@ -265,5 +274,5 @@ read -r hash_algorithm flags <<< "$fields"
     || refuse_upload "the key did not record both the touch and the PIN (flags ${flags}). Was it made with -O verify-required?"
 
 gh release upload "$TAG" "$WORK/release/$SIGNATURE" --repo "$REPO" \
-    || refuse_upload "the signature could not be uploaded. Run the script again: the release has no signature yet."
+    || refuse_upload "the signature could not be uploaded. Check the release on GitHub: if it has no ${SIGNATURE}, run the script again."
 echo "Signed and uploaded ${SIGNATURE}. Installed apps will offer ${VERSION} at their next start."

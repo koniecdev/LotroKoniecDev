@@ -80,6 +80,8 @@ printf 'sk-ecdsa-sha2-nistp256@openssh.com %s spare\nsk-ecdsa-sha2-nistp256@open
     "$OTHER_SIGNER_BLOB" "$SIGNER_BLOB" > "$FIX/signers/no-final-newline"
 printf 'sk-ecdsa-sha2-nistp256@openssh.com %s main\nsk-ecdsa-sha2-nistp256@openssh.com swapped-test-signer spare\n' \
     "$SIGNER_BLOB" > "$FIX/signers/spare-swapped"
+printf 'sk-ecdsa-sha2-nistp256@openssh.com %s main\nsk-ecdsa-sha2-nistp256@openssh.com %sx spare\n' \
+    "$SIGNER_BLOB" "$OTHER_SIGNER_BLOB" > "$FIX/signers/longer-spare"
 
 printf '%s\n' "$REAL_SIGNATURE" > "$FIX/signatures/good"
 printf '%s\n' '-----BEGIN SSH SIGNATURE-----' 'not base64 at all!' '-----END SSH SIGNATURE-----' \
@@ -121,6 +123,7 @@ printf '%s\n' "$GOOD_PUB" > "$KEY.pub"
 # STUB_SIGNATURE      — the file the stub ssh-keygen writes as the signature (missing: sign fails)
 # STUB_VERIFY_FAIL    — `ssh-keygen -Y verify` exits 1
 # STUB_FINGERPRINT_FAIL — `ssh-keygen -l` exits 1
+# STUB_LOG            — what `git log` prints (printf %b; default: one plain commit)
 BIN="$TMP_ROOT/bin"
 mkdir -p "$BIN"
 cat > "$BIN/gh" <<'STUB'
@@ -194,7 +197,7 @@ case "$1" in
             cat "$STUB_FIXTURES/signers/$(signers_of "${2%%:*}")"
         fi
         ;;
-    log) echo '  1111111 2026-12-07 A change on main' ;;
+    log) printf '%b' "${STUB_LOG-  1111111 2026-12-07 A change on main\n}" ;;
     *) echo "stub git: unexpected call '$*'" >&2; exit 1 ;;
 esac
 STUB
@@ -292,6 +295,8 @@ grep -qF -- "Previous release: desktop-v0.1.0 (${OLDER}, 2026-12-01)." "$OUT" \
 grep -qF -- 'Commits since desktop-v0.1.0:' "$OUT" || fail 'expected the commit list'
 grep -qF -- 'A change on main' "$OUT" || fail 'expected the commits'
 grep -qF -- 'can be moved by anyone with write access' "$OUT" || fail 'expected the warning that a tag can move'
+grep -qF -- 'that this is the last release you signed.' "$OUT" || fail 'expected the ask to check the start'
+grep -qF -- 'stop now (Ctrl-C) and do not' "$OUT" || fail 'expected the ask to stop on a key or commit that is not yours'
 grep -qF -- "git log --format=  %h %cs %s ${OLDER}..${COMMIT}" "$CALLS" || fail 'expected the range from the previous release'
 grep -qF -- 'Keys it trusts (2), a key desktop-v0.1.0 did not trust marked NEW:' "$OUT" \
     || fail 'expected the number of keys and what they are compared with'
@@ -338,10 +343,17 @@ for extra in "refs/tags/desktop-v0.0.5 ${OLDEST}" "refs/tags/desktop-v0.3.0 ${OL
     pass 'only the previous release decides what is NEW, so an added tag cannot hide a key'
 done
 
+CASE='a key the previous release held only as a longer key'
+run_sign STUB_SIGNERS="${COMMIT}=trusts-key ${OLDER}=longer-spare"
+expect_status 0
+grep -qxF -- "  256 SHA256:fp-${OTHER_SIGNER_BLOB} spare (ECDSA-SK)   <- NEW" "$OUT" \
+    || fail 'expected the key marked NEW: keys are compared whole'
+pass 'the NEW mark compares whole keys, not parts of longer ones'
+
 CASE='a swapped key, previous release without signers'
 run_sign STUB_SIGNERS="${COMMIT}=spare-swapped"
 expect_status 0
-grep -qF -- 'No earlier release has a signers file to compare' "$OUT" || fail 'expected the notice that nothing was compared'
+grep -qF -- 'desktop-v0.1.0 has no signers file to compare' "$OUT" || fail 'expected the notice that nothing was compared'
 grep -qF -- '<- NEW' "$OUT" && fail 'with nothing to compare, no key is marked'
 pass 'with no signers file in the previous release, the script says it compared nothing'
 
@@ -349,7 +361,8 @@ CASE='first release'
 run_sign STUB_TAGS="refs/tags/desktop-v0.2.0 ${COMMIT}"
 expect_status 0
 grep -qF -- 'GitHub shows no earlier desktop release' "$OUT" || fail 'expected the first-release line'
-grep -qF -- 'No earlier release has a signers file to compare' "$OUT" || fail 'expected the notice that nothing was compared'
+grep -qF -- 'There is no earlier release to compare them with' "$OUT" || fail 'expected the notice that nothing was compared'
+grep -qF -- 'Commits since' "$OUT" && fail 'with no earlier release, there is no commit list'
 grep -qF -- '<- NEW' "$OUT" && fail 'with no earlier release, no key is marked new'
 pass 'the first release has no earlier one to compare with and still signs'
 
@@ -359,6 +372,21 @@ run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 ${OLDEST}\nrefs/tags/desktop-v0.1.1
 expect_status 0
 grep -qF -- 'Commits since desktop-v0.1.10' "$OUT" || fail 'expected version order, 0.1.10 above 0.1.9'
 pass 'the commit list starts at the highest earlier version, in version order'
+
+CASE='an empty commit list'
+run_sign STUB_LOG=''
+expect_status 0
+grep -qF -- '  (none: both releases were built from the same commit, or the previous tag was moved)' "$OUT" \
+    || fail 'expected the empty list to say why it can be empty'
+pass 'an empty commit list says why it can be empty'
+
+CASE='a commit subject with control bytes'
+run_sign STUB_LOG='  1111111 2026-12-07 Fix\033[1A\033[2K a typo\r in the docs \303\251\n'
+expect_status 0
+grep -qF -- '  1111111 2026-12-07 Fix?[1A?[2K a typo? in the docs ??' "$OUT" \
+    || fail 'expected every control byte and high byte shown as ?'
+LC_ALL=C grep -q $'[\033\r\200-\377]' "$OUT" && fail 'no escape, carriage return or high byte may reach the screen'
+pass 'a commit subject cannot move the cursor or rewrite the lists'
 
 CASE='an older release without signers'
 run_sign STUB_SIGNERS="${COMMIT}=trusts-key"
@@ -554,7 +582,7 @@ pass 'a signature made without a touch is not uploaded'
 
 CASE='upload fails'
 run_sign STUB_FAIL=release-upload
-expect_not_uploaded 'the signature could not be uploaded. Run the script again'
+expect_not_uploaded 'the signature could not be uploaded. Check the release on GitHub'
 pass 'a failed upload says so and how to go on'
 
 printf '\nAll %d sign-desktop-release case(s) passed.\n' "$cases"

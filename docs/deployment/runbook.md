@@ -2352,19 +2352,26 @@ run without the B2 keys.
    read -rs PAPER_ID && read -rs PAPER_KEY                  # typed from the paper
    b2() { printf 'user = "%s:%s"\n' "$PAPER_ID" "$PAPER_KEY" | curl -fsS -K - --aws-sigv4 'aws:amz:eu-central-003:s3' "$@"; }
    versions() {    # versions <prefix> [page size]: upload time, version id and name of every version, oldest first; no hide markers
-     local query="versions&prefix=$1${2:+&max-keys=$2}" key version
+     local query="versions&prefix=$1${2:+&max-keys=$2}" key version before='' stopped=''
      : > list.xml
      while :; do
-       b2 "$B2?$query" > page.xml || { echo 'THE LISTING FAILED: see the note on 403 above' >&2; return 1; }
+       b2 "$B2?$query" > page.xml || { echo 'THE LISTING FAILED: read the note on 403 at the top of the paper restore' >&2; return 1; }
        cat page.xml >> list.xml
        grep -q '<IsTruncated>true</IsTruncated>' page.xml || break
        key="$(sed -n 's|.*<NextKeyMarker>\([^<]*\)</NextKeyMarker>.*|\1|p' page.xml)"
        version="$(sed -n 's|.*<NextVersionIdMarker>\([^<]*\)</NextVersionIdMarker>.*|\1|p' page.xml)"
-       [ -n "$key" ] || { echo 'A CUT LIST WITH NO NEXT MARKER: read page.xml by hand' >&2; return 1; }
+       # Our names hold only these characters. Any other one in a marker is someone else's file, and
+       # sending it back could skip a real one.
+       if [[ ! "$key$version" =~ ^[A-Za-z0-9._~/-]+$ ]] || [ "$key $version" = "$before" ]; then
+         stopped="THE LIST STOPPED at a name that is not ours ($key): list again with a longer prefix, step by step along the dump's name"
+         break
+       fi
+       before="$key $version"
        query="versions&prefix=$1${2:+&max-keys=$2}&key-marker=$key&version-id-marker=$version"
      done
      tr -d '\n' < list.xml | sed 's/<Version>/\n&/g; s/<\/Version>/&\n/g' | grep '^<Version>' \
        | awk -F'[<>]' '{ t = v = k = ""; for (i = 2; i < NF; i++) { if ($i == "LastModified") t = $(i + 1); if ($i == "VersionId") v = $(i + 1); if ($i == "Key") k = $(i + 1) } print t, v, k }' | sort
+     [ -z "$stopped" ] || { echo "$stopped" >&2; return 1; }
    }
    versions wiring-check/ 1    # one entry a page, so it pages: must print both dummies (time, version id, name)
    rm -f list.xml page.xml && unset PAPER_ID PAPER_KEY
@@ -2556,19 +2563,26 @@ read -rs PAPER_ID && read -rs PAPER_KEY                  # from the paper: the p
 B2=https://s3.eu-central-003.backblazeb2.com/lotro-backups-prod
 b2() { printf 'user = "%s:%s"\n' "$PAPER_ID" "$PAPER_KEY" | curl -fsS -K - --aws-sigv4 'aws:amz:eu-central-003:s3' "$@"; }
 versions() {    # versions <prefix> [page size]: upload time, version id and name of every version, oldest first; no hide markers
-  local query="versions&prefix=$1${2:+&max-keys=$2}" key version
+  local query="versions&prefix=$1${2:+&max-keys=$2}" key version before='' stopped=''
   : > list.xml
   while :; do
-    b2 "$B2?$query" > page.xml || { echo 'THE LISTING FAILED: see the note on 403 above' >&2; return 1; }
+    b2 "$B2?$query" > page.xml || { echo 'THE LISTING FAILED: read the note on 403 at the top of the paper restore' >&2; return 1; }
     cat page.xml >> list.xml
     grep -q '<IsTruncated>true</IsTruncated>' page.xml || break
     key="$(sed -n 's|.*<NextKeyMarker>\([^<]*\)</NextKeyMarker>.*|\1|p' page.xml)"
     version="$(sed -n 's|.*<NextVersionIdMarker>\([^<]*\)</NextVersionIdMarker>.*|\1|p' page.xml)"
-    [ -n "$key" ] || { echo 'A CUT LIST WITH NO NEXT MARKER: read page.xml by hand' >&2; return 1; }
+    # Our names hold only these characters. Any other one in a marker is someone else's file, and
+    # sending it back could skip a real one.
+    if [[ ! "$key$version" =~ ^[A-Za-z0-9._~/-]+$ ]] || [ "$key $version" = "$before" ]; then
+      stopped="THE LIST STOPPED at a name that is not ours ($key): list again with a longer prefix, step by step along the dump's name"
+      break
+    fi
+    before="$key $version"
     query="versions&prefix=$1${2:+&max-keys=$2}&key-marker=$key&version-id-marker=$version"
   done
   tr -d '\n' < list.xml | sed 's/<Version>/\n&/g; s/<\/Version>/&\n/g' | grep '^<Version>' \
     | awk -F'[<>]' '{ t = v = k = ""; for (i = 2; i < NF; i++) { if ($i == "LastModified") t = $(i + 1); if ($i == "VersionId") v = $(i + 1); if ($i == "Key") k = $(i + 1) } print t, v, k }' | sort
+  [ -z "$stopped" ] || { echo "$stopped" >&2; return 1; }
 }
 
 # 1. Every version of one database's dumps:
@@ -2580,7 +2594,10 @@ versions lotro_translation/
    file. Take the version whose upload time is the **same night as the UTC time in its name** (a
    name `lotro_translation-20261207T010312Z` belongs to an upload on 2026-12-07 around 01:0x), and
    the newest such version from **before** the damage or the takeover. When one name has several
-   versions, take its oldest. Do the same for `lotro_auth/`.
+   versions, take its oldest. Do the same for `lotro_auth/`. When `versions` stops at a name that is
+   not ours, someone added files under odd names: list again with a longer prefix, step by step along
+   the dump's own name (`lotro_translation/lotro_translation-20261206`, then `…-20261206T`, and so
+   on). Each step leaves out more of the odd names, and never the dump's own versions.
 3. Fetch it by its version id, decrypt it into a pipe and let `pg_restore` read all of it:
 
    ```bash

@@ -262,7 +262,7 @@ public sealed class DesktopPatchWorkspaceTests : IDisposable
     [Fact]
     public void UseTranslationFile_AFileAnotherProgramHoldsOpenForWriting_IsStillCopied()
     {
-        // Arrange: an editor may keep the file open while the player clicks Patch.
+        // Arrange: an editor may keep the file open while the player clicks „Graj”.
         DesktopPatchWorkspace sut = new(DataFolder);
         DesktopPatchFiles files = sut.FilesFor(GameFile("LOTRO"));
         string playersFile = WritePlayersFile("polish.txt", "content");

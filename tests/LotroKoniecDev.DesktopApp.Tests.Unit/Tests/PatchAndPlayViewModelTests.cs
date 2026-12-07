@@ -31,7 +31,7 @@ public sealed class PatchAndPlayViewModelTests
     private readonly HeadlessSessionFixture _fixture;
 
     [Fact]
-    public async Task PlayAsync_RunsTheSettledLaunchOnTheWorkingCopyWithTheBar()
+    public async Task PlayAsync_WithASavedGame_RunsTheSettledLaunchOnTheWorkingCopyWithTheBar()
     {
         // Arrange
         ViewModelBuilder builder = SavedGameUsingTheDownload();

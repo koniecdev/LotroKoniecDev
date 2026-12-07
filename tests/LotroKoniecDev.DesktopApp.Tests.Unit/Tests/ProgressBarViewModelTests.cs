@@ -77,7 +77,7 @@ public sealed class ProgressBarViewModelTests
         bool? changedOnUiThread = await _fixture.Session.Dispatch(
             async () =>
             {
-                // Arrange: a patch handler reports from the thread it runs on, never the UI thread.
+                // Arrange: the patcher reports from the thread it runs on, never the UI thread.
                 ProgressBarViewModel progress = new();
                 bool? onUiThread = null;
                 progress.PropertyChanged += (_, _) => onUiThread = Dispatcher.UIThread.CheckAccess();

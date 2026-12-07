@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging;
 namespace LotroKoniecDev.Application.Features.Patching;
 
 /// <summary>
-/// The patch steps before a launch (spec 0001, spec 0012 Tier 0). The CLI's `launch` passes no
+/// The patch steps before a launch (spec 0001, spec 0012 Tier 0). The CLI's <c>launch</c> passes no
 /// progress, because its progress port prints a line per report; the desktop app's „Graj” passes the
 /// main window's progress bar (ADR-0033, amendment of 2026-12-07).
 /// </summary>

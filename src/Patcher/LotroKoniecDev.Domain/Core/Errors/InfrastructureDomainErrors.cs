@@ -50,7 +50,7 @@ public static partial class DomainErrors
         public static Error LaunchFailed(string message) =>
             Error.Failure(LaunchFailedCode, message);
 
-        /// <summary>The patch before a launch, or the desktop app's Patch, could not apply the translations.</summary>
+        /// <summary>The patch before a launch could not apply the translations.</summary>
         public static Error RepatchFailed(string message) =>
             Error.Failure(RepatchFailedCode, $"Applying the translations failed: {message}");
     }

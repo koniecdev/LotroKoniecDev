@@ -31,9 +31,6 @@
             </Grid>
         </StackPanel>
 
-        <CheckBox Name="AutoPatchBox" Content="Nakładaj spolszczenie przy uruchamianiu gry"
-                  IsChecked="{Binding AutoPatchOnLaunch}" />
-
         <TextBlock Name="SettingsErrorText" Text="{Binding ErrorText}" IsVisible="{Binding IsErrorVisible}"
                    TextWrapping="Wrap" FontWeight="SemiBold" />
 

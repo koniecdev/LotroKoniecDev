@@ -39,7 +39,7 @@ public static class SplashScreen
     /// <summary>
     /// The main window opens before the splash closes. With the default shutdown mode, closing the last
     /// open window ends the app. A Windows shutdown or log-off reaches the lifetime before any window
-    /// closes, so the hold of a Patch or Play run is wired here (owner decision of 2026-12-06 on #42).
+    /// closes, so the hold of a „Graj” run is wired here (owner decision of 2026-12-06 on #42).
     /// The update's own shutdown is forced and never asks.
     /// </summary>
     private static void ReplaceWithMainWindow(

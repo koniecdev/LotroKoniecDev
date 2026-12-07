@@ -5,9 +5,9 @@ using LotroKoniecDev.Application;
 namespace LotroKoniecDev.DesktopApp.Presentation.ViewModels;
 
 /// <summary>
-/// The main window's progress bar, and the progress port the patcher handlers inject, as
-/// <c>ConsoleProgressReporter</c> is the CLI's. One object plays both parts, so the main window and the
-/// handlers share it without depending on each other.
+/// The main window's progress bar, and the app's progress port, as <c>ConsoleProgressReporter</c> is
+/// the CLI's: the update handler injects it, and „Graj” passes it in the launch command. One object
+/// plays both parts, so the main window and the handlers share it without depending on each other.
 /// </summary>
 /// <remarks>
 /// The handlers report from whatever thread they run on, and Avalonia only lets the UI thread change a
@@ -33,7 +33,10 @@ public sealed class ProgressBarViewModel : IProgress<OperationProgress>, INotify
         }
     }
 
-    /// <summary>A bar that moves with no percent, for a step that sends no reports (a download, a launch).</summary>
+    /// <summary>
+    /// A bar that moves with no percent, for a step that sends no reports (a download, the checks before
+    /// a write). A report ends it, because a report is a percent to show.
+    /// </summary>
     public bool IsIndeterminate
     {
         get;
@@ -54,7 +57,11 @@ public sealed class ProgressBarViewModel : IProgress<OperationProgress>, INotify
         ArgumentNullException.ThrowIfNull(value);
 
         int percent = ToPercent(value);
-        Dispatcher.UIThread.Post(() => Percent = percent);
+        Dispatcher.UIThread.Post(() =>
+        {
+            Percent = percent;
+            IsIndeterminate = false;
+        });
     }
 
     public void SetIndeterminate(bool isIndeterminate) =>

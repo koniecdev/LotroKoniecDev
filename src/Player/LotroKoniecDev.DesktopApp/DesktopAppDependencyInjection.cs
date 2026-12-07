@@ -21,7 +21,7 @@ internal static class DesktopAppDependencyInjection
     internal const string VersionMetadataKey = "DesktopVersion";
 
     /// <summary>
-    /// The settings, the log, and Patch and Play's copies of the translation file with their small
+    /// The settings, the log, and the copies of the translation file „Graj” uses, with their small
     /// files. The app runs as administrator, so it keeps its files under its own folder: installed under
     /// Program Files, only administrators can change them (ADR-0069 amendment of 2026-11-18). A
     /// developer build uses its own bin folder by the same rule.

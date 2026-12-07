@@ -5,7 +5,6 @@ using LotroKoniecDev.Application.Abstractions.DatFilesServices;
 using LotroKoniecDev.Application.Abstractions.Messaging;
 using LotroKoniecDev.Application.Features.AppUpdating;
 using LotroKoniecDev.Application.Features.GameLaunching;
-using LotroKoniecDev.Application.Features.Patching;
 using LotroKoniecDev.Application.Features.TranslationFileSyncing;
 using LotroKoniecDev.DesktopApp.Presentation;
 using LotroKoniecDev.DesktopApp.Presentation.Settings;
@@ -24,9 +23,9 @@ namespace LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
 /// The view models over in-memory settings, files and dialogs, with their handlers stubbed.
 /// <see cref="WithASavedGame"/> is the default for window tests: a saved folder that holds the game, so
 /// an opened window shows no first-run panel and starts no search. By default the update check answers
-/// "developer build", so an opened window shows no update panel either. Patch and Play succeed by
-/// default: the download is current, the patch finds nothing to do and the launcher starts. Every view
-/// model one builder makes shares its busy gate and its progress bar, as in the app.
+/// "developer build", so an opened window shows no update panel either. „Graj” succeeds by default:
+/// the download is current, and the launch writes nothing and starts the launcher. Every view model one
+/// builder makes shares its busy gate and its progress bar, as in the app.
 /// </summary>
 internal sealed class ViewModelBuilder
 {
@@ -57,17 +56,12 @@ internal sealed class ViewModelBuilder
     public ICommandHandler<SyncTranslationFileCommand, Result<TranslationFileSyncResponse>> SyncHandler { get; } =
         Substitute.For<ICommandHandler<SyncTranslationFileCommand, Result<TranslationFileSyncResponse>>>();
 
-    public ICommandHandler<PatchIfNeededCommand, Result<PatchIfNeededResponse>> PatchHandler { get; } =
-        Substitute.For<ICommandHandler<PatchIfNeededCommand, Result<PatchIfNeededResponse>>>();
-
     public ICommandHandler<GameLaunchingCommand, Result<GameLaunchingResponse>> LaunchHandler { get; } =
         Substitute.For<ICommandHandler<GameLaunchingCommand, Result<GameLaunchingResponse>>>();
 
     public IDesktopPatchWorkspace Workspace { get; } = Substitute.For<IDesktopPatchWorkspace>();
 
     public IGameProcessDetector ProcessDetector { get; } = Substitute.For<IGameProcessDetector>();
-
-    public IGameLauncher Launcher { get; } = Substitute.For<IGameLauncher>();
 
     public ISessionEndHold SessionEndHold { get; } = Substitute.For<ISessionEndHold>();
 
@@ -79,16 +73,12 @@ internal sealed class ViewModelBuilder
     public static string Rooted(params string[] parts) =>
         Path.Combine([Path.GetPathRoot(Path.GetTempPath())!, .. parts]);
 
-    public static string SettingsJson(
-        string? gameFolder = null,
-        string? translationFile = null,
-        bool? autoPatch = null)
+    public static string SettingsJson(string? gameFolder = null, string? translationFile = null)
     {
         Dictionary<string, object?> document = new()
         {
             ["gameFolder"] = gameFolder,
-            ["translationFile"] = translationFile,
-            ["autoPatch"] = autoPatch
+            ["translationFile"] = translationFile
         };
         return JsonSerializer.Serialize(document);
     }
@@ -123,11 +113,9 @@ internal sealed class ViewModelBuilder
     public PatchAndPlayViewModel PatchAndPlay(GameFolderViewModel gameFolder) =>
         new(
             SyncHandler,
-            PatchHandler,
             LaunchHandler,
             Workspace,
             ProcessDetector,
-            Launcher,
             Store,
             gameFolder,
             Gate,
@@ -204,10 +192,7 @@ internal sealed class ViewModelBuilder
         Workspace.UseTranslationFile(Arg.Any<string>(), Arg.Any<DesktopPatchFiles>()).Returns(Result.Success());
         SyncHandler.Handle(Arg.Any<SyncTranslationFileCommand>(), Arg.Any<CancellationToken>())
             .Returns(Result.Success(new TranslationFileSyncResponse(TranslationFileSyncOutcome.UpToDate, null)));
-        PatchHandler.Handle(Arg.Any<PatchIfNeededCommand>(), Arg.Any<CancellationToken>())
-            .Returns(Result.Success(new PatchIfNeededResponse(false, false, 0, 0, 0, null)));
         LaunchHandler.Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>())
             .Returns(Result.Success(new GameLaunchingResponse(null, false, 0)));
-        Launcher.Launch(Arg.Any<string>()).Returns(Result.Success());
     }
 }

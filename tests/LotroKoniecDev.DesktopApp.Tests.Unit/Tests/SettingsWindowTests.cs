@@ -16,7 +16,7 @@ public sealed class SettingsWindowTests
     [Fact]
     public async Task Show_WithTheSettingsInUse_FillsEveryFieldUnderPolishLabels()
     {
-        (string? Title, List<string?> Labels, string? GameFolder, bool? AutoPatch, object? Save, object? Cancel) shown =
+        (string? Title, List<string?> Labels, string? GameFolder, object? Save, object? Cancel) shown =
             await _fixture.Session.Dispatch(
                 () =>
                 {
@@ -27,7 +27,6 @@ public sealed class SettingsWindowTests
                             window.Title,
                             window.GetLogicalDescendants().OfType<TextBlock>().Select(text => text.Text).ToList(),
                             window.FindControl<TextBox>("GameFolderBox")?.Text,
-                            window.FindControl<CheckBox>("AutoPatchBox")?.IsChecked,
                             window.FindControl<Button>("SaveSettingsButton")?.Content,
                             window.FindControl<Button>("CancelSettingsButton")?.Content);
                     }
@@ -42,9 +41,33 @@ public sealed class SettingsWindowTests
         shown.Labels.ShouldContain("Folder gry");
         shown.Labels.ShouldContain("Własny plik polish.txt (opcjonalnie)");
         shown.GameFolder.ShouldBe(ViewModelBuilder.SavedGameFolder);
-        shown.AutoPatch.ShouldBe(true);
         shown.Save.ShouldBe("Zapisz");
         shown.Cancel.ShouldBe("Anuluj");
+    }
+
+    [Fact]
+    public async Task Show_WithTheSettingsInUse_HasNoSwitchThatTurnsThePatchOff()
+    {
+        (bool NamedFound, int CheckBoxes) shown = await _fixture.Session.Dispatch(
+            () =>
+            {
+                SettingsWindow window = ShowWith(Editing(ViewModelBuilder.WithASavedGame()));
+                try
+                {
+                    return (
+                        window.FindControl<CheckBox>("AutoPatchBox") is not null,
+                        window.GetLogicalDescendants().OfType<CheckBox>().Count());
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // „Graj” always applies the translation before it starts the launcher (#1668).
+        shown.NamedFound.ShouldBeFalse();
+        shown.CheckBoxes.ShouldBe(0);
     }
 
     [Fact]

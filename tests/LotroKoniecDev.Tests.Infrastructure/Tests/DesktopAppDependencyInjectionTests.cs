@@ -58,7 +58,7 @@ public sealed class DesktopAppDependencyInjectionTests
         IProgress<OperationProgress> handlerProgress = scope.ServiceProvider.GetRequiredService<IProgress<OperationProgress>>();
         MainWindowViewModel viewModel = scope.ServiceProvider.GetRequiredService<MainWindowViewModel>();
 
-        // Assert: what the patch and export handlers report is what the open window shows.
+        // Assert: what the update's install reports is what the open window shows.
         handlerProgress.ShouldBeSameAs(viewModel.Progress);
     }
 

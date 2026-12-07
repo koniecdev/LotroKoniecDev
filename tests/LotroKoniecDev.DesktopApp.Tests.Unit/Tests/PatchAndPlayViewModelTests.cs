@@ -3,7 +3,6 @@ using Avalonia.Threading;
 using LotroKoniecDev.Application;
 using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Application.Features.GameLaunching;
-using LotroKoniecDev.Application.Features.Patching;
 using LotroKoniecDev.Application.Features.TranslationFileSyncing;
 using LotroKoniecDev.DesktopApp.Presentation;
 using LotroKoniecDev.DesktopApp.Presentation.ViewModels;
@@ -18,7 +17,7 @@ using Microsoft.Extensions.Logging;
 namespace LotroKoniecDev.DesktopApp.Tests.Unit.Tests;
 
 /// <summary>
-/// Patch and Play over the closed handlers and ports, stubbed (#42). The progress bar posts to the UI
+/// „Graj” over the closed handlers and ports, stubbed (#42, #1668). The progress bar posts to the UI
 /// thread, so every test runs on the headless session's thread and runs its jobs before it reads the bar.
 /// </summary>
 [Collection(HeadlessSessionCollection.Name)]
@@ -31,108 +30,120 @@ public sealed class PatchAndPlayViewModelTests
 
     private readonly HeadlessSessionFixture _fixture;
 
-    public static TheoryData<PatchIfNeededResponse, string> PatchOutcomes() => new()
-    {
-        { new PatchIfNeededResponse(true, true, 900, 100, 0, null), "Spolszczenie nałożone." },
-        { new PatchIfNeededResponse(false, false, 0, 0, 0, null), "Plik spolszczenia się nie zmienił, więc pliki gry zostały bez zmian." },
-        { new PatchIfNeededResponse(false, true, 95, 5, 2, null), "Gra przywróciła część angielskich tekstów. Spolszczenie nałożono na nie ponownie." }
-    };
-
-    public static TheoryData<PatchIfNeededResponse, string> PatchOutcomesThatWroteNothing() => new()
-    {
-        {
-            new PatchIfNeededResponse(false, false, 0, 0, 2, "CannotOpen failed"),
-            "Gra przywróciła część angielskich tekstów, ale nie udało się ponownie nałożyć na nie spolszczenia. Szczegóły są w pliku data\\LotroPoPolsku.log w folderze programu."
-        },
-        { new PatchIfNeededResponse(true, true, 0, 1200, 0, null), "Wczytano plik spolszczenia, ale nie nałożono z niego żadnego tekstu. Szczegóły są w pliku data\\LotroPoPolsku.log w folderze programu." },
-        { new PatchIfNeededResponse(false, true, 0, 40, 2, null), "Wczytano plik spolszczenia, ale nie nałożono z niego żadnego tekstu. Szczegóły są w pliku data\\LotroPoPolsku.log w folderze programu." }
-    };
-
-    [Theory]
-    [MemberData(nameof(PatchOutcomes))]
-    public async Task PatchAsync_EachOutcome_ShowsItsPolishTextAndEndsTheBarAtHundred(PatchIfNeededResponse response, string expectedStatus)
+    [Fact]
+    public async Task PlayAsync_RunsTheSettledLaunchOnTheWorkingCopyWithTheBar()
     {
         // Arrange
         ViewModelBuilder builder = SavedGameUsingTheDownload();
-        builder.PatchHandler.Handle(
-                new PatchIfNeededCommand(
-                    ViewModelBuilder.SavedDatFilePath, ViewModelBuilder.GameVersionFilePath, ViewModelBuilder.WorkingTranslationFilePath),
+        builder.LaunchHandler.Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Failure<GameLaunchingResponse>(Error.Failure("Test.WrongCommand", "not the expected paths")));
+        builder.LaunchHandler.Handle(
+                new GameLaunchingCommand(
+                    ViewModelBuilder.SavedDatFilePath,
+                    ViewModelBuilder.GameVersionFilePath,
+                    ViewModelBuilder.WorkingTranslationFilePath,
+                    builder.Progress),
                 Arg.Any<CancellationToken>())
-            .Returns(Result.Success(response));
+            .Returns(Result.Success(new GameLaunchingResponse(null, false, 0, TranslationsApplied: true, AppliedCount: 10)));
 
         // Act
-        RunResult run = await PatchAsync(builder);
+        RunResult run = await PlayAsync(builder);
 
-        // Assert: the stub answers only for the working copy under data, so the text proves the paths.
-        run.Status.ShouldBe(expectedStatus);
+        // Assert: the stub answers only for the working copy under data and the main window's bar.
+        run.Status.ShouldBe("Spolszczenie nałożone. Uruchomiono launcher gry.");
         run.Percent.ShouldBe(100);
         run.IsIndeterminate.ShouldBeFalse();
         run.GateBusy.ShouldBeFalse();
     }
 
-    [Theory]
-    [MemberData(nameof(PatchOutcomesThatWroteNothing))]
-    public async Task PatchAsync_AnOutcomeThatWroteNothing_ShowsItsPolishTextAndEndsTheBarAtZero(PatchIfNeededResponse response, string expectedStatus)
-    {
-        // Arrange: every row skipped (not approved, no source digest, English moved) or a failed repair,
-        // after the patcher had already moved the bar.
-        ViewModelBuilder builder = SavedGameUsingTheDownload();
-        builder.PatchHandler.Handle(Arg.Any<PatchIfNeededCommand>(), Arg.Any<CancellationToken>())
-            .Returns(_ => ReportThenAnswer(builder, Result.Success(response)));
-
-        // Act
-        RunResult run = await PatchAsync(builder);
-
-        // Assert
-        run.Status.ShouldBe(expectedStatus);
-        run.Percent.ShouldBe(0);
-        run.IsIndeterminate.ShouldBeFalse();
-    }
-
     [Fact]
-    public async Task PatchAsync_ASecondRun_StartsTheBarAtZeroAgain()
+    public async Task PlayAsync_WhileTheLaunchWrites_ShowsThePercentItReports()
     {
-        // Arrange: the first run leaves the bar at 100.
+        // Arrange
         ViewModelBuilder builder = SavedGameUsingTheDownload();
-        TaskCompletionSource<Result<PatchIfNeededResponse>> secondPatch = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        int calls = 0;
-        builder.PatchHandler.Handle(Arg.Any<PatchIfNeededCommand>(), Arg.Any<CancellationToken>())
-            .Returns(_ => ++calls == 1
-                ? new ValueTask<Result<PatchIfNeededResponse>>(Result.Success(new PatchIfNeededResponse(true, true, 10, 0, 0, null)))
-                : new ValueTask<Result<PatchIfNeededResponse>>(secondPatch.Task));
+        TaskCompletionSource<IProgress<OperationProgress>?> handedOver = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<Result<GameLaunchingResponse>> launch = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        builder.LaunchHandler.Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                handedOver.SetResult(call.Arg<GameLaunchingCommand>().Progress);
+                return new ValueTask<Result<GameLaunchingResponse>>(launch.Task);
+            });
 
-        (int AfterFirst, int DuringSecond, bool PercentShownDuringSecond) bar = await _fixture.Session.Dispatch(
+        (bool MovingBefore, int AtStart, bool MovingAtStart, int Later, int AtEnd) bar = await _fixture.Session.Dispatch(
             async () =>
             {
                 PatchAndPlayViewModel viewModel = Create(builder);
-                await viewModel.PatchAsync();
+                Task run = viewModel.PlayAsync();
+                await WaitUntil(() => handedOver.Task.IsCompleted);
+                IProgress<OperationProgress> progress = (await handedOver.Task).ShouldNotBeNull();
+                Dispatcher.UIThread.RunJobs();
+                bool movingBefore = builder.Progress.IsIndeterminate;
+
+                // Act: the patch step reports 0 before its write, then the patcher every 1000 rows.
+                progress.Report(new OperationProgress(0, 1));
+                Dispatcher.UIThread.RunJobs();
+                (int Percent, bool Moving) atStart = (builder.Progress.Percent, builder.Progress.IsIndeterminate);
+
+                progress.Report(new OperationProgress(600, 1000));
+                Dispatcher.UIThread.RunJobs();
+                int later = builder.Progress.Percent;
+
+                launch.SetResult(Result.Success(new GameLaunchingResponse(null, false, 0, TranslationsApplied: true, AppliedCount: 1000)));
+                await run;
+                Dispatcher.UIThread.RunJobs();
+                return (movingBefore, atStart.Percent, atStart.Moving, later, builder.Progress.Percent);
+            },
+            CancellationToken.None);
+
+        // Assert
+        bar.MovingBefore.ShouldBeTrue();
+        bar.AtStart.ShouldBe(0);
+        bar.MovingAtStart.ShouldBeFalse();
+        bar.Later.ShouldBe(60);
+        bar.AtEnd.ShouldBe(100);
+    }
+
+    [Fact]
+    public async Task PlayAsync_ASecondRun_StartsTheBarAtZeroAgain()
+    {
+        // Arrange: the first run leaves the bar at 100.
+        ViewModelBuilder builder = SavedGameUsingTheDownload();
+        TaskCompletionSource<Result<GameLaunchingResponse>> secondLaunch = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int calls = 0;
+        builder.LaunchHandler.Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Interlocked.Increment(ref calls) == 1
+                ? new ValueTask<Result<GameLaunchingResponse>>(Result.Success(new GameLaunchingResponse(null, false, 0)))
+                : new ValueTask<Result<GameLaunchingResponse>>(secondLaunch.Task));
+
+        (int AfterFirst, int DuringSecond, bool MovingDuringSecond) bar = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                PatchAndPlayViewModel viewModel = Create(builder);
+                await viewModel.PlayAsync();
                 Dispatcher.UIThread.RunJobs();
                 int afterFirst = builder.Progress.Percent;
 
                 // Act
-                Task second = viewModel.PatchAsync();
-                await WaitUntil(() => viewModel.StatusText == "Nakładam spolszczenie…");
+                Task second = viewModel.PlayAsync();
+                await WaitUntil(() => Volatile.Read(ref calls) == 2);
                 Dispatcher.UIThread.RunJobs();
-                (int Percent, bool PercentShown) during = (builder.Progress.Percent, !builder.Progress.IsIndeterminate);
+                (int Percent, bool Moving) during = (builder.Progress.Percent, builder.Progress.IsIndeterminate);
 
-                secondPatch.SetResult(Result.Success(new PatchIfNeededResponse(false, false, 0, 0, 0, null)));
+                secondLaunch.SetResult(Result.Success(new GameLaunchingResponse(null, false, 0)));
                 await second;
-                return (afterFirst, during.Percent, during.PercentShown);
+                return (afterFirst, during.Percent, during.Moving);
             },
             CancellationToken.None);
 
-        // Assert: during the patch step the bar shows the patcher's percent, starting from 0.
+        // Assert: until the write reports, the bar moves with no percent, from 0.
         bar.AfterFirst.ShouldBe(100);
         bar.DuringSecond.ShouldBe(0);
-        bar.PercentShownDuringSecond.ShouldBeTrue();
+        bar.MovingDuringSecond.ShouldBeTrue();
     }
 
-    [Theory]
-    [InlineData(false, "Plik spolszczenia się nie zmienił, więc pliki gry zostały bez zmian.")]
-    [InlineData(true, "Uruchomiono launcher gry.")]
-    public async Task Run_WithAnotherServerInTheSettingsFile_DownloadsFromTheBuiltInServerIntoTheDataFolder(
-        bool play,
-        string expectedStatus)
+    [Fact]
+    public async Task PlayAsync_WithAnotherServerInTheSettingsFile_DownloadsFromTheBuiltInServerIntoTheDataFolder()
     {
         // Arrange
         ViewModelBuilder builder = SavedGameUsingTheDownload();
@@ -150,14 +161,14 @@ public sealed class PatchAndPlayViewModelTests
         builder.Workspace.UseTranslationFile(ViewModelBuilder.DownloadedTranslationFilePath, ViewModelBuilder.GameFiles).Returns(Result.Success());
 
         // Act
-        RunResult run = play ? await PlayAsync(builder) : await PatchAsync(builder);
+        RunResult run = await PlayAsync(builder);
 
         // Assert
-        run.Status.ShouldBe(expectedStatus);
+        run.Status.ShouldBe("Uruchomiono launcher gry.");
     }
 
     [Fact]
-    public async Task PatchAsync_WithAnOverride_UsesThePlayersFileAndNeverDownloads()
+    public async Task PlayAsync_WithAnOverride_UsesThePlayersFileAndNeverDownloads()
     {
         // Arrange
         ViewModelBuilder builder = SavedGameWithTheOverride();
@@ -166,15 +177,15 @@ public sealed class PatchAndPlayViewModelTests
         builder.Workspace.UseTranslationFile(OverrideFile, ViewModelBuilder.GameFiles).Returns(Result.Success());
 
         // Act
-        RunResult run = await PatchAsync(builder);
+        RunResult run = await PlayAsync(builder);
 
         // Assert
-        run.Status.ShouldBe("Plik spolszczenia się nie zmienił, więc pliki gry zostały bez zmian.");
+        run.Status.ShouldBe("Uruchomiono launcher gry.");
         await builder.SyncHandler.DidNotReceive().Handle(Arg.Any<SyncTranslationFileCommand>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task PatchAsync_TheOverrideIsGone_NamesTheFileSaysHowToClearItAndNeverFallsBackToTheDownload()
+    public async Task PlayAsync_TheOverrideIsGone_NamesTheFileSaysHowToClearItAndNeverFallsBackToTheDownload()
     {
         // Arrange
         ViewModelBuilder builder = SavedGameWithTheOverride();
@@ -182,7 +193,7 @@ public sealed class PatchAndPlayViewModelTests
             .Returns(Result.Failure(DomainErrors.DesktopPatchWorkspace.SourceNotFound(OverrideFile)));
 
         // Act
-        RunResult run = await PatchAsync(builder);
+        RunResult run = await PlayAsync(builder);
 
         // Assert
         run.Status.ShouldBe(
@@ -190,13 +201,13 @@ public sealed class PatchAndPlayViewModelTests
             "„Własny plik polish.txt” w „Ustawieniach”, a program pobierze spolszczenie z serwera.");
         run.Percent.ShouldBe(0);
         await builder.SyncHandler.DidNotReceive().Handle(Arg.Any<SyncTranslationFileCommand>(), Arg.Any<CancellationToken>());
-        await builder.PatchHandler.DidNotReceive().Handle(Arg.Any<PatchIfNeededCommand>(), Arg.Any<CancellationToken>());
+        await builder.LaunchHandler.DidNotReceive().Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>());
     }
 
     [Theory]
     [InlineData(TranslationFileSyncOutcome.OfflineUsedCache)]
     [InlineData(TranslationFileSyncOutcome.EndpointUnresolvedUsedCache)]
-    public async Task PatchAsync_DownloadFailedAndNoEarlierDownload_SaysSoAndPatchesNothing(TranslationFileSyncOutcome outcome)
+    public async Task PlayAsync_DownloadFailedAndNoEarlierDownload_SaysSoAndLaunchesNothing(TranslationFileSyncOutcome outcome)
     {
         // Arrange
         ViewModelBuilder builder = SavedGameUsingTheDownload();
@@ -206,17 +217,18 @@ public sealed class PatchAndPlayViewModelTests
             .Returns(Result.Failure(DomainErrors.DesktopPatchWorkspace.SourceNotFound(ViewModelBuilder.DownloadedTranslationFilePath)));
 
         // Act
-        RunResult run = await PatchAsync(builder);
+        RunResult run = await PlayAsync(builder);
 
         // Assert
         run.Status.ShouldBe(
             "Nie udało się pobrać spolszczenia, a na tym komputerze nie ma jeszcze pobranego pliku. " +
             "Sprawdź połączenie z internetem albo spróbuj ponownie później.");
-        await builder.PatchHandler.DidNotReceive().Handle(Arg.Any<PatchIfNeededCommand>(), Arg.Any<CancellationToken>());
+        run.Percent.ShouldBe(0);
+        await builder.LaunchHandler.DidNotReceive().Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task PatchAsync_TheServerSentAFileThatFailedTheCheckAndNoEarlierDownload_SaysSoAndPatchesNothing()
+    public async Task PlayAsync_TheServerSentAFileThatFailedTheCheckAndNoEarlierDownload_SaysSoAndLaunchesNothing()
     {
         // Arrange: the server answered, so the connection advice would send the player the wrong way.
         ViewModelBuilder builder = SavedGameUsingTheDownload();
@@ -226,18 +238,18 @@ public sealed class PatchAndPlayViewModelTests
             .Returns(Result.Failure(DomainErrors.DesktopPatchWorkspace.SourceNotFound(ViewModelBuilder.DownloadedTranslationFilePath)));
 
         // Act
-        RunResult run = await PatchAsync(builder);
+        RunResult run = await PlayAsync(builder);
 
         // Assert
         run.Status.ShouldBe(
             "Serwer przysłał plik spolszczenia, który nie przeszedł sprawdzenia, a na tym komputerze nie ma jeszcze " +
             "pobranego pliku. Spróbuj ponownie później. Szczegóły są w pliku data\\LotroPoPolsku.log w folderze programu.");
         run.Percent.ShouldBe(0);
-        await builder.PatchHandler.DidNotReceive().Handle(Arg.Any<PatchIfNeededCommand>(), Arg.Any<CancellationToken>());
+        await builder.LaunchHandler.DidNotReceive().Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task PatchAsync_TheDownloadCannotBeSaved_SaysTheProgramFolderFailedAndPatchesNothing()
+    public async Task PlayAsync_TheDownloadCannotBeSaved_SaysTheProgramFolderFailedAndLaunchesNothing()
     {
         // Arrange: a full disk or a locked file in the data folder.
         ViewModelBuilder builder = SavedGameUsingTheDownload();
@@ -246,16 +258,16 @@ public sealed class PatchAndPlayViewModelTests
                 DomainErrors.TranslationFileSync.CacheWriteError(ViewModelBuilder.DownloadedTranslationFilePath, "disk full")));
 
         // Act
-        RunResult run = await PatchAsync(builder);
+        RunResult run = await PlayAsync(builder);
 
         // Assert
         run.Status.ShouldBe("Nie udało się przygotować plików spolszczenia w folderze programu. Szczegóły są w pliku data\\LotroPoPolsku.log w folderze programu.");
         run.Percent.ShouldBe(0);
-        await builder.PatchHandler.DidNotReceive().Handle(Arg.Any<PatchIfNeededCommand>(), Arg.Any<CancellationToken>());
+        await builder.LaunchHandler.DidNotReceive().Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task PatchAsync_TheOverrideCannotBeRead_NamesTheFileAndPatchesNothing()
+    public async Task PlayAsync_TheOverrideCannotBeRead_NamesTheFileAndLaunchesNothing()
     {
         // Arrange: another program locks the player's file.
         ViewModelBuilder builder = SavedGameWithTheOverride();
@@ -263,18 +275,18 @@ public sealed class PatchAndPlayViewModelTests
             .Returns(Result.Failure(DomainErrors.DesktopPatchWorkspace.SourceUnreadable(OverrideFile, "locked")));
 
         // Act
-        RunResult run = await PatchAsync(builder);
+        RunResult run = await PlayAsync(builder);
 
         // Assert
         run.Status.ShouldBe(
             $"Nie udało się odczytać pliku {OverrideFile}, wybranego w „Ustawieniach”. Zamknij program, który może go blokować, " +
             "i spróbuj ponownie. Szczegóły są w pliku data\\LotroPoPolsku.log w folderze programu.");
         run.Percent.ShouldBe(0);
-        await builder.PatchHandler.DidNotReceive().Handle(Arg.Any<PatchIfNeededCommand>(), Arg.Any<CancellationToken>());
+        await builder.LaunchHandler.DidNotReceive().Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task PatchAsync_TheOverrideCannotBeCopied_SaysTheProgramFolderFailedAndPatchesNothing()
+    public async Task PlayAsync_TheOverrideCannotBeCopied_SaysTheProgramFolderFailedAndLaunchesNothing()
     {
         // Arrange
         ViewModelBuilder builder = SavedGameWithTheOverride();
@@ -282,12 +294,12 @@ public sealed class PatchAndPlayViewModelTests
             .Returns(Result.Failure(DomainErrors.DesktopPatchWorkspace.FileSystemError(ViewModelBuilder.WorkingTranslationFilePath, "denied")));
 
         // Act
-        RunResult run = await PatchAsync(builder);
+        RunResult run = await PlayAsync(builder);
 
         // Assert
         run.Status.ShouldBe("Nie udało się przygotować plików spolszczenia w folderze programu. Szczegóły są w pliku data\\LotroPoPolsku.log w folderze programu.");
         run.Percent.ShouldBe(0);
-        await builder.PatchHandler.DidNotReceive().Handle(Arg.Any<PatchIfNeededCommand>(), Arg.Any<CancellationToken>());
+        await builder.LaunchHandler.DidNotReceive().Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>());
     }
 
     public static TheoryData<Error> DownloadCopyFailures() =>
@@ -298,23 +310,23 @@ public sealed class PatchAndPlayViewModelTests
 
     [Theory]
     [MemberData(nameof(DownloadCopyFailures))]
-    public async Task PatchAsync_TheDownloadCannotBeCopied_SaysTheProgramFolderFailedAndPatchesNothing(Error error)
+    public async Task PlayAsync_TheDownloadCannotBeCopied_SaysTheProgramFolderFailedAndLaunchesNothing(Error error)
     {
         // Arrange: the download sits in the program's own folder, so either failure is the folder's.
         ViewModelBuilder builder = SavedGameUsingTheDownload();
         builder.Workspace.UseTranslationFile(ViewModelBuilder.DownloadedTranslationFilePath, ViewModelBuilder.GameFiles).Returns(Result.Failure(error));
 
         // Act
-        RunResult run = await PatchAsync(builder);
+        RunResult run = await PlayAsync(builder);
 
         // Assert
         run.Status.ShouldBe("Nie udało się przygotować plików spolszczenia w folderze programu. Szczegóły są w pliku data\\LotroPoPolsku.log w folderze programu.");
         run.Percent.ShouldBe(0);
-        await builder.PatchHandler.DidNotReceive().Handle(Arg.Any<PatchIfNeededCommand>(), Arg.Any<CancellationToken>());
+        await builder.LaunchHandler.DidNotReceive().Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task PatchAsync_TheServerConfirmsADownloadThatIsGone_NamesTheFilesToDelete()
+    public async Task PlayAsync_TheServerConfirmsADownloadThatIsGone_NamesTheFilesToDelete()
     {
         // Arrange
         ViewModelBuilder builder = SavedGameUsingTheDownload();
@@ -322,107 +334,18 @@ public sealed class PatchAndPlayViewModelTests
             .Returns(Result.Failure(DomainErrors.DesktopPatchWorkspace.SourceNotFound(ViewModelBuilder.DownloadedTranslationFilePath)));
 
         // Act
-        RunResult run = await PatchAsync(builder);
+        RunResult run = await PlayAsync(builder);
 
         // Assert
         string download = ViewModelBuilder.DownloadedTranslationFilePath;
         run.Status.ShouldBe(
             $"Brakuje pobranego pliku spolszczenia {download}. Usuń też plik {download}.etag (Windows poprosi o zgodę " +
             "administratora) i spróbuj ponownie, a program pobierze spolszczenie od nowa.");
-    }
-
-    [Theory]
-    [InlineData(TranslationFileSyncOutcome.OfflineUsedCache)]
-    [InlineData(TranslationFileSyncOutcome.IntegrityCheckFailedUsedCache)]
-    [InlineData(TranslationFileSyncOutcome.EndpointUnresolvedUsedCache)]
-    public async Task PatchAsync_DownloadFailedButAnEarlierOneExists_PatchesItAndSaysSo(TranslationFileSyncOutcome outcome)
-    {
-        // Arrange
-        ViewModelBuilder builder = SavedGameUsingTheDownload();
-        builder.SyncHandler.Handle(Arg.Any<SyncTranslationFileCommand>(), Arg.Any<CancellationToken>())
-            .Returns(Result.Success(new TranslationFileSyncResponse(outcome, "the server could not be used")));
-        builder.PatchHandler.Handle(Arg.Any<PatchIfNeededCommand>(), Arg.Any<CancellationToken>())
-            .Returns(Result.Success(new PatchIfNeededResponse(true, true, 10, 0, 0, null)));
-
-        // Act
-        RunResult run = await PatchAsync(builder);
-
-        // Assert
-        run.Status.ShouldBe("Spolszczenie nałożone. Nie udało się pobrać nowego spolszczenia, więc użyto pobranego wcześniej.");
-    }
-
-    public static TheoryData<Error, string> PatchFailures() => new()
-    {
-        { DomainErrors.GameLaunch.GameAlreadyRunning, "Gra albo jej launcher już działa. Zamknij je i spróbuj ponownie." },
-        { DomainErrors.GameLaunch.RepatchFailed("CannotOpen"), "Nie udało się nałożyć spolszczenia. Szczegóły są w pliku data\\LotroPoPolsku.log w folderze programu." },
-        {
-            DomainErrors.DesktopPatchWorkspace.FileSystemError("data", "denied"),
-            "Nie udało się przygotować plików spolszczenia w folderze programu. Szczegóły są w pliku data\\LotroPoPolsku.log w folderze programu."
-        },
-        {
-            DomainErrors.GameUpdateCheck.VersionFileError(ViewModelBuilder.GameVersionFilePath, "denied"),
-            "Nie udało się przygotować plików spolszczenia w folderze programu. Szczegóły są w pliku data\\LotroPoPolsku.log w folderze programu."
-        },
-        { Error.Failure("Test.Unknown", "a code with no text of its own"), "Coś poszło nie tak. Szczegóły są w pliku data\\LotroPoPolsku.log w folderze programu." }
-    };
-
-    [Theory]
-    [MemberData(nameof(PatchFailures))]
-    public async Task PatchAsync_APatchError_ShowsThePolishTextForItsCodeAndResetsTheBar(Error error, string expectedStatus)
-    {
-        // Arrange: the failure comes after the patcher moved the bar (a version file that cannot be
-        // saved fails after the whole patch), so the 0 at the end is the reset, not the start.
-        ViewModelBuilder builder = SavedGameUsingTheDownload();
-        builder.PatchHandler.Handle(Arg.Any<PatchIfNeededCommand>(), Arg.Any<CancellationToken>())
-            .Returns(_ => ReportThenAnswer(builder, Result.Failure<PatchIfNeededResponse>(error)));
-
-        // Act
-        RunResult run = await PatchAsync(builder);
-
-        // Assert
-        run.Status.ShouldBe(expectedStatus);
-        run.Percent.ShouldBe(0);
-        run.GateBusy.ShouldBeFalse();
+        await builder.LaunchHandler.DidNotReceive().Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task PatchAsync_AHandlerThrows_ShowsTheGeneralTextFreesTheGateAndCanRunAgain()
-    {
-        // Arrange
-        ViewModelBuilder builder = SavedGameUsingTheDownload();
-        builder.PatchHandler.Handle(Arg.Any<PatchIfNeededCommand>(), Arg.Any<CancellationToken>())
-            .Returns<ValueTask<Result<PatchIfNeededResponse>>>(_ => throw new InvalidOperationException("a bug"));
-
-        // Act
-        RunResult run = await PatchAsync(builder);
-
-        // Assert
-        run.Status.ShouldBe("Coś poszło nie tak. Szczegóły są w pliku data\\LotroPoPolsku.log w folderze programu.");
-        run.Percent.ShouldBe(0);
-        run.GateBusy.ShouldBeFalse();
-        run.CanStartAgain.ShouldBeTrue();
-    }
-
-    [Fact]
-    public async Task PatchAsync_AHandlerThrows_WritesTheExceptionToTheLog()
-    {
-        // Arrange: the log is the player's bug report (#41 review note 2).
-        ViewModelBuilder builder = SavedGameUsingTheDownload();
-        using CapturingLoggerFactory loggerFactory = new();
-        builder.PatchAndPlayLogger = new Logger<PatchAndPlayViewModel>(loggerFactory);
-        InvalidOperationException bug = new("a bug");
-        builder.PatchHandler.Handle(Arg.Any<PatchIfNeededCommand>(), Arg.Any<CancellationToken>())
-            .Returns<ValueTask<Result<PatchIfNeededResponse>>>(_ => throw bug);
-
-        // Act
-        await PatchAsync(builder);
-
-        // Assert
-        loggerFactory.Entries.ShouldContain(entry => entry.Level == LogLevel.Error && entry.Exception == bug);
-    }
-
-    [Fact]
-    public async Task PatchAsync_TheDownloadIsGoneRightAfterItWasSaved_SaysTheProgramFolderFailed()
+    public async Task PlayAsync_TheDownloadIsGoneRightAfterItWasSaved_SaysTheProgramFolderFailed()
     {
         // Arrange: the server sent a new file, so the connection advice would send the player the wrong way.
         ViewModelBuilder builder = SavedGameUsingTheDownload();
@@ -432,15 +355,15 @@ public sealed class PatchAndPlayViewModelTests
             .Returns(Result.Failure(DomainErrors.DesktopPatchWorkspace.SourceNotFound(ViewModelBuilder.DownloadedTranslationFilePath)));
 
         // Act
-        RunResult run = await PatchAsync(builder);
+        RunResult run = await PlayAsync(builder);
 
         // Assert
         run.Status.ShouldBe("Nie udało się przygotować plików spolszczenia w folderze programu. Szczegóły są w pliku data\\LotroPoPolsku.log w folderze programu.");
-        await builder.PatchHandler.DidNotReceive().Handle(Arg.Any<PatchIfNeededCommand>(), Arg.Any<CancellationToken>());
+        await builder.LaunchHandler.DidNotReceive().Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task PatchAsync_TheSavedGameFile_PatchesWithThatGameFilesOwnCopyAndVersionFile()
+    public async Task PlayAsync_TheSavedGameFile_LaunchesWithThatGameFilesOwnCopyAndVersionFile()
     {
         // Arrange: each game file has its own patch state, so another install's ledger never judges this one.
         ViewModelBuilder builder = SavedGameUsingTheDownload();
@@ -451,31 +374,30 @@ public sealed class PatchAndPlayViewModelTests
         builder.Workspace.UseTranslationFile(Arg.Any<string>(), Arg.Any<DesktopPatchFiles>())
             .Returns(Result.Failure(DomainErrors.DesktopPatchWorkspace.FileSystemError("wrong game", "not the saved game's copy")));
         builder.Workspace.UseTranslationFile(ViewModelBuilder.DownloadedTranslationFilePath, savedGame).Returns(Result.Success());
-        builder.PatchHandler.Handle(Arg.Any<PatchIfNeededCommand>(), Arg.Any<CancellationToken>())
-            .Returns(Result.Failure<PatchIfNeededResponse>(Error.Failure("Test.WrongCommand", "not the saved game's files")));
-        builder.PatchHandler.Handle(
-                new PatchIfNeededCommand(ViewModelBuilder.SavedDatFilePath, savedGame.GameVersionFilePath, savedGame.WorkingTranslationFilePath),
+        builder.LaunchHandler.Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Failure<GameLaunchingResponse>(Error.Failure("Test.WrongCommand", "not the saved game's files")));
+        builder.LaunchHandler.Handle(
+                new GameLaunchingCommand(
+                    ViewModelBuilder.SavedDatFilePath, savedGame.GameVersionFilePath, savedGame.WorkingTranslationFilePath, builder.Progress),
                 Arg.Any<CancellationToken>())
-            .Returns(Result.Success(new PatchIfNeededResponse(true, true, 10, 0, 0, null)));
+            .Returns(Result.Success(new GameLaunchingResponse(null, false, 0, TranslationsApplied: true, AppliedCount: 10)));
 
         // Act
-        RunResult run = await PatchAsync(builder);
+        RunResult run = await PlayAsync(builder);
 
         // Assert
-        run.Status.ShouldBe("Spolszczenie nałożone.");
+        run.Status.ShouldBe("Spolszczenie nałożone. Uruchomiono launcher gry.");
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Run_TheGameIsRunning_SaysSoBeforeTheDownloadOrTheCopy(bool play)
+    [Fact]
+    public async Task PlayAsync_TheGameIsRunning_SaysSoBeforeTheDownloadOrTheCopy()
     {
         // Arrange
         ViewModelBuilder builder = SavedGameUsingTheDownload();
         builder.ProcessDetector.IsLotroRunning().Returns(true);
 
         // Act
-        RunResult run = play ? await PlayAsync(builder) : await PatchAsync(builder);
+        RunResult run = await PlayAsync(builder);
 
         // Assert
         run.Status.ShouldBe("Gra albo jej launcher już działa. Zamknij je i spróbuj ponownie.");
@@ -485,17 +407,12 @@ public sealed class PatchAndPlayViewModelTests
         builder.Workspace.DidNotReceive().UseTranslationFile(Arg.Any<string>(), Arg.Any<DesktopPatchFiles>());
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Run_WhileItGoes_HoldsTheSessionEndWithTheReasonAndReleasesItAtTheEnd(bool play)
+    [Fact]
+    public async Task PlayAsync_WhileItGoes_HoldsTheSessionEndWithTheReasonAndReleasesItAtTheEnd()
     {
         // Arrange
         ViewModelBuilder builder = SavedGameUsingTheDownload();
-        TaskCompletionSource<Result<PatchIfNeededResponse>> patch = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource<Result<GameLaunchingResponse>> launch = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        builder.PatchHandler.Handle(Arg.Any<PatchIfNeededCommand>(), Arg.Any<CancellationToken>())
-            .Returns(_ => new ValueTask<Result<PatchIfNeededResponse>>(patch.Task));
         builder.LaunchHandler.Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>())
             .Returns(_ => new ValueTask<Result<GameLaunchingResponse>>(launch.Task));
 
@@ -505,13 +422,11 @@ public sealed class PatchAndPlayViewModelTests
                 PatchAndPlayViewModel viewModel = Create(builder);
 
                 // Act
-                Task run = play ? viewModel.PlayAsync() : viewModel.PatchAsync();
-                await WaitUntil(() => viewModel.StatusText is "Nakładam spolszczenie…" or "Sprawdzam spolszczenie i uruchamiam grę…"
-                    && builder.SyncHandler.ReceivedCalls().Any());
+                Task run = viewModel.PlayAsync();
+                await WaitUntil(() => builder.LaunchHandler.ReceivedCalls().Any());
                 bool heldDuring = viewModel.HoldSessionEnd();
                 bool endedDuring = builder.SessionEndHold.ReceivedCalls().Any(call => call.GetMethodInfo().Name == nameof(ISessionEndHold.End));
 
-                patch.SetResult(Result.Success(new PatchIfNeededResponse(false, false, 0, 0, 0, null)));
                 launch.SetResult(Result.Success(new GameLaunchingResponse(null, false, 0)));
                 await run;
                 return (heldDuring, endedDuring, viewModel.HoldSessionEnd());
@@ -527,15 +442,15 @@ public sealed class PatchAndPlayViewModelTests
     }
 
     [Fact]
-    public async Task Run_AFailedRun_StillReleasesTheSessionEndHold()
+    public async Task PlayAsync_AFailedRun_StillReleasesTheSessionEndHold()
     {
         // Arrange
         ViewModelBuilder builder = SavedGameUsingTheDownload();
-        builder.PatchHandler.Handle(Arg.Any<PatchIfNeededCommand>(), Arg.Any<CancellationToken>())
-            .Returns<ValueTask<Result<PatchIfNeededResponse>>>(_ => throw new InvalidOperationException("a bug"));
+        builder.LaunchHandler.Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>())
+            .Returns<ValueTask<Result<GameLaunchingResponse>>>(_ => throw new InvalidOperationException("a bug"));
 
         // Act
-        await PatchAsync(builder);
+        await PlayAsync(builder);
 
         // Assert
         builder.SessionEndHold.Received(1).End();
@@ -558,53 +473,86 @@ public sealed class PatchAndPlayViewModelTests
         held.ShouldBeFalse();
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Run_TheSavedFolderLostItsGameFile_SaysSoAndTouchesNothing(bool play)
+    [Fact]
+    public async Task PlayAsync_TheSavedFolderLostItsGameFile_SaysSoAndTouchesNothing()
     {
         // Arrange
         ViewModelBuilder builder = new();
         builder.SettingsFile.Contents = ViewModelBuilder.SettingsJson(gameFolder: ViewModelBuilder.SavedGameFolder);
 
         // Act
-        RunResult run = play ? await PlayAsync(builder) : await PatchAsync(builder);
+        RunResult run = await PlayAsync(builder);
 
         // Assert
         run.Status.ShouldBe("Nie znaleziono pliku gry w wybranym folderze. Sprawdź folder gry w „Ustawieniach”.");
         run.Percent.ShouldBe(0);
         await builder.SyncHandler.DidNotReceive().Handle(Arg.Any<SyncTranslationFileCommand>(), Arg.Any<CancellationToken>());
         await builder.LaunchHandler.DidNotReceive().Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>());
-        builder.Launcher.DidNotReceive().Launch(Arg.Any<string>());
     }
 
     [Fact]
-    public async Task PatchAsync_APortThrows_ShowsTheGeneralTextFreesTheGateAndPatchesNothing()
+    public async Task PlayAsync_APortThrows_ShowsTheGeneralTextFreesTheGateAndLaunchesNothing()
     {
         // Arrange: a hand-edited override path with a character no file system accepts throws in the copy.
         ViewModelBuilder builder = SavedGameWithTheOverride();
         builder.Workspace.UseTranslationFile(OverrideFile, ViewModelBuilder.GameFiles).Returns(_ => throw new ArgumentException("Null character in path."));
 
         // Act
-        RunResult run = await PatchAsync(builder);
+        RunResult run = await PlayAsync(builder);
 
         // Assert
         run.Status.ShouldBe("Coś poszło nie tak. Szczegóły są w pliku data\\LotroPoPolsku.log w folderze programu.");
         run.Percent.ShouldBe(0);
         run.GateBusy.ShouldBeFalse();
         run.CanStartAgain.ShouldBeTrue();
-        await builder.PatchHandler.DidNotReceive().Handle(Arg.Any<PatchIfNeededCommand>(), Arg.Any<CancellationToken>());
+        await builder.LaunchHandler.DidNotReceive().Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task PatchAsync_WhileAnotherOperationHoldsTheGate_RunsNothingAndKeepsTheButtonsDisabled()
+    public async Task PlayAsync_AHandlerThrows_ShowsTheGeneralTextFreesTheGateAndCanRunAgain()
+    {
+        // Arrange
+        ViewModelBuilder builder = SavedGameUsingTheDownload();
+        builder.LaunchHandler.Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>())
+            .Returns<ValueTask<Result<GameLaunchingResponse>>>(_ => throw new InvalidOperationException("a bug"));
+
+        // Act
+        RunResult run = await PlayAsync(builder);
+
+        // Assert
+        run.Status.ShouldBe("Coś poszło nie tak. Szczegóły są w pliku data\\LotroPoPolsku.log w folderze programu.");
+        run.Percent.ShouldBe(0);
+        run.GateBusy.ShouldBeFalse();
+        run.CanStartAgain.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task PlayAsync_AHandlerThrows_WritesTheExceptionToTheLog()
+    {
+        // Arrange: the log is the player's bug report (#41 review note 2).
+        ViewModelBuilder builder = SavedGameUsingTheDownload();
+        using CapturingLoggerFactory loggerFactory = new();
+        builder.PatchAndPlayLogger = new Logger<PatchAndPlayViewModel>(loggerFactory);
+        InvalidOperationException bug = new("a bug");
+        builder.LaunchHandler.Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>())
+            .Returns<ValueTask<Result<GameLaunchingResponse>>>(_ => throw bug);
+
+        // Act
+        await PlayAsync(builder);
+
+        // Assert
+        loggerFactory.Entries.ShouldContain(entry => entry.Level == LogLevel.Error && entry.Exception == bug);
+    }
+
+    [Fact]
+    public async Task PlayAsync_WhileAnotherOperationHoldsTheGate_RunsNothingAndKeepsTheButtonDisabled()
     {
         // Arrange: an update holds the gate from "Tak" until the app closes.
         ViewModelBuilder builder = SavedGameUsingTheDownload();
         builder.Gate.TryEnter();
 
         // Act
-        RunResult run = await PatchAsync(builder);
+        RunResult run = await PlayAsync(builder);
 
         // Assert
         run.Status.ShouldBe("Gotowe.");
@@ -613,7 +561,7 @@ public sealed class PatchAndPlayViewModelTests
     }
 
     [Fact]
-    public async Task Commands_WithNoGameFolderSaved_AreDisabled()
+    public async Task PlayCommand_WithNoGameFolderSaved_IsDisabled()
     {
         bool canStart = await _fixture.Session.Dispatch(
             () =>
@@ -621,7 +569,7 @@ public sealed class PatchAndPlayViewModelTests
                 ViewModelBuilder builder = new();
                 builder.Store.Load();
                 PatchAndPlayViewModel viewModel = builder.PatchAndPlay(builder.GameFolder());
-                return viewModel.PatchCommand.CanExecute(null) || viewModel.PlayCommand.CanExecute(null);
+                return viewModel.PlayCommand.CanExecute(null);
             },
             CancellationToken.None);
 
@@ -629,7 +577,7 @@ public sealed class PatchAndPlayViewModelTests
     }
 
     [Fact]
-    public async Task Commands_WhileTheFirstRunPanelAsks_AreDisabled()
+    public async Task PlayCommand_WhileTheFirstRunPanelAsks_IsDisabled()
     {
         (bool PanelVisible, bool CanStart) state = await _fixture.Session.Dispatch(
             async () =>
@@ -639,7 +587,7 @@ public sealed class PatchAndPlayViewModelTests
                 GameFolderViewModel gameFolder = builder.GameFolder();
                 PatchAndPlayViewModel viewModel = builder.PatchAndPlay(gameFolder);
                 await gameFolder.StartAsync();
-                return (gameFolder.IsPanelVisible, viewModel.PatchCommand.CanExecute(null) || viewModel.PlayCommand.CanExecute(null));
+                return (gameFolder.IsPanelVisible, viewModel.PlayCommand.CanExecute(null));
             },
             CancellationToken.None);
 
@@ -648,32 +596,10 @@ public sealed class PatchAndPlayViewModelTests
         state.CanStart.ShouldBeFalse();
     }
 
-    [Fact]
-    public async Task PlayAsync_AutoPatchOn_RunsTheSettledLaunchOnTheWorkingCopy()
-    {
-        // Arrange
-        ViewModelBuilder builder = SavedGameUsingTheDownload();
-        builder.LaunchHandler.Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>())
-            .Returns(Result.Failure<GameLaunchingResponse>(Error.Failure("Test.WrongCommand", "not the expected paths")));
-        builder.LaunchHandler.Handle(
-                new GameLaunchingCommand(
-                    ViewModelBuilder.SavedDatFilePath, ViewModelBuilder.GameVersionFilePath, ViewModelBuilder.WorkingTranslationFilePath),
-                Arg.Any<CancellationToken>())
-            .Returns(Result.Success(new GameLaunchingResponse(null, false, 0, TranslationsApplied: true, AppliedCount: 10)));
-
-        // Act
-        RunResult run = await PlayAsync(builder);
-
-        // Assert
-        run.Status.ShouldBe("Spolszczenie nałożone. Uruchomiono launcher gry.");
-        run.Percent.ShouldBe(100);
-        run.IsIndeterminate.ShouldBeFalse();
-        run.GateBusy.ShouldBeFalse();
-    }
-
     public static TheoryData<GameLaunchingResponse, string> LaunchOutcomes() => new()
     {
         { new GameLaunchingResponse(null, false, 0), "Uruchomiono launcher gry." },
+        { new GameLaunchingResponse(null, false, 0, TranslationsApplied: true, AppliedCount: 900), "Spolszczenie nałożone. Uruchomiono launcher gry." },
         {
             new GameLaunchingResponse(null, false, 0, TranslationsApplied: true, AppliedCount: 0, SkippedCount: 1200),
             "Uruchomiono launcher gry, ale z pliku spolszczenia nie nałożono żadnego tekstu. Szczegóły są w pliku data\\LotroPoPolsku.log w folderze programu."
@@ -687,18 +613,21 @@ public sealed class PatchAndPlayViewModelTests
 
     [Theory]
     [MemberData(nameof(LaunchOutcomes))]
-    public async Task PlayAsync_EachLaunchOutcome_ShowsItsPolishText(GameLaunchingResponse response, string expectedStatus)
+    public async Task PlayAsync_EachLaunchOutcome_ShowsItsPolishTextAndEndsTheBarAtHundred(GameLaunchingResponse response, string expectedStatus)
     {
-        // Arrange
+        // Arrange: the patcher moved the bar before the answer.
         ViewModelBuilder builder = SavedGameUsingTheDownload();
-        builder.LaunchHandler.Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>()).Returns(Result.Success(response));
+        builder.LaunchHandler.Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>())
+            .Returns(_ => ReportThenAnswer(builder, Result.Success(response)));
 
         // Act
         RunResult run = await PlayAsync(builder);
 
-        // Assert: the launcher started, so even a Play that wrote nothing ends at 100; only Patch ends at 0.
+        // Assert: the launcher started, so even a run that wrote nothing ends at 100 (#42).
         run.Status.ShouldBe(expectedStatus);
         run.Percent.ShouldBe(100);
+        run.IsIndeterminate.ShouldBeFalse();
+        run.GateBusy.ShouldBeFalse();
     }
 
     public static TheoryData<Error, string> LaunchFailures() => new()
@@ -709,17 +638,27 @@ public sealed class PatchAndPlayViewModelTests
         },
         { DomainErrors.GameLaunch.LaunchFailed("The system cannot execute the specified program."), "Nie udało się uruchomić launchera gry. Szczegóły są w pliku data\\LotroPoPolsku.log w folderze programu." },
         { DomainErrors.GameLaunch.GameAlreadyRunning, "Gra albo jej launcher już działa. Zamknij je i spróbuj ponownie." },
-        { DomainErrors.GameLaunch.RepatchFailed("CannotOpen"), "Nie udało się nałożyć spolszczenia. Szczegóły są w pliku data\\LotroPoPolsku.log w folderze programu." }
+        { DomainErrors.GameLaunch.RepatchFailed("CannotOpen"), "Nie udało się nałożyć spolszczenia. Szczegóły są w pliku data\\LotroPoPolsku.log w folderze programu." },
+        {
+            DomainErrors.DesktopPatchWorkspace.FileSystemError("data", "denied"),
+            "Nie udało się przygotować plików spolszczenia w folderze programu. Szczegóły są w pliku data\\LotroPoPolsku.log w folderze programu."
+        },
+        {
+            DomainErrors.GameUpdateCheck.VersionFileError(ViewModelBuilder.GameVersionFilePath, "denied"),
+            "Nie udało się przygotować plików spolszczenia w folderze programu. Szczegóły są w pliku data\\LotroPoPolsku.log w folderze programu."
+        },
+        { Error.Failure("Test.Unknown", "a code with no text of its own"), "Coś poszło nie tak. Szczegóły są w pliku data\\LotroPoPolsku.log w folderze programu." }
     };
 
     [Theory]
     [MemberData(nameof(LaunchFailures))]
     public async Task PlayAsync_ALaunchError_ShowsThePolishTextForItsCodeAndResetsTheBar(Error error, string expectedStatus)
     {
-        // Arrange
+        // Arrange: the failure comes after the patcher moved the bar (a version file that cannot be
+        // saved fails after the whole patch), so the 0 at the end is the reset, not the start.
         ViewModelBuilder builder = SavedGameUsingTheDownload();
         builder.LaunchHandler.Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>())
-            .Returns(Result.Failure<GameLaunchingResponse>(error));
+            .Returns(_ => ReportThenAnswer(builder, Result.Failure<GameLaunchingResponse>(error)));
 
         // Act
         RunResult run = await PlayAsync(builder);
@@ -727,6 +666,7 @@ public sealed class PatchAndPlayViewModelTests
         // Assert
         run.Status.ShouldBe(expectedStatus);
         run.Percent.ShouldBe(0);
+        run.IsIndeterminate.ShouldBeFalse();
         run.GateBusy.ShouldBeFalse();
     }
 
@@ -749,127 +689,27 @@ public sealed class PatchAndPlayViewModelTests
     }
 
     [Fact]
-    public async Task PlayAsync_AutoPatchOff_OnlyStartsTheLauncher()
-    {
-        // Arrange
-        ViewModelBuilder builder = SavedGame(autoPatch: false);
-
-        // Act
-        RunResult run = await PlayAsync(builder);
-
-        // Assert: no download, no copy and no patch; starting the launcher is the run's only effect.
-        run.Status.ShouldBe("Uruchomiono launcher gry.");
-        run.Percent.ShouldBe(100);
-        builder.Launcher.Received(1).Launch(ViewModelBuilder.SavedDatFilePath);
-        await builder.SyncHandler.DidNotReceive().Handle(Arg.Any<SyncTranslationFileCommand>(), Arg.Any<CancellationToken>());
-        builder.Workspace.DidNotReceive().UseTranslationFile(Arg.Any<string>(), Arg.Any<DesktopPatchFiles>());
-        await builder.LaunchHandler.DidNotReceive().Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task PlayAsync_AutoPatchOffWhileTheLauncherStarts_SaysSoWithAMovingBar()
-    {
-        // Arrange
-        ViewModelBuilder builder = SavedGame(autoPatch: false);
-        using ManualResetEventSlim release = new();
-        builder.Launcher.Launch(ViewModelBuilder.SavedDatFilePath).Returns(_ =>
-        {
-            release.Wait(TimeSpan.FromSeconds(10));
-            return Result.Success();
-        });
-
-        (string Status, bool Indeterminate, string StatusAfter) play = await _fixture.Session.Dispatch(
-            async () =>
-            {
-                PatchAndPlayViewModel viewModel = Create(builder);
-
-                // Act
-                Task run = viewModel.PlayAsync();
-                Dispatcher.UIThread.RunJobs();
-                (string Status, bool Indeterminate) during = (viewModel.StatusText, builder.Progress.IsIndeterminate);
-
-                release.Set();
-                await run;
-                return (during.Status, during.Indeterminate, viewModel.StatusText);
-            },
-            CancellationToken.None);
-
-        // Assert
-        play.Status.ShouldBe("Uruchamiam grę…");
-        play.Indeterminate.ShouldBeTrue();
-        play.StatusAfter.ShouldBe("Uruchomiono launcher gry.");
-    }
-
-    [Fact]
-    public async Task PlayAsync_AutoPatchOffWithAMissingOverride_StillStartsTheGame()
-    {
-        // Arrange: with auto-patch off, Play uses no translation file, so a gone override cannot stop it.
-        ViewModelBuilder builder = SavedGame(autoPatch: false, translationFile: OverrideFile);
-        builder.Workspace.UseTranslationFile(OverrideFile, ViewModelBuilder.GameFiles)
-            .Returns(Result.Failure(DomainErrors.DesktopPatchWorkspace.SourceNotFound(OverrideFile)));
-
-        // Act
-        RunResult run = await PlayAsync(builder);
-
-        // Assert
-        run.Status.ShouldBe("Uruchomiono launcher gry.");
-    }
-
-    [Fact]
-    public async Task PlayAsync_AutoPatchOffWhileTheGameRuns_RefusesAndStartsNothing()
-    {
-        // Arrange
-        ViewModelBuilder builder = SavedGame(autoPatch: false);
-        builder.ProcessDetector.IsLotroRunning().Returns(true);
-
-        // Act
-        RunResult run = await PlayAsync(builder);
-
-        // Assert
-        run.Status.ShouldBe("Gra albo jej launcher już działa. Zamknij je i spróbuj ponownie.");
-        run.Percent.ShouldBe(0);
-        builder.Launcher.DidNotReceive().Launch(Arg.Any<string>());
-    }
-
-    [Fact]
-    public async Task PlayAsync_AutoPatchOnWithAMissingOverride_StopsWithThePolishMessage()
-    {
-        // Arrange
-        ViewModelBuilder builder = SavedGameWithTheOverride();
-        builder.Workspace.UseTranslationFile(OverrideFile, ViewModelBuilder.GameFiles)
-            .Returns(Result.Failure(DomainErrors.DesktopPatchWorkspace.SourceNotFound(OverrideFile)));
-
-        // Act
-        RunResult run = await PlayAsync(builder);
-
-        // Assert
-        run.Status.ShouldStartWith($"Nie znaleziono pliku {OverrideFile}, wybranego w „Ustawieniach”.");
-        await builder.LaunchHandler.DidNotReceive().Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>());
-        await builder.SyncHandler.DidNotReceive().Handle(Arg.Any<SyncTranslationFileCommand>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
     public async Task RefuseClose_DuringARun_RefusesSaysWhyAndHoldsTheGateUntilTheEnd()
     {
         // Arrange
         ViewModelBuilder builder = SavedGameUsingTheDownload();
-        TaskCompletionSource<Result<PatchIfNeededResponse>> patch = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        builder.PatchHandler.Handle(Arg.Any<PatchIfNeededCommand>(), Arg.Any<CancellationToken>())
-            .Returns(_ => new ValueTask<Result<PatchIfNeededResponse>>(patch.Task));
+        TaskCompletionSource<Result<GameLaunchingResponse>> launch = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        builder.LaunchHandler.Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>())
+            .Returns(_ => new ValueTask<Result<GameLaunchingResponse>>(launch.Task));
 
         (bool Refused, string Status, bool GateBusy, bool CanStart, bool RefusedAfter) close = await _fixture.Session.Dispatch(
             async () =>
             {
                 PatchAndPlayViewModel viewModel = Create(builder);
-                Task run = viewModel.PatchAsync();
-                await WaitUntil(() => viewModel.StatusText == "Nakładam spolszczenie…");
+                Task run = viewModel.PlayAsync();
+                await WaitUntil(() => builder.LaunchHandler.ReceivedCalls().Any());
 
                 // Act
                 bool refused = viewModel.RefuseClose();
                 (string Status, bool GateBusy, bool CanStart) during =
-                    (viewModel.StatusText, builder.Gate.IsBusy, viewModel.PatchCommand.CanExecute(null));
+                    (viewModel.StatusText, builder.Gate.IsBusy, viewModel.PlayCommand.CanExecute(null));
 
-                patch.SetResult(Result.Success(new PatchIfNeededResponse(false, false, 0, 0, 0, null)));
+                launch.SetResult(Result.Success(new GameLaunchingResponse(null, false, 0)));
                 await run;
                 return (refused, during.Status, during.GateBusy, during.CanStart, viewModel.RefuseClose());
             },
@@ -904,14 +744,13 @@ public sealed class PatchAndPlayViewModelTests
         _fixture = fixture;
     }
 
-    private static ViewModelBuilder SavedGame(bool autoPatch = true, string? translationFile = null)
+    private static ViewModelBuilder SavedGame(string? translationFile = null)
     {
         ViewModelBuilder builder = new();
         builder.Files.AddGame(ViewModelBuilder.SavedGameFolder);
         builder.SettingsFile.Contents = ViewModelBuilder.SettingsJson(
             gameFolder: ViewModelBuilder.SavedGameFolder,
-            translationFile: translationFile,
-            autoPatch: autoPatch);
+            translationFile: translationFile);
         return builder;
     }
 
@@ -926,30 +765,26 @@ public sealed class PatchAndPlayViewModelTests
     }
 
     /// <summary>The patcher reports every 1000 rows from its own thread; this stands in for one report.</summary>
-    private static ValueTask<Result<PatchIfNeededResponse>> ReportThenAnswer(
-        ViewModelBuilder builder, Result<PatchIfNeededResponse> answer)
+    private static ValueTask<Result<GameLaunchingResponse>> ReportThenAnswer(
+        ViewModelBuilder builder, Result<GameLaunchingResponse> answer)
     {
         builder.Progress.Report(new OperationProgress(600, 1000));
-        return new ValueTask<Result<PatchIfNeededResponse>>(answer);
+        return new ValueTask<Result<GameLaunchingResponse>>(answer);
     }
 
-    private Task<RunResult> PatchAsync(ViewModelBuilder builder) => RunAsync(builder, viewModel => viewModel.PatchAsync());
-
-    private Task<RunResult> PlayAsync(ViewModelBuilder builder) => RunAsync(builder, viewModel => viewModel.PlayAsync());
-
-    private Task<RunResult> RunAsync(ViewModelBuilder builder, Func<PatchAndPlayViewModel, Task> run) =>
+    private Task<RunResult> PlayAsync(ViewModelBuilder builder) =>
         _fixture.Session.Dispatch(
             async () =>
             {
                 PatchAndPlayViewModel viewModel = Create(builder);
-                await run(viewModel);
+                await viewModel.PlayAsync();
                 Dispatcher.UIThread.RunJobs();
                 return new RunResult(
                     viewModel.StatusText,
                     builder.Progress.Percent,
                     builder.Progress.IsIndeterminate,
                     builder.Gate.IsBusy,
-                    viewModel.PatchCommand.CanExecute(null));
+                    viewModel.PlayCommand.CanExecute(null));
             },
             CancellationToken.None);
 

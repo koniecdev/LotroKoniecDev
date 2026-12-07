@@ -137,7 +137,7 @@ public sealed class AppUpdateViewModelTests
         // Act
         await viewModel.CheckAsync();
 
-        // Assert: Patch and Play must never wait for a check.
+        // Assert: „Graj” must never wait for a check.
         _gate.IsBusy.ShouldBeFalse();
     }
 

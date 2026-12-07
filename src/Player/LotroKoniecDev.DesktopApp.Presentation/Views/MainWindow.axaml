@@ -66,16 +66,11 @@
             </StackPanel>
 
             <!-- Disabled while any operation holds the busy gate, while the first-run panel asks, and with no game folder. -->
-            <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
-                <Button Grid.Column="0" Name="PatchButton" Content="Nałóż spolszczenie"
-                        Command="{Binding PatchAndPlay.PatchCommand}"
-                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
-                <Button Grid.Column="1" Name="PlayButton" Content="Graj"
-                        Command="{Binding PatchAndPlay.PlayCommand}"
-                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
-            </Grid>
+            <Button Name="PlayButton" Content="Graj"
+                    Command="{Binding PatchAndPlay.PlayCommand}"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
 
-            <!-- A step that sends no reports (a download, a launch) moves the bar with no percent. -->
+            <!-- A step that sends no reports (a download, the checks before a write) moves the bar with no percent. -->
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
                 <ProgressBar Grid.Column="0" Name="PatchProgressBar" Minimum="0" Maximum="100"
                              Value="{Binding Progress.Percent}" IsIndeterminate="{Binding Progress.IsIndeterminate}"

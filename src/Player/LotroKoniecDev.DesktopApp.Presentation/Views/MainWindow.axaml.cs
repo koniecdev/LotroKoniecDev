@@ -50,7 +50,7 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Every close waits for a Patch or Play run, whatever its reason: the end of the app disposes the
+    /// Every close waits for a „Graj” run, whatever its reason: the end of the app disposes the
     /// game file's handler, which closes its native handles under a write still in progress. A Windows
     /// log-off closes windows as an application shutdown, not an OS one. The update's shutdown is forced
     /// and ignores the refusal, and it never overlaps a run, because both take the busy gate.

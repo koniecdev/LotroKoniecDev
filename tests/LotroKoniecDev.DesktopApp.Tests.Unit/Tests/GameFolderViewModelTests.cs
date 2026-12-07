@@ -417,7 +417,7 @@ public sealed class GameFolderViewModelTests
         builder.SettingsFile.WriteFailure = new IOException("disk full");
 
         // Act: the settings window shows its own error; the main window must keep the note.
-        builder.Store.Save(builder.Store.Current with { AutoPatchOnLaunch = false });
+        builder.Store.Save(builder.Store.Current);
 
         // Assert
         viewModel.StatusText.ShouldBe(SettingsTexts.TranslationFileDropped);

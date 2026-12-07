@@ -11,7 +11,7 @@ namespace LotroKoniecDev.DesktopApp.Presentation.ViewModels;
 /// <summary>
 /// The update panel (spec 0016): the check after the main window opens, the question when a newer
 /// version exists, and the update after "Tak". A check never takes the busy gate, so it never blocks
-/// Patch or Play; the update holds the gate until the app closes.
+/// „Graj”; the update holds the gate until the app closes.
 /// </summary>
 /// <remarks>
 /// The handlers run on the thread pool, so hashing a 256 MiB installer never freezes the window. The
@@ -132,8 +132,8 @@ public sealed partial class AppUpdateViewModel : INotifyPropertyChanged
 
     /// <summary>
     /// A handler answers with a <see cref="Result"/>, so an exception here is a bug. It is logged, for
-    /// the player's bug report, and shown as a failed check instead of ending the app: Patch and Play
-    /// must keep working.
+    /// the player's bug report, and shown as a failed check instead of ending the app: „Graj” must keep
+    /// working.
     /// </summary>
     private async Task<Result<AppUpdateCheckResponse>> RunCheckAsync()
     {

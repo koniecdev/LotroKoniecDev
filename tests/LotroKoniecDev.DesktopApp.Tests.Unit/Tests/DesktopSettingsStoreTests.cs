@@ -21,7 +21,6 @@ public sealed class DesktopSettingsStoreTests
         // Assert
         notes.ShouldBeEmpty();
         _builder.Store.Current.ShouldBe(DesktopSettings.Default);
-        _builder.Store.Current.AutoPatchOnLaunch.ShouldBeTrue();
     }
 
     [Fact]
@@ -29,14 +28,14 @@ public sealed class DesktopSettingsStoreTests
     {
         // Arrange
         _builder.Files.Add(TranslationFile);
-        _builder.SettingsFile.Contents = ViewModelBuilder.SettingsJson(GameFolder, TranslationFile, autoPatch: false);
+        _builder.SettingsFile.Contents = ViewModelBuilder.SettingsJson(GameFolder, TranslationFile);
 
         // Act
         IReadOnlyList<string> notes = _builder.Store.Load();
 
         // Assert
         notes.ShouldBeEmpty();
-        _builder.Store.Current.ShouldBe(new DesktopSettings(GameFolder, TranslationFile, false));
+        _builder.Store.Current.ShouldBe(new DesktopSettings(GameFolder, TranslationFile));
     }
 
     [Fact]
@@ -81,22 +80,18 @@ public sealed class DesktopSettingsStoreTests
     [InlineData("gameFolder", "[\"LOTRO\"]")]
     [InlineData("translationFile", "true")]
     [InlineData("translationFile", "{}")]
-    [InlineData("autoPatch", "\"yes\"")]
-    [InlineData("autoPatch", "\"false\"")]
-    [InlineData("autoPatch", "0")]
     public void Load_WithAValueOfTheWrongJsonKind_DropsOnlyThatValue(string field, string wrongValue)
     {
-        // Arrange: a hand edit like "autoPatch": "yes" must not cost the player the saved game folder.
+        // Arrange: a hand edit like "translationFile": true must not cost the player the saved game folder.
         _builder.Files.Add(TranslationFile);
-        JsonObject document = JsonNode.Parse(ViewModelBuilder.SettingsJson(GameFolder, TranslationFile, autoPatch: false))!.AsObject();
+        JsonObject document = JsonNode.Parse(ViewModelBuilder.SettingsJson(GameFolder, TranslationFile))!.AsObject();
         document[field] = JsonNode.Parse(wrongValue);
         _builder.SettingsFile.Contents = document.ToJsonString();
-        DesktopSettings everyValue = new(GameFolder, TranslationFile, false);
+        DesktopSettings everyValue = new(GameFolder, TranslationFile);
         (DesktopSettings expected, string expectedNote) = field switch
         {
             "gameFolder" => (everyValue with { GameFolder = null }, SettingsTexts.GameFolderDropped),
-            "translationFile" => (everyValue with { TranslationFileOverride = null }, SettingsTexts.TranslationFileDropped),
-            _ => (everyValue with { AutoPatchOnLaunch = true }, SettingsTexts.AutoPatchDropped)
+            _ => (everyValue with { TranslationFileOverride = null }, SettingsTexts.TranslationFileDropped)
         };
 
         // Act
@@ -108,10 +103,10 @@ public sealed class DesktopSettingsStoreTests
     }
 
     [Theory]
-    [InlineData("{\"gameFolder\":\"\\uD800\",\"autoPatch\":false}")]
-    [InlineData("{\"translationFile\":\"a\\uDC00b\",\"autoPatch\":false}")]
-    [InlineData("{\"game\\uD800Folde\":1,\"autoPatch\":false}")]
-    [InlineData("{\"auto\\uD800Patc\":1}")]
+    [InlineData("{\"gameFolder\":\"\\uD800\"}")]
+    [InlineData("{\"translationFile\":\"a\\uDC00b\"}")]
+    [InlineData("{\"game\\uD800Folde\":1}")]
+    [InlineData("{\"translation\\uD800Fil\":1}")]
     public void Load_WithAnEscapeThatIsNotText_GivesTheDefaultsAndSaysSo(string contents)
     {
         // Arrange: a lone surrogate escape parses, but no value or field name can be read from it.
@@ -129,7 +124,7 @@ public sealed class DesktopSettingsStoreTests
     public void Save_AfterAnEscapeThatIsNotText_SetsTheOldFileAsideFirst()
     {
         // Arrange
-        const string Contents = "{\"gameFolder\":\"\\uD800\",\"autoPatch\":false}";
+        const string Contents = "{\"gameFolder\":\"\\uD800\"}";
         _builder.SettingsFile.Contents = Contents;
         _builder.Store.Load();
 
@@ -160,7 +155,7 @@ public sealed class DesktopSettingsStoreTests
     {
         // Arrange
         _builder.SettingsFile.Contents =
-            "{\"gameFolder\":null,\"translationFile\":null,\"autoPatch\":null}";
+            "{\"gameFolder\":null,\"translationFile\":null}";
 
         // Act
         IReadOnlyList<string> notes = _builder.Store.Load();
@@ -206,14 +201,14 @@ public sealed class DesktopSettingsStoreTests
     public void Load_WithAMissingTranslationFile_KeepsItAndSaysSo()
     {
         // Arrange: the file may be on a drive that is unplugged for now. That is a normal act, not a broken file.
-        _builder.SettingsFile.Contents = ViewModelBuilder.SettingsJson(GameFolder, TranslationFile, autoPatch: false);
+        _builder.SettingsFile.Contents = ViewModelBuilder.SettingsJson(GameFolder, TranslationFile);
 
         // Act
         IReadOnlyList<string> notes = _builder.Store.Load();
 
         // Assert
         notes.ShouldBe([SettingsTexts.TranslationFileMissing(TranslationFile)]);
-        _builder.Store.Current.ShouldBe(new DesktopSettings(GameFolder, TranslationFile, false));
+        _builder.Store.Current.ShouldBe(new DesktopSettings(GameFolder, TranslationFile));
     }
 
     [Fact]
@@ -222,7 +217,7 @@ public sealed class DesktopSettingsStoreTests
         // Arrange
         _builder.SettingsFile.Contents = ViewModelBuilder.SettingsJson(GameFolder, TranslationFile);
         _builder.Store.Load();
-        _builder.Store.Save(_builder.Store.Current with { AutoPatchOnLaunch = false });
+        _builder.Store.Save(_builder.Store.Current);
         _builder.Files.Add(TranslationFile);
         DesktopSettingsStore reopened = new(_builder.SettingsFile, _builder.Files, NullLogger<DesktopSettingsStore>.Instance);
 
@@ -237,14 +232,15 @@ public sealed class DesktopSettingsStoreTests
     public void Load_WithACommentAndATrailingComma_ReadsEveryValue()
     {
         // Arrange: a hand edit may leave either; neither is a bad value.
-        _builder.SettingsFile.Contents = "{\n  // a hand edit\n  \"autoPatch\": false,\n}";
+        string json = ViewModelBuilder.SettingsJson(GameFolder);
+        _builder.SettingsFile.Contents = "{\n  // a hand edit\n  " + json[1..^1] + ",\n}";
 
         // Act
         IReadOnlyList<string> notes = _builder.Store.Load();
 
         // Assert
         notes.ShouldBeEmpty();
-        _builder.Store.Current.ShouldBe(new DesktopSettings(null, null, false));
+        _builder.Store.Current.ShouldBe(DesktopSettings.Default with { GameFolder = GameFolder });
     }
 
     [Theory]
@@ -258,7 +254,7 @@ public sealed class DesktopSettingsStoreTests
     {
         // Arrange: the app has no server setting (#1481), so this key is never read.
         _builder.Files.Add(TranslationFile);
-        string json = ViewModelBuilder.SettingsJson(GameFolder, TranslationFile, autoPatch: false);
+        string json = ViewModelBuilder.SettingsJson(GameFolder, TranslationFile);
         _builder.SettingsFile.Contents = json[..^1] + ",\"serverAddress\":" + oldValue + "}";
 
         // Act
@@ -266,7 +262,44 @@ public sealed class DesktopSettingsStoreTests
 
         // Assert
         notes.ShouldBeEmpty();
-        _builder.Store.Current.ShouldBe(new DesktopSettings(GameFolder, TranslationFile, false));
+        _builder.Store.Current.ShouldBe(new DesktopSettings(GameFolder, TranslationFile));
+    }
+
+    [Theory]
+    [InlineData("true")]
+    [InlineData("false")]
+    [InlineData("\"yes\"")]
+    [InlineData("0")]
+    [InlineData("null")]
+    public void Load_WithAnOldAutoPatchValue_IgnoresItAndKeepsEveryOtherValue(string oldValue)
+    {
+        // Arrange: „Graj” always applies the translation (#1668), so this key is never read.
+        _builder.Files.Add(TranslationFile);
+        string json = ViewModelBuilder.SettingsJson(GameFolder, TranslationFile);
+        _builder.SettingsFile.Contents = json[..^1] + ",\"autoPatch\":" + oldValue + "}";
+
+        // Act
+        IReadOnlyList<string> notes = _builder.Store.Load();
+
+        // Assert
+        notes.ShouldBeEmpty();
+        _builder.Store.Current.ShouldBe(new DesktopSettings(GameFolder, TranslationFile));
+        _builder.Store.HasUnusableFile.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Load_WithAnOldAutoPatchNameThatIsNotText_IgnoresIt()
+    {
+        // Arrange: no field the app reads matches this name, so nothing tries to read it.
+        _builder.SettingsFile.Contents = "{\"auto\\uD800Patc\":1}";
+
+        // Act
+        IReadOnlyList<string> notes = _builder.Store.Load();
+
+        // Assert
+        notes.ShouldBeEmpty();
+        _builder.Store.Current.ShouldBe(DesktopSettings.Default);
+        _builder.Store.HasUnusableFile.ShouldBeFalse();
     }
 
     [Fact]
@@ -317,9 +350,7 @@ public sealed class DesktopSettingsStoreTests
     public void Load_WithSeveralBadValues_GivesOneNoteForEach()
     {
         // Arrange
-        JsonObject document = JsonNode.Parse(ViewModelBuilder.SettingsJson(Path.Combine("Games", "LOTRO"), TranslationFile))!.AsObject();
-        document["autoPatch"] = "yes";
-        _builder.SettingsFile.Contents = document.ToJsonString();
+        _builder.SettingsFile.Contents = ViewModelBuilder.SettingsJson(Path.Combine("Games", "LOTRO"), TranslationFile);
 
         // Act
         IReadOnlyList<string> notes = _builder.Store.Load();
@@ -328,8 +359,7 @@ public sealed class DesktopSettingsStoreTests
         notes.ShouldBe(
         [
             SettingsTexts.GameFolderDropped,
-            SettingsTexts.TranslationFileMissing(TranslationFile),
-            SettingsTexts.AutoPatchDropped
+            SettingsTexts.TranslationFileMissing(TranslationFile)
         ]);
     }
 
@@ -350,7 +380,7 @@ public sealed class DesktopSettingsStoreTests
     [Fact]
     public void Save_TheDefaultsWithAFolder_ThenLoad_GivesTheSameSettings()
     {
-        // Arrange: the file the app writes most often leaves out the override and has auto-patch on.
+        // Arrange: the file the app writes most often leaves out the override.
         DesktopSettings settings = DesktopSettings.Default with { GameFolder = GameFolder };
         _builder.Store.Save(settings);
         DesktopSettingsStore reopened = new(_builder.SettingsFile, _builder.Files, NullLogger<DesktopSettingsStore>.Instance);
@@ -368,7 +398,7 @@ public sealed class DesktopSettingsStoreTests
     {
         // Arrange
         _builder.Files.Add(TranslationFile);
-        DesktopSettings settings = new(GameFolder, TranslationFile, false);
+        DesktopSettings settings = new(GameFolder, TranslationFile);
         _builder.Store.Save(settings);
         DesktopSettingsStore reopened = new(_builder.SettingsFile, _builder.Files, NullLogger<DesktopSettingsStore>.Instance);
 
@@ -389,11 +419,28 @@ public sealed class DesktopSettingsStoreTests
         _builder.Store.Load();
 
         // Act
-        bool written = _builder.Store.Save(_builder.Store.Current with { AutoPatchOnLaunch = false });
+        bool written = _builder.Store.Save(_builder.Store.Current);
 
         // Assert
         written.ShouldBeTrue();
         _builder.SettingsFile.Contents.ShouldNotBeNull().ShouldNotContain("serverAddress");
+        _builder.SettingsFile.SetAsideContents.ShouldBeNull();
+    }
+
+    [Fact]
+    public void Save_AfterAFileWithAnOldAutoPatchValue_LeavesItOutOfTheFile()
+    {
+        // Arrange
+        string json = ViewModelBuilder.SettingsJson(GameFolder);
+        _builder.SettingsFile.Contents = json[..^1] + ",\"autoPatch\":false}";
+        _builder.Store.Load();
+
+        // Act
+        bool written = _builder.Store.Save(_builder.Store.Current);
+
+        // Assert
+        written.ShouldBeTrue();
+        _builder.SettingsFile.Contents.ShouldNotBeNull().ShouldNotContain("autoPatch");
         _builder.SettingsFile.SetAsideContents.ShouldBeNull();
     }
 
@@ -418,7 +465,7 @@ public sealed class DesktopSettingsStoreTests
     public void Save_AfterALoadThatCouldNotUseTheFile_SetsTheOldFileAsideFirst(bool unreadable)
     {
         // Arrange: one typo from a hand edit must not cost the player the rest of their settings.
-        const string broken = "{\"gameFolder\": \"C:\\\\Gry\", \"autoPatch\": nie}";
+        const string broken = "{\"gameFolder\": \"C:\\\\Gry\", \"translationFile\": nie}";
         _builder.SettingsFile.Contents = broken;
         if (unreadable)
         {
@@ -501,7 +548,7 @@ public sealed class DesktopSettingsStoreTests
         _builder.Store.Save(DesktopSettings.Default with { GameFolder = GameFolder });
 
         // Act
-        _builder.Store.Save(DesktopSettings.Default with { GameFolder = GameFolder, AutoPatchOnLaunch = false });
+        _builder.Store.Save(DesktopSettings.Default with { GameFolder = GameFolder, TranslationFileOverride = TranslationFile });
 
         // Assert
         _builder.SettingsFile.SetAsideContents.ShouldBe("{");
@@ -515,7 +562,7 @@ public sealed class DesktopSettingsStoreTests
         _builder.Store.Load();
 
         // Act
-        _builder.Store.Save(DesktopSettings.Default with { GameFolder = GameFolder, AutoPatchOnLaunch = false });
+        _builder.Store.Save(DesktopSettings.Default with { GameFolder = GameFolder, TranslationFileOverride = TranslationFile });
 
         // Assert
         _builder.SettingsFile.SetAsideContents.ShouldBeNull();
@@ -577,7 +624,7 @@ public sealed class DesktopSettingsStoreTests
         _builder.Store.Load();
 
         // Act
-        _builder.Store.Save(DesktopSettings.Default with { GameFolder = GameFolder, AutoPatchOnLaunch = false });
+        _builder.Store.Save(DesktopSettings.Default with { GameFolder = GameFolder, TranslationFileOverride = TranslationFile });
 
         // Assert
         _builder.SettingsFile.SetAsideContents.ShouldBeNull();

@@ -10,7 +10,6 @@ using LotroKoniecDev.Application;
 using LotroKoniecDev.Application.Abstractions.Messaging;
 using LotroKoniecDev.Application.Features.AppUpdating;
 using LotroKoniecDev.Application.Features.GameLaunching;
-using LotroKoniecDev.Application.Features.Patching;
 using LotroKoniecDev.Application.Features.TranslationFileSyncing;
 using LotroKoniecDev.DesktopApp.Presentation.ViewModels;
 using LotroKoniecDev.DesktopApp.Presentation.Views;
@@ -22,9 +21,9 @@ using LotroKoniecDev.Primitives.Enums;
 namespace LotroKoniecDev.DesktopApp.Tests.Unit.Tests;
 
 /// <summary>
-/// The layout #41 asks for: a title, three status lines, the Patch and Play buttons and a progress bar
-/// with its percent. #43 adds the first-run panel, the two notices and the settings button, #45 the
-/// update panel, and #42 the Polish labels and a working Patch and Play.
+/// The layout #41 asks for: a title, three status lines, the „Graj” button and a progress bar with its
+/// percent. #43 adds the first-run panel, the two notices and the settings button, #45 the update panel,
+/// #42 the Polish labels and a working „Graj”, and #1668 leaves „Graj” as the one run button.
 /// </summary>
 /// <remarks>
 /// Every window closes in a <c>finally</c>: the session is shared, so a failed check must not leave a
@@ -93,12 +92,10 @@ public sealed class MainWindowTests
         shown.PatchVersion.ShouldBe(MainWindowViewModel.UnknownValue);
     }
 
-    [Theory]
-    [InlineData("PatchButton", "Nałóż spolszczenie")]
-    [InlineData("PlayButton", "Graj")]
-    public async Task Show_WithASavedGame_ShowsTheButtonsInPolishAndEnabled(string buttonName, string expectedLabel)
+    [Fact]
+    public async Task Show_WithASavedGame_ShowsGrajInPolishEnabledAndAcrossTheWholeRow()
     {
-        (object? Content, bool? IsEnabled) button = await _fixture.Session.Dispatch(
+        (object? Content, bool IsEnabled, double Width, double RowWidth) button = await _fixture.Session.Dispatch(
             async () =>
             {
                 MainWindowViewModel viewModel = CreateViewModel();
@@ -107,8 +104,9 @@ public sealed class MainWindowTests
                 {
                     await viewModel.GameFolder.StartAsync();
                     Dispatcher.UIThread.RunJobs();
-                    Button? found = window.FindControl<Button>(buttonName);
-                    return (found?.Content, found?.IsEffectivelyEnabled);
+                    Button found = window.FindControl<Button>("PlayButton").ShouldNotBeNull();
+                    Control row = found.Parent.ShouldBeAssignableTo<Control>().ShouldNotBeNull();
+                    return (found.Content, found.IsEffectivelyEnabled, found.Bounds.Width, row.Bounds.Width);
                 }
                 finally
                 {
@@ -118,14 +116,40 @@ public sealed class MainWindowTests
             CancellationToken.None);
 
         // "Graj" is the wiki's word for the one click a player makes (Wersje systemu).
-        button.Content.ShouldBe(expectedLabel);
-        button.IsEnabled.ShouldBe(true);
+        button.Content.ShouldBe("Graj");
+        button.IsEnabled.ShouldBeTrue();
+        button.Width.ShouldBe(button.RowWidth);
     }
 
-    [Theory]
-    [InlineData("PatchButton")]
-    [InlineData("PlayButton")]
-    public async Task Show_WithNoGameFolderYet_DisablesTheButton(string buttonName)
+    [Fact]
+    public async Task Show_WithASavedGame_HasNoButtonThatOnlyAppliesTheTranslation()
+    {
+        (bool NamedFound, IReadOnlyList<object?> Labels) buttons = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                MainWindowViewModel viewModel = CreateViewModel();
+                MainWindow window = ShowWith(viewModel);
+                try
+                {
+                    await viewModel.GameFolder.StartAsync();
+                    Dispatcher.UIThread.RunJobs();
+                    IReadOnlyList<object?> labels = window.GetLogicalDescendants().OfType<Button>().Select(found => found.Content).ToList();
+                    return (window.FindControl<Button>("PatchButton") is not null, labels);
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // "Graj" applies the translation and starts the game, so a second run button only makes the player guess (#1668).
+        buttons.NamedFound.ShouldBeFalse();
+        buttons.Labels.ShouldNotContain("Nałóż spolszczenie");
+    }
+
+    [Fact]
+    public async Task Show_WithNoGameFolderYet_DisablesGraj()
     {
         bool? isEnabled = await _fixture.Session.Dispatch(
             async () =>
@@ -136,7 +160,7 @@ public sealed class MainWindowTests
                 {
                     await viewModel.GameFolder.StartAsync();
                     Dispatcher.UIThread.RunJobs();
-                    return window.FindControl<Button>(buttonName)?.IsEffectivelyEnabled;
+                    return window.FindControl<Button>("PlayButton")?.IsEffectivelyEnabled;
                 }
                 finally
                 {
@@ -601,7 +625,6 @@ public sealed class MainWindowTests
 
     [Theory]
     [InlineData("ChooseGameFolderButton")]
-    [InlineData("PatchButton")]
     [InlineData("PlayButton")]
     [InlineData("AcceptUpdateButton")]
     [InlineData("DeclineUpdateButton")]
@@ -949,14 +972,19 @@ public sealed class MainWindowTests
     }
 
     [Fact]
-    public async Task ClickNalozSpolszczenie_WhileThePatchRuns_DisablesBothButtonsAndMovesTheBarToHundred()
+    public async Task ClickGraj_WhileTheTranslationIsWritten_ShowsThePercentAndMovesTheBarToHundred()
     {
         ViewModelBuilder builder = ViewModelBuilder.WithASavedGame();
-        TaskCompletionSource<Result<PatchIfNeededResponse>> patch = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        builder.PatchHandler.Handle(Arg.Any<PatchIfNeededCommand>(), Arg.Any<CancellationToken>())
-            .Returns(_ => new ValueTask<Result<PatchIfNeededResponse>>(patch.Task));
+        TaskCompletionSource<IProgress<OperationProgress>?> handedOver = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<Result<GameLaunchingResponse>> launch = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        builder.LaunchHandler.Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                handedOver.TrySetResult(call.Arg<GameLaunchingCommand>().Progress);
+                return new ValueTask<Result<GameLaunchingResponse>>(launch.Task);
+            });
 
-        PatchRunSnapshot run = await _fixture.Session.Dispatch(
+        WriteSnapshot run = await _fixture.Session.Dispatch(
             async () =>
             {
                 MainWindowViewModel viewModel = builder.MainWindow();
@@ -965,53 +993,54 @@ public sealed class MainWindowTests
                 {
                     await viewModel.GameFolder.StartAsync();
                     Dispatcher.UIThread.RunJobs();
-                    Button patchButton = window.FindControl<Button>("PatchButton").ShouldNotBeNull();
                     Button playButton = window.FindControl<Button>("PlayButton").ShouldNotBeNull();
                     ProgressBar bar = window.FindControl<ProgressBar>("PatchProgressBar").ShouldNotBeNull();
+                    TextBlock percent = window.FindControl<TextBlock>("ProgressText").ShouldNotBeNull();
                     TextBlock status = window.FindControl<TextBlock>("StatusText").ShouldNotBeNull();
 
-                    patchButton.Command.ShouldNotBeNull().Execute(patchButton.CommandParameter);
-                    await WaitUntil(() => viewModel.PatchAndPlay.StatusText == "Nakładam spolszczenie…");
+                    playButton.Command.ShouldNotBeNull().Execute(playButton.CommandParameter);
+                    await WaitUntil(() => handedOver.Task.IsCompleted);
+                    IProgress<OperationProgress> progress = (await handedOver.Task).ShouldNotBeNull();
 
-                    // The patcher reports every 1000 rows; this stands in for one report.
-                    builder.Progress.Report(new OperationProgress(600, 1000));
+                    // The patcher reports every 1000 rows through the progress the launch command carries.
+                    progress.Report(new OperationProgress(600, 1000));
                     Dispatcher.UIThread.RunJobs();
-                    bool patchEnabledDuring = patchButton.IsEffectivelyEnabled;
                     bool playEnabledDuring = playButton.IsEffectivelyEnabled;
                     string? statusDuring = status.Text;
                     double barDuring = bar.Value;
-                    bool percentShownDuring = !bar.IsIndeterminate && window.FindControl<TextBlock>("ProgressText")?.IsVisible == true;
+                    bool percentShownDuring = !bar.IsIndeterminate && percent.IsVisible;
+                    string? percentTextDuring = percent.Text;
 
-                    patch.SetResult(Result.Success(new PatchIfNeededResponse(true, true, 900, 100, 0, null)));
+                    launch.SetResult(Result.Success(new GameLaunchingResponse(null, false, 0, TranslationsApplied: true, AppliedCount: 900)));
                     await WaitUntil(() => !viewModel.PatchAndPlay.IsRunning);
                     Dispatcher.UIThread.RunJobs();
 
-                    return new PatchRunSnapshot(
-                        patchEnabledDuring,
+                    return new WriteSnapshot(
                         playEnabledDuring,
                         statusDuring,
                         barDuring,
                         percentShownDuring,
+                        percentTextDuring,
                         bar.Value,
                         status.Text,
-                        patchButton.IsEffectivelyEnabled);
+                        playButton.IsEffectivelyEnabled);
                 }
                 finally
                 {
-                    patch.TrySetResult(Result.Success(new PatchIfNeededResponse(false, false, 0, 0, 0, null)));
+                    launch.TrySetResult(Result.Success(new GameLaunchingResponse(null, false, 0)));
                     await WaitUntil(() => !builder.Gate.IsBusy);
                     window.Close();
                 }
             },
             CancellationToken.None);
 
-        run.PatchEnabledDuring.ShouldBeFalse();
         run.PlayEnabledDuring.ShouldBeFalse();
-        run.StatusDuring.ShouldBe("Nakładam spolszczenie…");
+        run.StatusDuring.ShouldBe("Sprawdzam spolszczenie i uruchamiam grę…");
         run.BarDuring.ShouldBe(60);
         run.PercentShownDuring.ShouldBeTrue();
+        run.PercentTextDuring.ShouldBe("60%");
         run.BarAfter.ShouldBe(100);
-        run.StatusAfter.ShouldBe("Spolszczenie nałożone.");
+        run.StatusAfter.ShouldBe("Spolszczenie nałożone. Uruchomiono launcher gry.");
         run.EnabledAfter.ShouldBeTrue();
     }
 
@@ -1032,7 +1061,6 @@ public sealed class MainWindowTests
                 {
                     await viewModel.GameFolder.StartAsync();
                     Dispatcher.UIThread.RunJobs();
-                    Button patchButton = window.FindControl<Button>("PatchButton").ShouldNotBeNull();
                     Button playButton = window.FindControl<Button>("PlayButton").ShouldNotBeNull();
                     ProgressBar bar = window.FindControl<ProgressBar>("PatchProgressBar").ShouldNotBeNull();
                     TextBlock percent = window.FindControl<TextBlock>("ProgressText").ShouldNotBeNull();
@@ -1044,10 +1072,8 @@ public sealed class MainWindowTests
                     string? statusDuring = status.Text;
                     bool indeterminateDuring = bar.IsIndeterminate;
                     bool percentVisibleDuring = percent.IsVisible;
-                    bool patchEnabledDuring = patchButton.IsEffectivelyEnabled;
                     bool playEnabledDuring = playButton.IsEffectivelyEnabled;
 
-                    // An answer only the launch gives: a Patch run would show the patch handler's outcome.
                     launch.SetResult(Result.Success(new GameLaunchingResponse(null, false, 0, TranslationsApplied: true, AppliedCount: 10)));
                     await WaitUntil(() => !viewModel.PatchAndPlay.IsRunning);
                     Dispatcher.UIThread.RunJobs();
@@ -1056,7 +1082,6 @@ public sealed class MainWindowTests
                         statusDuring,
                         indeterminateDuring,
                         percentVisibleDuring,
-                        patchEnabledDuring,
                         playEnabledDuring,
                         status.Text,
                         bar.Value);
@@ -1073,16 +1098,15 @@ public sealed class MainWindowTests
         run.StatusDuring.ShouldBe("Sprawdzam spolszczenie i uruchamiam grę…");
         run.IndeterminateDuring.ShouldBeTrue();
         run.PercentVisibleDuring.ShouldBeFalse();
-        run.PatchEnabledDuring.ShouldBeFalse();
         run.PlayEnabledDuring.ShouldBeFalse();
         run.StatusAfter.ShouldBe("Spolszczenie nałożone. Uruchomiono launcher gry.");
         run.BarAfter.ShouldBe(100);
     }
 
     [Fact]
-    public async Task Show_WhenAnotherOperationTakesTheGateLater_GreysOutBothButtonsUntilItEnds()
+    public async Task Show_WhenAnotherOperationTakesTheGateLater_GreysOutGrajUntilItEnds()
     {
-        (bool PatchDuring, bool PlayDuring, bool PatchAfter, bool PlayAfter) buttons = await _fixture.Session.Dispatch(
+        (bool During, bool After) button = await _fixture.Session.Dispatch(
             async () =>
             {
                 ViewModelBuilder builder = ViewModelBuilder.WithASavedGame();
@@ -1092,17 +1116,16 @@ public sealed class MainWindowTests
                 {
                     await viewModel.GameFolder.StartAsync();
                     Dispatcher.UIThread.RunJobs();
-                    Button patchButton = window.FindControl<Button>("PatchButton").ShouldNotBeNull();
                     Button playButton = window.FindControl<Button>("PlayButton").ShouldNotBeNull();
 
                     // An update takes the gate after the window is on screen.
                     builder.Gate.TryEnter();
                     Dispatcher.UIThread.RunJobs();
-                    (bool Patch, bool Play) during = (patchButton.IsEffectivelyEnabled, playButton.IsEffectivelyEnabled);
+                    bool during = playButton.IsEffectivelyEnabled;
 
                     builder.Gate.Exit();
                     Dispatcher.UIThread.RunJobs();
-                    return (during.Patch, during.Play, patchButton.IsEffectivelyEnabled, playButton.IsEffectivelyEnabled);
+                    return (during, playButton.IsEffectivelyEnabled);
                 }
                 finally
                 {
@@ -1111,14 +1134,12 @@ public sealed class MainWindowTests
             },
             CancellationToken.None);
 
-        buttons.PatchDuring.ShouldBeFalse();
-        buttons.PlayDuring.ShouldBeFalse();
-        buttons.PatchAfter.ShouldBeTrue();
-        buttons.PlayAfter.ShouldBeTrue();
+        button.During.ShouldBeFalse();
+        button.After.ShouldBeTrue();
     }
 
     [Fact]
-    public async Task ClickNalozSpolszczenie_WhileTheDownloadRuns_MovesTheBarWithNoPercent()
+    public async Task ClickGraj_WhileTheDownloadRuns_MovesTheBarWithNoPercent()
     {
         ViewModelBuilder builder = ViewModelBuilder.WithASavedGame();
         TaskCompletionSource<Result<TranslationFileSyncResponse>> download = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1134,11 +1155,11 @@ public sealed class MainWindowTests
                 {
                     await viewModel.GameFolder.StartAsync();
                     Dispatcher.UIThread.RunJobs();
-                    Button patchButton = window.FindControl<Button>("PatchButton").ShouldNotBeNull();
+                    Button playButton = window.FindControl<Button>("PlayButton").ShouldNotBeNull();
                     ProgressBar bar = window.FindControl<ProgressBar>("PatchProgressBar").ShouldNotBeNull();
                     TextBlock percent = window.FindControl<TextBlock>("ProgressText").ShouldNotBeNull();
 
-                    patchButton.Command.ShouldNotBeNull().Execute(patchButton.CommandParameter);
+                    playButton.Command.ShouldNotBeNull().Execute(playButton.CommandParameter);
                     await WaitUntil(() => bar.IsIndeterminate);
                     bool indeterminateDuring = bar.IsIndeterminate;
                     bool percentVisibleDuring = percent.IsVisible;
@@ -1161,18 +1182,18 @@ public sealed class MainWindowTests
 
         run.IndeterminateDuring.ShouldBeTrue();
         run.PercentVisibleDuring.ShouldBeFalse();
-        run.StatusDuring.ShouldBe("Przygotowuję plik spolszczenia…");
+        run.StatusDuring.ShouldBe("Sprawdzam spolszczenie i uruchamiam grę…");
         run.IndeterminateAfter.ShouldBeFalse();
         run.PercentVisibleAfter.ShouldBeTrue();
     }
 
     [Fact]
-    public async Task Close_WhileThePatchRuns_IsRefusedWithAPolishLineAndWorksAfterIt()
+    public async Task Close_WhileARunGoes_IsRefusedWithAPolishLineAndWorksAfterIt()
     {
         ViewModelBuilder builder = ViewModelBuilder.WithASavedGame();
-        TaskCompletionSource<Result<PatchIfNeededResponse>> patch = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        builder.PatchHandler.Handle(Arg.Any<PatchIfNeededCommand>(), Arg.Any<CancellationToken>())
-            .Returns(_ => new ValueTask<Result<PatchIfNeededResponse>>(patch.Task));
+        TaskCompletionSource<Result<GameLaunchingResponse>> launch = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        builder.LaunchHandler.Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>())
+            .Returns(_ => new ValueTask<Result<GameLaunchingResponse>>(launch.Task));
 
         CloseSnapshot close = await _fixture.Session.Dispatch(
             async () =>
@@ -1185,15 +1206,15 @@ public sealed class MainWindowTests
                 {
                     await viewModel.GameFolder.StartAsync();
                     Dispatcher.UIThread.RunJobs();
-                    _ = viewModel.PatchAndPlay.PatchAsync();
-                    await WaitUntil(() => viewModel.PatchAndPlay.StatusText == "Nakładam spolszczenie…");
+                    _ = viewModel.PatchAndPlay.PlayAsync();
+                    await WaitUntil(() => builder.LaunchHandler.ReceivedCalls().Any());
 
                     window.Close();
                     Dispatcher.UIThread.RunJobs();
                     bool openAfterRefusedClose = !closed;
                     string? status = window.FindControl<TextBlock>("StatusText")?.Text;
 
-                    patch.SetResult(Result.Success(new PatchIfNeededResponse(false, false, 0, 0, 0, null)));
+                    launch.SetResult(Result.Success(new GameLaunchingResponse(null, false, 0)));
                     await WaitUntil(() => !viewModel.PatchAndPlay.IsRunning);
                     window.Close();
                     Dispatcher.UIThread.RunJobs();
@@ -1202,7 +1223,7 @@ public sealed class MainWindowTests
                 }
                 finally
                 {
-                    patch.TrySetResult(Result.Success(new PatchIfNeededResponse(false, false, 0, 0, 0, null)));
+                    launch.TrySetResult(Result.Success(new GameLaunchingResponse(null, false, 0)));
                     await WaitUntil(() => !builder.Gate.IsBusy);
                     window.Close();
                 }
@@ -1292,12 +1313,12 @@ public sealed class MainWindowTests
         }
     }
 
-    private sealed record PatchRunSnapshot(
-        bool PatchEnabledDuring,
+    private sealed record WriteSnapshot(
         bool PlayEnabledDuring,
         string? StatusDuring,
         double BarDuring,
         bool PercentShownDuring,
+        string? PercentTextDuring,
         double BarAfter,
         string? StatusAfter,
         bool EnabledAfter);
@@ -1313,7 +1334,6 @@ public sealed class MainWindowTests
         string? StatusDuring,
         bool IndeterminateDuring,
         bool PercentVisibleDuring,
-        bool PatchEnabledDuring,
         bool PlayEnabledDuring,
         string? StatusAfter,
         double BarAfter);

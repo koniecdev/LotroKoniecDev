@@ -4,7 +4,7 @@
 #
 # The bugs it guards:
 #   1. A server image that drops out of the list is never scanned, and nothing says so. The readers
-#      fail loudly on a ref they cannot trust, and the real files must give exactly the nine images
+#      fail loudly on a ref they cannot trust, and the real files must give exactly the ten images
 #      the servers run, each pinned by digest.
 #   2. A deployed commit that is empty or unknown must not read today's files (an empty one makes
 #      `git show :<path>` read the index), and one environment that cannot be read must not stop

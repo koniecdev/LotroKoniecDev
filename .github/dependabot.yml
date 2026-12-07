@@ -113,9 +113,9 @@ updates:
   # compose.observability.yaml (#1325). These images are only in compose files, which the `docker`
   # entry above does not read. How Caddy's pull request moves its pins: the comment above
   # `x-caddy-image` in compose.hetzner.yaml.
-  # RabbitMQ and the backup's postgres stay manual: each has a second pin that Dependabot cannot
-  # move (tests/Shared/RabbitMqImage.cs, scripts/hetzner/backup.sh). The daily image scan watches
-  # them (ADR-0076). A postgres major also needs a data migration. The ghcr.io app images take their
+  # RabbitMQ and the backup's postgres and git images stay manual: each has a pin that Dependabot
+  # cannot move (tests/Shared/RabbitMqImage.cs, scripts/hetzner/backup.sh). The daily image scan
+  # watches them (ADR-0076). A postgres major also needs a data migration. The ghcr.io app images take their
   # tag from variables, and Dependabot skips them.
   - package-ecosystem: "docker-compose"
     directory: "/"

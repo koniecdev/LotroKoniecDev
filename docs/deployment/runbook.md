@@ -23,7 +23,7 @@
 - [Continuous deployment (CD over ssh)](#continuous-deployment-cd-over-ssh) — build once → automatic staging → gated prod promotion
 - [Releases](#releases) — cutting a version (a git tag + a GitHub Release), cutting a desktop app release (a workflow run), and a commit whose image failed its checks or cannot be read
 - [Database migrations](#database-migrations) — strategy, running them, and recovering from a bad migration (Neon PITR + the MIGR-04 auto-snapshot)
-- [Database backups](#database-backups) — the Neon plan, the nightly encrypted dump to R2, and how to get damaged rows back (ADR-0071)
+- [Database backups](#database-backups) — the Neon plan, the nightly encrypted dump to R2 and B2, the copy of the repository and the wiki, the paper sheet, and how to get damaged rows back (ADR-0071)
 - [Message broker (RabbitMQ)](#message-broker-rabbitmq) — the in-stack broker, the dead-letter parking lots, replay and rotation traps
 - [Post-deploy smoke test](#post-deploy-smoke-test) — one command checks a deployed environment end to end
 - [Observability & monitoring](#observability--monitoring) — the Grafana stack, its alerts, and the prod agent
@@ -370,8 +370,9 @@ volumes and not bind mounts.
 | `FRONTEND_CALLER_KEY` (→ auth-api and tms-api `FrontendCaller__Key`, frontend `AuthSystem__CallerKey` **and** `TranslationSystem__CallerKey`) | auth-api, tms-api, frontend | **box-local**: `openssl rand -base64 32`, one per environment (not one per API) | Lets both APIs rate-limit a frontend call on the visitor's forwarded address instead of on the frontend container (ADR-0054). Put a new value into the box `.env` and redeploy: all three services read the same line, so they disagree only during the restart, and a call in that window only counts against the frontend's own bucket. **Required**: compose refuses to render without it, and all three apps refuse to boot outside Development/Testing. Write it **unquoted**. A key with whitespace at either end, a line break or a non-ASCII character (a pasted non-breaking space) stops all three apps at boot, because such a key cannot match the header the APIs compare it with; a tab is refused too, to keep one simple rule (#857, #877). A leaked key lets its holder dodge the three auth back-channel limits and the TMS API's one limit by inventing addresses, and nothing more: rotate it. |
 | `HEALTH_CHECK_KEY` (→ auth-api and tms-api `HealthCheck__Key`) | auth-api, tms-api, **and on the prod box the daily health ping** | **box-local**: `openssl rand -base64 32`, one per environment (not one per API) | Opens the full `/health` (ADR-0058); without it both APIs answer 404 there and run no check. **Required**, with the same format rules as `FRONTEND_CALLER_KEY`. **Prod only: the same value is the `PROD_HEALTH_CHECK_KEY` repository secret** the daily health ping sends. Set or rotate it without the value reaching argv or the screen: `ssh deploy@<prod-box> "grep '^HEALTH_CHECK_KEY=' /opt/lotro/.env \| cut -d= -f2-" \| tr -d '"\r\n' \| gh secret set PROD_HEALTH_CHECK_KEY` (gh reads stdin when there is no `--body`; **never `--body -`**). The command copies the raw `.env` line, so write the value **unquoted**: `tr` drops double quotes, but single quotes would reach the secret and turn the ping red. Rotate: new value into the prod `.env` → redeploy → that command. Between the two steps the ping gets 404 and goes red, so rotate outside its 06:40 UTC slot. A leaked key lets its holder run the database, SMTP and broker checks at will, and nothing more: rotate it. |
 | `OBS_PUSH_PASSWORD` (prod `/opt/obs/.env`) ↔ `OBS_PUSH_PASSWORD_HASH` (staging `/opt/lotro/.env`) | the prod agent (Alloy, `ship.agent.alloy`) ↔ the staging Caddy's ingest vhost | **box-local**: `openssl rand -base64 24`; hash it with `docker run --rm -it caddy:2-alpine caddy hash-password` (it prompts, never on argv) | One password in two forms; the plaintext exists on the prod box only. Rotate hash first: new hash into the staging `.env` → `deploy.sh` (reloads Caddy) → new password into the prod `.env` → `docker compose -f compose.observability.yaml up -d` in `/opt/obs`. **Telemetry sent in between is lost, not delayed**: all three writers treat a 401 as permanent and drop the batch. So pick a window you accept a hole in, or give the vhost a second `basic_auth` account first so the two credentials overlap. **Single-quote the hash in `.env`**: see [Bringing up the prod agent](#bringing-up-the-prod-agent-the-agent-only-role) step 3, which also has the probe that proves it landed. |
-| `BACKUP_ENCRYPTION_KEY` (prod box only) | `backup.sh` | **the owner's password manager** first, then the prod `.env`: `openssl rand -base64 32` | The one value here that cannot be minted again: without it every dump in the bucket is unreadable ([Database backups](#database-backups)). Rotate: put the new key into the password manager **next to** the old one, then into `.env`. Keep the old key for 30 days, until the lifecycle rule has deleted the last dump encrypted with it. |
-| `BACKUP_R2_ACCESS_KEY_ID` / `BACKUP_R2_SECRET_ACCESS_KEY` (prod box only; `BACKUP_R2_ACCOUNT_ID` and `BACKUP_R2_BUCKET` beside them are not secret) | `backup.sh` | **Cloudflare** → R2 → Manage API tokens: the Account API token `lotro-prod-backup`, Object Read & Write on `lotro-backups-prod` only | Cloudflare shows the secret **once**. Rotate: create a token with the same settings → replace both lines in `.env` → `bash /opt/lotro/backup.sh` must end with "every database landed" → delete the old token. The bucket lock rule stops any token from overwriting or deleting a dump younger than 29 days, so a leaked token can read encrypted dumps and add objects, but cannot wipe the backups. |
+| `BACKUP_ENCRYPTION_KEY` (prod box only) | `backup.sh` | **the owner's password manager** first, then the [paper sheet](#the-paper-sheet), then the prod `.env`: `openssl rand -base64 32` | The one value here that cannot be minted again: without it every dump in both buckets is unreadable ([Database backups](#database-backups)). Rotate: put the new key into the password manager **next to** the old one, print the paper sheet again, then put it into `.env`. Keep the old key for 32 days, until both lifecycle rules have deleted the last dump encrypted with it. |
+| `BACKUP_R2_ACCESS_KEY_ID` / `BACKUP_R2_SECRET_ACCESS_KEY` (prod box only; `BACKUP_R2_ACCOUNT_ID` and `BACKUP_R2_BUCKET` beside them are not secret) | `backup.sh` | **Cloudflare** → R2 → Manage API tokens: the Account API token `lotro-prod-backup`, Object Read & Write on `lotro-backups-prod` only | Cloudflare shows the secret **once**. Rotate: create a token with the same settings → replace both lines in `.env` → `bash /opt/lotro/backup.sh` must print "every database landed" → delete the old token. The bucket lock rule stops any token from overwriting or deleting a dump younger than 29 days, so a leaked token can read encrypted dumps and add objects, but cannot wipe the backups. |
+| `BACKUP_B2_ACCESS_KEY_ID` / `BACKUP_B2_SECRET_ACCESS_KEY` (prod box only; `BACKUP_B2_REGION` and `BACKUP_B2_BUCKET` beside them are not secret) | `backup.sh` | **Backblaze B2**: the application key `lotro-prod-box`, `listFiles`, `readFiles` and `writeFiles` on `lotro-backups-prod` only, made with `b2_create_key` ([B2 wiring](#b2-wiring-once-prod-owner), step 3) | B2 shows the secret **once**, in the answer of `b2_create_key`. Rotate: [B2 wiring](#b2-wiring-once-prod-owner) steps 3–6 for the box key alone (replace both lines in `.env` instead of appending) → `bash /opt/lotro/backup.sh` must print "every database landed" → delete the old key in the console. The compliance lock stops every key, the master key included, from deleting or unlocking a dump younger than 29 days, so a leaked box key can read encrypted dumps, add and hide files, and use up the free tier, but cannot wipe the backups. |
 | `SMOKE_CLIENT_SECRET` *(GitHub secret, per environment — **not** a box variable)* | `scripts/smoke.sh`, CD | == `OpenIddict__ApiClientSecret` of that environment | `gh secret set SMOKE_CLIENT_SECRET --env <staging\|production> --body "$VALUE"`. **Never `--body -`**: gh takes `-` literally and the smoke then gets 401. |
 | `HETZNER_SSH_KEY` *(GitHub secret, per environment — **not** a box variable)* | CD over ssh (`deploy.yml`) | generated for CD, one key per box | The `deploy` user's key, never `root`'s. Mint + install + pin the host key: [One-time setup per environment](#one-time-setup-per-environment). |
 
@@ -1726,7 +1727,7 @@ by hand. Since ADR-0071 the layers are:
 |---|---|---|
 | up to 7 days | Neon point-in-time restore (Launch plan, history window 7 days) | to the second |
 | the latest deploy | the MIGR-04 auto-snapshot (below) | the moment before that migrator run |
-| up to 30 days | the nightly encrypted dump in R2 ([Database backups](#database-backups)) | one per night, 01:00 UTC |
+| up to 30 days | the nightly encrypted dump in R2 and in B2 ([Database backups](#database-backups)); the B2 copy survives the loss of every other account (ADR-0071, amendment of 2026-12-07) | one per night, 01:00 UTC |
 
 **Still not covered:** rows written after the last dump that are also outside the history window
 when Neon itself is lost (at most one day of work), and damage noticed more than 30 days later.
@@ -2134,19 +2135,26 @@ alert rules read the same `"@mt"` field).
 
 ## Database backups
 
-ADR-0071 (#688). Three layers stand between a mistake and lost work: Neon's point-in-time restore
-(7 days on the Launch plan), the MIGR-04 snapshot of the latest deploy, and a nightly encrypted
-dump of both prod databases in Cloudflare R2, kept 30 days. Staging has the first two only: it is
-disposable, and a nightly dump would use up its free plan's 5 GB of transfer.
+ADR-0071 (#688, #1595). Three layers stand between a mistake and lost work: Neon's point-in-time
+restore (7 days on the Launch plan), the MIGR-04 snapshot of the latest deploy, and a nightly
+encrypted dump of both prod databases, kept 30 days in two places: Cloudflare R2 and a Backblaze B2
+bucket under a compliance lock that not even its own account can remove (ADR-0071, amendment of
+2026-12-07). Staging has the first two only: it is disposable, and a nightly dump would use up its
+free plan's 5 GB of transfer.
 
 `/opt/lotro/backup.sh` (from `scripts/hetzner/backup.sh`; CD copies it to every box) runs from the
-`deploy` user's crontab on **lotro-prod** at 01:00 UTC. Per database, auth first: a table that is
-never empty on prod must have rows → `pg_dump` in a `postgres` container pinned by digest against
-the direct host → `pg_restore` reads the whole dump → AES-256 → upload → read back size and MD5.
-Only when both landed does it write
+`deploy` user's crontab on **lotro-prod** at 01:00 UTC. First every database, auth first: a table
+that is never empty on prod must have rows → `pg_dump` in a `postgres` container pinned by digest
+against the direct host → `pg_restore` reads the whole dump → AES-256. Then each encrypted dump goes
+to R2 and to B2 under the same name, and each upload is downloaded again and compared byte for byte.
+Only when every database landed in both places does it write
 `/opt/lotro/backups/metrics/lotro_backup.prom`, which the agent exports and the alert
-"LOTRO — the nightly database backup did not land" reads (26 hours). Its header comment is the
-reference; its suite is `scripts/tests/hetzner-backup.tests.sh`.
+"LOTRO — the nightly database backup did not land" reads (26 hours). The line
+`every database landed in R2 … and B2 …` marks that. Then it releases the database lock and copies
+the public repository and wiki to B2 as git bundles, in an `alpine/git` container pinned by digest,
+under its own lock, metric (`lotro_repo_backup.prom`) and alert ("the nightly copy of the repository
+and the wiki did not land"). Its header comment is the reference; its suite is
+`scripts/tests/hetzner-backup.tests.sh`.
 
 **Do not approve a prod deploy between 01:00 and 01:30 UTC.** The dump holds a shared lock on every
 table until it ends. A migration that needs an exclusive lock waits for it, and every query on that
@@ -2178,7 +2186,9 @@ project from a paid organization to a free one, so **the order matters**:
 
 ### Wiring (once, prod; owner)
 
-Do the Neon plan first: the first dump already counts against the transfer allowance.
+Do the Neon plan first: the first dump already counts against the transfer allowance. These are
+the R2 steps; the second place has its own, in [B2 wiring](#b2-wiring-once-prod-owner). Since #1595
+`backup.sh` refuses to run until both are wired.
 
 1. Cloudflare → **R2** → **Create bucket** `lotro-backups-prod`, jurisdiction **European Union**.
    The bucket holds nothing but dumps.
@@ -2191,8 +2201,8 @@ Do the Neon plan first: the first dump already counts against the transfer allow
 3. R2 → **Manage API tokens** → **Create API token**: **Object Read & Write**, applied to
    `lotro-backups-prod` only. Note the access key id and the secret (shown once).
 4. Make the key on your own machine: `openssl rand -base64 32`. Put it in the password manager
-   **first**. It is the only value in the box `.env` that cannot be minted again: without it every
-   dump is unreadable.
+   **first**, then on the [paper sheet](#the-paper-sheet). It is the only value in the box `.env`
+   that cannot be minted again: without it every dump in both buckets is unreadable.
 5. As `deploy` (never as root: a root-owned `.env` locks CD out, #833), add to `/opt/lotro/.env` the
    five keys from `.env.hetzner.example`: `BACKUP_ENCRYPTION_KEY`, `BACKUP_R2_ACCOUNT_ID`,
    `BACKUP_R2_BUCKET=lotro-backups-prod`, `BACKUP_R2_ACCESS_KEY_ID`, `BACKUP_R2_SECRET_ACCESS_KEY`.
@@ -2202,7 +2212,7 @@ Do the Neon plan first: the first dump already counts against the transfer allow
 
    ```bash
    ssh deploy@lotro-prod
-   bash /opt/lotro/backup.sh            # must end with: every database landed in lotro-backups-prod
+   bash /opt/lotro/backup.sh            # must print: every database landed in R2 lotro-backups-prod and B2 lotro-backups-prod
    crontab -l 2>/dev/null | grep -F '/opt/lotro/backup.sh' \
      || ( crontab -l 2>/dev/null; echo '0 1 * * * bash /opt/lotro/backup.sh 2>&1 | logger -t lotro-backup' ) | crontab -
    crontab -l
@@ -2219,6 +2229,168 @@ Day to day: `journalctl -t lotro-backup --since yesterday` on the box shows the 
 `cat /opt/lotro/backups/metrics/lotro_backup.prom` the last good one with the object sizes. The objects
 are compressed and the transfer Neon counts is not, so read the month's transfer from the Neon
 project's **Usage** page, not from these sizes.
+
+### B2 wiring (once, prod; owner)
+
+The second place (ADR-0071, amendment of 2026-12-07). Everything here lives in B2's console or in
+one-off key commands, and nothing in the code can see it, so each step reads its result back. Do
+steps 1–7 **before** the merge of #1595: from the deploy that carries it, `backup.sh` refuses to
+run without the B2 keys.
+
+1. **The account, kept apart.** A Backblaze account of its own, created in the **EU Central** region
+   (the region is picked at sign-up and cannot change). It signs in with its own password and its
+   own second factor (an authenticator app, no SMS fallback), never through Google or any other
+   provider's sign-in. Its e-mail address and its recovery codes are reachable from none of the
+   accounts the backups protect. Its sign-in is used only from a device that is not the main
+   computer, in a private window, and it never goes on the paper sheet. Closing this account is the
+   one way to delete a locked dump, so this step is what the lock rests on. Accept Backblaze's data
+   processing addendum. **No payment card** while the data fits in the free 10 GB: Caps & Alerts
+   then shows the free limits as the caps (10 GB stored, 1 GB of download a day, 2,500 Class B and
+   2,500 Class C calls a day, alerts to the account's e-mail), and a hostile box can fill at most
+   10 GB. A cap on a paid account needs a card, and then a hostile box could run up a bill.
+2. **The bucket.** Buckets → **Create a Bucket**: `lotro-backups-prod` (lower case only: the S3 API
+   refuses a bucket name with a capital letter, and a bucket cannot be renamed), **Private**,
+   **Object Lock: Enable**. Its encryption (SSE-B2) is on and cannot be turned off. Then on the
+   bucket: **Object Lock** → default retention **29** days (the console offers compliance mode only),
+   and **Lifecycle Settings** → **Use custom lifecycle rules**: file path **empty**, **Days Till Hide
+   29**, **Days Till Delete 1**. Lifecycle rules run once a day, so a file goes 30 to 32 days after
+   upload. Read the bucket card back: "Object Lock: Default 29 Days", endpoint
+   `s3.eu-central-003.backblazeb2.com`.
+3. **Two keys, made with `b2_create_key`.** The console's key types do not document their rights,
+   and "Read and Write" can delete. The **box key** gets `listFiles`, `readFiles` and `writeFiles` on
+   this bucket only; the **paper key** gets `listFiles` and `readFiles` on it. Neither gets
+   `deleteFiles`, `writeFileRetentions` or `writeFileLegalHolds`. Console → **Application Keys** →
+   **Generate New Master Application Key**: a throwaway, used only in this session (a new master key
+   makes every older one invalid). Then on the prod box as `deploy` (`python3` is in the server
+   image; nothing below prints a secret except the paper key, which you copy onto paper):
+
+   ```bash
+   ssh deploy@lotro-prod
+   eval "$(bash /opt/lotro/backup.sh --helpers)"
+   read -rs B2_MASTER_ID && read -rs B2_MASTER_KEY        # the throwaway master key's id, then the key
+   auth="$(printf 'user = "%s:%s"\n' "$B2_MASTER_ID" "$B2_MASTER_KEY" \
+     | curl -fsS -K - https://api.backblazeb2.com/b2api/v4/b2_authorize_account)"
+   field() { python3 -c 'import json, sys; d = json.load(sys.stdin)
+   for k in sys.argv[1].split("."): d = d[k]
+   print(d)' "$1"; }
+   api="$(field apiInfo.storageApi.apiUrl <<< "$auth")"
+   token="$(field authorizationToken <<< "$auth")"
+   account="$(field accountId <<< "$auth")"
+   b2api() { printf 'header = "Authorization: %s"\n' "$token" \
+     | curl -fsS -K - -X POST -H 'Content-Type: application/json' -d "$2" "$api/b2api/v4/$1"; }
+   bucket_id="$(b2api b2_list_buckets "{\"accountId\":\"$account\",\"bucketName\":\"lotro-backups-prod\"}" \
+     | python3 -c 'import json, sys; print(json.load(sys.stdin)["buckets"][0]["bucketId"])')"
+   box="$(b2api b2_create_key "{\"accountId\":\"$account\",\"keyName\":\"lotro-prod-box\",\"bucketIds\":[\"$bucket_id\"],\"capabilities\":[\"listFiles\",\"readFiles\",\"writeFiles\"]}")"
+   paper="$(b2api b2_create_key "{\"accountId\":\"$account\",\"keyName\":\"lotro-prod-paper\",\"bucketIds\":[\"$bucket_id\"],\"capabilities\":[\"listFiles\",\"readFiles\"]}")"
+   printf 'BACKUP_B2_REGION=eu-central-003\nBACKUP_B2_BUCKET=lotro-backups-prod\nBACKUP_B2_ACCESS_KEY_ID=%s\nBACKUP_B2_SECRET_ACCESS_KEY=%s\n' \
+     "$(field applicationKeyId <<< "$box")" "$(field applicationKey <<< "$box")" >> /opt/lotro/.env
+   grep -c '^BACKUP_B2_' /opt/lotro/.env                   # must print 4; more means an older empty line hides the value
+   printf 'paper key id: %s\npaper key:    %s\n' "$(field applicationKeyId <<< "$paper")" "$(field applicationKey <<< "$paper")"
+   unset box paper                                         # copy the paper key onto the sheet first, then: clear
+   ```
+
+   B2 shows a key's secret only in this answer. When a step fails, `b2api b2_list_keys
+   "{\"accountId\":\"$account\"}"` shows what was made: delete a half-made key in the console and run
+   the step again.
+4. **Prove the box key, in the same shell.** It must upload, download and fail to delete, with
+   `backup.sh`'s own curl form. The last block downloads last night's R2 dump with the R2 token, as
+   every R2 read-back now does:
+
+   ```bash
+   b2s3() { printf 'user = "%s:%s"\n' "$(env_value BACKUP_B2_ACCESS_KEY_ID)" "$(env_value BACKUP_B2_SECRET_ACCESS_KEY)" \
+     | curl -fsS -K - --aws-sigv4 'aws:amz:eu-central-003:s3' "$@"; }
+   B2=https://s3.eu-central-003.backblazeb2.com/lotro-backups-prod
+   cd /opt/lotro/backups && head -c 1024 /dev/urandom > wiring-check.bin
+   version="$(b2s3 -H "Content-MD5: $(openssl dgst -md5 -binary wiring-check.bin | openssl base64 -A)" \
+     -T wiring-check.bin -D - -o /dev/null "$B2/wiring-check/wiring-check.bin" | tr -d '\r' | sed -n 's/^x-amz-version-id: //Ip')"
+   b2s3 -o wiring-check.back "$B2/wiring-check/wiring-check.bin" && cmp wiring-check.bin wiring-check.back \
+     && echo 'the box key uploads and downloads'
+   b2s3 -o /dev/null -w '%{http_code}\n' -X DELETE "$B2/wiring-check/wiring-check.bin?versionId=$version"
+   # must print 401 or 403, never 204
+   rm -f wiring-check.bin wiring-check.back
+   r2() { printf 'user = "%s:%s"\n' "$(env_value BACKUP_R2_ACCESS_KEY_ID)" "$(env_value BACKUP_R2_SECRET_ACCESS_KEY)" \
+     | curl -fsS -K - --aws-sigv4 'aws:amz:auto:s3' "$@"; }
+   R2="https://$(env_value BACKUP_R2_ACCOUNT_ID).eu.r2.cloudflarestorage.com/$(env_value BACKUP_R2_BUCKET)"
+   last="$(r2 "$R2?list-type=2&prefix=lotro_translation/" | grep -o '<Key>[^<]*</Key>' | sed 's/<[^>]*>//g' | sort | tail -1)"
+   r2 -o /dev/null "$R2/$last" && echo "the R2 token downloads $last"
+   ```
+
+   When the box key gets 401 or 403 on the PUT or the GET too, B2 wants a bucket-listing right for
+   the S3 API: delete both keys in the console and make them again in step 3 with
+   `"listAllBucketNames"` added to both capability lists.
+5. **With the master key, in the same shell: the lock holds even for it.** The dummy's version id is
+   its B2 file id:
+
+   ```bash
+   b2api b2_get_file_info "{\"fileId\":\"$version\"}" | python3 -c 'import json, sys; print(json.load(sys.stdin)["fileRetention"])'
+   # must show mode compliance and a retainUntilTimestamp about 29 days ahead
+   b2api b2_delete_file_version "{\"fileName\":\"wiring-check/wiring-check.bin\",\"fileId\":\"$version\"}"
+   # must fail (curl: (22) … 401 or 403)
+   unset B2_MASTER_ID B2_MASTER_KEY auth token
+   ```
+
+6. **Throw the master key away.** Console → Application Keys → **Generate New Master Application
+   Key** again, and keep nothing of it: that makes the one typed on the box invalid. Then, still in
+   the console (the B2 sign-in's own device): the key list holds exactly `lotro-prod-box` and
+   `lotro-prod-paper`; delete any other key. The bucket card still reads "Default 29 Days" and the
+   lifecycle rule is still hide 29 / delete 1. Back on the box, prove both keys survived the new
+   master key: run the upload and download lines of step 4 again (`rm` the two files after), then
+   list the bucket with the paper key, typed from the paper:
+
+   ```bash
+   read -rs PAPER_ID && read -rs PAPER_KEY
+   printf 'user = "%s:%s"\n' "$PAPER_ID" "$PAPER_KEY" | curl -fsS -K - --aws-sigv4 'aws:amz:eu-central-003:s3' \
+     "$B2?versions&prefix=wiring-check/" | grep -o '<VersionId>[^<]*</VersionId>'   # the dummy's versions
+   unset PAPER_ID PAPER_KEY
+   ```
+
+   The dummies stay until the lifecycle rule removes them, about 30 days later.
+7. **The [paper sheet](#the-paper-sheet).** Print it again with the B2 lines and the paper key, and
+   retype the encryption key from it once to prove the copy (the [restore drill](#restore-drill)
+   does that with the password-manager copy).
+8. **After the merge.** Redeploy the observability stack on the **staging** box for the new rule
+   ([The observability stack](#the-observability-stack)). Approve the prod deploy that carries the new
+   privacy policy only on a day you can send the users' e-mail (the PR of #1595 holds its text)
+   before 01:00 UTC: the first dump goes to B2 that night. The next morning: `journalctl -t
+   lotro-backup --since yesterday` shows "every database landed in R2 … and B2 …" and "the
+   repository and the wiki landed in B2 …", and Grafana → **Explore** shows
+   `lotro_repo_backup_last_success_timestamp_seconds{box="lotro-prod"}`. That rule arms itself on its
+   first value.
+9. **Later.** Run the [paper restore](#restore-with-nothing-but-the-paper-sheet) once, from a clean
+   computer. About 33 days after the first B2 upload, check once in the console (Browse Files) that
+   nothing older than 32 days is left. From then on, the [two-weekly check](#the-two-weekly-check-owner).
+
+A hung repository copy holds only its own lock (`/opt/lotro/backups/.repo.lock`), never the
+database one: find its container with `docker ps | grep alpine/git` and `docker stop` it; the run
+then fails, frees the lock and the alert pages until the next good night.
+
+### The paper sheet
+
+One printed sheet, kept where nothing that reaches the main computer can reach it. It holds the
+encryption key, the B2 endpoint `https://s3.eu-central-003.backblazeb2.com` with the bucket
+`lotro-backups-prod` and the region `eu-central-003`, the paper key (id and key, read-only), and
+the commands of [Restore with nothing but the paper sheet](#restore-with-nothing-but-the-paper-sheet).
+It never holds the B2 sign-in. Whoever holds the sheet can read every dump, so treat it as the key
+itself. Print it again after every change of the key or the paper key.
+
+### The two-weekly check (owner)
+
+The box writes its own success metric, so whoever holds the box can stop or replace the uploads and
+keep the alert quiet (ADR-0071, amendment of 2026-12-07). Every two weeks, from the device the B2
+sign-in lives on and in a private window: **Browse Files** → `lotro-backups-prod` →
+`lotro_auth/` and `lotro_translation/`. The newest file of each is from the last night (its name
+carries the UTC time) and about its usual size (the sizes before it). `repo/` and `wiki/` have a file
+from the last night too. With this check, someone who stops or hides the uploads has at least about
+two weeks before the last good copy is gone. It does not catch a forged dump of the usual size.
+
+When the check fails:
+
+1. With the paper key, fetch the newest good version of each database now
+   ([Restore with nothing but the paper sheet](#restore-with-nothing-but-the-paper-sheet), steps 1–3),
+   and keep the encrypted files until the cause is found or a restore is done.
+2. If the box may be in someone else's hands, delete `lotro-prod-box` in the console: nothing can
+   then add files or use up the day's free download.
+3. Then find the cause: `journalctl -t lotro-backup` on the box, the alert history, the box itself.
 
 ### Shell helpers (paste first)
 
@@ -2242,6 +2414,8 @@ dc() { (cd /opt/lotro && docker compose -f compose.hetzner.yaml --env-file .env 
 
 After the [shell helpers](#shell-helpers-paste-first), in the folder they made (on disk: `/tmp` is
 RAM there). Nothing below prints a secret: every value goes from `.env` into a variable or a pipe.
+B2 holds the same objects under the same names; when R2 or the box is gone, use
+[Restore with nothing but the paper sheet](#restore-with-nothing-but-the-paper-sheet).
 
 ```bash
 s3() { printf 'user = "%s:%s"\n' "$(env_value BACKUP_R2_ACCESS_KEY_ID)" "$(env_value BACKUP_R2_SECRET_ACCESS_KEY)" \
@@ -2329,6 +2503,64 @@ unset PM_KEY
 ```
 
 Then [clean up](#restore-into-a-scratch-database): no plain copy stays behind.
+
+The paper sheet needs its own drill: [Restore with nothing but the paper sheet](#restore-with-nothing-but-the-paper-sheet),
+after the B2 wiring and then every few months.
+
+### Restore with nothing but the paper sheet
+
+For the day everything else is gone: the box, the R2 account, GitHub, the password manager. It runs
+on a **clean computer**, one that has none of the maintainer's accounts signed in, with curl 7.75 or
+newer (for `--aws-sigv4`), OpenSSL 1.1.1 or newer, git, and `pg_restore` from PostgreSQL 18 (from
+packages, or the `postgres:18-alpine` image as below). The dump is decrypted into a pipe, so no
+plain copy is written to disk. The account has no card, so B2 gives 1 GB of download a day; one
+night's dumps are about 40 MB and the repository bundle about 50 MB.
+
+```bash
+umask 077 && mkdir restore && cd restore
+read -rs PAPER_ID && read -rs PAPER_KEY                  # from the paper: the paper key's id, then the key
+B2=https://s3.eu-central-003.backblazeb2.com/lotro-backups-prod
+b2() { printf 'user = "%s:%s"\n' "$PAPER_ID" "$PAPER_KEY" | curl -fsS -K - --aws-sigv4 'aws:amz:eu-central-003:s3' "$@"; }
+versions() {    # upload time, version id and name of every version under a prefix, oldest first
+  b2 "$B2?versions&prefix=$1" | sed 's/<Version>/\n<Version>/g' | grep '^<Version>' \
+    | sed -E 's|.*<Key>([^<]*)</Key>.*<VersionId>([^<]*)</VersionId>.*<LastModified>([^<]*)</LastModified>.*|\3 \2 \1|' | sort
+}
+
+# 1. Every version of one database's dumps:
+versions lotro_translation/
+```
+
+2. **Pick a version by its upload time, never "the newest".** Whoever held the box could upload
+   files of their own: a new version under an old name, an old dump uploaded again, or a hidden
+   file. Take the version whose upload time is the **same night as the UTC time in its name** (a
+   name `lotro_translation-20261207T010312Z` belongs to an upload on 2026-12-07 around 01:0x), and
+   the newest such version from **before** the damage or the takeover. When one name has several
+   versions, take its oldest. Do the same for `lotro_auth/`.
+3. Fetch it by its version id, decrypt it into a pipe and let `pg_restore` read all of it:
+
+   ```bash
+   b2 -o translation.dump.enc "$B2/lotro_translation/<name>?versionId=<version id>"
+   read -rs KEY                                           # from the paper: the encryption key
+   BACKUP_ENCRYPTION_KEY="$KEY" openssl enc -d -aes-256-cbc -md sha256 -pbkdf2 -iter 600000 \
+     -pass env:BACKUP_ENCRYPTION_KEY -in translation.dump.enc \
+     | docker run --rm -i postgres:18-alpine pg_restore --file=/dev/null \
+     && echo 'the dump decrypts and is a complete archive'
+   ```
+
+   For a real restore, follow [Neon is gone](#neon-is-gone-whole-database-restore): the versions
+   picked here take the place of its "newest dump of both databases".
+4. The repository and the wiki, by the same version rule (`versions repo/`, `versions wiki/`).
+   `bundle verify` needs a repository, so it runs inside the clone, and `fsck` is the real proof:
+
+   ```bash
+   b2 -o repo.bundle "$B2/repo/<name>?versionId=<version id>"
+   git clone --mirror repo.bundle check.git && git -C check.git fsck --full \
+     && git -C check.git bundle verify ../repo.bundle
+   git clone check.git LotroKoniecDev                     # a working copy, with the full history
+   ```
+
+5. Clean up: `unset PAPER_ID PAPER_KEY KEY && cd .. && rm -rf restore`. The encrypted files and the
+   bundles hold nothing plain, but a drill keeps nothing.
 
 ### Rows vandalised on Tuesday, now it is Friday
 
@@ -2943,9 +3175,9 @@ names an environment"). To drop a waiting run, choose *Reject* in the same dialo
     After a deploy or rollback by hand on the box it scans the recorded image, not the running one.
     A red leg usually means the base image pins need to move (#1324); when only prod is red, the fix
     may already be on staging and need a promotion.
-  - **The nine third-party images** (ADR-0076): Caddy and RabbitMQ from `compose.hetzner.yaml` at
-    each environment's deployed commit, the backup's `postgres` from `scripts/hetzner/backup.sh` at
-    prod's (only prod's crontab runs it), and the observability stack from
+  - **The ten third-party images** (ADR-0076): Caddy and RabbitMQ from `compose.hetzner.yaml` at
+    each environment's deployed commit, the backup's `postgres` and `alpine/git` from
+    `scripts/hetzner/backup.sh` at prod's (only prod's crontab runs it), and the observability stack from
     `compose.observability.yaml` on `main`. The job summary of
     *List the third-party images* names every leg. A leg named `<environment>: …` could not read
     that environment's files, and its first step says why.
@@ -3093,10 +3325,10 @@ the rule: that chain is a second wall, not the first. Loki, Prometheus and Tempo
 joins `default` or `tks`: the agent reads the Docker socket, containerd and `/proc`, so it never needs
 a route to an app container and does not have one (ADR-0050 §3).
 
-**Alerts (#713).** Seven are project-scoped (crash loop, 5xx rate, error-log spike, the two
-translation save rules of #687, the nightly backup, and the unconfirmed sign-in of #1510;
-TheKittySaver ships its own set) and eight are fleet-scoped, because box saturation belongs to
-neither project. This repo ships fifteen;
+**Alerts (#713).** Eight are project-scoped (crash loop, 5xx rate, error-log spike, the two
+translation save rules of #687, the nightly backup, the nightly copy of the repository and the
+wiki, and the unconfirmed sign-in of #1510; TheKittySaver ships its own set) and eight are
+fleet-scoped, because box saturation belongs to neither project. This repo ships sixteen;
 TheKittySaver's rules live in its own repo. All of them deliver to **one**
 contact point, `owner-email`, over the Brevo relay the apps already use. There is no second channel.
 Alert mail uses the same sender as account mail, so never unsubscribe from it: Brevo can block
@@ -3104,7 +3336,7 @@ Alert mail uses the same sender as account mail, so never unsubscribe from it: B
 
 | Folder | Rules |
 |---|---|
-| LotroKoniecDev | crash loop · 5xx above 5% · error-level log spike · a translator account reached its save budget · more than 100 translations overwritten in 24 hours · the nightly database backup did not land ([Database backups](#database-backups)) · an account that has not confirmed its e-mail tried to sign in ([E-mail deliverability](#e-mail-deliverability--the-sender-must-be-one-brevo-is-authorised-to-send-as)) |
+| LotroKoniecDev | crash loop · 5xx above 5% · error-level log spike · a translator account reached its save budget · more than 100 translations overwritten in 24 hours · the nightly database backup did not land · the nightly copy of the repository and the wiki did not land ([Database backups](#database-backups)) · an account that has not confirmed its e-mail tried to sign in ([E-mail deliverability](#e-mail-deliverability--the-sender-must-be-one-brevo-is-authorised-to-send-as)) |
 | Fleet | memory > 85% · swapping hard or waiting for memory · swap > 70% full · CPU > 85% · disk < 20% · disk < 10% · a box has gone silent · a container above 85% of its own `mem_limit` |
 | TheKittySaver | its own set (that repo's #511 and later additions) |
 
@@ -3382,11 +3614,12 @@ Each box is **fully disposable**: nothing on it is the source of truth for anyth
 
 | What | Lives | Recovery |
 |---|---|---|
-| Databases | Neon (prod + staging, PITR + MIGR-04 snapshots); prod also as a nightly encrypted dump in R2 | nothing to do; when the Neon project itself is lost, [Database backups](#database-backups) → "Neon is gone" |
+| Databases | Neon (prod + staging, PITR + MIGR-04 snapshots); prod also as a nightly encrypted dump in R2 and in B2 | nothing to do; when the Neon project itself is lost, [Database backups](#database-backups) → "Neon is gone"; when every account but B2 is lost, "Restore with nothing but the paper sheet" |
+| Code and wiki | GitHub; a nightly git bundle of each in B2 | clone from a bundle ([Restore with nothing but the paper sheet](#restore-with-nothing-but-the-paper-sheet), step 4) |
 | Backup job | `/opt/lotro/backup.sh` (CD copies it) + one line in the `deploy` user's crontab (prod only) + the `BACKUP_*` keys in the box `.env` | add the crontab line again ([Database backups](#database-backups) → Wiring, step 6) |
 | Images | GHCR (built by `cd.yml`) | nothing to do |
 | Config | this repo (`compose.hetzner.yaml`, Caddyfile, `deploy.sh`, `compose.observability.yaml` + `.docker/observability/`) | copy again |
-| Secrets | `/opt/lotro/.env` and `/opt/obs/.env` per box: the owner's backup, and every value can be minted again ([Secrets](#secrets)) **except `BACKUP_ENCRYPTION_KEY`**: without it every dump in R2 is unreadable, so its only other copy is the password manager | restore or re-mint; restore the backup key, never mint a new one over it |
+| Secrets | `/opt/lotro/.env` and `/opt/obs/.env` per box: the owner's backup, and every value can be minted again ([Secrets](#secrets)) **except `BACKUP_ENCRYPTION_KEY`**: without it every dump in R2 and B2 is unreadable, so its other copies are the password manager and the [paper sheet](#the-paper-sheet) | restore or re-mint; restore the backup key, never mint a new one over it |
 | TLS certs | Caddy volume; Let's Encrypt issues them again | automatic on first bring-up |
 | DP keyrings | `auth-keys` / `frontend-keys` volumes | losing them logs everyone out; nothing to restore |
 | Telemetry history | the `obs_*` volumes on **lotro-staging** only | **nothing to restore, on purpose**: telemetry is not a source of truth. A rebuilt box gets the dashboards, datasources and alert rules back from this repo; the history is gone, and that is accepted (ADR-0050) |

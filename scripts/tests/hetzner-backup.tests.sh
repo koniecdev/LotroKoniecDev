@@ -99,6 +99,11 @@ case " $* " in
         else
             echo 'git-db-lock held' >> "$STUB_STATE/git.log"
         fi
+        if grep -Eq '^lotro_backup_last_success_timestamp_seconds [0-9]{10}$' "$STUB_STATE/backups/metrics/lotro_backup.prom"; then
+            echo 'db-metric written' >> "$STUB_STATE/git-metric.log"
+        else
+            echo 'db-metric old' >> "$STUB_STATE/git-metric.log"
+        fi
         case " $* " in
             *"${FAIL_GIT:-<none>}"*) echo "fatal: unable to access the remote" >&2; exit 128 ;;
         esac
@@ -368,6 +373,8 @@ while IFS= read -r git_call; do
     grep -qF -e '.env' -e ' -e PG' -e '--env-file' <<< "$git_call" && fail "git must never see .env or a database variable: $git_call"
 done <<< "$git_calls"
 [ "$(sort -u "$STACK/git.log")" = 'git-db-lock free' ] || fail "git must never run while the database lock is held"
+[ "$(sort -u "$STACK/git-metric.log")" = 'db-metric written' ] \
+    || fail "the database metric must be written before git starts, or a hung copy would hide a good night"
 pass "git runs pinned, as the backup's user, without capabilities, sees only its folder, ends a stalled transfer, and never holds the database lock"
 
 [ "$(sort -u "$STACK/key-ids.log")" = $'b2 003B2AccessKeyId\nr2 R2AccessKeyId' ] \

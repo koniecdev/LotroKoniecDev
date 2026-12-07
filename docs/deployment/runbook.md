@@ -1473,21 +1473,24 @@ hand, and the owner approves each one and then signs it with a hardware key (ADR
    `gh` must be able to read workflow runs and their artifacts and to upload release files. Before
    the key asks for anything, the script checks that the release, its tag, its run and its files are
    the ones your approved run built from `main`, and that every earlier release trusts this key. Then
-   it prints the keys the release trusts, by fingerprint, and the commits since the previous desktop
-   release. **Read both lists.** The checks prove the files come from `main`, not that `main` holds
-   only your changes. A key marked NEW that you did not add yourself, or a commit that is not yours,
-   means: press Ctrl-C and do not touch the key. A NEW key someone else added would let them sign
-   every later update. The lists are a help, not a lock: the commit list starts at a tag anyone with
-   write access can move, and code from a changed `main` that already ran on this computer can change
-   what the script prints (ADR-0080, "Remaining risks"). Otherwise enter the key's PIN and touch it.
+   it names the previous desktop release and prints the keys this release trusts, by fingerprint,
+   each one the previous release did not trust marked NEW, and the commits since that release.
+   **Read both lists.** First check that the previous release it names is the last one you signed:
+   both lists start there, and anyone with write access can move or add a tag. The checks prove the
+   files come from `main`, not that `main` holds only your changes. A key marked NEW that you did not
+   add yourself, any key whose fingerprint you do not know when it says it compared nothing, or a
+   commit that is not yours, means: press Ctrl-C and do not touch the key. A key someone else added
+   would let them sign every later update. The lists are a help, not a lock: code from a changed
+   `main` that already ran on this computer can change what the script prints (ADR-0080,
+   "Remaining risks"). Otherwise enter the key's PIN and touch it.
    The script checks the new signature (SHA-256, touch and PIN) and uploads
    `LotroPoPolsku-Setup-X.Y.Z.exe.sha256.sig`. From then on, every installed app sees the release at
    its next start.
    - Use the daily key. The spare signs only when the daily one is lost (ADR-0080 §5); the script
      refuses a key that an earlier release does not trust.
-   - When the script stops, nothing was uploaded. A message that starts with "Not signed" came
-     before the touch; one that starts with "Not uploaded" came after it, and that signature was
-     thrown away. A message that says someone changed the release, or a tag that is not on `main`,
+   - When the script stops, nothing was uploaded. A message that starts with "Not signed" means
+     the key signed nothing; one that starts with "Not uploaded" came after the touch, and that
+     signature was thrown away. A message that says someone changed the release, or a tag that is not on `main`,
      means: stop, do not sign, and find out who changed it.
 6. **When it fails** before the release, nothing was published and the version number is still free:
    fix, merge, run again. The failed run keeps the Inno logs and the app's log as an artifact. A
@@ -1511,7 +1514,8 @@ A published release that turns out broken: installed apps offer it until a highe
 fix is the next version. To take a release down (a legal request, LEGAL-09), delete it with its tag:
 `gh release delete desktop-vX.Y.Z --cleanup-tag --yes`. Releases in this repo are not immutable, so
 this works. Keep them that way: the signature is uploaded after the release is published (step 5),
-and an immutable release would refuse it (ADR-0080).
+and an immutable release would refuse it (ADR-0080). A signature cannot be taken back: anyone with
+write access who kept a deleted signed release's files can publish it again.
 
 The first real update (from `desktop-v0.1.0` to `desktop-v0.1.1`) is the first proof of the whole
 update path against GitHub. Do not announce `desktop-v0.1.0` to players before these steps passed

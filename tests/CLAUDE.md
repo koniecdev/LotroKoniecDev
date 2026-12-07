@@ -266,7 +266,8 @@ discovery client, forum fetcher, the desktop app's GitHub release client), the d
 download folders (#45) and Patch and Play's copies of the translation file (#42). The GitHub client
 must hand back the signed `.sha256` text byte for byte, whatever content type GitHub sends (#1598).
 The network tests drive the adapters' integrity, response-size and timeout checks over an in-memory
-stub `HttpMessageHandler`, with no real network. A test that asserts on real file output belongs here or in `Tests.Infrastructure`, never in `Tests.Unit`.
+stub `HttpMessageHandler`, with no real network. A test that asserts on real file output belongs
+here or in `Tests.Infrastructure`, never in `Tests.Unit`.
 `InfrastructureDependencyInjectionTests` builds Application and `AddInfrastructureServices()` with
 validation on and stand-ins for the five Windows ports, and resolves every patcher handler. It runs
 in the PR gate on Linux, picked up by its `*.Tests.Integration` name, and needs no Docker. The

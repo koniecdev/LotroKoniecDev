@@ -108,13 +108,15 @@ for its touch and PIN, the script stops at the first failed check:
 2. the tag points straight at a commit, that commit is on `main`, and GitHub's tag list agrees;
 3. exactly one successful "Desktop release X.Y.Z" run built that commit from `main`;
 4. the release's `.sha256` is byte for byte the one in that run's build artifact, and the release's
-   installer matches it. No token can upload an artifact to a run, so a file swapped after the build
-   is caught here;
+   installer matches it. GitHub's API offers no way to add an artifact to a run, so a file swapped
+   after the build is caught here;
 5. the key is trusted by every earlier release on `main` (§5), read the way the app reads the file.
 
-Then it prints the keys the release trusts, by fingerprint, with every key that no earlier release
-trusted marked NEW, and the commits since the previous desktop release. Both lists are a reading aid
-for the owner, not a lock (see "Remaining risks"). After the touch it checks the new signature
+Then it names the previous desktop release and prints, from there, the keys the release trusts, by
+fingerprint, each one the previous release did not trust marked NEW, and the commits since that
+release. Only the previous release counts, because anyone with write access can add a tag; when it
+has no signers file, the script says it compared nothing. Both lists are a reading aid for the
+owner, not a lock (see "Remaining risks"). After the touch it checks the new signature
 against the release's own signers file (the hash algorithm and both flags included) and uploads it.
 The artifact is kept for 14 days after the build, so the owner signs within 14 days, or cuts a new
 version.
@@ -151,13 +153,13 @@ instructions, the slow-line note in spec 0016 and the both-keys-lost path (§5) 
   a build from a changed `main` through every check in the script: the checks prove that the files
   are what `main` built, not that `main` holds only the owner's changes. The worst such change is
   one line: a key swapped in the signers file. After one signature by the owner, the attacker can
-  sign every later update himself. The script shows the keys by fingerprint and marks a key that no
-  earlier release trusted, and it lists the commits since the previous release. That is a reading
-  aid, not a lock. The list starts at a tag that anyone with write access can move. And once the
-  signing computer builds, tests or runs anything from the changed `main`, the script included, the
-  attacker's code decides what the owner sees. Closing this needs either a signing environment that
-  never runs code from this repository, with a pinned copy of the script, or a review of every change
-  on `main` that a GitHub login alone cannot give. Both are outside this ADR.
+  sign every later update himself. The script shows the keys by fingerprint and marks a key that the
+  previous release did not trust, and it lists the commits since that release. That is a reading
+  aid, not a lock. Both lists start at a tag that anyone with write access can move or add. And once
+  the signing computer builds, tests or runs anything from the changed `main`, the script included,
+  the attacker's code decides what the owner sees. Closing this needs either a signing environment
+  that never runs code from this repository, with a pinned copy of the script, or a review of every
+  change on `main` that a GitHub login alone cannot give. Both are outside this ADR.
 - **The signing computer.** The key has no screen. A computer under someone else's control can ask it
   to sign a file of their choice while the owner believes he signs his own.
 - **A stolen key whose PIN is known** signs like the owner. Rotation (§5) races the attacker, and an
@@ -167,6 +169,9 @@ instructions, the slow-line note in spec 0016 and the both-keys-lost path (§5) 
   removed. This stops updates; it does not run anything.
 - **Mix and match.** Deleting newer releases makes an older signed one the newest. It is still a
   release the owner signed, and never older than the installed version.
+- **A signature cannot be taken back.** A signed release that was taken down can be published again
+  under its tag by anyone with write access who kept its three files, and so can a signed version
+  number that is used again.
 - **First installs and installs by hand** are not covered by this check (#1443, #1456 item 1).
 
 ## Alternatives Considered

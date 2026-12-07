@@ -150,7 +150,23 @@ public sealed class ReleaseSignatureVerifierTests : IDisposable
 
         // Assert
         result.Error.Code.ShouldBe(DomainErrors.AppUpdate.SignatureInvalidCode);
-        result.Error.Message.ShouldContain("SHA-256");
+        result.Error.Message.ShouldContain("not made over SHA-256");
+    }
+
+    [Fact]
+    public void Verify_ASha256SignatureRelabelledSha512_IsRefused()
+    {
+        // Arrange: the signature is over SHA-256, only the envelope's hash name says otherwise.
+        byte[] blob = _signer.SignatureBlob(ChecksumFile, new SignatureParts());
+        int hashName = blob.AsSpan().IndexOf("sha256"u8);
+        "sha512"u8.CopyTo(blob.AsSpan(hashName));
+
+        // Act
+        Result result = _sut.Verify(ChecksumFile, ReleaseSignatureBuilder.Armor(blob));
+
+        // Assert
+        result.Error.Code.ShouldBe(DomainErrors.AppUpdate.SignatureInvalidCode);
+        result.Error.Message.ShouldContain("not made over SHA-256");
     }
 
     [Fact]

@@ -132,6 +132,7 @@ printf '%s\n' "$GOOD_PUB" > "$KEY.pub"
 # STUB_FINGERPRINT_FAIL — `ssh-keygen -l` exits 1
 # STUB_FINGERPRINT_FAIL_FOR — `ssh-keygen -l` exits 1 for this one key
 # STUB_LOG            — what `git log` prints (printf %b; default: one plain commit)
+# STUB_DATE           — what the previous release's date read prints (printf %b; default: a date)
 BIN="$TMP_ROOT/bin"
 mkdir -p "$BIN"
 cat > "$BIN/gh" <<'STUB'
@@ -209,7 +210,7 @@ case "$1" in
     show)
         if [ "$2" = "-s" ]; then
             [ "${STUB_FAIL:-}" != show-date ] || { echo 'stub: show failed' >&2; exit 1; }
-            echo '2026-12-01'
+            printf '%b\n' "${STUB_DATE-2026-12-01}"
         else
             cat "$STUB_FIXTURES/signers/$(signers_of "${2%%:*}")"
         fi
@@ -268,7 +269,7 @@ run_sign() {
         STUB_RELEASE="draft=false\n${INSTALLER}\n${CHECKSUM}" \
         STUB_TAG_REF="commit ${COMMIT}" \
         STUB_RUNS="47 https://github.com/koniecdev/LotroKoniecDev/actions/runs/47 2026-12-07T10:00:00Z" \
-        STUB_TAGS="refs/tags/desktop-v0.1.0 ${OLDER}\nrefs/tags/desktop-v0.2.0 ${COMMIT}" \
+        STUB_TAGS="refs/tags/desktop-v0.1.0 commit ${OLDER}\nrefs/tags/desktop-v0.2.0 commit ${COMMIT}" \
         STUB_ARTIFACT_DIR="$FIX/artifact" \
         STUB_RELEASE_DIR="$FIX/release" \
         STUB_MAIN="$OLDEST $OLDER $COMMIT" \
@@ -320,7 +321,7 @@ grep -qE -- "^gh run download 47 --repo koniecdev/LotroKoniecDev --name desktop-
 grep -qxF -- 'git fetch --quiet origin refs/heads/main' "$CALLS" || fail 'expected the fetch of main by its full name'
 grep -qxF -- "git show ${COMMIT}:src/Patcher/LotroKoniecDev.Application/Features/AppUpdating/desktop-release-signers.pub" "$CALLS" \
     || fail "expected the release's own signers file to be read"
-grep -qF -- "Previous release: desktop-v0.1.0 (${OLDER}, 2026-12-01)." "$OUT" \
+grep -qF -- "Previous release: desktop-v0.1.0 (${OLDER}, committed 2026-12-01)." "$OUT" \
     || fail 'expected the lists to name their start tag, commit and date'
 grep -qF -- 'Commits since desktop-v0.1.0:' "$OUT" || fail 'expected the commit list'
 grep -qF -- 'A change on main' "$OUT" || fail 'expected the commits'
@@ -364,10 +365,10 @@ grep -qxF -- "  256 SHA256:fp-swapped-test-signer spare (ECDSA-SK)   <- NEW" "$O
 grep -qxF -- "  256 SHA256:fp-${SIGNER_BLOB} main (ECDSA-SK)" "$OUT" || fail 'expected the old key without a mark'
 pass 'a key the previous release did not trust is marked NEW, even under an old name'
 
-for extra in "refs/tags/desktop-v0.0.5 ${OLDEST}" "refs/tags/desktop-v0.3.0 ${OLDEST}"; do
+for extra in "refs/tags/desktop-v0.0.5 commit ${OLDEST}" "refs/tags/desktop-v0.3.0 commit ${OLDEST}"; do
     CASE="a swapped key and an extra tag '${extra%% *}'"
     # The extra tag is signed too, so only the version order keeps it from being the previous release.
-    run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 ${OLDER}\n${extra}\nrefs/tags/desktop-v0.2.0 ${COMMIT}" \
+    run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 commit ${OLDER}\n${extra}\nrefs/tags/desktop-v0.2.0 commit ${COMMIT}" \
         STUB_SIGNERS="${COMMIT}=spare-swapped ${OLDER}=trusts-key ${OLDEST}=spare-swapped" \
         STUB_SIGNED="desktop-v0.1.0 LotroPoPolsku-Setup-0.1.0.exe.sha256.sig\ndesktop-v0.0.5 LotroPoPolsku-Setup-0.0.5.exe.sha256.sig\ndesktop-v0.3.0 LotroPoPolsku-Setup-0.3.0.exe.sha256.sig"
     expect_status 0
@@ -392,7 +393,7 @@ grep -qF -- '<- NEW' "$OUT" && fail 'with nothing to compare, no key is marked'
 pass 'with no signers file in the previous release, the script says it compared nothing'
 
 CASE='first release'
-run_sign STUB_TAGS="refs/tags/desktop-v0.2.0 ${COMMIT}"
+run_sign STUB_TAGS="refs/tags/desktop-v0.2.0 commit ${COMMIT}"
 expect_status 0
 grep -qF -- 'GitHub shows no earlier signed desktop release' "$OUT" || fail 'expected the first-release line'
 grep -qF -- 'There is no earlier signed release to compare' "$OUT" || fail 'expected the notice that nothing was compared'
@@ -401,7 +402,7 @@ grep -qF -- '<- NEW' "$OUT" && fail 'with no earlier release, no key is marked n
 pass 'the first release has no earlier one to compare with and still signs'
 
 CASE='the previous release is the highest one below'
-run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 ${OLDEST}\nrefs/tags/desktop-v0.1.10 ${OLDER}\nrefs/tags/desktop-v0.1.9 ${OLDEST}\nrefs/tags/desktop-v0.2.0 ${COMMIT}" \
+run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 commit ${OLDEST}\nrefs/tags/desktop-v0.1.10 commit ${OLDER}\nrefs/tags/desktop-v0.1.9 commit ${OLDEST}\nrefs/tags/desktop-v0.2.0 commit ${COMMIT}" \
     STUB_SIGNERS="${COMMIT}=trusts-key"
 expect_status 0
 grep -qF -- 'Commits since desktop-v0.1.10' "$OUT" || fail 'expected version order, 0.1.10 above 0.1.9'
@@ -422,7 +423,7 @@ grep -qF -- " ${SIGNER_BLOB}" "$ALLOWED" || fail "expected the release's own sig
 pass "the keys are read at the release's commit, whatever main holds now"
 
 CASE='the previous release was never signed'
-run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 ${OLDEST}\nrefs/tags/desktop-v0.1.1 ${OLDER}\nrefs/tags/desktop-v0.2.0 ${COMMIT}" \
+run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 commit ${OLDEST}\nrefs/tags/desktop-v0.1.1 commit ${OLDER}\nrefs/tags/desktop-v0.2.0 commit ${COMMIT}" \
     STUB_SIGNERS="${COMMIT}=spare-swapped ${OLDER}=spare-swapped ${OLDEST}=trusts-key"
 expect_status 0
 grep -qF -- 'Skipped as never signed: desktop-v0.1.1.' "$OUT" || fail 'expected the unsigned release named'
@@ -461,7 +462,7 @@ expect_not_signed 'a key in the signers file of desktop-v0.1.0 could not be read
 pass "a previous release's key ssh-keygen cannot read stops the signing"
 
 CASE='a signature asset under another name'
-run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 ${OLDEST}\nrefs/tags/desktop-v0.1.1 ${OLDER}\nrefs/tags/desktop-v0.2.0 ${COMMIT}" \
+run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 commit ${OLDEST}\nrefs/tags/desktop-v0.1.1 commit ${OLDER}\nrefs/tags/desktop-v0.2.0 commit ${COMMIT}" \
     STUB_SIGNERS="${COMMIT}=trusts-key ${OLDER}=trusts-key ${OLDEST}=trusts-key" \
     STUB_SIGNED="desktop-v0.1.0 LotroPoPolsku-Setup-0.1.0.exe.sha256.sig\ndesktop-v0.1.1 LotroPoPolsku-Setup-0.1.0.exe.sha256.sig"
 expect_status 0
@@ -469,7 +470,7 @@ grep -qF -- 'Skipped as never signed: desktop-v0.1.1.' "$OUT" || fail 'only the 
 pass "a .sig under another version's name does not make a release signed"
 
 CASE='tags that are not desktop versions'
-run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 ${OLDER}\nrefs/tags/desktop-v0.1.9-rc1 ${ELSEWHERE}\nrefs/tags/desktop-vlatest ${ELSEWHERE}\nrefs/tags/desktop-v0.2.0 ${COMMIT}"
+run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 commit ${OLDER}\nrefs/tags/desktop-v0.1.9-rc1 commit ${ELSEWHERE}\nrefs/tags/desktop-vlatest commit ${ELSEWHERE}\nrefs/tags/desktop-v0.2.0 commit ${COMMIT}"
 expect_status 0
 grep -qF -- "Previous release: desktop-v0.1.0 (${OLDER}" "$OUT" || fail 'expected the tags off the version grammar to be ignored'
 pass 'a tag off the version grammar is ignored, even off main'
@@ -610,12 +611,12 @@ expect_not_signed "does not match its ${CHECKSUM}"
 pass 'a .sha256 with a line sha256sum cannot read is refused, even when the build has it too'
 
 CASE='the tag list lacks the release'
-run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 ${OLDER}"
+run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 commit ${OLDER}"
 expect_not_signed "does not show desktop-v0.2.0 at ${COMMIT}"
 pass 'a tag list without the release stops the signing'
 
 CASE='the tag list shows the release elsewhere'
-run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 ${OLDER}\nrefs/tags/desktop-v0.2.0 ${OLDER}"
+run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 commit ${OLDER}\nrefs/tags/desktop-v0.2.0 commit ${OLDER}"
 expect_not_signed "does not show desktop-v0.2.0 at ${COMMIT}"
 pass 'a tag list that disagrees with the tag stops the signing'
 
@@ -640,7 +641,7 @@ expect_not_signed 'desktop-v0.1.0 does not trust this key'
 pass 'a key is compared whole, not as a part of a longer one'
 
 CASE='a tag off main'
-run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 ${ELSEWHERE}\nrefs/tags/desktop-v0.2.0 ${COMMIT}"
+run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 commit ${ELSEWHERE}\nrefs/tags/desktop-v0.2.0 commit ${COMMIT}"
 expect_not_signed "the tag desktop-v0.1.0 points at ${ELSEWHERE}, which is not on main"
 pass 'a desktop-v tag on a commit that exists but is not on main stops the signing'
 
@@ -711,5 +712,40 @@ CASE='upload fails'
 run_sign STUB_FAIL=release-upload
 expect_not_uploaded 'the signature could not be uploaded. Check the release on GitHub'
 pass 'a failed upload says so and how to go on'
+
+CASE="an earlier annotated tag"
+run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 tag ${OLDER}\nrefs/tags/desktop-v0.2.0 commit ${COMMIT}"
+expect_not_signed "the tag desktop-v0.1.0 points at a tag, not at a commit"
+pass "a desktop-v tag the release job did not make stops the signing"
+
+CASE="a higher annotated tag"
+run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 commit ${OLDER}\nrefs/tags/desktop-v0.2.0 commit ${COMMIT}\nrefs/tags/desktop-v0.3.0 tag ${OLDER}"
+expect_not_signed "the tag desktop-v0.3.0 points at a tag, not at a commit"
+pass "a higher desktop-v tag the release job did not make stops the signing too"
+
+CASE="an annotated tag off the version grammar"
+run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 commit ${OLDER}\nrefs/tags/desktop-vlatest tag ${ELSEWHERE}\nrefs/tags/desktop-v0.2.0 commit ${COMMIT}"
+expect_status 0
+pass "an annotated tag no app reads is ignored"
+
+CASE="a date read that prints control bytes"
+run_sign STUB_DATE='tag desktop-v0.1.0\nx\033[2J\033[HPrevious release: desktop-v0.0.9.\033[8m\r\n2026-12-01'
+expect_status 0
+LC_ALL=C grep -q $'[\033\r]' "$OUT" && fail "no escape byte or carriage return may reach the screen"
+grep -qF -- "x?[2J?[HPrevious release: desktop-v0.0.9.?[8m?" "$OUT" || fail "expected the control bytes shown as ?"
+pass "the previous release line is plain text too"
+
+CASE="a higher release does not trust the key"
+HIGHER="5555555555555555555555555555555555555555"
+run_sign STUB_MAIN="$OLDEST $OLDER $COMMIT $HIGHER" \
+    STUB_TAGS="refs/tags/desktop-v0.1.0 commit ${OLDER}\nrefs/tags/desktop-v0.2.0 commit ${COMMIT}\nrefs/tags/desktop-v0.3.0 commit ${HIGHER}" \
+    STUB_SIGNERS="${COMMIT}=trusts-key ${OLDER}=trusts-key ${HIGHER}=lacks-key"
+expect_not_signed "desktop-v0.3.0 does not trust this key"
+pass "a key a higher release does not trust is refused too"
+
+CASE="a higher tag off main"
+run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 commit ${OLDER}\nrefs/tags/desktop-v0.2.0 commit ${COMMIT}\nrefs/tags/desktop-v0.3.0 commit ${ELSEWHERE}"
+expect_not_signed "the tag desktop-v0.3.0 points at ${ELSEWHERE}, which is not on main"
+pass "a higher desktop-v tag off main stops the signing too"
 
 printf '\nAll %d sign-desktop-release case(s) passed.\n' "$cases"

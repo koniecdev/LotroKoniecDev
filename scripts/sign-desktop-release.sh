@@ -182,10 +182,10 @@ cmp -s "$WORK/artifact/$CHECKSUM" "$WORK/release/$CHECKSUM" \
 (cd "$WORK/release" && sha256sum --check --status --strict "$CHECKSUM") \
     || refuse "the ${INSTALLER} of ${TAG} does not match its ${CHECKSUM}. Someone changed the release."
 
-# 5. Every earlier release that verifies signatures must trust this key.
-tags="$(gh api "repos/${REPO}/git/matching-refs/tags/desktop-v" --paginate --jq '.[] | "\(.ref) \(.object.sha)"')" \
+# 5. Every desktop-v release on main that verifies signatures must trust this key.
+tags="$(gh api "repos/${REPO}/git/matching-refs/tags/desktop-v" --paginate --jq '.[] | "\(.ref) \(.object.type) \(.object.sha)"')" \
     || refuse "the list of desktop-v tags could not be read."
-grep -qxF -- "refs/tags/${TAG} ${commit}" <<< "$tags" \
+grep -qxF -- "refs/tags/${TAG} commit ${commit}" <<< "$tags" \
     || refuse "GitHub's list of desktop-v tags does not show ${TAG} at ${commit}. Find out why before you sign."
 # "<tag> <asset>" for every signature asset, to tell a signed release from one that was not signed.
 signatures="$(gh api "repos/${REPO}/releases" --paginate --jq '.[] | .tag_name as $tag | .assets[] | select(.name | endswith(".sig")) | "\($tag) \(.name)"')" \
@@ -193,10 +193,13 @@ signatures="$(gh api "repos/${REPO}/releases" --paginate --jq '.[] | .tag_name a
 previous_version=""
 previous_commit=""
 unsigned=""
-while read -r ref sha; do
+while read -r ref ref_type sha; do
     [ -n "$ref" ] || continue
     other="${ref#refs/tags/desktop-v}"
     [[ "$other" =~ $VERSION_PATTERN ]] || continue
+    # As for the release's own tag: the release job makes only lightweight tags.
+    [ "$ref_type" = "commit" ] \
+        || refuse "the tag desktop-v${other} points at a ${ref_type}, not at a commit. Find out why before you sign."
     git merge-base --is-ancestor "$sha" "$main_head" 2>/dev/null \
         || refuse "the tag desktop-v${other} points at ${sha}, which is not on main. Find out why before you sign."
     # The release's own tag is in this list too (checked above), so this also refuses a key the
@@ -242,8 +245,8 @@ if [ -n "$unsigned" ]; then
     echo "Skipped as never signed:${unsigned}."
 fi
 if [ -n "$previous_commit" ]; then
-    previous_date="$(git show -s --format=%cs "$previous_commit")" || refuse "the commit ${previous_commit} could not be read."
-    echo "Previous release: desktop-v${previous_version} (${previous_commit}, ${previous_date})."
+    previous_date="$(git show -s --format=%cs "${previous_commit}^{commit}" | plain)" || refuse "the commit ${previous_commit} could not be read."
+    echo "Previous release: desktop-v${previous_version} (${previous_commit}, committed ${previous_date})."
     echo "Both lists below start there. A tag on GitHub can be moved by anyone with write access: check"
     if git cat-file -e "${previous_commit}:${SIGNERS_PATH}" 2>/dev/null; then
         echo "that this is the last release you signed."

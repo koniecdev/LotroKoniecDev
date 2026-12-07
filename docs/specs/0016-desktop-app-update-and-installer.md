@@ -7,8 +7,10 @@
 - **Amended:** 2026-11-18 by #1464 (M4-13): admin rights at start, every file of the app under its
   own folder, one running copy. See "Where the app keeps its files". 2026-12-07 by #1637 (M4-17):
   the publish waits for the owner's approval in the `desktop-release` environment. See "Publish".
-- **Related:** ADR-0070 (amended 2026-11-16 for desktop releases and 2026-12-07 for their
-  approval), ADR-0033 (the two desktop projects), ADR-0067 §7 (GitHub is outside our trust
+  2026-12-07 by #1598 (M4-16): the app offers and installs only a release the maintainer signed with
+  a hardware key. See "Release assets", "Update", "Signing" and ADR-0080.
+- **Related:** ADR-0080 (the signature), ADR-0070 (amended 2026-11-16 for desktop releases and
+  2026-12-07 for their approval), ADR-0033 (the two desktop projects), ADR-0067 §7 (GitHub is outside our trust
   boundary), ADR-0069 (amended 2026-11-18 for the app's folders), wiki `Wersje-systemu`, #42 (the
   Patch and Play buttons), #43 (settings), #1443 (signing), #1321 (moves the patcher's network
   adapters to a cross-platform project). Sibling slice to mirror:
@@ -73,7 +75,10 @@ When a newer version is out, the app offers it at start and installs it after on
   characters, two spaces, the installer's file name, a line feed. ASCII, no byte order mark. The app
   accepts upper-case hex too, ignores a leading `*` before the name (binary mode) and trailing
   whitespace, and refuses a file that names another file.
-- A release that lacks either asset is never offered.
+- `LotroPoPolsku-Setup-X.Y.Z.exe.sha256.sig`: the maintainer's signature over the `.sha256` file,
+  armored as `ssh-keygen -Y sign` writes it (at most 4 KiB; ADR-0080). It is uploaded after the
+  release is published, so a release has it only once the maintainer signed it (see "Signing").
+- A release that lacks any of the three assets is never offered.
 
 ### Release workflow (`.github/workflows/desktop-release.yml`)
 
@@ -101,7 +106,8 @@ When a newer version is out, the app offers it at start and installs it after on
   `gh release create --verify-tag --latest=false` with both files. The release is published at
   once, with no draft (owner decisions on #45 and #1637). The environment holds no secret, so the
   approval is the owner's check on this workflow's path, not a lock: a write credential can still
-  publish a release without this workflow until the app checks a signature (#1598).
+  publish a release without this workflow. The app refuses such a release, because only the
+  maintainer's hardware key can make its signature (ADR-0080).
   If the release step fails or is cancelled after the tag was made, the job deletes the tag it made,
   and a draft release with it (`scripts/ci/desktop-release-cleanup.sh`, with a stub-`gh` self-test
   that pr-verify and CI run). A release that already went public stays, with its tag: apps may
@@ -201,7 +207,7 @@ When a newer version is out, the app offers it at start and installs it after on
   in every version. It never uses `/releases/latest`, because
   "Latest" is shared with the server's releases (owner decision).
 - It picks the highest version among releases that are not drafts or prereleases, whose tag is
-  `desktop-v` plus a valid version, and that carry both assets with their exact names and with
+  `desktop-v` plus a valid version, and that carry all three assets with their exact names and with
   download URLs equal to
   `https://github.com/koniecdev/LotroKoniecDev/releases/download/desktop-vX.Y.Z/<asset name>`.
 - Newer than the app → the panel asks "Dostępna jest wersja X.Y.Z. Zaktualizować?" with "Tak" and
@@ -215,7 +221,9 @@ When a newer version is out, the app offers it at start and installs it after on
 ### Update ("Tak")
 
 - It takes the busy gate, so it cannot run during a patch, and a patch cannot start during it.
-- It reads the `.sha256` into memory (at most 1 KiB), then downloads the installer into a fresh
+- It reads the `.sha256` (at most 1 KiB) and its `.sig` (at most 4 KiB) into memory and checks the
+  signature over the exact text of the `.sha256` before it reads the hash from it (see "Signing"). A
+  refused signature starts no download. Only then does it download the installer into a fresh
   folder `{app}\updates\<guid>` (at most 256 MiB, at most 10 minutes, progress on the
   shared progress bar). The 10 minutes cover the whole download, not only a silence: a line too slow to
   finish in that time (below about 0.5 Mbit/s for an installer of about 35 MB) fails with the
@@ -257,17 +265,35 @@ When a newer version is out, the app offers it at start and installs it after on
   write, delete or rename the file until then. Inno Setup then reads the same file again by path to
   unpack its setup data, partly after the app has closed. The hold does not cover those reads (see
   Assumptions).
-- Any failure (a mismatch, a refused host, a limit, a network error, a "No" at the Windows admin
-  prompt) starts nothing, releases the gate, shows a Polish reason and keeps the app running, with
+- Any failure (a refused signature, a mismatch, a refused host, a limit, a network error, a "No" at
+  the Windows admin prompt) starts nothing, releases the gate, shows a Polish reason and keeps the app running, with
   "Tak" usable again. It also deletes that update's download folder once the held file is released,
   so a refused file does not stay under the installer's own name (a folder that cannot go now goes
   at the next start).
 - "Nie" hides the panel until the next start.
 
+### Signing (#1598, ADR-0080)
+
+- The app trusts the public keys in
+  `src/Patcher/LotroKoniecDev.Application/Features/AppUpdating/desktop-release-signers.pub`, embedded
+  in the app: two FIDO2 `sk-ecdsa-sha2-nistp256@openssh.com` keys, one in daily use and a spare.
+- A signature is accepted only when it is an SSHSIG of version 1 by one of those keys, in the
+  namespace `lotro-desktop-release`, over SHA-256, with an empty reserved field, made with a touch
+  and the PIN (both flags set), with nothing left over, and when it verifies over the UTF-8 bytes of
+  the `.sha256` text the app then parses. The `.sha256` names the installer with its version, so a
+  signed old release cannot come back under a higher tag.
+- Every refusal shows one Polish reason, "brak ważnego podpisu autora programu", and logs the exact
+  cause (owner decision of 2026-12-07). No text the app shows for a failed or refused update tells
+  the player to download an installer by hand.
+- The maintainer signs each release after it is published, with `scripts/sign-desktop-release.sh`
+  (runbook, "Cutting a desktop release"). Until then the release is not offered.
+- Key rotation and key loss: ADR-0080 §5. Every release is signed by a key that every shipped
+  version trusts, and the script refuses any other.
+
 ### Logging (#977)
 
-A failed or slow check and a failed download are Information. A hash mismatch, a SHA-256 file that
-does not hold one hash for the installer, and a refused host are Warning: they should never happen
+A failed or slow check and a failed download are Information. A refused signature, a hash mismatch,
+a SHA-256 file that does not hold one hash for the installer, and a refused host are Warning: they should never happen
 and may be an attack. A file over its size limit stays Information: the limits protect the app, and
 a bigger installer can be a real release.
 
@@ -290,7 +316,9 @@ never calls them.
 - **Input:** `CheckForAppUpdateQuery(string InstalledVersion)`;
   `InstallAppUpdateCommand(DesktopVersion Version, Uri InstallerUri, Uri ChecksumUri)`.
 - **Output:** `AppUpdateCheckResponse` (outcome `DevelopmentBuild`, `UpToDate`, `UpdateAvailable` with the
-  version and both URLs, or `CheckFailed` with the error); `Result` for the install.
+  version and the installer and `.sha256` URLs, or `CheckFailed` with the error); `Result` for the
+  install. The install builds the signature's URL from the version, the one address the validator
+  would accept for it (ADR-0080 §4).
 - **Errors:** `DomainErrors.AppUpdate.*`, each mapped to a Polish reason in the panel.
 - **Files touched:** `{app}\updates\<guid>\` (the downloaded installer),
   `{app}\updates\update-install.log` (the installer's log). Never the game folder.
@@ -326,13 +354,23 @@ never calls them.
 - [ ] The build and smoke test run on a pull request that touches the app's inputs, with version
       0.0.0, no release and no wait for an approval.
 - [ ] A 0.0.0 build shows no panel and makes no request.
-- [ ] The check picks the highest valid desktop release with both assets, and ignores drafts,
+- [ ] The check picks the highest valid desktop release with all three assets, and ignores drafts,
       prereleases, server releases, bad tags, missing or misnamed assets and foreign download URLs.
 - [ ] A newer release shows "Dostępna jest wersja X.Y.Z. Zaktualizować?"; the same or an older one
       shows nothing; no desktop release among the 100 is a failed check.
 - [ ] A failed or slow check shows a Polish reason and leaves Patch and Play as they were.
 - [ ] "Tak" refuses a hash mismatch, a host outside GitHub, an unfollowed redirect, a file over its
       limit and a broken `.sha256`, starts nothing then, and shows a Polish reason.
+- [ ] "Tak" refuses a release whose signature comes from another key, was made without a touch or
+      without the PIN, is in another namespace or over another hash, is broken, or does not match
+      the `.sha256`. It downloads no installer then, starts nothing and shows "brak ważnego podpisu
+      autora programu" (#1598). Tests cover each case, and two fixtures signed by the real keys
+      verify on Linux and on Windows x86.
+- [ ] `scripts/sign-desktop-release.sh` refuses, before the touch, a release that is a draft, lacks
+      a file or is signed already, a tag that is not a commit on `main`, a release no single
+      successful run built, a `.sha256` or installer that differs from that run's build, and a key
+      an earlier release does not trust; after the touch, a signature that does not verify, is over
+      sha512 or lacks a flag. Its self-test covers each case.
 - [ ] On a match, the installer starts with the `runas` verb and exactly the pinned argument string,
       and the app closes.
 - [ ] A "No" at the Windows admin prompt starts nothing, releases the gate, shows "nie zgodzono się
@@ -353,7 +391,8 @@ None. The owner answered the business questions on #45 (2026-11-16).
 - The GitHub API allows 60 anonymous requests an hour per IP address. Players behind one shared
   address may hit it; the check then fails with a reason and tries again at the next start.
 - The full update path against real GitHub is first proven by the step from `desktop-v0.1.0` to
-  `desktop-v0.1.1`. Do not announce 0.1.0 to players before that.
+  `desktop-v0.1.1`, both signed. Do not announce 0.1.0 to players before that. An app released
+  before #1598 checks no signature, so its next update is unchecked (ADR-0080).
 - No green-CI check before a release: `ci.yml` skips docs-only commits and cancels older runs, so
   the tip of `main` often has no run of its own. The runbook says to look at `main`'s CI before
   pressing "Run workflow".

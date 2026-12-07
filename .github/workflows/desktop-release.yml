@@ -14,7 +14,8 @@ run-name: ${{ github.event_name == 'workflow_dispatch' && format('Desktop releas
 # - Keep this rule: every job that creates a desktop-v tag or its release runs under
 #   environment: desktop-release (scripts/tests/commit-image.tests.sh checks it).
 # - That environment holds no secret. Its approval is the owner's check on this workflow's path, not
-#   a lock: it cannot stop a write credential that publishes without this workflow (#1598 will).
+#   a lock: it cannot stop a write credential that publishes without this workflow. The lock is the
+#   owner's hardware-key signature, uploaded after the release (ADR-0080): until then no app offers it.
 # - A pull request that touches what goes into the installer runs the same build and smoke test with
 #   version 0.0.0 and publishes nothing. It skips the release job, so it never waits for an approval.
 #   A dispatch from any branch but main is refused, so the PR leg is the only proof of a change

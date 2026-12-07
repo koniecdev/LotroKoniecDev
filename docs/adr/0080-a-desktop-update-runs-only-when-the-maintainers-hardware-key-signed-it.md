@@ -1,0 +1,223 @@
+# ADR-0080: A desktop update runs only when the maintainer's hardware key signed it
+
+**Status:** Accepted
+**Date:** 2026-12-07
+**Decision-makers:** Solo maintainer (owner decisions of 2026-11-29 in #1598 and of 2026-12-07,
+written on #1598)
+**Related:** spec 0016 (the update and the installer); ADR-0070 (desktop releases, amendments of
+2026-11-16 and 2026-12-07); ADR-0067 §7 (GitHub is outside our trust boundary); ADR-0033 (the
+desktop app); tickets #1598, #1456 (item 2), #1443 (code signing), #1637
+
+## Context
+
+The desktop app updates itself (spec 0016). It finds the newest `desktop-vX.Y.Z` release on GitHub,
+downloads the installer and starts it with admin rights. Before this ADR the only check was the
+release's own `.sha256` file. That file comes from the same release, so whoever can publish a fake
+installer can publish a matching checksum too.
+
+Publishing a release needs only write access to the repository: the GitHub account, or a token with
+the right rights. The `desktop-release` environment (ADR-0070, 2026-12-07 amendment) guards only the
+workflow's path, not every way to publish. So one stolen login or token could put a program on every
+player's computer, run as admin.
+
+Code signing (#1443) does not close this. It proves a publisher name to Windows, but the update path
+checks only the checksum, and a signature made in CI can be started by a hijacked account.
+
+## Decision
+
+### 1. The trust anchor: two pinned hardware keys
+
+The app trusts exactly the public keys in
+`src/Patcher/LotroKoniecDev.Application/Features/AppUpdating/desktop-release-signers.pub`, one key a
+line, embedded in the app. Today it holds two FIDO2 keys of the type
+`sk-ecdsa-sha2-nistp256@openssh.com`: one in daily use and a spare (owner decision of 2026-11-29).
+The private key never leaves its device, and a signature needs a touch on the device and its PIN.
+P-256 lets .NET's built-in `ECDsa` check the signature, so no crypto package is added.
+
+`scripts/sign-desktop-release.sh` reads the same file, so the app and the signing step cannot drift
+apart. The file keeps this path, because the rotation check (§5) reads it at every earlier release.
+
+### 2. The format: an SSHSIG signature, checked strictly
+
+The maintainer signs with `ssh-keygen -Y sign -n lotro-desktop-release -O hashalg=sha256` (OpenSSH
+`PROTOCOL.sshsig` and `PROTOCOL.u2f`). `ReleaseSignatureVerifier` accepts a signature only when:
+
+- the armored file is one SSHSIG blob of version 1, with no byte left over;
+- its public key is byte for byte one of the pinned keys;
+- its namespace is `lotro-desktop-release`, so a signature the same key makes for anything else is
+  never read as a release signature;
+- its reserved field is empty, and its hash algorithm is `sha256` (OpenSSH's default is `sha512`;
+  the script asks for `sha256`, and the app refuses anything else);
+- its signature type is exactly `sk-ecdsa-sha2-nistp256@openssh.com`, with two valid `mpint`
+  values and nothing more;
+- the flags carry both user presence (`0x01`, the touch) and user verification (`0x04`, the PIN);
+- the ECDSA signature verifies over SHA-256(application) ‖ flags ‖ counter ‖ SHA-256(SSHSIG data).
+
+`ssh-keygen -Y verify` cannot require the PIN flag (its signers file has no such option), so the
+signing script reads the flags itself before it uploads.
+
+### 3. What is signed: the `.sha256` file, not the installer
+
+The signature covers the release's `LotroPoPolsku-Setup-X.Y.Z.exe.sha256` and is published next to
+it as `LotroPoPolsku-Setup-X.Y.Z.exe.sha256.sig`. The checksum file names the installer with its
+version, and the app reads only the file that names the version of the tag. So the version is signed
+too.
+
+A signature over the installer alone would let an attacker publish a higher tag with an older,
+genuinely signed installer and its real signature. The installer has no downgrade guard, so every app
+would install the old version and then offer the "new" one again. With the checksum file signed, an
+old signature names the old version and is refused under any other tag.
+
+The checksum file is read as text. The verifier checks the UTF-8 bytes of exactly the text that the
+app parses next, so a change made while the text is read can only make the check fail.
+
+### 4. Where it is checked
+
+- The update check offers only a release that has all three files at GitHub's own addresses. A
+  release the maintainer has not signed yet is not offered.
+- The install downloads the `.sha256` and the `.sig`, checks the signature before it parses the
+  checksum and before it downloads the installer, and only then downloads, hashes and starts the
+  installer. Nothing that fails the check reaches the `runas` start.
+- `InstallAppUpdateCommand` carries no address for the signature. The handler builds it from the
+  version through `DesktopReleasePolicy.DownloadUri`, which is the only address the validator would
+  accept for the other two files too.
+- A refused signature logs a Warning with the exact reason and shows the player one Polish text for
+  every reason (owner decision of 2026-12-07): "brak ważnego podpisu autora programu".
+
+### 5. Key rotation and key loss
+
+- **Every release is signed by a key that every shipped version trusts.** The app offers only the
+  newest release, so a version that does not trust the signing key would refuse every later update
+  and stay stuck. A new key may ship in a release (signed by a key that is already trusted), but an
+  old trusted key keeps signing as long as any shipped version trusts only the old keys.
+- The signing script enforces it: before the touch, it refuses a key that is missing from the signers
+  file of any earlier `desktop-v` release that has the file.
+- **One key lost:** the other one keeps signing. A release can drop the lost key from the file, but
+  apps that never installed that release still trust it.
+- **Both keys lost:** no update can be signed any more. Players install the next version by hand
+  from the release page (owner decision of 2026-11-29). That page and its own instructions are the
+  only place that says so.
+
+### 6. The signing step
+
+After the owner approves the release run and it publishes, he runs
+`scripts/sign-desktop-release.sh <X.Y.Z> --key <key file>` on his own computer. Before the key asks
+for its touch and PIN, the script stops at the first failed check:
+
+1. the release exists, is published, has the installer and the `.sha256`, and has no `.sig` yet;
+2. the tag points straight at a commit, and that commit is on `main`;
+3. exactly one successful "Desktop release X.Y.Z" run built that commit from `main`;
+4. the release's `.sha256` is byte for byte the one in that run's build artifact, and the release's
+   installer matches it. No token can upload an artifact to a run, so a file swapped after the build
+   is caught here;
+5. the key is trusted by every earlier release (§5).
+
+Then it prints the commits since the previous desktop release, signs the `.sha256` it compared,
+checks the new signature against the release's own signers file (the hash algorithm and both flags
+included) and uploads it. The artifact is kept for 14 days after the build, so the owner signs within
+14 days, or cuts a new version.
+
+### 7. What the app never tells a player
+
+No app text, and nothing that answers a failed or refused update, tells a player to download an
+installer by hand. That is exactly how an attacker would bring in his own file. First-install
+instructions, the slow-line note in spec 0016 and the both-keys-lost path (§5) stay as they are.
+
+## Consequences
+
+### Positive
+
+- A hijacked GitHub account or token can still publish a release, but no installed app runs it.
+- An old signed installer cannot come back under a higher version.
+- The trust anchor lives outside GitHub, on two devices that need a touch and a PIN.
+
+### Negative / Accepted Trade-offs
+
+- **One manual step per desktop release.** The release is offered only after the owner signs it.
+- **The check protects from the version that contains it onward.** An app released before it takes
+  its next update without a signature check.
+- **Releases stay mutable.** The `.sig` is uploaded after the release is published, so turning on
+  GitHub's immutable releases would break this step.
+- **#1443 must keep one artifact with the final installer and its `.sha256`**, because the script
+  compares the release with it.
+
+### Remaining risks
+
+- **A changed `main`.** `main` takes a pull request with no approving review, and a token with the
+  right rights can approve the release environment through the API. A stolen token alone can
+  therefore get a build from a changed `main` through every check in the script. Only the owner
+  reading the printed commit list before the touch stands in the way.
+- **The signing computer.** The key has no screen. A computer under someone else's control can ask it
+  to sign a file of their choice while the owner believes he signs his own.
+- **A stolen key whose PIN is known** signs like the owner. Rotation (§5) races the attacker, and an
+  app that never installed the rotation keeps trusting the stolen key.
+- **A freeze.** Someone with write access can delete releases, or publish a higher release with a
+  junk `.sig`. The app then refuses that release at every start until it is removed. This stops
+  updates; it does not run anything.
+- **Mix and match.** Deleting newer releases makes an older signed one the newest. It is still a
+  release the owner signed, and never older than the installed version.
+- **First installs and installs by hand** are not covered by this check (#1443, #1456 item 1).
+
+## Alternatives Considered
+
+### A. Sign the installer (`.exe.sig`), as the ticket first proposed
+
+Rejected: it lets a signed old installer come back under a higher tag (§3). It costs the same work.
+
+### B. A namespace per version (`-n lotro-desktop-release-X.Y.Z`)
+
+It binds the version too, but it uses the namespace for data, and every check would need a pattern.
+Signing the checksum file binds the version with no special rule.
+
+### C. Authenticode on the update path
+
+Ruled out by the owner on 2026-11-29: #1443 stays about the publisher name and SmartScreen. A
+certificate proves an identity that a CA issues, not a key only the maintainer holds, and signing in
+CI can be started by a hijacked account.
+
+### D. Ed25519-sk, OpenPGP, minisign, Sigstore keyless
+
+.NET 10 has no built-in Ed25519, and OpenPGP needs a parser package. minisign keys live on disk with
+no touch. Sigstore's keyless signing trusts the GitHub login, which is the very thing under attack.
+
+### E. Check the signature in the update check and offer the newest verified release
+
+The install must check again anyway, because the files can change between the check and the install,
+and a freeze stays possible. A refusal at install time tells the player why, as the ticket asks.
+
+### F. Draft releases with immutable releases on
+
+It goes against the "no draft" decisions (#45, #1637) and adds nothing over the signature.
+
+### G. Full TUF (timestamps, snapshots)
+
+It would also stop a freeze and a mix and match, but it needs an online timestamp key and more
+moving parts than one maintainer with two keys can keep.
+
+### H. A fourth address in `InstallAppUpdateCommand`, or a computed one on the record
+
+Every address is pinned to the version already, so a fourth one would change the contract, an
+assertion and the validator for nothing the version does not already decide.
+
+### I. Make the owner type the version before the touch
+
+The touch and the PIN already stop him right after the commit list, and a second prompt goes against
+"one manual step per desktop release".
+
+## Implementation Notes
+
+- `ReleaseSignatureVerifier` and `SshWireReader` in
+  `src/Patcher/LotroKoniecDev.Application/Features/AppUpdating/`; the policy constants
+  (`SignatureNamespace`, `SignatureAssetName`, `MaxSignatureFileBytes`) in `DesktopReleasePolicy`;
+  the error `DomainErrors.AppUpdate.SignatureInvalid`; the log event 5308.
+- Tests: `ReleaseSignatureVerifierTests` in `Tests.Unit` (software keys from `ReleaseSignatureBuilder`,
+  every refusal and the `mpint` edge cases) and in `Tests.Infrastructure` (the real keys on Windows
+  x86). `tests/Shared/DesktopReleaseSignatureGoldenCases.cs` holds two signatures the real keys made
+  over a version 0.0.0 file with an all-zero hash, which can never approve a real release.
+- `scripts/sign-desktop-release.sh` and its self-test `scripts/tests/sign-desktop-release.tests.sh`.
+
+## References
+
+- OpenSSH `PROTOCOL.sshsig`, `PROTOCOL.u2f`, `ssh-keygen(1)`
+- Spec 0016, "Release assets", "Update", "Signing"
+- `docs/deployment/runbook.md`, "Cutting a desktop release"

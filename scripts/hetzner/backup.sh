@@ -126,7 +126,7 @@ if [ -z "$BACKUP_S3_ENDPOINT" ] && [ -z "$r2_account_id" ]; then
     missing="$missing BACKUP_R2_ACCOUNT_ID"
 fi
 if [ -n "$missing" ]; then
-    fail "$ENV_FILE has no value for:$missing (runbook → Database backups → Wiring)."
+    fail "$ENV_FILE has no value for:$missing (runbook → Database backups → Wiring and B2 wiring)."
     exit 2
 fi
 if [ -z "$BACKUP_S3_ENDPOINT" ]; then
@@ -316,7 +316,7 @@ dumped_databases=()
 declare -A object_key_of=() size_of=()
 
 dump_database() {
-    local env_key="$1" connection_string table has_rows dump enc
+    local env_key="$1" connection_string table has_rows dump enc stamp
     connection_string="$(env_value "$env_key")"
     if [ -z "$connection_string" ]; then
         fail "$ENV_FILE has no value for $env_key."
@@ -335,6 +335,9 @@ dump_database() {
 
     dump="$WORK_DIR/$PGDATABASE.dump"
     enc="$dump.enc"
+    # Taken before the dump, so the name is never later than the dump's snapshot: a restore redoes
+    # every deletion and cancellation made after the time in the name (runbook → Neon is gone).
+    stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 
     # An empty database dumps into a valid archive too. Counted as good every night, it would let
     # the 30-day lifecycle rule remove every real dump.
@@ -373,7 +376,7 @@ dump_database() {
     rm -f "$dump"
 
     dumped_databases+=("$PGDATABASE")
-    object_key_of[$PGDATABASE]="$PGDATABASE/$PGDATABASE-$(date -u +%Y%m%dT%H%M%SZ).dump.enc"
+    object_key_of[$PGDATABASE]="$PGDATABASE/$PGDATABASE-$stamp.dump.enc"
     size_of[$PGDATABASE]="$(stat -c %s "$enc")"
 }
 

@@ -66,6 +66,7 @@ case " $* " in
         if [ "${EMPTY_DB:-}" = "$PGDATABASE" ]; then echo f; else echo t; fi
         ;;
     *" pg_dump "*)
+        printf 'dump-started %s %s\n' "$PGDATABASE" "$(date -u +%Y%m%dT%H%M%SZ)" >> "$STUB_STATE/dump-times.log"
         printf 'PGHOST=%s PGPORT=%s PGDATABASE=%s PGUSER=%s PGSSLMODE=%s PGSSLROOTCERT=%s\n' \
             "$PGHOST" "$PGPORT" "$PGDATABASE" "$PGUSER" "$PGSSLMODE" "${PGSSLROOTCERT-<unset>}" >> "$STUB_STATE/env.log"
         [ -n "$PGPASSWORD" ] && echo "password-set $PGDATABASE" >> "$STUB_STATE/env.log"
@@ -81,6 +82,7 @@ case " $* " in
         printf 'PGDMP-archive-of-%s-%s\n' "$PGDATABASE" "zażółć gęślą jaźń"
         ;;
     *" pg_restore --file=/dev/null "*)
+        [ -z "${SLOW_RESTORE:-}" ] || sleep 1.2
         first="$(head -c 5)"
         cat > /dev/null
         [ "$first" = "PGDMP" ] || { echo "pg_restore: error: input file does not appear to be a valid archive" >&2; exit 1; }
@@ -343,6 +345,8 @@ grep -q 'clone --quiet --bare https://github.com/koniecdev/LotroKoniecDev.git /w
 grep -q -- '--mirror' "$STACK/calls.log" && fail "a mirror clone takes every fork's pull request refs, which anyone can grow"
 grep -q -- '-C /work/repo.git bundle verify --quiet /work/repo-[0-9TZ]*\.bundle' "$STACK/calls.log" \
     || fail "bundle verify needs a repository, so it must run inside the clone"
+grep -Eq -- '-C /work/repo\.git bundle create --quiet /work/repo-[0-9TZ]*\.bundle --all$' "$STACK/calls.log" \
+    || fail "the bundle must hold every branch and tag (--all), not one branch"
 repo_metric="$STACK/backups/metrics/lotro_repo_backup.prom"
 repo_metric_written || fail "the repository metric is missing"
 grep -Eq '^lotro_repo_backup_bundle_size_bytes\{repository="repo"\} [0-9]+$' "$repo_metric" \
@@ -436,6 +440,20 @@ grep -q "unknown argument '--helper'" <<< "$LAST_OUTPUT" || fail "the output mus
 pass "a mistyped argument stops before any dump instead of starting a real backup"
 
 # ---------------------------------------------------------------------------------------------------
+CASE="the time in a dump's name"
+new_stack name-time
+run_backup SLOW_RESTORE=1
+[ "$LAST_STATUS" = 0 ] || fail "expected exit 0, got $LAST_STATUS"
+for database in lotro_auth lotro_translation; do
+    name="$(basename "$(dump_in r2 "$database")")"
+    name_time="${name#"$database-"}"
+    name_time="${name_time%.dump.enc}"
+    dump_time="$(sed -n "s/^dump-started $database //p" "$STACK/dump-times.log")"
+    [[ ! "$name_time" > "$dump_time" ]] \
+        || fail "$database: the name's time $name_time is later than the dump's start $dump_time"
+done
+pass "a dump's name carries a time from before its dump, so a restore redoes everything after it"
+
 CASE="the R2 endpoint"
 new_stack r2-endpoint
 run_backup BACKUP_S3_ENDPOINT=
@@ -642,10 +660,11 @@ metric_untouched || fail "the metric must keep the last good run"
 pass "a missing key stops the run before any dump, and names the key"
 
 new_stack missing-b2
-sed -i '/^BACKUP_B2_REGION=/d; /^BACKUP_B2_SECRET_ACCESS_KEY=/d' "$STACK/.env"
+sed -i '/^BACKUP_B2_/d' "$STACK/.env"
 run_backup
 [ "$LAST_STATUS" = 2 ] || fail "expected exit 2, got $LAST_STATUS"
-grep -q 'BACKUP_B2_REGION BACKUP_B2_SECRET_ACCESS_KEY' <<< "$LAST_OUTPUT" || fail "the output must name both missing B2 keys"
+grep -q 'BACKUP_B2_REGION BACKUP_B2_BUCKET BACKUP_B2_ACCESS_KEY_ID BACKUP_B2_SECRET_ACCESS_KEY' <<< "$LAST_OUTPUT" \
+    || fail "the output must name all four missing B2 keys"
 [ ! -s "$STACK/calls.log" ] || fail "nothing may run without the B2 settings, the R2 upload included"
 metric_untouched && repo_metric_untouched || fail "both metrics must keep the last good run"
 pass "a box without its B2 keys stops before any dump, R2 included, and names the keys"
@@ -784,6 +803,13 @@ repo_metric_untouched || fail "the repository metric must keep the last good run
 [ -z "$(bundle_in_b2 repo)" ] || fail "a bundle that does not verify must not be uploaded"
 grep -q 'repo: the bundle does not verify' <<< "$LAST_OUTPUT" || fail "the output must name the step"
 pass "a bundle that does not verify is never uploaded"
+
+new_stack repo-wrong-get
+run_backup WRONG_GET='b2:*/repo/*'
+[ "$LAST_STATUS" = 1 ] || fail "expected exit 1, got $LAST_STATUS"
+repo_metric_untouched || fail "the repository metric must keep the last good run"
+grep -q 'repo: the object in B2 is not what was sent' <<< "$LAST_OUTPUT" || fail "the output must say the bundle differs"
+pass "a bundle whose bytes in B2 differ from what was sent fails the copy"
 
 new_stack repo-upload-fails
 run_backup FAIL_UPLOAD='b2:*/wiki/*'

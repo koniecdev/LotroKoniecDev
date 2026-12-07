@@ -206,7 +206,8 @@ everything that matters must be committed and pushed.
      7's fallback (a `general-purpose` agent told to follow `.claude/agents/code-reviewer.md`),
      with the full brief, told to write the file before it ends its turn. Never
      message the stalled one: its answer would arrive after your turn has ended. The replacement
-     is that round's reviewer and writes `<n>-review-r<round>-fallback.md`. A stale file (it names
+     is that round's reviewer and writes `<n>-review-r<round>-fallback.md` (with `-2`, `-3` when
+     an earlier run left that file, `/ticket` step 7). A stale file (it names
      a commit other than the one its brief named) gets the same replacement. A reviewer that ended
      on an error before its file (`/ticket` step 7) never reviewed: the same fallback is that
      round's reviewer. A fallback that ends on an error, stalls or writes a stale file too →

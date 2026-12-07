@@ -465,8 +465,10 @@ rebase brings them.
   `gate-runner` beside it on the same commit** (#1594). `git diff --shortstat origin/main...HEAD`
   sizes it for the report. The base is always `origin/main`: a local `main` can be behind it (in a
   worktree it is never pulled), and a stale base pulls other merged work into the diff.
-  - **Each round starts both agents in one message.** First the quick checks are green and the
-    spec and docs are committed (the first two bullets of this step). Then:
+  - **Each round starts both agents in one message.** First the quick checks are green, the spec
+    and docs are committed (the first two bullets of this step), `git status --porcelain` prints
+    nothing and `git rev-parse HEAD` prints the commit the briefs will name: commit or stop
+    first. Then:
     1. When this session already holds a `GATES: GREEN` report that names `HEAD` (checked as
        below), spawn only the reviewer: that report is this round's gate.
     2. Otherwise make the gate folder. Run `git worktree prune`. A gate folder that an earlier
@@ -485,8 +487,21 @@ rebase brings them.
        foreground, and neither gets a `name`. A session whose agent list has no `gate-runner` (it
        started in an older checkout) spawns `general-purpose` instead, told to read
        `.claude/agents/gate-runner.md`, to follow it and to use only the tools it lists.
-    4. When both have ended, check both files (below). Then run `git worktree remove --force` on
-       the gate folder, whatever the outcome, and remove its E2E images, best effort, as
+    4. When both have ended, check both files (below), and check this worktree the same way as
+       before the round: `git rev-parse HEAD` still prints the reviewed commit and
+       `git status --porcelain` prints nothing (gitignored folders, such as the gate and probe
+       folders, do not show there). When either fails, an agent changed this folder. Put it back
+       with separate plain calls, never a chain and never `git clean -x`:
+       `git -C <this worktree> restore --source=<SHA> --staged --worktree -- <path>` for each
+       changed path, `git -C <this worktree> clean -f -- <path>` for each new file,
+       `git worktree remove --force <folder>` for a new folder that holds a `.git` file, and for a
+       moved HEAD `git -C <this worktree> switch <the ticket branch>`, then
+       `git -C <this worktree> reset --hard <SHA>` when the branch itself moved. The round started
+       clean, so this loses nothing. That round's reviewer is a reviewer failure, and the fallback
+       below replaces it. When every changed path is build or test output, it points at the
+       `gate-runner` instead: its report counts as a stall (the gate stall rule below), and the
+       review stands. Then run `git worktree remove --force` on the gate folder, whatever the
+       outcome, and remove its E2E images, best effort, as
        `tests/LotroKoniecDev.Frontend.E2E.Tests/README.md` shows (the filter `-<folder>-<hash>`
        of that one folder). After a full run the folder holds 3–4 GB.
     5. Join the two reports. A `GATES: RED` is a Critical of the round, and its findings join the
@@ -529,8 +544,11 @@ rebase brings them.
       unhappy paths included; wording and taste anywhere, text a user sees included, are Minor and do
       not block APPROVE; only text a user sees that is wrong (false, misleading or broken) is visible
       wrong behaviour (`code-reviewer.md` → Severities);
-    - "write the report, the reviewed SHA and a final `VERDICT:` line to
-      `<scratchpad>/<n>-review-r<round>.md`, and end your turn only after the file exists".
+    - "write the report, the reviewed SHA and a final `VERDICT:` line with the Write tool to
+      `<scratchpad>/<n>-review-r<round>.md`, and end your turn only after the file exists". When
+      an earlier run already left that file (the loop's `/tmp/claude-ticket-<n>/` keeps every
+      run's files), the brief names the first free one with `-2`, `-3` and so on, as gate files
+      do; the same holds for a fallback's file.
 
     Wait for both agents: while they run, do not edit, commit or run tests in this worktree. The
     reviewer reads this folder, and its tree check must find the commit its brief names.

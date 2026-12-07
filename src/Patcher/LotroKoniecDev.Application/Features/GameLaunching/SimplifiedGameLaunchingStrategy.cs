@@ -32,9 +32,8 @@ internal sealed partial class SimplifiedGameLaunchingStrategy : IGameLaunchingSt
         LogTranslationFilePath(_logger, command.TranslationFilePath);
         LogGameVersionFilePath(_logger, command.GameVersionFilePath);
 
-        // No progress: the CLI's progress port prints a line per report, and `launch` never printed any.
         Result<PatchIfNeededResponse> patchResult = _patchIfNeededService.PatchIfNeeded(
-            command.DatFilePath, command.GameVersionFilePath, command.TranslationFilePath);
+            command.DatFilePath, command.GameVersionFilePath, command.TranslationFilePath, command.Progress);
         if (patchResult.IsFailure)
         {
             return ValueTask.FromResult(Result.Failure<GameLaunchingResponse>(patchResult.Error));

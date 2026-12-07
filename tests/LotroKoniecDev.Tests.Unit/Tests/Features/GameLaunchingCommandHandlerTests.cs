@@ -424,6 +424,32 @@ public sealed class SimplifiedGameLaunchingStrategyTests
         _launcher.Received(1).Launch(DatFilePath);
     }
 
+    [Fact]
+    public async Task ExecuteAsync_CommandCarriesAProgress_TheWriteReportsToIt()
+    {
+        IProgress<LotroKoniecDev.Application.OperationProgress> progress =
+            Substitute.For<IProgress<LotroKoniecDev.Application.OperationProgress>>();
+        _fileHasher.ComputeHash(TranslationFilePath).Returns(Result.Success(NewTranslationHash));
+        _versionStore.ReadStoredVersion(VersionFilePath)
+            .Returns(Result.Success<StoredVersionInfo?>(StoredWithHash));
+        _patchingService.ApplyTranslations(TranslationFilePath, DatFilePath, Arg.Any<IProgress<LotroKoniecDev.Application.OperationProgress>?>())
+            .Returns(call =>
+            {
+                call.ArgAt<IProgress<LotroKoniecDev.Application.OperationProgress>?>(2)?.Report(new(1000, 2000));
+                return Result.Success(new PatchSummaryResponse(2000, 2000, 0, []));
+            });
+        _datVersionReader.ReadVersion(DatFilePath).Returns(Result.Success(CurrentVnum));
+        _versionStore.SaveVersion(VersionFilePath, "40.2", CurrentVnum.VnumDatFile, CurrentVnum.VnumGameData, NewTranslationHash)
+            .Returns(Result.Success());
+        _launcher.Launch(DatFilePath).Returns(Result.Success());
+
+        Result<GameLaunchingResponse> result = await _sut.ExecuteAsync(
+            new GameLaunchingCommand(DatFilePath, VersionFilePath, TranslationFilePath, progress), CancellationToken.None);
+
+        result.IsSuccess.ShouldBeTrue();
+        progress.Received(1).Report(new LotroKoniecDev.Application.OperationProgress(1000, 2000));
+    }
+
     public SimplifiedGameLaunchingStrategyTests()
     {
         _processDetector = Substitute.For<IGameProcessDetector>();

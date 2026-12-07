@@ -7,9 +7,9 @@ using Microsoft.Extensions.Logging;
 namespace LotroKoniecDev.Application.Features.Patching;
 
 /// <summary>
-/// The patch steps before a launch (spec 0001, spec 0012 Tier 0), shared by the launch and the desktop
-/// app's Patch button (#42). The launch passes no progress, because the CLI's progress port prints a
-/// line per report; the button passes the main window's progress bar.
+/// The patch steps before a launch (spec 0001, spec 0012 Tier 0). The CLI's `launch` passes no
+/// progress, because its progress port prints a line per report; the desktop app's „Graj” passes the
+/// main window's progress bar (ADR-0033, amendment of 2026-12-07).
 /// </summary>
 internal sealed partial class PatchIfNeededService : IPatchIfNeededService
 {
@@ -89,6 +89,8 @@ internal sealed partial class PatchIfNeededService : IPatchIfNeededService
                 return Result.Failure<PatchIfNeededResponse>(cleared.Error);
             }
 
+            // The patcher reports only every 1000 rows, so the bar shows 0% from the first row.
+            progress?.Report(new OperationProgress(0, 1));
             Result<PatchSummaryResponse> patchResult =
                 _patchingService.ApplyTranslations(translationFilePath, datFilePath, progress);
             if (patchResult.IsFailure)
@@ -145,6 +147,7 @@ internal sealed partial class PatchIfNeededService : IPatchIfNeededService
                 // No staleness verdict gates this, and it works offline: the source guard admits each
                 // row on its own (ADR-0047 §5). A successful patch saves a new snapshot, so the next
                 // run finds nothing to repair.
+                progress?.Report(new OperationProgress(0, 1));
                 Result<PatchSummaryResponse> repairResult =
                     _patchingService.ApplyTranslations(translationFilePath, datFilePath, progress);
 

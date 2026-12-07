@@ -320,6 +320,11 @@ the maintainer's own systems, and the code and the wiki lived only on GitHub and
   dumps are about 40 MB.
 - The B2 wiring is in the console and in one-off key commands; nothing in the code can see it. The
   wiring steps read it back.
+- CD copies `backup.sh` to the box before each rollout, also when the rollout then fails, and the
+  rollback does not take it back (§2: it is not part of the rollback unit). With the B2 keys on the
+  box, a red deploy of this change would start the uploads to B2 while the old privacy policy is
+  still live, so that one deploy keeps a copy of the old script and puts it back when it ends red
+  (runbook → B2 wiring, step 8).
 
 ### Alternatives considered
 

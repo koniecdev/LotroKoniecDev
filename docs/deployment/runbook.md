@@ -2240,8 +2240,9 @@ run without the B2 keys.
 1. **The account, kept apart.** A Backblaze account of its own, created in the **EU Central** region
    (the region is picked at sign-up and cannot change). It signs in with its own password and its
    own second factor (never SMS), never through Google or any other provider's sign-in. Its e-mail
-   address and its recovery codes are reachable from none of the accounts the backups protect. Its sign-in is used only from a device that is not the main
-   computer, in a private window, and it never goes on the paper sheet. Closing this account is the
+   address and its recovery codes are reachable from none of the accounts the backups protect. Its
+   sign-in is used only from a device that is not the main computer, in a private window, and it
+   never goes on the paper sheet. Closing this account is the
    one way to delete a locked dump, so this step is what the lock rests on. Accept Backblaze's data
    processing addendum. **No payment card** while the data fits in the free 10 GB: Caps & Alerts
    then shows the free limits as the caps (10 GB stored, 1 GB of download a day, 2,500 Class B and
@@ -2388,7 +2389,15 @@ run without the B2 keys.
 8. **After the merge.** Redeploy the observability stack on the **staging** box for the new rule
    ([The observability stack](#the-observability-stack)). Approve the prod deploy that carries the new
    privacy policy only on a day you can send the users' e-mail (the PR of #1595 holds its text)
-   before 01:00 UTC: the first dump goes to B2 that night. The next morning: `journalctl -t
+   before 01:00 UTC: the first dump goes to B2 that night. CD copies `backup.sh` to the box before
+   the rollout, also when the rollout then fails, and the rollback does not take it back. So before
+   you approve, keep the old script on the box:
+   `cp -p /opt/lotro/backup.sh /opt/lotro/backup.sh.before-b2`. When the deploy ends red or is rolled
+   back, put it back before 01:00 UTC with
+   `mv -f /opt/lotro/backup.sh.before-b2 /opt/lotro/backup.sh`: the old script ignores the B2 keys
+   and keeps the nightly R2 dump, and the next green deploy brings the new one. Do not take the B2
+   lines out instead: the new script then refuses to run, R2 included. When the deploy is green and
+   the e-mail is sent, `rm /opt/lotro/backup.sh.before-b2`. The next morning: `journalctl -t
    lotro-backup --since yesterday` shows "every database landed in R2 … and B2 …" and "the
    repository and the wiki landed in B2 …", and Grafana → **Explore** shows
    `lotro_repo_backup_last_success_timestamp_seconds{box="lotro-prod"}`. That rule arms itself on its
@@ -2551,9 +2560,9 @@ after the B2 wiring and then every few months.
 ### Restore with nothing but the paper sheet
 
 For the day everything else is gone: the box, the R2 account, GitHub, the password manager. It runs
-on a **clean computer**, one that has none of the maintainer's accounts signed in, with curl 8.5 or
-newer, OpenSSL 1.1.1 or newer, git, and `pg_restore` from PostgreSQL 18 (from packages, or the
-`postgres:18-alpine` image as below). Older curl signs the listing below wrongly, and B2 answers
+on a **clean computer**, one that has none of the maintainer's accounts signed in, with bash, GNU
+`sed`, curl 8.5 or newer, OpenSSL 1.1.1 or newer, git, and `pg_restore` from PostgreSQL 18 (from
+packages, or the `postgres:18-alpine` image as below). Older curl signs the listing below wrongly, and B2 answers
 403; on such a system, define `b2` with `docker run --rm -i --user "$(id -u):$(id -g)" -v "$PWD":/w
 -w /w curlimages/curl` in the place of `curl`. A 403 on every call with a key typed right can also
 mean that the day's free download (1 GB) or calls (2,500) are used up, for example by a box key
@@ -2614,8 +2623,9 @@ versions lotro_translation/
      && echo 'the dump decrypts and is a complete archive'
    ```
 
-   For a real restore, follow [Neon is gone](#neon-is-gone-whole-database-restore): the versions
-   picked here take the place of its "newest dump of both databases".
+   For a real restore, first bring up a new box ([Disaster recovery](#disaster-recovery)), then
+   follow [Neon is gone](#neon-is-gone-whole-database-restore) there: the versions picked here take
+   the place of its "newest dump of both databases".
 4. The repository and the wiki, by the same version rule (`versions repo/`, `versions wiki/`).
    `bundle verify` needs a repository, so it runs inside the clone, and `fsck` is the real proof:
 

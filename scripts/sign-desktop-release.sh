@@ -11,20 +11,23 @@
 # is gone after that; then cut a new version). `gh` must be able to read workflow runs and their
 # artifacts and to upload release files.
 #
-# Every check runs before the key asks for its touch and PIN, and the first one that fails stops it:
+# Every check runs before the key asks for its touch and PIN, and the first one that fails stops it
+# with nothing signed:
 #   1. the release exists, is published, has the installer and its .sha256, and has no signature yet;
-#   2. its tag points straight at a commit, and that commit is on main;
+#   2. its tag points straight at a commit, that commit is on main, and GitHub's tag list agrees;
 #   3. exactly one successful "Desktop release X.Y.Z" run built that commit from main;
 #   4. the release's .sha256 is byte for byte the one that run built, and the release's installer
 #      matches it;
-#   5. every earlier desktop release that carries the signers file trusts this key, so no installed
-#      app is left on a release it cannot verify (ADR-0080, rotation);
-#   6. it prints the commits since the previous desktop release. Read them before you touch the key:
-#      the checks above prove the files come from main, not that main holds only your changes.
-# Then it signs the .sha256 it compared, checks the signature against the release's own signers
-# file (SHA-256, touch and PIN), and uploads it.
+#   5. every earlier desktop release on main that carries the signers file trusts this key, so no
+#      installed app is left on a release it cannot verify (ADR-0080, rotation).
+# Then it prints the keys the release trusts, by fingerprint, with every key no earlier release
+# trusted marked NEW, and the commits since the previous desktop release, for you to read before the
+# touch. They are a reading aid, not a lock: once this computer runs code from a changed main, this
+# script included, the lists can lie (ADR-0080, "Remaining risks").
+# After the touch it checks the signature against the release's own signers file (SHA-256, touch and
+# PIN) and uploads it; a failure there stops it with nothing uploaded.
 #
-# Exit:    0 = signed and uploaded, 1 = refused (nothing was signed or uploaded), 2 = usage error.
+# Exit:    0 = signed and uploaded, 1 = refused (nothing was uploaded), 2 = usage error.
 #
 # Only the maintainer runs it, on Linux, so it has no .ps1 twin. Its self-test is
 # scripts/tests/sign-desktop-release.tests.sh.
@@ -49,6 +52,36 @@ refuse() {
     exit 1
 }
 
+refuse_upload() {
+    echo "Not uploaded: $1" >&2
+    exit 1
+}
+
+# The higher of two versions that both match VERSION_PATTERN.
+higher_of() {
+    printf '%s\n%s\n' "$1" "$2" | sort -t . -k 1,1n -k 2,2n -k 3,3n | tail -n 1
+}
+
+# "<type> <key> <name>" for each key of a signers file, read the way the app reads it: blank lines
+# and lines that start with # are skipped. A last line with no line feed counts too.
+signer_lines() {
+    local line
+    local -a fields
+    while IFS= read -r line || [ -n "$line" ]; do
+        read -r -a fields <<< "$line"
+        [ "${#fields[@]}" -ge 2 ] || continue
+        case "${fields[0]}" in '#'*) continue ;; esac
+        printf '%s %s %s\n' "${fields[0]}" "${fields[1]}" "${fields[2]:-}"
+    done <<< "$1"
+}
+
+# Whether the signers file in $1 trusts the key $2, compared as the app compares it: the whole key.
+trusts_key() {
+    local keys
+    keys="$(signer_lines "$1" | cut -d ' ' -f 2)"
+    grep -qxF -- "$2" <<< "$keys"
+}
+
 # The big-endian uint32 at a byte offset of a file.
 uint32_at() {
     local bytes
@@ -63,6 +96,7 @@ signature_fields() {
     local blob="$2" size offset field length
     sed '1d;$d' "$1" | tr -d '\r\n' | base64 -d > "$blob" 2>/dev/null || return 1
     size="$(wc -c < "$blob")"
+    [ "$size" -gt 15 ] || return 1
     offset=10
     for field in public_key namespace reserved; do
         length="$(uint32_at "$blob" "$offset")" || return 1
@@ -82,8 +116,10 @@ KEY_FILE="$3"
     || usage "the version must be three plain numbers such as 0.1.0, and not 0.0.0."
 [ -f "$KEY_FILE" ] || usage "no key file at ${KEY_FILE}."
 [ -f "$KEY_FILE.pub" ] || usage "no public key at ${KEY_FILE}.pub."
-read -r key_type key_blob _ < "$KEY_FILE.pub"
-[ "$key_type" = "$KEY_TYPE" ] || usage "${KEY_FILE}.pub is not a ${KEY_TYPE} key."
+key_line="$(signer_lines "$(cat "$KEY_FILE.pub")")"
+read -r key_type key_blob _ <<< "$key_line"
+[ "${key_type:-}" = "$KEY_TYPE" ] && [ -n "${key_blob:-}" ] \
+    || usage "${KEY_FILE}.pub does not hold one ${KEY_TYPE} key."
 
 TAG="desktop-v${VERSION}"
 INSTALLER="LotroPoPolsku-Setup-${VERSION}.exe"
@@ -109,7 +145,7 @@ fi
 tag_ref="$(gh api "repos/${REPO}/git/ref/tags/${TAG}" --jq '"\(.object.type) \(.object.sha)"')" \
     || refuse "the tag ${TAG} could not be read."
 read -r tag_type commit <<< "$tag_ref"
-[ "$tag_type" = "commit" ] || refuse "the tag ${TAG} points at a ${tag_type}, not at a commit."
+[ "${tag_type:-}" = "commit" ] || refuse "the tag ${TAG} points at a ${tag_type:-nothing}, not at a commit."
 git fetch --quiet origin refs/heads/main || refuse "main could not be fetched."
 main_head="$(git rev-parse FETCH_HEAD)"
 git merge-base --is-ancestor "$commit" "$main_head" 2>/dev/null \
@@ -138,25 +174,27 @@ cmp -s "$WORK/artifact/$CHECKSUM" "$WORK/release/$CHECKSUM" \
 # 5. Every earlier release that verifies signatures must trust this key.
 tags="$(gh api "repos/${REPO}/git/matching-refs/tags/desktop-v" --paginate --jq '.[] | "\(.ref) \(.object.sha)"')" \
     || refuse "the list of desktop-v tags could not be read."
+grep -qxF -- "refs/tags/${TAG} ${commit}" <<< "$tags" \
+    || refuse "GitHub's list of desktop-v tags does not show ${TAG} at ${commit}. Find out why before you sign."
 previous_version=""
 previous_commit=""
+earlier_keys=""
 while read -r ref sha; do
     [ -n "$ref" ] || continue
     other="${ref#refs/tags/desktop-v}"
     [[ "$other" =~ $VERSION_PATTERN ]] || continue
-    if ! git cat-file -e "${sha}^{commit}" 2>/dev/null; then
-        refuse "the tag desktop-v${other} points at ${sha}, which is not on main. Find out why before you sign."
-    fi
+    git merge-base --is-ancestor "$sha" "$main_head" 2>/dev/null \
+        || refuse "the tag desktop-v${other} points at ${sha}, which is not on main. Find out why before you sign."
     if git cat-file -e "${sha}:${SIGNERS_PATH}" 2>/dev/null; then
         signers="$(git show "${sha}:${SIGNERS_PATH}")"
-        if ! grep -qF -- "$key_blob" <<< "$signers"; then
-            refuse "desktop-v${other} does not trust this key. Sign with a key every release trusts (ADR-0080)."
+        trusts_key "$signers" "$key_blob" \
+            || refuse "desktop-v${other} does not trust this key. Sign with a key every release trusts (ADR-0080)."
+        if [ "$other" != "$VERSION" ]; then
+            earlier_keys+="$(signer_lines "$signers" | cut -d ' ' -f 2)"$'\n'
         fi
     fi
-    if [ "$other" != "$VERSION" ] \
-        && [ "$(printf '%s\n%s\n' "$other" "$VERSION" | sort -t . -k 1,1n -k 2,2n -k 3,3n | tail -n 1)" = "$VERSION" ] \
-        && { [ -z "$previous_version" ] \
-            || [ "$(printf '%s\n%s\n' "$other" "$previous_version" | sort -t . -k 1,1n -k 2,2n -k 3,3n | tail -n 1)" = "$other" ]; }; then
+    if [ "$other" != "$VERSION" ] && [ "$(higher_of "$other" "$VERSION")" = "$VERSION" ] \
+        && { [ -z "$previous_version" ] || [ "$(higher_of "$other" "$previous_version")" = "$other" ]; }; then
         previous_version="$other"
         previous_commit="$sha"
     fi
@@ -164,27 +202,41 @@ done <<< "$tags"
 
 git cat-file -e "${commit}:${SIGNERS_PATH}" 2>/dev/null \
     || refuse "${TAG} was built from a commit with no signers file, so no app could check its signature."
-git show "${commit}:${SIGNERS_PATH}" | while read -r line_type line_blob _; do
-    case "$line_type" in
-        '' | '#'*) ;;
-        *) printf '%s namespaces="%s" %s %s\n' "$PRINCIPAL" "$NAMESPACE" "$line_type" "$line_blob" ;;
-    esac
-done > "$WORK/allowed_signers"
-grep -qF -- "$key_blob" "$WORK/allowed_signers" || refuse "${TAG} itself does not trust this key."
+release_signers="$(signer_lines "$(git show "${commit}:${SIGNERS_PATH}")")"
+while read -r line_type line_blob _; do
+    [ -n "$line_type" ] || continue
+    printf '%s namespaces="%s" %s %s\n' "$PRINCIPAL" "$NAMESPACE" "$line_type" "$line_blob"
+done <<< "$release_signers" > "$WORK/allowed_signers"
+trusts_key "$release_signers" "$key_blob" || refuse "${TAG} itself does not trust this key."
 
 # 6. What you are about to vouch for.
 echo
 echo "Release:  ${TAG}"
 echo "Commit:   ${commit}"
 echo "Built by: ${run_url} (started ${run_created})"
+# By fingerprint, never by name: a key swapped for another under the same name must stand out.
+echo "Keys it trusts ($(wc -l <<< "$release_signers")):"
+while read -r line_type line_blob line_name; do
+    printf '%s %s %s\n' "$line_type" "$line_blob" "$line_name" > "$WORK/key.pub"
+    fingerprint="$(ssh-keygen -l -f "$WORK/key.pub")" \
+        || refuse "a key in the signers file of ${TAG} could not be read."
+    if [ -n "$earlier_keys" ] && ! grep -qxF -- "$line_blob" <<< "$earlier_keys"; then
+        echo "  ${fingerprint}   <- NEW: no earlier release trusts this key"
+    else
+        echo "  ${fingerprint}"
+    fi
+done <<< "$release_signers"
 if [ -n "$previous_commit" ]; then
-    echo "Changes since desktop-v${previous_version}:"
+    echo "Changes since desktop-v${previous_version} (${previous_commit}, $(git show -s --format=%cs "$previous_commit")):"
     git log --format='  %h %cs %s' "${previous_commit}..${commit}"
+    echo "This list starts at a tag on GitHub, which anyone with write access can move. Check that it"
+    echo "starts at the last release you signed."
 else
-    echo "This is the first desktop release: no earlier one to compare with."
+    echo "GitHub shows no earlier desktop release, so there is no list of changes to compare."
 fi
 echo
-echo "Read the list above. If anything in it is not yours, stop now (Ctrl-C) and do not touch the key."
+echo "Read the lists above. If a key or a commit in them is not yours, stop now (Ctrl-C) and do not"
+echo "touch the key. A NEW key you did not add yourself would let someone else sign every later update."
 echo "Signing ${CHECKSUM}: enter the key's PIN, then touch it."
 
 ssh-keygen -Y sign -f "$KEY_FILE" -n "$NAMESPACE" -O hashalg=sha256 "$WORK/release/$CHECKSUM" \
@@ -192,13 +244,14 @@ ssh-keygen -Y sign -f "$KEY_FILE" -n "$NAMESPACE" -O hashalg=sha256 "$WORK/relea
 
 ssh-keygen -Y verify -f "$WORK/allowed_signers" -I "$PRINCIPAL" -n "$NAMESPACE" \
     -s "$WORK/release/$SIGNATURE" < "$WORK/release/$CHECKSUM" \
-    || refuse "the new signature does not verify against ${TAG}'s signers file."
+    || refuse_upload "the new signature does not verify against ${TAG}'s signers file."
 fields="$(signature_fields "$WORK/release/$SIGNATURE" "$WORK/signature.bin")" \
-    || refuse "the new signature could not be read."
+    || refuse_upload "the new signature could not be read."
 read -r hash_algorithm flags <<< "$fields"
-[ "$hash_algorithm" = "sha256" ] || refuse "the signature is over ${hash_algorithm}, and the app accepts only sha256."
-[ $((flags & 5)) -eq 5 ] || refuse "the key did not record both the touch and the PIN (flags ${flags}). Was it made with -O verify-required?"
+[ "$hash_algorithm" = "sha256" ] || refuse_upload "the signature is over ${hash_algorithm}, and the app accepts only sha256."
+[ $((flags & 5)) -eq 5 ] \
+    || refuse_upload "the key did not record both the touch and the PIN (flags ${flags}). Was it made with -O verify-required?"
 
 gh release upload "$TAG" "$WORK/release/$SIGNATURE" --repo "$REPO" \
-    || refuse "the signature could not be uploaded."
+    || refuse_upload "the signature could not be uploaded. Run the script again: the release has no signature yet."
 echo "Signed and uploaded ${SIGNATURE}. Installed apps will offer ${VERSION} at their next start."

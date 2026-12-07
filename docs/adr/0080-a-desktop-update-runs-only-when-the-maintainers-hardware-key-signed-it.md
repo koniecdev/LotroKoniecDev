@@ -114,15 +114,16 @@ for its touch and PIN, the script stops at the first failed check:
 5. the key is trusted by every earlier release on `main` (§5), read the way the app reads the file.
 
 Then it names the previous desktop release and prints, from there, the keys in the release's signers
-file, by fingerprint, each one the previous release did not trust marked NEW, and the commits since
-that release. The previous release is the highest earlier one that has its signature, or that came
-before signing existed; one that was never signed (cut again after its artifact expired, say) was
-never offered to an app, so it is skipped and named. Only the previous release counts, because
-anyone with write access can add a tag; when it has no signers file, the script says it compared
-nothing. Both lists are a reading aid for the owner, not a lock (see "Remaining risks"). After the
-touch it checks the new signature against the release's own signers file (the hash algorithm and
-both flags included) and uploads it. The artifact is kept for 14 days after the build, so the owner
-signs within 14 days, or cuts a new version.
+file, by fingerprint, each one the previous release did not trust marked NEW and each one it trusted
+that this release dropped marked DROPPED, and the commits since that release. The previous release
+is the highest earlier one that has its signature, or that came before signing existed; one that was
+never signed (cut again after its artifact expired, say) was never offered by an app's update check,
+so it is skipped and named. Only the previous release counts, because anyone with write access can
+add a tag; when it has no signers file, the script says it compared nothing. Both lists are a
+reading aid for the owner, not a lock (see "Remaining risks"). After the touch it checks the new
+signature against the release's own signers file (the hash algorithm and both flags included) and
+uploads it. The artifact is kept for 14 days after the build, so the owner signs within 14 days, or
+cuts a new version.
 
 ### 7. What the app never tells a player
 

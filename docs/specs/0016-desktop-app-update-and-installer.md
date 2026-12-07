@@ -371,10 +371,11 @@ never calls them.
       does not show there, a release no single successful run built, a `.sha256` or installer that
       differs from that run's build, a failed read, and a key an earlier release on `main` does not
       trust; after the touch, a signature that does not verify, cannot be read, is over sha512 or
-      lacks a flag, and a failed upload. Before the touch it names the previous release, prints the
-      release's keys by fingerprint with each key that release did not trust marked NEW (or says it
-      had nothing to compare them with), and lists the commits since then, as a reading aid
-      (ADR-0080). Its self-test covers each case.
+      lacks a flag, and a failed upload. Before the touch it names the previous release (the last
+      signed one, or one from before signing; it skips and names unsigned ones), prints the keys in
+      the release's signers file by fingerprint with each key that release did not trust marked NEW
+      (or says it had nothing to compare them with), and lists the commits since then, all as plain
+      text and as a reading aid (ADR-0080). Its self-test covers each case.
 - [ ] On a match, the installer starts with the `runas` verb and exactly the pinned argument string,
       and the app closes.
 - [ ] A "No" at the Windows admin prompt starts nothing, releases the gate, shows "nie zgodzono się

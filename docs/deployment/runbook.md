@@ -1464,7 +1464,8 @@ hand, and the owner approves each one and then signs it with a hardware key (ADR
      your key did not sign (ADR-0080).
 5. **Sign it.** On your Linux computer, from a checkout of this repo, with the hardware key plugged
    in, once the release is published and within 14 days of the run's build (its artifact, which the
-   script compares with, is gone after that; then cut a new version):
+   script compares with, is gone after that; then cut a new version, and the unsigned release stays
+   unsigned: the next signing skips it):
 
    ```bash
    scripts/sign-desktop-release.sh X.Y.Z --key <the key file you made for desktop releases>
@@ -1472,26 +1473,28 @@ hand, and the owner approves each one and then signs it with a hardware key (ADR
 
    `gh` must be able to read workflow runs and their artifacts and to upload release files. Before
    the key asks for anything, the script checks that the release, its tag, its run and its files are
-   the ones your approved run built from `main`, and that every earlier release trusts this key. Then
-   it names the previous desktop release and prints the keys this release trusts, by fingerprint,
-   each one the previous release did not trust marked NEW, and the commits since that release.
-   **Read both lists.** First check that the previous release it names is the last one you signed:
-   both lists start there, and anyone with write access can move or add a tag. The checks prove the
-   files come from `main`, not that `main` holds only your changes. A key marked NEW that you did not
-   add yourself, any key whose fingerprint you do not know when it says it compared nothing, or a
-   commit that is not yours, means: press Ctrl-C and do not touch the key. A key someone else added
-   would let them sign every later update. The lists are a help, not a lock: code from a changed
-   `main` that already ran on this computer can change what the script prints (ADR-0080,
-   "Remaining risks"). Otherwise enter the key's PIN and touch it.
-   The script checks the new signature (SHA-256, touch and PIN) and uploads
+   the ones your approved run built from `main`, and that every earlier release trusts this key.
+   Then it names the previous desktop release (the last one with a signature, or from before signing
+   existed; it names any it skipped as never signed) and prints the keys in this release's signers
+   file, by fingerprint, each one the previous release did not trust marked NEW, and the commits
+   since that release. **Read both lists.** First check that the previous release it names is the
+   last one you signed: both lists start there, and anyone with write access can move or add a tag.
+   The checks prove the files come from `main`, not that `main` holds only your changes. A key
+   marked NEW that you did not add yourself, any key whose fingerprint you do not know when it says
+   it compared nothing, or a commit that is not yours, means: press Ctrl-C and do not touch the key.
+   A key someone else added would let them sign every later update. The lists are a help, not a
+   lock: code from a changed `main` that already ran on this computer can change what the script
+   prints (ADR-0080, "Remaining risks"). Otherwise enter the key's PIN and touch it. The script
+   checks the new signature (SHA-256, touch and PIN) and uploads
    `LotroPoPolsku-Setup-X.Y.Z.exe.sha256.sig`. From then on, every installed app sees the release at
    its next start.
    - Use the daily key. The spare signs only when the daily one is lost (ADR-0080 §5); the script
      refuses a key that an earlier release does not trust.
-   - When the script stops, nothing was uploaded. A message that starts with "Not signed" means the
-     key signed nothing; one that starts with "Not uploaded" came after the touch, and that
-     signature was thrown away. A message that says someone changed the release, or a tag that is
-     not on `main`, means: stop, do not sign, and find out who changed it.
+   - A message that starts with "Not signed" means the key signed nothing and nothing was uploaded.
+     One that starts with "Not uploaded" came after the touch: that signature was thrown away, and
+     after a failed upload, check on GitHub whether the release got its `.sig` anyway. A message
+     that says someone changed the release, or a tag that is not on `main`, means: stop, do not
+     sign, and find out who changed it.
 6. **When it fails** before the release, nothing was published and the version number is still free:
    fix, merge, run again. The failed run keeps the Inno logs and the app's log as an artifact. A
    release job that fails or is cancelled after it made the tag deletes that tag itself, unless the

@@ -64,9 +64,9 @@ version, and the app reads only the file that names the version of the tag. So t
 too.
 
 A signature over the installer alone would let an attacker publish a higher tag with an older,
-genuinely signed installer and its real signature. The installer has no downgrade guard, so every app
-would install the old version and then offer the "new" one again. With the checksum file signed, an
-old signature names the old version and is refused under any other tag.
+genuinely signed installer and its real signature. The installer has no downgrade guard, so every
+app would install the old version and then offer the "new" one again. With the checksum file signed,
+an old signature names the old version and is refused under any other tag.
 
 The checksum file is read as text. The verifier checks the UTF-8 bytes of exactly the text that the
 app parses next, so a change made while the text is read can only make the check fail.
@@ -113,14 +113,16 @@ for its touch and PIN, the script stops at the first failed check:
    after the build is caught here;
 5. the key is trusted by every earlier release on `main` (§5), read the way the app reads the file.
 
-Then it names the previous desktop release and prints, from there, the keys the release trusts, by
-fingerprint, each one the previous release did not trust marked NEW, and the commits since that
-release. Only the previous release counts, because anyone with write access can add a tag; when it
-has no signers file, the script says it compared nothing. Both lists are a reading aid for the
-owner, not a lock (see "Remaining risks"). After the touch it checks the new signature
-against the release's own signers file (the hash algorithm and both flags included) and uploads it.
-The artifact is kept for 14 days after the build, so the owner signs within 14 days, or cuts a new
-version.
+Then it names the previous desktop release and prints, from there, the keys in the release's signers
+file, by fingerprint, each one the previous release did not trust marked NEW, and the commits since
+that release. The previous release is the highest earlier one that has its signature, or that came
+before signing existed; one that was never signed (cut again after its artifact expired, say) was
+never offered to an app, so it is skipped and named. Only the previous release counts, because
+anyone with write access can add a tag; when it has no signers file, the script says it compared
+nothing. Both lists are a reading aid for the owner, not a lock (see "Remaining risks"). After the
+touch it checks the new signature against the release's own signers file (the hash algorithm and
+both flags included) and uploads it. The artifact is kept for 14 days after the build, so the owner
+signs within 14 days, or cuts a new version.
 
 ### 7. What the app never tells a player
 
@@ -158,11 +160,13 @@ instructions, the slow-line note in spec 0016 and the both-keys-lost path (§5) 
   previous release did not trust, and it lists the commits since that release. That is a reading
   aid, not a lock. Both lists start at a tag that anyone with write access can move or add. And once
   the signing computer builds, tests or runs anything from the changed `main`, the script included,
-  the attacker's code decides what the owner sees. Closing this needs either a signing environment
-  that never runs code from this repository, with a pinned copy of the script, or a review of every
-  change on `main` that a GitHub login alone cannot give. Both are outside this ADR.
-- **The signing computer.** The key has no screen. A computer under someone else's control can ask it
-  to sign a file of their choice while the owner believes he signs his own.
+  the attacker's code decides what the owner sees. The key list also shows only what the signers
+  file says: a changed `main` could make the build embed another file and leave that one alone.
+  Closing this needs either a signing environment that never runs code from this repository, with a
+  pinned copy of the script, or a review of every change on `main` that a GitHub login alone cannot
+  give. Both are outside this ADR.
+- **The signing computer.** The key has no screen. A computer under someone else's control can ask
+  it to sign a file of their choice while the owner believes he signs his own.
 - **A stolen key whose PIN is known** signs like the owner. Rotation (§5) races the attacker, and an
   app that never installed the rotation keeps trusting the stolen key.
 - **A freeze.** Someone with write access can delete releases, or publish a higher release with a
@@ -242,10 +246,11 @@ check against, and a deleted and re-created release would pass anyway.
   `src/Patcher/LotroKoniecDev.Application/Features/AppUpdating/`; the policy constants
   (`SignatureNamespace`, `SignatureAssetName`, `MaxSignatureFileBytes`) in `DesktopReleasePolicy`;
   the error `DomainErrors.AppUpdate.SignatureInvalid`; the log event 5308.
-- Tests: `ReleaseSignatureVerifierTests` in `Tests.Unit` (software keys from `ReleaseSignatureBuilder`,
-  every refusal and the `mpint` edge cases) and in `Tests.Infrastructure` (the real keys on Windows
-  x86). `tests/Shared/DesktopReleaseSignatureGoldenCases.cs` holds two signatures the real keys made
-  over a version 0.0.0 file with an all-zero hash, which can never approve a real release.
+- Tests: `ReleaseSignatureVerifierTests` in `Tests.Unit` (software keys from
+  `ReleaseSignatureBuilder`, every refusal and the `mpint` edge cases) and in `Tests.Infrastructure`
+  (the real keys on Windows x86). `tests/Shared/DesktopReleaseSignatureGoldenCases.cs` holds two
+  signatures the real keys made over a version 0.0.0 file with an all-zero hash, which can never
+  approve a real release.
 - `scripts/sign-desktop-release.sh` and its self-test `scripts/tests/sign-desktop-release.tests.sh`.
 
 ## References

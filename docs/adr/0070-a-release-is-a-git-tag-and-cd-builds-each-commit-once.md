@@ -314,7 +314,8 @@ line on the website needs a new owner decision first.
   rule. `scripts/tests/commit-image.tests.sh` checks it on every PR. A tag or a release can be made
   in many ways, so the test treats every job that names a `desktop-v` tag as one that may publish:
   it fails when such a job has no `environment: desktop-release` line, or when no such job is left.
-  Nothing else would turn red if the line went missing.
+  Nothing else would turn red if the line went missing. A job that only reads such a tag is held to
+  the rule too; no such job exists, so the PR that first needs one changes the rule.
 
 ### What it does not do
 

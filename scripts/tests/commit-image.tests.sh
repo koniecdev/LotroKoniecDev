@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Offline self-test for build-once in CD (ADR-0070, #1344).
+# Offline self-test for build-once in CD (ADR-0070, #1344), and for the desktop release's
+# approval gate (#1637).
 #
 # The bug it guards: a second build of a commit never gives the same digest, so building a commit
 # that already has an image moves `sha-<short>` away from the bytes that passed staging and that
@@ -563,34 +564,77 @@ build_job_problems() {
 # Prints why a desktop release could be published without the owner's approval (ADR-0070,
 # 2026-12-07 amendment); prints nothing when it cannot. Any job whose lines, comments left out, name
 # a desktop-v tag counts as one that may publish, because a tag or a release can be made in many
-# ways. Each such job needs the one-line `environment: desktop-release`, and at least one must
-# exist, so a rename cannot pass unseen.
+# ways; a job that only reads such a tag is held to the rule too. Each such job needs
+# `environment: desktop-release`, on one line or as `name:` under it, and at least one must exist,
+# so a rename cannot pass unseen. A workflow-level env: that names the tag is refused, because the
+# test cannot see which job uses it. As in tag_trigger_problems, quotes and a space before a colon
+# are taken out of each line first.
 desktop_publish_problems() {
     local file out line count=0 publishers=0
     for file in "$1"/*.yml "$1"/*.yaml; do
-        [ -f "$file" ] || continue
+        [ -e "$file" ] || [ -L "$file" ] || continue
         count=$((count + 1))
-        out="$(awk -v file="${file##*/}" -v q="'" '
+        if [ ! -f "$file" ] || [ ! -r "$file" ]; then
+            echo "${file##*/}: cannot read the file"
+            continue
+        fi
+        if ! out="$(awk -v file="${file##*/}" -v q="'" '
             function close_job() {
                 if (job != "" && names_tag) {
                     print "PUBLISHER"
                     if (env != "desktop-release") print file ": job " job " names a desktop-v tag without environment: desktop-release"
                 }
-                job = ""; names_tag = 0; env = ""
+                job = ""; names_tag = 0; env = ""; env_block = 0
             }
-            /^[^[:space:]#]/ { close_job(); in_jobs = ($0 ~ /^jobs:/); next }
-            !in_jobs || /^[[:space:]]*#/ { next }
-            /^  [A-Za-z0-9_-]+:/ { close_job(); job = $0; sub(/^  /, "", job); sub(/:.*/, "", job); next }
-            /^    environment:/ {
-                env = $0
-                sub(/^    environment:[[:space:]]*/, "", env)
-                sub(/[[:space:]]+#.*$/, "", env)
-                gsub("[\"" q "]", "", env)
-                sub(/[[:space:]]+$/, "", env)
+            function value(s) {
+                sub(/[[:space:]]+#.*$/, "", s)
+                sub(/^[[:space:]]+/, "", s)
+                sub(/[[:space:]]+$/, "", s)
+                return s
             }
-            /desktop-v/ { names_tag = 1 }
+            {
+                line = $0
+                gsub("[\"" q "]", "", line)
+                gsub(/[[:space:]]+:/, ":", line)
+            }
+            line ~ /^[[:space:]]*(#.*)?$/ { next }
+            line ~ /^[^[:space:]]/ {
+                close_job()
+                top = line
+                sub(/:.*/, "", top)
+                if (top == "env" && line ~ /desktop-v/) print file ": the workflow-level env: names a desktop-v tag"
+                next
+            }
+            top == "env" && line ~ /desktop-v/ { print file ": the workflow-level env: names a desktop-v tag"; next }
+            top != "jobs" { next }
+            line ~ /^  [^[:space:]]/ {
+                close_job()
+                job = line
+                sub(/^  /, "", job)
+                sub(/:.*/, "", job)
+                # A job written on one line names the tag here.
+                if (line ~ /desktop-v/) names_tag = 1
+                next
+            }
+            line ~ /^    [^[:space:]]/ { env_block = 0 }
+            line ~ /^    environment:/ {
+                env = line
+                sub(/^    environment:/, "", env)
+                env = value(env)
+                env_block = (env == "")
+                next
+            }
+            env_block && line ~ /^      name:/ {
+                env = line
+                sub(/^      name:/, "", env)
+                env = value(env)
+            }
+            line ~ /desktop-v/ { names_tag = 1 }
             END { close_job() }
-        ' "$file")"
+        ' "$file")"; then
+            echo "${file##*/}: awk could not read the file"
+            continue
+        fi
         while IFS= read -r line; do
             [ -n "$line" ] || continue
             if [ "$line" = 'PUBLISHER' ]; then
@@ -766,6 +810,52 @@ expect_publish_problem 'a release made through the API' 'job republish names a d
     runs-on: ubuntu-24.04\
     steps:\
       - run: gh api -X POST "repos/$GH_REPO/releases" -f tag_name="desktop-v$VERSION"'
+expect_publish_problem 'a quoted job key'      'job republish names a desktop-v tag without environment: desktop-release' '$a\
+\
+  "republish":\
+    runs-on: ubuntu-24.04\
+    steps:\
+      - run: gh release upload "desktop-v$VERSION" installer.exe --clobber'
+expect_publish_problem 'a space before the colon' 'job republish names a desktop-v tag without environment: desktop-release' '$a\
+\
+  republish :\
+    runs-on: ubuntu-24.04\
+    steps:\
+      - run: gh release upload "desktop-v$VERSION" installer.exe --clobber'
+expect_publish_problem 'a job on one line'     'job republish names a desktop-v tag without environment: desktop-release' '$a\
+\
+  republish: {runs-on: ubuntu-24.04, steps: [{run: gh release upload desktop-v1.0.0 x.exe}]}'
+expect_publish_problem 'the tag in a workflow-level env' 'the workflow-level env: names a desktop-v tag' '/^permissions:/i\
+env:\
+  TAG: desktop-v1.0.0\
+'
+
+CASE='shape: the gate written as a mapping'
+rm -rf "$TMP_ROOT/pub"
+mkdir -p "$TMP_ROOT/pub"
+sed 's/^    environment: desktop-release$/    environment:\n      name: desktop-release\n      url: https:\/\/example.invalid/' \
+    "$WORKFLOWS/desktop-release.yml" > "$TMP_ROOT/pub/desktop-release.yml"
+LAST_OUTPUT="$(desktop_publish_problems "$TMP_ROOT/pub")"
+if cmp -s "$WORKFLOWS/desktop-release.yml" "$TMP_ROOT/pub/desktop-release.yml"; then
+    LAST_OUTPUT='the sed program changed nothing'
+    fail 'the copy does not use the mapping form'
+elif [ -z "$LAST_OUTPUT" ]; then
+    pass 'environment: with name: desktop-release under it counts as the gate'
+else
+    fail 'the mapping form was not read as the gate'
+fi
+
+CASE='shape fires: a workflow file that cannot be read'
+rm -rf "$TMP_ROOT/pub"
+mkdir -p "$TMP_ROOT/pub"
+cp "$WORKFLOWS/desktop-release.yml" "$TMP_ROOT/pub/desktop-release.yml"
+ln -s missing.yml "$TMP_ROOT/pub/broken.yml"
+LAST_OUTPUT="$(desktop_publish_problems "$TMP_ROOT/pub")"
+if grep -qF 'broken.yml: cannot read the file' <<< "$LAST_OUTPUT"; then
+    pass 'reported: broken.yml: cannot read the file'
+else
+    fail "expected 'broken.yml: cannot read the file'"
+fi
 
 CASE='shape fires: a publishing job in another workflow file'
 rm -rf "$TMP_ROOT/pub"
@@ -775,7 +865,7 @@ cat > "$TMP_ROOT/pub/other.yaml" <<'YAML'
 name: Other
 on:
   workflow_dispatch:
-jobs:
+"jobs":
   sneak:
     runs-on: ubuntu-24.04
     steps:

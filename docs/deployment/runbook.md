@@ -1276,10 +1276,12 @@ settings before a workflow that names it reaches `main`. Check it:
 
 ```bash
 gh api repos/koniecdev/LotroKoniecDev/environments \
-  --jq '.environments[] | {name, can_admins_bypass, deployment_branch_policy, rules: [.protection_rules[].type]}'
+  --jq '.environments[] | {name, can_admins_bypass, deployment_branch_policy,
+        rules: [.protection_rules[] | {type, prevent_self_review, reviewers: [.reviewers[]?.reviewer.login]}]}'
 # all three: "can_admins_bypass": false,
 #            "deployment_branch_policy": {"custom_branch_policies": true, "protected_branches": false}
-# the rules of production and desktop-release include "required_reviewers"
+# production and desktop-release also have
+#   {"type": "required_reviewers", "prevent_self_review": false, "reviewers": ["koniecdev"]}
 for e in staging production desktop-release; do
   gh api "repos/koniecdev/LotroKoniecDev/environments/$e/deployment-branch-policies" \
     --jq '[.branch_policies[] | {name, type}]'

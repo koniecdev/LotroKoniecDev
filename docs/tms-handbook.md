@@ -1331,7 +1331,7 @@ away in real production too.
 | `e2e` | manual + PRs touching package/Docker dependency manifests | full-stack and browser E2E suites |
 | `smoke` | after deploys | health + a real OIDC token round trip + file distribution |
 | `health-ping` | daily cron | probes the three public origins once a day (deep `/health`, with the health check key) |
-| `image-scan` | daily cron | scans every image the servers run with the same Trivy gate as `cd`, so a vulnerability published after the build shows up: our four images (#1326) and the nine third-party images, with an exception file per image whose entries expire (ADR-0076) |
+| `image-scan` | daily cron | scans every image the servers run with the same Trivy gate as `cd`, so a vulnerability published after the build shows up: our four images (#1326) and the ten third-party images, with an exception file per image whose entries expire (ADR-0076) |
 | `cd-janitor` | nightly cron | cancels CD runs left waiting at the `production` approval gate for more than 24 h, so an old candidate can never be approved by accident (#527) |
 | `codeql` | PRs + weekly schedule | static security analysis; no PR merges with an open alert |
 | `gitleaks` | PRs/pushes | secret scanning |
@@ -1379,10 +1379,13 @@ The operations manual is `docs/deployment/runbook.md`; this is the overview.
 - **Secrets** live in the box's `/opt/lotro/.env` (`chmod 600`, owner `deploy`), never in git.
   The move off Azure proved that every secret could be created again: none could be read back from
   the disabled Key Vault. The backup encryption key came later and is the exception: the dumps
-  already in the bucket need it, so it is kept in the owner's password manager too (ADR-0071).
+  already in the buckets need it, so it is kept in the owner's password manager and on paper too
+  (ADR-0071).
 - **Databases on Neon** (serverless Postgres): scale to zero when idle. Prod is on the Launch plan,
   with 7 days of point-in-time restore, plus the pre-migration snapshot branch every deploy cuts and
-  a nightly encrypted dump of both prod databases in Cloudflare R2 (EU), kept 30 days (ADR-0071).
+  a nightly encrypted dump of both prod databases in Cloudflare R2 (EU) and in a Backblaze B2
+  bucket (EU) under a compliance lock, kept 30 days (ADR-0071, amended by #1595). B2 also gets a
+  nightly copy of the repository and the wiki as git bundles.
   Staging stays on the free plan with 6 hours of history and no dump.
 - **Observability** (ADR-0050, ADR-0051): Grafana, Loki, Prometheus and Tempo run on the
   **staging** box, so a production outage does not take the evidence with it. An Alloy agent on

@@ -228,6 +228,7 @@ expect 'code=false guards=true images=false' 'the desktop release clean-up self-
 expect 'code=false guards=true images=false' 'the desktop release signing'                'scripts/sign-desktop-release.sh'
 expect 'code=false guards=true images=false' 'the desktop release signing self-test'      'scripts/tests/sign-desktop-release.tests.sh'
 expect 'code=true guards=true images=false' 'the pinned desktop release signers'         'src/Patcher/LotroKoniecDev.Application/Features/AppUpdating/desktop-release-signers.pub'
+expect 'code=false guards=true images=false' 'the image lister the backup self-test runs' 'scripts/ci/list-third-party-images.sh'
 expect 'code=false guards=true images=false' 'the script-check runner'                    'scripts/run-script-checks.sh'
 expect 'code=false guards=true images=false' 'the script-check runner self-test'          'scripts/tests/run-script-checks.tests.sh'
 # The self-test step runs every scripts/tests/*.tests.sh, so the whole folder is a guard input (#1622):

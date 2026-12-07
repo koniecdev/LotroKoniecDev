@@ -1,6 +1,7 @@
 # ADR-0076: Third-Party Server Images Are Scanned Daily, and Every Exception Expires
 
-**Status:** Accepted (amended 2026-11-24: Grafana gets patches only, see the amendment below)
+**Status:** Accepted (amended 2026-11-24: Grafana gets patches only; amended 2026-12-07: a tenth
+image, and the backup reader reads every image line; see the amendments below)
 **Date:** 2026-11-24
 **Decision-makers:** Solo maintainer (ticket #1325, owner decision of 2026-11-24 on the issue)
 **Related:** `.github/workflows/image-scan.yml`, `scripts/ci/list-third-party-images.sh`,
@@ -225,6 +226,25 @@ program, as 13.0.14 does, and 13.2.7 and 13.3.2 have them in the Tempo data sour
 The pin stayed on 13.0 that day, although 13.1.11 also passed the scan: the staging box already ran
 13.0, and a minor move needs a changelog read and a local boot first. The other observability
 images keep the rule of §5.
+
+## Amendment (2026-12-07, #1595): a tenth image, and the backup reader reads every image line
+
+`scripts/hetzner/backup.sh` now also runs `alpine/git`, pinned by digest, to copy the public
+repository and wiki into the second backup place (ADR-0071, amendment of 2026-12-07). So ten
+third-party images run on the servers, and §4's self-test counts ten.
+
+The lister read exactly one `POSTGRES_IMAGE=` line from `backup.sh`. A second image there would
+never have reached the scan, and every test would have stayed green. It now reads every line that
+starts with `<NAME>_IMAGE=`, and stops the list (exit 2) when one is not written as
+`<NAME>_IMAGE="${<NAME>_IMAGE:-<ref>}"` or a name is set twice. An image set any other way (an
+indented line, a ref written into a `docker run` line) is not read by the lister. So the backup's
+own suite checks the other direction: every container a test run of `backup.sh` starts must run an
+image the lister prints.
+
+The git image clones only public data and never sees `.env`, but what it reads is whatever anyone
+who can push to the repository put there, so it is pinned and scanned like the `postgres` one. Like
+`postgres` it stays manual under §5: its pin is in `backup.sh`, which Dependabot does not read. On
+2026-12-07 Trivy found no HIGH or CRITICAL finding in it, so it has no exception file.
 
 ## References
 

@@ -82,6 +82,8 @@ printf 'sk-ecdsa-sha2-nistp256@openssh.com %s main\nsk-ecdsa-sha2-nistp256@opens
     "$SIGNER_BLOB" > "$FIX/signers/spare-swapped"
 printf 'sk-ecdsa-sha2-nistp256@openssh.com %s main\nsk-ecdsa-sha2-nistp256@openssh.com %sx spare\n' \
     "$SIGNER_BLOB" "$OTHER_SIGNER_BLOB" > "$FIX/signers/longer-spare"
+printf 'sk-ecdsa-sha2-nistp256@openssh.com %s main\nsk-ecdsa-sha2-nistp256@openssh.com %s spare\033[1A\n' \
+    "$SIGNER_BLOB" "$OTHER_SIGNER_BLOB" > "$FIX/signers/control-byte-name"
 
 printf '%s\n' "$REAL_SIGNATURE" > "$FIX/signatures/good"
 printf '%s\n' '-----BEGIN SSH SIGNATURE-----' 'not base64 at all!' '-----END SSH SIGNATURE-----' \
@@ -111,11 +113,12 @@ printf '%s\n' "$GOOD_PUB" > "$KEY.pub"
 
 # --- Stubs --------------------------------------------------------------------------------------
 # STUB_FAIL           — the one call that fails: release-view, tag-ref, run-list, tag-list,
-#                       run-download, release-download, release-upload or fetch
+#                       release-list, run-download, release-download, release-upload or fetch
 # STUB_RELEASE        — what `gh release view` prints (draft=… then the asset names)
 # STUB_TAG_REF        — what the tag ref prints ("<type> <sha>")
 # STUB_RUNS           — what `gh run list` prints, one run a line
 # STUB_TAGS           — what the desktop-v tag list prints ("<ref> <sha>" a line)
+# STUB_SIGNED         — what the release list prints: "<tag> <signature asset>" a line
 # STUB_ARTIFACT_DIR   — the folder `gh run download` copies from
 # STUB_RELEASE_DIR    — the folder `gh release download` copies from
 # STUB_MAIN           — the commits on main, oldest first; the last one is main's head
@@ -142,6 +145,7 @@ case "$1 $2" in
     'release view') failing release-view; printf '%b\n' "$STUB_RELEASE" ;;
     'api repos/koniecdev/LotroKoniecDev/git/ref/tags/desktop-v0.2.0') failing tag-ref; printf '%s\n' "$STUB_TAG_REF" ;;
     'api repos/koniecdev/LotroKoniecDev/git/matching-refs/tags/desktop-v') failing tag-list; printf '%b\n' "$STUB_TAGS" ;;
+    'api repos/koniecdev/LotroKoniecDev/releases') failing release-list; [ -z "$STUB_SIGNED" ] || printf '%b\n' "$STUB_SIGNED" ;;
     'run list') failing run-list; [ -z "$STUB_RUNS" ] || printf '%b\n' "$STUB_RUNS" ;;
     'run download')
         failing run-download
@@ -175,8 +179,14 @@ signers_of() {
     return 1
 }
 case "$1" in
-    fetch) [ "${STUB_FAIL:-}" != fetch ] || { echo 'stub: fetch failed' >&2; exit 1; } ;;
-    rev-parse) echo "${main[${#main[@]} - 1]}" ;;
+    fetch)
+        [ "${STUB_FAIL:-}" != fetch ] || { echo 'stub: fetch failed' >&2; exit 1; }
+        [ "$*" = 'fetch --quiet origin refs/heads/main' ] || { echo "stub git: fetch of '$*'" >&2; exit 1; }
+        ;;
+    rev-parse)
+        [ "$*" = 'rev-parse FETCH_HEAD' ] || { echo "stub git: rev-parse of '$*'" >&2; exit 1; }
+        echo "${main[${#main[@]} - 1]}"
+        ;;
     merge-base)
         ancestor="$(position "$3")" || exit 1
         descendant="$(position "$4")" || exit 1
@@ -241,7 +251,9 @@ run_sign() {
         STUB_UPLOADED="$UPLOADED" \
         STUB_ALLOWED="$ALLOWED" \
         STUB_FIXTURES="$FIX" \
+        GH_REPO='koniecdev/LotroKoniecDev' \
         STUB_FAIL='' \
+        STUB_SIGNED="desktop-v0.1.0 LotroPoPolsku-Setup-0.1.0.exe.sha256.sig" \
         STUB_RELEASE="draft=false\n${INSTALLER}\n${CHECKSUM}" \
         STUB_TAG_REF="commit ${COMMIT}" \
         STUB_RUNS="47 https://github.com/koniecdev/LotroKoniecDev/actions/runs/47 2026-12-07T10:00:00Z" \
@@ -290,6 +302,13 @@ grep -qE -- "^ssh-keygen -Y sign .*/release/${CHECKSUM}\$" "$CALLS" \
     || fail 'expected the compared copy of the .sha256 to be signed'
 grep -qE -- "^gh release upload desktop-v0\.2\.0 .*/release/${CHECKSUM}\.sig --repo koniecdev/LotroKoniecDev\$" "$CALLS" \
     || fail 'expected one upload of the .sig, without --clobber'
+grep -qxF -- "gh run list --repo koniecdev/LotroKoniecDev --workflow desktop-release.yml --event workflow_dispatch --branch main --commit ${COMMIT} --status success --json databaseId,displayTitle,url,createdAt --jq .[] | select(.displayTitle == \"Desktop release 0.2.0\") | \"\\(.databaseId) \\(.url) \\(.createdAt)\"" "$CALLS" \
+    || fail 'expected the run query to ask for one successful dispatch of this workflow on main, for this commit and title'
+grep -qE -- "^gh run download 47 --repo koniecdev/LotroKoniecDev --name desktop-installer --dir " "$CALLS" \
+    || fail 'expected the build artifact of that run'
+grep -qxF -- 'git fetch --quiet origin refs/heads/main' "$CALLS" || fail 'expected the fetch of main by its full name'
+grep -qxF -- "git show ${COMMIT}:src/Patcher/LotroKoniecDev.Application/Features/AppUpdating/desktop-release-signers.pub" "$CALLS" \
+    || fail "expected the release's own signers file to be read"
 grep -qF -- "Previous release: desktop-v0.1.0 (${OLDER}, 2026-12-01)." "$OUT" \
     || fail 'expected the lists to name their start tag, commit and date'
 grep -qF -- 'Commits since desktop-v0.1.0:' "$OUT" || fail 'expected the commit list'
@@ -298,7 +317,7 @@ grep -qF -- 'can be moved by anyone with write access' "$OUT" || fail 'expected 
 grep -qF -- 'that this is the last release you signed.' "$OUT" || fail 'expected the ask to check the start'
 grep -qF -- 'stop now (Ctrl-C) and do not' "$OUT" || fail 'expected the ask to stop on a key or commit that is not yours'
 grep -qF -- "git log --format=  %h %cs %s ${OLDER}..${COMMIT}" "$CALLS" || fail 'expected the range from the previous release'
-grep -qF -- 'Keys it trusts (2), a key desktop-v0.1.0 did not trust marked NEW:' "$OUT" \
+grep -qF -- 'Keys in its signers file (2), a key desktop-v0.1.0 did not trust marked NEW:' "$OUT" \
     || fail 'expected the number of keys and what they are compared with'
 grep -qxF -- "  256 SHA256:fp-${SIGNER_BLOB} main (ECDSA-SK)" "$OUT" || fail 'expected each key by its fingerprint'
 grep -qF -- '<- NEW' "$OUT" && fail 'a key an earlier release trusts is not new'
@@ -353,15 +372,15 @@ pass 'the NEW mark compares whole keys, not parts of longer ones'
 CASE='a swapped key, previous release without signers'
 run_sign STUB_SIGNERS="${COMMIT}=spare-swapped"
 expect_status 0
-grep -qF -- 'desktop-v0.1.0 has no signers file to compare' "$OUT" || fail 'expected the notice that nothing was compared'
+grep -qF -- 'desktop-v0.1.0 has no signers file to' "$OUT" || fail 'expected the notice that nothing was compared'
 grep -qF -- '<- NEW' "$OUT" && fail 'with nothing to compare, no key is marked'
 pass 'with no signers file in the previous release, the script says it compared nothing'
 
 CASE='first release'
 run_sign STUB_TAGS="refs/tags/desktop-v0.2.0 ${COMMIT}"
 expect_status 0
-grep -qF -- 'GitHub shows no earlier desktop release' "$OUT" || fail 'expected the first-release line'
-grep -qF -- 'There is no earlier release to compare them with' "$OUT" || fail 'expected the notice that nothing was compared'
+grep -qF -- 'GitHub shows no earlier signed desktop release' "$OUT" || fail 'expected the first-release line'
+grep -qF -- 'There is no earlier release to compare them' "$OUT" || fail 'expected the notice that nothing was compared'
 grep -qF -- 'Commits since' "$OUT" && fail 'with no earlier release, there is no commit list'
 grep -qF -- '<- NEW' "$OUT" && fail 'with no earlier release, no key is marked new'
 pass 'the first release has no earlier one to compare with and still signs'
@@ -379,6 +398,37 @@ expect_status 0
 grep -qF -- '  (none: both releases were built from the same commit, or the previous tag was moved)' "$OUT" \
     || fail 'expected the empty list to say why it can be empty'
 pass 'an empty commit list says why it can be empty'
+
+CASE='main is ahead of the release'
+NEWER='5555555555555555555555555555555555555555'
+run_sign STUB_MAIN="$OLDEST $OLDER $COMMIT $NEWER" STUB_SIGNERS="${COMMIT}=trusts-key ${OLDER}=trusts-key ${NEWER}=lacks-key"
+expect_status 0
+grep -qF -- " ${SIGNER_BLOB}" "$ALLOWED" || fail "expected the release's own signers, not main's head"
+pass "the keys are read at the release's commit, whatever main holds now"
+
+CASE='the previous release was never signed'
+run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 ${OLDEST}\nrefs/tags/desktop-v0.1.1 ${OLDER}\nrefs/tags/desktop-v0.2.0 ${COMMIT}" \
+    STUB_SIGNERS="${COMMIT}=spare-swapped ${OLDER}=spare-swapped ${OLDEST}=trusts-key"
+expect_status 0
+grep -qF -- 'Skipped as never signed: desktop-v0.1.1.' "$OUT" || fail 'expected the unsigned release named'
+grep -qF -- "Previous release: desktop-v0.1.0 (${OLDEST}" "$OUT" || fail 'expected the lists to start at the last signed release'
+grep -qxF -- "  256 SHA256:fp-swapped-test-signer spare (ECDSA-SK)   <- NEW" "$OUT" \
+    || fail 'an unsigned release in between must not hide a swapped key'
+pass 'the lists start at the last signed release, and an unsigned one in between is named'
+
+CASE='a release from before signing is still the previous one'
+run_sign STUB_SIGNED='' STUB_SIGNERS="${COMMIT}=trusts-key"
+expect_status 0
+grep -qF -- "Previous release: desktop-v0.1.0 (${OLDER}" "$OUT" || fail 'expected a release with no signers file to count'
+grep -qF -- 'Skipped' "$OUT" && fail 'a release from before signing is not unsigned'
+pass 'a release from before signing keeps its place as the previous one'
+
+CASE='a key name with control bytes'
+run_sign STUB_SIGNERS="${COMMIT}=control-byte-name ${OLDER}=trusts-key"
+expect_status 0
+grep -qxF -- "  256 SHA256:fp-${OTHER_SIGNER_BLOB} spare?[1A (ECDSA-SK)" "$OUT" || fail 'expected the control byte shown as ?'
+LC_ALL=C grep -q $'\033' "$OUT" && fail 'no escape byte may reach the screen'
+pass 'a key name cannot move the cursor either'
 
 CASE='a commit subject with control bytes'
 run_sign STUB_LOG='  1111111 2026-12-07 Fix\033[1A\033[2K a typo\r in the docs \303\251\n'
@@ -541,7 +591,8 @@ for failing in release-view:'the release desktop-v0.2.0 could not be read.' \
                fetch:'main could not be fetched.' \
                run-list:'the release runs could not be read.' \
                release-download:'the files of desktop-v0.2.0 could not be downloaded.' \
-               tag-list:'the list of desktop-v tags could not be read.'; do
+               tag-list:'the list of desktop-v tags could not be read.' \
+               release-list:'the list of releases could not be read.'; do
     CASE="${failing%%:*} fails"
     run_sign STUB_FAIL="${failing%%:*}"
     expect_not_signed "${failing#*:}"

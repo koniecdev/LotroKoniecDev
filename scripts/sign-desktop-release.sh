@@ -20,10 +20,11 @@
 #      matches it;
 #   5. every earlier desktop release on main that carries the signers file trusts this key, so no
 #      installed app is left on a release it cannot verify (ADR-0080, rotation).
-# Then it prints the keys the release trusts, by fingerprint, each one the previous desktop release did
-# not trust marked NEW, and the commits since that previous release, for you to read before the touch.
-# Both lists start at the previous release's tag, which anyone with write access can move, so check
-# that it is the last release you signed. They are a reading aid, not a lock: once this computer runs
+# Then it prints the keys in the release's signers file, by fingerprint, each one the previous desktop
+# release did not trust marked NEW, and the commits since that previous release, for you to read
+# before the touch. The previous release is the highest earlier one that has a signature, or that
+# came before signing existed; an unsigned one is skipped and named. Both lists start at its tag,
+# which anyone with write access can move, so check that it is the last release you signed. They are a reading aid, not a lock: once this computer runs
 # code from a changed main, this script included, the lists can lie (ADR-0080, "Remaining risks").
 # After the touch it checks the signature against the release's own signers file (SHA-256, touch and
 # PIN) and uploads it; a failure there stops it with nothing uploaded.
@@ -154,7 +155,7 @@ tag_ref="$(gh api "repos/${REPO}/git/ref/tags/${TAG}" --jq '"\(.object.type) \(.
 read -r tag_type commit <<< "$tag_ref"
 [ "${tag_type:-}" = "commit" ] || refuse "the tag ${TAG} points at a ${tag_type:-nothing}, not at a commit."
 git fetch --quiet origin refs/heads/main || refuse "main could not be fetched."
-main_head="$(git rev-parse FETCH_HEAD)"
+main_head="$(git rev-parse FETCH_HEAD)" || refuse "the fetched main could not be read."
 git merge-base --is-ancestor "$commit" "$main_head" 2>/dev/null \
     || refuse "the commit ${commit} of ${TAG} is not on main."
 
@@ -169,7 +170,7 @@ read -r run_id run_url run_created <<< "$runs"
 
 # 4. The files against that run's build.
 gh run download "$run_id" --repo "$REPO" --name desktop-installer --dir "$WORK/artifact" \
-    || refuse "the build of run ${run_id} could not be downloaded. After 14 days it is gone: cut a new version."
+    || refuse "the build of run ${run_id} could not be downloaded. After 14 days it is gone: cut a new version. This release then stays unsigned, and the next signing skips it."
 [ -f "$WORK/artifact/$CHECKSUM" ] || refuse "the build of run ${run_id} has no ${CHECKSUM}."
 gh release download "$TAG" --repo "$REPO" --pattern "$INSTALLER" --pattern "$CHECKSUM" --dir "$WORK/release" \
     || refuse "the files of ${TAG} could not be downloaded."
@@ -183,8 +184,12 @@ tags="$(gh api "repos/${REPO}/git/matching-refs/tags/desktop-v" --paginate --jq 
     || refuse "the list of desktop-v tags could not be read."
 grep -qxF -- "refs/tags/${TAG} ${commit}" <<< "$tags" \
     || refuse "GitHub's list of desktop-v tags does not show ${TAG} at ${commit}. Find out why before you sign."
+# "<tag> <asset>" for every signature asset, to tell a release that was signed from one that was not.
+signatures="$(gh api "repos/${REPO}/releases" --paginate --jq '.[] | .tag_name as $tag | .assets[] | select(.name | endswith(".sig")) | "\($tag) \(.name)"')" \
+    || refuse "the list of releases could not be read."
 previous_version=""
 previous_commit=""
+unsigned=""
 while read -r ref sha; do
     [ -n "$ref" ] || continue
     other="${ref#refs/tags/desktop-v}"
@@ -193,12 +198,21 @@ while read -r ref sha; do
         || refuse "the tag desktop-v${other} points at ${sha}, which is not on main. Find out why before you sign."
     # The release's own tag is in this list too (checked above), so this also refuses a key the
     # release itself does not trust.
+    has_signers=false
     if git cat-file -e "${sha}:${SIGNERS_PATH}" 2>/dev/null; then
+        has_signers=true
         trusts_key "$(git show "${sha}:${SIGNERS_PATH}")" "$key_blob" \
             || refuse "desktop-v${other} does not trust this key. Sign with a key every release trusts (ADR-0080)."
     fi
-    if [ "$other" != "$VERSION" ] && [ "$(higher_of "$other" "$VERSION")" = "$VERSION" ] \
-        && { [ -z "$previous_version" ] || [ "$(higher_of "$other" "$previous_version")" = "$other" ]; }; then
+    [ "$other" != "$VERSION" ] && [ "$(higher_of "$other" "$VERSION")" = "$VERSION" ] || continue
+    # A release that could carry a signature but has none was never offered to an app, so the lists
+    # must not start there. One from before signing existed keeps its place.
+    if [ "$has_signers" = true ] \
+        && ! grep -qxF -- "desktop-v${other} LotroPoPolsku-Setup-${other}.exe.sha256.sig" <<< "$signatures"; then
+        unsigned+=" desktop-v${other}"
+        continue
+    fi
+    if [ -z "$previous_version" ] || [ "$(higher_of "$other" "$previous_version")" = "$other" ]; then
         previous_version="$other"
         previous_commit="$sha"
     fi
@@ -221,24 +235,28 @@ echo "Built by: ${run_url} (started ${run_created})"
 # the previous release counts, the same one the commit list starts at: a key that any other tag holds
 # proves nothing, because anyone with write access can add a tag.
 previous_keys=""
+if [ -n "$unsigned" ]; then
+    echo "Skipped as never signed:${unsigned}."
+fi
 if [ -n "$previous_commit" ]; then
-    echo "Previous release: desktop-v${previous_version} (${previous_commit}, $(git show -s --format=%cs "$previous_commit"))."
+    previous_date="$(git show -s --format=%cs "$previous_commit")" || refuse "the commit ${previous_commit} could not be read."
+    echo "Previous release: desktop-v${previous_version} (${previous_commit}, ${previous_date})."
     echo "Both lists below start there. A tag on GitHub can be moved by anyone with write access: check"
     echo "that this is the last release you signed."
     if git cat-file -e "${previous_commit}:${SIGNERS_PATH}" 2>/dev/null; then
         previous_keys="$(signer_lines "$(git show "${previous_commit}:${SIGNERS_PATH}")" | cut -d ' ' -f 2)"
     fi
 else
-    echo "GitHub shows no earlier desktop release."
+    echo "GitHub shows no earlier signed desktop release."
 fi
 if [ -n "$previous_keys" ]; then
-    echo "Keys it trusts ($(wc -l <<< "$release_signers")), a key desktop-v${previous_version} did not trust marked NEW:"
+    echo "Keys in its signers file ($(wc -l <<< "$release_signers")), a key desktop-v${previous_version} did not trust marked NEW:"
 elif [ -n "$previous_commit" ]; then
-    echo "Keys it trusts ($(wc -l <<< "$release_signers")). desktop-v${previous_version} has no signers file to compare"
-    echo "them with, so check every fingerprint yourself:"
+    echo "Keys in its signers file ($(wc -l <<< "$release_signers")). desktop-v${previous_version} has no signers file to"
+    echo "compare them with, so check every fingerprint yourself:"
 else
-    echo "Keys it trusts ($(wc -l <<< "$release_signers")). There is no earlier release to compare them with,"
-    echo "so check every fingerprint yourself:"
+    echo "Keys in its signers file ($(wc -l <<< "$release_signers")). There is no earlier release to compare them"
+    echo "with, so check every fingerprint yourself:"
 fi
 while read -r line_type line_blob line_name; do
     printf '%s %s %s\n' "$line_type" "$line_blob" "$line_name" > "$WORK/key.pub"
@@ -251,7 +269,8 @@ while read -r line_type line_blob line_name; do
     fi
 done <<< "$release_signers" | plain
 if [ -n "$previous_commit" ]; then
-    changes="$(git log --format='  %h %cs %s' "${previous_commit}..${commit}")"
+    changes="$(git log --format='  %h %cs %s' "${previous_commit}..${commit}")" \
+        || refuse "the commits since desktop-v${previous_version} could not be read."
     echo "Commits since desktop-v${previous_version}:"
     echo "${changes:-  (none: both releases were built from the same commit, or the previous tag was moved)}" | plain
 fi

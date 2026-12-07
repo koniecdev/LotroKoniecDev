@@ -2319,7 +2319,8 @@ run without the B2 keys.
 
    When the box key gets 401 or 403 on the PUT or the GET too, B2 wants a bucket-listing right for
    the S3 API: delete both keys in the console and make them again in step 3 with
-   `"listAllBucketNames"` added to both capability lists.
+   `"listAllBucketNames"` added to both capability lists. Then name that right in the secrets table,
+   ADR-0071 item 3 and `.env.hetzner.example` too, in a change before the merge.
 5. **With the master key, in the same shell: the lock holds even for it.** The dummy's version id is
    its B2 file id:
 
@@ -2331,7 +2332,8 @@ run without the B2 keys.
    b2api b2_list_keys "{\"accountId\":\"$account\"}" | python3 -c 'import json, sys; [print(k["keyName"], sorted(k["capabilities"]), k.get("bucketIds", k.get("bucketId"))) for k in json.load(sys.stdin)["keys"]]'
    # The lock refuses the delete above whatever the key may do, so the rights are read here. Must
    # print lotro-prod-box with exactly listFiles, readFiles, writeFiles and lotro-prod-paper with
-   # listFiles, readFiles, each on this bucket only, and no other key.
+   # listFiles, readFiles, each on this bucket only (plus listAllBucketNames on both when step 4's
+   # fallback was needed), and no other key.
    unset B2_MASTER_ID B2_MASTER_KEY auth token
    ```
 
@@ -2396,7 +2398,8 @@ run without the B2 keys.
      the first dump goes to B2 that night.
    - CD copies `backup.sh` to the box before the rollout, also when the rollout then fails, and the
      rollback does not take it back. So before you approve the prod deploy, keep the old script on
-     the box: `cp -p /opt/lotro/backup.sh /opt/lotro/backup.sh.before-b2`.
+     the box: `cp -pn /opt/lotro/backup.sh /opt/lotro/backup.sh.before-b2` (`-n`: a second try never
+     overwrites the old script with the new one).
    - When the deploy ends red or is rolled back, put the old script back before 01:00 UTC with
      `cp -p /opt/lotro/backup.sh.before-b2 /opt/lotro/backup.sh.new && mv -f /opt/lotro/backup.sh.new
      /opt/lotro/backup.sh` (a copy, so it is still there for the next try, and a rename, as CD does,
@@ -2447,8 +2450,10 @@ When the check fails:
    and keep the encrypted files until the cause is found or a restore is done.
 2. If the box may be in someone else's hands, delete `lotro-prod-box` in the console: nothing can
    then add files or use up the day's free download. If the main computer may be too, delete
-   `lotro-prod-paper` as well, make a new one with step 3's `b2_create_key` line of
-   [B2 wiring](#b2-wiring-once-prod-owner) and a throwaway master key, and print a new sheet.
+   `lotro-prod-paper` as well. Make a new one on a clean computer, as for the paper restore, never on
+   the box or the main computer: a throwaway master key, then the `b2_authorize_account`,
+   `b2_list_buckets` and paper-key `b2_create_key` lines of
+   [B2 wiring](#b2-wiring-once-prod-owner) step 3, then a new master key. Print a new sheet.
 3. Then find the cause: `journalctl -t lotro-backup` on the box, the alert history, the box itself.
 
 ### Shell helpers (paste first)

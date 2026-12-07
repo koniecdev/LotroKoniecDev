@@ -1473,7 +1473,7 @@ hand, and the owner approves each one and then signs it with a hardware key (ADR
 
    `gh` must be able to read workflow runs and their artifacts and to upload release files. Before
    the key asks for anything, the script checks that the release, its tag, its run and its files are
-   the ones your approved run built from `main`, and that every earlier release trusts this key.
+   the ones your approved run built from `main`, and that every `desktop-v` release trusts this key.
    Then it names the previous desktop release (the last one with a signature, or from before signing
    existed; it names any it skipped as never signed) and prints the keys in this release's signers
    file, by fingerprint, each one the previous release did not trust marked NEW (and each one it
@@ -1489,7 +1489,7 @@ hand, and the owner approves each one and then signs it with a hardware key (ADR
    (SHA-256, touch and PIN) and uploads `LotroPoPolsku-Setup-X.Y.Z.exe.sha256.sig`. From then on,
    every installed app sees the release at its next start.
    - Use the daily key. The spare signs only when the daily one is lost (ADR-0080 §5); the script
-     refuses a key that an earlier release does not trust.
+     refuses a key that any `desktop-v` release does not trust.
    - A message that starts with "Not signed" means the key signed nothing and nothing was uploaded.
      One that starts with "Not uploaded" came after the touch: that signature was thrown away, and
      after a failed upload, check on GitHub whether the release got its `.sig` anyway. A message

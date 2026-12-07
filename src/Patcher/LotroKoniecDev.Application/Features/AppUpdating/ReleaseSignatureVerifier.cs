@@ -81,7 +81,7 @@ internal sealed class ReleaseSignatureVerifier
         }
 
         // OpenSSH always signs an empty reserved field and ignores the one in the blob; we refuse a
-        // non-empty one, so no byte of the file goes unchecked.
+        // non-empty one, so no byte of the blob goes unchecked.
         if (!reserved.IsEmpty)
         {
             return Refused("the signature's reserved field is not empty");

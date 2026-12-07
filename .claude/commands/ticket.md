@@ -466,9 +466,10 @@ rebase brings them.
   sizes it for the report. The base is always `origin/main`: a local `main` can be behind it (in a
   worktree it is never pulled), and a stale base pulls other merged work into the diff.
   - **Each round starts both agents in one message.** First the quick checks are green, the spec
-    and docs are committed (the first two bullets of this step), `git status --porcelain` prints
-    nothing and `git rev-parse HEAD` prints the commit the briefs will name: commit or stop
-    first. Then:
+    and docs are committed (the first two bullets of this step), and the tree is the commit the
+    briefs will name: `git status --porcelain` prints nothing, `git rev-parse HEAD` prints that
+    commit and `git branch --show-current` prints the ticket branch. Commit your work, or remove
+    your own stray file, first. Then:
     1. When this session already holds a `GATES: GREEN` report that names `HEAD` (checked as
        below), spawn only the reviewer: that report is this round's gate.
     2. Otherwise make the gate folder. Run `git worktree prune`. A gate folder that an earlier
@@ -487,21 +488,9 @@ rebase brings them.
        foreground, and neither gets a `name`. A session whose agent list has no `gate-runner` (it
        started in an older checkout) spawns `general-purpose` instead, told to read
        `.claude/agents/gate-runner.md`, to follow it and to use only the tools it lists.
-    4. When both have ended, check both files (below), and check this worktree the same way as
-       before the round: `git rev-parse HEAD` still prints the reviewed commit and
-       `git status --porcelain` prints nothing (gitignored folders, such as the gate and probe
-       folders, do not show there). When either fails, an agent changed this folder. Put it back
-       with separate plain calls, never a chain and never `git clean -x`:
-       `git -C <this worktree> restore --source=<SHA> --staged --worktree -- <path>` for each
-       changed path, `git -C <this worktree> clean -f -- <path>` for each new file,
-       `git worktree remove --force <folder>` for a new folder that holds a `.git` file, and for a
-       moved HEAD `git -C <this worktree> switch <the ticket branch>`, then
-       `git -C <this worktree> reset --hard <SHA>` when the branch itself moved. The round started
-       clean, so this loses nothing. That round's reviewer is a reviewer failure, and the fallback
-       below replaces it. When every changed path is build or test output, it points at the
-       `gate-runner` instead: its report counts as a stall (the gate stall rule below), and the
-       review stands. Then run `git worktree remove --force` on the gate folder, whatever the
-       outcome, and remove its E2E images, best effort, as
+    4. When both have ended, check both files and the tree (below). Then run
+       `git worktree remove --force` on the gate folder, whatever the outcome, and remove its E2E
+       images, best effort, as
        `tests/LotroKoniecDev.Frontend.E2E.Tests/README.md` shows (the filter `-<folder>-<hash>`
        of that one folder). After a full run the folder holds 3–4 GB.
     5. Join the two reports. A `GATES: RED` is a Critical of the round, and its findings join the
@@ -562,7 +551,8 @@ rebase brings them.
     (step 2's triage fallback). A reviewer that stalled or wrote a stale file (below) gets the same
     `general-purpose` agent as its replacement for that round. The cause may be Fable's share of the
     weekly limit running out, or an account with no Fable. The fallback runs once per round: when it
-    too ends on an error, writes a stale file, or stalls and the one message below does not fix it,
+    too ends on an error, writes a stale file, changes this folder (the tree check below), or
+    stalls and the one message below does not fix it,
     the round has no verdict, so stop as step 8 says for an
     unproven gate (`/work-ticket`: `BLOCKED`, review-unclean). The report's Proof names the model of
     each round (its report's `Model:` line) and, for a fallback, why it ran in a few plain words,
@@ -596,8 +586,9 @@ rebase brings them.
     too (above). A finding or
     a plan that adds a limit on rounds, findings, time, context or cost is already decided (bucket 3
     below).
-  - **Trust a verdict only after you check its file:** it exists, it is newer than the commit it
-    names, and that commit is `HEAD` or differs from it only by Minor fixes, the second pass's
+  - **Trust a verdict only after you check its file** (the path its brief named, or the `-<k>`
+    file the reviewer's final message names) **and the tree:** the file exists, it is newer than
+    the commit it names, and that commit is `HEAD` or differs from it only by Minor fixes, the second pass's
     bucket-1 fixes (below) or a rebase with no conflict (step 8), with the gates green again (step
     8's `gate-runner` run proves them on the commit you push). A
     reviewer that reports "completed" with no file, or with a file that has no `VERDICT:` line, has
@@ -605,8 +596,25 @@ rebase brings them.
     message asking it to write the file now is the fix; its answer comes back as a notification,
     which a headless session never gets (`/work-ticket` spawns the replacement at once). A file
     that names a commit other than the one its brief named is stale. A stall that one message does
-    not fix and a stale file are reviewer failures: the fallback above replaces that reviewer for
-    the same round.
+    not fix, a stale file and a changed tree (below) are reviewer failures: the fallback above
+    replaces that reviewer for the same round.
+  - **The tree after every reviewer, a fallback included:** it is checked the same way as before
+    the round (`git status --porcelain`, `git rev-parse HEAD`, `git branch --show-current`;
+    gitignored folders, such as the gate and probe folders, do not show there). When a check fails,
+    an agent changed this folder. First look at the change (`git -C <this worktree> diff` and the
+    new files): when it is not clearly an agent's (a probe, a mutant, a report, build or test
+    output), stop and report it, as step 0 does for a dirty worktree. Otherwise put it back with
+    separate plain calls, never a chain and never `git clean -x`:
+    `git -C <this worktree> restore --source=<SHA> --staged --worktree -- <path>` for each path
+    `git status --porcelain` shows with a letter (a staged new file included),
+    `git -C <this worktree> clean -f -- <path>` for each `??` path,
+    `git worktree remove --force <folder>` for a new folder that holds a `.git` file, and for a
+    moved HEAD `git -C <this worktree> switch <the ticket branch>`, then
+    `git -C <this worktree> reset --hard <SHA>` when the branch itself moved. Then run the checks
+    again. The round started clean, so this loses nothing. The reviewer is then a reviewer failure.
+    When a `gate-runner` ran in this round and every changed path is build or test output, it
+    points at the `gate-runner` instead: its report counts as a stall (the gate stall rule above),
+    and the review stands.
   - **Trust a gate report the same way:** its file exists, it is newer than the commit it names,
     that commit is the one its brief named, and its last line is `GATES: GREEN` or `GATES: RED`.
     Only a `GATES: GREEN` report proves the commit. A run that ended with a file with no such line,

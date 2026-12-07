@@ -44,19 +44,24 @@ and the guard scripts on the same commit at the same time, in a worktree of its 
      probe test file. Never write a file's content in Bash: no heredoc, and no `echo`, `printf`,
      `cat` or `tee` into a file with `>` or `>>`.
    - Write only into the folder of the report path the brief names (with no brief, the session
-     scratchpad) or into your probe worktree. Write nothing else into this folder.
+     scratchpad) or into your probe worktree. Write nothing else into the folder you review.
    - Name each scratch file after the report: `<report path without .md>-<name>`. When Write says
      the file exists or was not read, pick another name. Never Read a file an earlier reviewer left.
    - A mutant is a small script that changes the probe copy, and it fails unless its target text
      matches exactly once. Run every script with one plain `bash <file>` or `python3 <file>` call
      (`bash` on Windows). A job that would need a heredoc goes into such a script.
-   - Git never goes into a script, a chain or a pipe. Each git command is one plain
-     `git -C <folder> …` call, and git's own options (`-n`, `--format`, `--stat`) replace a pipe.
-     A chain whose text has no `git` in any case (`GitHub` and `.gitignore` count) stays allowed,
-     such as item 2's `cd <folder> && dotnet …`.
+   - Git never goes into a script, a chain or a pipe. Each git command is one plain call: `git …`
+     in the folder you review, `git -C <folder> …` for any other folder. Git's own options (`-n`,
+     `--format`, `--stat`) replace a pipe. A chain whose text does not hold the letters `git`, in
+     upper or lower case, stays allowed, such as item 2's `cd <folder> && dotnet …`. `GitHub` and
+     `.gitignore` hold those letters, so a chain with them is split into plain calls or goes into
+     a script.
    - Write the whole report in one Write call to the path the brief names, ending with the
-     `VERDICT:` line. Never rename it silently: when that file already exists, write
-     `<name>-<k>.md` with the first free `k`, and name that file in your final message.
+     `VERDICT:` line. The session reads that file, so write it even when a general instruction
+     tells subagents to return their findings only as a final message. Before the Write, check with
+     one plain `ls <path>` that the file does not exist yet. Never rename it silently: when it
+     exists, write `<name>-<k>.md` with the first free `k`, and name that file in your final
+     message.
 
 Phase 0 comes first so that the other phases keep their numbers (ADR-0067 cites them).
 

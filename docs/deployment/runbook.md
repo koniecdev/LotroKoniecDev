@@ -2286,7 +2286,7 @@ run without the B2 keys.
    [ -z "$(tail -c1 /opt/lotro/.env)" ] || echo >> /opt/lotro/.env   # end the last line before appending
    printf 'BACKUP_B2_REGION=eu-central-003\nBACKUP_B2_BUCKET=lotro-backups-prod\nBACKUP_B2_ACCESS_KEY_ID=%s\nBACKUP_B2_SECRET_ACCESS_KEY=%s\n' \
      "$(field applicationKeyId <<< "$box")" "$(field applicationKey <<< "$box")" >> /opt/lotro/.env
-   grep -c '^BACKUP_B2_' /opt/lotro/.env                   # must print 4
+   grep -c '^BACKUP_B2_[A-Z_]*=.' /opt/lotro/.env          # must print 4: four lines, each with a value
    printf 'paper key id: %s\npaper key:    %s\n' "$(field applicationKeyId <<< "$paper")" "$(field applicationKey <<< "$paper")"
    unset box paper                                         # copy the paper key onto the sheet first, then: clear
    ```
@@ -2326,7 +2326,7 @@ run without the B2 keys.
 
    ```bash
    b2api b2_get_file_info "{\"fileId\":\"$version\"}" | python3 -c 'import json, sys; print(json.load(sys.stdin)["fileRetention"])'
-   # must show mode compliance and a retainUntilTimestamp about 29 days ahead
+   # must show mode compliance and a retainUntilTimestamp (in milliseconds) about 29 days ahead
    b2api b2_delete_file_version "{\"fileName\":\"wiring-check/wiring-check.bin\",\"fileId\":\"$version\"}"
    # must fail (curl: (22) … 401 or 403)
    unset B2_MASTER_ID B2_MASTER_KEY auth token
@@ -2386,24 +2386,26 @@ run without the B2 keys.
 7. **The [paper sheet](#the-paper-sheet).** Print it again with the B2 lines and the paper key, and
    retype the encryption key from it once to prove the copy (the [restore drill](#restore-drill)
    does that with the password-manager copy).
-8. **After the merge.** Redeploy the observability stack on the **staging** box for the new rule
-   ([The observability stack](#the-observability-stack)). Approve the prod deploy that carries the new
-   privacy policy only on a day you can send the users' e-mail (the PR of #1595 holds its text)
-   before 01:00 UTC: the first dump goes to B2 that night. CD copies `backup.sh` to the box before
-   the rollout, also when the rollout then fails, and the rollback does not take it back. So before
-   you approve, keep the old script on the box:
-   `cp -p /opt/lotro/backup.sh /opt/lotro/backup.sh.before-b2`. When the deploy ends red or is rolled
-   back, put it back before 01:00 UTC with
-   `mv -f /opt/lotro/backup.sh.before-b2 /opt/lotro/backup.sh`: the old script ignores the B2 keys
-   and keeps the nightly R2 dump, and the next green deploy brings the new one. Do not take the B2
-   lines out instead: the new script then refuses to run, R2 included. When the deploy is green and
-   the e-mail is sent, `rm /opt/lotro/backup.sh.before-b2`. The next morning: `journalctl -t
-   lotro-backup --since yesterday` shows "every database landed in R2 … and B2 …" and "the
-   repository and the wiki landed in B2 …", and Grafana → **Explore** shows
-   `lotro_repo_backup_last_success_timestamp_seconds{box="lotro-prod"}`. That rule arms itself on its
-   first value. On GitHub, the repository's **Settings** → **General** → **Features** → **Wikis**:
-   "Restrict editing to collaborators only" stays ticked. Without it anyone could grow the wiki
-   bundle that B2 locks for 29 days, and nothing in the code can see that setting.
+8. **After the merge**, in this order:
+   - Redeploy the observability stack on the **staging** box for the new rule
+     ([The observability stack](#the-observability-stack)).
+   - Pick a day you can send the users' e-mail (the PR of #1595 holds its text) before 01:00 UTC:
+     the first dump goes to B2 that night.
+   - CD copies `backup.sh` to the box before the rollout, also when the rollout then fails, and the
+     rollback does not take it back. So before you approve the prod deploy, keep the old script on
+     the box: `cp -p /opt/lotro/backup.sh /opt/lotro/backup.sh.before-b2`.
+   - When the deploy ends red or is rolled back, put the old script back before 01:00 UTC with
+     `cp -p /opt/lotro/backup.sh.before-b2 /opt/lotro/backup.sh` (a copy, so it is still there for
+     the next try). The old script ignores the B2 keys and keeps the nightly R2 dump. Do not take
+     the B2 lines out instead: the new script then refuses to run, R2 included.
+   - When the deploy is green, send the e-mail, then `rm /opt/lotro/backup.sh.before-b2`.
+   - The next morning: `journalctl -t lotro-backup --since yesterday` shows "every database landed
+     in R2 … and B2 …" and "the repository and the wiki landed in B2 …", and Grafana → **Explore**
+     shows `lotro_repo_backup_last_success_timestamp_seconds{box="lotro-prod"}`. That rule arms
+     itself on its first value.
+   - On GitHub, the repository's **Settings** → **General** → **Features** → **Wikis**: "Restrict
+     editing to collaborators only" stays ticked. Without it anyone could grow the wiki bundle that
+     B2 locks for 29 days, and nothing in the code can see that setting.
 9. **Later.** Run the [paper restore](#restore-with-nothing-but-the-paper-sheet) once, from a clean
    computer. About 33 days after the first B2 upload, check once in the console (Browse Files) that
    nothing older than 32 days is left. From then on, the [two-weekly check](#the-two-weekly-check-owner).
@@ -2420,7 +2422,8 @@ encryption key, the B2 endpoint `https://s3.eu-central-003.backblazeb2.com` with
 `lotro-backups-prod` and the region `eu-central-003`, the paper key (id and key, read-only), and
 the commands of [Restore with nothing but the paper sheet](#restore-with-nothing-but-the-paper-sheet).
 It never holds the B2 sign-in. Whoever holds the sheet can read every dump, so treat it as the key
-itself. Print it again after every change of the key or the paper key.
+itself. Print it again after every change of the key or the paper key, and keep the old sheet
+for 32 days after a change of the key: the dumps made before it still need the old one.
 
 ### The two-weekly check (owner)
 

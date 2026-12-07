@@ -17,9 +17,9 @@
 # success metric that the agent on the box exports and the "backup did not land" alert reads. A
 # failure does not stop the next database or the other place.
 #
-# After that the database lock is released, and the repository and the wiki are cloned in a git
-# container, packed into git bundles and sent to B2 the same way, under a lock and a metric of their
-# own. So a slow GitHub never costs a night's dump, and a failed dump never stops this copy.
+# After that the database lock is released, and the branches and tags of the repository and the
+# wiki are cloned in a git container, packed into git bundles and sent to B2 the same way, under a
+# lock and a metric of their own. So a slow GitHub never costs a night's dump, and a failed dump never stops this copy.
 #
 # Retention is not here: it is each bucket's lifecycle rule, and in B2 its default lock
 # (runbook → Database backups). No secret reaches argv or the output: the password goes to the
@@ -45,8 +45,8 @@ METRICS_DIR="${METRICS_DIR:-$BACKUP_DIR/metrics}"
 # hand with `docker buildx imagetools inspect postgres:18.<n>-alpine`. deploy.sh prunes it two weeks
 # after its build date, and the next run pulls it again.
 POSTGRES_IMAGE="${POSTGRES_IMAGE:-postgres:18.7-alpine@sha256:75dcac3dfb1cd01ca3536910bbc84128759362f8b118bf8c55b38a94f68f3b73}"
-# Clones only public repositories and never sees .env, but what it reads is in the hands of whoever
-# holds the GitHub account. Pinned by digest for the same reason, and bumped the same way.
+# Never sees .env, but it reads what anyone who can push to the repository chose to put there, so a
+# changed image must not slip in unseen. Pinned by digest, and bumped by hand like the one above.
 GIT_IMAGE="${GIT_IMAGE:-alpine/git:2.56.1@sha256:e4b3f90659bd0bb4f68a3ebbefe976ec5d7b65e9299ec7f11448ecb876b719ec}"
 DATABASE_KEYS="${DATABASE_KEYS:-ConnectionStrings__AuthDatabase ConnectionStrings__TranslationDatabase}"
 REPOSITORIES='repo=https://github.com/koniecdev/LotroKoniecDev.git wiki=https://github.com/koniecdev/LotroKoniecDev.wiki.git'
@@ -310,7 +310,6 @@ required_table() {
     esac
 }
 
-
 # Each dumped database: its name, the object key both places get, and the size of its file.
 dumped_databases=()
 declare -A object_key_of=() size_of=()
@@ -426,9 +425,9 @@ trap - EXIT
 flock -u 9
 exec 9>&-
 
-# Only the mounted folder reaches the container, never .env. It runs as deploy, so the next run can
-# remove what git wrote. A stalled transfer ends after a minute below 1 kB/s. Nothing else times it,
-# because a slow copy holds only its own lock.
+# Only the mounted folder reaches the container, never .env, and it runs as deploy, so the next run
+# can remove what git wrote. A stalled transfer ends after a minute below 1 kB/s; nothing else times
+# it, because a slow copy holds only its own lock.
 git_container() {
     docker run --rm --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
         -e HOME=/work -v "$REPO_WORK_DIR:/work" -w /work "$GIT_IMAGE" \
@@ -437,13 +436,15 @@ git_container() {
 
 repo_metric_lines=''
 
-# `bundle verify` needs a repository, so it runs inside the mirror the bundle came from. It checks
-# the header only: a clone of the bundle is the real proof (runbook → the paper restore).
+# Branches and tags only (--bare, not --mirror): GitHub adds a ref under refs/pull for every pull
+# request, from any fork, so with them anyone could grow a bundle that B2 locks for 29 days until
+# the free 10 GB are full and the dumps fail too. `bundle verify` needs a repository, so it runs in
+# the clone, and it checks the header only: a clone of the bundle is the real proof (the paper restore).
 copy_repository() {
     local name="$1" url="$2" bundle size
     bundle="$name-$(date -u +%Y%m%dT%H%M%SZ).bundle"
     log "$name: cloning $url"
-    if ! git_container clone --quiet --mirror "$url" "/work/$name.git"; then
+    if ! git_container clone --quiet --bare "$url" "/work/$name.git"; then
         fail "$name: git clone failed."
         return 1
     fi

@@ -131,6 +131,8 @@ config="$(cat)"
 case "$config" in
     'user = "'*':'*'"') echo "credentials-on-stdin" >> "$STUB_STATE/curl-config.log" ;;
 esac
+key_id="${config#user = \"}"
+key_id="${key_id%%:*}"
 upload='' out='' url='' content_md5=''
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -149,6 +151,7 @@ esac
 path="${url#*://*/}"
 object="$STUB_STATE/$place/$path"
 what="$place:$path"
+echo "$place $key_id" >> "$STUB_STATE/key-ids.log"
 if [ -n "$upload" ]; then
     case "$what" in
         ${FAIL_UPLOAD:-<none>}) echo "curl: (22) The requested URL returned error: 403" >&2; exit 22 ;;
@@ -330,18 +333,19 @@ pass "the output names both buckets the dumps landed in"
 
 [ -n "$(bundle_in_b2 repo)" ] && [ -n "$(bundle_in_b2 wiki)" ] || fail "the repository and the wiki must land in B2"
 [ ! -d "$STACK/r2/lotro-backups-prod/repo" ] || fail "the bundles go to B2 only"
-grep -q 'clone --quiet --mirror https://github.com/koniecdev/LotroKoniecDev.git /work/repo.git' "$STACK/calls.log" \
-    && grep -q 'clone --quiet --mirror https://github.com/koniecdev/LotroKoniecDev.wiki.git /work/wiki.git' "$STACK/calls.log" \
-    || fail "the repository and the wiki must be mirrored"
+grep -q 'clone --quiet --bare https://github.com/koniecdev/LotroKoniecDev.git /work/repo.git' "$STACK/calls.log" \
+    && grep -q 'clone --quiet --bare https://github.com/koniecdev/LotroKoniecDev.wiki.git /work/wiki.git' "$STACK/calls.log" \
+    || fail "the branches and tags of the repository and the wiki must be cloned"
+grep -q -- '--mirror' "$STACK/calls.log" && fail "a mirror clone takes every fork's pull request refs, which anyone can grow"
 grep -q -- '-C /work/repo.git bundle verify --quiet /work/repo-[0-9TZ]*\.bundle' "$STACK/calls.log" \
-    || fail "bundle verify needs a repository, so it must run inside the mirror"
+    || fail "bundle verify needs a repository, so it must run inside the clone"
 repo_metric="$STACK/backups/metrics/lotro_repo_backup.prom"
 repo_metric_written || fail "the repository metric is missing"
 grep -Eq '^lotro_repo_backup_bundle_size_bytes\{repository="repo"\} [0-9]+$' "$repo_metric" \
     && grep -Eq '^lotro_repo_backup_bundle_size_bytes\{repository="wiki"\} [0-9]+$' "$repo_metric" \
     || fail "the bundle sizes are missing"
 [ "$(stat -c %a "$repo_metric")" = 644 ] || fail "the agent must be able to read the repository metric"
-pass "the repository and the wiki are mirrored, bundled, verified in the mirror and land in B2, with a metric of their own"
+pass "the branches and tags of the repository and the wiki are cloned, bundled, verified in the clone and land in B2, with a metric of their own"
 
 git_calls="$(grep 'alpine/git' "$STACK/calls.log")"
 [ "$(wc -l <<< "$git_calls")" = 6 ] || fail "expected six git calls (clone, bundle, verify for each), got: $git_calls"
@@ -349,12 +353,31 @@ while IFS= read -r git_call; do
     [[ "$git_call" =~ \ alpine/git:[^\ ]+@sha256:[0-9a-f]{64}\  ]] || fail "git must run in an image pinned by digest: $git_call"
     grep -qF -- "--user $(id -u):$(id -g) " <<< "$git_call" || fail "git must run as the backup's own user: $git_call"
     grep -qF -- '--cap-drop ALL --security-opt no-new-privileges ' <<< "$git_call" || fail "git must run without capabilities: $git_call"
+    grep -qF -- ' -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 ' <<< "$git_call" \
+        || fail "a stalled transfer must end, or a hung copy holds its lock for good: $git_call"
     [ "$(grep -o -- ' -v ' <<< "$git_call" | wc -l)" = 1 ] && grep -qF -- " -v $STACK/backups/repo-work:/work " <<< "$git_call" \
         || fail "only the repository work folder may be mounted: $git_call"
     grep -qF -e '.env' -e ' -e PG' -e '--env-file' <<< "$git_call" && fail "git must never see .env or a database variable: $git_call"
 done <<< "$git_calls"
 [ "$(sort -u "$STACK/git.log")" = 'git-db-lock free' ] || fail "git must never run while the database lock is held"
-pass "git runs pinned, as the backup's user, without capabilities, sees only its folder, and never holds the database lock"
+pass "git runs pinned, as the backup's user, without capabilities, sees only its folder, ends a stalled transfer, and never holds the database lock"
+
+[ "$(sort -u "$STACK/key-ids.log")" = $'b2 003B2AccessKeyId\nr2 R2AccessKeyId' ] \
+    || fail "each place must get its own key pair, got: $(sort -u "$STACK/key-ids.log" | tr '\n' ' ')"
+pass "R2 gets the R2 key pair and B2 the B2 key pair, never the other one"
+
+# The daily scan reads its list of backup images from backup.sh (ADR-0076). Every container this run
+# started must be on that list, or an image could run on prod and never be scanned.
+scanned_images="$(bash "$SCRIPTS_DIR/ci/list-third-party-images.sh" --backup "$BACKUP_SH")"
+[ "$(wc -l <<< "$scanned_images")" = 2 ] || fail "the lister must print the postgres and the git image, got: $scanned_images"
+while IFS= read -r docker_call; do
+    used=''
+    while IFS= read -r image; do
+        grep -qF -- " $image " <<< "$docker_call" && used=1
+    done <<< "$scanned_images"
+    [ -n "$used" ] || fail "a container runs an image the daily scan does not list: $docker_call"
+done < <(grep '^docker run ' "$STACK/calls.log")
+pass "every container the backup starts runs an image the daily scan lists"
 
 [ ! -e "$STACK/backups/work" ] && [ ! -e "$STACK/backups/repo-work" ] || fail "the work folders must be gone after the run"
 [ "$(wc -l < "$STACK/curl-config.log")" = "$(grep -c '^curl ' "$STACK/calls.log")" ] \
@@ -389,7 +412,7 @@ set -e
 LAST_OUTPUT="$helpers"
 [ "$helpers_status" = 0 ] || fail "--helpers must exit 0, got $helpers_status"
 [ ! -s "$STACK/calls.log" ] || fail "--helpers must run nothing"
-grep -F -e "$DB_PASSWORD" -e "$ENCRYPTION_KEY" -e "$R2_SECRET" >/dev/null <<< "$helpers" \
+grep -F -e "$DB_PASSWORD" -e "$ENCRYPTION_KEY" -e "$R2_SECRET" -e "$B2_SECRET" >/dev/null <<< "$helpers" \
     && fail "--helpers must print no value of the .env"
 helper_key="$(eval "$helpers"; env_value BACKUP_ENCRYPTION_KEY)"
 [ "$helper_key" = "$ENCRYPTION_KEY" ] || fail "the helpers' env_value must read a quoted CRLF key as backup.sh does"
@@ -565,6 +588,14 @@ for place in R2 B2; do
     repo_metric_written || fail "a failed dump upload must not stop the repository copy"
     pass "a refused upload to $place fails the night and names $place, and the other place still gets the dump"
 
+    new_stack "failed-first-upload-$lower"
+    run_backup FAIL_UPLOAD="$lower:*/lotro_auth/*"
+    [ "$LAST_STATUS" = 1 ] || fail "expected exit 1, got $LAST_STATUS"
+    [ -n "$(dump_in r2 lotro_translation)" ] && [ -n "$(dump_in b2 lotro_translation)" ] \
+        || fail "the next database must still land in both places"
+    grep -qF "(failed: lotro_auth($place))" <<< "$LAST_OUTPUT" || fail "only the first database may be named as failed"
+    pass "after a refused upload of the first database to $place, the next one still lands in both places"
+
     CASE="a PUT to $place that landed but lost its answer"
     new_stack "landed-answer-lost-$lower"
     run_backup STORE_THEN_FAIL_UPLOAD="$lower:*/lotro_translation/*"
@@ -724,6 +755,23 @@ grep -q 'wiki: git clone failed' <<< "$LAST_OUTPUT" && grep -q 'the repository c
     || fail "the output must name the step and the copy"
 [ ! -e "$STACK/backups/repo-work" ] || fail "the work folder must be gone after a failed copy"
 pass "a failed clone fails the night and keeps the repository metric, while the database metric is written"
+
+new_stack repo-first-fails
+run_backup FAIL_GIT='LotroKoniecDev.git /work/repo.git'
+[ "$LAST_STATUS" = 1 ] || fail "expected exit 1, got $LAST_STATUS"
+repo_metric_untouched || fail "the repository metric must keep the last good run"
+[ -z "$(bundle_in_b2 repo)" ] || fail "nothing may be uploaded for the repository that failed"
+[ -n "$(bundle_in_b2 wiki)" ] || fail "the wiki must still be copied after the repository failed"
+grep -q 'repo: git clone failed' <<< "$LAST_OUTPUT" || fail "the output must name the repository"
+pass "a failed clone of the repository does not stop the copy of the wiki"
+
+new_stack repo-bundle-fails
+run_backup FAIL_GIT='bundle create'
+[ "$LAST_STATUS" = 1 ] || fail "expected exit 1, got $LAST_STATUS"
+repo_metric_untouched || fail "the repository metric must keep the last good run"
+[ -z "$(bundle_in_b2 repo)" ] && [ -z "$(bundle_in_b2 wiki)" ] || fail "no bundle may be uploaded when bundle create fails"
+grep -q 'repo: git bundle create failed' <<< "$LAST_OUTPUT" || fail "the output must name the step"
+pass "a failed bundle create uploads nothing and keeps the repository metric"
 
 new_stack repo-verify-fails
 run_backup FAIL_GIT='bundle verify'

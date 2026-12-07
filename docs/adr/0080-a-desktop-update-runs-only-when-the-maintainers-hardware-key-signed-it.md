@@ -90,8 +90,9 @@ app parses next, so a change made while the text is read can only make the check
   newest release, so a version that does not trust the signing key would refuse every later update
   and stay stuck. A new key may ship in a release (signed by a key that is already trusted), but an
   old trusted key keeps signing as long as any shipped version trusts only the old keys.
-- The signing script enforces it: before the touch, it refuses a key that is missing from the signers
-  file of any earlier `desktop-v` release that has the file.
+- The signing script enforces it as far as GitHub still shows the releases: before the touch, it
+  refuses a key that is missing from the signers file of any `desktop-v` tag on `main` that has the
+  file. A release whose tag was deleted is out of its sight.
 - **One key lost:** the other one keeps signing. A release can drop the lost key from the file, but
   apps that never installed that release still trust it.
 - **Both keys lost:** no update can be signed any more. Players install the next version by hand

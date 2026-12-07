@@ -1488,10 +1488,10 @@ hand, and the owner approves each one and then signs it with a hardware key (ADR
    its next start.
    - Use the daily key. The spare signs only when the daily one is lost (ADR-0080 §5); the script
      refuses a key that an earlier release does not trust.
-   - When the script stops, nothing was uploaded. A message that starts with "Not signed" means
-     the key signed nothing; one that starts with "Not uploaded" came after the touch, and that
-     signature was thrown away. A message that says someone changed the release, or a tag that is not on `main`,
-     means: stop, do not sign, and find out who changed it.
+   - When the script stops, nothing was uploaded. A message that starts with "Not signed" means the
+     key signed nothing; one that starts with "Not uploaded" came after the touch, and that
+     signature was thrown away. A message that says someone changed the release, or a tag that is
+     not on `main`, means: stop, do not sign, and find out who changed it.
 6. **When it fails** before the release, nothing was published and the version number is still free:
    fix, merge, run again. The failed run keeps the Inno logs and the app's log as an artifact. A
    release job that fails or is cancelled after it made the tag deletes that tag itself, unless the
@@ -1522,8 +1522,8 @@ update path against GitHub. Do not announce `desktop-v0.1.0` to players before t
 on a real Windows machine, with the app started from its shortcut. The app asks for admin rights
 when it starts (#1464), so the update itself shows no prompt:
 
-1. With 0.1.0 installed, publish and sign 0.1.1, and start 0.1.0. Windows asks for admin rights; "No" there
-   means the app does not start. Click "Yes". The panel offers 0.1.1.
+1. With 0.1.0 installed, publish and sign 0.1.1, and start 0.1.0. Windows asks for admin rights;
+   "No" there means the app does not start. Click "Yes". The panel offers 0.1.1.
 2. Click "Tak". The app closes with no second prompt, the install shows only its progress, 0.1.1
    starts, and `C:\Program Files (x86)\LotroPoPolsku\updates\update-install.log` exists.
 3. Start the app again while it runs. A message says that it already runs, and the first window

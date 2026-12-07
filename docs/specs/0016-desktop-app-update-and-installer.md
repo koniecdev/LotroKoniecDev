@@ -11,9 +11,9 @@
   a hardware key. See "Release assets", "Update", "Signing" and ADR-0080.
 - **Related:** ADR-0080 (the signature), ADR-0070 (amended 2026-11-16 for desktop releases and
   2026-12-07 for their approval), ADR-0033 (the two desktop projects), ADR-0067 §7 (GitHub is
-  outside our trust boundary), ADR-0069 (amended 2026-11-18 for the app's folders), wiki `Wersje-systemu`, #42 (the
-  Patch and Play buttons), #43 (settings), #1443 (signing), #1321 (moves the patcher's network
-  adapters to a cross-platform project). Sibling slice to mirror:
+  outside our trust boundary), ADR-0069 (amended 2026-11-18 for the app's folders), wiki
+  `Wersje-systemu`, #42 (the Patch and Play buttons), #43 (settings), #1443 (signing), #1321 (moves
+  the patcher's network adapters to a cross-platform project). Sibling slice to mirror:
   `Application/Features/TranslationFileSyncing/`.
 
 ## Business context
@@ -267,9 +267,9 @@ When a newer version is out, the app offers it at start and installs it after on
   Assumptions).
 - Any failure (a refused signature, a mismatch, a refused host, a limit, a network error, a "No" at
   the Windows admin prompt) starts nothing, releases the gate, shows a Polish reason and keeps the
-  app running, with "Tak" usable again. It also deletes that update's download folder once the held file is released,
-  so a refused file does not stay under the installer's own name (a folder that cannot go now goes
-  at the next start).
+  app running, with "Tak" usable again. It also deletes that update's download folder once the held
+  file is released, so a refused file does not stay under the installer's own name (a folder that
+  cannot go now goes at the next start).
 - "Nie" hides the panel until the next start.
 
 ### Signing (#1598, ADR-0080)
@@ -294,8 +294,8 @@ When a newer version is out, the app offers it at start and installs it after on
 
 A failed or slow check and a failed download are Information. A refused signature, a hash mismatch,
 a SHA-256 file that does not hold one hash for the installer, and a refused host are Warning: they
-should never happen and may be an attack. A file over its size limit stays Information: the limits protect the app, and
-a bigger installer can be a real release.
+should never happen and may be an attack. A file over its size limit stays Information: the limits
+protect the app, and a bigger installer can be a real release.
 
 ### Where the code lives
 

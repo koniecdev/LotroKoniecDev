@@ -314,7 +314,7 @@ grep -qE -- "^ssh-keygen -Y sign .*/release/${CHECKSUM}\$" "$CALLS" \
     || fail 'expected the compared copy of the .sha256 to be signed'
 grep -qE -- "^gh release upload desktop-v0\.2\.0 .*/release/${CHECKSUM}\.sig --repo koniecdev/LotroKoniecDev\$" "$CALLS" \
     || fail 'expected one upload of the .sig, without --clobber'
-grep -qxF -- "gh run list --repo koniecdev/LotroKoniecDev --workflow desktop-release.yml --event workflow_dispatch --branch main --commit ${COMMIT} --status success --json databaseId,displayTitle,url,createdAt --jq .[] | select(.displayTitle == \"Desktop release 0.2.0\") | \"\\(.databaseId) \\(.url) \\(.createdAt)\"" "$CALLS" \
+grep -qxF -- "gh run list --repo koniecdev/LotroKoniecDev --workflow desktop-release.yml --event workflow_dispatch --branch main --commit ${COMMIT} --status success --limit 1000 --json databaseId,displayTitle,url,createdAt --jq .[] | select(.displayTitle == \"Desktop release 0.2.0\") | \"\\(.databaseId) \\(.url) \\(.createdAt)\"" "$CALLS" \
     || fail 'expected the run query to ask for one successful dispatch of this workflow on main, for this commit and title'
 grep -qE -- "^gh run download 47 --repo koniecdev/LotroKoniecDev --name desktop-installer --dir " "$CALLS" \
     || fail 'expected the build artifact of that run'

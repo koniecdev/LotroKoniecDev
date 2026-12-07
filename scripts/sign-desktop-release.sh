@@ -165,7 +165,7 @@ git merge-base --is-ancestor "$commit" "$main_head" 2>/dev/null \
 
 # 3. The run that built it.
 runs="$(gh run list --repo "$REPO" --workflow desktop-release.yml --event workflow_dispatch --branch main \
-    --commit "$commit" --status success --json databaseId,displayTitle,url,createdAt \
+    --commit "$commit" --status success --limit 1000 --json databaseId,displayTitle,url,createdAt \
     --jq ".[] | select(.displayTitle == \"Desktop release ${VERSION}\") | \"\(.databaseId) \(.url) \(.createdAt)\"")" \
     || refuse "the release runs could not be read."
 [ -n "$runs" ] || refuse "no successful \"Desktop release ${VERSION}\" run built ${commit} from main."

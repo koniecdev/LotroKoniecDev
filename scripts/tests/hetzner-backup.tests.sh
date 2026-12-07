@@ -103,6 +103,10 @@ case " $* " in
         case " $* " in
             *" clone "*)
                 mkdir -p "$work/${*: -1:1}"
+                if [ -n "${NEWER_RUN_DURING_CLONE:-}" ]; then
+                    mkdir -p "$STUB_STATE/backups/work"
+                    echo 'a newer run is dumping here' > "$STUB_STATE/backups/work/marker"
+                fi
                 ;;
             *" bundle create "*)
                 bundle="${*: -2:1}"
@@ -796,6 +800,12 @@ metric_untouched || fail "the database metric must keep the last good run"
 repo_metric_written || fail "a failed dump must not stop the repository copy"
 [ -n "$(bundle_in_b2 repo)" ] && [ -n "$(bundle_in_b2 wiki)" ] || fail "the bundles must land after a failed dump"
 pass "a night with a failed dump still copies the repository and the wiki"
+
+new_stack newer-run-during-copy
+run_backup NEWER_RUN_DURING_CLONE=1
+[ "$LAST_STATUS" = 0 ] || fail "expected exit 0, got $LAST_STATUS"
+[ -f "$STACK/backups/work/marker" ] || fail "this run's exit must not remove the work folder of a run that started after it"
+pass "a run that starts during the repository copy keeps its database work folder when this run ends"
 
 new_stack repo-locked
 mkdir -p "$STACK/backups/repo-work"

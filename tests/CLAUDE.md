@@ -264,7 +264,8 @@ Tests of the patcher's cross-platform adapters (`LotroKoniecDev.Infrastructure`,
 the game file refuses a write (Read-only flag, a missing file), the network adapters (downloader,
 discovery client, forum fetcher, the desktop app's GitHub release client), the desktop update's
 download folders (#45) and Patch and Play's copies of the translation file (#42). The GitHub client
-must hand back the signed `.sha256` text byte for byte, whatever content type GitHub sends (#1598).
+must hand back the signed `.sha256` text byte for byte, served as `application/octet-stream` or with
+no content type (#1598).
 The network tests drive the adapters' integrity, response-size and timeout checks over an in-memory
 stub `HttpMessageHandler`, with no real network. A test that asserts on real file output belongs
 here or in `Tests.Infrastructure`, never in `Tests.Unit`.

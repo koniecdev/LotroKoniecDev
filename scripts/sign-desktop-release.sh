@@ -18,7 +18,7 @@
 #   3. exactly one successful "Desktop release X.Y.Z" run built that commit from main;
 #   4. the release's .sha256 is byte for byte the one that run built, and the release's installer
 #      matches it;
-#   5. every earlier desktop release on main that carries the signers file trusts this key, so no
+#   5. every desktop release on main that carries the signers file trusts this key, so no
 #      installed app is left on a release it cannot verify (ADR-0080, rotation).
 # Then it prints the keys in the release's signers file, by fingerprint, each one the previous
 # desktop release did not trust marked NEW and each one this release dropped marked DROPPED, and the

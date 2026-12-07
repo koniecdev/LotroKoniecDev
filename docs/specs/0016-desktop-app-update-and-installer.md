@@ -7,8 +7,9 @@
 - **Amended:** 2026-11-18 by #1464 (M4-13): admin rights at start, every file of the app under its
   own folder, one running copy. See "Where the app keeps its files". 2026-12-07 by #1637 (M4-17):
   the publish waits for the owner's approval in the `desktop-release` environment. See "Publish".
-  2026-12-07 by #1598 (M4-16): the app offers and installs only a release the maintainer signed with
-  a hardware key. See "Release assets", "Update", "Signing" and ADR-0080.
+  2026-12-07 by #1598 (M4-16): the app installs only a release the maintainer signed with a
+  hardware key, and offers only one that carries a signature file. See "Release assets", "Update",
+  "Signing" and ADR-0080.
 - **Related:** ADR-0080 (the signature), ADR-0070 (amended 2026-11-16 for desktop releases and
   2026-12-07 for their approval), ADR-0033 (the two desktop projects), ADR-0067 §7 (GitHub is
   outside our trust boundary), ADR-0069 (amended 2026-11-18 for the app's folders), wiki

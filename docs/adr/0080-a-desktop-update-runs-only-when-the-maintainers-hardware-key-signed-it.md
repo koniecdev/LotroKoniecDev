@@ -111,7 +111,8 @@ for its touch and PIN, the script stops at the first failed check:
 4. the release's `.sha256` is byte for byte the one in that run's build artifact, and the release's
    installer matches it. GitHub's API offers no way to add an artifact to a run, so a file swapped
    after the build is caught here;
-5. the key is trusted by every earlier release on `main` (§5), read the way the app reads the file.
+5. the key is trusted by every `desktop-v` release on `main` (§5), read the way the app reads the
+   file.
 
 Then it names the previous desktop release and prints, from there, the keys in the release's signers
 file, by fingerprint, each one the previous release did not trust marked NEW and each one it trusted

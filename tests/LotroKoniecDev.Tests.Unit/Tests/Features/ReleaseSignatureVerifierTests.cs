@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using LotroKoniecDev.Application.Features.AppUpdating;
 using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
@@ -232,6 +233,20 @@ public sealed class ReleaseSignatureVerifierTests : IDisposable
     }
 
     [Fact]
+    public void Verify_AGoodBlobUnderAnotherEndLine_IsRefused()
+    {
+        // Arrange: only the begin line is right.
+        string armored = _signer.Sign(ChecksumFile).Replace("END SSH SIGNATURE", "END PGP SIGNATURE", StringComparison.Ordinal);
+
+        // Act
+        Result result = _sut.Verify(ChecksumFile, armored);
+
+        // Assert
+        result.Error.Code.ShouldBe(DomainErrors.AppUpdate.SignatureInvalidCode);
+        result.Error.Message.ShouldContain("not an armored SSH signature");
+    }
+
+    [Fact]
     public void Verify_TextBeforeTheArmor_IsRefused()
     {
         // Act
@@ -255,6 +270,23 @@ public sealed class ReleaseSignatureVerifierTests : IDisposable
 
         // Assert
         result.Error.Code.ShouldBe(DomainErrors.AppUpdate.SignatureInvalidCode);
+    }
+
+    [Theory]
+    [InlineData(0x80000000)]
+    [InlineData(0xFFFFFFFF)]
+    public void Verify_ALengthFieldOfTwoGibOrMore_IsRefused(uint length)
+    {
+        // Arrange: the length of the public key sits right after the magic and the version.
+        byte[] blob = _signer.SignatureBlob(ChecksumFile, new SignatureParts());
+        BinaryPrimitives.WriteUInt32BigEndian(blob.AsSpan(10), length);
+
+        // Act
+        Result result = _sut.Verify(ChecksumFile, ReleaseSignatureBuilder.Armor(blob));
+
+        // Assert
+        result.Error.Code.ShouldBe(DomainErrors.AppUpdate.SignatureInvalidCode);
+        result.Error.Message.ShouldContain("not an SSHSIG");
     }
 
     [Fact]

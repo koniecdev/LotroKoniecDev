@@ -39,8 +39,8 @@ UninstallDisplayName=LOTRO po Polsku
 WizardStyle=modern
 Compression=lzma2
 SolidCompression=yes
-; An update closes the running app through the Restart Manager. The [Run] entry below starts it
-; again, so the Restart Manager does not.
+; An update closes the running app through the Restart Manager, after the app waited for Setup in its
+; start window. The [Run] entry below starts it again, so the Restart Manager does not.
 CloseApplications=yes
 RestartApplications=no
 
@@ -68,8 +68,8 @@ Filename: "{app}\LotroPoPolsku.exe"; Description: "Uruchom LOTRO po Polsku"; Fla
 
 ; No [UninstallDelete]: uninstall removes only what Setup installed. {app}\data (the settings, the
 ; log, and from #42 the downloaded translation file and its ledger) and {app}\updates stay, and the
-; game folder is never touched. Nothing here may delete {app}\updates during an install: the running
-; installer of an update sits in it.
+; game folder is never touched. Nothing here may delete {app}\updates itself during an install: the
+; running installer of an update sits in it. Only the backup below, a folder inside it, is deleted.
 
 [Code]
 const
@@ -78,6 +78,124 @@ const
     true when any listed name exists. Not an AppMutex directive: that would also stop a silent update,
     which closes the app itself instead. }
   AppRunningMutex = 'LotroPoPolsku_Running,Global\LotroPoPolsku_Running';
+  { The app's copy is DesktopReleasePolicy.AfterFailedUpdateArgument. The release smoke test fails when
+    the two differ, because the restarted app would then not skip its update. }
+  AfterFailedUpdateArgument = '/after-failed-update';
+  BackupFolderName = 'install-backup';
+  { Written last, so a backup that a full disk cut short is never restored over good files. }
+  BackupCompleteName = 'backup-complete.marker';
+
+var
+  ReachedInstall: Boolean;
+  FinishedInstall: Boolean;
+
+function AppExePath(): String;
+begin
+  Result := ExpandConstant('{app}\LotroPoPolsku.exe');
+end;
+
+function BackupFolderPath(): String;
+begin
+  Result := ExpandConstant('{app}\updates\') + BackupFolderName;
+end;
+
+{ At the root of {app}, the app's own folders and the uninstaller are not part of the backup: data\ and
+  updates\ are never shipped, and the uninstaller is Setup's own. }
+function IsLeftOut(const Name: String; AtRoot: Boolean): Boolean;
+begin
+  Result := AtRoot and ((CompareText(Name, 'data') = 0) or (CompareText(Name, 'updates') = 0) or
+    (CompareText(Copy(Name, 1, 5), 'unins') = 0));
+end;
+
+{ Copies a folder's files into another one, sub-folders included. Stops at the first file it cannot
+  copy when StopOnError is set, and goes on otherwise. }
+function CopyTree(const Source, Dest: String; AtRoot, StopOnError: Boolean): Boolean;
+var
+  FindRec: TFindRec;
+  SourcePath, DestPath: String;
+begin
+  Result := True;
+  if not ForceDirectories(Dest) then
+  begin
+    Result := False;
+    Exit;
+  end;
+  if FindFirst(Source + '\*', FindRec) then
+  begin
+    try
+      repeat
+        if (FindRec.Name <> '.') and (FindRec.Name <> '..') and not IsLeftOut(FindRec.Name, AtRoot) and
+           not (AtRoot and (CompareText(FindRec.Name, BackupCompleteName) = 0)) then
+        begin
+          SourcePath := Source + '\' + FindRec.Name;
+          DestPath := Dest + '\' + FindRec.Name;
+          if FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY <> 0 then
+          begin
+            if not CopyTree(SourcePath, DestPath, False, StopOnError) then
+              Result := False;
+          end
+          else if not FileCopy(SourcePath, DestPath, False) then
+            Result := False;
+          if StopOnError and not Result then
+            Exit;
+        end;
+      until not FindNext(FindRec);
+    finally
+      FindClose(FindRec);
+    end;
+  end;
+end;
+
+{ Inno Setup never puts back a file it already replaced when an install fails, so a failed update could
+  leave a new exe next to old libraries (spec 0016, #1679). Before a silent update, every file of the
+  app is copied into a backup. The app still runs here: the Restart Manager closes it later, inside the
+  install step, and an error here stops Setup with exit code 7 before any file changes. }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  if not (WizardSilent() and FileExists(AppExePath())) then
+    Exit;
+
+  DelTree(BackupFolderPath(), True, True, True);
+  if not CopyTree(ExpandConstant('{app}'), BackupFolderPath(), True, True) or
+     not SaveStringToFile(BackupFolderPath() + '\' + BackupCompleteName, 'complete', False) then
+  begin
+    DelTree(BackupFolderPath(), True, True, True);
+    Result := 'The app could not be backed up before the update, so nothing was changed.';
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssInstall then
+    ReachedInstall := True;
+  if CurStep = ssPostInstall then
+  begin
+    FinishedInstall := True;
+    DelTree(BackupFolderPath(), True, True, True);
+  end;
+end;
+
+{ After a silent install that failed during the copy: the backup goes back, file by file, and the old
+  version starts again with the flag, so that one start skips the update and opens the main window
+  with the reason (owner decisions of 2026-11-16 on #45 and 2026-12-08 on #1679). No restart while the
+  app still runs, and none without its exe. A crash or a power cut during the copy runs none of this. }
+procedure DeinitializeSetup();
+var
+  ResultCode: Integer;
+begin
+  if not (WizardSilent() and ReachedInstall and not FinishedInstall) then
+    Exit;
+
+  if FileExists(BackupFolderPath() + '\' + BackupCompleteName) then
+  begin
+    CopyTree(BackupFolderPath(), ExpandConstant('{app}'), True, False);
+    DelTree(BackupFolderPath(), True, True, True);
+  end;
+
+  if not CheckForMutexes(AppRunningMutex) and FileExists(AppExePath()) then
+    Exec(AppExePath(), AfterFailedUpdateArgument, ExpandConstant('{app}'), SW_SHOWNORMAL, ewNoWait, ResultCode);
+end;
 
 { The uninstaller cannot remove a running exe, so it asks the player to close the app first. A silent
   uninstall cannot ask, so it stops and removes nothing. The script stays ASCII, so the one Polish

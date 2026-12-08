@@ -5,7 +5,8 @@ run-name: ${{ github.event_name == 'workflow_dispatch' && format('Desktop releas
 # and 2026-12-07).
 #
 # - "Run workflow" on main with a version X.Y.Z: check the version, build the exe and the Inno Setup
-#   installer on Windows, install it, install it again over the running app, uninstall it. Then the
+#   installer on Windows, install it, install it again over the running app, make a third install
+#   fail and check that the installer put the app back and started it, uninstall it. Then the
 #   release job waits for the owner's approval in the desktop-release environment (#1637). Only after
 #   the approval does that job create the tag desktop-vX.Y.Z on this commit and publish the release
 #   with the installer and its .sha256. A run that fails or is rejected before that leaves no tag and
@@ -145,7 +146,7 @@ jobs:
             installer\LotroPoPolsku.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed with $LASTEXITCODE." }
 
-      - name: Install, install again over the running app, refuse a second copy, uninstall (refused while it runs, then for real)
+      - name: Install, install again over the running app, fail an install, refuse a second copy, uninstall (refused while it runs, then for real)
         run: |
           $installer = Join-Path $env:RUNNER_TEMP "installer\$env:INSTALLER_NAME"
           $logs = Join-Path $env:RUNNER_TEMP 'smoke'
@@ -160,6 +161,10 @@ jobs:
           $dataDir = Join-Path $appDir 'data'
           $appLog = Join-Path $dataDir 'LotroPoPolsku.log'
           $marker = Join-Path $dataDir 'smoke-marker.txt'
+          # AppStart.HandOverLogMessage: the start window ran its update check and opened the main window.
+          $handOverLine = 'The desktop app opened its main window'
+          # CheckForAppUpdateQueryHandler's skip line, after a failed install or download.
+          $skipLine = 'skipped its update at this start'
           # AlreadyRunningMessage.Caption, written with escapes so the script stays ASCII.
           $refusalCaption = "LOTRO po Polsku ju`u{017C} dzia`u{0142}a"
           # A startup hook in the player's own environment must load nothing into the elevated app
@@ -184,6 +189,20 @@ jobs:
             }
           }
           function Get-App { @(Get-Process -Name 'LotroPoPolsku' -ErrorAction SilentlyContinue) }
+          # The running app holds its log open, so the file is read with write sharing.
+          function Get-LineCount([string] $line) {
+            if (-not (Test-Path $appLog)) { return 0 }
+            $stream = [System.IO.File]::Open($appLog, 'Open', 'Read', 'ReadWrite')
+            try { $text = (New-Object System.IO.StreamReader($stream)).ReadToEnd() } finally { $stream.Dispose() }
+            return ([regex]::Matches($text, [regex]::Escape($line))).Count
+          }
+          # The start window opens the main window only after its update check, so a fixed wait could
+          # end before a broken main window ever ran. A broken DI graph or main window ends the app.
+          function Wait-ForHandOver([int] $countBefore, [string] $when) {
+            Wait-Until { (Get-LineCount $handOverLine) -gt $countBefore } 120 "the main window to open $when"
+            Start-Sleep -Seconds 10
+            if (@(Get-App).Count -eq 0) { throw "The app ended within 10 s of opening its main window $when; see its log in the artifact." }
+          }
           # A copy that waits on the "already running" message counts as a process too, so every start
           # check also asks that no copy shows it. Get-Process reads each window title afresh.
           function Assert-NoRefusedCopy([string] $when) {
@@ -212,10 +231,12 @@ jobs:
               }
             }
           }
-          # The same flags the app passes on "Tak" (DesktopReleasePolicy.InstallerArguments).
+          # The same flags the app passes when it starts an update (DesktopReleasePolicy.InstallerArguments).
+          function Get-InstallArguments([string] $logName) {
+            return @('/SILENT', '/NOCANCEL', '/SUPPRESSMSGBOXES', '/NORESTART', '/CLOSEAPPLICATIONS', '/FORCECLOSEAPPLICATIONS', "`"/LOG=$(Join-Path $logs $logName)`"")
+          }
           function Install([string] $logName) {
-            $arguments = @('/SILENT', '/NOCANCEL', '/SUPPRESSMSGBOXES', '/NORESTART', '/CLOSEAPPLICATIONS', '/FORCECLOSEAPPLICATIONS', "`"/LOG=$(Join-Path $logs $logName)`"")
-            $exitCode = Invoke-AndWait $installer $arguments
+            $exitCode = Invoke-AndWait $installer (Get-InstallArguments $logName)
             if ($exitCode -ne 0) { throw "The installer exited with $exitCode ($logName)." }
           }
 
@@ -235,17 +256,14 @@ jobs:
           # The bundled runtime settings turn startup hooks off; the start checks below prove it too.
           if ($exeText -notmatch '"System\.StartupHookProvider\.IsSupported"\s*:\s*false') { throw 'The installed exe does not turn startup hooks off.' }
 
-          # The app starts its composition root with ValidateOnBuild, so a broken DI graph ends it.
           Wait-Until { (Get-App).Count -gt 0 } 60 'the app to start after install 1'
-          Start-Sleep -Seconds 10
+          Wait-ForHandOver 0 'after install 1'
           $first = Get-App
-          if ($first.Count -eq 0) { throw 'The app ended within 10 s of its start; see its log in the artifact.' }
           Assert-NoRefusedCopy 'after install 1'
           $firstIds = $first.Id
 
           # Serilog creates the log when the app builds its logger, after the single-copy check, so the
-          # file proves both that check and an elevated write into the app's folder. A normal start
-          # writes no line, so the file may be empty.
+          # file proves both that check and an elevated write into the app's folder.
           if (-not (Test-Path $appLog)) { throw "The app wrote no log at $appLog." }
           foreach ($userPath in @((Join-Path $env:APPDATA 'LotroPoPolsku'), (Join-Path $env:TEMP 'LotroPoPolsku'), (Join-Path $env:TEMP '.net\LotroPoPolsku'))) {
             if (Test-Path $userPath) { throw "The app wrote to $userPath, a folder the player can change." }
@@ -262,13 +280,48 @@ jobs:
 
           Set-Content -Path $marker -Value 'uninstall must keep this'
 
+          $handOversBefore = Get-LineCount $handOverLine
           Install 'install-2.log'
           Wait-Until { @(Get-Process -Id $firstIds -ErrorAction SilentlyContinue).Count -eq 0 } 60 'install 2 to close the running app'
           Wait-Until { @(Get-App | Where-Object { $firstIds -notcontains $_.Id }).Count -gt 0 } 60 'the app to start after install 2'
-          # The app creates the mutex the uninstaller checks in Main, a moment after its process appears.
-          Start-Sleep -Seconds 10
-          if (@(Get-App).Count -eq 0) { throw 'The app ended within 10 s of its start after install 2.' }
+          # Also covers the mutex the uninstaller checks, which the app creates a moment after its process appears.
+          Wait-ForHandOver $handOversBefore 'after install 2'
           Assert-NoRefusedCopy 'after install 2'
+
+          # Install 3: a silent update whose copy fails (#1679). Inno Setup never puts back a file it
+          # already replaced, so the installer backs the app up first, restores it after the failure and
+          # starts the old version with the flag that skips one update. The publish folder, with NOTICE,
+          # is copied before LICENSE, so a changed NOTICE shows whether the backup came back. LICENSE is
+          # held with read sharing only, which the backup can read and the copy cannot replace. The
+          # Restart Manager closes no program for it: LICENSE is not an .exe, .dll or .chm.
+          $notice = Join-Path $appDir 'NOTICE'
+          $license = Join-Path $appDir 'LICENSE'
+          $updatesDir = Join-Path $appDir 'updates'
+          # The record the app writes before it starts Setup (AppUpdateWorkspace.RecordFileName), for a
+          # version that is not the installed one. The installer's restart skips its update only with it.
+          $record = Join-Path $updatesDir 'update-record.json'
+          New-Item -ItemType Directory -Force -Path $updatesDir | Out-Null
+          [ordered]@{ kind = 'InstallStarted'; version = '9.9.9'; writtenAt = (Get-Date).ToUniversalTime().ToString('o') } |
+            ConvertTo-Json | Set-Content -Path $record -Encoding utf8NoBOM
+          Set-Content -Path $notice -Value 'install 3 must restore this' -NoNewline
+          $beforeIds = (Get-App).Id
+          $handOversBefore = Get-LineCount $handOverLine
+          $skipsBefore = Get-LineCount $skipLine
+          $heldLicense = [System.IO.File]::Open($license, 'Open', 'Read', 'Read')
+          try {
+            $exitCode = Invoke-AndWait $installer (Get-InstallArguments 'install-3.log')
+          }
+          finally {
+            $heldLicense.Dispose()
+          }
+          if ($exitCode -ne 5) { throw "Install 3 exited with $exitCode, not 5 for a copy that failed; see install-3.log." }
+          Wait-Until { @(Get-App | Where-Object { $beforeIds -notcontains $_.Id }).Count -gt 0 } 60 'the installer to start the app again after install 3'
+          Wait-ForHandOver $handOversBefore 'after install 3'
+          Assert-NoRefusedCopy 'after install 3'
+          if ((Get-LineCount $skipLine) -le $skipsBefore) { throw 'The app the installer started after install 3 did not skip its update.' }
+          if ((Get-Content -Path $notice -Raw) -ne 'install 3 must restore this') { throw 'Install 3 did not restore the NOTICE it had replaced.' }
+          if (Test-Path $record) { throw 'The app left the update record after its start.' }
+          Assert-AdminOnly $updatesDir
           $runningIds = (Get-App).Id
 
           # A second start shows the message and ends; the first copy keeps running. It starts in a

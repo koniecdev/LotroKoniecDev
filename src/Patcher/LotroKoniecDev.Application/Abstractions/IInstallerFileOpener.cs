@@ -19,8 +19,15 @@ public interface IOpenedInstaller : IDisposable
     string Sha256Hex { get; }
 
     /// <summary>
-    /// Starts the installer with admin rights and does not wait for it. A player without them sees the
-    /// admin prompt during this call, and a "No" is <c>InstallerStartCancelled</c>.
+    /// Starts the installer with admin rights and returns as soon as it runs. A player without them sees
+    /// the admin prompt during this call, and a "No" is <c>InstallerStartCancelled</c>.
     /// </summary>
-    Result Start(string arguments);
+    Result<IStartedInstaller> Start(string arguments);
+}
+
+/// <summary>A running installer. Disposing it only lets go of the process: the installer keeps running.</summary>
+public interface IStartedInstaller : IDisposable
+{
+    /// <summary>Waits until the installer ends and returns its exit code, where 0 means installed.</summary>
+    Task<int> WaitForExitAsync(CancellationToken cancellationToken);
 }

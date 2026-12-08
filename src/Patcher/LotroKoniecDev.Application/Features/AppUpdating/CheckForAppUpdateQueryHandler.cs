@@ -21,6 +21,14 @@ internal sealed partial class CheckForAppUpdateQueryHandler
         // Runs before the version check, so a developer build cleans up too.
         _workspace.CleanUpOldDownloads();
 
+        // Also before the version check: the record acts once, and the release smoke test runs a
+        // developer build (spec 0016, "The update record").
+        if (TakeFailedAttempt(query) is { } failedAttempt)
+        {
+            LogSkipped(_logger, failedAttempt.Kind.ToString(), failedAttempt.Version);
+            return Result.Success(AppUpdateCheckResponse.Skipped(failedAttempt.Kind));
+        }
+
         if (!DesktopVersion.TryParse(query.InstalledVersion, out DesktopVersion? installed) || installed.IsDevelopmentBuild)
         {
             return Result.Success(AppUpdateCheckResponse.DevelopmentBuild());
@@ -59,6 +67,43 @@ internal sealed partial class CheckForAppUpdateQueryHandler
         _releaseClient = releaseClient;
         _workspace = workspace;
         _logger = logger;
+    }
+
+    /// <summary>
+    /// The failed attempt this start skips the update for, or <c>null</c>. A failed download skips the
+    /// next start, once. A failed install skips only the installer's own restart, so the app never
+    /// installs in a loop with nobody at the PC, and the player's next start tries again (owner decision
+    /// of 2026-12-08 on #1679). A record that cannot be deleted never skips for good: the download's
+    /// skips only once deleted, and the install's only on the installer's restart and while it is fresh.
+    /// </summary>
+    private TakenUpdateRecord? TakeFailedAttempt(CheckForAppUpdateQuery query)
+    {
+        TakenUpdateRecord? record = _workspace.TakeUpdateRecord();
+        if (record is null)
+        {
+            return null;
+        }
+
+        if (!record.Deleted)
+        {
+            LogRecordProblem(_logger, "it could not be deleted");
+        }
+
+        switch (record.Kind)
+        {
+            case AppUpdateRecordKind.DownloadFailed:
+                return record.Deleted ? record : null;
+            case AppUpdateRecordKind.InstallStarted when string.Equals(record.Version, query.InstalledVersion, StringComparison.Ordinal):
+                LogInstalled(_logger, record.Version);
+                return null;
+            case AppUpdateRecordKind.InstallStarted:
+                return query.StartedAfterFailedInstall && record.Age.Duration() <= DesktopReleasePolicy.FailedInstallSkipWindow
+                    ? record
+                    : null;
+            default:
+                LogRecordProblem(_logger, "it could not be read");
+                return null;
+        }
     }
 
     /// <summary>
@@ -135,6 +180,25 @@ internal sealed partial class CheckForAppUpdateQueryHandler
         Level = LogLevel.Information,
         Message = "Desktop app {Installed} found a newer release {Available}")]
     private static partial void LogUpdateAvailable(ILogger logger, string installed, string available);
+
+    [LoggerMessage(
+        EventId = EventIds.AppUpdateSkipped,
+        Level = LogLevel.Information,
+        Message = "The desktop app skipped its update at this start: the last attempt ({Attempt}) at {Version} failed")]
+    private static partial void LogSkipped(ILogger logger, string attempt, string version);
+
+    [LoggerMessage(
+        EventId = EventIds.AppUpdateInstalled,
+        Level = LogLevel.Information,
+        Message = "The desktop app was updated to {Version}")]
+    private static partial void LogInstalled(ILogger logger, string version);
+
+    /// <summary>Only the app writes the record, so a broken one should never happen (#977).</summary>
+    [LoggerMessage(
+        EventId = EventIds.AppUpdateRecordProblem,
+        Level = LogLevel.Warning,
+        Message = "The desktop app's update record was ignored: {Problem}")]
+    private static partial void LogRecordProblem(ILogger logger, string problem);
 
     [LoggerMessage(
         EventId = EventIds.AppUpdateCheckFailed,

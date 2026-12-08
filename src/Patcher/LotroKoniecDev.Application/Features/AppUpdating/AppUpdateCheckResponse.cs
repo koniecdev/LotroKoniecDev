@@ -1,3 +1,4 @@
+using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Domain.Core.BuildingBlocks;
 
 namespace LotroKoniecDev.Application.Features.AppUpdating;
@@ -20,7 +21,13 @@ public enum AppUpdateCheckOutcome
     /// The check did not finish, or found no desktop release at all. The app keeps running on its
     /// version and shows why.
     /// </summary>
-    CheckFailed
+    CheckFailed,
+
+    /// <summary>
+    /// This one start asked nothing, because the last attempt failed (owner decision of 2026-12-08 on
+    /// #1679). The next start checks again.
+    /// </summary>
+    Skipped
 }
 
 /// <summary>
@@ -29,10 +36,12 @@ public enum AppUpdateCheckOutcome
 /// </summary>
 public sealed record AvailableAppUpdate(DesktopVersion Version, Uri InstallerUri, Uri ChecksumUri);
 
+/// <param name="SkippedAfter">What failed last time, for <see cref="AppUpdateCheckOutcome.Skipped"/>.</param>
 public sealed record AppUpdateCheckResponse(
     AppUpdateCheckOutcome Outcome,
     AvailableAppUpdate? Update,
-    Error? Failure)
+    Error? Failure,
+    AppUpdateRecordKind? SkippedAfter = null)
 {
     public static AppUpdateCheckResponse DevelopmentBuild() => new(AppUpdateCheckOutcome.DevelopmentBuild, null, null);
 
@@ -43,4 +52,7 @@ public sealed record AppUpdateCheckResponse(
 
     public static AppUpdateCheckResponse CheckFailed(Error failure) =>
         new(AppUpdateCheckOutcome.CheckFailed, null, failure);
+
+    public static AppUpdateCheckResponse Skipped(AppUpdateRecordKind failedAttempt) =>
+        new(AppUpdateCheckOutcome.Skipped, null, null, failedAttempt);
 }

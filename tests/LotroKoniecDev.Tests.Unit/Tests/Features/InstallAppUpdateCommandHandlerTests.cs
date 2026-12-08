@@ -37,6 +37,7 @@ public sealed class InstallAppUpdateCommandHandlerTests : IDisposable
     private readonly IAppUpdateWorkspace _workspace = Substitute.For<IAppUpdateWorkspace>();
     private readonly IInstallerFileOpener _opener = Substitute.For<IInstallerFileOpener>();
     private readonly IOpenedInstaller _installer = Substitute.For<IOpenedInstaller>();
+    private readonly IStartedInstaller _startedInstaller = Substitute.For<IStartedInstaller>();
     private readonly IProgress<OperationProgress> _progress = Substitute.For<IProgress<OperationProgress>>();
     private readonly ReleaseSignatureBuilder _signer = new();
     private readonly InstallAppUpdateCommandHandler _sut;
@@ -235,7 +236,7 @@ public sealed class InstallAppUpdateCommandHandlerTests : IDisposable
                     .Returns(Result.Failure(error));
                 break;
             default:
-                _installer.Start(Arg.Any<string>()).Returns(Result.Failure(error));
+                _installer.Start(Arg.Any<string>()).Returns(Result.Failure<IStartedInstaller>(error));
                 break;
         }
 
@@ -274,7 +275,7 @@ public sealed class InstallAppUpdateCommandHandlerTests : IDisposable
     public async Task Handle_TheAdminPromptWasCancelled_ReturnsThatReason()
     {
         // Arrange
-        _installer.Start(Arg.Any<string>()).Returns(Result.Failure(DomainErrors.AppUpdate.InstallerStartCancelled));
+        _installer.Start(Arg.Any<string>()).Returns(Result.Failure<IStartedInstaller>(DomainErrors.AppUpdate.InstallerStartCancelled));
 
         // Act
         Result result = await Install(Command());
@@ -404,6 +405,199 @@ public sealed class InstallAppUpdateCommandHandlerTests : IDisposable
             Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<long>(), Arg.Any<IProgress<OperationProgress>>(), Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task Handle_TheInstallerEndsWithAnErrorWhileTheAppRuns_IsInstallerFailedWithItsExitCode()
+    {
+        // Arrange: Setup closes the app before it copies, so an exit code reaches the app only when it stopped early.
+        _startedInstaller.WaitForExitAsync(Arg.Any<CancellationToken>()).Returns(7);
+
+        // Act
+        Result result = await Install(Command());
+
+        // Assert
+        result.Error.ShouldBe(DomainErrors.AppUpdate.InstallerFailed(7));
+    }
+
+    [Fact]
+    public async Task Handle_TheInstallerEndsWithAnError_DeletesTheFolderAndLogsAWarningWithTheExitCode()
+    {
+        // Arrange
+        _startedInstaller.WaitForExitAsync(Arg.Any<CancellationToken>()).Returns(5);
+        using CapturingLoggerFactory logs = new();
+        InstallAppUpdateCommandHandler sut = CreateHandler(logs.CreateLogger<InstallAppUpdateCommandHandler>());
+
+        // Act
+        await sut.Handle(Command(), CancellationToken.None);
+
+        // Assert: the folder and the log line are side effects the result does not show.
+        _workspace.Received(1).DeleteDownloadFolder(DownloadFolder);
+        CapturingLoggerFactory.LogEntry entry = logs.Entries.Where(logged => logged.Level >= LogLevel.Warning).ShouldHaveSingleItem();
+        entry.Level.ShouldBe(LogLevel.Warning);
+        entry.EventId.Id.ShouldBe(5309);
+        entry.Message.ShouldContain("exit code 5");
+    }
+
+    [Fact]
+    public async Task Handle_AStartedInstaller_ReleasesTheHeldFileBeforeItWaits()
+    {
+        // Act
+        await Install(Command());
+
+        // Assert: Setup reads the file again by path, so the hold must end once it runs.
+        Received.InOrder(() =>
+        {
+            _installer.Dispose();
+            _startedInstaller.WaitForExitAsync(Arg.Any<CancellationToken>());
+        });
+    }
+
+    [Fact]
+    public async Task Handle_AnInstallerThatEnded_IsLetGo()
+    {
+        // Act
+        await Install(Command());
+
+        // Assert: the process handle has no other trace once the handler returns.
+        _startedInstaller.Received(1).Dispose();
+    }
+
+    [Fact]
+    public async Task Handle_AMatchingInstaller_WritesTheInstallStartedRecordBeforeTheStart()
+    {
+        // Act
+        await Install(Command());
+
+        // Assert: a failed install closes the app, and only this record tells the installer's restart to skip.
+        Received.InOrder(() =>
+        {
+            _workspace.WriteUpdateRecord(AppUpdateRecordKind.InstallStarted, "0.3.0");
+            _installer.Start(Arg.Any<string>());
+        });
+    }
+
+    [Fact]
+    public async Task Handle_TheRecordCannotBeWritten_StartsNothingAndReturnsWhy()
+    {
+        // Arrange
+        Error error = DomainErrors.AppUpdate.FileSystemError("update-record.json", "denied");
+        _workspace.WriteUpdateRecord(AppUpdateRecordKind.InstallStarted, Arg.Any<string>()).Returns(Result.Failure(error));
+
+        // Act
+        Result result = await Install(Command());
+
+        // Assert
+        result.Error.ShouldBe(error);
+        _installer.DidNotReceive().Start(Arg.Any<string>());
+    }
+
+    [Theory]
+    [InlineData("checksum")]
+    [InlineData("signature")]
+    [InlineData("installer")]
+    public async Task Handle_ADownloadFails_WritesTheDownloadFailedRecordForTheVersion(string step)
+    {
+        // Arrange
+        FailDownload(step, DomainErrors.AppUpdate.TimedOut);
+
+        // Act
+        await Install(Command());
+
+        // Assert: the record is how the next start knows to skip once; the result does not show it.
+        _workspace.Received(1).WriteUpdateRecord(AppUpdateRecordKind.DownloadFailed, "0.3.0");
+    }
+
+    [Theory]
+    [InlineData("signature")]
+    [InlineData("checksumFile")]
+    [InlineData("hash")]
+    [InlineData("start")]
+    [InlineData("exitCode")]
+    public async Task Handle_AFailureThatIsNoDownload_WritesNoDownloadFailedRecord(string failure)
+    {
+        // Arrange
+        switch (failure)
+        {
+            case "signature":
+                ReleaseHasSignature("not a signature");
+                break;
+            case "checksumFile":
+                ReleaseHasChecksumFile("not a checksum");
+                break;
+            case "hash":
+                _installer.Sha256Hex.Returns("bb" + Hash[2..]);
+                break;
+            case "start":
+                _installer.Start(Arg.Any<string>()).Returns(Result.Failure<IStartedInstaller>(DomainErrors.AppUpdate.InstallerStartFailed("no")));
+                break;
+            default:
+                _startedInstaller.WaitForExitAsync(Arg.Any<CancellationToken>()).Returns(2);
+                break;
+        }
+
+        // Act
+        Result result = await Install(Command());
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        _workspace.DidNotReceive().WriteUpdateRecord(AppUpdateRecordKind.DownloadFailed, Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task Handle_TheDownloadFailedRecordCannotBeWritten_StillReturnsTheDownloadsError()
+    {
+        // Arrange
+        FailDownload("installer", DomainErrors.AppUpdate.NetworkError("offline"));
+        _workspace.WriteUpdateRecord(AppUpdateRecordKind.DownloadFailed, Arg.Any<string>())
+            .Returns(Result.Failure(DomainErrors.AppUpdate.FileSystemError("update-record.json", "denied")));
+
+        // Act
+        Result result = await Install(Command());
+
+        // Assert
+        result.Error.Code.ShouldBe(DomainErrors.AppUpdate.NetworkErrorCode);
+    }
+
+    [Fact]
+    public async Task Handle_AnInstallThatReachesTheInstaller_ReportsEveryStageInOrder()
+    {
+        // Arrange
+        StageLog stages = new();
+
+        // Act
+        await Install(Command(stages));
+
+        // Assert
+        stages.Reported.ShouldBe([AppUpdateStage.Downloading, AppUpdateStage.StartingInstaller, AppUpdateStage.WaitingForInstaller]);
+    }
+
+    [Fact]
+    public async Task Handle_AFailedDownload_ReportsOnlyTheDownload()
+    {
+        // Arrange
+        StageLog stages = new();
+        FailDownload("installer", DomainErrors.AppUpdate.TimedOut);
+
+        // Act
+        await Install(Command(stages));
+
+        // Assert: the start window keeps refusing the player's close, and never says the installer runs.
+        stages.Reported.ShouldBe([AppUpdateStage.Downloading]);
+    }
+
+    [Fact]
+    public async Task Handle_AStartThatFails_NeverReportsThatTheInstallerRuns()
+    {
+        // Arrange
+        StageLog stages = new();
+        _installer.Start(Arg.Any<string>()).Returns(Result.Failure<IStartedInstaller>(DomainErrors.AppUpdate.InstallerStartCancelled));
+
+        // Act
+        await Install(Command(stages));
+
+        // Assert
+        stages.Reported.ShouldNotContain(AppUpdateStage.WaitingForInstaller);
+    }
+
     public static TheoryData<InstallAppUpdateCommand> CommandsThatAreRefused() =>
     [
         new(DesktopVersion.DevelopmentBuild, InstallerUri, ChecksumUri),
@@ -443,8 +637,10 @@ public sealed class InstallAppUpdateCommandHandlerTests : IDisposable
                 Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<long>(), Arg.Any<IProgress<OperationProgress>>(), Arg.Any<CancellationToken>())
             .Returns(Result.Success());
         _installer.Sha256Hex.Returns(Hash);
-        _installer.Start(Arg.Any<string>()).Returns(Result.Success());
+        _installer.Start(Arg.Any<string>()).Returns(Result.Success(_startedInstaller));
+        _startedInstaller.WaitForExitAsync(Arg.Any<CancellationToken>()).Returns(0);
         _opener.Open(Arg.Any<string>()).Returns(Result.Success(_installer));
+        _workspace.WriteUpdateRecord(Arg.Any<AppUpdateRecordKind>(), Arg.Any<string>()).Returns(Result.Success());
 
         _sut = new InstallAppUpdateCommandHandler(
             _releaseClient,
@@ -456,7 +652,38 @@ public sealed class InstallAppUpdateCommandHandlerTests : IDisposable
             NullLogger<InstallAppUpdateCommandHandler>.Instance);
     }
 
-    private static InstallAppUpdateCommand Command() => new(Version, InstallerUri, ChecksumUri);
+    private static InstallAppUpdateCommand Command(IProgress<AppUpdateStage>? stages = null) =>
+        new(Version, InstallerUri, ChecksumUri, stages);
+
+    private InstallAppUpdateCommandHandler CreateHandler(ILogger<InstallAppUpdateCommandHandler> logger) =>
+        new(
+            _releaseClient,
+            new ReleaseSignatureVerifier(_signer.SignersLine),
+            _workspace,
+            _opener,
+            _progress,
+            new InstallAppUpdateCommandValidator(),
+            logger);
+
+    private void FailDownload(string step, Error error)
+    {
+        switch (step)
+        {
+            case "checksum":
+                _releaseClient.DownloadTextAsync(ChecksumUri, Arg.Any<long>(), Arg.Any<CancellationToken>())
+                    .Returns(Result.Failure<string>(error));
+                break;
+            case "signature":
+                _releaseClient.DownloadTextAsync(SignatureUri, Arg.Any<long>(), Arg.Any<CancellationToken>())
+                    .Returns(Result.Failure<string>(error));
+                break;
+            default:
+                _releaseClient.DownloadFileAsync(
+                        Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<long>(), Arg.Any<IProgress<OperationProgress>>(), Arg.Any<CancellationToken>())
+                    .Returns(Result.Failure(error));
+                break;
+        }
+    }
 
     /// <summary>The release's SHA-256 file, signed by the trusted test key, as the maintainer would sign it.</summary>
     private void ReleaseHasChecksumFile(string content)
@@ -471,4 +698,12 @@ public sealed class InstallAppUpdateCommandHandlerTests : IDisposable
             .Returns(Result.Success(signature));
 
     private Task<Result> Install(InstallAppUpdateCommand command) => _sut.Handle(command, CancellationToken.None).AsTask();
+
+    /// <summary>Records each stage on the reporting thread, unlike <see cref="Progress{T}"/>, which posts it.</summary>
+    private sealed class StageLog : IProgress<AppUpdateStage>
+    {
+        public List<AppUpdateStage> Reported { get; } = [];
+
+        public void Report(AppUpdateStage value) => Reported.Add(value);
+    }
 }

@@ -35,6 +35,8 @@ public static partial class DomainErrors
 
         public const string InstallerStartFailedCode = "AppUpdate.InstallerStartFailed";
 
+        public const string InstallerFailedCode = "AppUpdate.InstallerFailed";
+
         public static Error NetworkError(string message) =>
             Error.IoError(NetworkErrorCode, $"GitHub could not be reached: {message}");
 
@@ -83,5 +85,9 @@ public static partial class DomainErrors
 
         public static Error InstallerStartFailed(string message) =>
             Error.Failure(InstallerStartFailedCode, $"The installer could not be started: {message}");
+
+        /// <summary>The installer ended with an error while the app was still running (spec 0016).</summary>
+        public static Error InstallerFailed(int exitCode) =>
+            Error.Failure(InstallerFailedCode, $"The installer ended with exit code {exitCode}.");
     }
 }

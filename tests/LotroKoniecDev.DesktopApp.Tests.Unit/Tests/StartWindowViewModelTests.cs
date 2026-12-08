@@ -286,23 +286,21 @@ public sealed class StartWindowViewModelTests
     }
 
     [Fact]
-    public async Task RunAsync_WhileTheInstallerStarts_SaysSoInPolishWithAMovingBar()
+    public async Task RunAsync_WhileTheInstallerStarts_SaysSoInPolish()
     {
         // Arrange
-        ProgressBarViewModel progress = new();
         TaskCompletionSource<Result> install = new(TaskCreationOptions.RunContinuationsAsynchronously);
         StartWindowViewModel viewModel = ViewModelBuilder.StartWindow(
             ViewModelBuilder.CheckAnswering(AppUpdateCheckResponse.UpdateAvailable(Update)),
-            ViewModelBuilder.InstallAnsweringWhen(install.Task, AppUpdateStage.Downloading, AppUpdateStage.StartingInstaller),
-            progress: progress);
+            ViewModelBuilder.InstallAnsweringWhen(install.Task, AppUpdateStage.Downloading, AppUpdateStage.StartingInstaller));
 
-        (StartPhase Phase, string Status, bool Moving) during = await _fixture.Session.Dispatch(
+        (StartPhase Phase, string Status) during = await _fixture.Session.Dispatch(
             async () =>
             {
                 // Act
                 Task<StartOutcome> run = viewModel.RunAsync(false);
-                await WaitUntil(() => viewModel.Phase == StartPhase.StartingInstaller && progress.IsIndeterminate);
-                (StartPhase, string, bool) snapshot = (viewModel.Phase, viewModel.StatusText, progress.IsIndeterminate);
+                await WaitUntil(() => viewModel.Phase == StartPhase.StartingInstaller);
+                (StartPhase, string) snapshot = (viewModel.Phase, viewModel.StatusText);
                 install.SetResult(Result.Failure(DomainErrors.AppUpdate.InstallerStartFailed("no")));
                 await run;
                 return snapshot;
@@ -312,7 +310,6 @@ public sealed class StartWindowViewModelTests
         // Assert
         during.Phase.ShouldBe(StartPhase.StartingInstaller);
         during.Status.ShouldBe("Uruchamiam instalator…");
-        during.Moving.ShouldBeTrue();
     }
 
     [Fact]

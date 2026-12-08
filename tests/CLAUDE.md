@@ -301,8 +301,8 @@ Avalonia window answers to Windows' end-of-session question and which reason it 
 run and after it (#42; one Avalonia app per test run on its own STA thread, `AvaloniaWin32Fixture`),
 `StartWindowCloseTests` what the start window does with Windows' close message in each phase of the
 update (#1679; `DesktopApp.Tests.Unit`'s `StartWindowTests` checks the same on the headless platform,
-through the window's own close handler, so the PR gate covers it too), and `DesktopAppRunningMutexTests` checks the Windows mutex answers behind the
-one-copy rule.
+through the window's own close handler, so the PR gate covers it too), and
+`DesktopAppRunningMutexTests` checks the Windows mutex answers behind the one-copy rule.
 
 The project targets `net10.0-windows` with an x86 `PlatformTarget`. It builds everywhere and
 **runs on Windows only**, where it needs the x86 .NET runtime (without it the run aborts and

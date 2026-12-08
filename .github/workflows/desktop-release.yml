@@ -379,7 +379,7 @@ jobs:
           function Get-InstalledLeftovers { @(Get-ChildItem -Path $appDir -Force -ErrorAction SilentlyContinue | Where-Object { @('data', 'updates') -notcontains $_.Name }) }
           Wait-Until { -not ((Get-InstalledLeftovers).Count -gt 0 -or (Test-Path $desktopLink) -or (Test-Path $startMenuLink) -or (Test-Path $uninstallKey)) } 120 'the uninstall to remove what Setup installed, both shortcuts and the uninstall entry'
           if (-not (Test-Path $marker)) { throw "The uninstall removed the app's data folder." }
-          Write-Host 'Install, re-install over the running app, the refused uninstall and the uninstall all passed.'
+          Write-Host 'Install, re-install over the running app, the two failed installs, the refused uninstall and the uninstall all passed.'
 
       - name: Write the SHA-256 file
         run: |

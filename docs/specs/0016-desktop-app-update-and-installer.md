@@ -351,8 +351,8 @@ does (#1679). A failed update never blocks the game.
     app wrote, once.
   - `InstallStarted` for the installed version: the install worked. The app logs "updated to X".
   - A file the app cannot read is deleted and logged as a Warning.
-- The release smoke test writes such a record by hand for its third install. The file name and the
-  argument are written in the installer script too, and that run fails when they differ.
+- The release smoke test writes such a record by hand for its third install, so it repeats the file
+  name. The installer script repeats the argument. That run fails when either copy differs.
 
 ### A silent install that fails (#1679)
 
@@ -368,7 +368,8 @@ does (#1679). A failed update never blocks the game.
   would copy it into `{app}`.
 - When a silent install reached the copy (`ssInstall`) but not its end (`ssPostInstall`), Setup's
   `DeinitializeSetup` puts back every file of a backup that has its marker, best effort per file,
-  whether the app runs or not. Files that only the newer version added stay. Then it starts
+  whether the app runs or not. The restore deletes nothing; Inno Setup's rollback has already removed
+  the files that only the newer version added. Then it starts
   `{app}\LotroPoPolsku.exe /after-failed-update`, with Setup's own admin rights, but only when the
   app's mutex is gone and the exe exists. With no backup marker nothing is put back, and with no exe
   nothing starts.
@@ -384,7 +385,10 @@ does (#1679). A failed update never blocks the game.
   `/FORCECLOSEAPPLICATIONS` it would force-close any program, an editor with unsaved work included,
   that has a text file of the app open. When another program holds the mutex name as another kind
   of object, the app runs with no mutex, and the restart after a failed install may start a second
-  copy next to it; that second copy ends with its "already running" message.
+  copy next to it; that second copy ends with its "already running" message. A player who starts the
+  app by hand while Setup copies (the app is closed then) breaks the update: that start's clean-up
+  deletes the backup, and the started app holds files Setup must replace, so the copy fails and
+  nothing is put back. That was so before #1679 too, with no backup at all.
 
 ### Signing (#1598, ADR-0080)
 
@@ -463,7 +467,9 @@ never calls them.
       app exits 0 and leaves a new app process that opened its main window; install 3, with an
       install-started record for another version, a changed `NOTICE` and a held `LICENSE`, exits 5,
       puts the old `NOTICE` back, starts the app, which skips its update, takes the record and stays
-      alive, and `{app}\updates` is admin-only (#1679); the uninstall removes what Setup installed,
+      alive, and `{app}\updates` is admin-only; install 4, with `LICENSE` held so that the backup
+      cannot read it, exits 7, leaves the app running and `NOTICE` as it was, and leaves no backup
+      (#1679); the uninstall removes what Setup installed,
       both shortcuts and the key, and leaves only `data\` (and `updates\`) in the install folder,
       with a marker file in `{app}\data`.
 - [ ] After install 1 (#1464): the installed exe asks for `requireAdministrator`; the app stays

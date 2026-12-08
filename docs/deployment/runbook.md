@@ -1543,9 +1543,11 @@ update itself shows no prompt:
 1. Install N: start 0.1.1, click "Tak" on its question, or run N's installer by hand. Start N.
    Windows asks for admin rights; "No" there means the app does not start. Click "Yes". The start
    window checks for a new version, and the main window opens.
-2. Publish and sign N+1, then start N again. The start window downloads N+1 with its progress bar
-   and asks nothing. The app closes, the install shows only its progress, N+1 starts and opens its
-   main window, and `C:\Program Files (x86)\LotroPoPolsku\updates\update-install.log` exists.
+2. Publish N+1 and check it as step 5 says, which installs N+1 on your PC. Install N again by hand,
+   from its release's installer, then sign N+1 and start N. The start window downloads N+1 with its
+   progress bar and asks nothing. The app closes, the install shows only its progress, N+1 starts and
+   opens its main window, and `C:\Program Files (x86)\LotroPoPolsku\updates\update-install.log`
+   exists.
 3. Start the app again while it runs. A message says that it already runs, and the first window
    stays open.
 

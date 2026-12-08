@@ -2,6 +2,7 @@ using LotroKoniecDev.Application;
 using LotroKoniecDev.Application.Abstractions.Messaging;
 using LotroKoniecDev.Application.Extensions;
 using LotroKoniecDev.DesktopApp;
+using LotroKoniecDev.DesktopApp.Presentation.Start;
 using LotroKoniecDev.DesktopApp.Presentation.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -60,6 +61,23 @@ public sealed class DesktopAppDependencyInjectionTests
 
         // Assert: what the update's install reports is what the open window shows.
         handlerProgress.ShouldBeSameAs(viewModel.Progress);
+    }
+
+    [Fact]
+    public void BuildServiceProvider_WithAMainWindowThatCannotBeBuilt_StillBuildsTheStartWindowWithTheHandlersProgressBar()
+    {
+        // Arrange: the emergency path (owner decision of 2026-12-08 on #1679). The real graph, with the
+        // main window's view model broken, as a release with a bug in it would be.
+        using ServiceProvider serviceProvider = DesktopAppDependencyInjection.BuildServiceProvider(
+            services => services.AddScoped<MainWindowViewModel>(_ => throw new InvalidOperationException("The main window's code is broken.")));
+        using IServiceScope scope = serviceProvider.CreateScope();
+
+        // Act
+        StartWindowViewModel startWindow = scope.ServiceProvider.GetRequiredService<StartWindowViewModel>();
+
+        // Assert: the update runs and reports to the start window's bar; the main window would have failed.
+        startWindow.Progress.ShouldBeSameAs(scope.ServiceProvider.GetRequiredService<IProgress<OperationProgress>>());
+        Should.Throw<InvalidOperationException>(() => scope.ServiceProvider.GetRequiredService<MainWindowViewModel>());
     }
 
     [Fact]

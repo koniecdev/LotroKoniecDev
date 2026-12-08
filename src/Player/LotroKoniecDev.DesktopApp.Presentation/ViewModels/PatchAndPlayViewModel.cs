@@ -14,7 +14,7 @@ using Microsoft.Extensions.Logging;
 namespace LotroKoniecDev.DesktopApp.Presentation.ViewModels;
 
 /// <summary>
-/// The „Graj” button (#42, #1668). A run takes the busy gate, so it never overlaps an update or a save,
+/// The „Graj” button (#42, #1668). A run takes the busy gate, so it never overlaps a save of the settings,
 /// and works on the app's own copy of the translation file under <c>data</c>: the download, or the
 /// player's own file read as it is, which skips the download (owner decision 3 of 2026-11-18). Then it
 /// runs the settled launch flow, which applies the translation when needed and starts the launcher.
@@ -43,7 +43,7 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
 
     public string StatusText { get; private set; } = PatchAndPlayTexts.Ready;
 
-    /// <summary>A „Graj” run is going. An update holds the gate too, but is not a run.</summary>
+    /// <summary>A „Graj” run is going. A save of the settings holds the gate too, but is not a run.</summary>
     public bool IsRunning { get; private set; }
 
     public DelegateCommand PlayCommand { get; }
@@ -103,7 +103,7 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
     /// <summary>
     /// Closing the last window ends the app, and the end of the app's one scope disposes the game file's
     /// handler, which closes its native handles while the run may still be writing. So a close waits for
-    /// the run; a close during an update download is not refused.
+    /// the run.
     /// </summary>
     /// <returns><c>true</c> when the close must be cancelled.</returns>
     public bool RefuseClose()

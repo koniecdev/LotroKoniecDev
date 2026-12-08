@@ -1,6 +1,6 @@
 using Avalonia;
+using LotroKoniecDev.Application.Features.AppUpdating;
 using LotroKoniecDev.DesktopApp.Presentation;
-using LotroKoniecDev.DesktopApp.Presentation.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
 using Serilog;
 
@@ -61,6 +61,9 @@ public sealed class Program
                 runningCopy.LocalHeld);
         }
 
+        // Only the installer passes it, after a failed install: that one start skips the update (#1679).
+        bool startedAfterFailedInstall = args.Contains(DesktopReleasePolicy.AfterFailedUpdateArgument, StringComparer.OrdinalIgnoreCase);
+
         try
         {
             using ServiceProvider serviceProvider = DesktopAppDependencyInjection.BuildServiceProvider();
@@ -71,13 +74,15 @@ public sealed class Program
             using IServiceScope scope = serviceProvider.CreateScope();
 
             // Startup is raised once Avalonia is set up and just before the lifetime shows its main
-            // window, so the splash set here is the first window the player sees.
+            // window, so the start window set here is the first window the player sees. It runs the
+            // update before anything of the main window is built (spec 0016).
             return BuildAvaloniaApp().StartWithClassicDesktopLifetime(
                 args,
-                lifetime => lifetime.Startup += (_, _) => SplashScreen.Show(
+                lifetime => lifetime.Startup += (_, _) => AppStart.Wire(
                     lifetime,
-                    () => scope.ServiceProvider.GetRequiredService<MainWindowViewModel>(),
-                    SplashScreen.Duration));
+                    scope.ServiceProvider,
+                    startedAfterFailedInstall,
+                    AppStart.MinimumDuration));
         }
 #pragma warning disable S2139
         catch (Exception ex)

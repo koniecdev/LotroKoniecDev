@@ -34,7 +34,10 @@ internal static class DesktopAppDependencyInjection
     /// The handlers' log lines go to Serilog's static logger, which <see cref="Program"/> points at the
     /// log file, as the CLI does.
     /// </remarks>
-    public static ServiceProvider BuildServiceProvider()
+    public static ServiceProvider BuildServiceProvider() => BuildServiceProvider(replace: null);
+
+    /// <param name="replace">Tests swap registrations here, before the graph is validated.</param>
+    internal static ServiceProvider BuildServiceProvider(Action<IServiceCollection>? replace)
     {
         ServiceCollection services = new();
         services.AddLogging(builder => builder.AddSerilog());
@@ -47,6 +50,7 @@ internal static class DesktopAppDependencyInjection
         services.AddSingleton(new InstalledAppVersion(ReadStampedVersion()));
         services.AddSingleton<IDesktopPatchWorkspace>(new DesktopPatchWorkspace(DataFolder));
         services.AddSingleton<ISessionEndHold, WindowsSessionEndHold>();
+        replace?.Invoke(services);
 
         // DI validation runs in every environment (#572). A handler that cannot be built stops the app
         // before any window opens, and Program writes the reason to the log file.

@@ -1,5 +1,6 @@
 using LotroKoniecDev.Application;
 using LotroKoniecDev.DesktopApp.Presentation.Settings;
+using LotroKoniecDev.DesktopApp.Presentation.Start;
 using LotroKoniecDev.DesktopApp.Presentation.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -18,7 +19,7 @@ public static class PresentationDependencyInjection
     {
         services.AddScoped<ProgressBarViewModel>();
 
-        // The handlers get the very progress bar the main window shows.
+        // The handlers get the very progress bar the start window and the main window show.
         services.AddScoped<IProgress<OperationProgress>>(
             serviceProvider => serviceProvider.GetRequiredService<ProgressBarViewModel>());
 
@@ -30,8 +31,7 @@ public static class PresentationDependencyInjection
         // One gate for every operation that reports to that bar, so two never run at once.
         services.AddScoped<OperationGate>();
 
-        services.AddSingleton<IAppShutdown, ClassicDesktopAppShutdown>();
-        services.AddScoped<AppUpdateViewModel>();
+        services.AddScoped<StartWindowViewModel>();
         services.AddScoped<PatchAndPlayViewModel>();
         services.AddScoped<MainWindowViewModel>();
 

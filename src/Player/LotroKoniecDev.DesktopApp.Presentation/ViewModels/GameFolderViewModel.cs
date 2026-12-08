@@ -233,8 +233,8 @@ public sealed partial class GameFolderViewModel : INotifyPropertyChanged
         }
 
         // After a file the load could not use (it may only be locked for now), the first save moves it
-        // aside, so the player says yes to that save. While another operation holds the busy gate (an
-        // update), the save waits for the player's "Tak" too.
+        // aside, so the player says yes to that save. While another operation holds the busy gate, the
+        // save waits for the player's "Tak" too.
         DatFileLocation only = locations[0];
         if (_lostFolder is null && !only.NeedsConfirmation && !_store.HasUnusableFile && !_gate.IsBusy)
         {

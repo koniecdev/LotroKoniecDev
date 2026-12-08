@@ -193,7 +193,7 @@ public sealed class StartWindowViewModelTests
 
         // Assert: never "turn it off" and never "download it by hand" (owner decision of 2026-12-08 on #1679, ADR-0080 §7).
         outcome.ShouldBe(StartOutcome.HandOver(
-            "Aktualizacja się nie udała: instalator zakończył pracę z błędem (szczegóły w pliku update-install.log w folderze programu). "
+            "Aktualizacja się nie udała: instalator zakończył pracę z błędem (szczegóły w pliku update-install.log w folderze updates programu). "
             + "Częstą przyczyną jest program antywirusowy: sprawdź, czy nie blokuje „LOTRO po Polsku”. "
             + "Program działa dalej w wersji 0.2.0 i spróbuje ponownie przy następnym uruchomieniu."));
     }

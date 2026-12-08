@@ -32,7 +32,7 @@ public sealed class MainWindowTests
 {
     /// <summary>The longest line the start window hands over, from a failed install.</summary>
     private const string LongestUpdateReason =
-        "Aktualizacja się nie udała: instalator zakończył pracę z błędem (szczegóły w pliku update-install.log w folderze programu). "
+        "Aktualizacja się nie udała: instalator zakończył pracę z błędem (szczegóły w pliku update-install.log w folderze updates programu). "
         + "Częstą przyczyną jest program antywirusowy: sprawdź, czy nie blokuje „LOTRO po Polsku”. "
         + "Program działa dalej w wersji 0.2.0 i spróbuje ponownie przy następnym uruchomieniu.";
 

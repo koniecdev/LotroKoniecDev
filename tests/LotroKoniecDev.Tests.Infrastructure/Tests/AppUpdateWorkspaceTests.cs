@@ -58,4 +58,21 @@ public sealed class AppUpdateWorkspaceTests : IDisposable
         record.ShouldNotBeNull().Kind.ShouldBe(AppUpdateRecordKind.DownloadFailed);
         record.Deleted.ShouldBeFalse();
     }
+
+    [Fact]
+    public void TakeUpdateRecord_ARecordAnotherProgramHoldsWithNoSharing_IsUnreadableAndSaysItStayed()
+    {
+        // Arrange: an antivirus or a backup program may hold the file for a moment as the app starts.
+        AppUpdateWorkspace sut = new(DownloadsRoot, DownloadsRoot);
+        sut.WriteUpdateRecord(AppUpdateRecordKind.DownloadFailed, "0.3.0");
+        using FileStream held = new(
+            Path.Combine(DownloadsRoot, AppUpdateWorkspace.RecordFileName), FileMode.Open, FileAccess.Read, FileShare.None);
+
+        // Act
+        TakenUpdateRecord? record = sut.TakeUpdateRecord();
+
+        // Assert: an unreadable record never skips the update.
+        record.ShouldNotBeNull().Kind.ShouldBe(AppUpdateRecordKind.Unreadable);
+        record.Deleted.ShouldBeFalse();
+    }
 }

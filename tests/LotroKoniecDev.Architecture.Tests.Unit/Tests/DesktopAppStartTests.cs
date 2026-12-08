@@ -12,17 +12,10 @@ public sealed class DesktopAppStartTests
 {
     private const string StartNamespace = Namespaces.DesktopAppPresentation + ".Start";
 
-    private static readonly string[] MainWindowCode =
-    [
-        Namespaces.DesktopAppPresentation + ".Views",
-        Namespaces.DesktopAppPresentation + ".Settings",
-        Namespaces.DesktopAppPresentation + ".ViewModels.MainWindowViewModel",
-        Namespaces.DesktopAppPresentation + ".ViewModels.GameFolderViewModel",
-        Namespaces.DesktopAppPresentation + ".ViewModels.GameFolderCandidateViewModel",
-        Namespaces.DesktopAppPresentation + ".ViewModels.PatchAndPlayViewModel",
-        Namespaces.DesktopAppPresentation + ".ViewModels.SettingsViewModel",
-        Namespaces.DesktopAppPresentation + ".ViewModels.OperationGate"
-    ];
+    private const string ViewModelsNamespace = Namespaces.DesktopAppPresentation + ".ViewModels";
+
+    /// <summary>The one type the start window shares with the main window: the progress bar both show.</summary>
+    private const string SharedProgressBar = ViewModelsNamespace + ".ProgressBarViewModel";
 
     [Fact]
     public void StartWindowNamespace_Dependencies_ReachNoCodeOfTheMainWindow()
@@ -31,7 +24,7 @@ public sealed class DesktopAppStartTests
             .That()
             .ResideInNamespace(StartNamespace)
             .Should()
-            .NotHaveDependencyOnAny(MainWindowCode)
+            .NotHaveDependencyOnAny(MainWindowCode())
             .GetResult();
 
         result.IsSuccessful.ShouldBeTrue(
@@ -49,4 +42,28 @@ public sealed class DesktopAppStartTests
             .Select(type => type.Name)
             .ShouldContain("StartWindowViewModel");
     }
+
+    [Fact]
+    public void MainWindowCode_TheViewModels_AreFoundWithoutTheSharedProgressBar()
+    {
+        // A moved view model namespace would shrink the rule above to the two folders.
+        string[] code = MainWindowCode();
+
+        code.ShouldContain(ViewModelsNamespace + ".MainWindowViewModel");
+        code.ShouldNotContain(SharedProgressBar);
+    }
+
+    /// <summary>
+    /// The main window's folders, and every view model but the shared bar, read from the assembly, so a
+    /// new view model of the main window is covered with no change here.
+    /// </summary>
+    private static string[] MainWindowCode() =>
+    [
+        Namespaces.DesktopAppPresentation + ".Views",
+        Namespaces.DesktopAppPresentation + ".Settings",
+        .. ProductionAssemblies.DesktopAppPresentation.GetTypes()
+            .Where(type => type.Namespace == ViewModelsNamespace && type.DeclaringType is null)
+            .Select(type => type.FullName!)
+            .Where(name => name != SharedProgressBar)
+    ];
 }

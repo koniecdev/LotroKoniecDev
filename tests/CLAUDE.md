@@ -81,8 +81,9 @@ mutation score drops below it. It is a calibrated starting point; adjust it in t
   and the timed jobs (#948) in `AuthSystem.API.Tests.Unit`; for the broker consumers' pauses in both
   API unit suites (#1223, through the linked `tests/Shared/TimerWatchingTimeProvider`); as
   OpenIddict's stopped clock in `AuthSystem.API.Tests.Integration` (#1014); for the sign-out
-  revoke's time limit in `Frontend.Tests.Unit` (#964); and for the access token's refresh time in
-  both Frontend suites (#1025).
+  revoke's time limit in `Frontend.Tests.Unit` (#964); for the access token's refresh time in
+  both Frontend suites (#1025); and for the age of the desktop app's update record in
+  `Infrastructure.Tests.Integration` (#1679).
 - **Xunit.SkippableFact**: E2E tests that need Windows and a real DAT; and in
   `Tests.Infrastructure`, the desktop update's installer start tests (#45), which show a UAC prompt
   on a machine without admin rights. They run elevated, or with `RUN_UAC_PROMPT_TESTS=true` and a
@@ -264,7 +265,8 @@ Tests of the patcher's cross-platform adapters (`LotroKoniecDev.Infrastructure`,
 2026-11-18 amendment): the sidecar stores (ledger, file cache, iteration snapshot), the check of why
 the game file refuses a write (Read-only flag, a missing file), the network adapters (downloader,
 discovery client, forum fetcher, the desktop app's GitHub release client), the desktop update's
-download folders (#45) and the copies of the translation file „Graj” uses (#42). The GitHub client
+download folders (#45), its update record (#1679) and the copies of the translation file „Graj” uses
+(#42). The GitHub client
 must hand back the signed `.sha256` text byte for byte, served as `application/octet-stream` or with
 no content type (#1598).
 The network tests drive the adapters' integrity, response-size and timeout checks over an in-memory
@@ -285,9 +287,10 @@ Tests of the patcher's Windows adapters (`LotroKoniecDev.Infrastructure.Windows`
 launcher, the `datexport.dll` interop, the desktop update's held installer (#45) and the real
 keys' release signatures through the verifier in a 32-bit process (#1598), plus the
 cases of the cross-platform adapters that need Windows file semantics: the write check's ACL and
-held-file refusals (#1248), the update folder clean-up while an installer holds its file, and a
-read of the player's translation file that fails after the open (a range another program locked,
-#42).
+held-file refusals (#1248), the update folder clean-up while an installer holds its file, the
+update record while another program holds it, the exit code of an installer started with admin
+rights (#1679), and a read of the player's translation file that fails after the open (a range
+another program locked, #42).
 Desktop app suites sit here too, because only this Windows suite can load the x86 exe:
 `DesktopAppDependencyInjectionTests` builds its composition root with the real adapters,
 `DesktopAppManifestTests` reads the built `LotroPoPolsku.exe`, `DesktopSettingsFileTests`
@@ -296,8 +299,9 @@ checks that the app keeps its files under the exe's folder (#1464), `DesktopAppL
 that every log line carries its date (#42), `WindowsSessionEndHoldTests` what a real, hidden
 Avalonia window answers to Windows' end-of-session question and which reason it carries, during a
 run and after it (#42; one Avalonia app per test run on its own STA thread, `AvaloniaWin32Fixture`),
-and
-`DesktopAppRunningMutexTests` checks the Windows mutex answers behind the one-copy rule.
+`StartWindowCloseTests` what the start window does with Windows' close message in each phase of the
+update (#1679), and `DesktopAppRunningMutexTests` checks the Windows mutex answers behind the
+one-copy rule.
 
 The project targets `net10.0-windows` with an x86 `PlatformTarget`. It builds everywhere and
 **runs on Windows only**, where it needs the x86 .NET runtime (without it the run aborts and

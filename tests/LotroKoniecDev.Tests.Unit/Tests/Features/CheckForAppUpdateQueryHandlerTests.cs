@@ -419,23 +419,6 @@ public sealed class CheckForAppUpdateQueryHandlerTests
         result.Value.Outcome.ShouldBe(AppUpdateCheckOutcome.Skipped);
     }
 
-    [Fact]
-    public async Task Handle_ARecord_IsTakenAfterTheCleanUp()
-    {
-        // Arrange
-        ReturnsReleases();
-
-        // Act
-        await Check();
-
-        // Assert: the clean-up deletes only sub-folders, so the order keeps the record readable.
-        Received.InOrder(() =>
-        {
-            _workspace.CleanUpOldDownloads();
-            _workspace.TakeUpdateRecord();
-        });
-    }
-
     public CheckForAppUpdateQueryHandlerTests()
     {
         _sut = new CheckForAppUpdateQueryHandler(

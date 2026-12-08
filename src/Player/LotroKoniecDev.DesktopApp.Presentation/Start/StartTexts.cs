@@ -53,7 +53,7 @@ internal static class StartTexts
         DomainErrors.AppUpdate.FileSystemErrorCode => "błąd zapisu lub odczytu pliku na dysku (szczegóły w logu programu)",
         DomainErrors.AppUpdate.InstallerStartCancelledCode => "nie zgodzono się na uruchomienie instalatora",
         DomainErrors.AppUpdate.InstallerStartFailedCode => "nie udało się uruchomić instalatora",
-        DomainErrors.AppUpdate.InstallerFailedCode => "instalator zakończył pracę z błędem (szczegóły w pliku update-install.log w folderze programu)",
+        DomainErrors.AppUpdate.InstallerFailedCode => "instalator zakończył pracę z błędem (szczegóły w pliku update-install.log w folderze updates programu)",
         _ => "nieoczekiwany błąd"
     };
 }

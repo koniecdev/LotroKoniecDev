@@ -15,7 +15,7 @@ public sealed class AppUpdateWorkspace : IAppUpdateWorkspace
 {
     public const string FolderName = "updates";
 
-    /// <summary>The installer's script and the release smoke test use this name too.</summary>
+    /// <summary>The release smoke test writes a record under this name too.</summary>
     public const string RecordFileName = "update-record.json";
 
     private const string InstallerLogFileName = "update-install.log";

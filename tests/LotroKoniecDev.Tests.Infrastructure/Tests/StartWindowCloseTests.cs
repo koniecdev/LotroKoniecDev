@@ -38,6 +38,7 @@ public sealed class StartWindowCloseTests
         bool closed = _fixture.Run(() =>
         {
             // Arrange
+            SynchronizationContext? previousContext = SynchronizationContext.Current;
             InstallSynchronizationContext();
             HeldStep check = new(phase == StartPhase.Checking);
             HeldInstall install = new(StagesUpTo(phase));
@@ -67,6 +68,9 @@ public sealed class StartWindowCloseTests
                 {
                     window.Close();
                 }
+
+                // The fixture's thread is shared with other tests, which must find it as it was.
+                SynchronizationContext.SetSynchronizationContext(previousContext);
             }
         });
 

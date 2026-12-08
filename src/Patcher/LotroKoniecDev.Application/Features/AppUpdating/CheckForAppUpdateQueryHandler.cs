@@ -75,6 +75,7 @@ internal sealed partial class CheckForAppUpdateQueryHandler
     /// installs in a loop with nobody at the PC, and the player's next start tries again (owner decision
     /// of 2026-12-08 on #1679). A record that cannot be deleted never skips for good: the download's
     /// skips only once deleted, and the install's only on the installer's restart and while it is fresh.
+    /// A record that cannot be read skips only the installer's restart.
     /// </summary>
     private TakenUpdateRecord? TakeFailedAttempt(CheckForAppUpdateQuery query)
     {
@@ -101,8 +102,12 @@ internal sealed partial class CheckForAppUpdateQueryHandler
                     ? record
                     : null;
             default:
+                // Only the installer's restart after a failed install carries the flag, so a record that
+                // cannot be read still stops a loop of installs with nobody at the PC.
                 LogRecordProblem(_logger, "it could not be read");
-                return null;
+                return query.StartedAfterFailedInstall
+                    ? record with { Kind = AppUpdateRecordKind.InstallStarted }
+                    : null;
         }
     }
 

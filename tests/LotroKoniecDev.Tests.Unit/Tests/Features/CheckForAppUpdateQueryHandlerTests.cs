@@ -390,7 +390,7 @@ public sealed class CheckForAppUpdateQueryHandlerTests
     }
 
     [Fact]
-    public async Task Handle_AnUnreadableRecord_ChecksAndLogsAWarning()
+    public async Task Handle_AnUnreadableRecordAtAPlayersStart_ChecksAndLogsAWarning()
     {
         // Arrange
         HasRecord(AppUpdateRecordKind.Unreadable, string.Empty, TimeSpan.Zero);
@@ -399,12 +399,28 @@ public sealed class CheckForAppUpdateQueryHandlerTests
         CheckForAppUpdateQueryHandler sut = new(_releaseClient, _workspace, logs.CreateLogger<CheckForAppUpdateQueryHandler>());
 
         // Act
-        Result<AppUpdateCheckResponse> result = await sut.Handle(
-            new CheckForAppUpdateQuery(Installed, StartedAfterFailedInstall: true), CancellationToken.None);
+        Result<AppUpdateCheckResponse> result = await sut.Handle(new CheckForAppUpdateQuery(Installed), CancellationToken.None);
 
         // Assert
         result.Value.Outcome.ShouldBe(AppUpdateCheckOutcome.UpdateAvailable);
         logs.Entries.ShouldContain(logged => logged.EventId.Id == 5312 && logged.Level == LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task Handle_AnUnreadableRecordAtTheInstallersRestart_SkipsThisStart()
+    {
+        // Arrange: an antivirus holds the record as the installer starts the app after a failed install.
+        // Installing again would loop with nobody at the PC.
+        HasRecord(AppUpdateRecordKind.Unreadable, string.Empty, TimeSpan.Zero, deleted: false);
+
+        // Act
+        Result<AppUpdateCheckResponse> result = await _sut.Handle(
+            new CheckForAppUpdateQuery(Installed, StartedAfterFailedInstall: true), CancellationToken.None);
+
+        // Assert
+        result.Value.Outcome.ShouldBe(AppUpdateCheckOutcome.Skipped);
+        result.Value.SkippedAfter.ShouldBe(AppUpdateRecordKind.InstallStarted);
+        await _releaseClient.DidNotReceive().ListReleasesAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]

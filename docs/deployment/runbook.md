@@ -1540,7 +1540,8 @@ not announce `desktop-v0.1.0` to players before these steps passed on a real Win
 the app started from its shortcut. The app asks for admin rights when it starts (#1464), so the
 update itself shows no prompt:
 
-1. Install N: start 0.1.1, click "Tak" on its question, or run N's installer by hand. Start N.
+1. Install N by hand, from its release's installer (0.1.1 offers only a signed release, and you sign N
+   only after this check). Start N.
    Windows asks for admin rights; "No" there means the app does not start. Click "Yes". The start
    window checks for a new version, and the main window opens.
 2. Publish N+1 and check it as step 5 says, which installs N+1 on your PC. Install N again by hand,

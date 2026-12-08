@@ -336,9 +336,10 @@ does (#1679). A failed update never blocks the game.
   new record replaces the old one.
 - `InstallStarted` is written just before the app starts the installer. `DownloadFailed` is written
   when a download of the `.sha256`, the `.sig` or the installer fails or runs out of time, a full
-  disk during the installer's download included. A refused signature, a broken `.sha256`, a hash
-  mismatch, a disk error outside the downloads (the download folder, the installer's log, the open
-  of the installer) and a failed start write none: they are refusals, not downloads.
+  disk during the installer's download included, and when the downloaded installer does not match
+  its hash: the whole installer came down for nothing. A refused signature, a broken `.sha256`, a disk
+  error outside the downloads (the download folder, the installer's log, the open of the installer)
+  and a failed start write none: they cost no big download.
 - At each start the check reads the record and deletes it, so it acts at most once (owner decision
   of 2026-12-08 on #1679):
   - `DownloadFailed`: this start skips the update and opens the main window at once, with the
@@ -351,7 +352,9 @@ does (#1679). A failed update never blocks the game.
     record. Anyone can put the argument on a shortcut, but it skips only with a fresh record the
     app wrote, once.
   - `InstallStarted` for the installed version: the install worked. The app logs "updated to X".
-  - A file the app cannot read is deleted and logged as a Warning.
+  - A file the app cannot read is deleted and logged as a Warning. On the installer's restart it
+    still skips that start, like `InstallStarted`, so a record an antivirus holds cannot start a loop
+    of installs; at a player's start it skips nothing.
 - The release smoke test writes such a record by hand for its third install, so it repeats the file
   name. The installer script repeats the argument. That run fails when either copy differs.
 

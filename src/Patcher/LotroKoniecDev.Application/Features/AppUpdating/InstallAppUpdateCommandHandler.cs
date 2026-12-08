@@ -158,7 +158,10 @@ internal sealed partial class InstallAppUpdateCommandHandler : ICommandHandler<I
         using IOpenedInstaller installer = opened;
         if (!string.Equals(installer.Sha256Hex, expectedHash, StringComparison.OrdinalIgnoreCase))
         {
+            // The whole installer came down for nothing, so the next start skips it once, as after a
+            // failed download (owner decision of 2026-12-08 on #1679).
             LogHashMismatch(_logger, installerName, version.ToString());
+            WriteDownloadFailedRecord(version);
             return Result.Failure<IStartedInstaller>(DomainErrors.AppUpdate.HashMismatch(installerName));
         }
 
@@ -183,13 +186,17 @@ internal sealed partial class InstallAppUpdateCommandHandler : ICommandHandler<I
     /// </summary>
     private Result DownloadFailed(DesktopVersion version, Error error)
     {
+        WriteDownloadFailedRecord(version);
+        return Result.Failure(NotInstalled(error));
+    }
+
+    private void WriteDownloadFailedRecord(DesktopVersion version)
+    {
         Result record = _workspace.WriteUpdateRecord(AppUpdateRecordKind.DownloadFailed, version.ToString());
         if (record.IsFailure)
         {
             LogRecordNotWritten(_logger, record.Error.Message);
         }
-
-        return Result.Failure(NotInstalled(error));
     }
 
     /// <summary>

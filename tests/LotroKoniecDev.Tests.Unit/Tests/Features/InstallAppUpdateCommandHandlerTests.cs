@@ -509,7 +509,6 @@ public sealed class InstallAppUpdateCommandHandlerTests : IDisposable
     [Theory]
     [InlineData("signature")]
     [InlineData("checksumFile")]
-    [InlineData("hash")]
     [InlineData("start")]
     [InlineData("exitCode")]
     public async Task Handle_AFailureThatIsNoDownload_WritesNoDownloadFailedRecord(string failure)
@@ -522,9 +521,6 @@ public sealed class InstallAppUpdateCommandHandlerTests : IDisposable
                 break;
             case "checksumFile":
                 ReleaseHasChecksumFile("not a checksum");
-                break;
-            case "hash":
-                _installer.Sha256Hex.Returns("bb" + Hash[2..]);
                 break;
             case "start":
                 _installer.Start(Arg.Any<string>()).Returns(Result.Failure<IStartedInstaller>(DomainErrors.AppUpdate.InstallerStartFailed("no")));
@@ -540,6 +536,21 @@ public sealed class InstallAppUpdateCommandHandlerTests : IDisposable
         // Assert
         result.IsFailure.ShouldBeTrue();
         _workspace.DidNotReceive().WriteUpdateRecord(AppUpdateRecordKind.DownloadFailed, Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task Handle_AHashMismatch_WritesTheDownloadFailedRecordAndStartsNothing()
+    {
+        // Arrange: the whole installer came down for nothing, as with a failed download.
+        _installer.Sha256Hex.Returns("bb" + Hash[2..]);
+
+        // Act
+        Result result = await Install(Command());
+
+        // Assert
+        result.Error.Code.ShouldBe(DomainErrors.AppUpdate.HashMismatchCode);
+        _workspace.Received(1).WriteUpdateRecord(AppUpdateRecordKind.DownloadFailed, "0.3.0");
+        _workspace.DidNotReceive().WriteUpdateRecord(AppUpdateRecordKind.InstallStarted, Arg.Any<string>());
     }
 
     [Fact]

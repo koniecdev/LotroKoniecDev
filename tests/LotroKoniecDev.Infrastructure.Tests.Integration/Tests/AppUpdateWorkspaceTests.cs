@@ -243,7 +243,7 @@ public sealed class AppUpdateWorkspaceTests : IDisposable
         Directory.CreateDirectory(DownloadsRoot);
         File.WriteAllText(
             RecordPath,
-            "{\n  \"version\": \"9.9.9\",\n  \"kind\": \"InstallStarted\",\n  \"writtenAt\": \"2026-12-08T03:00:00.0000000Z\"\n}");
+            "{\n  \"kind\": \"InstallStarted\",\n  \"version\": \"9.9.9\",\n  \"writtenAt\": \"2026-12-08T03:00:00.0000000Z\"\n}");
         AppUpdateWorkspace sut = new(DownloadsRoot, LogFolder, new FakeTimeProvider(new DateTimeOffset(2026, 12, 8, 3, 1, 0, TimeSpan.Zero)));
 
         // Act

@@ -252,7 +252,7 @@ internal sealed partial class InstallAppUpdateCommandHandler : ICommandHandler<I
     private static partial void LogInstallerFailed(ILogger logger, string version, int exitCode);
 
     [LoggerMessage(
-        EventId = EventIds.AppUpdateRecordProblem,
+        EventId = EventIds.AppUpdateRecordNotWritten,
         Level = LogLevel.Warning,
         Message = "The desktop app could not write its update record: {Error}")]
     private static partial void LogRecordNotWritten(ILogger logger, string error);

@@ -69,4 +69,5 @@ internal static class EventIds
     public const int AppUpdateSkipped = 5310;
     public const int AppUpdateInstalled = 5311;
     public const int AppUpdateRecordProblem = 5312;
+    public const int AppUpdateRecordNotWritten = 5313;
 }

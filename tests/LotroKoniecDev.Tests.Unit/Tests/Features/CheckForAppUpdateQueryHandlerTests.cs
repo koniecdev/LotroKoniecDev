@@ -306,6 +306,8 @@ public sealed class CheckForAppUpdateQueryHandlerTests
     [InlineData(0)]
     [InlineData(59)]
     [InlineData(-59)]
+    [InlineData(60)]
+    [InlineData(-60)]
     public async Task Handle_TheInstallersRestartAfterAFailedInstall_SkipsThisStart(int minutesAgo)
     {
         // Arrange
@@ -318,6 +320,22 @@ public sealed class CheckForAppUpdateQueryHandlerTests
         // Assert
         result.Value.Outcome.ShouldBe(AppUpdateCheckOutcome.Skipped);
         result.Value.SkippedAfter.ShouldBe(AppUpdateRecordKind.InstallStarted);
+        await _releaseClient.DidNotReceive().ListReleasesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_TheInstallersRestartWithARecordThatCouldNotBeDeleted_StillSkipsThisStart()
+    {
+        // Arrange: another program holds the record. Installing anyway would loop with nobody at the PC;
+        // the record's age and the flag keep it from skipping for good.
+        HasRecord(AppUpdateRecordKind.InstallStarted, "0.3.0", TimeSpan.FromMinutes(1), deleted: false);
+
+        // Act
+        Result<AppUpdateCheckResponse> result = await _sut.Handle(
+            new CheckForAppUpdateQuery(Installed, StartedAfterFailedInstall: true), CancellationToken.None);
+
+        // Assert
+        result.Value.Outcome.ShouldBe(AppUpdateCheckOutcome.Skipped);
         await _releaseClient.DidNotReceive().ListReleasesAsync(Arg.Any<CancellationToken>());
     }
 

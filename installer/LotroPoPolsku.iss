@@ -99,7 +99,7 @@ begin
   Result := ExpandConstant('{app}\updates\') + BackupFolderName;
 end;
 
-{ At the root of {app}, the app's own folders and the uninstaller are not part of the backup: data\ and
+{ At the root of the app's folder, its own folders and the uninstaller are not part of the backup: data\ and
   updates\ are never shipped, and the uninstaller is Setup's own. }
 function IsLeftOut(const Name: String; AtRoot: Boolean): Boolean;
 begin

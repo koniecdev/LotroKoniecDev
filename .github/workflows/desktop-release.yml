@@ -6,7 +6,8 @@ run-name: ${{ github.event_name == 'workflow_dispatch' && format('Desktop releas
 #
 # - "Run workflow" on main with a version X.Y.Z: check the version, build the exe and the Inno Setup
 #   installer on Windows, install it, install it again over the running app, make a third install
-#   fail and check that the installer put the app back and started it, uninstall it. Then the
+#   fail and check that the installer put the app back and started it, make a fourth fail at its
+#   backup and check that nothing changed, uninstall it. Then the
 #   release job waits for the owner's approval in the desktop-release environment (#1637). Only after
 #   the approval does that job create the tag desktop-vX.Y.Z on this commit and publish the release
 #   with the installer and its .sha256. A run that fails or is rejected before that leaves no tag and
@@ -146,7 +147,7 @@ jobs:
             installer\LotroPoPolsku.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed with $LASTEXITCODE." }
 
-      - name: Install, install again over the running app, fail an install, refuse a second copy, uninstall (refused while it runs, then for real)
+      - name: Install, install again over the running app, fail two installs, refuse a second copy, uninstall (refused while it runs, then for real)
         run: |
           $installer = Join-Path $env:RUNNER_TEMP "installer\$env:INSTALLER_NAME"
           $logs = Join-Path $env:RUNNER_TEMP 'smoke'
@@ -322,6 +323,21 @@ jobs:
           if ((Get-Content -Path $notice -Raw) -ne 'install 3 must restore this') { throw 'Install 3 did not restore the NOTICE it had replaced.' }
           if (Test-Path $record) { throw 'The app left the update record after its start.' }
           Assert-AdminOnly $updatesDir
+
+          # Install 4: a backup that cannot finish stops Setup with exit code 7 before it changes any file
+          # or closes the app (#1679). LICENSE held with no sharing cannot be read into the backup.
+          $beforeIds = (Get-App).Id
+          $heldLicense = [System.IO.File]::Open($license, 'Open', 'Read', 'None')
+          try {
+            $exitCode = Invoke-AndWait $installer (Get-InstallArguments 'install-4.log')
+          }
+          finally {
+            $heldLicense.Dispose()
+          }
+          if ($exitCode -ne 7) { throw "Install 4 exited with $exitCode, not 7 for a backup that failed; see install-4.log." }
+          if (@(Get-Process -Id $beforeIds -ErrorAction SilentlyContinue).Count -ne $beforeIds.Count) { throw 'Install 4 closed the app although its backup failed.' }
+          if ((Get-Content -Path $notice -Raw) -ne 'install 3 must restore this') { throw 'Install 4 changed NOTICE although its backup failed.' }
+          if (Test-Path (Join-Path $updatesDir 'install-backup')) { throw 'Install 4 left its half backup behind.' }
           $runningIds = (Get-App).Id
 
           # A second start shows the message and ends; the first copy keeps running. It starts in a

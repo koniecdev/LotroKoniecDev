@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 
 namespace LotroKoniecDev.Tests.Infrastructure.Shared;
@@ -53,6 +54,9 @@ public sealed class AvaloniaWin32Fixture : IDisposable
                     .SetupWithClassicDesktopLifetime([]);
                 Lifetime = Avalonia.Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime
                     ?? throw new InvalidOperationException("Avalonia started without a desktop lifetime.");
+                // No test window is ever shown, so with the default mode the first closed window would end
+                // the dispatcher that every later test shares.
+                Lifetime.ShutdownMode = ShutdownMode.OnExplicitShutdown;
                 started.SetResult();
             }
             catch (Exception ex)

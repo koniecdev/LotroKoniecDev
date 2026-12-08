@@ -300,7 +300,8 @@ that every log line carries its date (#42), `WindowsSessionEndHoldTests` what a 
 Avalonia window answers to Windows' end-of-session question and which reason it carries, during a
 run and after it (#42; one Avalonia app per test run on its own STA thread, `AvaloniaWin32Fixture`),
 `StartWindowCloseTests` what the start window does with Windows' close message in each phase of the
-update (#1679), and `DesktopAppRunningMutexTests` checks the Windows mutex answers behind the
+update (#1679; `DesktopApp.Tests.Unit`'s `StartWindowTests` checks the same on the headless platform,
+through the window's own close handler, so the PR gate covers it too), and `DesktopAppRunningMutexTests` checks the Windows mutex answers behind the
 one-copy rule.
 
 The project targets `net10.0-windows` with an x86 `PlatformTarget`. It builds everywhere and

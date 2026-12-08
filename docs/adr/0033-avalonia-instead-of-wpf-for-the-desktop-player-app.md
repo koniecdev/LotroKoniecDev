@@ -387,6 +387,41 @@ its own ticket.
   would show a still 0% next to steps that write nothing, and the view model cannot know whether a
   write will happen.
 
+## Amendment (2026-12-08) — the update runs in a start window, before the main window
+
+**Ticket:** #1679 (M4-23).
+
+The owner decision of 2026-12-08 on #1679 replaces point 4 of the owner decision of 2026-11-16 on
+#45: the app updates itself at start, with no question, the way Discord does. Spec 0016 ("Start
+window", "Update", "A silent install that fails") holds the flow; this amendment changes what the
+earlier amendments say about the app's windows.
+
+- **A start window comes first.** The splash of #41 becomes the start window
+  (`Presentation/Start/`, wired by `AppStart`). It runs the update check, and the update when there
+  is one, before anything of the main window is built. The main window is built from the same
+  app-wide scope only when the start window hands over. One DI graph is enough: validation builds
+  call sites, not instances, so the main window's view models are built only when resolved. No type
+  in `Presentation.Start` depends on a type of the main window, and an architecture test
+  (`DesktopAppStartTests`) checks it.
+- **The update is outside the busy gate.** It runs before the main window exists, so „Graj” cannot
+  overlap it. "The busy gate covers every write: Patch, Play, the update, …" (2026-11-18) and "The
+  busy gate covers „Graj”, the update, …" (2026-12-07) now read without "the update".
+- **A close waits for a run** (2026-11-18): "A close during an update download is not refused. The
+  update's own shutdown is a forced close, which ignores the refusal, and it never overlaps a run,
+  because both take the busy gate." goes. The app no longer closes itself for an update: the start
+  window waits for the installer, and the installer's Restart Manager closes it. The start window
+  refuses only the player's own close, and only while it checks, downloads or starts the installer
+  (owner decision of 2026-12-08 on #1679); a Windows shutdown, a log-off and the Restart Manager's
+  close always pass.
+- **Windows' shutdown or log-off waits for a run too** (2026-11-18): "the splash hand-over cancels it
+  while a run goes" now reads "the start window's hand-over to the main window wires the hold, which
+  cancels it while a run goes".
+
+**Alternatives that were not chosen** (spec 0016, "Alternatives considered"): a second DI graph only
+for the update, which guards only against a fault in the graph that fails on every machine and that
+the release smoke test stops; a separate updater exe, which costs a second runtime, manifest and
+shortcut target; side-by-side version folders, which need a launcher project and a one-time move.
+
 ## References
 
 - `docs/knowledge-base/russian-project.md` + `docs/RUSSIAN_PROJECT_RESEARCH.md` §3, §9.1 —

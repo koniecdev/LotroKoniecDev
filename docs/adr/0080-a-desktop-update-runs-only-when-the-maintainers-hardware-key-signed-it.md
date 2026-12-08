@@ -65,7 +65,7 @@ too.
 
 A signature over the installer alone would let an attacker publish a higher tag with an older,
 genuinely signed installer and its real signature. The installer has no downgrade guard, so every
-app would install the old version and then offer the "new" one again. With the checksum file signed,
+app would install the old version and then try the "new" one again. With the checksum file signed,
 an old signature names the old version and is refused under any other tag.
 
 The checksum file is read as text. The verifier checks the UTF-8 bytes of exactly the text that the
@@ -73,9 +73,10 @@ app parses next, so a change made while the text is read can only make the check
 
 ### 4. Where it is checked
 
-- The update check offers only a release that has all three files at GitHub's own addresses. A
-  release the maintainer has not signed yet is not offered, and the check shows nothing for it: it
-  is waiting for the owner, not a failure.
+- The update check installs only a release that has all three files at GitHub's own addresses. A
+  release the maintainer has not signed yet is not installed, and the check shows nothing for it:
+  it is waiting for the owner, not a failure. Since #1679 there is no question: a signed release
+  installs at every app's next start.
 - The install downloads the `.sha256` and the `.sig`, checks the signature before it parses the
   checksum and before it downloads the installer, and only then downloads, hashes and starts the
   installer. Nothing that fails the check reaches the `runas` start.
@@ -87,7 +88,7 @@ app parses next, so a change made while the text is read can only make the check
 
 ### 5. Key rotation and key loss
 
-- **Every release is signed by a key that every shipped version trusts.** The app offers only the
+- **Every release is signed by a key that every shipped version trusts.** The app installs only the
   newest release, so a version that does not trust the signing key would refuse every later update
   and stay stuck. A new key may ship in a release (signed by a key that is already trusted), but an
   old trusted key keeps signing as long as any shipped version trusts only the old keys.
@@ -102,7 +103,13 @@ app parses next, so a change made while the text is read can only make the check
 
 ### 6. The signing step
 
-After the owner approves the release run and it publishes, he runs
+**The owner signs a release only after he installed it and started it on his own PC** (owner
+decision of 2026-12-08 on #1679). Since #1679 every app installs a signed release at its next start
+with no question, so the signature is the one gate before a release reaches every player. The test
+catches a release that does not start or update on his PC. It cannot catch a fault that shows only
+on other machines (spec 0016, "Start window").
+
+After the owner approves the release run and it publishes, he installs and starts it, and then runs
 `scripts/sign-desktop-release.sh <X.Y.Z> --key <key file>` on his own computer. Before the key asks
 for its touch and PIN, the script stops at the first failed check:
 
@@ -145,7 +152,8 @@ instructions, the slow-line note in spec 0016 and the both-keys-lost path (§5) 
 
 ### Negative / Accepted Trade-offs
 
-- **One manual step per desktop release.** The release is offered only after the owner signs it.
+- **One manual step per desktop release.** No app installs the release until the owner installed it
+  on his own PC and signed it.
 - **The check protects from the version that contains it onward.** An app released before it takes
   its next update without a signature check.
 - **Releases stay mutable.** The `.sig` is uploaded after the release is published, so turning on
@@ -174,8 +182,12 @@ instructions, the slow-line note in spec 0016 and the both-keys-lost path (§5) 
 - **A stolen key whose PIN is known** signs like the owner. Rotation (§5) races the attacker, and an
   app that never installed the rotation keeps trusting the stolen key.
 - **A freeze.** Someone with write access can delete releases, or publish a higher release with a
-  junk `.sig`. The app then offers that release at every start and refuses it at "Tak", until it is
-  removed. This stops updates; it does not run anything.
+  junk `.sig`. The app then tries that release at every start and refuses it before the installer
+  download, until it is removed: each start waits for the check and two small downloads, and the
+  main window says why. This stops updates; it does not run anything.
+- **No player can decline a signed release** (#1679). A release the owner signed installs at every
+  app's next start. Installing and starting it before the signature (§6) is the check; #1456 reviews
+  it.
 - **Mix and match.** Deleting newer releases makes an older signed one the newest. It is still a
   release the owner signed, and never older than the installed version.
 - **A signature cannot be taken back.** A signed release that was taken down can be published again

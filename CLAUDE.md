@@ -35,8 +35,9 @@ commit once (ADR-0070; runbook → "Releases"). The desktop app has its own `des
 releases, made by "Run workflow" on `desktop-release.yml` and published only after the owner
 approves the run in the `desktop-release` environment; no workflow starts on a tag (ADR-0070,
 2026-11-16 and 2026-12-07 amendments; spec 0016). An installed app installs a desktop release only
-when the owner's pinned hardware key signed it, and offers only one that carries a signature file
-(ADR-0080). The one exception is the **database schema**: migrations follow ADR-0023 (forward-only,
+when the owner's pinned hardware key signed it, and only one that carries a signature file
+(ADR-0080). It installs it at start, with no question, before the main window opens, and the owner
+signs a release only after he installed and started it himself (#1679). The one exception is the **database schema**: migrations follow ADR-0023 (forward-only,
 N-1 backward-compatible, expand→backfill→contract) whatever the user count.
 Live backlog: `gh issue list`. Where an issue body conflicts with this file, **this file wins**:
 align the ticket before coding.

@@ -1463,7 +1463,12 @@ hand, and the owner approves each one and then signs it with a hardware key (ADR
    - The approval is your check on this workflow's path, not a lock: the `desktop-release`
      environment holds no secret. The lock is your signature in step 5: the app refuses a release
      your key did not sign (ADR-0080).
-5. **Sign it.** On your Linux computer, from a checkout of this repo, with the hardware key plugged
+5. **Sign it, after you installed and started it.** Every installed app installs a signed release at
+   its next start, with no question, so your signature is the last check before every player gets
+   it (owner decision of 2026-12-08 on #1679, ADR-0080 §6). First download `LotroPoPolsku-Setup-X.Y.Z.exe`
+   from the release, install it on your PC over the app you have, and start the app: it must open its
+   main window, and „Graj” must work. Do not sign a release that fails here; take it down instead
+   (below). Then sign it on your Linux computer, from a checkout of this repo, with the hardware key plugged
    in, once the release is published and within 14 days of the run's build (its artifact, which the
    script compares with, is gone after that; then cut a new version, and the unsigned release stays
    unsigned: the next signing leaves it out of its lists and still checks that it trusts the key):
@@ -1490,11 +1495,11 @@ hand, and the owner approves each one and then signs it with a hardware key (ADR
    that already ran on this computer can change what the script prints (ADR-0080, "Remaining
    risks"). Otherwise enter the key's PIN and touch it. The script checks the new signature
    (SHA-256, touch and PIN) and uploads `LotroPoPolsku-Setup-X.Y.Z.exe.sha256.sig`. From then on,
-   every installed app sees the release at its next start.
+   every installed app installs the release at its next start, with no question.
    - Use the daily key. The spare signs only when the daily one is lost (ADR-0080 §5); the script
      refuses a key that any `desktop-v` release does not trust.
    - A release you stopped at, or that the script refused, stays published and unsigned. No app's
-     update check offers it, but anyone can download it by hand, and every later signing still
+     update check installs it, but anyone can download it by hand, and every later signing still
      needs it to trust your key. Once you know why it is wrong, take it down with its tag:
      `gh release delete desktop-vX.Y.Z --cleanup-tag --yes`.
    - A message that starts with "Not signed" means the key signed nothing and nothing was uploaded.
@@ -1520,22 +1525,27 @@ hand, and the owner approves each one and then signs it with a hardware key (ADR
    one. A re-run still publishes the installer that old run built, so run the workflow again when
    `main` has changed since. A re-run waits for your approval again.
 
-A published release that turns out broken: installed apps offer it until a higher one exists, so the
-fix is the next version. To take a release down (a legal request, LEGAL-09), delete it with its tag:
+A published release that turns out broken: once signed, installed apps install it at their next start,
+so the fix is the next version. To take a release down (a legal request, LEGAL-09), delete it with its tag:
 `gh release delete desktop-vX.Y.Z --cleanup-tag --yes`. Releases in this repo are not immutable, so
 this works. Keep them that way: the signature is uploaded after the release is published (step 5),
 and an immutable release would refuse it (ADR-0080). A signature cannot be taken back: anyone with
 write access who kept a deleted signed release's files can publish it again.
 
-The first real update (from `desktop-v0.1.0` to `desktop-v0.1.1`) is the first proof of the whole
-update path against GitHub. Do not announce `desktop-v0.1.0` to players before these steps passed
-on a real Windows machine, with the app started from its shortcut. The app asks for admin rights
-when it starts (#1464), so the update itself shows no prompt:
+The first real update, from `desktop-v0.1.0` to `desktop-v0.1.1`, passed on 2026-12-08 (comment on
+PR #1666). The update with no question (#1679) needs its own proof: the release that carries it
+still reaches players through the old question, and a pull request's build is 0.0.0, which never
+checks. So it takes two releases: N with the change, then a test release N+1 with the same app. Do
+not announce `desktop-v0.1.0` to players before these steps passed on a real Windows machine, with
+the app started from its shortcut. The app asks for admin rights when it starts (#1464), so the
+update itself shows no prompt:
 
-1. With 0.1.0 installed, publish and sign 0.1.1, and start 0.1.0. Windows asks for admin rights;
-   "No" there means the app does not start. Click "Yes". The panel offers 0.1.1.
-2. Click "Tak". The app closes with no second prompt, the install shows only its progress, 0.1.1
-   starts, and `C:\Program Files (x86)\LotroPoPolsku\updates\update-install.log` exists.
+1. Install N: start 0.1.1, click "Tak" on its question, or run N's installer by hand. Start N.
+   Windows asks for admin rights; "No" there means the app does not start. Click "Yes". The start
+   window checks for a new version, and the main window opens.
+2. Publish and sign N+1, then start N again. The start window downloads N+1 with its progress bar
+   and asks nothing. The app closes, the install shows only its progress, N+1 starts and opens its
+   main window, and `C:\Program Files (x86)\LotroPoPolsku\updates\update-install.log` exists.
 3. Start the app again while it runs. A message says that it already runs, and the first window
    stays open.
 

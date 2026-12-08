@@ -335,9 +335,10 @@ does (#1679). A failed update never blocks the game.
   writes it, and only administrators can change the folder (ADR-0069 amendment of 2026-11-18). A
   new record replaces the old one.
 - `InstallStarted` is written just before the app starts the installer. `DownloadFailed` is written
-  when a download of the `.sha256`, the `.sig` or the installer fails or runs out of time. A refused
-  signature, a broken `.sha256`, a hash mismatch, a disk error and a failed start write none: they
-  are refusals, not downloads.
+  when a download of the `.sha256`, the `.sig` or the installer fails or runs out of time, a full
+  disk during the installer's download included. A refused signature, a broken `.sha256`, a hash
+  mismatch, a disk error outside the downloads (the download folder, the installer's log, the open
+  of the installer) and a failed start write none: they are refusals, not downloads.
 - At each start the check reads the record and deletes it, so it acts at most once (owner decision
   of 2026-12-08 on #1679):
   - `DownloadFailed`: this start skips the update and opens the main window at once, with the

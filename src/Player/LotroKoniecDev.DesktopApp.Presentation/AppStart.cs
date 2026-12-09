@@ -42,7 +42,7 @@ public static partial class AppStart
         desktop.MainWindow = startWindow;
 
         StartRun run = new(desktop, startWindow, appScope, logger);
-        _ = run.RunAsync(viewModel, startedAfterFailedInstall, minimumDuration);
+        run.RunAsync(viewModel, startedAfterFailedInstall, minimumDuration).Forget(logger);
     }
 
     /// <summary>

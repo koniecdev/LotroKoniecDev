@@ -1,8 +1,11 @@
 using Avalonia;
+using Avalonia.Threading;
 using LotroKoniecDev.Application.Features.AppUpdating;
 using LotroKoniecDev.DesktopApp.Presentation;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Serilog;
+using Serilog.Extensions.Logging;
 
 namespace LotroKoniecDev.DesktopApp;
 
@@ -50,6 +53,13 @@ public sealed class Program
                 outputTemplate: LogOutputTemplate)
             .CreateLogger();
 
+        // Right after the logger, so an exception that no code catches from here on leaves a line (#1672).
+        using SerilogLoggerFactory loggerFactory = new();
+        using UnhandledExceptionLog unhandledExceptions = UnhandledExceptionLog.Attach(
+            loggerFactory.CreateLogger<UnhandledExceptionLog>(),
+            Log.CloseAndFlush,
+            Dispatcher.UIThread);
+
         // Every copy runs as administrator, so no copy of ours can make Windows refuse a name: another
         // program holds it (#977). With neither name a second copy is not stopped, and the uninstaller
         // cannot ask to close this one.
@@ -88,7 +98,7 @@ public sealed class Program
         catch (Exception ex)
         {
             // A WinExe has no console, so without this line a failed start leaves no trace at all.
-            Log.Fatal(ex, "The desktop app terminated unexpectedly");
+            unhandledExceptions.ReportFatal(ex);
             throw;
         }
 #pragma warning restore S2139

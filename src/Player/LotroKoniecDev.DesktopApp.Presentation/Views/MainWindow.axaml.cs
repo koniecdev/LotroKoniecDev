@@ -33,7 +33,7 @@ public sealed partial class MainWindow : Window
 
         if (DataContext is MainWindowViewModel viewModel)
         {
-            _ = viewModel.GameFolder.StartAsync();
+            viewModel.GameFolder.Start();
         }
     }
 

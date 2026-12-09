@@ -1,0 +1,259 @@
+using System.Runtime.CompilerServices;
+using Avalonia.Threading;
+using LotroKoniecDev.DesktopApp.Presentation;
+using LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
+using LotroKoniecDev.Tests.Shared;
+using Microsoft.Extensions.Logging;
+
+namespace LotroKoniecDev.DesktopApp.Tests.Unit.Tests;
+
+/// <summary>
+/// The app's log of exceptions that no code caught (#1672). Every test attaches inside the headless
+/// session, because reading the dispatcher outside it makes the test thread the UI thread. The .NET events
+/// are process-wide, so each test looks for its own exception instance, never at a count of all lines.
+/// </summary>
+[Collection(HeadlessSessionCollection.Name)]
+public sealed class UnhandledExceptionLogTests
+{
+    private readonly HeadlessSessionFixture _fixture;
+
+    [Fact]
+    public async Task Attach_APostedJobThrows_TheExceptionStillLeavesTheDispatcher()
+    {
+        // Arrange
+        using CapturingLoggerFactory loggerFactory = new();
+        InvalidOperationException bug = new("a bug in a posted job");
+
+        // Act
+        Exception? thrown = await Record.ExceptionAsync(() => _fixture.Session.Dispatch(
+            () =>
+            {
+                using UnhandledExceptionLog log = Attach(loggerFactory);
+                Dispatcher.UIThread.Post(() => throw bug);
+                Dispatcher.UIThread.RunJobs();
+            },
+            CancellationToken.None));
+
+        // Assert
+        thrown.ShouldBeSameAs(bug);
+    }
+
+    [Fact]
+    public async Task Attach_APostedJobThrows_WritesOneCriticalLineWithTheException()
+    {
+        // Arrange
+        using CapturingLoggerFactory loggerFactory = new();
+        InvalidOperationException bug = new("a bug in a posted job");
+
+        // Act
+        await Record.ExceptionAsync(() => _fixture.Session.Dispatch(
+            () =>
+            {
+                using UnhandledExceptionLog log = Attach(loggerFactory);
+                Dispatcher.UIThread.Post(() => throw bug);
+                Dispatcher.UIThread.RunJobs();
+            },
+            CancellationToken.None));
+
+        // Assert
+        loggerFactory.Entries.Where(entry => entry.Exception == bug).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Critical);
+    }
+
+    [Fact]
+    public async Task Attach_AFaultedTaskNothingReadIsCollected_WritesAnErrorLineWithItsException()
+    {
+        // Arrange
+        using CapturingLoggerFactory loggerFactory = new();
+        InvalidOperationException bug = new("a bug in a dropped task");
+
+        // Act
+        await _fixture.Session.Dispatch(
+            () =>
+            {
+                using UnhandledExceptionLog log = Attach(loggerFactory);
+                DropFaultedTask(bug);
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            },
+            CancellationToken.None);
+
+        // Assert
+        CapturingLoggerFactory.LogEntry entry = loggerFactory.Entries
+            .Where(candidate => candidate.Exception is AggregateException aggregate && aggregate.InnerExceptions.Contains(bug))
+            .ShouldHaveSingleItem();
+        entry.Level.ShouldBe(LogLevel.Error);
+    }
+
+    [Fact]
+    public async Task OnUnhandledException_AnExceptionNoCodeCaught_WritesACriticalLineWithTheException()
+    {
+        // Arrange
+        using CapturingLoggerFactory loggerFactory = new();
+        InvalidOperationException bug = new("a bug on a background thread");
+
+        // Act
+        await _fixture.Session.Dispatch(
+            () =>
+            {
+                using UnhandledExceptionLog log = Attach(loggerFactory);
+                log.OnUnhandledException(null, new UnhandledExceptionEventArgs(bug, isTerminating: true));
+            },
+            CancellationToken.None);
+
+        // Assert
+        loggerFactory.Entries.Where(entry => entry.Exception == bug).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Critical);
+    }
+
+    [Fact]
+    public async Task OnUnhandledException_AnExceptionNoCodeCaught_FlushesTheLogOnce()
+    {
+        // Arrange
+        int flushes = 0;
+
+        // Act
+        await _fixture.Session.Dispatch(
+            () =>
+            {
+                using UnhandledExceptionLog log = UnhandledExceptionLog.Attach(
+                    new CapturingLoggerFactory().CreateLogger("test"),
+                    () => flushes++,
+                    Dispatcher.UIThread);
+                log.OnUnhandledException(null, new UnhandledExceptionEventArgs(new InvalidOperationException("a bug"), isTerminating: true));
+            },
+            CancellationToken.None);
+
+        // Assert
+        flushes.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task OnUnhandledException_TheStartCatchAlreadyWroteIt_WritesNoSecondLineButStillFlushes()
+    {
+        // Arrange: an exception out of the start catch reaches the process-wide event next.
+        using CapturingLoggerFactory loggerFactory = new();
+        InvalidOperationException bug = new("a bug that ended the run");
+        int flushes = 0;
+
+        // Act
+        await _fixture.Session.Dispatch(
+            () =>
+            {
+                using UnhandledExceptionLog log = UnhandledExceptionLog.Attach(
+                    loggerFactory.CreateLogger("test"),
+                    () => flushes++,
+                    Dispatcher.UIThread);
+                log.ReportFatal(bug);
+                log.OnUnhandledException(null, new UnhandledExceptionEventArgs(bug, isTerminating: true));
+            },
+            CancellationToken.None);
+
+        // Assert
+        loggerFactory.Entries.Count(entry => entry.Exception == bug).ShouldBe(1);
+        flushes.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ReportFatal_TheDispatcherAlreadyWroteIt_WritesNoSecondLine()
+    {
+        // Arrange: a UI-thread exception goes through the dispatcher first, then out of the run.
+        using CapturingLoggerFactory loggerFactory = new();
+        InvalidOperationException bug = new("a bug in a posted job");
+
+        // Act
+        await _fixture.Session.Dispatch(
+            () =>
+            {
+                using UnhandledExceptionLog log = Attach(loggerFactory);
+                Dispatcher.UIThread.Post(() => throw bug);
+                try
+                {
+                    Dispatcher.UIThread.RunJobs();
+                }
+                catch (InvalidOperationException ex)
+                {
+                    log.ReportFatal(ex);
+                }
+            },
+            CancellationToken.None);
+
+        // Assert
+        loggerFactory.Entries.Count(entry => entry.Exception == bug).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task OnUnobservedTaskException_EveryExceptionWasAlreadyWritten_WritesNoSecondLine()
+    {
+        // Arrange: Avalonia faults a task for every posted job that threw, and nothing reads it.
+        using CapturingLoggerFactory loggerFactory = new();
+        InvalidOperationException bug = new("a bug in a posted job");
+
+        // Act
+        await _fixture.Session.Dispatch(
+            () =>
+            {
+                using UnhandledExceptionLog log = Attach(loggerFactory);
+                log.ReportFatal(bug);
+                log.OnUnobservedTaskException(null, new UnobservedTaskExceptionEventArgs(new AggregateException(bug)));
+            },
+            CancellationToken.None);
+
+        // Assert
+        loggerFactory.Entries.Count(entry => entry.Exception == bug || entry.Exception is AggregateException).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task OnUnobservedTaskException_OneExceptionIsNew_WritesTheWholeTaskException()
+    {
+        // Arrange
+        using CapturingLoggerFactory loggerFactory = new();
+        InvalidOperationException written = new("a bug already in the log");
+        InvalidOperationException fresh = new("a bug nobody wrote yet");
+        AggregateException taskException = new(written, fresh);
+
+        // Act
+        await _fixture.Session.Dispatch(
+            () =>
+            {
+                using UnhandledExceptionLog log = Attach(loggerFactory);
+                log.ReportFatal(written);
+                log.OnUnobservedTaskException(null, new UnobservedTaskExceptionEventArgs(taskException));
+            },
+            CancellationToken.None);
+
+        // Assert
+        loggerFactory.Entries.Where(entry => entry.Exception == taskException).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Error);
+    }
+
+    [Fact]
+    public async Task Dispose_ThenAPostedJobThrows_WritesNothing()
+    {
+        // Arrange
+        using CapturingLoggerFactory loggerFactory = new();
+        InvalidOperationException bug = new("a bug after the app's log closed");
+
+        // Act
+        await Record.ExceptionAsync(() => _fixture.Session.Dispatch(
+            () =>
+            {
+                Attach(loggerFactory).Dispose();
+                Dispatcher.UIThread.Post(() => throw bug);
+                Dispatcher.UIThread.RunJobs();
+            },
+            CancellationToken.None));
+
+        // Assert
+        loggerFactory.Entries.ShouldNotContain(entry => entry.Exception == bug);
+    }
+
+    public UnhandledExceptionLogTests(HeadlessSessionFixture fixture)
+    {
+        _fixture = fixture;
+    }
+
+    private static UnhandledExceptionLog Attach(CapturingLoggerFactory loggerFactory) =>
+        UnhandledExceptionLog.Attach(loggerFactory.CreateLogger("test"), () => { }, Dispatcher.UIThread);
+
+    /// <summary>Its own method, so no local of the test keeps the task alive for the garbage collector.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void DropFaultedTask(Exception exception) => _ = Task.FromException(exception);
+}

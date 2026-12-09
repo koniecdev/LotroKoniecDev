@@ -38,6 +38,13 @@ public static partial class DesktopReleasePolicy
     /// </summary>
     public const string SignatureNamespace = "lotro-desktop-release";
 
+    /// <summary>
+    /// The installer starts the app with this after a failed install, so only that start may skip the
+    /// update; a start the player makes always tries again (owner decision of 2026-12-08 on #1679). The
+    /// installer script has its own copy, and the release smoke test fails when the two differ.
+    /// </summary>
+    public const string AfterFailedUpdateArgument = "/after-failed-update";
+
     private const string GitHubHost = "github.com";
 
     private const string GitHubApiHost = "api.github.com";
@@ -59,6 +66,12 @@ public static partial class DesktopReleasePolicy
     public static readonly TimeSpan CheckTimeLimit = TimeSpan.FromSeconds(10);
 
     public static readonly TimeSpan DownloadTimeLimit = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// How old an "install started" record may be for the installer's restart to skip the update. The
+    /// restart comes minutes after the record, and an older record never skips (spec 0016).
+    /// </summary>
+    public static readonly TimeSpan FailedInstallSkipWindow = TimeSpan.FromHours(1);
 
     public static string InstallerAssetName(DesktopVersion version)
     {
@@ -139,10 +152,11 @@ public static partial class DesktopReleasePolicy
     /// <summary>
     /// One pinned string, never <c>ProcessStartInfo.ArgumentList</c>: .NET escapes an inner quote as
     /// <c>\"</c>, which Inno Setup does not read, so the log path would arrive broken and Setup would
-    /// stop after the app has closed. <c>/NOCANCEL</c>: the app has closed by then, and a cancelled Setup
-    /// would leave the player with no app running. <c>/FORCECLOSEAPPLICATIONS</c> relies on the busy gate,
-    /// which keeps a patch in this copy of the app from running during an update. A second start ends
-    /// (#1464), unless another program holds the mutex name as another kind of object.
+    /// stop after the app has closed. <c>/NOCANCEL</c>: Setup closes the app before it copies, and a
+    /// cancelled Setup would leave the player with no app running. <c>/FORCECLOSEAPPLICATIONS</c> ends the
+    /// app while its start window waits for Setup: the main window does not exist yet, so no „Graj” run
+    /// can be under way (#1679). A second start ends (#1464), unless another program holds the mutex name
+    /// as another kind of object.
     /// </summary>
     public static string InstallerArguments(string logFilePath)
     {

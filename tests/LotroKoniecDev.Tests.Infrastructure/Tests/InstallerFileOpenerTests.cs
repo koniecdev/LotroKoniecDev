@@ -231,6 +231,36 @@ public sealed class InstallerFileOpenerTests : IDisposable
         start.Error.Code.ShouldBe(DomainErrors.AppUpdate.InstallerStartFailedCode);
     }
 
+    [SkippableTheory]
+    [InlineData("", true)]
+    [InlineData("/no-such-switch", false)]
+    public async Task Start_AProgramThatEnds_HandsBackItsExitCode(string arguments, bool endsWithZero)
+    {
+        // Click "Yes" at the prompt when it shows. The app waits for the installer it started with admin
+        // rights and reads its exit code (spec 0016), so the shell start must keep the process handle.
+        SkipUnlessAPromptCanBeAnswered();
+
+        // Arrange
+        Directory.CreateDirectory(_directory);
+        File.Copy(Path.Combine(Environment.SystemDirectory, "whoami.exe"), InstallerPath);
+        IStartedInstaller started;
+        using (IOpenedInstaller installer = _sut.Open(InstallerPath).Value)
+        {
+            started = installer.Start(arguments).Value;
+        }
+
+        // Act
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(30));
+        int exitCode;
+        using (started)
+        {
+            exitCode = await started.WaitForExitAsync(timeout.Token);
+        }
+
+        // Assert
+        (exitCode == 0).ShouldBe(endsWithZero);
+    }
+
     [Fact]
     public void Open_AMissingFile_IsAFileSystemError()
     {

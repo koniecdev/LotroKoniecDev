@@ -2,6 +2,8 @@ using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Application.Features.AppUpdating;
 using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
+using LotroKoniecDev.Tests.Shared;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LotroKoniecDev.Tests.Unit.Tests.Features;
@@ -254,6 +256,203 @@ public sealed class CheckForAppUpdateQueryHandlerTests
         result.Value.Failure.ShouldNotBeNull().Code.ShouldBe(code);
     }
 
+    [Fact]
+    public async Task Handle_NoUpdateRecord_ChecksAsUsual()
+    {
+        // Arrange
+        ReturnsReleases(Release("desktop-v0.3.0"));
+
+        // Act
+        Result<AppUpdateCheckResponse> result = await _sut.Handle(
+            new CheckForAppUpdateQuery(Installed, StartedAfterFailedInstall: true), CancellationToken.None);
+
+        // Assert
+        result.Value.Outcome.ShouldBe(AppUpdateCheckOutcome.UpdateAvailable);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Handle_AFailedDownloadRecordThatWasDeleted_SkipsThisStartAndAsksGitHubNothing(bool startedAfterFailedInstall)
+    {
+        // Arrange
+        HasRecord(AppUpdateRecordKind.DownloadFailed, "0.3.0", TimeSpan.FromDays(30));
+
+        // Act
+        Result<AppUpdateCheckResponse> result = await _sut.Handle(
+            new CheckForAppUpdateQuery(Installed, startedAfterFailedInstall), CancellationToken.None);
+
+        // Assert
+        result.Value.Outcome.ShouldBe(AppUpdateCheckOutcome.Skipped);
+        result.Value.SkippedAfter.ShouldBe(AppUpdateRecordKind.DownloadFailed);
+        await _releaseClient.DidNotReceive().ListReleasesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_AFailedDownloadRecordThatCouldNotBeDeleted_ChecksSoItNeverSkipsTwice()
+    {
+        // Arrange
+        HasRecord(AppUpdateRecordKind.DownloadFailed, "0.3.0", TimeSpan.FromMinutes(1), deleted: false);
+        ReturnsReleases(Release("desktop-v0.3.0"));
+
+        // Act
+        Result<AppUpdateCheckResponse> result = await Check();
+
+        // Assert
+        result.Value.Outcome.ShouldBe(AppUpdateCheckOutcome.UpdateAvailable);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(59)]
+    [InlineData(-59)]
+    [InlineData(60)]
+    [InlineData(-60)]
+    public async Task Handle_TheInstallersRestartAfterAFailedInstall_SkipsThisStart(int minutesAgo)
+    {
+        // Arrange
+        HasRecord(AppUpdateRecordKind.InstallStarted, "0.3.0", TimeSpan.FromMinutes(minutesAgo));
+
+        // Act
+        Result<AppUpdateCheckResponse> result = await _sut.Handle(
+            new CheckForAppUpdateQuery(Installed, StartedAfterFailedInstall: true), CancellationToken.None);
+
+        // Assert
+        result.Value.Outcome.ShouldBe(AppUpdateCheckOutcome.Skipped);
+        result.Value.SkippedAfter.ShouldBe(AppUpdateRecordKind.InstallStarted);
+        await _releaseClient.DidNotReceive().ListReleasesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_TheInstallersRestartWithARecordThatCouldNotBeDeleted_StillSkipsThisStart()
+    {
+        // Arrange: another program holds the record. Installing anyway would loop with nobody at the PC;
+        // the record's age and the flag keep it from skipping for good.
+        HasRecord(AppUpdateRecordKind.InstallStarted, "0.3.0", TimeSpan.FromMinutes(1), deleted: false);
+
+        // Act
+        Result<AppUpdateCheckResponse> result = await _sut.Handle(
+            new CheckForAppUpdateQuery(Installed, StartedAfterFailedInstall: true), CancellationToken.None);
+
+        // Assert
+        result.Value.Outcome.ShouldBe(AppUpdateCheckOutcome.Skipped);
+        await _releaseClient.DidNotReceive().ListReleasesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_ThePlayersStartAfterAFailedInstall_TriesAgain()
+    {
+        // Arrange: no flag, so the player started this copy (owner decision of 2026-12-08 on #1679).
+        HasRecord(AppUpdateRecordKind.InstallStarted, "0.3.0", TimeSpan.FromMinutes(1));
+        ReturnsReleases(Release("desktop-v0.3.0"));
+
+        // Act
+        Result<AppUpdateCheckResponse> result = await Check();
+
+        // Assert
+        result.Value.Outcome.ShouldBe(AppUpdateCheckOutcome.UpdateAvailable);
+    }
+
+    [Theory]
+    [InlineData(61)]
+    [InlineData(-61)]
+    [InlineData(60 * 24 * 7)]
+    public async Task Handle_TheRestartFlagWithAnOldRecord_TriesAgain(int minutesAgo)
+    {
+        // Arrange: a flag a shortcut carries meets an old record, which never skips.
+        HasRecord(AppUpdateRecordKind.InstallStarted, "0.3.0", TimeSpan.FromMinutes(minutesAgo));
+        ReturnsReleases(Release("desktop-v0.3.0"));
+
+        // Act
+        Result<AppUpdateCheckResponse> result = await _sut.Handle(
+            new CheckForAppUpdateQuery(Installed, StartedAfterFailedInstall: true), CancellationToken.None);
+
+        // Assert
+        result.Value.Outcome.ShouldBe(AppUpdateCheckOutcome.UpdateAvailable);
+    }
+
+    [Fact]
+    public async Task Handle_TheRecordNamesTheInstalledVersion_ChecksAndLogsTheUpdate()
+    {
+        // Arrange: the install worked, and the new version reads the record its old copy wrote.
+        HasRecord(AppUpdateRecordKind.InstallStarted, Installed, TimeSpan.FromMinutes(1));
+        ReturnsReleases(Release("desktop-v0.3.0"));
+        using CapturingLoggerFactory logs = new();
+        CheckForAppUpdateQueryHandler sut = new(_releaseClient, _workspace, logs.CreateLogger<CheckForAppUpdateQueryHandler>());
+
+        // Act
+        Result<AppUpdateCheckResponse> result = await sut.Handle(
+            new CheckForAppUpdateQuery(Installed, StartedAfterFailedInstall: true), CancellationToken.None);
+
+        // Assert
+        result.Value.Outcome.ShouldBe(AppUpdateCheckOutcome.UpdateAvailable);
+        logs.Entries.Where(logged => logged.EventId.Id == 5311).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Information);
+    }
+
+    [Fact]
+    public async Task Handle_AnUnreadableRecordAtAPlayersStart_ChecksAndLogsAWarning()
+    {
+        // Arrange
+        HasRecord(AppUpdateRecordKind.Unreadable, string.Empty, TimeSpan.Zero);
+        ReturnsReleases(Release("desktop-v0.3.0"));
+        using CapturingLoggerFactory logs = new();
+        CheckForAppUpdateQueryHandler sut = new(_releaseClient, _workspace, logs.CreateLogger<CheckForAppUpdateQueryHandler>());
+
+        // Act
+        Result<AppUpdateCheckResponse> result = await sut.Handle(new CheckForAppUpdateQuery(Installed), CancellationToken.None);
+
+        // Assert
+        result.Value.Outcome.ShouldBe(AppUpdateCheckOutcome.UpdateAvailable);
+        logs.Entries.ShouldContain(logged => logged.EventId.Id == 5312 && logged.Level == LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task Handle_AnUnreadableRecordAtTheInstallersRestart_SkipsThisStart()
+    {
+        // Arrange: an antivirus holds the record as the installer starts the app after a failed install.
+        // Installing again would loop with nobody at the PC.
+        HasRecord(AppUpdateRecordKind.Unreadable, string.Empty, TimeSpan.Zero, deleted: false);
+
+        // Act
+        Result<AppUpdateCheckResponse> result = await _sut.Handle(
+            new CheckForAppUpdateQuery(Installed, StartedAfterFailedInstall: true), CancellationToken.None);
+
+        // Assert
+        result.Value.Outcome.ShouldBe(AppUpdateCheckOutcome.Skipped);
+        result.Value.SkippedAfter.ShouldBe(AppUpdateRecordKind.InstallStarted);
+        await _releaseClient.DidNotReceive().ListReleasesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_ARecordThatCouldNotBeDeleted_LogsAWarning()
+    {
+        // Arrange
+        HasRecord(AppUpdateRecordKind.InstallStarted, "0.3.0", TimeSpan.FromMinutes(1), deleted: false);
+        ReturnsReleases();
+        using CapturingLoggerFactory logs = new();
+        CheckForAppUpdateQueryHandler sut = new(_releaseClient, _workspace, logs.CreateLogger<CheckForAppUpdateQueryHandler>());
+
+        // Act
+        await sut.Handle(new CheckForAppUpdateQuery(Installed), CancellationToken.None);
+
+        // Assert: the log is the only trace of a record that stays.
+        logs.Entries.ShouldContain(logged => logged.EventId.Id == 5312 && logged.Level == LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task Handle_ADevelopmentBuildRestartedAfterAFailedInstall_StillSkips()
+    {
+        // Arrange: the release smoke test proves the installer's restart with a developer build.
+        HasRecord(AppUpdateRecordKind.InstallStarted, "9.9.9", TimeSpan.FromMinutes(1));
+
+        // Act
+        Result<AppUpdateCheckResponse> result = await _sut.Handle(
+            new CheckForAppUpdateQuery("0.0.0", StartedAfterFailedInstall: true), CancellationToken.None);
+
+        // Assert
+        result.Value.Outcome.ShouldBe(AppUpdateCheckOutcome.Skipped);
+    }
+
     public CheckForAppUpdateQueryHandlerTests()
     {
         _sut = new CheckForAppUpdateQueryHandler(
@@ -276,6 +475,9 @@ public sealed class CheckForAppUpdateQueryHandlerTests
 
     private static GitHubReleaseAsset Asset(string tag, string name) =>
         new(name, new Uri($"https://github.com/koniecdev/LotroKoniecDev/releases/download/{tag}/{name}"));
+
+    private void HasRecord(AppUpdateRecordKind kind, string version, TimeSpan age, bool deleted = true) =>
+        _workspace.TakeUpdateRecord().Returns(new TakenUpdateRecord(kind, version, age, deleted));
 
     private void ReturnsReleases(params GitHubRelease[] releases) =>
         _releaseClient.ListReleasesAsync(Arg.Any<CancellationToken>())

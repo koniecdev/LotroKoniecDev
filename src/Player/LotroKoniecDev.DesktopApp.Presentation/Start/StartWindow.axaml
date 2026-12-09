@@ -1,0 +1,25 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:start="using:LotroKoniecDev.DesktopApp.Presentation.Start"
+        x:Class="LotroKoniecDev.DesktopApp.Presentation.Start.StartWindow"
+        x:DataType="start:StartWindowViewModel"
+        Title="LOTRO po Polsku – aktualizacja"
+        Icon="/Assets/app.ico"
+        Width="360"
+        Height="300"
+        CanResize="False"
+        WindowDecorations="None"
+        WindowStartupLocation="CenterScreen">
+    <!-- In the taskbar, so a long download can be found, with a title the main window does not share. -->
+    <Border Background="#1A241C" BorderBrush="#C9A24A" BorderThickness="1">
+        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="14" Margin="24,0">
+            <Image Source="/Assets/app.png" Width="112" Height="112" />
+            <TextBlock Name="TitleText" Text="LOTRO po Polsku" FontSize="24" FontWeight="SemiBold"
+                       Foreground="#F7D774" HorizontalAlignment="Center" />
+            <TextBlock Name="StartStatusText" Text="{Binding StatusText}" Foreground="#EDE6D3"
+                       TextWrapping="Wrap" TextAlignment="Center" />
+            <ProgressBar Name="StartProgressBar" Minimum="0" Maximum="100" Width="280"
+                         Value="{Binding Progress.Percent}" IsIndeterminate="{Binding Progress.IsIndeterminate}" />
+        </StackPanel>
+    </Border>
+</Window>

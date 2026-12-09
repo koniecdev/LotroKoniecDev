@@ -19,9 +19,12 @@ public sealed class MainWindowViewModel
 
     public SettingsViewModel Settings { get; }
 
-    public AppUpdateViewModel AppUpdate { get; }
-
     public PatchAndPlayViewModel PatchAndPlay { get; }
+
+    /// <summary>What the start window says about the update (spec 0016), or <c>null</c> when it has nothing to say.</summary>
+    public string? UpdateStatusText { get; private set; }
+
+    public bool IsUpdateStatusVisible => UpdateStatusText is not null;
 
     /// <summary>The player is choosing now, so a disk scan that is still running must not choose for them.</summary>
     public SettingsViewModel OpenSettings()
@@ -31,17 +34,18 @@ public sealed class MainWindowViewModel
         return Settings;
     }
 
+    /// <summary>The start window hands over before the main window is built, so the line needs no change notice.</summary>
+    public void ShowUpdateStatus(string? text) => UpdateStatusText = text;
+
     public MainWindowViewModel(
         ProgressBarViewModel progress,
         GameFolderViewModel gameFolder,
         SettingsViewModel settings,
-        AppUpdateViewModel appUpdate,
         PatchAndPlayViewModel patchAndPlay)
     {
         Progress = progress;
         GameFolder = gameFolder;
         Settings = settings;
-        AppUpdate = appUpdate;
         PatchAndPlay = patchAndPlay;
     }
 }

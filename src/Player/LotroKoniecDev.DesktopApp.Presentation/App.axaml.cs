@@ -3,7 +3,7 @@ using Avalonia.Markup.Xaml;
 namespace LotroKoniecDev.DesktopApp.Presentation;
 
 /// <summary>
-/// Holds only the theme. The exe decides which windows open (see <see cref="SplashScreen"/>), so the
+/// Holds only the theme. The exe decides which windows open (see <see cref="AppStart"/>), so the
 /// Avalonia previewer and the headless tests can create this class without any services.
 /// </summary>
 /// <remarks>

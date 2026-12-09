@@ -29,17 +29,18 @@ internal sealed partial class InstallAppUpdateCommandHandler : ICommandHandler<I
             return Result.Failure(validationResult.ToValidationError(nameof(InstallAppUpdateCommand)));
         }
 
+        command.Stage?.Report(AppUpdateStage.Downloading);
         Result<string> downloadFolder = _workspace.CreateDownloadFolder();
         if (downloadFolder.IsFailure)
         {
-            return NotInstalled(downloadFolder.Error);
+            return Result.Failure(NotInstalled(downloadFolder.Error));
         }
 
         Result installed = await InstallFromFolderAsync(command, downloadFolder.Value, cancellationToken);
         if (installed.IsFailure)
         {
             // After the held installer is released, so a refused file does not stay under the
-            // installer's own name. A started installer still runs from its folder, so that one stays.
+            // installer's own name. An installer that ended with an error no longer needs its folder.
             _workspace.DeleteDownloadFolder(downloadFolder.Value);
         }
 
@@ -73,7 +74,7 @@ internal sealed partial class InstallAppUpdateCommandHandler : ICommandHandler<I
             command.ChecksumUri, DesktopReleasePolicy.MaxChecksumFileBytes, cancellationToken);
         if (checksumFile.IsFailure)
         {
-            return NotInstalled(checksumFile.Error);
+            return DownloadFailed(command.Version, checksumFile.Error);
         }
 
         // The command carries no address for the signature: the validator pins every address to the
@@ -83,7 +84,7 @@ internal sealed partial class InstallAppUpdateCommandHandler : ICommandHandler<I
             signatureUri, DesktopReleasePolicy.MaxSignatureFileBytes, cancellationToken);
         if (signatureFile.IsFailure)
         {
-            return NotInstalled(signatureFile.Error);
+            return DownloadFailed(command.Version, signatureFile.Error);
         }
 
         // Checked before the text is parsed and before the installer is downloaded, so a release the
@@ -108,45 +109,101 @@ internal sealed partial class InstallAppUpdateCommandHandler : ICommandHandler<I
             command.InstallerUri, installerPath, DesktopReleasePolicy.MaxInstallerBytes, _progress, cancellationToken);
         if (download.IsFailure)
         {
-            return NotInstalled(download.Error);
+            return DownloadFailed(command.Version, download.Error);
         }
 
+        command.Stage?.Report(AppUpdateStage.StartingInstaller);
         Result<string> logPath = _workspace.PrepareInstallerLogPath();
         if (logPath.IsFailure)
         {
-            return NotInstalled(logPath.Error);
+            return Result.Failure(NotInstalled(logPath.Error));
         }
 
         Result<IOpenedInstaller> opened = _installerFileOpener.Open(installerPath);
         if (opened.IsFailure)
         {
-            return NotInstalled(opened.Error);
+            return Result.Failure(NotInstalled(opened.Error));
         }
 
-        // The handle stays open until the installer has started, so Windows starts the bytes that were
-        // hashed. Inno Setup's later reads of the file by path are not covered (spec 0016).
-        using IOpenedInstaller installer = opened.Value;
+        Result<IStartedInstaller> started = StartHeldInstaller(command.Version, opened.Value, installerName, expectedHash, logPath.Value);
+        if (started.IsFailure)
+        {
+            return started;
+        }
+
+        using IStartedInstaller installer = started.Value;
+        LogInstallerStarted(_logger, command.Version.ToString());
+        command.Stage?.Report(AppUpdateStage.WaitingForInstaller);
+
+        // Setup closes the app before it copies, so this await usually never ends: it ends when Setup
+        // stops while the app still runs, which a success should never do.
+        int exitCode = await installer.WaitForExitAsync(cancellationToken);
+        if (exitCode != 0)
+        {
+            LogInstallerFailed(_logger, command.Version.ToString(), exitCode);
+            return Result.Failure(DomainErrors.AppUpdate.InstallerFailed(exitCode));
+        }
+
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// The handle stays open until the installer has started, so Windows starts the bytes that were
+    /// hashed, and it closes right after the start. Inno Setup's later reads of the file by path are not
+    /// covered (spec 0016).
+    /// </summary>
+    private Result<IStartedInstaller> StartHeldInstaller(
+        DesktopVersion version, IOpenedInstaller opened, string installerName, string expectedHash, string logPath)
+    {
+        using IOpenedInstaller installer = opened;
         if (!string.Equals(installer.Sha256Hex, expectedHash, StringComparison.OrdinalIgnoreCase))
         {
-            LogHashMismatch(_logger, installerName, command.Version.ToString());
-            return Result.Failure(DomainErrors.AppUpdate.HashMismatch(installerName));
+            // The whole installer came down for nothing, so the next start skips it once, as after a
+            // failed download (owner decision of 2026-12-08 on #1679).
+            LogHashMismatch(_logger, installerName, version.ToString());
+            WriteDownloadFailedRecord(version);
+            return Result.Failure<IStartedInstaller>(DomainErrors.AppUpdate.HashMismatch(installerName));
         }
 
-        Result start = installer.Start(DesktopReleasePolicy.InstallerArguments(logPath.Value));
-        if (start.IsFailure)
+        // Before the start: a failed install closes the app, and only this record tells the installer's
+        // restart to skip the update instead of installing again (spec 0016, "The update record").
+        Result record = _workspace.WriteUpdateRecord(AppUpdateRecordKind.InstallStarted, version.ToString());
+        if (record.IsFailure)
         {
-            return NotInstalled(start.Error);
+            LogRecordNotWritten(_logger, record.Error.Message);
+            return Result.Failure<IStartedInstaller>(record.Error);
         }
 
-        LogInstallerStarted(_logger, command.Version.ToString());
-        return Result.Success();
+        Result<IStartedInstaller> started = installer.Start(DesktopReleasePolicy.InstallerArguments(logPath));
+        return started.IsFailure
+            ? Result.Failure<IStartedInstaller>(NotInstalled(started.Error))
+            : started;
+    }
+
+    /// <summary>
+    /// A failed or timed-out download makes the next start skip the update once, so a slow line does not
+    /// wait for it at every start (owner decision of 2026-12-08 on #1679).
+    /// </summary>
+    private Result DownloadFailed(DesktopVersion version, Error error)
+    {
+        WriteDownloadFailedRecord(version);
+        return Result.Failure(NotInstalled(error));
+    }
+
+    private void WriteDownloadFailedRecord(DesktopVersion version)
+    {
+        Result record = _workspace.WriteUpdateRecord(AppUpdateRecordKind.DownloadFailed, version.ToString());
+        if (record.IsFailure)
+        {
+            LogRecordNotWritten(_logger, record.Error.Message);
+        }
     }
 
     /// <summary>
     /// A refused host may be an attack, so it is a Warning; a failed download or a cancelled admin
     /// prompt is the normal result of the player's network or choice (#977).
     /// </summary>
-    private Result NotInstalled(Error error)
+    private Error NotInstalled(Error error)
     {
         if (error.Code == DomainErrors.AppUpdate.HostRefusedCode)
         {
@@ -157,7 +214,7 @@ internal sealed partial class InstallAppUpdateCommandHandler : ICommandHandler<I
             LogNotInstalled(_logger, error.Code, error.Message);
         }
 
-        return Result.Failure(error);
+        return error;
     }
 
     [LoggerMessage(
@@ -190,6 +247,22 @@ internal sealed partial class InstallAppUpdateCommandHandler : ICommandHandler<I
         Level = LogLevel.Information,
         Message = "The desktop app's update did not finish ({Code}): {Error}")]
     private static partial void LogNotInstalled(ILogger logger, string code, string error);
+
+    /// <summary>
+    /// Setup closes the app before it copies, so an exit code that reaches the app means Setup stopped
+    /// early: something should look (#977).
+    /// </summary>
+    [LoggerMessage(
+        EventId = EventIds.AppUpdateInstallerFailed,
+        Level = LogLevel.Warning,
+        Message = "The installer of desktop release {Version} ended with exit code {ExitCode}; see update-install.log")]
+    private static partial void LogInstallerFailed(ILogger logger, string version, int exitCode);
+
+    [LoggerMessage(
+        EventId = EventIds.AppUpdateRecordNotWritten,
+        Level = LogLevel.Warning,
+        Message = "The desktop app could not write its update record: {Error}")]
+    private static partial void LogRecordNotWritten(ILogger logger, string error);
 
     [LoggerMessage(
         EventId = EventIds.AppUpdateDownloadHostRefused,

@@ -547,7 +547,7 @@ public sealed class PatchAndPlayViewModelTests
     [Fact]
     public async Task PlayAsync_WhileAnotherOperationHoldsTheGate_RunsNothingAndKeepsTheButtonDisabled()
     {
-        // Arrange: an update holds the gate from "Tak" until the app closes.
+        // Arrange: another operation, such as a save of the settings, holds the gate.
         ViewModelBuilder builder = SavedGameUsingTheDownload();
         builder.Gate.TryEnter();
 

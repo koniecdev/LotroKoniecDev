@@ -21,9 +21,9 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// The first run and the update check start once the window is on screen. The first run's questions
-    /// are panels inside this window, and the disk scan and the update check run in the background, so a
-    /// slow or failed one never holds the window back (spec 0016).
+    /// The first run starts once the window is on screen. Its questions are panels inside this window,
+    /// and the disk scan runs in the background, so a slow one never holds the window back. The update
+    /// ran in the start window before this window was built (spec 0016).
     /// </summary>
     protected override void OnOpened(EventArgs e)
     {
@@ -34,13 +34,12 @@ public sealed partial class MainWindow : Window
         if (DataContext is MainWindowViewModel viewModel)
         {
             _ = viewModel.GameFolder.StartAsync();
-            _ = viewModel.AppUpdate.CheckAsync();
         }
     }
 
     /// <summary>
-    /// The window grows after it is placed (a found game, an update offer), and Windows keeps its top
-    /// where it was, so every resize moves it back into the work area (#1463). The move is posted: on
+    /// The window grows after it is placed (a found game, the list of found copies), and Windows keeps its
+    /// top where it was, so every resize moves it back into the work area (#1463). The move is posted: on
     /// Windows a resize arrives inside the layout pass, and a restore reports its size before its state.
     /// </summary>
     protected override void OnResized(WindowResizedEventArgs e)
@@ -52,8 +51,8 @@ public sealed partial class MainWindow : Window
     /// <summary>
     /// Every close waits for a „Graj” run, whatever its reason: the end of the app disposes the
     /// game file's handler, which closes its native handles under a write still in progress. A Windows
-    /// log-off closes windows as an application shutdown, not an OS one. The update's shutdown is forced
-    /// and ignores the refusal, and it never overlaps a run, because both take the busy gate.
+    /// log-off closes windows as an application shutdown, not an OS one. The update runs in the start
+    /// window before this window exists, so it never overlaps a run (spec 0016).
     /// </summary>
     protected override void OnClosing(WindowClosingEventArgs e)
     {

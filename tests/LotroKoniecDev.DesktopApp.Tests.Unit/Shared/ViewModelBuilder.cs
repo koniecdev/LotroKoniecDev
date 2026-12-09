@@ -8,6 +8,7 @@ using LotroKoniecDev.Application.Features.GameLaunching;
 using LotroKoniecDev.Application.Features.TranslationFileSyncing;
 using LotroKoniecDev.DesktopApp.Presentation;
 using LotroKoniecDev.DesktopApp.Presentation.Settings;
+using LotroKoniecDev.DesktopApp.Presentation.Start;
 using LotroKoniecDev.DesktopApp.Presentation.ViewModels;
 using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
@@ -22,8 +23,7 @@ namespace LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
 /// <summary>
 /// The view models over in-memory settings, files and dialogs, with their handlers stubbed.
 /// <see cref="WithASavedGame"/> is the default for window tests: a saved folder that holds the game, so
-/// an opened window shows no first-run panel and starts no search. By default the update check answers
-/// "developer build", so an opened window shows no update panel either. „Graj” succeeds by default:
+/// an opened window shows no first-run panel and starts no search. „Graj” succeeds by default:
 /// the download is current, and the launch writes nothing and starts the launcher. Every view model one
 /// builder makes shares its busy gate and its progress bar, as in the app.
 /// </summary>
@@ -123,32 +123,52 @@ internal sealed class ViewModelBuilder
             SessionEndHold,
             PatchAndPlayLogger);
 
-    public MainWindowViewModel MainWindow(AppUpdateViewModel? appUpdate = null)
+    public MainWindowViewModel MainWindow()
     {
         GameFolderViewModel gameFolder = GameFolder();
-        return new MainWindowViewModel(
-            Progress,
-            gameFolder,
-            Settings(),
-            appUpdate ?? AppUpdate(DevelopmentBuildCheck(), gate: Gate, progress: Progress),
-            PatchAndPlay(gameFolder));
+        return new MainWindowViewModel(Progress, gameFolder, Settings(), PatchAndPlay(gameFolder));
     }
 
-    public static AppUpdateViewModel AppUpdate(
+    /// <summary>A start window whose install, unless given, ends with an error the installer reports.</summary>
+    public static StartWindowViewModel StartWindow(
         IQueryHandler<CheckForAppUpdateQuery, Result<AppUpdateCheckResponse>> checkHandler,
         ICommandHandler<InstallAppUpdateCommand, Result>? installHandler = null,
-        OperationGate? gate = null,
-        string installedVersion = "0.1.0",
-        IAppShutdown? appShutdown = null,
-        IProgress<OperationProgress>? progress = null) =>
+        string installedVersion = "0.2.0",
+        ProgressBarViewModel? progress = null) =>
         new(
             checkHandler,
-            installHandler ?? Substitute.For<ICommandHandler<InstallAppUpdateCommand, Result>>(),
-            gate ?? new OperationGate(),
+            installHandler ?? InstallAnswering(Result.Failure(DomainErrors.AppUpdate.InstallerFailed(1))),
             new InstalledAppVersion(installedVersion),
-            appShutdown ?? Substitute.For<IAppShutdown>(),
             progress ?? new ProgressBarViewModel(),
-            NullLogger<AppUpdateViewModel>.Instance);
+            NullLogger<StartWindowViewModel>.Instance);
+
+    public static ICommandHandler<InstallAppUpdateCommand, Result> InstallAnswering(Result result)
+    {
+        ICommandHandler<InstallAppUpdateCommand, Result> handler = Substitute.For<ICommandHandler<InstallAppUpdateCommand, Result>>();
+        handler.Handle(Arg.Any<InstallAppUpdateCommand>(), Arg.Any<CancellationToken>()).Returns(result);
+        return handler;
+    }
+
+    /// <summary>
+    /// An install that reports <paramref name="stages"/> on the handler's own thread, then answers only
+    /// when the test completes <paramref name="answer"/>.
+    /// </summary>
+    public static ICommandHandler<InstallAppUpdateCommand, Result> InstallAnsweringWhen(
+        Task<Result> answer, params AppUpdateStage[] stages)
+    {
+        ICommandHandler<InstallAppUpdateCommand, Result> handler = Substitute.For<ICommandHandler<InstallAppUpdateCommand, Result>>();
+        handler.Handle(Arg.Any<InstallAppUpdateCommand>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                foreach (AppUpdateStage stage in stages)
+                {
+                    call.Arg<InstallAppUpdateCommand>().Stage?.Report(stage);
+                }
+
+                return new ValueTask<Result>(answer);
+            });
+        return handler;
+    }
 
     public static IQueryHandler<CheckForAppUpdateQuery, Result<AppUpdateCheckResponse>> CheckAnswering(
         AppUpdateCheckResponse response)

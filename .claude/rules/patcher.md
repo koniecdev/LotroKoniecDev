@@ -59,11 +59,20 @@ messaging interfaces, in the SharedKernel); consolidating that is an opt-in clea
   `scripts/tests/commit-image.tests.sh` checks it).
 - The app runs an update only when the owner's hardware key signed the release's `.sha256`
   (ADR-0080; spec 0016, "Signing"): the owner signs each published release with
-  `scripts/sign-desktop-release.sh`. The pinned keys live in
+  `scripts/sign-desktop-release.sh`, and only after he installed and started it on his own PC
+  (owner decision of 2026-12-08 on #1679). The pinned keys live in
   `Application/Features/AppUpdating/desktop-release-signers.pub`, which the app embeds and the
   script reads. That file changes only by ADR-0080 §5 (every release is signed by a key every
   shipped version trusts), and it keeps its path. No text the app shows for a failed or refused
-  update tells the player to download an installer by hand (owner decision on #1598).
+  update tells the player to download an installer by hand (owner decision on #1598), or to turn an
+  antivirus off (owner decision of 2026-12-08 on #1679).
+- The update runs at start in the start window (`Presentation/Start/`, wired by `AppStart`), with no
+  question, before anything of the main window is built (#1679, spec 0016 "Start window"). No type
+  in `Presentation.Start` may depend on a main-window type (`DesktopAppStartTests`), and the update
+  takes no busy gate. The app waits for the installer's exit code and never closes itself for an
+  update. After a failed silent install the installer puts the app's files back and starts it with
+  `/after-failed-update`, and that one start skips the update; the update record in
+  `{app}\updates` drives the skips.
 
 ## Run it (Windows; needs LOTRO)
 

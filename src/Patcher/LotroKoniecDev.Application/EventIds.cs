@@ -65,4 +65,9 @@ internal static class EventIds
     public const int AppUpdateInstallerNotStarted = 5306;
     public const int AppUpdateChecksumFileInvalid = 5307;
     public const int AppUpdateSignatureInvalid = 5308;
+    public const int AppUpdateInstallerFailed = 5309;
+    public const int AppUpdateSkipped = 5310;
+    public const int AppUpdateInstalled = 5311;
+    public const int AppUpdateRecordProblem = 5312;
+    public const int AppUpdateRecordNotWritten = 5313;
 }

@@ -32,7 +32,7 @@ internal sealed partial class WindowsSessionEndHold : ISessionEndHold
                 return;
             }
 
-            // The main window never changes after the splash, so it is hooked once.
+            // The main window never changes after the start window's hand-over, so it is hooked once.
             if (!ReferenceEquals(_hookedWindow, window))
             {
                 Win32Properties.AddWndProcHookCallback(window, _hook);

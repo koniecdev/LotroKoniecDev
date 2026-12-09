@@ -675,9 +675,9 @@ public sealed class GameFolderViewModelTests
     }
 
     [Fact]
-    public async Task StartAsync_WithOneKnownInstallDuringAnUpdate_AsksInsteadOfSavingOnItsOwn()
+    public async Task StartAsync_WithOneKnownInstallWhileTheGateIsBusy_AsksInsteadOfSavingOnItsOwn()
     {
-        // Arrange: an update holds the busy gate, so the save waits for the player's "Tak" (#42).
+        // Arrange: another operation holds the busy gate, so the save waits for the player's "Tak" (#42).
         GameFolderViewModel viewModel = _builder.Locating(ViewModelBuilder.Location(KnownFolder, DatFileSource.Steam)).GameFolder();
         _builder.Gate.TryEnter();
 

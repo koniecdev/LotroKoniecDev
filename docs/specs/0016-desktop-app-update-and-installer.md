@@ -9,7 +9,12 @@
   the publish waits for the owner's approval in the `desktop-release` environment. See "Publish".
   2026-12-07 by #1598 (M4-16): the app installs only a release the maintainer signed with a
   hardware key, and offers only one that carries a signature file. See "Release assets", "Update",
-  "Signing" and ADR-0080.
+  "Signing" and ADR-0080. 2026-12-08 by #1679 (M4-23): the update runs at start in a start window,
+  with no question, before the main window is built; a failed silent install puts the app back and
+  starts it; the maintainer signs a release only after he installed and started it. The owner
+  decision of 2026-12-08 on #1679 replaces point 4 of the owner decision of 2026-11-16 on #45 ("it
+  asks"). See "Start window", "Update check", "Update", "The update record", "A silent install that
+  fails" and "Signing".
 - **Related:** ADR-0080 (the signature), ADR-0070 (amended 2026-11-16 for desktop releases and
   2026-12-07 for their approval), ADR-0033 (the two desktop projects), ADR-0067 §7 (GitHub is
   outside our trust boundary), ADR-0069 (amended 2026-11-18 for the app's folders), wiki
@@ -28,7 +33,8 @@ it updates.
 ## Goal
 
 A player installs the app with a normal Windows installer and removes it from Windows settings.
-When a newer version is out, the app offers it at start and installs it after one click.
+When a newer signed version is out, the app installs it at start, with no question, the way Discord
+does (#1679). A failed update never blocks the game.
 
 ## In scope
 
@@ -194,12 +200,48 @@ When a newer version is out, the app offers it at start and installs it after on
 - No migration: no desktop release was ever published, so nothing is read from the old
   `%AppData%\LotroPoPolsku`.
 
-### Update check (at start)
+### Start window (#1679)
 
-- It runs in the background after the main window opens. It never blocks Patch or Play and never
-  takes the busy gate.
-- Old update folders under `{app}\updates` are deleted first; the installer log in that folder
-  stays. A failure there is ignored.
+- The owner decision of 2026-12-08 on #1679 replaces point 4 of the owner decision on #45: no
+  question and no "Nie". In 0.x the server may change with no transition period, and an installed
+  app does not update together with the server, so an old app costs more than a short wait at
+  start.
+- The app's first window is a small start window (`Presentation/Start/`, wired by `AppStart`). It
+  checks for an update, and when a newer signed release exists it downloads it with a progress bar
+  and starts the installer. The main window is built only when the start window hands over: when
+  there is nothing to install, when the check or the update failed, or after any exception. It then
+  shows the start window's reason in one line (`UpdateStatusText`), and „Graj” works there.
+- **The emergency path:** nothing of the main window (its view models, its window, its settings,
+  the game folder search) is built before the update. So a release with a bug in the main window
+  can still update itself to the next, fixed release. An architecture test keeps the start window's
+  code away from the main window's types, and a test runs the update with a main window that cannot
+  be built.
+- **What the emergency path does not cover:** a fault before the start window (the single-copy
+  check, the logger, building and validating the DI graph), a fault in Avalonia, Skia or
+  `App.axaml`, and a bug in the start window or the update code themselves. A fault in the DI graph
+  fails on every machine, so the release workflow's smoke test stops it. The rest is why the
+  maintainer installs and starts each release on his own PC before he signs it (see "Signing"). That
+  test catches only what shows on his PC: a fault that hits some machines only (for example after an
+  Avalonia update) would need the player to install the next release by hand.
+- The start window has no title bar, shows in the taskbar with the title "LOTRO po Polsku –
+  aktualizacja", and stays on screen for at least 1.5 s, so a quick check does not flicker.
+- **Closing it** (owner decision of 2026-12-08 on #1679): the player's own close (Alt+F4, the
+  taskbar's close) does nothing while the window checks, downloads or starts the installer. It works
+  while the installer runs, so a stuck installer never traps the player; the app then ends. No close
+  ever opens the main window, so a close cannot skip the update. A Windows shutdown or log-off and
+  the installer's own close (the Restart Manager) are never refused.
+- „Graj” cannot run during an update: the main window does not exist yet. So the update takes no
+  busy gate.
+- When the installer ends with success while the app still runs (it should not happen, because the
+  installer must close the app to replace its exe), the app ends; the installer starts the new
+  version.
+
+### Update check (in the start window)
+
+- Old update folders under `{app}\updates` are deleted first; the installer log and the update record
+  in that folder stay. A failure there is ignored.
+- Then the app reads and deletes the update record (see "The update record"), before the version
+  check, so a 0.0.0 build reads it too. It may skip the update for this one start.
 - A 0.0.0 build stops here, with nothing shown.
 - It calls `GET https://api.github.com/repos/koniecdev/LotroKoniecDev/releases?per_page=100`, with
   the GitHub JSON `Accept` header and no pinned `X-GitHub-Api-Version`: GitHub answers `410 Gone` to
@@ -211,26 +253,25 @@ When a newer version is out, the app offers it at start and installs it after on
   `desktop-v` plus a valid version, and that carry all three assets with their exact names and with
   download URLs equal to
   `https://github.com/koniecdev/LotroKoniecDev/releases/download/desktop-vX.Y.Z/<asset name>`.
-- Newer than the app → the panel asks "Dostępna jest wersja X.Y.Z. Zaktualizować?" with "Tak" and
-  "Nie". The same or older → nothing is shown. No desktop release among the 100 → the check failed
-  (never "up to date"). A release that has its installer and its `.sha256` but no signature yet is
-  not offered and is no failure either: nothing is shown until the maintainer signs it (#1598).
+- Newer than the app → the update starts at once, with no question. The same or older → the main
+  window opens with nothing to say. No desktop release among the 100 → the check failed (never "up
+  to date"). A release that has its installer and its `.sha256` but no signature yet is not
+  installed and is no failure either: nothing is shown until the maintainer signs it (#1598).
 - The whole check has 10 seconds. A failure (offline, a timeout, GitHub's limit of 60 anonymous
   requests an hour, an error status such as a 404 or a 5xx, an answer too large or not readable)
-  shows a short Polish reason in the panel's status line, and the app keeps running on its
-  version.
+  opens the main window with a short Polish reason, and the app runs on its version.
 
-### Update ("Tak")
+### Update (no question)
 
-- It takes the busy gate, so it cannot run during a patch, and a patch cannot start during it.
 - It reads the `.sha256` (at most 1 KiB) and its `.sig` (at most 4 KiB) into memory and checks the
   signature over the exact text of the `.sha256` before it reads the hash from it (see "Signing"). A
   refused signature starts no download. Only then does it download the installer into a fresh
-  folder `{app}\updates\<guid>` (at most 256 MiB, at most 10 minutes, progress on the
-  shared progress bar). The 10 minutes cover the whole download, not only a silence: a line too slow to
-  finish in that time (below about 0.5 Mbit/s for an installer of about 35 MB) fails with the
-  timeout reason every time, and that player installs the new version by hand from the release
-  page.
+  folder `{app}\updates\<guid>` (at most 256 MiB, at most 10 minutes, progress on the start
+  window's bar). The 10 minutes cover the whole download, not only a silence: a line too slow to
+  finish in that time (below about 0.45 Mbit/s for an installer of about 33 MB) fails with the
+  timeout reason every time. The next start then skips the update once (see "The update record"),
+  so that player waits for the download every other start. Such a player cannot get a new version
+  through the app; the app may not tell them to download it by hand (ADR-0080 §7).
 - **GitHub hosts only:** https on port 443, no user name or password in the URL, and the host is
   `github.com`, `api.github.com` or ends in `.githubusercontent.com`. The rule is checked on the
   address we ask for and again on the final address after redirects, before any byte of the body is
@@ -244,16 +285,25 @@ When a newer version is out, the app offers it at start and installs it after on
 - The app opens the downloaded installer once, read-only, sharing only read access, hashes it
   through that handle and keeps the handle until Windows has started the installer. A hash mismatch
   is refused.
+- Just before the start it writes the update record "install started" (see "The update record"). If
+  it cannot write it, it starts nothing and shows the reason.
 - It starts the installer with the `runas` verb (`Verb = "runas"`, `UseShellExecute = true`) and
   exactly these arguments:
   `/SILENT /NOCANCEL /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /FORCECLOSEAPPLICATIONS "/LOG=<log>"`,
   where `<log>` is `{app}\updates\update-install.log` and its folder is created first.
   The arguments are one pinned string, never `ArgumentList`: .NET escapes an inner quote as `\"`,
-  which Inno does not read. `/NOCANCEL` hides Setup's Cancel button: the app has closed by then, so
-  a cancel would leave the player with no app running. `/FORCECLOSEAPPLICATIONS` relies on the gate,
-  which keeps a patch in this copy of the app from running. A second start ends (#1464), unless
-  another program holds the mutex name as another kind of object. Then the app closes; the
-  installer starts the new version at the end.
+  which Inno does not read. `/NOCANCEL` hides Setup's Cancel button: Setup closes the app before it
+  copies, so a cancel would leave the player with no app running. `/FORCECLOSEAPPLICATIONS` ends the
+  app while its start window waits for Setup; no „Graj” run can be under way then. A second start
+  ends (#1464), unless another program holds the mutex name as another kind of object.
+- **The app waits for Setup and never closes itself** (#1679). It releases the held file once Setup
+  runs, then waits for Setup's exit code. Inno Setup's Restart Manager closes the app inside the
+  install step, after `ssInstall`: `PrepareToInstall` still runs while the app runs (Inno Setup 6.7.1
+  source: `Setup.MainForm.pas`, `Setup.Install.pas`). So every way Setup stops before it closes the
+  app (its loader fails, `PrepareToInstall` refuses, the Restart Manager cannot close the app) comes
+  back to the running app as a non-zero exit code. The app then opens the main window with the
+  reason. A Setup that closed the app restarts it itself, after success through `[Run]` and after a
+  failure through `[Code]` (see "A silent install that fails").
 - **Why `runas`:** Inno Setup's installer asks for no admin rights when it starts. It starts itself a
   second time, with them, through Windows' own `runas` (Inno Setup 6.7.1 source:
   `SetupLdrAndSetup.XPTheme-x86.manifest` is `asInvoker`; `Setup.SpawnServer.pas`). Started plainly
@@ -262,18 +312,87 @@ When a newer version is out, the app offers it at start and installs it after on
   start, and a "No" comes back to the app as Win32 error 1223. An installer that already has admin
   rights does not start itself again. Every copy runs as admin since #1464, so it gets no prompt,
   and the "No" path is not reached on Windows. The code keeps the `runas` start and its "No", and their unit tests stay.
-  The shell start itself is one of the open paths in ADR-0069 item 6.
+  The shell start keeps the process handle, so the exit code of the elevated Setup reaches the
+  elevated app. The shell start itself is one of the open paths in ADR-0069 item 6.
 - **What the held handle covers:** Windows creates the installer process, with admin rights, from
   the held file, so the program that starts is the file that was hashed, and no other program can
   write, delete or rename the file until then. Inno Setup then reads the same file again by path to
-  unpack its setup data, partly after the app has closed. The hold does not cover those reads (see
+  unpack its setup data, after the hold ended. The hold does not cover those reads (see
   Assumptions).
 - Any failure (a refused signature, a mismatch, a refused host, a limit, a network error, a "No" at
-  the Windows admin prompt) starts nothing, releases the gate, shows a Polish reason and keeps the
-  app running, with "Tak" usable again. It also deletes that update's download folder once the held
-  file is released, so a refused file does not stay under the installer's own name (a folder that
-  cannot go now goes at the next start).
-- "Nie" hides the panel until the next start.
+  the Windows admin prompt, a non-zero exit code of Setup) opens the main window on the old version
+  with a Polish reason, and „Graj” works there. It also deletes that update's download folder once
+  the held file is released, so a refused file does not stay under the installer's own name (a
+  folder that cannot go now goes at the next start). A non-zero exit code names a common cause:
+  "Częstą przyczyną jest program antywirusowy: sprawdź, czy nie blokuje „LOTRO po Polsku”." (owner
+  decision of 2026-12-08 on #1679). No text tells the player to turn an antivirus off or to
+  download the installer by hand.
+
+### The update record (#1679)
+
+- One small file, `{app}\updates\update-record.json`, with the kind, the version and the UTC time
+  it was written (`{"kind":"InstallStarted","version":"0.3.0","writtenAt":"…"}`). Only the app
+  writes it, and only administrators can change the folder (ADR-0069 amendment of 2026-11-18). A
+  new record replaces the old one.
+- `InstallStarted` is written just before the app starts the installer. `DownloadFailed` is written
+  when a download of the `.sha256`, the `.sig` or the installer fails or runs out of time, a full
+  disk during the installer's download included, and when the downloaded installer does not match
+  its hash: the whole installer came down for nothing. A refused signature, a broken `.sha256`, a disk
+  error outside the downloads (the download folder, the installer's log, the open of the installer)
+  and a failed start write none: they cost no big download.
+- At each start the check reads the record and deletes it, so it acts at most once (owner decision
+  of 2026-12-08 on #1679):
+  - `DownloadFailed`: this start skips the update and opens the main window at once, with the
+    reason. The next start tries again. A record that could not be deleted never skips, so it
+    cannot skip twice.
+  - `InstallStarted` for another version than the installed one, read by the start the installer
+    made after a failed install (the app's argument `/after-failed-update`), and at most one hour
+    old either way: this start skips the update, so the app never installs in a loop with nobody
+    at the PC. A start the player makes always tries again, and so does a start with an older
+    record. Anyone can put the argument on a shortcut, but it skips only with a fresh record the
+    app wrote, once.
+  - `InstallStarted` for the installed version: the install worked. The app logs "updated to X".
+  - A file the app cannot read is deleted and logged as a Warning. On the installer's restart it
+    still skips that start, like `InstallStarted`, so a record an antivirus holds cannot start a loop
+    of installs; at a player's start it skips nothing.
+- The release smoke test writes such a record by hand for its third install, so it repeats the file
+  name. The installer script repeats the argument. That run fails when either copy differs.
+
+### A silent install that fails (#1679)
+
+- Inno Setup deletes an old file before it puts the new one in place, and its rollback after a
+  failure only removes files that did not exist before the install. It never puts back a file it
+  already replaced (Inno Setup 6.7.1 source: `Setup.Install.pas`, `Setup.UninstallLog.pas`). A copy
+  that fails partway could leave a new exe next to old libraries, and that app may not start.
+- So in a silent update, `PrepareToInstall` first copies every file of `{app}` (all but `data\`,
+  `updates\` and the uninstaller) into `{app}\updates\install-backup\`, and writes a marker file
+  last. A backup that cannot finish (a full disk) stops Setup there with exit code 7, before any file
+  changes, and the app, which still runs, shows the reason. The backup sits under `{app}`, never in
+  `%TEMP%`: a program running as the player could change a file there, and the elevated restore
+  would copy it into `{app}`.
+- When a silent install reached the copy (`ssInstall`) but not its end (`ssPostInstall`), Setup's
+  `DeinitializeSetup` puts back every file of a backup that has its marker, best effort per file,
+  whether the app runs or not. The restore deletes nothing; Inno Setup's rollback has already removed
+  the files that only the newer version added. Then it starts
+  `{app}\LotroPoPolsku.exe /after-failed-update`, with Setup's own admin rights, but only when the
+  app's mutex is gone and the exe exists. With no backup marker nothing is put back, and with no exe
+  nothing starts.
+- That start skips the update once, opens the main window with the reason, and „Graj” works. The
+  player's next start tries the update again (owner decision of 2026-12-08 on #1679).
+- A successful install deletes the backup at `ssPostInstall`; the next start's clean-up deletes any
+  backup left behind.
+- **Not covered:** a crash, a power cut or a Windows shutdown during the copy skips
+  `DeinitializeSetup`, so nothing is put back and nothing starts. A program that holds `LICENSE`,
+  `NOTICE` or `THIRD-PARTY-NOTICES.md` open without delete sharing makes every update fail during
+  the copy: the Restart Manager closes only programs that hold an `.exe`, `.dll` or `.chm` of the
+  app (Inno Setup's default `CloseApplicationsFilter`). A wider filter is not used: with
+  `/FORCECLOSEAPPLICATIONS` it would force-close any program, an editor with unsaved work included,
+  that has a text file of the app open. When another program holds the mutex name as another kind
+  of object, the app runs with no mutex, and the restart after a failed install may start a second
+  copy next to it; that second copy ends with its "already running" message. A player who starts the
+  app by hand while Setup copies (the app is closed then) breaks the update: that start's clean-up
+  deletes the backup, and the started app holds files Setup must replace, so the copy fails and
+  nothing is put back. That was so before #1679 too, with no backup at all.
 
 ### Signing (#1598, ADR-0080)
 
@@ -290,6 +409,9 @@ When a newer version is out, the app offers it at start and installs it after on
   the player to download an installer by hand.
 - The maintainer signs each release after it is published, with `scripts/sign-desktop-release.sh`
   (runbook, "Cutting a desktop release"). Until then the release is not offered.
+- **He signs a release only after he installed and started it on his own PC** (owner decision of
+  2026-12-08 on #1679). Every app installs a signed release with no question at its next start, so
+  the signature is the one gate before a release reaches every player (ADR-0080 §6).
 - Key rotation and key loss: ADR-0080 §5. Every release is signed by a key that every shipped
   version trusts, and the script refuses any other.
 
@@ -298,7 +420,11 @@ When a newer version is out, the app offers it at start and installs it after on
 A failed or slow check and a failed download are Information. A refused signature, a hash mismatch,
 a SHA-256 file that does not hold one hash for the installer, and a refused host are Warning: they
 should never happen and may be an attack. A file over its size limit stays Information: the limits
-protect the app, and a bigger installer can be a real release.
+protect the app, and a bigger installer can be a real release. A Setup that ends with an error while
+the app runs, and an update record that cannot be written, read or deleted, are Warning: they should
+never happen (#1679). A skipped update and "updated to X" are Information. The hand-over to the main
+window writes one Information line, "The desktop app opened its main window", which the release
+smoke test waits for.
 
 ### Where the code lives
 
@@ -315,16 +441,22 @@ never calls them.
 
 ## Contract
 
-- **Trigger:** the desktop app's main window opens; the player clicks "Tak".
-- **Input:** `CheckForAppUpdateQuery(string InstalledVersion)`;
-  `InstallAppUpdateCommand(DesktopVersion Version, Uri InstallerUri, Uri ChecksumUri)`.
+- **Trigger:** the desktop app starts; its start window runs the check, and the update when the
+  check finds a newer signed release (#1679).
+- **Input:** `CheckForAppUpdateQuery(string InstalledVersion, bool StartedAfterFailedInstall)`;
+  `InstallAppUpdateCommand(DesktopVersion Version, Uri InstallerUri, Uri ChecksumUri,
+  IProgress<AppUpdateStage> Stage)`.
 - **Output:** `AppUpdateCheckResponse` (outcome `DevelopmentBuild`, `UpToDate`, `UpdateAvailable` with the
-  version and the installer and `.sha256` URLs, or `CheckFailed` with the error); `Result` for the
-  install. The install builds the signature's URL from the version, the one address the validator
-  would accept for it (ADR-0080 §4).
-- **Errors:** `DomainErrors.AppUpdate.*`, each mapped to a Polish reason in the panel.
+  version and the installer and `.sha256` URLs, `CheckFailed` with the error, or `Skipped` with the
+  failed attempt); `Result` for the install, which comes back only when Setup ends while the app
+  runs. The install reports `Downloading`, `StartingInstaller` and `WaitingForInstaller`. It builds
+  the signature's URL from the version, the one address the validator would accept for it (ADR-0080
+  §4).
+- **Errors:** `DomainErrors.AppUpdate.*`, each mapped to a Polish reason the main window shows.
 - **Files touched:** `{app}\updates\<guid>\` (the downloaded installer),
-  `{app}\updates\update-install.log` (the installer's log). Never the game folder.
+  `{app}\updates\update-install.log` (the installer's log), `{app}\updates\update-record.json` (the
+  update record), `{app}\updates\install-backup\` (the installer's backup during an update). Never
+  the game folder.
 
 ## Acceptance criteria
 
@@ -334,10 +466,16 @@ never calls them.
 - [ ] A valid dispatch publishes the exe stamped X.Y.Z with a .NET 10 SDK (any other SDK fails the
       run), builds the installer with Inno Setup 6, and
       on the runner: install 1 exits 0 and leaves the exe with `NOTICE`, `LICENSE` and
-      `THIRD-PARTY-NOTICES.md` and no `*.pdb`, both shortcuts, the uninstall key, and an app process
-      that is still alive after 10 s; install 2 over the running app exits 0 and leaves a new app
-      process; the uninstall removes what Setup installed, both shortcuts and the key, and leaves
-      only `data\` (and `updates\`) in the install folder, with a marker file in `{app}\data`.
+      `THIRD-PARTY-NOTICES.md` and no `*.pdb`, both shortcuts, the uninstall key, and an app
+      process that opened its main window and is still alive 10 s later; install 2 over the running
+      app exits 0 and leaves a new app process that opened its main window; install 3, with an
+      install-started record for another version, a changed `NOTICE` and a held `LICENSE`, exits 5,
+      puts the old `NOTICE` back, starts the app, which skips its update, takes the record and stays
+      alive, and `{app}\updates` is admin-only; install 4, with `LICENSE` held so that the backup
+      cannot read it, exits 7, leaves the app running and `NOTICE` as it was, and leaves no backup
+      (#1679); the uninstall removes what Setup installed,
+      both shortcuts and the key, and leaves only `data\` (and `updates\`) in the install folder,
+      with a marker file in `{app}\data`.
 - [ ] After install 1 (#1464): the installed exe asks for `requireAdministrator`; the app stays
       alive with `DOTNET_STARTUP_HOOKS` pointing at a file that does not exist, so it loads no
       startup hook; the app's log is in `{app}\data`; nothing of the app's is in the
@@ -356,16 +494,19 @@ never calls them.
       (since #1637 it also checks the approval gate); actionlint passes.
 - [ ] The build and smoke test run on a pull request that touches the app's inputs, with version
       0.0.0, no release and no wait for an approval.
-- [ ] A 0.0.0 build shows no panel and makes no request.
+- [ ] A 0.0.0 build makes no request, and its start window opens the main window with nothing to
+      say.
 - [ ] The check picks the highest valid desktop release with all three assets, and ignores drafts,
       prereleases, server releases, bad tags, missing or misnamed assets and foreign download URLs.
-- [ ] A newer release shows "Dostępna jest wersja X.Y.Z. Zaktualizować?"; the same or an older one
-      shows nothing; no desktop release among the 100 is a failed check; a release with no
-      signature yet shows nothing (#1598).
-- [ ] A failed or slow check shows a Polish reason and leaves Patch and Play as they were.
-- [ ] "Tak" refuses a hash mismatch, a host outside GitHub, an unfollowed redirect, a file over its
-      limit and a broken `.sha256`, starts nothing then, and shows a Polish reason.
-- [ ] "Tak" refuses a release whose signature comes from another key, was made without a touch or
+- [ ] A newer release is downloaded with progress and installed with no question; the same or an
+      older one opens the main window with nothing to say; no desktop release among the 100 is a
+      failed check; a release with no signature yet is not installed and shows nothing (#1598,
+      #1679).
+- [ ] A failed or slow check opens the main window with a Polish reason, and „Graj” works there.
+- [ ] The update refuses a hash mismatch, a host outside GitHub, an unfollowed redirect, a file over
+      its limit and a broken `.sha256`, starts nothing then, and the main window shows a Polish
+      reason.
+- [ ] The update refuses a release whose signature comes from another key, was made without a touch or
       without the PIN, is in another namespace or over another hash, is broken, or does not match
       the `.sha256`. It downloads no installer then, starts nothing and shows "brak ważnego podpisu
       autora programu" (#1598). Tests cover each case, and two fixtures signed by the real keys
@@ -382,12 +523,22 @@ never calls them.
       this release dropped marked DROPPED (or says it had nothing to compare them with), and lists
       the commits since then, all as plain text and as a reading aid (ADR-0080). Its self-test
       covers each case.
-- [ ] On a match, the installer starts with the `runas` verb and exactly the pinned argument string,
-      and the app closes.
-- [ ] A "No" at the Windows admin prompt starts nothing, releases the gate, shows "nie zgodzono się
-      na uruchomienie instalatora" and leaves "Tak" usable.
-- [ ] "Tak" is disabled while the gate is busy.
-- [ ] "Nie" hides the panel.
+- [ ] On a match, the app writes the install-started record, starts the installer with the `runas`
+      verb and exactly the pinned argument string, releases the held file and waits for Setup's
+      exit code; it never closes itself first (#1679).
+- [ ] A "No" at the Windows admin prompt starts nothing and opens the main window with "nie
+      zgodzono się na uruchomienie instalatora".
+- [ ] A Setup that ends with an error while the app runs opens the main window with the reason and
+      the antivirus hint, and deletes the download folder (#1679).
+- [ ] The start window: the player's close does nothing while it checks, downloads or starts the
+      installer, and works while Setup runs; no close opens the main window; a Windows shutdown
+      and the Restart Manager's close are never refused (#1679).
+- [ ] The update runs with a main window that cannot be built, and an architecture test keeps the
+      start window's code away from the main window's types (#1679).
+- [ ] The update record: a failed download skips the next start once; the installer's restart after
+      a failed install skips once; a player's start, an old record and a record that names the
+      installed version never skip; a record that cannot be deleted never skips twice (#1679).
+- [ ] No main window has an update question, a "Tak" or a "Nie" for an update (#1679).
 - [ ] A silent uninstall while the app runs refuses and removes nothing; an interactive one asks to
       close the app first.
 
@@ -400,10 +551,18 @@ None. The owner answered the business questions on #45 (2026-11-16).
 - Only the first 100 releases are read. Server releases are rare bookmarks, so the newest desktop
   release is among them for years.
 - The GitHub API allows 60 anonymous requests an hour per IP address. Players behind one shared
-  address may hit it; the check then fails with a reason and tries again at the next start.
-- The full update path against real GitHub is first proven by the step from `desktop-v0.1.0` to
-  `desktop-v0.1.1`, both signed. Do not announce 0.1.0 to players before that. An app released
-  before #1598 checks no signature, so its next update is unchecked (ADR-0080).
+  address (carrier-grade NAT) may hit it; the check then fails with a reason and tries again at the
+  next start. With the update now mandatory, the check is the only way to a new version, so such a
+  player may stay behind for a while (#1679).
+- "The download takes seconds" is the owner's judgment (#1679), not a measurement: the installer of
+  `desktop-v0.1.1` is 33,306,258 bytes.
+- The full update path against real GitHub was first proven on 2026-12-08 by the step from
+  `desktop-v0.1.0` to `desktop-v0.1.1`, both signed (comment on PR #1666). An app released before
+  #1598 checks no signature, so its next update is unchecked (ADR-0080).
+- The start window's flow reaches players only from the release after #1679: the release that
+  carries it still reaches them through the old question, and a PR build is 0.0.0 and never checks.
+  So it is proven on the maintainer's PC with two releases, N with the change and a test release N+1,
+  and `desktop-v0.1.0` stays unannounced until N updates itself to N+1 with no question (#1679).
 - No green-CI check before a release: `ci.yml` skips docs-only commits and cancels older runs, so
   the tip of `main` often has no run of its own. The runbook says to look at `main`'s CI before
   pressing "Run workflow".
@@ -414,10 +573,9 @@ None. The owner answered the business questions on #45 (2026-11-16).
   change. The held handle still covers only the start, but nobody without admin rights can swap the
   file after it. What stays open is in ADR-0069's amendment of 2026-11-18, item 6 (the runtime's
   environment variables, a non-default owner policy), handed to #1456.
-- The busy gate is one object per running copy of the app, and a second start ends (#1464). When
-  another program holds the mutex name as another kind of object, two copies can run, and from #42
-  on an update in one can force-close a patch in the other. That needs a program that already runs
-  on the PC, and is accepted.
+- A second start ends (#1464). When another program holds the mutex name as another kind of object,
+  two copies can run, and an update in one can force-close a patch in the other. That needs a
+  program that already runs on the PC, and is accepted.
 - A standard user who elevates with an admin's password runs the app as that admin. The app's files
   are per PC, so the settings are the same for both.
 
@@ -439,3 +597,21 @@ None. The owner answered the business questions on #45 (2026-11-16).
   exe writable by the user, who runs it as admin.
 - **A build started by a tag push, a draft release, a separate repo or the server as the update
   source:** ruled out by the owner decisions and the ADR-0070 amendment.
+- **Side-by-side version folders** (a small stable launcher starts the newest complete
+  `{app}\app-X.Y.Z\`, as Discord and Squirrel do): a half-replaced install could not happen, even
+  after a crash or a power cut. Not taken for 0.x (#1679): it needs a launcher project, a new
+  layout, a clean-up of old folders and a one-time move from today's one folder, which carries the
+  same in-place risk; the backup and restore covers every failure that ends Setup in order.
+- **A separate updater exe:** it would also cover a fault in `Main`, Avalonia and the start window.
+  Not taken (#1679): a second self-contained x86 runtime, a second admin manifest, mutex and
+  shortcut target, and it is itself a single point of failure that must update itself.
+- **A second DI graph for the update:** it guards only against a fault in the graph, which fails on
+  every machine and which the smoke test and the signing rule already stop. Not taken (#1679).
+- **The app closes itself after the start, as before #1679:** it loses Setup's result, so every
+  Setup that stopped before the copy left the player with no app running.
+- **Download in the background and install on exit, or a minimum version the server announces:**
+  ruled out by the owner decision of 2026-12-08 on #1679 (update first, no question).
+- **Inno Setup's `RestartApplications=yes`:** it restarts only apps that called
+  `RegisterApplicationRestart`, and only after a completed install, so it never serves a failure.
+- **The restart signal as a command-line flag alone:** anyone could put it on a shortcut and skip
+  every update. The flag skips only with a fresh record the app wrote, once.

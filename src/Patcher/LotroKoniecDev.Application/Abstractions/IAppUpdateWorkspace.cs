@@ -23,4 +23,29 @@ public interface IAppUpdateWorkspace
     /// cannot create the log.
     /// </summary>
     Result<string> PrepareInstallerLogPath();
+
+    /// <summary>
+    /// Writes the one record the next start reads (spec 0016, "The update record"): what the app tried,
+    /// for which version, and when. A new record replaces the old one.
+    /// </summary>
+    Result WriteUpdateRecord(AppUpdateRecordKind kind, string version);
+
+    /// <summary>Reads the record and deletes it, so it acts at most once. <c>null</c> when there is none.</summary>
+    TakenUpdateRecord? TakeUpdateRecord();
 }
+
+public enum AppUpdateRecordKind
+{
+    /// <summary>The file holds nothing this app can read. It is deleted like any other record.</summary>
+    Unreadable,
+
+    /// <summary>Written just before the app starts the installer.</summary>
+    InstallStarted,
+
+    /// <summary>Written when a download of the release's files failed or ran out of time.</summary>
+    DownloadFailed
+}
+
+/// <param name="Age">How long ago the record was written. It is negative when the clock moved back since.</param>
+/// <param name="Deleted">Whether the file is gone now. A record that stays would be read again.</param>
+public sealed record TakenUpdateRecord(AppUpdateRecordKind Kind, string Version, TimeSpan Age, bool Deleted);

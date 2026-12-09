@@ -1,12 +1,14 @@
+using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
 using LotroKoniecDev.Infrastructure.AppUpdating;
+using Microsoft.Extensions.Time.Testing;
 
 namespace LotroKoniecDev.Infrastructure.Tests.Integration.Tests;
 
 /// <summary>
-/// The update's folders against the real filesystem (spec 0016). The folder-in-use case needs
-/// Windows, so it lives in <c>Tests.Infrastructure</c>.
+/// The update's folders and its record against the real filesystem (spec 0016). The folder-in-use and
+/// record-in-use cases need Windows, so they live in <c>Tests.Infrastructure</c>.
 /// </summary>
 public sealed class AppUpdateWorkspaceTests : IDisposable
 {
@@ -15,6 +17,8 @@ public sealed class AppUpdateWorkspaceTests : IDisposable
     private string DownloadsRoot => Path.Combine(_root, "updates");
 
     private string LogFolder => Path.Combine(_root, "appdata", "LotroPoPolsku");
+
+    private string RecordPath => Path.Combine(DownloadsRoot, "update-record.json");
 
     public void Dispose()
     {
@@ -153,6 +157,167 @@ public sealed class AppUpdateWorkspaceTests : IDisposable
         // Assert
         Directory.Exists(old).ShouldBeFalse();
         File.Exists(installerLog).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void TakeUpdateRecord_AWrittenRecord_GivesItsKindVersionAndAgeAndDeletesIt()
+    {
+        // Arrange
+        FakeTimeProvider clock = new(new DateTimeOffset(2026, 12, 8, 3, 0, 0, TimeSpan.Zero));
+        AppUpdateWorkspace sut = new(DownloadsRoot, LogFolder, clock);
+        sut.WriteUpdateRecord(AppUpdateRecordKind.InstallStarted, "0.3.0").IsSuccess.ShouldBeTrue();
+        clock.Advance(TimeSpan.FromMinutes(4));
+
+        // Act
+        TakenUpdateRecord? record = sut.TakeUpdateRecord();
+
+        // Assert
+        record.ShouldBe(new TakenUpdateRecord(AppUpdateRecordKind.InstallStarted, "0.3.0", TimeSpan.FromMinutes(4), Deleted: true));
+        File.Exists(RecordPath).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void TakeUpdateRecord_NoRecord_IsNull()
+    {
+        // Arrange
+        AppUpdateWorkspace sut = new(DownloadsRoot, LogFolder);
+
+        // Act
+        TakenUpdateRecord? record = sut.TakeUpdateRecord();
+
+        // Assert
+        record.ShouldBeNull();
+    }
+
+    [Fact]
+    public void TakeUpdateRecord_Twice_GivesTheRecordOnlyOnce()
+    {
+        // Arrange
+        AppUpdateWorkspace sut = new(DownloadsRoot, LogFolder);
+        sut.WriteUpdateRecord(AppUpdateRecordKind.DownloadFailed, "0.3.0");
+        sut.TakeUpdateRecord();
+
+        // Act
+        TakenUpdateRecord? second = sut.TakeUpdateRecord();
+
+        // Assert
+        second.ShouldBeNull();
+    }
+
+    [Fact]
+    public void WriteUpdateRecord_Twice_KeepsOnlyTheLatest()
+    {
+        // Arrange
+        AppUpdateWorkspace sut = new(DownloadsRoot, LogFolder);
+        sut.WriteUpdateRecord(AppUpdateRecordKind.DownloadFailed, "0.3.0");
+
+        // Act
+        sut.WriteUpdateRecord(AppUpdateRecordKind.InstallStarted, "0.3.1");
+
+        // Assert
+        TakenUpdateRecord record = sut.TakeUpdateRecord().ShouldNotBeNull();
+        record.Kind.ShouldBe(AppUpdateRecordKind.InstallStarted);
+        record.Version.ShouldBe("0.3.1");
+    }
+
+    [Fact]
+    public void TakeUpdateRecord_ARecordWrittenAfterTheClockMovedBack_HasANegativeAge()
+    {
+        // Arrange: the record's time lies ahead of the clock now.
+        FakeTimeProvider clock = new(new DateTimeOffset(2026, 12, 8, 3, 0, 0, TimeSpan.Zero));
+        AppUpdateWorkspace writer = new(DownloadsRoot, LogFolder, clock);
+        writer.WriteUpdateRecord(AppUpdateRecordKind.InstallStarted, "0.3.0");
+        AppUpdateWorkspace reader = new(DownloadsRoot, LogFolder, new FakeTimeProvider(new DateTimeOffset(2026, 12, 8, 2, 0, 0, TimeSpan.Zero)));
+
+        // Act
+        TakenUpdateRecord? record = reader.TakeUpdateRecord();
+
+        // Assert
+        record.ShouldNotBeNull().Age.ShouldBe(TimeSpan.FromHours(-1));
+    }
+
+    [Fact]
+    public void TakeUpdateRecord_TheRecordTheReleaseSmokeTestPlants_IsRead()
+    {
+        // Arrange: the text the workflow writes with PowerShell's ConvertTo-Json, in its key order.
+        Directory.CreateDirectory(DownloadsRoot);
+        File.WriteAllText(
+            RecordPath,
+            "{\n  \"kind\": \"InstallStarted\",\n  \"version\": \"9.9.9\",\n  \"writtenAt\": \"2026-12-08T03:00:00.0000000Z\"\n}");
+        AppUpdateWorkspace sut = new(DownloadsRoot, LogFolder, new FakeTimeProvider(new DateTimeOffset(2026, 12, 8, 3, 1, 0, TimeSpan.Zero)));
+
+        // Act
+        TakenUpdateRecord? record = sut.TakeUpdateRecord();
+
+        // Assert
+        record.ShouldBe(new TakenUpdateRecord(AppUpdateRecordKind.InstallStarted, "9.9.9", TimeSpan.FromMinutes(1), Deleted: true));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("not json")]
+    [InlineData("{}")]
+    [InlineData("[]")]
+    [InlineData("{\"kind\":\"1\",\"version\":\"0.3.0\",\"writtenAt\":\"2026-12-08T03:00:00Z\"}")]
+    [InlineData("{\"kind\":\"Unreadable\",\"version\":\"0.3.0\",\"writtenAt\":\"2026-12-08T03:00:00Z\"}")]
+    [InlineData("{\"kind\":\"installstarted\",\"version\":\"0.3.0\",\"writtenAt\":\"2026-12-08T03:00:00Z\"}")]
+    [InlineData("{\"kind\":\"InstallStarted\",\"version\":\"\",\"writtenAt\":\"2026-12-08T03:00:00Z\"}")]
+    [InlineData("{\"kind\":\"InstallStarted\",\"version\":\"0.3.0\"}")]
+    [InlineData("{\"kind\":\"InstallStarted\",\"version\":\"0.3.0\",\"writtenAt\":\"yesterday\"}")]
+    public void TakeUpdateRecord_AFileThatIsNoRecord_IsUnreadableAndDeleted(string content)
+    {
+        // Arrange
+        Directory.CreateDirectory(DownloadsRoot);
+        File.WriteAllText(RecordPath, content);
+        AppUpdateWorkspace sut = new(DownloadsRoot, LogFolder);
+
+        // Act
+        TakenUpdateRecord? record = sut.TakeUpdateRecord();
+
+        // Assert
+        record.ShouldNotBeNull().Kind.ShouldBe(AppUpdateRecordKind.Unreadable);
+        record.Deleted.ShouldBeTrue();
+        File.Exists(RecordPath).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void WriteUpdateRecord_TheUnreadableKind_Throws()
+    {
+        // Arrange
+        AppUpdateWorkspace sut = new(DownloadsRoot, LogFolder);
+
+        // Act + Assert: only the reader may say a record is unreadable.
+        Should.Throw<ArgumentOutOfRangeException>(() => sut.WriteUpdateRecord(AppUpdateRecordKind.Unreadable, "0.3.0"));
+    }
+
+    [Fact]
+    public void WriteUpdateRecord_AFolderWhereTheRecordGoes_IsAFileSystemError()
+    {
+        // Arrange
+        Directory.CreateDirectory(RecordPath);
+        AppUpdateWorkspace sut = new(DownloadsRoot, LogFolder);
+
+        // Act
+        Result written = sut.WriteUpdateRecord(AppUpdateRecordKind.InstallStarted, "0.3.0");
+
+        // Assert
+        written.Error.Code.ShouldBe(DomainErrors.AppUpdate.FileSystemErrorCode);
+    }
+
+    [Fact]
+    public void CleanUpOldDownloads_WithARecord_KeepsTheRecord()
+    {
+        // Arrange
+        AppUpdateWorkspace sut = new(DownloadsRoot, DownloadsRoot);
+        string old = sut.CreateDownloadFolder().Value;
+        sut.WriteUpdateRecord(AppUpdateRecordKind.InstallStarted, "0.3.0");
+
+        // Act
+        sut.CleanUpOldDownloads();
+
+        // Assert: the clean-up runs before the record is read, at every start.
+        Directory.Exists(old).ShouldBeFalse();
+        File.Exists(RecordPath).ShouldBeTrue();
     }
 
     private string CreateBlockingFile()

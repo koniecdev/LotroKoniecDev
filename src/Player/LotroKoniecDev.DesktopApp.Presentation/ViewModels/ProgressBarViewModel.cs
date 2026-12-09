@@ -5,9 +5,10 @@ using LotroKoniecDev.Application;
 namespace LotroKoniecDev.DesktopApp.Presentation.ViewModels;
 
 /// <summary>
-/// The main window's progress bar, and the app's progress port, as <c>ConsoleProgressReporter</c> is
-/// the CLI's: the update handler injects it, and „Graj” passes it in the launch command. One object
-/// plays both parts, so the main window and the handlers share it without depending on each other.
+/// The progress bar of the start window and the main window, and the app's progress port, as
+/// <c>ConsoleProgressReporter</c> is the CLI's: the update handler injects it, and „Graj” passes it in
+/// the launch command. One object plays both parts, so the windows and the handlers share it without
+/// depending on each other.
 /// </summary>
 /// <remarks>
 /// The handlers report from whatever thread they run on, and Avalonia only lets the UI thread change a

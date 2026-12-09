@@ -11,8 +11,8 @@ namespace LotroKoniecDev.Infrastructure.Windows.AppUpdating;
 /// <summary>
 /// Opens the downloaded installer read-only, sharing read access only and not delete, so no other
 /// program can write, delete or rename it while it is held. Windows starts the installer with admin
-/// rights from the held file. Inno Setup reads the file again by path later, after the app has
-/// closed, and the hold does not cover those reads (spec 0016).
+/// rights from the held file, and the app waits for the started process to end. Inno Setup reads the
+/// file again by path later, after the hold ends, and the hold does not cover those reads (spec 0016).
 /// </summary>
 public sealed class InstallerFileOpener : IInstallerFileOpener
 {
@@ -76,25 +76,25 @@ public sealed class InstallerFileOpener : IInstallerFileOpener
 
         public string Sha256Hex { get; }
 
-        public Result Start(string arguments)
+        public Result<IStartedInstaller> Start(string arguments)
         {
             ArgumentNullException.ThrowIfNull(arguments);
 
             try
             {
-                using Process? process = _startProcess(CreateStartInfo(_path, arguments));
+                Process? process = _startProcess(CreateStartInfo(_path, arguments));
 
                 return process is null
-                    ? Result.Failure(DomainErrors.AppUpdate.InstallerStartFailed("Windows started no process."))
-                    : Result.Success();
+                    ? Result.Failure<IStartedInstaller>(DomainErrors.AppUpdate.InstallerStartFailed("Windows started no process."))
+                    : Result.Success<IStartedInstaller>(new StartedInstaller(process));
             }
             catch (Win32Exception ex) when (ex.NativeErrorCode == ErrorCancelled)
             {
-                return Result.Failure(DomainErrors.AppUpdate.InstallerStartCancelled);
+                return Result.Failure<IStartedInstaller>(DomainErrors.AppUpdate.InstallerStartCancelled);
             }
             catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException)
             {
-                return Result.Failure(DomainErrors.AppUpdate.InstallerStartFailed(ex.Message));
+                return Result.Failure<IStartedInstaller>(DomainErrors.AppUpdate.InstallerStartFailed(ex.Message));
             }
         }
 
@@ -107,6 +107,28 @@ public sealed class InstallerFileOpener : IInstallerFileOpener
             _stream = stream;
             Sha256Hex = sha256Hex;
             _startProcess = startProcess;
+        }
+    }
+
+    /// <summary>
+    /// The shell start asks Windows to keep the process handle, so the exit code of an installer that runs
+    /// with admin rights reaches this app, which runs with them too.
+    /// </summary>
+    private sealed class StartedInstaller : IStartedInstaller
+    {
+        private readonly Process _process;
+
+        public async Task<int> WaitForExitAsync(CancellationToken cancellationToken)
+        {
+            await _process.WaitForExitAsync(cancellationToken);
+            return _process.ExitCode;
+        }
+
+        public void Dispose() => _process.Dispose();
+
+        public StartedInstaller(Process process)
+        {
+            _process = process;
         }
     }
 }

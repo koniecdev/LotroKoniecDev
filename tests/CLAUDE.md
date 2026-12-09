@@ -27,7 +27,7 @@ Full project inventory (17 projects):
 | `LotroKoniecDev.TranslationSystem.Domain.Tests.Unit` | TMS domain unit | nothing (pure); Stryker target |
 | `LotroKoniecDev.TranslationSystem.API.Tests.Unit` | TMS handlers, auth and endpoints (fake read DbContext, stub accessor and provisioner), and the account event consumer's pauses on a fake clock (#1223) | nothing (pure) |
 | `LotroKoniecDev.Frontend.Tests.Unit` | Blazor SSR components and infrastructure (bUnit) | nothing (pure) |
-| `LotroKoniecDev.DesktopApp.Tests.Unit` | desktop app UI (#41, #43, #45): the view models (incl. the progress bar the update and „Graj” report to, the busy gate and the update panel, the first-run search and its questions, the settings and their store over an in-memory `config.json`, and „Graj” over stubbed handlers with a fake shutdown hold, #42, #1668), the dialog adapter's answers when no dialog can open, the main window and settings window layouts, a run's disabled buttons, bar and refused close, the splash hand-over and its hold of a Windows shutdown during a run, and the rule that answers Windows' end-of-session question, on Avalonia's headless platform; the one-running-copy rule over a fake mutex opener (#1464) | nothing (no screen; runs on Linux too) |
+| `LotroKoniecDev.DesktopApp.Tests.Unit` | desktop app UI (#41, #43, #45): the view models (incl. the progress bar the update and „Graj” report to, the busy gate, the first-run search and its questions, the settings and their store over an in-memory `config.json`, and „Graj” over stubbed handlers with a fake shutdown hold, #42, #1668), the dialog adapter's answers when no dialog can open, the main window and settings window layouts, a run's disabled buttons, bar and refused close, the start window's update with no question, the closes it refuses, its hand-over to the main window with the reason and the hold of a Windows shutdown during a run, the update with a main window that cannot be built (#1679), and the rule that answers Windows' end-of-session question, on Avalonia's headless platform; the one-running-copy rule over a fake mutex opener (#1464) | nothing (no screen; runs on Linux too) |
 | `LotroKoniecDev.AuthSystem.API.Tests.Unit` | auth-api: startup settings checks, handlers, middleware, pages, services, outbox and inbox, seed retry policy, when the timed jobs run (#948) | nothing (pure) |
 | `LotroKoniecDev.TranslationSystem.API.Tests.Integration` | in-process API against real PostgreSQL (Testcontainers; forged test tokens) | Docker |
 | `LotroKoniecDev.AuthSystem.API.Tests.Integration` | in-process auth-api against real PostgreSQL (Testcontainers) | Docker |
@@ -81,8 +81,9 @@ mutation score drops below it. It is a calibrated starting point; adjust it in t
   and the timed jobs (#948) in `AuthSystem.API.Tests.Unit`; for the broker consumers' pauses in both
   API unit suites (#1223, through the linked `tests/Shared/TimerWatchingTimeProvider`); as
   OpenIddict's stopped clock in `AuthSystem.API.Tests.Integration` (#1014); for the sign-out
-  revoke's time limit in `Frontend.Tests.Unit` (#964); and for the access token's refresh time in
-  both Frontend suites (#1025).
+  revoke's time limit in `Frontend.Tests.Unit` (#964); for the access token's refresh time in
+  both Frontend suites (#1025); and for the age of the desktop app's update record in
+  `Infrastructure.Tests.Integration` (#1679).
 - **Xunit.SkippableFact**: E2E tests that need Windows and a real DAT; and in
   `Tests.Infrastructure`, the desktop update's installer start tests (#45), which show a UAC prompt
   on a machine without admin rights. They run elevated, or with `RUN_UAC_PROMPT_TESTS=true` and a
@@ -238,6 +239,7 @@ reflection (no DB, no filesystem, no network), so it runs in the normal unit gat
 | `HandlerConventionTests` | handlers are `internal sealed`; no `IValidator<TQuery>` (validators are command-only) |
 | `SealedConventionTests` | every class is sealed unless another production type derives from it |
 | `PatcherPlatformTests` | ADR-0033: the patcher's `net10.0` assemblies declare no P/Invoke and never use `NativeLibrary`; native code lives in `Infrastructure.Windows` |
+| `DesktopAppStartTests` | spec 0016 (#1679): the desktop app's start window, which runs the update before the main window is built, reaches no type of the main window |
 | `SuiteSelfTests` | the suite can still say "no": pins a dependency that really exists, proves the P/Invoke scan finds the runtime's own P/Invokes, and fails when a production project escapes the search set |
 
 **NetArchTest.Rules** checks dependency rules (it scans the full IL of every member); **plain
@@ -263,7 +265,8 @@ Tests of the patcher's cross-platform adapters (`LotroKoniecDev.Infrastructure`,
 2026-11-18 amendment): the sidecar stores (ledger, file cache, iteration snapshot), the check of why
 the game file refuses a write (Read-only flag, a missing file), the network adapters (downloader,
 discovery client, forum fetcher, the desktop app's GitHub release client), the desktop update's
-download folders (#45) and the copies of the translation file „Graj” uses (#42). The GitHub client
+download folders (#45), its update record (#1679) and the copies of the translation file „Graj” uses
+(#42). The GitHub client
 must hand back the signed `.sha256` text byte for byte, served as `application/octet-stream` or with
 no content type (#1598).
 The network tests drive the adapters' integrity, response-size and timeout checks over an in-memory
@@ -284,9 +287,10 @@ Tests of the patcher's Windows adapters (`LotroKoniecDev.Infrastructure.Windows`
 launcher, the `datexport.dll` interop, the desktop update's held installer (#45) and the real
 keys' release signatures through the verifier in a 32-bit process (#1598), plus the
 cases of the cross-platform adapters that need Windows file semantics: the write check's ACL and
-held-file refusals (#1248), the update folder clean-up while an installer holds its file, and a
-read of the player's translation file that fails after the open (a range another program locked,
-#42).
+held-file refusals (#1248), the update folder clean-up while an installer holds its file, the
+update record while another program holds it, the exit code of an installer started with admin
+rights (#1679), and a read of the player's translation file that fails after the open (a range
+another program locked, #42).
 Desktop app suites sit here too, because only this Windows suite can load the x86 exe:
 `DesktopAppDependencyInjectionTests` builds its composition root with the real adapters,
 `DesktopAppManifestTests` reads the built `LotroPoPolsku.exe`, `DesktopSettingsFileTests`
@@ -295,7 +299,9 @@ checks that the app keeps its files under the exe's folder (#1464), `DesktopAppL
 that every log line carries its date (#42), `WindowsSessionEndHoldTests` what a real, hidden
 Avalonia window answers to Windows' end-of-session question and which reason it carries, during a
 run and after it (#42; one Avalonia app per test run on its own STA thread, `AvaloniaWin32Fixture`),
-and
+`StartWindowCloseTests` what the start window does with Windows' close message in each phase of the
+update (#1679; `DesktopApp.Tests.Unit`'s `StartWindowTests` checks the same on the headless platform,
+through the window's own close handler, so the PR gate covers it too), and
 `DesktopAppRunningMutexTests` checks the Windows mutex answers behind the one-copy rule.
 
 The project targets `net10.0-windows` with an x86 `PlatformTarget`. It builds everywhere and

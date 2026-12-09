@@ -11,4 +11,10 @@ namespace LotroKoniecDev.Application.Features.AppUpdating;
 /// The version stamped into the exe. A value that is not a valid <see cref="DesktopVersion"/>, or
 /// 0.0.0, is a developer build and is never checked.
 /// </param>
-public sealed record CheckForAppUpdateQuery(string? InstalledVersion) : IQuery<Result<AppUpdateCheckResponse>>;
+/// <param name="StartedAfterFailedInstall">
+/// The installer started this copy after a failed install
+/// (<see cref="DesktopReleasePolicy.AfterFailedUpdateArgument"/>). Only such a start may skip the update
+/// after an install; a start the player makes always tries again.
+/// </param>
+public sealed record CheckForAppUpdateQuery(string? InstalledVersion, bool StartedAfterFailedInstall = false)
+    : IQuery<Result<AppUpdateCheckResponse>>;

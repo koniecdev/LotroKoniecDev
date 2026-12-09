@@ -1,11 +1,13 @@
+using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Infrastructure.AppUpdating;
 
 namespace LotroKoniecDev.Tests.Infrastructure.Tests;
 
 /// <summary>
-/// The update's folder clean-up while an installer still holds its file (spec 0016). Only Windows
-/// refuses to delete an open file, so this case runs here; the rest of the workspace's tests run on
-/// any OS in <c>Infrastructure.Tests.Integration</c> (ADR-0033, 2026-11-18 amendment).
+/// The update's folder clean-up while an installer still holds its file, and the update record while
+/// another program holds it (spec 0016). Only Windows refuses to delete an open file, so these cases run
+/// here; the rest of the workspace's tests run on any OS in <c>Infrastructure.Tests.Integration</c>
+/// (ADR-0033, 2026-11-18 amendment).
 /// </summary>
 public sealed class AppUpdateWorkspaceTests : IDisposable
 {
@@ -38,5 +40,39 @@ public sealed class AppUpdateWorkspaceTests : IDisposable
         // Assert
         Directory.Exists(inUse).ShouldBeTrue();
         Directory.Exists(free).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void TakeUpdateRecord_ARecordAnotherProgramHolds_IsReadButSaysItStayed()
+    {
+        // Arrange
+        AppUpdateWorkspace sut = new(DownloadsRoot, DownloadsRoot);
+        sut.WriteUpdateRecord(AppUpdateRecordKind.DownloadFailed, "0.3.0");
+        using FileStream held = new(
+            Path.Combine(DownloadsRoot, AppUpdateWorkspace.RecordFileName), FileMode.Open, FileAccess.Read, FileShare.Read);
+
+        // Act
+        TakenUpdateRecord? record = sut.TakeUpdateRecord();
+
+        // Assert: a record that stays could act again, so the check never skips on it (spec 0016).
+        record.ShouldNotBeNull().Kind.ShouldBe(AppUpdateRecordKind.DownloadFailed);
+        record.Deleted.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void TakeUpdateRecord_ARecordAnotherProgramHoldsWithNoSharing_IsUnreadableAndSaysItStayed()
+    {
+        // Arrange: an antivirus or a backup program may hold the file for a moment as the app starts.
+        AppUpdateWorkspace sut = new(DownloadsRoot, DownloadsRoot);
+        sut.WriteUpdateRecord(AppUpdateRecordKind.DownloadFailed, "0.3.0");
+        using FileStream held = new(
+            Path.Combine(DownloadsRoot, AppUpdateWorkspace.RecordFileName), FileMode.Open, FileAccess.Read, FileShare.None);
+
+        // Act
+        TakenUpdateRecord? record = sut.TakeUpdateRecord();
+
+        // Assert: an unreadable record never skips the update.
+        record.ShouldNotBeNull().Kind.ShouldBe(AppUpdateRecordKind.Unreadable);
+        record.Deleted.ShouldBeFalse();
     }
 }

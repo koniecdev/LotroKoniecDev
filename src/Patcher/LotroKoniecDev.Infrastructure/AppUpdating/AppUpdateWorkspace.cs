@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Text.Json;
 using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
@@ -5,18 +7,25 @@ using LotroKoniecDev.Domain.Core.Monads;
 namespace LotroKoniecDev.Infrastructure.AppUpdating;
 
 /// <summary>
-/// The update's download folders and the installer's log (spec 0016). The desktop app keeps both in
-/// <see cref="FolderName"/> next to its exe: the log in the folder itself, so the clean-up of old
-/// download folders never removes it.
+/// The update's download folders, the installer's log and the update record (spec 0016). The desktop
+/// app keeps them all in <see cref="FolderName"/> next to its exe: the log and the record in the folder
+/// itself, so the clean-up of old download folders never removes them.
 /// </summary>
 public sealed class AppUpdateWorkspace : IAppUpdateWorkspace
 {
     public const string FolderName = "updates";
 
+    /// <summary>The release smoke test writes a record under this name too.</summary>
+    public const string RecordFileName = "update-record.json";
+
     private const string InstallerLogFileName = "update-install.log";
+
+    private static readonly JsonSerializerOptions RecordJsonOptions = new(JsonSerializerDefaults.Web);
 
     private readonly string _downloadsRoot;
     private readonly string _logFolder;
+    private readonly string _recordPath;
+    private readonly TimeProvider _timeProvider;
 
     public void CleanUpOldDownloads()
     {
@@ -72,15 +81,117 @@ public sealed class AppUpdateWorkspace : IAppUpdateWorkspace
         }
     }
 
-    /// <param name="downloadsRoot">The folder that holds one sub-folder per update.</param>
+    public Result WriteUpdateRecord(AppUpdateRecordKind kind, string version)
+    {
+        ArgumentOutOfRangeException.ThrowIfEqual(kind, AppUpdateRecordKind.Unreadable);
+        ArgumentException.ThrowIfNullOrWhiteSpace(version);
+
+        string json = JsonSerializer.Serialize(
+            new RecordFile(kind.ToString(), version, _timeProvider.GetUtcNow()), RecordJsonOptions);
+        try
+        {
+            Directory.CreateDirectory(_downloadsRoot);
+            File.WriteAllText(_recordPath, json);
+            return Result.Success();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return Result.Failure(DomainErrors.AppUpdate.FileSystemError(_recordPath, ex.Message));
+        }
+    }
+
+    public TakenUpdateRecord? TakeUpdateRecord()
+    {
+        string? json;
+        try
+        {
+            if (!File.Exists(_recordPath))
+            {
+                return null;
+            }
+
+            json = File.ReadAllText(_recordPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            json = null;
+        }
+
+        bool deleted = TryDeleteRecord();
+        return json is not null && TryParseRecord(json, out AppUpdateRecordKind kind, out string? version, out DateTimeOffset writtenAt)
+            ? new TakenUpdateRecord(kind, version, _timeProvider.GetUtcNow() - writtenAt, deleted)
+            : new TakenUpdateRecord(AppUpdateRecordKind.Unreadable, string.Empty, TimeSpan.Zero, deleted);
+    }
+
+    /// <param name="downloadsRoot">The folder that holds one sub-folder per update, and the update record.</param>
     /// <param name="logFolder">The folder the installer writes its log to.</param>
     public AppUpdateWorkspace(string downloadsRoot, string logFolder)
+        : this(downloadsRoot, logFolder, TimeProvider.System)
+    {
+    }
+
+    /// <summary>Tests pass a clock, so a record's age is known.</summary>
+    internal AppUpdateWorkspace(string downloadsRoot, string logFolder, TimeProvider timeProvider)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(downloadsRoot);
         ArgumentException.ThrowIfNullOrWhiteSpace(logFolder);
+        ArgumentNullException.ThrowIfNull(timeProvider);
 
         _downloadsRoot = Path.GetFullPath(downloadsRoot);
         _logFolder = Path.GetFullPath(logFolder);
+        _recordPath = Path.Combine(_downloadsRoot, RecordFileName);
+        _timeProvider = timeProvider;
+    }
+
+    /// <summary>
+    /// Only the names <see cref="AppUpdateRecordKind"/> writes are read, never a number, so an edited
+    /// file cannot pass as another kind.
+    /// </summary>
+    private static bool TryParseRecord(
+        string json,
+        out AppUpdateRecordKind kind,
+        [NotNullWhen(true)] out string? version,
+        out DateTimeOffset writtenAt)
+    {
+        kind = AppUpdateRecordKind.Unreadable;
+        version = null;
+        writtenAt = default;
+        try
+        {
+            if (JsonSerializer.Deserialize<RecordFile>(json, RecordJsonOptions) is not
+                {
+                    Kind: { } kindName,
+                    Version: { Length: > 0 } recordVersion,
+                    WrittenAt: { } recordTime
+                }
+                || kindName == nameof(AppUpdateRecordKind.Unreadable)
+                || !Enum.GetNames<AppUpdateRecordKind>().Contains(kindName, StringComparer.Ordinal))
+            {
+                return false;
+            }
+
+            kind = Enum.Parse<AppUpdateRecordKind>(kindName);
+            version = recordVersion;
+            writtenAt = recordTime;
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    private bool TryDeleteRecord()
+    {
+        try
+        {
+            File.Delete(_recordPath);
+            return !File.Exists(_recordPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     /// <summary>
@@ -98,4 +209,6 @@ public sealed class AppUpdateWorkspace : IAppUpdateWorkspace
             // Left for the next start.
         }
     }
+
+    private sealed record RecordFile(string? Kind, string? Version, DateTimeOffset? WrittenAt);
 }

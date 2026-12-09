@@ -88,14 +88,24 @@ dotnet run --project src/Player/LotroKoniecDev.DesktopApp                     # 
 Exit codes (CLI): `0` success, `1` invalid arguments (incl. `ErrorType.Validation`), `2` file not
 found, `3` operation failed, `4` cancelled.
 
+## Exceptions that no code caught (#1672)
+
+Both hosts write every exception that no code caught to their log: `UnhandledExceptionLog` in the
+desktop app, `CliExceptionHandler` in the CLI (Spectre's handler, the two process-wide .NET events,
+and the catch around `Main`). They only write and pick the exit code: they never mark an exception
+handled or observed. A task the desktop code starts and nothing awaits goes through
+`DroppedTask.Forget`, so its fault reaches the log when it happens; a bare `_ =` is only for a task
+that cannot fault, such as the one `ShowDialog` returns.
+
 ## Dependency injection in the CLI and the desktop app (#572)
 
 The CLI enables `ValidateScopes` + `ValidateOnBuild` through `ServiceProviderOptions` in its
 `TypeRegistrar`. **Spectre command types are registered `AddScoped` and resolved through a single
 process-lifetime scope in `TypeResolver`**, because they inject scoped handlers (`AddSingleton` +
 a root-provider resolve is a captive dependency that refuses to build). A new CLI command follows
-suit. No CI covers that graph (the CLI is `net10.0-windows/win-x86`), so changes to it need a
-Windows `export`/`patch`/`launch` smoke.
+suit. The CLI is `net10.0-windows/win-x86`, so only the Windows-only `Tests.Infrastructure` suite
+builds that graph (`CliProgramTests`, #1672), and only the non-required `windows-tests` workflow runs
+it in CI (#1450). Changes to it still need a Windows `export`/`patch`/`launch` smoke.
 
 The desktop app (#41) is the same case: `DesktopAppDependencyInjection` validates the same way and
 resolves its view models from one app-wide scope. `DesktopAppDependencyInjectionTests` checks that

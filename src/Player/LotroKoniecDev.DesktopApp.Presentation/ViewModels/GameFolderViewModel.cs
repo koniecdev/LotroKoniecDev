@@ -61,6 +61,9 @@ public sealed partial class GameFolderViewModel : INotifyPropertyChanged
     /// <summary>Runs once. A second call returns the first run, so the window's own start and a test can both await it.</summary>
     public Task StartAsync() => _start ??= RunStartAsync();
 
+    /// <summary>The window's own start: nothing awaits it, so a fault is logged when it happens.</summary>
+    public void Start() => StartAsync().Forget(_logger);
+
     public void Confirm()
     {
         if (_offered is { } offered)
@@ -148,7 +151,7 @@ public sealed partial class GameFolderViewModel : INotifyPropertyChanged
 
         ConfirmCommand = new DelegateCommand(Confirm, () => _offered is not null);
         DeclineCommand = new DelegateCommand(Decline, () => _offered is not null);
-        ChooseFolderCommand = new DelegateCommand(() => _ = ChooseFolderAsync(), () => !_isPicking);
+        ChooseFolderCommand = new DelegateCommand(() => ChooseFolderAsync().Forget(_logger), () => !_isPicking);
         _store.Saved += OnSettingsSaved;
     }
 

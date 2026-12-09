@@ -545,6 +545,64 @@ public sealed class PatchAndPlayViewModelTests
     }
 
     [Fact]
+    public async Task PlayAsync_TheRunsOwnCodeThrowsOutsideItsSteps_ShowsTheGeneralTextFreesTheGateAndLaunchesNothing()
+    {
+        // Arrange: finding the game's files runs outside the step wrappers (#1672).
+        ViewModelBuilder builder = SavedGameUsingTheDownload();
+        builder.Workspace.FilesFor(Arg.Any<string>()).Returns(_ => throw new InvalidOperationException("a bug in the workspace"));
+
+        // Act
+        RunResult run = await PlayAsync(builder);
+
+        // Assert
+        run.Status.ShouldBe("Coś poszło nie tak. Szczegóły są w pliku data\\LotroPoPolsku.log w folderze programu.");
+        run.Percent.ShouldBe(0);
+        run.GateBusy.ShouldBeFalse();
+        run.CanStartAgain.ShouldBeTrue();
+        await builder.LaunchHandler.DidNotReceive().Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task PlayAsync_TheRunsOwnCodeThrowsOutsideItsSteps_WritesTheExceptionToTheLog()
+    {
+        // Arrange
+        ViewModelBuilder builder = SavedGameUsingTheDownload();
+        using CapturingLoggerFactory loggerFactory = new();
+        builder.PatchAndPlayLogger = new Logger<PatchAndPlayViewModel>(loggerFactory);
+        InvalidOperationException bug = new("a bug in the workspace");
+        builder.Workspace.FilesFor(Arg.Any<string>()).Returns(_ => throw bug);
+
+        // Act
+        await PlayAsync(builder);
+
+        // Assert
+        loggerFactory.Entries.ShouldContain(entry => entry.Level == LogLevel.Error && entry.Exception == bug);
+    }
+
+    [Fact]
+    public async Task PlayCommand_TheRunFaultsBeforeItsTry_WritesTheExceptionToTheLog()
+    {
+        // Arrange: the button does not await its run, so only Forget can log the fault (#1672).
+        ViewModelBuilder builder = SavedGameUsingTheDownload();
+        using CapturingLoggerFactory loggerFactory = new();
+        builder.PatchAndPlayLogger = new Logger<PatchAndPlayViewModel>(loggerFactory);
+        InvalidOperationException bug = new("a bug in a binding");
+
+        // Act
+        await _fixture.Session.Dispatch(
+            () =>
+            {
+                PatchAndPlayViewModel viewModel = Create(builder);
+                viewModel.PropertyChanged += (_, _) => throw bug;
+                viewModel.PlayCommand.Execute(null);
+            },
+            CancellationToken.None);
+
+        // Assert
+        loggerFactory.Entries.Where(entry => entry.Exception == bug).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Error);
+    }
+
+    [Fact]
     public async Task PlayAsync_WhileAnotherOperationHoldsTheGate_RunsNothingAndKeepsTheButtonDisabled()
     {
         // Arrange: another operation, such as a save of the settings, holds the gate.

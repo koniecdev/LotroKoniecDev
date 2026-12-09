@@ -99,8 +99,8 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
         _gate = gate;
         _logger = logger;
 
-        BrowseGameFolderCommand = new DelegateCommand(() => _ = BrowseGameFolderAsync(), () => !_isPicking);
-        BrowseTranslationFileCommand = new DelegateCommand(() => _ = BrowseTranslationFileAsync(), () => !_isPicking);
+        BrowseGameFolderCommand = new DelegateCommand(() => BrowseGameFolderAsync().Forget(_logger), () => !_isPicking);
+        BrowseTranslationFileCommand = new DelegateCommand(() => BrowseTranslationFileAsync().Forget(_logger), () => !_isPicking);
         // Not disabled by the busy gate: a click then says why nothing was saved.
         SaveCommand = new DelegateCommand(() => Save(), () => !_isPicking);
         CancelCommand = new DelegateCommand(Cancel, () => true);

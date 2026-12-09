@@ -94,6 +94,12 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
             EndWithSuccess(PatchAndPlayTexts.WithEarlierDownloadNote(
                 PatchAndPlayTexts.LaunchOutcome(result.Value), prepared.UsedEarlierDownload));
         }
+        catch (Exception ex)
+        {
+            // The steps answer with Results, so this is a bug in the run's own code (#1672).
+            LogRunFailed(_logger, ex);
+            EndWithFailure(PatchAndPlayTexts.ForError(Unexpected(ex)));
+        }
         finally
         {
             EndRun();
@@ -156,7 +162,7 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
         _sessionEndHold = sessionEndHold;
         _logger = logger;
 
-        PlayCommand = new DelegateCommand(() => _ = PlayAsync(), CanStart);
+        PlayCommand = new DelegateCommand(() => PlayAsync().Forget(_logger), CanStart);
         _gate.PropertyChanged += (_, _) => RefreshCommands();
         _gameFolder.PropertyChanged += (_, _) => RefreshCommands();
         _store.Saved += (_, _) => RefreshCommands();
@@ -355,6 +361,9 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The desktop app's step '{Step}' threw instead of returning a result")]
     private static partial void LogUnexpectedFailure(ILogger logger, string step, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The desktop app's „Graj” run threw outside its steps")]
+    private static partial void LogRunFailed(ILogger logger, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Windows asked to end the session during a run; the app holds it until the run ends")]
     private static partial void LogSessionEndHeld(ILogger logger);

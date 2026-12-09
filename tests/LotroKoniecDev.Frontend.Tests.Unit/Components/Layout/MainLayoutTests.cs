@@ -156,6 +156,33 @@ public sealed class MainLayoutTests : BunitContext
         component.Find("main").TextContent.ShouldContain("page-body");
     }
 
+    [Fact]
+    public void Render_Footer_LinksTheSrodziemieWikiInANewTabUnderTheCooperationHeading()
+    {
+        IRenderedComponent<MainLayout> component = RenderMainLayout();
+
+        IElement footerColumn = component.FindAll("footer .foot-column")[2];
+        footerColumn.QuerySelector(".foot-heading").ShouldNotBeNull().TextContent.ShouldBe("Współpraca");
+        IElement wikiLink = footerColumn.QuerySelectorAll(".foot-links a").ShouldHaveSingleItem();
+        wikiLink.GetAttribute("href").ShouldBe("https://lotr.fandom.com/pl");
+        wikiLink.GetAttribute("target").ShouldBe("_blank");
+        wikiLink.GetAttribute("rel").ShouldBe("noopener");
+    }
+
+    [Fact]
+    public void Render_Footer_ShowsTheSrodziemieWikiLogoAsTheWholeLink()
+    {
+        IRenderedComponent<MainLayout> component = RenderMainLayout();
+
+        IElement wikiLink = component.Find("footer .foot-links a[href='https://lotr.fandom.com/pl']");
+        wikiLink.TextContent.Trim().ShouldBeEmpty();
+        IElement logo = wikiLink.QuerySelectorAll("img").ShouldHaveSingleItem();
+        logo.GetAttribute("src").ShouldBe("srodziemie-wiki-wordmark.png");
+        logo.GetAttribute("alt").ShouldBe("Śródziemie Wiki");
+        logo.GetAttribute("width").ShouldBe("250");
+        logo.GetAttribute("height").ShouldBe("65");
+    }
+
     private IRenderedComponent<MainLayout> RenderMainLayout() =>
         Render<MainLayout>(parameters => parameters
             .Add(layout => layout.Body, builder => builder.AddContent(0, "page-body")));

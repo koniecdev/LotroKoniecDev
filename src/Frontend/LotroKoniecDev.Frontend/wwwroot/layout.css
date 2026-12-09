@@ -1804,6 +1804,7 @@ main:has(> .home-banner) {
     font-size: 11px;
     letter-spacing: 0.08em;
     color: var(--text-mute);
+    --partner-logo-width: 125px;
 }
 
 .foot p {
@@ -1821,9 +1822,10 @@ main:has(> .home-banner) {
     color: var(--accent-hi);
 }
 
+/* The partner column never gets narrower than its logo, so the logo's small letters stay readable (#1681). */
 .foot-grid {
     display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(var(--partner-logo-width), 1fr);
     gap: 24px 32px;
 }
 
@@ -1847,6 +1849,17 @@ main:has(> .home-banner) {
     display: flex;
     flex-direction: column;
     gap: 6px;
+}
+
+/* A block as wide as the logo, so the link and its focus ring cover the logo, not the whole column. */
+.foot-partner {
+    display: block;
+    width: fit-content;
+}
+
+.foot-partner img {
+    width: var(--partner-logo-width);
+    height: auto;
 }
 
 .foot-notes {

@@ -24,4 +24,6 @@ internal static class ExternalLinks
     /// (the text link and the banner), which no test checks.
     /// </summary>
     internal const string Discord = "https://discord.gg/sncXwa64Ex";
+
+    internal const string SrodziemieWiki = "https://lotr.fandom.com/pl";
 }

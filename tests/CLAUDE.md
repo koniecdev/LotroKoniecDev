@@ -27,7 +27,7 @@ Full project inventory (17 projects):
 | `LotroKoniecDev.TranslationSystem.Domain.Tests.Unit` | TMS domain unit | nothing (pure); Stryker target |
 | `LotroKoniecDev.TranslationSystem.API.Tests.Unit` | TMS handlers, auth and endpoints (fake read DbContext, stub accessor and provisioner), and the account event consumer's pauses on a fake clock (#1223) | nothing (pure) |
 | `LotroKoniecDev.Frontend.Tests.Unit` | Blazor SSR components and infrastructure (bUnit) | nothing (pure) |
-| `LotroKoniecDev.DesktopApp.Tests.Unit` | desktop app UI (#41, #43, #45): the view models (incl. the progress bar the update and „Graj” report to, the busy gate, the first-run search and its questions, the settings and their store over an in-memory `config.json`, and „Graj” over stubbed handlers with a fake shutdown hold, #42, #1668), the dialog adapter's answers when no dialog can open, the main window and settings window layouts, a run's disabled buttons, bar and refused close, the start window's update with no question, the closes it refuses, its hand-over to the main window with the reason and the hold of a Windows shutdown during a run, the update with a main window that cannot be built (#1679), and the rule that answers Windows' end-of-session question, on Avalonia's headless platform; the one-running-copy rule over a fake mutex opener (#1464) | nothing (no screen; runs on Linux too) |
+| `LotroKoniecDev.DesktopApp.Tests.Unit` | desktop app UI (#41, #43, #45): the view models (incl. the progress bar the update and „Graj” report to, the busy gate, the first-run search and its questions, the settings and their store over an in-memory `config.json`, and „Graj” over stubbed handlers with a fake shutdown hold, #42, #1668), the dialog adapter's answers when no dialog can open, the main window and settings window layouts, a run's disabled buttons, bar and refused close, the start window's update with no question, the closes it refuses, its hand-over to the main window with the reason and the hold of a Windows shutdown during a run, the update with a main window that cannot be built (#1679), and the rule that answers Windows' end-of-session question, on Avalonia's headless platform; the one-running-copy rule over a fake mutex opener (#1464); the log of exceptions no code caught and of tasks nothing awaits (#1672) | nothing (no screen; runs on Linux too) |
 | `LotroKoniecDev.AuthSystem.API.Tests.Unit` | auth-api: startup settings checks, handlers, middleware, pages, services, outbox and inbox, seed retry policy, when the timed jobs run (#948) | nothing (pure) |
 | `LotroKoniecDev.TranslationSystem.API.Tests.Integration` | in-process API against real PostgreSQL (Testcontainers; forged test tokens) | Docker |
 | `LotroKoniecDev.AuthSystem.API.Tests.Integration` | in-process auth-api against real PostgreSQL (Testcontainers) | Docker |
@@ -35,7 +35,7 @@ Full project inventory (17 projects):
 | `LotroKoniecDev.TranslationSystem.E2E.Tests` | real-process TMS stack over HTTP | Docker (3 images) |
 | `LotroKoniecDev.Frontend.E2E.Tests` | Playwright browser stack | Docker (4 images + browser) |
 | `LotroKoniecDev.Infrastructure.Tests.Integration` | the patcher's cross-platform adapters against real files and stub HTTP handlers, and the Application + cross-platform registration with stand-ins for the five Windows ports | nothing (no Docker); temp folders |
-| `LotroKoniecDev.Tests.Infrastructure` | the patcher's Windows adapters, the tests that need Windows file semantics, and the desktop exe | Windows + the x86 .NET runtime (elsewhere not run) |
+| `LotroKoniecDev.Tests.Infrastructure` | the patcher's Windows adapters, the tests that need Windows file semantics, the desktop exe and the CLI exe (#1672) | Windows + the x86 .NET runtime (elsewhere not run) |
 | `LotroKoniecDev.Tests.E2E` | patcher CLI full pipeline | Windows (elsewhere not run) + real DAT (else skipped) |
 
 > **Bare `dotnet test` needs Docker.** Both `*.E2E.Tests` suites run whenever the whole solution
@@ -303,6 +303,11 @@ run and after it (#42; one Avalonia app per test run on its own STA thread, `Ava
 update (#1679; `DesktopApp.Tests.Unit`'s `StartWindowTests` checks the same on the headless platform,
 through the window's own close handler, so the PR gate covers it too), and
 `DesktopAppRunningMutexTests` checks the Windows mutex answers behind the one-copy rule.
+The CLI's tests sit here for the same reason, because the CLI is a win-x86 exe too (#1672):
+`CliExceptionHandlerTests` checks the exit code and the log line of each exception Spectre hands
+over, through stand-in commands (`Shared/CliStandInCommands.cs`), `CliProgramTests` the app as
+`Main` builds it, and `CliCommandCatchTests`, `ConsoleStatusReporterTests` and
+`BackupManagerTests` that the commands' own catches and a failed restore reach `patcher.log`.
 
 The project targets `net10.0-windows` with an x86 `PlatformTarget`. It builds everywhere and
 **runs on Windows only**, where it needs the x86 .NET runtime (without it the run aborts and

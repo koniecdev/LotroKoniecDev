@@ -23,6 +23,11 @@
     </ItemGroup>
 
     <ItemGroup>
+        <InternalsVisibleTo Include="LotroKoniecDev.Tests.Infrastructure" />
+        <InternalsVisibleTo Include="DynamicProxyGenAssembly2" />
+    </ItemGroup>
+
+    <ItemGroup>
         <ProjectReference Include="..\LotroKoniecDev.Application\LotroKoniecDev.Application.csproj" />
         <ProjectReference Include="..\LotroKoniecDev.Infrastructure\LotroKoniecDev.Infrastructure.csproj" />
         <ProjectReference Include="..\LotroKoniecDev.Infrastructure.Windows\LotroKoniecDev.Infrastructure.Windows.csproj" />

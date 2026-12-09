@@ -1,11 +1,14 @@
 using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
+using Microsoft.Extensions.Logging;
 using static LotroKoniecDev.Cli.ConsoleWriter;
 
 namespace LotroKoniecDev.Cli;
 
-internal sealed class BackupManager : IBackupManager
+internal sealed partial class BackupManager : IBackupManager
 {
+    private readonly ILogger<BackupManager> _logger;
+
     public Result Create(string datPath)
     {
         string backupPath = datPath + ".backup";
@@ -50,7 +53,16 @@ internal sealed class BackupManager : IBackupManager
         }
         catch (Exception ex)
         {
-            WriteError($"Failed to restore backup: {ex.Message}");
+            // It runs only after a patch crashed, so the game file may be broken: the log needs the cause (#1672).
+            LogRestoreFailed(_logger, backupPath, ex);
         }
     }
+
+    public BackupManager(ILogger<BackupManager> logger)
+    {
+        _logger = logger;
+    }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Failed to restore the backup {BackupPath}")]
+    private static partial void LogRestoreFailed(ILogger logger, string backupPath, Exception exception);
 }

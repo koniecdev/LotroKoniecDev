@@ -4,14 +4,54 @@ using LotroKoniecDev.Infrastructure;
 using LotroKoniecDev.Infrastructure.Windows;
 using LotroKoniecDev.Cli.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Serilog;
 using Serilog.Events;
+using Serilog.Extensions.Logging;
+using Spectre.Console;
 using Spectre.Console.Cli;
 
 namespace LotroKoniecDev.Cli;
 
 public sealed class Program
 {
+    internal static ServiceCollection CreateServices()
+    {
+        ServiceCollection services = new();
+        services.AddLogging(builder => builder.AddSerilog());
+        services.AddApplicationServices();
+        services.AddInfrastructureServices();
+        services.AddWindowsInfrastructureServices();
+        services.AddCliServices();
+        return services;
+    }
+
+    /// <summary>
+    /// With the handler set, Spectre returns its exit code for every exception and never its own -1. The
+    /// lambda returns that code, so C# picks Spectre's <c>Func</c> overload: the <c>Action</c> one returns -1.
+    /// </summary>
+    internal static CommandApp CreateApp(IServiceCollection services, CliExceptionHandler exceptionHandler)
+    {
+        CommandApp app = new(new TypeRegistrar(services));
+
+        app.Configure(config =>
+        {
+            config.SetApplicationName("LotroKoniecDev");
+            config.SetExceptionHandler((exception, _) => exceptionHandler.Handle(exception));
+
+            config.AddCommand<ExportCommand>("export")
+                  .WithDescription("EXPORT texts from game");
+
+            config.AddCommand<PatchCommand>("patch")
+                  .WithDescription("PATCH (inject translations, even if the file is unchanged)");
+
+            config.AddCommand<LaunchCommand>("launch")
+                  .WithDescription("LAUNCH (patch if the file changed + play)");
+        });
+
+        return app;
+    }
+
     private static async Task<int> Main(string[] args)
     {
         // The file sink stays at Debug: it is the trail users attach to a bug report, full paths
@@ -27,6 +67,14 @@ public sealed class Program
 
         CancellationTokenSource cancellationTokenSource = new();
 
+        // Right after the logger, so an exception that no code catches from here on leaves a line (#1672).
+        using SerilogLoggerFactory loggerFactory = new();
+        using CliExceptionHandler exceptionHandler = CliExceptionHandler.Attach(
+            loggerFactory.CreateLogger<CliExceptionHandler>(),
+            AnsiConsole.Console,
+            Log.CloseAndFlush,
+            () => cancellationTokenSource.IsCancellationRequested);
+
         Console.CancelKeyPress += (_, e) =>
         {
             e.Cancel = true;
@@ -34,34 +82,14 @@ public sealed class Program
             Console.WriteLine("Cancellation requested...");
         };
 
-        ServiceCollection services = new();
-        services.AddLogging(builder => builder.AddSerilog());
-        services.AddApplicationServices();
-        services.AddInfrastructureServices();
-        services.AddWindowsInfrastructureServices();
-        services.AddCliServices();
-
-        TypeRegistrar typeRegistrar = new(services);
-        CommandApp app = new(typeRegistrar);
-
-        app.Configure(config =>
+        try
         {
-            config.SetApplicationName("LotroKoniecDev");
-
-            config.AddCommand<ExportCommand>("export")
-                  .WithDescription("EXPORT texts from game");
-
-            config.AddCommand<PatchCommand>("patch")
-                  .WithDescription("PATCH (inject translations, even if the file is unchanged)");
-
-            config.AddCommand<LaunchCommand>("launch")
-                  .WithDescription("LAUNCH (patch if the file changed + play)");
-        });
-
-        int result = await app.RunAsync(args, cancellationTokenSource.Token);
-
-        // Spectre.Console.Cli returns -1 when it cannot parse the command line, for example on an
-        // unknown command or a missing argument. Map that to our own InvalidArguments exit code.
-        return result < 0 ? ExitCodes.InvalidArguments : result;
+            CommandApp app = CreateApp(CreateServices(), exceptionHandler);
+            return await app.RunAsync(args, cancellationTokenSource.Token);
+        }
+        finally
+        {
+            Log.CloseAndFlush();
+        }
     }
 }

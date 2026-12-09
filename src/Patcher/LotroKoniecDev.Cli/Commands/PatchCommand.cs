@@ -134,8 +134,9 @@ internal sealed class PatchCommand : AsyncCommand<PatchCommand.Settings>
         }
         catch (Exception ex)
         {
+            // Written first, so a restore that fails too cannot hide the cause.
+            _reporter.ReportUnexpected(ex);
             _backupManager.Restore(actualResolvedPaths.Value.DatFilePath);
-            _reporter.Report(ex.ToString());
             return ExitCodes.OperationFailed;
         }
     }

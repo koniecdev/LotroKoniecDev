@@ -67,7 +67,7 @@ internal sealed class ExportCommand : AsyncCommand<ExportCommand.Settings>
         }
         catch (Exception ex)
         {
-            _reporter.Report(ex.ToString());
+            _reporter.ReportUnexpected(ex);
             return ExitCodes.OperationFailed;
         }
     }

@@ -18,8 +18,20 @@ public sealed class TypeResolver : ITypeResolver, IDisposable
 
     public object? Resolve(Type? type)
     {
-        object? result = type is null ? null : _scope.ServiceProvider.GetService(type);
-        return result;
+        if (type is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return _scope.ServiceProvider.GetService(type);
+        }
+        catch (Exception ex) when (ex is not CommandAppException)
+        {
+            // The mark tells the CLI's exception handler that a build crashed (#1672).
+            throw new ServiceResolutionException(type, ex);
+        }
     }
 
     public void Dispose()

@@ -100,7 +100,7 @@ internal sealed class LaunchCommand : AsyncCommand<LaunchCommand.Settings>
         }
         catch (Exception ex)
         {
-            _reporter.Report(ex.ToString());
+            _reporter.ReportUnexpected(ex);
             return ExitCodes.OperationFailed;
         }
     }

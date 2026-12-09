@@ -81,6 +81,22 @@ public sealed class FooterLayoutTests : E2ETestBase
         columns[3].Y.ShouldBeGreaterThanOrEqualTo(columns[2].Y + columns[2].Height);
     }
 
+    /// <summary>641 px is the narrowest four-column width, where the partner column leaves the text columns least room.</summary>
+    [Fact]
+    public async Task Columns_keep_their_words_inside_at_the_narrowest_four_column_width()
+    {
+        // Arrange
+        await OpenAsync("/", 641, 1080);
+
+        // Act
+        int[] overflows = await Page.Locator("footer .foot-grid > *")
+            .EvaluateAllAsync<int[]>("columns => columns.map(column => column.scrollWidth - column.clientWidth)");
+
+        // Assert
+        overflows.Length.ShouldBe(4);
+        overflows.ShouldAllBe(overflow => overflow <= 0);
+    }
+
     [Fact]
     public async Task Bottom_row_puts_the_copyright_left_and_the_artist_right()
     {

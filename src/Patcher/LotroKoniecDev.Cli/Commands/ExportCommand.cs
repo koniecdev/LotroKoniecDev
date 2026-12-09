@@ -60,7 +60,7 @@ internal sealed class ExportCommand : AsyncCommand<ExportCommand.Settings>
             _reporter.Report(result.Value.ToString());
             return ExitCodes.Success;
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             _reporter.Report("Operation cancelled by user.");
             return ExitCodes.OperationCancelled;

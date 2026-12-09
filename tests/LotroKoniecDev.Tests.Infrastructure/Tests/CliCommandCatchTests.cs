@@ -54,6 +54,46 @@ public sealed class CliCommandCatchTests : IDisposable
     }
 
     [Fact]
+    public async Task Export_ACancellationTheUserDidNotAskFor_ExitsWithOperationFailed()
+    {
+        // Arrange: a timeout cancels too, and the user never pressed Ctrl+C.
+        ExportCommand command = ThrowingExport(_reporter, new TaskCanceledException("a timeout"));
+
+        // Act
+        int exitCode = await command.ExecuteAsync(Context("export"), new ExportCommand.Settings(), CancellationToken.None);
+
+        // Assert
+        exitCode.ShouldBe(ExitCodes.OperationFailed);
+    }
+
+    [Fact]
+    public async Task Export_ACancellationTheUserDidNotAskFor_WritesAnErrorLineWithIt()
+    {
+        // Arrange
+        TaskCanceledException timeout = new("a timeout");
+        ExportCommand command = ThrowingExport(_reporter, timeout);
+
+        // Act
+        await command.ExecuteAsync(Context("export"), new ExportCommand.Settings(), CancellationToken.None);
+
+        // Assert
+        _loggerFactory.Entries.Where(entry => entry.Exception == timeout).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Error);
+    }
+
+    [Fact]
+    public async Task Export_TheUserCancelled_ExitsWithOperationCancelled()
+    {
+        // Arrange
+        ExportCommand command = ThrowingExport(_reporter, new OperationCanceledException());
+
+        // Act
+        int exitCode = await command.ExecuteAsync(Context("export"), new ExportCommand.Settings(), new CancellationToken(canceled: true));
+
+        // Assert
+        exitCode.ShouldBe(ExitCodes.OperationCancelled);
+    }
+
+    [Fact]
     public async Task Patch_TheHandlerThrows_ExitsWithOperationFailed()
     {
         // Act
@@ -166,12 +206,12 @@ public sealed class CliCommandCatchTests : IDisposable
 
     private static LaunchCommand.Settings LaunchSettings() => new() { TranslationName = "polish", SkipSync = true };
 
-    private ExportCommand ThrowingExport(IOperationStatusReporter reporter)
+    private ExportCommand ThrowingExport(IOperationStatusReporter reporter, Exception? thrown = null)
     {
         IQueryHandler<ExportTextsQuery, Result<ExportSummaryResponse>> handler =
             Substitute.For<IQueryHandler<ExportTextsQuery, Result<ExportSummaryResponse>>>();
         handler.Handle(Arg.Any<ExportTextsQuery>(), Arg.Any<CancellationToken>())
-            .Returns<ValueTask<Result<ExportSummaryResponse>>>(_ => throw _bug);
+            .Returns<ValueTask<Result<ExportSummaryResponse>>>(_ => throw thrown ?? _bug);
         return new ExportCommand(handler, _datPathResolver, reporter);
     }
 

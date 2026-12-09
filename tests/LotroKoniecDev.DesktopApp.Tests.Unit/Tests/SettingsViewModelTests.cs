@@ -381,8 +381,8 @@ public sealed class SettingsViewModelTests
         _builder.SettingsLogger = new Logger<SettingsViewModel>(loggerFactory);
         SettingsViewModel viewModel = _builder.Settings();
         InvalidOperationException bug = new("a bug in a binding");
-        viewModel.BrowseGameFolderCommand.CanExecuteChanged += (_, _) => throw bug;
         DelegateCommand browse = gameFolder ? viewModel.BrowseGameFolderCommand : viewModel.BrowseTranslationFileCommand;
+        browse.CanExecuteChanged += (_, _) => throw bug;
 
         // Act
         browse.Execute(null);

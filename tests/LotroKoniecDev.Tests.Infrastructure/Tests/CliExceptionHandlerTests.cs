@@ -275,6 +275,29 @@ public sealed class CliExceptionHandlerTests : IDisposable
     }
 
     [Fact]
+    public void OnUnhandledException_AnEventTheProcessSurvives_KeepsTheLogOpen()
+    {
+        // Act: a host can raise the event for an exception it survives, and the log must keep writing.
+        _handler.OnUnhandledException(null, new UnhandledExceptionEventArgs(new InvalidOperationException("a bug"), isTerminating: false));
+
+        // Assert
+        _flushes.ShouldBe(0);
+    }
+
+    [Fact]
+    public void OnUnhandledException_AnEventTheProcessSurvives_WritesAnErrorLineWithTheException()
+    {
+        // Arrange
+        InvalidOperationException bug = new("a bug the process survives");
+
+        // Act
+        _handler.OnUnhandledException(null, new UnhandledExceptionEventArgs(bug, isTerminating: false));
+
+        // Assert
+        _loggerFactory.Entries.Where(entry => entry.Exception == bug).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Error);
+    }
+
+    [Fact]
     public void OnUnhandledException_AnExceptionNoCodeCaught_FlushesTheLogOnce()
     {
         // Act

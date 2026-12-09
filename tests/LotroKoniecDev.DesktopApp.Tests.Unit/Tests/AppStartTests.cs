@@ -421,7 +421,8 @@ public sealed class AppStartTests
         InvalidOperationException bug = new("a bug in the lifetime");
         desktop.When(lifetime => lifetime.Shutdown(1)).Do(_ => throw bug);
 
-        await _fixture.Session.Dispatch(
+        // The action returns a value, so the session awaits the whole of it, the wait included.
+        CapturingLoggerFactory.LogEntry[] logged = await _fixture.Session.Dispatch(
             async () =>
             {
                 // Act: nothing awaits the start run, so only Forget can log its fault (#1672).
@@ -436,11 +437,13 @@ public sealed class AppStartTests
                 {
                     start.Close();
                 }
+
+                return loggerFactory.Entries.Where(entry => entry.Exception == bug).ToArray();
             },
             CancellationToken.None);
 
         // Assert
-        loggerFactory.Entries.Where(entry => entry.Exception == bug).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Error);
+        logged.ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Error);
     }
 
     [Fact]

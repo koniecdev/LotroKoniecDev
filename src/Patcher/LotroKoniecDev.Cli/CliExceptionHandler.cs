@@ -57,29 +57,19 @@ internal sealed partial class CliExceptionHandler : IDisposable
         TaskScheduler.UnobservedTaskException -= OnUnobservedTaskException;
     }
 
-    /// <summary>
-    /// .NET ends the process right after this event, so the log is flushed then. A host can also raise it
-    /// for an exception the process survives, and then the log stays open for the rest of the run.
-    /// </summary>
+    /// <summary>.NET ends the process right after this event, so the log is flushed here.</summary>
     internal void OnUnhandledException(object? sender, UnhandledExceptionEventArgs e)
     {
-        switch (e.ExceptionObject)
+        if (e.ExceptionObject is Exception exception)
         {
-            case Exception exception when e.IsTerminating:
-                LogTerminated(_logger, exception);
-                break;
-            case Exception exception:
-                LogSurvived(_logger, exception);
-                break;
-            default:
-                LogUnhandledObject(_logger, e.IsTerminating, e.ExceptionObject.ToString());
-                break;
+            LogTerminated(_logger, exception);
+        }
+        else
+        {
+            LogTerminatedWithoutException(_logger, e.ExceptionObject.ToString());
         }
 
-        if (e.IsTerminating)
-        {
-            _flush();
-        }
+        _flush();
     }
 
     internal void OnUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs e) =>
@@ -157,11 +147,8 @@ internal sealed partial class CliExceptionHandler : IDisposable
     [LoggerMessage(Level = LogLevel.Critical, Message = "The CLI terminated unexpectedly")]
     private static partial void LogTerminated(ILogger logger, Exception exception);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "An exception reached no handler of the CLI, and the CLI goes on")]
-    private static partial void LogSurvived(ILogger logger, Exception exception);
-
-    [LoggerMessage(Level = LogLevel.Critical, Message = "A thrown object that is not an exception reached no handler of the CLI (the CLI ends: {IsTerminating}): {ThrownObject}")]
-    private static partial void LogUnhandledObject(ILogger logger, bool isTerminating, string? thrownObject);
+    [LoggerMessage(Level = LogLevel.Critical, Message = "The CLI terminated unexpectedly on a thrown object that is not an exception: {ThrownObject}")]
+    private static partial void LogTerminatedWithoutException(ILogger logger, string? thrownObject);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "A task of the CLI failed, and nothing read its exception")]
     private static partial void LogUnobservedTask(ILogger logger, Exception exception);

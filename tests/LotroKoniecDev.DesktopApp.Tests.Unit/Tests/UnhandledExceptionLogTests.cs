@@ -190,49 +190,6 @@ public sealed class UnhandledExceptionLogTests
     }
 
     [Fact]
-    public async Task OnUnhandledException_AnEventTheProcessSurvives_KeepsTheLogOpen()
-    {
-        // Arrange: a host can raise the event for an exception it survives, and the log must keep writing.
-        int flushes = 0;
-
-        // Act
-        await _fixture.Session.Dispatch(
-            () =>
-            {
-                using CapturingLoggerFactory loggerFactory = new();
-                using UnhandledExceptionLog log = UnhandledExceptionLog.Attach(
-                    loggerFactory.CreateLogger("test"),
-                    () => flushes++,
-                    Dispatcher.UIThread);
-                log.OnUnhandledException(null, new UnhandledExceptionEventArgs(new InvalidOperationException("a bug"), isTerminating: false));
-            },
-            CancellationToken.None);
-
-        // Assert
-        flushes.ShouldBe(0);
-    }
-
-    [Fact]
-    public async Task OnUnhandledException_AnEventTheProcessSurvives_WritesAnErrorLineWithTheException()
-    {
-        // Arrange
-        using CapturingLoggerFactory loggerFactory = new();
-        InvalidOperationException bug = new("a bug the process survives");
-
-        // Act
-        await _fixture.Session.Dispatch(
-            () =>
-            {
-                using UnhandledExceptionLog log = Attach(loggerFactory);
-                log.OnUnhandledException(null, new UnhandledExceptionEventArgs(bug, isTerminating: false));
-            },
-            CancellationToken.None);
-
-        // Assert
-        loggerFactory.Entries.Where(entry => entry.Exception == bug).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Error);
-    }
-
-    [Fact]
     public async Task OnUnhandledException_TheStartCatchAlreadyWroteIt_WritesNoSecondLineButStillFlushes()
     {
         // Arrange: an exception out of the start catch reaches the process-wide event next.

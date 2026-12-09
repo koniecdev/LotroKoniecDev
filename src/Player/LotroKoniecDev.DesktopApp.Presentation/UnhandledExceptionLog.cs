@@ -36,25 +36,19 @@ public sealed partial class UnhandledExceptionLog : IDisposable
         _dispatcher.UnhandledExceptionFilter -= OnDispatcherException;
     }
 
-    /// <summary>
-    /// .NET ends the process right after this event, so the log is flushed then. A host can also raise it
-    /// for an exception the process survives, and then the log stays open for the rest of the run.
-    /// </summary>
+    /// <summary>.NET ends the process right after this event, so the log is flushed here.</summary>
     internal void OnUnhandledException(object? sender, UnhandledExceptionEventArgs e)
     {
         if (e.ExceptionObject is not Exception exception)
         {
-            LogUnhandledObject(_logger, e.IsTerminating, e.ExceptionObject.ToString());
+            LogTerminatedWithoutException(_logger, e.ExceptionObject.ToString());
         }
         else if (MarkLogged(exception))
         {
-            LogUnhandled(exception, e.IsTerminating);
+            LogTerminated(_logger, exception);
         }
 
-        if (e.IsTerminating)
-        {
-            _flush();
-        }
+        _flush();
     }
 
     /// <summary>
@@ -113,26 +107,11 @@ public sealed partial class UnhandledExceptionLog : IDisposable
 
     private bool MarkLogged(Exception exception) => _logged.TryAdd(exception, LoggedMark);
 
-    private void LogUnhandled(Exception exception, bool isTerminating)
-    {
-        if (isTerminating)
-        {
-            LogTerminated(_logger, exception);
-        }
-        else
-        {
-            LogSurvived(_logger, exception);
-        }
-    }
-
     [LoggerMessage(Level = LogLevel.Critical, Message = "The desktop app terminated unexpectedly")]
     private static partial void LogTerminated(ILogger logger, Exception exception);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "An exception reached no handler of the desktop app, and the app goes on")]
-    private static partial void LogSurvived(ILogger logger, Exception exception);
-
-    [LoggerMessage(Level = LogLevel.Critical, Message = "A thrown object that is not an exception reached no handler of the desktop app (the app ends: {IsTerminating}): {ThrownObject}")]
-    private static partial void LogUnhandledObject(ILogger logger, bool isTerminating, string? thrownObject);
+    [LoggerMessage(Level = LogLevel.Critical, Message = "The desktop app terminated unexpectedly on a thrown object that is not an exception: {ThrownObject}")]
+    private static partial void LogTerminatedWithoutException(ILogger logger, string? thrownObject);
 
     [LoggerMessage(Level = LogLevel.Critical, Message = "An exception on the desktop app's UI thread reached no handler")]
     private static partial void LogUiThreadException(ILogger logger, Exception exception);

@@ -75,18 +75,27 @@ public sealed class Program
             Log.CloseAndFlush,
             () => cancellationTokenSource.IsCancellationRequested);
 
-        Console.CancelKeyPress += (_, e) =>
-        {
-            e.Cancel = true;
-            cancellationTokenSource.Cancel();
-            Console.WriteLine("Cancellation requested...");
-        };
-
         try
         {
+            Console.CancelKeyPress += (_, e) =>
+            {
+                e.Cancel = true;
+                cancellationTokenSource.Cancel();
+                Console.WriteLine("Cancellation requested...");
+            };
+
             CommandApp app = CreateApp(CreateServices(), exceptionHandler);
             return await app.RunAsync(args, cancellationTokenSource.Token);
         }
+#pragma warning disable S2139
+        catch (Exception ex)
+        {
+            // An async Main runs its finally and usings before .NET reports the exception, so the
+            // handler is detached by then and writes no second line.
+            exceptionHandler.ReportFatal(ex);
+            throw;
+        }
+#pragma warning restore S2139
         finally
         {
             Log.CloseAndFlush();

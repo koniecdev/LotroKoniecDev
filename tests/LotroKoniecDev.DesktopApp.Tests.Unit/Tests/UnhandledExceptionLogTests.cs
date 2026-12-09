@@ -269,6 +269,72 @@ public sealed class UnhandledExceptionLogTests
     }
 
     [Fact]
+    public async Task OnUnobservedTaskException_ATaskExceptionThatNestsAWrittenOne_WritesNoSecondLine()
+    {
+        // Arrange: a task that awaited other tasks can carry their exceptions one level down.
+        using CapturingLoggerFactory loggerFactory = new();
+        InvalidOperationException bug = new("a bug already in the log");
+        AggregateException taskException = new(new AggregateException(bug));
+
+        // Act
+        await _fixture.Session.Dispatch(
+            () =>
+            {
+                using UnhandledExceptionLog log = Attach(loggerFactory);
+                log.ReportFatal(bug);
+                log.OnUnobservedTaskException(null, new UnobservedTaskExceptionEventArgs(taskException));
+            },
+            CancellationToken.None);
+
+        // Assert
+        loggerFactory.Entries.ShouldNotContain(entry => entry.Exception == taskException);
+    }
+
+    [Fact]
+    public async Task OnUnobservedTaskException_AnyTaskException_LeavesItUnobserved()
+    {
+        // Arrange
+        using CapturingLoggerFactory loggerFactory = new();
+        UnobservedTaskExceptionEventArgs taskEvent = new(new AggregateException(new InvalidOperationException("a bug in a dropped task")));
+
+        // Act
+        await _fixture.Session.Dispatch(
+            () =>
+            {
+                using UnhandledExceptionLog log = Attach(loggerFactory);
+                log.OnUnobservedTaskException(null, taskEvent);
+            },
+            CancellationToken.None);
+
+        // Assert: the log only writes; it keeps nothing running that .NET would end.
+        taskEvent.Observed.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Dispose_ThenAFaultedTaskIsCollected_WritesNothing()
+    {
+        // Arrange
+        using CapturingLoggerFactory loggerFactory = new();
+        InvalidOperationException bug = new("a bug after the app's log closed");
+
+        // Act
+        await _fixture.Session.Dispatch(
+            () =>
+            {
+                Attach(loggerFactory).Dispose();
+                DropFaultedTask(bug);
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            },
+            CancellationToken.None);
+
+        // Assert
+        loggerFactory.Entries
+            .Where(entry => entry.Exception is AggregateException aggregate && aggregate.InnerExceptions.Contains(bug))
+            .ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Dispose_ThenAPostedJobThrows_WritesNothing()
     {
         // Arrange

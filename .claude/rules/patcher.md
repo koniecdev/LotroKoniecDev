@@ -73,10 +73,6 @@ messaging interfaces, in the SharedKernel); consolidating that is an opt-in clea
   update. After a failed silent install the installer puts the app's files back and starts it with
   `/after-failed-update`, and that one start skips the update; the update record in
   `{app}\updates` drives the skips.
-- Every exception that no code caught reaches the log: `UnhandledExceptionLog` in the desktop app,
-  `CliExceptionHandler` in the CLI. They only write and pick the exit code: they never mark an
-  exception handled (#1672). A task the desktop code starts and nothing awaits goes through
-  `DroppedTask.Forget`, never a bare `_ =`, so its fault reaches the log when it happens.
 
 ## Run it (Windows; needs LOTRO)
 
@@ -91,6 +87,15 @@ dotnet run --project src/Player/LotroKoniecDev.DesktopApp                     # 
 
 Exit codes (CLI): `0` success, `1` invalid arguments (incl. `ErrorType.Validation`), `2` file not
 found, `3` operation failed, `4` cancelled.
+
+## Exceptions that no code caught (#1672)
+
+Both hosts write every exception that no code caught to their log: `UnhandledExceptionLog` in the
+desktop app, `CliExceptionHandler` in the CLI (Spectre's handler, the two process-wide .NET events,
+and the catch around `Main`). They only write and pick the exit code: they never mark an exception
+handled or observed. A task the desktop code starts and nothing awaits goes through
+`DroppedTask.Forget`, so its fault reaches the log when it happens; a bare `_ =` is only for a task
+that cannot fault, such as the one `ShowDialog` returns.
 
 ## Dependency injection in the CLI and the desktop app (#572)
 

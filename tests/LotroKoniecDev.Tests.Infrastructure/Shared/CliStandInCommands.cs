@@ -1,3 +1,4 @@
+using Spectre.Console;
 using Spectre.Console.Cli;
 
 namespace LotroKoniecDev.Tests.Infrastructure.Shared;
@@ -40,9 +41,11 @@ internal sealed class UnregisteredDependencyCommand : Command
     }
 }
 
-/// <summary>A required argument and a number option, for the command lines Spectre refuses.</summary>
+/// <summary>A required argument, a number option and a check, for the command lines Spectre refuses.</summary>
 internal sealed class NamedCommand : Command<NamedCommand.Settings>
 {
+    public const string RefusedName = "Gollum";
+
     public override int Execute(CommandContext context, Settings settings, CancellationToken cancellationToken) => 0;
 
     internal sealed class Settings : CommandSettings
@@ -52,6 +55,9 @@ internal sealed class NamedCommand : Command<NamedCommand.Settings>
 
         [CommandOption("--count")]
         public int Count { get; init; }
+
+        public override ValidationResult Validate() =>
+            Name == RefusedName ? ValidationResult.Error("This name is refused.") : ValidationResult.Success();
     }
 }
 

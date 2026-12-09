@@ -40,6 +40,27 @@ public sealed class CliProgramTests : IDisposable
     }
 
     [Fact]
+    public void CreateApp_ACommandThrows_WritesTheCommandsOwnException()
+    {
+        // Arrange: a graph that refuses to build exits with 3 too, but logs the container's exception.
+        InvalidOperationException bug = new("a bug in a command");
+        ServiceCollection services = Program.CreateServices();
+        services.AddSingleton(new CommandFault(bug));
+        CommandApp app = Program.CreateApp(services, _handler);
+        app.Configure(config =>
+        {
+            config.ConfigureConsole(PlainConsole());
+            config.AddCommand<ThrowingCommand>("throw");
+        });
+
+        // Act
+        app.Run(["throw"]);
+
+        // Assert
+        _loggerFactory.Entries.Where(entry => entry.Exception == bug).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Error);
+    }
+
+    [Fact]
     public void CreateApp_AnUnknownCommand_ExitsWithInvalidArguments()
     {
         // Arrange

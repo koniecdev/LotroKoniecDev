@@ -30,6 +30,7 @@ public sealed class CliExceptionHandlerTests : IDisposable
         ["unknown"],
         ["named"],
         ["named", "Bilbo", "--count", "many"],
+        ["named", NamedCommand.RefusedName],
     ];
 
     [Fact]
@@ -191,6 +192,32 @@ public sealed class CliExceptionHandlerTests : IDisposable
 
         // Assert
         exitCode.ShouldBe(ExitCodes.OperationFailed);
+    }
+
+    [Fact]
+    public void ReportFatal_AnExceptionOutOfMain_WritesACriticalLineWithIt()
+    {
+        // Arrange: Main is async, so its usings detach the handler before .NET reports the exception.
+        InvalidOperationException bug = new("a bug while the CLI was put together");
+
+        // Act
+        _handler.ReportFatal(bug);
+
+        // Assert
+        _loggerFactory.Entries.Where(entry => entry.Exception == bug).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Critical);
+    }
+
+    [Fact]
+    public void OnUnobservedTaskException_AnyTaskException_LeavesItUnobserved()
+    {
+        // Arrange
+        UnobservedTaskExceptionEventArgs taskEvent = new(new AggregateException(new InvalidOperationException("a bug in a dropped task")));
+
+        // Act
+        _handler.OnUnobservedTaskException(null, taskEvent);
+
+        // Assert: the handler only writes; it keeps nothing running that .NET would end.
+        taskEvent.Observed.ShouldBeFalse();
     }
 
     [Fact]

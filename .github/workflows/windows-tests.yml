@@ -4,7 +4,7 @@ name: Windows tests
 # Linux and pick test projects by name (*.Tests.Unit, *.Tests.Integration), so they never run
 # Tests.Infrastructure. Without this job a broken Windows test first shows on someone's PC.
 #
-# - Tests.Infrastructure: the Windows adapters and the desktop exe. Its PlatformTarget is x86.
+# - Tests.Infrastructure: the Windows adapters, the desktop exe and the CLI exe. Its PlatformTarget is x86.
 # - Infrastructure.Tests.Integration: Linux runs it as x64 in pr-verify. Here it runs once with
 #   --arch x86, because the CLI and the desktop app run these adapters in a 32-bit process.
 # - Not Tests.E2E: every E2E test skips without the game file, which CI does not have. The

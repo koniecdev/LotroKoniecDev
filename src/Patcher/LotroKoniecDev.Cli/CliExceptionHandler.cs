@@ -43,6 +43,14 @@ internal sealed partial class CliExceptionHandler : IDisposable
         }
     }
 
+    /// <summary>The catch around the whole run of the CLI reports here.</summary>
+    public void ReportFatal(Exception exception)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+
+        LogTerminated(_logger, exception);
+    }
+
     public void Dispose()
     {
         AppDomain.CurrentDomain.UnhandledException -= OnUnhandledException;

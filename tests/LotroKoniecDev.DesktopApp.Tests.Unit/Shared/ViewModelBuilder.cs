@@ -67,6 +67,10 @@ internal sealed class ViewModelBuilder
 
     public ILogger<PatchAndPlayViewModel> PatchAndPlayLogger { get; set; } = NullLogger<PatchAndPlayViewModel>.Instance;
 
+    public ILogger<GameFolderViewModel> GameFolderLogger { get; set; } = NullLogger<GameFolderViewModel>.Instance;
+
+    public ILogger<SettingsViewModel> SettingsLogger { get; set; } = NullLogger<SettingsViewModel>.Instance;
+
     public DesktopSettingsStore Store =>
         field ??= new DesktopSettingsStore(SettingsFile, Files, NullLogger<DesktopSettingsStore>.Instance);
 
@@ -105,10 +109,10 @@ internal sealed class ViewModelBuilder
     }
 
     public GameFolderViewModel GameFolder() =>
-        new(Locator, Store, Picker, Gate, NullLogger<GameFolderViewModel>.Instance);
+        new(Locator, Store, Picker, Gate, GameFolderLogger);
 
     public SettingsViewModel Settings() =>
-        new(Store, Picker, Gate, NullLogger<SettingsViewModel>.Instance);
+        new(Store, Picker, Gate, SettingsLogger);
 
     public PatchAndPlayViewModel PatchAndPlay(GameFolderViewModel gameFolder) =>
         new(

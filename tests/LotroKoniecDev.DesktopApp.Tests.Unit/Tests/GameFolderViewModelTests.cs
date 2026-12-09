@@ -4,6 +4,8 @@ using LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
 using LotroKoniecDev.Domain.Core.Monads;
 using LotroKoniecDev.Domain.Models;
 using LotroKoniecDev.Primitives.Enums;
+using LotroKoniecDev.Tests.Shared;
+using Microsoft.Extensions.Logging;
 
 namespace LotroKoniecDev.DesktopApp.Tests.Unit.Tests;
 
@@ -723,6 +725,45 @@ public sealed class GameFolderViewModelTests
         gateStates.ShouldBe([true]);
         _builder.Gate.IsBusy.ShouldBeFalse();
         _builder.Store.Current.GameFolder.ShouldBe(ScannedFolder);
+    }
+
+    [Fact]
+    public void Start_TheStartFaultsInItsOwnCatch_WritesTheLastExceptionToTheLog()
+    {
+        // Arrange: the window does not await its start, so only Forget can log the fault (#1672).
+        using CapturingLoggerFactory loggerFactory = new();
+        _builder.GameFolderLogger = new Logger<GameFolderViewModel>(loggerFactory);
+        GameFolderViewModel viewModel = _builder.GameFolder();
+        List<InvalidOperationException> thrown = [];
+        viewModel.PropertyChanged += (_, _) =>
+        {
+            InvalidOperationException bug = new("a bug in a binding");
+            thrown.Add(bug);
+            throw bug;
+        };
+
+        // Act
+        viewModel.Start();
+
+        // Assert: the start's catch shows the folder button, which throws again and ends the task.
+        loggerFactory.Entries.Where(entry => entry.Exception == thrown[^1]).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Error);
+    }
+
+    [Fact]
+    public void ChooseFolderCommand_TheChoiceFaultsBeforeItsTry_WritesTheExceptionToTheLog()
+    {
+        // Arrange
+        using CapturingLoggerFactory loggerFactory = new();
+        _builder.GameFolderLogger = new Logger<GameFolderViewModel>(loggerFactory);
+        GameFolderViewModel viewModel = _builder.GameFolder();
+        InvalidOperationException bug = new("a bug in a binding");
+        viewModel.ChooseFolderCommand.CanExecuteChanged += (_, _) => throw bug;
+
+        // Act
+        viewModel.ChooseFolderCommand.Execute(null);
+
+        // Assert
+        loggerFactory.Entries.Where(entry => entry.Exception == bug).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Error);
     }
 
     private void StallSearch(ManualResetEventSlim release, params DatFileLocation[] locations)

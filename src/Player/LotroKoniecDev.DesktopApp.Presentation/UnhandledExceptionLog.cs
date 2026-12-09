@@ -57,8 +57,9 @@ public sealed partial class UnhandledExceptionLog : IDisposable
     /// </summary>
     internal void OnUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs e)
     {
-        bool anyNew = false;
-        foreach (Exception inner in e.Exception.Flatten().InnerExceptions)
+        IReadOnlyCollection<Exception> inners = e.Exception.Flatten().InnerExceptions;
+        bool anyNew = inners.Count == 0;
+        foreach (Exception inner in inners)
         {
             anyNew |= MarkLogged(inner);
         }

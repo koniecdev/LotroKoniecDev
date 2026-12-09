@@ -73,6 +73,10 @@ messaging interfaces, in the SharedKernel); consolidating that is an opt-in clea
   update. After a failed silent install the installer puts the app's files back and starts it with
   `/after-failed-update`, and that one start skips the update; the update record in
   `{app}\updates` drives the skips.
+- Every exception that no code caught reaches the log: `UnhandledExceptionLog` in the desktop app,
+  `CliExceptionHandler` in the CLI. They only write and pick the exit code: they never mark an
+  exception handled (#1672). A task the desktop code starts and nothing awaits goes through
+  `DroppedTask.Forget`, never a bare `_ =`, so its fault reaches the log when it happens.
 
 ## Run it (Windows; needs LOTRO)
 
@@ -94,8 +98,9 @@ The CLI enables `ValidateScopes` + `ValidateOnBuild` through `ServiceProviderOpt
 `TypeRegistrar`. **Spectre command types are registered `AddScoped` and resolved through a single
 process-lifetime scope in `TypeResolver`**, because they inject scoped handlers (`AddSingleton` +
 a root-provider resolve is a captive dependency that refuses to build). A new CLI command follows
-suit. No CI covers that graph (the CLI is `net10.0-windows/win-x86`), so changes to it need a
-Windows `export`/`patch`/`launch` smoke.
+suit. The CLI is `net10.0-windows/win-x86`, so only the Windows-only `Tests.Infrastructure` suite
+builds that graph (`CliProgramTests`, #1672), and only the non-required `windows-tests` workflow runs
+it in CI (#1450). Changes to it still need a Windows `export`/`patch`/`launch` smoke.
 
 The desktop app (#41) is the same case: `DesktopAppDependencyInjection` validates the same way and
 resolves its view models from one app-wide scope. `DesktopAppDependencyInjectionTests` checks that

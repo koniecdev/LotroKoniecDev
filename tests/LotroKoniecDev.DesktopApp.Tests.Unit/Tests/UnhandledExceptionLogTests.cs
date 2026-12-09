@@ -105,6 +105,28 @@ public sealed class UnhandledExceptionLogTests
     }
 
     [Fact]
+    public async Task OnUnhandledException_AThrownObjectThatIsNotAnException_WritesACriticalLineThatNamesIt()
+    {
+        // Arrange: only code outside C# can throw such an object, so this event is the only place to see it.
+        using CapturingLoggerFactory loggerFactory = new();
+
+        // Act
+        await _fixture.Session.Dispatch(
+            () =>
+            {
+                using UnhandledExceptionLog log = Attach(loggerFactory);
+                log.OnUnhandledException(null, new UnhandledExceptionEventArgs("a thrown string 1672", isTerminating: true));
+            },
+            CancellationToken.None);
+
+        // Assert
+        loggerFactory.Entries
+            .Where(entry => entry.Message.Contains("a thrown string 1672", StringComparison.Ordinal))
+            .ShouldHaveSingleItem()
+            .Level.ShouldBe(LogLevel.Critical);
+    }
+
+    [Fact]
     public async Task OnUnhandledException_AnExceptionNoCodeCaught_FlushesTheLogOnce()
     {
         // Arrange
@@ -198,7 +220,9 @@ public sealed class UnhandledExceptionLogTests
             CancellationToken.None);
 
         // Assert
-        loggerFactory.Entries.Count(entry => entry.Exception == bug || entry.Exception is AggregateException).ShouldBe(1);
+        loggerFactory.Entries
+            .Count(entry => entry.Exception == bug || entry.Exception is AggregateException aggregate && aggregate.InnerExceptions.Contains(bug))
+            .ShouldBe(1);
     }
 
     [Fact]
@@ -216,6 +240,26 @@ public sealed class UnhandledExceptionLogTests
             {
                 using UnhandledExceptionLog log = Attach(loggerFactory);
                 log.ReportFatal(written);
+                log.OnUnobservedTaskException(null, new UnobservedTaskExceptionEventArgs(taskException));
+            },
+            CancellationToken.None);
+
+        // Assert
+        loggerFactory.Entries.Where(entry => entry.Exception == taskException).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Error);
+    }
+
+    [Fact]
+    public async Task OnUnobservedTaskException_ATaskExceptionWithNoInnerException_WritesAnErrorLine()
+    {
+        // Arrange
+        using CapturingLoggerFactory loggerFactory = new();
+        AggregateException taskException = new();
+
+        // Act
+        await _fixture.Session.Dispatch(
+            () =>
+            {
+                using UnhandledExceptionLog log = Attach(loggerFactory);
                 log.OnUnobservedTaskException(null, new UnobservedTaskExceptionEventArgs(taskException));
             },
             CancellationToken.None);

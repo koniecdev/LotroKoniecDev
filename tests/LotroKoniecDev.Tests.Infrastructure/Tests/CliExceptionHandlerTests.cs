@@ -84,7 +84,7 @@ public sealed class CliExceptionHandlerTests : IDisposable
 
         // Assert
         CapturingLoggerFactory.LogEntry entry = _loggerFactory.Entries
-            .Where(candidate => candidate.Exception?.InnerException is ServiceResolutionException { InnerException: var cause } && cause == bug)
+            .Where(candidate => candidate.Exception?.InnerException is ServiceResolutionException resolution && resolution.InnerException == bug)
             .ShouldHaveSingleItem();
         entry.Level.ShouldBe(LogLevel.Error);
     }
@@ -167,6 +167,20 @@ public sealed class CliExceptionHandlerTests : IDisposable
     }
 
     [Fact]
+    public void Handle_TheUserPressedCtrlC_WritesAnInformationLine()
+    {
+        // Arrange
+        _cancellationRequested = true;
+        _services.AddSingleton(new CommandFault(new OperationCanceledException()));
+
+        // Act
+        Run(config => config.AddCommand<ThrowingCommand>("throw"), "throw");
+
+        // Assert: a cancel the user asked for is not a failure (#977).
+        _loggerFactory.Entries.Where(entry => entry.Level == LogLevel.Information).ShouldHaveSingleItem();
+    }
+
+    [Fact]
     public void Handle_ACancellationTheUserDidNotAskFor_ExitsWithOperationFailed()
     {
         // Arrange: a timeout cancels too, and the user never pressed Ctrl+C.
@@ -190,6 +204,19 @@ public sealed class CliExceptionHandlerTests : IDisposable
 
         // Assert
         _loggerFactory.Entries.Where(entry => entry.Exception == bug).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Critical);
+    }
+
+    [Fact]
+    public void OnUnhandledException_AThrownObjectThatIsNotAnException_WritesACriticalLineThatNamesIt()
+    {
+        // Act: only code outside C# can throw such an object, so this event is the only place to see it.
+        _handler.OnUnhandledException(null, new UnhandledExceptionEventArgs("a thrown string 1672", isTerminating: true));
+
+        // Assert
+        _loggerFactory.Entries
+            .Where(entry => entry.Message.Contains("a thrown string 1672", StringComparison.Ordinal))
+            .ShouldHaveSingleItem()
+            .Level.ShouldBe(LogLevel.Critical);
     }
 
     [Fact]

@@ -106,7 +106,11 @@ internal sealed partial class CliExceptionHandler : IDisposable
         return ExitCodes.OperationFailed;
     }
 
-    /// <summary>The text Spectre writes when no handler is set, so a refused command line reads as before.</summary>
+    /// <summary>
+    /// The text Spectre writes when no handler is set, so a refused command line reads as before. It copies
+    /// Spectre's own rule whole: Spectre 0.57.2 never wraps an exception with pretty text, so the last
+    /// branch does not run today.
+    /// </summary>
     private void WriteAsSpectreDoes(CommandAppException exception)
     {
         if (exception.Pretty is { } pretty)

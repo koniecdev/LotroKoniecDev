@@ -37,7 +37,7 @@ public sealed class CliCommandCatchTests : IDisposable
     public async Task Export_TheHandlerThrows_ExitsWithOperationFailed()
     {
         // Act
-        int exitCode = await ThrowingExport().ExecuteAsync(Context("export"), new ExportCommand.Settings(), CancellationToken.None);
+        int exitCode = await ThrowingExport(_reporter).ExecuteAsync(Context("export"), new ExportCommand.Settings(), CancellationToken.None);
 
         // Assert
         exitCode.ShouldBe(ExitCodes.OperationFailed);
@@ -47,7 +47,7 @@ public sealed class CliCommandCatchTests : IDisposable
     public async Task Export_TheHandlerThrows_WritesAnErrorLineWithTheException()
     {
         // Act
-        await ThrowingExport().ExecuteAsync(Context("export"), new ExportCommand.Settings(), CancellationToken.None);
+        await ThrowingExport(_reporter).ExecuteAsync(Context("export"), new ExportCommand.Settings(), CancellationToken.None);
 
         // Assert
         _loggerFactory.Entries.Where(entry => entry.Exception == _bug).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Error);
@@ -57,7 +57,7 @@ public sealed class CliCommandCatchTests : IDisposable
     public async Task Patch_TheHandlerThrows_ExitsWithOperationFailed()
     {
         // Act
-        int exitCode = await ThrowingPatch().ExecuteAsync(Context("patch"), PatchSettings(), CancellationToken.None);
+        int exitCode = await ThrowingPatch(_reporter).ExecuteAsync(Context("patch"), PatchSettings(), CancellationToken.None);
 
         // Assert
         exitCode.ShouldBe(ExitCodes.OperationFailed);
@@ -67,7 +67,7 @@ public sealed class CliCommandCatchTests : IDisposable
     public async Task Patch_TheHandlerThrows_WritesAnErrorLineWithTheException()
     {
         // Act
-        await ThrowingPatch().ExecuteAsync(Context("patch"), PatchSettings(), CancellationToken.None);
+        await ThrowingPatch(_reporter).ExecuteAsync(Context("patch"), PatchSettings(), CancellationToken.None);
 
         // Assert
         _loggerFactory.Entries.Where(entry => entry.Exception == _bug).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Error);
@@ -81,7 +81,7 @@ public sealed class CliCommandCatchTests : IDisposable
         _backupManager.When(manager => manager.Restore(DatFilePath)).Do(_ => linesAtRestore = _loggerFactory.Entries.Count);
 
         // Act
-        await ThrowingPatch().ExecuteAsync(Context("patch"), PatchSettings(), CancellationToken.None);
+        await ThrowingPatch(_reporter).ExecuteAsync(Context("patch"), PatchSettings(), CancellationToken.None);
 
         // Assert
         linesAtRestore.ShouldBe(1);
@@ -91,7 +91,7 @@ public sealed class CliCommandCatchTests : IDisposable
     public async Task Launch_TheHandlerThrows_ExitsWithOperationFailed()
     {
         // Act
-        int exitCode = await ThrowingLaunch().ExecuteAsync(Context("launch"), LaunchSettings(), CancellationToken.None);
+        int exitCode = await ThrowingLaunch(_reporter).ExecuteAsync(Context("launch"), LaunchSettings(), CancellationToken.None);
 
         // Assert
         exitCode.ShouldBe(ExitCodes.OperationFailed);
@@ -101,10 +101,49 @@ public sealed class CliCommandCatchTests : IDisposable
     public async Task Launch_TheHandlerThrows_WritesAnErrorLineWithTheException()
     {
         // Act
-        await ThrowingLaunch().ExecuteAsync(Context("launch"), LaunchSettings(), CancellationToken.None);
+        await ThrowingLaunch(_reporter).ExecuteAsync(Context("launch"), LaunchSettings(), CancellationToken.None);
 
         // Assert
         _loggerFactory.Entries.Where(entry => entry.Exception == _bug).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Error);
+    }
+
+    [Fact]
+    public async Task Export_TheHandlerThrows_PrintsNoSecondCopyOfTheError()
+    {
+        // Arrange: the log line already reaches the console through its sink.
+        IOperationStatusReporter reporter = Substitute.For<IOperationStatusReporter>();
+
+        // Act
+        await ThrowingExport(reporter).ExecuteAsync(Context("export"), new ExportCommand.Settings(), CancellationToken.None);
+
+        // Assert
+        reporter.DidNotReceive().Report(Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task Patch_TheHandlerThrows_PrintsNoSecondCopyOfTheError()
+    {
+        // Arrange: the log line already reaches the console through its sink.
+        IOperationStatusReporter reporter = Substitute.For<IOperationStatusReporter>();
+
+        // Act
+        await ThrowingPatch(reporter).ExecuteAsync(Context("patch"), PatchSettings(), CancellationToken.None);
+
+        // Assert
+        reporter.DidNotReceive().Report(Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task Launch_TheHandlerThrows_PrintsNoSecondCopyOfTheError()
+    {
+        // Arrange: the log line already reaches the console through its sink.
+        IOperationStatusReporter reporter = Substitute.For<IOperationStatusReporter>();
+
+        // Act
+        await ThrowingLaunch(reporter).ExecuteAsync(Context("launch"), LaunchSettings(), CancellationToken.None);
+
+        // Assert
+        reporter.DidNotReceive().Report(Arg.Any<string>());
     }
 
     public void Dispose()
@@ -127,16 +166,16 @@ public sealed class CliCommandCatchTests : IDisposable
 
     private static LaunchCommand.Settings LaunchSettings() => new() { TranslationName = "polish", SkipSync = true };
 
-    private ExportCommand ThrowingExport()
+    private ExportCommand ThrowingExport(IOperationStatusReporter reporter)
     {
         IQueryHandler<ExportTextsQuery, Result<ExportSummaryResponse>> handler =
             Substitute.For<IQueryHandler<ExportTextsQuery, Result<ExportSummaryResponse>>>();
         handler.Handle(Arg.Any<ExportTextsQuery>(), Arg.Any<CancellationToken>())
             .Returns<ValueTask<Result<ExportSummaryResponse>>>(_ => throw _bug);
-        return new ExportCommand(handler, _datPathResolver, _reporter);
+        return new ExportCommand(handler, _datPathResolver, reporter);
     }
 
-    private PatchCommand ThrowingPatch()
+    private PatchCommand ThrowingPatch(IOperationStatusReporter reporter)
     {
         IQueryHandler<PreflightCheckQuery, Result<PreflightReportResponse>> preflight =
             Substitute.For<IQueryHandler<PreflightCheckQuery, Result<PreflightReportResponse>>>();
@@ -155,13 +194,13 @@ public sealed class CliCommandCatchTests : IDisposable
             applyPatch,
             _backupManager,
             _fileProvider,
-            _reporter,
+            reporter,
             _datPathResolver,
             versionReader,
             Substitute.For<IVersionBaselineService>());
     }
 
-    private LaunchCommand ThrowingLaunch()
+    private LaunchCommand ThrowingLaunch(IOperationStatusReporter reporter)
     {
         ICommandHandler<GameLaunchingCommand, Result<GameLaunchingResponse>> launch =
             Substitute.For<ICommandHandler<GameLaunchingCommand, Result<GameLaunchingResponse>>>();
@@ -172,7 +211,7 @@ public sealed class CliCommandCatchTests : IDisposable
             launch,
             Substitute.For<ICommandHandler<SyncTranslationFileCommand, Result<TranslationFileSyncResponse>>>(),
             _fileProvider,
-            _reporter,
+            reporter,
             _datPathResolver);
     }
 }

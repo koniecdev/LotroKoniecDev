@@ -547,7 +547,7 @@ public sealed class PatchAndPlayViewModelTests
     [Fact]
     public async Task PlayAsync_TheRunsOwnCodeThrowsOutsideItsSteps_ShowsTheGeneralTextFreesTheGateAndLaunchesNothing()
     {
-        // Arrange: finding the game's files runs outside the step wrappers, so a bug there was dropped (#1672).
+        // Arrange: finding the game's files runs outside the step wrappers (#1672).
         ViewModelBuilder builder = SavedGameUsingTheDownload();
         builder.Workspace.FilesFor(Arg.Any<string>()).Returns(_ => throw new InvalidOperationException("a bug in the workspace"));
 
@@ -577,6 +577,29 @@ public sealed class PatchAndPlayViewModelTests
 
         // Assert
         loggerFactory.Entries.ShouldContain(entry => entry.Level == LogLevel.Error && entry.Exception == bug);
+    }
+
+    [Fact]
+    public async Task PlayCommand_TheRunFaultsBeforeItsTry_WritesTheExceptionToTheLog()
+    {
+        // Arrange: the button does not await its run, so only Forget can log the fault (#1672).
+        ViewModelBuilder builder = SavedGameUsingTheDownload();
+        using CapturingLoggerFactory loggerFactory = new();
+        builder.PatchAndPlayLogger = new Logger<PatchAndPlayViewModel>(loggerFactory);
+        InvalidOperationException bug = new("a bug in a binding");
+
+        // Act
+        await _fixture.Session.Dispatch(
+            () =>
+            {
+                PatchAndPlayViewModel viewModel = Create(builder);
+                viewModel.PropertyChanged += (_, _) => throw bug;
+                viewModel.PlayCommand.Execute(null);
+            },
+            CancellationToken.None);
+
+        // Assert
+        loggerFactory.Entries.Where(entry => entry.Exception == bug).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Error);
     }
 
     [Fact]

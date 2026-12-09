@@ -10,6 +10,8 @@ using LotroKoniecDev.DesktopApp.Presentation.Views;
 using LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
 using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
+using LotroKoniecDev.Tests.Shared;
+using Microsoft.Extensions.Logging;
 
 namespace LotroKoniecDev.DesktopApp.Tests.Unit.Tests;
 
@@ -404,6 +406,41 @@ public sealed class AppStartTests
     {
         Should.Throw<ArgumentNullException>(
             () => AppStart.Wire(null!, new FakeServiceProvider(), startedAfterFailedInstall: false, TimeSpan.Zero));
+    }
+
+    [Fact]
+    public async Task Wire_TheStartRunFaults_WritesTheExceptionToTheLog()
+    {
+        // Arrange: the main window cannot be built, and the end of the app that follows throws too.
+        using CapturingLoggerFactory loggerFactory = new();
+        FakeServiceProvider services = Services(
+                ViewModelBuilder.DevelopmentBuildCheck(),
+                () => throw new InvalidOperationException("The main window's code is broken."))
+            .Add<ILoggerFactory>(() => loggerFactory);
+        IClassicDesktopStyleApplicationLifetime desktop = Substitute.For<IClassicDesktopStyleApplicationLifetime>();
+        InvalidOperationException bug = new("a bug in the lifetime");
+        desktop.When(lifetime => lifetime.Shutdown(1)).Do(_ => throw bug);
+
+        await _fixture.Session.Dispatch(
+            async () =>
+            {
+                // Act: nothing awaits the start run, so only Forget can log its fault (#1672).
+                AppStart.Wire(desktop, services, startedAfterFailedInstall: false, TimeSpan.Zero);
+                Window start = desktop.MainWindow.ShouldNotBeNull();
+                start.Show();
+                try
+                {
+                    await WaitUntil(() => loggerFactory.Entries.Any(entry => entry.Exception == bug));
+                }
+                finally
+                {
+                    start.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Assert
+        loggerFactory.Entries.Where(entry => entry.Exception == bug).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Error);
     }
 
     [Fact]

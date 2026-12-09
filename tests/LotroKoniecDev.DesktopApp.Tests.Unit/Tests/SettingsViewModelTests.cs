@@ -1,6 +1,8 @@
 using LotroKoniecDev.DesktopApp.Presentation.Settings;
 using LotroKoniecDev.DesktopApp.Presentation.ViewModels;
 using LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
+using LotroKoniecDev.Tests.Shared;
+using Microsoft.Extensions.Logging;
 
 namespace LotroKoniecDev.DesktopApp.Tests.Unit.Tests;
 
@@ -367,6 +369,26 @@ public sealed class SettingsViewModelTests
         saved.ShouldBeTrue();
         gateStates.ShouldBe([true]);
         _builder.Gate.IsBusy.ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void BrowseCommand_TheBrowseFaultsBeforeItsTry_WritesTheExceptionToTheLog(bool gameFolder)
+    {
+        // Arrange: a button's work is not awaited, so only Forget can log the fault (#1672).
+        using CapturingLoggerFactory loggerFactory = new();
+        _builder.SettingsLogger = new Logger<SettingsViewModel>(loggerFactory);
+        SettingsViewModel viewModel = _builder.Settings();
+        InvalidOperationException bug = new("a bug in a binding");
+        viewModel.BrowseGameFolderCommand.CanExecuteChanged += (_, _) => throw bug;
+        DelegateCommand browse = gameFolder ? viewModel.BrowseGameFolderCommand : viewModel.BrowseTranslationFileCommand;
+
+        // Act
+        browse.Execute(null);
+
+        // Assert
+        loggerFactory.Entries.Where(entry => entry.Exception == bug).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Error);
     }
 
     private SettingsViewModel Editing(string gameFolder, string translationFile)

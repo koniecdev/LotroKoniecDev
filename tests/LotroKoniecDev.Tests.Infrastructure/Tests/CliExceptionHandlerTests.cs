@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using LotroKoniecDev.Cli;
 using LotroKoniecDev.Cli.DependencyInjection;
 using LotroKoniecDev.Tests.Infrastructure.Shared;
@@ -218,6 +219,33 @@ public sealed class CliExceptionHandlerTests : IDisposable
 
         // Assert: the handler only writes; it keeps nothing running that .NET would end.
         taskEvent.Observed.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Attach_TheRuntimeRaisesTheUnhandledExceptionEvent_WritesACriticalLineWithTheException()
+    {
+        // Arrange: .NET raises the event as it would for a thread that crashed, and the test process goes on.
+        InvalidOperationException bug = new("a bug on a background thread");
+
+        // Act
+        ExceptionHandling.RaiseAppDomainUnhandledExceptionEvent(bug);
+
+        // Assert
+        _loggerFactory.Entries.Where(entry => entry.Exception == bug).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Critical);
+    }
+
+    [Fact]
+    public void Dispose_ThenTheRuntimeRaisesTheUnhandledExceptionEvent_WritesNothing()
+    {
+        // Arrange
+        InvalidOperationException bug = new("a bug after the CLI's log closed");
+        _handler.Dispose();
+
+        // Act
+        ExceptionHandling.RaiseAppDomainUnhandledExceptionEvent(bug);
+
+        // Assert
+        _loggerFactory.Entries.ShouldNotContain(entry => entry.Exception == bug);
     }
 
     [Fact]

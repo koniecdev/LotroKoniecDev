@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using Avalonia.Threading;
 using LotroKoniecDev.DesktopApp.Presentation;
 using LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
@@ -82,6 +83,46 @@ public sealed class UnhandledExceptionLogTests
             .Where(candidate => candidate.Exception is AggregateException aggregate && aggregate.InnerExceptions.Contains(bug))
             .ShouldHaveSingleItem();
         entry.Level.ShouldBe(LogLevel.Error);
+    }
+
+    [Fact]
+    public async Task Attach_TheRuntimeRaisesTheUnhandledExceptionEvent_WritesACriticalLineWithTheException()
+    {
+        // Arrange: .NET raises the event as it would for a thread that crashed, and the test process goes on.
+        using CapturingLoggerFactory loggerFactory = new();
+        InvalidOperationException bug = new("a bug on a background thread");
+
+        // Act
+        await _fixture.Session.Dispatch(
+            () =>
+            {
+                using UnhandledExceptionLog log = Attach(loggerFactory);
+                ExceptionHandling.RaiseAppDomainUnhandledExceptionEvent(bug);
+            },
+            CancellationToken.None);
+
+        // Assert
+        loggerFactory.Entries.Where(entry => entry.Exception == bug).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Critical);
+    }
+
+    [Fact]
+    public async Task Dispose_ThenTheRuntimeRaisesTheUnhandledExceptionEvent_WritesNothing()
+    {
+        // Arrange
+        using CapturingLoggerFactory loggerFactory = new();
+        InvalidOperationException bug = new("a bug after the app's log closed");
+
+        // Act
+        await _fixture.Session.Dispatch(
+            () =>
+            {
+                Attach(loggerFactory).Dispose();
+                ExceptionHandling.RaiseAppDomainUnhandledExceptionEvent(bug);
+            },
+            CancellationToken.None);
+
+        // Assert
+        loggerFactory.Entries.ShouldNotContain(entry => entry.Exception == bug);
     }
 
     [Fact]

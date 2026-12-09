@@ -15,6 +15,8 @@ using LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
 using LotroKoniecDev.Domain.Core.Monads;
 using LotroKoniecDev.Domain.Models;
 using LotroKoniecDev.Primitives.Enums;
+using LotroKoniecDev.Tests.Shared;
+using Microsoft.Extensions.Logging;
 
 namespace LotroKoniecDev.DesktopApp.Tests.Unit.Tests;
 
@@ -1087,6 +1089,42 @@ public sealed class MainWindowTests
         close.OpenAfterRefusedClose.ShouldBeTrue();
         close.Status.ShouldBe("Poczekaj, aż ta operacja się skończy. Potem zamknij okno.");
         close.ClosedAfterTheRun.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Show_TheFolderSearchFaultsOutsideItsCatch_WritesTheExceptionToTheLog()
+    {
+        // Arrange: the window does not await the folder search it starts, so only Forget can log its fault (#1672).
+        ViewModelBuilder builder = new();
+        using CapturingLoggerFactory loggerFactory = new();
+        builder.GameFolderLogger = new Logger<GameFolderViewModel>(loggerFactory);
+        List<InvalidOperationException> thrown = [];
+
+        // Act
+        CapturingLoggerFactory.LogEntry[] logged = await _fixture.Session.Dispatch(
+            () =>
+            {
+                MainWindowViewModel viewModel = builder.MainWindow();
+                viewModel.GameFolder.PropertyChanged += (_, _) =>
+                {
+                    InvalidOperationException bug = new("a bug in a binding");
+                    thrown.Add(bug);
+                    throw bug;
+                };
+                MainWindow window = ShowWith(viewModel);
+                try
+                {
+                    return loggerFactory.Entries.Where(entry => entry.Exception == thrown[^1]).ToArray();
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Assert: the search's catch shows the folder button, which throws again and ends the task.
+        logged.ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Error);
     }
 
     public MainWindowTests(HeadlessSessionFixture fixture)

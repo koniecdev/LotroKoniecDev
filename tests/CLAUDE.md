@@ -366,7 +366,7 @@ submit-once button, the e-mail change success style, the cookie banner, self-hos
 account's GDPR self-service, the home page's Discord band and its box layout, its step height and a
 visitor's top bar on a phone (#1575), the top bar's Discord pill and its rows: next to the logo, its own
 row on a phone too narrow for it, and the links on a second row only when they do not fit (#1590), the
-footer's columns and risk note (#1575), the page width up to
+footer's columns and risk note (#1575) and the partner logo (#1681), the page width up to
 1920 px and the gap between boxes on the home page and in the editor (#1572), the translation list's
 filter row layout, the editor's way back to the same list after a save (#1452), the list's save
 in place (#1493): the page scrolls back to the saved row below the navbar, the note sits in that

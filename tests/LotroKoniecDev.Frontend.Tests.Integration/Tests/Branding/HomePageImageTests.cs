@@ -8,8 +8,9 @@ using Microsoft.Extensions.DependencyInjection;
 namespace LotroKoniecDev.Frontend.Tests.Integration.Tests.Branding;
 
 /// <summary>
-/// The home page shows the site's images: the logo, both Discord banners and the tab icon (#1371). A wrong
-/// path only shows a broken image, so a test asks for each file the page names.
+/// The home page shows the site's images: the logo, both Discord banners and the tab icon (#1371), and the
+/// partner logo in the footer (#1681). A wrong path only shows a broken image, so a test asks for each file the
+/// page names.
 /// </summary>
 public sealed partial class HomePageImageTests : IClassFixture<ProductionFrontendFactory>
 {
@@ -35,7 +36,7 @@ public sealed partial class HomePageImageTests : IClassFixture<ProductionFronten
         page.StatusCode.ShouldBe(HttpStatusCode.OK);
         // A streamed page can name a file twice, and the asset path carries a fingerprint after the first dot.
         sources.Select(source => source.Split('.')[0]).Distinct()
-            .ShouldBe(["logo", "discord-strip", "discord-banner"], ignoreOrder: true);
+            .ShouldBe(["logo", "discord-strip", "discord-banner", "srodziemie-wiki-wordmark"], ignoreOrder: true);
         answers.ShouldAllBe(answer => answer.EndsWith(" 200 image", StringComparison.Ordinal));
     }
 

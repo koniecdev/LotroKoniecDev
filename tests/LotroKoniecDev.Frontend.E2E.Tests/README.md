@@ -98,7 +98,9 @@ One test class per flow, in `Flows/`:
   terms document stops at its width on a 1400 px page (#1572).
 - `FooterLayoutTests`: the footer's columns sit side by side and stack on a phone, the risk note
   starts at the left edge with a readable line on every page, and the bottom row is split to both
-  sides (#1575).
+  sides (#1575); the partner logo keeps its size in its column, with a link as big as the image, and
+  loads the whole file, and no column's words spill out at 641 px, the narrowest four-column width
+  (#1681).
 - `SignUpFromTheTopBarTests`: the top bar's "Zarejestruj" → the sign-up form (`prompt=create`) →
   confirm the e-mail in a second tab → "Przejdź do logowania" → log in → back on the website, signed
   in (#1575).

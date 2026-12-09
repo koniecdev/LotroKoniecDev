@@ -64,6 +64,16 @@ re-encoded copies of them; `og-logo.png`, the link preview image, also puts the 
 site's background colour. The Discord name and logo shown in the banners are trademarks of
 Discord Inc.
 
+## Śródziemie Wiki logo
+
+Path: `src/Frontend/LotroKoniecDev.Frontend/wwwroot/srodziemie-wiki-wordmark.png`
+
+The logo of Śródziemie Wiki (the word "Śródziemie" over a line of walking figures, with "Wiki"
+below), the Polish wiki about Tolkien's world at https://lotr.fandom.com/pl, belongs to
+Śródziemie Wiki. This project uses it with their permission, as a link to the wiki in the
+website's footer. The file is the logo the wiki's admins sent, saved as PNG with the same
+pixels. It is **not** covered by the MIT License, and forks may not use it.
+
 ## Game content and trademarks
 
 This repository and the lotro-translator.pl platform process text from *The Lord of the

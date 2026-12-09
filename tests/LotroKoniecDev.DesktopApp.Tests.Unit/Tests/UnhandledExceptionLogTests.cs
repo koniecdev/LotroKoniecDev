@@ -310,6 +310,28 @@ public sealed class UnhandledExceptionLogTests
     }
 
     [Fact]
+    public async Task ReportFatal_AfterTheTaskEventWroteBothOfItsExceptions_WritesNoSecondLine()
+    {
+        // Arrange: the task event marks every exception it carries, not only the first new one.
+        using CapturingLoggerFactory loggerFactory = new();
+        InvalidOperationException first = new("the first bug of a task");
+        InvalidOperationException second = new("the second bug of a task");
+
+        // Act
+        await _fixture.Session.Dispatch(
+            () =>
+            {
+                using UnhandledExceptionLog log = Attach(loggerFactory);
+                log.OnUnobservedTaskException(null, new UnobservedTaskExceptionEventArgs(new AggregateException(first, second)));
+                log.ReportFatal(second);
+            },
+            CancellationToken.None);
+
+        // Assert
+        loggerFactory.Entries.ShouldNotContain(entry => entry.Exception == second);
+    }
+
+    [Fact]
     public async Task OnUnobservedTaskException_ATaskExceptionThatNestsAWrittenOne_WritesNoSecondLine()
     {
         // Arrange: a task that awaited other tasks can carry their exceptions one level down.

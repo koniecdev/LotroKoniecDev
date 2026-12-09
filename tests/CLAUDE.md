@@ -9,7 +9,7 @@ This file holds the details per suite.
 dotnet test                                            # everything runnable on this OS; exits 0 when it all passes
 dotnet test tests/LotroKoniecDev.Tests.Unit            # unit only — always green, every OS
 dotnet test tests/LotroKoniecDev.Infrastructure.Tests.Integration  # cross-platform patcher adapters — every OS, no Docker
-dotnet test tests/LotroKoniecDev.Tests.Infrastructure  # Windows-only adapters and the desktop exe — Windows only; elsewhere prints "not run"
+dotnet test tests/LotroKoniecDev.Tests.Infrastructure  # Windows-only adapters, the desktop exe and the CLI exe — Windows only; elsewhere prints "not run"
 dotnet test tests/LotroKoniecDev.Tests.E2E             # full CLI pipeline — Windows only; elsewhere prints "not run"
 dotnet test tests/LotroKoniecDev.TranslationSystem.E2E.Tests  # real-process TMS stack — REQUIRES Docker (builds 3 images)
 dotnet test tests/LotroKoniecDev.Frontend.E2E.Tests          # browser stack via Testcontainers — REQUIRES Docker (4 images + Playwright)

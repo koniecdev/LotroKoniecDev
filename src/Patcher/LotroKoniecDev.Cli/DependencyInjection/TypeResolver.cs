@@ -27,7 +27,7 @@ public sealed class TypeResolver : ITypeResolver, IDisposable
         {
             return _scope.ServiceProvider.GetService(type);
         }
-        catch (Exception ex) when (ex is not CommandAppException)
+        catch (Exception ex)
         {
             // The mark tells the CLI's exception handler that a build crashed (#1672).
             throw new ServiceResolutionException(type, ex);

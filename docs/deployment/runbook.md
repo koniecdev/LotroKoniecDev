@@ -1431,7 +1431,10 @@ hand, and the owner approves each one and then signs it with a hardware key (ADR
 
 1. **Check `main`.** The workflow builds the tip of `main`. Look at the last `CI` run on `main` in the
    Actions tab: when a code change is still red or running, wait. The workflow does not check this
-   itself, because `ci.yml` skips docs-only commits.
+   itself, because `ci.yml` skips docs-only commits. When the app in this release calls a new
+   address or sends something new, also check that the privacy policy on prod already says so
+   (section 09, `/Account/PrivacyPolicy#desktop-app` on the auth origin). If it does not, promote
+   prod first (#1673).
 2. **Run it.** Actions → "Desktop release" → "Run workflow", branch `main`, version `X.Y.Z` (for the
    first one, `0.1.0`), and optional release notes. Or from a terminal:
 

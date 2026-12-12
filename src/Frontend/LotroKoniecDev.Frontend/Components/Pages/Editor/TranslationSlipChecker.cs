@@ -715,22 +715,12 @@ internal static partial class TranslationSlipChecker
 
     /// <summary>
     /// Places are named only when the English has none of them. Otherwise the line could point at one that is
-    /// right, such as <c>[U,D,L]</c>, so it gives the counts.
+    /// right, such as a copied <c>...a fine name</c>, so it gives the counts.
     /// </summary>
     private static TranslationSlip? MissingSpaceSlip(Regex signBeforeLetter, string signName, string english, string polish)
     {
-        int englishCount = signBeforeLetter.Count(english);
-        int polishCount = 0;
-        List<int> firstLetters = [];
-        foreach (ValueMatch match in signBeforeLetter.EnumerateMatches(polish))
-        {
-            polishCount++;
-            if (firstLetters.Count < MaxNamedPlaces)
-            {
-                firstLetters.Add(match.Index + match.Length - 1);
-            }
-        }
-
+        (int englishCount, _) = MissingSpacesIn(english, signBeforeLetter);
+        (int polishCount, List<int> firstLetters) = MissingSpacesIn(polish, signBeforeLetter);
         if (polishCount <= englishCount)
         {
             return null;
@@ -745,6 +735,28 @@ internal static partial class TranslationSlipChecker
                 CultureInfo.InvariantCulture,
                 $"Więcej miejsc bez spacji po {signName} niż w angielskim ({polishCount} zamiast {englishCount}).");
         return new TranslationSlip(TranslationSlipKind.MissingSpace, message);
+    }
+
+    /// <summary>The count, and the index of the letter at the first few places.</summary>
+    private static (int Count, List<int> FirstLetters) MissingSpacesIn(string text, Regex signBeforeLetter)
+    {
+        int count = 0;
+        List<int> firstLetters = [];
+        foreach (ValueMatch match in signBeforeLetter.EnumerateMatches(text))
+        {
+            if (text[match.Index] == '[')
+            {
+                continue;
+            }
+
+            count++;
+            if (firstLetters.Count < MaxNamedPlaces)
+            {
+                firstLetters.Add(match.Index + match.Length - 1);
+            }
+        }
+
+        return (count, firstLetters);
     }
 
     /// <summary>
@@ -804,7 +816,11 @@ internal static partial class TranslationSlipChecker
     [GeneratedRegex(@"\\n(?:[ \t\u00A0]*\\n)+", RegexOptions.CultureInvariant)]
     private static partial Regex ParagraphBreak();
 
-    [GeneratedRegex(@",\p{L}", RegexOptions.CultureInvariant)]
+    /// <summary>
+    /// A list of marks such as <c>[U,D,L]</c> matches as a whole, so that its commas are not read: a mark never
+    /// takes a space. Each mark in it has the shape of <see cref="MarkStartBefore"/>.
+    /// </summary>
+    [GeneratedRegex(@"\[[A-Za-z]{1,4}(?:,[A-Za-z]{1,4})+\]|,\p{L}", RegexOptions.CultureInvariant)]
     private static partial Regex CommaBeforeLetter();
 
     /// <summary>

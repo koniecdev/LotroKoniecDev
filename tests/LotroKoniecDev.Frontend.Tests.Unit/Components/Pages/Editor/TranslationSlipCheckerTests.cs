@@ -846,6 +846,18 @@ public sealed class TranslationSlipCheckerTests
         slips.ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData("A." + ParagraphBr + "B.", "A." + ParagraphBr + "\u00A0B.")]
+    [InlineData("A." + ParagraphBr + "B.'", "A." + ParagraphBr + "'B.'")]
+    public void Check_WhenOnlyThePolishParagraphStartsWithANoBreakSpaceOrAnApostrophe_FindsNoSlip(
+        string sourceText,
+        string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.ShouldBeEmpty();
+    }
+
     [Fact]
     public void Check_WhenTheParagraphStartsWithTheDoubleSpaceItself_FindsOnlyTheDoubleSpace()
     {
@@ -1123,10 +1135,13 @@ public sealed class TranslationSlipCheckerTests
     [InlineData("dance", "tańcz,zatańcz", "Brakuje spacji po przecinku: „tańcz,”.")]
     [InlineData("A.", "a,b,c,d,e,f,g.", "Brakuje spacji po przecinku (pierwsze 5 z 6): „a,”, „a,b,”, „a,b,c,”, „a,b,c,d,”, „a,b,c,d,e,”.")]
     [InlineData("...a fine name.", "…dobre imię...tak.", "Więcej miejsc bez spacji po wielokropku niż w angielskim (2 zamiast 1).")]
-    [InlineData(
-        "Yes, #-1:{a[U,D,L]|b}.",
-        "Tak,wiesz, #-1:{a[U,D,L]|b}.",
-        "Więcej miejsc bez spacji po przecinku niż w angielskim (3 zamiast 2).")]
+    [InlineData("Lord of Anfalas,as he was.", "Pan Anfalas,jak dawniej,żył.", "Więcej miejsc bez spacji po przecinku niż w angielskim (2 zamiast 1).")]
+    [InlineData("Yes, #-1:{a[U,D,L]|b}.", "Tak,wiesz, #-1:{a[U,D,L]|b}.", "Brakuje spacji po przecinku: „Tak,”.")]
+    [InlineData("Yes, #-1:{a[U,D,L]|b}.", "Tak,wiesz, #-1:{a[U]|b}.", "Brakuje spacji po przecinku: „Tak,”.")]
+    [InlineData("#-1:{Go[U,D]|Run}, you.", "#-1:{Idź[U,D],ty|Biegnij}, ty.", "Brakuje spacji po przecinku: „#-1:{Idź[U,D],”.")]
+    [InlineData("[One, two three.]", "[Raz,dwa trzy.]", "Brakuje spacji po przecinku: „[Raz,”.")]
+    [InlineData("[One, another]", "[raz,kolejny]", "Brakuje spacji po przecinku: „[raz,”.")]
+    [InlineData("One, two]", "raz,dwa]", "Brakuje spacji po przecinku: „raz,”.")]
     public void Check_WhenThePolishHasMoreSignsWithNoSpaceBeforeALetter_FindsAMissingSpace(
         string sourceText,
         string translatedText,
@@ -1166,6 +1181,8 @@ public sealed class TranslationSlipCheckerTests
     [InlineData("One," + Br + "two.", "Raz," + Br + "dwa.")]
     [InlineData("Hello... " + Token + ".", "Cześć..." + Token + ".")]
     [InlineData("Yes, #-1:{a[U,D,L]|b}.", "Tak, #-1:{a[U,D,L]|b}.")]
+    [InlineData("#-1:{Go[U]|Run[D]}.", "#-1:{Idź[U,D]|Biegnij[L]}.")]
+    [InlineData("Hello, " + Token + ". Go.", "Witaj, #2:" + Token + ". #2:{Kupiłeś[m,mn,nvsp]|Kupiłaś[f]}.")]
     public void Check_WhenNoSignLacksItsSpaceMoreOftenThanInEnglish_FindsNoSlip(string sourceText, string translatedText)
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);

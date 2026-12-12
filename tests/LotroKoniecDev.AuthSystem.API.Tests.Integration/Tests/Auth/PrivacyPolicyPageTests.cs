@@ -22,6 +22,24 @@ public sealed class PrivacyPolicyPageTests : EndpointsTestBase
     [InlineData("dane kont usuniętych po jej utworzeniu usuwamy ponownie, zanim wrócą do serwisu")]
     [InlineData("wyłącznie do odtworzenia danych po awarii lub nadużyciu oraz do okresowego sprawdzenia, że da się je odtworzyć")]
     [InlineData("<strong>Cookie informacji o plikach cookie</strong> — zapamiętuje, że w tej przeglądarce wyświetliliśmy już informację o plikach cookie")]
+    [InlineData("oraz aplikacja na komputer <strong>„LOTRO po Polsku”</strong> przetwarzają dane osobowe")]
+    [InlineData("niezbędne do działania serwisu i aplikacji na komputer:")]
+    [InlineData("Co wysyła aplikacja „LOTRO po Polsku”, opisuje sekcja 09")]
+    [InlineData("Cel i podstawę przetwarzania danych w aplikacji na komputer opisuje sekcja 09")]
+    [InlineData("GitHub nie działa wtedy w naszym imieniu, lecz jest odrębnym administratorem danych (sekcja 09)")]
+    [InlineData("<strong>Logi techniczne</strong> (w tym adresy IP), także z połączeń aplikacji na komputer — przechowywane do <strong>30 dni</strong>")]
+    [InlineData("""<h2 id="desktop-app">""")]
+    [InlineData("Nie wysyła identyfikatora komputera, wersji Windows ani statystyk użycia")]
+    [InlineData("""Plik dziennika <code>data\LotroPoPolsku.log</code> zostaje na Twoim komputerze""")]
+    [InlineData("<strong>Nasz serwer</strong> (hosting: Hetzner, sekcja 04) — po kliknięciu „Graj” aplikacja pobiera aktualny plik z polskim tłumaczeniem")]
+    [InlineData("To oznaczenie jest takie samo na każdym komputerze z tym samym plikiem, więc Cię nie identyfikuje")]
+    [InlineData("Może też trafić do logów technicznych, które przechowujemy do <strong>30 dni</strong>")]
+    [InlineData("pobiera ją i instaluje bez pytania")]
+    [InlineData("GitHub (GitHub, Inc. z USA lub GitHub B.V. z Holandii) jest odrębnym administratorem tych danych, a my ich nie otrzymujemy")]
+    [InlineData("""<a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" target="_blank" rel="noopener">oświadczeniu o ochronie prywatności</a>""")]
+    [InlineData("Podstawą prawną przetwarzania danych przy tych połączeniach jest nasz prawnie uzasadniony interes (art. 6 ust. 1 lit. f RODO)")]
+    [InlineData("Możesz w każdej chwili wnieść sprzeciw wobec tego przetwarzania (art. 21 RODO)")]
+    [InlineData("Sprawdzania aktualizacji nie da się wyłączyć w aplikacji")]
     public async Task PrivacyPolicyPage_ShouldStateTheOwnersRuling_WhenAccessed(string statement)
     {
         // Act
@@ -39,6 +57,7 @@ public sealed class PrivacyPolicyPageTests : EndpointsTestBase
     [InlineData("Cookie zgody na pliki cookie")]
     [InlineData("zapoznałeś się z informacją o plikach cookie")]
     [InlineData("zwykle w ciągu kolejnej doby")]
+    [InlineData("Przetwarzamy wyłącznie dane niezbędne do działania serwisu:")]
     public async Task PrivacyPolicyPage_ShouldNotMakeAClaimTheSiteDoesNotKeep_WhenAccessed(string claim)
     {
         // Act

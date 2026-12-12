@@ -126,9 +126,8 @@ internal static partial class TranslationSlipChecker
                 InvisibleCharacterMessage(polish, invisibleCharacters)));
         }
 
-        // The checks below read the text without the characters the two lines above report, so such a character
-        // gives no second, false line about the mark, the quotes, the last sign or a choice. Only the spacing
-        // check counts in the text as typed, because an Enter after a comma is not a missing space.
+        // The checks below read the text without the characters the two lines above report, so one slip gives one
+        // line. Only the spacing check counts in the text as typed: an Enter after a comma is not a missing space.
         string visiblePolish = WithoutReportedCharacters(polish, reportsEnter, invisibleCharacters);
 
         string? englishMark = TrailingMarkOf(english);
@@ -844,5 +843,5 @@ internal enum TranslationSlipKind
     UnlabelledChoice
 }
 
-/// <param name="Message">One short Polish sentence that says what differs from the English.</param>
+/// <param name="Message">A short Polish text that says what differs from the English.</param>
 internal sealed record TranslationSlip(TranslationSlipKind Kind, string Message);

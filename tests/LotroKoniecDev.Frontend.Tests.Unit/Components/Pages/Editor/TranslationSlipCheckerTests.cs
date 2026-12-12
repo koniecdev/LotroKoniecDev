@@ -854,10 +854,12 @@ public sealed class TranslationSlipCheckerTests
         slips.Select(slip => slip.Kind).ShouldBe([TranslationSlipKind.DoubleSpace]);
     }
 
-    [Fact]
-    public void Check_WhenTheDoubleSpaceIsElsewhere_FindsItAndTheParagraphStartSpace()
+    [Theory]
+    [InlineData("A." + ParagraphBr + "B.", "A  a." + ParagraphBr + " B.")]
+    [InlineData("A." + ParagraphBr + "B b.", "A." + ParagraphBr + " B  b.")]
+    public void Check_WhenTheDoubleSpaceIsElsewhere_FindsItAndTheParagraphStartSpace(string sourceText, string translatedText)
     {
-        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("A." + ParagraphBr + "B.", "A  a." + ParagraphBr + " B.");
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
 
         slips.Select(slip => slip.Kind).ShouldBe([TranslationSlipKind.DoubleSpace, TranslationSlipKind.ParagraphStartSpace]);
     }
@@ -979,6 +981,23 @@ public sealed class TranslationSlipCheckerTests
         slips.ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData("'A." + ParagraphBr + "'B.'", "A." + ParagraphBr + "'B.'", "Tekst angielski zaczyna się apostrofem ', a tłumaczenie nie.")]
+    [InlineData("A." + ParagraphBr + "B.", " A." + ParagraphBr + "B.", "Na początku tłumaczenia jest spacja, a w angielskim nie ma.")]
+    [InlineData(
+        "'A." + ParagraphBr + "'B.'",
+        "'A." + ParagraphBr + "'B.",
+        @"Tekst angielski kończy się apostrofem ', a tłumaczenie nie kończy się ani ', ani ”, ani \q.")]
+    public void Check_WhenTheSlipIsAtAnEdgeOfATextWithSeveralParagraphs_GivesOnlyTheWholeTextLine(
+        string sourceText,
+        string translatedText,
+        string expected)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.ShouldHaveSingleItem().Message.ShouldBe(expected);
+    }
+
     [Fact]
     public void Check_WhenTheTextEndsWithAParagraphBreak_LeavesTheLastParagraphToTheWholeTextChecks()
     {
@@ -1074,6 +1093,18 @@ public sealed class TranslationSlipCheckerTests
         slips.ShouldHaveSingleItem().Message.ShouldBe(
             "Na początku akapitu jest spacja, a w angielskim nie ma (pierwsze 5 z 7): " +
             "akapit 2 („B”), akapit 3 („C”), akapit 4 („D”), akapit 5 („E”), akapit 6 („F”).");
+    }
+
+    [Fact]
+    public void Check_WhenMoreThanFiveParagraphsEndWithAnotherSign_NamesTheFirstFiveAndSaysHowManyThereAre()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(
+            string.Join(ParagraphBr, "A.", "B.", "C.", "D.", "E.", "F.", "G.", "H."),
+            string.Join(ParagraphBr, "A!", "B!", "C!", "D!", "E!", "F!", "G!", "H."));
+
+        string message = slips.ShouldHaveSingleItem().Message;
+        message.ShouldStartWith("Inny znak na końcu akapitu niż w angielskim (pierwsze 5 z 7): akapit 1 („A!”): ");
+        message.ShouldEndWith("akapit 5 („E!”): w angielskim kropka (.), w tłumaczeniu wykrzyknik (!).");
     }
 
     [Theory]
@@ -1201,6 +1232,11 @@ public sealed class TranslationSlipCheckerTests
         "Witaj, #1:" + Token + ". #2:{Poszedłeś[m]|Poszłaś[f]}.",
         "Brakuje oznaczenia tuż przed " + Token + " dla wyboru: #2:{…}. " +
         "Przed " + Token + " i przed klamrami musi stać to samo oznaczenie. Zobacz „Własny wariant płci” w Zasadach tłumaczenia.")]
+    [InlineData(
+        "Go.",
+        "#1:{a} #2:{b} #3:{c} #4:{d} #5:{e} #6:{f}.",
+        "Gra usunie wybór, bo w tekście angielskim nie ma " + Token + " (pierwsze 5 z 6): #1:{…}, #2:{…}, #3:{…}, #4:{…}, #5:{…}. " +
+        "Ułóż zdanie bez formy męskiej i żeńskiej. Zobacz „Własny wariant płci” w Zasadach tłumaczenia.")]
     [InlineData(
         "Go.",
         "#10:{Idź[m]|Idź[f]}.",

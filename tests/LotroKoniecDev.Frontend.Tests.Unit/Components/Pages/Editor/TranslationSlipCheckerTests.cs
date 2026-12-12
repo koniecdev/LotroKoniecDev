@@ -936,6 +936,7 @@ public sealed class TranslationSlipCheckerTests
     [InlineData("'A.'" + ParagraphBr + "'B.'", "'A!'" + ParagraphBr + "'B.'")]
     [InlineData("<rgb=#FF0000>A.</rgb>" + ParagraphBr + "B.", "<rgb=#FF0000>A." + ParagraphBr + "B.")]
     [InlineData("<li>A." + ParagraphBr + "B.", "<li>A" + ParagraphBr + "B.")]
+    [InlineData("A." + ParagraphBr + "B." + ParagraphBr, "A!" + ParagraphBr + "B." + ParagraphBr)]
     public void Check_WhenAMiddleParagraphEndsWithAnotherSign_FindsAParagraphFinalSign(string sourceText, string translatedText)
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
@@ -960,6 +961,7 @@ public sealed class TranslationSlipCheckerTests
     [InlineData("'A." + ParagraphBr + "'B.'", "'A." + Br + Br + Br + "'B.'")]
     [InlineData("'A." + ParagraphBr + "'B.'", "'A." + ParagraphBr + " " + Br + "'B.'")]
     [InlineData("A." + ParagraphBr + "B.", "A. B.")]
+    [InlineData("A." + ParagraphBr + "'B.'", "A." + ParagraphBr + "C." + ParagraphBr + "'B.'")]
     public void Check_WhenOnlyTheNumberOfLineBreaksDiffers_FindsNoParagraphSlip(string sourceText, string translatedText)
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
@@ -1050,12 +1052,12 @@ public sealed class TranslationSlipCheckerTests
             "akapit 2 („'B”): w angielskim kropka (.), w tłumaczeniu brak znaku.");
     }
 
-    [Fact]
-    public void Check_AParagraphFinalSignSlip_NamesTheSignsInsideTheClosingQuotes()
+    [Theory]
+    [InlineData("'A.'" + ParagraphBr + "'B.'", "'A!'" + ParagraphBr + "'B.'")]
+    [InlineData("'A.' " + ParagraphBr + "'B.'", "'A!' " + ParagraphBr + "'B.'")]
+    public void Check_AParagraphFinalSignSlip_NamesTheSignsBeforeTheClosingQuotesAndBlanks(string sourceText, string translatedText)
     {
-        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(
-            "'A.'" + ParagraphBr + "'B.'",
-            "'A!'" + ParagraphBr + "'B.'");
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
 
         slips.ShouldHaveSingleItem().Message.ShouldBe(
             "Inny znak na końcu akapitu niż w angielskim: " +
@@ -1081,6 +1083,9 @@ public sealed class TranslationSlipCheckerTests
     [InlineData("Well... a ship.", "Cóż…statek.", "Brakuje spacji po wielokropku: „Cóż…”.")]
     [InlineData("Well... a ship.", "Cóż..statek.", "Brakuje spacji po wielokropku: „Cóż..”.")]
     [InlineData("Well... a boat.", "Cóż...łódź.", "Brakuje spacji po wielokropku: „Cóż...”.")]
+    [InlineData("Well... A ship.", "Cóż...Statek.", "Brakuje spacji po wielokropku: „Cóż...”.")]
+    [InlineData("Hello, Amdir.", "Witaj,Amdirze.", "Brakuje spacji po przecinku: „Witaj,”.")]
+    [InlineData("loc", "Loc,położenie", "Brakuje spacji po przecinku: „Loc,”.")]
     [InlineData("Well.", "Raz,dwa,trzy.", "Brakuje spacji po przecinku: „Raz,”, „Raz,dwa,”.")]
     [InlineData("Bree", "Bree leży tu,gdzie", "Brakuje spacji po przecinku: „Bree leży tu,”.")]
     [InlineData("loc", "loc,położenie...tak", "Brakuje spacji po wielokropku: „loc,położenie...”.")]
@@ -1103,9 +1108,24 @@ public sealed class TranslationSlipCheckerTests
         slip.Message.ShouldBe(expected);
     }
 
+    [Fact]
+    public void Check_WhenBothSignsLackTheirSpace_FindsTheCommaThenTheEllipsis()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("One, two... three.", "Raz...dwa,trzy.");
+
+        slips.Select(slip => slip.Message).ShouldBe(
+        [
+            "Brakuje spacji po przecinku: „Raz...dwa,”.",
+            "Brakuje spacji po wielokropku: „Raz...”."
+        ]);
+    }
+
     [Theory]
     [InlineData("...a fine name.", "...dobre imię.")]
     [InlineData("...a fine name.", "... dobre imię.")]
+    [InlineData("'...And so it ends.'", "'...i tak się kończy.'")]
+    [InlineData("Well... 5 ships.", "Cóż...5 statków.")]
+    [InlineData("See the page.", "Zobacz lotro.com.")]
     [InlineData("One,two.", "Raz, dwa.")]
     [InlineData("'..win this day.'", "'...dziś wygrać.'")]
     [InlineData("You have 1,000.", "Masz 1,000.")]
@@ -1181,6 +1201,11 @@ public sealed class TranslationSlipCheckerTests
         "Witaj, #1:" + Token + ". #2:{Poszedłeś[m]|Poszłaś[f]}.",
         "Brakuje oznaczenia tuż przed " + Token + " dla wyboru: #2:{…}. " +
         "Przed " + Token + " i przed klamrami musi stać to samo oznaczenie. Zobacz „Własny wariant płci” w Zasadach tłumaczenia.")]
+    [InlineData(
+        "Go.",
+        "#10:{Idź[m]|Idź[f]}.",
+        "Gra usunie wybór, bo w tekście angielskim nie ma " + Token + ": #10:{…}. " +
+        "Ułóż zdanie bez formy męskiej i żeńskiej. Zobacz „Własny wariant płci” w Zasadach tłumaczenia.")]
     [InlineData(
         "Go.",
         "#99999999999999999999:{Idź[m]|Idź[f]}.",

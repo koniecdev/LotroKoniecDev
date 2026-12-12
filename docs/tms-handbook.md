@@ -850,10 +850,11 @@ places; a spacing line gives the two counts instead when the English has such a 
 quote, last-sign, paragraph and choice checks read past the characters the Enter and
 invisible-character warnings report. A no-break space (U+00A0) at an edge never gives a warning; a
 space or tab behind it, at an edge of the whole text, still does. It checks the text the page shows:
-the saved one, or the typed one after a stop or a refused save. Every save button checks the typed text first, against the row loaded on
-the post, so the check costs no request (#1571): „Zapisz”, „Zapisz i następny” (after its
-unchanged check) and the copy into identical rows. With a slip, nothing is sent: the page keeps the
-typed text and shows, in a yellow box right above the warnings, „Tekst nie jest jeszcze zapisany.
+the saved one, or the typed one after a stop or a refused save. Every save button checks the typed
+text first, against the row loaded on the post, so the check costs no request (#1571): „Zapisz”,
+„Zapisz i następny” (after its unchanged check) and the copy into identical rows. With a slip,
+nothing is sent: the page keeps the typed text and shows, in a yellow box right above the warnings,
+„Tekst nie jest jeszcze zapisany.
 Popraw go albo zapisz mimo to.” and „Zapisz mimo to”, which repeats the pressed button without the
 check (`SaveAction` `save-anyway`, or `next-anyway` after „Zapisz i następny”). A slip is never an
 error and the save is never refused: one more click saves. A row that did not load, or no longer

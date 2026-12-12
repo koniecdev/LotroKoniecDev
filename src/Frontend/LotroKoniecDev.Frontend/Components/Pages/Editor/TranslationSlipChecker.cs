@@ -643,7 +643,7 @@ internal static partial class TranslationSlipChecker
             }
         }
 
-        // A text can start with a break. The reader sees nothing before it, so that empty part gets no number.
+        // Both texts can start with a break. The reader sees nothing before it, so that empty part gets no number.
         int firstNumber = HasVisibleCharacter(english[0]) || HasVisibleCharacter(polish[0]) ? 1 : 0;
         List<TranslationSlip> slips = [];
         AddSlip(TranslationSlipKind.ParagraphStartSpace, "Na początku akapitu jest spacja, a w angielskim nie ma", startSpaces);
@@ -762,7 +762,7 @@ internal static partial class TranslationSlipChecker
 
         // The save refuses a lost placeholder, so the English tells whether this text can have a label at all.
         (string line, string advice) = english.Contains(PlaceholderAnalyzer.Placeholder, StringComparison.Ordinal)
-            ? ($"Brakuje oznaczenia tuż przed {PlaceholderAnalyzer.Placeholder} dla wyboru", "Postaw tam to samo oznaczenie co przed klamrami.")
+            ? ($"Brakuje oznaczenia tuż przed {PlaceholderAnalyzer.Placeholder} dla wyboru", $"Przed {PlaceholderAnalyzer.Placeholder} i przed klamrami musi stać to samo oznaczenie.")
             : ($"Gra usunie wybór, bo w tekście angielskim nie ma {PlaceholderAnalyzer.Placeholder}", "Ułóż zdanie bez formy męskiej i żeńskiej.");
         string places = WithPlaces(line, numbers.Count, numbers.Select(number => $"#{number}:{{…}}"));
         yield return new TranslationSlip(
@@ -771,23 +771,28 @@ internal static partial class TranslationSlipChecker
     }
 
     /// <summary>
-    /// The numbers of the <c>#1:{…}</c> choices with no <c>#1:</c> label before a placeholder in the same text.
-    /// They stay strings, because a typed number can be too long for an <c>int</c>.
+    /// The numbers of the <c>#1:{…}</c> choices with no <c>#1:</c> label before a placeholder in the same text,
+    /// each once, in the order they first stand. They stay strings, because a typed number can be too long for
+    /// an <c>int</c>. A posted text can be far longer than the textarea allows, so a repeated number costs nothing.
     /// </summary>
     private static IEnumerable<string> UnlabelledChoicesOf(string text)
     {
         List<string> choices = [];
+        HashSet<string> seen = new(StringComparer.Ordinal);
         HashSet<string> labels = new(StringComparer.Ordinal);
-        foreach (Match match in ChoiceOrLabel().Matches(text))
+        HashSet<string>.AlternateLookup<ReadOnlySpan<char>> seenSpans = seen.GetAlternateLookup<ReadOnlySpan<char>>();
+        HashSet<string>.AlternateLookup<ReadOnlySpan<char>> labelSpans = labels.GetAlternateLookup<ReadOnlySpan<char>>();
+        foreach (ValueMatch match in ChoiceOrLabel().EnumerateMatches(text))
         {
-            string number = match.Groups["number"].Value;
-            if (match.Groups["choice"].Success)
+            ReadOnlySpan<char> found = text.AsSpan(match.Index, match.Length);
+            ReadOnlySpan<char> number = found[1..found.IndexOf(':')];
+            if (found[^1] is not '{')
             {
-                choices.Add(number);
+                labelSpans.Add(number);
             }
-            else
+            else if (seenSpans.Add(number))
             {
-                labels.Add(number);
+                choices.Add(number.ToString());
             }
         }
 
@@ -808,8 +813,11 @@ internal static partial class TranslationSlipChecker
     [GeneratedRegex(@"(?:…|\.\.)\p{L}", RegexOptions.CultureInvariant)]
     private static partial Regex EllipsisBeforeLetter();
 
-    /// <summary>A race choice has a negative number (<c>#-1:{…}</c>) and never matches.</summary>
-    [GeneratedRegex("#(?<number>[0-9]+):(?:(?<choice>\\{)|\\^?" + PlaceholderAnalyzer.Placeholder + ")", RegexOptions.CultureInvariant)]
+    /// <summary>
+    /// A race choice has a negative number (<c>#-1:{…}</c>) and never matches. Every number in the game's texts has
+    /// one digit; the limit keeps the line short and the scan free of allocations on a very long text.
+    /// </summary>
+    [GeneratedRegex("#[0-9]{1,20}:(?:\\{|\\^?" + PlaceholderAnalyzer.Placeholder + ")", RegexOptions.CultureInvariant)]
     private static partial Regex ChoiceOrLabel();
 }
 

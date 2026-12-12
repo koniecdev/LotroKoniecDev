@@ -51,6 +51,11 @@ public sealed class TranslationSlipCheckerTests
     [InlineData("Strider says, 'Get set...'", "Obieżyświat mówi: 'Uwaga...'")]
     [InlineData("Find the book 'Tales of the North'", "Znajdź książkę „Opowieści z Północy”")]
     [InlineData("Hello, " + Token + ". You have come a long way.", "Witaj, #2:" + Token + ". #2:{Przebyłeś[m]|Przebyłaś[f]} długą drogę.")]
+    [InlineData(
+        "#-1:{Speak with Mundo Sackville-Baggins[O]|Speak with Jon Brackenbrook in Archet[U,D,L]}",
+        "#-1:{Porozmawiaj z Mundo Sackville-Bagginsem[O]|Porozmawiaj z Jonem Brackenbrookiem w Archet[U,D,L]}")]
+    [InlineData("Used #1:{the[!n]} #1:" + Token, "Użyto #1:{[!n]} #1:" + Token)]
+    [InlineData("Collected #1:{ [P]| [p]| the } #1:" + Token, "Zebrano #1:{ [P]| [p]| } #1:" + Token)]
     [InlineData("loc", "loc,położenie")]
     [InlineData("finditems,fi", "finditems,fi,znajdź")]
     [InlineData("reply, r", "reply, r,odpowiedz")]
@@ -891,7 +896,10 @@ public sealed class TranslationSlipCheckerTests
     [InlineData("'A.'" + ParagraphBr + "'B.'", "'A.'" + ParagraphBr + "'B.'")]
     [InlineData("'A.'" + ParagraphBr + "'B.'", "'A.”" + ParagraphBr + "'B.'")]
     [InlineData("'A.'" + ParagraphBr + "'B.'", "'A." + GameQuote + ParagraphBr + "'B.'")]
-    public void Check_WhenBothSidesCloseAMiddleParagraph_FindsNoSlip(string sourceText, string translatedText)
+    [InlineData("'A" + ParagraphBr + "'B.'", "'A”" + ParagraphBr + "'B.'")]
+    [InlineData("A" + ParagraphBr + "B.", "„A”" + ParagraphBr + "B.")]
+    [InlineData("A" + ParagraphBr + "B.", "A" + GameQuote + ParagraphBr + "B.")]
+    public void Check_WhenNoMiddleParagraphLosesOrGainsAClosingApostrophe_FindsNoSlip(string sourceText, string translatedText)
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
 
@@ -978,6 +986,7 @@ public sealed class TranslationSlipCheckerTests
     [InlineData(ParagraphBr + "A." + ParagraphBr + "B." + ParagraphBr + "C.", ParagraphBr + "A." + ParagraphBr + "B!" + ParagraphBr + "C.", "akapit 2 („B!”): ")]
     [InlineData(" " + ParagraphBr + "A." + ParagraphBr + "B.", " " + ParagraphBr + "A!" + ParagraphBr + "B.", "akapit 1 („A!”): ")]
     [InlineData("A." + ParagraphBr + "B.", ParagraphBr + "B.", "akapit 1: ")]
+    [InlineData(ParagraphBr + "A." + ParagraphBr + "B.", "X" + ParagraphBr + "A!" + ParagraphBr + "B.", "akapit 2 („A!”): ")]
     public void Check_AParagraphSlip_NumbersTheParagraphsAsTheReaderSeesThem(string sourceText, string translatedText, string expected)
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
@@ -1040,6 +1049,8 @@ public sealed class TranslationSlipCheckerTests
     [InlineData("Well... a ship.", "Cóż…statek.", "Brakuje spacji po wielokropku: „Cóż…”.")]
     [InlineData("Well... a ship.", "Cóż..statek.", "Brakuje spacji po wielokropku: „Cóż..”.")]
     [InlineData("Well.", "Raz,dwa,trzy.", "Brakuje spacji po przecinku: „Raz,”, „Raz,dwa,”.")]
+    [InlineData("Bree", "Bree leży tu,gdzie", "Brakuje spacji po przecinku: „Bree leży tu,”.")]
+    [InlineData("loc", "loc,położenie...tak", "Brakuje spacji po wielokropku: „loc,położenie...”.")]
     [InlineData("dance", "tańcz,zatańcz", "Brakuje spacji po przecinku: „tańcz,”.")]
     [InlineData("A.", "a,b,c,d,e,f,g.", "Brakuje spacji po przecinku (pierwsze 5 z 6): „a,”, „a,b,”, „a,b,c,”, „a,b,c,d,”, „a,b,c,d,e,”.")]
     [InlineData("...a fine name.", "…dobre imię...tak.", "Więcej miejsc bez spacji po wielokropku niż w angielskim (2 zamiast 1).")]
@@ -1123,17 +1134,17 @@ public sealed class TranslationSlipCheckerTests
         "Hello, " + Token + ". Go.",
         "Witaj, " + Token + ". #2:{Poszedłeś[m]|Poszłaś[f]}.",
         "Brakuje oznaczenia tuż przed " + Token + " dla wyboru: #2:{…}. " +
-        "Postaw tam to samo oznaczenie co przed klamrami. Zobacz „Własny wariant płci” w Zasadach tłumaczenia.")]
+        "Przed " + Token + " i przed klamrami musi stać to samo oznaczenie. Zobacz „Własny wariant płci” w Zasadach tłumaczenia.")]
     [InlineData(
         "Hello, " + Token + ". Go.",
         "Witaj. #2:{Poszedłeś[m]|Poszłaś[f]}.",
         "Brakuje oznaczenia tuż przed " + Token + " dla wyboru: #2:{…}. " +
-        "Postaw tam to samo oznaczenie co przed klamrami. Zobacz „Własny wariant płci” w Zasadach tłumaczenia.")]
+        "Przed " + Token + " i przed klamrami musi stać to samo oznaczenie. Zobacz „Własny wariant płci” w Zasadach tłumaczenia.")]
     [InlineData(
         "Hello, " + Token + ". Go.",
         "Witaj, #1:" + Token + ". #2:{Poszedłeś[m]|Poszłaś[f]}.",
         "Brakuje oznaczenia tuż przed " + Token + " dla wyboru: #2:{…}. " +
-        "Postaw tam to samo oznaczenie co przed klamrami. Zobacz „Własny wariant płci” w Zasadach tłumaczenia.")]
+        "Przed " + Token + " i przed klamrami musi stać to samo oznaczenie. Zobacz „Własny wariant płci” w Zasadach tłumaczenia.")]
     [InlineData(
         "Go.",
         "#99999999999999999999:{Idź[m]|Idź[f]}.",
@@ -1155,8 +1166,9 @@ public sealed class TranslationSlipCheckerTests
     [InlineData("Hello, #1:" + Token + ". Go.", "Witaj, #1:" + Token + ". #1:{Idź[m]|Idź[f]}.")]
     [InlineData("Hello, " + Token + ". Go.", "#1:{Ty[m]|Ty[f]}, #1:^" + Token + ", idź.")]
     [InlineData("My sister.", "Moja #-1:{siostra[f]|brat}.")]
+    [InlineData("My sister.", "Moja #123456789012345678901:{siostra[f]|brat}.")]
     [InlineData("My #1:{sister[f]|brother}.", "Mój #1:{siostra[f]|brat}.")]
-    public void Check_WhenTheChoiceHasItsLabelOrIsARaceChoiceOrTheEnglishHasItToo_FindsNoSlip(string sourceText, string translatedText)
+    public void Check_WhenTheChoiceIsLabelledOrNotAnOwnChoice_FindsNoSlip(string sourceText, string translatedText)
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
 
@@ -1171,6 +1183,22 @@ public sealed class TranslationSlipCheckerTests
             "Witaj, #2:\u200B" + Token + ". #2:{Idź[m]|Idź[f]}.");
 
         slips.Select(slip => slip.Kind).ShouldBe([TranslationSlipKind.InvisibleCharacter]);
+    }
+
+    [Fact]
+    public void Check_AVeryLongTextOfRepeatedChoices_AllocatesLittle()
+    {
+        // A posted text can be far longer than the textarea allows, so a match object for each choice, all held
+        // until the check ends, would take over a hundred times the memory of the text (#1685 review).
+        string translatedText = string.Concat(Enumerable.Repeat("#1:{", 250_000)) + ".";
+        TranslationSlipChecker.Check("Warm-up.", "#1:{Rozgrzewka}.");
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("Go.", translatedText);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        slips.Select(slip => slip.Kind).ShouldBe([TranslationSlipKind.UnlabelledChoice]);
+        allocated.ShouldBeLessThan(2 * 1024 * 1024);
     }
 
     [Fact]

@@ -744,6 +744,7 @@ internal static partial class TranslationSlipChecker
         List<int> firstLetters = [];
         foreach (ValueMatch match in signBeforeLetter.EnumerateMatches(text))
         {
+            // A whole mark, so none of its commas lacks a space.
             if (text[match.Index] == '[')
             {
                 continue;
@@ -817,10 +818,10 @@ internal static partial class TranslationSlipChecker
     private static partial Regex ParagraphBreak();
 
     /// <summary>
-    /// A list of marks such as <c>[U,D,L]</c> matches as a whole, so that its commas are not read: a mark never
-    /// takes a space. Each mark in it has the shape of <see cref="MarkStartBefore"/>.
+    /// A bracket with no space in it is a mark of the game, such as <c>[U,D,L]</c>. It matches as a whole, so that
+    /// its commas are not read. An Enter or an invisible character in it changes nothing: its own line reports it.
     /// </summary>
-    [GeneratedRegex(@"\[[A-Za-z]{1,4}(?:,[A-Za-z]{1,4})+\]|,\p{L}", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\[[^ \[\]]+\]|,\p{L}", RegexOptions.CultureInvariant)]
     private static partial Regex CommaBeforeLetter();
 
     /// <summary>

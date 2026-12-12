@@ -1138,10 +1138,12 @@ public sealed class TranslationSlipCheckerTests
     [InlineData("Lord of Anfalas,as he was.", "Pan Anfalas,jak dawniej,żył.", "Więcej miejsc bez spacji po przecinku niż w angielskim (2 zamiast 1).")]
     [InlineData("Yes, #-1:{a[U,D,L]|b}.", "Tak,wiesz, #-1:{a[U,D,L]|b}.", "Brakuje spacji po przecinku: „Tak,”.")]
     [InlineData("Yes, #-1:{a[U,D,L]|b}.", "Tak,wiesz, #-1:{a[U]|b}.", "Brakuje spacji po przecinku: „Tak,”.")]
-    [InlineData("#-1:{Go[U,D]|Run}, you.", "#-1:{Idź[U,D],ty|Biegnij}, ty.", "Brakuje spacji po przecinku: „#-1:{Idź[U,D],”.")]
+    [InlineData("#-1:{Go[U]|Run[D]}, you.", "#-1:{Idź[U],ty|Biegnij[D]}, ty.", "Brakuje spacji po przecinku: „#-1:{Idź[U],”.")]
     [InlineData("[One, two three.]", "[Raz,dwa trzy.]", "Brakuje spacji po przecinku: „[Raz,”.")]
-    [InlineData("[One, another]", "[raz,kolejny]", "Brakuje spacji po przecinku: „[raz,”.")]
-    [InlineData("One, two]", "raz,dwa]", "Brakuje spacji po przecinku: „raz,”.")]
+    [InlineData("[One two, three.]", "[Raz dwa,trzy.]", "Brakuje spacji po przecinku: „[Raz dwa,”.")]
+    [InlineData("[One, two.", "[Raz,dwa.", "Brakuje spacji po przecinku: „[Raz,”.")]
+    [InlineData("One, two].", "Raz,dwa].", "Brakuje spacji po przecinku: „Raz,”.")]
+    [InlineData("#-1:{a[U|b[D]}.", "#-1:{a[U,ty|b[D]}.", "Brakuje spacji po przecinku: „#-1:{a[U,”.")]
     public void Check_WhenThePolishHasMoreSignsWithNoSpaceBeforeALetter_FindsAMissingSpace(
         string sourceText,
         string translatedText,
@@ -1199,6 +1201,19 @@ public sealed class TranslationSlipCheckerTests
         string expected)
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.ShouldHaveSingleItem().Message.ShouldBe(expected);
+    }
+
+    [Theory]
+    [InlineData("#-1:{a[U,D,L\u200B]|b}.", "W tłumaczeniu jest niewidoczny znak, którego nie ma w angielskim: U+200B (po „#-1:{a[U,D,L”).")]
+    [InlineData("#-1:{a[\u00ADU,D,L]|b}.", "W tłumaczeniu jest niewidoczny znak, którego nie ma w angielskim: U+00AD (po „#-1:{a[”).")]
+    [InlineData("#-1:{a[U,D\r\n,L]|b}.", @"W tłumaczeniu jest Enter. Nową linię w grze robi wpisane \n, nie Enter.")]
+    public void Check_WhenAReportedCharacterStandsInsideAListOfMarks_FindsOnlyThatCharacter(
+        string translatedText,
+        string expected)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("#-1:{a[U,D,L]|b}.", translatedText);
 
         slips.ShouldHaveSingleItem().Message.ShouldBe(expected);
     }

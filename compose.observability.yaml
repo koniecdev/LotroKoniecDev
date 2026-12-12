@@ -330,7 +330,7 @@ services:
 
   # Dependabot proposes only patches of this Grafana minor; the reason is in .github/dependabot.yml.
   grafana:
-    image: grafana/grafana:13.0.14@sha256:5b9445edbd1a35e7a09a4c5688e03f2138d3f8a1b1b70619707d35dc4388a1bb
+    image: grafana/grafana:13.0.15@sha256:29019833a04e907bfcf9f1e02a5f17aaed87398718a8612529a9b80c4980e00c
     container_name: obs-grafana
     profiles: ["backend"]
     restart: unless-stopped

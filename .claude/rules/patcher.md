@@ -73,6 +73,10 @@ messaging interfaces, in the SharedKernel); consolidating that is an opt-in clea
   update. After a failed silent install the installer puts the app's files back and starts it with
   `/after-failed-update`, and that one start skips the update; the update record in
   `{app}\updates` drives the skips.
+- The privacy policy's desktop app section (`PrivacyPolicy.cshtml`, `#desktop-app`) says what the app
+  sends and to whom. A change that makes the app call a new address or send something new also
+  rewrites every sentence there that it makes false, and moves the page's date, in the same PR. Its
+  desktop release is published only after prod serves the new text (#1673).
 
 ## Run it (Windows; needs LOTRO)
 

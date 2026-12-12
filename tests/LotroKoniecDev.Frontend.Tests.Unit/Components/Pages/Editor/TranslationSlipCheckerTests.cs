@@ -877,6 +877,7 @@ public sealed class TranslationSlipCheckerTests
     [InlineData("'A." + ParagraphBr + "'B.'", "'A." + Br + "\t" + Br + "B.'")]
     [InlineData("'A." + ParagraphBr + "'B.'", "'A." + Br + "\u00A0" + Br + "B.'")]
     [InlineData("'A." + Br + Br + Br + "'B.'", "'A." + Br + Br + Br + "B.'")]
+    [InlineData("'A." + ParagraphBr + " 'B.'", "'A." + ParagraphBr + " B.'")]
     public void Check_WhenOnlyTheEnglishParagraphOpensWithAnApostrophe_FindsAParagraphOpeningSlip(string sourceText, string translatedText)
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
@@ -887,6 +888,7 @@ public sealed class TranslationSlipCheckerTests
     [Theory]
     [InlineData("'A." + ParagraphBr + "'B.'", "'A.'" + ParagraphBr + "'B.'")]
     [InlineData("'A.'" + ParagraphBr + "'B.'", "'A." + ParagraphBr + "'B.'")]
+    [InlineData("A." + GameQuote + ParagraphBr + "B.", "A.'" + ParagraphBr + "B.")]
     public void Check_WhenOnlyOneSideClosesAMiddleParagraph_FindsAParagraphClosingSlip(string sourceText, string translatedText)
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
@@ -901,6 +903,7 @@ public sealed class TranslationSlipCheckerTests
     [InlineData("'A" + ParagraphBr + "'B.'", "'A”" + ParagraphBr + "'B.'")]
     [InlineData("A" + ParagraphBr + "B.", "„A”" + ParagraphBr + "B.")]
     [InlineData("A" + ParagraphBr + "B.", "A" + GameQuote + ParagraphBr + "B.")]
+    [InlineData("A." + GameQuote + ParagraphBr + "B.", "A." + ParagraphBr + "B.")]
     public void Check_WhenNoMiddleParagraphLosesOrGainsAClosingApostrophe_FindsNoSlip(string sourceText, string translatedText)
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
@@ -1010,16 +1013,17 @@ public sealed class TranslationSlipCheckerTests
         slips.ShouldHaveSingleItem().Message.ShouldBe($"Na początku akapitu jest spacja, a w angielskim nie ma: akapit 2 („{expected}”).");
     }
 
-    [Fact]
-    public void Check_AParagraphSlip_CutsTheQuoteBeforeAWordThatAnInvisibleCharacterSplits()
+    [Theory]
+    [InlineData("Potem ruszymy konno do B\u200Bree.", "Potem ruszymy konno do")]
+    [InlineData("Potem ruszymy prosto do\u200B Bree.", "Potem ruszymy prosto do")]
+    public void Check_AParagraphSlip_ReadsPastAnInvisibleCharacterWhereTheQuoteIsCut(string paragraph, string expected)
     {
         // The English has the character too, so it stays in the text the paragraph checks read.
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(
             "A." + ParagraphBr + "B\u200B.",
-            "A." + ParagraphBr + " Potem ruszymy konno do B\u200Bree.");
+            "A." + ParagraphBr + " " + paragraph);
 
-        slips.ShouldHaveSingleItem().Message.ShouldBe(
-            "Na początku akapitu jest spacja, a w angielskim nie ma: akapit 2 („Potem ruszymy konno do”).");
+        slips.ShouldHaveSingleItem().Message.ShouldBe($"Na początku akapitu jest spacja, a w angielskim nie ma: akapit 2 („{expected}”).");
     }
 
     [Fact]
@@ -1047,6 +1051,18 @@ public sealed class TranslationSlipCheckerTests
     }
 
     [Fact]
+    public void Check_AParagraphFinalSignSlip_NamesTheSignsInsideTheClosingQuotes()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(
+            "'A.'" + ParagraphBr + "'B.'",
+            "'A!'" + ParagraphBr + "'B.'");
+
+        slips.ShouldHaveSingleItem().Message.ShouldBe(
+            "Inny znak na końcu akapitu niż w angielskim: " +
+            "akapit 1 („'A!'”): w angielskim kropka (.), w tłumaczeniu wykrzyknik (!).");
+    }
+
+    [Fact]
     public void Check_WhenMoreThanFiveParagraphsHaveTheSlip_NamesTheFirstFiveAndSaysHowManyThereAre()
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(
@@ -1060,6 +1076,7 @@ public sealed class TranslationSlipCheckerTests
 
     [Theory]
     [InlineData("Hello there.", "Cześć,wam.", "Brakuje spacji po przecinku: „Cześć,”.")]
+    [InlineData("Hello there.", "Wiem,że tak.", "Brakuje spacji po przecinku: „Wiem,”.")]
     [InlineData("Well... a ship.", "Cóż...statek.", "Brakuje spacji po wielokropku: „Cóż...”.")]
     [InlineData("Well... a ship.", "Cóż…statek.", "Brakuje spacji po wielokropku: „Cóż…”.")]
     [InlineData("Well... a ship.", "Cóż..statek.", "Brakuje spacji po wielokropku: „Cóż..”.")]
@@ -1092,6 +1109,7 @@ public sealed class TranslationSlipCheckerTests
     [InlineData("One,two.", "Raz, dwa.")]
     [InlineData("'..win this day.'", "'...dziś wygrać.'")]
     [InlineData("You have 1,000.", "Masz 1,000.")]
+    [InlineData("It takes 1.5 seconds.", "To trwa 1,5 sekundy.")]
     [InlineData("Hello, 'friend'.", "Cześć,'druhu'.")]
     [InlineData("Hello, friend.", "Cześć,\u00A0druhu.")]
     [InlineData("One," + Br + "two.", "Raz," + Br + "dwa.")]

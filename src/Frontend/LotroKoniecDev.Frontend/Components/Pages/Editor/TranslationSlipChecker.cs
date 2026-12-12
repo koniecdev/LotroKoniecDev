@@ -762,8 +762,10 @@ internal static partial class TranslationSlipChecker
 
         // The save refuses a lost placeholder, so the English tells whether this text can have a label at all.
         (string line, string advice) = english.Contains(PlaceholderAnalyzer.Placeholder, StringComparison.Ordinal)
-            ? ($"Brakuje oznaczenia tuż przed {PlaceholderAnalyzer.Placeholder} dla wyboru", $"Przed {PlaceholderAnalyzer.Placeholder} i przed klamrami musi stać to samo oznaczenie.")
-            : ($"Gra usunie wybór, bo w tekście angielskim nie ma {PlaceholderAnalyzer.Placeholder}", "Ułóż zdanie bez formy męskiej i żeńskiej.");
+            ? ($"Brakuje oznaczenia tuż przed {PlaceholderAnalyzer.Placeholder} dla wyboru",
+                $"Przed {PlaceholderAnalyzer.Placeholder} i przed klamrami musi stać to samo oznaczenie.")
+            : ($"Gra usunie wybór, bo w tekście angielskim nie ma {PlaceholderAnalyzer.Placeholder}",
+                "Ułóż zdanie bez formy męskiej i żeńskiej.");
         string places = WithPlaces(line, numbers.Count, numbers.Select(number => $"#{number}:{{…}}"));
         yield return new TranslationSlip(
             TranslationSlipKind.UnlabelledChoice,

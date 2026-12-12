@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using LotroKoniecDev.Frontend.Components.Pages.Editor;
 
 namespace LotroKoniecDev.Frontend.Tests.Unit.Components.Pages.Editor;
@@ -8,6 +9,8 @@ public sealed class TranslationSlipCheckerTests
 
     /// <summary>The game's line break: two typed characters, not a real LF.</summary>
     private const string Br = @"\n";
+
+    private const string ParagraphBr = Br + Br;
 
     private const string GameQuote = @"\q";
 
@@ -47,7 +50,17 @@ public sealed class TranslationSlipCheckerTests
     [InlineData("'First we rest." + Br + Br + "'Then we ride to Bree.'", "'Najpierw odpoczniemy." + Br + Br + "'Potem ruszymy do Bree.'")]
     [InlineData("Strider says, 'Get set...'", "Obieżyświat mówi: 'Uwaga...'")]
     [InlineData("Find the book 'Tales of the North'", "Znajdź książkę „Opowieści z Północy”")]
-    public void Check_TheExamplesOfTheWikiPageOnSpeechAndQuotes_FindsNoSlip(string sourceText, string translatedText)
+    [InlineData("Hello, " + Token + ". You have come a long way.", "Witaj, #2:" + Token + ". #2:{Przebyłeś[m]|Przebyłaś[f]} długą drogę.")]
+    [InlineData(
+        "#-1:{Speak with Mundo Sackville-Baggins[O]|Speak with Jon Brackenbrook in Archet[U,D,L]}",
+        "#-1:{Porozmawiaj z Mundo Sackville-Bagginsem[O]|Porozmawiaj z Jonem Brackenbrookiem w Archet[U,D,L]}")]
+    [InlineData("Used #1:{the[!n]} #1:" + Token, "Użyto #1:{[!n]} #1:" + Token)]
+    [InlineData("Collected #1:{ [P]| [p]| the } #1:" + Token, "Zebrano #1:{ [P]| [p]| } #1:" + Token)]
+    [InlineData("loc", "loc,położenie")]
+    [InlineData("finditems,fi", "finditems,fi,znajdź")]
+    [InlineData("reply, r", "reply, r,odpowiedz")]
+    [InlineData("dance", "tańcz")]
+    public void Check_TheExamplesOfTheWikiPagesOnSpeechChoicesAndCommands_FindsNoSlip(string sourceText, string translatedText)
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
 
@@ -812,12 +825,530 @@ public sealed class TranslationSlipCheckerTests
         allocated.ShouldBeLessThan(2 * 1024 * 1024);
     }
 
+    [Theory]
+    [InlineData("A." + ParagraphBr + "B.", "A." + ParagraphBr + " B.")]
+    [InlineData("A  a." + ParagraphBr + "B.", "A." + ParagraphBr + "  B.")]
+    [InlineData("'A." + ParagraphBr + "'B.'", "'A." + ParagraphBr + " 'B.'")]
+    public void Check_WhenOnlyThePolishParagraphStartsWithASpace_FindsAParagraphStartSpace(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.Select(slip => slip.Kind).ShouldBe([TranslationSlipKind.ParagraphStartSpace]);
+    }
+
+    [Theory]
+    [InlineData("A." + ParagraphBr + " B.", "A." + ParagraphBr + " B.")]
+    [InlineData("A." + ParagraphBr + " B.", "A." + ParagraphBr + "B.")]
+    public void Check_WhenTheEnglishParagraphStartsWithASpace_FindsNoSlip(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("A." + ParagraphBr + "B.", "A." + ParagraphBr + "\u00A0B.")]
+    [InlineData("A." + ParagraphBr + "B.'", "A." + ParagraphBr + "'B.'")]
+    public void Check_WhenOnlyThePolishParagraphStartsWithANoBreakSpaceOrAnApostrophe_FindsNoSlip(
+        string sourceText,
+        string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.ShouldBeEmpty();
+    }
+
     [Fact]
-    public void Check_WhenEverySlipIsThere_ListsOneSlipPerCheckInCheckOrder()
+    public void Check_WhenTheParagraphStartsWithTheDoubleSpaceItself_FindsOnlyTheDoubleSpace()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("A." + ParagraphBr + "B.", "A." + ParagraphBr + "  B.");
+
+        slips.Select(slip => slip.Kind).ShouldBe([TranslationSlipKind.DoubleSpace]);
+    }
+
+    [Theory]
+    [InlineData("A." + ParagraphBr + "B.", "A  a." + ParagraphBr + " B.")]
+    [InlineData("A." + ParagraphBr + "B b.", "A." + ParagraphBr + " B  b.")]
+    public void Check_WhenTheDoubleSpaceIsElsewhere_FindsItAndTheParagraphStartSpace(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.Select(slip => slip.Kind).ShouldBe([TranslationSlipKind.DoubleSpace, TranslationSlipKind.ParagraphStartSpace]);
+    }
+
+    [Fact]
+    public void Check_WhenAnEnterStandsBeforeTheParagraphStartSpace_FindsBoth()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("A." + ParagraphBr + "B.", "A." + ParagraphBr + "\r\n B.");
+
+        slips.Select(slip => slip.Kind).ShouldBe([TranslationSlipKind.RealLineBreak, TranslationSlipKind.ParagraphStartSpace]);
+    }
+
+    [Theory]
+    [InlineData("'A." + ParagraphBr + "'B.'", "'A." + ParagraphBr + "B.'")]
+    [InlineData("'A." + ParagraphBr + "'B.'", "'A." + ParagraphBr + "„B.”")]
+    [InlineData("'A." + ParagraphBr + "'B.'", "'A." + Br + " " + Br + "B.'")]
+    [InlineData("'A." + ParagraphBr + "'B.'", "'A." + Br + "\t" + Br + "B.'")]
+    [InlineData("'A." + ParagraphBr + "'B.'", "'A." + Br + "\u00A0" + Br + "B.'")]
+    [InlineData("'A." + Br + Br + Br + "'B.'", "'A." + Br + Br + Br + "B.'")]
+    [InlineData("'A." + ParagraphBr + " 'B.'", "'A." + ParagraphBr + " B.'")]
+    public void Check_WhenOnlyTheEnglishParagraphOpensWithAnApostrophe_FindsAParagraphOpeningSlip(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.Select(slip => slip.Kind).ShouldBe([TranslationSlipKind.ParagraphOpeningApostrophe]);
+    }
+
+    [Theory]
+    [InlineData("'A." + ParagraphBr + "'B.'", "'A.'" + ParagraphBr + "'B.'")]
+    [InlineData("'A.'" + ParagraphBr + "'B.'", "'A." + ParagraphBr + "'B.'")]
+    [InlineData("A." + GameQuote + ParagraphBr + "B.", "A.'" + ParagraphBr + "B.")]
+    public void Check_WhenOnlyOneSideClosesAMiddleParagraph_FindsAParagraphClosingSlip(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.Select(slip => slip.Kind).ShouldBe([TranslationSlipKind.ParagraphClosingApostrophe]);
+    }
+
+    [Theory]
+    [InlineData("'A.'" + ParagraphBr + "'B.'", "'A.'" + ParagraphBr + "'B.'")]
+    [InlineData("'A.'" + ParagraphBr + "'B.'", "'A.”" + ParagraphBr + "'B.'")]
+    [InlineData("'A.'" + ParagraphBr + "'B.'", "'A." + GameQuote + ParagraphBr + "'B.'")]
+    [InlineData("'A" + ParagraphBr + "'B.'", "'A”" + ParagraphBr + "'B.'")]
+    [InlineData("A" + ParagraphBr + "B.", "„A”" + ParagraphBr + "B.")]
+    [InlineData("A" + ParagraphBr + "B.", "A" + GameQuote + ParagraphBr + "B.")]
+    [InlineData("A." + GameQuote + ParagraphBr + "B.", "A." + ParagraphBr + "B.")]
+    public void Check_WhenNoMiddleParagraphLosesOrGainsAClosingApostrophe_FindsNoSlip(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Check_WhenOneParagraphClosesTooMuchAndAnotherTooLittle_GivesOneLineForEach()
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(
-            "'One" + Br + "two.'[D]",
-            " \"Jeden  dwa\u200B\r\ntrzy\" ");
+            "'A." + ParagraphBr + "'B.'" + ParagraphBr + "C" + ParagraphBr + "D",
+            "'A.'" + ParagraphBr + "'B." + ParagraphBr + "C" + ParagraphBr + "D");
+
+        slips.Select(slip => slip.Kind).ShouldBe(
+        [
+            TranslationSlipKind.ParagraphClosingApostrophe,
+            TranslationSlipKind.ParagraphClosingApostrophe
+        ]);
+        slips.Select(slip => slip.Message).ShouldBe(
+        [
+            "Akapit tłumaczenia kończy się apostrofem ', a w angielskim nie: akapit 1 („'A.'”).",
+            @"Akapit angielski kończy się apostrofem ', a w tłumaczeniu nie kończy się ani ', ani ”, ani \q: akapit 2 („'B.”)."
+        ]);
+    }
+
+    [Theory]
+    [InlineData("A." + ParagraphBr + "B.", "A!" + ParagraphBr + "B.")]
+    [InlineData("A." + ParagraphBr + "B.", "A" + ParagraphBr + "B.")]
+    [InlineData("'A.'" + ParagraphBr + "'B.'", "'A!'" + ParagraphBr + "'B.'")]
+    [InlineData("<rgb=#FF0000>A.</rgb>" + ParagraphBr + "B.", "<rgb=#FF0000>A." + ParagraphBr + "B.")]
+    [InlineData("<li>A." + ParagraphBr + "B.", "<li>A" + ParagraphBr + "B.")]
+    [InlineData("A." + ParagraphBr + "B." + ParagraphBr, "A!" + ParagraphBr + "B." + ParagraphBr)]
+    public void Check_WhenAMiddleParagraphEndsWithAnotherSign_FindsAParagraphFinalSign(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.Select(slip => slip.Kind).ShouldBe([TranslationSlipKind.ParagraphFinalSign]);
+    }
+
+    [Theory]
+    [InlineData("A..." + ParagraphBr + "B.", "A…" + ParagraphBr + "B.")]
+    [InlineData("A." + ParagraphBr + "B.", "A. " + ParagraphBr + "B.")]
+    [InlineData("A. " + ParagraphBr + "B.", "A." + ParagraphBr + "B.")]
+    [InlineData("<rgb=#FF0000>A.</rgb>" + ParagraphBr + "B.", "<rgb=#FF0000>C.</rgb>" + ParagraphBr + "B.")]
+    [InlineData("<li>A.</li>" + ParagraphBr + "B.", "<li>C.</li>" + ParagraphBr + "B.")]
+    public void Check_WhenTheMiddleParagraphsEndAlike_FindsNoSlip(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("'A." + ParagraphBr + "'B.'", "'A." + Br + Br + Br + "'B.'")]
+    [InlineData("'A." + ParagraphBr + "'B.'", "'A." + ParagraphBr + " " + Br + "'B.'")]
+    [InlineData("A." + ParagraphBr + "B.", "A. B.")]
+    [InlineData("A." + ParagraphBr + "'B.'", "A." + ParagraphBr + "C." + ParagraphBr + "'B.'")]
+    public void Check_WhenOnlyTheNumberOfLineBreaksDiffers_FindsNoParagraphSlip(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.Select(slip => slip.Kind).ShouldBe([TranslationSlipKind.LineBreakCount]);
+    }
+
+    [Theory]
+    [InlineData("A." + ParagraphBr + "B.", "A!" + Br + "B." + Br + "C.")]
+    [InlineData("'A.'" + Br + "B.", "'A." + Br + "B.")]
+    public void Check_WhenTheTextsHaveNoMatchingParagraphs_ComparesNoParagraph(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("'A." + ParagraphBr + "'B.'", "A." + ParagraphBr + "'B.'", "Tekst angielski zaczyna się apostrofem ', a tłumaczenie nie.")]
+    [InlineData("A." + ParagraphBr + "B.", " A." + ParagraphBr + "B.", "Na początku tłumaczenia jest spacja, a w angielskim nie ma.")]
+    [InlineData(
+        "'A." + ParagraphBr + "'B.'",
+        "'A." + ParagraphBr + "'B.",
+        @"Tekst angielski kończy się apostrofem ', a tłumaczenie nie kończy się ani ', ani ”, ani \q.")]
+    public void Check_WhenTheSlipIsAtAnEdgeOfATextWithSeveralParagraphs_GivesOnlyTheWholeTextLine(
+        string sourceText,
+        string translatedText,
+        string expected)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.ShouldHaveSingleItem().Message.ShouldBe(expected);
+    }
+
+    [Fact]
+    public void Check_WhenTheTextEndsWithAParagraphBreak_LeavesTheLastParagraphToTheWholeTextChecks()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(
+            "A." + ParagraphBr + "B." + ParagraphBr,
+            "A." + ParagraphBr + "B!" + ParagraphBr);
+
+        slips.Select(slip => slip.Kind).ShouldBe([TranslationSlipKind.FinalSign]);
+    }
+
+    [Theory]
+    [InlineData("A." + ParagraphBr + "B." + ParagraphBr + "C.", "A." + ParagraphBr + "B!" + ParagraphBr + "C.", "akapit 2 („B!”): ")]
+    [InlineData(ParagraphBr + "A." + ParagraphBr + "B." + ParagraphBr + "C.", ParagraphBr + "A." + ParagraphBr + "B!" + ParagraphBr + "C.", "akapit 2 („B!”): ")]
+    [InlineData(" " + ParagraphBr + "A." + ParagraphBr + "B.", " " + ParagraphBr + "A!" + ParagraphBr + "B.", "akapit 1 („A!”): ")]
+    [InlineData("A." + ParagraphBr + "B.", ParagraphBr + "B.", "akapit 1: ")]
+    [InlineData(ParagraphBr + "A." + ParagraphBr + "B.", "X" + ParagraphBr + "A!" + ParagraphBr + "B.", "akapit 2 („A!”): ")]
+    public void Check_AParagraphSlip_NumbersTheParagraphsAsTheReaderSeesThem(string sourceText, string translatedText, string expected)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.ShouldHaveSingleItem().Message.ShouldStartWith("Inny znak na końcu akapitu niż w angielskim: " + expected);
+    }
+
+    [Theory]
+    [InlineData("Potem ruszymy.", "Potem ruszymy.")]
+    [InlineData("Potem ruszymy prosto do Bree.", "Potem ruszymy prosto do")]
+    [InlineData("Potem ruszymy konno do Bree.", "Potem ruszymy konno do")]
+    [InlineData("Konstantynopolitańczykowianeczka.", "Konstantynopolitańcz")]
+    [InlineData("Aaaaaaaaaaaaaaaaaaa😀bbb.", "Aaaaaaaaaaaaaaaaaaa😀")]
+    public void Check_AParagraphSlip_QuotesTheFirstWordsOfTheParagraph(string paragraph, string expected)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("A." + ParagraphBr + "B.", "A." + ParagraphBr + " " + paragraph);
+
+        slips.ShouldHaveSingleItem().Message.ShouldBe($"Na początku akapitu jest spacja, a w angielskim nie ma: akapit 2 („{expected}”).");
+    }
+
+    [Theory]
+    [InlineData("Potem ruszymy konno do B\u200Bree.", "Potem ruszymy konno do")]
+    [InlineData("Potem ruszymy prosto do\u200B Bree.", "Potem ruszymy prosto do")]
+    public void Check_AParagraphSlip_ReadsPastAnInvisibleCharacterWhereTheQuoteIsCut(string paragraph, string expected)
+    {
+        // The English has the character too, so it stays in the text the paragraph checks read.
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(
+            "A." + ParagraphBr + "B\u200B.",
+            "A." + ParagraphBr + " " + paragraph);
+
+        slips.ShouldHaveSingleItem().Message.ShouldBe($"Na początku akapitu jest spacja, a w angielskim nie ma: akapit 2 („{expected}”).");
+    }
+
+    [Fact]
+    public void Check_AParagraphOpeningSlip_NamesEachParagraph()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(
+            "'A." + ParagraphBr + "'B." + ParagraphBr + "'C.'",
+            "'Witaj." + ParagraphBr + "Jak wiesz." + ParagraphBr + "Ruszamy.'");
+
+        slips.ShouldHaveSingleItem().Message.ShouldBe(
+            "Akapit angielski zaczyna się apostrofem ', a w tłumaczeniu nie: akapit 2 („Jak wiesz.”), akapit 3 („Ruszamy.'”).");
+    }
+
+    [Fact]
+    public void Check_AParagraphFinalSignSlip_NamesWhatEachSideOfEachParagraphEndsWith()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(
+            "'A." + ParagraphBr + "'B." + ParagraphBr + "'C.'",
+            "'A!" + ParagraphBr + "'B" + ParagraphBr + "'C.'");
+
+        slips.ShouldHaveSingleItem().Message.ShouldBe(
+            "Inny znak na końcu akapitu niż w angielskim: " +
+            "akapit 1 („'A!”): w angielskim kropka (.), w tłumaczeniu wykrzyknik (!); " +
+            "akapit 2 („'B”): w angielskim kropka (.), w tłumaczeniu brak znaku.");
+    }
+
+    [Theory]
+    [InlineData("'A.'" + ParagraphBr + "'B.'", "'A!'" + ParagraphBr + "'B.'")]
+    [InlineData("'A.' " + ParagraphBr + "'B.'", "'A!' " + ParagraphBr + "'B.'")]
+    public void Check_AParagraphFinalSignSlip_NamesTheSignsBeforeTheClosingQuotesAndBlanks(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.ShouldHaveSingleItem().Message.ShouldBe(
+            "Inny znak na końcu akapitu niż w angielskim: " +
+            "akapit 1 („'A!'”): w angielskim kropka (.), w tłumaczeniu wykrzyknik (!).");
+    }
+
+    [Fact]
+    public void Check_WhenMoreThanFiveParagraphsHaveTheSlip_NamesTheFirstFiveAndSaysHowManyThereAre()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(
+            string.Join(ParagraphBr, "A", "B", "C", "D", "E", "F", "G", "H"),
+            string.Join(ParagraphBr, "A", " B", " C", " D", " E", " F", " G", " H"));
+
+        slips.ShouldHaveSingleItem().Message.ShouldBe(
+            "Na początku akapitu jest spacja, a w angielskim nie ma (pierwsze 5 z 7): " +
+            "akapit 2 („B”), akapit 3 („C”), akapit 4 („D”), akapit 5 („E”), akapit 6 („F”).");
+    }
+
+    [Fact]
+    public void Check_WhenMoreThanFiveParagraphsEndWithAnotherSign_NamesTheFirstFiveAndSaysHowManyThereAre()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(
+            string.Join(ParagraphBr, "A.", "B.", "C.", "D.", "E.", "F.", "G.", "H."),
+            string.Join(ParagraphBr, "A!", "B!", "C!", "D!", "E!", "F!", "G!", "H."));
+
+        string message = slips.ShouldHaveSingleItem().Message;
+        message.ShouldStartWith("Inny znak na końcu akapitu niż w angielskim (pierwsze 5 z 7): akapit 1 („A!”): ");
+        message.ShouldEndWith("akapit 5 („E!”): w angielskim kropka (.), w tłumaczeniu wykrzyknik (!).");
+    }
+
+    [Theory]
+    [InlineData("Hello there.", "Cześć,wam.", "Brakuje spacji po przecinku: „Cześć,”.")]
+    [InlineData("Hello there.", "Wiem,że tak.", "Brakuje spacji po przecinku: „Wiem,”.")]
+    [InlineData("Well... a ship.", "Cóż...statek.", "Brakuje spacji po wielokropku: „Cóż...”.")]
+    [InlineData("Well... a ship.", "Cóż…statek.", "Brakuje spacji po wielokropku: „Cóż…”.")]
+    [InlineData("Well... a ship.", "Cóż..statek.", "Brakuje spacji po wielokropku: „Cóż..”.")]
+    [InlineData("Well... a boat.", "Cóż...łódź.", "Brakuje spacji po wielokropku: „Cóż...”.")]
+    [InlineData("Well... A ship.", "Cóż...Statek.", "Brakuje spacji po wielokropku: „Cóż...”.")]
+    [InlineData("Hello, Amdir.", "Witaj,Amdirze.", "Brakuje spacji po przecinku: „Witaj,”.")]
+    [InlineData("loc", "Loc,położenie", "Brakuje spacji po przecinku: „Loc,”.")]
+    [InlineData("Well.", "Raz,dwa,trzy.", "Brakuje spacji po przecinku: „Raz,”, „Raz,dwa,”.")]
+    [InlineData("Bree", "Bree leży tu,gdzie", "Brakuje spacji po przecinku: „Bree leży tu,”.")]
+    [InlineData("loc", "loc,położenie...tak", "Brakuje spacji po wielokropku: „loc,położenie...”.")]
+    [InlineData("dance", "tańcz,zatańcz", "Brakuje spacji po przecinku: „tańcz,”.")]
+    [InlineData("A.", "a,b,c,d,e,f,g.", "Brakuje spacji po przecinku (pierwsze 5 z 6): „a,”, „a,b,”, „a,b,c,”, „a,b,c,d,”, „a,b,c,d,e,”.")]
+    [InlineData("...a fine name.", "…dobre imię...tak.", "Więcej miejsc bez spacji po wielokropku niż w angielskim (2 zamiast 1).")]
+    [InlineData("Lord of Anfalas,as he was.", "Pan Anfalas,jak dawniej,żył.", "Więcej miejsc bez spacji po przecinku niż w angielskim (2 zamiast 1).")]
+    [InlineData("Yes, #-1:{a[U,D,L]|b}.", "Tak,wiesz, #-1:{a[U,D,L]|b}.", "Brakuje spacji po przecinku: „Tak,”.")]
+    [InlineData("Yes, #-1:{a[U,D,L]|b}.", "Tak,wiesz, #-1:{a[U]|b}.", "Brakuje spacji po przecinku: „Tak,”.")]
+    [InlineData("#-1:{Go[U]|Run[D]}, you.", "#-1:{Idź[U],ty|Biegnij[D]}, ty.", "Brakuje spacji po przecinku: „#-1:{Idź[U],”.")]
+    [InlineData("[One, two three.]", "[Raz,dwa trzy.]", "Brakuje spacji po przecinku: „[Raz,”.")]
+    [InlineData("[One two, three.]", "[Raz dwa,trzy.]", "Brakuje spacji po przecinku: „[Raz dwa,”.")]
+    [InlineData("[One, two.", "[Raz,dwa.", "Brakuje spacji po przecinku: „[Raz,”.")]
+    [InlineData("One, two].", "Raz,dwa].", "Brakuje spacji po przecinku: „Raz,”.")]
+    [InlineData("#-1:{a[U|b[D]}.", "#-1:{a[U,ty|b[D]}.", "Brakuje spacji po przecinku: „#-1:{a[U,”.")]
+    public void Check_WhenThePolishHasMoreSignsWithNoSpaceBeforeALetter_FindsAMissingSpace(
+        string sourceText,
+        string translatedText,
+        string expected)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        TranslationSlip slip = slips.ShouldHaveSingleItem();
+        slip.Kind.ShouldBe(TranslationSlipKind.MissingSpace);
+        slip.Message.ShouldBe(expected);
+    }
+
+    [Fact]
+    public void Check_WhenBothSignsLackTheirSpace_FindsTheCommaThenTheEllipsis()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("One, two... three.", "Raz...dwa,trzy.");
+
+        slips.Select(slip => slip.Message).ShouldBe(
+        [
+            "Brakuje spacji po przecinku: „Raz...dwa,”.",
+            "Brakuje spacji po wielokropku: „Raz...”."
+        ]);
+    }
+
+    [Theory]
+    [InlineData("...a fine name.", "...dobre imię.")]
+    [InlineData("...a fine name.", "... dobre imię.")]
+    [InlineData("'...And so it ends.'", "'...i tak się kończy.'")]
+    [InlineData("Well... 5 ships.", "Cóż...5 statków.")]
+    [InlineData("See the page.", "Zobacz lotro.com.")]
+    [InlineData("One,two.", "Raz, dwa.")]
+    [InlineData("'..win this day.'", "'...dziś wygrać.'")]
+    [InlineData("You have 1,000.", "Masz 1,000.")]
+    [InlineData("It takes 1.5 seconds.", "To trwa 1,5 sekundy.")]
+    [InlineData("Hello, 'friend'.", "Cześć,'druhu'.")]
+    [InlineData("Hello, friend.", "Cześć,\u00A0druhu.")]
+    [InlineData("One," + Br + "two.", "Raz," + Br + "dwa.")]
+    [InlineData("Hello... " + Token + ".", "Cześć..." + Token + ".")]
+    [InlineData("Yes, #-1:{a[U,D,L]|b}.", "Tak, #-1:{a[U,D,L]|b}.")]
+    [InlineData("#-1:{Go[U]|Run[D]}.", "#-1:{Idź[U,D]|Biegnij[L]}.")]
+    [InlineData("Hello, " + Token + ". Go.", "Witaj, #2:" + Token + ". #2:{Kupiłeś[m,mn,nvsp]|Kupiłaś[f]}.")]
+    public void Check_WhenNoSignLacksItsSpaceMoreOftenThanInEnglish_FindsNoSlip(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("Hello there.", "Cześć,\r\nwam.", @"W tłumaczeniu jest Enter. Nową linię w grze robi wpisane \n, nie Enter.")]
+    [InlineData("Hello there.", "Cześć,\u200Bwam.", "W tłumaczeniu jest niewidoczny znak, którego nie ma w angielskim: U+200B (po „Cześć,”).")]
+    public void Check_WhenAReportedCharacterStandsAfterTheComma_FindsOnlyThatCharacter(
+        string sourceText,
+        string translatedText,
+        string expected)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.ShouldHaveSingleItem().Message.ShouldBe(expected);
+    }
+
+    [Theory]
+    [InlineData("#-1:{a[U,D,L\u200B]|b}.", "W tłumaczeniu jest niewidoczny znak, którego nie ma w angielskim: U+200B (po „#-1:{a[U,D,L”).")]
+    [InlineData("#-1:{a[\u00ADU,D,L]|b}.", "W tłumaczeniu jest niewidoczny znak, którego nie ma w angielskim: U+00AD (po „#-1:{a[”).")]
+    [InlineData("#-1:{a[U,D\r\n,L]|b}.", @"W tłumaczeniu jest Enter. Nową linię w grze robi wpisane \n, nie Enter.")]
+    public void Check_WhenAReportedCharacterStandsInsideAListOfMarks_FindsOnlyThatCharacter(
+        string translatedText,
+        string expected)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("#-1:{a[U,D,L]|b}.", translatedText);
+
+        slips.ShouldHaveSingleItem().Message.ShouldBe(expected);
+    }
+
+    [Theory]
+    [InlineData(" loc,położenie", "Na początku tłumaczenia jest spacja, a w angielskim nie ma.")]
+    [InlineData("\u200Bloc,położenie", "W tłumaczeniu jest niewidoczny znak, którego nie ma w angielskim: U+200B (na początku).")]
+    public void Check_WhenAReportedCharacterStandsBeforeAChatCommandWithAnAlias_FindsNoMissingSpace(
+        string translatedText,
+        string expected)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("loc", translatedText);
+
+        slips.ShouldHaveSingleItem().Message.ShouldBe(expected);
+    }
+
+    [Fact]
+    public void Check_WhenANoBreakSpaceStandsBeforeAChatCommandWithAnAlias_FindsNoSlip()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("loc", "\u00A0loc,położenie");
+
+        slips.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(
+        "You should go.",
+        "#1:{Powinieneś[m]|Powinnaś[f]} iść.",
+        "Gra usunie wybór, bo w tekście angielskim nie ma " + Token + ": #1:{…}. " +
+        "Ułóż zdanie bez formy męskiej i żeńskiej. Zobacz „Własny wariant płci” w Zasadach tłumaczenia.")]
+    [InlineData(
+        "You should go.",
+        "#3:{Poszedłeś[m]|Poszłaś[f]} i #1:{zrobiłeś[m]|zrobiłaś[f]}, co #3:{chciałeś[m]|chciałaś[f]}.",
+        "Gra usunie wybór, bo w tekście angielskim nie ma " + Token + ": #3:{…}, #1:{…}. " +
+        "Ułóż zdanie bez formy męskiej i żeńskiej. Zobacz „Własny wariant płci” w Zasadach tłumaczenia.")]
+    [InlineData(
+        "Hello, " + Token + ". Go.",
+        "Witaj, " + Token + ". #2:{Poszedłeś[m]|Poszłaś[f]}.",
+        "Brakuje oznaczenia tuż przed " + Token + " dla wyboru: #2:{…}. " +
+        "Przed " + Token + " i przed klamrami musi stać to samo oznaczenie. Zobacz „Własny wariant płci” w Zasadach tłumaczenia.")]
+    [InlineData(
+        "Hello, " + Token + ". Go.",
+        "Witaj. #2:{Poszedłeś[m]|Poszłaś[f]}.",
+        "Brakuje oznaczenia tuż przed " + Token + " dla wyboru: #2:{…}. " +
+        "Przed " + Token + " i przed klamrami musi stać to samo oznaczenie. Zobacz „Własny wariant płci” w Zasadach tłumaczenia.")]
+    [InlineData(
+        "Hello, " + Token + ". Go.",
+        "Witaj, #1:" + Token + ". #2:{Poszedłeś[m]|Poszłaś[f]}.",
+        "Brakuje oznaczenia tuż przed " + Token + " dla wyboru: #2:{…}. " +
+        "Przed " + Token + " i przed klamrami musi stać to samo oznaczenie. Zobacz „Własny wariant płci” w Zasadach tłumaczenia.")]
+    [InlineData(
+        "Go.",
+        "#1:{a} #2:{b} #3:{c} #4:{d} #5:{e} #6:{f}.",
+        "Gra usunie wybór, bo w tekście angielskim nie ma " + Token + " (pierwsze 5 z 6): #1:{…}, #2:{…}, #3:{…}, #4:{…}, #5:{…}. " +
+        "Ułóż zdanie bez formy męskiej i żeńskiej. Zobacz „Własny wariant płci” w Zasadach tłumaczenia.")]
+    [InlineData(
+        "Go.",
+        "#10:{Idź[m]|Idź[f]}.",
+        "Gra usunie wybór, bo w tekście angielskim nie ma " + Token + ": #10:{…}. " +
+        "Ułóż zdanie bez formy męskiej i żeńskiej. Zobacz „Własny wariant płci” w Zasadach tłumaczenia.")]
+    [InlineData(
+        "Go.",
+        "#99999999999999999999:{Idź[m]|Idź[f]}.",
+        "Gra usunie wybór, bo w tekście angielskim nie ma " + Token + ": #99999999999999999999:{…}. " +
+        "Ułóż zdanie bez formy męskiej i żeńskiej. Zobacz „Własny wariant płci” w Zasadach tłumaczenia.")]
+    public void Check_WhenAChoiceHasNoLabelBeforeAPlaceholder_FindsAnUnlabelledChoice(
+        string sourceText,
+        string translatedText,
+        string expected)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        TranslationSlip slip = slips.ShouldHaveSingleItem();
+        slip.Kind.ShouldBe(TranslationSlipKind.UnlabelledChoice);
+        slip.Message.ShouldBe(expected);
+    }
+
+    [Theory]
+    [InlineData("Hello, #1:" + Token + ". Go.", "Witaj, #1:" + Token + ". #1:{Idź[m]|Idź[f]}.")]
+    [InlineData("Hello, " + Token + ". Go.", "#1:{Ty[m]|Ty[f]}, #1:^" + Token + ", idź.")]
+    [InlineData("My sister.", "Moja #-1:{siostra[f]|brat}.")]
+    [InlineData("My sister.", "Moja #123456789012345678901:{siostra[f]|brat}.")]
+    [InlineData("My #1:{sister[f]|brother}.", "Mój #1:{siostra[f]|brat}.")]
+    public void Check_WhenTheChoiceIsLabelledOrNotAnOwnChoice_FindsNoSlip(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Check_WhenAnInvisibleCharacterSplitsTheLabelOfAChoice_FindsOnlyThatCharacter()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(
+            "Hello, " + Token + ". Go.",
+            "Witaj, #2:\u200B" + Token + ". #2:{Idź[m]|Idź[f]}.");
+
+        slips.Select(slip => slip.Kind).ShouldBe([TranslationSlipKind.InvisibleCharacter]);
+    }
+
+    [Fact]
+    public void Check_AVeryLongTextOfRepeatedChoices_AllocatesLittle()
+    {
+        // A posted text can be far longer than the textarea allows, so a match object for each choice, all held
+        // until the check ends, would take over a hundred times the memory of the text (#1685 review).
+        string translatedText = string.Concat(Enumerable.Repeat("#1:{", 250_000)) + ".";
+        TranslationSlipChecker.Check("Warm-up.", "#1:{Rozgrzewka}.");
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("Go.", translatedText);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        slips.Select(slip => slip.Kind).ShouldBe([TranslationSlipKind.UnlabelledChoice]);
+        allocated.ShouldBeLessThan(2 * 1024 * 1024);
+    }
+
+    [Fact]
+    public void Check_AVeryLongRunOfDots_IsReadInOnePass()
+    {
+        // A pattern that takes a whole run of dots starts again at every dot, so this text would take minutes.
+        string translatedText = "Cóż" + new string('.', 1_000_000);
+        long start = Stopwatch.GetTimestamp();
+
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("Well...", translatedText);
+
+        Stopwatch.GetElapsedTime(start).ShouldBeLessThan(TimeSpan.FromSeconds(10));
+        slips.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Check_WhenEverySlipIsThere_ListsTheSlipsInCheckOrder()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(
+            "'One." + ParagraphBr + "'Two." + Br + "Three.'[D]",
+            " \"Jeden  raz,dwa...trzy\u200B\r\n!'" + ParagraphBr + " Cztery #1:{a[m]|b[f]}\" ");
 
         slips.Select(slip => slip.Kind).ShouldBe(
         [
@@ -831,7 +1362,14 @@ public sealed class TranslationSlipCheckerTests
             TranslationSlipKind.GrammarMark,
             TranslationSlipKind.OpeningApostrophe,
             TranslationSlipKind.ClosingQuote,
-            TranslationSlipKind.FinalSign
+            TranslationSlipKind.FinalSign,
+            TranslationSlipKind.ParagraphStartSpace,
+            TranslationSlipKind.ParagraphOpeningApostrophe,
+            TranslationSlipKind.ParagraphClosingApostrophe,
+            TranslationSlipKind.ParagraphFinalSign,
+            TranslationSlipKind.MissingSpace,
+            TranslationSlipKind.MissingSpace,
+            TranslationSlipKind.UnlabelledChoice
         ]);
     }
 }

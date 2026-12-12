@@ -95,6 +95,31 @@ public sealed partial class EditorSlipWarningTests : IClassFixture<ProductionFro
     }
 
     [Fact]
+    public async Task Post_SaveAnyway_AfterAStopOnAChoiceTheGameWouldDrop_SavesTheTextAsTypedOnce()
+    {
+        // Arrange: the English has no placeholder, so the game drops the whole choice (#1685).
+        const string typed = "#1:{Powinieneś[m]|Powinnaś[f]} iść.";
+        StubTranslationSystem translationSystem = new() { UpsertAnswer = HttpStatusCode.OK };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage stopped = await browser.SendAsync(SavePost(antiforgeryToken, typed));
+        int savesAfterTheStop = translationSystem.Upserts.Count;
+        using HttpResponseMessage saved = await browser.SendAsync(SavePost(antiforgeryToken, typed, saveAction: "save-anyway"));
+
+        // Assert
+        stopped.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = WebUtility.HtmlDecode(await stopped.Content.ReadAsStringAsync());
+        WarningStop().Match(page).Groups["line"].Value.ShouldBe(StopLine);
+        page.ShouldContain("Gra usunie wybór, bo w tekście angielskim nie ma <--DO_NOT_TOUCH!-->: #1:{…}.");
+        savesAfterTheStop.ShouldBe(0);
+        saved.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        translationSystem.Upserts.ShouldBe([new SaveTranslatedTextRequest(typed)]);
+    }
+
+    [Fact]
     public async Task Post_SaveForm_AfterAStopAndAFix_SavesTheFixedTextOnce()
     {
         // Arrange

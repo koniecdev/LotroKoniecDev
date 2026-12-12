@@ -1,17 +1,19 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 
 namespace LotroKoniecDev.Frontend.Components.Pages.Editor;
 
 /// <summary>
 /// Compares the Polish text with the English text of the same row and lists the small slips that every
-/// review sends back (#1489), an Enter and an invisible character among them (#1580). A slip never refuses a
-/// save, because some differences are right in Polish: a save stops once on it, and „Zapisz mimo to” saves
-/// (#1571). The shapes of checks 1, 6 and 7 follow the owner decision of 2026-11-22 on #1489; the invisible
-/// characters and U+00A0 follow the one of 2026-11-30 on #1580.
+/// review sends back: at the edges of the whole text (#1489), an Enter and an invisible character (#1580), and
+/// inside the text, in its paragraphs, spacing and own choices (#1685). A slip never refuses a save, because
+/// some differences are right in Polish: a save stops once on it, and „Zapisz mimo to” saves (#1571). The
+/// shapes of checks 1, 6 and 7 follow the owner decision of 2026-11-22 on #1489; the invisible characters and
+/// U+00A0 follow the one of 2026-11-30 on #1580.
 /// </summary>
-internal static class TranslationSlipChecker
+internal static partial class TranslationSlipChecker
 {
     /// <summary>The game writes a line break as these two characters, never as a real CR or LF (ADR-0039).</summary>
     private const string GameLineBreak = @"\n";
@@ -23,8 +25,8 @@ internal static class TranslationSlipChecker
     private const string ThreeDots = "...";
     private const char Ellipsis = '…';
     private const char NoBreakSpace = '\u00A0';
-    private const int MaxNamedInvisibleCharacters = 5;
-    private const int MaxVisibleCharactersBefore = 20;
+    private const int MaxNamedPlaces = 5;
+    private const int MaxQuotedVisibleCharacters = 20;
 
     /// <summary>The checks that trim an edge read past a no-break space as past a space (#1580).</summary>
     private static readonly char[] EdgeBlanks = [' ', '\t', NoBreakSpace];
@@ -78,8 +80,9 @@ internal static class TranslationSlipChecker
         // An edge that check 1 already reports is left out, so one slip never gives two lines.
         int middleStart = polishStartsBlank && !englishStartsBlank ? polish.Length - polish.TrimStart(EdgeBlanks).Length : 0;
         int middleEnd = polishEndsBlank && !englishEndsBlank ? polish.TrimEnd(EdgeBlanks).Length : polish.Length;
-        if (!english.Contains(DoubleSpace, StringComparison.Ordinal)
-            && polish[middleStart..middleEnd].Contains(DoubleSpace, StringComparison.Ordinal))
+        bool reportsDoubleSpace = !english.Contains(DoubleSpace, StringComparison.Ordinal)
+            && polish[middleStart..middleEnd].Contains(DoubleSpace, StringComparison.Ordinal);
+        if (reportsDoubleSpace)
         {
             slips.Add(new TranslationSlip(
                 TranslationSlipKind.DoubleSpace,
@@ -123,8 +126,8 @@ internal static class TranslationSlipChecker
                 InvisibleCharacterMessage(polish, invisibleCharacters)));
         }
 
-        // Checks 5 to 7 read the text without the characters the two lines above report, so such a character at
-        // an edge gives no second, false line about the mark, the quotes or the last sign.
+        // The checks below read the text without the characters the two lines above report, so one slip gives one
+        // line. Only the spacing check counts in the text as typed: an Enter after a comma is not a missing space.
         string visiblePolish = WithoutReportedCharacters(polish, reportsEnter, invisibleCharacters);
 
         string? englishMark = TrailingMarkOf(english);
@@ -134,7 +137,7 @@ internal static class TranslationSlipChecker
             slips.Add(new TranslationSlip(TranslationSlipKind.GrammarMark, GrammarMarkMessage(englishMark, polishMark)));
         }
 
-        if (english.TrimStart(EdgeBlanks).StartsWith('\'') && !visiblePolish.TrimStart(EdgeBlanks).StartsWith('\''))
+        if (LosesOpeningApostrophe(english, visiblePolish))
         {
             slips.Add(new TranslationSlip(
                 TranslationSlipKind.OpeningApostrophe,
@@ -152,16 +155,16 @@ internal static class TranslationSlipChecker
 
         string englishBody = WithoutClosingQuote(englishTail);
         string polishBody = WithoutClosingQuote(polishTail);
-        char? englishSign = FinalSignOf(englishBody);
-        char? polishSign = FinalSignOf(polishBody);
-        if (polishSign != englishSign)
+        if (FinalSignOf(polishBody) != FinalSignOf(englishBody))
         {
             slips.Add(new TranslationSlip(
                 TranslationSlipKind.FinalSign,
-                $"Inny znak na końcu niż w angielskim: w angielskim {DescribeEnd(englishSign, englishBody)}, " +
-                $"w tłumaczeniu {DescribeEnd(polishSign, polishBody)}."));
+                $"Inny znak na końcu niż w angielskim: {DescribeEnds(englishBody, polishBody)}."));
         }
 
+        slips.AddRange(ParagraphSlips(englishTail, polishTail, reportsDoubleSpace));
+        slips.AddRange(MissingSpaceSlips(english, polish, visiblePolish));
+        slips.AddRange(ChoiceSlips(english, visiblePolish));
         return slips;
     }
 
@@ -220,23 +223,24 @@ internal static class TranslationSlipChecker
 
     private static string InvisibleCharacterMessage(string polish, List<(Rune Character, int Index)> characters)
     {
-        string named = string.Join(
-            ", ",
-            characters
-                .Take(MaxNamedInvisibleCharacters)
-                .Select(character => string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"U+{character.Character.Value:X4} ({PlaceOf(polish, character.Index)})")));
+        string line = characters.Count is 1
+            ? "W tłumaczeniu jest niewidoczny znak, którego nie ma w angielskim"
+            : "W tłumaczeniu są niewidoczne znaki, których nie ma w angielskim";
+        return WithPlaces(
+            line,
+            characters.Count,
+            characters.Select(character => string.Create(
+                CultureInfo.InvariantCulture,
+                $"U+{character.Character.Value:X4} ({PlaceOf(polish, character.Index)})")));
+    }
 
-        if (characters.Count is 1)
-        {
-            return $"W tłumaczeniu jest niewidoczny znak, którego nie ma w angielskim: {named}.";
-        }
-
-        string firstOnly = characters.Count > MaxNamedInvisibleCharacters
-            ? string.Create(CultureInfo.InvariantCulture, $" (pierwsze {MaxNamedInvisibleCharacters} z {characters.Count})")
+    /// <summary>Names the first few places only, so one line stays short however many there are.</summary>
+    private static string WithPlaces(string line, int count, IEnumerable<string> places, string separator = ", ")
+    {
+        string firstOnly = count > MaxNamedPlaces
+            ? string.Create(CultureInfo.InvariantCulture, $" (pierwsze {MaxNamedPlaces} z {count})")
             : string.Empty;
-        return $"W tłumaczeniu są niewidoczne znaki, których nie ma w angielskim{firstOnly}: {named}.";
+        return $"{line}{firstOnly}: {string.Join(separator, places.Take(MaxNamedPlaces))}.";
     }
 
     /// <summary>Where a character the translator cannot see stands: at the start, at the end, or after the text before it.</summary>
@@ -272,7 +276,7 @@ internal static class TranslationSlipChecker
             or UnicodeCategory.ParagraphSeparator);
 
     /// <summary>
-    /// Up to <see cref="MaxVisibleCharactersBefore"/> visible characters before <paramref name="index"/>, with no
+    /// Up to <see cref="MaxQuotedVisibleCharacters"/> visible characters before <paramref name="index"/>, with no
     /// format character or line break in them, so nothing in the quote can hide or turn the line around. A word
     /// the limit cuts is left out when a whole word is left.
     /// </summary>
@@ -280,7 +284,7 @@ internal static class TranslationSlipChecker
     {
         int start = index;
         int visible = 0;
-        while (start > 0 && visible < MaxVisibleCharactersBefore)
+        while (start > 0 && visible < MaxQuotedVisibleCharacters)
         {
             Rune.DecodeLastFromUtf16(text.AsSpan(0, start), out Rune rune, out int length);
             start -= length;
@@ -314,6 +318,50 @@ internal static class TranslationSlipChecker
             }
 
             start -= length;
+        }
+
+        return false;
+    }
+
+    /// <summary>The same quote as <see cref="VisibleTextBefore"/>, read from the start of the text.</summary>
+    private static string FirstVisibleText(string text)
+    {
+        int end = 0;
+        int visible = 0;
+        while (end < text.Length && visible < MaxQuotedVisibleCharacters)
+        {
+            Rune.DecodeFromUtf16(text.AsSpan(end), out Rune rune, out int length);
+            end += length;
+            if (IsVisible(rune))
+            {
+                visible++;
+            }
+        }
+
+        string context = Collapsed(text.AsSpan(0, end));
+        if (EndsInsideAWord(text, end))
+        {
+            int lastSpace = context.LastIndexOf(' ');
+            if (lastSpace >= 0)
+            {
+                context = context[..lastSpace];
+            }
+        }
+
+        return context;
+    }
+
+    private static bool EndsInsideAWord(string text, int end)
+    {
+        while (end < text.Length)
+        {
+            Rune.DecodeFromUtf16(text.AsSpan(end), out Rune rune, out int length);
+            if (Rune.GetUnicodeCategory(rune) is not UnicodeCategory.Format)
+            {
+                return IsVisible(rune);
+            }
+
+            end += length;
         }
 
         return false;
@@ -443,6 +491,9 @@ internal static class TranslationSlipChecker
         return text[..end];
     }
 
+    private static bool LosesOpeningApostrophe(string english, string polish) =>
+        english.TrimStart(EdgeBlanks).StartsWith('\'') && !polish.TrimStart(EdgeBlanks).StartsWith('\'');
+
     private static bool EndsWithClosingQuote(string tail) =>
         tail.EndsWith('\'') || tail.EndsWith('”') || tail.EndsWith(GameQuote, StringComparison.Ordinal);
 
@@ -466,6 +517,10 @@ internal static class TranslationSlipChecker
 
         return text.Length > 0 && text[^1] is '.' or '!' or '?' or ':' ? text[^1] : null;
     }
+
+    private static string DescribeEnds(string englishBody, string polishBody) =>
+        $"w angielskim {DescribeEnd(FinalSignOf(englishBody), englishBody)}, " +
+        $"w tłumaczeniu {DescribeEnd(FinalSignOf(polishBody), polishBody)}";
 
     /// <summary>
     /// Names what the text really ends with, so the line stays true when it ends with a quote that the
@@ -531,6 +586,257 @@ internal static class TranslationSlipChecker
             _ => $"brak znaku (na końcu jest {last})"
         };
     }
+
+    /// <summary>
+    /// Compares the texts paragraph by paragraph, when both have the same number. The start of the first one and
+    /// the end of the last one belong to the whole-text checks, so they are not read here again.
+    /// </summary>
+    private static List<TranslationSlip> ParagraphSlips(string englishTail, string polishTail, bool reportsDoubleSpace)
+    {
+        string[] english = ParagraphBreak().Split(englishTail);
+        string[] polish = ParagraphBreak().Split(polishTail);
+        if (english.Length != polish.Length)
+        {
+            return [];
+        }
+
+        List<int> startSpaces = [];
+        List<int> lostOpenings = [];
+        List<int> extraClosings = [];
+        List<int> lostClosings = [];
+        List<int> otherSigns = [];
+        for (int index = 0; index < english.Length; index++)
+        {
+            if (index > 0)
+            {
+                bool isInDoubleSpaceLine = reportsDoubleSpace && polish[index].StartsWith(DoubleSpace, StringComparison.Ordinal);
+                if (polish[index].StartsWith(' ') && !english[index].StartsWith(' ') && !isInDoubleSpaceLine)
+                {
+                    startSpaces.Add(index);
+                }
+
+                if (LosesOpeningApostrophe(english[index], polish[index]))
+                {
+                    lostOpenings.Add(index);
+                }
+            }
+
+            if (index < english.Length - 1)
+            {
+                string englishEnd = TrimTail(english[index]);
+                string polishEnd = TrimTail(polish[index]);
+                if (polishEnd.EndsWith('\'') && !englishEnd.EndsWith('\''))
+                {
+                    extraClosings.Add(index);
+                }
+
+                if (englishEnd.EndsWith('\'') && !EndsWithClosingQuote(polishEnd))
+                {
+                    lostClosings.Add(index);
+                }
+
+                if (FinalSignOf(WithoutClosingQuote(polishEnd)) != FinalSignOf(WithoutClosingQuote(englishEnd)))
+                {
+                    otherSigns.Add(index);
+                }
+            }
+        }
+
+        // Both texts can start with a break. The reader sees nothing before it, so that empty part gets no number.
+        int firstNumber = HasVisibleCharacter(english[0]) || HasVisibleCharacter(polish[0]) ? 1 : 0;
+        List<TranslationSlip> slips = [];
+        AddSlip(TranslationSlipKind.ParagraphStartSpace, "Na początku akapitu jest spacja, a w angielskim nie ma", startSpaces);
+        AddSlip(
+            TranslationSlipKind.ParagraphOpeningApostrophe,
+            "Akapit angielski zaczyna się apostrofem ', a w tłumaczeniu nie",
+            lostOpenings);
+        AddSlip(
+            TranslationSlipKind.ParagraphClosingApostrophe,
+            "Akapit tłumaczenia kończy się apostrofem ', a w angielskim nie",
+            extraClosings);
+        AddSlip(
+            TranslationSlipKind.ParagraphClosingApostrophe,
+            @"Akapit angielski kończy się apostrofem ', a w tłumaczeniu nie kończy się ani ', ani ”, ani \q",
+            lostClosings);
+        if (otherSigns.Count > 0)
+        {
+            slips.Add(new TranslationSlip(
+                TranslationSlipKind.ParagraphFinalSign,
+                WithPlaces(
+                    "Inny znak na końcu akapitu niż w angielskim",
+                    otherSigns.Count,
+                    otherSigns.Select(index => $"{NameOf(index)}: {DescribeEnds(BodyOf(english[index]), BodyOf(polish[index]))}"),
+                    separator: "; ")));
+        }
+
+        return slips;
+
+        void AddSlip(TranslationSlipKind kind, string line, List<int> paragraphs)
+        {
+            if (paragraphs.Count > 0)
+            {
+                slips.Add(new TranslationSlip(kind, WithPlaces(line, paragraphs.Count, paragraphs.Select(NameOf))));
+            }
+        }
+
+        string NameOf(int index)
+        {
+            string name = string.Create(CultureInfo.InvariantCulture, $"akapit {index + firstNumber}");
+            string firstWords = FirstVisibleText(polish[index]);
+            return firstWords.Length == 0 ? name : $"{name} („{firstWords}”)";
+        }
+
+        static string BodyOf(string paragraph) => WithoutClosingQuote(TrimTail(paragraph));
+    }
+
+    private static IEnumerable<TranslationSlip> MissingSpaceSlips(string english, string polish, string visiblePolish)
+    {
+        if (!AddsAliasToWholeEnglish(english, visiblePolish)
+            && MissingSpaceSlip(CommaBeforeLetter(), "przecinku", english, polish) is { } commaSlip)
+        {
+            yield return commaSlip;
+        }
+
+        if (MissingSpaceSlip(EllipsisBeforeLetter(), "wielokropku", english, polish) is { } ellipsisSlip)
+        {
+            yield return ellipsisSlip;
+        }
+    }
+
+    /// <summary>
+    /// The wiki asks for a chat command as the unchanged English, a comma with no space and the Polish alias:
+    /// <c>loc,położenie</c>.
+    /// </summary>
+    private static bool AddsAliasToWholeEnglish(string english, string visiblePolish)
+    {
+        ReadOnlySpan<char> start = visiblePolish.AsSpan().TrimStart(EdgeBlanks);
+        return start.StartsWith(english, StringComparison.Ordinal) && start[english.Length..].StartsWith(',');
+    }
+
+    /// <summary>
+    /// Places are named only when the English has none of them. Otherwise the line could point at one that is
+    /// right, such as a copied <c>...a fine name</c>, so it gives the counts.
+    /// </summary>
+    private static TranslationSlip? MissingSpaceSlip(Regex signBeforeLetter, string signName, string english, string polish)
+    {
+        (int englishCount, _) = MissingSpacesIn(english, signBeforeLetter);
+        (int polishCount, List<int> firstLetters) = MissingSpacesIn(polish, signBeforeLetter);
+        if (polishCount <= englishCount)
+        {
+            return null;
+        }
+
+        string message = englishCount == 0
+            ? WithPlaces(
+                $"Brakuje spacji po {signName}",
+                polishCount,
+                firstLetters.Select(letter => $"„{VisibleTextBefore(polish, letter)}”"))
+            : string.Create(
+                CultureInfo.InvariantCulture,
+                $"Więcej miejsc bez spacji po {signName} niż w angielskim ({polishCount} zamiast {englishCount}).");
+        return new TranslationSlip(TranslationSlipKind.MissingSpace, message);
+    }
+
+    /// <summary>The count, and the index of the letter at the first few places.</summary>
+    private static (int Count, List<int> FirstLetters) MissingSpacesIn(string text, Regex signBeforeLetter)
+    {
+        int count = 0;
+        List<int> firstLetters = [];
+        foreach (ValueMatch match in signBeforeLetter.EnumerateMatches(text))
+        {
+            // A whole mark, so none of its commas lacks a space.
+            if (text[match.Index] == '[')
+            {
+                continue;
+            }
+
+            count++;
+            if (firstLetters.Count < MaxNamedPlaces)
+            {
+                firstLetters.Add(match.Index + match.Length - 1);
+            }
+        }
+
+        return (count, firstLetters);
+    }
+
+    /// <summary>
+    /// The game drops a choice in a text with no placeholder (tested in the game, #1433). What it does when the
+    /// placeholder only lacks the label is not known, so that line does not say it.
+    /// </summary>
+    private static IEnumerable<TranslationSlip> ChoiceSlips(string english, string visiblePolish)
+    {
+        List<string> numbers = [.. UnlabelledChoicesOf(visiblePolish).Except(UnlabelledChoicesOf(english), StringComparer.Ordinal)];
+        if (numbers.Count == 0)
+        {
+            yield break;
+        }
+
+        // The save refuses a lost placeholder, so the English tells whether this text can have a label at all.
+        (string line, string advice) = english.Contains(PlaceholderAnalyzer.Placeholder, StringComparison.Ordinal)
+            ? ($"Brakuje oznaczenia tuż przed {PlaceholderAnalyzer.Placeholder} dla wyboru",
+                $"Przed {PlaceholderAnalyzer.Placeholder} i przed klamrami musi stać to samo oznaczenie.")
+            : ($"Gra usunie wybór, bo w tekście angielskim nie ma {PlaceholderAnalyzer.Placeholder}",
+                "Ułóż zdanie bez formy męskiej i żeńskiej.");
+        string places = WithPlaces(line, numbers.Count, numbers.Select(number => $"#{number}:{{…}}"));
+        yield return new TranslationSlip(
+            TranslationSlipKind.UnlabelledChoice,
+            $"{places} {advice} Zobacz „Własny wariant płci” w Zasadach tłumaczenia.");
+    }
+
+    /// <summary>
+    /// The numbers of the <c>#1:{…}</c> choices with no <c>#1:</c> label before a placeholder in the same text,
+    /// each once, in the order they first stand. They stay strings, because a typed number can be too long for
+    /// an <c>int</c>. A posted text can be far longer than the textarea allows, so a repeated number costs nothing.
+    /// </summary>
+    private static IEnumerable<string> UnlabelledChoicesOf(string text)
+    {
+        List<string> choices = [];
+        HashSet<string> seen = new(StringComparer.Ordinal);
+        HashSet<string> labels = new(StringComparer.Ordinal);
+        HashSet<string>.AlternateLookup<ReadOnlySpan<char>> seenSpans = seen.GetAlternateLookup<ReadOnlySpan<char>>();
+        HashSet<string>.AlternateLookup<ReadOnlySpan<char>> labelSpans = labels.GetAlternateLookup<ReadOnlySpan<char>>();
+        foreach (ValueMatch match in ChoiceOrLabel().EnumerateMatches(text))
+        {
+            ReadOnlySpan<char> found = text.AsSpan(match.Index, match.Length);
+            ReadOnlySpan<char> number = found[1..found.IndexOf(':')];
+            if (found[^1] is not '{')
+            {
+                labelSpans.Add(number);
+            }
+            else if (seenSpans.Add(number))
+            {
+                choices.Add(number.ToString());
+            }
+        }
+
+        return choices.Where(number => !labels.Contains(number));
+    }
+
+    /// <summary>Two or more typed <c>\n</c>, with blanks between them as in <see cref="TrimTail"/>.</summary>
+    [GeneratedRegex(@"\\n(?:[ \t\u00A0]*\\n)+", RegexOptions.CultureInvariant)]
+    private static partial Regex ParagraphBreak();
+
+    /// <summary>
+    /// A bracket with no space in it is a mark of the game, such as <c>[U,D,L]</c>. It matches as a whole, so that
+    /// its commas are not read. An Enter or an invisible character in it changes nothing: its own line reports it.
+    /// </summary>
+    [GeneratedRegex(@"\[[^ \[\]]+\]|,\p{L}", RegexOptions.CultureInvariant)]
+    private static partial Regex CommaBeforeLetter();
+
+    /// <summary>
+    /// Two dots count too, because the English writes <c>..win</c> as well. A pattern for a whole run of dots
+    /// would grow with the square of the run's length, so this one has a fixed length.
+    /// </summary>
+    [GeneratedRegex(@"(?:…|\.\.)\p{L}", RegexOptions.CultureInvariant)]
+    private static partial Regex EllipsisBeforeLetter();
+
+    /// <summary>
+    /// A race choice has a negative number (<c>#-1:{…}</c>) and never matches. Every number in the game's texts has
+    /// one digit, so a longer run than the limit is not a choice and never stands in the line.
+    /// </summary>
+    [GeneratedRegex("#[0-9]{1,20}:(?:\\{|\\^?" + PlaceholderAnalyzer.Placeholder + ")", RegexOptions.CultureInvariant)]
+    private static partial Regex ChoiceOrLabel();
 }
 
 internal enum TranslationSlipKind
@@ -545,8 +851,14 @@ internal enum TranslationSlipKind
     GrammarMark,
     OpeningApostrophe,
     ClosingQuote,
-    FinalSign
+    FinalSign,
+    ParagraphStartSpace,
+    ParagraphOpeningApostrophe,
+    ParagraphClosingApostrophe,
+    ParagraphFinalSign,
+    MissingSpace,
+    UnlabelledChoice
 }
 
-/// <param name="Message">One short Polish sentence that says what differs from the English.</param>
+/// <param name="Message">A short Polish text that says what differs from the English.</param>
 internal sealed record TranslationSlip(TranslationSlipKind Kind, string Message);

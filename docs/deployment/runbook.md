@@ -3284,8 +3284,10 @@ names an environment"). To drop a waiting run, choose *Reject* in the same dialo
   the next one. Trigger it on demand: `gh workflow run image-scan.yml`. It has two halves:
   - **Our four images** (#1326), found from each environment's newest successful deployment record.
     After a deploy or rollback by hand on the box it scans the recorded image, not the running one.
-    A red leg usually means the base image pins need to move (#1324); when only prod is red, the fix
-    may already be on staging and need a promotion.
+    A red leg usually means the base image pins need to move (#1324). When the newest base image still
+    has no fix and Ubuntu does, add the package to the `apt-get install` line of the image's final or
+    `base` stage, and take it out again when the base image has the fix (#1699). When only prod is
+    red, the fix may already be on staging and need a promotion.
   - **The ten third-party images** (ADR-0076): Caddy and RabbitMQ from `compose.hetzner.yaml` at
     each environment's deployed commit, the backup's `postgres` and `alpine/git` from
     `scripts/hetzner/backup.sh` at prod's (only prod's crontab runs it), and the observability stack from

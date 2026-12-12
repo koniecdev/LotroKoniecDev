@@ -815,7 +815,7 @@ internal static partial class TranslationSlipChecker
 
     /// <summary>
     /// A race choice has a negative number (<c>#-1:{…}</c>) and never matches. Every number in the game's texts has
-    /// one digit; the limit keeps the line short and the scan free of allocations on a very long text.
+    /// one digit, so a longer run than the limit is not a choice and never stands in the line.
     /// </summary>
     [GeneratedRegex("#[0-9]{1,20}:(?:\\{|\\^?" + PlaceholderAnalyzer.Placeholder + ")", RegexOptions.CultureInvariant)]
     private static partial Regex ChoiceOrLabel();

@@ -22,7 +22,7 @@ ARG BUILD_CONFIGURATION=Release
 # resolve step in the build stage). An explicit --build-arg TARGET_RUNTIME=<rid> still wins.
 ARG TARGET_RUNTIME=
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0@sha256:fe0fd4e93bd2fbb47c883b7a6369e5c8d3db8bf01cdc5981f6ee35fbdf3ff4fb AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0@sha256:aff8e56307cc2389d1b07d60a2d9512402361d445be6e24630e1edf89ae50bcd AS build
 ARG BUILD_CONFIGURATION
 ARG TARGET_RUNTIME
 # Set automatically by BuildKit from the platform being built for; must be re-declared per stage to
@@ -98,9 +98,10 @@ RUN rid="$(cat /tmp/target-runtime)" && dotnet ef migrations bundle \
 # libgssapi-krb5-2 lets Npgsql negotiate GSSAPI cleanly (some Postgres hosts advertise it); without
 # it Npgsql logs a noisy `libgssapi_krb5.so.2: cannot open shared object file` before falling back to
 # password auth. Installing it keeps the migrator output clean and works against GSSAPI-capable hosts.
-FROM mcr.microsoft.com/dotnet/runtime-deps:10.0@sha256:9cab4d7d886226d47b5489ef9abf0544e2f109fde11a8acc190217610af26c00 AS final
+FROM mcr.microsoft.com/dotnet/runtime-deps:10.0@sha256:b1a0b1e8116082810ca5962a25a5fbbbc5c1254562305454f6747122dbf25545 AS final
+# libc-bin and libc6 fix CVE-2026-136270. Remove both when the base image has 2.39-0ubuntu8.13 or newer (#1699).
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libgssapi-krb5-2 \
+    && apt-get install -y --no-install-recommends libgssapi-krb5-2 libc-bin libc6 \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 

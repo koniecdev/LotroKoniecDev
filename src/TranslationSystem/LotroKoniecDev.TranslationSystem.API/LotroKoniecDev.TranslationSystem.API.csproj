@@ -12,6 +12,9 @@
         <PackageReference Include="FluentValidation" />
         <PackageReference Include="FluentValidation.DependencyInjectionExtensions" />
         <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+        <!-- No code uses this package. It lifts the vulnerable version that JwtBearer brings in; the version and
+             the advisory are in Directory.Packages.props. -->
+        <PackageReference Include="Microsoft.Bcl.Cryptography" />
         <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
         <!-- Direct pin forces the patched Microsoft.OpenApi (advisory GHSA-v5pm-xwqc-g5wc) over the vulnerable
              2.0.0 pulled transitively by Microsoft.AspNetCore.OpenApi; version lives in Directory.Packages.props. -->

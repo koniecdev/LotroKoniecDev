@@ -112,7 +112,8 @@ agregatu.
   zmieści DAT, albo z inną liczbą znaczników `<--DO_NOT_TOUCH!-->` niż obecny angielski rzuca
   wyjątek, bo to błąd programisty; komunikat dla tłumacza daje `SaveTranslatedText`: jego walidator
   (ADR-0043) i wywołanie `Source.CheckPlaceholderCountOf` (#1437). Zapisuje tekst bez końcowych
-  znaków nowej linii, które usuwa `Source.RemoveTrailingLineBreaksFrom` (#1476). Wiersz usunięty
+  znaków nowej linii, które usuwa `Source.RemoveTrailingLineBreaksFrom` (#1476). Znaki, których gra
+  nie używa, wołający usuwa wcześniej (`UnsupportedCharacters`, niżej). Wiersz usunięty
   odmawia (`CheckCanPropose`).
 - `Approve(proposalId, seenUpdatedAt, approvedBy, now)` — zatwierdza propozycję o id, które widział
   recenzent, przy `UpdatedAt` z jego strony; zatwierdzić można tylko oczekującą albo tę w grze,
@@ -192,7 +193,7 @@ agregat w jednej transakcji. Historii wszystkich propozycji `Translation` nie tr
 | Właściwość | Typ | Rola |
 |---|---|---|
 | `TranslationId` | `TranslationId` | wiersz, do którego należy |
-| `Text` | `TranslationProposalText` (VO) | tekst bez końcowych znaków nowej linii (#1476), do 32767 znaków |
+| `Text` | `TranslationProposalText` (VO) | tekst bez końcowych znaków nowej linii (#1476) i bez znaków, których gra nie używa (ADR-0043), do 32767 znaków |
 | `AuthorId` | `TranslatorId` | autor tekstu |
 | `CreatedAt` / `WrittenAt` | `DateTimeOffset` | kiedy powstała / kiedy napisano tekst (kopia zachowuje czas tekstu, który kopiuje) |
 | `Origin` | `TranslationProposalOrigin` | `Save`, `PatternSave`, `AiDraft`, `IdenticalTextCopy`, `Backfill`, `OlderVersionPutBack`, `ApprovedAgain` |
@@ -268,6 +269,15 @@ Spacje, tabulatory, wpisane dwa znaki `\n` i nowe linie w środku tekstu zostaj�
 `Propose` (na własnym `Source`); każda nowa ścieżka zapisu polskiego woła ją na
 `Translation.Source`, bo propozycje nie trzymają angielskiego. Tekst z samych nowych linii
 wraca pusty, więc wołający najpierw odrzuca pusty tekst.
+
+**Znaki, których gra nie używa (aneks ADR-0043 z 2026-12-13).**
+`UnsupportedCharacters.RemoveFrom(text)` (w `TranslationSystem.Primitives`) usuwa z polskiego znaki
+sterujące poza tabulatorem, CR i LF oraz U+2028 i U+2029. Znak, który łamie linię (U+000B, U+000C,
+U+0085, U+2028, U+2029), zamienia na spację, a U+001E (łącznik wklejony z Worda) na łącznik, żeby
+słowa się nie skleiły. Handler zapisu woła ją przed
+każdym sprawdzeniem, bo bez tych znaków tekst może być pusty albo mieć o jeden znacznik więcej; każda
+nowa ścieżka zapisu polskiego robi to samo. `TranslationProposalText.Create` odmawia tekstu, w którym
+taki znak został: to guard programisty. Patcher ma własną kopię reguły i pomija taki wiersz.
 
 **Liczba znaczników polskiego (#1437, aneks ADR-0043 z 2026-11-22).**
 `TranslationSource.CheckPlaceholderCountOf(translatedText)` zwraca błąd walidacji

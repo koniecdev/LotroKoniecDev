@@ -258,8 +258,10 @@ still accept the older six-column form; the writers always emit seven.
 `<--DO_NOT_TOUCH!-->` marks a game-supplied argument and must be kept verbatim: a row with a
 different number of them than the English is refused when it is saved, and the patcher reports it
 and does not write it (#1437); `args_order`
-reorders arguments (`NULL` or e.g. `2-1`); `approved` is `1` when the line is approved. Changing this
-format requires an ADR and updated golden fixtures in **both** the Patcher and the TMS.
+reorders arguments (`NULL` or e.g. `2-1`); `approved` is `1` when the line is approved. The text may
+hold no control character other than a tab, CR or LF, and neither U+2028 nor U+2029: the patcher
+reports such a row and does not write it (ADR-0043). Changing this format requires an ADR and updated
+golden fixtures in **both** the Patcher and the TMS.
 
 ---
 

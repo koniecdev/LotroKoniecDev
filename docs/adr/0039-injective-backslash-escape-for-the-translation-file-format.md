@@ -125,7 +125,8 @@ look at how the DAT renders a CR before anyone changes what translators type.
 > **Superseded in part by the 2026-11-21 amendment below (#1476):** a run of line breaks at the very
 > end of the Polish is now removed when the English does not end with one. Line breaks inside the
 > text are still kept as typed. The game's own texts hold no real line break at all (the amendment
-> corrects the "bare LF" above).
+> corrects the "bare LF" above). Since 2026-12-13 the save also takes out the characters no text of the
+> game uses (ADR-0043, amendment of that date).
 
 ## Consequences
 

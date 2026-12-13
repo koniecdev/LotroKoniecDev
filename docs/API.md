@@ -469,9 +469,12 @@ Replaces the row's Polish text: the text the edit form shows, which is the waiti
 live text. The address names the row, and the row must already exist (it comes from an import), so a
 save never creates one (#1588). Clients follow the row's `upsert` link, which carries this address;
 `PUT /translations` no longer exists (405). `translatedText` must not be empty and must be at most 32767
-characters, the most the DAT can hold (ADR-0043). Both checks count the text as sent, so a text of only
-line breaks is empty. When the row's English does not end with a line break, the stored text drops
-the line breaks (CR and LF) at its end; spaces and breaks inside the text stay (#1476, ADR-0039
+characters, the most the DAT can hold (ADR-0043). Before every check the API takes out the characters
+no text of the game uses: a control character other than a tab, CR or LF is removed, one that breaks a
+line (U+000B, U+000C, U+0085, U+2028, U+2029) becomes a space, and U+001E becomes a hyphen (ADR-0043
+amendment of 2026-12-13). Both checks count the line breaks at the end too, so a text of only line
+breaks is empty. When the row's English does not end with a line break, the stored text drops the line
+breaks (CR and LF) at its end; spaces and breaks inside the text stay (#1476, ADR-0039
 amendment of 2026-11-21). The translator is taken from the **token**, never
 the body. Every save adds a waiting proposal that replaces the waiting one (spec 0014). An `Approved`
 row stays `Approved` and keeps its text in the file until someone approves the new proposal; a row
@@ -576,9 +579,9 @@ empty row with the same English. The body is `FillIdenticalTranslationsRequest {
 the server finds the rows to fill at the moment of the save, and the client never sends a list of rows.
 It writes the text into every other live row with no Polish whose `SourceText`, `ArgsOrder` and
 `ArgsId` equal this row's, and into this row only when the text differs from the text the form shows
-(its waiting proposal, else its live text; the stored form, with the line breaks at the end removed
-as the save removes them). Rows with Polish and removed rows never change. Every write is a waiting
-proposal of the caller; a copy has the origin `IdenticalTextCopy` and links to the proposal it copies
+(its waiting proposal, else its live text; the stored form, without the characters and the line breaks
+at the end that the save removes). Rows with Polish and removed rows never change. Every write is a
+waiting proposal of the caller; a copy has the origin `IdenticalTextCopy` and links to the proposal it copies
 (spec 0014). A fill never rebuilds the game file. Another write that changes this row after it was
 read → **409** (`Db.ConcurrencyConflict`), and every permit is handed back. The rows are saved in one transaction: a parallel change of one of them is a **409** and no
 row changes. A plain translator spends one save permit per written row (ADR-0072 amendment of

@@ -851,9 +851,9 @@ instead when the English has such a spot too. The mark, quote, last-sign, paragr
 checks read past the characters the Enter and invisible-character warnings report. A no-break space
 (U+00A0) at an edge never gives a warning; a space or tab behind it, at an edge of the whole text,
 still does. It checks the text the page shows:
-the saved one, or the typed one after a stop or a refused save. Every save button checks the typed
-text first, against the row loaded on the post, so the check costs no request (#1571): „Zapisz”,
-„Zapisz i następny” (after its unchanged check) and the copy into identical rows. With a slip,
+the saved one, or the typed one after a stop or a refused save, in the form the save stores. Every
+save button checks the typed text first, against the row loaded on the post, so the check costs no
+request (#1571): „Zapisz”, „Zapisz i następny” (after its unchanged check) and the copy into identical rows. With a slip,
 nothing is sent: the page keeps the typed text and shows, in a yellow box right above the warnings,
 „Tekst nie jest jeszcze zapisany.
 Popraw go albo zapisz mimo to.” and „Zapisz mimo to”, which repeats the pressed button without the
@@ -903,9 +903,12 @@ The text must not be empty and must fit the DAT (32,767 UTF-16 code units, ADR-0
 keep the English placeholder count: the patcher cuts the text on the placeholder and the game puts
 an argument into each cut, so no other count can work in the game. The API refuses such a save.
 The editor then shows a Polish message and a warning with both counts, and keeps the typed text.
-The API stores the text as typed, with one exception: when the English does not end with a line break, the line breaks a
-translator's Enter key left at the end of the Polish are removed (#1476,
-`TranslationSource.RemoveTrailingLineBreaksFrom`).
+The API stores the text as typed, with two exceptions. When the English does not end with a line
+break, the line breaks a translator's Enter key left at the end of the Polish are removed (#1476,
+`TranslationSource.RemoveTrailingLineBreaksFrom`). And the characters no text of the game uses, such as
+a control character from a paste, are removed before any check; one that breaks a line becomes a space,
+and U+001E becomes a hyphen (ADR-0043, `UnsupportedCharacters.RemoveFrom`). The patcher does not
+write a row that holds one.
 
 **Approving.** `POST /api/v1/translations/{id}/approve` (admin only) names the proposal and the
 row's `updatedAt` the page showed. `Approve(...)` fails without Polish text and on a removed row,

@@ -1,23 +1,19 @@
-using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input.Platform;
 
 namespace LotroKoniecDev.DesktopApp.Presentation;
 
-/// <summary>Reaches the clipboard through the open window, which it looks up on every call, as <see cref="AvaloniaPathPicker"/> does.</summary>
+/// <summary>
+/// Reaches the clipboard through the app's main window, which it looks up on every call: DI builds this object
+/// before Avalonia starts. Windows has one clipboard, so it does not matter which window asks.
+/// </summary>
 internal sealed class AvaloniaTextClipboard : ITextClipboard
 {
     private readonly Func<IApplicationLifetime?> _currentLifetime;
 
     public async Task<bool> SetTextAsync(string text)
     {
-        if (_currentLifetime() is not IClassicDesktopStyleApplicationLifetime desktop)
-        {
-            return false;
-        }
-
-        Window? window = desktop.Windows.FirstOrDefault(candidate => candidate.IsActive) ?? desktop.MainWindow;
-        if (window?.Clipboard is not { } clipboard)
+        if (_currentLifetime() is not IClassicDesktopStyleApplicationLifetime { MainWindow.Clipboard: { } clipboard })
         {
             return false;
         }

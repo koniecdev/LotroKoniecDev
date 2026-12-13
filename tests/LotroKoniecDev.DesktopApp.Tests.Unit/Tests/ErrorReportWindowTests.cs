@@ -476,13 +476,15 @@ public sealed class ErrorReportWindowTests
         report.Offer(Failure);
 
         // Act
-        (string? Event, string? Log, bool LogVisible, string? Missing) state = await _fixture.Session.Dispatch(
+        (string? Event, string? Comment, string? Log, bool LogVisible, string? Missing) state = await _fixture.Session.Dispatch(
             async () =>
             {
                 ErrorReportWindow window = new() { DataContext = report };
                 window.Show();
                 try
                 {
+                    TextBox comment = window.FindControl<TextBox>("CommentBox").ShouldNotBeNull();
+                    comment.Text = "o pierwszym błędzie";
                     Press(window, "SendErrorReportButton");
                     report.Offer(Failure with { Message = "the newer error" });
                     answer.SetResult(Result.Success());
@@ -491,6 +493,7 @@ public sealed class ErrorReportWindowTests
                     TextBox log = window.FindControl<TextBox>("LogPreviewBox").ShouldNotBeNull();
                     return (
                         window.FindControl<TextBox>("EventPreviewBox").ShouldNotBeNull().Text,
+                        comment.Text,
                         log.Text,
                         log.IsEffectivelyVisible,
                         VisibleText(window, "LogMissingText"));
@@ -504,6 +507,7 @@ public sealed class ErrorReportWindowTests
 
         // Assert: the preview is what goes out with the next click.
         state.Event.ShouldNotBeNull().ShouldContain("the newer error");
+        state.Comment.ShouldBeNullOrEmpty();
         (state.Log ?? string.Empty).ShouldBe(newerLog);
         state.LogVisible.ShouldBe(newerLog.Length > 0);
         (state.Missing is null).ShouldBe(newerLog.Length > 0);

@@ -5,6 +5,8 @@ using LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
 using LotroKoniecDev.Domain.Core.BuildingBlocks;
 using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
+using LotroKoniecDev.Tests.Shared;
+using Microsoft.Extensions.Logging;
 
 namespace LotroKoniecDev.DesktopApp.Tests.Unit.Tests;
 
@@ -50,6 +52,29 @@ public sealed class ErrorReportViewModelTests
         // Assert
         preview.ShouldNotBeEmpty();
         _builder.SendReportHandler.ReceivedCalls().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void AfterTheBuild_NothingFailedYet_EveryTextIsEmpty()
+    {
+        _sut.Comment.ShouldBeEmpty();
+        _sut.EventText.ShouldBeEmpty();
+        _sut.LogText.ShouldBeEmpty();
+        _sut.IsLogMissing.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Comment_TheFieldHandsOverNothing_IsAnEmptyComment()
+    {
+        // Arrange
+        _sut.Offer(Failure);
+
+        // Act
+        _sut.Comment = null!;
+
+        // Assert
+        _sut.Comment.ShouldBeEmpty();
+        _sut.EventText.ShouldNotContain("comment");
     }
 
     [Fact]
@@ -151,15 +176,20 @@ public sealed class ErrorReportViewModelTests
     public async Task SendAsync_AHandlerThatThrows_EndsAsAFailedSend()
     {
         // Arrange
+        using CapturingLoggerFactory loggerFactory = new();
+        _builder.ErrorReportLogger = new Logger<ErrorReportViewModel>(loggerFactory);
+        InvalidOperationException bug = new("bug");
         _builder.SendReportHandler.Handle(Arg.Any<SendErrorReportCommand>(), Arg.Any<CancellationToken>())
-            .Returns<ValueTask<Result>>(_ => throw new InvalidOperationException("bug"));
-        _sut.Offer(Failure);
+            .Returns<ValueTask<Result>>(_ => throw bug);
+        ErrorReportViewModel sut = _builder.ErrorReport();
+        sut.Offer(Failure);
 
         // Act
-        await _sut.SendAsync();
+        await sut.SendAsync();
 
         // Assert
-        _sut.IsFailed.ShouldBeTrue();
+        sut.IsFailed.ShouldBeTrue();
+        loggerFactory.Entries.Where(entry => entry.Exception == bug).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Error);
     }
 
     [Fact]
@@ -430,6 +460,24 @@ public sealed class ErrorReportViewModelTests
 
         // Assert
         _sut.NoticeText.ShouldBe("Nie udało się skopiować raportu.");
+    }
+
+    [Fact]
+    public async Task CopyAsync_AClipboardThatThrows_LogsItAsInformation()
+    {
+        // Arrange: another program holding the clipboard is normal (#977).
+        using CapturingLoggerFactory loggerFactory = new();
+        _builder.ErrorReportLogger = new Logger<ErrorReportViewModel>(loggerFactory);
+        TimeoutException fault = new("the clipboard is busy");
+        _builder.Clipboard.SetTextAsync(Arg.Any<string>()).Returns(Task.FromException<bool>(fault));
+        ErrorReportViewModel sut = _builder.ErrorReport();
+        sut.Offer(Failure);
+
+        // Act
+        await sut.CopyAsync();
+
+        // Assert
+        loggerFactory.Entries.Where(entry => entry.Exception == fault).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Information);
     }
 
     [Fact]

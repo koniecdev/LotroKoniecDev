@@ -337,6 +337,7 @@ public sealed class AppStartTests
 
         // Assert: the app ends with no throw, and the player sees the same as after a crash.
         store.Marker.ShouldNotBeNull().Failure.ShouldSatisfyAllConditions(
+            failure => failure.Step.ShouldBe("open the main window"),
             failure => failure.Code.ShouldBe("App.MainWindowFailed"),
             failure => failure.Exception.ShouldNotBeNull().Message.ShouldBe("The main window's code is broken."));
     }
@@ -359,7 +360,7 @@ public sealed class AppStartTests
                 })
             .Add(reports.ErrorReport);
 
-        (string? StartText, bool Question, int BuiltMeanwhile, bool MarkerMeanwhile, bool HandedOver) state = await _fixture.Session.Dispatch(
+        (string? StartText, bool Question, string? Preview, int BuiltMeanwhile, bool MarkerMeanwhile, bool HandedOver) state = await _fixture.Session.Dispatch(
             async () =>
             {
                 IClassicDesktopStyleApplicationLifetime desktop = Substitute.For<IClassicDesktopStyleApplicationLifetime>();
@@ -372,6 +373,7 @@ public sealed class AppStartTests
                     ErrorReportWindow question = start.OwnedWindows.ShouldHaveSingleItem().ShouldBeOfType<ErrorReportWindow>();
                     string? startText = start.FindControl<TextBlock>("StartStatusText")?.Text;
                     bool asks = question.FindControl<TextBlock>("CrashQuestionText").ShouldNotBeNull().IsEffectivelyVisible;
+                    string? preview = question.FindControl<TextBox>("EventPreviewBox")?.Text;
                     int builtMeanwhile = mainWindowsBuilt;
                     bool markerMeanwhile = store.Marker is not null;
 
@@ -386,7 +388,7 @@ public sealed class AppStartTests
                     }
 
                     await WaitUntil(() => desktop.MainWindow is MainWindow);
-                    return (startText, asks, builtMeanwhile, markerMeanwhile, desktop.MainWindow is MainWindow);
+                    return (startText, asks, preview, builtMeanwhile, markerMeanwhile, desktop.MainWindow is MainWindow);
                 }
                 finally
                 {
@@ -399,6 +401,7 @@ public sealed class AppStartTests
         // Assert
         state.StartText.ShouldBe("Czekam na Twoją odpowiedź w oknie raportu…");
         state.Question.ShouldBeTrue();
+        state.Preview.ShouldNotBeNull().ShouldContain("the last run crashed");
         state.BuiltMeanwhile.ShouldBe(0);
         state.MarkerMeanwhile.ShouldBeFalse();
         state.HandedOver.ShouldBeTrue();
@@ -499,10 +502,13 @@ public sealed class AppStartTests
     public async Task Wire_AQuestionThatCannotBeShown_StillOpensTheMainWindow()
     {
         // Arrange
+        using CapturingLoggerFactory loggerFactory = new();
+        InvalidOperationException bug = new("The report's code is broken.");
         InMemoryCrashReportStore store = new() { Marker = InMemoryCrashReportStore.Crash() };
         FakeServiceProvider services = Services(
                 ViewModelBuilder.DevelopmentBuildCheck(), () => ViewModelBuilder.WithASavedGame().MainWindow())
-            .Add<ErrorReportViewModel>(() => throw new InvalidOperationException("The report's code is broken."));
+            .Add<ErrorReportViewModel>(() => throw bug)
+            .Add<ILoggerFactory>(() => loggerFactory);
 
         // Act
         bool handedOver = await StartAsync(services, store, desktop => desktop.MainWindow is MainWindow);
@@ -510,6 +516,7 @@ public sealed class AppStartTests
         // Assert
         handedOver.ShouldBeTrue();
         store.Marker.ShouldBeNull();
+        loggerFactory.Entries.Where(entry => entry.Exception == bug).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Error);
     }
 
     [Fact]

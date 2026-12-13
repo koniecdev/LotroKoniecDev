@@ -71,6 +71,19 @@ public sealed class CrashRecorderTests : IDisposable
     }
 
     [Fact]
+    public void Record_AThrownObjectWithNoText_KeepsACrashWithAnEmptyMessage()
+    {
+        // Arrange
+        InMemoryCrashReportStore store = new();
+
+        // Act
+        store.Recorder().Record((string?)null);
+
+        // Assert
+        store.Marker.ShouldNotBeNull().Failure.ShouldBe(new ErrorReportFailure("crash", "App.Crashed", string.Empty));
+    }
+
+    [Fact]
     public void Record_AFileThatCannotBeWritten_LogsAWarningWithTheReason()
     {
         // Arrange: a full disk, or an antivirus that holds the old file.

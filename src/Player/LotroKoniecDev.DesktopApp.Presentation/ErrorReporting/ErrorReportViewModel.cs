@@ -281,7 +281,6 @@ public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
     {
         State = state;
         StatusText = statusText;
-        OnPropertyChanged(nameof(State));
         OnPropertyChanged(nameof(IsVisible));
         OnPropertyChanged(nameof(IsSending));
         OnPropertyChanged(nameof(IsCrashQuestionVisible));

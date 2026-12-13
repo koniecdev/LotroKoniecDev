@@ -28,7 +28,6 @@ public sealed class AvaloniaTextClipboardTests
             async () =>
             {
                 IClassicDesktopStyleApplicationLifetime desktop = Substitute.For<IClassicDesktopStyleApplicationLifetime>();
-                desktop.Windows.Returns([]);
                 desktop.MainWindow.Returns((Window?)null);
                 return await new AvaloniaTextClipboard(() => desktop).SetTextAsync("a report");
             },
@@ -48,7 +47,6 @@ public sealed class AvaloniaTextClipboardTests
                 try
                 {
                     IClassicDesktopStyleApplicationLifetime desktop = Substitute.For<IClassicDesktopStyleApplicationLifetime>();
-                    desktop.Windows.Returns([window]);
                     desktop.MainWindow.Returns(window);
                     bool copied = await new AvaloniaTextClipboard(() => desktop).SetTextAsync("zażółć\n\ngęślą");
                     return (copied, await window.Clipboard!.TryGetTextAsync());

@@ -91,6 +91,8 @@ internal sealed class ViewModelBuilder
 
     public ILogger<GameFolderViewModel> GameFolderLogger { get; set; } = NullLogger<GameFolderViewModel>.Instance;
 
+    public ILogger<ErrorReportViewModel> ErrorReportLogger { get; set; } = NullLogger<ErrorReportViewModel>.Instance;
+
     public ILogger<SettingsViewModel> SettingsLogger { get; set; } = NullLogger<SettingsViewModel>.Instance;
 
     public DesktopSettingsStore Store =>
@@ -145,7 +147,7 @@ internal sealed class ViewModelBuilder
             new InstalledAppVersion("0.2.0"),
             Explorer,
             Clipboard,
-            NullLogger<ErrorReportViewModel>.Instance);
+            ErrorReportLogger);
 
     public PatchAndPlayViewModel PatchAndPlay(GameFolderViewModel gameFolder) =>
         new(

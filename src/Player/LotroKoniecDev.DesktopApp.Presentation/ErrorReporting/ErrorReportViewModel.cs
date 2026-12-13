@@ -196,6 +196,28 @@ public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
         }
     }
 
+    /// <summary>
+    /// The player marked the report number, or a part of the preview, and copied it. It goes the app's own way,
+    /// because the copy of Avalonia's text controls is lost when the app closes.
+    /// </summary>
+    public async Task CopySelectionAsync(string selection)
+    {
+        try
+        {
+            if (!await _clipboard.SetTextAsync(selection))
+            {
+                ShowNotice(ErrorReportTexts.SelectionCopyFailed);
+            }
+        }
+        catch (Exception ex)
+        {
+            LogCopyFailed(_logger, ex);
+            ShowNotice(ErrorReportTexts.SelectionCopyFailed);
+        }
+    }
+
+    public void CopySelection(string selection) => CopySelectionAsync(selection).Forget(_logger);
+
     public ErrorReportViewModel(
         ICommandHandler<SendErrorReportCommand, Result> sendHandler,
         ErrorReportBuilder builder,

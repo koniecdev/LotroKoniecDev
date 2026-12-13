@@ -463,6 +463,33 @@ public sealed class ErrorReportViewModelTests
     }
 
     [Fact]
+    public async Task CopySelectionAsync_TheMarkedNumber_GoesToTheClipboardAndSaysNothing()
+    {
+        // Act
+        await _sut.CopySelectionAsync("0f8fad5b");
+
+        // Assert
+        await _builder.Clipboard.Received(1).SetTextAsync("0f8fad5b");
+        _sut.NoticeText.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CopySelectionAsync_AClipboardThatRefuses_SaysSo(bool throws)
+    {
+        // Arrange
+        _builder.Clipboard.SetTextAsync(Arg.Any<string>())
+            .Returns(_ => throws ? throw new TimeoutException("the clipboard is busy") : Task.FromResult(false));
+
+        // Act
+        await _sut.CopySelectionAsync("0f8fad5b");
+
+        // Assert
+        _sut.NoticeText.ShouldBe("Nie udało się skopiować zaznaczonego tekstu.");
+    }
+
+    [Fact]
     public async Task CopyAsync_AClipboardThatThrows_LogsItAsInformation()
     {
         // Arrange: another program holding the clipboard is normal (#977).

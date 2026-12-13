@@ -29,6 +29,8 @@ internal static class ErrorReportTexts
 
     public const string CopyFailed = "Nie udało się skopiować raportu.";
 
+    public const string SelectionCopyFailed = "Nie udało się skopiować zaznaczonego tekstu.";
+
     /// <summary>For a newer report that took the place of a failed one: the control can no longer send or copy that one.</summary>
     public const string EarlierNotSent = "Poprzedniego raportu nie udało się wysłać.";
 

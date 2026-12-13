@@ -45,5 +45,14 @@ public sealed partial class ErrorReportWindow : Window
         base.OnClosing(e);
     }
 
+    private void OnCopyingText(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is ErrorReportViewModel viewModel && sender is TextBox { SelectedText: { Length: > 0 } selection })
+        {
+            e.Handled = true;
+            viewModel.CopySelection(selection);
+        }
+    }
+
     private void OnCloseClick(object? sender, RoutedEventArgs e) => Close();
 }

@@ -20,12 +20,12 @@
 
             <StackPanel Spacing="4">
                 <TextBlock Text="Opis błędu" />
-                <TextBox Name="EventPreviewBox" Text="{Binding EventText, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True"
+                <TextBox Name="EventPreviewBox" CopyingToClipboard="OnCopyingText" Text="{Binding EventText, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True"
                          Height="150" FontSize="12" />
             </StackPanel>
             <StackPanel Spacing="4">
                 <TextBlock Text="Ostatnie wiersze logu" />
-                <TextBox Name="LogPreviewBox" Text="{Binding LogText, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True"
+                <TextBox Name="LogPreviewBox" CopyingToClipboard="OnCopyingText" Text="{Binding LogText, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True"
                          IsVisible="{Binding !IsLogMissing}" Height="120" FontSize="12" />
                 <TextBlock Name="LogMissingText" Text="Nie udało się odczytać logu, więc raport go nie zawiera."
                            IsVisible="{Binding IsLogMissing}" TextWrapping="Wrap" />

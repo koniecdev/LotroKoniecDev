@@ -144,8 +144,8 @@ a replacement is never scrubbed again. In this order:
   still be changed.
 - One text covers every refusal but the limit. The app cannot tell a short outage from a report that Sentry
   will never take, so it always offers the other two ways as well.
-- A copied report stays on the clipboard after the app closes, and so does any text the player marked and
-  copied in the app.
+- A copied report stays on the clipboard after the app closes, also when the app crashes. Any other text the
+  player marked and copied in the app stays too, but a crash loses it.
 - A 2xx answer means that Sentry took the report, not that it kept it: near the monthly limit it may still
   drop it.
 - The link and the folder open through Windows Explorer, so they open in the player's own session although

@@ -1,9 +1,13 @@
+using System.Runtime.InteropServices;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using LotroKoniecDev.DesktopApp.Presentation;
 using LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
+using LotroKoniecDev.Tests.Shared;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LotroKoniecDev.DesktopApp.Tests.Unit.Tests;
 
@@ -17,7 +21,7 @@ public sealed class AvaloniaTextClipboardTests
     public async Task SetTextAsync_InTheHeadlessAppWithNoDesktopLifetime_SaysNo()
     {
         bool copied = await _fixture.Session.Dispatch(
-            async () => await new AvaloniaTextClipboard().SetTextAsync("a report"), CancellationToken.None);
+            async () => await new AvaloniaTextClipboard(NullLogger<AvaloniaTextClipboard>.Instance).SetTextAsync("a report"), CancellationToken.None);
 
         copied.ShouldBeFalse();
     }
@@ -30,7 +34,7 @@ public sealed class AvaloniaTextClipboardTests
             {
                 IClassicDesktopStyleApplicationLifetime desktop = Substitute.For<IClassicDesktopStyleApplicationLifetime>();
                 desktop.MainWindow.Returns((Window?)null);
-                return await new AvaloniaTextClipboard(() => desktop).SetTextAsync("a report");
+                return await Clipboard(desktop).SetTextAsync("a report");
             },
             CancellationToken.None);
 
@@ -49,7 +53,7 @@ public sealed class AvaloniaTextClipboardTests
                 {
                     IClassicDesktopStyleApplicationLifetime desktop = Substitute.For<IClassicDesktopStyleApplicationLifetime>();
                     desktop.MainWindow.Returns(window);
-                    bool copied = await new AvaloniaTextClipboard(() => desktop).SetTextAsync("zażółć\n\ngęślą");
+                    bool copied = await Clipboard(desktop).SetTextAsync("zażółć\n\ngęślą");
                     return (copied, await window.Clipboard!.TryGetTextAsync());
                 }
                 finally
@@ -70,7 +74,7 @@ public sealed class AvaloniaTextClipboardTests
         IClipboard clipboard = Substitute.For<IClipboard>();
 
         // Act
-        await AvaloniaTextClipboard.CopyAsync(clipboard, "a report");
+        await Clipboard(desktop: null).CopyAsync(clipboard, "a report");
 
         // Assert
         Received.InOrder(() =>
@@ -80,8 +84,45 @@ public sealed class AvaloniaTextClipboardTests
         });
     }
 
+    [Fact]
+    public async Task CopyAsync_WindowsDoesNotTakeTheTextOver_IsStillACopyAndLogsItAsInformation()
+    {
+        // Arrange: the text is written, so the player can paste it, and "not copied" would be false.
+        using CapturingLoggerFactory loggerFactory = new();
+        COMException busy = new("CLIPBRD_E_CANT_OPEN");
+        IClipboard clipboard = Substitute.For<IClipboard>();
+        clipboard.FlushAsync().Returns(Task.FromException(busy));
+        AvaloniaTextClipboard sut = new(() => null, loggerFactory.CreateLogger<AvaloniaTextClipboard>());
+
+        // Act
+        await sut.CopyAsync(clipboard, "a report");
+
+        // Assert
+        CapturingLoggerFactory.LogEntry entry = loggerFactory.Entries.ShouldHaveSingleItem();
+        entry.Level.ShouldBe(LogLevel.Information);
+        entry.Exception.ShouldBe(busy);
+    }
+
+    [Fact]
+    public async Task CopyAsync_TheTextCannotBeWritten_Throws()
+    {
+        // Arrange
+        COMException busy = new("CLIPBRD_E_CANT_OPEN");
+        IClipboard clipboard = Substitute.For<IClipboard>();
+        clipboard.SetDataAsync(Arg.Any<IAsyncDataTransfer?>()).Returns(Task.FromException(busy));
+
+        // Act
+        Exception? thrown = await Record.ExceptionAsync(() => Clipboard(desktop: null).CopyAsync(clipboard, "a report"));
+
+        // Assert
+        thrown.ShouldBe(busy);
+    }
+
     public AvaloniaTextClipboardTests(HeadlessSessionFixture fixture)
     {
         _fixture = fixture;
     }
+
+    private static AvaloniaTextClipboard Clipboard(IClassicDesktopStyleApplicationLifetime? desktop) =>
+        new(() => desktop, NullLogger<AvaloniaTextClipboard>.Instance);
 }

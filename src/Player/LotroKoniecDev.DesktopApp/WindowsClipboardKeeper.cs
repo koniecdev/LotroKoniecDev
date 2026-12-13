@@ -7,17 +7,23 @@ namespace LotroKoniecDev.DesktopApp;
 /// <summary>Hands what the app holds on the clipboard over to Windows.</summary>
 internal sealed partial class WindowsClipboardKeeper : IClipboardKeeper
 {
+    /// <summary>E_FAIL: the player copied nothing in the app, which is how it ends almost every time.</summary>
+    private const int NothingToKeep = unchecked((int)0x80004005);
+
     private readonly ILogger<WindowsClipboardKeeper> _logger;
 
-    /// <remarks>
-    /// Avalonia's own <c>FlushAsync</c> waits before the call, and nothing runs after that wait once the app ends.
-    /// The result is dropped: Windows answers with an error also when the player copied nothing in the app.
-    /// </remarks>
-    public void KeepAfterExit()
+    /// <remarks>Avalonia's own <c>FlushAsync</c> waits before the call, and nothing runs after that wait once the app ends.</remarks>
+    public void KeepAfterExit() => Keep(OleFlushClipboard);
+
+    internal void Keep(Func<int> handOver)
     {
         try
         {
-            _ = OleFlushClipboard();
+            int answer = handOver();
+            if (answer is < 0 and not NothingToKeep)
+            {
+                LogRefused(_logger, answer);
+            }
         }
         catch (Exception ex)
         {
@@ -33,6 +39,10 @@ internal sealed partial class WindowsClipboardKeeper : IClipboardKeeper
 
     [LibraryImport("ole32.dll")]
     private static partial int OleFlushClipboard();
+
+    /// <summary>Another program can hold the clipboard at that moment, so it is no Warning (#977).</summary>
+    [LoggerMessage(Level = LogLevel.Information, Message = "Windows did not take over the text copied in the app ({Answer:X8}), so it is gone with the app")]
+    private static partial void LogRefused(ILogger logger, int answer);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The text copied in the app could not be handed over to Windows")]
     private static partial void LogKeepFailed(ILogger logger, Exception exception);

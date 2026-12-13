@@ -651,20 +651,36 @@ public sealed class ErrorReportWindowTests
         report.Offer(Failure);
 
         // Act
-        (string? Preview, int Limit) state = await _fixture.Session.Dispatch(
+        string? preview = await _fixture.Session.Dispatch(
             () => WithWindow(
                 new ErrorReportWindow { DataContext = report },
                 window =>
                 {
-                    TextBox comment = window.FindControl<TextBox>("CommentBox").ShouldNotBeNull();
-                    comment.Text = "gra się nie włącza";
-                    return (window.FindControl<TextBox>("EventPreviewBox")?.Text, comment.MaxLength);
+                    window.FindControl<TextBox>("CommentBox").ShouldNotBeNull().Text = "gra się nie włącza";
+                    return window.FindControl<TextBox>("EventPreviewBox")?.Text;
                 }),
             CancellationToken.None);
 
-        // Assert: the label names the limit, so the field keeps it.
-        state.Preview.ShouldNotBeNull().ShouldContain("gra się nie włącza");
-        state.Limit.ShouldBe(1000);
+        // Assert
+        preview.ShouldNotBeNull().ShouldContain("gra się nie włącza");
+    }
+
+    [Fact]
+    public async Task Window_TheCommentField_TakesNoMoreThanItsLabelSays()
+    {
+        // Arrange
+        ErrorReportViewModel report = new ViewModelBuilder().ErrorReport();
+        report.Offer(Failure);
+
+        // Act
+        int limit = await _fixture.Session.Dispatch(
+            () => WithWindow(
+                new ErrorReportWindow { DataContext = report },
+                window => window.FindControl<TextBox>("CommentBox").ShouldNotBeNull().MaxLength),
+            CancellationToken.None);
+
+        // Assert
+        limit.ShouldBe(1000);
     }
 
     [Fact]

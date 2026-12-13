@@ -29,7 +29,7 @@ $client = Join-Path $env:ProgramFiles 'Certum\SimplySign Desktop\SimplySignDeskt
 
 if (-not $Package) {
     $Package = Join-Path $env:RUNNER_TEMP "SimplySignDesktop-$version.msi"
-    Invoke-WebRequest -Uri $address -OutFile $Package -MaximumRetryCount 3 -RetryIntervalSec 10
+    Invoke-WebRequest -Uri $address -OutFile $Package -MaximumRetryCount 3 -RetryIntervalSec 10 -OperationTimeoutSeconds 60
 }
 $actualSha256 = (Get-FileHash -LiteralPath $Package -Algorithm SHA256).Hash
 if ($actualSha256 -ne $Sha256) { throw "The SimplySign Desktop package has the SHA-256 $actualSha256, not $Sha256." }
@@ -46,7 +46,8 @@ if (-not (Test-Path -LiteralPath $client)) { throw "SimplySign Desktop is not at
 
 # Nobody can answer a window on the runner, so the client must never open one: no login window at its
 # start or when signtool asks for the key, and no PIN window after the login. A lost session then
-# fails the signing instead of hanging the job.
+# fails the signing instead of hanging the job. The client has more settings, such as what it forgets at
+# the end, and they mean nothing on a machine that is thrown away.
 $settings = 'HKCU:\Software\Certum\SimplySign'
 if (-not (Test-Path -Path $settings)) { New-Item -Path $settings -Force | Out-Null }
 New-ItemProperty -Path $settings -Name 'ShowLoginDialogOnStart' -Value 0 -PropertyType DWord -Force | Out-Null

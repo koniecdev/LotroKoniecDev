@@ -63,7 +63,8 @@ function Get-RefusalProblems([hashtable] $result, [string] $expected) {
 # Nothing of the login may show, except in the lines that tell GitHub to hide it.
 function Get-LeakProblems([string] $output, [string[]] $codes = @()) {
     $shown = ($output -split "`n" | Where-Object { -not $_.StartsWith('::add-mask::') }) -join "`n"
-    foreach ($value in @($account, 'made-up%40example.invalid', $seed) + $codes) {
+    # 'example.invalid' is part of every made-up account, and 'made1up' is the seed that is not Base32.
+    foreach ($value in @('example.invalid', $seed, 'made1up') + $codes) {
         if ($shown.Contains($value, [StringComparison]::OrdinalIgnoreCase)) { "the output shows '$value'" }
     }
 }
@@ -169,6 +170,15 @@ try {
     $certificates += New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=not valid yet' -Signer $authority -CertStoreLocation $store -NotBefore (Get-Date).AddDays(1) -NotAfter (Get-Date).AddDays(9)
     $certificates += New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=another issuer' -CertStoreLocation $store -NotAfter (Get-Date).AddDays(20)
     $certificates += New-SelfSignedCertificate -Type SSLServerAuthentication -Subject 'CN=another use' -Signer $authority -CertStoreLocation $store -NotAfter (Get-Date).AddDays(20)
+    # One that would win by its end date, but only its public part is in the store.
+    $withKey = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=no private key' -Signer $authority -CertStoreLocation $store -NotAfter (Get-Date).AddDays(20)
+    $certificates += $withKey
+    $publicPart = [System.Security.Cryptography.X509Certificates.X509CertificateLoader]::LoadCertificate($withKey.RawData)
+    Remove-Item -Path "$store\$($withKey.Thumbprint)" -DeleteKey
+    $userStore = [System.Security.Cryptography.X509Certificates.X509Store]::new('My', 'CurrentUser')
+    $userStore.Open('ReadWrite')
+    $userStore.Add($publicPart)
+    $userStore.Close()
     Remove-Item -Path $seen -ErrorAction SilentlyContinue
     # Line ends around the secrets, as a paste or a pipe leaves them.
     $result = Invoke-Login "$account`r`n" "$goodLine`n" $standIn

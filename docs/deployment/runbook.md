@@ -1281,9 +1281,10 @@ self-review" off, so the owner can approve a run the owner started. Untick "Allo
 bypass configured protection rules" on all three (#1637). The owner approves as the reviewer, so the
 bypass adds nothing for the owner and is one more way past the gate. **Approve both only in the
 browser, and let no stored access token have the right to approve** (owner decisions of 2026-12-02 on
-#1440 and 2026-12-13 on #1443). A reviewer's token can approve through the API: a classic token or a
-`gh` browser login with the `repo` scope, and a fine-grained token with write access to
-**Deployments**. So give `gh` a fine-grained token without it. GitHub creates a missing
+#1440 and 2026-12-13 on #1443). A reviewer's token can approve through the API: a classic token or any
+OAuth sign-in with the `repo` scope (`gh` in the browser, an IDE), and a fine-grained token with write
+access to **Deployments**. Write access to **Administration** is as bad: it can take the reviewer and the
+branch rule off the environment. So give `gh` a fine-grained token with neither. GitHub creates a missing
 environment with no rules the first time a job names it, so create `desktop-release` with these
 settings before a workflow that names it reaches `main`. Check it:
 
@@ -1481,13 +1482,17 @@ update comes from the owner.
    - **Before the first approval**, check that it is your run (its number), that its title shows the
      version you meant, and that the run page shows the commit you meant. Then read what changed, since
      the last release, in the files that run next to the signing login. Whoever changes them can take
-     the login (ADR-0082, "Remaining risks"). Start at the commit of the last release run that
-     succeeded, which only your approval can make, and never at a `desktop-v` tag, which anyone with
-     write access can move:
+     the login (ADR-0082, "Remaining risks"). Start at the commit of the last run that **you approved**.
+     Do not start at the last green run, because a changed workflow can turn green with no approval, and
+     not at a `desktop-v` tag, because anyone with write access can move it:
 
      ```bash
      git fetch origin main
-     gh run list --workflow desktop-release.yml --event workflow_dispatch --branch main --status success --limit 1 --json headSha,displayTitle
+     for id in $(gh run list --workflow desktop-release.yml --event workflow_dispatch --branch main --limit 20 --json databaseId --jq '.[].databaseId'); do
+       if gh api "repos/koniecdev/LotroKoniecDev/actions/runs/$id/approvals" --jq '.[] | select(.state == "approved") | .user.login' | grep -x koniecdev; then
+         gh run view "$id" --json displayTitle,headSha,url; break
+       fi
+     done
      git diff <that headSha> <this run's commit> -- .github/workflows/desktop-release.yml 'scripts/ci/desktop-release-*' installer/
      ```
 
@@ -1631,7 +1636,9 @@ read them.
 
 **Try the login without a release:** start a run with the next free version, approve the signing, Reject
 the second approval, and delete the `desktop-installer` artifact on the run page. No release goes out, and
-the version number stays free.
+the version number stays free. But the signed installer is public from the moment the `sign` job uploads
+it until you delete it, and a copy that someone took stays signed. So while the app still asks for admin
+rights at start, decide first whether you accept that (#1707, case SG.1).
 
 **When the signing fails**, the log of the `sign` job, or of the install test, says which of these it is:
 
@@ -1658,7 +1665,10 @@ no change.
 
 1. Issue a new QR code and store it (above). That should end the old codes, but Certum does not say so.
 2. If you cannot do that within the hour, or a file you did not make carries your signature, have Certum
-   revoke the certificate. Windows then stops trusting it, and releases wait for a new one.
+   revoke the certificate, and ask for a revocation date **before the first misuse**. Windows goes on
+   trusting a file whose timestamp is older than that date, so a revocation from today on leaves the files
+   signed yesterday trusted. Our own releases signed after that date lose their valid signature too, and
+   new ones wait for a new certificate.
 3. Look at the runs of `desktop-release.yml`, and at who can write to the repository.
 
 Installed apps are safe meanwhile: they install only an update that the hardware key signed (ADR-0080).

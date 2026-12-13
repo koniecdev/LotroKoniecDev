@@ -82,8 +82,9 @@ passed the test.
 
 The owner approves a desktop release only in the browser, and no stored access token may have the right
 to approve one (owner decision of 2026-12-13, the same rule as for the website's production deploy,
-#1440). GitHub lets a reviewer's token approve through the API. With such a token and a changed `main`,
-someone could take the signing login. The rule is kept by hand: nothing in the workflow can check it.
+#1440). GitHub lets a reviewer's token approve through the API, and a token with write access to the
+repository's administration can take the approval away. With such a token and a changed `main`, someone
+could take the signing login. The rule is kept by hand: nothing in the workflow can check it.
 
 A refused second approval creates no tag and no release, and the version number stays free. But the
 signed installer stays on the run page for 14 days, and anyone who is signed in to GitHub can download
@@ -138,20 +139,24 @@ The first release after a change to the login is the proof of those.
 ### Remaining risks
 
 - **A stolen login.** Whoever has both secrets can sign any file in the owner's name until the owner
-  replaces the seed. The owner accepted this on 2026-12-11. It does not reach installed apps: an update
+  replaces the seed, and those files stay trusted unless the certificate is revoked with a date before
+  their timestamps (runbook, "The signing login"). The owner accepted this on 2026-12-11. It does not reach installed apps: an update
   also needs the owner's hardware key (ADR-0080).
 - **A changed `main`.** A change to the workflow, to `scripts/ci/desktop-release-*` or to `installer/`
   runs in the `sign` job. If the owner approves the first gate without reading that change, it can take
   the login. The runbook asks the owner to read the diff of those files before the first approval. It
-  starts that diff at the commit of the last successful release run, not at a `desktop-v` tag, because
-  anyone with write access can move a tag and make the diff look empty.
+  starts that diff at the commit of the last run the owner approved. The last green run or a `desktop-v`
+  tag would not do: a changed workflow can turn green with no approval, and anyone with write access can
+  move a tag, and both would make the diff look empty.
 - **Our own exe beside someone else's DLL.** The app loads its native libraries from its own folder. So a
   copy of our signed exe in another folder, next to a changed library, runs that library under our
   publisher name. While the app asks for admin rights at start, the library gets them after a prompt that
   names the owner. Before the signing, that prompt said "unknown publisher". A timestamped exe stays valid
   for good, so #1707, which removes the admin rights at start, helps only for the releases after it. Only
-  revoking the certificate ends the earlier ones. Merging this change signs nothing, so **the owner decides
-  before the first signed release** whether it waits for #1707 (case SG.1 there).
+  revoking the certificate, with a date before those releases, ends the earlier ones. Merging this change
+  signs nothing, so **the owner decides before the first approval of a `sign` job**, a login try included,
+  whether it waits for #1707 (case SG.1 there): the signed installer is public as soon as that job uploads
+  it.
 - **Another Certum account in the secrets.** Nothing compares the certificate's holder with a fixed name:
   that would put the owner's full name from the certificate into this repository as a setting, for a case
   that needs admin rights on the repository or a mistake by the owner. Instead the install test prints the
@@ -246,4 +251,6 @@ product's files and ships Turbine's library.
 - `docs/security/pre-launch-review.md`, "The signing step"
 - [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238) (one-time codes)
 - [Inno Setup: SignTool](https://jrsoftware.org/ishelp/topic_setup_signtool.htm)
+- [DigiCert: best practices for timestamping](https://www.digicert.com/best-practices-timestamping/) (a
+  timestamp older than the revocation date keeps the signature valid)
 - [GitHub: deployments and environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)

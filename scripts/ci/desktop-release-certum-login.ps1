@@ -135,8 +135,8 @@ Remove-Item -Path 'Env:CERTUM_EMAIL', 'Env:CERTUM_OTPAUTH_URI' -ErrorAction Sile
 if (-not $account -or -not $line) {
     throw 'CERTUM_EMAIL or CERTUM_OTPAUTH_URI is empty. Both are secrets of the desktop-release environment (runbook, "The signing login").'
 }
-# GitHub masks a secret only in the exact form it is stored in, so the trimmed forms and the seed are
-# masked here.
+# GitHub hides the two stored secrets by itself, but not a part of one, so the seed needs a mask of its
+# own. The account and the line get one in the form this script uses.
 Write-Host "::add-mask::$account"
 Write-Host "::add-mask::$line"
 # The client gets the account with no quotes around it.

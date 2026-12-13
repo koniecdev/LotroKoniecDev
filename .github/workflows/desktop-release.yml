@@ -150,6 +150,9 @@ jobs:
     runs-on: windows-2025
     # Short, because a window that nobody can answer would hang the job.
     timeout-minutes: 20
+    # Said here too, so a wider token for the whole workflow never reaches the job with the login.
+    permissions:
+      contents: read
     defaults:
       run:
         shell: pwsh

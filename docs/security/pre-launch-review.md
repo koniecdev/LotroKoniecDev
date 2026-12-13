@@ -439,8 +439,8 @@ may use the environment, so the change must be merged first, and it shows in the
 
 | Id | Outcome | What | Where it went |
 |---|---|---|---|
-| SG.1 | confirmed in the code, not run | A copy of our signed exe beside someone else's library runs that library under our publisher name, as administrator until #1707 lands. So the signature closes F1.3 and F1.8 only for files that someone else built | open: a case in #1707. The owner decides before the first signed release whether it waits for #1707 (ADR-0082, "Remaining risks"). The runbook deletes the signed file of a run that publishes nothing |
-| SG.2 | confirmed | The diff the owner reads before the first approval started at a `desktop-v` tag, which anyone with write access can move | fixed in #1443: it starts at the commit of the last successful release run; the case is also in #1709 |
+| SG.1 | confirmed in the code, not run | A copy of our signed exe beside someone else's library runs that library under our publisher name, as administrator until #1707 lands. So the signature closes F1.3 and F1.8 only for files that someone else built | open: a case in #1707. The owner decides before the first approval of a `sign` job, a login try included, whether it waits for #1707 (ADR-0082, "Remaining risks"). The runbook deletes the signed file of a run that publishes nothing |
+| SG.2 | confirmed | The diff the owner reads before the first approval started at a `desktop-v` tag, which anyone with write access can move | fixed in #1443: it starts at the commit of the last run the owner approved, which GitHub records and nobody can edit (the last green run would not do: a changed workflow can turn green with no approval); the case is also in #1709 |
 | SG.3 | confirmed (low) | Nothing showed whose certificate signed the files before the publish | fixed in #1443: the install test prints the holder, and the owner reads it before the second approval |
 | SG.4 | confirmed (low, hardening) | The install test, which runs our app, could have replaced the installer before the publish | fixed in #1443: the installer's SHA-256 goes to the later jobs as a job output |
 
@@ -458,7 +458,8 @@ may use the environment, so the change must be merged first, and it shows in the
 
 - That Certum accepts the login on GitHub's runner, that no PIN window opens, and that the issuer's
   certificate is inside the file. The first run after the merge proves it.
-- What Windows says about a file after its certificate is revoked.
+- What Windows says about one of our files after its certificate is revoked. Public sources say that a file
+  whose timestamp is older than the revocation date stays trusted, and the runbook follows that.
 - What the Windows prompts show for the signed installer and app. The owner's test install shows it.
 
 ## Flow 6 — Error reports

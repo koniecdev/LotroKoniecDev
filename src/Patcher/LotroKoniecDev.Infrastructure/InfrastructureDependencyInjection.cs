@@ -4,6 +4,7 @@ using LotroKoniecDev.Infrastructure.AppUpdating;
 using LotroKoniecDev.Infrastructure.Diagnostics;
 using LotroKoniecDev.Infrastructure.Network;
 using LotroKoniecDev.Infrastructure.Storage;
+using LotroKoniecDev.Primitives.Constants;
 using Microsoft.Extensions.DependencyInjection;
 
 
@@ -20,6 +21,15 @@ public static class InfrastructureDependencyInjection
     /// follow redirects, so a request cannot leave the origin we validated (#611).
     /// </summary>
     public const string TranslationSystemHttpClientKey = "translation-system";
+
+    /// <summary>
+    /// The service key of the <see cref="HttpClient"/> for error reports. It follows no redirect, so a report
+    /// goes only to the address the privacy policy names (ADR-0081).
+    /// </summary>
+    public const string ErrorReportHttpClientKey = "error-report";
+
+    /// <summary>Longer than the other clients' limit: a report can hold 256 KB, and a home upload can be slow.</summary>
+    private static readonly TimeSpan ErrorReportTimeLimit = TimeSpan.FromSeconds(30);
 
     public static IServiceCollection AddInfrastructureServices(this IServiceCollection services)
     {
@@ -60,6 +70,19 @@ public static class InfrastructureDependencyInjection
             string updatesFolder = Path.Combine(AppContext.BaseDirectory, AppUpdateWorkspace.FolderName);
             return new AppUpdateWorkspace(updatesFolder, updatesFolder);
         });
+
+        // The desktop app's error reports (spec 0020). The CLI registers the sender too but never calls it.
+        services.AddKeyedSingleton<HttpClient>(ErrorReportHttpClientKey, (_, _) =>
+        {
+            HttpClient client = CreateHttpClient(followRedirects: false);
+            client.Timeout = ErrorReportTimeLimit;
+            return client;
+        });
+        services.AddSingleton<IErrorReportSender>(serviceProvider =>
+            new SentryErrorReportSender(
+                serviceProvider.GetRequiredKeyedService<HttpClient>(ErrorReportHttpClientKey),
+                new Uri(SentryConstants.Dsn),
+                TimeProvider.System));
 
         return services;
     }

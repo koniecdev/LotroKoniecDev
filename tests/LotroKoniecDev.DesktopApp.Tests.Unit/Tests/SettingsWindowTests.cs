@@ -1,6 +1,8 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using LotroKoniecDev.DesktopApp.Presentation.ViewModels;
 using LotroKoniecDev.DesktopApp.Presentation.Views;
 using LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
@@ -150,6 +152,76 @@ public sealed class SettingsWindowTests
     }
 
     [Fact]
+    public async Task ClickZapisz_TheFileCannotBeWritten_OffersAReportInTheWindow()
+    {
+        // Arrange
+        ViewModelBuilder builder = ViewModelBuilder.WithASavedGame();
+        SettingsViewModel viewModel = Editing(builder);
+        builder.SettingsFile.WriteFailure = new IOException("disk full");
+
+        // Act
+        (bool Before, bool After, int Sent) state = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                SettingsWindow window = ShowWith(viewModel);
+                try
+                {
+                    bool before = IsOnScreen(window, "SendErrorReportButton");
+                    Click(window, "SaveSettingsButton");
+                    bool after = IsOnScreen(window, "SendErrorReportButton");
+                    await viewModel.Report.SendAsync();
+                    return (before, after, builder.SentReports.Count);
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Assert
+        state.Before.ShouldBeFalse();
+        state.After.ShouldBeTrue();
+        state.Sent.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ClickZapisz_AReportOnAShortScreen_KeepsTheWindowInsideTheWorkArea()
+    {
+        // Arrange: the report makes this window about twice as tall.
+        PixelRect workArea = new(0, 0, 1280, 360);
+        ViewModelBuilder builder = ViewModelBuilder.WithASavedGame();
+        SettingsViewModel viewModel = Editing(builder);
+        builder.SettingsFile.WriteFailure = new IOException("disk full");
+
+        // Act
+        (double Before, double Height, double Bottom) shown = await _fixture.Session.Dispatch(
+            () =>
+            {
+                SettingsWindow window = new() { DataContext = viewModel, WorkAreaSource = () => workArea };
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                try
+                {
+                    double before = window.ClientSize.Height;
+                    window.Position = new PixelPoint(0, workArea.Bottom - (int)before);
+                    Click(window, "SaveSettingsButton");
+                    return (before, window.ClientSize.Height, window.Position.Y + window.ClientSize.Height);
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Assert
+        shown.Height.ShouldBeGreaterThan(shown.Before);
+        shown.Height.ShouldBeLessThanOrEqualTo(workArea.Height);
+        shown.Bottom.ShouldBeLessThanOrEqualTo(workArea.Bottom);
+    }
+
+    [Fact]
     public async Task ClickAnuluj_Always_ClosesTheWindow()
     {
         bool stillOpen = await _fixture.Session.Dispatch(
@@ -192,6 +264,9 @@ public sealed class SettingsWindowTests
         Dispatcher.UIThread.RunJobs();
         return window;
     }
+
+    private static bool IsOnScreen(Window window, string buttonName) =>
+        window.GetVisualDescendants().OfType<Button>().Any(button => button.Name == buttonName && button.IsEffectivelyVisible);
 
     /// <summary>A missing button or command throws here, which fails the test.</summary>
     private static void Click(Window window, string buttonName)

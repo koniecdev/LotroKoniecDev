@@ -463,6 +463,52 @@ public sealed class ErrorReportWindowTests
         state.AlsoSent.ShouldBe("Sentry otrzyma też Twój adres IP, czas wysłania raportu i stałą nazwę programu.");
     }
 
+    [Theory]
+    [InlineData("the log of the newer error\n")]
+    [InlineData("")]
+    public async Task Window_OpenWhenANewerErrorTakesThePlace_ShowsTheNewerEventAndItsLog(string newerLog)
+    {
+        // Arrange: send, „Graj” again, "Pokaż, co wyślemy" during the send, and the second run fails.
+        ViewModelBuilder builder = new();
+        builder.LogReader.ReadTail(Arg.Any<long>()).Returns("the log of the first error\n", newerLog);
+        TaskCompletionSource<Result> answer = AnsweringLater(builder);
+        ErrorReportViewModel report = builder.ErrorReport();
+        report.Offer(Failure);
+
+        // Act
+        (string? Event, string? Log, bool LogVisible, string? Missing) state = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                ErrorReportWindow window = new() { DataContext = report };
+                window.Show();
+                try
+                {
+                    Press(window, "SendErrorReportButton");
+                    report.Offer(Failure with { Message = "the newer error" });
+                    answer.SetResult(Result.Success());
+                    await WaitUntil(() => report.State == ErrorReportState.Ready);
+                    window.UpdateLayout();
+                    TextBox log = window.FindControl<TextBox>("LogPreviewBox").ShouldNotBeNull();
+                    return (
+                        window.FindControl<TextBox>("EventPreviewBox").ShouldNotBeNull().Text,
+                        log.Text,
+                        log.IsEffectivelyVisible,
+                        VisibleText(window, "LogMissingText"));
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Assert: the preview is what goes out with the next click.
+        state.Event.ShouldNotBeNull().ShouldContain("the newer error");
+        (state.Log ?? string.Empty).ShouldBe(newerLog);
+        state.LogVisible.ShouldBe(newerLog.Length > 0);
+        (state.Missing is null).ShouldBe(newerLog.Length > 0);
+    }
+
     [Fact]
     public async Task Window_AReportNextToAnErrorIsOnItsWay_LetsThePlayerCloseBecauseTheControlShowsTheAnswer()
     {

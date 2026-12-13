@@ -35,12 +35,25 @@ public sealed class ErrorReportPlacesTests
         { DomainErrors.GameLaunch.LauncherNotFound(ViewModelBuilder.SavedGameFolder), false }
     };
 
-    public static TheoryData<GameLaunchingResponse, string?> LaunchOutcomes() => new()
+    public static TheoryData<GameLaunchingResponse> LaunchesThatWorked() => new()
     {
-        { new GameLaunchingResponse(null, false, 0), null },
-        { new GameLaunchingResponse(null, false, 0, TranslationsApplied: true, AppliedCount: 900), null },
-        { new GameLaunchingResponse(null, false, 0, TranslationsApplied: true, AppliedCount: 0, SkippedCount: 1200), "PatchAndPlay.NothingApplied" },
-        { new GameLaunchingResponse(null, false, 0, WipedSubFileCount: 2, RepairFailure: "CannotOpen"), "PatchAndPlay.RepairFailed" }
+        new GameLaunchingResponse(null, false, 0),
+        new GameLaunchingResponse(null, false, 0, TranslationsApplied: true, AppliedCount: 900)
+    };
+
+    /// <summary>The launcher started and the translation did not work, with what the report must say about it.</summary>
+    public static TheoryData<GameLaunchingResponse, string, string> LaunchesWithNoTranslation() => new()
+    {
+        {
+            new GameLaunchingResponse(null, false, 0, TranslationsApplied: true, AppliedCount: 0, SkippedCount: 1200),
+            "PatchAndPlay.NothingApplied",
+            "1200 skipped"
+        },
+        {
+            new GameLaunchingResponse(null, false, 0, WipedSubFileCount: 2, RepairFailure: "CannotOpen"),
+            "PatchAndPlay.RepairFailed",
+            "CannotOpen"
+        }
     };
 
     [Theory]
@@ -57,11 +70,12 @@ public sealed class ErrorReportPlacesTests
 
         // Assert
         Offered(viewModel.Report).ShouldBe(isOffered ? ("launch", error.Code) : null);
+        viewModel.Report.EventText.Contains(error.Message, StringComparison.Ordinal).ShouldBe(isOffered);
     }
 
     [Theory]
-    [MemberData(nameof(LaunchOutcomes))]
-    public async Task PlayAsync_ALaunchThatWorked_OffersAReportOnlyWhenTheTranslationDidNot(GameLaunchingResponse response, string? code)
+    [MemberData(nameof(LaunchesThatWorked))]
+    public async Task PlayAsync_ALaunchThatWorked_OffersNoReport(GameLaunchingResponse response)
     {
         // Arrange
         ViewModelBuilder builder = ViewModelBuilder.WithASavedGame();
@@ -71,7 +85,23 @@ public sealed class ErrorReportPlacesTests
         PatchAndPlayViewModel viewModel = await PlayAsync(builder);
 
         // Assert
-        Offered(viewModel.Report).ShouldBe(code is null ? null : ("launch", code));
+        viewModel.Report.IsVisible.ShouldBeFalse();
+    }
+
+    [Theory]
+    [MemberData(nameof(LaunchesWithNoTranslation))]
+    public async Task PlayAsync_ALaunchWithNoTranslation_ReportsWhatHappened(GameLaunchingResponse response, string code, string message)
+    {
+        // Arrange
+        ViewModelBuilder builder = ViewModelBuilder.WithASavedGame();
+        builder.LaunchHandler.Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>()).Returns(Result.Success(response));
+
+        // Act
+        PatchAndPlayViewModel viewModel = await PlayAsync(builder);
+
+        // Assert
+        Offered(viewModel.Report).ShouldBe(("launch", code));
+        viewModel.Report.EventText.ShouldContain(message);
     }
 
     [Fact]
@@ -253,12 +283,14 @@ public sealed class ErrorReportPlacesTests
         // Act
         await viewModel.ChooseFolderAsync();
         (string Step, string Code)? offered = Offered(viewModel.Report);
+        string text = viewModel.Report.EventText;
         builder.Files.AddGame(ViewModelBuilder.SavedGameFolder);
         builder.Picker.PickGameFolderAsync().Returns(ViewModelBuilder.SavedGameFolder);
         await viewModel.ChooseFolderAsync();
 
         // Assert
         offered.ShouldBe(("choose the game folder", "GameFolder.ChooseFailed"));
+        text.ShouldContain("no window");
         viewModel.Report.IsVisible.ShouldBeFalse();
     }
 
@@ -328,6 +360,7 @@ public sealed class ErrorReportPlacesTests
 
         // Assert
         Offered(viewModel.Report).ShouldBe(("choose a path in the settings", "Settings.PickerFailed"));
+        viewModel.Report.EventText.ShouldContain("no window");
     }
 
     [Fact]

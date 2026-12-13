@@ -1,3 +1,4 @@
+using System.Text.Json;
 using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
@@ -49,6 +50,24 @@ public sealed class ErrorReportViewModelTests
         // Assert
         preview.ShouldNotBeEmpty();
         _builder.SendReportHandler.ReceivedCalls().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Offer_AnError_ReportsItWithTheInstalledVersionAndTheLogUpToNow()
+    {
+        // Arrange
+        DateTimeOffset before = DateTimeOffset.UtcNow;
+
+        // Act
+        _sut.Offer(Failure);
+
+        // Assert
+        JsonElement sent = JsonDocument.Parse(_sut.EventText).RootElement;
+        sent.GetProperty("release").GetString().ShouldBe("lotro-po-polsku@0.2.0");
+        sent.GetProperty("level").GetString().ShouldBe("error");
+        sent.GetProperty("timestamp").GetDateTimeOffset().ShouldBeInRange(before.AddSeconds(-1), DateTimeOffset.UtcNow);
+        sent.GetProperty("contexts").GetProperty("os").GetProperty("version").GetString().ShouldBe(Environment.OSVersion.Version.ToString());
+        _sut.LogText.ShouldBe(ViewModelBuilder.LogText);
     }
 
     [Fact]
@@ -240,6 +259,28 @@ public sealed class ErrorReportViewModelTests
         _sut.NoticeText.ShouldBe(isSent ? null : "Poprzedniego raportu nie udało się wysłać.");
         _sut.EventText.ShouldContain("another error");
         _sut.EventText.ShouldNotContain(firstNumber);
+    }
+
+    [Fact]
+    public async Task SendAsync_TheReportThatWaited_IsNotOfferedAgainOnceItIsSent()
+    {
+        // Arrange
+        _sut.Offer(Failure);
+        TaskCompletionSource<Result> answer = AnsweringLater();
+        Task send = _sut.SendAsync();
+        _sut.Offer(Failure with { Message = "another error" });
+        answer.SetResult(Result.Success());
+        await send;
+
+        // Act
+        Answering(Result.Success());
+        await _sut.SendAsync();
+
+        // Assert
+        _sut.State.ShouldBe(ErrorReportState.Sent);
+        _sut.IsChoiceVisible.ShouldBeFalse();
+        _builder.SentReports.Count.ShouldBe(2);
+        _sut.SentText.ShouldBe(ErrorReportTexts.Sent(_builder.SentReports[1].ReportNumber));
     }
 
     [Fact]

@@ -243,8 +243,10 @@ internal sealed class ViewModelBuilder
     public ViewModelBuilder()
     {
         LogReader.LogFolder.Returns(LogFolder);
+
+        // Only for the length the log has now: a report that asks for another one gets no lines, as from the real reader.
         LogReader.ReadLength().Returns(LogText.Length);
-        LogReader.ReadTail(Arg.Any<long>()).Returns(LogText);
+        LogReader.ReadTail(LogText.Length).Returns(LogText);
         Explorer.Open(Arg.Any<string>()).Returns(true);
         Clipboard.SetTextAsync(Arg.Any<string>()).Returns(true);
         SendReportHandler.Handle(Arg.Any<SendErrorReportCommand>(), Arg.Any<CancellationToken>()).Returns(Result.Success());

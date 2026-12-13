@@ -120,8 +120,8 @@ The first release after a change to the login is the proof of those.
 
 ### Positive
 
-- Windows names the publisher at the install, and at the app's start while the app still asks for
-  admin rights (#1707 removes that prompt).
+- Windows names the publisher where it warns about a downloaded file. No admin prompt names it: since
+  #1707 neither the app nor its installer asks for admin rights.
 - A look-alike installer that someone else built cannot carry the same publisher name. (A copy of our own
   signed exe can; see "Remaining risks".)
 - The job that can sign in the owner's name cannot publish, and the job that publishes cannot sign.
@@ -150,13 +150,16 @@ The first release after a change to the login is the proof of those.
   move a tag, and both would make the diff look empty.
 - **Our own exe beside someone else's DLL.** The app loads its native libraries from its own folder. So a
   copy of our signed exe in another folder, next to a changed library, runs that library under our
-  publisher name. While the app asks for admin rights at start, the library gets them after a prompt that
-  names the owner. Before the signing, that prompt said "unknown publisher". A timestamped exe stays valid
-  for good, so #1707, which removes the admin rights at start, helps only for the releases after it. Only
-  revoking the certificate, with a date before those releases, ends the earlier ones. Merging this change
-  signs nothing, so **the owner decides before the first approval of a `sign` job**, a login try included,
-  whether it waits for #1707 (case SG.1 there): the signed installer is public as soon as that job uploads
-  it.
+  publisher name. If the app asked for admin rights at start, the library would get them after a prompt
+  that names the owner, and a timestamped exe stays valid for good. **So the first approval of a `sign`
+  job, a login try included, waits until #1707 is merged** (owner decision of 2026-12-13 there, case SG.1).
+  Since #1707 the app asks for no admin rights, so the library gets only the rights of whoever started it,
+  and no signed app that asks for them at start ever exists.
+- **Our own uninstaller beside someone else's data file.** The uninstaller is signed too, and it does what
+  the file `unins000.dat` next to it says. That file is not signed. A changed one can make a copy of our
+  uninstaller ask for admin rights, under the owner's name, and then run any code (found in Inno Setup's
+  source, `Setup.Uninstall.pas`; not tried). Every signed Inno Setup uninstaller of any maker works the same
+  way, so leaving ours unsigned would close nothing for the player. Accepted.
 - **Another Certum account in the secrets.** Nothing compares the certificate's holder with a fixed name:
   that would put the owner's full name from the certificate into this repository as a setting, for a case
   that needs admin rights on the repository or a mistake by the owner. Instead the install test prints the

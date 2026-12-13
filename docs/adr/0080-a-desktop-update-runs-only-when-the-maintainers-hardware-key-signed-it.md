@@ -12,7 +12,8 @@ ADR-0067 §7 (GitHub is outside our trust boundary); ADR-0033 (the desktop app);
 ## Context
 
 The desktop app updates itself (spec 0016). It finds the newest `desktop-vX.Y.Z` release on GitHub,
-downloads the installer and starts it with admin rights. Before this ADR the only check was the
+downloads the installer and starts it (with admin rights up to 0.2.x, and with the player's own since
+#1707). Before this ADR the only check was the
 release's own `.sha256` file. That file comes from the same release, so whoever can publish a fake
 installer can publish a matching checksum too.
 
@@ -80,7 +81,7 @@ app parses next, so a change made while the text is read can only make the check
   installs at every app's next start.
 - The install downloads the `.sha256` and the `.sig`, checks the signature before it parses the
   checksum and before it downloads the installer, and only then downloads, hashes and starts the
-  installer. Nothing that fails the check reaches the `runas` start.
+  installer. Nothing that fails the check is ever started.
 - `InstallAppUpdateCommand` carries no address for the signature. The handler builds it from the
   version through `DesktopReleasePolicy.DownloadUri`, which is the only address the validator would
   accept for the other two files too.
@@ -198,9 +199,10 @@ instructions, the slow-line note in spec 0016 and the both-keys-lost path (§5) 
 - **First installs and installs by hand** are not covered by this check (#1443, #1456 item 1). The
   #1456 review of 2026-12-13 confirmed it and added the case to #1443
   (`docs/security/pre-launch-review.md`, flow 1). Since ADR-0082 the installer carries the owner's code
-  signature, so a player can see in the Windows prompt that a file from somewhere else names another
-  publisher or none. Windows does not stop that file, and a changed `main` (above) gets our signature
-  too.
+  signature. The installer asks for no admin rights since #1707, so the player sees the publisher only in
+  SmartScreen's warning about a downloaded file, when there is one, and in the file's properties. Windows
+  does not stop a file that names another publisher or none, and a changed `main` (above) gets our
+  signature too.
 
 ## Alternatives Considered
 

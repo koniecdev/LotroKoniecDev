@@ -206,6 +206,9 @@ planted launcher or library.
 
 ## Amendment (2026-11-18) — the app keeps its files where only administrators can write (#1464)
 
+**Replaced on 2026-12-13 (#1707)** for items 1, 3 and 7, and for the reason behind item 2: see the last
+amendment. Item 2's layout of `data\`, item 4 and item 5 stay.
+
 **Ticket:** #1464 (M4-13). Owner rulings: #42 (2026-11-16) point 2 (admin rights once, at start,
 never a restart into an elevated process) and point 3 (the log file is the session's choice); #45
 (2026-11-16) point 4 (uninstall removes only what Setup installed). This amendment closes item 4 of
@@ -308,6 +311,80 @@ the amendment of 2026-11-17.
 - The folder page plus an access list on the chosen folder: the parent folder stays the player's,
   who can rename the install folder away and put another one in its place.
 - A check at start that refuses a folder the player can write: a replaced exe never runs the check.
+
+## Amendment (2026-12-13) — the app runs without admin rights (#1707)
+
+**Ticket:** #1707 (M4-25). Owner decisions of 2026-12-13, in the ticket's body (points 1 to 4) and in its
+"Owner decision" comment (three more). They replace point 2 of 2026-11-16 on #42 and "for all users" of
+#45.
+
+Nobody had checked how the app works without admin rights when it was planned. It was measured on
+2026-12-13: in a folder the player can write, which a default Steam folder is, „Graj” and the launcher need
+none. So every player got the Windows prompt at each start for the one case of a protected game folder.
+
+1. **No admin rights at start.** The manifest asks for `asInvoker`. A start as administrator shows a
+   message and ends, unless the account has no other kind of start (UAC turned off, the built-in
+   Administrator).
+2. **Installed per player,** in `%LOCALAPPDATA%\Programs\LotroPoPolsku`, with `data\` and `updates\` in it
+   as before. A program of the player can change the app and its files there. That gives it nothing: the
+   app runs with the rights that program already has. Another account can no longer read the log or the
+   copy of the player's own translation file. There is still no folder page: a folder such as `C:\Games`
+   would let other accounts change the app.
+3. **A protected game folder: the player chooses, once.** The app asks to open either the whole game folder
+   or only the file with the game's texts, and Windows' own `icacls` gives the built-in Users group the
+   right to change it (spec 0016, "Admin rights for a protected game folder"). What each choice opens:
+   - **The whole folder.** Every program and account on the PC can then change the launcher, the game
+     client and the libraries they load, as in a default Steam folder. The launcher no longer asks for
+     admin rights, so a planted one gets none from it. One file there still runs as administrator: LOTRO's
+     own uninstaller. Whoever changes it gets those rights when the player removes the game. The owner
+     accepted this on 2026-12-13; a default Steam folder has the same weakness.
+   - **Only the text file.** The launcher and everything else stay admin-only. The launcher keeps asking
+     for admin rights at every start, because it writes into every data file of the game
+     (`docs/knowledge-base/launcher-write-rights-2026-12-13.md`). When the launcher makes a deleted text
+     file again, the new one has no such right, and the app asks again.
+4. **The folder is checked before the grant,** because any program of the player can change `config.json`.
+   The app works on the path Windows gives for the open game file, holds that file until the grant ends, and
+   refuses every folder that is not an administrator's game folder. Spec 0016 lists the rules.
+5. **The launcher gets the player's rights** (§3 above for the app). In a protected folder it asks for
+   admin rights itself, as when the player starts it by hand. The app's launcher notice says so.
+6. **The ledger stays in each account's `data\games\<key>\`** (item 2 of the amendment of 2026-11-18).
+   Two accounts with one shared game keep two ledgers. A row that the other account patched, and whose
+   Polish changed since, is skipped until that account runs the app again or a game update brings the
+   English back (ADR-0047 §4): the safe direction. A ledger next to the game file would serve both, but
+   after the "only the text file" choice the app cannot write there.
+7. **The open points of the amendment of 2026-11-18, item 6.** Bullets 1 (the environment), 4 (the game
+   folder) and the admin read in bullet 5 are closed: the app has no admin rights to give away. So are
+   the starts of the installer and the launcher in bullet 2.
+
+**What stays:**
+
+- **The grant is started through the shell with `runas`.** An app without admin rights has no other
+  documented way to ask for them. Measured on 2026-12-13 with a test account: Windows does read the
+  player's own `HKCU\Software\Classes\exefile\shell\runas\command`, so a program of the player that
+  changed it runs its own command as administrator when the player says "Yes". The same change catches every
+  "Run as administrator" and every installer the player ever starts, and that program can show such a
+  prompt by itself at any time, so this one prompt adds nothing to it.
+- **Hard links.** The grant follows a hard link to the file behind it; it does not follow a junction or a
+  symbolic link (measured). Only an administrator can have put a link into a folder the guard accepts. Two
+  cases stay open, for the whole-folder choice only: a link made after the first grant, if something resets
+  the folder's rights and the player agrees again; and a link in a sub-folder that someone had already
+  opened to every account by hand. A game installed by SSG's installer has no such sub-folder.
+- **The move from 0.2.x runs our installer as administrator once** (spec 0016, "The move from Program
+  Files"). It writes the new files into the player's profile, a folder a program of the player can prepare.
+  Inno Setup's RedirectionGuard stops junctions and symbolic links that a non-admin made there; it does not
+  stop a hard link or a planted file. Such a program already has admin rights through 0.2.x itself until
+  the move is done (`docs/security/pre-launch-review.md`, F2.1). The moved copy's uninstaller asks for admin
+  rights, although its files are the player's, until the first update writes its log anew.
+- **Windows Administrator Protection** is not tested.
+
+**Alternatives weighed** (the ticket's triage and its two challenges): spec 0016 lists them. Two are about
+this ADR:
+
+- *Check every folder above the game for the right to rename or create in it*, as the ticket proposed. Every
+  user may create folders on drive C, so it refuses every game there. Holding the game file open stops the
+  swap it was meant to stop, and a test proves it.
+- *Refuse a game file with a second name (hard link).* It closes nothing that the owner rule leaves open,
+  and any program could block the question by making one.
 
 ## References
 

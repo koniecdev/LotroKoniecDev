@@ -1516,8 +1516,10 @@ update comes from the owner.
 5. **Sign it, after you installed and started it.** Every installed app installs a signed release at
    its next start, with no question, so your signature is the last check before every player gets
    it (owner decision of 2026-12-08 on #1679, ADR-0080 §6). First download `LotroPoPolsku-Setup-X.Y.Z.exe`
-   from the release and install it on your PC over the app you have. The Windows prompt, and the file's
-   Properties → Digital Signatures, must name the certificate's holder and not an unknown publisher.
+   from the release and install it on your PC over the app you have. It shows no admin prompt (#1707). The
+   file's Properties → Digital Signatures, and SmartScreen's warning when Windows shows one, must name the
+   certificate's holder and not an unknown publisher. The first release after #1707 needs one more check,
+   the move of 0.2.2: see the end of this section.
    Start the app: it must open its main window, and „Graj” must work. Do not sign a release that fails
    here; take it down instead
    (below). Then sign it on your Linux computer, from a checkout of this repo, with the hardware key plugged
@@ -1593,20 +1595,38 @@ PR #1666). The update with no question (#1679) needs its own proof: the release 
 still reaches players through the old question, and a pull request's build is 0.0.0, which never
 checks. So it takes two releases: N with the change, then a test release N+1 with the same app. Do
 not announce `desktop-v0.1.0` to players before these steps passed on a real Windows machine, with
-the app started from its shortcut. The app asks for admin rights when it starts (#1464), so the
-update itself shows no prompt:
+the app started from its shortcut. Neither the app nor its installer asks for admin rights (#1707), so
+no step shows a Windows prompt:
 
 1. Install N by hand, from its release's installer (0.1.1 offers only a signed release, and you sign N
-   only after this check). Start N.
-   Windows asks for admin rights; "No" there means the app does not start. Click "Yes". The start
+   only after this check). Start N. The start
    window checks for a new version, and the main window opens.
 2. Publish N+1 and check it as step 5 says, which installs N+1 on your PC. Install N again by hand,
    from its release's installer, then sign N+1 and start N. The start window downloads N+1 with its
    progress bar and asks nothing. The app closes, the install shows only its progress, N+1 starts and
-   opens its main window, and `C:\Program Files (x86)\LotroPoPolsku\updates\update-install.log`
+   opens its main window, and `%LOCALAPPDATA%\Programs\LotroPoPolsku\updates\update-install.log`
    exists.
 3. Start the app again while it runs. A message says that it already runs, and the first window
    stays open.
+
+**The first release after #1707 also moves every installed 0.2.x** out of Program Files, by itself, right
+after you sign it (spec 0016, "The move from Program Files"). Installing that release by hand, as step 5 of
+"Cutting a desktop release" says, does not run the move: a double click has no admin rights. The install
+test moves a 0.2.2 on a clean runner, but nothing starts the move the way a player's app does. So before
+you sign the first such release, try it on your PC:
+
+1. Uninstall the new version, and install 0.2.2 from its release's installer. Start it once, so it has
+   settings.
+2. With 0.2.2 running, start the new installer as administrator with the flags the app uses. In a
+   PowerShell started as administrator:
+
+   ```powershell
+   Start-Process .\LotroPoPolsku-Setup-X.Y.Z.exe -Wait -ArgumentList '/SILENT /NOCANCEL /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /FORCECLOSEAPPLICATIONS'
+   ```
+
+3. 0.2.2 closes and the new version opens, with your game folder still set.
+   `C:\Program Files (x86)\LotroPoPolsku` holds only `data` and `updates`, and the Windows settings list one
+   "LOTRO po Polsku".
 
 ### The signing login
 
@@ -1637,8 +1657,9 @@ read them.
 **Try the login without a release:** start a run with the next free version, approve the signing, Reject
 the second approval, and delete the `desktop-installer` artifact on the run page. No release goes out, and
 the version number stays free. But the signed installer is public from the moment the `sign` job uploads
-it until you delete it, and a copy that someone took stays signed. So while the app still asks for admin
-rights at start, decide first whether you accept that (#1707, case SG.1).
+it until you delete it, and a copy that someone took stays signed. The owner decided on 2026-12-13 that no
+`sign` job is approved before #1707 is merged, a login try included, so that no signed app that asks for
+admin rights ever exists (ADR-0082, "Remaining risks"). Never approve a run of an older commit.
 
 **When the signing fails**, the log of the `sign` job, or of the install test, says which of these it is:
 

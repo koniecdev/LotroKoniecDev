@@ -19,9 +19,14 @@
   asks"). See "Start window", "Update check", "Update", "The update record", "A silent install that
   fails" and "Signing". 2026-12-13 by #1674 (M4-21): after a crash, the start window asks about an
   error report once the update is done, and closing that question opens the main window (spec 0020).
+  2026-12-13 by #1707 (M4-25): the app runs without admin rights and is installed for each player in
+  their own profile, a game folder that Windows protects gets write rights once, and an install of 0.2.x
+  moves out of Program Files by itself. This replaces #1464's admin rights at start and "for all users"
+  from #45. See "Installer", "The move from Program Files", "Where the app keeps its files", "Admin rights
+  for a protected game folder" and "Update".
 - **Related:** ADR-0080 (the signature on updates), ADR-0082 (the code signature), ADR-0070 (amended
   2026-11-16 for desktop releases, 2026-12-07 and 2026-12-13 for their approvals), ADR-0033 (the two desktop projects), ADR-0067 §7 (GitHub is
-  outside our trust boundary), ADR-0069 (amended 2026-11-18 for the app's folders), wiki
+  outside our trust boundary), ADR-0069 (amended 2026-12-13 for an app without admin rights), wiki
   `Wersje-systemu`, #42 (the Patch and Play buttons), #43 (settings), #1443 (signing), #1321 (moves
   the patcher's network adapters to a cross-platform project). Sibling slice to mirror:
   `Application/Features/TranslationFileSyncing/`.
@@ -42,8 +47,8 @@ does (#1679). A failed update never blocks the game.
 
 ## In scope
 
-- An Inno Setup installer, in Polish, for all users, with a desktop shortcut, a Start Menu entry and
-  an uninstaller.
+- An Inno Setup installer, in Polish, for the player alone (#1707), with a desktop shortcut, a Start
+  Menu entry and an uninstaller.
 - A GitHub Actions workflow that builds, tests and, after the owner's approval, publishes a desktop
   release from "Run workflow" on `main`, and runs the same build and install test on pull requests
   that touch the app.
@@ -55,9 +60,7 @@ does (#1679). A failed update never blocks the game.
 
 - Windows SmartScreen's trust in a new file. Since #1443 the files are signed, so Windows names the
   publisher, but SmartScreen can still warn until enough people have run the file (ADR-0082).
-- Admin rights at start, the native libraries next to the exe and a download folder only admins
-  can write: #1464 added them later (see "Where the app keeps its files"). Every copy now runs as
-  admin, so an update shows no UAC prompt.
+- The CLI wrappers `patch.bat` and `lotro.bat`, which start themselves again as administrator (#1707).
 - The Patch and Play buttons and their use of the shared busy gate: #42 (a comment on #42 names the
   gate).
 - Restoring English game files on uninstall: no such feature exists, and the uninstaller never
@@ -111,7 +114,8 @@ does (#1679). A failed update never blocks the game.
   missing secret, a failed login or a failed signature ends the
   run here: there is no unsigned release.
 - **Install test** on a third, clean `windows-2025` runner: check that the installer is the one the sign job
-  made, matches its SHA-256 file and is signed, print who signed it, install it with the app's update flags, check that the installed exe and the
+  made, matches its SHA-256 file and is signed, print who signed it, move a real installed 0.2.2 out of
+  Program Files (#1707, see "The move from Program Files"), uninstall it, install the new version with the app's update flags, check that the installed exe and the
   uninstaller are signed with the same certificate, that no other maker's DLL changed and that the exe
   carries version X.Y.Z, check the app's folders (#1464), install it a second time over the running app,
   start a second copy (it must show its message and end), try a silent uninstall while the app runs (it
@@ -147,11 +151,20 @@ does (#1679). A failed update never blocks the game.
 
 - Fixed `AppId` `{53881929-2972-43D8-ACE2-1AED0D822D9F}`. It ties every later version to the same
   install, so never change it.
-- `PrivilegesRequired=admin`, installed for all users into `{autopf}\LotroPoPolsku` (Program Files
-  (x86), because the app is x86). Polish wizard only. No folder page (`DisableDirPage=yes`, #1464):
-  the app's own files are safe only under Program Files, and a folder such as `C:\Games` inherits
-  write rights for every user from the drive root. Never a per-user install
-  (`PrivilegesRequiredOverridesAllowed`).
+- `PrivilegesRequired=lowest`, installed for the player into `{autopf}\LotroPoPolsku`, which is then
+  `%LOCALAPPDATA%\Programs\LotroPoPolsku` (owner decision 3 of 2026-12-13 on #1707). No admin prompt, for
+  the install or for an update. Each Windows account installs the app for itself. Polish wizard only. No
+  folder page (`DisableDirPage=yes`): another account can neither read nor change the app's files in the
+  player's profile, and a folder such as `C:\Games` inherits write rights for every user from the drive
+  root. Never an install for all users (`PrivilegesRequiredOverridesAllowed`).
+- `UninstallLogMode=overwrite`: each install writes its uninstall log anew. The elevated Setup of a move
+  marks its log as an administrator's, and only a new log drops that mark (Inno Setup 6.7.1 source:
+  `Setup.Install.pas`, `Setup.UninstallLog.pas`). The price: a release that stops shipping a file must
+  delete it itself.
+- **Not under another account.** A Setup with admin rights whose account is not the one at the screen (a
+  player who typed another administrator's password) would install into that administrator's profile. It
+  stops with exit code 7 instead, changes nothing and tells the player to start it with a normal double
+  click.
 - `MinVersion=10.0`: Microsoft supports .NET 10 on client Windows from Windows 10 on, so Setup
   refuses an older Windows.
 - Files: the publish folder without `*.pdb` and without a root `data` or `updates` folder, plus
@@ -164,9 +177,9 @@ does (#1679). A failed update never blocks the game.
 - A desktop shortcut and a Start Menu entry, always (an update puts back a deleted shortcut).
 - `CloseApplications=yes`, `RestartApplications=no`, no `AppMutex`. The `[Run]` entry starts the
   app at the end with `postinstall nowait runascurrentuser`: checked in a normal install, run on its
-  own in a silent one, started from the elevated installer so no second prompt and no error 740
-  for an app that asks for admin rights, and `nowait` so the installer does not wait for the app to
-  close.
+  own in a silent one, and `nowait` so the installer does not wait for the app to close. An installer
+  that runs with admin rights hands the exe to the player's own Explorer, so the app starts without them
+  (#1707); every other one starts the exe itself.
 - **Uninstall while the app runs:** the uninstaller cannot remove a running exe, so it asks in
   Polish to close the app first (OK checks again, Cancel stops the uninstall). The app holds the
   named mutex `Global\LotroPoPolsku_Running` while it runs, and `LotroPoPolsku_Running` beside it,
@@ -175,10 +188,9 @@ does (#1679). A failed update never blocks the game.
   so it stops and removes nothing. This is not an `AppMutex` directive: that one would also stop a
   silent update, which closes the app itself. A mutex the app may not open counts as a running
   copy. A name another kind of object holds never stops the app; the app logs it as a Warning.
-  Every copy runs as admin (#1464), so an
-  uninstaller run by any admin account normally sees the mutex. Unlike the app, Inno Setup's
-  `CheckForMutexes` counts a mutex it may not open as no mutex, so in that case the uninstaller
-  goes on and leaves the running exe behind. A second copy that only shows its "already
+  Each account uninstalls only its own copy, which it runs itself, so the uninstaller sees the mutex
+  of that copy. Unlike the app, Inno Setup's `CheckForMutexes` counts a mutex it may not open, such as
+  one that another account's copy holds, as no mutex. A second copy that only shows its "already
   running" message holds no mutex by design. If the first copy has ended while that message is
   open, the uninstaller does not see that copy: it removes the rest and leaves that exe behind,
   and the player deletes it by hand.
@@ -188,13 +200,49 @@ does (#1679). A failed update never blocks the game.
   too. The game folder is never touched, so the game stays Polish until the LOTRO launcher repairs
   its files.
 
-### Where the app keeps its files (#1464)
+### The move from Program Files (#1707)
 
-- The app asks for admin rights once, at start (`requireAdministrator`, owner decision 2 on #42),
-  and never starts itself again with them.
-- Everything the app keeps for itself sits under the exe's folder (`AppContext.BaseDirectory`),
-  which only administrators can change once it is installed under Program Files (ADR-0069
-  amendment of 2026-11-18):
+The versions up to 0.2.x were installed for all users under Program Files (x86), and their app runs as
+administrator. Such an app starts the new installer with admin rights and waits for its exit code. The
+installer then moves the install:
+
+1. **Before anything changes** (`PrepareToInstall`) it stops with exit code 7 when it runs under another
+   account than the player's, when the old exe cannot be deleted (it opens the exe for a delete, which
+   changes nothing), and, in an install by hand, while the old app runs. The old app runs on and shows its
+   reason.
+2. **It installs the new version** as any other install. A copy that fails ends with exit code 5; Inno
+   Setup removes the new files, and the old app runs on.
+3. **After the copy** (`ssPostInstall`) it ends the old app, deletes the old exe and the 12 other files
+   that every version up to 0.2.2 installed, the old uninstaller, the old uninstall entry and both shared
+   shortcuts. The install is done by then, so a step that fails is only logged. An old exe that cannot be
+   deleted is renamed, so it can never start this move again.
+4. **It starts the new app through Explorer**, so the app runs without admin rights.
+
+- `data\` and `updates\` stay in the old folder, as after an uninstall. The new app copies the settings and
+  every `games\<key>\` folder (with its ledger) from there at its start, whenever its own `data\` lacks
+  them, and never overwrites. The installer does not copy them: it has admin rights, and the player's
+  profile is a folder that a program of the player can fill with links. A copy that fails is a Warning in
+  the log, the app goes on, and the next start tries again.
+- The old uninstaller is not used: it refuses while the app runs, and it starts a copy of itself from the
+  player's `%TEMP%` with admin rights.
+- **Not covered.** The uninstaller of a moved copy asks for admin rights until the first update writes its
+  log anew. Other Windows accounts lose the shared shortcut and install the app for themselves, and every
+  old taskbar pin breaks. The installer that ran the move (33 MB) stays in the old `updates\`. An app of
+  0.2.x that runs under another administrator's password cannot move: it stays on its version and tries
+  again at each start. Windows' Administrator Protection is not tested.
+
+### Where the app keeps its files (#1464, #1707)
+
+- The app runs without admin rights (`asInvoker`, owner decision 1 of 2026-12-13 on #1707). The level
+  stays written in the manifest: without one, Windows may redirect a 32-bit app's refused writes.
+- **Started as administrator, the app shows a message and ends** (owner decision of 2026-12-13 on #1707):
+  "LOTRO po Polsku nie potrzebuje już uprawnień administratora. Zamknij to okno i uruchom program zwykłym
+  podwójnym kliknięciem.", and how to clear the compatibility setting that asks for them. It checks this
+  before the mutex, the log and every other file. Only a start that has a normal one beside it is refused
+  (`TokenElevationTypeFull`): with UAC turned off, and for the built-in Administrator account, every start
+  has admin rights, so the app runs. Nothing restarts the app by itself, so nothing can loop.
+- Everything the app keeps for itself sits under the exe's folder (`AppContext.BaseDirectory`), in the
+  player's own profile (ADR-0069, amendment of 2026-12-13):
   - `data\config.json` and `data\LotroPoPolsku.log`;
   - `data\crash-report.json`, from a crash until the next start (spec 0020);
   - `updates\<guid>\`, one per downloaded installer, and `updates\update-install.log`;
@@ -205,19 +253,59 @@ does (#1679). A failed update never blocks the game.
 - **One copy per PC.** A second start shows a message box with the caption "LOTRO po Polsku już
   działa" and the text "LOTRO po Polsku jest już uruchomione. Jego okno może być zminimalizowane
   albo otwarte na innym koncie Windows na tym komputerze.", and ends. The first copy keeps running. The
-  `Global\` mutex decides, so a copy in another Windows account counts: they share one install, one
-  `data\` and one game. A global mutex the app may not open counts as such a copy. The plain name
+  `Global\` mutex decides, so a copy in another Windows account counts: two accounts can share one
+  game. A global mutex the app may not open counts as such a copy. The plain name
   decides only when another kind of object holds the global name, and when both names are held that
   way the app starts anyway.
-- **Per PC, not per account.** Every Windows account on the PC shares the settings and the log, and
-  can read them. Before, each admin account had its own. Editing `config.json` by hand needs an
-  editor started as administrator.
+- **Per account, not per PC** (#1707). Each Windows account has its own install, settings, log and
+  ledgers, and no other account can read them. Two accounts that play one shared game therefore keep two
+  ledgers. A row that the other account patched, and whose Polish changed since, is skipped as "source
+  moved" until that account runs the app again or a game update brings the English back (ADR-0047 §4).
 - `data\` is not a place for a DAT. The locator's `data\client_local_English.dat` probe resolves
   against the working directory, which the app sets to its own folder at start, whoever starts it.
-  Only an admin can put a file there, and that source still needs the player's confirmation
-  (ADR-0069).
-- No migration: no desktop release was ever published, so nothing is read from the old
-  `%AppData%\LotroPoPolsku`.
+  That source needs the player's confirmation (ADR-0069).
+
+### Admin rights for a protected game folder (#1707)
+
+- The game file can be written without admin rights in a normal folder, on another drive and in a default
+  Steam folder. Windows refuses the write in a protected folder such as Program Files. Only then „Graj”
+  asks, before the run, in a panel above the button.
+- **The player chooses** (owner decision 3 of 2026-12-13 on #1707), and Windows shows one admin prompt:
+
+  | Choice | Who may change what afterwards | The game's launcher | The launcher makes a deleted text file again |
+  |---|---|---|---|
+  | „Cały folder gry” (first, the default look) | Every program and account: every file in the folder, LOTRO's own uninstaller included | No longer asks for admin rights | The new file has the rights; the app never asks again |
+  | „Tylko plik z tekstami gry” | Every program and account: that one file | Still asks at every start | The new file has no rights; the app asks again |
+  | „Nie teraz” | Nothing changes | As before | – |
+
+  Measured with the real launcher: `docs/knowledge-base/launcher-write-rights-2026-12-13.md`.
+- Nothing about the choice is saved. The rights on the game file are the state, and every „Graj” reads them.
+- No run is going while the panel is open, so the player can close the app and Windows can shut down. A
+  save of the settings closes the panel, because it may name another folder.
+- After „Nie teraz”, a "No" at the Windows prompt, a refused folder or a failed grant, the run goes on
+  without the rights. The launcher starts when nothing had to be written. When the patch or the repair
+  failed and Windows still refuses the write, the status says why. Only a failed grant offers an error
+  report.
+- The rights are given by Windows' own `icacls.exe` from the system folder, started with `runas`, so no code
+  of ours runs with admin rights. It gives the built-in Users group (by SID, its name differs between
+  Windows languages) the right Modify: `"<folder>" /grant *S-1-5-32-545:(OI)(CI)M`, or
+  `"<folder>\client_local_English.dat" /grant *S-1-5-32-545:M`. Its exit code is only logged; a new write
+  check decides.
+- **The guard.** Any program of the player can change `config.json`, so the app checks the folder itself.
+  It opens the game file, takes the real path from the open file, and keeps the file open until `icacls`
+  ends: Windows then lets nobody rename or replace the file or a folder above it. It refuses:
+  1. a path that is not on a drive letter, such as a network share;
+  2. a drive root;
+  3. `Program Files` or `Program Files (x86)` itself, on any drive;
+  4. the Windows folder and everything in it;
+  5. a file that is not `client_local_English.dat`, or a folder with no `LotroLauncher.exe`;
+  6. a folder that Administrators, SYSTEM or TrustedInstaller do not own;
+  7. a folder where the player can create files.
+
+  Rules 6 and 7 mean that only an administrator can have put anything into the folder. The grant follows a
+  hard link to the file behind it, and a folder of another account could be full of them.
+- The text for a refused folder gives no steps for changing the rights by hand, because the app refused the
+  folder for safety. It tells the player to copy the game to an ordinary folder.
 
 ### Start window (#1679)
 
@@ -307,8 +395,8 @@ does (#1679). A failed update never blocks the game.
   is refused.
 - Just before the start it writes the update record "install started" (see "The update record"). If
   it cannot write it, it starts nothing and shows the reason.
-- It starts the installer with the `runas` verb (`Verb = "runas"`, `UseShellExecute = true`) and
-  exactly these arguments:
+- It starts the installer with the player's own rights, as a plain child process (`UseShellExecute = false`,
+  #1707), with exactly these arguments:
   `/SILENT /NOCANCEL /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /FORCECLOSEAPPLICATIONS "/LOG=<log>"`,
   where `<log>` is `{app}\updates\update-install.log` and its folder is created first.
   The arguments are one pinned string, never `ArgumentList`: .NET escapes an inner quote as `\"`,
@@ -324,23 +412,15 @@ does (#1679). A failed update never blocks the game.
   back to the running app as a non-zero exit code. The app then opens the main window with the
   reason. A Setup that closed the app restarts it itself, after success through `[Run]` and after a
   failure through `[Code]` (see "A silent install that fails").
-- **Why `runas`:** Inno Setup's installer asks for no admin rights when it starts. It starts itself a
-  second time, with them, through Windows' own `runas` (Inno Setup 6.7.1 source:
-  `SetupLdrAndSetup.XPTheme-x86.manifest` is `asInvoker`; `Setup.SpawnServer.pas`). Started plainly
-  from an app without admin rights, that second start and its prompt came after the app had closed,
-  so a "No" left the player with no app running. With `runas` the prompt comes from the app's own
-  start, and a "No" comes back to the app as Win32 error 1223. An installer that already has admin
-  rights does not start itself again. Every copy runs as admin since #1464, so it gets no prompt,
-  and the "No" path is not reached on Windows. The code keeps the `runas` start and its "No", and their unit tests stay.
-  The shell start keeps the process handle, so the exit code of the elevated Setup reaches the
-  elevated app. The shell start itself is one of the open paths in ADR-0069 item 6.
-- **What the held handle covers:** Windows creates the installer process, with admin rights, from
-  the held file, so the program that starts is the file that was hashed, and no other program can
+- **No `runas` and no shell start** (#1707): the installer writes only into the player's profile, so it
+  needs no admin rights and Windows shows no prompt. The shell would read how to start an `.exe` from the
+  player's own registry too (ADR-0069, 2026-11-18 amendment, item 6), and a plain start does not.
+- **What the held handle covers:** Windows creates the installer process from the held file, so the program that starts is the file that was hashed, and no other program can
   write, delete or rename the file until then. Inno Setup then reads the same file again by path to
   unpack its setup data, after the hold ended. The hold does not cover those reads (see
   Assumptions).
-- Any failure (a refused signature, a mismatch, a refused host, a limit, a network error, a "No" at
-  the Windows admin prompt, a non-zero exit code of Setup) opens the main window on the old version
+- Any failure (a refused signature, a mismatch, a refused host, a limit, a network error, a non-zero
+  exit code of Setup) opens the main window on the old version
   with a Polish reason, and „Graj” works there. It also deletes that update's download folder once
   the held file is released, so a refused file does not stay under the installer's own name (a
   folder that cannot go now goes at the next start). A non-zero exit code names a common cause:
@@ -352,8 +432,8 @@ does (#1679). A failed update never blocks the game.
 
 - One small file, `{app}\updates\update-record.json`, with the kind, the version and the UTC time
   it was written (`{"kind":"InstallStarted","version":"0.3.0","writtenAt":"…"}`). Only the app
-  writes it, and only administrators can change the folder (ADR-0069 amendment of 2026-11-18). A
-  new record replaces the old one.
+  writes it. A program of the player can change it too, and can then make a start skip its update; it
+  could as well replace the app (#1707). A new record replaces the old one.
 - `InstallStarted` is written just before the app starts the installer. `DownloadFailed` is written
   when a download of the `.sha256`, the `.sig` or the installer fails or runs out of time, a full
   disk during the installer's download included, and when the downloaded installer does not match
@@ -387,14 +467,13 @@ does (#1679). A failed update never blocks the game.
 - So in a silent update, `PrepareToInstall` first copies every file of `{app}` (all but `data\`,
   `updates\` and the uninstaller) into `{app}\updates\install-backup\`, and writes a marker file
   last. A backup that cannot finish (a full disk) stops Setup there with exit code 7, before any file
-  changes, and the app, which still runs, shows the reason. The backup sits under `{app}`, never in
-  `%TEMP%`: a program running as the player could change a file there, and the elevated restore
-  would copy it into `{app}`.
+  changes, and the app, which still runs, shows the reason. The backup sits under `{app}`, next to the
+  files it protects and on the same drive, never in `%TEMP%`, which Windows and clean-up tools empty.
 - When a silent install reached the copy (`ssInstall`) but not its end (`ssPostInstall`), Setup's
   `DeinitializeSetup` puts back every file of a backup that has its marker, best effort per file,
   whether the app runs or not. The restore deletes nothing; Inno Setup's rollback has already removed
   the files that only the newer version added. Then it starts
-  `{app}\LotroPoPolsku.exe /after-failed-update`, with Setup's own admin rights, but only when the
+  `{app}\LotroPoPolsku.exe /after-failed-update`, but only when the
   app's mutex is gone and the exe exists. With no backup marker nothing is put back, and with no exe
   nothing starts.
 - That start skips the update once, opens the main window with the reason, and „Graj” works. The
@@ -459,6 +538,12 @@ the cross-platform project. The installer start sits in `AppUpdating/` of
 (#1321, ADR-0033's 2026-11-18 amendment). The CLI's graph registers these too and validates them; it
 never calls them.
 
+The write rights to a protected game folder (#1707) are a slice of the same kind,
+`Features/GameFolderAccess/`: the guard's rules are plain code, tested on Linux, and the start of `icacls`
+is the port `IGameFolderGrantor` in `LotroKoniecDev.Infrastructure.Windows`. `OldInstallDataCopier`, in the
+cross-platform Infrastructure, copies the old install's files. The check of a start as administrator
+(`AdminRightsCheck`) sits in the exe.
+
 ## Contract
 
 - **Trigger:** the desktop app starts; its start window runs the check, and the update when the
@@ -485,24 +570,27 @@ never calls them.
       `desktop-v` tag.
 - [ ] A valid dispatch publishes the exe stamped X.Y.Z with a .NET 10 SDK (any other SDK fails the
       run), builds the installer with Inno Setup 6, and
-      on the runner: install 1 exits 0 and leaves the exe with `NOTICE`, `LICENSE` and
+      on the runner: the move from a real 0.2.2 (#1707), with the old exe held open, exits 7, leaves the
+      old app running and makes no new folder, key or shortcut; without that hold it exits 0, ends the old
+      app, leaves only `data\` and `updates\` in the old folder, removes the old key and both shared
+      shortcuts, and the new app opens its main window with the same settings and the same ledger; then, on
+      a clean PC again, install 1 exits 0 and leaves the exe with `NOTICE`, `LICENSE` and
       `THIRD-PARTY-NOTICES.md` and no `*.pdb`, both shortcuts, the uninstall key, and an app
       process that opened its main window and is still alive 10 s later; install 2 over the running
       app exits 0 and leaves a new app process that opened its main window; install 3, with an
       install-started record for another version, a changed `NOTICE` and a held `LICENSE`, exits 5,
       puts the old `NOTICE` back, starts the app, which skips its update, takes the record and stays
-      alive, and `{app}\updates` is admin-only; install 4, with `LICENSE` held so that the backup
+      alive, and no other account has rights to `{app}\updates`; install 4, with `LICENSE` held so that the backup
       cannot read it, exits 7, leaves the app running and `NOTICE` as it was, and leaves no backup
       (#1679); the uninstall removes what Setup installed,
       both shortcuts and the key, and leaves only `data\` (and `updates\`) in the install folder,
       with a marker file in `{app}\data`.
-- [ ] After install 1 (#1464): the installed exe asks for `requireAdministrator`; the app stays
-      alive with `DOTNET_STARTUP_HOOKS` pointing at a file that does not exist, so it loads no
-      startup hook; the app's log is in `{app}\data`; nothing of the app's is in the
+- [ ] After install 1 (#1464, #1707): the installed exe and the installer ask for `asInvoker`; the app the
+      installer restarts after install 3, and a second copy, stay alive with `DOTNET_STARTUP_HOOKS`
+      pointing at a file that does not exist, so they load no startup hook; the app's log is in `{app}\data`; nothing of the app's is in the
       player's `%APPDATA%` or `%TEMP%`, including the `.net` unpack folder; every native DLL of the
-      publish folder sits next to the exe; the player, Users, Authenticated Users, Everyone and
-      INTERACTIVE have no write right on `{app}` or `{app}\data`, whose owner is Administrators,
-      SYSTEM or TrustedInstaller; no copy shows the "already running" message.
+      publish folder sits next to the exe; Users, Authenticated Users, Everyone and INTERACTIVE have no
+      right at all on `{app}`, `{app}\data` and the log; no copy shows the "already running" message.
 - [ ] After install 2, a second start from another folder shows the "already running" message,
       does not keep that folder as its working folder, and ends with exit code 0 once the message
       is closed; the first copy keeps running.
@@ -549,11 +637,23 @@ never calls them.
       this release dropped marked DROPPED (or says it had nothing to compare them with), and lists
       the commits since then, all as plain text and as a reading aid (ADR-0080). Its self-test
       covers each case.
-- [ ] On a match, the app writes the install-started record, starts the installer with the `runas`
-      verb and exactly the pinned argument string, releases the held file and waits for Setup's
-      exit code; it never closes itself first (#1679).
-- [ ] A "No" at the Windows admin prompt starts nothing and opens the main window with "nie
-      zgodzono się na uruchomienie instalatora".
+- [ ] On a match, the app writes the install-started record, starts the installer without admin rights
+      and with exactly the pinned argument string, releases the held file and waits for Setup's
+      exit code; it never closes itself first (#1679, #1707).
+- [ ] A start as administrator shows a message and ends, and writes no file. With UAC turned off the app
+      runs (#1707).
+- [ ] A game in a folder the player can write: „Graj” applies the translation and starts the launcher
+      without admin rights, and asks nothing (#1707).
+- [ ] A game in a protected folder: „Graj” asks before the run, with both choices and "not now", and
+      gives exactly the chosen rights after one Windows prompt. The next „Graj” asks nothing, unless the
+      player chose only the text file and the launcher made it again. "Not now" and a "No" change nothing
+      and start the launcher when nothing had to be written (#1707).
+- [ ] The app never asks for rights to a folder the guard refuses. Each refused kind has a test, and so do
+      a junction in the saved path, a folder that changed between the question and the grant, and a rename
+      of a folder above the held game file (#1707).
+- [ ] An elevated installer under another account than the player's exits 7 and changes nothing (#1707).
+- [ ] The first start after the move brings the settings and every ledger, never overwrites a file the app
+      has, and tries again at the next start after a failure (#1707).
 - [ ] A Setup that ends with an error while the app runs opens the main window with the reason and
       the antivirus hint, and deletes the download folder (#1679).
 - [ ] The start window: the player's close does nothing while it checks, downloads or starts the
@@ -592,37 +692,47 @@ None. The owner answered the business questions on #45 (2026-11-16).
 - No green-CI check before a release: `ci.yml` skips docs-only commits and cancels older runs, so
   the tip of `main` often has no run of its own. The runbook says to look at `main`'s CI before
   pressing "Run workflow".
-- #1464 closed the five same-user paths the notes on #42 listed (the native libraries unpacked
-  into `%TEMP%`, a library beside the downloaded installer, the installer's log, the installer file
-  that Inno Setup reads again by path, and the update folders the clean-up deletes by path): all of
-  them now sit under `{app}`, inside Program Files, which a program running as the player cannot
-  change. The held handle still covers only the start, but nobody without admin rights can swap the
-  file after it. What stays open is in ADR-0069's amendment of 2026-11-18, item 6 (the runtime's
-  environment variables, a non-default owner policy), handed to #1456. Its verdicts of 2026-12-13
-  are in `docs/security/pre-launch-review.md` and in the list under that item.
+- A program that runs as the player can change the app's files, the downloaded installer after its start
+  and the update record. That gives it nothing, because the app and its installer run with the same rights
+  as that program (#1707). The held handle and the signature check stay: they refuse a changed download and
+  a release the maintainer did not sign.
 - A second start ends (#1464). When another program holds the mutex name as another kind of object,
   two copies can run, and an update in one can force-close a patch in the other. That needs a
   program that already runs on the PC, and is accepted.
-- A standard user who elevates with an admin's password runs the app as that admin. The app's files
-  are per PC, so the settings are the same for both.
+- A standard user needs an administrator's password only for the one prompt about a protected game folder.
+  The rights then count for every account, so the app runs as the player afterwards (#1707).
 
 ## Alternatives considered
 
-- **A plain start, with no verb** (the first version): the prompt came from Inno Setup's own second
-  start, after the app had closed (see "Update").
+- **Admin rights at start, for all users, under Program Files** (#1464, shipped up to 0.2.x): every player
+  got the Windows prompt at each start, and most of them for nothing. The app then passed its rights on to
+  the launcher, and a program of the player had several ways to use them
+  (`docs/security/pre-launch-review.md`). Replaced by #1707.
+- **The `runas` verb for the update's start** (#45 to 0.2.x): needed only while the installer wrote into
+  Program Files (#1707).
 - **Keep the handle until Inno Setup closes the app:** Inno Setup reads the installer again at
   install time, after the app has closed, so a gap stays.
-- **A download folder only admins can write:** it removes the swap instead of handling it. Taken in
-  #1464, as `{app}\updates`, once the app runs as admin.
+- **A download folder only admins can write:** taken in #1464 while the app ran as admin. Without admin
+  rights a swapped installer gains nothing, so the folder is the player's own again (#1707).
 - **Code signing instead of the checks in "Update" (#1443):** it tells the player who made the file, but
   it does not stop a read by path of a swapped file. It came later for the publisher's name (ADR-0082),
   and it does not skip SmartScreen's warning about a new file.
 - **The newest release through `matching-refs` plus `/releases/tags/{tag}`:** safe from the
   100-release window, but two requests under the 60-an-hour limit, and the owner decision says that
   the check lists the releases.
-- **MSIX, an in-place exe swap, a per-user installer (such as Velopack):** ruled out by the owner
-  decisions (Inno Setup, run the installer, for all users). A per-user install would also leave the
-  exe writable by the user, who runs it as admin.
+- **MSIX, an in-place exe swap, another installer framework (such as Velopack):** ruled out by the owner
+  decisions (Inno Setup, run the installer). An install per player was ruled out too while the app ran as
+  admin; #1707 took it once the app needs no admin rights.
+- **The move: start Setup again as the player, refuse the old app's update, or a bridge release** (#1707).
+  The first needs a token taken from Explorer in Pascal code, loses Setup's exit codes, and CI would never
+  run the branch players use. The second leaves every 0.2.x asking for admin rights for good. The third
+  would be a signed app that asks for admin rights, which the owner ruled out (ADR-0082).
+- **A silent restart without admin rights when the app was started as administrator** (#1707): more code,
+  and on a PC that gives those rights without asking it could go round for ever. The owner chose a message.
+- **Only the folder, or only the text file** (#1707): each choice has a cost the other does not have, so the
+  owner decided that the player picks.
+- **A helper program of our own that writes the game file with admin rights** (#1707): our code would run as
+  administrator again, at every patch.
 - **A build started by a tag push, a draft release, a separate repo or the server as the update
   source:** ruled out by the owner decisions and the ADR-0070 amendment.
 - **Side-by-side version folders** (a small stable launcher starts the newest complete
@@ -631,7 +741,7 @@ None. The owner answered the business questions on #45 (2026-11-16).
   layout, a clean-up of old folders and a one-time move from today's one folder, which carries the
   same in-place risk; the backup and restore covers every failure that ends Setup in order.
 - **A separate updater exe:** it would also cover a fault in `Main`, Avalonia and the start window.
-  Not taken (#1679): a second self-contained x86 runtime, a second admin manifest, mutex and
+  Not taken (#1679): a second self-contained x86 runtime, a second manifest, mutex and
   shortcut target, and it is itself a single point of failure that must update itself.
 - **A second DI graph for the update:** it guards only against a fault in the graph, which fails on
   every machine and which the smoke test and the signing rule already stop. Not taken (#1679).

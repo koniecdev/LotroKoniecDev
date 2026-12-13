@@ -5,8 +5,8 @@
 **Decision-makers:** Solo maintainer (owner decisions of 2026-12-07, in the body of #1674, and of
 2026-12-13, in its "Owner decision" comment)
 **Related:** spec 0020 (what a report holds and how the app behaves); ADR-0067 §5 and §7 (a written
-reason for own protocol code; input from outside our trust boundary); ADR-0069 (the app runs as
-administrator); ADR-0033 (the desktop app); ADR-0008 §2 (no cloud SDK in the deployed services);
+reason for own protocol code; input from outside our trust boundary); ADR-0069 (what the app may
+read and change); ADR-0033 (the desktop app); ADR-0008 §2 (no cloud SDK in the deployed services);
 tickets #1672, #1673, #1674, #1675
 
 ## Context

@@ -57,7 +57,10 @@ After a crash the app asks once, at its next start. With no click nothing leaves
 | Log | The last 200 lines of `data\LotroPoPolsku.log` up to the moment of the error, at most 256 KB, as the attachment `LotroPoPolsku.log` |
 
 - Nothing else is sent: no user, no installation id, no computer name, no list of loaded libraries. The
-  report tells Sentry never to work out the player's IP address from the connection (`infer_ip: never`).
+  report tells Sentry never to keep the player's IP address from the connection (`infer_ip: never`).
+  Sentry still works out a country and a city from that address, and no field of a report can stop it.
+  A data scrubbing rule of the project removes them before they are stored (runbook, "Error reports from
+  the desktop app").
 - An error with no exception is grouped by its step and code, because its message may hold a path.
 - A log that cannot be read gives a report with no attachment, and the window says so. The same holds
   when the log is now shorter than it was at the crash: then it is not the same file.
@@ -76,7 +79,7 @@ After a crash the app asks once, at its next start. With no click nothing leaves
 | The pickers of the settings window | `choose a path in the settings` | `Settings.PickerFailed` |
 | Saving the settings, in both windows | `save the settings` | `Settings.SaveFailed` |
 | The update at start: a disk error or an unexpected error | `update the app` | the error's code, or `AppUpdate.Unexpected` |
-| A crash | `crash` | `App.Crashed` |
+| A crash. The wrapper that reflection puts around an exception of a click handler is taken off | `crash` | `App.Crashed` |
 | The main window could not be built | `open the main window` | `App.MainWindowFailed` |
 
 - A text that asks the player to fix something gets no button: the game is running, the launcher or the

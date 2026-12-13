@@ -3730,8 +3730,11 @@ e-mail.
 
 **Settings that the privacy policy relies on.** Keep them as they are, or change the policy in the same
 step: the data processing agreement is accepted (Settings → Legal & Compliance), "Prevent Storing of IP
-Addresses" and the default data scrubbing are on (project → Security & Privacy), and "Show Generative
-AI Features" is off (organization → General Settings).
+Addresses" and the default data scrubbing are on (project → Security & Privacy), the advanced data
+scrubbing rule `[Remove] [Anything] from [$user.geo.**]` is there (same page), and "Show Generative AI
+Features" is off (organization → General Settings). Without the rule, Sentry stores the country and the
+city it reads from the sender's IP address, even with the storing of addresses off. After a change of
+these settings, send a report from a developer build and look at its "User" part: it must be empty.
 
 **Find a report by its number.** The player sees the number after the send, 32 characters. Type it in the
 search box at the top of Sentry, or from a terminal with the Sentry CLI:

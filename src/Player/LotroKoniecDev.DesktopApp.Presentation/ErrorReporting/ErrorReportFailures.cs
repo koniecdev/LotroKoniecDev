@@ -1,3 +1,4 @@
+using System.Reflection;
 using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.Domain.Core.BuildingBlocks;
 
@@ -14,10 +15,20 @@ internal static class ErrorReportFailures
 
     public static ErrorReportFailure From(string step, Error error) => new(step, error.Code, error.Message);
 
-    public static ErrorReportFailure From(string step, string code, Exception exception) =>
-        new(step, code, exception.Message, ErrorReportException.From(exception));
+    public static ErrorReportFailure From(string step, string code, Exception exception)
+    {
+        Exception cause = WithoutWrapper(exception);
+        return new ErrorReportFailure(step, code, cause.Message, ErrorReportException.From(cause));
+    }
 
     public static ErrorReportFailure Update(Error error) => From(UpdateStep, error);
 
     public static ErrorReportFailure Update(string code, Exception exception) => From(UpdateStep, code, exception);
+
+    /// <summary>
+    /// Avalonia calls a click handler through reflection, which wraps every exception from one in the same
+    /// sentence. Sentry would show that sentence as the title of every such crash.
+    /// </summary>
+    private static Exception WithoutWrapper(Exception exception) =>
+        exception is TargetInvocationException { InnerException: { } inner } ? WithoutWrapper(inner) : exception;
 }

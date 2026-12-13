@@ -52,7 +52,7 @@ public sealed class PrivacyPolicyPageTests : EndpointsTestBase
     [InlineData("<strong>Sentry</strong> (Functional Software, Inc., sekcja 04) — po kliknięciu „Wyślij raport” aplikacja wysyła raport o błędzie")]
     [InlineData("Raport zawiera wersję aplikacji, systemu Windows i środowiska .NET, krok, który się nie udał, opis i czas błędu, miejsce błędu w kodzie programu, ostatnie 200 wierszy dziennika oraz Twój komentarz, jeśli go dodasz")]
     [InlineData("Całą treść raportu możesz zobaczyć przed wysłaniem („Pokaż, co wyślemy”)")]
-    [InlineData("Sentry otrzymuje też adres IP, z którego wysyłasz raport; w ustawieniach Sentry wyłączyliśmy jego zapisywanie")]
+    [InlineData("Sentry otrzymuje też adres IP, z którego wysyłasz raport; w ustawieniach Sentry wyłączyliśmy zapisywanie tego adresu i przybliżonej lokalizacji, którą Sentry na jego podstawie ustala")]
     [InlineData("W raporcie aplikacja zastępuje nazwę konta Windows, ścieżkę folderu użytkownika i nazwę komputera tam, gdzie je rozpozna")]
     [InlineData("Ścieżka folderu gry zostaje. Mogą też zostać inne nazwy, na przykład nazwy Twoich własnych plików")]
     [InlineData("Jeśli chcesz, żebyśmy usunęli raport, napisz na adres podany w sekcji 08 i podaj ten numer")]

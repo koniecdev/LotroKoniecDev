@@ -96,6 +96,10 @@ Nobody with legal training checked this part. It is the reasoning the owner acce
 - **A 2xx answer does not prove that Sentry kept the report.** Its limits work with a short delay.
 - **Some names can stay in a report** (spec 0020, "Scrubbing"). The preview shows them, and the policy says so.
 - **Deleting one report deletes its whole Sentry issue.** Sentry cannot delete a single event.
+- **The policy relies on settings of the Sentry project, which no test of ours sees.** The first real report
+  (2026-12-13) came back with the sender's country and city, although the report asked for no IP address and
+  the storing of addresses was off. Sentry documents it: the location needs a scrubbing rule of its own.
+  The runbook lists the settings.
 
 ADR-0008 §2 still holds: it forbids cloud SDKs in the deployed services, and this decision adds none.
 

@@ -1,3 +1,4 @@
+using System.Reflection;
 using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation.ErrorReporting;
@@ -50,6 +51,22 @@ public sealed class CrashRecorderTests : IDisposable
 
         // Assert
         store.Marker.ShouldNotBeNull().Failure.Message.ShouldBe("a later crash");
+    }
+
+    [Fact]
+    public void Record_AnExceptionFromAClickHandler_KeepsItsOwnMessageAndNotTheWrappers()
+    {
+        // Arrange: the UI library calls the handler through reflection.
+        InMemoryCrashReportStore store = new();
+        InvalidOperationException bug = new("the handler broke");
+
+        // Act
+        store.Recorder().Record(new TargetInvocationException(new TargetInvocationException(bug)));
+
+        // Assert
+        store.Marker.ShouldNotBeNull().Failure.ShouldSatisfyAllConditions(
+            failure => failure.Message.ShouldBe("the handler broke"),
+            failure => failure.Exception.ShouldNotBeNull().Type.ShouldBe("System.InvalidOperationException"));
     }
 
     [Fact]

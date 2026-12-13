@@ -36,7 +36,7 @@ After a crash the app asks once, at its next start. With no click nothing leaves
 - A crash that raises no managed exception: a fault inside `datexport.dll`, a stack overflow, a killed
   process. Also a fault before the crash handler is attached (ADR-0081, "Accepted trade-offs").
 - An installer that fails. Its cause is in `updates\update-install.log`, not in the app's log, so a
-  button next to it would send a report with nothing useful in it. A follow-up ticket covers it.
+  button next to it would send a report with nothing useful in it: #1723.
 - The CLI.
 
 ## Business rules & edge cases

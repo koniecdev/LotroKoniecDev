@@ -77,6 +77,9 @@ messaging interfaces, in the SharedKernel); consolidating that is an opt-in clea
   sends and to whom. A change that makes the app call a new address or send something new also
   rewrites every sentence there that it makes false, and moves the page's date, in the same PR. Its
   desktop release is published only after prod serves the new text (#1673).
+- An error the player cannot fix offers a report to Sentry next to it (spec 0020, ADR-0081). Only the
+  player's click sends one, and the app builds and posts it itself, without the Sentry SDK. A new
+  field in a report is a new thing the app sends, so the rule above holds for it.
 
 ## Run it (Windows; needs LOTRO)
 
@@ -97,7 +100,10 @@ found, `3` operation failed, `4` cancelled.
 Both hosts write every exception that no code caught to their log: `UnhandledExceptionLog` in the
 desktop app, `CliExceptionHandler` in the CLI (Spectre's handler, the two process-wide .NET events,
 and the catch around `Main`). They only write and pick the exit code: they never mark an exception
-handled or observed. A task the desktop code starts and nothing awaits goes through
+handled or observed. In the desktop app, an exception that ends the app also leaves
+`data\crash-report.json` through `CrashRecorder`, and the next start asks about it once, after the
+update and before the main window (spec 0020). A new path that ends the app on an error records it
+there too. A task the desktop code starts and nothing awaits goes through
 `DroppedTask.Forget`, so its fault reaches the log when it happens; a bare `_ =` is only for a task
 that cannot fault, such as the one `ShowDialog` returns.
 

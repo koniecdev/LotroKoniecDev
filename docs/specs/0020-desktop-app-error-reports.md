@@ -68,7 +68,7 @@ After a crash the app asks once, at its next start. With no click nothing leaves
 
 | Where | Step | Code |
 |---|---|---|
-| A step of „Graj” that failed or threw | the step's name in the log | the error's code, or `PatchAndPlay.Unexpected` |
+| A step of „Graj” that failed or threw | the step's name in the log, or `run` outside the steps | the error's code, or `PatchAndPlay.Unexpected` |
 | „Graj”: nothing was applied | `launch` | `PatchAndPlay.NothingApplied`, with the numbers as the message |
 | „Graj”: the repair failed | `launch` | `PatchAndPlay.RepairFailed`, with the patcher's message |
 | „Graj”: the downloaded file was refused and there is no earlier one | `download the translation file` | `PatchAndPlay.DownloadRefused`, with the sync's detail |
@@ -162,7 +162,6 @@ cannot be written, read or deleted is a Warning. A log line never holds the repo
 | Buttons | Wyślij raport · Pokaż, co wyślemy (możesz dodać komentarz) |
 | Window title | Raport o błędzie |
 | After a crash | Ostatnio aplikacja zamknęła się z błędem. Wysłać raport? |
-| Decline | Nie wysyłaj |
 | Start window meanwhile | Czekam na Twoją odpowiedź w oknie raportu… |
 | Comment label | Komentarz (opcjonalnie, do 1000 znaków) |
 | Preview labels | Opis błędu · Ostatnie wiersze logu |
@@ -178,7 +177,7 @@ cannot be written, read or deleted is a Warning. A log line never holds the repo
 | Copied | Raport skopiowany. |
 | Copy failed | Nie udało się skopiować raportu. |
 | Explorer did not start | Nie udało się otworzyć: {address or path} |
-| Close, after a send | Zamknij |
+| Close | Zamknij. After a crash it is "Nie wysyłaj" until the report is sent |
 
 ## Contract
 

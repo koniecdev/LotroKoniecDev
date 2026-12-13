@@ -120,17 +120,20 @@ public sealed class ErrorReportScrubberTests
         scrubbed.ShouldBe(@"<user> opened D:\Users\<user>\Games");
     }
 
-    [Fact]
-    public void Scrub_AComputerNameWindowsCutTo15Characters_RemovesTheLongNameToo()
+    [Theory]
+    [InlineData("KOMPUTER-JANKA-W-SALONIE is offline", "<machine> is offline")]
+    [InlineData(@"KOMPUTER-JANKA-\Janek has no right", @"<machine>\<user> has no right")]
+    [InlineData(@"\\KOMPUTER-JANKA-\Gry\LOTRO", @"\\<machine>\Gry\LOTRO")]
+    public void Scrub_AComputerNameWindowsCutTo15Characters_RemovesBothForms(string text, string expected)
     {
         // Arrange
         ErrorReportScrubber sut = new(new ComputerNames("Janek", @"C:\Users\Janek", "KOMPUTER-JANKA-", "komputer-janka-w-salonie"));
 
         // Act
-        string scrubbed = sut.Scrub("KOMPUTER-JANKA-W-SALONIE is offline");
+        string scrubbed = sut.Scrub(text);
 
         // Assert
-        scrubbed.ShouldBe("<machine> is offline");
+        scrubbed.ShouldBe(expected);
     }
 
     [Fact]

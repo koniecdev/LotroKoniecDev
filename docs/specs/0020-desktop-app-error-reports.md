@@ -191,6 +191,7 @@ cannot be written, read or deleted is a Warning. A log line never holds the repo
 | No network | Nie udało się wysłać raportu. Sprawdź połączenie z internetem i spróbuj ponownie. |
 | Limit (429) | Sentry nie przyjmuje teraz więcej raportów. Spróbuj ponownie później. |
 | Other refusal | Nie udało się wysłać raportu. Spróbuj ponownie później. |
+| Above a newer report, when the earlier one was not sent | Poprzedniego raportu nie udało się wysłać. |
 | Added to each failure | Możesz też skopiować raport i wysłać go nam na Discordzie. |
 | Failure buttons | Wyślij ponownie · Skopiuj raport · Otwórz folder z logiem |
 | Copied | Raport skopiowany. |

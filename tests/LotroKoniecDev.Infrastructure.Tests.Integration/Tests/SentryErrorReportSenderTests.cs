@@ -1,11 +1,14 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
 using LotroKoniecDev.Infrastructure.Network;
 using LotroKoniecDev.Infrastructure.Tests.Integration.Shared;
+using LotroKoniecDev.Primitives.Constants;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 
 namespace LotroKoniecDev.Infrastructure.Tests.Integration.Tests;
@@ -154,6 +157,28 @@ public sealed class SentryErrorReportSenderTests
 
         // Assert
         result.Error.Code.ShouldBe(DomainErrors.ErrorReport.NetworkErrorCode);
+    }
+
+    [Fact]
+    public async Task AddInfrastructureServices_TheRegisteredSender_UsesTheErrorReportsOwnClientAndTheBuiltInProject()
+    {
+        // Arrange: that client follows no redirect and keeps no cookie; the shared one does both.
+        using HttpResponseMessage response = new(HttpStatusCode.OK);
+        using StubHttpMessageHandler handler = new(response);
+        ServiceCollection services = new();
+        services.AddInfrastructureServices();
+        services.AddKeyedSingleton(
+            InfrastructureDependencyInjection.ErrorReportHttpClientKey, new HttpClient(handler, disposeHandler: false));
+        await using ServiceProvider serviceProvider = services.BuildServiceProvider();
+
+        // Act
+        Result result = await serviceProvider.GetRequiredService<IErrorReportSender>().SendAsync(Payload, CancellationToken.None);
+
+        // Assert
+        Uri dsn = new(SentryConstants.Dsn);
+        result.IsSuccess.ShouldBeTrue();
+        handler.LastRequest.ShouldNotBeNull().RequestUri!.AbsoluteUri.ShouldBe($"https://{dsn.Host}/api{dsn.AbsolutePath}/envelope/");
+        handler.LastRequest.Headers.GetValues("X-Sentry-Auth").ShouldHaveSingleItem().ShouldEndWith($"sentry_key={dsn.UserInfo}");
     }
 
     private static SentryErrorReportSender Sut(HttpMessageHandler handler) =>

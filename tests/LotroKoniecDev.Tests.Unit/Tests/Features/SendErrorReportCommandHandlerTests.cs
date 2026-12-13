@@ -21,7 +21,9 @@ public sealed class SendErrorReportCommandHandlerTests : IDisposable
         { "no payload", null },
         { "no number", Payload with { EventId = Guid.Empty } },
         { "no event", Payload with { EventJson = string.Empty } },
-        { "a log over the limit", Payload with { LogText = new string('a', DesktopLogTail.MaxBytes + 1) } }
+        { "a log over the limit", Payload with { LogText = new string('a', DesktopLogTail.MaxBytes + 1) } },
+        { "a log over the limit in bytes and not in letters", Payload with { LogText = new string('ż', DesktopLogTail.MaxBytes / 2 + 1) } },
+        { "no log text at all", Payload with { LogText = null! } }
     };
 
     public void Dispose() => _loggerFactory.Dispose();

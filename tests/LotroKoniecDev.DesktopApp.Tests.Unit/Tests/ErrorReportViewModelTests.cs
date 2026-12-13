@@ -209,7 +209,7 @@ public sealed class ErrorReportViewModelTests
         meanwhile.ShouldBe(ErrorReportState.Sending);
         _sut.State.ShouldBe(ErrorReportState.Ready);
         _sut.StatusText.ShouldBeNull();
-        _sut.EarlierStatusText.ShouldNotBeNull().ShouldContain(isSent ? firstNumber : "Sentry nie przyjmuje");
+        _sut.EarlierStatusText.ShouldNotBeNull().ShouldContain(isSent ? firstNumber : "Poprzedniego raportu nie udało się wysłać.");
         _sut.EventText.ShouldContain("another error");
         _sut.EventText.ShouldNotContain(firstNumber);
     }

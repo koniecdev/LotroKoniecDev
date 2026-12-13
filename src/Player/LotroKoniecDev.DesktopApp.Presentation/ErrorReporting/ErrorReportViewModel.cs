@@ -165,7 +165,7 @@ public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
         if (_next is { } next)
         {
             _next = null;
-            Show(next, outcome);
+            Show(next, sent.IsSuccess ? outcome : ErrorReportTexts.EarlierNotSent);
         }
     }
 

@@ -630,8 +630,11 @@ rebase brings them.
     `scripts/ci/desktop-release-*.sh` and `scripts/sign-desktop-release.sh`, and
     `Directory.Build.props`, `Directory.Packages.props` or `global.json` when the change reaches
     what the desktop app builds or ships (its SDK or runtime, its packages, its build properties).
-    This is the one copy of the folder list; `CLAUDE.md` and
-    `/work-ticket` point here. `docs/security/pre-launch-review.md` records the review of the
+    The built-in command leaves out kinds of finding that this path needs (environment variables,
+    sizes and limits, workflows, missing hardening, races, old native libraries, shell scripts;
+    `docs/security/pre-launch-review.md` → "How the review was done"), so on a player-path diff the
+    `code-reviewer` brief also asks for those. This is the one copy of the folder list; `CLAUDE.md`
+    and `/work-ticket` point here. `docs/security/pre-launch-review.md` records the review of the
     player path as it stood before 1.0.
 - **Second pass — after the `code-reviewer` APPROVE, on every diff: run
   `/code-review xhigh origin/main...HEAD`.** It runs once per review: after it has run, a later

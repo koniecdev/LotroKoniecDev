@@ -14,12 +14,14 @@ flow 6, and #1443 adds the row for its signing step.
 |---|---|---|---|---|
 | 1. The installer | #1456 | 2026-12-13 | findings | #1709, #1710, #1711, #1719; two cases added to #1443; one case goes away with #1707 |
 | 2. The app's self-update | #1456 | 2026-12-13 | findings | #1709, #1711, #1718; three cases go away with #1707 |
-| 3. The translation download | #1456 | 2026-12-13 | findings | #1720; cases added to #1380 and #1381; one case goes away with #1707; CLI-only items handed to #699; 1 finding reported privately |
-| 4. Patch and Play | #1456 | 2026-12-13 | findings | #1711, #1714, #1715, #1716, #1717, #1719, #1721; a case added to #1656; three cases go away with #1707; 1 finding reported privately |
-| 5. The desktop release workflow | #1456 | 2026-12-13 | findings | #1709; 1 finding reported privately |
-| Seams between flows | #1456 | 2026-12-13 | findings | #1710, #1712, #1716, #1720; three cases go away with #1707; 1 finding reported privately |
+| 3. The translation download | #1456 | 2026-12-13 | findings | #1720; cases added to #1380 and #1381; one case goes away with #1707; CLI-only items handed to #699 |
+| 4. Patch and Play | #1456 | 2026-12-13 | findings | #1711, #1714, #1715, #1716, #1717, #1719, #1721; a case added to #1656; three cases go away with #1707 |
+| 5. The desktop release workflow | #1456 | 2026-12-13 | findings | #1709 |
+| Seams between flows | #1456 | 2026-12-13 | findings | #1710, #1712, #1716, #1720; three cases go away with #1707 |
 | 6. Error reports and usage statistics | #1674, #1675 | – | pending | – |
 | Signing step of the release workflow | #1443 | – | pending | – |
+
+Two more findings were reported privately. They are not listed by flow until they are fixed.
 
 #699 adds one row for each of its flows under these rows.
 
@@ -59,7 +61,7 @@ only "reported privately". A finding that needs a program already running as the
 rights, goes to a public ticket with the `audit` label. Findings that need write access to the
 repository were treated like the second group. A case of an open ticket that nobody has started went
 into that ticket as a checkbox (`docs/labels.md`). Each new ticket states the review's recommended
-fix as its plan (point 3). A private report is listed once in each flow it touches.
+fix as its plan (point 3). Private reports appear only as a count under the summary.
 
 ## Flow 1 — The installer
 
@@ -238,7 +240,6 @@ Live check, 2026-12-13, three anonymous GETs: the file is 2,557,693 bytes, sent 
 |---|---|---|---|
 | F3.1 | confirmed | A stored `.etag` of `*` freezes the download for good (desktop app: only an admin can write it; CLI: a program running as the player can) | #1380 (case added); the CLI's folder: #699 |
 | F3.2 | unproven (Windows behaviour) | At full size (about 110 MiB, estimated) one sync holds about three copies of the file in the 32-bit app, and an out-of-memory error stops „Graj” with no fallback (confirmed: any unexpected error in the sync skips the fallback, `PatchAndPlayViewModel.cs:197-199,251-255`). 2.56 MB today | #1720 |
-| F3.3 | reported privately | – | reported privately |
 | F3.4 | unproven (Windows behaviour) | CLI only: the elevated CLI writes the download and its sidecars into a folder the player can write | #699 (CLI only) |
 | F3.5 | not a finding | A break-in at the translation server puts any text into every player's game; the client checks only that the body matches the ETag | ADR-0067 §7: no least-privilege gap on this flow. Damage bound: text only, the patcher's per-row guards hold, and app updates are signed separately (ADR-0080) |
 | F3.6 | unproven (Windows behaviour) | A root certificate in the player's own store plus `HTTPS_PROXY` would let a program running as the player change the elevated app's download | #1707 (goes away when it lands) |
@@ -311,7 +312,6 @@ access lists come from the read-only check on a Windows 11 PC with the app insta
 | F4.7 | missing bound confirmed; native effect unproven | No bound on the text per row, subfile or run; a failed write after the purge may empty the subfile | #1711 |
 | F4.8 | confirmed | Per-row warnings have no limit, and the log stops for good at 1 GB | #1716 |
 | F4.9 | confirmed | The copy of the own file has no time limit and no cancel, while the window refuses to close | #1656 (case added) |
-| F4.10 | reported privately | – | reported privately |
 | F4.11 | unproven (Windows behaviour) | In the first session after an install or update (RedirectionGuard, see F1.6), Patch and Play fail closed with confusing texts | #1719 |
 | F4.12 | not a finding (security); functional half unproven | The DAT path goes to `datexport.dll` as ANSI with no best-fit mapping, so no path confusion; a folder name with letters outside the code page may not open | #1717 |
 | F4.13 | known | Fixed temp names in `data\games\<key>\` matter only in a developer build | ADR-0069, 2026-11-18 item 2; leftovers after a crash: #1654 |
@@ -353,8 +353,10 @@ the approval.
 ### Checked and sound
 
 - Only `workflow_dispatch` and `pull_request` start it. There is no `pull_request_target`,
-  `workflow_run`, `push`, tag or release trigger, and a self-test fails a PR that adds one
-  (`desktop-release.yml:30-55`, `commit-image.tests.sh:446-500`). A release made with `GITHUB_TOKEN`
+  `workflow_run`, `push`, tag or release trigger (`desktop-release.yml:30-55`). A self-test fails a
+  PR that makes it start on a tag, a release or a new ref (`commit-image.tests.sh:446-500`); no
+  guard refuses a `pull_request_target` or `workflow_run` trigger, so a review of the workflow
+  file is the check for those. A release made with `GITHUB_TOKEN`
   starts no run.
 - A dispatch from any ref but `refs/heads/main` fails before any build (`desktop-release.yml:82-88`,
   `desktop-release-check.sh:42-43`). The release job adds its own `if:` (`desktop-release.yml:427`), and the
@@ -390,7 +392,6 @@ the approval.
 | F5.4 | confirmed (low) | A rejected or failed release run can be revived for 30 days, and it publishes its old commit under a free version | #1709 |
 | F5.5 | unproven (GitHub behaviour) | The signing script proves which run built the files, not which machine ran it | #1709 |
 | F5.6 | not a finding | The signature vouches for what the GitHub-hosted build produced, and some build inputs float (the SDK patch, the image's Inno Setup 6) | trust in the build platform; an optional one-line note in ADR-0080 |
-| F5.7 | reported privately | – | reported privately |
 
 No ADR hand-off belongs to this flow. The release job publishes at once, so F1.2's swap window opens
 at the publish. The signing script keeps no copy of what it checked and prints no installer hash, so it
@@ -433,7 +434,6 @@ the game launcher.
 
 | Id | Outcome | What | Where it went |
 |---|---|---|---|
-| S.1 | reported privately | – | reported privately |
 | S.2 | confirmed | The leaked own file (F4.2) also lands in the log, which every account can read and which outlives the uninstall | #1707 (goes away when it lands) |
 | S.3 | confirmed (low) | Our own file reaches F4.8's unbounded warnings when the game and the file belong to different game versions | #1716 |
 | S.4 | unproven (Windows behaviour) | The patch step also holds every row of a full-size file (about 200–300 MB, estimated), which F3.2 did not count | #1720 |

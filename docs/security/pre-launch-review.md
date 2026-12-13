@@ -21,7 +21,7 @@ adds its own rows for every other flow, and #1675 adds the row for the usage sta
 | Seams between flows | #1456 | 2026-12-13 | findings | #1710, #1712, #1716, #1720; three cases go away with #1707 |
 | 6. Error reports | #1674 | 2026-12-13 | findings | four, all fixed in #1674 |
 | 6. Usage statistics | #1675 | – | pending | – |
-| Signing step of the release workflow | #1443 | 2026-12-13 | findings | four: three fixed in #1443, one accepted and written into ADR-0082; a case added to #1709 |
+| Signing step of the release workflow | #1443 | 2026-12-13 | findings | four: three fixed in #1443, one open (a case added to #1707); a case added to #1709 |
 
 Two more findings were reported privately. They are not listed by flow until they are fixed.
 
@@ -112,7 +112,7 @@ notes.
 | F1.5 | not a finding for UAC; unproven under Administrator Protection | Who owns `{app}` on a client PC | recorded here; moot when #1707 lands (no elevated app). UAC: the read-only check found owner Administrators. Test: install with Administrator Protection on, then run the workflow's `Assert-AdminOnly` on `{app}`, `{app}\data` and `{app}\updates` |
 | F1.6 | unproven (Windows behaviour) | The app that the installer starts inherits RedirectionGuard, so in that one session a game folder or own file behind a junction the player made fails (no security loss) | #1719 |
 | F1.7 | confirmed (low) | An update installed by hand (the wizard) makes no backup, so a failed copy leaves a mixed install | #1710 |
-| F1.8 | confirmed | Every start shows a UAC prompt with an unknown publisher, which a look-alike can copy | #1443 (case added); goes away when #1707 lands (no prompt at start) |
+| F1.8 | confirmed | Every start shows a UAC prompt with an unknown publisher, which a look-alike can copy | #1443 (case added; what stays after it is SG.1 in "The signing step of the release workflow"); goes away when #1707 lands (no prompt at start) |
 | F1.9 | confirmed (missing hardening) | Old native libraries without ASLR flags run inside the elevated app | #1711 |
 | F1.10 | known | A program that holds the app's mutex name blocks the uninstall | ADR-0069, 2026-11-18 item 5 |
 | F1.11 | known | An install outside Program Files through `/DIR=` or an earlier folder needs an administrator | ADR-0069, 2026-11-18 item 3 |
@@ -422,13 +422,16 @@ may use the environment, so the change must be merged first, and it shows in the
   environment, a dispatch from another branch stops in `build`, and a re-run waits for the approval again.
 - The login script clears both secrets from its environment before it starts any program, prints only fixed
   error texts, and masks the seed and every code. The self-test checks all three.
-- The client is checked by SHA-256 and publisher before it runs. The hash is the one winget lists.
+- The client is checked by SHA-256 and publisher before it runs, and the self-test sees each check refuse a
+  file. The hash is the one winget lists.
 - `sign` packs the files from `build` and runs none of them. The version is three plain numbers before
   Inno Setup sees it.
 - The self-signed certificate cannot be made on a dispatch, and a failed login leaves no certificate to sign
   with, so the build stops.
-- `install-test` requires the same certificate on all three files, a timestamp and unchanged DLLs. Two probe
-  runs proved it can fail: one left the exe unsigned, one signed the DLLs.
+- `install-test` requires the same certificate on all three files, a timestamp, unchanged DLLs and the
+  installer the `sign` job made. Probe runs with one thing broken on purpose proved that it can fail:
+  an unsigned exe (run 49127198311), signed DLLs (49127214033), no timestamp (49131516026), another SHA-256
+  from the `sign` job (49131526010) and a `.sha256` file that names another file (49131538124).
 - The hardware-key signing script accepts only a successful dispatch on `main`, so a pull request's
   installer cannot pass as a release.
 
@@ -436,7 +439,7 @@ may use the environment, so the change must be merged first, and it shows in the
 
 | Id | Outcome | What | Where it went |
 |---|---|---|---|
-| SG.1 | confirmed in the code, not run | A copy of our signed exe beside someone else's library runs that library under our publisher name, as administrator until #1707 lands. So the signature closes F1.3 and F1.8 only for files that someone else built | accepted, ADR-0082 "Remaining risks"; the runbook deletes the signed file of a rejected run |
+| SG.1 | confirmed in the code, not run | A copy of our signed exe beside someone else's library runs that library under our publisher name, as administrator until #1707 lands. So the signature closes F1.3 and F1.8 only for files that someone else built | open: a case in #1707. The owner decides before the first signed release whether it waits for #1707 (ADR-0082, "Remaining risks"). The runbook deletes the signed file of a run that publishes nothing |
 | SG.2 | confirmed | The diff the owner reads before the first approval started at a `desktop-v` tag, which anyone with write access can move | fixed in #1443: it starts at the commit of the last successful release run; the case is also in #1709 |
 | SG.3 | confirmed (low) | Nothing showed whose certificate signed the files before the publish | fixed in #1443: the install test prints the holder, and the owner reads it before the second approval |
 | SG.4 | confirmed (low, hardening) | The install test, which runs our app, could have replaced the installer before the publish | fixed in #1443: the installer's SHA-256 goes to the later jobs as a job output |

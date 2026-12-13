@@ -1,8 +1,8 @@
 namespace LotroKoniecDev.Application.Abstractions;
 
 /// <summary>
-/// The files the desktop app's „Graj” keeps under the exe's <c>data</c> folder, which only
-/// administrators can change once the app is installed (ADR-0069 amendment of 2026-11-18, item 2).
+/// The files the desktop app's „Graj” keeps under the exe's <c>data</c> folder, in the player's own
+/// profile (ADR-0069, amendment of 2026-12-13).
 /// The patcher writes its small files next to the translation file it reads, so every patch reads a
 /// working copy the app makes, and never the player's own file. Each game file has its own working
 /// copy and version file, so the ledger and the stored hash of one install never judge another.

@@ -23,11 +23,14 @@ internal static class DesktopAppDependencyInjection
 
     /// <summary>
     /// The settings, the log, and the copies of the translation file „Graj” uses, with their small
-    /// files. The app runs as administrator, so it keeps its files under its own folder: installed under
-    /// Program Files, only administrators can change them (ADR-0069 amendment of 2026-11-18). A
-    /// developer build uses its own bin folder by the same rule.
+    /// files. They sit next to the exe, in the player's own profile, where no other account can read them
+    /// (ADR-0069, amendment of 2026-12-13). A developer build uses its own bin folder by the same rule.
     /// </summary>
     internal static readonly string DataFolder = Path.Combine(AppContext.BaseDirectory, "data");
+
+    /// <summary>Where the installs up to 0.2.x kept them: for all users, under Program Files (x86).</summary>
+    internal static readonly string OldInstallDataFolder = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "LotroPoPolsku", "data");
 
     internal static readonly string SettingsFilePath = Path.Combine(DataFolder, "config.json");
 

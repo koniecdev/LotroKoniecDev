@@ -6,8 +6,7 @@ using Microsoft.Extensions.Logging;
 namespace LotroKoniecDev.DesktopApp;
 
 /// <summary>
-/// Hands the target to Explorer, which is already running as the player, so the browser or the folder opens
-/// without the app's administrator rights.
+/// Hands the target to the player's own Explorer, so the browser or the folder never gets rights from the app.
 /// </summary>
 internal sealed partial class WindowsExplorer : IExplorer
 {
@@ -31,8 +30,8 @@ internal sealed partial class WindowsExplorer : IExplorer
     }
 
     /// <remarks>
-    /// The folder comes from Windows, never from <c>%WINDIR%</c>: the player's own registry can change that
-    /// variable, and the app would then start a file of someone else's choice as administrator (ADR-0069).
+    /// The folder comes from Windows, never from <c>%WINDIR%</c>: any program of the player can change that
+    /// variable, and the app would then start a file of that program's choice (ADR-0069).
     /// </remarks>
     internal static ProcessStartInfo StartInfoFor(string target)
     {

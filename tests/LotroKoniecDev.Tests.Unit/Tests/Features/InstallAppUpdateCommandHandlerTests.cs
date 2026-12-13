@@ -272,16 +272,16 @@ public sealed class InstallAppUpdateCommandHandlerTests : IDisposable
     }
 
     [Fact]
-    public async Task Handle_TheAdminPromptWasCancelled_ReturnsThatReason()
+    public async Task Handle_TheInstallerDoesNotStart_ReturnsThatReason()
     {
         // Arrange
-        _installer.Start(Arg.Any<string>()).Returns(Result.Failure<IStartedInstaller>(DomainErrors.AppUpdate.InstallerStartCancelled));
+        _installer.Start(Arg.Any<string>()).Returns(Result.Failure<IStartedInstaller>(DomainErrors.AppUpdate.InstallerStartFailed("blocked")));
 
         // Act
         Result result = await Install(Command());
 
         // Assert
-        result.Error.Code.ShouldBe(DomainErrors.AppUpdate.InstallerStartCancelledCode);
+        result.Error.Code.ShouldBe(DomainErrors.AppUpdate.InstallerStartFailedCode);
     }
 
     [Fact]
@@ -600,7 +600,7 @@ public sealed class InstallAppUpdateCommandHandlerTests : IDisposable
     {
         // Arrange
         StageLog stages = new();
-        _installer.Start(Arg.Any<string>()).Returns(Result.Failure<IStartedInstaller>(DomainErrors.AppUpdate.InstallerStartCancelled));
+        _installer.Start(Arg.Any<string>()).Returns(Result.Failure<IStartedInstaller>(DomainErrors.AppUpdate.InstallerStartFailed("blocked")));
 
         // Act
         await Install(Command(stages));

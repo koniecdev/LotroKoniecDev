@@ -2,7 +2,7 @@ namespace LotroKoniecDev.DesktopApp.Presentation;
 
 /// <summary>
 /// One running copy of the app on the PC (#1464). The <c>Global\</c> mutex decides, so a copy in
-/// another Windows account counts too: every account shares one install, one settings file and one game.
+/// another Windows account counts too: each account has its own install, but they can share one game.
 /// The plain name decides only when Windows refuses the global one. The uninstaller checks both names
 /// (installer/LotroPoPolsku.iss).
 /// </summary>

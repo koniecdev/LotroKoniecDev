@@ -182,7 +182,6 @@ public sealed class StartWindowViewModelTests
     [InlineData(DomainErrors.AppUpdate.HashMismatchCode, "pobrany instalator nie zgadza się z sumą kontrolną", false)]
     [InlineData(DomainErrors.AppUpdate.SignatureInvalidCode, "brak ważnego podpisu autora programu", false)]
     [InlineData(DomainErrors.AppUpdate.FileSystemErrorCode, "błąd zapisu lub odczytu pliku na dysku (szczegóły w logu programu)", true)]
-    [InlineData(DomainErrors.AppUpdate.InstallerStartCancelledCode, "nie zgodzono się na uruchomienie instalatora", false)]
     [InlineData(DomainErrors.AppUpdate.InstallerStartFailedCode, "nie udało się uruchomić instalatora", false)]
     [InlineData("Something.Else", "nieoczekiwany błąd", true)]
     public async Task RunAsync_AFailedInstall_HandsOverWithTheReasonInPolish(string code, string reason, bool isReportable)

@@ -64,7 +64,7 @@ public sealed class WindowsExplorerTests
     [Fact]
     public void StartInfoFor_APlayerWhoChangedTheWindowsVariable_StillStartsWindowsOwnExplorer()
     {
-        // Arrange: the player's own registry can change the variable, and the app runs as administrator (ADR-0069).
+        // Arrange: any program of the player can change the variable in the registry.
         string expected = WindowsExplorer.StartInfoFor(Policy).FileName;
         string? original = Environment.GetEnvironmentVariable("windir");
 

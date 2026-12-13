@@ -1,8 +1,7 @@
 namespace LotroKoniecDev.Application.Abstractions;
 
 /// <summary>
-/// Opens a downloaded installer so that Windows starts, with admin rights, the bytes that were hashed
-/// (spec 0016).
+/// Opens a downloaded installer so that Windows starts the bytes that were hashed (spec 0016).
 /// </summary>
 public interface IInstallerFileOpener
 {
@@ -19,8 +18,8 @@ public interface IOpenedInstaller : IDisposable
     string Sha256Hex { get; }
 
     /// <summary>
-    /// Starts the installer with admin rights and returns as soon as it runs. A player without them sees
-    /// the admin prompt during this call, and a "No" is <c>InstallerStartCancelled</c>.
+    /// Starts the installer with the player's own rights and returns as soon as it runs. It installs into
+    /// the player's own profile, so Windows shows no prompt (#1707).
     /// </summary>
     Result<IStartedInstaller> Start(string arguments);
 }

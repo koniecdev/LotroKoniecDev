@@ -7,12 +7,11 @@
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">
     <security>
       <requestedPrivileges xmlns="urn:schemas-microsoft-com:asm.v3">
-        <!-- Admin rights once, at start (owner decision 2 on #42, carried out in #1464): a patch writes
-             the game's DAT under Program Files. The app is then safe only because everything it reads
-             or writes sits under its own folder, which only administrators can change (ADR-0069
-             amendment of 2026-11-18). Any level here also keeps Windows from redirecting a 32-bit
-             app's writes to the VirtualStore folder. -->
-        <requestedExecutionLevel level="requireAdministrator" uiAccess="false" />
+        <!-- No admin rights (owner decision 1 of 2026-12-13 on #1707): the app is installed in the
+             player's profile, and a game folder that Windows protects gets write rights once, through
+             Windows' own tool. The level stays written out: without one, Windows may redirect a 32-bit
+             app's refused writes to the VirtualStore folder, and a patch would seem to work. -->
+        <requestedExecutionLevel level="asInvoker" uiAccess="false" />
       </requestedPrivileges>
     </security>
   </trustInfo>

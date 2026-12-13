@@ -4,6 +4,7 @@ using LotroKoniecDev.Application.Features.AppUpdating;
 using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation;
 using LotroKoniecDev.DesktopApp.Presentation.ErrorReporting;
+using LotroKoniecDev.Domain.Core.Monads;
 using LotroKoniecDev.Infrastructure.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -36,10 +37,17 @@ public sealed class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        // Whoever starts the elevated app picks its working folder, and a path relative to it (the
-        // locator's data\ probe, a library Windows looks up there) must not land in the player's
-        // folder (ADR-0069 amendment of 2026-11-18).
+        // Whoever starts the app picks its working folder, such as the Windows system folder after the
+        // move from 0.2.x, and the locator's data\ probe is relative to it.
         Environment.CurrentDirectory = AppContext.BaseDirectory;
+
+        // Before everything else, so a start as administrator touches no file and no lock (#1707).
+        ElevationType? elevationType = AdminRightsCheck.Read();
+        if (AdminRightsCheck.MustRefuse(elevationType))
+        {
+            AdminStartMessage.Show();
+            return 0;
+        }
 
         // Before the logger and Avalonia, so a second copy writes nothing and opens no window.
         using RunningCopyClaim runningCopy = RunningCopyClaim.Create(new WindowsRunningMutexOpener());
@@ -69,9 +77,8 @@ public sealed class Program
             Log.CloseAndFlush,
             Dispatcher.UIThread);
 
-        // Every copy runs as administrator, so no copy of ours can make Windows refuse a name: another
-        // program holds it (#977). With neither name a second copy is not stopped, and the uninstaller
-        // cannot ask to close this one.
+        // Windows refuses a name only when another program holds it as another kind of object (#977). With
+        // neither name a second copy is not stopped, and the uninstaller cannot ask to close this one.
         if (!runningCopy.GlobalHeld || !runningCopy.LocalHeld)
         {
             Log.Warning(
@@ -79,6 +86,9 @@ public sealed class Program
                 runningCopy.GlobalHeld,
                 runningCopy.LocalHeld);
         }
+
+        Log.Information("The app runs with the Windows elevation type {ElevationType}", elevationType);
+        CopyOldInstallData();
 
         // Only the installer passes it, after a failed install: that one start skips the update (#1679).
         bool startedAfterFailedInstall = args.Contains(DesktopReleasePolicy.AfterFailedUpdateArgument, StringComparer.OrdinalIgnoreCase);
@@ -115,6 +125,21 @@ public sealed class Program
         finally
         {
             Log.CloseAndFlush();
+        }
+    }
+
+    /// <summary>Before the settings are read. A failure leaves the app with fresh settings, and the next start tries again.</summary>
+    private static void CopyOldInstallData()
+    {
+        Result<int> copied = new OldInstallDataCopier(
+            DesktopAppDependencyInjection.OldInstallDataFolder, DesktopAppDependencyInjection.DataFolder).CopyMissing();
+        if (copied.IsFailure)
+        {
+            Log.Warning("{Error}", copied.Error.Message);
+        }
+        else if (copied.Value > 0)
+        {
+            Log.Information("Copied {Count} items from the older install under Program Files", copied.Value);
         }
     }
 }

@@ -31,8 +31,6 @@ public static partial class DomainErrors
 
         public const string FileSystemErrorCode = "AppUpdate.FileSystemError";
 
-        public const string InstallerStartCancelledCode = "AppUpdate.InstallerStartCancelled";
-
         public const string InstallerStartFailedCode = "AppUpdate.InstallerStartFailed";
 
         public const string InstallerFailedCode = "AppUpdate.InstallerFailed";
@@ -79,9 +77,6 @@ public static partial class DomainErrors
 
         public static Error FileSystemError(string path, string message) =>
             Error.IoError(FileSystemErrorCode, $"'{path}': {message}");
-
-        public static Error InstallerStartCancelled =>
-            Error.Failure(InstallerStartCancelledCode, "The installer was not started: the Windows admin prompt was cancelled.");
 
         public static Error InstallerStartFailed(string message) =>
             Error.Failure(InstallerStartFailedCode, $"The installer could not be started: {message}");

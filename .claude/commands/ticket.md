@@ -623,7 +623,19 @@ rebase brings them.
     Only a `GATES: GREEN` report proves the commit. A run that ended with a file with no such line,
     or with no file, has stalled (a run that went to the background has its own rule above); a file
     that names another commit is stale and counts as a stall too.
-  - **`/security-review`** on top for anything touching native interop, file protection, or auth.
+  - **`/security-review`** on top for anything touching native interop, file protection, auth, or
+    the player path (owner decision on #1456, 2026-12-13): `src/Player/`, every `src/Patcher/`
+    project except `LotroKoniecDev.Cli`, `src/Utilities/LotroKoniecDev.Hateoas.Abstractions/` (the
+    desktop app runs all of these), `installer/`, `.github/workflows/desktop-release.yml`,
+    `scripts/ci/desktop-release-*.sh` and `scripts/sign-desktop-release.sh`, and
+    `Directory.Build.props`, `Directory.Packages.props` or `global.json` when the change reaches
+    what the desktop app builds or ships (its SDK or runtime, its packages, its build properties).
+    The built-in command leaves out kinds of finding that this path needs (environment variables,
+    sizes and limits, workflows, missing hardening, races, old native libraries, shell scripts;
+    `docs/security/pre-launch-review.md` → "How the review was done"), so on a player-path diff the
+    `code-reviewer` brief also asks for those. This is the one copy of the folder list; `CLAUDE.md`
+    and `/work-ticket` point here. `docs/security/pre-launch-review.md` records the review of the
+    player path as it stood before 1.0.
 - **Second pass — after the `code-reviewer` APPROVE, on every diff: run
   `/code-review xhigh origin/main...HEAD`.** It runs once per review: after it has run, a later
   APPROVE after a fix that went back to the `code-reviewer` rounds (bucket 1 below, step 8's

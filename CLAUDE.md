@@ -682,7 +682,9 @@ the rules below: `.claude/rules/testing.md`.
    first). Implement by mirroring the nearest sibling slice, add tests, commit and rebase on
    `origin/main`, then run the review gate (`/ticket` step 7: the **`code-reviewer`** agent on
    every diff with a `gate-runner` beside each round, then `/code-review` as the second pass; **`/security-review`** for
-   anything touching native interop, file protection, or auth).
+   anything touching native interop, file protection, auth, or the player path: the desktop app
+   and the patcher code it runs, the installer and the desktop release workflow, with the folders
+   in `/ticket` step 7).
    **Green build + zero warnings + clean review = "done", not before.**
 5. **PR closes the ticket.** Title mirrors the ticket; body contains `Closes #<n>`. Push and open
    the PR without asking (the ticket is the authorization), as the last step, only when every gate

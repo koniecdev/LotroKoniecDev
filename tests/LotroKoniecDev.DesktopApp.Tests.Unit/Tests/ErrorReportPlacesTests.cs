@@ -121,6 +121,70 @@ public sealed class ErrorReportPlacesTests
         viewModel.Report.EventText.ShouldContain("a bug in the launch");
     }
 
+    [Theory]
+    [InlineData(true, "copy the player's translation file")]
+    [InlineData(false, "copy the downloaded translation file")]
+    public async Task PlayAsync_ACopyThatThrows_ReportsTheExceptionAndTheStep(bool isThePlayersFile, string step)
+    {
+        // Arrange: a path edited by hand can hold a character no file system takes, and the copy then throws.
+        ViewModelBuilder builder = ViewModelBuilder.WithASavedGame();
+        if (isThePlayersFile)
+        {
+            builder.SettingsFile.Contents = ViewModelBuilder.SettingsJson(ViewModelBuilder.SavedGameFolder, OverrideFile);
+        }
+
+        builder.Workspace.UseTranslationFile(Arg.Any<string>(), Arg.Any<DesktopPatchFiles>())
+            .Returns(_ => throw new ArgumentException("Null character in path."));
+
+        // Act
+        PatchAndPlayViewModel viewModel = await PlayAsync(builder);
+
+        // Assert
+        Offered(viewModel.Report).ShouldBe((step, "PatchAndPlay.Unexpected"));
+        viewModel.Report.EventText.ShouldContain("System.ArgumentException");
+        viewModel.Report.EventText.ShouldContain("Null character in path.");
+    }
+
+    [Fact]
+    public async Task PlayAsync_TheCheckForARunningGameThrows_ReportsTheExceptionAndTheStep()
+    {
+        // Arrange
+        ViewModelBuilder builder = ViewModelBuilder.WithASavedGame();
+        builder.ProcessDetector.IsLotroRunning().Returns(_ => throw new InvalidOperationException("a bug in the check"));
+
+        // Act
+        PatchAndPlayViewModel viewModel = await PlayAsync(builder);
+
+        // Assert
+        Offered(viewModel.Report).ShouldBe(("check that the game is not running", "PatchAndPlay.Unexpected"));
+        viewModel.Report.EventText.ShouldContain("a bug in the check");
+    }
+
+    [Fact]
+    public async Task PlayAsync_ASecondRunThatFailsElsewhere_ReportsItsOwnStep()
+    {
+        // Arrange
+        ViewModelBuilder builder = ViewModelBuilder.WithASavedGame();
+        builder.LaunchHandler.Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Failure<GameLaunchingResponse>(DomainErrors.GameLaunch.LaunchFailed("not a program")));
+
+        // Act
+        (string Step, string Code)? offered = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                PatchAndPlayViewModel viewModel = Create(builder);
+                await viewModel.PlayAsync();
+                builder.Workspace.UseTranslationFile(Arg.Any<string>(), Arg.Any<DesktopPatchFiles>())
+                    .Returns(Result.Failure(DomainErrors.DesktopPatchWorkspace.FileSystemError("data", "denied")));
+                await viewModel.PlayAsync();
+                return Offered(viewModel.Report);
+            },
+            CancellationToken.None);
+
+        // Assert
+        offered.ShouldBe(("copy the downloaded translation file", DomainErrors.DesktopPatchWorkspace.FileSystemErrorCode));
+    }
+
     [Fact]
     public async Task PlayAsync_TheRunsOwnCodeThrows_ReportsTheException()
     {

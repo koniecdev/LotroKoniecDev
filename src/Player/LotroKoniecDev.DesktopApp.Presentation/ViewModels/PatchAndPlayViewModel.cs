@@ -45,7 +45,10 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
     private readonly ISessionEndHold _sessionEndHold;
     private readonly ILogger<PatchAndPlayViewModel> _logger;
 
-    /// <summary>The last step that failed in this run, with its exception when it threw.</summary>
+    /// <summary>
+    /// The last step that failed, with its exception when it threw: the error a step answers with holds neither.
+    /// Every path that gives such an error sets it first, so it is never <c>null</c> where a failure is described.
+    /// </summary>
     private ErrorReportFailure? _lastStepFailure;
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -197,7 +200,7 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
                 {
                     DomainErrors.DesktopPatchWorkspace.SourceNotFoundCode => PatchAndPlayTexts.OverrideMissing(overridePath),
                     DomainErrors.DesktopPatchWorkspace.SourceUnreadableCode =>
-                        WithReport(PatchAndPlayTexts.OverrideUnreadable(overridePath), FailureOf(copied.Error)),
+                        WithReport(PatchAndPlayTexts.OverrideUnreadable(overridePath), _lastStepFailure!),
                     _ => DescribeFailure(copied.Error)
                 });
             }
@@ -222,7 +225,7 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
                 {
                     (not DomainErrors.DesktopPatchWorkspace.SourceNotFoundCode, _) => DescribeFailure(copied.Error),
                     (_, TranslationFileSyncOutcome.UpToDate) => PatchAndPlayTexts.DownloadMissing(downloadPath),
-                    (_, TranslationFileSyncOutcome.Updated) => WithReport(PatchAndPlayTexts.WorkspaceFailed, FailureOf(copied.Error)),
+                    (_, TranslationFileSyncOutcome.Updated) => WithReport(PatchAndPlayTexts.WorkspaceFailed, _lastStepFailure!),
                     (_, TranslationFileSyncOutcome.IntegrityCheckFailedUsedCache) => WithReport(
                         PatchAndPlayTexts.DownloadRefused,
                         new ErrorReportFailure(DownloadStep, "PatchAndPlay.DownloadRefused", synced.Value.Detail ?? string.Empty)),
@@ -310,7 +313,7 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
     private string DescribeFailure(Error error)
     {
         (string text, bool isReportable) = PatchAndPlayTexts.ForError(error);
-        return isReportable ? WithReport(text, FailureOf(error)) : text;
+        return isReportable ? WithReport(text, _lastStepFailure!) : text;
     }
 
     private string DescribeLaunch(GameLaunchingResponse response) => response switch
@@ -332,13 +335,6 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
         return $"{text} {PatchAndPlayTexts.LogHint}";
     }
 
-    /// <summary>
-    /// The step and the exception are not in the error, so they come from the step that failed with it. Every
-    /// error described here is that step's own; the last part only keeps a later mistake from losing a report.
-    /// </summary>
-    private ErrorReportFailure FailureOf(Error error) =>
-        _lastStepFailure is { } failure && failure.Code == error.Code ? failure : ErrorReportFailures.From("run", error);
-
     private string? DatFilePathIn(DesktopSettings settings) =>
         settings.GameFolder is { } folder && _store.ContainsGame(folder)
             ? Path.Combine(folder, DatFileConstants.DatFileName)
@@ -359,7 +355,6 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
         }
 
         SetRunning(true);
-        _lastStepFailure = null;
         Report.Clear();
         _progress.Report(new OperationProgress(0, 1));
         _progress.SetIndeterminate(true);

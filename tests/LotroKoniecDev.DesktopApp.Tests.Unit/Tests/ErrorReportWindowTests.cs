@@ -694,19 +694,21 @@ public sealed class ErrorReportWindowTests
         await report.SendAsync();
 
         // Act
-        (string[] Buttons, string? Status, bool Comment) state = await _fixture.Session.Dispatch(
+        (string[] Buttons, string? Status, bool Comment, string? AlsoSent) state = await _fixture.Session.Dispatch(
             () => WithWindow(
                 new ErrorReportWindow { DataContext = report },
                 window => (
                     VisibleButtons(window),
                     VisibleText(window, "SentErrorReportText"),
-                    window.FindControl<TextBox>("CommentBox").ShouldNotBeNull().IsEffectivelyVisible)),
+                    window.FindControl<TextBox>("CommentBox").ShouldNotBeNull().IsEffectivelyVisible,
+                    VisibleText(window, "AlsoSentText"))),
             CancellationToken.None);
 
         // Assert
         state.Buttons.ShouldBe(["CloseErrorReportButton"]);
         state.Status.ShouldNotBeNull().ShouldStartWith("Raport wysłany. Numer raportu: ");
         state.Comment.ShouldBeFalse();
+        state.AlsoSent.ShouldBeNull();
     }
 
     public ErrorReportWindowTests(HeadlessSessionFixture fixture)

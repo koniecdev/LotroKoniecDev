@@ -564,7 +564,9 @@ build_job_problems() {
 # Prints why a desktop release could be published without the owner's approval (ADR-0070,
 # 2026-12-07 amendment); prints nothing when it cannot. Any job whose lines, comments left out, name
 # a desktop-v tag counts as one that may publish, because a tag or a release can be made in many
-# ways; a job that only reads such a tag is held to the rule too. Each such job needs
+# ways; a job that only reads such a tag is held to the rule too. The one thing left out is the public
+# download address of one of our releases, which the install test reads the old version from (#1707): a
+# download publishes nothing, and any other mention of the tag on the same line still counts. Each such job needs
 # `environment: desktop-release`, on one line or as `name:` under it, and at least one must exist,
 # so a rename cannot pass unseen. A workflow-level env: that names the tag is refused, because the
 # test cannot see which job uses it. As in tag_trigger_problems, quotes and a space before a colon
@@ -596,6 +598,7 @@ desktop_publish_problems() {
                 line = $0
                 gsub("[\"" q "]", "", line)
                 gsub(/[[:space:]]+:/, ":", line)
+                gsub(/https:\/\/github\.com\/koniecdev\/LotroKoniecDev\/releases\/download\/desktop-v[0-9.]+\//, "", line)
             }
             line ~ /^[[:space:]]*(#.*)?$/ { next }
             line ~ /^[^[:space:]]/ {
@@ -810,6 +813,12 @@ expect_publish_problem 'a release made through the API' 'job republish names a d
     runs-on: ubuntu-24.04\
     steps:\
       - run: gh api -X POST "repos/$GH_REPO/releases" -f tag_name="desktop-v$VERSION"'
+expect_publish_problem 'a job that downloads a release and publishes one' 'job republish names a desktop-v tag without environment: desktop-release' '$a\
+\
+  republish:\
+    runs-on: ubuntu-24.04\
+    steps:\
+      - run: curl -LO https://github.com/koniecdev/LotroKoniecDev/releases/download/desktop-v0.2.2/x.exe \&\& gh release upload desktop-v1.0.0 x.exe'
 expect_publish_problem 'a quoted job key'      'job republish names a desktop-v tag without environment: desktop-release' '$a\
 \
   "republish":\

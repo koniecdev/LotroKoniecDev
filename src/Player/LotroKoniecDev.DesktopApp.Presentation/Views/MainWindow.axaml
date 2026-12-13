@@ -70,7 +70,23 @@
                 <TextBlock Name="LauncherNoticeText" Text="{Binding LauncherNotice}" FontSize="11" TextWrapping="Wrap" />
             </StackPanel>
 
-            <!-- Disabled while any operation holds the busy gate, while the first-run panel asks, and with no game folder. -->
+            <!-- Only when Windows protects the game folder (#1707). The whole folder is the first choice, and no button takes Enter. -->
+            <StackPanel Name="GameFolderAccessPanel" Spacing="8" IsVisible="{Binding PatchAndPlay.Access.IsPanelVisible}">
+                <TextBlock Name="GameFolderAccessQuestionText" Text="{Binding PatchAndPlay.Access.QuestionText}" TextWrapping="Wrap" />
+                <Button Name="AllowWholeFolderButton" Classes="accent" Content="Cały folder gry"
+                        Command="{Binding PatchAndPlay.Access.AllowWholeFolderCommand}"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+                <TextBlock Name="AllowWholeFolderNote" Text="{Binding PatchAndPlay.Access.WholeFolderNote}" FontSize="12" TextWrapping="Wrap" />
+                <Button Name="AllowGameFileOnlyButton" Content="Tylko plik z tekstami gry"
+                        Command="{Binding PatchAndPlay.Access.AllowGameFileOnlyCommand}"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+                <TextBlock Name="AllowGameFileOnlyNote" Text="{Binding PatchAndPlay.Access.GameFileOnlyNote}" FontSize="12" TextWrapping="Wrap" />
+                <Button Name="NotNowButton" Content="Nie teraz"
+                        Command="{Binding PatchAndPlay.Access.NotNowCommand}"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+            </StackPanel>
+
+            <!-- Disabled while any operation holds the busy gate, while a panel asks, and with no game folder. -->
             <Button Name="PlayButton" Content="Graj"
                     Command="{Binding PatchAndPlay.PlayCommand}"
                     HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />

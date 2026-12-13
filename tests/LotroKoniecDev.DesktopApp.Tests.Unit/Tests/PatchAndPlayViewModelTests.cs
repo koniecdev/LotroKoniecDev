@@ -339,8 +339,8 @@ public sealed class PatchAndPlayViewModelTests
         // Assert
         string download = ViewModelBuilder.DownloadedTranslationFilePath;
         run.Status.ShouldBe(
-            $"Brakuje pobranego pliku spolszczenia {download}. Usuń też plik {download}.etag (Windows poprosi o zgodę " +
-            "administratora) i spróbuj ponownie, a program pobierze spolszczenie od nowa.");
+            $"Brakuje pobranego pliku spolszczenia {download}. Usuń też plik {download}.etag i spróbuj ponownie, " +
+            "a program pobierze spolszczenie od nowa.");
         await builder.LaunchHandler.DidNotReceive().Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>());
     }
 

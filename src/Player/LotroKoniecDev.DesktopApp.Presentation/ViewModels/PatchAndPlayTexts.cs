@@ -68,13 +68,12 @@ internal static class PatchAndPlayTexts
         "i spróbuj ponownie.";
 
     /// <summary>
-    /// The server confirmed a download that is no longer on disk, so it sends nothing new. The folder
-    /// is the program's own, so Windows asks for administrator permission to delete the file; #1380
-    /// removes the need.
+    /// The server confirmed a download that is no longer on disk, so it sends nothing new; #1380 removes
+    /// the need for this step.
     /// </summary>
     public static string DownloadMissing(string path) =>
-        $"Brakuje pobranego pliku spolszczenia {path}. Usuń też plik {path}.etag (Windows poprosi o zgodę " +
-        "administratora) i spróbuj ponownie, a program pobierze spolszczenie od nowa.";
+        $"Brakuje pobranego pliku spolszczenia {path}. Usuń też plik {path}.etag i spróbuj ponownie, " +
+        "a program pobierze spolszczenie od nowa.";
 
     /// <returns>The text, and whether the player can report the error: not when they can fix its cause.</returns>
     public static (string Text, bool IsReportable) ForError(Error error) => error.Code switch

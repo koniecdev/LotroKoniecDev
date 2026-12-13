@@ -10,14 +10,11 @@ internal static class PlayerNotices
 {
     public const string Risk = PlayerNoticeConstants.Risk;
 
-    /// <summary>
-    /// The app's own launcher notice. The app runs as administrator (owner decision 4 on #43, carried
-    /// out in #1464). The launcher it starts then never has to ask for those
-    /// rights, so the CLI's clause about it is left out.
-    /// </summary>
+    /// <summary>The app runs without admin rights (#1707), so the launcher gets none from it.</summary>
     public const string Launcher =
         "Grę uruchamia LotroLauncher.exe z folderu gry. SSG nie podpisuje już launchera, więc nie " +
-        "sprawdzamy, czy pliki w folderze gry są oryginalne. Launcher dostaje uprawnienia tej aplikacji " +
-        "(administratora). Jeśli wirus podmienił któryś z tych plików, może je w ten sposób dostać. " +
+        "sprawdzamy, czy pliki w folderze gry są oryginalne. Launcher dostaje uprawnienia tej aplikacji, czyli " +
+        "zwykłe uprawnienia Twojego konta, a gdy nie może zapisywać w folderze gry, sam prosi o prawa " +
+        "administratora. Jeśli wirus podmienił któryś z tych plików, może je w ten sposób dostać. " +
         "Uruchamiasz grę świadomie.";
 }

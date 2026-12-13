@@ -7,6 +7,9 @@ namespace LotroKoniecDev.Domain.Models;
 /// </summary>
 public sealed class Translation
 {
+    private const char LineSeparator = '\u2028';
+    private const char ParagraphSeparator = '\u2029';
+
     public int FileId { get; init; }
     public ulong GossipId { get; init; }
 
@@ -36,6 +39,29 @@ public sealed class Translation
     public string[] GetPieces() =>
         Content.Split([DatFileConstants.PieceSeparator], StringSplitOptions.None);
 
+    /// <summary>
+    /// The first character of <see cref="Content"/> that no text of the game uses, or null: a control
+    /// character other than a tab, CR or LF, or one of the two Unicode separators. Nobody knows how the
+    /// game shows one, so such a row is not written (ADR-0043). The TMS keeps its own copy of the rule, and
+    /// <c>ParserContractParityTests</c> keeps the two equal.
+    /// </summary>
+    public char? FindUnsupportedCharacter()
+    {
+        foreach (char character in Content)
+        {
+            if (IsUnsupported(character))
+            {
+                return character;
+            }
+        }
+
+        return null;
+    }
+
     public override string ToString() =>
         $"Translation[File={FileId}, Gossip={GossipId}, Length={Content.Length}]";
+
+    private static bool IsUnsupported(char character) =>
+        character is LineSeparator or ParagraphSeparator
+        || char.IsControl(character) && character is not ('\t' or '\r' or '\n');
 }

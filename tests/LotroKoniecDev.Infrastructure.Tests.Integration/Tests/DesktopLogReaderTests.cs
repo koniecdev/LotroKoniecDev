@@ -81,6 +81,21 @@ public sealed class DesktopLogReaderTests : IDisposable
         tail.ShouldBe(expected);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void ReadTail_ALengthThatHoldsNothing_GivesNothingFromAnExistingLog(long length)
+    {
+        // Arrange: 0 is what a crash keeps when the log could not be read then.
+        File.WriteAllText(_path, "a line of a later run\n");
+
+        // Act
+        string tail = _sut.ReadTail(length);
+
+        // Assert
+        tail.ShouldBeEmpty();
+    }
+
     [Fact]
     public void LogFolder_AnyLog_IsTheFolderThatHoldsIt()
     {

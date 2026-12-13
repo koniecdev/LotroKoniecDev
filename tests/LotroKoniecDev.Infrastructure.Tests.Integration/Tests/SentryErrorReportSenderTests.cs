@@ -37,7 +37,9 @@ public sealed class SentryErrorReportSenderTests
         handler.RequestCount.ShouldBe(1);
         handler.LastRequest!.Method.ShouldBe(HttpMethod.Post);
         handler.LastRequest.RequestUri!.AbsoluteUri.ShouldBe("https://o42.ingest.de.sentry.io/api/4242/envelope/");
-        handler.LastRequest.Headers.GetValues("X-Sentry-Auth").ShouldHaveSingleItem().ShouldContain("sentry_key=0123456789abcdef");
+        handler.LastRequest.Headers.GetValues("X-Sentry-Auth").ShouldHaveSingleItem()
+            .ShouldBe("Sentry sentry_version=7, sentry_client=lotro-po-polsku/1.0, sentry_key=0123456789abcdef");
+        handler.LastRequest.Content!.Headers.ContentType!.MediaType.ShouldBe("application/x-sentry-envelope");
     }
 
     [Fact]

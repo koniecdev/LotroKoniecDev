@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Linq.Expressions;
 using LotroKoniecDev.Application.Features.ErrorReporting;
 
 namespace LotroKoniecDev.Tests.Unit.Tests.Features;
@@ -50,6 +51,21 @@ public sealed class ErrorReportExceptionTests
         // Assert
         report.InnerExceptions.Select(inner => inner.Message).ShouldBe(["first", "second"]);
         report.InnerExceptions[0].InnerExceptions.ShouldHaveSingleItem().Type.ShouldBe("System.FormatException");
+    }
+
+    [Fact]
+    public void From_AMethodThatBelongsToNoType_KeepsItsFrameWithAnEmptyModule()
+    {
+        // Arrange: a compiled expression is such a method.
+        Action throws = Expression.Lambda<Action>(Expression.Throw(Expression.New(typeof(InvalidOperationException)))).Compile();
+        Exception thrown = Should.Throw<InvalidOperationException>(throws);
+
+        // Act
+        ErrorReportException report = ErrorReportException.From(thrown);
+
+        // Assert
+        report.Frames[0].Module.ShouldBeEmpty();
+        report.Frames[0].Function.ShouldNotBeEmpty();
     }
 
     [Fact]

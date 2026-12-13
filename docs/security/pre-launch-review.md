@@ -411,6 +411,7 @@ the other half of this flow, are #1675.
 - The scrubber, on the forms these logs produce.
 - A hostile answer from Sentry: a redirect, the body, a slow answer, TLS.
 - How the elevated app starts Explorer.
+- The call that hands the clipboard over to Windows when the app ends.
 - A crafted `crash-report.json`.
 - Two real reports, read back from Sentry.
 

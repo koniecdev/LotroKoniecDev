@@ -40,8 +40,11 @@ internal sealed partial class WindowsClipboardKeeper : IClipboardKeeper
     [LibraryImport("ole32.dll")]
     private static partial int OleFlushClipboard();
 
-    /// <summary>Another program can hold the clipboard at that moment, so it is no Warning (#977).</summary>
-    [LoggerMessage(Level = LogLevel.Information, Message = "Windows did not take over the text copied in the app ({Answer:X8}), so it is gone with the app")]
+    /// <summary>
+    /// Another program can hold the clipboard at that moment, so it is no Warning (#977). Windows gives the same
+    /// answer when it already holds the text, as after „Skopiuj raport”.
+    /// </summary>
+    [LoggerMessage(Level = LogLevel.Information, Message = "Windows did not take over the clipboard when the app ended ({Answer:X8}), so a text copied in the app may be gone")]
     private static partial void LogRefused(ILogger logger, int answer);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The text copied in the app could not be handed over to Windows")]

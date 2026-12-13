@@ -24,4 +24,7 @@ regexes = [
     # Pre-emptive: the dev OpenIddict client secret in appsettings.Development.json. Not flagged by
     # the current default ruleset, but exempted explicitly so a stricter gitleaks build can't trip CI.
     '''dev-api-secret-min-32-characters-long''',
+    # The made-up Sentry key in SentryErrorReportSenderTests. The anchors exempt only this exact value, so a
+    # real key that starts with it is still caught.
+    '''^0123456789abcdef$''',
 ]

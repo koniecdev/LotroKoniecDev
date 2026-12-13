@@ -320,6 +320,40 @@ public sealed class UnhandledExceptionLogTests
         store.Marker.ShouldNotBeNull().Failure.ShouldBe(new ErrorReportFailure("crash", "App.Crashed", "a thrown string"));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ACrash_TheLogLengthItKeeps_CoversItsOwnLine(bool fromMain)
+    {
+        // Arrange: the length is read as the number of lines, so a crash kept before its line would see none.
+        using CapturingLoggerFactory loggerFactory = new();
+        InMemoryCrashReportStore store = new();
+        InvalidOperationException bug = new("a bug");
+
+        // Act
+        await _fixture.Session.Dispatch(
+            () =>
+            {
+                using UnhandledExceptionLog log = UnhandledExceptionLog.Attach(
+                    loggerFactory.CreateLogger("test"),
+                    store.Recorder(logLength: () => loggerFactory.Entries.Count(entry => entry.Exception == bug)),
+                    () => { },
+                    Dispatcher.UIThread);
+                if (fromMain)
+                {
+                    log.ReportFatal(bug);
+                }
+                else
+                {
+                    log.OnUnhandledException(null, new UnhandledExceptionEventArgs(bug, isTerminating: true));
+                }
+            },
+            CancellationToken.None);
+
+        // Assert
+        store.Marker.ShouldNotBeNull().LogLength.ShouldBe(1);
+    }
+
     [Fact]
     public async Task OnUnobservedTaskException_AFaultThatDoesNotEndTheApp_LeavesNoCrash()
     {

@@ -149,9 +149,7 @@ public sealed class ErrorReportViewModelTests
     public async Task SendAsync_ASecondClickWhileTheFirstIsOnItsWay_SendsNoSecondReport()
     {
         // Arrange
-        TaskCompletionSource<Result> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        _builder.SendReportHandler.Handle(Arg.Any<SendErrorReportCommand>(), Arg.Any<CancellationToken>())
-            .Returns(_ => new ValueTask<Result>(answer.Task));
+        TaskCompletionSource<Result> answer = AnsweringLater();
         _sut.Offer(Failure);
 
         // Act
@@ -169,33 +167,114 @@ public sealed class ErrorReportViewModelTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task SendAsync_TheAnswerComesAfterANewError_SaysNothingAboutTheNewOne(bool replaced)
+    [InlineData(true, ErrorReportState.Sent)]
+    [InlineData(false, ErrorReportState.Failed)]
+    public async Task Clear_WhileTheReportIsOnItsWay_KeepsItUntilTheAnswerIsOnScreen(bool isSent, ErrorReportState expectedState)
     {
-        // Arrange
-        TaskCompletionSource<Result> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        _builder.SendReportHandler.Handle(Arg.Any<SendErrorReportCommand>(), Arg.Any<CancellationToken>())
-            .Returns(_ => new ValueTask<Result>(answer.Task));
+        // Arrange: the player sends and clicks „Graj” again at once. Nothing else shows them the number.
+        TaskCompletionSource<Result> answer = AnsweringLater();
         _sut.Offer(Failure);
         Task send = _sut.SendAsync();
 
         // Act
-        if (replaced)
-        {
-            _sut.Offer(Failure with { Message = "another error" });
-        }
-        else
-        {
-            _sut.Clear();
-        }
+        _sut.Clear();
+        ErrorReportState meanwhile = _sut.State;
+        answer.SetResult(isSent ? Result.Success() : Result.Failure(DomainErrors.ErrorReport.LimitReached));
+        await send;
 
+        // Assert
+        meanwhile.ShouldBe(ErrorReportState.Sending);
+        _sut.State.ShouldBe(expectedState);
+        _sut.StatusText.ShouldNotBeNull().ShouldContain(isSent ? _builder.SentReports[0].ReportNumber : "Sentry nie przyjmuje");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Offer_ANewerErrorWhileTheReportIsOnItsWay_ComesAfterTheAnswerAndShowsIt(bool isSent)
+    {
+        // Arrange
+        TaskCompletionSource<Result> answer = AnsweringLater();
+        _sut.Offer(Failure);
+        Task send = _sut.SendAsync();
+
+        // Act
+        _sut.Offer(Failure with { Message = "another error" });
+        ErrorReportState meanwhile = _sut.State;
+        answer.SetResult(isSent ? Result.Success() : Result.Failure(DomainErrors.ErrorReport.LimitReached));
+        await send;
+
+        // Assert
+        string firstNumber = _builder.SentReports.ShouldHaveSingleItem().ReportNumber;
+        meanwhile.ShouldBe(ErrorReportState.Sending);
+        _sut.State.ShouldBe(ErrorReportState.Ready);
+        _sut.StatusText.ShouldBeNull();
+        _sut.NoticeText.ShouldNotBeNull().ShouldContain(isSent ? firstNumber : "Sentry nie przyjmuje");
+        _sut.EventText.ShouldContain("another error");
+        _sut.EventText.ShouldNotContain(firstNumber);
+    }
+
+    [Fact]
+    public async Task Clear_AfterANewerErrorThatStillWaits_ForgetsTheNewerOne()
+    {
+        // Arrange: the newer error is gone again before the answer comes.
+        TaskCompletionSource<Result> answer = AnsweringLater();
+        _sut.Offer(Failure);
+        Task send = _sut.SendAsync();
+
+        // Act
+        _sut.Offer(Failure with { Message = "another error" });
+        _sut.Clear();
         answer.SetResult(Result.Success());
         await send;
 
         // Assert
-        _sut.State.ShouldBe(replaced ? ErrorReportState.Ready : ErrorReportState.Hidden);
-        _sut.StatusText.ShouldBeNull();
+        _sut.State.ShouldBe(ErrorReportState.Sent);
+        _sut.NoticeText.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Offer_AfterACommentThatWasNeverSent_StartsWithNoCommentAndNoNotice(bool clearedInBetween)
+    {
+        // Arrange: "Wyślij raport" shows no comment, so one left from an earlier error would go out unseen.
+        _sut.Offer(Failure);
+        _sut.Comment = "o poprzednim błędzie";
+        await _sut.CopyAsync();
+
+        // Act
+        if (clearedInBetween)
+        {
+            _sut.Clear();
+        }
+
+        _sut.Offer(Failure);
+
+        // Assert
+        _sut.Comment.ShouldBeEmpty();
+        _sut.EventText.ShouldNotContain("comment");
+        _sut.NoticeText.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Comment_AChangeDuringOrAfterTheSend_IsRefusedSoThePreviewStaysWhatWentOut()
+    {
+        // Arrange
+        TaskCompletionSource<Result> answer = AnsweringLater();
+        _sut.Offer(Failure);
+        _sut.Comment = "to wyszło";
+        Task send = _sut.SendAsync();
+
+        // Act
+        _sut.Comment = "zmiana w trakcie";
+        answer.SetResult(Result.Success());
+        await send;
+        _sut.Comment = "zmiana po wysłaniu";
+
+        // Assert
+        _sut.Comment.ShouldBe("to wyszło");
+        _sut.EventText.ShouldBe(_builder.SentReports.ShouldHaveSingleItem().EventJson);
     }
 
     [Fact]
@@ -282,17 +361,24 @@ public sealed class ErrorReportViewModelTests
     }
 
     [Fact]
-    public void Comment_AnEmojiAtTheLimit_IsLeftOutWholeAndNotCutInHalf()
+    public void Comment_AnEmojiCutAtTheLimit_IsLeftOutWhole()
     {
-        // Arrange
+        // Arrange: the emoji's two characters are the 1000th and the 1001st. The text field cuts at its own limit
+        // first, so it hands over only the first one. xUnit cannot pass half an emoji as a theory row.
+        const string emoji = "🗡";
+        string letters = new('a', 999);
         _sut.Offer(Failure);
 
-        // Act: the emoji's two characters are the 1000th and the 1001st.
-        _sut.Comment = new string('a', 999) + "🗡";
+        // Act
+        _sut.Comment = letters + emoji;
+        string afterAPaste = _sut.Comment;
+        _sut.Comment = letters + emoji[0];
+        string afterTheField = _sut.Comment;
 
         // Assert
-        _sut.Comment.ShouldBe(new string('a', 999));
-        _sut.EventText.ShouldNotContain("\uFFFD");
+        afterAPaste.ShouldBe(letters);
+        afterTheField.ShouldBe(letters);
+        _sut.EventText.ShouldNotContain(@"\u", Case.Insensitive);
     }
 
     [Fact]
@@ -345,6 +431,14 @@ public sealed class ErrorReportViewModelTests
     public ErrorReportViewModelTests()
     {
         _sut = _builder.ErrorReport();
+    }
+
+    private TaskCompletionSource<Result> AnsweringLater()
+    {
+        TaskCompletionSource<Result> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _builder.SendReportHandler.Handle(Arg.Any<SendErrorReportCommand>(), Arg.Any<CancellationToken>())
+            .Returns(_ => new ValueTask<Result>(answer.Task));
+        return answer;
     }
 
     private void Answering(Result result) =>

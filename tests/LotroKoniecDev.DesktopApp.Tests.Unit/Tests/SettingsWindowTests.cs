@@ -3,9 +3,11 @@ using Avalonia.Controls;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation.ViewModels;
 using LotroKoniecDev.DesktopApp.Presentation.Views;
 using LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
+using LotroKoniecDev.Domain.Core.Monads;
 
 namespace LotroKoniecDev.DesktopApp.Tests.Unit.Tests;
 
@@ -185,6 +187,49 @@ public sealed class SettingsWindowTests
         state.Sent.ShouldBe(1);
     }
 
+    [Theory]
+    [InlineData(WindowCloseReason.WindowClosing, true)]
+    [InlineData(WindowCloseReason.OSShutdown, false)]
+    [InlineData(WindowCloseReason.OwnerWindowClosing, false)]
+    public async Task Close_WhileItsReportIsOnItsWay_WaitsOnlyWithThePlayersOwnClose(WindowCloseReason reason, bool staysOpen)
+    {
+        // Arrange: no other window shows this report, so a close now would lose its number.
+        ViewModelBuilder builder = ViewModelBuilder.WithASavedGame();
+        TaskCompletionSource<Result> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        builder.SendReportHandler.Handle(Arg.Any<SendErrorReportCommand>(), Arg.Any<CancellationToken>())
+            .Returns(_ => new ValueTask<Result>(answer.Task));
+        SettingsViewModel viewModel = Editing(builder);
+        builder.SettingsFile.WriteFailure = new IOException("disk full");
+
+        // Act
+        (bool[] ButtonsMeanwhile, bool OpenAfterClose, bool[] ButtonsLater) state = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                SettingsWindow window = ShowWith(viewModel);
+                try
+                {
+                    Click(window, "SaveSettingsButton");
+                    Task send = viewModel.Report.SendAsync();
+                    bool[] meanwhile = SaveAndCancelEnabled(window);
+                    PlayersClose.Request(window, reason);
+                    bool open = window.IsVisible;
+                    answer.SetResult(Result.Success());
+                    await send;
+                    return (meanwhile, open, SaveAndCancelEnabled(window));
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Assert
+        state.ButtonsMeanwhile.ShouldBe([false, false]);
+        state.OpenAfterClose.ShouldBe(staysOpen);
+        state.ButtonsLater.ShouldBe([true, true]);
+    }
+
     [Fact]
     public async Task ClickZapisz_AReportOnAShortScreen_KeepsTheWindowInsideTheWorkArea()
     {
@@ -264,6 +309,12 @@ public sealed class SettingsWindowTests
         Dispatcher.UIThread.RunJobs();
         return window;
     }
+
+    private static bool[] SaveAndCancelEnabled(Window window) =>
+    [
+        window.FindControl<Button>("SaveSettingsButton")!.IsEffectivelyEnabled,
+        window.FindControl<Button>("CancelSettingsButton")!.IsEffectivelyEnabled
+    ];
 
     private static bool IsOnScreen(Window window, string buttonName) =>
         window.GetVisualDescendants().OfType<Button>().Any(button => button.Name == buttonName && button.IsEffectivelyVisible);

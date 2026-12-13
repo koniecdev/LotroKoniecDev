@@ -407,6 +407,53 @@ public sealed class AppStartTests
     }
 
     [Fact]
+    public async Task Wire_TheStartWindowClosesWhileTheQuestionIsOpen_NeverOpensTheMainWindow()
+    {
+        // Arrange: a Windows shutdown closes every window, and the app must not open a new one then.
+        int mainWindowsBuilt = 0;
+        FakeServiceProvider services = Services(
+                ViewModelBuilder.DevelopmentBuildCheck(),
+                () =>
+                {
+                    mainWindowsBuilt++;
+                    return ViewModelBuilder.WithASavedGame().MainWindow();
+                })
+            .Add(new ViewModelBuilder().ErrorReport);
+        InMemoryCrashReportStore store = new() { Marker = InMemoryCrashReportStore.Crash() };
+
+        // Act
+        bool asked = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                IClassicDesktopStyleApplicationLifetime desktop = Substitute.For<IClassicDesktopStyleApplicationLifetime>();
+                AppStart.Wire(desktop, services, store.Recorder(), startedAfterFailedInstall: false, TimeSpan.Zero);
+                Window start = desktop.MainWindow.ShouldNotBeNull();
+                start.Show();
+                try
+                {
+                    await WaitUntil(() => start.OwnedWindows.Count > 0);
+                    PlayersClose.Request(start, WindowCloseReason.OSShutdown);
+                    await Task.Delay(TimeSpan.FromMilliseconds(200));
+                    return true;
+                }
+                finally
+                {
+                    if (desktop.MainWindow is MainWindow opened)
+                    {
+                        opened.Close();
+                    }
+
+                    start.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Assert
+        asked.ShouldBeTrue();
+        mainWindowsBuilt.ShouldBe(0);
+    }
+
+    [Fact]
     public async Task Wire_AReportWindowThatBreaksWhileItAsks_LeavesNoNewQuestion()
     {
         // Arrange: a click handler's exception reaches the recorder through Main, never the code around the dialog.
@@ -662,7 +709,7 @@ public sealed class AppStartTests
             {
                 IClassicDesktopStyleApplicationLifetime desktop = Substitute.For<IClassicDesktopStyleApplicationLifetime>();
                 AppStart.Wire(desktop, services, store.Recorder(), startedAfterFailedInstall: false, TimeSpan.Zero);
-                Window start = desktop.MainWindow.ShouldNotBeNull();
+                Window start = desktop.MainWindow!;
                 start.Show();
                 try
                 {

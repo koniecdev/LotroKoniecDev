@@ -43,10 +43,11 @@ internal sealed class InMemoryCrashReportStore : ICrashReportStore
         return taken is null ? null : new TakenCrashReport(taken, Deleted: true);
     }
 
-    public CrashRecorder Recorder(ILogger? logger = null)
+    /// <param name="logLength">The length of the log when the recorder asks for it.</param>
+    public CrashRecorder Recorder(ILogger? logger = null, Func<long>? logLength = null)
     {
         IDesktopLogReader logReader = Substitute.For<IDesktopLogReader>();
-        logReader.ReadLength().Returns(1234);
+        logReader.ReadLength().Returns(_ => logLength?.Invoke() ?? 1234);
         return new CrashRecorder(this, logReader, Versions, logger ?? NullLogger.Instance);
     }
 

@@ -37,8 +37,7 @@ public sealed partial class ErrorReportWindow : Window
     {
         ArgumentNullException.ThrowIfNull(e);
 
-        if (e is { CloseReason: WindowCloseReason.WindowClosing, IsProgrammatic: false }
-            && DataContext is ErrorReportViewModel { IsWindowCloseAllowed: false })
+        if (PlayersCloseRule.IsByThePlayer(e) && DataContext is ErrorReportViewModel { IsWindowCloseAllowed: false })
         {
             e.Cancel = true;
         }

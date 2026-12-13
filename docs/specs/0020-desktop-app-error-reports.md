@@ -118,8 +118,11 @@ a replacement is never scrubbed again. In this order:
   control itself.
 - "Pokaż, co wyślemy" opens the report window and sends nothing.
 - Places: under the „Graj” status, under the first run's status, in the settings window, and under the
-  update line. A new run, a new edit or a new status removes the old report. An answer that comes after
-  that changes nothing.
+  update line. A new run, a new edit or a new status removes the old report.
+- **A report on its way keeps its place until the answer**, half a minute at most, because the player needs
+  its number. A new run or status does not take it away, and the report of a newer error in the same place
+  comes after it, with the answer above it. The settings window stays open meanwhile.
+- A player who closes the app itself during a send does not see the number. Windows may end the send too.
 
 ### The report window
 

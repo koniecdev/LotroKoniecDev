@@ -37,6 +37,9 @@ public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
     private ErrorReportDraft? _draft;
     private ErrorReportPayload? _payload;
 
+    /// <summary>The report of a newer error, which waits until the answer about this one is on screen.</summary>
+    private ErrorReportDraft? _next;
+
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public ErrorReportState State { get; private set; } = ErrorReportState.Hidden;
@@ -50,12 +53,13 @@ public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
     /// After a crash the report window is the only place that shows the report's number, so it stays open while a
     /// send is on its way. The sender gives up by itself after half a minute.
     /// </summary>
-    public bool IsWindowCloseAllowed => !IsCrash || State != ErrorReportState.Sending;
+    public bool IsWindowCloseAllowed => !IsCrash || !IsSending;
+
+    public bool IsSending => State == ErrorReportState.Sending;
 
     /// <summary>The note, the comment and the buttons go once the report is sent: there is nothing left to choose.</summary>
     public bool IsChoiceVisible => IsVisible && !IsSent;
 
-    /// <summary>Not while a send is on its way: the preview would then show a text that did not go out.</summary>
     public bool IsCommentEditable => CanSend();
 
     public bool IsFailed => State == ErrorReportState.Failed;
@@ -74,14 +78,20 @@ public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
 
     public bool IsNoticeVisible => NoticeText is not null;
 
-    /// <summary>The player may paste a longer text than the field takes by hand, so the rest is cut here too.</summary>
+    /// <summary>
+    /// A change during a send, or after it, is refused: the window would show a comment that did not go out.
+    /// </summary>
     public string Comment
     {
         get;
         set
         {
-            field = CutToLimit(value ?? string.Empty);
-            _payload = null;
+            if (IsCommentEditable)
+            {
+                field = CutToLimit(value ?? string.Empty);
+                _payload = null;
+            }
+
             OnPropertyChanged(nameof(Comment));
             OnPropertyChanged(nameof(EventText));
         }
@@ -126,30 +136,27 @@ public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
             Guid.NewGuid(), crash.Failure, crash.OccurredAt, IsCrash: true, crash.Versions, _logReader.ReadTail(crash.LogLength)));
     }
 
+    /// <summary>Takes the report away, unless it is on its way: see <see cref="Show"/>.</summary>
     public void Clear() => Show(null);
 
-    /// <remarks>An answer that comes after the report was cleared or replaced says nothing about the one on screen.</remarks>
     public async Task SendAsync()
     {
-        if (!CanSend() || _draft is not { } draft || CurrentPayload() is not { } payload)
+        if (!CanSend() || CurrentPayload() is not { } payload)
         {
             return;
         }
 
         Enter(ErrorReportState.Sending, ErrorReportTexts.Sending);
         Result sent = await RunSendAsync(payload);
-        if (!ReferenceEquals(_draft, draft))
-        {
-            return;
-        }
+        string outcome = sent.IsSuccess ? ErrorReportTexts.Sent(payload.ReportNumber) : ErrorReportTexts.NotSent(sent.Error);
+        Enter(sent.IsSuccess ? ErrorReportState.Sent : ErrorReportState.Failed, outcome);
 
-        if (sent.IsFailure)
+        if (_next is { } next)
         {
-            Enter(ErrorReportState.Failed, ErrorReportTexts.NotSent(sent.Error));
-            return;
+            _next = null;
+            Show(next);
+            ShowNotice(outcome);
         }
-
-        Enter(ErrorReportState.Sent, ErrorReportTexts.Sent(payload.ReportNumber));
     }
 
     public async Task CopyAsync()
@@ -215,26 +222,38 @@ public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
         }
     }
 
-    /// <summary>An emoji is two characters, and half of one is not a letter any more.</summary>
+    /// <summary>
+    /// The text field cuts at its own limit too, in the middle of an emoji when it stands there. An emoji is two
+    /// characters, and the first one alone is not a letter.
+    /// </summary>
     private static string CutToLimit(string comment)
     {
-        const int limit = ErrorReportBuilder.MaxCommentLength;
-        if (comment.Length <= limit)
-        {
-            return comment;
-        }
-
-        return comment[..(char.IsHighSurrogate(comment[limit - 1]) ? limit - 1 : limit)];
+        string cut = comment.Length > ErrorReportBuilder.MaxCommentLength ? comment[..ErrorReportBuilder.MaxCommentLength] : comment;
+        return cut.Length > 0 && char.IsHighSurrogate(cut[^1]) ? cut[..^1] : cut;
     }
 
     private void Open(string target) => ShowNotice(_explorer.Open(target) ? null : ErrorReportTexts.NotOpened(target));
 
+    /// <summary>
+    /// A report on its way keeps its place until the answer, because nothing else shows the player its number. So
+    /// a clear does nothing then, and a newer error waits and takes the answer along as its notice.
+    /// </summary>
     private void Show(ErrorReportDraft? draft)
     {
+        if (IsSending)
+        {
+            _next = draft;
+            return;
+        }
+
         _draft = draft;
+        _payload = null;
+        Enter(draft is null ? ErrorReportState.Hidden : ErrorReportState.Ready, null);
+
+        // After the state, because only a report that can still be sent takes a comment. "Wyślij raport" shows no
+        // comment, so one typed for an earlier error must not stay.
         Comment = string.Empty;
         ShowNotice(null);
-        Enter(draft is null ? ErrorReportState.Hidden : ErrorReportState.Ready, null);
         OnPropertyChanged(nameof(LogText));
         OnPropertyChanged(nameof(IsLogMissing));
     }
@@ -245,6 +264,7 @@ public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
         StatusText = statusText;
         OnPropertyChanged(nameof(State));
         OnPropertyChanged(nameof(IsVisible));
+        OnPropertyChanged(nameof(IsSending));
         OnPropertyChanged(nameof(IsCrashQuestionVisible));
         OnPropertyChanged(nameof(IsWindowCloseAllowed));
         OnPropertyChanged(nameof(IsChoiceVisible));

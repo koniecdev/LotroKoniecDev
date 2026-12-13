@@ -108,38 +108,108 @@ public sealed class ErrorReportWindowTests
         builder.SendReportHandler.ReceivedCalls().ShouldBeEmpty();
     }
 
-    [Fact]
-    public async Task SendButton_AClick_SendsOneReport()
+    [Theory]
+    [InlineData("PlayReport")]
+    [InlineData("GameFolderReport")]
+    [InlineData("UpdateReport")]
+    public async Task Panel_AnErrorInOnePlace_ShowsOnlyTheControlOfThatPlace(string panelName)
     {
         // Arrange
-        ViewModelBuilder builder = ViewModelBuilder.WithASavedGame();
-        MainWindowViewModel viewModel = builder.MainWindow();
+        MainWindowViewModel viewModel = ViewModelBuilder.WithASavedGame().MainWindow();
+        Dictionary<string, ErrorReportViewModel> reports = new()
+        {
+            ["PlayReport"] = viewModel.PatchAndPlay.Report,
+            ["GameFolderReport"] = viewModel.GameFolder.Report,
+            ["UpdateReport"] = viewModel.UpdateReport
+        };
 
         // Act
-        string? status = await _fixture.Session.Dispatch(
-            async () =>
-            {
-                MainWindow window = new() { DataContext = viewModel };
-                window.Show();
-                try
+        string?[] visible = await _fixture.Session.Dispatch(
+            () => WithWindow(
+                new MainWindow { DataContext = viewModel },
+                window =>
                 {
-                    viewModel.PatchAndPlay.Report.Offer(Failure);
+                    reports[panelName].Offer(Failure);
                     window.UpdateLayout();
-                    ErrorReportPanel panel = window.FindControl<ErrorReportPanel>("PlayReport").ShouldNotBeNull();
-                    Press(panel, "SendErrorReportButton");
-                    await WaitUntil(() => viewModel.PatchAndPlay.Report.State == ErrorReportState.Sent);
-                    return StatusOf(panel);
-                }
-                finally
-                {
-                    window.Close();
-                }
-            },
+                    return Panels(window).Where(panel => panel.IsEffectivelyVisible).Select(panel => panel.Name).ToArray();
+                }),
             CancellationToken.None);
 
         // Assert
-        builder.SentReports.ShouldHaveSingleItem();
-        status.ShouldNotBeNull().ShouldContain(builder.SentReports[0].ReportNumber);
+        visible.ShouldBe([panelName]);
+    }
+
+    [Fact]
+    public async Task Panel_AClickOnSend_ShowsTheWaitAndThenTheNumberInPlaceOfTheButtons()
+    {
+        // Arrange
+        ViewModelBuilder builder = ViewModelBuilder.WithASavedGame();
+        TaskCompletionSource<Result> answer = AnsweringLater(builder);
+        ErrorReportViewModel report = builder.ErrorReport();
+
+        // Act: one control from the error to the answer, as the player sees it.
+        (string? Waiting, string? Sent, string[] ButtonsAfter) state = await _fixture.Session.Dispatch(
+            () => WithPanelAsync(
+                report,
+                async panel =>
+                {
+                    report.Offer(Failure);
+                    panel.UpdateLayout();
+                    Press(panel, "SendErrorReportButton");
+                    panel.UpdateLayout();
+                    string? waiting = VisibleText(panel, "ErrorReportStatusText");
+                    answer.SetResult(Result.Success());
+                    await WaitUntil(() => report.State == ErrorReportState.Sent);
+                    panel.UpdateLayout();
+                    return (waiting, VisibleText(panel, "ErrorReportStatusText"), VisibleButtons(panel));
+                }),
+            CancellationToken.None);
+
+        // Assert
+        state.Waiting.ShouldBe("Wysyłam raport…");
+        state.Sent.ShouldNotBeNull().ShouldContain(builder.SentReports.ShouldHaveSingleItem().ReportNumber);
+        state.ButtonsAfter.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Panel_AClickOnSendThatFails_ShowsWhyAndTheOtherWaysOut()
+    {
+        // Arrange
+        ViewModelBuilder builder = new();
+        Refusing(builder);
+        ErrorReportViewModel report = builder.ErrorReport();
+
+        // Act
+        (string? Status, string[] Buttons, object? SendText, string? NoticeBefore, string? NoticeAfter) state = await _fixture.Session.Dispatch(
+            () => WithPanelAsync(
+                report,
+                async panel =>
+                {
+                    report.Offer(Failure);
+                    panel.UpdateLayout();
+                    Press(panel, "SendErrorReportButton");
+                    await WaitUntil(() => report.State == ErrorReportState.Failed);
+                    panel.UpdateLayout();
+                    string? noticeBefore = VisibleText(panel, "ErrorReportNoticeText");
+                    Press(panel, "CopyErrorReportButton");
+                    await WaitUntil(() => report.NoticeText is not null);
+                    panel.UpdateLayout();
+                    return (
+                        VisibleText(panel, "ErrorReportStatusText"),
+                        VisibleButtons(panel),
+                        ButtonNamed(panel, "SendErrorReportButton").Content,
+                        noticeBefore,
+                        VisibleText(panel, "ErrorReportNoticeText"));
+                }),
+            CancellationToken.None);
+
+        // Assert
+        state.Status.ShouldNotBeNull().ShouldStartWith("Sentry nie przyjmuje teraz więcej raportów.");
+        state.Buttons.ShouldBe(
+            ["PrivacyPolicyButton", "SendErrorReportButton", "PreviewErrorReportButton", "CopyErrorReportButton", "OpenLogFolderButton"]);
+        state.SendText.ShouldBe("Wyślij ponownie");
+        state.NoticeBefore.ShouldBeNull();
+        state.NoticeAfter.ShouldBe("Raport skopiowany.");
     }
 
     [Fact]
@@ -184,14 +254,12 @@ public sealed class ErrorReportWindowTests
     {
         // Arrange: no other window shows this report, so a close now would lose its number.
         ViewModelBuilder builder = new();
-        TaskCompletionSource<Result> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        builder.SendReportHandler.Handle(Arg.Any<SendErrorReportCommand>(), Arg.Any<CancellationToken>())
-            .Returns(_ => new ValueTask<Result>(answer.Task));
+        TaskCompletionSource<Result> answer = AnsweringLater(builder);
         ErrorReportViewModel report = builder.ErrorReport();
         report.OfferCrash(InMemoryCrashReportStore.Crash());
 
         // Act
-        (object? Text, bool Enabled, bool Question, bool OpenAfterClose, bool EnabledLater, string? Status) state = await _fixture.Session.Dispatch(
+        (object? Text, bool Enabled, bool Question, bool CommentEnabled, bool OpenAfterClose, bool EnabledLater, string? Status) state = await _fixture.Session.Dispatch(
             async () =>
             {
                 ErrorReportWindow window = new() { DataContext = report };
@@ -202,11 +270,12 @@ public sealed class ErrorReportWindowTests
                     Press(window, "SendErrorReportButton");
                     (object? text, bool enabled) = (close.Content, close.IsEffectivelyEnabled);
                     bool question = window.FindControl<TextBlock>("CrashQuestionText").ShouldNotBeNull().IsEffectivelyVisible;
+                    bool commentEnabled = window.FindControl<TextBox>("CommentBox").ShouldNotBeNull().IsEffectivelyEnabled;
                     PlayersClose.Request(window);
                     bool openAfterClose = window.IsVisible;
                     answer.SetResult(Result.Success());
                     await WaitUntil(() => report.State == ErrorReportState.Sent);
-                    return (text, enabled, question, openAfterClose, close.IsEffectivelyEnabled, StatusOf(window));
+                    return (text, enabled, question, commentEnabled, openAfterClose, close.IsEffectivelyEnabled, VisibleText(window, "ErrorReportStatusText"));
                 }
                 finally
                 {
@@ -220,9 +289,116 @@ public sealed class ErrorReportWindowTests
         state.Text.ShouldBe("Zamknij");
         state.Enabled.ShouldBeFalse();
         state.Question.ShouldBeFalse();
+        state.CommentEnabled.ShouldBeFalse();
         state.OpenAfterClose.ShouldBeTrue();
         state.EnabledLater.ShouldBeTrue();
         state.Status.ShouldNotBeNull().ShouldContain(builder.SentReports.ShouldHaveSingleItem().ReportNumber);
+    }
+
+    [Theory]
+    [InlineData(WindowCloseReason.OSShutdown)]
+    [InlineData(WindowCloseReason.ApplicationShutdown)]
+    [InlineData(WindowCloseReason.OwnerWindowClosing)]
+    public async Task Window_TheCrashReportIsOnItsWay_NeverHoldsAWindowsShutdownOrTheAppsEnd(WindowCloseReason reason)
+    {
+        // Arrange
+        ViewModelBuilder builder = new();
+        TaskCompletionSource<Result> answer = AnsweringLater(builder);
+        ErrorReportViewModel report = builder.ErrorReport();
+        report.OfferCrash(InMemoryCrashReportStore.Crash());
+
+        // Act
+        bool closed = await _fixture.Session.Dispatch(
+            () =>
+            {
+                ErrorReportWindow window = new() { DataContext = report };
+                bool isClosed = false;
+                window.Closed += (_, _) => isClosed = true;
+                window.Show();
+                try
+                {
+                    Press(window, "SendErrorReportButton");
+                    PlayersClose.Request(window, reason);
+                    return isClosed;
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+        answer.SetResult(Result.Success());
+
+        // Assert
+        closed.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Window_TheCrashReportWasNotSent_AsksAgain()
+    {
+        // Arrange
+        ViewModelBuilder builder = new();
+        Refusing(builder);
+        ErrorReportViewModel report = builder.ErrorReport();
+        report.OfferCrash(InMemoryCrashReportStore.Crash());
+
+        // Act
+        (object? Close, bool Enabled, string? Question, bool CommentEnabled) state = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                ErrorReportWindow window = new() { DataContext = report };
+                window.Show();
+                try
+                {
+                    Press(window, "SendErrorReportButton");
+                    await WaitUntil(() => report.State == ErrorReportState.Failed);
+                    window.UpdateLayout();
+                    Button close = ButtonNamed(window, "CloseErrorReportButton");
+                    return (
+                        close.Content,
+                        close.IsEffectivelyEnabled,
+                        VisibleText(window, "CrashQuestionText"),
+                        window.FindControl<TextBox>("CommentBox").ShouldNotBeNull().IsEffectivelyEnabled);
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Assert
+        state.Close.ShouldBe("Nie wysyłaj");
+        state.Enabled.ShouldBeTrue();
+        state.Question.ShouldBe("Ostatnio aplikacja zamknęła się z błędem. Wysłać raport?");
+        state.CommentEnabled.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData("", true)]
+    [InlineData("a line of the log\n", false)]
+    public async Task Window_TheLog_IsShownOrSaidToBeMissing(string logText, bool isMissing)
+    {
+        // Arrange
+        ViewModelBuilder builder = new();
+        builder.LogReader.ReadTail(Arg.Any<long>()).Returns(logText);
+        ErrorReportViewModel report = builder.ErrorReport();
+        report.Offer(Failure);
+
+        // Act
+        (string? Missing, bool Box, string? AlsoSent) state = await _fixture.Session.Dispatch(
+            () => WithWindow(
+                new ErrorReportWindow { DataContext = report },
+                window => (
+                    VisibleText(window, "LogMissingText"),
+                    window.FindControl<TextBox>("LogPreviewBox").ShouldNotBeNull().IsEffectivelyVisible,
+                    VisibleText(window, "AlsoSentText"))),
+            CancellationToken.None);
+
+        // Assert
+        state.Missing.ShouldBe(isMissing ? "Nie udało się odczytać logu, więc raport go nie zawiera." : null);
+        state.Box.ShouldBe(!isMissing);
+        state.AlsoSent.ShouldBe("Sentry otrzyma też Twój adres IP i czas wysłania raportu.");
     }
 
     [Fact]
@@ -230,9 +406,7 @@ public sealed class ErrorReportWindowTests
     {
         // Arrange
         ViewModelBuilder builder = new();
-        TaskCompletionSource<Result> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        builder.SendReportHandler.Handle(Arg.Any<SendErrorReportCommand>(), Arg.Any<CancellationToken>())
-            .Returns(_ => new ValueTask<Result>(answer.Task));
+        TaskCompletionSource<Result> answer = AnsweringLater(builder);
         ErrorReportViewModel report = builder.ErrorReport();
         report.Offer(Failure);
 
@@ -278,6 +452,7 @@ public sealed class ErrorReportWindowTests
                     double openedWith = window.ClientSize.Height;
                     Press(window, "SendErrorReportButton");
                     await WaitUntil(() => report.State == ErrorReportState.Failed);
+                    window.UpdateLayout();
                     Press(window, "OpenLogFolderButton");
                     Dispatcher.UIThread.RunJobs();
                     return (window.Position.Y + window.ClientSize.Height, window.ClientSize.Height, openedWith);
@@ -412,7 +587,7 @@ public sealed class ErrorReportWindowTests
                 new ErrorReportWindow { DataContext = report },
                 window => (
                     VisibleButtons(window),
-                    StatusOf(window),
+                    VisibleText(window, "ErrorReportStatusText"),
                     window.FindControl<TextBox>("CommentBox").ShouldNotBeNull().IsEffectivelyVisible)),
             CancellationToken.None);
 
@@ -454,17 +629,46 @@ public sealed class ErrorReportWindowTests
         builder.SendReportHandler.Handle(Arg.Any<SendErrorReportCommand>(), Arg.Any<CancellationToken>())
             .Returns(Result.Failure(DomainErrors.ErrorReport.LimitReached));
 
-    private static string? StatusOf(Control root) =>
-        root.GetVisualDescendants().OfType<SelectableTextBlock>().First(text => text.Name == "ErrorReportStatusText").Text;
+    private static TaskCompletionSource<Result> AnsweringLater(ViewModelBuilder builder)
+    {
+        TaskCompletionSource<Result> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        builder.SendReportHandler.Handle(Arg.Any<SendErrorReportCommand>(), Arg.Any<CancellationToken>())
+            .Returns(_ => new ValueTask<Result>(answer.Task));
+        return answer;
+    }
 
-    /// <summary>Runs the command the drawn button is bound to, as a click does, and only when a click could.</summary>
+    private static async Task<TResult> WithPanelAsync<TResult>(ErrorReportViewModel report, Func<ErrorReportPanel, Task<TResult>> read)
+    {
+        ErrorReportPanel panel = new() { DataContext = report };
+        Window window = new() { Content = panel, Width = 420 };
+        window.Show();
+        try
+        {
+            return await read(panel);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    /// <returns>What the player reads there, or <c>null</c> when the text is not drawn.</returns>
+    private static string? VisibleText(Control root, string name) =>
+        root.GetVisualDescendants().OfType<TextBlock>().SingleOrDefault(text => text.Name == name && text.IsEffectivelyVisible)?.Text;
+
+    private static Button ButtonNamed(Control root, string name) =>
+        root.GetVisualDescendants().OfType<Button>().Single(button => button.Name == name);
+
+    /// <summary>Runs the command of a button the player could click. A hidden or disabled one fails the test.</summary>
     private static void Press(Control root, string name)
     {
-        Button button = root.GetVisualDescendants().OfType<Button>().Single(candidate => candidate.Name == name);
-        if (button.IsEffectivelyEnabled)
+        Button button = ButtonNamed(root, name);
+        if (button is not { IsEffectivelyVisible: true, IsEffectivelyEnabled: true, Command: { } command })
         {
-            button.Command?.Execute(button.CommandParameter);
+            throw new InvalidOperationException($"The player cannot click {name} now.");
         }
+
+        command.Execute(button.CommandParameter);
     }
 
     private static async Task WaitUntil(Func<bool> condition)

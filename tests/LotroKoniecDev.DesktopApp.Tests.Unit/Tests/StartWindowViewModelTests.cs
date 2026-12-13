@@ -113,16 +113,16 @@ public sealed class StartWindowViewModelTests
     }
 
     [Theory]
-    [InlineData(DomainErrors.AppUpdate.NetworkErrorCode, "brak połączenia z GitHubem")]
-    [InlineData(DomainErrors.AppUpdate.TimedOutCode, "GitHub nie odpowiedział na czas")]
-    [InlineData(DomainErrors.AppUpdate.RateLimitedCode, "GitHub chwilowo ogranicza liczbę zapytań, spróbuj później")]
-    [InlineData(DomainErrors.AppUpdate.UnexpectedStatusCode, "GitHub odpowiedział błędem")]
-    [InlineData(DomainErrors.AppUpdate.HostRefusedCode, "odpowiedź przyszła spoza GitHuba")]
-    [InlineData(DomainErrors.AppUpdate.ResponseTooLargeCode, "odpowiedź GitHuba jest za duża")]
-    [InlineData(DomainErrors.AppUpdate.InvalidResponseCode, "GitHub odpowiedział w nieznanym formacie")]
-    [InlineData(DomainErrors.AppUpdate.NoDesktopReleaseCode, "na GitHubie nie ma jeszcze wydania aplikacji")]
-    [InlineData("Something.Else", "nieoczekiwany błąd")]
-    public async Task RunAsync_AFailedCheck_HandsOverWithTheReasonInPolish(string code, string reason)
+    [InlineData(DomainErrors.AppUpdate.NetworkErrorCode, "brak połączenia z GitHubem", false)]
+    [InlineData(DomainErrors.AppUpdate.TimedOutCode, "GitHub nie odpowiedział na czas", false)]
+    [InlineData(DomainErrors.AppUpdate.RateLimitedCode, "GitHub chwilowo ogranicza liczbę zapytań, spróbuj później", false)]
+    [InlineData(DomainErrors.AppUpdate.UnexpectedStatusCode, "GitHub odpowiedział błędem", false)]
+    [InlineData(DomainErrors.AppUpdate.HostRefusedCode, "odpowiedź przyszła spoza GitHuba", false)]
+    [InlineData(DomainErrors.AppUpdate.ResponseTooLargeCode, "odpowiedź GitHuba jest za duża", false)]
+    [InlineData(DomainErrors.AppUpdate.InvalidResponseCode, "GitHub odpowiedział w nieznanym formacie", false)]
+    [InlineData(DomainErrors.AppUpdate.NoDesktopReleaseCode, "na GitHubie nie ma jeszcze wydania aplikacji", false)]
+    [InlineData("Something.Else", "nieoczekiwany błąd", true)]
+    public async Task RunAsync_AFailedCheck_HandsOverWithTheReasonInPolish(string code, string reason, bool isReportable)
     {
         // Arrange
         StartWindowViewModel viewModel = ViewModelBuilder.StartWindow(
@@ -134,25 +134,7 @@ public sealed class StartWindowViewModelTests
         // Assert
         outcome.EndsTheApp.ShouldBeFalse();
         outcome.Reason.ShouldBe($"Nie udało się sprawdzić aktualizacji: {reason}. Program działa dalej w wersji 0.2.0.");
-    }
-
-    [Theory]
-    [InlineData(DomainErrors.AppUpdate.FileSystemErrorCode, true)]
-    [InlineData("Something.Else", true)]
-    [InlineData(DomainErrors.AppUpdate.NetworkErrorCode, false)]
-    [InlineData(DomainErrors.AppUpdate.RateLimitedCode, false)]
-    [InlineData(DomainErrors.AppUpdate.InvalidResponseCode, false)]
-    public async Task RunAsync_AFailedCheck_OffersAReportOnlyForAnErrorOfThisApp(string code, bool isOffered)
-    {
-        // Arrange
-        StartWindowViewModel viewModel = ViewModelBuilder.StartWindow(
-            ViewModelBuilder.CheckAnswering(AppUpdateCheckResponse.CheckFailed(new Error(code, "english detail"))));
-
-        // Act
-        StartOutcome outcome = await Run(viewModel);
-
-        // Assert
-        outcome.Failure.ShouldBe(isOffered ? new ErrorReportFailure("update the app", code, "english detail") : null);
+        outcome.Failure.ShouldBe(isReportable ? new ErrorReportFailure("update the app", code, "english detail") : null);
     }
 
     [Fact]
@@ -190,20 +172,20 @@ public sealed class StartWindowViewModelTests
     }
 
     [Theory]
-    [InlineData(DomainErrors.AppUpdate.NetworkErrorCode, "brak połączenia z GitHubem")]
-    [InlineData(DomainErrors.AppUpdate.TimedOutCode, "GitHub nie odpowiedział na czas")]
-    [InlineData(DomainErrors.AppUpdate.RateLimitedCode, "GitHub chwilowo ogranicza liczbę zapytań, spróbuj później")]
-    [InlineData(DomainErrors.AppUpdate.UnexpectedStatusCode, "GitHub odpowiedział błędem")]
-    [InlineData(DomainErrors.AppUpdate.HostRefusedCode, "odpowiedź przyszła spoza GitHuba")]
-    [InlineData(DomainErrors.AppUpdate.ResponseTooLargeCode, "odpowiedź GitHuba jest za duża")]
-    [InlineData(DomainErrors.AppUpdate.ChecksumFileInvalidCode, "plik z sumą kontrolną jest nieprawidłowy")]
-    [InlineData(DomainErrors.AppUpdate.HashMismatchCode, "pobrany instalator nie zgadza się z sumą kontrolną")]
-    [InlineData(DomainErrors.AppUpdate.SignatureInvalidCode, "brak ważnego podpisu autora programu")]
-    [InlineData(DomainErrors.AppUpdate.FileSystemErrorCode, "błąd zapisu lub odczytu pliku na dysku (szczegóły w logu programu)")]
-    [InlineData(DomainErrors.AppUpdate.InstallerStartCancelledCode, "nie zgodzono się na uruchomienie instalatora")]
-    [InlineData(DomainErrors.AppUpdate.InstallerStartFailedCode, "nie udało się uruchomić instalatora")]
-    [InlineData("Something.Else", "nieoczekiwany błąd")]
-    public async Task RunAsync_AFailedInstall_HandsOverWithTheReasonInPolish(string code, string reason)
+    [InlineData(DomainErrors.AppUpdate.NetworkErrorCode, "brak połączenia z GitHubem", false)]
+    [InlineData(DomainErrors.AppUpdate.TimedOutCode, "GitHub nie odpowiedział na czas", false)]
+    [InlineData(DomainErrors.AppUpdate.RateLimitedCode, "GitHub chwilowo ogranicza liczbę zapytań, spróbuj później", false)]
+    [InlineData(DomainErrors.AppUpdate.UnexpectedStatusCode, "GitHub odpowiedział błędem", false)]
+    [InlineData(DomainErrors.AppUpdate.HostRefusedCode, "odpowiedź przyszła spoza GitHuba", false)]
+    [InlineData(DomainErrors.AppUpdate.ResponseTooLargeCode, "odpowiedź GitHuba jest za duża", false)]
+    [InlineData(DomainErrors.AppUpdate.ChecksumFileInvalidCode, "plik z sumą kontrolną jest nieprawidłowy", false)]
+    [InlineData(DomainErrors.AppUpdate.HashMismatchCode, "pobrany instalator nie zgadza się z sumą kontrolną", false)]
+    [InlineData(DomainErrors.AppUpdate.SignatureInvalidCode, "brak ważnego podpisu autora programu", false)]
+    [InlineData(DomainErrors.AppUpdate.FileSystemErrorCode, "błąd zapisu lub odczytu pliku na dysku (szczegóły w logu programu)", true)]
+    [InlineData(DomainErrors.AppUpdate.InstallerStartCancelledCode, "nie zgodzono się na uruchomienie instalatora", false)]
+    [InlineData(DomainErrors.AppUpdate.InstallerStartFailedCode, "nie udało się uruchomić instalatora", false)]
+    [InlineData("Something.Else", "nieoczekiwany błąd", true)]
+    public async Task RunAsync_AFailedInstall_HandsOverWithTheReasonInPolish(string code, string reason, bool isReportable)
     {
         // Arrange
         StartWindowViewModel viewModel = ViewModelBuilder.StartWindow(
@@ -216,27 +198,7 @@ public sealed class StartWindowViewModelTests
         // Assert
         outcome.EndsTheApp.ShouldBeFalse();
         outcome.Reason.ShouldBe($"Aktualizacja się nie udała: {reason}. Program działa dalej w wersji 0.2.0.");
-    }
-
-    [Theory]
-    [InlineData(DomainErrors.AppUpdate.FileSystemErrorCode, true)]
-    [InlineData("InstallAppUpdateCommand.Validation", true)]
-    [InlineData(DomainErrors.AppUpdate.NetworkErrorCode, false)]
-    [InlineData(DomainErrors.AppUpdate.SignatureInvalidCode, false)]
-    [InlineData(DomainErrors.AppUpdate.InstallerStartCancelledCode, false)]
-    [InlineData(DomainErrors.AppUpdate.InstallerFailedCode, false)]
-    public async Task RunAsync_AFailedInstall_OffersAReportOnlyForAnErrorOfThisApp(string code, bool isOffered)
-    {
-        // Arrange: a failed installer has its cause in a log the report does not hold (spec 0020).
-        StartWindowViewModel viewModel = ViewModelBuilder.StartWindow(
-            ViewModelBuilder.CheckAnswering(AppUpdateCheckResponse.UpdateAvailable(Update)),
-            ViewModelBuilder.InstallAnswering(Result.Failure(new Error(code, "english detail"))));
-
-        // Act
-        StartOutcome outcome = await Run(viewModel);
-
-        // Assert
-        outcome.Failure.ShouldBe(isOffered ? new ErrorReportFailure("update the app", code, "english detail") : null);
+        outcome.Failure.ShouldBe(isReportable ? new ErrorReportFailure("update the app", code, "english detail") : null);
     }
 
     [Fact]

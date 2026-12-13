@@ -107,6 +107,52 @@ public sealed class ErrorReportPlacesTests
     }
 
     [Fact]
+    public async Task PlayAsync_TheDownloadCannotBeSaved_ReportsTheStepAndTheCode()
+    {
+        // Arrange
+        ViewModelBuilder builder = ViewModelBuilder.WithASavedGame();
+        builder.SyncHandler.Handle(Arg.Any<SyncTranslationFileCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Failure<TranslationFileSyncResponse>(DomainErrors.TranslationFileSync.CacheWriteError("data", "disk full")));
+
+        // Act
+        PatchAndPlayViewModel viewModel = await PlayAsync(builder);
+
+        // Assert
+        Offered(viewModel.Report).ShouldBe(("download the translation file", DomainErrors.TranslationFileSync.CacheWriteErrorCode));
+    }
+
+    [Fact]
+    public async Task PlayAsync_AgainWhileItsReportIsOnItsWay_StillShowsThePlayerTheNumber()
+    {
+        // Arrange: send, then retry, is the natural order of clicks.
+        ViewModelBuilder builder = ViewModelBuilder.WithASavedGame();
+        TaskCompletionSource<Result> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        builder.SendReportHandler.Handle(Arg.Any<SendErrorReportCommand>(), Arg.Any<CancellationToken>())
+            .Returns(_ => new ValueTask<Result>(answer.Task));
+        builder.LaunchHandler.Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>()).Returns(
+            Result.Failure<GameLaunchingResponse>(DomainErrors.GameLaunch.LaunchFailed("not a program")),
+            Result.Success(new GameLaunchingResponse(null, false, 0)));
+
+        // Act
+        (string RunStatus, string? ReportStatus) shown = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                PatchAndPlayViewModel viewModel = Create(builder);
+                await viewModel.PlayAsync();
+                Task send = viewModel.Report.SendAsync();
+                await viewModel.PlayAsync();
+                answer.SetResult(Result.Success());
+                await send;
+                return (viewModel.StatusText, viewModel.Report.StatusText);
+            },
+            CancellationToken.None);
+
+        // Assert
+        shown.RunStatus.ShouldBe("Uruchomiono launcher gry.");
+        shown.ReportStatus.ShouldNotBeNull().ShouldContain(builder.SentReports.ShouldHaveSingleItem().ReportNumber);
+    }
+
+    [Fact]
     public async Task PlayAsync_TheServersFileWasRefused_ReportsWhyItWas()
     {
         // Arrange: the sync itself ends well, so the failed copy after it must not name the reason.

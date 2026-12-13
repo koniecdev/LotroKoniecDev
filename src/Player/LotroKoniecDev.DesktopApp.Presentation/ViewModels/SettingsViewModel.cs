@@ -107,9 +107,20 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
 
         BrowseGameFolderCommand = new DelegateCommand(() => BrowseGameFolderAsync().Forget(_logger), () => !_isPicking);
         BrowseTranslationFileCommand = new DelegateCommand(() => BrowseTranslationFileAsync().Forget(_logger), () => !_isPicking);
-        // Not disabled by the busy gate: a click then says why nothing was saved.
-        SaveCommand = new DelegateCommand(() => Save(), () => !_isPicking);
-        CancelCommand = new DelegateCommand(Cancel, () => true);
+        // Not disabled by the busy gate: a click then says why nothing was saved. Both close the window, and no
+        // other window shows the number of a report that is on its way (spec 0020).
+        SaveCommand = new DelegateCommand(() => Save(), () => !_isPicking && !Report.IsSending);
+        CancelCommand = new DelegateCommand(Cancel, () => !Report.IsSending);
+        Report.PropertyChanged += OnReportChanged;
+    }
+
+    private void OnReportChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ErrorReportViewModel.IsSending))
+        {
+            SaveCommand.RaiseCanExecuteChanged();
+            CancelCommand.RaiseCanExecuteChanged();
+        }
     }
 
     private bool SaveChecked()

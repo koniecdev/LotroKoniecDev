@@ -14,7 +14,8 @@
   starts it; the maintainer signs a release only after he installed and started it. The owner
   decision of 2026-12-08 on #1679 replaces point 4 of the owner decision of 2026-11-16 on #45 ("it
   asks"). See "Start window", "Update check", "Update", "The update record", "A silent install that
-  fails" and "Signing".
+  fails" and "Signing". 2026-12-13 by #1674 (M4-21): after a crash, the start window asks about an
+  error report once the update is done, and closing that question opens the main window (spec 0020).
 - **Related:** ADR-0080 (the signature), ADR-0070 (amended 2026-11-16 for desktop releases and
   2026-12-07 for their approval), ADR-0033 (the two desktop projects), ADR-0067 §7 (GitHub is
   outside our trust boundary), ADR-0069 (amended 2026-11-18 for the app's folders), wiki
@@ -178,6 +179,7 @@ does (#1679). A failed update never blocks the game.
   which only administrators can change once it is installed under Program Files (ADR-0069
   amendment of 2026-11-18):
   - `data\config.json` and `data\LotroPoPolsku.log`;
+  - `data\crash-report.json`, from a crash until the next start (spec 0020);
   - `updates\<guid>\`, one per downloaded installer, and `updates\update-install.log`;
   - from #42 on, the downloaded translation file and its sidecars, in `data\`.
 
@@ -228,7 +230,8 @@ does (#1679). A failed update never blocks the game.
 - **Closing it** (owner decision of 2026-12-08 on #1679): the player's own close (Alt+F4, the
   taskbar's close) does nothing while the window checks, downloads or starts the installer. It works
   while the installer runs, so a stuck installer never traps the player; the app then ends. No close
-  ever opens the main window, so a close cannot skip the update. A Windows shutdown or log-off and
+  of the start window ever opens the main window, so a close cannot skip the update. Closing the
+  question about a crash does open it: the update has already run (spec 0020). A Windows shutdown or log-off and
   the installer's own close (the Restart Manager) are never refused.
 - „Graj” cannot run during an update: the main window does not exist yet. So the update takes no
   busy gate.
@@ -531,7 +534,7 @@ never calls them.
 - [ ] A Setup that ends with an error while the app runs opens the main window with the reason and
       the antivirus hint, and deletes the download folder (#1679).
 - [ ] The start window: the player's close does nothing while it checks, downloads or starts the
-      installer, and works while Setup runs; no close opens the main window; a Windows shutdown
+      installer, and works while Setup runs; no close of it opens the main window; a Windows shutdown
       and the Restart Manager's close are never refused (#1679).
 - [ ] The update runs with a main window that cannot be built, and an architecture test keeps the
       start window's code away from the main window's types (#1679).

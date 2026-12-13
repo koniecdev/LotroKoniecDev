@@ -1,6 +1,7 @@
 using System.Reflection;
 using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Application.Extensions;
+using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation;
 using LotroKoniecDev.DesktopApp.Presentation.Settings;
 using LotroKoniecDev.Infrastructure;
@@ -50,6 +51,10 @@ internal static class DesktopAppDependencyInjection
         services.AddSingleton(new InstalledAppVersion(ReadStampedVersion()));
         services.AddSingleton<IDesktopPatchWorkspace>(new DesktopPatchWorkspace(DataFolder));
         services.AddSingleton<ISessionEndHold, WindowsSessionEndHold>();
+        services.AddSingleton<IDesktopLogReader>(new DesktopLogReader(Program.LogFilePath));
+        services.AddSingleton(_ => ComputerNames.Current());
+        services.AddSingleton<IExplorer, WindowsExplorer>();
+        services.AddSingleton<IClipboardKeeper, WindowsClipboardKeeper>();
         replace?.Invoke(services);
 
         // DI validation runs in every environment (#572). A handler that cannot be built stops the app
@@ -62,7 +67,7 @@ internal static class DesktopAppDependencyInjection
     }
 
     /// <summary>A build with no stamp counts as a developer build, which never checks for updates.</summary>
-    private static string ReadStampedVersion() =>
+    internal static string ReadStampedVersion() =>
         typeof(DesktopAppDependencyInjection).Assembly
             .GetCustomAttributes<AssemblyMetadataAttribute>()
             .FirstOrDefault(attribute => attribute.Key == VersionMetadataKey)?.Value

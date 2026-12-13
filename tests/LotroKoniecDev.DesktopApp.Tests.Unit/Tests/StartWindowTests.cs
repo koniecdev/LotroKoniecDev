@@ -1,4 +1,3 @@
-using System.Reflection;
 using Avalonia.Controls;
 using LotroKoniecDev.Application.Features.AppUpdating;
 using LotroKoniecDev.DesktopApp.Presentation.Start;
@@ -23,14 +22,6 @@ public sealed class StartWindowTests
         new DesktopVersion(0, 3, 0),
         new Uri("https://github.com/koniecdev/LotroKoniecDev/releases/download/desktop-v0.3.0/LotroPoPolsku-Setup-0.3.0.exe"),
         new Uri("https://github.com/koniecdev/LotroKoniecDev/releases/download/desktop-v0.3.0/LotroPoPolsku-Setup-0.3.0.exe.sha256"));
-
-    /// <summary>
-    /// What Windows' close message (Alt+F4, the taskbar's close) calls: the platform hands it to this
-    /// private handler with <see cref="WindowCloseReason.WindowClosing"/>, as a close that is not the
-    /// app's own. The headless platform has no such message, so the test calls the handler.
-    /// </summary>
-    private static readonly MethodInfo? PlatformCloseHandler =
-        typeof(Window).GetMethod("HandleClosing", BindingFlags.Instance | BindingFlags.NonPublic, [typeof(WindowCloseReason)]);
 
     private readonly HeadlessSessionFixture _fixture;
 
@@ -75,7 +66,6 @@ public sealed class StartWindowTests
     public async Task PlayersClose_InEachPhaseOfTheUpdate_ClosesTheWindowOnlyWhileTheInstallerRuns(StartPhase phase, bool closes)
     {
         // Arrange
-        PlatformCloseHandler.ShouldNotBeNull("Avalonia renamed the handler of the platform's close; find its new name.");
         TaskCompletionSource<Result<AppUpdateCheckResponse>> check = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource<Result> install = new(TaskCreationOptions.RunContinuationsAsynchronously);
         StartWindowViewModel viewModel = ViewModelBuilder.StartWindow(
@@ -100,7 +90,7 @@ public sealed class StartWindowTests
                     await WaitUntil(() => viewModel.Phase == phase);
 
                     // Act
-                    PlatformCloseHandler.Invoke(start, [WindowCloseReason.WindowClosing]);
+                    PlayersClose.Request(start);
                     await Task.Delay(TimeSpan.FromMilliseconds(20));
                     return (closed, viewModel.Phase);
                 }

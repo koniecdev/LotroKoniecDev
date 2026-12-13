@@ -1,5 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:reporting="using:LotroKoniecDev.DesktopApp.Presentation.ErrorReporting"
         xmlns:vm="using:LotroKoniecDev.DesktopApp.Presentation.ViewModels"
         x:Class="LotroKoniecDev.DesktopApp.Presentation.Views.SettingsWindow"
         x:DataType="vm:SettingsViewModel"
@@ -12,33 +13,37 @@
         CanMinimize="False"
         ShowInTaskbar="False"
         WindowStartupLocation="CenterOwner">
-    <StackPanel Margin="24" Spacing="16">
-        <StackPanel Spacing="4">
-            <TextBlock Text="Folder gry" />
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                <TextBox Grid.Column="0" Name="GameFolderBox" Text="{Binding GameFolder}" />
-                <Button Grid.Column="1" Name="BrowseGameFolderButton" Content="Przeglądaj…"
-                        Command="{Binding BrowseGameFolderCommand}" />
+    <!-- The report of a failed save makes the window taller, so the content scrolls on a small screen (#1463). -->
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="24" Spacing="16">
+            <StackPanel Spacing="4">
+                <TextBlock Text="Folder gry" />
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <TextBox Grid.Column="0" Name="GameFolderBox" Text="{Binding GameFolder}" />
+                    <Button Grid.Column="1" Name="BrowseGameFolderButton" Content="Przeglądaj…"
+                            Command="{Binding BrowseGameFolderCommand}" />
+                </Grid>
+            </StackPanel>
+
+            <StackPanel Spacing="4">
+                <TextBlock Text="Własny plik polish.txt (opcjonalnie)" />
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <TextBox Grid.Column="0" Name="TranslationFileBox" Text="{Binding TranslationFile}" />
+                    <Button Grid.Column="1" Name="BrowseTranslationFileButton" Content="Przeglądaj…"
+                            Command="{Binding BrowseTranslationFileCommand}" />
+                </Grid>
+            </StackPanel>
+
+            <TextBlock Name="SettingsErrorText" Text="{Binding ErrorText}" IsVisible="{Binding IsErrorVisible}"
+                       TextWrapping="Wrap" FontWeight="SemiBold" />
+            <reporting:ErrorReportPanel Name="SettingsReport" DataContext="{Binding Report}" />
+
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
+                <Button Grid.Column="0" Name="SaveSettingsButton" Content="Zapisz" Command="{Binding SaveCommand}"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+                <Button Grid.Column="1" Name="CancelSettingsButton" Content="Anuluj" Command="{Binding CancelCommand}"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
             </Grid>
         </StackPanel>
-
-        <StackPanel Spacing="4">
-            <TextBlock Text="Własny plik polish.txt (opcjonalnie)" />
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                <TextBox Grid.Column="0" Name="TranslationFileBox" Text="{Binding TranslationFile}" />
-                <Button Grid.Column="1" Name="BrowseTranslationFileButton" Content="Przeglądaj…"
-                        Command="{Binding BrowseTranslationFileCommand}" />
-            </Grid>
-        </StackPanel>
-
-        <TextBlock Name="SettingsErrorText" Text="{Binding ErrorText}" IsVisible="{Binding IsErrorVisible}"
-                   TextWrapping="Wrap" FontWeight="SemiBold" />
-
-        <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
-            <Button Grid.Column="0" Name="SaveSettingsButton" Content="Zapisz" Command="{Binding SaveCommand}"
-                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
-            <Button Grid.Column="1" Name="CancelSettingsButton" Content="Anuluj" Command="{Binding CancelCommand}"
-                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
-        </Grid>
-    </StackPanel>
+    </ScrollViewer>
 </Window>

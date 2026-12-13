@@ -1,0 +1,45 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:reporting="using:LotroKoniecDev.DesktopApp.Presentation.ErrorReporting"
+             x:Class="LotroKoniecDev.DesktopApp.Presentation.ErrorReporting.ErrorReportPanel"
+             x:DataType="reporting:ErrorReportViewModel"
+             x:Name="Panel"
+             IsVisible="{Binding IsVisible}">
+    <StackPanel Spacing="8">
+        <!-- Selectable, so the player can copy the report number. -->
+        <SelectableTextBlock Name="SentErrorReportText" Text="{Binding SentText}"
+                             IsVisible="{Binding IsSentVisible}" TextWrapping="Wrap" />
+
+        <!-- The player must know what goes and to whom before the click that sends (ADR-0081 §2). -->
+        <StackPanel Spacing="2" IsVisible="{Binding IsChoiceVisible}">
+            <TextBlock Name="ErrorReportNoteText" Text="{Binding NoteText}" FontSize="12" TextWrapping="Wrap" />
+            <HyperlinkButton Name="PrivacyPolicyButton" Content="Polityka prywatności" Padding="0" FontSize="12"
+                             Command="{Binding OpenPrivacyPolicyCommand}" />
+        </StackPanel>
+
+        <TextBlock Name="ErrorReportStatusText" Text="{Binding StatusText}" IsVisible="{Binding IsStatusVisible}" TextWrapping="Wrap" />
+
+        <StackPanel Spacing="6" IsVisible="{Binding IsChoiceVisible}">
+            <Button Name="SendErrorReportButton" Content="{Binding SendText}" Command="{Binding SendCommand}"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+            <Button Name="PreviewErrorReportButton" Click="OnPreviewClick" IsVisible="{Binding #Panel.OffersPreview}"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
+                <TextBlock Text="Pokaż, co wyślemy (możesz dodać komentarz)" TextWrapping="Wrap" TextAlignment="Center" />
+            </Button>
+        </StackPanel>
+
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="8" IsVisible="{Binding IsFailed}">
+            <Button Grid.Column="0" Name="CopyErrorReportButton" Command="{Binding CopyCommand}"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
+                <TextBlock Text="Skopiuj raport" TextWrapping="Wrap" TextAlignment="Center" />
+            </Button>
+            <Button Grid.Column="1" Name="OpenLogFolderButton" Command="{Binding OpenLogFolderCommand}"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
+                <TextBlock Text="Otwórz folder z logiem" TextWrapping="Wrap" TextAlignment="Center" />
+            </Button>
+        </Grid>
+
+        <SelectableTextBlock Name="ErrorReportNoticeText" Text="{Binding NoticeText}"
+                             IsVisible="{Binding IsNoticeVisible}" TextWrapping="Wrap" />
+    </StackPanel>
+</UserControl>

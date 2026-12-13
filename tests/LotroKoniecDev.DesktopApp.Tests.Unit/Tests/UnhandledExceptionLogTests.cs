@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using Avalonia.Threading;
+using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation;
 using LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
 using LotroKoniecDev.Tests.Shared;
@@ -179,6 +180,7 @@ public sealed class UnhandledExceptionLogTests
             {
                 using UnhandledExceptionLog log = UnhandledExceptionLog.Attach(
                     new CapturingLoggerFactory().CreateLogger("test"),
+                    new InMemoryCrashReportStore().Recorder(),
                     () => flushes++,
                     Dispatcher.UIThread);
                 log.OnUnhandledException(null, new UnhandledExceptionEventArgs(new InvalidOperationException("a bug"), isTerminating: true));
@@ -203,6 +205,7 @@ public sealed class UnhandledExceptionLogTests
             {
                 using UnhandledExceptionLog log = UnhandledExceptionLog.Attach(
                     loggerFactory.CreateLogger("test"),
+                    new InMemoryCrashReportStore().Recorder(),
                     () => flushes++,
                     Dispatcher.UIThread);
                 log.ReportFatal(bug);
@@ -241,6 +244,135 @@ public sealed class UnhandledExceptionLogTests
 
         // Assert
         loggerFactory.Entries.Count(entry => entry.Exception == bug).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ReportFatal_TheDispatcherAlreadyWroteIt_StillKeepsTheCrashForTheNextStart()
+    {
+        // Arrange: a UI-thread exception goes through the dispatcher first. It is the most common crash.
+        using CapturingLoggerFactory loggerFactory = new();
+        InMemoryCrashReportStore store = new();
+        InvalidOperationException bug = new("a bug in a posted job");
+
+        // Act
+        await _fixture.Session.Dispatch(
+            () =>
+            {
+                using UnhandledExceptionLog log = Attach(loggerFactory, store);
+                Dispatcher.UIThread.Post(() => throw bug);
+                try
+                {
+                    Dispatcher.UIThread.RunJobs();
+                }
+                catch (InvalidOperationException ex)
+                {
+                    log.ReportFatal(ex);
+                }
+            },
+            CancellationToken.None);
+
+        // Assert
+        CrashReport crash = store.Marker.ShouldNotBeNull();
+        crash.Failure.Code.ShouldBe("App.Crashed");
+        crash.Failure.Exception.ShouldNotBeNull().Message.ShouldBe("a bug in a posted job");
+        crash.Failure.Exception.Frames.ShouldNotBeEmpty();
+        crash.Versions.ShouldBe(InMemoryCrashReportStore.Versions);
+        crash.LogLength.ShouldBe(1234);
+    }
+
+    [Fact]
+    public async Task OnUnhandledException_AnExceptionOnABackgroundThread_KeepsTheCrashForTheNextStart()
+    {
+        // Arrange
+        using CapturingLoggerFactory loggerFactory = new();
+        InMemoryCrashReportStore store = new();
+
+        // Act
+        await _fixture.Session.Dispatch(
+            () =>
+            {
+                using UnhandledExceptionLog log = Attach(loggerFactory, store);
+                log.OnUnhandledException(null, new UnhandledExceptionEventArgs(new InvalidOperationException("a bug"), isTerminating: true));
+            },
+            CancellationToken.None);
+
+        // Assert
+        store.Marker.ShouldNotBeNull().Failure.Message.ShouldBe("a bug");
+    }
+
+    [Fact]
+    public async Task OnUnhandledException_AThrownObjectThatIsNotAnException_KeepsItsTextForTheNextStart()
+    {
+        // Arrange
+        using CapturingLoggerFactory loggerFactory = new();
+        InMemoryCrashReportStore store = new();
+
+        // Act
+        await _fixture.Session.Dispatch(
+            () =>
+            {
+                using UnhandledExceptionLog log = Attach(loggerFactory, store);
+                log.OnUnhandledException(null, new UnhandledExceptionEventArgs("a thrown string", isTerminating: true));
+            },
+            CancellationToken.None);
+
+        // Assert
+        store.Marker.ShouldNotBeNull().Failure.ShouldBe(new ErrorReportFailure("crash", "App.Crashed", "a thrown string"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ACrash_TheLogLengthItKeeps_CoversItsOwnLine(bool fromMain)
+    {
+        // Arrange: the length is read as the number of lines, so a crash kept before its line would see none.
+        using CapturingLoggerFactory loggerFactory = new();
+        InMemoryCrashReportStore store = new();
+        InvalidOperationException bug = new("a bug");
+
+        // Act
+        await _fixture.Session.Dispatch(
+            () =>
+            {
+                using UnhandledExceptionLog log = UnhandledExceptionLog.Attach(
+                    loggerFactory.CreateLogger("test"),
+                    store.Recorder(logLength: () => loggerFactory.Entries.Count(entry => entry.Exception == bug)),
+                    () => { },
+                    Dispatcher.UIThread);
+                if (fromMain)
+                {
+                    log.ReportFatal(bug);
+                }
+                else
+                {
+                    log.OnUnhandledException(null, new UnhandledExceptionEventArgs(bug, isTerminating: true));
+                }
+            },
+            CancellationToken.None);
+
+        // Assert
+        store.Marker.ShouldNotBeNull().LogLength.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task OnUnobservedTaskException_AFaultThatDoesNotEndTheApp_LeavesNoCrash()
+    {
+        // Arrange
+        using CapturingLoggerFactory loggerFactory = new();
+        InMemoryCrashReportStore store = new();
+
+        // Act
+        await _fixture.Session.Dispatch(
+            () =>
+            {
+                using UnhandledExceptionLog log = Attach(loggerFactory, store);
+                log.OnUnobservedTaskException(
+                    null, new UnobservedTaskExceptionEventArgs(new AggregateException(new InvalidOperationException("a bug in a dropped task"))));
+            },
+            CancellationToken.None);
+
+        // Assert
+        store.Marker.ShouldBeNull();
     }
 
     [Fact]
@@ -423,8 +555,9 @@ public sealed class UnhandledExceptionLogTests
         _fixture = fixture;
     }
 
-    private static UnhandledExceptionLog Attach(CapturingLoggerFactory loggerFactory) =>
-        UnhandledExceptionLog.Attach(loggerFactory.CreateLogger("test"), () => { }, Dispatcher.UIThread);
+    private static UnhandledExceptionLog Attach(CapturingLoggerFactory loggerFactory, InMemoryCrashReportStore? store = null) =>
+        UnhandledExceptionLog.Attach(
+            loggerFactory.CreateLogger("test"), (store ?? new InMemoryCrashReportStore()).Recorder(), () => { }, Dispatcher.UIThread);
 
     /// <summary>Its own method, so no local of the test keeps the task alive for the garbage collector.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]

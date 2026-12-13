@@ -2,6 +2,8 @@ using System.ComponentModel;
 using LotroKoniecDev.Application;
 using LotroKoniecDev.Application.Abstractions.Messaging;
 using LotroKoniecDev.Application.Features.AppUpdating;
+using LotroKoniecDev.Application.Features.ErrorReporting;
+using LotroKoniecDev.DesktopApp.Presentation.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation.ViewModels;
 using LotroKoniecDev.Domain.Core.BuildingBlocks;
 using LotroKoniecDev.Domain.Core.Monads;
@@ -20,12 +22,16 @@ namespace LotroKoniecDev.DesktopApp.Presentation.Start;
 /// </remarks>
 public sealed partial class StartWindowViewModel : INotifyPropertyChanged
 {
-    private const string UnexpectedErrorCode = "AppUpdate.Unexpected";
+    /// <summary><see cref="AppStart"/> uses it too, for a start view model that failed outside its handlers.</summary>
+    internal const string UnexpectedErrorCode = "AppUpdate.Unexpected";
 
     private readonly IQueryHandler<CheckForAppUpdateQuery, Result<AppUpdateCheckResponse>> _checkHandler;
     private readonly ICommandHandler<InstallAppUpdateCommand, Result> _installHandler;
     private readonly InstalledAppVersion _installedVersion;
     private readonly ILogger<StartWindowViewModel> _logger;
+
+    /// <summary>The exception a handler threw: the error it became keeps only the message.</summary>
+    private ErrorReportFailure? _unexpectedFailure;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -42,19 +48,22 @@ public sealed partial class StartWindowViewModel : INotifyPropertyChanged
         Result<AppUpdateCheckResponse> check = await RunCheckAsync(startedAfterFailedInstall);
         if (check.IsFailure)
         {
-            return Finish(StartTexts.CheckFailed(check.Error, _installedVersion.Value));
+            return Finish(StartTexts.CheckFailed(check.Error, _installedVersion.Value), ReportableFailure(check.Error));
         }
 
         return check.Value switch
         {
             { Outcome: AppUpdateCheckOutcome.UpdateAvailable, Update: { } update } => await InstallAsync(update),
             { Outcome: AppUpdateCheckOutcome.CheckFailed, Failure: { } failure } =>
-                Finish(StartTexts.CheckFailed(failure, _installedVersion.Value)),
+                Finish(StartTexts.CheckFailed(failure, _installedVersion.Value), ReportableFailure(failure)),
             { Outcome: AppUpdateCheckOutcome.Skipped, SkippedAfter: { } failedAttempt } =>
                 Finish(StartTexts.Skipped(failedAttempt, _installedVersion.Value)),
             _ => Finish(null)
         };
     }
+
+    /// <summary>The report window covers this one, and this line says what the app waits for (spec 0020).</summary>
+    public void ShowCrashQuestion() => Enter(StartPhase.Finished, StartTexts.WaitingForCrashAnswer);
 
     public StartWindowViewModel(
         IQueryHandler<CheckForAppUpdateQuery, Result<AppUpdateCheckResponse>> checkHandler,
@@ -82,8 +91,11 @@ public sealed partial class StartWindowViewModel : INotifyPropertyChanged
         // ended with the app still running. It starts the new version itself.
         return result.IsSuccess
             ? StartOutcome.EndApp
-            : Finish(StartTexts.InstallFailed(result.Error, _installedVersion.Value));
+            : Finish(StartTexts.InstallFailed(result.Error, _installedVersion.Value), ReportableFailure(result.Error));
     }
+
+    private ErrorReportFailure? ReportableFailure(Error error) =>
+        StartTexts.IsReportable(error) ? _unexpectedFailure ?? ErrorReportFailures.Update(error) : null;
 
     private void OnStage(AppUpdateStage stage, DesktopVersion version)
     {
@@ -104,12 +116,12 @@ public sealed partial class StartWindowViewModel : INotifyPropertyChanged
         }
     }
 
-    private StartOutcome Finish(string? reason)
+    private StartOutcome Finish(string? reason, ErrorReportFailure? failure = null)
     {
         // The main window shows the same bar, which would keep the percent the download reached.
         Progress.Report(new OperationProgress(0, 1));
         Enter(StartPhase.Finished, StatusText);
-        return StartOutcome.HandOver(reason);
+        return StartOutcome.HandOver(reason, failure);
     }
 
     /// <summary>
@@ -146,7 +158,11 @@ public sealed partial class StartWindowViewModel : INotifyPropertyChanged
         }
     }
 
-    private static Error Unexpected(Exception ex) => Error.Failure(UnexpectedErrorCode, ex.Message);
+    private Error Unexpected(Exception ex)
+    {
+        _unexpectedFailure = ErrorReportFailures.Update(UnexpectedErrorCode, ex);
+        return Error.Failure(UnexpectedErrorCode, ex.Message);
+    }
 
     private void Enter(StartPhase phase, string statusText)
     {

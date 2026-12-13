@@ -70,4 +70,8 @@ internal static class EventIds
     public const int AppUpdateInstalled = 5311;
     public const int AppUpdateRecordProblem = 5312;
     public const int AppUpdateRecordNotWritten = 5313;
+
+    // Error Reporting (5400–5499)
+    public const int ErrorReportSent = 5400;
+    public const int ErrorReportNotSent = 5401;
 }

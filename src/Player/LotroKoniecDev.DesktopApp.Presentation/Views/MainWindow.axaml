@@ -1,5 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:reporting="using:LotroKoniecDev.DesktopApp.Presentation.ErrorReporting"
         xmlns:vm="using:LotroKoniecDev.DesktopApp.Presentation.ViewModels"
         x:Class="LotroKoniecDev.DesktopApp.Presentation.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
@@ -21,6 +22,9 @@
                 <TextBlock Grid.Row="2" Grid.Column="0" Text="Wersja tłumaczenia:" />
                 <TextBlock Grid.Row="2" Grid.Column="1" Name="PatchVersionText" Text="{Binding PatchVersion}" />
             </Grid>
+
+            <!-- Each error has its report next to it (spec 0020). Hidden while there is nothing to report. -->
+            <reporting:ErrorReportPanel Name="PlayReport" DataContext="{Binding PatchAndPlay.Report}" />
 
             <!-- The first run (#43): hidden while a saved folder holds the game. -->
             <StackPanel Name="GameFolderPanel" Spacing="8" IsVisible="{Binding GameFolder.IsPanelVisible}">
@@ -58,6 +62,7 @@
             </StackPanel>
             <TextBlock Name="GameFolderStatusText" Text="{Binding GameFolder.StatusText}"
                        IsVisible="{Binding GameFolder.IsStatusVisible}" TextWrapping="Wrap" />
+            <reporting:ErrorReportPanel Name="GameFolderReport" DataContext="{Binding GameFolder.Report}" />
 
             <!-- Always in the window, right above Play, so the player reads both before Play (spec 0011 LEGAL-12, ADR-0069 §3). -->
             <StackPanel Spacing="6" Opacity="0.7">
@@ -83,6 +88,7 @@
             <!-- Why the start window did not update the app (spec 0016). Hidden when it has nothing to say. -->
             <TextBlock Name="UpdateStatusText" Text="{Binding UpdateStatusText}"
                        IsVisible="{Binding IsUpdateStatusVisible}" TextWrapping="Wrap" />
+            <reporting:ErrorReportPanel Name="UpdateReport" DataContext="{Binding UpdateReport}" />
             <Button Name="SettingsButton" Content="Ustawienia" Click="OnSettingsClick" HorizontalAlignment="Right" />
         </StackPanel>
     </ScrollViewer>

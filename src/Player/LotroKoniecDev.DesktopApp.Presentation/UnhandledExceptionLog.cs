@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using Avalonia.Threading;
+using LotroKoniecDev.DesktopApp.Presentation.ErrorReporting;
 using Microsoft.Extensions.Logging;
 
 namespace LotroKoniecDev.DesktopApp.Presentation;
@@ -7,7 +8,8 @@ namespace LotroKoniecDev.DesktopApp.Presentation;
 /// <summary>
 /// Writes every exception that no code of the app caught to its log, so a player's bug report holds it
 /// (#1672). It only writes: it never marks an exception handled or observed, so the app ends in the same
-/// cases as without it. One exception can pass more than one handler, and it still gets one line.
+/// cases as without it. One exception can pass more than one handler, and it still gets one line. One that
+/// ends the app is also kept for the question at the next start (spec 0020).
 /// </summary>
 public sealed partial class UnhandledExceptionLog : IDisposable
 {
@@ -15,6 +17,7 @@ public sealed partial class UnhandledExceptionLog : IDisposable
 
     private readonly ConditionalWeakTable<Exception, object> _logged = new();
     private readonly ILogger _logger;
+    private readonly CrashRecorder _crashRecorder;
     private readonly Action _flush;
     private readonly Dispatcher _dispatcher;
 
@@ -27,6 +30,9 @@ public sealed partial class UnhandledExceptionLog : IDisposable
         {
             LogTerminated(_logger, exception);
         }
+
+        // Outside the check: the dispatcher has already written the exception of the UI thread.
+        _crashRecorder.Record(exception);
     }
 
     public void Dispose()
@@ -41,11 +47,18 @@ public sealed partial class UnhandledExceptionLog : IDisposable
     {
         if (e.ExceptionObject is not Exception exception)
         {
-            LogTerminatedWithoutException(_logger, e.ExceptionObject.ToString());
+            string? thrownObject = e.ExceptionObject.ToString();
+            LogTerminatedWithoutException(_logger, thrownObject);
+            _crashRecorder.Record(thrownObject);
         }
-        else if (MarkLogged(exception))
+        else
         {
-            LogTerminated(_logger, exception);
+            if (MarkLogged(exception))
+            {
+                LogTerminated(_logger, exception);
+            }
+
+            _crashRecorder.Record(exception);
         }
 
         _flush();
@@ -83,24 +96,27 @@ public sealed partial class UnhandledExceptionLog : IDisposable
     }
 
     /// <summary>Attach it right after the logger exists and before Avalonia starts.</summary>
+    /// <param name="crashRecorder">Keeps an exception that ends the app for the question at the next start (spec 0020).</param>
     /// <param name="flush">Writes out whatever the logger still holds, before the process ends.</param>
     /// <param name="dispatcher">The UI thread's dispatcher.</param>
-    public static UnhandledExceptionLog Attach(ILogger logger, Action flush, Dispatcher dispatcher)
+    public static UnhandledExceptionLog Attach(ILogger logger, CrashRecorder crashRecorder, Action flush, Dispatcher dispatcher)
     {
         ArgumentNullException.ThrowIfNull(logger);
+        ArgumentNullException.ThrowIfNull(crashRecorder);
         ArgumentNullException.ThrowIfNull(flush);
         ArgumentNullException.ThrowIfNull(dispatcher);
 
-        UnhandledExceptionLog log = new(logger, flush, dispatcher);
+        UnhandledExceptionLog log = new(logger, crashRecorder, flush, dispatcher);
         AppDomain.CurrentDomain.UnhandledException += log.OnUnhandledException;
         TaskScheduler.UnobservedTaskException += log.OnUnobservedTaskException;
         dispatcher.UnhandledExceptionFilter += log.OnDispatcherException;
         return log;
     }
 
-    private UnhandledExceptionLog(ILogger logger, Action flush, Dispatcher dispatcher)
+    private UnhandledExceptionLog(ILogger logger, CrashRecorder crashRecorder, Action flush, Dispatcher dispatcher)
     {
         _logger = logger;
+        _crashRecorder = crashRecorder;
         _flush = flush;
         _dispatcher = dispatcher;
     }

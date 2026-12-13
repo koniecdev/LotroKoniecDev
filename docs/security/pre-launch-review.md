@@ -5,8 +5,9 @@ was found, and where each finding went. "Clean" is a result too, and it counts o
 written down.
 
 #1456 reviewed the player path on 2026-12-13, at commit `ed3d47fd`: flows 1 to 5 below and the
-seams between them. #699 adds its own rows for every other flow. #1674 and #1675 add the rows for
-flow 6, and #1443 adds the row for its signing step.
+seams between them. #1674 reviewed its own part of flow 6, the error reports, on the same day. #699
+adds its own rows for every other flow, #1675 adds the row for the usage statistics of flow 6, and
+#1443 adds the row for its signing step.
 
 ## Summary
 
@@ -18,15 +19,17 @@ flow 6, and #1443 adds the row for its signing step.
 | 4. Patch and Play | #1456 | 2026-12-13 | findings | #1711, #1714, #1715, #1716, #1717, #1719, #1721; a case added to #1656; three cases go away with #1707 |
 | 5. The desktop release workflow | #1456 | 2026-12-13 | findings | #1709 |
 | Seams between flows | #1456 | 2026-12-13 | findings | #1710, #1712, #1716, #1720; three cases go away with #1707 |
-| 6. Error reports and usage statistics | #1674, #1675 | – | pending | – |
+| 6. Error reports | #1674 | 2026-12-13 | findings | four, all fixed in #1674 |
+| 6. Usage statistics | #1675 | – | pending | – |
 | Signing step of the release workflow | #1443 | – | pending | – |
 
 Two more findings were reported privately. They are not listed by flow until they are fixed.
 
 #699 adds one row for each of its flows under these rows.
 
-Outcome words: `findings` means at least one finding went to a ticket or a private report; `clean`
-means the flow was reviewed and nothing was found; `pending` means the flow is not reviewed yet.
+Outcome words: `findings` means at least one finding went to a ticket or a private report, or was
+fixed in the ticket that reviewed the flow; `clean` means the flow was reviewed and nothing was
+found; `pending` means the flow is not reviewed yet.
 
 ## How the review was done
 
@@ -397,6 +400,41 @@ No ADR hand-off belongs to this flow. The release job publishes at once, so F1.2
 at the publish. The signing script keeps no copy of what it checked and prints no installer hash, so it
 cannot tell the owner whether the file of the test install is the one it checked (#1709).
 
+## Flow 6 — Error reports
+
+Reviewed in #1674, with the code that adds the reports (spec 0020, ADR-0081). The usage statistics,
+the other half of this flow, are #1675.
+
+### Checked
+
+- What leaves the player's PC, and when, and every caller of the sender.
+- The scrubber, on the forms these logs produce.
+- A hostile answer from Sentry: a redirect, the body, a slow answer, TLS.
+- How the elevated app starts Explorer.
+- The call that hands the clipboard over to Windows when the app ends.
+- A crafted `crash-report.json`.
+- Two real reports, read back from Sentry.
+
+### Findings
+
+| Id | Outcome | What | Where it went |
+|---|---|---|---|
+| F6.1 | confirmed | Sentry stored the sender's country and city, read from the IP address | fixed in #1674: a scrubbing rule of the Sentry project removes them |
+| F6.2 | confirmed | The privacy policy did not say that a report can hold lines of a translation file the player chose | fixed in #1674: the policy says it |
+| F6.3 | confirmed | A log line cut in the middle could keep another account's name | fixed in #1674: a line is kept whole or left out |
+| F6.4 | confirmed | The client kept cookies | fixed in #1674: cookies are off |
+
+### Accepted
+
+- The bare name of another Windows account, a share name, a proxy's host name and the player's own
+  file names can stay in a report. The preview shows them, and the policy says so.
+- Anyone can send a report to the project, because its address is public (ADR-0081).
+
+### Not checked
+
+- Which account Explorer opens the link and the folder in, when the player starts the app with
+  another account's password.
+
 ## Seams between flows
 
 Reviewed where one flow's output is another flow's input: (1) the downloaded or own file into the DAT
@@ -515,8 +553,8 @@ code at `ed3d47fd`, the app as players have it today.
 
 - **Authenticode signing.** #1443 has not landed, so there is no signing step to review. #1443 adds
   its own row when it lands.
-- **Flow 6: error reports and usage statistics** (#1674, #1675). Each of those tickets reviews its own
-  sending path and adds its row.
+- **The usage statistics of flow 6** (#1675). That ticket reviews its own sending path and adds its
+  row.
 - **The CLI's own download and patch path** (#699): `--tms-url`, the `.bat` wrappers,
   `DatPathResolver`, `BackupManager` and the CLI-only preflight check. #1456 handed #699 two CLI-only
   items: F3.4 and the CLI half of F3.1.

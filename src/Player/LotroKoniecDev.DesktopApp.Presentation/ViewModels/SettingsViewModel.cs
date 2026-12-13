@@ -1,5 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using LotroKoniecDev.Application.Features.ErrorReporting;
+using LotroKoniecDev.DesktopApp.Presentation.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation.Settings;
 using Microsoft.Extensions.Logging;
 
@@ -44,6 +46,8 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     public string? ErrorText { get; private set; }
 
     public bool IsErrorVisible => ErrorText is not null;
+
+    public ErrorReportViewModel Report { get; }
 
     public DelegateCommand BrowseGameFolderCommand { get; }
 
@@ -92,18 +96,31 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
         DesktopSettingsStore store,
         IPathPicker picker,
         OperationGate gate,
+        ErrorReportViewModel report,
         ILogger<SettingsViewModel> logger)
     {
         _store = store;
         _picker = picker;
         _gate = gate;
+        Report = report;
         _logger = logger;
 
         BrowseGameFolderCommand = new DelegateCommand(() => BrowseGameFolderAsync().Forget(_logger), () => !_isPicking);
         BrowseTranslationFileCommand = new DelegateCommand(() => BrowseTranslationFileAsync().Forget(_logger), () => !_isPicking);
-        // Not disabled by the busy gate: a click then says why nothing was saved.
-        SaveCommand = new DelegateCommand(() => Save(), () => !_isPicking);
-        CancelCommand = new DelegateCommand(Cancel, () => true);
+        // Not disabled by the busy gate: a click then says why nothing was saved. Both close the window, and no
+        // other window shows the number of a report that is on its way (spec 0020).
+        SaveCommand = new DelegateCommand(() => Save(), () => !_isPicking && !Report.IsSending);
+        CancelCommand = new DelegateCommand(Cancel, () => !Report.IsSending);
+        Report.PropertyChanged += OnReportChanged;
+    }
+
+    private void OnReportChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ErrorReportViewModel.IsSending))
+        {
+            SaveCommand.RaiseCanExecuteChanged();
+            CancelCommand.RaiseCanExecuteChanged();
+        }
     }
 
     private bool SaveChecked()
@@ -123,12 +140,12 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
             return false;
         }
 
-        bool saved = _store.Save(new DesktopSettings(
+        _store.Save(new DesktopSettings(
             folder,
             translationFile.Length == 0 ? null : translationFile));
-        if (!saved)
+        if (_store.LastSaveFailure is { } failure)
         {
-            ShowError(SettingsTexts.SaveFailed);
+            ShowFailure(SettingsTexts.SaveFailed, failure);
             return false;
         }
 
@@ -157,7 +174,7 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
         catch (Exception ex)
         {
             LogUnexpectedFailure(_logger, ex);
-            ShowError(SettingsTexts.PickerFailed);
+            ShowFailure(SettingsTexts.PickerFailed, ErrorReportFailures.From("choose a path in the settings", "Settings.PickerFailed", ex));
         }
         finally
         {
@@ -180,11 +197,19 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
         SaveCommand.RaiseCanExecuteChanged();
     }
 
+    /// <summary>An error the player can fix here, so it offers no report.</summary>
     private void ShowError(string? text)
     {
+        Report.Clear();
         ErrorText = text;
         OnPropertyChanged(nameof(ErrorText));
         OnPropertyChanged(nameof(IsErrorVisible));
+    }
+
+    private void ShowFailure(string text, ErrorReportFailure failure)
+    {
+        ShowError(text);
+        Report.Offer(failure);
     }
 
     private void SetField<T>(ref T field, T value, [CallerMemberName] string propertyName = "")

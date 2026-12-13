@@ -4,6 +4,7 @@ using LotroKoniecDev.Infrastructure.AppUpdating;
 using LotroKoniecDev.Infrastructure.Diagnostics;
 using LotroKoniecDev.Infrastructure.Network;
 using LotroKoniecDev.Infrastructure.Storage;
+using LotroKoniecDev.Primitives.Constants;
 using Microsoft.Extensions.DependencyInjection;
 
 
@@ -20,6 +21,15 @@ public static class InfrastructureDependencyInjection
     /// follow redirects, so a request cannot leave the origin we validated (#611).
     /// </summary>
     public const string TranslationSystemHttpClientKey = "translation-system";
+
+    /// <summary>
+    /// The service key of the <see cref="HttpClient"/> for error reports. It follows no redirect, so a report
+    /// goes only to the address the privacy policy names (ADR-0081).
+    /// </summary>
+    public const string ErrorReportHttpClientKey = "error-report";
+
+    /// <summary>Longer than the other clients' limit: a report can hold 256 KB, and a home upload can be slow.</summary>
+    private static readonly TimeSpan ErrorReportTimeLimit = TimeSpan.FromSeconds(30);
 
     public static IServiceCollection AddInfrastructureServices(this IServiceCollection services)
     {
@@ -61,12 +71,26 @@ public static class InfrastructureDependencyInjection
             return new AppUpdateWorkspace(updatesFolder, updatesFolder);
         });
 
+        // The desktop app's error reports (spec 0020). The CLI registers the sender too but never calls it.
+        services.AddKeyedSingleton<HttpClient>(ErrorReportHttpClientKey, (_, _) =>
+        {
+            // With no cookies either: one that Sentry set would tie two reports of one run together.
+            HttpClient client = CreateHttpClient(followRedirects: false, useCookies: false);
+            client.Timeout = ErrorReportTimeLimit;
+            return client;
+        });
+        services.AddSingleton<IErrorReportSender>(serviceProvider =>
+            new SentryErrorReportSender(
+                serviceProvider.GetRequiredKeyedService<HttpClient>(ErrorReportHttpClientKey),
+                new Uri(SentryConstants.Dsn),
+                TimeProvider.System));
+
         return services;
     }
 
-    private static HttpClient CreateHttpClient(bool followRedirects)
+    private static HttpClient CreateHttpClient(bool followRedirects, bool useCookies = true)
     {
-        HttpClient client = new(new HttpClientHandler { AllowAutoRedirect = followRedirects });
+        HttpClient client = new(new HttpClientHandler { AllowAutoRedirect = followRedirects, UseCookies = useCookies });
         client.DefaultRequestHeaders.UserAgent.ParseAdd("LotroKoniecDev/1.0");
         client.Timeout = TimeSpan.FromSeconds(10);
         // A second line of defence (#394): a caller that buffers a response the default way is still

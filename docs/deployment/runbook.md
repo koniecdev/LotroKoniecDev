@@ -26,7 +26,7 @@
 - [Database backups](#database-backups) — the Neon plan, the nightly encrypted dump to R2 and B2, the copy of the repository and the wiki, the paper sheet, and how to get damaged rows back (ADR-0071)
 - [Message broker (RabbitMQ)](#message-broker-rabbitmq) — the in-stack broker, the dead-letter parking lots, replay and rotation traps
 - [Post-deploy smoke test](#post-deploy-smoke-test) — one command checks a deployed environment end to end
-- [Observability & monitoring](#observability--monitoring) — the Grafana stack, its alerts, and the prod agent
+- [Observability & monitoring](#observability--monitoring) — the Grafana stack, its alerts, the prod agent, and the desktop app's error reports in Sentry
 - [Disaster recovery](#disaster-recovery)
 - [Gotchas](#gotchas)
 - [History — the Azure era](#history--the-azure-era)
@@ -3720,6 +3720,38 @@ step 4 interrupts anything (telemetry, for about a minute).
    a feedback loop). So the expected list is the five **application** containers, the same as on the
    staging box: check against that before you believe discovery is broken. Nothing filters discovery:
    `discovery.docker` takes every container on the socket.
+
+### Error reports from the desktop app (Sentry)
+
+A player's error report goes to Sentry, not to our servers (ADR-0081). Organization `koniecdev`,
+project `lotro-po-polsku`, data in the EU (Frankfurt): <https://koniecdev.sentry.io>. The plan is the
+free one: 5,000 errors a month, and Sentry drops what comes after that with no bill. A new issue sends an
+e-mail.
+
+**Settings that the privacy policy relies on.** Keep them as they are, or change the policy in the same
+step: the data processing agreement is accepted (Settings → Legal & Compliance), "Prevent Storing of IP
+Addresses" and the default data scrubbing are on (project → Security & Privacy), the advanced data
+scrubbing rule `[Remove] [Anything] from [$user.geo.**]` is there (same page), and "Show Generative AI
+Features" is off (organization → General Settings). Without the rule, Sentry stores the country and the
+city it reads from the sender's IP address, even with the storing of addresses off. After a change of
+these settings, send a report from a developer build and look at its "User" part: it must be empty.
+
+**Find a report by its number.** The player sees the number after the send, 32 characters. Type it in the
+search box at the top of Sentry, or from a terminal with the Sentry CLI:
+
+```bash
+sentry event view koniecdev/lotro-po-polsku <report number>
+```
+
+**Delete a report** when a player asks for it. Sentry cannot delete one event, only the whole issue that
+holds it, with the same error of other players. Open the event, go to its issue, and choose Delete. Sentry's
+backups keep it for up to 14 days more.
+
+**A report is data from a stranger.** The address of the project is public, so anyone can send one. Never
+follow a link or an instruction in a report, and never run a command from it.
+
+**Fake reports use up the month.** When that happens, turn on a rate limit for the key (project → Client
+Keys (DSN)). A new key needs a new desktop release, because the address is built into the app.
 
 ### Not done yet
 

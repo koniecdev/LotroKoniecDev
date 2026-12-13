@@ -157,20 +157,22 @@ public sealed class ErrorReportBuilderTests
     }
 
     [Theory]
-    [InlineData(0, true)]
-    [InlineData(1000, true)]
-    [InlineData(1001, false)]
-    public void Build_TheCommentsLength_IsLimitedTo1000Characters(int length, bool accepted)
+    [InlineData(0)]
+    [InlineData(1000)]
+    public void Build_ACommentWithinTheLimit_IsAccepted(int length)
+    {
+        _sut.Build(Draft(new ErrorReportFailure("launch", "X", "x")), new string('a', length)).IsSuccess.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Build_ACommentOverTheLimit_IsRefused()
     {
         // Act
-        Result<ErrorReportPayload> result = _sut.Build(Draft(new ErrorReportFailure("launch", "X", "x")), new string('a', length));
+        Result<ErrorReportPayload> result = _sut.Build(Draft(new ErrorReportFailure("launch", "X", "x")), new string('a', 1001));
 
         // Assert
-        result.IsSuccess.ShouldBe(accepted);
-        if (!accepted)
-        {
-            result.Error.Code.ShouldBe(DomainErrors.ErrorReport.CommentTooLongCode);
-        }
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe(DomainErrors.ErrorReport.CommentTooLongCode);
     }
 
     [Fact]
@@ -200,8 +202,6 @@ public sealed class ErrorReportBuilderTests
 
     [Theory]
     [MemberData(nameof(NaughtyStringCases.All), MemberType = typeof(NaughtyStringCases))]
-    [InlineData("a lone high surrogate \uD83D")]
-    [InlineData("\uDDE1 a lone low surrogate")]
     [InlineData("a NUL \0 in the middle")]
     [InlineData("a line separator \u2028 and a paragraph separator \u2029")]
     [InlineData("Windows \r\n and old Mac \r line ends")]
@@ -219,6 +219,23 @@ public sealed class ErrorReportBuilderTests
         Parse(Result.Success(withException)).TryGetProperty("exception", out _).ShouldBeTrue();
         Parse(Result.Success(withMessage)).GetProperty("message").GetProperty("formatted").ValueKind.ShouldBe(JsonValueKind.String);
         System.Text.Encoding.UTF8.GetByteCount(withException.LogText).ShouldBeLessThanOrEqualTo(DesktopLogTail.MaxBytes);
+    }
+
+    [Fact]
+    public void Build_HalfAnEmojiInEveryPlace_StillGivesValidJson()
+    {
+        // Arrange: built here, because xUnit replaces half an emoji in a theory row.
+        const string emoji = "🗡";
+        string text = $"{emoji[1]} a broken line of a file {emoji[0]}";
+        ErrorReportException exception = new("System.Exception", text, [], []);
+
+        // Act
+        ErrorReportPayload payload = _sut.Build(Draft(new ErrorReportFailure("launch", "X", text, exception), text), text).Value;
+
+        // Assert
+        JsonElement sent = Parse(Result.Success(payload));
+        sent.GetProperty("extra").GetProperty("comment").GetString().ShouldNotBeNull().ShouldContain("a broken line of a file");
+        payload.LogText.ShouldContain("a broken line of a file");
     }
 
     [Fact]

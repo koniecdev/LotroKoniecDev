@@ -270,7 +270,8 @@ download folders (#45), its update record (#1679) and the copies of the translat
 must hand back the signed `.sha256` text byte for byte, served as `application/octet-stream` or with
 no content type (#1598).
 The network tests drive the adapters' integrity, response-size and timeout checks over an in-memory
-stub `HttpMessageHandler`, with no real network. A test that asserts on real file output belongs
+stub `HttpMessageHandler`, with no real network. `ErrorReportHttpClientTests` (#1674) is the one exception:
+it checks the switches of the real client against a listener on this computer's own address. A test that asserts on real file output belongs
 here or in `Tests.Infrastructure`, never in `Tests.Unit`.
 `InfrastructureDependencyInjectionTests` builds Application and `AddInfrastructureServices()` with
 validation on and stand-ins for the five Windows ports, and resolves every patcher handler. It runs

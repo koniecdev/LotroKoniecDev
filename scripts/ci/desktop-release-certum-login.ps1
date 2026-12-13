@@ -2,9 +2,6 @@
 # signtool finds the code signing certificate (ADR-0082). The key itself stays at Certum. This is the
 # only step of a release that sees the login.
 #
-#   -CheckCodesOnly   only prove the one-time code generator against RFC 6238, with no login. A pull
-#                     request has no secret, so this is all it can prove.
-#
 # Env:     CERTUM_EMAIL        the SimplySign account
 #          CERTUM_OTPAUTH_URI  the whole otpauth:// line of the SimplySign QR code
 #          SIMPLYSIGN_CLIENT   the client's path, from desktop-release-certum-install.ps1
@@ -15,9 +12,8 @@
 # Nothing here prints the account, the seed or a code. The client's own log in Documents\SimplySignLog
 # names the account, so never print or upload it.
 #
-# CI-only and Windows-only, so it has no .sh twin.
-param([switch] $CheckCodesOnly)
-
+# Self-test: scripts/tests/desktop-release-certum-login.tests.ps1. CI-only and Windows-only, so it has
+# no .sh twin.
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
@@ -126,7 +122,6 @@ function Stop-Client {
 }
 
 Assert-CodeGenerator
-if ($CheckCodesOnly) { exit 0 }
 
 # Read once and then gone from the environment, so no program this script starts inherits the login.
 $account = "$env:CERTUM_EMAIL".Trim()

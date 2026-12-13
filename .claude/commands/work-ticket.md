@@ -187,7 +187,8 @@ everything that matters must be committed and pushed.
    regression-test proof, the `code-reviewer` rounds (on every diff, with their fallback), each
    with a `gate-runner` beside it that runs the whole suite with its counts, the second pass with its four buckets (whose job
    the check is comes first: ADR-0067), and `/security-review` when the diff touches native
-   interop, file protection, auth, or the player path (the folders `/ticket` step 7 lists). Every commit message references the ticket and ends with the
+   interop, file protection, auth, or the player path (the folders `/ticket` step 7 lists). Every
+   commit message references the ticket and ends with the
    `Co-Authored-By:` footer. Loop-mode differences:
    - **Every test run is in the foreground** with the longest Bash `timeout` the loop allows
      (`BASH_MAX_TIMEOUT_MS`, 3600000 ms unless the owner changed it): the loop turns background

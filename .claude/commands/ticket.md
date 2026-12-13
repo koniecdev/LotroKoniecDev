@@ -625,9 +625,12 @@ rebase brings them.
     that names another commit is stale and counts as a stall too.
   - **`/security-review`** on top for anything touching native interop, file protection, auth, or
     the player path (owner decision on #1456, 2026-12-13): `src/Player/`, every `src/Patcher/`
-    project except `LotroKoniecDev.Cli` (the desktop app runs them), `installer/`,
-    `.github/workflows/desktop-release.yml`, `scripts/ci/desktop-release-*.sh` and
-    `scripts/sign-desktop-release.sh`. This is the one copy of the folder list; `CLAUDE.md` and
+    project except `LotroKoniecDev.Cli`, `src/Utilities/LotroKoniecDev.Hateoas.Abstractions/` (the
+    desktop app runs all of these), `installer/`, `.github/workflows/desktop-release.yml`,
+    `scripts/ci/desktop-release-*.sh` and `scripts/sign-desktop-release.sh`, and
+    `Directory.Build.props`, `Directory.Packages.props` or `global.json` when the change reaches
+    what the desktop app builds or ships (its SDK or runtime, its packages, its build properties).
+    This is the one copy of the folder list; `CLAUDE.md` and
     `/work-ticket` point here. `docs/security/pre-launch-review.md` records the review of the
     player path as it stood before 1.0.
 - **Second pass — after the `code-reviewer` APPROVE, on every diff: run

@@ -56,16 +56,19 @@ public sealed class FillIdenticalTranslationsHandlerTests
     };
 
     [Theory]
+    [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    public async Task Handle_WhenTheTextIsBlank_ShouldReturnAValidationErrorAndSpendNothing(string typedText)
+    [InlineData("\u0007")]
+    [InlineData("\u2028")]
+    public async Task Handle_WhenTheTextIsBlank_ShouldReturnAValidationErrorAndSpendNothing(string? typedText)
     {
-        // Arrange
+        // Arrange: JSON can send null in a property the contract calls non-nullable.
         Translation row = Row(1);
         GivenRows(row, Row(2));
 
         // Act
-        Result<FillIdenticalTranslationsResponse> result = await Fill(row, typedText);
+        Result<FillIdenticalTranslationsResponse> result = await Fill(row, typedText!);
 
         // Assert
         result.Error.Code.ShouldBe("Translations.Validation");
@@ -105,6 +108,23 @@ public sealed class FillIdenticalTranslationsHandlerTests
         TranslationProposal waiting = row.WaitingProposal.ShouldNotBeNull();
         waiting.Text.Value.ShouldBe(Polish);
         waiting.Origin.ShouldBe(TranslationProposalOrigin.Save);
+    }
+
+    [Fact]
+    public async Task Handle_WhenTheTextHoldsCharactersTheGameDoesNotUse_ShouldStoreItWithoutThemInEveryRow()
+    {
+        // Arrange
+        Translation row = Row(1);
+        Translation twin = Row(2);
+        GivenRows(row, twin);
+
+        // Act
+        Result<FillIdenticalTranslationsResponse> result = await Fill(row, "Drewniana\u2028włócz\u0007nia");
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        row.TranslatedText.ShouldBe(Polish);
+        twin.TranslatedText.ShouldBe(Polish);
     }
 
     [Fact]
@@ -148,6 +168,23 @@ public sealed class FillIdenticalTranslationsHandlerTests
 
         // Act
         Result<FillIdenticalTranslationsResponse> result = await Fill(row, "Porozmawiaj");
+
+        // Assert
+        result.Error.Code.ShouldBe("TranslationEntity.TranslatedText.PlaceholderCountMismatch");
+        _saveLedger.RecordCalls.ShouldBe(0);
+        twin.TranslatedText.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Handle_WhenRemovingACharacterMakesAPlaceholder_ShouldCountItAndRefuse()
+    {
+        // Arrange
+        Translation row = Row(1);
+        Translation twin = Row(2);
+        GivenRows(row, twin);
+
+        // Act
+        Result<FillIdenticalTranslationsResponse> result = await Fill(row, "Włócznia <--DO_NOT_\u0007TOUCH!-->");
 
         // Assert
         result.Error.Code.ShouldBe("TranslationEntity.TranslatedText.PlaceholderCountMismatch");
@@ -316,15 +353,17 @@ public sealed class FillIdenticalTranslationsHandlerTests
         OverwriteEntries().ShouldBeEmpty();
     }
 
-    [Fact]
-    public async Task Handle_WithAnUnchangedTextAndNoEmptyRow_ShouldWriteNothingAndTakeNoPermit()
+    [Theory]
+    [InlineData(Polish)]
+    [InlineData(Polish + "\u0007")]
+    public async Task Handle_WithAnUnchangedTextAndNoEmptyRow_ShouldWriteNothingAndTakeNoPermit(string typedText)
     {
-        // Arrange
+        // Arrange: "unchanged" compares the text as the save stores it.
         Translation row = Row(1, polish: Polish);
         GivenRows(row);
 
         // Act
-        Result<FillIdenticalTranslationsResponse> result = await Fill(row, Polish);
+        Result<FillIdenticalTranslationsResponse> result = await Fill(row, typedText);
 
         // Assert
         result.Value.FilledCount.ShouldBe(0);

@@ -5,6 +5,7 @@ using LotroKoniecDev.TranslationSystem.API.Parsing;
 using LotroKoniecDev.TranslationSystem.API.Tests.Unit.Shared;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Services;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Constants;
 using PatcherCarvedLine = LotroKoniecDev.Application.Parsers.CarvedTranslationLine;
 using PatcherCarver = LotroKoniecDev.Application.Parsers.TranslationLineCarver;
@@ -279,6 +280,29 @@ public sealed class ParserContractParityTests
 
         // Assert
         (tmsCount + 1).ShouldBe(patcher.GetPieces().Length);
+    }
+
+    [Fact]
+    public void UnsupportedCharacters_ForEveryCharacter_ShouldBeTheOnesThePatcherSkips()
+    {
+        // Arrange: a character only the patcher knows would pass the save, and the patcher would then skip
+        // the approved row (ADR-0043).
+        char[] everyCharacter = [.. Enumerable.Range(char.MinValue, char.MaxValue + 1).Select(value => (char)value)];
+
+        // Act
+        char[] disagreed =
+        [
+            .. everyCharacter.Where(character =>
+                UnsupportedCharacters.AreIn(character.ToString())
+                != new LotroKoniecDev.Domain.Models.Translation { Content = character.ToString() }
+                    .FindUnsupportedCharacter().HasValue)
+        ];
+        LotroKoniecDev.Domain.Models.Translation saved =
+            new() { Content = UnsupportedCharacters.RemoveFrom(new string(everyCharacter)) };
+
+        // Assert
+        disagreed.ShouldBeEmpty();
+        saved.FindUnsupportedCharacter().ShouldBeNull();
     }
 
     private static async Task<CollectedLines> ParseTextAsync(string content)

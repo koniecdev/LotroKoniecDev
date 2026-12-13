@@ -258,6 +258,25 @@ public sealed class SaveTranslatedTextTests : IAsyncLifetime
         stored.ShouldNotBeNull().TranslatedText.ShouldBe("Pokaż wszystko");
     }
 
+    [Theory]
+    [InlineData("Pokaż\0 wszystko")]
+    [InlineData("Pokaż\u2028wszy\u0007stko")]
+    public async Task Save_WithCharactersTheGameDoesNotUse_ShouldStoreTheTextWithoutThem(string typedText)
+    {
+        // Arrange: PostgreSQL refuses U+0000 in a text, so one that reached it would be a 500.
+        TranslationId id = await SeedAsync(gossipId: 1, source: "Show all", SeedStatus.Untranslated);
+        using HttpClient client = TranslatorClient(Guid.NewGuid());
+
+        // Act
+        HttpResponseMessage response = await client.SaveTranslatedTextAsync(_factory, FileId, 1, typedText);
+        HttpResponseMessage readBack = await client.GetAsync($"{TranslationsRoute}/{id.Value}");
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        TranslationDetailResponse? stored = await readBack.Content.ReadFromJsonAsync<TranslationDetailResponse>(JsonOptions);
+        stored.ShouldNotBeNull().TranslatedText.ShouldBe("Pokaż wszystko");
+    }
+
     [Fact]
     public async Task Save_WhenTheEnglishEndsWithALineBreak_ShouldKeepThePolishLineBreak()
     {

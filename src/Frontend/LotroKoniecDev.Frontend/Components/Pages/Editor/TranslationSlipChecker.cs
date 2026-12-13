@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
-using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 
 namespace LotroKoniecDev.Frontend.Components.Pages.Editor;
 
@@ -39,8 +38,8 @@ internal static partial class TranslationSlipChecker
             return [];
         }
 
-        // The save removes these too (#1476), so they never reach the stored text.
-        string polish = TrailingLineBreaks.RemoveFrom(translatedText, sourceText);
+        // What the save takes out never reaches the stored text, so it is no slip.
+        string polish = StoredPolish.From(translatedText, sourceText);
         if (string.IsNullOrWhiteSpace(polish))
         {
             return [];

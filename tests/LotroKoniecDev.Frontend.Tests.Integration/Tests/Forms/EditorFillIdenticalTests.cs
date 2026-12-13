@@ -347,10 +347,11 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     [Theory]
     [InlineData(StoredText)]
     [InlineData(StoredText + "\r\n")]
+    [InlineData(StoredText + "\u0007")]
     public async Task Post_Fill_WithTheStoredTextWhenNoEmptyRowIsLeft_WritesNothing(string typed)
     {
         // Arrange: a save of an unchanged text would turn an approved row into a draft. The save would drop
-        // the line breaks at the end, so they do not count as a change.
+        // the line breaks at the end and the U+0007, so they do not count as a change.
         StubTranslationSystem translationSystem = new() { EmptyRows = 0 };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);

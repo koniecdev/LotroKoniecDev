@@ -64,6 +64,47 @@ public sealed partial class EditorPlaceholderRefusalTests : IClassFixture<Produc
         translationSystem.Upserts.ShouldBe([new SaveTranslatedTextRequest("Witaj, wędrowcze!")]);
     }
 
+    [Fact]
+    public async Task Post_SaveForm_WhenTheSaveMakesAPlaceholderWhole_ShowsTheCountsTheApiRefused()
+    {
+        // Arrange: the API counts the placeholders after it takes the U+0007 out (ADR-0043).
+        StubTranslationSystem translationSystem = new() { SourceText = "Hello!" };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(
+            SavePost(antiforgeryToken, "Witaj, <--DO_NOT_\u0007TOUCH!-->!"));
+
+        // Assert
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldContain("w tekście angielskim 0,");
+        page.ShouldContain("w tłumaczeniu 1.");
+        translationSystem.Upserts.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Post_SaveForm_WhenASlipStopsATextWhosePlaceholderTheSaveMakesWhole_ShowsNoCounts()
+    {
+        // Arrange: two spaces stop the save. The stored text would keep the English count, so the count line
+        // would be false.
+        StubTranslationSystem translationSystem = new();
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(
+            SavePost(antiforgeryToken, "Witaj,  <--DO_NOT_\u0007TOUCH!-->!"));
+
+        // Assert
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldContain("W tłumaczeniu są co najmniej dwie spacje z rzędu");
+        page.ShouldNotContain("Liczba znaczników się nie zgadza");
+        translationSystem.Upserts.ShouldBeEmpty();
+    }
+
     public EditorPlaceholderRefusalTests(ProductionFrontendFactory factory)
     {
         _factory = factory;
@@ -103,6 +144,8 @@ public sealed partial class EditorPlaceholderRefusalTests : IClassFixture<Produc
     {
         private readonly ConcurrentQueue<SaveTranslatedTextRequest> _upserts = new();
 
+        public string SourceText { get; init; } = "Hello, <--DO_NOT_TOUCH!-->!";
+
         public IReadOnlyList<SaveTranslatedTextRequest> Upserts => [.. _upserts];
 
         protected override async Task<HttpResponseMessage> SendAsync(
@@ -139,12 +182,12 @@ public sealed partial class EditorPlaceholderRefusalTests : IClassFixture<Produc
             return new HttpResponseMessage(HttpStatusCode.NotFound);
         }
 
-        private static TranslationDetailResponse Row() =>
+        private TranslationDetailResponse Row() =>
             new(
                 TranslationId.Create(Guid.Parse(RowId)),
                 FileId,
                 GossipId,
-                SourceText: "Hello, <--DO_NOT_TOUCH!-->!",
+                SourceText: SourceText,
                 ArgsOrder: "1",
                 ArgsId: "1",
                 TranslatedText: null,

@@ -119,7 +119,8 @@ public sealed class Translation : AggregateRoot<TranslationId>
     /// a row with a live text stays <see cref="TranslationStatus.Approved"/>, any other row becomes
     /// <see cref="TranslationStatus.Draft"/>. The guards are programmer-error checks on the text as sent:
     /// the translator gets the message from the handler's validator and its placeholder check (#1437).
-    /// The stored text loses the trailing line breaks of #1476.
+    /// The caller takes the <see cref="UnsupportedCharacters"/> out first, because that can change both
+    /// checks. The stored text loses the trailing line breaks of #1476.
     /// </summary>
     public Result<TranslationProposal> Propose(
         string typedText,

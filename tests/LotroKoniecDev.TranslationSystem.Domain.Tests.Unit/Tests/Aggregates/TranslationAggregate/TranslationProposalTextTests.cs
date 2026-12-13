@@ -49,6 +49,20 @@ public sealed class TranslationProposalTextTests
         result.Error.ShouldBe(DomainErrors.TranslationProposalEntity.TextProperty.LongerThanAllowed);
     }
 
+    [Theory]
+    [InlineData("Witaj\0")]
+    [InlineData("Witaj\u0007")]
+    [InlineData("Witaj\u2028świecie")]
+    public void Create_TextWithACharacterTheGameDoesNotUse_ShouldFail(string text)
+    {
+        // Act
+        Result<TranslationProposalText> result = TranslationProposalText.Create(text);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(DomainErrors.TranslationProposalEntity.TextProperty.UnsupportedCharacter);
+    }
+
     [Fact]
     public void Create_TextWithSurroundingSpaces_ShouldKeepItAsSent()
     {

@@ -79,6 +79,11 @@ public static partial class DomainErrors
             public static Error LongerThanAllowed
                 => TooManyCharacters(
                     nameof(TranslationProposalEntity), nameof(TranslationProposal.Text), DatFormatConstants.MaxTranslatedTextLength);
+
+            public static Error UnsupportedCharacter
+                => new($"{nameof(TranslationProposalEntity)}.{nameof(TranslationProposal.Text)}.UnsupportedCharacter",
+                    "The text holds a character that no text of the game uses.",
+                    TypeOfError.Validation);
         }
     }
 }

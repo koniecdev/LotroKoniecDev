@@ -91,7 +91,7 @@ notes.
   from Setup's own `{app}`, not from a path the app passed (`:196-197`). CI installs 3 and 4 prove the
   restore and the refused backup (`desktop-release.yml:292-340`).
 - The uninstaller leaves `data\` and `updates\` with the same admin-only rights (known: ADR-0069,
-  2026-11-18 item 7). A silent uninstall while the app runs removes nothing (CI `:364-381`).
+  2026-11-18 item 7). A silent uninstall while the app runs removes nothing (`desktop-release.yml:364-381`).
 - `datexport.dll` and its static imports load only from the app's folder and System32
   (`DatExportNative.cs:7`); Skia and ANGLE load their system libraries from System32. The image's Inno
   Setup 6.7.1 is past the 6.2.2 fix for CVE-2025-15595.
@@ -114,7 +114,7 @@ notes.
 
 ### Risks handed to this review
 
-- ADR-0080 `:196`, "First installs and installs by hand are not covered": **confirmed** (F1.3, with
+- ADR-0080 `:197`, "First installs and installs by hand are not covered": **confirmed** (F1.3, with
   F1.2 for the owner's own test install → #1709). Two cases were added to #1443. What stays after #1443 is
   ADR-0080's "A changed main" and the signing-secret risk the owner accepted on #1443 on 2026-12-11.
 
@@ -179,7 +179,7 @@ it starts. What stays open is the elevated process's own boundary.
 - Item 6, bullet 3 (a non-default owner policy, or Administrator Protection): **not a finding** for
   the policy (KB 947721) and for UAC (the read-only check: owner Administrators). Administrator
   Protection is untested (F1.5).
-- ADR-0080 `:188-190`, "No player can decline a signed release. Installing and starting it before
+- ADR-0080 `:188-191`, "No player can decline a signed release. Installing and starting it before
   the signature (§6) is the check": two parts. **The decision stays as decided** (owner decision of
   2026-12-08 on #1679): a decline gave no security, because a player cannot judge a release. **The
   check it relies on has findings**: F1.2 (the test install runs before anything checks the file),
@@ -326,7 +326,8 @@ access lists come from the read-only check on a Windows 11 PC with the app insta
   developer build (accepted, 2026-11-18 item 2), an install an administrator moved elsewhere, and a
   start through a junction the player made (F2.3, which goes away with #1707).
 - ADR-0069, 2026-11-18 item 6, bullet 4 (a game folder the player can write): **confirmed** (F4.1).
-  It goes away when #1707 lands, because the launcher then gets no admin rights from the app. The
+  It goes away when #1707 lands, because the launcher then gets no admin rights from the app; the
+  one case #1707 must still settle, the real launcher after its folder grant, is its item (iv). The
   remaining path from such a folder into our process is F4.6 → #1711.
 - Item 6, bullet 5 (the player's own translation file): **confirmed** → #1714 (F4.3), #1715 (F4.4),
   #1716 (F4.8), #1711 (F4.7), #1656 (F4.9). F4.2, the admin read, goes away with #1707.
@@ -356,14 +357,14 @@ the approval.
   (`desktop-release.yml:30-55`, `commit-image.tests.sh:446-500`). A release made with `GITHUB_TOKEN`
   starts no run.
 - A dispatch from any ref but `refs/heads/main` fails before any build (`desktop-release.yml:82-88`,
-  `desktop-release-check.sh:42-43`). The release job adds its own `if:` (`:427`), and the
+  `desktop-release-check.sh:42-43`). The release job adds its own `if:` (`desktop-release.yml:427`), and the
   environment's branch rule allows only the branch `main`.
 - `contents: write` only in the release job, and both checkouts set `persist-credentials: false`
-  (`:64-65,80,431-432,443`). One gap: the release job puts its write token in job-level `env:`
-  (`:433-435`), so two pinned official actions also receive it; step-level `env:` removes that (a
+  (`desktop-release.yml:64-65,80,431-432,443`). One gap: the release job puts its write token in job-level `env:`
+  (`desktop-release.yml:433-435`), so two pinned official actions also receive it; step-level `env:` removes that (a
   case added to #1709).
 - Pull request runs get a read-only token and no secrets, the release job is skipped for them, no
-  Actions cache is used, and artifacts belong to their own run (`:61-62,91-94,427,450-454`). The
+  Actions cache is used, and artifacts belong to their own run (`desktop-release.yml:61-62,91-94,427,450-454`). The
   signing script's run filter leaves pull request runs out (`sign-desktop-release.sh:167-172`). The
   labeler's `pull_request_target` never checks out PR code (`labeler.yml:12-14,20-32`).
 - Every action is pinned by full SHA, each equal to the upstream tag in its comment; NuGet versions are
@@ -469,8 +470,8 @@ in #1707, and the next section lists what stays elevated after it.
 | Item 6, bullet 3: a non-default owner policy, Administrator Protection | not a finding for the policy (KB 947721) and for UAC (access list checked); Administrator Protection untested | 2 | recorded here (F1.5); moot when #1707 lands |
 | Item 6, bullet 4: a game folder the player can write | confirmed | 4 | #1707 (goes away when it lands), then #1711 |
 | Item 6, bullet 5: the player's own translation file | confirmed | 4 | #1714, #1715, #1716, #1711, #1656; the admin read (F4.2) goes away with #1707 |
-| ADR-0080 `:188-190`: no player can decline a signed release; the test install before the signature is the check | the decision stays as decided (owner decision of 2026-12-08 on #1679); the check has findings F1.2, F5.4, F5.5; the case #1679 did not weigh is F2.5 (availability only) | 1, 2, 5 | #1709, #1718 |
-| ADR-0080 `:196`: first installs and installs by hand | confirmed | 1 | #1443 (cases added) |
+| ADR-0080 `:188-191`: no player can decline a signed release; the test install before the signature is the check | the decision stays as decided (owner decision of 2026-12-08 on #1679); the check has findings F1.2, F5.4, F5.5; the case #1679 did not weigh is F2.5 (availability only) | 1, 2, 5 | #1709, #1718 |
+| ADR-0080 `:197`: first installs and installs by hand | confirmed | 1 | #1443 (cases added) |
 | ADR-0033, amendment of 2026-12-06 (`:324`): hostile text in the own `polish.txt` | confirmed | 4 | #1714, #1715, #1716, #1711, #1656 |
 | Spec 0016 `:575`: ADR-0069's item 6 handed to #1456 | covered by the bullet verdicts above | 2 | – |
 
@@ -484,16 +485,22 @@ code at `ed3d47fd`, the app as players have it today.
 - **Cases that go away when #1707 lands**, because the app then holds no admin rights to give: F1.1,
   F2.1, F2.2, F2.3, F3.6, F4.1, F4.2, F4.5, S.2, S.7 and S.8. They sit in #1707, in its section
   "Cases from the #1456 review", and #1707 checks each one.
-- **"Checked and sound" entries that stop holding**, because `{app}`, `data\` and `updates\` become
-  the player's own folders: flow 1 (`{app}`, `data\` and `updates\` admin-only; the backup in an
-  admin-only folder), flow 2 (only administrators can write the update record), flow 3 (the download
-  and its side files in an admin-only folder), flow 4 (the settings, the ledger and the snapshot in an
-  admin-only folder; nobody without admin rights can forge a ledger entry) and seam 2. Inside the
-  player's own rights that is no boundary any more. #1707 already treats `config.json` as a file any
-  program of the player can change, and guards the path of its grant.
+- **"Checked and sound" entries that stop holding.** Some rest on folders that become the player's
+  own: among them flow 1 (`{app}`, `data\` and `updates\` admin-only; the backup in an admin-only
+  folder), flow 2 (the version stamp in the admin-only exe), flow 3 (the download and its side files
+  in an admin-only folder), flow 4 (the settings, the ledger, the snapshot and the working copy in an
+  admin-only folder; nobody without admin rights can forge a ledger entry) and seam 2 (only
+  administrators can write the update record). Others rest on the app being elevated: flow 4 (UIPI
+  blocks input from a lower integrity level) and seam 3 (per-user COM registrations do not load).
+  Inside the player's own rights none of these is a boundary any more. #1707 already treats
+  `config.json` as a file any program of the player can change, and guards the path of its grant.
 - **What stays elevated after #1707**, listed in #1707 for its own `/security-review`: the one-time
   folder grant, the one migration install from 0.2.x and the start right after it, and a start the
   player elevates himself. Every installed 0.2.x keeps today's findings until it updates.
+- **The one case where #1707 can make an install weaker:** after the grant every user can write a
+  Program Files game folder, and if the real launcher still asks for admin rights there, a planted
+  launcher gets them through a prompt the player expects. #1707 lists it as its item (iv), with the
+  recommended handling.
 
 ## Small notes
 

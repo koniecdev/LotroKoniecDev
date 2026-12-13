@@ -265,7 +265,8 @@ the amendment of 2026-11-17.
    bullet 1 (the environment) → confirmed, goes away with #1707; bullet 2 (the shell start) →
    unproven, goes away with #1707 except its one-time folder grant; bullet 3 (the owner policy) → not
    a finding for UAC, Administrator Protection untested; bullet 4 (the game folder) → confirmed, goes
-   away with #1707, then #1711; bullet 5 (the player's own file) → #1714, #1715, #1716, #1711, #1656.
+   away with #1707, then #1711; bullet 5 (the player's own file) → #1714, #1715, #1716, #1711, #1656,
+   and its admin read goes away with #1707.
    - The .NET runtime reads variables from the player's own environment (`HKCU\Environment`), which
      the player changes without admin rights. The CLR profiler variables
      (`CORECLR_ENABLE_PROFILING`, `CORECLR_PROFILER_PATH`) load a DLL into the elevated app, and the

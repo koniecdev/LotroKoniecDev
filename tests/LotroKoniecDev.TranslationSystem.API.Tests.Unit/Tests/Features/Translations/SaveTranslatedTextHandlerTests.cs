@@ -101,6 +101,97 @@ public sealed class SaveTranslatedTextHandlerTests
         row.TranslatedText.ShouldBe(atLimit);
     }
 
+    [Theory]
+    [InlineData("Wi\u0007taj", "Witaj")]
+    [InlineData("\0Witaj\u001B", "Witaj")]
+    [InlineData("Witaj\u2028świecie", "Witaj świecie")]
+    [InlineData("Witaj\u0007\r\n", "Witaj")]
+    [InlineData("biało\u001Eczerwony", "biało-czerwony")]
+    public async Task Handle_WhenTheTextHoldsCharactersTheGameDoesNotUse_ShouldStoreItWithoutThem(
+        string typedText, string expected)
+    {
+        // Arrange
+        Translation row = Untranslated();
+        GivenStoredRow(row);
+        GivenReadBack(row, expected);
+
+        // Act
+        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command(typedText), CancellationToken.None);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        row.TranslatedText.ShouldBe(expected);
+        row.WaitingProposal.ShouldNotBeNull().Text.Value.ShouldBe(expected);
+    }
+
+    [Theory]
+    [InlineData("\u0007")]
+    [InlineData("\0\u001B")]
+    [InlineData("\u2028")]
+    public async Task Handle_WhenTheTextHoldsOnlyCharactersTheGameDoesNotUse_ShouldReturnValidationError(string typedText)
+    {
+        // Arrange
+        GivenStoredRow(Untranslated());
+
+        // Act
+        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command(typedText), CancellationToken.None);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("Translations.Validation");
+        _saveLedger.RecordCalls.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Handle_WhenRemovingACharacterMakesAPlaceholder_ShouldCountItAndRefuse()
+    {
+        // Arrange: counted before the removal, the stored text would hold one placeholder more than the English.
+        Translation row = Untranslated(source: "Hail!");
+        GivenStoredRow(row);
+
+        // Act
+        Result<TranslationDetailResponse> result = await CreateHandler().Handle(
+            Command("Witaj <--DO_NOT_\u0007TOUCH!-->!"), CancellationToken.None);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("TranslationEntity.TranslatedText.PlaceholderCountMismatch");
+        row.TranslatedText.ShouldBeNull();
+        _saveLedger.RecordCalls.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Handle_WhenOnlyCharactersTheGameDoesNotUsePassTheDatLimit_ShouldPersist()
+    {
+        // Arrange: the limit counts the text that is stored.
+        Translation row = Untranslated();
+        GivenStoredRow(row);
+        string atLimit = new('ż', DatFormatConstants.MaxTranslatedTextLength);
+        GivenReadBack(row, atLimit);
+
+        // Act
+        Result<TranslationDetailResponse> result = await CreateHandler().Handle(
+            Command($"{atLimit}\u0007"), CancellationToken.None);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        row.TranslatedText.ShouldBe(atLimit);
+    }
+
+    [Fact]
+    public async Task Handle_WhenTheRequestCarriesNoText_ShouldReturnValidationError()
+    {
+        // Arrange: JSON can send null in a property the contract calls non-nullable.
+        GivenStoredRow(Untranslated());
+
+        // Act
+        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command(null!), CancellationToken.None);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("Translations.Validation");
+    }
+
     [Fact]
     public async Task Handle_WhenProvisioningFails_ShouldReturnFailureAndNotPersist()
     {

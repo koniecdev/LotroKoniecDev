@@ -23,8 +23,9 @@ internal sealed class PatchingService : IPatchingService
 
     /// <summary>
     /// The same limit the parser uses. <c>source moved</c> can hit thousands of rows after a big
-    /// update (U49 changed 1,644 sources), and <c>no source digest</c> hits every row of a six-column
-    /// file. So both are reported as a count plus a few examples instead of one line each.
+    /// update (U49 changed 1,644 sources), <c>no source digest</c> hits every row of a six-column file,
+    /// and a hand-made file can hold an unsupported character in every row. So each is reported as a count
+    /// plus a few examples instead of one line each.
     /// </summary>
     private const int MaxCollectedGuardWarnings = 100;
 
@@ -110,6 +111,7 @@ internal sealed class PatchingService : IPatchingService
 
             BoundedGuardWarnings sourceMoved = new();
             BoundedGuardWarnings missingSourceDigest = new();
+            BoundedGuardWarnings unsupportedCharacters = new();
 
             // A row reaches the DAT only when its whole subfile is written back, so its ledger entry
             // waits until then and is dropped when the write fails (ADR-0047 §4).
@@ -182,6 +184,16 @@ internal sealed class PatchingService : IPatchingService
                         $"Fragment {translation.GossipId} in file {translation.FileId} has a text piece of "
                         + $"{pieces.Max(piece => piece.Length)} characters, above the "
                         + $"{DatFileConstants.MaxTextPieceLength} the DAT format allows");
+                    skippedCount++;
+                    continue;
+                }
+
+                // Such a character has no visible form, so the warning names its code point.
+                if (translation.FindUnsupportedCharacter() is { } unsupported)
+                {
+                    unsupportedCharacters.Add(
+                        $"Fragment {translation.GossipId} in file {translation.FileId} holds the character "
+                        + $"U+{(int)unsupported:X4}, which no text of the game uses, so it was not written");
                     skippedCount++;
                     continue;
                 }
@@ -323,6 +335,11 @@ internal sealed class PatchingService : IPatchingService
                 warnings,
                 count => $"{count} row(s) carry no source_digest column, so nothing could be verified against the DAT "
                     + "and none of them was written. Re-download the translation file (ADR-0047).");
+
+            unsupportedCharacters.Drain(
+                warnings,
+                count => $"{count} row(s) were left untouched because their text holds a character that no text of "
+                    + "the game uses (ADR-0043).");
 
             // The DAT hits the disk before the ledger and the snapshot say what it holds. If the
             // process died in between, the ledger would describe writes the DAT never got. The finally

@@ -244,6 +244,11 @@ then GossipId for sequential DAT I/O. The rules below stay in force; each ADR ho
   save permit), and the patcher skips and reports a row whose piece count is not the fragment's
   argument count + 1 (`Fragment.FitsPieceCount`). `ParserContractParityTests` keeps the TMS copy of
   the marker and its count in step with the patcher's cut.
+- **A character no text of the game uses stays out of the saved Polish and the DAT** (ADR-0043
+  amendment of 2026-12-13): a control character other than tab, CR and LF, or U+2028 / U+2029. Every
+  path that stores Polish calls `UnsupportedCharacters.RemoveFrom` before its checks, and
+  `TranslationProposalText.Create` refuses what is left; the patcher skips and reports such a row
+  (`Translation.FindUnsupportedCharacter`). `ParserContractParityTests` keeps the two copies equal.
 - **Stale Polish never lands over changed English: an INVARIANT enforced per row at write time**
   (ADR-0047, #659). The 7th column `source_digest` (16 hex of the framed SHA-256 `SourceHash`) must
   match the fragment's English or what the patcher last wrote there (`<file>.ledger`), whatever path

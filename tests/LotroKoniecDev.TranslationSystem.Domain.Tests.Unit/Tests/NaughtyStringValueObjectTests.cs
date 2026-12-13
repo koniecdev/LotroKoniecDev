@@ -5,6 +5,7 @@ using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.En
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 
@@ -116,16 +117,17 @@ public sealed class NaughtyStringValueObjectTests
     [MemberData(nameof(NaughtyStringCases.SubmittableText), MemberType = typeof(NaughtyStringCases))]
     public void Propose_NaughtyPolishAroundAPlaceholder_ShouldStoreItVerbatim(string naughty)
     {
-        // Arrange: the Polish ships unchanged, and the <--DO_NOT_TOUCH!--> marker must survive hostile
-        // text around it, or the fragment loses its arguments in-game. The English holds one marker too,
-        // because a save must keep the English count (#1437).
+        // Arrange: the Polish ships as the save hands it over, without the characters the game does not use
+        // (ADR-0043), and the <--DO_NOT_TOUCH!--> marker must survive hostile text around it, or the fragment
+        // loses its arguments in-game. The English holds one marker too, because a save must keep the English
+        // count (#1437).
         Translation translation = Translation.CreateUntranslated(
             FragmentKey.Create(620756992, 1001).Value,
             TranslationSource.Create("Old <--DO_NOT_TOUCH!--> English", null, null).Value,
             GameVersionId.Create(),
             Now).Value;
 
-        string polish = $"{naughty}<--DO_NOT_TOUCH!-->{naughty}";
+        string polish = UnsupportedCharacters.RemoveFrom($"{naughty}<--DO_NOT_TOUCH!-->{naughty}");
 
         // Act
         TranslationProposal proposal = translation.Propose(

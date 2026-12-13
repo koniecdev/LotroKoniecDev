@@ -127,8 +127,10 @@
     {
         TranslationDetailResponse detail = _detail;
         string? shownText = ShownText(detail);
-        PlaceholderComparison comparison = PlaceholderAnalyzer.Compare(detail.SourceText, _draftText ?? shownText);
-        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(detail.SourceText, _draftText ?? shownText);
+        // The warnings read a typed text in the form the save stores and counts; the textarea keeps it as typed.
+        string? checkedText = _draftText is null ? shownText : StoredPolish.From(_draftText, detail.SourceText);
+        PlaceholderComparison comparison = PlaceholderAnalyzer.Compare(detail.SourceText, checkedText);
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(detail.SourceText, checkedText);
 
         <div class="results-meta">
             <span class="count">FileId <strong class="mono">@detail.FileId</strong></span>
@@ -937,7 +939,7 @@
     /// <summary>
     /// "Unchanged" compares the field with the text the form showed, not with the stored text, so a double
     /// click or someone else's newer save never turns a pass into a save (owner decision of 2026-11-25 on
-    /// #1490). Both sides get the save's trimming for this English; without the row the English is unknown,
+    /// #1490). Both sides get the form the save stores for this English; without the row the English is unknown,
     /// so they must match exactly. A blank shown text is an untranslated row, whose empty field still goes to
     /// the save and its refusal.
     /// </summary>
@@ -952,8 +954,8 @@
         return _detail is null
             ? string.Equals(typedText, shownText, StringComparison.Ordinal)
             : string.Equals(
-                TrailingLineBreaks.RemoveFrom(typedText, _detail.SourceText),
-                TrailingLineBreaks.RemoveFrom(shownText, _detail.SourceText),
+                StoredPolish.From(typedText, _detail.SourceText),
+                StoredPolish.From(shownText, _detail.SourceText),
                 StringComparison.Ordinal);
     }
 
@@ -1091,13 +1093,13 @@
             : "Tekst nie jest jeszcze zapisany.";
 
     /// <summary>
-    /// "Unchanged" as the API decides it for the fill: the typed text, trimmed as the save trims it, is the
+    /// "Unchanged" as the API decides it for the fill: the typed text, in the form the save stores, is the
     /// text the form shows (spec 0014).
     /// </summary>
     private static bool IsStoredText(TranslationDetailResponse detail, string typedText) =>
         ShownText(detail) is { } shownText
         && string.Equals(
-            TrailingLineBreaks.RemoveFrom(typedText, detail.SourceText),
+            StoredPolish.From(typedText, detail.SourceText),
             shownText,
             StringComparison.Ordinal);
 

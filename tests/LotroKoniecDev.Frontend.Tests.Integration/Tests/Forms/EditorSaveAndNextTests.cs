@@ -104,13 +104,14 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
     [Theory]
     [InlineData(StoredText, StoredText)]
     [InlineData(StoredText, StoredText + "\r\n\r\n")]
+    [InlineData(StoredText, StoredText + "\u0007")]
     [InlineData("Pierwsza\r\nDruga.", "Pierwsza\r\nDruga.")]
     [InlineData("\r\nCześć.", "\r\nCześć.")]
     public async Task Post_SaveAndNext_WithTheShownTextUnchanged_SendsNoSaveAndOpensTheNextRowWithNoLine(
         string shown,
         string typed)
     {
-        // Arrange: the save would drop the line breaks at the end, so they do not count as a change.
+        // Arrange: the save would drop the line breaks at the end and the U+0007, so they do not count as a change.
         StubTranslationSystem translationSystem = new() { RowsAfter = NextRowOnPage(2) };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);

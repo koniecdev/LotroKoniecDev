@@ -316,6 +316,21 @@ public sealed class TranslationTests
         translation.WaitingProposalId.ShouldBeNull();
     }
 
+    [Fact]
+    public void Propose_TextWithACharacterTheGameDoesNotUse_ShouldThrowAndLeaveTheRowUntouched()
+    {
+        // Arrange: the handlers take these characters out first; the guard stops a path that forgets to.
+        Translation translation = CreateUntranslated();
+
+        // Act
+        Action propose = () => translation.Propose("Witaj\u0007", Submitter, TranslationProposalOrigin.Save, null, Saved);
+
+        // Assert
+        propose.ShouldThrow<ArgumentException>();
+        translation.TranslatedText.ShouldBeNull();
+        translation.WaitingProposalId.ShouldBeNull();
+    }
+
     [Theory]
     [InlineData("Witaj")]
     [InlineData("<--DO_NOT_TOUCH!--> i <--DO_NOT_TOUCH!-->")]

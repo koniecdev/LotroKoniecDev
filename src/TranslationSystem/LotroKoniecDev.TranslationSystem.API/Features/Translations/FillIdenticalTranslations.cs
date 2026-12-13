@@ -64,6 +64,9 @@ internal sealed partial class FillIdenticalTranslations : IEndpoint
             Command command,
             CancellationToken cancellationToken)
         {
+            // Before every check: without these characters the text can be blank or hold one placeholder more.
+            command = command with { TranslatedText = UnsupportedCharacters.RemoveFrom(command.TranslatedText) };
+
             ValidationResult validationResult = await _validator.ValidateAsync(command, cancellationToken);
             if (!validationResult.IsValid)
             {

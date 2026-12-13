@@ -146,6 +146,52 @@ public sealed class TranslationTests
         pieces[2].ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData("\0", '\0')]
+    [InlineData("Witaj\u0007", '\u0007')]
+    [InlineData("\u000BWitaj", '\u000B')]
+    [InlineData("Wi\u001Btaj", '\u001B')]
+    [InlineData("Witaj\u007F", '\u007F')]
+    [InlineData("Witaj\u0085świecie", '\u0085')]
+    [InlineData("Witaj\u009F", '\u009F')]
+    [InlineData("Witaj\u2028świecie", '\u2028')]
+    [InlineData("Witaj\u2029świecie", '\u2029')]
+    [InlineData("Witaj<--DO_NOT_\u0007TOUCH!-->", '\u0007')]
+    [InlineData("Witaj <--DO_NOT_TOUCH!-->\u001B, \u0007", '\u001B')]
+    public void FindUnsupportedCharacter_TextWithACharacterTheGameDoesNotUse_ShouldReturnTheFirstOne(
+        string content, char expected)
+    {
+        // Arrange
+        Translation translation = new() { Content = content };
+
+        // Act
+        char? found = translation.FindUnsupportedCharacter();
+
+        // Assert
+        found.ShouldBe(expected);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("Zażółć gęślą jaźń <--DO_NOT_TOUCH!-->")]
+    [InlineData("Witaj\tświecie\r\n")]
+    [InlineData(@"Witaj\nświecie")]
+    [InlineData(" ~\u00A0")]
+    [InlineData("\u2027\u202A")]
+    [InlineData("\u200B\u202E\uFEFF")]
+    [InlineData("😀")]
+    public void FindUnsupportedCharacter_AnyOtherText_ShouldReturnNull(string content)
+    {
+        // Arrange: the neighbours of each forbidden range, and the invisible characters a save keeps (#1580).
+        Translation translation = new() { Content = content };
+
+        // Act
+        char? found = translation.FindUnsupportedCharacter();
+
+        // Assert
+        found.ShouldBeNull();
+    }
+
     [Fact]
     public void ToString_ShouldReturnFormattedString()
     {

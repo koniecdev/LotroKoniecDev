@@ -1,6 +1,6 @@
 # ADR-0043: Over-long content is refused at both boundaries, never caught mid-write
 
-**Status:** Accepted (amended 2026-11-22: #1437 adds the placeholder count to both boundaries; see the amendment at the end)
+**Status:** Accepted (amended 2026-11-22: #1437 adds the placeholder count to both boundaries; amended 2026-12-13: a character no text of the game uses; see the amendments at the end)
 **Date:** 2026-08-06
 **Decision-makers:** Solo maintainer
 **Related:** #598 (the defect), #569 (the hostile-string coverage that found it), ADR-0023 (forward-only, N-1-compatible migrations), ADR-0042 (the sibling parser defect), CLAUDE.md "Translation file format — THE inter-context contract", `PatchingService`, `Fragment`, `UpsertTranslation`
@@ -204,3 +204,39 @@ English.
 - A future game version could add a fragment whose pieces are not its arguments + 1. Then the TMS
   accepts a save the patcher refuses. That fails safe: nothing is written, and the warning names the
   row.
+
+## Amendment 2026-12-13: a character no text of the game uses stays out of the saved text and the DAT
+
+**Why.** A Polish text could hold a control character, for example one that came along with a paste.
+The game's own texts hold none, and nobody knows what the game client does with one.
+
+**The characters.** Every control character (Unicode category Cc) except a tab, CR and LF, and the two
+separators U+2028 and U+2029. Measured on prod (read-only, 2026-12-13): none of the 824,599 English
+texts holds one (7 hold a tab), and neither does any of the 23,974 Polish texts or 24,390 proposals.
+
+**The save removes them** (owner decision of 2026-12-13), silently, as it removes the Enter at the end
+of a text (#1476). A character that breaks a line (U+000B, U+000C, U+0085, U+2028, U+2029) becomes a
+space, and U+001E, which a paste from Word can hold in place of a hyphen, becomes a hyphen, so the
+words around them stay apart. The rule is `UnsupportedCharacters.RemoveFrom`. The save and
+the copy into identical rows call it **before every check**: without these characters a text can turn
+blank, and a cut `<--DO_NOT_TOUCH!-->` can turn whole. Every new path that stores Polish does the same.
+`TranslationProposalText.Create` refuses a text that still holds one, as the programmer-error guard
+behind it. The editor's warnings and its "unchanged" check read the text in this stored form.
+
+**The patcher skips such a row** before a subfile is loaded, next to the screen of §3
+(`Translation.FindUnsupportedCharacter`), because a player's own translation file never meets the
+server. It reports a count and at most 100 examples, with the code point and never the character. The
+rule reads only the row. A comparison with the fragment would not work, because after a patch the
+fragment holds our Polish, not the English. `ParserContractParityTests` keeps the two copies of the
+rule equal.
+
+**Why the editor does not only warn, as it does for a format character (#1580).** The patcher writes a
+format character (category Cf), so a warning is enough there. It does not write these, so a text saved
+with one would be an approved row that no player ever sees, and the list that approves many rows at
+once shows no warnings.
+
+**No database CHECK.** The previous revision can still save such a text during a deploy (ADR-0023).
+Such a row fails safe: the patcher skips it, and the next save of the row cleans it.
+
+**Limit.** If a later game version uses such a character in its English, the Polish cannot copy it
+until this rule changes.

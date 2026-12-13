@@ -122,6 +122,8 @@ and link it in its README index.
 5. **Piece count is immutable per fragment** during patching: a translation with a different
    marker count than the original is invalid input (skip + warn), not a crash. `PatchingService`
    checks `Fragment.FitsPieceCount` (pieces = `ArgRefs.Count` + 1) after the ADR-0047 guard (#1437).
+   A text with a character no text of the game uses (`Translation.FindUnsupportedCharacter`, ADR-0043)
+   is skipped the same way, before its subfile is loaded.
 6. **No new NuGet packages** for binary work — `BinaryReader`/`BinaryWriter` + `Encoding.Unicode`
    are the toolset. And never any Mediator/MediatR (ADR-0001).
 7. Big-O matters here: exports iterate ~10⁵ fragments — keep per-fragment allocations flat

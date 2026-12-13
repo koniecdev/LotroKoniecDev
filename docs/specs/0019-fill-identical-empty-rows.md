@@ -73,7 +73,8 @@ From the gate comment (2026-11-27):
 - **N** counts every empty identical row except this one, not only the 50 rows the panel shows. The
   server finds the rows again at the moment of the save; the client never sends a list of rows.
 - **This row** is saved only when the typed text differs from its stored Polish. The comparison uses
-  the text as the save stores it (trailing line breaks removed for this English, #1476), compared
+  the text as the save stores it (without the characters no text of the game uses, ADR-0043, and with
+  trailing line breaks removed for this English, #1476), compared
   exactly. So pressing the button with an unchanged text on an approved row keeps it approved, spends
   no overwrite and starts no rebuild.
 - **Nothing to do.** When this row is unchanged and no empty row is left, the answer is a success with

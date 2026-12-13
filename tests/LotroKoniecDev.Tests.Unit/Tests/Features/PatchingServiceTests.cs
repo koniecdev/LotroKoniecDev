@@ -331,6 +331,119 @@ public sealed class PatchingServiceTests
         result.Value.SkippedTranslations.ShouldBe(0);
     }
 
+    [Theory]
+    [InlineData("\0", "U+0000")]
+    [InlineData("\u0007", "U+0007")]
+    [InlineData("\u001B", "U+001B")]
+    [InlineData("\u0085", "U+0085")]
+    [InlineData("\u2028", "U+2028")]
+    [InlineData("\u2029", "U+2029")]
+    public void ApplyTranslations_TextWithACharacterTheGameDoesNotUse_ShouldSkipTheRowAndNameTheCharacter(
+        string character, string codePoint)
+    {
+        // Arrange
+        SetupAllPassingDefaults();
+        SetupTranslations(CreateTranslation(content: $"Witaj{character} w Śródziemiu"));
+
+        // Act
+        Result<PatchSummaryResponse> result = _sut.ApplyTranslations("/translations/polish.txt", "/game/client_local_English.dat");
+
+        // Assert: a success, like every other skipped row, because one bad row must not stop the launch.
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.AppliedTranslations.ShouldBe(0);
+        result.Value.SkippedTranslations.ShouldBe(1);
+        result.Value.Warnings.ShouldContain(warning => warning.StartsWith($"Fragment {FragmentId1} ") && warning.Contains(codePoint));
+
+        // The character has no visible form, so the warning holds its code point instead.
+        result.Value.Warnings.ShouldAllBe(warning => !warning.Contains(character, StringComparison.Ordinal));
+        _datFileHandler.DidNotReceive().PutSubfileData(
+            Arg.Any<int>(), Arg.Any<int>(), Arg.Any<byte[]>(), Arg.Any<int>(), Arg.Any<int>());
+    }
+
+    [Fact]
+    public void ApplyTranslations_TextWithACharacterTheGameDoesNotUse_ShouldStillApplyEveryOtherRow()
+    {
+        // Arrange: both rows target the same fragment because the fixture subfile holds only one.
+        SetupAllPassingDefaults();
+        SetupTranslations(
+            CreateTranslation(content: "Witaj\u0007"),
+            CreateTranslation(content: "Zdrowy tekst"));
+
+        // Act
+        Result<PatchSummaryResponse> result = _sut.ApplyTranslations("/translations/polish.txt", "/game/client_local_English.dat");
+
+        // Assert
+        result.Value.AppliedTranslations.ShouldBe(1);
+        result.Value.SkippedTranslations.ShouldBe(1);
+
+        // The commit is invisible in the Result.
+        _datFileHandler.Received(1).PutSubfileData(
+            DatHandle, TextFileId, Arg.Any<byte[]>(), Arg.Any<int>(), Arg.Any<int>());
+    }
+
+    [Fact]
+    public void ApplyTranslations_FragmentAlreadyHoldingACharacterTheGameDoesNotUse_ShouldStillSkipTheRow()
+    {
+        // Arrange: the DAT holds exactly this row from an older patch, which the source guard admits. The
+        // rule reads only the row, so what the DAT holds cannot let the character through.
+        const string held = "Witaj\u0007";
+        SetupAllPassingDefaults();
+        _datFileHandler.GetSubfileData(DatHandle, TextFileId, 100)
+            .Returns(Result.Success(TestDataFactory.CreateTextSubFileDataWithArgs(TextFileId, FragmentId1, [held], [])));
+        SetupTranslations(CreateTranslation(content: held, sourceDigest: SourceDigest.ForExportForm(held, 0)));
+
+        // Act
+        Result<PatchSummaryResponse> result = _sut.ApplyTranslations("/translations/polish.txt", "/game/client_local_English.dat");
+
+        // Assert
+        result.Value.AppliedTranslations.ShouldBe(0);
+        result.Value.SkippedTranslations.ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData("Witaj\tświecie")]
+    [InlineData("Witaj\r\nświecie")]
+    [InlineData("Witaj\u00A0świecie")]
+    [InlineData("Witaj\u200Bświecie")]
+    public void ApplyTranslations_TextWithATabALineBreakOrAFormatCharacter_ShouldApply(string content)
+    {
+        // Arrange
+        SetupAllPassingDefaults();
+        SetupTranslations(CreateTranslation(content: content));
+
+        // Act
+        Result<PatchSummaryResponse> result = _sut.ApplyTranslations("/translations/polish.txt", "/game/client_local_English.dat");
+
+        // Assert
+        result.Value.AppliedTranslations.ShouldBe(1);
+        result.Value.SkippedTranslations.ShouldBe(0);
+        result.Value.Warnings.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ApplyTranslations_ManyTextsWithACharacterTheGameDoesNotUse_ShouldReportACountAndABoundedSample()
+    {
+        // Arrange: a hand-made file can hold one in every row.
+        SetupAllPassingDefaults();
+        SetupTranslations(
+        [
+            .. Enumerable.Range(0, 120).Select(index =>
+                CreateTranslation(gossipId: FragmentId1 + (ulong)index, content: "Witaj\u0007"))
+        ]);
+
+        // Act
+        Result<PatchSummaryResponse> result = _sut.ApplyTranslations("/translations/polish.txt", "/game/client_local_English.dat");
+
+        // Assert
+        result.Value.SkippedTranslations.ShouldBe(120);
+        result.Value.Warnings.ShouldContain(warning => warning.StartsWith("120 row(s) "));
+        result.Value.Warnings.Count(warning => warning.StartsWith("Fragment ")).ShouldBe(100);
+        result.Value.Warnings.ShouldContain(warning => warning.Contains("... and 20 more"));
+
+        // Decided before any subfile is loaded, so a file full of such rows reads nothing from the DAT.
+        _datFileHandler.DidNotReceive().GetSubfileData(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>());
+    }
+
     [Fact]
     public void ApplyTranslations_FragmentNotFound_ShouldSkipAndWarn()
     {

@@ -280,6 +280,8 @@ back.
 - **Length.** A proposal keeps the current limit (32767, ADR-0043), with a `CHECK` constraint on the
   proposal table like the one on `Translations` (ADR-0043 §2), because the set-based paths skip the
   validator. A rejection reason has its own limit: 1000 characters.
+- **Characters no text of the game uses (ADR-0043 amendment of 2026-12-13).** Every path that stores a
+  proposal's text takes them out first (`UnsupportedCharacters.RemoveFrom`), before the checks below.
 - **Trailing line breaks (#1476, owner decision of 2026-11-18).** On a save, a pattern save and an
   AI upload, the domain removes the run of CR and LF characters at the end of the text when the
   row's English does not end with a line break (`TranslationSource.RemoveTrailingLineBreaksFrom`),

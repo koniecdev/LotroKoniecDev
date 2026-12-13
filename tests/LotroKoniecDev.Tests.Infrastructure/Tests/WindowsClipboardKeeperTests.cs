@@ -13,7 +13,7 @@ namespace LotroKoniecDev.Tests.Infrastructure.Tests;
 public sealed class WindowsClipboardKeeperTests
 {
     [Fact]
-    public void KeepAfterExit_AnAppThatCopiedNothing_ReachesWindowsAndDoesNotThrow()
+    public void KeepAfterExit_AnAppThatCopiedNothing_LogsNothing()
     {
         // Arrange
         using CapturingLoggerFactory loggerFactory = new();
@@ -24,7 +24,7 @@ public sealed class WindowsClipboardKeeperTests
         // Act
         sut.KeepAfterExit();
 
-        // Assert: a Warning would mean that Windows has no such call.
-        loggerFactory.Entries.ShouldNotContain(entry => entry.Level == LogLevel.Warning);
+        // Assert: this is how the app ends almost every time. A Warning would mean that Windows has no such call.
+        loggerFactory.Entries.ShouldBeEmpty();
     }
 }

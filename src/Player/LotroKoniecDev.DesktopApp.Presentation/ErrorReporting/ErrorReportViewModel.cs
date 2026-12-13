@@ -44,7 +44,7 @@ public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
 
     public ErrorReportState State { get; private set; } = ErrorReportState.Hidden;
 
-    public bool IsVisible => State != ErrorReportState.Hidden;
+    public bool IsVisible => State != ErrorReportState.Hidden || SentText is not null;
 
     /// <summary>The report is about a run that crashed, and the player has not answered yet.</summary>
     public bool IsCrashQuestionVisible => IsCrash && CanSend();
@@ -58,7 +58,7 @@ public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
     public bool IsSending => State == ErrorReportState.Sending;
 
     /// <summary>The note, the comment and the buttons go once the report is sent: there is nothing left to choose.</summary>
-    public bool IsChoiceVisible => IsVisible && !IsSent;
+    public bool IsChoiceVisible => CanSend() || IsSending;
 
     public bool IsCommentEditable => CanSend();
 
@@ -71,20 +71,20 @@ public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
 
     public string CloseText => IsCrashQuestionVisible ? ErrorReportTexts.Decline : ErrorReportTexts.Close;
 
-    /// <summary>What became of the last send.</summary>
+    /// <summary>That the report is on its way, or why it was not sent.</summary>
     public string? StatusText { get; private set; }
 
     public bool IsStatusVisible => StatusText is not null;
 
     /// <summary>
-    /// What became of an earlier report, when a newer error took its place during the send. It has a line of its
-    /// own: a copy or a link writes to the notice, and the number of the earlier report must outlive that.
+    /// The number of the last report sent from this place. Nothing takes it away but the next report that is sent
+    /// from here: the player needs it later, and a new run or a newer error can come at any moment of a send.
     /// </summary>
-    public string? EarlierStatusText { get; private set; }
+    public string? SentText { get; private set; }
 
-    public bool IsEarlierStatusVisible => EarlierStatusText is not null;
+    public bool IsSentVisible => SentText is not null;
 
-    /// <summary>What became of the last copy, or the address Explorer could not open.</summary>
+    /// <summary>What became of the last copy, the address Explorer could not open, or that an earlier report was not sent.</summary>
     public string? NoticeText { get; private set; }
 
     public bool IsNoticeVisible => NoticeText is not null;
@@ -112,7 +112,7 @@ public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
 
     public string LogText => CurrentPayload()?.LogText ?? string.Empty;
 
-    public bool IsLogMissing => IsVisible && LogText.Length == 0;
+    public bool IsLogMissing => _draft is not null && LogText.Length == 0;
 
     public DelegateCommand SendCommand { get; }
 
@@ -121,8 +121,6 @@ public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
     public DelegateCommand OpenLogFolderCommand { get; }
 
     public DelegateCommand OpenPrivacyPolicyCommand { get; }
-
-    private bool IsSent => State == ErrorReportState.Sent;
 
     private bool IsCrash => _draft is { IsCrash: true };
 
@@ -159,13 +157,22 @@ public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
 
         Enter(ErrorReportState.Sending, ErrorReportTexts.Sending);
         Result sent = await RunSendAsync(payload);
-        string outcome = sent.IsSuccess ? ErrorReportTexts.Sent(payload.ReportNumber) : ErrorReportTexts.NotSent(sent.Error);
-        Enter(sent.IsSuccess ? ErrorReportState.Sent : ErrorReportState.Failed, outcome);
+        if (sent.IsSuccess)
+        {
+            SentText = ErrorReportTexts.Sent(payload.ReportNumber);
+            OnPropertyChanged(nameof(SentText));
+            OnPropertyChanged(nameof(IsSentVisible));
+            Enter(ErrorReportState.Sent, null);
+        }
+        else
+        {
+            Enter(ErrorReportState.Failed, ErrorReportTexts.NotSent(sent.Error));
+        }
 
         if (_next is { } next)
         {
             _next = null;
-            Show(next, sent.IsSuccess ? outcome : ErrorReportTexts.EarlierNotSent);
+            Show(next);
         }
     }
 
@@ -245,10 +252,10 @@ public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
     private void Open(string target) => ShowNotice(_explorer.Open(target) ? null : ErrorReportTexts.NotOpened(target));
 
     /// <summary>
-    /// A report on its way keeps its place until the answer, because nothing else shows the player its number. So
-    /// a clear does nothing then, and a newer error waits and takes the answer along.
+    /// A report on its way keeps its place until the answer, so the player can still send it again when it fails. A
+    /// clear does nothing then, and a newer error waits.
     /// </summary>
-    private void Show(ErrorReportDraft? draft, string? earlierStatusText = null)
+    private void Show(ErrorReportDraft? draft)
     {
         if (IsSending)
         {
@@ -256,6 +263,7 @@ public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
             return;
         }
 
+        bool replacesAFailedOne = draft is not null && IsFailed;
         _draft = draft;
         _payload = null;
         Enter(draft is null ? ErrorReportState.Hidden : ErrorReportState.Ready, null);
@@ -263,10 +271,7 @@ public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
         // After the state, because only a report that can still be sent takes a comment. "Wyślij raport" shows no
         // comment, so one typed for an earlier error must not stay.
         Comment = string.Empty;
-        ShowNotice(null);
-        EarlierStatusText = earlierStatusText;
-        OnPropertyChanged(nameof(EarlierStatusText));
-        OnPropertyChanged(nameof(IsEarlierStatusVisible));
+        ShowNotice(replacesAFailedOne ? ErrorReportTexts.EarlierNotSent : null);
         OnPropertyChanged(nameof(NoteText));
         OnPropertyChanged(nameof(LogText));
         OnPropertyChanged(nameof(IsLogMissing));

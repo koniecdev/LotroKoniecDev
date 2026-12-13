@@ -121,35 +121,40 @@ public sealed class ErrorReportPlacesTests
         Offered(viewModel.Report).ShouldBe(("download the translation file", DomainErrors.TranslationFileSync.CacheWriteErrorCode));
     }
 
-    [Fact]
-    public async Task PlayAsync_AgainWhileItsReportIsOnItsWay_StillShowsThePlayerTheNumber()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PlayAsync_AgainWhileItsReportIsOnItsWay_StillShowsThePlayerTheNumber(bool secondRunFails)
     {
-        // Arrange: send, then retry, is the natural order of clicks.
+        // Arrange: send, then retry, is the natural order of clicks. Sentry answers in the middle of the second run.
         ViewModelBuilder builder = ViewModelBuilder.WithASavedGame();
         TaskCompletionSource<Result> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
         builder.SendReportHandler.Handle(Arg.Any<SendErrorReportCommand>(), Arg.Any<CancellationToken>())
             .Returns(_ => new ValueTask<Result>(answer.Task));
-        builder.LaunchHandler.Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>()).Returns(
-            Result.Failure<GameLaunchingResponse>(DomainErrors.GameLaunch.LaunchFailed("not a program")),
-            Result.Success(new GameLaunchingResponse(null, false, 0)));
+        TaskCompletionSource<Result<GameLaunchingResponse>> secondRun = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Result<GameLaunchingResponse> failure = Result.Failure<GameLaunchingResponse>(DomainErrors.GameLaunch.LaunchFailed("not a program"));
+        builder.LaunchHandler.Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>())
+            .Returns(_ => new ValueTask<Result<GameLaunchingResponse>>(failure), _ => new ValueTask<Result<GameLaunchingResponse>>(secondRun.Task));
 
         // Act
-        (string RunStatus, string? ReportStatus) shown = await _fixture.Session.Dispatch(
+        (string? Sent, bool OffersANewReport) shown = await _fixture.Session.Dispatch(
             async () =>
             {
                 PatchAndPlayViewModel viewModel = Create(builder);
                 await viewModel.PlayAsync();
                 Task send = viewModel.Report.SendAsync();
-                await viewModel.PlayAsync();
+                Task run = viewModel.PlayAsync();
                 answer.SetResult(Result.Success());
                 await send;
-                return (viewModel.StatusText, viewModel.Report.StatusText);
+                secondRun.SetResult(secondRunFails ? failure : Result.Success(new GameLaunchingResponse(null, false, 0)));
+                await run;
+                return (viewModel.Report.SentText, viewModel.Report.IsChoiceVisible);
             },
             CancellationToken.None);
 
         // Assert
-        shown.RunStatus.ShouldBe("Uruchomiono launcher gry.");
-        shown.ReportStatus.ShouldNotBeNull().ShouldContain(builder.SentReports.ShouldHaveSingleItem().ReportNumber);
+        shown.Sent.ShouldNotBeNull().ShouldContain(builder.SentReports.ShouldHaveSingleItem().ReportNumber);
+        shown.OffersANewReport.ShouldBe(secondRunFails);
     }
 
     [Fact]

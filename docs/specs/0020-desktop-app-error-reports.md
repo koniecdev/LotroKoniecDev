@@ -119,9 +119,12 @@ a replacement is never scrubbed again. In this order:
 - "Pokaż, co wyślemy" opens the report window and sends nothing.
 - Places: under the „Graj” status, under the first run's status, in the settings window, and under the
   update line. A new run, a new edit or a new status removes the old report.
-- **A report on its way keeps its place until the answer**, half a minute at most, because the player needs
-  its number. A new run or status does not take it away, and the report of a newer error in the same place
-  comes after it, with the answer above it in a line of its own. The settings window stays open meanwhile.
+- **A report on its way keeps its place until the answer**, half a minute at most, so the player can send it
+  again when it fails. A new run or status does not take it away, and the report of a newer error in the
+  same place comes after it. The settings window stays open meanwhile.
+- **The number of a sent report has a line of its own, which nothing clears.** It stays until the next report
+  is sent from the same place, so no order of clicks, answers and new errors can lose it. A newer error's
+  report stands under it.
 - A player who closes the app itself during a send does not see the number. Windows may end the send too.
 
 ### The report window
@@ -135,8 +138,8 @@ a replacement is never scrubbed again. In this order:
 
 ### After a send
 
-- **Sent:** the report number with "Podaj ten numer na Discordzie…" replaces the buttons and the comment
-  field.
+- **Sent:** the buttons and the comment field go, and the line with the report number and "Podaj ten numer na
+  Discordzie…" stays.
 - **Failed:** the reason, "Wyślij ponownie", "Skopiuj raport" and "Otwórz folder z logiem". The comment can
   still be changed.
 - One text covers every refusal but the limit. The app cannot tell a short outage from a report that Sentry
@@ -191,7 +194,7 @@ cannot be written, read or deleted is a Warning. A log line never holds the repo
 | No network | Nie udało się wysłać raportu. Sprawdź połączenie z internetem i spróbuj ponownie. |
 | Limit (429) | Sentry nie przyjmuje teraz więcej raportów. Spróbuj ponownie później. |
 | Other refusal | Nie udało się wysłać raportu. Spróbuj ponownie później. |
-| Above a newer report, when the earlier one was not sent | Poprzedniego raportu nie udało się wysłać. |
+| With a newer report that took the place of one that was not sent | Poprzedniego raportu nie udało się wysłać. |
 | Added to each failure | Możesz też skopiować raport i wysłać go nam na Discordzie. |
 | Failure buttons | Wyślij ponownie · Skopiuj raport · Otwórz folder z logiem |
 | Copied | Raport skopiowany. |

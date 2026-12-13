@@ -29,7 +29,7 @@ internal static class ErrorReportTexts
 
     public const string CopyFailed = "Nie udało się skopiować raportu.";
 
-    /// <summary>For the line above a newer report: the control can no longer send or copy this one.</summary>
+    /// <summary>For a newer report that took the place of a failed one: the control can no longer send or copy that one.</summary>
     public const string EarlierNotSent = "Poprzedniego raportu nie udało się wysłać.";
 
     private const string TryAnotherWay = "Możesz też skopiować raport i wysłać go nam na Discordzie.";

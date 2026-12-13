@@ -148,7 +148,7 @@ public sealed class ErrorReportWindowTests
         ErrorReportViewModel report = builder.ErrorReport();
 
         // Act: one control from the error to the answer, as the player sees it.
-        (string? Waiting, string? Sent, string[] ButtonsAfter) state = await _fixture.Session.Dispatch(
+        (string? Waiting, string[] ButtonsMeanwhile, bool SendEnabled, string? Sent, string[] ButtonsAfter) state = await _fixture.Session.Dispatch(
             () => WithPanelAsync(
                 report,
                 async panel =>
@@ -158,15 +158,19 @@ public sealed class ErrorReportWindowTests
                     Press(panel, "SendErrorReportButton");
                     panel.UpdateLayout();
                     string? waiting = VisibleText(panel, "ErrorReportStatusText");
+                    string[] meanwhile = VisibleButtons(panel);
+                    bool sendEnabled = ButtonNamed(panel, "SendErrorReportButton").IsEffectivelyEnabled;
                     answer.SetResult(Result.Success());
                     await WaitUntil(() => report.State == ErrorReportState.Sent);
                     panel.UpdateLayout();
-                    return (waiting, VisibleText(panel, "ErrorReportStatusText"), VisibleButtons(panel));
+                    return (waiting, meanwhile, sendEnabled, VisibleText(panel, "SentErrorReportText"), VisibleButtons(panel));
                 }),
             CancellationToken.None);
 
         // Assert
         state.Waiting.ShouldBe("Wysyłam raport…");
+        state.ButtonsMeanwhile.ShouldBe(["PrivacyPolicyButton", "SendErrorReportButton", "PreviewErrorReportButton"]);
+        state.SendEnabled.ShouldBeFalse();
         state.Sent.ShouldNotBeNull().ShouldContain(builder.SentReports.ShouldHaveSingleItem().ReportNumber);
         state.ButtonsAfter.ShouldBeEmpty();
     }
@@ -211,13 +215,13 @@ public sealed class ErrorReportWindowTests
                 {
                     report.Offer(Failure);
                     panel.UpdateLayout();
-                    string? before = VisibleText(panel, "EarlierErrorReportText");
+                    string? before = VisibleText(panel, "SentErrorReportText");
                     Press(panel, "SendErrorReportButton");
                     report.Offer(Failure);
                     answer.SetResult(Result.Success());
                     await WaitUntil(() => report.State == ErrorReportState.Ready);
                     panel.UpdateLayout();
-                    return (before, VisibleText(panel, "EarlierErrorReportText"), VisibleButtons(panel));
+                    return (before, VisibleText(panel, "SentErrorReportText"), VisibleButtons(panel));
                 }),
             CancellationToken.None);
 
@@ -331,7 +335,7 @@ public sealed class ErrorReportWindowTests
                     bool openAfterClose = window.IsVisible;
                     answer.SetResult(Result.Success());
                     await WaitUntil(() => report.State == ErrorReportState.Sent);
-                    return (text, enabled, question, commentEnabled, openAfterClose, close.IsEffectivelyEnabled, VisibleText(window, "ErrorReportStatusText"));
+                    return (text, enabled, question, commentEnabled, openAfterClose, close.IsEffectivelyEnabled, VisibleText(window, "SentErrorReportText"));
                 }
                 finally
                 {
@@ -645,7 +649,7 @@ public sealed class ErrorReportWindowTests
                 new ErrorReportWindow { DataContext = report },
                 window => (
                     VisibleButtons(window),
-                    VisibleText(window, "ErrorReportStatusText"),
+                    VisibleText(window, "SentErrorReportText"),
                     window.FindControl<TextBox>("CommentBox").ShouldNotBeNull().IsEffectivelyVisible)),
             CancellationToken.None);
 

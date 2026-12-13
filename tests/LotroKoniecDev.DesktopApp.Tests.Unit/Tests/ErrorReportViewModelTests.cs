@@ -82,7 +82,8 @@ public sealed class ErrorReportViewModelTests
 
         // Assert
         string number = _builder.SentReports.ShouldHaveSingleItem().ReportNumber;
-        _sut.StatusText.ShouldBe(
+        _sut.StatusText.ShouldBeNull();
+        _sut.SentText.ShouldBe(
             $"Raport wysłany. Numer raportu: {number}. Podaj ten numer na Discordzie, jeśli chcesz coś dopisać albo poprosić o usunięcie raportu.");
         _sut.IsChoiceVisible.ShouldBeFalse();
         _sut.IsFailed.ShouldBeFalse();
@@ -108,6 +109,23 @@ public sealed class ErrorReportViewModelTests
         _sut.SendText.ShouldBe("Wyślij ponownie");
         _sut.SendCommand.CanExecute(null).ShouldBeTrue();
         _sut.CopyCommand.CanExecute(null).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Clear_AfterAFailedSend_TakesTheWholeControlAway()
+    {
+        // Arrange: the player already read why it was not sent.
+        Answering(Result.Failure(DomainErrors.ErrorReport.LimitReached));
+        _sut.Offer(Failure);
+        await _sut.SendAsync();
+
+        // Act
+        _sut.Clear();
+
+        // Assert
+        _sut.IsVisible.ShouldBeFalse();
+        _sut.StatusText.ShouldBeNull();
+        _sut.NoticeText.ShouldBeNull();
     }
 
     [Fact]
@@ -185,55 +203,87 @@ public sealed class ErrorReportViewModelTests
         // Assert
         meanwhile.ShouldBe(ErrorReportState.Sending);
         _sut.State.ShouldBe(expectedState);
-        _sut.StatusText.ShouldNotBeNull().ShouldContain(isSent ? _builder.SentReports[0].ReportNumber : "Sentry nie przyjmuje");
+        (isSent ? _sut.SentText : _sut.StatusText).ShouldNotBeNull()
+            .ShouldContain(isSent ? _builder.SentReports[0].ReportNumber : "Sentry nie przyjmuje");
     }
 
+    /// <summary>The four orders of one story: the player sends, retries, and the retry fails again.</summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Offer_ANewerErrorWhileTheReportIsOnItsWay_ComesAfterTheAnswerAndShowsIt(bool isSent)
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task Offer_ANewerErrorAroundTheAnswer_ShowsItsReportAndWhatBecameOfTheEarlierOne(bool isSent, bool answerComesFirst)
     {
         // Arrange
         TaskCompletionSource<Result> answer = AnsweringLater();
         _sut.Offer(Failure);
         Task send = _sut.SendAsync();
+        _sut.Clear();
 
         // Act
+        if (answerComesFirst)
+        {
+            answer.SetResult(isSent ? Result.Success() : Result.Failure(DomainErrors.ErrorReport.LimitReached));
+            await send;
+        }
+
         _sut.Offer(Failure with { Message = "another error" });
-        ErrorReportState meanwhile = _sut.State;
-        answer.SetResult(isSent ? Result.Success() : Result.Failure(DomainErrors.ErrorReport.LimitReached));
+        answer.TrySetResult(isSent ? Result.Success() : Result.Failure(DomainErrors.ErrorReport.LimitReached));
         await send;
 
-        // Assert
+        // Assert: what the player sees must not depend on who was faster.
         string firstNumber = _builder.SentReports.ShouldHaveSingleItem().ReportNumber;
-        meanwhile.ShouldBe(ErrorReportState.Sending);
         _sut.State.ShouldBe(ErrorReportState.Ready);
         _sut.StatusText.ShouldBeNull();
-        _sut.EarlierStatusText.ShouldNotBeNull().ShouldContain(isSent ? firstNumber : "Poprzedniego raportu nie udało się wysłać.");
+        _sut.SentText.ShouldBe(isSent ? ErrorReportTexts.Sent(firstNumber) : null);
+        _sut.NoticeText.ShouldBe(isSent ? null : "Poprzedniego raportu nie udało się wysłać.");
         _sut.EventText.ShouldContain("another error");
         _sut.EventText.ShouldNotContain(firstNumber);
     }
 
     [Fact]
-    public async Task EarlierStatus_AClickOnTheLinkAndACopy_LeaveItUntilTheNextError()
+    public async Task Offer_ANewerErrorWhileTheReportIsOnItsWay_WaitsForTheAnswer()
     {
-        // Arrange
+        // Arrange: a failed send can still be repeated, so its control must not go before the answer.
         TaskCompletionSource<Result> answer = AnsweringLater();
         _sut.Offer(Failure);
         Task send = _sut.SendAsync();
+
+        // Act
         _sut.Offer(Failure with { Message = "another error" });
+        (ErrorReportState state, string text) = (_sut.State, _sut.EventText);
         answer.SetResult(Result.Success());
         await send;
+
+        // Assert
+        state.ShouldBe(ErrorReportState.Sending);
+        text.ShouldNotContain("another error");
+    }
+
+    [Fact]
+    public async Task SentText_EverythingButANewSend_LeavesTheNumberOnScreen()
+    {
+        // Arrange
+        _sut.Offer(Failure);
+        await _sut.SendAsync();
+        string first = ErrorReportTexts.Sent(_builder.SentReports[0].ReportNumber);
 
         // Act
         _sut.OpenPrivacyPolicyCommand.Execute(null);
         await _sut.CopyAsync();
-        string? afterTheClicks = _sut.EarlierStatusText;
+        _sut.Clear();
+        (string? Text, bool IsVisible, bool HasButtons) afterAClear = (_sut.SentText, _sut.IsVisible, _sut.IsChoiceVisible);
         _sut.Offer(Failure);
+        _sut.Clear();
+        string? afterAnErrorNobodyReported = _sut.SentText;
+        _sut.Offer(Failure);
+        await _sut.SendAsync();
 
         // Assert
-        afterTheClicks.ShouldNotBeNull().ShouldContain(_builder.SentReports.ShouldHaveSingleItem().ReportNumber);
-        _sut.EarlierStatusText.ShouldBeNull();
+        afterAClear.ShouldBe((first, true, false));
+        afterAnErrorNobodyReported.ShouldBe(first);
+        _sut.SentText.ShouldBe(ErrorReportTexts.Sent(_builder.SentReports[1].ReportNumber));
     }
 
     [Fact]
@@ -252,7 +302,7 @@ public sealed class ErrorReportViewModelTests
 
         // Assert
         _sut.State.ShouldBe(ErrorReportState.Sent);
-        _sut.EarlierStatusText.ShouldBeNull();
+        _sut.IsChoiceVisible.ShouldBeFalse();
     }
 
     [Theory]

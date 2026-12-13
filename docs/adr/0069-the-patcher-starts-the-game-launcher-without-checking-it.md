@@ -185,7 +185,9 @@ planted launcher or library.
    it, never over an existing file; the temporary file of a save has a random name too. So nothing
    can be placed in advance at a name the settings code writes, apart from `config.json` itself. The
    folder itself is the player's too: a program that runs as the player can swap it for a junction
-   that points somewhere else. #1456 reviews that with the rest of this item.
+   that points somewhere else. #1456 reviewed that on 2026-12-13: not a finding, because since #1464
+   the folder is `{app}\data`, under the install folder that only administrators can change
+   (`docs/security/pre-launch-review.md`, flow 4).
    The app's log, `LotroPoPolsku.log` (#41), is one more fixed name in that folder, open until #42.
    **Before Patch or Play uses the saved folder, #42 closes this read path (for example, settings
    that an elevated app reads from a folder only administrators can write), or the owner accepts it
@@ -258,6 +260,10 @@ the amendment of 2026-11-17.
    counts as such a copy. A program that holds that name can stop the app from starting. That is a
    denial of service, not a way to admin rights, and is accepted.
 6. **What stays open**, for the review in #1456:
+   The review of 2026-12-13 gave each bullet below a verdict (`docs/security/pre-launch-review.md`):
+   bullet 1 (the environment) → #1708; bullet 2 (the shell start) → unproven, #1708; bullet 3
+   (the owner policy) → not a finding for UAC, Administrator Protection untested; bullet 4 (the game
+   folder) → #1713; bullet 5 (the player's own file) → #1714, #1715, #1716, #1656.
    - The .NET runtime reads variables from the player's own environment (`HKCU\Environment`), which
      the player changes without admin rights. The CLR profiler variables
      (`CORECLR_ENABLE_PROFILING`, `CORECLR_PROFILER_PATH`) load a DLL into the elevated app, and the

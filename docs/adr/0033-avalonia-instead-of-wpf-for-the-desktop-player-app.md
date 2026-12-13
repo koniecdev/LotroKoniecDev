@@ -321,7 +321,8 @@ that replaces this one.
   line, and the next save leaves it out. No desktop release had shipped, so no player had the field.
 - **The player's own file stays** (owner decision on #43, point 2). It is a path the player picks
   and sees in the settings window. It is read again on every run and may be a network share, so it
-  can carry hostile text too. #1456 (flow 4) reviews it.
+  can carry hostile text too. #1456 reviewed it on 2026-12-13: #1714, #1715, #1716 and #1656
+  (`docs/security/pre-launch-review.md`, flow 4).
 - **The CLI is not part of this change.** Its `--tms-url` option stays.
 
 ## Amendment (2026-12-07) — one button, „Graj”

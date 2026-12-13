@@ -572,7 +572,8 @@ None. The owner answered the business questions on #45 (2026-11-16).
   them now sit under `{app}`, inside Program Files, which a program running as the player cannot
   change. The held handle still covers only the start, but nobody without admin rights can swap the
   file after it. What stays open is in ADR-0069's amendment of 2026-11-18, item 6 (the runtime's
-  environment variables, a non-default owner policy), handed to #1456.
+  environment variables, a non-default owner policy), handed to #1456. Its verdicts of 2026-12-13
+  are in `docs/security/pre-launch-review.md` and in the list under that item.
 - A second start ends (#1464). When another program holds the mutex name as another kind of object,
   two copies can run, and an update in one can force-close a patch in the other. That needs a
   program that already runs on the PC, and is accepted.

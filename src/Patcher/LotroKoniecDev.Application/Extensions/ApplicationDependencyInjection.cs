@@ -2,6 +2,7 @@ using FluentValidation;
 using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Application.Abstractions.Messaging;
 using LotroKoniecDev.Application.Features.AppUpdating;
+using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.Application.Features.Exporting;
 using LotroKoniecDev.Application.Features.GameLaunching;
 using LotroKoniecDev.Application.Features.Patching;
@@ -24,11 +25,13 @@ public static class ApplicationDependencyInjection
         services.AddScoped<ICommandHandler<SyncTranslationFileCommand, Result<TranslationFileSyncResponse>>, SyncTranslationFileCommandHandler>();
         services.AddScoped<IQueryHandler<CheckForAppUpdateQuery, Result<AppUpdateCheckResponse>>, CheckForAppUpdateQueryHandler>();
         services.AddScoped<ICommandHandler<InstallAppUpdateCommand, Result>, InstallAppUpdateCommandHandler>();
+        services.AddScoped<ICommandHandler<SendErrorReportCommand, Result>, SendErrorReportCommandHandler>();
 
         services.AddSingleton<IValidator<ApplyPatchCommand>, ApplyPatchCommandValidator>();
         services.AddSingleton<IValidator<GameLaunchingCommand>, GameLaunchingCommandValidator>();
         services.AddSingleton<IValidator<SyncTranslationFileCommand>, SyncTranslationFileCommandValidator>();
         services.AddSingleton<IValidator<InstallAppUpdateCommand>, InstallAppUpdateCommandValidator>();
+        services.AddSingleton<IValidator<SendErrorReportCommand>, SendErrorReportCommandValidator>();
 
         services.AddSingleton<ReleaseSignatureVerifier>();
         services.AddSingleton<ITranslationParser, TranslationFileParser>();

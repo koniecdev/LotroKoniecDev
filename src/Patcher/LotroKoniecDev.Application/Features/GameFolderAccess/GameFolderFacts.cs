@@ -14,7 +14,7 @@ public sealed record GameFolderFacts(
     private const char WindowsSeparator = '\\';
 
     /// <summary>Cut by hand: the tests also run on Linux, where <see cref="Path"/> does not know this separator.</summary>
-    public string Folder => GameFilePath.LastIndexOf(WindowsSeparator) is var end and > 0
+    public string Folder => GameFilePath.LastIndexOf(WindowsSeparator) is int end and > 0
         ? GameFilePath[..end]
         : GameFilePath;
 

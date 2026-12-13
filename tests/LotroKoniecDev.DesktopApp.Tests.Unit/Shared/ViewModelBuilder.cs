@@ -76,6 +76,8 @@ internal sealed class ViewModelBuilder
 
     public IGameProcessDetector ProcessDetector { get; } = Substitute.For<IGameProcessDetector>();
 
+    public IWriteAccessChecker WriteAccessChecker { get; } = Substitute.For<IWriteAccessChecker>();
+
     public ISessionEndHold SessionEndHold { get; } = Substitute.For<ISessionEndHold>();
 
     public ICommandHandler<SendErrorReportCommand, Result> SendReportHandler { get; } =
@@ -164,6 +166,7 @@ internal sealed class ViewModelBuilder
             GrantAccessHandler,
             Workspace,
             ProcessDetector,
+            WriteAccessChecker,
             Store,
             gameFolder,
             Gate,

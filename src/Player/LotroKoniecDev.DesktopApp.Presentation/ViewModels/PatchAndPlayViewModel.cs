@@ -12,6 +12,7 @@ using LotroKoniecDev.Domain.Core.BuildingBlocks;
 using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
 using LotroKoniecDev.Primitives.Constants;
+using LotroKoniecDev.Primitives.Enums;
 using Microsoft.Extensions.Logging;
 
 namespace LotroKoniecDev.DesktopApp.Presentation.ViewModels;
@@ -42,6 +43,7 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
     private readonly ICommandHandler<GrantGameFolderAccessCommand, Result<GameFolderGrantOutcome>> _grantAccessHandler;
     private readonly IDesktopPatchWorkspace _workspace;
     private readonly IGameProcessDetector _processDetector;
+    private readonly IWriteAccessChecker _writeAccessChecker;
     private readonly DesktopSettingsStore _store;
     private readonly GameFolderViewModel _gameFolder;
     private readonly OperationGate _gate;
@@ -138,6 +140,7 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
         ICommandHandler<GrantGameFolderAccessCommand, Result<GameFolderGrantOutcome>> grantAccessHandler,
         IDesktopPatchWorkspace workspace,
         IGameProcessDetector processDetector,
+        IWriteAccessChecker writeAccessChecker,
         DesktopSettingsStore store,
         GameFolderViewModel gameFolder,
         OperationGate gate,
@@ -152,6 +155,7 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
         _grantAccessHandler = grantAccessHandler;
         _workspace = workspace;
         _processDetector = processDetector;
+        _writeAccessChecker = writeAccessChecker;
         _store = store;
         _gameFolder = gameFolder;
         _gate = gate;
@@ -206,14 +210,14 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
             if (result.IsFailure)
             {
                 bool isAccessTheCause = result.Error.Code == DomainErrors.GameLaunch.RepatchFailedCode
-                    && await IsStillMissingAsync(missingAccess, settings);
+                    && await IsStillMissingAsync(missingAccess, datFilePath);
                 EndWithFailure(isAccessTheCause
                     ? DescribeMissingAccess(missingAccess!.Text, missingAccess)
                     : DescribeFailure(result.Error));
                 return;
             }
 
-            bool isRepairStopped = result.Value.RepairFailure is not null && await IsStillMissingAsync(missingAccess, settings);
+            bool isRepairStopped = result.Value.RepairFailure is not null && await IsStillMissingAsync(missingAccess, datFilePath);
             EndWithSuccess(PatchAndPlayTexts.WithEarlierDownloadNote(
                 isRepairStopped
                     ? DescribeMissingAccess(GameFolderAccessTexts.RepairNotPossible, missingAccess!)
@@ -301,10 +305,14 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
         };
     }
 
-    /// <summary>The patch hides why it failed, so a new check tells the missing rights from any other cause.</summary>
-    private async Task<bool> IsStillMissingAsync(MissingAccess? missingAccess, DesktopSettings settings) =>
+    /// <summary>
+    /// The patch hides why it failed, so a new write check tells the missing rights from any other cause. Not
+    /// the check before the run: the launcher this run started counts as a running game, and it can hold the
+    /// game file.
+    /// </summary>
+    private async Task<bool> IsStillMissingAsync(MissingAccess? missingAccess, string datFilePath) =>
         missingAccess is not null
-        && (await CheckAccessAsync(settings)).State is not GameFolderAccessState.NotNeeded;
+        && (await Task.Run(() => _writeAccessChecker.CheckFile(datFilePath))).Refusal is DatFileWriteRefusal.AccessDenied;
 
     private string DescribeMissingAccess(string text, MissingAccess missingAccess) =>
         missingAccess.Failure is { } failure ? WithReport(text, failure) : text;

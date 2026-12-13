@@ -1,4 +1,5 @@
 using Avalonia.Threading;
+using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Application.Features.GameFolderAccess;
 using LotroKoniecDev.Application.Features.GameLaunching;
 using LotroKoniecDev.DesktopApp.Presentation;
@@ -7,6 +8,7 @@ using LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
 using LotroKoniecDev.Domain.Core.BuildingBlocks;
 using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
+using LotroKoniecDev.Primitives.Enums;
 
 namespace LotroKoniecDev.DesktopApp.Tests.Unit.Tests;
 
@@ -210,16 +212,15 @@ public sealed class GameFolderAccessTests
     }
 
     [Theory]
-    [InlineData(GameFolderAccessAnswer.WholeFolder)]
-    [InlineData(GameFolderAccessAnswer.NotNow)]
-    public async Task PlayAsync_AnotherReasonStopsThePatch_KeepsItsOwnTextAndReport(GameFolderAccessAnswer answer)
+    [InlineData(GameFolderAccessAnswer.WholeFolder, DatFileWriteRefusal.None)]
+    [InlineData(GameFolderAccessAnswer.NotNow, DatFileWriteRefusal.None)]
+    [InlineData(GameFolderAccessAnswer.NotNow, DatFileWriteRefusal.InUse)]
+    public async Task PlayAsync_AnotherReasonStopsThePatch_KeepsItsOwnTextAndReport(
+        GameFolderAccessAnswer answer, DatFileWriteRefusal refusalAfterTheRun)
     {
-        // Arrange: the second check finds the file writable, so the rights are not the reason.
+        // Arrange: after the run Windows no longer refuses the write because of the rights.
         ViewModelBuilder builder = ProtectedGame();
-        builder.CheckAccessHandler.Handle(Arg.Any<CheckGameFolderAccessQuery>(), Arg.Any<CancellationToken>())
-            .Returns(
-                Result.Success(GameFolderAccessResponse.ConsentNeeded(Folder)),
-                Result.Success(GameFolderAccessResponse.NotNeeded));
+        builder.WriteAccessChecker.CheckFile(ViewModelBuilder.SavedDatFilePath).Returns(new DatFileWriteCheck(refusalAfterTheRun));
         builder.LaunchHandler.Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>()).Returns(PatchFailed);
 
         // Act
@@ -228,14 +229,23 @@ public sealed class GameFolderAccessTests
         // Assert
         run.Status.ShouldBe(@"Nie udało się nałożyć spolszczenia. Szczegóły są w pliku data\LotroPoPolsku.log w folderze programu.");
         run.IsReportOffered.ShouldBeTrue();
+        run.ReportText.ShouldNotBeNull().ShouldContain(DomainErrors.GameLaunch.RepatchFailedCode);
     }
 
-    [Fact]
-    public async Task PlayAsync_AFolderTheAppMayNotOpen_AsksNothingAndSaysWhatToDo()
+    public static TheoryData<Result<GameLaunchingResponse>, string> LaunchesInARefusedFolder() => new()
+    {
+        { PatchFailed, RefusedText },
+        { RepairFailed, RepairNotPossibleText }
+    };
+
+    [Theory]
+    [MemberData(nameof(LaunchesInARefusedFolder))]
+    public async Task PlayAsync_AFolderTheAppMayNotOpen_AsksNothingAndSaysWhatToDo(
+        Result<GameLaunchingResponse> launch, string expectedStatus)
     {
         // Arrange
         ViewModelBuilder builder = ProtectedGame(GameFolderAccessResponse.Refused(Folder));
-        builder.LaunchHandler.Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>()).Returns(PatchFailed);
+        builder.LaunchHandler.Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>()).Returns(launch);
 
         // Act
         RunResult run = await _fixture.Session.Dispatch(
@@ -248,7 +258,7 @@ public sealed class GameFolderAccessTests
             CancellationToken.None);
 
         // Assert
-        run.Status.ShouldBe(RefusedText);
+        run.Status.ShouldBe(expectedStatus);
         run.IsPanelVisible.ShouldBeFalse();
         run.IsReportOffered.ShouldBeFalse();
         await builder.GrantAccessHandler.DidNotReceive().Handle(Arg.Any<GrantGameFolderAccessCommand>(), Arg.Any<CancellationToken>());
@@ -291,8 +301,9 @@ public sealed class GameFolderAccessTests
             {
                 PatchAndPlayViewModel viewModel = Create(builder);
                 await AnswerAsync(viewModel, GameFolderAccessAnswer.GameFileOnly);
+                builder.ProcessDetector.IsLotroRunning().Returns(false);
 
-                // Act
+                // Act: the player closed the launcher and the game.
                 Task second = viewModel.PlayAsync();
                 await WaitForTheQuestion(viewModel);
                 bool visible = viewModel.Access.IsPanelVisible;
@@ -373,9 +384,18 @@ public sealed class GameFolderAccessTests
         _fixture = fixture;
     }
 
+    /// <summary>
+    /// Windows refuses the write for the whole run. The launcher counts as a running game from the moment a run
+    /// gets to it, as in the real app after a launch that worked.
+    /// </summary>
     private static ViewModelBuilder ProtectedGame(GameFolderAccessResponse? access = null)
     {
         ViewModelBuilder builder = ViewModelBuilder.WithASavedGame();
+        builder.WriteAccessChecker.CheckFile(ViewModelBuilder.SavedDatFilePath)
+            .Returns(new DatFileWriteCheck(DatFileWriteRefusal.AccessDenied));
+        builder.LaunchHandler
+            .When(handler => handler.Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>()))
+            .Do(_ => builder.ProcessDetector.IsLotroRunning().Returns(true));
         builder.CheckAccessHandler.Handle(new CheckGameFolderAccessQuery(ViewModelBuilder.SavedDatFilePath), Arg.Any<CancellationToken>())
             .Returns(Result.Success(access ?? GameFolderAccessResponse.ConsentNeeded(Folder)));
         builder.GrantAccessHandler.Handle(Arg.Any<GrantGameFolderAccessCommand>(), Arg.Any<CancellationToken>())
@@ -429,13 +449,16 @@ public sealed class GameFolderAccessTests
     private static async Task WaitForTheQuestion(PatchAndPlayViewModel viewModel)
     {
         DateTime deadline = DateTime.UtcNow.AddSeconds(10);
-        while (!viewModel.Access.IsPanelVisible && DateTime.UtcNow < deadline)
+        while (!viewModel.Access.IsPanelVisible)
         {
+            if (DateTime.UtcNow > deadline)
+            {
+                throw new TimeoutException("The app did not ask about the game folder.");
+            }
+
             await Task.Delay(TimeSpan.FromMilliseconds(20));
             Dispatcher.UIThread.RunJobs();
         }
-
-        viewModel.Access.IsPanelVisible.ShouldBeTrue();
     }
 
     private sealed record AskingSnapshot(

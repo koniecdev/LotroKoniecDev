@@ -222,7 +222,9 @@ installer then moves the install:
   every `games\<key>\` folder (with its ledger) from there at its start, whenever its own `data\` lacks
   them, and never overwrites. The installer does not copy them: it has admin rights, and the player's
   profile is a folder that a program of the player can fill with links. A copy that fails is a Warning in
-  the log, the app goes on, and the next start tries again.
+  the log, the app goes on, and the next start tries again. One limit: when the player runs „Graj” in
+  between, that game has a new folder, so its old ledger is never copied. Some of its rows then keep our older
+  Polish until the game replaces them (ADR-0047 §4).
 - The old uninstaller is not used: it refuses while the app runs, and it starts a copy of itself from the
   player's `%TEMP%` with admin rights.
 - **Not covered.** The uninstaller of a moved copy asks for admin rights until the first update writes its
@@ -653,7 +655,7 @@ cross-platform Infrastructure, copies the old install's files. The check of a st
       of a folder above the held game file (#1707).
 - [ ] An elevated installer under another account than the player's exits 7 and changes nothing (#1707).
 - [ ] The first start after the move brings the settings and every ledger, never overwrites a file the app
-      has, and tries again at the next start after a failure (#1707).
+      has, and tries again at the next start after a failure, for every game that has no folder yet (#1707).
 - [ ] A Setup that ends with an error while the app runs opens the main window with the reason and
       the antivirus hint, and deletes the download folder (#1679).
 - [ ] The start window: the player's close does nothing while it checks, downloads or starts the

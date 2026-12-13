@@ -110,10 +110,10 @@ notes.
 | F1.2 | confirmed | The owner's test install before signing runs an installer that nothing has checked yet | #1709 |
 | F1.3 | confirmed | First installs and installs by hand check nothing about where the installer came from | #1443 (case added; what stays after it is in "The signing step of the release workflow") |
 | F1.4 | not a finding | A policy that makes the creator, not Administrators, the owner: Windows Vista and later ignore it (Microsoft KB 947721), and the installer needs Windows 10 | – |
-| F1.5 | not a finding for UAC; unproven under Administrator Protection | Who owns `{app}` on a client PC | recorded here; moot when #1707 lands (no elevated app). UAC: the read-only check found owner Administrators. Test: install with Administrator Protection on, then run the workflow's `Assert-AdminOnly` on `{app}`, `{app}\data` and `{app}\updates` |
+| F1.5 | not a finding for UAC; unproven under Administrator Protection | Who owns `{app}` on a client PC | recorded here; moot since #1707 (no elevated app). UAC: the read-only check found owner Administrators |
 | F1.6 | unproven (Windows behaviour) | The app that the installer starts inherits RedirectionGuard, so in that one session a game folder or own file behind a junction the player made fails (no security loss) | #1719 |
 | F1.7 | confirmed (low) | An update installed by hand (the wizard) makes no backup, so a failed copy leaves a mixed install | #1710 |
-| F1.8 | confirmed | Every start shows a UAC prompt with an unknown publisher, which a look-alike can copy | #1443 (case added; what stays after it is SG.1 in "The signing step of the release workflow"); goes away when #1707 lands (no prompt at start) |
+| F1.8 | confirmed | Every start shows a UAC prompt with an unknown publisher, which a look-alike can copy | #1443 (case added; what stays after it is SG.1 in "The signing step of the release workflow"); closed by #1707 (no prompt at start) |
 | F1.9 | confirmed (missing hardening) | Old native libraries without ASLR flags run inside the elevated app | #1711 |
 | F1.10 | known | A program that holds the app's mutex name blocks the uninstall | ADR-0069, 2026-11-18 item 5 |
 | F1.11 | known | An install outside Program Files through `/DIR=` or an earlier folder needs an administrator | ADR-0069, 2026-11-18 item 3 |
@@ -440,7 +440,7 @@ may use the environment, so the change must be merged first, and it shows in the
 
 | Id | Outcome | What | Where it went |
 |---|---|---|---|
-| SG.1 | confirmed in the code, not run | A copy of our signed exe beside someone else's library runs that library under our publisher name, as administrator until #1707 lands. So the signature closes F1.3 and F1.8 only for files that someone else built | open: a case in #1707. The owner decides before the first approval of a `sign` job, a login try included, whether it waits for #1707 (ADR-0082, "Remaining risks"). The runbook deletes the signed file of a run that publishes nothing |
+| SG.1 | confirmed in the code, not run | A copy of our signed exe beside someone else's library runs that library under our publisher name, and as administrator if the app asked for admin rights at start. So the signature closes F1.3 and F1.8 only for files that someone else built | closed by #1707: the owner decided on 2026-12-13 that no `sign` job is approved before that merge, a login try included, and the app asks for no admin rights since (ADR-0082, "Remaining risks"). The runbook deletes the signed file of a run that publishes nothing |
 | SG.2 | confirmed | The diff the owner reads before the first approval started at a `desktop-v` tag, which anyone with write access can move | fixed in #1443: it starts at the commit of the last run the owner approved, which GitHub records and nobody can edit (the last green run would not do: a changed workflow can turn green with no approval); the case is also in #1709 |
 | SG.3 | confirmed (low) | Nothing showed whose certificate signed the files before the publish | fixed in #1443: the install test prints the holder, and the owner reads it before the second approval |
 | SG.4 | confirmed (low, hardening) | The install test, which runs our app, could have replaced the installer before the publish | fixed in #1443: the installer's SHA-256 goes to the later jobs as a job output |
@@ -565,12 +565,12 @@ in #1707, and the next section lists what stays elevated after it.
 
 | Source | Verdict | Flow | Where it went |
 |---|---|---|---|
-| ADR-0069, amendment of 2026-11-17, item 4 (`:188`): the data folder swapped for a junction | not a finding: since #1464 the folder is `{app}\data`, admin-only (access list checked); a start through a player-made junction (F2.3) goes away with #1707 | 4 | – |
+| ADR-0069, amendment of 2026-11-17, item 4 (`:188`): the data folder swapped for a junction | not a finding: since #1464 the folder is `{app}\data`, admin-only (access list checked); a start through a player-made junction (F2.3) was closed by #1707 | 4 | – |
 | ADR-0069, amendment of 2026-11-18, item 6, bullet 1: the player's environment | confirmed | 2 | closed by #1707 |
 | Item 6, bullet 2: the shell start | unproven | seams | closed by #1707 for the app's own starts; confirmed for its one-time grant, and accepted (ADR-0069, 2026-12-13) |
-| Item 6, bullet 3: a non-default owner policy, Administrator Protection | not a finding for the policy (KB 947721) and for UAC (access list checked); Administrator Protection untested | 2 | recorded here (F1.5); moot when #1707 lands |
+| Item 6, bullet 3: a non-default owner policy, Administrator Protection | not a finding for the policy (KB 947721) and for UAC (access list checked); Administrator Protection untested | 2 | recorded here (F1.5); moot since #1707 |
 | Item 6, bullet 4: a game folder the player can write | confirmed | 4 | closed by #1707, then #1711 |
-| Item 6, bullet 5: the player's own translation file | confirmed | 4 | #1714, #1715, #1716, #1711, #1656; the admin read (F4.2) goes away with #1707 |
+| Item 6, bullet 5: the player's own translation file | confirmed | 4 | #1714, #1715, #1716, #1711, #1656; the admin read (F4.2) was closed by #1707 |
 | ADR-0080 `:188-191`: no player can decline a signed release; the test install before the signature is the check | the decision stays as decided (owner decision of 2026-12-08 on #1679); the check has findings F1.2, F5.4, F5.5; the case #1679 did not weigh is F2.5 (availability only) | 1, 2, 5 | #1709, #1718 |
 | ADR-0080 `:197`: first installs and installs by hand | confirmed | 1 | #1443 (cases added) |
 | ADR-0033, amendment of 2026-12-06 (`:324`): hostile text in the own `polish.txt` | confirmed | 4 | #1714, #1715, #1716, #1711, #1656 |

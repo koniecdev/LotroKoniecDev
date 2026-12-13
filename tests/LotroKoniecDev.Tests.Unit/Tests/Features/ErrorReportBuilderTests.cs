@@ -79,6 +79,17 @@ public sealed class ErrorReportBuilderTests
     }
 
     [Fact]
+    public void Build_AnyReport_IsWrittenOnePropertyALineWithTheTimeInUtc()
+    {
+        // Act: the draft's time is 10:00 in Poland.
+        ErrorReportPayload payload = _sut.Build(Draft(new ErrorReportFailure("launch", "X", "x")), null).Value;
+
+        // Assert: the player reads this text, and it must be the same on every computer.
+        payload.EventJson.ShouldStartWith("{\n  \"event_id\": \"0f8fad5bd9cb469fa16570867728950e\",\n  \"timestamp\": \"2026-12-13T09:00:00.000Z\",\n");
+        payload.EventJson.ShouldNotContain("\r");
+    }
+
+    [Fact]
     public void Build_AFailureWithNoException_GroupsByStepAndCode()
     {
         // Arrange

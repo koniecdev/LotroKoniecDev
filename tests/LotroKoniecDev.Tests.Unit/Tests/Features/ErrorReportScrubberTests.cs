@@ -81,17 +81,20 @@ public sealed class ErrorReportScrubberTests
         scrubbed.ShouldBe(expected);
     }
 
-    [Fact]
-    public void Scrub_ANameInsideALongerWord_StaysBecauseTheWordIsNotTheName()
+    [Theory]
+    [InlineData("January, a PCI card")]
+    [InlineData("Marjan, an APC unit")]
+    [InlineData("Jan2 and 2Jan")]
+    public void Scrub_ANameInsideALongerWord_StaysBecauseTheWordIsNotTheName(string text)
     {
         // Arrange
         ErrorReportScrubber sut = new(new ComputerNames("Jan", @"C:\Users\Jan", "PC", "PC"));
 
         // Act
-        string scrubbed = sut.Scrub("January, a PCI card");
+        string scrubbed = sut.Scrub(text);
 
         // Assert
-        scrubbed.ShouldBe("January, a PCI card");
+        scrubbed.ShouldBe(text);
     }
 
     [Fact]

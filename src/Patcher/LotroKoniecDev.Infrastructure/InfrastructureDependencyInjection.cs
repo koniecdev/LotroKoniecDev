@@ -12,7 +12,7 @@ namespace LotroKoniecDev.Infrastructure;
 
 /// <summary>
 /// Registers the adapters that run on any OS. A host on Windows also calls
-/// <c>AddWindowsInfrastructureServices()</c> for the five Windows ports (ADR-0033).
+/// <c>AddWindowsInfrastructureServices()</c> for the six Windows ports (ADR-0033).
 /// </summary>
 public static class InfrastructureDependencyInjection
 {
@@ -62,9 +62,8 @@ public static class InfrastructureDependencyInjection
         // host, so this client follows redirects and checks the final address itself.
         services.AddSingleton<IGitHubReleaseClient, GitHubReleaseClient>();
 
-        // The downloads and the installer's log stay under the exe's folder, which only administrators
-        // can change once the app is installed: the app runs as administrator and starts the installer
-        // (ADR-0069 amendment of 2026-11-18). The CLI registers it too but never calls the update.
+        // The downloads and the installer's log stay under the exe's folder, next to the app's other files
+        // (spec 0016). The CLI registers it too but never calls the update.
         services.AddSingleton<IAppUpdateWorkspace>(_ =>
         {
             string updatesFolder = Path.Combine(AppContext.BaseDirectory, AppUpdateWorkspace.FolderName);

@@ -71,7 +71,13 @@ internal static class EventIds
     public const int AppUpdateRecordProblem = 5312;
     public const int AppUpdateRecordNotWritten = 5313;
 
-    // Error Reporting (5400–5499)
+    // Error Reporting (5400–5449)
     public const int ErrorReportSent = 5400;
     public const int ErrorReportNotSent = 5401;
+
+    // Game Folder Access (5450–5499)
+    public const int GameFolderGameFileNotHeld = 5450;
+    public const int GameFolderRefused = 5451;
+    public const int GameFolderGrantDeclined = 5452;
+    public const int GameFolderGrantEnded = 5453;
 }

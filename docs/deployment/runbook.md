@@ -1481,16 +1481,19 @@ update comes from the owner.
    - **Before the first approval**, check that it is your run (its number), that its title shows the
      version you meant, and that the run page shows the commit you meant. Then read what changed, since
      the last release, in the files that run next to the signing login. Whoever changes them can take
-     the login (ADR-0082, "Remaining risks"):
+     the login (ADR-0082, "Remaining risks"). Start at the commit of the last release run that
+     succeeded, which only your approval can make, and never at a `desktop-v` tag, which anyone with
+     write access can move:
 
      ```bash
-     git fetch origin --tags
-     git diff desktop-v<last release> <the run's commit> -- .github/workflows/desktop-release.yml 'scripts/ci/desktop-release-*' installer/
+     git fetch origin main
+     gh run list --workflow desktop-release.yml --event workflow_dispatch --branch main --status success --limit 1 --json headSha,displayTitle
+     git diff <that headSha> <this run's commit> -- .github/workflows/desktop-release.yml 'scripts/ci/desktop-release-*' installer/
      ```
 
      A change you do not know means: Reject the run and find out who made it.
-   - **Before the second approval**, check that the install test is green. It comes some minutes after
-     the first one.
+   - **Before the second approval**, some minutes later, check that the install test is green and that its
+     log says "The installer is signed by:" with your name.
    - Approve only your own run, and Reject every other run that waits for an approval. If your run
      shows as pending, an older run is ahead of it: Reject that run when it reaches an approval, and
      yours goes on. If your run shows as cancelled, a newer dispatch replaced it while it was pending:
@@ -1498,7 +1501,8 @@ update comes from the owner.
      after that the files of the run are gone, so Reject the run, then start a new one.
    - **To drop a waiting run, Reject it** in the same dialog. A rejected run creates no tag and no
      release, and the version number stays free. After a rejected second approval the signed installer
-     still stays on the run page for 14 days, where anyone signed in to GitHub can download it.
+     still stays on the run page for 14 days, where anyone signed in to GitHub can download it, so delete
+     the `desktop-installer` artifact there.
      *Cancel* does not end a waiting run: it stays waiting (#592) and blocks the next dispatch, which
      stays pending behind it.
    - The first approval guards the signing login. The second one is your check on this workflow's path,
@@ -1624,8 +1628,9 @@ read them.
 
 3. Check the names, never the values: `gh secret list --env desktop-release --repo koniecdev/LotroKoniecDev`.
 
-**Try the login without a release:** start a run with the next free version, approve the signing, and
-Reject the second approval. No release goes out, and the version number stays free.
+**Try the login without a release:** start a run with the next free version, approve the signing, Reject
+the second approval, and delete the `desktop-installer` artifact on the run page. No release goes out, and
+the version number stays free.
 
 **When the signing fails**, the log of the `sign` job says which of these it is:
 

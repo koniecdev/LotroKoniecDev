@@ -61,6 +61,11 @@ The login is two secrets of the `desktop-release` environment: `CERTUM_EMAIL` an
 the whole `otpauth://` line of the QR code. Only the login step reads them, and it clears them from its
 environment before it starts any program. Nothing prints the account, the seed or a code.
 
+The `sign` job checks out only the few files it uses, so the files that run next to the login are a short
+list that the owner can read before the first approval. The installer's SHA-256 goes to the later jobs as
+a job output, which no other job can change, so the file that is published is the file that was signed and
+tested.
+
 `install-test` runs on a machine that never saw Certum's client. So it proves what a player's Windows
 sees: each of the three signatures is valid, has a timestamp and holds the certificate of its issuer.
 The last point matters because of a report (`Le-Syl21/ssign` #15): without that certificate inside the
@@ -115,7 +120,8 @@ The first release after a change to the login is the proof of those.
 
 - Windows names the publisher at the install, and at the app's start while the app still asks for
   admin rights (#1707 removes that prompt).
-- A look-alike installer from somewhere else cannot carry the same publisher name.
+- A look-alike installer that someone else built cannot carry the same publisher name. (A copy of our own
+  signed exe can; see "Remaining risks".)
 - The job that can sign in the owner's name cannot publish, and the job that publishes cannot sign.
 
 ### Negative / Accepted Trade-offs
@@ -135,7 +141,17 @@ The first release after a change to the login is the proof of those.
   also needs the owner's hardware key (ADR-0080).
 - **A changed `main`.** A change to the workflow, to `scripts/ci/desktop-release-*` or to `installer/`
   runs in the `sign` job. If the owner approves the first gate without reading that change, it can take
-  the login. The runbook asks the owner to read the diff of those files before the first approval.
+  the login. The runbook asks the owner to read the diff of those files before the first approval. It
+  starts that diff at the commit of the last successful release run, not at a `desktop-v` tag, because
+  anyone with write access can move a tag and make the diff look empty.
+- **Our own exe beside someone else's DLL.** The app loads its native libraries from its own folder. So a
+  copy of our signed exe in another folder, next to a changed library, runs that library under our
+  publisher name. While the app asks for admin rights at start, the library gets them after a prompt that
+  names the owner. Before the signing, that prompt said "unknown publisher". A timestamped exe stays valid
+  for good, so #1707, which removes the admin rights at start, helps only for the releases after it. Only
+  revoking the certificate ends the earlier ones.
+- **Another Certum account in the secrets.** Nothing compares the certificate's holder with a fixed name.
+  The install test prints the holder, and the owner reads it before the second approval.
 - **A machine that is not GitHub's.** Someone with admin rights on the repository could register a
   machine under the name `windows-2025`, and it might then be given the `sign` job and read the login.
   Nobody has tested this (#1709, case F5.5). The check planned there runs after the release, so it

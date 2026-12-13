@@ -153,12 +153,25 @@ jobs:
     defaults:
       run:
         shell: pwsh
+    outputs:
+      installer-sha256: ${{ steps.sha256.outputs.installer }}
 
     steps:
+      # Only the files this job uses, so nothing else of the repo can run next to the login. Before the
+      # first approval the owner reads the changes in the ones that run (runbook, "Cutting a desktop
+      # release"): a new file that runs belongs in that command too.
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /installer/
+            /scripts/ci/desktop-release-*
+            /scripts/tests/desktop-release-certum-login.tests.ps1
+            /src/Player/LotroKoniecDev.DesktopApp.Presentation/Assets/app.ico
+            /LICENSE
+            /THIRD-PARTY-NOTICES.md
 
       - name: Download the app
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -220,13 +233,16 @@ jobs:
             installer\LotroPoPolsku.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed with $LASTEXITCODE." }
 
+      # Also a job output: a later job can replace an artifact, but not the output of another job.
       - name: Write the SHA-256 file
+        id: sha256
         run: |
           $installer = Join-Path $env:RUNNER_TEMP "installer\$env:INSTALLER_NAME"
           $hash = (Get-FileHash -Algorithm SHA256 -Path $installer).Hash.ToLowerInvariant()
           # sha256sum format, ASCII, LF, no byte order mark (spec 0016).
           [System.IO.File]::WriteAllText("$installer.sha256", "$hash  $env:INSTALLER_NAME`n", [System.Text.Encoding]::ASCII)
           Get-Content "$installer.sha256"
+          "installer=$hash" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
       # Before the upload, and also after a failure, so the session ends with the signing.
       - name: End the Certum session
@@ -274,6 +290,7 @@ jobs:
       - name: Install, install again over the running app, fail two installs, refuse a second copy, uninstall (refused while it runs, then for real)
         env:
           EVENT_NAME: ${{ github.event_name }}
+          SIGNED_SHA256: ${{ needs.sign.outputs.installer-sha256 }}
         run: |
           $installer = Join-Path $env:RUNNER_TEMP "installer\$env:INSTALLER_NAME"
           $logs = Join-Path $env:RUNNER_TEMP 'smoke'
@@ -387,9 +404,11 @@ jobs:
             if ($exitCode -ne 0) { throw "The installer exited with $exitCode ($logName)." }
           }
 
-          $installerSha256 = (Get-FileHash -Algorithm SHA256 -Path $installer).Hash.ToLowerInvariant()
-          if ((Get-Content -Path "$installer.sha256" -Raw) -cne "$installerSha256  $env:INSTALLER_NAME`n") { throw 'The installer is not the one its .sha256 file names.' }
+          if ((Get-FileHash -Algorithm SHA256 -Path $installer).Hash.ToLowerInvariant() -cne $env:SIGNED_SHA256) { throw 'The installer is not the one the sign job made.' }
+          if ((Get-Content -Path "$installer.sha256" -Raw) -cne "$env:SIGNED_SHA256  $env:INSTALLER_NAME`n") { throw 'The .sha256 file does not name this installer.' }
           $signedBy = Assert-Signed $installer
+          # The owner reads this line before the second approval. The name is public in every signed file.
+          Write-Host "The installer is signed by: $((Get-AuthenticodeSignature -LiteralPath $installer).SignerCertificate.Subject)"
 
           Install 'install-1.log'
           foreach ($file in @($appExe, (Join-Path $appDir 'NOTICE'), (Join-Path $appDir 'LICENSE'), (Join-Path $appDir 'THIRD-PARTY-NOTICES.md'), $desktopLink, $startMenuLink, $uninstallKey)) {
@@ -561,7 +580,7 @@ jobs:
 
   release:
     name: Tag and publish the release
-    needs: install-test
+    needs: [sign, install-test]
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     environment: desktop-release
     runs-on: ubuntu-24.04
@@ -591,9 +610,15 @@ jobs:
           name: desktop-installer
           path: installer
 
-      - name: Check the files against the SHA-256 written on the Windows runner
+      - name: Check that these are the files the sign job made
         working-directory: installer
-        run: sha256sum -c "LotroPoPolsku-Setup-$VERSION.exe.sha256"
+        env:
+          SIGNED_SHA256: ${{ needs.sign.outputs.installer-sha256 }}
+        run: |
+          set -euo pipefail
+          installer="LotroPoPolsku-Setup-$VERSION.exe"
+          printf '%s  %s\n' "$SIGNED_SHA256" "$installer" | cmp - "$installer.sha256"
+          sha256sum -c "$installer.sha256"
 
       - name: Create the tag on this commit
         run: |

@@ -6,8 +6,8 @@ written down.
 
 #1456 reviewed the player path on 2026-12-13, at commit `ed3d47fd`: flows 1 to 5 below and the
 seams between them. #1674 reviewed its own part of flow 6, the error reports, on the same day. #699
-adds its own rows for every other flow, #1675 adds the row for the usage statistics of flow 6, and
-#1443 adds the row for its signing step.
+adds its own rows for every other flow, and #1675 adds the row for the usage statistics of flow 6.
+#1443 reviewed the signing step it added to flow 5, also on 2026-12-13.
 
 ## Summary
 
@@ -21,7 +21,7 @@ adds its own rows for every other flow, #1675 adds the row for the usage statist
 | Seams between flows | #1456 | 2026-12-13 | findings | #1710, #1712, #1716, #1720; three cases go away with #1707 |
 | 6. Error reports | #1674 | 2026-12-13 | findings | four, all fixed in #1674 |
 | 6. Usage statistics | #1675 | – | pending | – |
-| Signing step of the release workflow | #1443 | – | pending | – |
+| Signing step of the release workflow | #1443 | 2026-12-13 | findings | four: three fixed in #1443, one accepted and written into ADR-0082; a case added to #1709 |
 
 Two more findings were reported privately. They are not listed by flow until they are fixed.
 
@@ -107,7 +107,7 @@ notes.
 |---|---|---|---|
 | F1.1 | unproven (Windows behaviour) | An update runs Inno Setup's own program from the player's temp folder, which a program running as the player can redirect | #1707 (goes away when it lands) |
 | F1.2 | confirmed | The owner's test install before signing runs an installer that nothing has checked yet | #1709 |
-| F1.3 | confirmed | First installs and installs by hand check nothing about where the installer came from | #1443 (case added) |
+| F1.3 | confirmed | First installs and installs by hand check nothing about where the installer came from | #1443 (case added; what stays after it is in "The signing step of the release workflow") |
 | F1.4 | not a finding | A policy that makes the creator, not Administrators, the owner: Windows Vista and later ignore it (Microsoft KB 947721), and the installer needs Windows 10 | – |
 | F1.5 | not a finding for UAC; unproven under Administrator Protection | Who owns `{app}` on a client PC | recorded here; moot when #1707 lands (no elevated app). UAC: the read-only check found owner Administrators. Test: install with Administrator Protection on, then run the workflow's `Assert-AdminOnly` on `{app}`, `{app}\data` and `{app}\updates` |
 | F1.6 | unproven (Windows behaviour) | The app that the installer starts inherits RedirectionGuard, so in that one session a game folder or own file behind a junction the player made fails (no security loss) | #1719 |
@@ -400,6 +400,64 @@ No ADR hand-off belongs to this flow. The release job publishes at once, so F1.2
 at the publish. The signing script keeps no copy of what it checked and prints no installer hash, so it
 cannot tell the owner whether the file of the test install is the one it checked (#1709).
 
+## The signing step of the release workflow
+
+Reviewed in #1443, with the change that adds it (ADR-0082): `.github/workflows/desktop-release.yml`,
+`scripts/ci/desktop-release-certum-install.ps1`, `scripts/ci/desktop-release-certum-login.ps1` and its
+self-test, `installer/LotroPoPolsku.iss`, the runbook and the ADRs. The live environment, its branch rule
+and the rulesets were read with GET calls only. The pull request leg had run on GitHub's runner before the
+review; no run has logged in to Certum yet.
+
+**Who can start it:** the same people as flow 5. The `sign` job of a dispatch waits for the owner's first
+approval. A pull request, from a fork or not, runs the job with no environment.
+**Which secrets it can reach:** the two `CERTUM_*` secrets, in its login step only, after the approval. Its
+`GITHUB_TOKEN` can only read.
+**What a changed workflow could do with them:** take the login, if the owner approves the run. Only `main`
+may use the environment, so the change must be merged first, and it shows in the diff the runbook asks for.
+
+### Checked and sound
+
+- No path reads a secret, a one-time code or the open session without the owner's approval: a pull request
+  runs as `refs/pull/N/merge`, which the environment's branch rule refuses even when it names the
+  environment, a dispatch from another branch stops in `build`, and a re-run waits for the approval again.
+- The login script clears both secrets from its environment before it starts any program, prints only fixed
+  error texts, and masks the seed and every code. The self-test checks all three.
+- The client is checked by SHA-256 and publisher before it runs. The hash is the one winget lists.
+- `sign` packs the files from `build` and runs none of them. The version is three plain numbers before
+  Inno Setup sees it.
+- The self-signed certificate cannot be made on a dispatch, and a failed login leaves no certificate to sign
+  with, so the build stops.
+- `install-test` requires the same certificate on all three files, a timestamp and unchanged DLLs. Two probe
+  runs proved it can fail: one left the exe unsigned, one signed the DLLs.
+- The hardware-key signing script accepts only a successful dispatch on `main`, so a pull request's
+  installer cannot pass as a release.
+
+### Findings
+
+| Id | Outcome | What | Where it went |
+|---|---|---|---|
+| SG.1 | confirmed in the code, not run | A copy of our signed exe beside someone else's library runs that library under our publisher name, as administrator until #1707 lands. So the signature closes F1.3 and F1.8 only for files that someone else built | accepted, ADR-0082 "Remaining risks"; the runbook deletes the signed file of a rejected run |
+| SG.2 | confirmed | The diff the owner reads before the first approval started at a `desktop-v` tag, which anyone with write access can move | fixed in #1443: it starts at the commit of the last successful release run; the case is also in #1709 |
+| SG.3 | confirmed (low) | Nothing showed whose certificate signed the files before the publish | fixed in #1443: the install test prints the holder, and the owner reads it before the second approval |
+| SG.4 | confirmed (low, hardening) | The install test, which runs our app, could have replaced the installer before the publish | fixed in #1443: the installer's SHA-256 goes to the later jobs as a job output |
+
+### What stays after the signing
+
+- ADR-0080, "A changed main": a build from a `main` that someone else changed gets our signature too.
+- The stolen signing login, a risk the owner accepted on #1443 on 2026-12-11. It can sign any file in the
+  owner's name, but no installed app takes an update from it (ADR-0080).
+- A machine that is not GitHub's (F5.5, #1709). The check planned there runs after the release, so it does
+  not protect the login.
+- First installs and installs by hand: Windows shows the publisher and does not stop a file that names
+  another one or none. The player has to read it.
+
+### Not checked
+
+- That Certum accepts the login on GitHub's runner, that no PIN window opens, and that the issuer's
+  certificate is inside the file. The first run after the merge proves it.
+- What Windows says about a file after its certificate is revoked.
+- What the Windows prompts show for the signed installer and app. The owner's test install shows it.
+
 ## Flow 6 — Error reports
 
 Reviewed in #1674, with the code that adds the reports (spec 0020, ADR-0081). The usage statistics,
@@ -551,8 +609,6 @@ code at `ed3d47fd`, the app as players have it today.
 
 ## Not in this pass
 
-- **Authenticode signing.** #1443 has not landed, so there is no signing step to review. #1443 adds
-  its own row when it lands.
 - **The usage statistics of flow 6** (#1675). That ticket reviews its own sending path and adds its
   row.
 - **The CLI's own download and patch path** (#699): `--tms-url`, the `.bat` wrappers,

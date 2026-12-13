@@ -107,10 +107,11 @@ does (#1679). A failed update never blocks the game.
   for the owner's first approval (#1443, ADR-0082): install Certum's client, log in with the
   environment's two secrets, and build the installer with the image's Inno Setup 6 (called by its real
   path), which signs the exe, the uninstaller and the installer, each with a timestamp. Then write the
-  SHA-256 file from the signed installer. A missing secret, a failed login or a failed signature ends the
+  SHA-256 file from the signed installer, and hand the same SHA-256 to the next jobs as a job output. A
+  missing secret, a failed login or a failed signature ends the
   run here: there is no unsigned release.
-- **Install test** on a third, clean `windows-2025` runner: check that the installer matches its SHA-256
-  file and is signed, install it with the app's update flags, check that the installed exe and the
+- **Install test** on a third, clean `windows-2025` runner: check that the installer is the one the sign job
+  made, matches its SHA-256 file and is signed, print who signed it, install it with the app's update flags, check that the installed exe and the
   uninstaller are signed with the same certificate, that no other maker's DLL changed and that the exe
   carries version X.Y.Z, check the app's folders (#1464), install it a second time over the running app,
   start a second copy (it must show its message and end), try a silent uninstall while the app runs (it
@@ -120,7 +121,7 @@ does (#1679). A failed update never blocks the game.
   in the `desktop-release` environment (#1637: the owner is its only reviewer, only `main` may use
   it, and administrators cannot skip it). A rejected run creates nothing. After the approval the job
   runs the version check again (so a re-run of that job alone refuses a version that is no longer
-  the next one), then creates the ref `refs/tags/desktop-vX.Y.Z` on the dispatched commit through
+  the next one), checks that both files are the ones the sign job made, then creates the ref `refs/tags/desktop-vX.Y.Z` on the dispatched commit through
   the git refs API (GitHub refuses an existing ref, so two runs cannot both win), then
   `gh release create --verify-tag --latest=false` with both files. The release is published at
   once, with no draft (owner decisions on #45 and #1637). This second approval is the owner's check on

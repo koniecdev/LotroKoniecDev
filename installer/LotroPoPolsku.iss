@@ -1,5 +1,7 @@
 ; The desktop app's installer (spec 0016). Built by .github/workflows/desktop-release.yml:
 ;   ISCC /DAppVersion=X.Y.Z /DPublishDir=<dotnet publish folder> /DRepoRoot=<repo root> /O<out folder> LotroPoPolsku.iss
+; With /S<name>=<command> and /DSignToolName=<name> too, it signs the exe, the uninstaller and the
+; installer (ADR-0082). Without them it builds an unsigned installer, for a local try.
 ; The AppId ties every version to the same install: never change it.
 
 #ifndef AppVersion
@@ -43,6 +45,12 @@ SolidCompression=yes
 ; start window. The [Run] entry below starts it again, so the Restart Manager does not.
 CloseApplications=yes
 RestartApplications=no
+#ifdef SignToolName
+SignTool={#SignToolName}
+; The timestamp server, or Certum's key right after the login, can refuse for a moment.
+SignToolRetryCount=4
+SignToolRetryDelay=15000
+#endif
 
 [Languages]
 Name: "polish"; MessagesFile: "compiler:Languages\Polish.isl"
@@ -52,7 +60,11 @@ Name: "polish"; MessagesFile: "compiler:Languages\Polish.isl"
 ; runtime, Skia, HarfBuzz, ANGLE): the app runs as administrator, so it never unpacks them into the
 ; player's %TEMP%. \data and \updates are the app's own folders at {app}'s root, never shipped, so
 ; the uninstaller leaves them alone.
-Source: "{#PublishDir}\*"; DestDir: "{app}"; Excludes: "*.pdb,\data,\updates"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#PublishDir}\*"; DestDir: "{app}"; Excludes: "*.pdb,\data,\updates,\LotroPoPolsku.exe"; Flags: ignoreversion recursesubdirs createallsubdirs
+; The one file of ours in that folder. "sign" signs it in the publish folder before it is packed, and
+; does nothing without a SignTool. Never put the flag on the line above: datexport.dll and the other
+; DLLs are not ours to sign.
+Source: "{#PublishDir}\LotroPoPolsku.exe"; DestDir: "{app}"; Flags: ignoreversion sign
 Source: "{#RepoRoot}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RepoRoot}\THIRD-PARTY-NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 

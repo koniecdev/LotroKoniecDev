@@ -57,6 +57,15 @@ messaging interfaces, in the SharedKernel); consolidating that is an opt-in clea
   the owner approves the run in the `desktop-release` environment (#1637). Every job that creates a
   `desktop-v` tag or its release runs under that environment (ADR-0070, 2026-12-07 amendment;
   `scripts/tests/commit-image.tests.sh` checks it).
+- The release workflow signs the exe, the uninstaller and the installer with the owner's Certum
+  certificate, in its `sign` job, behind a first approval in the same environment (#1443, ADR-0082).
+  Only that job's login step may read the two `CERTUM_*` secrets. No job that reads them gets a write
+  token or runs our app, a NuGet package or an outside action that is not GitHub's own. Never sign a
+  DLL: they are other makers' files. There is no switch for an unsigned release. A pull request signs
+  with a throwaway certificate, so it cannot prove the login.
+- The owner approves a desktop release only in the browser, and no stored access token may have the
+  right to approve one (owner decision of 2026-12-13 on #1443). So no script and no session approves it
+  through the API.
 - The app runs an update only when the owner's hardware key signed the release's `.sha256`
   (ADR-0080; spec 0016, "Signing"): the owner signs each published release with
   `scripts/sign-desktop-release.sh`, and only after he installed and started it on his own PC

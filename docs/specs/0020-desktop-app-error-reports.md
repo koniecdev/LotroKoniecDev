@@ -144,8 +144,8 @@ a replacement is never scrubbed again. In this order:
   still be changed.
 - One text covers every refusal but the limit. The app cannot tell a short outage from a report that Sentry
   will never take, so it always offers the other two ways as well.
-- A copied report stays on the clipboard after the app closes, and so does a number or a part of the preview
-  that the player marked and copied.
+- A copied report stays on the clipboard after the app closes, and so does any text the player marked and
+  copied in the app.
 - A 2xx answer means that Sentry took the report, not that it kept it: near the monthly limit it may still
   drop it.
 - The link and the folder open through Windows Explorer, so they open in the player's own session although
@@ -201,7 +201,6 @@ cannot be written, read or deleted is a Warning. A log line never holds the repo
 | Failure buttons | Wyślij ponownie · Skopiuj raport · Otwórz folder z logiem |
 | Copied | Raport skopiowany. |
 | Copy failed | Nie udało się skopiować raportu. |
-| Copy of a marked text failed | Nie udało się skopiować zaznaczonego tekstu. |
 | Explorer did not start | Nie udało się otworzyć: {address or path} |
 | Close | Zamknij. After a crash it is "Nie wysyłaj" until the player clicks "Wyślij raport", and again after a failed send |
 

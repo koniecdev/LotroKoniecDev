@@ -28,15 +28,6 @@ public sealed partial class ErrorReportPanel : UserControl
         InitializeComponent();
     }
 
-    private void OnCopyingNumber(object? sender, RoutedEventArgs e)
-    {
-        if (DataContext is ErrorReportViewModel viewModel && sender is SelectableTextBlock { SelectedText: { Length: > 0 } selection })
-        {
-            e.Handled = true;
-            viewModel.CopySelection(selection);
-        }
-    }
-
     private void OnPreviewClick(object? sender, RoutedEventArgs e)
     {
         if (DataContext is ErrorReportViewModel viewModel && TopLevel.GetTopLevel(this) is Window owner)

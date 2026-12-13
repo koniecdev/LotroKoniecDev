@@ -176,63 +176,6 @@ public sealed class ErrorReportWindowTests
     }
 
     [Fact]
-    public async Task Panel_TheNumberIsMarkedAndCopied_GoesTheAppsOwnWayToTheClipboard()
-    {
-        // Arrange: the text block's own copy would be gone once the app closes.
-        ViewModelBuilder builder = new();
-        ErrorReportViewModel report = builder.ErrorReport();
-        report.Offer(Failure);
-        await report.SendAsync();
-        string number = builder.SentReports[0].ReportNumber;
-
-        // Act
-        await _fixture.Session.Dispatch(
-            () => WithPanelAsync(
-                report,
-                panel =>
-                {
-                    SelectableTextBlock line = panel.GetVisualDescendants().OfType<SelectableTextBlock>()
-                        .Single(text => text.Name == "SentErrorReportText");
-                    line.SelectionStart = line.Text!.IndexOf(number, StringComparison.Ordinal);
-                    line.SelectionEnd = line.SelectionStart + number.Length;
-                    line.Copy();
-                    return Task.FromResult(true);
-                }),
-            CancellationToken.None);
-
-        // Assert
-        await builder.Clipboard.Received(1).SetTextAsync(number);
-    }
-
-    [Theory]
-    [InlineData("EventPreviewBox", "event_id")]
-    [InlineData("LogPreviewBox", "a line")]
-    public async Task Window_APartOfThePreviewIsMarkedAndCopied_GoesTheAppsOwnWayToTheClipboard(string boxName, string part)
-    {
-        // Arrange
-        ViewModelBuilder builder = new();
-        ErrorReportViewModel report = builder.ErrorReport();
-        report.Offer(Failure);
-
-        // Act
-        await _fixture.Session.Dispatch(
-            () => WithWindow(
-                new ErrorReportWindow { DataContext = report },
-                window =>
-                {
-                    TextBox box = window.FindControl<TextBox>(boxName).ShouldNotBeNull();
-                    box.SelectionStart = box.Text!.IndexOf(part, StringComparison.Ordinal);
-                    box.SelectionEnd = box.SelectionStart + part.Length;
-                    box.Copy();
-                    return true;
-                }),
-            CancellationToken.None);
-
-        // Assert
-        await builder.Clipboard.Received(1).SetTextAsync(part);
-    }
-
-    [Fact]
     public async Task Panel_AnErrorWhoseLogCannotBeRead_DoesNotPromiseTheLog()
     {
         // Arrange

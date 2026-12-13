@@ -44,6 +44,7 @@ public static partial class AppStart
         StartWindowViewModel? viewModel = ResolveStartViewModel(appScope, logger, out Exception? buildFailure);
         StartWindow startWindow = new() { DataContext = viewModel };
         desktop.MainWindow = startWindow;
+        desktop.Exit += (_, _) => appScope.GetRequiredService<IClipboardKeeper>().KeepAfterExit();
 
         StartRun run = new(desktop, startWindow, appScope, crashRecorder, logger);
         run.RunAsync(viewModel, buildFailure, startedAfterFailedInstall, minimumDuration).Forget(logger);

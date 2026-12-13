@@ -54,6 +54,7 @@ internal static class DesktopAppDependencyInjection
         services.AddSingleton<IDesktopLogReader>(new DesktopLogReader(Program.LogFilePath));
         services.AddSingleton(_ => ComputerNames.Current());
         services.AddSingleton<IExplorer, WindowsExplorer>();
+        services.AddSingleton<IClipboardKeeper, WindowsClipboardKeeper>();
         replace?.Invoke(services);
 
         // DI validation runs in every environment (#572). A handler that cannot be built stops the app

@@ -638,6 +638,44 @@ public sealed class AppStartTests
     }
 
     [Fact]
+    public async Task Wire_TheAppEnds_KeepsTheTextThePlayerCopied()
+    {
+        // Arrange
+        IClipboardKeeper keeper = Substitute.For<IClipboardKeeper>();
+        FakeServiceProvider services = Services(
+                ViewModelBuilder.DevelopmentBuildCheck(), () => ViewModelBuilder.WithASavedGame().MainWindow())
+            .Add(() => keeper);
+
+        (int WhileItRuns, int AfterTheEnd) calls = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                IClassicDesktopStyleApplicationLifetime desktop = Substitute.For<IClassicDesktopStyleApplicationLifetime>();
+                AppStart.Wire(desktop, services, new InMemoryCrashReportStore().Recorder(), startedAfterFailedInstall: false, TimeSpan.Zero);
+                Window start = desktop.MainWindow.ShouldNotBeNull();
+                start.Show();
+                try
+                {
+                    await WaitUntil(() => desktop.MainWindow is MainWindow);
+                    int whileItRuns = keeper.ReceivedCalls().Count();
+
+                    // Act
+                    desktop.Exit += Raise.EventWith(desktop, new ControlledApplicationLifetimeExitEventArgs(0));
+                    return (whileItRuns, keeper.ReceivedCalls().Count());
+                }
+                finally
+                {
+                    desktop.MainWindow?.Close();
+                    start.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Assert
+        calls.WhileItRuns.ShouldBe(0);
+        calls.AfterTheEnd.ShouldBe(1);
+    }
+
+    [Fact]
     public void Wire_WithoutALifetime_Throws()
     {
         Should.Throw<ArgumentNullException>(

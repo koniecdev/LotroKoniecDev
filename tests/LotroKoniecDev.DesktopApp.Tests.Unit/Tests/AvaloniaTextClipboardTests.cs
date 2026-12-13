@@ -1,14 +1,13 @@
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Input;
 using Avalonia.Input.Platform;
 using LotroKoniecDev.DesktopApp.Presentation;
 using LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
 
 namespace LotroKoniecDev.DesktopApp.Tests.Unit.Tests;
 
-/// <summary>
-/// The real clipboard adapter. The headless platform's clipboard lives in memory, so that the text outlives the
-/// app is checked on Windows by hand, and here only that the adapter asks for it.
-/// </summary>
+/// <summary>The real clipboard adapter on the headless platform, whose clipboard lives in memory.</summary>
 [Collection(HeadlessSessionCollection.Name)]
 public sealed class AvaloniaTextClipboardTests
 {
@@ -24,6 +23,21 @@ public sealed class AvaloniaTextClipboardTests
     }
 
     [Fact]
+    public async Task SetTextAsync_WithNoWindowOpen_SaysNo()
+    {
+        bool copied = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                IClassicDesktopStyleApplicationLifetime desktop = Substitute.For<IClassicDesktopStyleApplicationLifetime>();
+                desktop.MainWindow.Returns((Window?)null);
+                return await new AvaloniaTextClipboard(() => desktop).SetTextAsync("a report");
+            },
+            CancellationToken.None);
+
+        copied.ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task SetTextAsync_WithAWindowOpen_PutsTheTextOnTheClipboard()
     {
         (bool Copied, string? Text) state = await _fixture.Session.Dispatch(
@@ -33,7 +47,9 @@ public sealed class AvaloniaTextClipboardTests
                 window.Show();
                 try
                 {
-                    bool copied = await new AvaloniaTextClipboard(() => window.Clipboard).SetTextAsync("zażółć\n\ngęślą");
+                    IClassicDesktopStyleApplicationLifetime desktop = Substitute.For<IClassicDesktopStyleApplicationLifetime>();
+                    desktop.MainWindow.Returns(window);
+                    bool copied = await new AvaloniaTextClipboard(() => desktop).SetTextAsync("zażółć\n\ngęślą");
                     return (copied, await window.Clipboard!.TryGetTextAsync());
                 }
                 finally
@@ -48,18 +64,18 @@ public sealed class AvaloniaTextClipboardTests
     }
 
     [Fact]
-    public async Task SetTextAsync_AnyText_IsHandedOverToWindowsSoItOutlivesTheApp()
+    public async Task CopyAsync_AnyText_IsHandedOverToWindowsAfterItIsWritten()
     {
-        // Arrange: nothing in the answer tells whether the text stays once the app closes.
+        // Arrange: the answer is the same with no hand-over, and the headless clipboard needs none.
         IClipboard clipboard = Substitute.For<IClipboard>();
 
         // Act
-        await new AvaloniaTextClipboard(() => clipboard).SetTextAsync("a report");
+        await AvaloniaTextClipboard.CopyAsync(clipboard, "a report");
 
         // Assert
         Received.InOrder(() =>
         {
-            clipboard.SetDataAsync(Arg.Any<Avalonia.Input.IAsyncDataTransfer?>());
+            clipboard.SetDataAsync(Arg.Any<IAsyncDataTransfer?>());
             clipboard.FlushAsync();
         });
     }

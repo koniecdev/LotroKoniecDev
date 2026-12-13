@@ -9,32 +9,37 @@ namespace LotroKoniecDev.DesktopApp.Presentation;
 /// </summary>
 internal sealed class AvaloniaTextClipboard : ITextClipboard
 {
-    private readonly Func<IClipboard?> _currentClipboard;
+    private readonly Func<IApplicationLifetime?> _currentLifetime;
 
-    /// <remarks>
-    /// Windows only remembers which program holds the text and asks it at the paste. The flush hands the text
-    /// over, so it is still there when the player closes the app before they paste it on Discord.
-    /// </remarks>
     public async Task<bool> SetTextAsync(string text)
     {
-        if (_currentClipboard() is not { } clipboard)
+        if (_currentLifetime() is not IClassicDesktopStyleApplicationLifetime { MainWindow.Clipboard: { } clipboard })
         {
             return false;
         }
 
-        await clipboard.SetTextAsync(text);
-        await clipboard.FlushAsync();
+        await CopyAsync(clipboard, text);
         return true;
     }
 
+    /// <remarks>
+    /// The flush gives Windows the text at once. The app says that it copied the text, and that has to hold
+    /// also when the app crashes before the player pastes it.
+    /// </remarks>
+    internal static async Task CopyAsync(IClipboard clipboard, string text)
+    {
+        await clipboard.SetTextAsync(text);
+        await clipboard.FlushAsync();
+    }
+
     public AvaloniaTextClipboard()
-        : this(() => (Avalonia.Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow?.Clipboard)
+        : this(() => Avalonia.Application.Current?.ApplicationLifetime)
     {
     }
 
     /// <summary>For tests: Avalonia refuses a new lifetime once the app has started.</summary>
-    internal AvaloniaTextClipboard(Func<IClipboard?> currentClipboard)
+    internal AvaloniaTextClipboard(Func<IApplicationLifetime?> currentLifetime)
     {
-        _currentClipboard = currentClipboard;
+        _currentLifetime = currentLifetime;
     }
 }

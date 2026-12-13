@@ -7,7 +7,7 @@
              IsVisible="{Binding IsVisible}">
     <StackPanel Spacing="8">
         <!-- Selectable, so the player can copy the report number. -->
-        <SelectableTextBlock Name="SentErrorReportText" Text="{Binding SentText}" CopyingToClipboard="OnCopyingNumber"
+        <SelectableTextBlock Name="SentErrorReportText" Text="{Binding SentText}"
                              IsVisible="{Binding IsSentVisible}" TextWrapping="Wrap" />
 
         <!-- The player must know what goes and to whom before the click that sends (ADR-0081 §2). -->

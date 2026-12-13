@@ -9,47 +9,29 @@ public static class DesktopLogTail
 
     public const int MaxBytes = 256 * 1024;
 
-    /// <summary>Keeps the last <see cref="MaxLines"/> lines, and of those the last <see cref="MaxBytes"/> bytes in UTF-8.</summary>
+    /// <summary>
+    /// Keeps the last <see cref="MaxLines"/> lines that fit into <see cref="MaxBytes"/> bytes of UTF-8. A line is
+    /// kept whole or not at all: a path cut in the middle would hide a name from the scrubber.
+    /// </summary>
     public static string Fit(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
 
-        string lines = text[StartOfLastLines(text)..];
-        if (Encoding.UTF8.GetByteCount(lines) <= MaxBytes)
-        {
-            return lines;
-        }
-
-        int start = lines.Length;
+        int start = text.Length;
         int bytes = 0;
-        while (start > 0)
+        for (int lines = 0; lines < MaxLines && start > 0; lines++)
         {
-            int length = start > 1 && char.IsSurrogatePair(lines[start - 2], lines[start - 1]) ? 2 : 1;
-            bytes += Encoding.UTF8.GetByteCount(lines.AsSpan(start - length, length));
+            // The character before the start is the break that closes this line, so the search skips it.
+            int lineStart = start > 1 ? text.LastIndexOf('\n', start - 2) + 1 : 0;
+            bytes += Encoding.UTF8.GetByteCount(text.AsSpan(lineStart, start - lineStart));
             if (bytes > MaxBytes)
             {
                 break;
             }
 
-            start -= length;
+            start = lineStart;
         }
 
-        return lines[start..];
-    }
-
-    private static int StartOfLastLines(string text)
-    {
-        // The line break at the very end closes the last line and starts no new one.
-        int index = text.EndsWith('\n') ? text.Length - 1 : text.Length;
-        for (int lines = 0; lines < MaxLines; lines++)
-        {
-            index = index == 0 ? -1 : text.LastIndexOf('\n', index - 1);
-            if (index < 0)
-            {
-                return 0;
-            }
-        }
-
-        return index + 1;
+        return text[start..];
     }
 }

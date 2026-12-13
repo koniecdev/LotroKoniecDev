@@ -74,7 +74,8 @@ public static class InfrastructureDependencyInjection
         // The desktop app's error reports (spec 0020). The CLI registers the sender too but never calls it.
         services.AddKeyedSingleton<HttpClient>(ErrorReportHttpClientKey, (_, _) =>
         {
-            HttpClient client = CreateHttpClient(followRedirects: false);
+            // With no cookies either: one that Sentry set would tie two reports of one run together.
+            HttpClient client = CreateHttpClient(followRedirects: false, useCookies: false);
             client.Timeout = ErrorReportTimeLimit;
             return client;
         });
@@ -87,9 +88,9 @@ public static class InfrastructureDependencyInjection
         return services;
     }
 
-    private static HttpClient CreateHttpClient(bool followRedirects)
+    private static HttpClient CreateHttpClient(bool followRedirects, bool useCookies = true)
     {
-        HttpClient client = new(new HttpClientHandler { AllowAutoRedirect = followRedirects });
+        HttpClient client = new(new HttpClientHandler { AllowAutoRedirect = followRedirects, UseCookies = useCookies });
         client.DefaultRequestHeaders.UserAgent.ParseAdd("LotroKoniecDev/1.0");
         client.Timeout = TimeSpan.FromSeconds(10);
         // A second line of defence (#394): a caller that buffers a response the default way is still

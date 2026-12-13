@@ -36,7 +36,7 @@
             <StackPanel Spacing="4" IsVisible="{Binding IsChoiceVisible}">
                 <TextBlock Text="Komentarz (opcjonalnie, do 1000 znaków)" />
                 <TextBox Name="CommentBox" Text="{Binding Comment}" MaxLength="{x:Static reporting:ErrorReportWindow.MaxCommentLength}"
-                         AcceptsReturn="True" TextWrapping="Wrap" Height="64" />
+                         IsEnabled="{Binding IsCommentEditable}" AcceptsReturn="True" TextWrapping="Wrap" Height="64" />
             </StackPanel>
 
             <reporting:ErrorReportPanel Name="ReportPanel" OffersPreview="False" />

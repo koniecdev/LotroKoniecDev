@@ -49,6 +49,9 @@ public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
     /// <summary>The note, the comment and the buttons go once the report is sent: there is nothing left to choose.</summary>
     public bool IsChoiceVisible => IsVisible && !IsSent;
 
+    /// <summary>Not while a send is on its way: the preview would then show a text that did not go out.</summary>
+    public bool IsCommentEditable => CanSend();
+
     public bool IsFailed => State == ErrorReportState.Failed;
 
     public string SendText => IsFailed ? ErrorReportTexts.SendAgain : ErrorReportTexts.Send;
@@ -225,6 +228,7 @@ public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(IsVisible));
         OnPropertyChanged(nameof(IsCrashQuestionVisible));
         OnPropertyChanged(nameof(IsChoiceVisible));
+        OnPropertyChanged(nameof(IsCommentEditable));
         OnPropertyChanged(nameof(IsFailed));
         OnPropertyChanged(nameof(SendText));
         OnPropertyChanged(nameof(CloseText));

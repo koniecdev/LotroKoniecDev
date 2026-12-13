@@ -39,20 +39,40 @@ public sealed class DesktopLogTailTests
         tail.ShouldEndWith("line 201");
     }
 
-    [Theory]
-    [InlineData("ż")]
-    [InlineData("🗡")]
-    public void Fit_LinesOverTheByteLimit_KeepsTheirEndAndCutsNoLetterInHalf(string letter)
+    [Fact]
+    public void Fit_LinesOverTheByteLimit_KeepsOnlyWholeLines()
     {
-        // Arrange
-        string log = "a" + string.Concat(Enumerable.Repeat(letter, DesktopLogTail.MaxBytes));
+        // Arrange: three lines of Polish letters, two bytes each, and only the last two fit.
+        string line = new string('ż', DesktopLogTail.MaxBytes / 5) + "\n";
 
         // Act
-        string tail = DesktopLogTail.Fit(log);
+        string tail = DesktopLogTail.Fit(@"C:\Users\Kasia " + line + line + line);
+
+        // Assert: a path cut in the middle would keep the name and lose the folder that marks it.
+        tail.ShouldBe(line + line);
+        Encoding.UTF8.GetByteCount(tail).ShouldBeLessThanOrEqualTo(DesktopLogTail.MaxBytes);
+    }
+
+    [Theory]
+    [InlineData(DesktopLogTail.MaxBytes, true)]
+    [InlineData(DesktopLogTail.MaxBytes + 1, false)]
+    public void Fit_OneLineAtTheByteLimit_IsKeptWholeOrLeftOut(int length, bool isKept)
+    {
+        // Act
+        string tail = DesktopLogTail.Fit(new string('a', length));
 
         // Assert
-        Encoding.UTF8.GetByteCount(tail).ShouldBe(DesktopLogTail.MaxBytes);
-        tail.Replace(letter, string.Empty, StringComparison.Ordinal).ShouldBeEmpty();
+        tail.Length.ShouldBe(isKept ? length : 0);
+    }
+
+    [Theory]
+    [InlineData("\n")]
+    [InlineData("\n\n")]
+    [InlineData("a")]
+    [InlineData("a\n\nb")]
+    public void Fit_AShortLogWithEmptyLines_StaysWhole(string log)
+    {
+        DesktopLogTail.Fit(log).ShouldBe(log);
     }
 
     [Fact]

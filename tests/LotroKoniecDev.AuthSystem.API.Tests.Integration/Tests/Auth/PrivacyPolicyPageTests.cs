@@ -54,7 +54,7 @@ public sealed class PrivacyPolicyPageTests : EndpointsTestBase
     [InlineData("Całą treść raportu możesz zobaczyć przed wysłaniem („Pokaż, co wyślemy”)")]
     [InlineData("Sentry otrzymuje też adres IP, z którego wysyłasz raport; w ustawieniach Sentry wyłączyliśmy zapisywanie tego adresu i przybliżonej lokalizacji, którą Sentry na jego podstawie ustala")]
     [InlineData("W raporcie aplikacja zastępuje nazwę konta Windows, ścieżkę folderu użytkownika i nazwę komputera tam, gdzie je rozpozna")]
-    [InlineData("Ścieżka folderu gry zostaje. Mogą też zostać inne nazwy, na przykład nazwy Twoich własnych plików")]
+    [InlineData("Ścieżka folderu gry zostaje. Mogą też zostać inne nazwy, na przykład nazwy Twoich własnych plików, oraz wiersze pliku z tłumaczeniem, który sam wskażesz w ustawieniach")]
     [InlineData("Jeśli chcesz, żebyśmy usunęli raport, napisz na adres podany w sekcji 08 i podaj ten numer")]
     [InlineData("Podstawą prawną przetwarzania danych przy tych połączeniach, także w raportach o błędach, jest nasz prawnie uzasadniony interes (art. 6 ust. 1 lit. f RODO): dostarczenie tłumaczenia, o które prosisz, dbanie o to, żeby aplikacja była aktualna i bezpieczna, naprawianie błędów, które nam zgłaszasz, oraz ochrona naszego serwera przed nadużyciami. Wysłanie raportu jest dobrowolne")]
     [InlineData("Możesz w każdej chwili wnieść sprzeciw wobec tego przetwarzania (art. 21 RODO), pisząc na adres podany w sekcji 08")]

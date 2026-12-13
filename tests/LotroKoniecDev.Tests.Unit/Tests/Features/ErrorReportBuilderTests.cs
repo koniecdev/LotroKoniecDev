@@ -187,12 +187,13 @@ public sealed class ErrorReportBuilderTests
     {
         // Arrange: a one-letter account name grows six times when it becomes <user>.
         ErrorReportBuilder sut = new(new ErrorReportScrubber(new ComputerNames("a", @"C:\Users\a", "PC-1", "PC-1")));
-        string log = string.Concat(Enumerable.Repeat("a ", DesktopLogTail.MaxBytes / 2));
+        string log = string.Concat(Enumerable.Repeat(string.Concat(Enumerable.Repeat("a ", 640)) + "\n", 200));
 
         // Act
         ErrorReportPayload payload = sut.Build(Draft(new ErrorReportFailure("launch", "X", "x"), log), null).Value;
 
         // Assert
+        payload.LogText.ShouldEndWith("<user> \n");
         System.Text.Encoding.UTF8.GetByteCount(payload.LogText).ShouldBeLessThanOrEqualTo(DesktopLogTail.MaxBytes);
     }
 

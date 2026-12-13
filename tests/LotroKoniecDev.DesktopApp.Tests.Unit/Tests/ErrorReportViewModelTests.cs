@@ -157,12 +157,14 @@ public sealed class ErrorReportViewModelTests
         // Act
         Task first = _sut.SendAsync();
         string? statusMeanwhile = _sut.StatusText;
+        bool commentEditableMeanwhile = _sut.IsCommentEditable;
         await _sut.SendAsync();
         answer.SetResult(Result.Success());
         await first;
 
         // Assert
         statusMeanwhile.ShouldBe("Wysyłam raport…");
+        commentEditableMeanwhile.ShouldBeFalse();
         _builder.SentReports.Count.ShouldBe(1);
     }
 

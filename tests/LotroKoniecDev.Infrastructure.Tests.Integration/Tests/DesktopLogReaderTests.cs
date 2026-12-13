@@ -65,19 +65,20 @@ public sealed class DesktopLogReaderTests : IDisposable
         _sut.ReadLength().ShouldBe(0);
     }
 
-    [Fact]
-    public void ReadTail_TheByteLimitFallsInsideAPolishLetter_StartsAtTheNextWholeLetter()
+    [Theory]
+    [InlineData("the last line: zażółć\n", "the last line: zażółć\n")]
+    [InlineData("", "")]
+    public void ReadTail_TheByteLimitFallsInsideALine_LeavesThatLineOut(string lastLine, string expected)
     {
-        // Arrange: ż takes two bytes, and the odd number of bytes after the first one puts the cut inside it.
-        File.WriteAllText(_path, string.Concat(Enumerable.Repeat("ż", DesktopLogTail.MaxBytes)) + "a", new UTF8Encoding(false));
+        // Arrange: one line longer than the limit, of letters that take two bytes.
+        string longLine = @"C:\Users\Kasia " + new string('ż', DesktopLogTail.MaxBytes) + (lastLine.Length == 0 ? string.Empty : "\n");
+        File.WriteAllText(_path, longLine + lastLine, new UTF8Encoding(false));
 
         // Act
         string tail = _sut.ReadTail(_sut.ReadLength());
 
         // Assert
-        tail.ShouldNotContain("\uFFFD");
-        tail.ShouldStartWith("ż");
-        Encoding.UTF8.GetByteCount(tail).ShouldBe(DesktopLogTail.MaxBytes - 1);
+        tail.ShouldBe(expected);
     }
 
     [Fact]

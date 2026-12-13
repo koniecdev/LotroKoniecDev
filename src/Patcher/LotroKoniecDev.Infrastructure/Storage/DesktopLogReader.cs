@@ -42,7 +42,12 @@ public sealed class DesktopLogReader : IDesktopLogReader
             log.Seek(length - count, SeekOrigin.Begin);
             byte[] bytes = new byte[count];
             log.ReadExactly(bytes);
-            return DesktopLogTail.Fit(Encoding.UTF8.GetString(WithoutCutLetter(bytes, isCut: count < length)));
+
+            // A cut falls inside a line, and that line is left out: see DesktopLogTail.Fit.
+            int start = count < length ? Array.IndexOf(bytes, (byte)'\n') + 1 : 0;
+            return start == 0 && count < length
+                ? string.Empty
+                : DesktopLogTail.Fit(Encoding.UTF8.GetString(bytes, start, count - start));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -59,16 +64,4 @@ public sealed class DesktopLogReader : IDesktopLogReader
     }
 
     private FileStream Open() => new(_path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-
-    /// <summary>A cut can fall inside a Polish letter, whose later bytes all start with the bits 10.</summary>
-    private static ReadOnlySpan<byte> WithoutCutLetter(byte[] bytes, bool isCut)
-    {
-        int start = 0;
-        while (isCut && start < bytes.Length && (bytes[start] & 0b1100_0000) == 0b1000_0000)
-        {
-            start++;
-        }
-
-        return bytes.AsSpan(start);
-    }
 }

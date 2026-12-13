@@ -1,6 +1,6 @@
 # Spec 0020: Error reports from the desktop app
 
-- **Status:** Agreed
+- **Status:** Implemented
 - **Date:** 2026-12-13
 - **Author:** koniecdev
 - **Ticket:** #1674 (M4-21)
@@ -54,7 +54,7 @@ After a crash the app asks once, at its next start. With no click nothing leaves
 | Versions | Windows and .NET |
 | Error | The exception with its inner exceptions and stack frames (type, method, file name with no folder, line). With no exception: the error's message |
 | Comment | The player's own text, up to 1,000 characters, optional |
-| Log | The last 200 lines of `data\LotroPoPolsku.log` up to the moment of the error, at most 256 KB, as the attachment `LotroPoPolsku.log` |
+| Log | The last 200 lines of `data\LotroPoPolsku.log` up to the moment of the error, at most 256 KB, as the attachment `LotroPoPolsku.log`. A line is kept whole or left out, because a path cut in the middle would hide a name from the scrubber |
 
 - Nothing else is sent: no user, no installation id, no computer name, no list of loaded libraries. The
   report tells Sentry never to keep the player's IP address from the connection (`infer_ip: never`).
@@ -104,8 +104,9 @@ a replacement is never scrubbed again. In this order:
 - When a rule cannot tell where a name ends, it removes the rest of the line. An ordinary quoted path
   keeps the rest of its line.
 - **Limits.** A name glued to other letters, the name of a network share, the bare name of another
-  Windows account and the names of the player's own files stay. The preview shows them, and the privacy
-  policy says so. No text of the app promises more.
+  Windows account and the names of the player's own files stay. So does the content of a rejected line:
+  the patcher's messages quote it, and with a wrong file chosen in the settings it can be any text. The
+  preview shows all of this, and the privacy policy says so. No text of the app promises more.
 
 ### The control next to an error
 
@@ -133,7 +134,9 @@ a replacement is never scrubbed again. In this order:
 - A 2xx answer means that Sentry took the report, not that it kept it: near the monthly limit it may still
   drop it.
 - The link and the folder open through Windows Explorer, so they open in the player's own session although
-  the app runs as administrator. When Explorer does not start, the control shows the address or the path.
+  the app runs as administrator. This is checked for a player who is an administrator. It is not checked
+  for one who starts the app with the password of another account. When Explorer does not start, the
+  control shows the address or the path.
 
 ### The crash marker and the question
 

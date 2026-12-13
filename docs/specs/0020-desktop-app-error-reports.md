@@ -121,7 +121,7 @@ a replacement is never scrubbed again. In this order:
   update line. A new run, a new edit or a new status removes the old report.
 - **A report on its way keeps its place until the answer**, half a minute at most, because the player needs
   its number. A new run or status does not take it away, and the report of a newer error in the same place
-  comes after it, with the answer above it. The settings window stays open meanwhile.
+  comes after it, with the answer above it in a line of its own. The settings window stays open meanwhile.
 - A player who closes the app itself during a send does not see the number. Windows may end the send too.
 
 ### The report window
@@ -130,7 +130,8 @@ a replacement is never scrubbed again. In this order:
   comment changes the preview.
 - It grows after a failed send, so it stays inside the screen's work area and scrolls, like the main window
   (#1463). The settings window does the same.
-- It says that Sentry also gets the IP address and the time of sending.
+- It says that Sentry also gets the IP address, the time of sending and the program's fixed name (the
+  `User-Agent`, the same on every computer).
 
 ### After a send
 
@@ -175,6 +176,7 @@ cannot be written, read or deleted is a Warning. A log line never holds the repo
 | Where | Text |
 |---|---|
 | Note | Raport trafi do Sentry, usługi, w której zbieramy błędy. Zawiera opis błędu, wersję programu i systemu Windows oraz ostatnie 200 wierszy logu. |
+| Note with no log | Raport trafi do Sentry, usługi, w której zbieramy błędy. Zawiera opis błędu oraz wersję programu i systemu Windows. |
 | Link | Polityka prywatności |
 | Buttons | Wyślij raport · Pokaż, co wyślemy (możesz dodać komentarz) |
 | Window title | Raport o błędzie |
@@ -182,7 +184,7 @@ cannot be written, read or deleted is a Warning. A log line never holds the repo
 | Start window meanwhile | Czekam na Twoją odpowiedź w oknie raportu… |
 | Comment label | Komentarz (opcjonalnie, do 1000 znaków) |
 | Preview labels | Opis błędu · Ostatnie wiersze logu |
-| Under the preview | Sentry otrzyma też Twój adres IP i czas wysłania raportu. |
+| Under the preview | Sentry otrzyma też Twój adres IP, czas wysłania raportu i stałą nazwę programu. |
 | No log lines | Nie udało się odczytać logu, więc raport go nie zawiera. |
 | Sending | Wysyłam raport… |
 | Sent | Raport wysłany. Numer raportu: {id}. Podaj ten numer na Discordzie, jeśli chcesz coś dopisać albo poprosić o usunięcie raportu. |

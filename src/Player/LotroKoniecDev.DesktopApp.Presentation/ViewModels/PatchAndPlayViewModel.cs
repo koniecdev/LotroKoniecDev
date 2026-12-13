@@ -332,7 +332,10 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
         return $"{text} {PatchAndPlayTexts.LogHint}";
     }
 
-    /// <summary>The step and the exception are not in the error, so they come from the step that failed with it.</summary>
+    /// <summary>
+    /// The step and the exception are not in the error, so they come from the step that failed with it. Every
+    /// error described here is that step's own; the last part only keeps a later mistake from losing a report.
+    /// </summary>
     private ErrorReportFailure FailureOf(Error error) =>
         _lastStepFailure is { } failure && failure.Code == error.Code ? failure : ErrorReportFailures.From("run", error);
 

@@ -1,6 +1,7 @@
 using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation.ErrorReporting;
+using LotroKoniecDev.Domain.Core.BuildingBlocks;
 using LotroKoniecDev.Domain.Core.Monads;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -18,6 +19,9 @@ internal sealed class InMemoryCrashReportStore : ICrashReportStore
     /// <summary>What <see cref="Take"/> answers instead of the marker, for a file that cannot be read or deleted.</summary>
     public TakenCrashReport? BrokenAnswer { get; init; }
 
+    /// <summary>What the real store answers for a disk error.</summary>
+    public Error? WriteFailure { get; init; }
+
     public Exception? WriteFault { get; init; }
 
     public Result Write(CrashReport report)
@@ -25,6 +29,11 @@ internal sealed class InMemoryCrashReportStore : ICrashReportStore
         if (WriteFault is not null)
         {
             throw WriteFault;
+        }
+
+        if (WriteFailure is not null)
+        {
+            return Result.Failure(WriteFailure);
         }
 
         Marker = report;

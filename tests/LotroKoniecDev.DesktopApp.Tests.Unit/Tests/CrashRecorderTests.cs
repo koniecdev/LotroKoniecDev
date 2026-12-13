@@ -3,6 +3,7 @@ using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
+using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Tests.Shared;
 using Microsoft.Extensions.Logging;
 
@@ -67,6 +68,21 @@ public sealed class CrashRecorderTests : IDisposable
         store.Marker.ShouldNotBeNull().Failure.ShouldSatisfyAllConditions(
             failure => failure.Message.ShouldBe("the handler broke"),
             failure => failure.Exception.ShouldNotBeNull().Type.ShouldBe("System.InvalidOperationException"));
+    }
+
+    [Fact]
+    public void Record_AFileThatCannotBeWritten_LogsAWarningWithTheReason()
+    {
+        // Arrange: a full disk, or an antivirus that holds the old file.
+        InMemoryCrashReportStore store = new() { WriteFailure = DomainErrors.ErrorReport.FileSystemError("crash-report.json", "the disk is full") };
+
+        // Act
+        store.Recorder(_loggerFactory.CreateLogger("test")).Record(new InvalidOperationException("a bug"));
+
+        // Assert
+        _loggerFactory.Entries.ShouldHaveSingleItem().ShouldSatisfyAllConditions(
+            entry => entry.Level.ShouldBe(LogLevel.Warning),
+            entry => entry.Message.ShouldContain("the disk is full"));
     }
 
     [Fact]

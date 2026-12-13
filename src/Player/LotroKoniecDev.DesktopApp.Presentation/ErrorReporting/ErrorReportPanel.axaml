@@ -6,9 +6,12 @@
              x:Name="Panel"
              IsVisible="{Binding IsVisible}">
     <StackPanel Spacing="8">
+        <SelectableTextBlock Name="EarlierErrorReportText" Text="{Binding EarlierStatusText}"
+                             IsVisible="{Binding IsEarlierStatusVisible}" TextWrapping="Wrap" />
+
         <!-- The player must know what goes and to whom before the click that sends (ADR-0081 §2). -->
         <StackPanel Spacing="2" IsVisible="{Binding IsChoiceVisible}">
-            <TextBlock Name="ErrorReportNoteText" Text="{x:Static reporting:ErrorReportTexts.Note}" FontSize="12" TextWrapping="Wrap" />
+            <TextBlock Name="ErrorReportNoteText" Text="{Binding NoteText}" FontSize="12" TextWrapping="Wrap" />
             <HyperlinkButton Name="PrivacyPolicyButton" Content="Polityka prywatności" Padding="0" FontSize="12"
                              Command="{Binding OpenPrivacyPolicyCommand}" />
         </StackPanel>

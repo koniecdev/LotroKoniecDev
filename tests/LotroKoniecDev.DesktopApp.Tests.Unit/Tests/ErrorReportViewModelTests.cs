@@ -209,9 +209,31 @@ public sealed class ErrorReportViewModelTests
         meanwhile.ShouldBe(ErrorReportState.Sending);
         _sut.State.ShouldBe(ErrorReportState.Ready);
         _sut.StatusText.ShouldBeNull();
-        _sut.NoticeText.ShouldNotBeNull().ShouldContain(isSent ? firstNumber : "Sentry nie przyjmuje");
+        _sut.EarlierStatusText.ShouldNotBeNull().ShouldContain(isSent ? firstNumber : "Sentry nie przyjmuje");
         _sut.EventText.ShouldContain("another error");
         _sut.EventText.ShouldNotContain(firstNumber);
+    }
+
+    [Fact]
+    public async Task EarlierStatus_AClickOnTheLinkAndACopy_LeaveItUntilTheNextError()
+    {
+        // Arrange
+        TaskCompletionSource<Result> answer = AnsweringLater();
+        _sut.Offer(Failure);
+        Task send = _sut.SendAsync();
+        _sut.Offer(Failure with { Message = "another error" });
+        answer.SetResult(Result.Success());
+        await send;
+
+        // Act
+        _sut.OpenPrivacyPolicyCommand.Execute(null);
+        await _sut.CopyAsync();
+        string? afterTheClicks = _sut.EarlierStatusText;
+        _sut.Offer(Failure);
+
+        // Assert
+        afterTheClicks.ShouldNotBeNull().ShouldContain(_builder.SentReports.ShouldHaveSingleItem().ReportNumber);
+        _sut.EarlierStatusText.ShouldBeNull();
     }
 
     [Fact]
@@ -230,7 +252,7 @@ public sealed class ErrorReportViewModelTests
 
         // Assert
         _sut.State.ShouldBe(ErrorReportState.Sent);
-        _sut.NoticeText.ShouldBeNull();
+        _sut.EarlierStatusText.ShouldBeNull();
     }
 
     [Theory]

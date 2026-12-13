@@ -172,6 +172,62 @@ public sealed class ErrorReportWindowTests
     }
 
     [Fact]
+    public async Task Panel_AnErrorWhoseLogCannotBeRead_DoesNotPromiseTheLog()
+    {
+        // Arrange
+        ViewModelBuilder builder = new();
+        builder.LogReader.ReadTail(Arg.Any<long>()).Returns(string.Empty);
+        ErrorReportViewModel report = builder.ErrorReport();
+
+        // Act
+        string? note = await _fixture.Session.Dispatch(
+            () => WithPanelAsync(
+                report,
+                panel =>
+                {
+                    report.Offer(Failure);
+                    panel.UpdateLayout();
+                    return Task.FromResult(VisibleText(panel, "ErrorReportNoteText"));
+                }),
+            CancellationToken.None);
+
+        // Assert
+        note.ShouldBe("Raport trafi do Sentry, usługi, w której zbieramy błędy. Zawiera opis błędu oraz wersję programu i systemu Windows.");
+    }
+
+    [Fact]
+    public async Task Panel_ANewerErrorDuringTheSend_ShowsTheEarlierNumberAboveItsOwnButtons()
+    {
+        // Arrange
+        ViewModelBuilder builder = new();
+        TaskCompletionSource<Result> answer = AnsweringLater(builder);
+        ErrorReportViewModel report = builder.ErrorReport();
+
+        // Act
+        (string? Before, string? Earlier, string[] Buttons) state = await _fixture.Session.Dispatch(
+            () => WithPanelAsync(
+                report,
+                async panel =>
+                {
+                    report.Offer(Failure);
+                    panel.UpdateLayout();
+                    string? before = VisibleText(panel, "EarlierErrorReportText");
+                    Press(panel, "SendErrorReportButton");
+                    report.Offer(Failure);
+                    answer.SetResult(Result.Success());
+                    await WaitUntil(() => report.State == ErrorReportState.Ready);
+                    panel.UpdateLayout();
+                    return (before, VisibleText(panel, "EarlierErrorReportText"), VisibleButtons(panel));
+                }),
+            CancellationToken.None);
+
+        // Assert
+        state.Before.ShouldBeNull();
+        state.Earlier.ShouldNotBeNull().ShouldContain(builder.SentReports.ShouldHaveSingleItem().ReportNumber);
+        state.Buttons.ShouldBe(["PrivacyPolicyButton", "SendErrorReportButton", "PreviewErrorReportButton"]);
+    }
+
+    [Fact]
     public async Task Panel_AClickOnSendThatFails_ShowsWhyAndTheOtherWaysOut()
     {
         // Arrange
@@ -386,19 +442,21 @@ public sealed class ErrorReportWindowTests
         report.Offer(Failure);
 
         // Act
-        (string? Missing, bool Box, string? AlsoSent) state = await _fixture.Session.Dispatch(
+        (string? Missing, bool Box, string? Note, string? AlsoSent) state = await _fixture.Session.Dispatch(
             () => WithWindow(
                 new ErrorReportWindow { DataContext = report },
                 window => (
                     VisibleText(window, "LogMissingText"),
                     window.FindControl<TextBox>("LogPreviewBox").ShouldNotBeNull().IsEffectivelyVisible,
+                    VisibleText(window, "ErrorReportNoteText"),
                     VisibleText(window, "AlsoSentText"))),
             CancellationToken.None);
 
         // Assert
         state.Missing.ShouldBe(isMissing ? "Nie udało się odczytać logu, więc raport go nie zawiera." : null);
         state.Box.ShouldBe(!isMissing);
-        state.AlsoSent.ShouldBe("Sentry otrzyma też Twój adres IP i czas wysłania raportu.");
+        state.Note.ShouldNotBeNull().Contains("200 wierszy logu", StringComparison.Ordinal).ShouldBe(!isMissing);
+        state.AlsoSent.ShouldBe("Sentry otrzyma też Twój adres IP, czas wysłania raportu i stałą nazwę programu.");
     }
 
     [Fact]

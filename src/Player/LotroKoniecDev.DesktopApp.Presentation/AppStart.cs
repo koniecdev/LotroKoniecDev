@@ -90,12 +90,13 @@ public static partial class AppStart
         private readonly ILogger _logger;
         private bool _startWindowClosed;
 
+        /// <param name="buildFailure">Why there is no <paramref name="viewModel"/>. Exactly one of the two is <c>null</c>.</param>
         public async Task RunAsync(
             StartWindowViewModel? viewModel, Exception? buildFailure, bool startedAfterFailedInstall, TimeSpan minimumDuration)
         {
             Task minimum = Task.Delay(minimumDuration);
             StartOutcome outcome = viewModel is null
-                ? StartFailed(buildFailure)
+                ? StartFailed(buildFailure!)
                 : await RunSafelyAsync(viewModel, startedAfterFailedInstall);
             await minimum;
 
@@ -214,15 +215,12 @@ public static partial class AppStart
             }
         }
 
-        private StartOutcome StartFailed(Exception? exception)
+        private StartOutcome StartFailed(Exception exception)
         {
             string installed = _appScope.GetService<InstalledAppVersion>()?.Value ?? MainWindowViewModel.UnknownValue;
             string reason = StartTexts.CheckFailed(
                 Error.Failure(StartWindowViewModel.UnexpectedErrorCode, "The start window failed."), installed);
-            ErrorReportFailure? failure = exception is null
-                ? null
-                : ErrorReportFailures.Update(StartWindowViewModel.UnexpectedErrorCode, exception);
-            return StartOutcome.HandOver(reason, failure);
+            return StartOutcome.HandOver(reason, ErrorReportFailures.Update(StartWindowViewModel.UnexpectedErrorCode, exception));
         }
     }
 }

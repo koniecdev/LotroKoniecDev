@@ -1,10 +1,12 @@
 using System.Diagnostics;
 using LotroKoniecDev.DesktopApp;
 using LotroKoniecDev.Tests.Infrastructure.Shared;
+using LotroKoniecDev.Tests.Shared;
+using Microsoft.Extensions.Logging;
 
 namespace LotroKoniecDev.Tests.Infrastructure.Tests;
 
-/// <summary>How the app hands a link or a folder to Windows Explorer. These tests start nothing.</summary>
+/// <summary>How the app hands a link or a folder to Windows Explorer. No test opens a window.</summary>
 [Collection(EnvironmentVariableCollection.Name)]
 public sealed class WindowsExplorerTests
 {
@@ -21,6 +23,42 @@ public sealed class WindowsExplorerTests
         File.Exists(startInfo.FileName).ShouldBeTrue();
         startInfo.ArgumentList.ShouldBe([Policy]);
         startInfo.UseShellExecute.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Start_AProgramWindowsCannotStart_SaysNoAndLogsAWarning()
+    {
+        // Arrange
+        using CapturingLoggerFactory loggerFactory = new();
+        WindowsExplorer sut = new(loggerFactory.CreateLogger<WindowsExplorer>());
+        ProcessStartInfo missing = new(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.exe")) { UseShellExecute = false };
+
+        // Act
+        bool started = sut.Start(missing);
+
+        // Assert
+        started.ShouldBeFalse();
+        loggerFactory.Entries.ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Warning);
+    }
+
+    [Fact]
+    public void Start_AProgramThatStarts_SaysYes()
+    {
+        // Arrange: a command line that ends at once and shows no window.
+        using CapturingLoggerFactory loggerFactory = new();
+        WindowsExplorer sut = new(loggerFactory.CreateLogger<WindowsExplorer>());
+        ProcessStartInfo harmless = new(Path.Combine(Environment.SystemDirectory, "cmd.exe"), "/c exit 0")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+
+        // Act
+        bool started = sut.Start(harmless);
+
+        // Assert
+        started.ShouldBeTrue();
+        loggerFactory.Entries.ShouldBeEmpty();
     }
 
     [Fact]

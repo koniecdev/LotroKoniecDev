@@ -10,6 +10,9 @@ internal static class ErrorReportTexts
         "Raport trafi do Sentry, usługi, w której zbieramy błędy. Zawiera opis błędu, wersję programu i systemu Windows " +
         "oraz ostatnie 200 wierszy logu.";
 
+    public const string NoteWithoutLog =
+        "Raport trafi do Sentry, usługi, w której zbieramy błędy. Zawiera opis błędu oraz wersję programu i systemu Windows.";
+
     public const string CrashQuestion = "Ostatnio aplikacja zamknęła się z błędem. Wysłać raport?";
 
     public const string Send = "Wyślij raport";

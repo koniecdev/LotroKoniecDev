@@ -30,7 +30,7 @@
                 <TextBlock Name="LogMissingText" Text="Nie udało się odczytać logu, więc raport go nie zawiera."
                            IsVisible="{Binding IsLogMissing}" TextWrapping="Wrap" />
             </StackPanel>
-            <TextBlock Name="AlsoSentText" Text="Sentry otrzyma też Twój adres IP i czas wysłania raportu."
+            <TextBlock Name="AlsoSentText" Text="Sentry otrzyma też Twój adres IP, czas wysłania raportu i stałą nazwę programu."
                        IsVisible="{Binding IsChoiceVisible}" FontSize="12" TextWrapping="Wrap" />
 
             <StackPanel Spacing="4" IsVisible="{Binding IsChoiceVisible}">

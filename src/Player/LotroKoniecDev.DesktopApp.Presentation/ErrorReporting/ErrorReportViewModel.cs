@@ -62,6 +62,9 @@ public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
 
     public bool IsCommentEditable => CanSend();
 
+    /// <summary>It lists what goes out, so it names the log only when the report holds one.</summary>
+    public string NoteText => _draft is { LogText.Length: 0 } ? ErrorReportTexts.NoteWithoutLog : ErrorReportTexts.Note;
+
     public bool IsFailed => State == ErrorReportState.Failed;
 
     public string SendText => IsFailed ? ErrorReportTexts.SendAgain : ErrorReportTexts.Send;
@@ -72,6 +75,14 @@ public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
     public string? StatusText { get; private set; }
 
     public bool IsStatusVisible => StatusText is not null;
+
+    /// <summary>
+    /// What became of an earlier report, when a newer error took its place during the send. It has a line of its
+    /// own: a copy or a link writes to the notice, and the number of the earlier report must outlive that.
+    /// </summary>
+    public string? EarlierStatusText { get; private set; }
+
+    public bool IsEarlierStatusVisible => EarlierStatusText is not null;
 
     /// <summary>What became of the last copy, or the address Explorer could not open.</summary>
     public string? NoticeText { get; private set; }
@@ -154,8 +165,7 @@ public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
         if (_next is { } next)
         {
             _next = null;
-            Show(next);
-            ShowNotice(outcome);
+            Show(next, outcome);
         }
     }
 
@@ -236,9 +246,9 @@ public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
 
     /// <summary>
     /// A report on its way keeps its place until the answer, because nothing else shows the player its number. So
-    /// a clear does nothing then, and a newer error waits and takes the answer along as its notice.
+    /// a clear does nothing then, and a newer error waits and takes the answer along.
     /// </summary>
-    private void Show(ErrorReportDraft? draft)
+    private void Show(ErrorReportDraft? draft, string? earlierStatusText = null)
     {
         if (IsSending)
         {
@@ -254,6 +264,10 @@ public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
         // comment, so one typed for an earlier error must not stay.
         Comment = string.Empty;
         ShowNotice(null);
+        EarlierStatusText = earlierStatusText;
+        OnPropertyChanged(nameof(EarlierStatusText));
+        OnPropertyChanged(nameof(IsEarlierStatusVisible));
+        OnPropertyChanged(nameof(NoteText));
         OnPropertyChanged(nameof(LogText));
         OnPropertyChanged(nameof(IsLogMissing));
     }

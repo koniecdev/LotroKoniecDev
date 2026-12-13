@@ -13,11 +13,14 @@ internal sealed partial class WindowsExplorer : IExplorer
 {
     private readonly ILogger<WindowsExplorer> _logger;
 
-    public bool Open(string target)
+    public bool Open(string target) => Start(StartInfoFor(target));
+
+    /// <summary>An antivirus or a Windows policy can refuse the start, and a click must not end the app then.</summary>
+    internal bool Start(ProcessStartInfo startInfo)
     {
         try
         {
-            using Process? explorer = Process.Start(StartInfoFor(target));
+            using Process? explorer = Process.Start(startInfo);
             return explorer is not null;
         }
         catch (Exception ex) when (ex is Win32Exception or FileNotFoundException)

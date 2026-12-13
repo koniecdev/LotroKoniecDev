@@ -78,15 +78,97 @@ public sealed class ErrorReportBuilderTests
         withException.GetProperty("sdk").GetProperty("settings").GetProperty("infer_ip").GetString().ShouldBe("never");
     }
 
+    /// <summary>
+    /// The whole text, because the privacy policy lists what it holds and the player reads it: a change here is a
+    /// change of what the app sends. The draft's time is 10:00 in Poland.
+    /// </summary>
     [Fact]
-    public void Build_AnyReport_IsWrittenOnePropertyALineWithTheTimeInUtc()
+    public void Build_ACrash_GivesExactlyThisText()
     {
-        // Act: the draft's time is 10:00 in Poland.
-        ErrorReportPayload payload = _sut.Build(Draft(new ErrorReportFailure("launch", "X", "x")), null).Value;
+        // Arrange
+        ErrorReportException inner = new("System.IO.IOException", "the disk is full", [], []);
+        ErrorReportException outer = new(
+            "System.InvalidOperationException",
+            "the save failed",
+            [new ErrorReportFrame("LotroKoniecDev.DesktopApp.Store", "Save", "Store.cs", 42), new ErrorReportFrame("System.Threading.Tasks.Task", "Execute", null, null)],
+            [inner]);
+        ErrorReportDraft draft = Draft(new ErrorReportFailure("crash", "App.Crashed", "the save failed", outer)) with { IsCrash = true };
 
-        // Assert: the player reads this text, and it must be the same on every computer.
-        payload.EventJson.ShouldStartWith("{\n  \"event_id\": \"0f8fad5bd9cb469fa16570867728950e\",\n  \"timestamp\": \"2026-12-13T09:00:00.000Z\",\n");
-        payload.EventJson.ShouldNotContain("\r");
+        // Act
+        ErrorReportPayload payload = _sut.Build(draft, "kliknąłem „Graj”").Value;
+
+        // Assert
+        payload.EventJson.ShouldBe(
+            """
+            {
+              "event_id": "0f8fad5bd9cb469fa16570867728950e",
+              "timestamp": "2026-12-13T09:00:00.000Z",
+              "platform": "csharp",
+              "level": "fatal",
+              "release": "lotro-po-polsku@0.2.1",
+              "environment": "production",
+              "tags": {
+                "step": "crash",
+                "code": "App.Crashed"
+              },
+              "contexts": {
+                "os": {
+                  "name": "Windows",
+                  "version": "10.0.26300.0"
+                },
+                "runtime": {
+                  "name": ".NET",
+                  "version": "10.0.1"
+                }
+              },
+              "sdk": {
+                "name": "lotro-po-polsku",
+                "version": "0.2.1",
+                "settings": {
+                  "infer_ip": "never"
+                }
+              },
+              "exception": {
+                "values": [
+                  {
+                    "type": "System.IO.IOException",
+                    "value": "the disk is full",
+                    "mechanism": {
+                      "type": "generic",
+                      "handled": false
+                    }
+                  },
+                  {
+                    "type": "System.InvalidOperationException",
+                    "value": "the save failed",
+                    "mechanism": {
+                      "type": "generic",
+                      "handled": false
+                    },
+                    "stacktrace": {
+                      "frames": [
+                        {
+                          "module": "System.Threading.Tasks.Task",
+                          "function": "Execute",
+                          "in_app": false
+                        },
+                        {
+                          "module": "LotroKoniecDev.DesktopApp.Store",
+                          "function": "Save",
+                          "filename": "Store.cs",
+                          "lineno": 42,
+                          "in_app": true
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              "extra": {
+                "comment": "kliknąłem „Graj”"
+              }
+            }
+            """.ReplaceLineEndings("\n"));
     }
 
     [Fact]

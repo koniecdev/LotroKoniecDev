@@ -13,12 +13,12 @@ public sealed class ErrorReportHttpClientTests : IDisposable
     public void Dispose() => _server.Close();
 
     [Fact]
-    public async Task PostAsync_AServerThatRedirectsAndSetsACookie_IsNotFollowedAndGetsNoCookieBack()
+    public async Task PostAsync_AServerThatRedirectsAndSetsACookie_SeesOnlyTheFixedProgramName()
     {
         // Arrange
         await using ServiceProvider services = new ServiceCollection().AddInfrastructureServices().BuildServiceProvider();
         HttpClient client = services.GetRequiredKeyedService<HttpClient>(InfrastructureDependencyInjection.ErrorReportHttpClientKey);
-        Task<List<(string Path, string? Cookie)>> served = AnswerTwiceAsync();
+        Task<List<(string Path, string? Cookie, string? Program)>> served = AnswerTwiceAsync();
 
         // Act
         using StringContent report = new("a report");
@@ -27,9 +27,10 @@ public sealed class ErrorReportHttpClientTests : IDisposable
         using HttpResponseMessage second = await client.PostAsync(_address, secondReport);
 
         // Assert: a followed redirect would ask for the other path, and a cookie would tie the two reports together.
+        // The privacy policy names the program's fixed name as a thing Sentry gets.
         first.StatusCode.ShouldBe(HttpStatusCode.Found);
         second.StatusCode.ShouldBe(HttpStatusCode.Found);
-        (await served).ShouldBe([("/envelope/", null), ("/envelope/", null)]);
+        (await served).ShouldBe([("/envelope/", null, "LotroKoniecDev/1.0"), ("/envelope/", null, "LotroKoniecDev/1.0")]);
     }
 
     [Fact]
@@ -52,13 +53,13 @@ public sealed class ErrorReportHttpClientTests : IDisposable
         _server.Start();
     }
 
-    private async Task<List<(string Path, string? Cookie)>> AnswerTwiceAsync()
+    private async Task<List<(string Path, string? Cookie, string? Program)>> AnswerTwiceAsync()
     {
-        List<(string Path, string? Cookie)> requests = [];
+        List<(string Path, string? Cookie, string? Program)> requests = [];
         while (requests.Count < 2)
         {
             HttpListenerContext context = await _server.GetContextAsync();
-            requests.Add((context.Request.Url!.AbsolutePath, context.Request.Headers["Cookie"]));
+            requests.Add((context.Request.Url!.AbsolutePath, context.Request.Headers["Cookie"], context.Request.UserAgent));
             context.Response.StatusCode = (int)HttpStatusCode.Found;
             context.Response.Headers["Location"] = "/somewhere-else/";
             context.Response.Headers["Set-Cookie"] = "id=1; Path=/";

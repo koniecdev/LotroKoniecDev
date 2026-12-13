@@ -62,6 +62,8 @@ public sealed class SentryErrorReportSenderTests
         items.Select(item => item.Header.GetProperty("type").GetString()).ShouldBe(["event", "attachment"]);
         items.Select(item => item.Text).ShouldBe([Payload.EventJson, Payload.LogText]);
         items.Select(item => item.After).ShouldBe(['\n', '\n']);
+        items.Select(item => item.Header.GetProperty("content_type").GetString()).ShouldBe(["application/json", "text/plain"]);
+        items[0].Header.TryGetProperty("filename", out _).ShouldBeFalse();
         items[1].Header.GetProperty("filename").GetString().ShouldBe("LotroPoPolsku.log");
     }
 

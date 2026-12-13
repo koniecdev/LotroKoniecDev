@@ -38,6 +38,21 @@ public sealed class ErrorReportExceptionTests
     }
 
     [Fact]
+    public void From_AThrownException_KeepsALineOnlyWhereThereIsASourceFile()
+    {
+        // Arrange: the first frames are .NET's own parser, which comes with no symbols.
+        Exception thrown = Should.Throw<FormatException>(() => int.Parse("x", CultureInfo.InvariantCulture));
+
+        // Act
+        ErrorReportException report = ErrorReportException.From(thrown);
+
+        // Assert
+        report.Frames[0].Module.ShouldStartWith("System.");
+        report.Frames[0].Line.ShouldBeNull();
+        report.Frames.First(frame => frame.FileName == $"{nameof(ErrorReportExceptionTests)}.cs").Line.ShouldNotBeNull().ShouldBeGreaterThan(0);
+    }
+
+    [Fact]
     public void From_AnExceptionThatWrapsOthers_KeepsEveryOne()
     {
         // Arrange

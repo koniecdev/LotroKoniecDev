@@ -84,10 +84,16 @@ public sealed class SendErrorReportCommandHandlerTests : IDisposable
         result.Error.Code.ShouldBe(DomainErrors.ErrorReport.LimitReachedCode);
     }
 
+    [Fact]
+    public async Task Handle_NullCommand_Throws()
+    {
+        await Should.ThrowAsync<ArgumentNullException>(() => _sut.Handle(null!, CancellationToken.None).AsTask());
+    }
+
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Handle_AnyAnswer_LogsTheNumberAsInformationAndNeverTheReport(bool sent)
+    [InlineData(true, "The player sent the error report")]
+    [InlineData(false, "was not sent (ErrorReport.NetworkError): Sentry could not be reached: no such host")]
+    public async Task Handle_AnyAnswer_LogsTheNumberAsInformationAndNeverTheReport(bool sent, string expectedText)
     {
         // Arrange
         _sender.SendAsync(Payload, Arg.Any<CancellationToken>())
@@ -100,6 +106,7 @@ public sealed class SendErrorReportCommandHandlerTests : IDisposable
         CapturingLoggerFactory.LogEntry entry = _loggerFactory.Entries.ShouldHaveSingleItem();
         entry.Level.ShouldBe(LogLevel.Information);
         entry.Message.ShouldContain(Payload.ReportNumber);
+        entry.Message.ShouldContain(expectedText);
         entry.Message.ShouldNotContain("secret");
         entry.Message.ShouldNotContain("a line of the log");
     }

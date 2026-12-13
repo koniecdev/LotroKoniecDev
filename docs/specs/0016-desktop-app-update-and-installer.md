@@ -11,13 +11,16 @@
   hardware key, and offers only one that carries a signature file. See "Release assets", "Update",
   "Signing" and ADR-0080. 2026-12-08 by #1679 (M4-23): the update runs at start in a start window,
   with no question, before the main window is built; a failed silent install puts the app back and
-  starts it; the maintainer signs a release only after he installed and started it. The owner
+  starts it; the maintainer signs a release only after he installed and started it. 2026-12-13 by
+  #1443 (M4-10): the workflow signs the exe, the uninstaller and the installer with the owner's Certum
+  certificate, and the owner approves a release twice. See "Release workflow", "Installer" and
+  ADR-0082. The owner
   decision of 2026-12-08 on #1679 replaces point 4 of the owner decision of 2026-11-16 on #45 ("it
   asks"). See "Start window", "Update check", "Update", "The update record", "A silent install that
   fails" and "Signing". 2026-12-13 by #1674 (M4-21): after a crash, the start window asks about an
   error report once the update is done, and closing that question opens the main window (spec 0020).
-- **Related:** ADR-0080 (the signature), ADR-0070 (amended 2026-11-16 for desktop releases and
-  2026-12-07 for their approval), ADR-0033 (the two desktop projects), ADR-0067 §7 (GitHub is
+- **Related:** ADR-0080 (the signature on updates), ADR-0082 (the code signature), ADR-0070 (amended
+  2026-11-16 for desktop releases, 2026-12-07 and 2026-12-13 for their approvals), ADR-0033 (the two desktop projects), ADR-0067 §7 (GitHub is
   outside our trust boundary), ADR-0069 (amended 2026-11-18 for the app's folders), wiki
   `Wersje-systemu`, #42 (the Patch and Play buttons), #43 (settings), #1443 (signing), #1321 (moves
   the patcher's network adapters to a cross-platform project). Sibling slice to mirror:
@@ -50,7 +53,8 @@ does (#1679). A failed update never blocks the game.
 
 ## Out of scope
 
-- Code signing: #1443. Until then Windows SmartScreen warns about an unknown publisher.
+- Windows SmartScreen's trust in a new file. Since #1443 the files are signed, so Windows names the
+  publisher, but SmartScreen can still warn until enough people have run the file (ADR-0082).
 - Admin rights at start, the native libraries next to the exe and a download folder only admins
   can write: #1464 added them later (see "Where the app keeps its files"). Every copy now runs as
   admin, so an update shows no UAC prompt.
@@ -98,23 +102,30 @@ does (#1679). A failed update never blocks the game.
   version is not higher than the highest existing `desktop-v` tag. `scripts/ci/desktop-release-check.sh`
   makes these checks, and `scripts/tests/desktop-release-check.tests.sh` tests each one in
   `pr-verify` and `ci`. Inputs reach scripts only through `env:`.
-- **Build and smoke test** on `windows-2025`: publish the exe with `-p:Version=X.Y.Z
-  -p:DebugType=embedded`, build the installer with the image's Inno Setup 6 (called by its real
-  path), install it with the app's update flags, check that the installed exe carries version X.Y.Z,
-  check the app's folders (#1464), install it a second time over the running app, start a second
-  copy (it must show its message and end), try a silent uninstall while the app runs (it must
-  refuse), uninstall it, and check what each step left behind (the AC list below). The SHA-256 file
-  is written on this job, from the very file it installed.
-- **Publish:** only after the smoke test, a job with `contents: write` waits for the owner's approval
+- **Build** on `windows-2025`: publish the exe with `-p:Version=X.Y.Z -p:DebugType=embedded`.
+- **Sign** on a second `windows-2025` runner, in the `desktop-release` environment, so a dispatch waits
+  for the owner's first approval (#1443, ADR-0082): install Certum's client, log in with the
+  environment's two secrets, and build the installer with the image's Inno Setup 6 (called by its real
+  path), which signs the exe, the uninstaller and the installer, each with a timestamp. Then write the
+  SHA-256 file from the signed installer. A missing secret, a failed login or a failed signature ends the
+  run here: there is no unsigned release.
+- **Install test** on a third, clean `windows-2025` runner: check that the installer matches its SHA-256
+  file and is signed, install it with the app's update flags, check that the installed exe and the
+  uninstaller are signed with the same certificate, that no other maker's DLL changed and that the exe
+  carries version X.Y.Z, check the app's folders (#1464), install it a second time over the running app,
+  start a second copy (it must show its message and end), try a silent uninstall while the app runs (it
+  must refuse), uninstall it, and check what each step left behind (the AC list below). "Signed" means
+  status `Valid`, a timestamp, a Certum issuer, and that issuer's certificate inside the file.
+- **Publish:** only after the install test, a job with `contents: write` waits for the owner's second approval
   in the `desktop-release` environment (#1637: the owner is its only reviewer, only `main` may use
   it, and administrators cannot skip it). A rejected run creates nothing. After the approval the job
   runs the version check again (so a re-run of that job alone refuses a version that is no longer
   the next one), then creates the ref `refs/tags/desktop-vX.Y.Z` on the dispatched commit through
   the git refs API (GitHub refuses an existing ref, so two runs cannot both win), then
   `gh release create --verify-tag --latest=false` with both files. The release is published at
-  once, with no draft (owner decisions on #45 and #1637). The environment holds no secret, so the
-  approval is the owner's check on this workflow's path, not a lock: a write credential can still
-  publish a release without this workflow. The app refuses such a release, because only the
+  once, with no draft (owner decisions on #45 and #1637). This second approval is the owner's check on
+  this workflow's path, not a lock: a write credential can still publish a release without this
+  workflow. The app refuses such a release, because only the
   maintainer's hardware key can make its signature (ADR-0080).
   If the release step fails or is cancelled after the tag was made, the job deletes the tag it made,
   and a draft release with it (`scripts/ci/desktop-release-cleanup.sh`, with a stub-`gh` self-test
@@ -123,8 +134,11 @@ does (#1679). A failed update never blocks the game.
   it does not expect, it keeps the tag and warns; the runbook says how to check it by hand.
 - **Not Latest:** a desktop release is never marked Latest. GitHub's "Latest" stays on the server's
   releases, and the server's release step passes `--latest` explicitly. The app never reads Latest.
-- **Pull request leg:** the same build and smoke test, with version 0.0.0 and `contents: read`. It
-  skips the release job, so it never waits for an approval. It is not a required check. It is the
+- **Pull request leg:** the same build, signing and install test, with version 0.0.0 and `contents: read`.
+  It signs with a self-signed certificate made in the run, which Windows does not trust, so the test
+  expects the status `UnknownError` there instead of `Valid`. It names no environment and skips the
+  release job, so it has no secret and never waits for an approval. It tests the login script with a
+  stand-in client, but it cannot prove that Certum accepts the login (ADR-0082 §6). It is not a required check. It is the
   only proof of the workflow before it reaches `main`, and the first CI run that starts the desktop
   app (and so its composition root with `ValidateOnBuild`).
 
@@ -143,7 +157,9 @@ does (#1679). A failed update never blocks the game.
   `LICENSE` and `THIRD-PARTY-NOTICES.md` from the repo root (`NOTICE` is already in the publish
   folder, spec 0011 LEGAL-09 and LEGAL-12). No DLL is listed by name: the publish folder holds the
   native DLLs next to the single-file exe (`datexport.dll`, its C runtime, Skia, HarfBuzz, ANGLE;
-  `IncludeNativeLibrariesForSelfExtract=false`, #1464).
+  `IncludeNativeLibrariesForSelfExtract=false`, #1464). The exe has a line of its own with the `sign`
+  flag, because it is the only file there that is ours to sign (#1443). A compile with no `SignToolName`
+  signs nothing, for a local try.
 - A desktop shortcut and a Start Menu entry, always (an update puts back a deleted shortcut).
 - `CloseApplications=yes`, `RestartApplications=no`, no `AppMutex`. The `[Run]` entry starts the
   app at the end with `postinstall nowait runascurrentuser`: checked in a normal install, run on its
@@ -493,6 +509,12 @@ never calls them.
       the tag `desktop-vX.Y.Z` names the dispatched commit and a published release, not Latest,
       carries the installer and a `.sha256` that `sha256sum -c` accepts. A rejected run leaves no
       tag and no release (#1637).
+- [ ] The exe, the uninstaller and the installer of a release are signed and timestamped with the
+      owner's Certum certificate, `Get-AuthenticodeSignature` reports `Valid` for all three on a machine
+      that never saw Certum's client, and every DLL keeps its bytes. A missing secret, a failed login or
+      a failed signature leaves no tag and no release (#1443).
+- [ ] A pull request signs with a certificate of its own, reads no secret and waits for no approval
+      (#1443).
 - [ ] No workflow starts on a tag, a release or a created ref; `commit-image.tests.sh` stays green
       (since #1637 it also checks the approval gate); actionlint passes.
 - [ ] The build and smoke test run on a pull request that touches the app's inputs, with version
@@ -591,8 +613,9 @@ None. The owner answered the business questions on #45 (2026-11-16).
   install time, after the app has closed, so a gap stays.
 - **A download folder only admins can write:** it removes the swap instead of handling it. Taken in
   #1464, as `{app}\updates`, once the app runs as admin.
-- **Code signing (#1443):** it tells the player who made the file and quiets SmartScreen, but does
-  not stop a read by path of a swapped file.
+- **Code signing instead of the checks in "Update" (#1443):** it tells the player who made the file, but
+  it does not stop a read by path of a swapped file. It came later for the publisher's name (ADR-0082),
+  and it does not skip SmartScreen's warning about a new file.
 - **The newest release through `matching-refs` plus `/releases/tags/{tag}`:** safe from the
   100-release window, but two requests under the 60-an-hour limit, and the owner decision says that
   the check lists the releases.

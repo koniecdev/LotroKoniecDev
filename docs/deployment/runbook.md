@@ -1080,8 +1080,8 @@ arms the staging leg and makes prod wait on it (ADR-0018).
 allows only `main` ([One-time setup per environment](#one-time-setup-per-environment)). A job on
 any other branch or tag that names `staging` or `production` is refused before it starts, so it
 never gets the environment's secrets: the deploy key, the Neon key and the smoke secret. The desktop
-app's release environment, `desktop-release`, has the same rule and holds no secret
-([Cutting a desktop release](#cutting-a-desktop-release)). The deploy also checks that
+app's release environment, `desktop-release`, has the same rule. Its secrets are the login that signs
+the app ([The signing login](#the-signing-login)). The deploy also checks that
 every image was built and attested by `cd.yml` from `main` (`scripts/ci/resolve-verified-digests.sh`),
 so an image that a branch built cannot be deployed by naming it as `image_tag`, and a tag that a branch
 moved fails the check. What this does not cover:
@@ -1246,6 +1246,14 @@ CD fails closed with a "not wired for ssh deploys" error until each environment 
 | secret | `SMOKE_CLIENT_SECRET` | `= OpenIddict__ApiClientSecret` from that box's `.env` |
 | secret | `NEON_API_KEY` | project-scoped Neon key (MIGR-04) |
 
+The third environment, `desktop-release`, deploys nothing and has only these two
+([The signing login](#the-signing-login)):
+
+| Kind | Name | Value |
+|---|---|---|
+| secret | `CERTUM_EMAIL` | the e-mail of the SimplySign account |
+| secret | `CERTUM_OTPAUTH_URI` | the whole text of the SimplySign QR code, `otpauth://totp/...` |
+
 > ⚠️ **A stale `SMOKE_CLIENT_SECRET` looks exactly like a broken deploy.** It is the one value here
 > that lives in *two* places, the box `.env` and the GitHub secret, and nothing keeps them in step.
 > Rotate the OpenIddict keys on a box without setting the secret again and CD still deploys: images
@@ -1271,7 +1279,11 @@ also refuses every ref but `main` itself.
 On `production` and `desktop-release`, the owner is the only required reviewer, with "Prevent
 self-review" off, so the owner can approve a run the owner started. Untick "Allow administrators to
 bypass configured protection rules" on all three (#1637). The owner approves as the reviewer, so the
-bypass adds nothing for the owner and is one more way past the gate. GitHub creates a missing
+bypass adds nothing for the owner and is one more way past the gate. **Approve both only in the
+browser, and let no stored access token have the right to approve** (owner decisions of 2026-12-02 on
+#1440 and 2026-12-13 on #1443). A reviewer's token can approve through the API: a classic token or a
+`gh` browser login with the `repo` scope, and a fine-grained token with write access to
+**Deployments**. So give `gh` a fine-grained token without it. GitHub creates a missing
 environment with no rules the first time a job names it, so create `desktop-release` with these
 settings before a workflow that names it reaches `main`. Check it:
 
@@ -1306,9 +1318,10 @@ the branch's images, and the next `main` deploy cannot roll back to them. So aft
 rule, put a `main` build back on staging at once: dispatch `cd.yml` from `main` and reject its
 production step.
 
-The release job of `desktop-release.yml` is proven only after the merge: start a run from `main`,
-see it wait at the approval, and Reject it ([Cutting a desktop release](#cutting-a-desktop-release)).
-A temporary rule does not help there, because the workflow itself refuses every ref but `main`.
+The signing login and the release job of `desktop-release.yml` are proven only after the merge: start
+a run from `main`, approve the signing, see the install test pass, and Reject the second approval
+([Cutting a desktop release](#cutting-a-desktop-release)). A temporary rule does not help there,
+because the workflow itself refuses every ref but `main`.
 
 **Mint a CD deploy key per box**: one key per environment, so a staging compromise cannot touch prod.
 It is the `deploy` user's key, never `root`'s:
@@ -1426,8 +1439,13 @@ live since 2026-11-15 (ADR-0071), so v0.1.0 needs only a prod commit that has AD
 ### Cutting a desktop release
 
 The desktop app has its own numbers, `desktop-vX.Y.Z`, separate from the server's (ADR-0070,
-2026-11-16 and 2026-12-07 amendments; spec 0016). A desktop release is made by a workflow, never by
-hand, and the owner approves each one and then signs it with a hardware key (ADR-0080):
+amendments of 2026-11-16, 2026-12-07 and 2026-12-13; spec 0016). A desktop release is made by a
+workflow, never by hand. The owner approves each one twice, once for the code signing and once for the
+publishing, and then signs it with a hardware key (ADR-0080).
+
+The two signatures do different jobs. The **code signature** (Certum, ADR-0082) tells Windows and the
+player who made the file. The **hardware-key signature** (ADR-0080) tells the installed apps that this
+update comes from the owner.
 
 1. **Check `main`.** The workflow builds the tip of `main`. Look at the last `CI` run on `main` in the
    Actions tab: when a code change is still red or running, wait. The workflow does not check this
@@ -1446,31 +1464,53 @@ hand, and the owner approves each one and then signs it with a hardware key (ADR
    plain numbers, 0.0.0, a version whose tag exists, and a version not above the highest
    `desktop-v` tag. Note your run's number in the Actions list, where the run is titled
    `Desktop release X.Y.Z`.
-3. **What it does:** on a Windows runner it builds, with a .NET 10 SDK, the exe stamped with the
-   version and the Inno Setup installer, installs it silently, installs it again over the running
-   app, uninstalls it, and checks each step. Then the release job waits for your approval (#1637).
-   Only after the approval does the job create the tag `desktop-vX.Y.Z` on that commit and publish
-   the release with `LotroPoPolsku-Setup-X.Y.Z.exe` and its `.sha256`. The release is not marked
-   Latest. Installed apps do not offer it until you sign it (step 5).
-4. **Approve it.** Open your run → *Review deployments* → tick `desktop-release` → *Approve and
-   deploy*. Before you approve, check that it is your run (its number), that its title shows the
-   version you meant, and that the run page shows the commit you meant. Approve only your own run,
-   and Reject every other run that waits for an approval. If your run shows as pending, an older run
-   is ahead of it: Reject that run when it reaches the approval, and yours goes on. If your run shows as cancelled, a newer dispatch
-   replaced it while it was pending: Reject the other runs as they reach the approval, then start
-   yours again. Approve within 14 days: after that the installer artifact is gone, so Reject the
-   run, then start a new one.
+3. **What it does**, in four jobs:
+   - *Build the app*: the exe stamped with the version, with a .NET 10 SDK.
+   - *Build and sign the installer*: waits for your **first approval**, logs in to Certum, and builds
+     the Inno Setup installer. That signs the exe, the uninstaller and the installer.
+   - *Check the signatures, install and uninstall*: on a clean runner, checks the three signatures,
+     installs it silently, installs it again over the running app, makes two installs fail on purpose,
+     tries an uninstall while the app runs, uninstalls it, and checks each step.
+   - *Tag and publish the release*: waits for your **second approval** (#1637). Only then does it
+     create the tag `desktop-vX.Y.Z` on that commit and publish the release with
+     `LotroPoPolsku-Setup-X.Y.Z.exe` and its `.sha256`. The release is not marked Latest. Installed
+     apps do not offer it until you sign it with your hardware key (step 5).
+4. **Approve it, twice.** Each time: open your run in the browser → *Review deployments* → tick
+   `desktop-release` → *Approve and deploy*. Never approve through the API, and let no stored token
+   have the right to ([One-time setup per environment](#one-time-setup-per-environment)).
+   - **Before the first approval**, check that it is your run (its number), that its title shows the
+     version you meant, and that the run page shows the commit you meant. Then read what changed, since
+     the last release, in the files that run next to the signing login. Whoever changes them can take
+     the login (ADR-0082, "Remaining risks"):
+
+     ```bash
+     git fetch origin --tags
+     git diff desktop-v<last release> <the run's commit> -- .github/workflows/desktop-release.yml 'scripts/ci/desktop-release-*' installer/
+     ```
+
+     A change you do not know means: Reject the run and find out who made it.
+   - **Before the second approval**, check that the install test is green. It comes some minutes after
+     the first one.
+   - Approve only your own run, and Reject every other run that waits for an approval. If your run
+     shows as pending, an older run is ahead of it: Reject that run when it reaches an approval, and
+     yours goes on. If your run shows as cancelled, a newer dispatch replaced it while it was pending:
+     Reject the other runs as they reach an approval, then start yours again. Approve within 14 days:
+     after that the files of the run are gone, so Reject the run, then start a new one.
    - **To drop a waiting run, Reject it** in the same dialog. A rejected run creates no tag and no
-     release, and the version number stays free. *Cancel* does not end a waiting run: it stays
-     waiting (#592) and blocks the next dispatch, which stays pending behind it.
-   - The approval is your check on this workflow's path, not a lock: the `desktop-release`
-     environment holds no secret. The lock is your signature in step 5: the app refuses a release
-     your key did not sign (ADR-0080).
+     release, and the version number stays free. After a rejected second approval the signed installer
+     still stays on the run page for 14 days, where anyone signed in to GitHub can download it.
+     *Cancel* does not end a waiting run: it stays waiting (#592) and blocks the next dispatch, which
+     stays pending behind it.
+   - The first approval guards the signing login. The second one is your check on this workflow's path,
+     not a lock: a write credential can still publish without this workflow. The lock is your
+     signature in step 5: the app refuses a release your key did not sign (ADR-0080).
 5. **Sign it, after you installed and started it.** Every installed app installs a signed release at
    its next start, with no question, so your signature is the last check before every player gets
    it (owner decision of 2026-12-08 on #1679, ADR-0080 §6). First download `LotroPoPolsku-Setup-X.Y.Z.exe`
-   from the release, install it on your PC over the app you have, and start the app: it must open its
-   main window, and „Graj” must work. Do not sign a release that fails here; take it down instead
+   from the release and install it on your PC over the app you have. The Windows prompt, and the file's
+   Properties → Digital Signatures, must name the certificate's holder and not an unknown publisher.
+   Start the app: it must open its main window, and „Graj” must work. Do not sign a release that fails
+   here; take it down instead
    (below). Then sign it on your Linux computer, from a checkout of this repo, with the hardware key plugged
    in, once the release is published and within 14 days of the run's build (its artifact, which the
    script compares with, is gone after that; then cut a new version, and the unsigned release stays
@@ -1511,7 +1551,8 @@ hand, and the owner approves each one and then signs it with a hardware key (ADR
      that says someone changed the release, or a tag that is not on `main`, means: stop, do not
      sign, and find out who changed it.
 6. **When it fails** before the release, nothing was published and the version number is still free:
-   fix, merge, run again. The failed run keeps the Inno logs and the app's log as an artifact. A
+   fix, merge, run again. When the signing failed, see [The signing login](#the-signing-login). A failed
+   install test keeps the Inno logs and the app's log as an artifact. A
    release job that fails or is cancelled after it made the tag deletes that tag itself, unless the
    release already went public: then the release and its tag stay, because apps may already have
    taken the file, and the fix is the next version. When the job could not ask GitHub about the
@@ -1526,7 +1567,9 @@ hand, and the owner approves each one and then signs it with a hardware key (ADR
 7. **Prefer "Run workflow" to "Re-run jobs".** The release job checks the version again before it
    makes the tag, so a re-run of an old release run refuses a version that is no longer the next
    one. A re-run still publishes the installer that old run built, so run the workflow again when
-   `main` has changed since. A re-run waits for your approval again.
+   `main` has changed since. A re-run waits for your approvals again. The exception is an install test
+   that failed for a passing reason: "Re-run failed jobs" runs it again on the same signed installer,
+   with no new signing.
 
 A published release that turns out broken: once signed, installed apps install it at their next start,
 so the fix is the next version. To take a release down (a legal request, LEGAL-09), delete it with its tag:
@@ -1554,6 +1597,63 @@ update itself shows no prompt:
    exists.
 3. Start the app again while it runs. A message says that it already runs, and the first window
    stays open.
+
+### The signing login
+
+The release workflow signs the app with the owner's Certum certificate (ADR-0082). The certificate's key
+stays at Certum. To use it, the `sign` job logs in to SimplySign, Certum's cloud service, the way the
+phone app does: with the account's e-mail and a one-time code. Both values are secrets of the
+`desktop-release` environment. Never make them repository secrets: a workflow on any branch could then
+read them.
+
+**Store them**, the first time and after every new QR code:
+
+1. In the owner's account in the Certum panel, issue a new SimplySign QR code ("re-issue"). When the
+   panel does not offer it, Certum's helpline does it, after an identity check and with an e-mailed link
+   that works for 24 hours. The old code probably stops working then, so scan the new one with the phone
+   app too.
+2. Save a picture of the QR code and read its text on your own computer, never on a website: the text is
+   the second factor itself. On Linux (`apt install zbar-tools`), this puts it straight into the secret
+   and shows nothing:
+
+   ```bash
+   zbarimg --raw --quiet qr.png | gh secret set CERTUM_OTPAUTH_URI --env desktop-release --repo koniecdev/LotroKoniecDev
+   gh secret set CERTUM_EMAIL --env desktop-release --repo koniecdev/LotroKoniecDev   # asks for the value
+   rm qr.png
+   ```
+
+3. Check the names, never the values: `gh secret list --env desktop-release --repo koniecdev/LotroKoniecDev`.
+
+**Try the login without a release:** start a run with the next free version, approve the signing, and
+Reject the second approval. No release goes out, and the version number stays free.
+
+**When the signing fails**, the log of the `sign` job says which of these it is:
+
+| The log says | What to check |
+|---|---|
+| a secret is empty, or `CERTUM_OTPAUTH_URI` is not the whole text | store the secrets again (above) |
+| the client ended and gave no certificate | the account's e-mail, or a QR code that was issued again without a new secret |
+| the client still runs but gave no certificate that is valid today | the certificate in the Certum panel: ended, revoked or not active yet |
+| `signtool` could not reach the timestamp server, or ISCC gave up after its retries | Certum's services; run the workflow again later |
+| the SimplySign Desktop package has another SHA-256 | stop: Certum changed the file of a version that should never change. Find out why before you change the pinned hash |
+
+Nobody has tested two logins of one account at the same time, so do not use SimplySign on your PC while
+the `sign` job runs. There is no switch that publishes an unsigned release. When Certum is down for long,
+take the signing out in a pull request.
+
+**The certificate ends on 2027-12-13.** Releases signed before that stay valid, because every signature
+has a timestamp. Buy the next one some weeks earlier, in the same account: Certum checks the buyer's
+identity first, which can take days. The workflow takes the valid certificate that ends last, so it needs
+no change.
+
+**If the login may have leaked:** whoever has both values can sign any file in the owner's name. At once:
+
+1. Issue a new QR code and store it (above). That should end the old codes, but Certum does not say so.
+2. If you cannot do that within the hour, or a file you did not make carries your signature, have Certum
+   revoke the certificate. Windows then stops trusting it, and releases wait for a new one.
+3. Look at the runs of `desktop-release.yml`, and at who can write to the repository.
+
+Installed apps are safe meanwhile: they install only an update that the hardware key signed (ADR-0080).
 
 ### An image that failed its checks
 

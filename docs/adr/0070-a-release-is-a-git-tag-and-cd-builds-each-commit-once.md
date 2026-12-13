@@ -320,8 +320,8 @@ line on the website needs a new owner decision first.
 
 ### What it does not do
 
-The environment holds no secret, unlike `production`, whose deploy cannot run without that
-environment's keys. So the approval is the owner's check on this workflow's path, not a lock. It
+The environment holds no secret (until the 2026-12-13 amendment below), unlike `production`, whose
+deploy cannot run without that environment's keys. So the approval is the owner's check on this workflow's path, not a lock. It
 stops a run started by mistake, and a credential that can only start workflows. A credential with
 write access can still publish a release without this workflow. ADR-0080 closes that: the app
 installs only an update signed with a hardware key that GitHub never holds.
@@ -338,12 +338,33 @@ installs only an update signed with a hardware key that GitHub never holds.
   secret, a push over ssh inside the job and a key to rotate, and the hardware-key signature
   (ADR-0080) protects more.
 
+## Amendment (2026-12-13): the release is signed, and the owner approves it twice
+
+**Ticket:** #1443 (M4-10). **Owner decisions:** the "Owner decision" comments on #1443 of 2026-12-11
+and 2026-12-13. **The signing itself:** ADR-0082.
+
+### What changes
+
+- The workflow now has four jobs: `build`, `sign`, `install-test` and `release`. `sign` and `release`
+  both name the `desktop-release` environment, so the owner approves a release twice: once before the
+  signing and once before the publish. The second approval still comes after the install test, which now
+  installs the signed file. The rule of the 2026-12-07 amendment stays as it is: every job that creates a
+  `desktop-v` tag or its release runs under that environment.
+- **The environment now holds a secret**: the login that signs in the owner's name. So for `sign` the
+  approval is a real lock on that login. For `release` it stays what the 2026-12-07 amendment says: a
+  check on this workflow's path, because a write credential can publish without this workflow.
+- The owner approves only in the browser, and no stored access token may have the right to approve
+  (ADR-0082 §4).
+- A rejected second approval still creates no tag and no release, and the version number stays free. But
+  the signed installer stays on the run page for 14 days.
+
 ## References
 
 - #1344 (the bug and both owner decisions), epic #1346, wiki page `Wersje-systemu`
 - #45 and spec 0016 (desktop releases, the 2026-11-16 amendment)
 - #1575 (no release version on the website, the 2026-11-25 amendment)
 - #1637 (the owner approves each desktop release, the 2026-12-07 amendment)
+- #1443 and ADR-0082 (the code signing and the two approvals, the 2026-12-13 amendment)
 - ADR-0012 §1, ADR-0008 §6, ADR-0024 Decision 1, ADR-0023, ADR-0071 (the backup)
 - #1336 (which refs may deploy, and the rollout's provenance check), #1424 (a hand run with
   `image_tag` still builds first)

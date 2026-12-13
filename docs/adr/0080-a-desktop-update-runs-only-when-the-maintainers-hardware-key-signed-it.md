@@ -5,8 +5,9 @@
 **Decision-makers:** Solo maintainer (owner decisions of 2026-11-29 in #1598 and of 2026-12-07,
 written on #1598)
 **Related:** spec 0016 (the update and the installer); ADR-0070 (desktop releases, amendments of
-2026-11-16 and 2026-12-07); ADR-0067 §7 (GitHub is outside our trust boundary); ADR-0033 (the
-desktop app); tickets #1598, #1456 (item 2), #1443 (code signing), #1637
+2026-11-16, 2026-12-07 and 2026-12-13); ADR-0082 (the code signature, which is another thing);
+ADR-0067 §7 (GitHub is outside our trust boundary); ADR-0033 (the desktop app); tickets #1598, #1456
+(item 2), #1443 (code signing), #1637
 
 ## Context
 
@@ -158,8 +159,8 @@ instructions, the slow-line note in spec 0016 and the both-keys-lost path (§5) 
   its next update without a signature check.
 - **Releases stay mutable.** The `.sig` is uploaded after the release is published, so turning on
   GitHub's immutable releases would break this step.
-- **#1443 must keep one artifact with the final installer and its `.sha256`**, because the script
-  compares the release with it.
+- **The release workflow must keep one artifact, `desktop-installer`, with the final signed installer and
+  its `.sha256`** (ADR-0082), because the script compares the release with it.
 
 ### Remaining risks
 
@@ -196,7 +197,10 @@ instructions, the slow-line note in spec 0016 and the both-keys-lost path (§5) 
   number that is used again.
 - **First installs and installs by hand** are not covered by this check (#1443, #1456 item 1). The
   #1456 review of 2026-12-13 confirmed it and added the case to #1443
-  (`docs/security/pre-launch-review.md`, flow 1).
+  (`docs/security/pre-launch-review.md`, flow 1). Since ADR-0082 the installer carries the owner's code
+  signature, so a player can see in the Windows prompt that a file from somewhere else names another
+  publisher or none. Windows does not stop that file, and a changed `main` (above) gets our signature
+  too.
 
 ## Alternatives Considered
 

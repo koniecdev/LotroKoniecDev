@@ -32,9 +32,10 @@ re-created by hand**. **API/code breaking changes stay free in 0.x** (owner deci
 because every client ships from this repo and deploys with it: no back-compat shims, no deprecation
 windows. A release is a git tag + a GitHub Release on the commit prod runs, and CD builds each
 commit once (ADR-0070; runbook → "Releases"). The desktop app has its own `desktop-vX.Y.Z`
-releases, made by "Run workflow" on `desktop-release.yml` and published only after the owner
-approves the run in the `desktop-release` environment; no workflow starts on a tag (ADR-0070,
-2026-11-16 and 2026-12-07 amendments; spec 0016). An installed app installs a desktop release only
+releases, made by "Run workflow" on `desktop-release.yml`. The owner approves each run twice in the
+`desktop-release` environment, before the code signing (ADR-0082) and before the publish, only in the
+browser and never through the API; no workflow starts on a tag (ADR-0070, 2026-11-16, 2026-12-07 and
+2026-12-13 amendments; spec 0016). An installed app installs a desktop release only
 when the owner's pinned hardware key signed it, and only one that carries a signature file
 (ADR-0080). It installs it at start, with no question, before the main window opens, and the owner
 signs a release only after he installed and started it himself (#1679). The one exception is the

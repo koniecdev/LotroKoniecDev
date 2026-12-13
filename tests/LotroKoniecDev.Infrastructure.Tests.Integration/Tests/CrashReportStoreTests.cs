@@ -98,6 +98,25 @@ public sealed class CrashReportStoreTests : IDisposable
     }
 
     [Fact]
+    public void Write_AnExceptionNestedTooDeep_FailsAndDoesNotThrow()
+    {
+        // Arrange
+        ErrorReportException nested = new("System.Exception", "the innermost", [], []);
+        for (int i = 0; i < 100; i++)
+        {
+            nested = new ErrorReportException("System.Exception", "outer", [], [nested]);
+        }
+
+        CrashReport crash = Crash("x") with { Failure = new ErrorReportFailure("crash", "App.Crashed", "x", nested) };
+
+        // Act
+        Result written = new CrashReportStore(_folder).Write(crash);
+
+        // Assert
+        written.Error.Code.ShouldBe(DomainErrors.ErrorReport.FileSystemErrorCode);
+    }
+
+    [Fact]
     public void Write_AFolderThatCannotBeMade_FailsAndDoesNotThrow()
     {
         // Arrange: a file stands where the folder should be.

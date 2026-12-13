@@ -30,8 +30,9 @@ public sealed class CrashReportStore : ICrashReportStore
             File.WriteAllText(_path, JsonSerializer.Serialize(report, JsonOptions));
             return Result.Success();
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
+            // The last one is an exception with dozens of others nested in it, which is too deep for the serializer.
             return Result.Failure(DomainErrors.ErrorReport.FileSystemError(_path, ex.Message));
         }
     }

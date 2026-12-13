@@ -55,6 +55,22 @@ public sealed class SendErrorReportCommandHandlerTests : IDisposable
         result.IsSuccess.ShouldBeTrue();
     }
 
+    [Theory]
+    [InlineData("a", DesktopLogTail.MaxBytes)]
+    [InlineData("ż", DesktopLogTail.MaxBytes / 2)]
+    public async Task Handle_ALogAtTheLimit_IsSentBecauseTheLogsEndCanBeExactlyThatLong(string letter, int count)
+    {
+        // Arrange
+        ErrorReportPayload fullLog = Payload with { LogText = string.Concat(Enumerable.Repeat(letter, count)) };
+        _sender.SendAsync(fullLog, Arg.Any<CancellationToken>()).Returns(Result.Success());
+
+        // Act
+        Result result = await _sut.Handle(new SendErrorReportCommand(fullLog), CancellationToken.None);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+    }
+
     [Fact]
     public async Task Handle_TheReceiverRefuses_GivesItsErrorBack()
     {

@@ -1,5 +1,4 @@
 using Avalonia.Controls.ApplicationLifetimes;
-using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation.Start;
 using LotroKoniecDev.DesktopApp.Presentation.ViewModels;

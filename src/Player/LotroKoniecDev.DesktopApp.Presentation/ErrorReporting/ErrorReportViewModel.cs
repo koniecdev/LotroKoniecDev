@@ -63,7 +63,7 @@ public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
     public bool IsCommentEditable => CanSend();
 
     /// <summary>It lists what goes out, so it names the log only when the report holds one.</summary>
-    public string NoteText => _draft is { LogText.Length: 0 } ? ErrorReportTexts.NoteWithoutLog : ErrorReportTexts.Note;
+    public string NoteText => IsLogMissing ? ErrorReportTexts.NoteWithoutLog : ErrorReportTexts.Note;
 
     public bool IsFailed => State == ErrorReportState.Failed;
 

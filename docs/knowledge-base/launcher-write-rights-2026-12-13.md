@@ -29,7 +29,10 @@ More findings from the same day:
 - **A game update keeps the right on the file.** The launcher changed an older text file in place (3
   iterations, the same file id), and the entry on the file stayed.
 - **The launcher makes a deleted text file again by itself** at its next start: the whole 1.99 GB file, in
-  under 15 s on the test line. It is clean English.
+  under 15 s on the test line. It is clean English. It worked in all three tries on 2026-12-13. A few hours
+  later it did not: in five starts the launcher downloaded 100 % of the file and then never wrote it, once
+  also when it ran as administrator. So the cause was not the rights, and it looks like SSG's server. A
+  player who deletes the file may have to try again later.
 - **Our DAT library needs no write right on the folder,** only on the file.
 - **Why one file is not enough.** At every start the launcher writes into all 31 data files of the game
   ([BASELINE.md](update-50/BASELINE.md), "The sandbox install"), and it asks for admin rights when it cannot

@@ -32,6 +32,19 @@ public sealed class ErrorReportHttpClientTests : IDisposable
         (await served).ShouldBe([("/envelope/", null), ("/envelope/", null)]);
     }
 
+    [Fact]
+    public void Timeout_TheRegisteredClient_EndsASilentSendAfterHalfAMinute()
+    {
+        // Arrange: after a crash the player cannot close the report window while a send is on its way.
+        using ServiceProvider services = new ServiceCollection().AddInfrastructureServices().BuildServiceProvider();
+
+        // Act
+        HttpClient client = services.GetRequiredKeyedService<HttpClient>(InfrastructureDependencyInjection.ErrorReportHttpClientKey);
+
+        // Assert
+        client.Timeout.ShouldBe(TimeSpan.FromSeconds(30));
+    }
+
     public ErrorReportHttpClientTests()
     {
         _address = new Uri($"http://127.0.0.1:{FreePort()}/envelope/");

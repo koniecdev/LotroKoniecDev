@@ -2,6 +2,7 @@ using System.Text.Json;
 using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
+using LotroKoniecDev.Tests.Shared;
 
 namespace LotroKoniecDev.Tests.Unit.Tests.Features;
 
@@ -195,6 +196,29 @@ public sealed class ErrorReportBuilderTests
         // Assert
         payload.LogText.ShouldEndWith("<user> \n");
         System.Text.Encoding.UTF8.GetByteCount(payload.LogText).ShouldBeLessThanOrEqualTo(DesktopLogTail.MaxBytes);
+    }
+
+    [Theory]
+    [MemberData(nameof(NaughtyStringCases.All), MemberType = typeof(NaughtyStringCases))]
+    [InlineData("a lone high surrogate \uD83D")]
+    [InlineData("\uDDE1 a lone low surrogate")]
+    [InlineData("a NUL \0 in the middle")]
+    [InlineData("a line separator \u2028 and a paragraph separator \u2029")]
+    [InlineData("Windows \r\n and old Mac \r line ends")]
+    public void Build_HostileTextInEveryPlaceItCanComeFrom_StillGivesValidJson(string text)
+    {
+        // Arrange: the player types the comment, and the log quotes lines of a file the player chose.
+        ErrorReportException exception = new("System.Exception", text, [], []);
+        string comment = text.Length > ErrorReportBuilder.MaxCommentLength ? text[..ErrorReportBuilder.MaxCommentLength] : text;
+
+        // Act
+        ErrorReportPayload withException = _sut.Build(Draft(new ErrorReportFailure("launch", "X", text, exception), text), comment).Value;
+        ErrorReportPayload withMessage = _sut.Build(Draft(new ErrorReportFailure("launch", "X", text), text), comment).Value;
+
+        // Assert
+        Parse(Result.Success(withException)).TryGetProperty("exception", out _).ShouldBeTrue();
+        Parse(Result.Success(withMessage)).GetProperty("message").GetProperty("formatted").ValueKind.ShouldBe(JsonValueKind.String);
+        System.Text.Encoding.UTF8.GetByteCount(withException.LogText).ShouldBeLessThanOrEqualTo(DesktopLogTail.MaxBytes);
     }
 
     [Fact]

@@ -51,11 +51,12 @@ public sealed class SentryErrorReportSenderTests
         await Sut(handler).SendAsync(Payload, CancellationToken.None);
 
         // Assert: the length counts bytes, and a letter such as ż takes two.
-        (JsonElement header, List<(JsonElement Header, string Text)> items) = ReadEnvelope(handler.LastRequestBody!);
+        (JsonElement header, List<(JsonElement Header, string Text, char After)> items) = ReadEnvelope(handler.LastRequestBody!);
         header.GetProperty("event_id").GetString().ShouldBe("0f8fad5bd9cb469fa16570867728950e");
         header.GetProperty("sent_at").GetDateTimeOffset().ShouldBe(Now);
         items.Select(item => item.Header.GetProperty("type").GetString()).ShouldBe(["event", "attachment"]);
         items.Select(item => item.Text).ShouldBe([Payload.EventJson, Payload.LogText]);
+        items.Select(item => item.After).ShouldBe(['\n', '\n']);
         items[1].Header.GetProperty("filename").GetString().ShouldBe("LotroPoPolsku.log");
     }
 
@@ -157,17 +158,16 @@ public sealed class SentryErrorReportSenderTests
         new(new HttpClient(handler, disposeHandler: false), Dsn, new FakeTimeProvider(Now));
 
     /// <summary>Reads the bytes as Sentry does: a JSON line, then as many bytes as that line says.</summary>
-    private static (JsonElement Header, List<(JsonElement Header, string Text)> Items) ReadEnvelope(byte[] body)
+    private static (JsonElement Header, List<(JsonElement Header, string Text, char After)> Items) ReadEnvelope(byte[] body)
     {
         int position = 0;
         JsonElement header = ReadLine(body, ref position);
-        List<(JsonElement Header, string Text)> items = [];
+        List<(JsonElement Header, string Text, char After)> items = [];
         while (position < body.Length)
         {
             JsonElement itemHeader = ReadLine(body, ref position);
             int length = itemHeader.GetProperty("length").GetInt32();
-            items.Add((itemHeader, Encoding.UTF8.GetString(body, position, length)));
-            body[position + length].ShouldBe((byte)'\n');
+            items.Add((itemHeader, Encoding.UTF8.GetString(body, position, length), (char)body[position + length]));
             position += length + 1;
         }
 

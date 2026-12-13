@@ -32,7 +32,8 @@ public sealed class GameFolderAccessTests
 
     private const string RefusedText =
         @"Spolszczenie nie zostało nałożone, bo program nie może zmienić pliku z tekstami gry w folderze C:\Program Files (x86)\LOTRO. " +
-        @"Skopiuj grę do zwykłego folderu, na przykład C:\Games\LOTRO, i wybierz go w „Ustawieniach”.";
+        "Sprawdź, czy nie blokuje go program antywirusowy. " +
+        @"Jeśli nie, skopiuj grę do zwykłego folderu, na przykład C:\Games\LOTRO, i wybierz go w „Ustawieniach”.";
 
     private const string RepairNotPossibleText =
         "Uruchomiono launcher gry, ale część tekstów będzie po angielsku, bo program nie może zmienić pliku z tekstami gry.";

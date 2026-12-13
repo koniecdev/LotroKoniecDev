@@ -229,7 +229,9 @@ installer then moves the install:
   player's `%TEMP%` with admin rights.
 - **Not covered.** The uninstaller of a moved copy asks for admin rights until the first update writes its
   log anew. Other Windows accounts lose the shared shortcut and install the app for themselves, and every
-  old taskbar pin breaks. The installer that ran the move (33 MB) stays in the old `updates\`. An app of
+  old taskbar pin breaks. The installer that ran the move (33 MB) stays in the old `updates\`. An old install
+  that an administrator put elsewhere with `/DIR=` is moved too, but the app copies settings and ledgers only
+  from `Program Files (x86)\LotroPoPolsku\data`. An app of
   0.2.x that runs under another administrator's password cannot move: it stays on its version and tries
   again at each start. Windows' Administrator Protection is not tested.
 
@@ -307,7 +309,8 @@ installer then moves the install:
   Rules 6 and 7 mean that only an administrator can have put anything into the folder. The grant follows a
   hard link to the file behind it, and a folder of another account could be full of them.
 - The text for a refused folder gives no steps for changing the rights by hand, because the app refused the
-  folder for safety. It tells the player to copy the game to an ordinary folder.
+  folder for safety. It names an antivirus as a possible cause, for a folder of the player's own, and
+  otherwise tells the player to copy the game to an ordinary folder.
 
 ### Start window (#1679)
 

@@ -39,8 +39,10 @@ internal static class GameFolderAccessTexts
 
     /// <summary>
     /// No steps for changing the rights by hand: the app refused this folder because opening it could be unsafe.
+    /// It also covers a folder of the player's own, where an antivirus can be what refuses the write.
     /// </summary>
     public static string Refused(string folder) =>
         $"Spolszczenie nie zostało nałożone, bo program nie może zmienić pliku z tekstami gry w folderze {folder}. " +
-        "Skopiuj grę do zwykłego folderu, na przykład C:\\Games\\LOTRO, i wybierz go w „Ustawieniach”.";
+        "Sprawdź, czy nie blokuje go program antywirusowy. Jeśli nie, skopiuj grę do zwykłego folderu, na przykład " +
+        "C:\\Games\\LOTRO, i wybierz go w „Ustawieniach”.";
 }

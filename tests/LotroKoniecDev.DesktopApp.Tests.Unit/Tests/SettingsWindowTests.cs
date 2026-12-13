@@ -187,17 +187,12 @@ public sealed class SettingsWindowTests
         state.Sent.ShouldBe(1);
     }
 
-    [Theory]
-    [InlineData(WindowCloseReason.WindowClosing, true)]
-    [InlineData(WindowCloseReason.OSShutdown, false)]
-    [InlineData(WindowCloseReason.OwnerWindowClosing, false)]
-    public async Task Close_WhileItsReportIsOnItsWay_WaitsOnlyWithThePlayersOwnClose(WindowCloseReason reason, bool staysOpen)
+    [Fact]
+    public async Task Close_ByThePlayerWhileItsReportIsOnItsWay_WaitsForTheAnswer()
     {
         // Arrange: no other window shows this report, so a close now would lose its number.
         ViewModelBuilder builder = ViewModelBuilder.WithASavedGame();
-        TaskCompletionSource<Result> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        builder.SendReportHandler.Handle(Arg.Any<SendErrorReportCommand>(), Arg.Any<CancellationToken>())
-            .Returns(_ => new ValueTask<Result>(answer.Task));
+        TaskCompletionSource<Result> answer = AnsweringLater(builder);
         SettingsViewModel viewModel = Editing(builder);
         builder.SettingsFile.WriteFailure = new IOException("disk full");
 
@@ -211,7 +206,7 @@ public sealed class SettingsWindowTests
                     Click(window, "SaveSettingsButton");
                     Task send = viewModel.Report.SendAsync();
                     bool[] meanwhile = SaveAndCancelEnabled(window);
-                    PlayersClose.Request(window, reason);
+                    PlayersClose.Request(window);
                     bool open = window.IsVisible;
                     answer.SetResult(Result.Success());
                     await send;
@@ -226,8 +221,46 @@ public sealed class SettingsWindowTests
 
         // Assert
         state.ButtonsMeanwhile.ShouldBe([false, false]);
-        state.OpenAfterClose.ShouldBe(staysOpen);
+        state.OpenAfterClose.ShouldBeTrue();
         state.ButtonsLater.ShouldBe([true, true]);
+    }
+
+    [Theory]
+    [InlineData(WindowCloseReason.OSShutdown)]
+    [InlineData(WindowCloseReason.ApplicationShutdown)]
+    [InlineData(WindowCloseReason.OwnerWindowClosing)]
+    public async Task Close_ByWindowsOrTheAppWhileItsReportIsOnItsWay_NeverWaits(WindowCloseReason reason)
+    {
+        // Arrange
+        ViewModelBuilder builder = ViewModelBuilder.WithASavedGame();
+        TaskCompletionSource<Result> answer = AnsweringLater(builder);
+        SettingsViewModel viewModel = Editing(builder);
+        builder.SettingsFile.WriteFailure = new IOException("disk full");
+
+        // Act
+        bool closed = await _fixture.Session.Dispatch(
+            () =>
+            {
+                SettingsWindow window = ShowWith(viewModel);
+                bool isClosed = false;
+                window.Closed += (_, _) => isClosed = true;
+                try
+                {
+                    Click(window, "SaveSettingsButton");
+                    viewModel.Report.SendCommand.Execute(null);
+                    PlayersClose.Request(window, reason);
+                    return isClosed;
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+        answer.SetResult(Result.Success());
+
+        // Assert
+        closed.ShouldBeTrue();
     }
 
     [Fact]
@@ -308,6 +341,14 @@ public sealed class SettingsWindowTests
         window.Show();
         Dispatcher.UIThread.RunJobs();
         return window;
+    }
+
+    private static TaskCompletionSource<Result> AnsweringLater(ViewModelBuilder builder)
+    {
+        TaskCompletionSource<Result> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        builder.SendReportHandler.Handle(Arg.Any<SendErrorReportCommand>(), Arg.Any<CancellationToken>())
+            .Returns(_ => new ValueTask<Result>(answer.Task));
+        return answer;
     }
 
     private static bool[] SaveAndCancelEnabled(Window window) =>

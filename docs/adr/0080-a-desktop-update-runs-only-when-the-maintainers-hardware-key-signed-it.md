@@ -187,7 +187,8 @@ instructions, the slow-line note in spec 0016 and the both-keys-lost path (§5) 
   main window says why. This stops updates; it does not run anything.
 - **No player can decline a signed release** (#1679). A release the owner signed installs at every
   app's next start. Installing and starting it before the signature (§6) is the check. #1456
-  reviewed it on 2026-12-13: it stays as decided (`docs/security/pre-launch-review.md`, flow 2).
+  reviewed it on 2026-12-13: the decision stays; the check has findings in #1709, and a case this
+  text did not weigh is #1718 (`docs/security/pre-launch-review.md`, flow 2).
 - **Mix and match.** Deleting newer releases makes an older signed one the newest. It is still a
   release the owner signed, and never older than the installed version.
 - **A signature cannot be taken back.** A signed release that was taken down can be published again

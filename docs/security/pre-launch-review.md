@@ -12,12 +12,12 @@ flow 6, and #1443 adds the row for its signing step.
 
 | Flow | Ticket | Date | Outcome | Findings |
 |---|---|---|---|---|
-| 1. The installer | #1456 | 2026-12-13 | findings | #1708, #1709, #1710, #1711; two cases added to #1443 |
-| 2. The app's self-update | #1456 | 2026-12-13 | findings | #1708, #1711, #1712 |
-| 3. The translation download | #1456 | 2026-12-13 | findings | cases added to #1380 and #1381; CLI-only items handed to #699; 1 finding reported privately |
-| 4. Patch and Play | #1456 | 2026-12-13 | findings | #1708, #1711, #1713, #1714, #1715, #1716, #1717; a case added to #1656; 1 finding reported privately |
+| 1. The installer | #1456 | 2026-12-13 | findings | #1709, #1710, #1711, #1719; two cases added to #1443; one case goes away with #1707 |
+| 2. The app's self-update | #1456 | 2026-12-13 | findings | #1709, #1711, #1718; three cases go away with #1707 |
+| 3. The translation download | #1456 | 2026-12-13 | findings | #1720; cases added to #1380 and #1381; one case goes away with #1707; CLI-only items handed to #699; 1 finding reported privately |
+| 4. Patch and Play | #1456 | 2026-12-13 | findings | #1711, #1714, #1715, #1716, #1717, #1719, #1721; a case added to #1656; three cases go away with #1707; 1 finding reported privately |
 | 5. The desktop release workflow | #1456 | 2026-12-13 | findings | #1709; 1 finding reported privately |
-| Seams between flows | #1456 | 2026-12-13 | findings | #1708, #1710, #1712, #1713, #1714, #1716; 1 finding reported privately |
+| Seams between flows | #1456 | 2026-12-13 | findings | #1710, #1712, #1716, #1720; three cases go away with #1707; 1 finding reported privately |
 | 6. Error reports and usage statistics | #1674, #1675 | – | pending | – |
 | Signing step of the release workflow | #1443 | – | pending | – |
 
@@ -100,14 +100,14 @@ notes.
 
 | Id | Outcome | What | Where it went |
 |---|---|---|---|
-| F1.1 | unproven (Windows behaviour) | An update runs Inno Setup's own program from the player's temp folder, which a program running as the player can redirect | #1708 |
+| F1.1 | unproven (Windows behaviour) | An update runs Inno Setup's own program from the player's temp folder, which a program running as the player can redirect | #1707 (goes away when it lands) |
 | F1.2 | confirmed | The owner's test install before signing runs an installer that nothing has checked yet | #1709 |
 | F1.3 | confirmed | First installs and installs by hand check nothing about where the installer came from | #1443 (case added) |
 | F1.4 | not a finding | A policy that makes the creator, not Administrators, the owner: Windows Vista and later ignore it (Microsoft KB 947721), and the installer needs Windows 10 | – |
-| F1.5 | not a finding for UAC; unproven under Administrator Protection | Who owns `{app}` on a client PC | recorded here. UAC: the read-only check found owner Administrators. Test: install with Administrator Protection on, then run the workflow's `Assert-AdminOnly` on `{app}`, `{app}\data` and `{app}\updates` |
-| F1.6 | unproven (Windows behaviour) | The app that the installer starts inherits RedirectionGuard, so in that one session a game folder or own file behind a junction the player made fails (no security loss) | recorded here. Test: the game behind a junction made from a normal prompt; update; press „Graj” in the app Setup started |
+| F1.5 | not a finding for UAC; unproven under Administrator Protection | Who owns `{app}` on a client PC | recorded here; moot when #1707 lands (no elevated app). UAC: the read-only check found owner Administrators. Test: install with Administrator Protection on, then run the workflow's `Assert-AdminOnly` on `{app}`, `{app}\data` and `{app}\updates` |
+| F1.6 | unproven (Windows behaviour) | The app that the installer starts inherits RedirectionGuard, so in that one session a game folder or own file behind a junction the player made fails (no security loss) | #1719 |
 | F1.7 | confirmed (low) | An update installed by hand (the wizard) makes no backup, so a failed copy leaves a mixed install | #1710 |
-| F1.8 | confirmed | Every start shows a UAC prompt with an unknown publisher, which a look-alike can copy | #1443 (case added) |
+| F1.8 | confirmed | Every start shows a UAC prompt with an unknown publisher, which a look-alike can copy | #1443 (case added); goes away when #1707 lands (no prompt at start) |
 | F1.9 | confirmed (missing hardening) | Old native libraries without ASLR flags run inside the elevated app | #1711 |
 | F1.10 | known | A program that holds the app's mutex name blocks the uninstall | ADR-0069, 2026-11-18 item 5 |
 | F1.11 | known | An install outside Program Files through `/DIR=` or an earlier folder needs an administrator | ADR-0069, 2026-11-18 item 3 |
@@ -115,7 +115,7 @@ notes.
 ### Risks handed to this review
 
 - ADR-0080 `:196`, "First installs and installs by hand are not covered": **confirmed** (F1.3, with
-  F1.2 for the owner's own test install). Two cases were added to #1443. What stays after #1443 is
+  F1.2 for the owner's own test install → #1709). Two cases were added to #1443. What stays after #1443 is
   ADR-0080's "A changed main" and the signing-secret risk the owner accepted on #1443 on 2026-12-11.
 
 ## Flow 2 — The app's self-update
@@ -163,24 +163,27 @@ it starts. What stays open is the elevated process's own boundary.
 
 | Id | Outcome | What | Where it went |
 |---|---|---|---|
-| F2.1 | confirmed (by public sources) | The player's own environment loads code into the elevated app (the CLR profiler variables) | #1708 |
-| F2.2 | unproven (Windows behaviour) | Library search in the elevated app still falls back to the player's `PATH` | #1708 |
-| F2.3 | unproven (Windows behaviour) | The app takes its own folder from the path it was started by, and nothing resolves a link in that path | #1712 |
+| F2.1 | confirmed (by public sources) | The player's own environment loads code into the elevated app (the CLR profiler variables) | #1707 (goes away when it lands) |
+| F2.2 | unproven (Windows behaviour) | Library search in the elevated app still falls back to the player's `PATH` | #1707 (goes away when it lands) |
+| F2.3 | unproven (Windows behaviour) | The app takes its own folder from the path it was started by, and nothing resolves a link in that path | #1707 (goes away when it lands) |
 | F2.4 | confirmed (missing hardening) | Old native libraries with no ASLR load into the elevated app (the same libraries as F1.9) | #1711 |
-| F2.5 | known | Someone with write access swaps only the installer of a signed release; every second start then does a full download that cannot be closed or declined (availability only) | ADR-0080 "A freeze" (a case its text does not name) |
+| F2.5 | confirmed (availability only) | Someone with write access swaps only the installer of a signed release; every second start then does a full download that cannot be closed or declined. ADR-0080 "A freeze" describes the opposite cost | #1718 |
 
 ### Risks handed to this review
 
 - ADR-0069, 2026-11-18 item 6, bullet 1 (the player's environment reaches the elevated app):
-  **confirmed** → #1708 (F2.1; F2.2 is its `PATH` part). No project setting turns the profiler
-  variables off: Microsoft lists them as N/A in the runtimeconfig. Over-the-shoulder elevation is not
-  reached. Under Administrator Protection Microsoft documents a separate account; untested.
+  **confirmed** (F2.1; F2.2 is its `PATH` part). No project setting turns the profiler variables
+  off: Microsoft lists them as N/A in the runtimeconfig. Over-the-shoulder elevation is not reached.
+  Under Administrator Protection Microsoft documents a separate account; untested. It goes away when
+  #1707 lands, because the app then holds no admin rights to give.
 - Item 6, bullet 3 (a non-default owner policy, or Administrator Protection): **not a finding** for
   the policy (KB 947721) and for UAC (the read-only check: owner Administrators). Administrator
   Protection is untested (F1.5).
-- ADR-0080 `:188-190`, "No player can decline a signed release": **stays as decided** (owner decision
-  of 2026-12-08 on #1679). A decline gave no security, because a player cannot judge a release. The
-  one case #1679 did not weigh is F2.5, which affects availability only and is known under "A freeze".
+- ADR-0080 `:188-190`, "No player can decline a signed release. Installing and starting it before
+  the signature (§6) is the check": two parts. **The decision stays as decided** (owner decision of
+  2026-12-08 on #1679): a decline gave no security, because a player cannot judge a release. **The
+  check it relies on has findings**: F1.2 (the test install runs before anything checks the file),
+  F5.4 and F5.5 → #1709. The one case #1679 did not weigh is F2.5 (availability only) → #1718.
 
 ## Flow 3 — The translation download
 
@@ -234,11 +237,11 @@ Live check, 2026-12-13, three anonymous GETs: the file is 2,557,693 bytes, sent 
 | Id | Outcome | What | Where it went |
 |---|---|---|---|
 | F3.1 | confirmed | A stored `.etag` of `*` freezes the download for good (desktop app: only an admin can write it; CLI: a program running as the player can) | #1380 (case added); the CLI's folder: #699 |
-| F3.2 | unproven (Windows behaviour) | At full size (about 110 MiB, estimated) one sync holds about three copies of the file in the 32-bit app, and an out-of-memory error stops „Graj” with no fallback. 2.56 MB today | recorded here. Test: run the published x86 app against a local translation server that serves a 125 MiB file, and watch the private bytes and the log |
+| F3.2 | unproven (Windows behaviour) | At full size (about 110 MiB, estimated) one sync holds about three copies of the file in the 32-bit app, and an out-of-memory error stops „Graj” with no fallback (confirmed: any unexpected error in the sync skips the fallback, `PatchAndPlayViewModel.cs:197-199,251-255`). 2.56 MB today | #1720 |
 | F3.3 | reported privately | – | reported privately |
 | F3.4 | unproven (Windows behaviour) | CLI only: the elevated CLI writes the download and its sidecars into a folder the player can write | #699 (CLI only) |
 | F3.5 | not a finding | A break-in at the translation server puts any text into every player's game; the client checks only that the body matches the ETag | ADR-0067 §7: no least-privilege gap on this flow. Damage bound: text only, the patcher's per-row guards hold, and app updates are signed separately (ADR-0080) |
-| F3.6 | unproven (Windows behaviour) | A root certificate in the player's own store plus `HTTPS_PROXY` would let a program running as the player change the elevated app's download | recorded here. Test: on a throwaway VM, add a test root to the user's store, point `HTTPS_PROXY` at an intercepting proxy that uses it, and run the app elevated |
+| F3.6 | unproven (Windows behaviour) | A root certificate in the player's own store plus `HTTPS_PROXY` would let a program running as the player change the elevated app's download | #1707 (goes away when it lands) |
 | F3.7 | known, plus a new case | 10 seconds for the whole request; a first run in the app has no old file, so a slow connection means no game through the app | #1381 (case added) |
 | F3.8 | known | A deleted or changed download with its `.etag` left is trusted | #1380 |
 | F3.9 | known | The download is written in place, so a killed write leaves a cut file | #1383 |
@@ -248,8 +251,7 @@ Live check, 2026-12-13, three anonymous GETs: the file is 2,557,693 bytes, sent 
 | – | not a finding | A check of the discovered link's path, of a 304's ETag, or of the server file's row count, shape or size at download time; a missing `nosniff` on the anonymous `text/plain` answer | ADR-0067 §8; for `text/plain` the WHATWG MIME Sniffing standard never sniffs HTML |
 
 Size margin: 2.56 MB today against a 128 MiB cap, and about 15% headroom at the estimated full size.
-A too-large answer shows as `OfflineUsedCache`, and nothing tells the owner. Check the margin again
-when the file passes 64 MiB.
+A too-large answer shows as `OfflineUsedCache`, and nothing tells the owner: a case added to #1381.
 
 ## Flow 4 — Patch and Play
 
@@ -279,17 +281,17 @@ access lists come from the read-only check on a Windows 11 PC with the app insta
   `PatchIfNeededService.cs:37,95`). The game folder key is 16 hex characters of a SHA-256, so no path
   escapes `data\games\` (`DesktopPatchWorkspace.cs:118-122`).
 - The ledger and the snapshot are swapped atomically, parsed strictly, and sit in the admin-only
-  folder, so nobody without admin rights can forge a ledger entry (`TranslationLedger.cs:188-233`,
+  folder, so nobody without admin rights can forge a ledger entry (`TranslationLedger.cs:76-80,95-121`,
   `SubFileIterationSnapshotStore.cs:79-109`).
 - The patch writes only approved rows, only into subfiles the DAT lists and that hold text, with every
   piece at most 32767 code units, the ADR-0047 guard on every row, and the piece count equal to the
   arguments + 1; a row with no digest is skipped (`PatchingService.cs:154-198,240-282`).
 - A subfile is written back only when a row changed it, and only if its unchanged serialization equals
   the bytes read, so a write never drops bytes our parser did not understand
-  (`PatchingService.cs:121-125`, `DatFileHandlerExtensions.cs:86-89`). `ApplyTranslations` is the only
+  (`PatchingService.cs:121-125`, `DatFileHandlerExtensions.cs:41-44`). `ApplyTranslations` is the only
   caller of `PutSubfileData` and the only read-write open.
 - Managed DAT parsing is bounded: every count is checked against the bytes left
-  (`BinaryBoundsGuard.cs:71-89`), and `VarLenEncoder.Write` refuses a value outside 0–32767
+  (`BinaryBoundsGuard.cs:14-32`), and `VarLenEncoder.Write` refuses a value outside 0–32767
   (`VarLenEncoder.cs:34-49`). The put buffer is exactly `data.Length` bytes, and that length is passed
   (`DatFileHandler.cs:234-250`).
 - The window refuses to close and the run holds Windows' shutdown, so native handles are never closed
@@ -300,17 +302,17 @@ access lists come from the read-only check on a Windows 11 PC with the app insta
 
 | Id | Outcome | What | Where it went |
 |---|---|---|---|
-| F4.1 | confirmed | The launcher and the game client get the app's admin token, so on Steam and custom game folders anyone who can write the game folder gets admin rights at the next „Graj” | #1713 |
-| F4.2 | confirmed | The player's own translation file is read as administrator through any link and copied to a file every account can read | #1714 |
+| F4.1 | confirmed | The launcher and the game client get the app's admin token, so on Steam and custom game folders anyone who can write the game folder gets admin rights at the next „Graj” | #1707 (goes away when it lands) |
+| F4.2 | confirmed | The player's own translation file is read as administrator through any link and copied to a file every account can read | #1707 (goes away when it lands) |
 | F4.3 | confirmed | The own file can put any text into any row, silently, from any path, and it outlives the setting | #1714 |
-| F4.4 | confirmed | `args_order` may repeat a position, and the rewiring survives a switch back to our file | #1715 |
-| F4.5 | unproven (Qt and launcher behaviour) | The elevated launcher inherits the player's environment, and Qt 4 loads plugins from `QT_PLUGIN_PATH` | #1708 |
+| F4.4 | confirmed | `args_order` may repeat a position, and the rewiring survives a switch back to our file; a real permutation flips on every re-patch | #1715; the flip: #1721 |
+| F4.5 | unproven (Qt and launcher behaviour) | The elevated launcher inherits the player's environment, and Qt 4 loads plugins from `QT_PLUGIN_PATH` | #1707 (goes away when it lands) |
 | F4.6 | unproven (native behaviour) | DAT bytes reach `datexport.dll` with no length bound on the read | #1711 |
 | F4.7 | missing bound confirmed; native effect unproven | No bound on the text per row, subfile or run; a failed write after the purge may empty the subfile | #1711 |
 | F4.8 | confirmed | Per-row warnings have no limit, and the log stops for good at 1 GB | #1716 |
 | F4.9 | confirmed | The copy of the own file has no time limit and no cancel, while the window refuses to close | #1656 (case added) |
 | F4.10 | reported privately | – | reported privately |
-| F4.11 | unproven (Windows behaviour) | In the first session after an install or update (RedirectionGuard, see F1.6), Patch and Play fail closed with confusing texts | recorded here. Test: as a normal user, make a junction to the game folder, save the junction path, run a silent update, and click „Graj” in the session the installer started |
+| F4.11 | unproven (Windows behaviour) | In the first session after an install or update (RedirectionGuard, see F1.6), Patch and Play fail closed with confusing texts | #1719 |
 | F4.12 | not a finding (security); functional half unproven | The DAT path goes to `datexport.dll` as ANSI with no best-fit mapping, so no path confusion; a folder name with letters outside the code page may not open | #1717 |
 | F4.13 | known | Fixed temp names in `data\games\<key>\` matter only in a developer build | ADR-0069, 2026-11-18 item 2; leftovers after a crash: #1654 |
 | F4.14 | known | Cases of open tickets | #1298, #1292, #1656, #1655, #1517, #1651, #1682 |
@@ -321,13 +323,15 @@ access lists come from the read-only check on a Windows 11 PC with the app insta
 - ADR-0069, 2026-11-17 item 4 (`:188`, the data folder swapped for a junction): **not a finding**.
   Since #1464 the folder is `{app}\data`. On an installed copy Users have only read and execute on
   `{app}` and `data\`, so nobody without admin rights can delete or replace `data\`. Limits: a
-  developer build (accepted, 2026-11-18 item 2) and an install an administrator moved elsewhere.
-- ADR-0069, 2026-11-18 item 6, bullet 4 (a game folder the player can write): **confirmed** →
-  #1713 (F4.1). After #1713, the remaining path from such a folder is F4.6 → #1711.
-- Item 6, bullet 5 (the player's own translation file): **confirmed** → #1714 (F4.2, F4.3),
-  #1715 (F4.4), #1716 (F4.8), #1656 (F4.9).
+  developer build (accepted, 2026-11-18 item 2), an install an administrator moved elsewhere, and a
+  start through a junction the player made (F2.3, which goes away with #1707).
+- ADR-0069, 2026-11-18 item 6, bullet 4 (a game folder the player can write): **confirmed** (F4.1).
+  It goes away when #1707 lands, because the launcher then gets no admin rights from the app. The
+  remaining path from such a folder into our process is F4.6 → #1711.
+- Item 6, bullet 5 (the player's own translation file): **confirmed** → #1714 (F4.3), #1715 (F4.4),
+  #1716 (F4.8), #1711 (F4.7), #1656 (F4.9). F4.2, the admin read, goes away with #1707.
 - ADR-0033, 2026-12-06 amendment, `:324` (the own `polish.txt` can carry hostile text):
-  **confirmed** → #1714, #1715, #1716, #1656. The per-row guard does not stop hostile rows,
+  **confirmed** → #1714, #1715, #1716, #1711, #1656. The per-row guard does not stop hostile rows,
   because its digests have no key and the texts are public.
 
 ## Flow 5 — The desktop release workflow
@@ -355,9 +359,9 @@ the approval.
   `desktop-release-check.sh:42-43`). The release job adds its own `if:` (`:427`), and the
   environment's branch rule allows only the branch `main`.
 - `contents: write` only in the release job, and both checkouts set `persist-credentials: false`
-  (`:64-65,80,431-432,443`). Hygiene note, not a finding: the release job puts its write token in
-  job-level `env:` (`:433-435`), so two pinned official actions also receive it; step-level `env:`
-  would remove that.
+  (`:64-65,80,431-432,443`). One gap: the release job puts its write token in job-level `env:`
+  (`:433-435`), so two pinned official actions also receive it; step-level `env:` removes that (a
+  case added to #1709).
 - Pull request runs get a read-only token and no secrets, the release job is skipped for them, no
   Actions cache is used, and artifacts belong to their own run (`:61-62,91-94,427,450-454`). The
   signing script's run filter leaves pull request runs out (`sign-desktop-release.sh:167-172`). The
@@ -429,13 +433,13 @@ the game launcher.
 | Id | Outcome | What | Where it went |
 |---|---|---|---|
 | S.1 | reported privately | – | reported privately |
-| S.2 | confirmed | The leaked own file (F4.2) also lands in the log, which every account can read and which outlives the uninstall | #1714 |
+| S.2 | confirmed | The leaked own file (F4.2) also lands in the log, which every account can read and which outlives the uninstall | #1707 (goes away when it lands) |
 | S.3 | confirmed (low) | Our own file reaches F4.8's unbounded warnings when the game and the file belong to different game versions | #1716 |
-| S.4 | unproven (Windows behaviour) | The patch step also holds every row of a full-size file (about 200–300 MB, estimated), which F3.2 did not count | recorded here. Test: measure the peak private bytes of a whole „Graj” (download, copy, hash, parse, patch) with a full-size file |
+| S.4 | unproven (Windows behaviour) | The patch step also holds every row of a full-size file (about 200–300 MB, estimated), which F3.2 did not count | #1720 |
 | S.5 | confirmed (low) | After a partial restore, the app that Setup restarts believes it was updated and never tries again | #1710 |
 | S.6 | confirmed (low) | A copy of the app outside the install folder updates the installed copy instead of itself, and installs again at every start | #1712 |
-| S.7 | unproven (Windows behaviour) | The shell starts may read the player's own classes (`HKCU\Software\Classes`) | #1708 |
-| S.8 | confirmed (low) | A saved game folder that runs through a link the player made gives F4.1's result on an admin-only install | #1713 |
+| S.7 | unproven (Windows behaviour) | The shell starts may read the player's own classes (`HKCU\Software\Classes`) | #1707 (goes away when it lands) |
+| S.8 | confirmed (low) | A saved game folder that runs through a link the player made gives F4.1's result on an admin-only install | #1707 (goes away when it lands) |
 | – | not a finding | The update record forged by a non-admin: only administrators can write `{app}\updates`, and under F2.3 it adds nothing that F2.3 does not already give | – |
 
 ### Risks handed to this review
@@ -443,32 +447,62 @@ the game launcher.
 - ADR-0069, 2026-11-18 item 6, bullet 2 (the shell start reads `HKCU\Software\Classes`): **unproven
   (Windows behaviour)**. Microsoft documents that per-user classes win in the merged view and names an
   exception only for COM. Public write-ups show elevated processes that read per-user verbs, but UACMe
-  lists two `exefile` variants as fixed in later Windows 10 builds, with no public reason. → #1708:
-  its direct starts remove the lookup from our process, so the question becomes moot for our code.
-  The test is in #1708.
+  lists two `exefile` variants as fixed in later Windows 10 builds, with no public reason. It goes
+  away for the app's own starts when #1707 lands. The one elevated start #1707 keeps, its one-time
+  folder grant, is listed in #1707 with this question.
 
-One design for the environment class: F1.1, F2.1, F2.2, F4.5 and bullet 2 share one attacker (a
-program running as the player, through the player's own registry) and one result (admin code). No
-single change closes all of them. Direct starts with our own environment close bullet 2, F1.1 and
-F4.5; only a native host that cleans the environment before the runtime starts closes F2.1 for a
-normal start. So they sit in one ticket, #1708. F4.1 is different: its attacker includes another
-non-admin account and anyone who can write the game folder, so it has its own ticket, #1713, and is
-worth closing first.
+One design for the environment class: F1.1, F2.1, F2.2, F4.5, F3.6, S.7, F4.1 and S.8 share one
+cause: the app holds admin rights, so a program running as the player, or anyone who can write the
+game folder, can reach them. While the app must run as administrator, no single change closes all of
+them: direct starts with our own environment would close bullet 2, F1.1 and F4.5, and only a native
+host that cleans the environment before the runtime starts would close F2.1. #1707 (owner decisions
+of 2026-12-13) removes the cause instead: the app stops asking for admin rights. So these cases sit
+in #1707, and the next section lists what stays elevated after it.
 
 ## Risks handed to this review by ADRs and specs
 
 | Source | Verdict | Flow | Where it went |
 |---|---|---|---|
-| ADR-0069, amendment of 2026-11-17, item 4 (`:188`): the data folder swapped for a junction | not a finding: since #1464 the folder is `{app}\data`, admin-only (access list checked) | 4 | – |
-| ADR-0069, amendment of 2026-11-18, item 6, bullet 1: the player's environment | confirmed | 2 | #1708 |
-| Item 6, bullet 2: the shell start | unproven | seams | #1708 (its fix makes the question moot) |
-| Item 6, bullet 3: a non-default owner policy, Administrator Protection | not a finding for the policy (KB 947721) and for UAC (access list checked); Administrator Protection untested | 2 | recorded here (F1.5) |
-| Item 6, bullet 4: a game folder the player can write | confirmed | 4 | #1713, then #1711 |
-| Item 6, bullet 5: the player's own translation file | confirmed | 4 | #1714, #1715, #1716, #1656 |
-| ADR-0080 `:188-190`: no player can decline a signed release | stays as decided (owner decision of 2026-12-08 on #1679); the one case #1679 did not weigh is F2.5 (availability only, known under "A freeze") | 2 | – |
+| ADR-0069, amendment of 2026-11-17, item 4 (`:188`): the data folder swapped for a junction | not a finding: since #1464 the folder is `{app}\data`, admin-only (access list checked); a start through a player-made junction (F2.3) goes away with #1707 | 4 | – |
+| ADR-0069, amendment of 2026-11-18, item 6, bullet 1: the player's environment | confirmed | 2 | #1707 (goes away when it lands) |
+| Item 6, bullet 2: the shell start | unproven | seams | #1707 (goes away for the app's own starts; its one-time grant keeps the question) |
+| Item 6, bullet 3: a non-default owner policy, Administrator Protection | not a finding for the policy (KB 947721) and for UAC (access list checked); Administrator Protection untested | 2 | recorded here (F1.5); moot when #1707 lands |
+| Item 6, bullet 4: a game folder the player can write | confirmed | 4 | #1707 (goes away when it lands), then #1711 |
+| Item 6, bullet 5: the player's own translation file | confirmed | 4 | #1714, #1715, #1716, #1711, #1656; the admin read (F4.2) goes away with #1707 |
+| ADR-0080 `:188-190`: no player can decline a signed release; the test install before the signature is the check | the decision stays as decided (owner decision of 2026-12-08 on #1679); the check has findings F1.2, F5.4, F5.5; the case #1679 did not weigh is F2.5 (availability only) | 1, 2, 5 | #1709, #1718 |
 | ADR-0080 `:196`: first installs and installs by hand | confirmed | 1 | #1443 (cases added) |
-| ADR-0033, amendment of 2026-12-06 (`:324`): hostile text in the own `polish.txt` | confirmed | 4 | #1714, #1715, #1716, #1656 |
+| ADR-0033, amendment of 2026-12-06 (`:324`): hostile text in the own `polish.txt` | confirmed | 4 | #1714, #1715, #1716, #1711, #1656 |
 | Spec 0016 `:575`: ADR-0069's item 6 handed to #1456 | covered by the bullet verdicts above | 2 | – |
+
+## The app without admin rights (#1707)
+
+#1707 (owner decisions of 2026-12-13, not landed when this review ran) changes the app: it stops
+asking for admin rights at start, a protected game folder gets a one-time write grant for the PC's
+users, and the app installs per player, in the player's own profile. The verdicts above describe the
+code at `ed3d47fd`, the app as players have it today.
+
+- **Cases that go away when #1707 lands**, because the app then holds no admin rights to give: F1.1,
+  F2.1, F2.2, F2.3, F3.6, F4.1, F4.2, F4.5, S.2, S.7 and S.8. They sit in #1707, in its section
+  "Cases from the #1456 review", and #1707 checks each one.
+- **"Checked and sound" entries that stop holding**, because `{app}`, `data\` and `updates\` become
+  the player's own folders: flow 1 (`{app}`, `data\` and `updates\` admin-only; the backup in an
+  admin-only folder), flow 2 (only administrators can write the update record), flow 3 (the download
+  and its side files in an admin-only folder), flow 4 (the settings, the ledger and the snapshot in an
+  admin-only folder; nobody without admin rights can forge a ledger entry) and seam 2. Inside the
+  player's own rights that is no boundary any more. #1707 already treats `config.json` as a file any
+  program of the player can change, and guards the path of its grant.
+- **What stays elevated after #1707**, listed in #1707 for its own `/security-review`: the one-time
+  folder grant, the one migration install from 0.2.x and the start right after it, and a start the
+  player elevates himself. Every installed 0.2.x keeps today's findings until it updates.
+
+## Small notes
+
+- Runbook step 3 of "Cutting a desktop release" (`docs/deployment/runbook.md:1449-1452`) lists the
+  install, the reinstall and the uninstall. The workflow also runs installs 3 and 4 and the refused
+  uninstall.
+- Spec 0016 (`:266-274`) names only the installer download's 10-minute limit. The client's
+  10-second limit (`InfrastructureDependencyInjection.cs:71`) also covers the installer's response
+  headers. A timeout takes the clean path (`TimedOut`, then one skipped start).
 
 ## Not in this pass
 

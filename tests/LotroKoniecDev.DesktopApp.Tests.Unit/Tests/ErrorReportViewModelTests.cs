@@ -282,6 +282,20 @@ public sealed class ErrorReportViewModelTests
     }
 
     [Fact]
+    public void Comment_AnEmojiAtTheLimit_IsLeftOutWholeAndNotCutInHalf()
+    {
+        // Arrange
+        _sut.Offer(Failure);
+
+        // Act: the emoji's two characters are the 1000th and the 1001st.
+        _sut.Comment = new string('a', 999) + "🗡";
+
+        // Assert
+        _sut.Comment.ShouldBe(new string('a', 999));
+        _sut.EventText.ShouldNotContain("\uFFFD");
+    }
+
+    [Fact]
     public void OfferCrash_AnUpdateRanSinceTheCrash_ReportsTheVersionAndTheLogOfTheRunThatCrashed()
     {
         // Arrange

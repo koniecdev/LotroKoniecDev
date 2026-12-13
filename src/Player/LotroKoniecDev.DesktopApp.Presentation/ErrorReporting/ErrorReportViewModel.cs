@@ -43,8 +43,14 @@ public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
 
     public bool IsVisible => State != ErrorReportState.Hidden;
 
-    /// <summary>The report is about a run that crashed, so the window asks the question.</summary>
-    public bool IsCrashQuestionVisible => _draft is { IsCrash: true } && !IsSent;
+    /// <summary>The report is about a run that crashed, and the player has not answered yet.</summary>
+    public bool IsCrashQuestionVisible => IsCrash && CanSend();
+
+    /// <summary>
+    /// After a crash the report window is the only place that shows the report's number, so it stays open while a
+    /// send is on its way. The sender gives up by itself after half a minute.
+    /// </summary>
+    public bool IsWindowCloseAllowed => !IsCrash || State != ErrorReportState.Sending;
 
     /// <summary>The note, the comment and the buttons go once the report is sent: there is nothing left to choose.</summary>
     public bool IsChoiceVisible => IsVisible && !IsSent;
@@ -74,8 +80,7 @@ public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
         get;
         set
         {
-            string comment = value ?? string.Empty;
-            field = comment.Length > ErrorReportBuilder.MaxCommentLength ? comment[..ErrorReportBuilder.MaxCommentLength] : comment;
+            field = CutToLimit(value ?? string.Empty);
             _payload = null;
             OnPropertyChanged(nameof(Comment));
             OnPropertyChanged(nameof(EventText));
@@ -97,6 +102,8 @@ public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
     public DelegateCommand OpenPrivacyPolicyCommand { get; }
 
     private bool IsSent => State == ErrorReportState.Sent;
+
+    private bool IsCrash => _draft is { IsCrash: true };
 
     public void Offer(ErrorReportFailure failure)
     {
@@ -208,6 +215,18 @@ public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
         }
     }
 
+    /// <summary>An emoji is two characters, and half of one is not a letter any more.</summary>
+    private static string CutToLimit(string comment)
+    {
+        const int limit = ErrorReportBuilder.MaxCommentLength;
+        if (comment.Length <= limit)
+        {
+            return comment;
+        }
+
+        return comment[..(char.IsHighSurrogate(comment[limit - 1]) ? limit - 1 : limit)];
+    }
+
     private void Open(string target) => ShowNotice(_explorer.Open(target) ? null : ErrorReportTexts.NotOpened(target));
 
     private void Show(ErrorReportDraft? draft)
@@ -227,6 +246,7 @@ public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(State));
         OnPropertyChanged(nameof(IsVisible));
         OnPropertyChanged(nameof(IsCrashQuestionVisible));
+        OnPropertyChanged(nameof(IsWindowCloseAllowed));
         OnPropertyChanged(nameof(IsChoiceVisible));
         OnPropertyChanged(nameof(IsCommentEditable));
         OnPropertyChanged(nameof(IsFailed));

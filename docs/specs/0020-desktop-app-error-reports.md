@@ -46,7 +46,7 @@ After a crash the app asks once, at its next start. With no click nothing leaves
 | Field | Value |
 |---|---|
 | Report number | A random id, made when the error is offered. A retry sends the same number, so Sentry never counts it twice |
-| Time | When the error happened, in UTC |
+| Time | When the error happened, in UTC. For the update line it is when the main window opens, a moment later |
 | Level | `fatal` for a crash, `error` for anything else |
 | Release | `lotro-po-polsku@X.Y.Z`, from the stamped `DesktopVersion` |
 | Environment | `development` for version 0.0.0 (a developer build), else `production` |
@@ -82,6 +82,8 @@ After a crash the app asks once, at its next start. With no click nothing leaves
 | A crash. The wrapper that reflection puts around an exception of a click handler is taken off | `crash` | `App.Crashed` |
 | The main window could not be built | `open the main window` | `App.MainWindowFailed` |
 
+- The disk search of the first run that throws gets no button: the panel falls back to choosing the folder by
+  hand, and the player can go on.
 - A text that asks the player to fix something gets no button: the game is running, the launcher or the
   game file is missing, no network, a missing file of the player's own.
 - In „Graj”, the sentence that names the log file is added exactly when a report is offered. One method
@@ -123,6 +125,8 @@ a replacement is never scrubbed again. In this order:
 
 - It shows both texts, the comment field and the same control without "Pokaż, co wyślemy". A change of the
   comment changes the preview.
+- It grows after a failed send, so it stays inside the screen's work area and scrolls, like the main window
+  (#1463). The settings window does the same.
 - It says that Sentry also gets the IP address and the time of sending.
 
 ### After a send
@@ -131,6 +135,8 @@ a replacement is never scrubbed again. In this order:
   field.
 - **Failed:** the reason, "Wyślij ponownie", "Skopiuj raport" and "Otwórz folder z logiem". The comment can
   still be changed.
+- One text covers every refusal but the limit. The app cannot tell a short outage from a report that Sentry
+  will never take, so it always offers the other two ways as well.
 - A 2xx answer means that Sentry took the report, not that it kept it: near the monthly limit it may still
   drop it.
 - The link and the folder open through Windows Explorer, so they open in the player's own session although
@@ -148,7 +154,9 @@ a replacement is never scrubbed again. In this order:
   2. The app reads the marker and deletes it.
   3. It opens the report window over the start window, with "Ostatnio aplikacja zamknęła się z błędem.
      Wysłać raport?" and "Nie wysyłaj".
-  4. Every way to close that window opens the main window. Closing it or "Nie wysyłaj" sends nothing.
+  4. Every way to close that window opens the main window. Closing it or "Nie wysyłaj" before a send sends
+     nothing. While a send is on its way the player cannot close the window, for half a minute at most:
+     no other window would show the report's number.
 - It asks at most once per crash: a marker that could not be deleted or read gives no question.
 - A crash while the question is open writes its log line but no marker. So a broken report window can never
   stop the app from opening at the next start.
@@ -183,7 +191,7 @@ cannot be written, read or deleted is a Warning. A log line never holds the repo
 | Copied | Raport skopiowany. |
 | Copy failed | Nie udało się skopiować raportu. |
 | Explorer did not start | Nie udało się otworzyć: {address or path} |
-| Close | Zamknij. After a crash it is "Nie wysyłaj" until the report is sent |
+| Close | Zamknij. After a crash it is "Nie wysyłaj" until the player clicks "Wyślij raport", and again after a failed send |
 
 ## Contract
 

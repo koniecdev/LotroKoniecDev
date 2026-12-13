@@ -1,5 +1,7 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation.ErrorReporting;
@@ -16,6 +18,9 @@ namespace LotroKoniecDev.DesktopApp.Tests.Unit.Tests;
 public sealed class ErrorReportWindowTests
 {
     private static readonly ErrorReportFailure Failure = new("launch", "GameLaunch.LaunchFailed", "the launcher did not start");
+
+    /// <summary>1366 x 768 at 100 % with a taskbar: the window is taller than that after a failed send.</summary>
+    private static readonly PixelRect LaptopWorkArea = new(0, 0, 1366, 720);
 
     private readonly HeadlessSessionFixture _fixture;
 
@@ -104,6 +109,229 @@ public sealed class ErrorReportWindowTests
     }
 
     [Fact]
+    public async Task SendButton_AClick_SendsOneReport()
+    {
+        // Arrange
+        ViewModelBuilder builder = ViewModelBuilder.WithASavedGame();
+        MainWindowViewModel viewModel = builder.MainWindow();
+
+        // Act
+        string? status = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                MainWindow window = new() { DataContext = viewModel };
+                window.Show();
+                try
+                {
+                    viewModel.PatchAndPlay.Report.Offer(Failure);
+                    window.UpdateLayout();
+                    ErrorReportPanel panel = window.FindControl<ErrorReportPanel>("PlayReport").ShouldNotBeNull();
+                    Press(panel, "SendErrorReportButton");
+                    await WaitUntil(() => viewModel.PatchAndPlay.Report.State == ErrorReportState.Sent);
+                    return StatusOf(panel);
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Assert
+        builder.SentReports.ShouldHaveSingleItem();
+        status.ShouldNotBeNull().ShouldContain(builder.SentReports[0].ReportNumber);
+    }
+
+    [Fact]
+    public async Task FailureButtonsAndTheLink_AClickOnEach_CopiesTheReportAndOpensTheFolderAndThePolicy()
+    {
+        // Arrange
+        ViewModelBuilder builder = new();
+        Refusing(builder);
+        ErrorReportViewModel report = builder.ErrorReport();
+        report.Offer(Failure);
+        await report.SendAsync();
+
+        // Act
+        await _fixture.Session.Dispatch(
+            async () =>
+            {
+                ErrorReportWindow window = new() { DataContext = report };
+                window.Show();
+                try
+                {
+                    Press(window, "OpenLogFolderButton");
+                    Press(window, "PrivacyPolicyButton");
+                    Press(window, "CopyErrorReportButton");
+                    await WaitUntil(() => report.NoticeText is not null);
+                    return true;
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Assert
+        builder.Explorer.Received(1).Open(ViewModelBuilder.LogFolder);
+        builder.Explorer.Received(1).Open("https://auth.lotro-translator.pl/Account/PrivacyPolicy#desktop-app");
+        await builder.Clipboard.Received(1).SetTextAsync($"{report.EventText}\n\n{report.LogText}");
+    }
+
+    [Fact]
+    public async Task Window_TheCrashReportIsOnItsWay_WaitsForTheAnswerWithThePlayersClose()
+    {
+        // Arrange: no other window shows this report, so a close now would lose its number.
+        ViewModelBuilder builder = new();
+        TaskCompletionSource<Result> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        builder.SendReportHandler.Handle(Arg.Any<SendErrorReportCommand>(), Arg.Any<CancellationToken>())
+            .Returns(_ => new ValueTask<Result>(answer.Task));
+        ErrorReportViewModel report = builder.ErrorReport();
+        report.OfferCrash(InMemoryCrashReportStore.Crash());
+
+        // Act
+        (object? Text, bool Enabled, bool Question, bool OpenAfterClose, bool EnabledLater, string? Status) state = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                ErrorReportWindow window = new() { DataContext = report };
+                window.Show();
+                try
+                {
+                    Button close = window.FindControl<Button>("CloseErrorReportButton").ShouldNotBeNull();
+                    Press(window, "SendErrorReportButton");
+                    (object? text, bool enabled) = (close.Content, close.IsEffectivelyEnabled);
+                    bool question = window.FindControl<TextBlock>("CrashQuestionText").ShouldNotBeNull().IsEffectivelyVisible;
+                    PlayersClose.Request(window);
+                    bool openAfterClose = window.IsVisible;
+                    answer.SetResult(Result.Success());
+                    await WaitUntil(() => report.State == ErrorReportState.Sent);
+                    return (text, enabled, question, openAfterClose, close.IsEffectivelyEnabled, StatusOf(window));
+                }
+                finally
+                {
+                    answer.TrySetResult(Result.Success());
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Assert
+        state.Text.ShouldBe("Zamknij");
+        state.Enabled.ShouldBeFalse();
+        state.Question.ShouldBeFalse();
+        state.OpenAfterClose.ShouldBeTrue();
+        state.EnabledLater.ShouldBeTrue();
+        state.Status.ShouldNotBeNull().ShouldContain(builder.SentReports.ShouldHaveSingleItem().ReportNumber);
+    }
+
+    [Fact]
+    public async Task Window_AReportNextToAnErrorIsOnItsWay_LetsThePlayerCloseBecauseTheControlShowsTheAnswer()
+    {
+        // Arrange
+        ViewModelBuilder builder = new();
+        TaskCompletionSource<Result> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        builder.SendReportHandler.Handle(Arg.Any<SendErrorReportCommand>(), Arg.Any<CancellationToken>())
+            .Returns(_ => new ValueTask<Result>(answer.Task));
+        ErrorReportViewModel report = builder.ErrorReport();
+        report.Offer(Failure);
+
+        // Act
+        bool openAfterClose = await _fixture.Session.Dispatch(
+            () =>
+            {
+                ErrorReportWindow window = new() { DataContext = report };
+                window.Show();
+                Press(window, "SendErrorReportButton");
+                PlayersClose.Request(window);
+                bool open = window.IsVisible;
+                window.Close();
+                return open;
+            },
+            CancellationToken.None);
+        answer.SetResult(Result.Success());
+
+        // Assert
+        openAfterClose.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Window_AFailedSendOnALaptopScreen_StaysInsideTheWorkArea()
+    {
+        // Arrange: the status, two buttons and the notice make the window taller after it opened.
+        ViewModelBuilder builder = new();
+        Refusing(builder);
+        builder.Explorer.Open(Arg.Any<string>()).Returns(false);
+        ErrorReportViewModel report = builder.ErrorReport();
+        report.OfferCrash(InMemoryCrashReportStore.Crash());
+
+        // Act
+        (double Bottom, double Height, double GrownFrom) shown = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                ErrorReportWindow window = new() { DataContext = report, WorkAreaSource = () => LaptopWorkArea };
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                try
+                {
+                    window.Position = new PixelPoint(window.Position.X, LaptopWorkArea.Bottom - (int)window.ClientSize.Height);
+                    double openedWith = window.ClientSize.Height;
+                    Press(window, "SendErrorReportButton");
+                    await WaitUntil(() => report.State == ErrorReportState.Failed);
+                    Press(window, "OpenLogFolderButton");
+                    Dispatcher.UIThread.RunJobs();
+                    return (window.Position.Y + window.ClientSize.Height, window.ClientSize.Height, openedWith);
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Assert
+        shown.Height.ShouldBeGreaterThan(shown.GrownFrom);
+        shown.Bottom.ShouldBeLessThanOrEqualTo(LaptopWorkArea.Bottom);
+    }
+
+    [Fact]
+    public async Task Window_AScreenShorterThanTheReport_IsCutToTheWorkAreaWhenItOpens()
+    {
+        // Arrange
+        ErrorReportViewModel report = new ViewModelBuilder().ErrorReport();
+        report.OfferCrash(InMemoryCrashReportStore.Crash());
+        PixelRect workArea = new(0, 40, 1280, 400);
+
+        // Act
+        (int Top, double Height) shown = await _fixture.Session.Dispatch(
+            () =>
+            {
+                ErrorReportWindow window = new()
+                {
+                    DataContext = report,
+                    WorkAreaSource = () => workArea,
+                    Position = new PixelPoint(0, 300)
+                };
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                try
+                {
+                    return (window.Position.Y, window.ClientSize.Height);
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Assert
+        shown.Height.ShouldBeLessThanOrEqualTo(workArea.Height);
+        shown.Top.ShouldBeGreaterThanOrEqualTo(workArea.Y);
+        (shown.Top + shown.Height).ShouldBeLessThanOrEqualTo(workArea.Bottom);
+    }
+
+    [Fact]
     public async Task Window_AfterACrash_AsksAndOffersToDecline()
     {
         // Arrange
@@ -155,8 +383,7 @@ public sealed class ErrorReportWindowTests
     {
         // Arrange
         ViewModelBuilder builder = new();
-        builder.SendReportHandler.Handle(Arg.Any<SendErrorReportCommand>(), Arg.Any<CancellationToken>())
-            .Returns(Result.Failure(DomainErrors.ErrorReport.LimitReached));
+        Refusing(builder);
         ErrorReportViewModel report = builder.ErrorReport();
         report.Offer(Failure);
         await report.SendAsync();
@@ -185,7 +412,7 @@ public sealed class ErrorReportWindowTests
                 new ErrorReportWindow { DataContext = report },
                 window => (
                     VisibleButtons(window),
-                    window.GetVisualDescendants().OfType<SelectableTextBlock>().First(text => text.Name == "ErrorReportStatusText").Text,
+                    StatusOf(window),
                     window.FindControl<TextBox>("CommentBox").ShouldNotBeNull().IsEffectivelyVisible)),
             CancellationToken.None);
 
@@ -222,6 +449,32 @@ public sealed class ErrorReportWindowTests
         .Where(button => button is { IsEffectivelyVisible: true, Name: not null } && !button.Name.StartsWith("PART_", StringComparison.Ordinal))
         .Select(button => button.Name!)
         .ToArray();
+
+    private static void Refusing(ViewModelBuilder builder) =>
+        builder.SendReportHandler.Handle(Arg.Any<SendErrorReportCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Failure(DomainErrors.ErrorReport.LimitReached));
+
+    private static string? StatusOf(Control root) =>
+        root.GetVisualDescendants().OfType<SelectableTextBlock>().First(text => text.Name == "ErrorReportStatusText").Text;
+
+    /// <summary>Runs the command the drawn button is bound to, as a click does, and only when a click could.</summary>
+    private static void Press(Control root, string name)
+    {
+        Button button = root.GetVisualDescendants().OfType<Button>().Single(candidate => candidate.Name == name);
+        if (button.IsEffectivelyEnabled)
+        {
+            button.Command?.Execute(button.CommandParameter);
+        }
+    }
+
+    private static async Task WaitUntil(Func<bool> condition)
+    {
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
+        while (!condition())
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(10), timeout.Token);
+        }
+    }
 
     private static void Click(Control root, string name) =>
         root.GetVisualDescendants().OfType<Button>().Single(button => button.Name == name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

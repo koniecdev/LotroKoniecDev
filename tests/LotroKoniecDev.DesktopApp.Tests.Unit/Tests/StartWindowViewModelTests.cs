@@ -136,6 +136,41 @@ public sealed class StartWindowViewModelTests
         outcome.Reason.ShouldBe($"Nie udało się sprawdzić aktualizacji: {reason}. Program działa dalej w wersji 0.2.0.");
     }
 
+    [Theory]
+    [InlineData(DomainErrors.AppUpdate.FileSystemErrorCode, true)]
+    [InlineData("Something.Else", true)]
+    [InlineData(DomainErrors.AppUpdate.NetworkErrorCode, false)]
+    [InlineData(DomainErrors.AppUpdate.RateLimitedCode, false)]
+    [InlineData(DomainErrors.AppUpdate.InvalidResponseCode, false)]
+    public async Task RunAsync_AFailedCheck_OffersAReportOnlyForAnErrorOfThisApp(string code, bool isOffered)
+    {
+        // Arrange
+        StartWindowViewModel viewModel = ViewModelBuilder.StartWindow(
+            ViewModelBuilder.CheckAnswering(AppUpdateCheckResponse.CheckFailed(new Error(code, "english detail"))));
+
+        // Act
+        StartOutcome outcome = await Run(viewModel);
+
+        // Assert
+        outcome.Failure.ShouldBe(isOffered ? new ErrorReportFailure("update the app", code, "english detail") : null);
+    }
+
+    [Fact]
+    public async Task RunAsync_ACheckThatAnswersWithAFailure_OffersAReport()
+    {
+        // Arrange: a refused query is a bug of this app, and the handler answers it as a failed result.
+        IQueryHandler<CheckForAppUpdateQuery, Result<AppUpdateCheckResponse>> check =
+            Substitute.For<IQueryHandler<CheckForAppUpdateQuery, Result<AppUpdateCheckResponse>>>();
+        check.Handle(Arg.Any<CheckForAppUpdateQuery>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Failure<AppUpdateCheckResponse>(new Error("CheckForAppUpdateQuery.Validation", "english detail")));
+
+        // Act
+        StartOutcome outcome = await Run(ViewModelBuilder.StartWindow(check));
+
+        // Assert
+        outcome.Failure.ShouldBe(new ErrorReportFailure("update the app", "CheckForAppUpdateQuery.Validation", "english detail"));
+    }
+
     [Fact]
     public async Task RunAsync_ACheckThatThrows_HandsOverInsteadOfEndingTheApp()
     {

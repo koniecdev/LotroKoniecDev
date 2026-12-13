@@ -12,32 +12,38 @@ public sealed partial class ErrorReportWindow : Window
     /// <summary>The field's own limit, so the player sees where the text ends.</summary>
     public const int MaxCommentLength = ErrorReportBuilder.MaxCommentLength;
 
+    private readonly WorkAreaKeeper _workAreaKeeper;
+
+    /// <inheritdoc cref="WorkAreaKeeper.WorkAreaSource"/>
+    internal Func<PixelRect?>? WorkAreaSource
+    {
+        init
+        {
+            _workAreaKeeper.WorkAreaSource = value;
+        }
+    }
+
     public ErrorReportWindow()
     {
         InitializeComponent();
+        _workAreaKeeper = new WorkAreaKeeper(this);
     }
 
-    /// <summary>The owner can be the small start window, so centring on it can put a tall window off a small screen (#1463).</summary>
-    protected override void OnOpened(EventArgs e)
+    /// <summary>
+    /// After a crash no other window shows the report, so a close during the send would lose its number. Only the
+    /// player's own close waits: a Windows shutdown and the installer's close pass, as in the start window.
+    /// </summary>
+    protected override void OnClosing(WindowClosingEventArgs e)
     {
-        base.OnOpened(e);
+        ArgumentNullException.ThrowIfNull(e);
 
-        if (Screens.ScreenFromWindow(this)?.WorkingArea is not { } workArea)
+        if (e is { CloseReason: WindowCloseReason.WindowClosing, IsProgrammatic: false }
+            && DataContext is ErrorReportViewModel { IsWindowCloseAllowed: false })
         {
-            return;
+            e.Cancel = true;
         }
 
-        double frameHeight = (FrameSize ?? ClientSize).Height;
-        if (ScreenFit.MaxClientHeight(workArea, DesktopScaling, frameHeight - ClientSize.Height) is { } maxHeight)
-        {
-            MaxHeight = maxHeight;
-        }
-
-        int top = ScreenFit.FitTop(workArea, Position.Y, (int)Math.Ceiling(frameHeight * DesktopScaling));
-        if (top != Position.Y)
-        {
-            Position = new PixelPoint(Position.X, top);
-        }
+        base.OnClosing(e);
     }
 
     private void OnCloseClick(object? sender, RoutedEventArgs e) => Close();

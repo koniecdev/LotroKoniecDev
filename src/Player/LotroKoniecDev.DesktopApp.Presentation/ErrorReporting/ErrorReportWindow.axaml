@@ -41,7 +41,8 @@
 
             <reporting:ErrorReportPanel Name="ReportPanel" OffersPreview="False" />
 
-            <Button Name="CloseErrorReportButton" Content="{Binding CloseText}" Click="OnCloseClick" HorizontalAlignment="Right" />
+            <Button Name="CloseErrorReportButton" Content="{Binding CloseText}" Click="OnCloseClick"
+                    IsEnabled="{Binding IsWindowCloseAllowed}" HorizontalAlignment="Right" />
         </StackPanel>
     </ScrollViewer>
 </Window>

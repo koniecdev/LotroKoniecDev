@@ -4,9 +4,11 @@ using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Application.Abstractions.DatFilesServices;
 using LotroKoniecDev.Application.Abstractions.Messaging;
 using LotroKoniecDev.Application.Features.AppUpdating;
+using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.Application.Features.GameLaunching;
 using LotroKoniecDev.Application.Features.TranslationFileSyncing;
 using LotroKoniecDev.DesktopApp.Presentation;
+using LotroKoniecDev.DesktopApp.Presentation.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation.Settings;
 using LotroKoniecDev.DesktopApp.Presentation.Start;
 using LotroKoniecDev.DesktopApp.Presentation.ViewModels;
@@ -41,6 +43,10 @@ internal sealed class ViewModelBuilder
 
     public static readonly DesktopPatchFiles GameFiles = new(WorkingTranslationFilePath, GameVersionFilePath);
 
+    public static readonly string LogFolder = Rooted("App", "data");
+
+    public const string LogText = "a line of the log\n";
+
     public InMemorySettingsFile SettingsFile { get; } = new();
 
     public InMemoryFileProbe Files { get; } = new();
@@ -64,6 +70,22 @@ internal sealed class ViewModelBuilder
     public IGameProcessDetector ProcessDetector { get; } = Substitute.For<IGameProcessDetector>();
 
     public ISessionEndHold SessionEndHold { get; } = Substitute.For<ISessionEndHold>();
+
+    public ICommandHandler<SendErrorReportCommand, Result> SendReportHandler { get; } =
+        Substitute.For<ICommandHandler<SendErrorReportCommand, Result>>();
+
+    public IDesktopLogReader LogReader { get; } = Substitute.For<IDesktopLogReader>();
+
+    public IExplorer Explorer { get; } = Substitute.For<IExplorer>();
+
+    public ITextClipboard Clipboard { get; } = Substitute.For<ITextClipboard>();
+
+    /// <summary>The payload of every send the player started.</summary>
+    public IReadOnlyList<ErrorReportPayload> SentReports => SendReportHandler.ReceivedCalls()
+        .Select(call => call.GetArguments()[0])
+        .OfType<SendErrorReportCommand>()
+        .Select(command => command.Payload)
+        .ToList();
 
     public ILogger<PatchAndPlayViewModel> PatchAndPlayLogger { get; set; } = NullLogger<PatchAndPlayViewModel>.Instance;
 
@@ -109,10 +131,21 @@ internal sealed class ViewModelBuilder
     }
 
     public GameFolderViewModel GameFolder() =>
-        new(Locator, Store, Picker, Gate, GameFolderLogger);
+        new(Locator, Store, Picker, Gate, ErrorReport(), GameFolderLogger);
 
     public SettingsViewModel Settings() =>
-        new(Store, Picker, Gate, SettingsLogger);
+        new(Store, Picker, Gate, ErrorReport(), SettingsLogger);
+
+    /// <summary>A new one for every view model, as in the app. They share the stubs of this builder.</summary>
+    public ErrorReportViewModel ErrorReport() =>
+        new(
+            SendReportHandler,
+            new ErrorReportBuilder(new ErrorReportScrubber(new ComputerNames("Łukasz", @"C:\Users\Łukasz", "SALON-PC", "salon-pc"))),
+            LogReader,
+            new InstalledAppVersion("0.2.0"),
+            Explorer,
+            Clipboard,
+            NullLogger<ErrorReportViewModel>.Instance);
 
     public PatchAndPlayViewModel PatchAndPlay(GameFolderViewModel gameFolder) =>
         new(
@@ -125,12 +158,13 @@ internal sealed class ViewModelBuilder
             Gate,
             Progress,
             SessionEndHold,
+            ErrorReport(),
             PatchAndPlayLogger);
 
     public MainWindowViewModel MainWindow()
     {
         GameFolderViewModel gameFolder = GameFolder();
-        return new MainWindowViewModel(Progress, gameFolder, Settings(), PatchAndPlay(gameFolder));
+        return new MainWindowViewModel(Progress, gameFolder, Settings(), PatchAndPlay(gameFolder), ErrorReport());
     }
 
     /// <summary>A start window whose install, unless given, ends with an error the installer reports.</summary>
@@ -208,6 +242,13 @@ internal sealed class ViewModelBuilder
 
     public ViewModelBuilder()
     {
+        LogReader.LogFolder.Returns(LogFolder);
+        LogReader.ReadLength().Returns(LogText.Length);
+        LogReader.ReadTail(Arg.Any<long>()).Returns(LogText);
+        Explorer.Open(Arg.Any<string>()).Returns(true);
+        Clipboard.SetTextAsync(Arg.Any<string>()).Returns(true);
+        SendReportHandler.Handle(Arg.Any<SendErrorReportCommand>(), Arg.Any<CancellationToken>()).Returns(Result.Success());
+
         Locator.LocateAll(Arg.Any<Action<string>?>())
             .Returns(Result.Failure<IReadOnlyList<DatFileLocation>>(DomainErrors.DatFileLocation.NoneFound));
 

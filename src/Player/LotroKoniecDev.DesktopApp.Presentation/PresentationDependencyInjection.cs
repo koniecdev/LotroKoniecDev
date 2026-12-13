@@ -1,4 +1,6 @@
 using LotroKoniecDev.Application;
+using LotroKoniecDev.Application.Features.ErrorReporting;
+using LotroKoniecDev.DesktopApp.Presentation.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation.Settings;
 using LotroKoniecDev.DesktopApp.Presentation.Start;
 using LotroKoniecDev.DesktopApp.Presentation.ViewModels;
@@ -12,8 +14,9 @@ public static class PresentationDependencyInjection
     /// Scoped, like the patcher handlers the view models inject. The exe resolves them from one scope
     /// that lives as long as the app, as the CLI does. The exe also registers the
     /// <see cref="ISettingsFile"/> and <see cref="IFileProbe"/> adapters, the
-    /// <see cref="InstalledAppVersion"/> it was built with, the patch workspace in its data folder and
-    /// the Windows <see cref="ISessionEndHold"/>.
+    /// <see cref="InstalledAppVersion"/> it was built with, the patch workspace in its data folder, the
+    /// reader of its log, the <see cref="ComputerNames"/> a report must not hold, the Windows
+    /// <see cref="ISessionEndHold"/> and the <see cref="IExplorer"/>.
     /// </remarks>
     public static IServiceCollection AddPresentationServices(this IServiceCollection services)
     {
@@ -30,6 +33,12 @@ public static class PresentationDependencyInjection
 
         // One gate for every operation that reports to that bar, so two never run at once.
         services.AddScoped<OperationGate>();
+
+        // A report of its own for each place that shows errors, so a new error in one never clears another (spec 0020).
+        services.AddTransient<ErrorReportViewModel>();
+        services.AddSingleton<ErrorReportScrubber>();
+        services.AddSingleton<ErrorReportBuilder>();
+        services.AddSingleton<ITextClipboard, AvaloniaTextClipboard>();
 
         services.AddScoped<StartWindowViewModel>();
         services.AddScoped<PatchAndPlayViewModel>();

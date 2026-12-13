@@ -1,5 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:reporting="using:LotroKoniecDev.DesktopApp.Presentation.ErrorReporting"
         xmlns:vm="using:LotroKoniecDev.DesktopApp.Presentation.ViewModels"
         x:Class="LotroKoniecDev.DesktopApp.Presentation.Views.SettingsWindow"
         x:DataType="vm:SettingsViewModel"
@@ -33,6 +34,7 @@
 
         <TextBlock Name="SettingsErrorText" Text="{Binding ErrorText}" IsVisible="{Binding IsErrorVisible}"
                    TextWrapping="Wrap" FontWeight="SemiBold" />
+        <reporting:ErrorReportPanel Name="SettingsReport" DataContext="{Binding Report}" />
 
         <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
             <Button Grid.Column="0" Name="SaveSettingsButton" Content="Zapisz" Command="{Binding SaveCommand}"

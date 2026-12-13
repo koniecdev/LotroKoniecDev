@@ -1,9 +1,11 @@
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Interactivity;
 using LotroKoniecDev.Application.Abstractions.Messaging;
 using LotroKoniecDev.Application.Features.AppUpdating;
 using LotroKoniecDev.Application.Features.GameLaunching;
 using LotroKoniecDev.DesktopApp.Presentation;
+using LotroKoniecDev.DesktopApp.Presentation.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation.Start;
 using LotroKoniecDev.DesktopApp.Presentation.ViewModels;
 using LotroKoniecDev.DesktopApp.Presentation.Views;
@@ -53,7 +55,7 @@ public sealed class AppStartTests
                 IClassicDesktopStyleApplicationLifetime desktop = Substitute.For<IClassicDesktopStyleApplicationLifetime>();
 
                 // Act
-                AppStart.Wire(desktop, services, startedAfterFailedInstall: false, TimeSpan.FromHours(1));
+                AppStart.Wire(desktop, services, new InMemoryCrashReportStore().Recorder(), startedAfterFailedInstall: false, TimeSpan.FromHours(1));
                 Window start = desktop.MainWindow.ShouldNotBeNull();
                 start.Show();
                 try
@@ -86,7 +88,7 @@ public sealed class AppStartTests
             {
                 // Arrange
                 IClassicDesktopStyleApplicationLifetime desktop = Substitute.For<IClassicDesktopStyleApplicationLifetime>();
-                AppStart.Wire(desktop, services, startedAfterFailedInstall: false, TimeSpan.Zero);
+                AppStart.Wire(desktop, services, new InMemoryCrashReportStore().Recorder(), startedAfterFailedInstall: false, TimeSpan.Zero);
                 Window start = desktop.MainWindow.ShouldBeOfType<StartWindow>();
                 start.Show();
                 bool mainWindowOpenWhenStartClosed = false;
@@ -126,7 +128,7 @@ public sealed class AppStartTests
             {
                 // Arrange
                 IClassicDesktopStyleApplicationLifetime desktop = Substitute.For<IClassicDesktopStyleApplicationLifetime>();
-                AppStart.Wire(desktop, services, startedAfterFailedInstall: false, TimeSpan.Zero);
+                AppStart.Wire(desktop, services, new InMemoryCrashReportStore().Recorder(), startedAfterFailedInstall: false, TimeSpan.Zero);
                 Window start = desktop.MainWindow.ShouldNotBeNull();
                 start.Show();
                 try
@@ -173,7 +175,7 @@ public sealed class AppStartTests
         bool installStartedBeforeAnyMainWindow = await _fixture.Session.Dispatch(
             async () =>
             {
-                AppStart.Wire(desktop, services, startedAfterFailedInstall: false, TimeSpan.Zero);
+                AppStart.Wire(desktop, services, new InMemoryCrashReportStore().Recorder(), startedAfterFailedInstall: false, TimeSpan.Zero);
                 Window start = desktop.MainWindow.ShouldNotBeNull();
                 start.Show();
                 try
@@ -222,7 +224,7 @@ public sealed class AppStartTests
         bool startClosed = await _fixture.Session.Dispatch(
             async () =>
             {
-                AppStart.Wire(desktop, services, startedAfterFailedInstall: false, TimeSpan.Zero);
+                AppStart.Wire(desktop, services, new InMemoryCrashReportStore().Recorder(), startedAfterFailedInstall: false, TimeSpan.Zero);
                 Window start = desktop.MainWindow.ShouldNotBeNull();
                 start.Show();
                 try
@@ -269,7 +271,7 @@ public sealed class AppStartTests
                 IClassicDesktopStyleApplicationLifetime desktop = Substitute.For<IClassicDesktopStyleApplicationLifetime>();
 
                 // Act
-                AppStart.Wire(desktop, services, startedAfterFailedInstall: false, TimeSpan.Zero);
+                AppStart.Wire(desktop, services, new InMemoryCrashReportStore().Recorder(), startedAfterFailedInstall: false, TimeSpan.Zero);
                 Window start = desktop.MainWindow.ShouldNotBeNull();
                 start.Show();
                 try
@@ -303,7 +305,7 @@ public sealed class AppStartTests
             async () =>
             {
                 // Act
-                AppStart.Wire(desktop, services, startedAfterFailedInstall: false, TimeSpan.Zero);
+                AppStart.Wire(desktop, services, new InMemoryCrashReportStore().Recorder(), startedAfterFailedInstall: false, TimeSpan.Zero);
                 Window start = desktop.MainWindow.ShouldNotBeNull();
                 start.Show();
                 try
@@ -322,6 +324,186 @@ public sealed class AppStartTests
     }
 
     [Fact]
+    public async Task Wire_AMainWindowThatCannotBeBuilt_IsAskedAboutAtTheNextStart()
+    {
+        // Arrange
+        InMemoryCrashReportStore store = new();
+        FakeServiceProvider services = Services(
+            ViewModelBuilder.DevelopmentBuildCheck(),
+            () => throw new InvalidOperationException("The main window's code is broken."));
+
+        // Act
+        await StartAsync(services, store, desktop => desktop.ReceivedCalls().Any(call => call.GetMethodInfo().Name == nameof(desktop.Shutdown)));
+
+        // Assert: the app ends with no throw, and the player sees the same as after a crash.
+        store.Marker.ShouldNotBeNull().Failure.ShouldSatisfyAllConditions(
+            failure => failure.Code.ShouldBe("App.MainWindowFailed"),
+            failure => failure.Exception.ShouldNotBeNull().Message.ShouldBe("The main window's code is broken."));
+    }
+
+    [Theory]
+    [InlineData("CloseErrorReportButton")]
+    [InlineData(null)]
+    public async Task Wire_AfterACrash_AsksOnceOverTheStartWindowAndDecliningSendsNothing(string? declineButton)
+    {
+        // Arrange
+        ViewModelBuilder reports = new();
+        InMemoryCrashReportStore store = new() { Marker = InMemoryCrashReportStore.Crash() };
+        int mainWindowsBuilt = 0;
+        FakeServiceProvider services = Services(
+                ViewModelBuilder.DevelopmentBuildCheck(),
+                () =>
+                {
+                    mainWindowsBuilt++;
+                    return ViewModelBuilder.WithASavedGame().MainWindow();
+                })
+            .Add(reports.ErrorReport);
+
+        (string? StartText, bool Question, int BuiltMeanwhile, bool MarkerMeanwhile, bool HandedOver) state = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                IClassicDesktopStyleApplicationLifetime desktop = Substitute.For<IClassicDesktopStyleApplicationLifetime>();
+                AppStart.Wire(desktop, services, store.Recorder(), startedAfterFailedInstall: false, TimeSpan.Zero);
+                Window start = desktop.MainWindow.ShouldNotBeNull();
+                start.Show();
+                try
+                {
+                    await WaitUntil(() => start.OwnedWindows.Count > 0);
+                    ErrorReportWindow question = start.OwnedWindows.ShouldHaveSingleItem().ShouldBeOfType<ErrorReportWindow>();
+                    string? startText = start.FindControl<TextBlock>("StartStatusText")?.Text;
+                    bool asks = question.FindControl<TextBlock>("CrashQuestionText").ShouldNotBeNull().IsEffectivelyVisible;
+                    int builtMeanwhile = mainWindowsBuilt;
+                    bool markerMeanwhile = store.Marker is not null;
+
+                    // Act: the button, or the window's own close.
+                    if (declineButton is null)
+                    {
+                        question.Close();
+                    }
+                    else
+                    {
+                        question.FindControl<Button>(declineButton).ShouldNotBeNull().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    }
+
+                    await WaitUntil(() => desktop.MainWindow is MainWindow);
+                    return (startText, asks, builtMeanwhile, markerMeanwhile, desktop.MainWindow is MainWindow);
+                }
+                finally
+                {
+                    desktop.MainWindow?.Close();
+                    start.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Assert
+        state.StartText.ShouldBe("Czekam na Twoją odpowiedź w oknie raportu…");
+        state.Question.ShouldBeTrue();
+        state.BuiltMeanwhile.ShouldBe(0);
+        state.MarkerMeanwhile.ShouldBeFalse();
+        state.HandedOver.ShouldBeTrue();
+        store.Marker.ShouldBeNull();
+        reports.SendReportHandler.ReceivedCalls().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Wire_AReportWindowThatBreaksWhileItAsks_LeavesNoNewQuestion()
+    {
+        // Arrange: a click handler's exception reaches the recorder through Main, never the code around the dialog.
+        InMemoryCrashReportStore store = new() { Marker = InMemoryCrashReportStore.Crash() };
+        CrashRecorder recorder = store.Recorder();
+        FakeServiceProvider services = Services(
+                ViewModelBuilder.DevelopmentBuildCheck(), () => ViewModelBuilder.WithASavedGame().MainWindow())
+            .Add(new ViewModelBuilder().ErrorReport);
+
+        (bool KeptMeanwhile, bool KeptLater) state = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                IClassicDesktopStyleApplicationLifetime desktop = Substitute.For<IClassicDesktopStyleApplicationLifetime>();
+                AppStart.Wire(desktop, services, recorder, startedAfterFailedInstall: false, TimeSpan.Zero);
+                Window start = desktop.MainWindow.ShouldNotBeNull();
+                start.Show();
+                try
+                {
+                    await WaitUntil(() => start.OwnedWindows.Count > 0);
+
+                    // Act
+                    recorder.Record(new InvalidOperationException("the report window broke"));
+                    bool keptMeanwhile = store.Marker is not null;
+                    start.OwnedWindows[0].Close();
+                    await WaitUntil(() => desktop.MainWindow is MainWindow);
+                    recorder.Record(new InvalidOperationException("the main window broke"));
+                    return (keptMeanwhile, store.Marker is not null);
+                }
+                finally
+                {
+                    desktop.MainWindow?.Close();
+                    start.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Assert
+        state.KeptMeanwhile.ShouldBeFalse();
+        state.KeptLater.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Wire_AQuestionThatCannotBeShown_StillOpensTheMainWindow()
+    {
+        // Arrange
+        InMemoryCrashReportStore store = new() { Marker = InMemoryCrashReportStore.Crash() };
+        FakeServiceProvider services = Services(
+                ViewModelBuilder.DevelopmentBuildCheck(), () => ViewModelBuilder.WithASavedGame().MainWindow())
+            .Add<ErrorReportViewModel>(() => throw new InvalidOperationException("The report's code is broken."));
+
+        // Act
+        bool handedOver = await StartAsync(services, store, desktop => desktop.MainWindow is MainWindow);
+
+        // Assert
+        handedOver.ShouldBeTrue();
+        store.Marker.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Wire_AnUpdateThatEndsTheApp_KeepsTheQuestionForTheNewVersion()
+    {
+        // Arrange
+        InMemoryCrashReportStore store = new() { Marker = InMemoryCrashReportStore.Crash() };
+        FakeServiceProvider services = Services(
+            ViewModelBuilder.CheckAnswering(AppUpdateCheckResponse.UpdateAvailable(Update)),
+            () => ViewModelBuilder.WithASavedGame().MainWindow(),
+            ViewModelBuilder.InstallAnswering(Result.Success()));
+
+        // Act
+        bool ended = await StartAsync(
+            services, store, desktop => desktop.ReceivedCalls().Any(call => call.GetMethodInfo().Name == nameof(desktop.Shutdown)));
+
+        // Assert
+        ended.ShouldBeTrue();
+        store.Marker.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task Wire_AStartViewModelThatCannotBeBuilt_OffersAReportNextToTheReason()
+    {
+        // Arrange
+        MainWindowViewModel viewModel = ViewModelBuilder.WithASavedGame().MainWindow();
+        FakeServiceProvider services = new FakeServiceProvider()
+            .Add<StartWindowViewModel>(() => throw new InvalidOperationException("The start window's code is broken."))
+            .Add(() => new InstalledAppVersion("0.2.0"))
+            .Add(() => viewModel);
+
+        // Act
+        await StartAsync(services, new InMemoryCrashReportStore(), desktop => desktop.MainWindow is MainWindow);
+
+        // Assert
+        viewModel.UpdateReport.IsVisible.ShouldBeTrue();
+        viewModel.UpdateReport.EventText.ShouldContain("AppUpdate.Unexpected");
+        viewModel.UpdateReport.EventText.ShouldContain("The start window's code is broken.");
+    }
+
+    [Fact]
     public async Task Wire_AWindowsShutdownDuringARun_IsHeldUntilTheRunEnds()
     {
         // Arrange: Windows' shutdown or log-off reaches the lifetime before any window closes.
@@ -336,7 +518,7 @@ public sealed class AppStartTests
             async () =>
             {
                 IClassicDesktopStyleApplicationLifetime desktop = Substitute.For<IClassicDesktopStyleApplicationLifetime>();
-                AppStart.Wire(desktop, services, startedAfterFailedInstall: false, TimeSpan.Zero);
+                AppStart.Wire(desktop, services, new InMemoryCrashReportStore().Recorder(), startedAfterFailedInstall: false, TimeSpan.Zero);
                 Window start = desktop.MainWindow.ShouldNotBeNull();
                 start.Show();
 
@@ -382,7 +564,7 @@ public sealed class AppStartTests
                 IClassicDesktopStyleApplicationLifetime desktop = Substitute.For<IClassicDesktopStyleApplicationLifetime>();
 
                 // Act
-                AppStart.Wire(desktop, services, startedAfterFailedInstall: true, TimeSpan.Zero);
+                AppStart.Wire(desktop, services, new InMemoryCrashReportStore().Recorder(), startedAfterFailedInstall: true, TimeSpan.Zero);
                 Window start = desktop.MainWindow.ShouldNotBeNull();
                 start.Show();
                 try
@@ -405,7 +587,7 @@ public sealed class AppStartTests
     public void Wire_WithoutALifetime_Throws()
     {
         Should.Throw<ArgumentNullException>(
-            () => AppStart.Wire(null!, new FakeServiceProvider(), startedAfterFailedInstall: false, TimeSpan.Zero));
+            () => AppStart.Wire(null!, new FakeServiceProvider(), new InMemoryCrashReportStore().Recorder(), startedAfterFailedInstall: false, TimeSpan.Zero));
     }
 
     [Fact]
@@ -426,7 +608,7 @@ public sealed class AppStartTests
             async () =>
             {
                 // Act: nothing awaits the start run, so only Forget can log its fault (#1672).
-                AppStart.Wire(desktop, services, startedAfterFailedInstall: false, TimeSpan.Zero);
+                AppStart.Wire(desktop, services, new InMemoryCrashReportStore().Recorder(), startedAfterFailedInstall: false, TimeSpan.Zero);
                 Window start = desktop.MainWindow.ShouldNotBeNull();
                 start.Show();
                 try
@@ -450,7 +632,7 @@ public sealed class AppStartTests
     public void Wire_WithoutTheAppScope_Throws()
     {
         Should.Throw<ArgumentNullException>(
-            () => AppStart.Wire(Substitute.For<IClassicDesktopStyleApplicationLifetime>(), null!, startedAfterFailedInstall: false, TimeSpan.Zero));
+            () => AppStart.Wire(Substitute.For<IClassicDesktopStyleApplicationLifetime>(), null!, new InMemoryCrashReportStore().Recorder(), startedAfterFailedInstall: false, TimeSpan.Zero));
     }
 
     public AppStartTests(HeadlessSessionFixture fixture)
@@ -469,6 +651,31 @@ public sealed class AppStartTests
             .Add(() => new InstalledAppVersion("0.2.0"))
             .Add(mainWindow);
     }
+
+    /// <summary>Starts the app and waits for how it ends. The action returns a value, so the session awaits all of it (#1689).</summary>
+    private Task<bool> StartAsync(
+        FakeServiceProvider services,
+        InMemoryCrashReportStore store,
+        Func<IClassicDesktopStyleApplicationLifetime, bool> hasEnded) =>
+        _fixture.Session.Dispatch(
+            async () =>
+            {
+                IClassicDesktopStyleApplicationLifetime desktop = Substitute.For<IClassicDesktopStyleApplicationLifetime>();
+                AppStart.Wire(desktop, services, store.Recorder(), startedAfterFailedInstall: false, TimeSpan.Zero);
+                Window start = desktop.MainWindow.ShouldNotBeNull();
+                start.Show();
+                try
+                {
+                    await WaitUntil(() => hasEnded(desktop));
+                    return true;
+                }
+                finally
+                {
+                    desktop.MainWindow?.Close();
+                    start.Close();
+                }
+            },
+            CancellationToken.None);
 
     private static bool RequestShutdown(IClassicDesktopStyleApplicationLifetime desktop)
     {

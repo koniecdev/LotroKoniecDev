@@ -16,6 +16,8 @@ internal static class StartTexts
 
     public const string StartingInstaller = "Uruchamiam instalator…";
 
+    public const string WaitingForCrashAnswer = "Czekam na Twoją odpowiedź w oknie raportu…";
+
     private const string AntivirusHint =
         "Częstą przyczyną jest program antywirusowy: sprawdź, czy nie blokuje „LOTRO po Polsku”.";
 
@@ -25,35 +27,41 @@ internal static class StartTexts
         $"Instaluję wersję {version}. Program sam uruchomi się ponownie.";
 
     public static string CheckFailed(Error error, string installedVersion) =>
-        $"Nie udało się sprawdzić aktualizacji: {Reason(error)}. Program działa dalej w wersji {installedVersion}.";
+        $"Nie udało się sprawdzić aktualizacji: {Reason(error).Text}. Program działa dalej w wersji {installedVersion}.";
 
     public static string InstallFailed(Error error, string installedVersion) =>
         error.Code == DomainErrors.AppUpdate.InstallerFailedCode
-            ? $"Aktualizacja się nie udała: {Reason(error)}. {AntivirusHint} Program działa dalej w wersji {installedVersion} i spróbuje ponownie przy następnym uruchomieniu."
-            : $"Aktualizacja się nie udała: {Reason(error)}. Program działa dalej w wersji {installedVersion}.";
+            ? $"Aktualizacja się nie udała: {Reason(error).Text}. {AntivirusHint} Program działa dalej w wersji {installedVersion} i spróbuje ponownie przy następnym uruchomieniu."
+            : $"Aktualizacja się nie udała: {Reason(error).Text}. Program działa dalej w wersji {installedVersion}.";
 
     public static string Skipped(AppUpdateRecordKind failedAttempt, string installedVersion) =>
         failedAttempt == AppUpdateRecordKind.DownloadFailed
             ? $"Tym razem program nie szukał aktualizacji, bo ostatnie pobieranie się nie udało. Działa w wersji {installedVersion} i spróbuje ponownie przy następnym uruchomieniu."
             : $"Aktualizacja się nie udała. {AntivirusHint} Program działa w wersji {installedVersion} i spróbuje ponownie przy następnym uruchomieniu.";
 
-    private static string Reason(Error error) => error.Code switch
+    /// <summary>
+    /// Whether the player can report the error (spec 0020). A network that fails and a release the app refuses
+    /// are not errors of this app, and a failed installer has its cause in a log of its own.
+    /// </summary>
+    public static bool IsReportable(Error error) => Reason(error).IsReportable;
+
+    private static (string Text, bool IsReportable) Reason(Error error) => error.Code switch
     {
-        DomainErrors.AppUpdate.NetworkErrorCode => "brak połączenia z GitHubem",
-        DomainErrors.AppUpdate.TimedOutCode => "GitHub nie odpowiedział na czas",
-        DomainErrors.AppUpdate.RateLimitedCode => "GitHub chwilowo ogranicza liczbę zapytań, spróbuj później",
-        DomainErrors.AppUpdate.UnexpectedStatusCode => "GitHub odpowiedział błędem",
-        DomainErrors.AppUpdate.HostRefusedCode => "odpowiedź przyszła spoza GitHuba",
-        DomainErrors.AppUpdate.ResponseTooLargeCode => "odpowiedź GitHuba jest za duża",
-        DomainErrors.AppUpdate.InvalidResponseCode => "GitHub odpowiedział w nieznanym formacie",
-        DomainErrors.AppUpdate.NoDesktopReleaseCode => "na GitHubie nie ma jeszcze wydania aplikacji",
-        DomainErrors.AppUpdate.ChecksumFileInvalidCode => "plik z sumą kontrolną jest nieprawidłowy",
-        DomainErrors.AppUpdate.HashMismatchCode => "pobrany instalator nie zgadza się z sumą kontrolną",
-        DomainErrors.AppUpdate.SignatureInvalidCode => "brak ważnego podpisu autora programu",
-        DomainErrors.AppUpdate.FileSystemErrorCode => "błąd zapisu lub odczytu pliku na dysku (szczegóły w logu programu)",
-        DomainErrors.AppUpdate.InstallerStartCancelledCode => "nie zgodzono się na uruchomienie instalatora",
-        DomainErrors.AppUpdate.InstallerStartFailedCode => "nie udało się uruchomić instalatora",
-        DomainErrors.AppUpdate.InstallerFailedCode => "instalator zakończył pracę z błędem (szczegóły w pliku update-install.log w folderze updates programu)",
-        _ => "nieoczekiwany błąd"
+        DomainErrors.AppUpdate.NetworkErrorCode => ("brak połączenia z GitHubem", false),
+        DomainErrors.AppUpdate.TimedOutCode => ("GitHub nie odpowiedział na czas", false),
+        DomainErrors.AppUpdate.RateLimitedCode => ("GitHub chwilowo ogranicza liczbę zapytań, spróbuj później", false),
+        DomainErrors.AppUpdate.UnexpectedStatusCode => ("GitHub odpowiedział błędem", false),
+        DomainErrors.AppUpdate.HostRefusedCode => ("odpowiedź przyszła spoza GitHuba", false),
+        DomainErrors.AppUpdate.ResponseTooLargeCode => ("odpowiedź GitHuba jest za duża", false),
+        DomainErrors.AppUpdate.InvalidResponseCode => ("GitHub odpowiedział w nieznanym formacie", false),
+        DomainErrors.AppUpdate.NoDesktopReleaseCode => ("na GitHubie nie ma jeszcze wydania aplikacji", false),
+        DomainErrors.AppUpdate.ChecksumFileInvalidCode => ("plik z sumą kontrolną jest nieprawidłowy", false),
+        DomainErrors.AppUpdate.HashMismatchCode => ("pobrany instalator nie zgadza się z sumą kontrolną", false),
+        DomainErrors.AppUpdate.SignatureInvalidCode => ("brak ważnego podpisu autora programu", false),
+        DomainErrors.AppUpdate.FileSystemErrorCode => ("błąd zapisu lub odczytu pliku na dysku (szczegóły w logu programu)", true),
+        DomainErrors.AppUpdate.InstallerStartCancelledCode => ("nie zgodzono się na uruchomienie instalatora", false),
+        DomainErrors.AppUpdate.InstallerStartFailedCode => ("nie udało się uruchomić instalatora", false),
+        DomainErrors.AppUpdate.InstallerFailedCode => ("instalator zakończył pracę z błędem (szczegóły w pliku update-install.log w folderze updates programu)", false),
+        _ => ("nieoczekiwany błąd", true)
     };
 }

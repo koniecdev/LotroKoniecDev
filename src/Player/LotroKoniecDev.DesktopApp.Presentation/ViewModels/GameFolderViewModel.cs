@@ -1,5 +1,7 @@
 using System.ComponentModel;
 using LotroKoniecDev.Application.Abstractions.DatFilesServices;
+using LotroKoniecDev.Application.Features.ErrorReporting;
+using LotroKoniecDev.DesktopApp.Presentation.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation.Settings;
 using LotroKoniecDev.Domain.Core.Monads;
 using LotroKoniecDev.Domain.Models;
@@ -51,6 +53,8 @@ public sealed partial class GameFolderViewModel : INotifyPropertyChanged
     public string? StatusText { get; private set; }
 
     public bool IsStatusVisible => StatusText is not null;
+
+    public ErrorReportViewModel Report { get; }
 
     public DelegateCommand ConfirmCommand { get; }
 
@@ -112,7 +116,7 @@ public sealed partial class GameFolderViewModel : INotifyPropertyChanged
         catch (Exception ex)
         {
             LogUnexpectedFailure(_logger, ex);
-            ShowStatus(GameFolderTexts.ChooseFailed);
+            ShowFailure(GameFolderTexts.ChooseFailed, ErrorReportFailures.From("choose the game folder", "GameFolder.ChooseFailed", ex));
         }
         finally
         {
@@ -141,12 +145,14 @@ public sealed partial class GameFolderViewModel : INotifyPropertyChanged
         DesktopSettingsStore store,
         IPathPicker picker,
         OperationGate gate,
+        ErrorReportViewModel report,
         ILogger<GameFolderViewModel> logger)
     {
         _locator = locator;
         _store = store;
         _picker = picker;
         _gate = gate;
+        Report = report;
         _logger = logger;
 
         ConfirmCommand = new DelegateCommand(Confirm, () => _offered is not null);
@@ -270,10 +276,16 @@ public sealed partial class GameFolderViewModel : INotifyPropertyChanged
 
         try
         {
-            bool saved = _store.Save(_store.Current with { GameFolder = folder });
+            _store.Save(_store.Current with { GameFolder = folder });
             _lostFolder = null;
             HidePanel();
-            ShowStatus(saved ? null : GameFolderTexts.SaveFailed);
+            if (_store.LastSaveFailure is { } failure)
+            {
+                ShowFailure(GameFolderTexts.SaveFailed, failure);
+                return;
+            }
+
+            ShowStatus(null);
         }
         finally
         {
@@ -346,11 +358,18 @@ public sealed partial class GameFolderViewModel : INotifyPropertyChanged
     /// <summary>The load notes stay on screen next to any later message, until the player's own save works.</summary>
     private void ShowStatus(string? message)
     {
+        Report.Clear();
         IEnumerable<string> lines = message is null ? _loadNotes : _loadNotes.Append(message);
         string text = string.Join(" ", lines);
         StatusText = text.Length == 0 ? null : text;
         OnPropertyChanged(nameof(StatusText));
         OnPropertyChanged(nameof(IsStatusVisible));
+    }
+
+    private void ShowFailure(string message, ErrorReportFailure failure)
+    {
+        ShowStatus(message);
+        Report.Offer(failure);
     }
 
     private void SetPicking(bool isPicking)

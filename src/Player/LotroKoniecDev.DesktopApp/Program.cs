@@ -1,7 +1,10 @@
 using Avalonia;
 using Avalonia.Threading;
 using LotroKoniecDev.Application.Features.AppUpdating;
+using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation;
+using LotroKoniecDev.DesktopApp.Presentation.ErrorReporting;
+using LotroKoniecDev.Infrastructure.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Serilog;
@@ -55,8 +58,14 @@ public sealed class Program
 
         // Right after the logger, so an exception that no code catches from here on leaves a line (#1672).
         using SerilogLoggerFactory loggerFactory = new();
+        CrashRecorder crashRecorder = new(
+            new CrashReportStore(DesktopAppDependencyInjection.DataFolder),
+            new DesktopLogReader(LogFilePath),
+            ErrorReportVersions.Current(DesktopAppDependencyInjection.ReadStampedVersion()),
+            loggerFactory.CreateLogger<CrashRecorder>());
         using UnhandledExceptionLog unhandledExceptions = UnhandledExceptionLog.Attach(
             loggerFactory.CreateLogger<UnhandledExceptionLog>(),
+            crashRecorder,
             Log.CloseAndFlush,
             Dispatcher.UIThread);
 
@@ -91,6 +100,7 @@ public sealed class Program
                 lifetime => lifetime.Startup += (_, _) => AppStart.Wire(
                     lifetime,
                     scope.ServiceProvider,
+                    crashRecorder,
                     startedAfterFailedInstall,
                     AppStart.MinimumDuration));
         }

@@ -2,8 +2,10 @@ using System.ComponentModel;
 using LotroKoniecDev.Application;
 using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Application.Abstractions.Messaging;
+using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.Application.Features.GameLaunching;
 using LotroKoniecDev.Application.Features.TranslationFileSyncing;
+using LotroKoniecDev.DesktopApp.Presentation.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation.Settings;
 using LotroKoniecDev.Domain.Core.BuildingBlocks;
 using LotroKoniecDev.Domain.Core.Errors;
@@ -28,6 +30,10 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
 {
     private const string UnexpectedErrorCode = "PatchAndPlay.Unexpected";
 
+    private const string LaunchStep = "launch";
+
+    private const string DownloadStep = "download the translation file";
+
     private readonly ICommandHandler<SyncTranslationFileCommand, Result<TranslationFileSyncResponse>> _syncHandler;
     private readonly ICommandHandler<GameLaunchingCommand, Result<GameLaunchingResponse>> _launchHandler;
     private readonly IDesktopPatchWorkspace _workspace;
@@ -39,12 +45,17 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
     private readonly ISessionEndHold _sessionEndHold;
     private readonly ILogger<PatchAndPlayViewModel> _logger;
 
+    /// <summary>The last step that failed in this run, with its exception when it threw.</summary>
+    private ErrorReportFailure? _lastStepFailure;
+
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public string StatusText { get; private set; } = PatchAndPlayTexts.Ready;
 
     /// <summary>A „Graj” run is going. A save of the settings holds the gate too, but is not a run.</summary>
     public bool IsRunning { get; private set; }
+
+    public ErrorReportViewModel Report { get; }
 
     public DelegateCommand PlayCommand { get; }
 
@@ -81,24 +92,24 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
             }
 
             Result<GameLaunchingResponse> result = await RunAsync(
-                "launch",
+                LaunchStep,
                 () => _launchHandler.Handle(
                     new GameLaunchingCommand(datFilePath, files.GameVersionFilePath, files.WorkingTranslationFilePath, _progress),
                     CancellationToken.None));
             if (result.IsFailure)
             {
-                EndWithFailure(PatchAndPlayTexts.ForError(result.Error));
+                EndWithFailure(DescribeFailure(result.Error));
                 return;
             }
 
             EndWithSuccess(PatchAndPlayTexts.WithEarlierDownloadNote(
-                PatchAndPlayTexts.LaunchOutcome(result.Value), prepared.UsedEarlierDownload));
+                DescribeLaunch(result.Value), prepared.UsedEarlierDownload));
         }
         catch (Exception ex)
         {
             // The steps answer with Results, so this is a bug in the run's own code (#1672).
             LogRunFailed(_logger, ex);
-            EndWithFailure(PatchAndPlayTexts.ForError(Unexpected(ex)));
+            EndWithFailure(DescribeFailure(Unexpected("run", ex)));
         }
         finally
         {
@@ -149,6 +160,7 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
         OperationGate gate,
         ProgressBarViewModel progress,
         ISessionEndHold sessionEndHold,
+        ErrorReportViewModel report,
         ILogger<PatchAndPlayViewModel> logger)
     {
         _syncHandler = syncHandler;
@@ -160,6 +172,7 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
         _gate = gate;
         _progress = progress;
         _sessionEndHold = sessionEndHold;
+        Report = report;
         _logger = logger;
 
         PlayCommand = new DelegateCommand(() => PlayAsync().Forget(_logger), CanStart);
@@ -183,8 +196,9 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
                 return PreparedTranslationFile.Failed(copied.Error.Code switch
                 {
                     DomainErrors.DesktopPatchWorkspace.SourceNotFoundCode => PatchAndPlayTexts.OverrideMissing(overridePath),
-                    DomainErrors.DesktopPatchWorkspace.SourceUnreadableCode => PatchAndPlayTexts.OverrideUnreadable(overridePath),
-                    _ => PatchAndPlayTexts.ForError(copied.Error)
+                    DomainErrors.DesktopPatchWorkspace.SourceUnreadableCode =>
+                        WithReport(PatchAndPlayTexts.OverrideUnreadable(overridePath), FailureOf(copied.Error)),
+                    _ => DescribeFailure(copied.Error)
                 });
             }
         }
@@ -192,11 +206,11 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
         {
             string downloadPath = _workspace.DownloadedTranslationFilePath;
             Result<TranslationFileSyncResponse> synced = await RunAsync(
-                "download the translation file",
+                DownloadStep,
                 () => _syncHandler.Handle(new SyncTranslationFileCommand(TmsConstants.DefaultBaseUrl, downloadPath), CancellationToken.None));
             if (synced.IsFailure)
             {
-                return PreparedTranslationFile.Failed(PatchAndPlayTexts.ForError(synced.Error));
+                return PreparedTranslationFile.Failed(DescribeFailure(synced.Error));
             }
 
             LogSyncOutcome(_logger, synced.Value.Outcome, synced.Value.Detail ?? string.Empty);
@@ -206,10 +220,12 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
             {
                 return PreparedTranslationFile.Failed((copied.Error.Code, synced.Value.Outcome) switch
                 {
-                    (not DomainErrors.DesktopPatchWorkspace.SourceNotFoundCode, _) => PatchAndPlayTexts.ForError(copied.Error),
+                    (not DomainErrors.DesktopPatchWorkspace.SourceNotFoundCode, _) => DescribeFailure(copied.Error),
                     (_, TranslationFileSyncOutcome.UpToDate) => PatchAndPlayTexts.DownloadMissing(downloadPath),
-                    (_, TranslationFileSyncOutcome.Updated) => PatchAndPlayTexts.WorkspaceFailed,
-                    (_, TranslationFileSyncOutcome.IntegrityCheckFailedUsedCache) => PatchAndPlayTexts.DownloadRefused,
+                    (_, TranslationFileSyncOutcome.Updated) => WithReport(PatchAndPlayTexts.WorkspaceFailed, FailureOf(copied.Error)),
+                    (_, TranslationFileSyncOutcome.IntegrityCheckFailedUsedCache) => WithReport(
+                        PatchAndPlayTexts.DownloadRefused,
+                        new ErrorReportFailure(DownloadStep, "PatchAndPlay.DownloadRefused", synced.Value.Detail ?? string.Empty)),
                     _ => PatchAndPlayTexts.NoDownloadYet
                 });
             }
@@ -229,7 +245,7 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
     private async Task<string?> GameRunningTextAsync()
     {
         Result notRunning = await RunAsync("check that the game is not running", EnsureGameNotRunning);
-        return notRunning.IsFailure ? PatchAndPlayTexts.ForError(notRunning.Error) : null;
+        return notRunning.IsFailure ? DescribeFailure(notRunning.Error) : null;
     }
 
     private Result EnsureGameNotRunning() =>
@@ -251,11 +267,12 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
         catch (Exception ex)
         {
             LogUnexpectedFailure(_logger, step, ex);
-            return Result.Failure<T>(Unexpected(ex));
+            return Result.Failure<T>(Unexpected(step, ex));
         }
 
         if (result.IsFailure)
         {
+            _lastStepFailure = ErrorReportFailures.From(step, result.Error);
             LogStepFailed(_logger, step, result.Error.Code, result.Error.Message);
         }
 
@@ -272,18 +289,52 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
         catch (Exception ex)
         {
             LogUnexpectedFailure(_logger, step, ex);
-            return Result.Failure(Unexpected(ex));
+            return Result.Failure(Unexpected(step, ex));
         }
 
         if (result.IsFailure)
         {
+            _lastStepFailure = ErrorReportFailures.From(step, result.Error);
             LogStepFailed(_logger, step, result.Error.Code, result.Error.Message);
         }
 
         return result;
     }
 
-    private static Error Unexpected(Exception ex) => Error.Failure(UnexpectedErrorCode, ex.Message);
+    private Error Unexpected(string step, Exception ex)
+    {
+        _lastStepFailure = ErrorReportFailures.From(step, UnexpectedErrorCode, ex);
+        return Error.Failure(UnexpectedErrorCode, ex.Message);
+    }
+
+    private string DescribeFailure(Error error)
+    {
+        (string text, bool isReportable) = PatchAndPlayTexts.ForError(error);
+        return isReportable ? WithReport(text, FailureOf(error)) : text;
+    }
+
+    private string DescribeLaunch(GameLaunchingResponse response) => response switch
+    {
+        { RepairFailure: { } reason } => WithReport(
+            PatchAndPlayTexts.LauncherStartedRepairFailed,
+            new ErrorReportFailure(LaunchStep, "PatchAndPlay.RepairFailed", reason)),
+        { TranslationsApplied: true, AppliedCount: 0 } => WithReport(
+            PatchAndPlayTexts.LauncherStartedNothingApplied,
+            new ErrorReportFailure(LaunchStep, "PatchAndPlay.NothingApplied", response.ToString())),
+        { TranslationsApplied: true } => PatchAndPlayTexts.PatchedAndLauncherStarted,
+        _ => PatchAndPlayTexts.LauncherStarted
+    };
+
+    /// <summary>The one place that names the log file, so the sentence and the report always come together.</summary>
+    private string WithReport(string text, ErrorReportFailure failure)
+    {
+        Report.Offer(failure);
+        return $"{text} {PatchAndPlayTexts.LogHint}";
+    }
+
+    /// <summary>The step and the exception are not in the error, so they come from the step that failed with it.</summary>
+    private ErrorReportFailure FailureOf(Error error) =>
+        _lastStepFailure is { } failure && failure.Code == error.Code ? failure : ErrorReportFailures.From("run", error);
 
     private string? DatFilePathIn(DesktopSettings settings) =>
         settings.GameFolder is { } folder && _store.ContainsGame(folder)
@@ -305,6 +356,8 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
         }
 
         SetRunning(true);
+        _lastStepFailure = null;
+        Report.Clear();
         _progress.Report(new OperationProgress(0, 1));
         _progress.SetIndeterminate(true);
         return true;

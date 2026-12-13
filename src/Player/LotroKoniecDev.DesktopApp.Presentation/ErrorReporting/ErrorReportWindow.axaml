@@ -1,0 +1,47 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:reporting="using:LotroKoniecDev.DesktopApp.Presentation.ErrorReporting"
+        x:Class="LotroKoniecDev.DesktopApp.Presentation.ErrorReporting.ErrorReportWindow"
+        x:DataType="reporting:ErrorReportViewModel"
+        Title="Raport o błędzie"
+        Icon="/Assets/app.ico"
+        Width="560"
+        SizeToContent="Height"
+        CanResize="False"
+        CanMaximize="False"
+        CanMinimize="False"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner">
+    <!-- A laptop screen can be shorter than the window's content, so the content scrolls (#1463). -->
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="24" Spacing="12">
+            <TextBlock Name="CrashQuestionText" Text="{x:Static reporting:ErrorReportTexts.CrashQuestion}"
+                       IsVisible="{Binding IsCrashQuestionVisible}" FontWeight="SemiBold" TextWrapping="Wrap" />
+
+            <StackPanel Spacing="4">
+                <TextBlock Text="Opis błędu" />
+                <TextBox Name="EventPreviewBox" Text="{Binding EventText, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True"
+                         Height="150" FontSize="12" />
+            </StackPanel>
+            <StackPanel Spacing="4">
+                <TextBlock Text="Ostatnie wiersze logu" />
+                <TextBox Name="LogPreviewBox" Text="{Binding LogText, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True"
+                         IsVisible="{Binding !IsLogMissing}" Height="120" FontSize="12" />
+                <TextBlock Name="LogMissingText" Text="Nie udało się odczytać logu, więc raport go nie zawiera."
+                           IsVisible="{Binding IsLogMissing}" TextWrapping="Wrap" />
+            </StackPanel>
+            <TextBlock Name="AlsoSentText" Text="Sentry otrzyma też Twój adres IP i czas wysłania raportu."
+                       IsVisible="{Binding IsChoiceVisible}" FontSize="12" TextWrapping="Wrap" />
+
+            <StackPanel Spacing="4" IsVisible="{Binding IsChoiceVisible}">
+                <TextBlock Text="Komentarz (opcjonalnie, do 1000 znaków)" />
+                <TextBox Name="CommentBox" Text="{Binding Comment}" MaxLength="{x:Static reporting:ErrorReportWindow.MaxCommentLength}"
+                         AcceptsReturn="True" TextWrapping="Wrap" Height="64" />
+            </StackPanel>
+
+            <reporting:ErrorReportPanel Name="ReportPanel" OffersPreview="False" />
+
+            <Button Name="CloseErrorReportButton" Content="{Binding CloseText}" Click="OnCloseClick" HorizontalAlignment="Right" />
+        </StackPanel>
+    </ScrollViewer>
+</Window>

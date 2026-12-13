@@ -1,3 +1,6 @@
+using LotroKoniecDev.Application.Features.ErrorReporting;
+using LotroKoniecDev.DesktopApp.Presentation.ErrorReporting;
+
 namespace LotroKoniecDev.DesktopApp.Presentation.ViewModels;
 
 /// <summary>The state the main window shows. No code reads the two versions, so both lines show „—”.</summary>
@@ -26,6 +29,8 @@ public sealed class MainWindowViewModel
 
     public bool IsUpdateStatusVisible => UpdateStatusText is not null;
 
+    public ErrorReportViewModel UpdateReport { get; }
+
     /// <summary>The player is choosing now, so a disk scan that is still running must not choose for them.</summary>
     public SettingsViewModel OpenSettings()
     {
@@ -35,17 +40,26 @@ public sealed class MainWindowViewModel
     }
 
     /// <summary>The start window hands over before the main window is built, so the line needs no change notice.</summary>
-    public void ShowUpdateStatus(string? text) => UpdateStatusText = text;
+    public void ShowUpdateStatus(string? text, ErrorReportFailure? failure = null)
+    {
+        UpdateStatusText = text;
+        if (failure is not null)
+        {
+            UpdateReport.Offer(failure);
+        }
+    }
 
     public MainWindowViewModel(
         ProgressBarViewModel progress,
         GameFolderViewModel gameFolder,
         SettingsViewModel settings,
-        PatchAndPlayViewModel patchAndPlay)
+        PatchAndPlayViewModel patchAndPlay,
+        ErrorReportViewModel updateReport)
     {
         Progress = progress;
         GameFolder = gameFolder;
         Settings = settings;
         PatchAndPlay = patchAndPlay;
+        UpdateReport = updateReport;
     }
 }

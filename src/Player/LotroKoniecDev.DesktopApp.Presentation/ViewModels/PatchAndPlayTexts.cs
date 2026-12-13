@@ -1,4 +1,3 @@
-using LotroKoniecDev.Application.Features.GameLaunching;
 using LotroKoniecDev.Domain.Core.BuildingBlocks;
 using LotroKoniecDev.Domain.Core.Errors;
 
@@ -20,10 +19,10 @@ internal static class PatchAndPlayTexts
     public const string PatchedAndLauncherStarted = "Spolszczenie nałożone. Uruchomiono launcher gry.";
 
     public const string LauncherStartedNothingApplied =
-        "Uruchomiono launcher gry, ale z pliku spolszczenia nie nałożono żadnego tekstu. " + LogHint;
+        "Uruchomiono launcher gry, ale z pliku spolszczenia nie nałożono żadnego tekstu.";
 
     public const string LauncherStartedRepairFailed =
-        "Uruchomiono launcher gry, ale część tekstów będzie po angielsku: nie udało się ponownie nałożyć spolszczenia. " + LogHint;
+        "Uruchomiono launcher gry, ale część tekstów będzie po angielsku: nie udało się ponownie nałożyć spolszczenia.";
 
     public const string UsedEarlierDownload = "Nie udało się pobrać nowego spolszczenia, więc użyto pobranego wcześniej.";
 
@@ -34,7 +33,7 @@ internal static class PatchAndPlayTexts
     /// <summary>The server answered, but its file failed the integrity check, and no earlier download exists.</summary>
     public const string DownloadRefused =
         "Serwer przysłał plik spolszczenia, który nie przeszedł sprawdzenia, a na tym komputerze nie ma jeszcze " +
-        "pobranego pliku. Spróbuj ponownie później. " + LogHint;
+        "pobranego pliku. Spróbuj ponownie później.";
 
     public const string GameFileMissing = "Nie znaleziono pliku gry w wybranym folderze. Sprawdź folder gry w „Ustawieniach”.";
 
@@ -43,20 +42,21 @@ internal static class PatchAndPlayTexts
     public const string LauncherNotFound =
         "Nie znaleziono pliku LotroLauncher.exe w folderze gry. Sprawdź folder gry w „Ustawieniach”.";
 
-    public const string LauncherStartFailed = "Nie udało się uruchomić launchera gry. " + LogHint;
+    public const string LauncherStartFailed = "Nie udało się uruchomić launchera gry.";
 
-    public const string PatchFailed = "Nie udało się nałożyć spolszczenia. " + LogHint;
+    public const string PatchFailed = "Nie udało się nałożyć spolszczenia.";
 
-    public const string WorkspaceFailed = "Nie udało się przygotować plików spolszczenia w folderze programu. " + LogHint;
+    public const string WorkspaceFailed = "Nie udało się przygotować plików spolszczenia w folderze programu.";
 
-    public const string Failed = "Coś poszło nie tak. " + LogHint;
+    public const string Failed = "Coś poszło nie tak.";
 
     public const string CloseRefused = "Poczekaj, aż ta operacja się skończy. Potem zamknij okno.";
 
     /// <summary>Windows shows it on its "this app is preventing shutdown" screen (owner decision of 2026-12-06).</summary>
     public const string SessionEndReason = "Trwa nakładanie spolszczenia";
 
-    private const string LogHint = "Szczegóły są w pliku data\\LotroPoPolsku.log w folderze programu.";
+    /// <summary>Only the view model adds it, together with the report it offers (spec 0020).</summary>
+    public const string LogHint = "Szczegóły są w pliku data\\LotroPoPolsku.log w folderze programu.";
 
     /// <summary>Owner decision 3 of 2026-11-18: name the file, say how to clear it, never fall back to the download.</summary>
     public static string OverrideMissing(string path) =>
@@ -65,7 +65,7 @@ internal static class PatchAndPlayTexts
 
     public static string OverrideUnreadable(string path) =>
         $"Nie udało się odczytać pliku {path}, wybranego w „Ustawieniach”. Zamknij program, który może go blokować, " +
-        "i spróbuj ponownie. " + LogHint;
+        "i spróbuj ponownie.";
 
     /// <summary>
     /// The server confirmed a download that is no longer on disk, so it sends nothing new. The folder
@@ -76,25 +76,18 @@ internal static class PatchAndPlayTexts
         $"Brakuje pobranego pliku spolszczenia {path}. Usuń też plik {path}.etag (Windows poprosi o zgodę " +
         "administratora) i spróbuj ponownie, a program pobierze spolszczenie od nowa.";
 
-    public static string ForError(Error error) => error.Code switch
+    /// <returns>The text, and whether the player can report the error: not when they can fix its cause.</returns>
+    public static (string Text, bool IsReportable) ForError(Error error) => error.Code switch
     {
-        DomainErrors.GameLaunch.AlreadyRunningCode => GameRunning,
-        DomainErrors.GameLaunch.LauncherNotFoundCode => LauncherNotFound,
-        DomainErrors.GameLaunch.LaunchFailedCode => LauncherStartFailed,
-        DomainErrors.GameLaunch.RepatchFailedCode => PatchFailed,
-        DomainErrors.DesktopPatchWorkspace.FileSystemErrorCode => WorkspaceFailed,
-        DomainErrors.DesktopPatchWorkspace.SourceUnreadableCode => WorkspaceFailed,
-        DomainErrors.GameUpdateCheck.VersionFileErrorCode => WorkspaceFailed,
-        DomainErrors.TranslationFileSync.CacheWriteErrorCode => WorkspaceFailed,
-        _ => Failed
-    };
-
-    public static string LaunchOutcome(GameLaunchingResponse response) => response switch
-    {
-        { RepairFailure: not null } => LauncherStartedRepairFailed,
-        { TranslationsApplied: true, AppliedCount: 0 } => LauncherStartedNothingApplied,
-        { TranslationsApplied: true } => PatchedAndLauncherStarted,
-        _ => LauncherStarted
+        DomainErrors.GameLaunch.AlreadyRunningCode => (GameRunning, false),
+        DomainErrors.GameLaunch.LauncherNotFoundCode => (LauncherNotFound, false),
+        DomainErrors.GameLaunch.LaunchFailedCode => (LauncherStartFailed, true),
+        DomainErrors.GameLaunch.RepatchFailedCode => (PatchFailed, true),
+        DomainErrors.DesktopPatchWorkspace.FileSystemErrorCode => (WorkspaceFailed, true),
+        DomainErrors.DesktopPatchWorkspace.SourceUnreadableCode => (WorkspaceFailed, true),
+        DomainErrors.GameUpdateCheck.VersionFileErrorCode => (WorkspaceFailed, true),
+        DomainErrors.TranslationFileSync.CacheWriteErrorCode => (WorkspaceFailed, true),
+        _ => (Failed, true)
     };
 
     public static string WithEarlierDownloadNote(string text, bool usedEarlierDownload) =>

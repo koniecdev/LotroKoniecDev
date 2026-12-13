@@ -2,6 +2,7 @@ using LotroKoniecDev.Application;
 using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Application.Abstractions.Messaging;
 using LotroKoniecDev.Application.Features.AppUpdating;
+using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation.Start;
 using LotroKoniecDev.DesktopApp.Presentation.ViewModels;
 using LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
@@ -131,8 +132,8 @@ public sealed class StartWindowViewModelTests
         StartOutcome outcome = await Run(viewModel);
 
         // Assert
-        outcome.ShouldBe(StartOutcome.HandOver(
-            $"Nie udało się sprawdzić aktualizacji: {reason}. Program działa dalej w wersji 0.2.0."));
+        outcome.EndsTheApp.ShouldBeFalse();
+        outcome.Reason.ShouldBe($"Nie udało się sprawdzić aktualizacji: {reason}. Program działa dalej w wersji 0.2.0.");
     }
 
     [Fact]
@@ -148,8 +149,9 @@ public sealed class StartWindowViewModelTests
         StartOutcome outcome = await Run(ViewModelBuilder.StartWindow(check));
 
         // Assert
-        outcome.ShouldBe(StartOutcome.HandOver(
-            "Nie udało się sprawdzić aktualizacji: nieoczekiwany błąd. Program działa dalej w wersji 0.2.0."));
+        outcome.EndsTheApp.ShouldBeFalse();
+        outcome.Reason.ShouldBe("Nie udało się sprawdzić aktualizacji: nieoczekiwany błąd. Program działa dalej w wersji 0.2.0.");
+        outcome.Failure.ShouldNotBeNull().Exception.ShouldNotBeNull().Type.ShouldBe("System.InvalidOperationException");
     }
 
     [Theory]
@@ -177,7 +179,29 @@ public sealed class StartWindowViewModelTests
         StartOutcome outcome = await Run(viewModel);
 
         // Assert
-        outcome.ShouldBe(StartOutcome.HandOver($"Aktualizacja się nie udała: {reason}. Program działa dalej w wersji 0.2.0."));
+        outcome.EndsTheApp.ShouldBeFalse();
+        outcome.Reason.ShouldBe($"Aktualizacja się nie udała: {reason}. Program działa dalej w wersji 0.2.0.");
+    }
+
+    [Theory]
+    [InlineData(DomainErrors.AppUpdate.FileSystemErrorCode, true)]
+    [InlineData("InstallAppUpdateCommand.Validation", true)]
+    [InlineData(DomainErrors.AppUpdate.NetworkErrorCode, false)]
+    [InlineData(DomainErrors.AppUpdate.SignatureInvalidCode, false)]
+    [InlineData(DomainErrors.AppUpdate.InstallerStartCancelledCode, false)]
+    [InlineData(DomainErrors.AppUpdate.InstallerFailedCode, false)]
+    public async Task RunAsync_AFailedInstall_OffersAReportOnlyForAnErrorOfThisApp(string code, bool isOffered)
+    {
+        // Arrange: a failed installer has its cause in a log the report does not hold (spec 0020).
+        StartWindowViewModel viewModel = ViewModelBuilder.StartWindow(
+            ViewModelBuilder.CheckAnswering(AppUpdateCheckResponse.UpdateAvailable(Update)),
+            ViewModelBuilder.InstallAnswering(Result.Failure(new Error(code, "english detail"))));
+
+        // Act
+        StartOutcome outcome = await Run(viewModel);
+
+        // Assert
+        outcome.Failure.ShouldBe(isOffered ? new ErrorReportFailure("update the app", code, "english detail") : null);
     }
 
     [Fact]
@@ -212,7 +236,9 @@ public sealed class StartWindowViewModelTests
         StartOutcome outcome = await Run(viewModel);
 
         // Assert
-        outcome.ShouldBe(StartOutcome.HandOver("Aktualizacja się nie udała: nieoczekiwany błąd. Program działa dalej w wersji 0.2.0."));
+        outcome.EndsTheApp.ShouldBeFalse();
+        outcome.Reason.ShouldBe("Aktualizacja się nie udała: nieoczekiwany błąd. Program działa dalej w wersji 0.2.0.");
+        outcome.Failure.ShouldNotBeNull().Exception.ShouldNotBeNull().Type.ShouldBe("System.InvalidOperationException");
     }
 
     [Theory]

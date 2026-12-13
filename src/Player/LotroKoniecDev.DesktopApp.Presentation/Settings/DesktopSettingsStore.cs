@@ -2,6 +2,8 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Unicode;
+using LotroKoniecDev.Application.Features.ErrorReporting;
+using LotroKoniecDev.DesktopApp.Presentation.ErrorReporting;
 using LotroKoniecDev.Primitives.Constants;
 using Microsoft.Extensions.Logging;
 
@@ -49,6 +51,9 @@ public sealed partial class DesktopSettingsStore
 
     /// <summary>The last load could not use the file, so the next save sets it aside first.</summary>
     public bool HasUnusableFile { get; private set; }
+
+    /// <summary>Why the last save could not write the file, or <c>null</c> when it did.</summary>
+    public ErrorReportFailure? LastSaveFailure { get; private set; }
 
     /// <summary>
     /// Reads the file into <see cref="Current"/> and never writes it. A saved game folder is kept even
@@ -120,6 +125,7 @@ public sealed partial class DesktopSettingsStore
         ArgumentNullException.ThrowIfNull(settings);
 
         Current = settings;
+        LastSaveFailure = null;
         bool fileSetAside = false;
         bool written;
         try
@@ -137,6 +143,8 @@ public sealed partial class DesktopSettingsStore
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             LogSaveFailed(_logger, ex);
+            LastSaveFailure = ErrorReportFailures.From(
+                ErrorReportFailures.SaveSettingsStep, ErrorReportFailures.SaveSettingsFailedCode, ex);
             written = false;
         }
 

@@ -54,7 +54,7 @@ on:
       - 'src/Utilities/LotroKoniecDev.Hateoas.Abstractions/**'
       - 'installer/**'
       - 'scripts/ci/desktop-release-*'
-      - 'scripts/tests/desktop-release-certum-login.tests.ps1'
+      - 'scripts/tests/desktop-release-certum.tests.ps1'
       - '.github/workflows/desktop-release.yml'
       - 'Directory.Build.props'
       - 'Directory.Packages.props'
@@ -168,7 +168,7 @@ jobs:
           sparse-checkout: |
             /installer/
             /scripts/ci/desktop-release-*
-            /scripts/tests/desktop-release-certum-login.tests.ps1
+            /scripts/tests/desktop-release-certum.tests.ps1
             /src/Player/LotroKoniecDev.DesktopApp.Presentation/Assets/app.ico
             /LICENSE
             /THIRD-PARTY-NOTICES.md
@@ -191,9 +191,9 @@ jobs:
           CERTUM_OTPAUTH_URI: ${{ secrets.CERTUM_OTPAUTH_URI }}
         run: ./scripts/ci/desktop-release-certum-login.ps1
 
-      - name: Test the login script with stand-ins
+      - name: Test the Certum scripts with stand-ins
         if: github.event_name != 'workflow_dispatch'
-        run: ./scripts/tests/desktop-release-certum-login.tests.ps1
+        run: ./scripts/tests/desktop-release-certum.tests.ps1
 
       - name: Make a certificate for this run only
         if: github.event_name != 'workflow_dispatch'
@@ -407,8 +407,9 @@ jobs:
           if ((Get-FileHash -Algorithm SHA256 -Path $installer).Hash.ToLowerInvariant() -cne $env:SIGNED_SHA256) { throw 'The installer is not the one the sign job made.' }
           if ((Get-Content -Path "$installer.sha256" -Raw) -cne "$env:SIGNED_SHA256  $env:INSTALLER_NAME`n") { throw 'The .sha256 file does not name this installer.' }
           $signedBy = Assert-Signed $installer
-          # The owner reads this line before the second approval. The name is public in every signed file.
-          Write-Host "The installer is signed by: $((Get-AuthenticodeSignature -LiteralPath $installer).SignerCertificate.Subject)"
+          # The owner reads this line before the second approval. Only the name, which every signed file shows:
+          # the other parts of a certificate's subject can hold a place or an e-mail address.
+          Write-Host "The installer is signed by: $((Get-AuthenticodeSignature -LiteralPath $installer).SignerCertificate.GetNameInfo('SimpleName', $false))"
 
           Install 'install-1.log'
           foreach ($file in @($appExe, (Join-Path $appDir 'NOTICE'), (Join-Path $appDir 'LICENSE'), (Join-Path $appDir 'THIRD-PARTY-NOTICES.md'), $desktopLink, $startMenuLink, $uninstallKey)) {

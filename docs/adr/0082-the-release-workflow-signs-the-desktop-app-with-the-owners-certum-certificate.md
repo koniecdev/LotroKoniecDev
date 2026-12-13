@@ -70,7 +70,8 @@ tested.
 sees: each of the three signatures is valid, has a timestamp and holds the certificate of its issuer.
 The last point matters because of a report (`Le-Syl21/ssign` #15): without that certificate inside the
 file, the Windows prompt can say "unknown publisher" although the signature is valid. We did not test
-that ourselves.
+that ourselves. `signtool` puts that certificate in without being told to (no `/ac`): the published v2.1.0
+exe of `vi-translator/vi-translator-desktop`, signed with the same client and runner image, holds it.
 
 ### 4. Two approvals for a release, in the browser only
 
@@ -102,8 +103,8 @@ trusts that certificate, so Windows reports `UnknownError` for the file instead 
 install test expects exactly that.
 
 A pull request therefore proves the signing command, the three signed files, the install, the update
-and the uninstall. The login script runs there too, against a stand-in client and made-up values
-(`scripts/tests/desktop-release-certum-login.tests.ps1`). What a pull request does not prove:
+and the uninstall. The two Certum scripts are tested there too, with a stand-in client and made-up values
+(`scripts/tests/desktop-release-certum.tests.ps1`). What a pull request does not prove:
 
 - that Certum accepts the login, the client's settings, or that no PIN window opens;
 - the real certificate, or that its issuer's certificate is inside the file (a self-signed certificate
@@ -149,9 +150,13 @@ The first release after a change to the login is the proof of those.
   publisher name. While the app asks for admin rights at start, the library gets them after a prompt that
   names the owner. Before the signing, that prompt said "unknown publisher". A timestamped exe stays valid
   for good, so #1707, which removes the admin rights at start, helps only for the releases after it. Only
-  revoking the certificate ends the earlier ones.
-- **Another Certum account in the secrets.** Nothing compares the certificate's holder with a fixed name.
-  The install test prints the holder, and the owner reads it before the second approval.
+  revoking the certificate ends the earlier ones. Merging this change signs nothing, so **the owner decides
+  before the first signed release** whether it waits for #1707 (case SG.1 there).
+- **Another Certum account in the secrets.** Nothing compares the certificate's holder with a fixed name:
+  that would put the owner's full name from the certificate into this repository as a setting, for a case
+  that needs admin rights on the repository or a mistake by the owner. Instead the install test prints the
+  holder's name, and the owner reads it before the second approval and again before the hardware-key
+  signature.
 - **A machine that is not GitHub's.** Someone with admin rights on the repository could register a
   machine under the name `windows-2025`, and it might then be given the `sign` job and read the login.
   Nobody has tested this (#1709, case F5.5). The check planned there runs after the release, so it
@@ -225,7 +230,7 @@ product's files and ships Turbine's library.
 ## Implementation Notes
 
 - `.github/workflows/desktop-release.yml`; `scripts/ci/desktop-release-certum-install.ps1` and
-  `scripts/ci/desktop-release-certum-login.ps1` with its self-test; `installer/LotroPoPolsku.iss`
+  `scripts/ci/desktop-release-certum-login.ps1` with one self-test; `installer/LotroPoPolsku.iss`
   (`SignToolName`).
 - The login script checks its code generator against the vectors of RFC 6238 before every login. A wrong
   generator would look exactly like a refused login.

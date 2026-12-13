@@ -12,8 +12,13 @@
 # Nothing here prints the account, the seed or a code. The client's own log in Documents\SimplySignLog
 # names the account, so never print or upload it.
 #
-# Self-test: scripts/tests/desktop-release-certum-login.tests.ps1. CI-only and Windows-only, so it has
+# Self-test: scripts/tests/desktop-release-certum.tests.ps1. CI-only and Windows-only, so it has
 # no .sh twin.
+param(
+    # How long one login may take. Only the self-test passes another number.
+    [int] $WaitSeconds = 90
+)
+
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
@@ -163,17 +168,17 @@ for ($attempt = 1; $attempt -le 3; $attempt++) {
     $client = Start-Process -FilePath $env:SIMPLYSIGN_CLIENT -ArgumentList '/autologin', $account, $code -PassThru
     # Reading Handle right away keeps the exit code readable after the process ends.
     $null = $client.Handle
-    $deadline = (Get-Date).AddSeconds(90)
+    $deadline = (Get-Date).AddSeconds($WaitSeconds)
     while ($null -eq $certificate -and -not $client.HasExited -and (Get-Date) -lt $deadline) {
         Start-Sleep -Seconds 2
         $certificate = Find-SigningCertificate
     }
     if ($null -ne $certificate) { break }
     if ($client.HasExited) {
-        Write-Host "The client ended with $($client.ExitCode) and gave no certificate: usually a refused account or code."
+        Write-Host "The client ended with $($client.ExitCode) and gave no certificate. Check the account and the QR code first."
     }
     else {
-        Write-Host 'The client still runs but gave no certificate that is valid today: usually an account whose certificate is expired, revoked or not active yet.'
+        Write-Host 'The client still runs but gave no certificate that is valid today. Check the certificate in the Certum panel first, then the account and the QR code.'
     }
 }
 if ($null -eq $certificate) { throw 'No login worked. The runbook says what to check ("The signing login").' }

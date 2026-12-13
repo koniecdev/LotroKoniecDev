@@ -1556,7 +1556,8 @@ update comes from the owner.
      sign, and find out who changed it.
 6. **When it fails** before the release, nothing was published and the version number is still free:
    fix, merge, run again. When the signing failed, see [The signing login](#the-signing-login). A failed
-   install test keeps the Inno logs and the app's log as an artifact. A
+   install test keeps the Inno logs and the app's log as an artifact. The installer is signed by then, so
+   delete the run's `desktop-installer` artifact unless you run the failed job again. A
    release job that fails or is cancelled after it made the tag deletes that tag itself, unless the
    release already went public: then the release and its tag stay, because apps may already have
    taken the file, and the fix is the next version. When the job could not ask GitHub about the
@@ -1632,14 +1633,16 @@ read them.
 the second approval, and delete the `desktop-installer` artifact on the run page. No release goes out, and
 the version number stays free.
 
-**When the signing fails**, the log of the `sign` job says which of these it is:
+**When the signing fails**, the log of the `sign` job, or of the install test, says which of these it is:
 
 | The log says | What to check |
 |---|---|
 | a secret is empty, or `CERTUM_OTPAUTH_URI` is not the whole text | store the secrets again (above) |
-| the client ended and gave no certificate | the account's e-mail, or a QR code that was issued again without a new secret |
-| the client still runs but gave no certificate that is valid today | the certificate in the Certum panel: ended, revoked or not active yet |
+| the client ended and gave no certificate | the account's e-mail, or a QR code that was issued again without a new secret; then the certificate (next row) |
+| the client still runs but gave no certificate that is valid today | the certificate in the Certum panel: ended, revoked or not active yet; then the account and the QR code (row above). Nobody has seen a real refused login yet, so the two can look alike |
 | `signtool` could not reach the timestamp server, or ISCC gave up after its retries | Certum's services; run the workflow again later |
+| install test: a signature is not `Valid`, or does not hold the certificate of its issuer | Windows on a clean machine does not trust the file. Do not release it. Look at the file's signature on your PC, and for the missing issuer add Certum's intermediate to the sign command (`/ac`) in a pull request |
+| install test: a signature has no timestamp | Certum's timestamp server; run the workflow again later |
 | the SimplySign Desktop package has another SHA-256 | stop: Certum changed the file of a version that should never change. Find out why before you change the pinned hash |
 
 Nobody has tested two logins of one account at the same time, so do not use SimplySign on your PC while

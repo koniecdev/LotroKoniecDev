@@ -138,7 +138,7 @@ does (#1679). A failed update never blocks the game.
 - **Pull request leg:** the same build, signing and install test, with version 0.0.0 and `contents: read`.
   It signs with a self-signed certificate made in the run, which Windows does not trust, so the test
   expects the status `UnknownError` there instead of `Valid`. It names no environment and skips the
-  release job, so it has no secret and never waits for an approval. It tests the login script with a
+  release job, so it has no secret and never waits for an approval. It tests the two Certum scripts with a
   stand-in client, but it cannot prove that Certum accepts the login (ADR-0082 §6). It is not a required check. It is the
   only proof of the workflow before it reaches `main`, and the first CI run that starts the desktop
   app (and so its composition root with `ValidateOnBuild`).

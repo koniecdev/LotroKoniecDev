@@ -9,9 +9,10 @@ run-name: ${{ github.event_name == 'workflow_dispatch' && format('Desktop releas
 # 1. build: check the version and publish the exe.
 # 2. sign (first approval): log in to the owner's Certum account, then build the Inno Setup installer,
 #    which signs the exe, the uninstaller and the installer.
-# 3. install-test: on a clean runner, check the signatures, install it, install it again over the
-#    running app, make a third install fail and check that the installer put the app back and started
-#    it, make a fourth fail at its backup and check that nothing changed, uninstall it.
+# 3. install-test: on a clean runner, check the signatures, move an installed 0.2.2 out of Program Files
+#    (#1707), then install it, install it again over the running app, make a third install fail and check
+#    that the installer put the app back and started it, make a fourth fail at its backup and check that
+#    nothing changed, uninstall it.
 # 4. release (second approval): create the tag desktop-vX.Y.Z on this commit and publish the release
 #    with the installer and its .sha256.
 # A run that fails or is rejected before the last job leaves no tag and no release. So does an
@@ -290,7 +291,7 @@ jobs:
           name: desktop-installer
           path: ${{ runner.temp }}/installer
 
-      - name: Install, install again over the running app, fail two installs, refuse a second copy, uninstall (refused while it runs, then for real)
+      - name: Move 0.2.2 out of Program Files, install, install again over the running app, fail two installs, refuse a second copy, uninstall (refused while it runs, then for real)
         env:
           EVENT_NAME: ${{ github.event_name }}
           SIGNED_SHA256: ${{ needs.sign.outputs.installer-sha256 }}
@@ -299,12 +300,15 @@ jobs:
           $logs = Join-Path $env:RUNNER_TEMP 'smoke'
           New-Item -ItemType Directory -Force -Path $logs | Out-Null
 
-          $appDir = Join-Path ${env:ProgramFiles(x86)} 'LotroPoPolsku'
+          # For the player alone, in their own profile (#1707). The runner is always an administrator, so every
+          # install here takes the elevated branch: Explorer starts the app, as after a player's move from
+          # 0.2.x. An install without admin rights is checked by hand on a Windows PC.
+          $appDir = Join-Path $env:LOCALAPPDATA 'Programs\LotroPoPolsku'
           $appExe = Join-Path $appDir 'LotroPoPolsku.exe'
-          $desktopLink = Join-Path $env:PUBLIC 'Desktop\LOTRO po Polsku.lnk'
-          $startMenuLink = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\LOTRO po Polsku.lnk'
-          $uninstallKey = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\{53881929-2972-43D8-ACE2-1AED0D822D9F}_is1'
-          # The app runs as administrator and keeps every file of its own under its folder (#1464).
+          $desktopLink = Join-Path ([Environment]::GetFolderPath('Desktop')) 'LOTRO po Polsku.lnk'
+          $startMenuLink = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\LOTRO po Polsku.lnk'
+          $uninstallKey = 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{53881929-2972-43D8-ACE2-1AED0D822D9F}_is1'
+          # The app keeps every file of its own under its folder (#1464).
           $dataDir = Join-Path $appDir 'data'
           $appLog = Join-Path $dataDir 'LotroPoPolsku.log'
           $marker = Join-Path $dataDir 'smoke-marker.txt'
@@ -314,10 +318,10 @@ jobs:
           $skipLine = 'skipped its update at this start'
           # AlreadyRunningMessage.Caption, written with escapes so the script stays ASCII.
           $refusalCaption = "LOTRO po Polsku ju`u{017C} dzia`u{0142}a"
-          # A startup hook in the player's own environment must load nothing into the elevated app
-          # (StartupHookSupport=false in Release). Setup hands this step's environment to the app it
-          # starts, and a build that honours the hook ends at start on a file that does not exist,
-          # so every "app still alive" check below also checks the switch.
+          # A startup hook in the environment must load nothing into the app (StartupHookSupport=false in
+          # Release). A build that honours the hook ends at start on a file that does not exist. An app that
+          # Explorer starts does not get this step's environment, so only two starts below check the switch:
+          # the installer's own restart after install 3, and the second copy.
           $env:DOTNET_STARTUP_HOOKS = Join-Path $env:RUNNER_TEMP 'no-such-startup-hook.dll'
 
           # Start-Process -Wait would also wait for the app the installer starts. Reading Handle right
@@ -337,9 +341,9 @@ jobs:
           }
           function Get-App { @(Get-Process -Name 'LotroPoPolsku' -ErrorAction SilentlyContinue) }
           # The running app holds its log open, so the file is read with write sharing.
-          function Get-LineCount([string] $line) {
-            if (-not (Test-Path $appLog)) { return 0 }
-            $stream = [System.IO.File]::Open($appLog, 'Open', 'Read', 'ReadWrite')
+          function Get-LineCount([string] $line, [string] $log = $appLog) {
+            if (-not (Test-Path $log)) { return 0 }
+            $stream = [System.IO.File]::Open($log, 'Open', 'Read', 'ReadWrite')
             try { $text = (New-Object System.IO.StreamReader($stream)).ReadToEnd() } finally { $stream.Dispose() }
             return ([regex]::Matches($text, [regex]::Escape($line))).Count
           }
@@ -356,25 +360,15 @@ jobs:
             $refused = @(Get-App | Where-Object { $_.MainWindowTitle -eq $refusalCaption })
             if ($refused.Count -gt 0) { throw "A copy of the app shows the 'already running' message $when." }
           }
-          # Only administrators may change the app's folders: no write-type right for the player or any
-          # broad group, and an owner that is not the player. The generic bits are checked too, because
-          # an inherit-only entry keeps them unmapped.
-          function Assert-AdminOnly([string] $path) {
+          # Another account of the PC may not even read the app's files: the log and the player's own
+          # translation file are there (#1707, cases F4.2 and S.2). So no group that holds other accounts
+          # (Users, Authenticated Users, Everyone, INTERACTIVE) has any right.
+          function Assert-PlayersOwn([string] $path) {
             & icacls $path | Write-Host
-            $acl = Get-Acl -Path $path
-            $owner = $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
-            $allowedOwners = @('S-1-5-32-544', 'S-1-5-18', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
-            if ($allowedOwners -notcontains $owner) { throw "$path is owned by $owner, not by Administrators, SYSTEM or TrustedInstaller." }
-            $userSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-            $watched = @('S-1-5-32-545', 'S-1-5-11', 'S-1-1-0', 'S-1-5-4', $userSid)
-            # WriteData, AppendData, WriteExtendedAttributes, DeleteSubdirectoriesAndFiles, WriteAttributes,
-            # Delete, ChangePermissions, TakeOwnership, GENERIC_ALL, GENERIC_WRITE.
-            $writeMask = 0x2 -bor 0x4 -bor 0x10 -bor 0x40 -bor 0x100 -bor 0x10000 -bor 0x40000 -bor 0x80000 -bor 0x10000000 -bor 0x40000000
-            foreach ($rule in $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])) {
+            foreach ($rule in (Get-Acl -Path $path).GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])) {
               if ($rule.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow) { continue }
-              if ($watched -notcontains $rule.IdentityReference.Value) { continue }
-              if (([int] $rule.FileSystemRights -band $writeMask) -ne 0) {
-                throw "$($rule.IdentityReference.Value) may write to $path ($($rule.FileSystemRights))."
+              if (@('S-1-5-32-545', 'S-1-5-11', 'S-1-1-0', 'S-1-5-4') -contains $rule.IdentityReference.Value) {
+                throw "$($rule.IdentityReference.Value) has rights to $path ($($rule.FileSystemRights))."
               }
             }
           }
@@ -414,6 +408,67 @@ jobs:
           # the other parts of a certificate's subject can hold a place or an e-mail address.
           Write-Host "The installer is signed by: $((Get-AuthenticodeSignature -LiteralPath $installer).SignerCertificate.GetNameInfo('SimpleName', $false))"
 
+          # The move of an install for all users (0.2.x and older), from the real 0.2.2 (#1707). A player's
+          # 0.2.2 starts this installer as administrator with the same flags and waits for its exit code.
+          $oldDir = Join-Path ${env:ProgramFiles(x86)} 'LotroPoPolsku'
+          $oldExe = Join-Path $oldDir 'LotroPoPolsku.exe'
+          $oldData = Join-Path $oldDir 'data'
+          $oldLog = Join-Path $oldData 'LotroPoPolsku.log'
+          $oldKey = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\{53881929-2972-43D8-ACE2-1AED0D822D9F}_is1'
+          $oldLinks = @((Join-Path $env:PUBLIC 'Desktop\LOTRO po Polsku.lnk'), (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\LOTRO po Polsku.lnk'))
+          $oldInstaller = Join-Path $env:RUNNER_TEMP 'LotroPoPolsku-Setup-0.2.2.exe'
+          Invoke-WebRequest -Uri 'https://github.com/koniecdev/LotroKoniecDev/releases/download/desktop-v0.2.2/LotroPoPolsku-Setup-0.2.2.exe' -OutFile $oldInstaller -MaximumRetryCount 3 -RetryIntervalSec 5
+          if ((Get-FileHash -Algorithm SHA256 -Path $oldInstaller).Hash -ne 'e750c1fdac6d19db608596c1bbe25298b5856b55c348bc823fb184f272677533') { throw 'The downloaded 0.2.2 installer is not the released one.' }
+          # A failed download makes the next start skip its update once. Without this record 0.2.2 would find
+          # a newer signed release one day and update itself in the middle of this test.
+          New-Item -ItemType Directory -Force -Path (Join-Path $oldDir 'updates') | Out-Null
+          [ordered]@{ kind = 'DownloadFailed'; version = '0.2.3'; writtenAt = (Get-Date).ToUniversalTime().ToString('o') } |
+            ConvertTo-Json | Set-Content -Path (Join-Path $oldDir 'updates\update-record.json') -Encoding utf8NoBOM
+          $exitCode = Invoke-AndWait $oldInstaller (Get-InstallArguments 'move-0-old-install.log')
+          if ($exitCode -ne 0) { throw "The 0.2.2 installer exited with $exitCode." }
+          Wait-Until { (Get-LineCount $handOverLine $oldLog) -gt 0 } 120 '0.2.2 to open its main window'
+          $oldIds = (Get-App).Id
+
+          # What the new app must bring along: the settings, and the ledger of a game.
+          $oldSettings = Join-Path $oldData 'config.json'
+          $ledger = 'games\0123456789abcdef\polish.txt.ledger'
+          New-Item -ItemType Directory -Force -Path (Split-Path (Join-Path $oldData $ledger)) | Out-Null
+          Set-Content -Path $oldSettings -Value '{ "gameFolder": "C:\\no such game", "translationFile": null }'
+          Set-Content -Path (Join-Path $oldData $ledger) -Value 'the ledger of the old install'
+
+          # An old exe that cannot be removed stops the move before it changes anything (#1712).
+          $heldExe = [System.IO.File]::Open($oldExe, 'Open', 'Read', 'Read')
+          try {
+            $exitCode = Invoke-AndWait $installer (Get-InstallArguments 'move-1-refused.log')
+          }
+          finally {
+            $heldExe.Dispose()
+          }
+          if ($exitCode -ne 7) { throw "A move with a held old exe exited with $exitCode, not 7; see move-1-refused.log." }
+          if (@(Get-Process -Id $oldIds -ErrorAction SilentlyContinue).Count -ne $oldIds.Count) { throw 'The refused move closed the old app.' }
+          foreach ($path in @($appDir, $uninstallKey, $desktopLink)) { if (Test-Path $path) { throw "The refused move made $path." } }
+          foreach ($path in @($oldExe, $oldKey) + $oldLinks) { if (-not (Test-Path $path)) { throw "The refused move removed $path." } }
+
+          Install 'move-2.log'
+          if (@(Get-Process -Id $oldIds -ErrorAction SilentlyContinue).Count -gt 0) { throw 'The old app still runs after the move.' }
+          Wait-ForHandOver 0 'after the move'
+          $moved = @(Get-App)
+          if ($moved.Count -ne 1 -or $moved[0].Path -ne $appExe) { throw "After the move these copies run: $($moved.Path -join ', ')." }
+          $oldLeftovers = @(Get-ChildItem -Path $oldDir -Force | Where-Object { @('data', 'updates') -notcontains $_.Name })
+          if ($oldLeftovers.Count -gt 0) { throw "The move left files of the old app: $($oldLeftovers.Name -join ', ')." }
+          foreach ($path in @($oldKey) + $oldLinks) { if (Test-Path $path) { throw "The move left $path." } }
+          foreach ($file in @('config.json', $ledger)) {
+            if ((Get-FileHash (Join-Path $dataDir $file)).Hash -ne (Get-FileHash (Join-Path $oldData $file)).Hash) { throw "The new app did not bring $file along." }
+          }
+
+          # Back to a clean PC for the installs below.
+          $moved | Stop-Process -Force
+          Wait-Until { (Get-App).Count -eq 0 } 60 'the moved app to end'
+          $exitCode = Invoke-AndWait (Join-Path $appDir 'unins000.exe') @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
+          if ($exitCode -ne 0) { throw "The uninstaller of the moved app exited with $exitCode." }
+          Wait-Until { -not ((Test-Path $uninstallKey) -or (Test-Path (Join-Path $appDir 'unins000.exe'))) } 120 'the moved app to be uninstalled'
+          Remove-Item -LiteralPath $appDir, $oldDir -Recurse -Force
+
           Install 'install-1.log'
           foreach ($file in @($appExe, (Join-Path $appDir 'NOTICE'), (Join-Path $appDir 'LICENSE'), (Join-Path $appDir 'THIRD-PARTY-NOTICES.md'), $desktopLink, $startMenuLink, $uninstallKey)) {
             if (-not (Test-Path $file)) { throw "Install 1 did not create $file." }
@@ -426,10 +481,12 @@ jobs:
           # The app reads the same $(Version) as its DesktopVersion stamp; a release must carry its number.
           $fileVersion = (Get-Item $appExe).VersionInfo.FileVersion
           if ($fileVersion -ne "$env:APP_VERSION.0") { throw "The installed exe is version $fileVersion, not $env:APP_VERSION." }
-          # The runner approves elevation silently, so only the manifest text shows that the app asks
-          # for admin rights. A plain bool, so a failure does not print the binary.
+          # The runner approves elevation silently, so only the manifest text shows that neither the app nor
+          # its installer asks for admin rights. A plain bool, so a failure does not print the binary.
           $exeText = [System.Text.Encoding]::Latin1.GetString([System.IO.File]::ReadAllBytes($appExe))
-          if (-not $exeText.Contains('<requestedExecutionLevel level="requireAdministrator"')) { throw 'The installed exe does not ask for admin rights at start.' }
+          foreach ($text in @($exeText, [System.Text.Encoding]::Latin1.GetString([System.IO.File]::ReadAllBytes($installer)))) {
+            if (-not ($text -match '<requestedExecutionLevel level="asInvoker"')) { throw 'The app or its installer does not say that it needs no admin rights.' }
+          }
           # The bundled runtime settings turn startup hooks off; the start checks below prove it too.
           if ($exeText -notmatch '"System\.StartupHookProvider\.IsSupported"\s*:\s*false') { throw 'The installed exe does not turn startup hooks off.' }
 
@@ -440,10 +497,10 @@ jobs:
           $firstIds = $first.Id
 
           # Serilog creates the log when the app builds its logger, after the single-copy check, so the
-          # file proves both that check and an elevated write into the app's folder.
+          # file proves both that check and a write into the app's folder.
           if (-not (Test-Path $appLog)) { throw "The app wrote no log at $appLog." }
           foreach ($userPath in @((Join-Path $env:APPDATA 'LotroPoPolsku'), (Join-Path $env:TEMP 'LotroPoPolsku'), (Join-Path $env:TEMP '.net\LotroPoPolsku'))) {
-            if (Test-Path $userPath) { throw "The app wrote to $userPath, a folder the player can change." }
+            if (Test-Path $userPath) { throw "The app wrote to $userPath, outside its own folder." }
           }
           $nativeDlls = @(Get-ChildItem -Path "$env:RUNNER_TEMP\publish" -Filter '*.dll')
           if (($nativeDlls.Name -notcontains 'datexport.dll') -or ($nativeDlls.Name -notcontains 'libSkiaSharp.dll')) {
@@ -455,8 +512,7 @@ jobs:
             # These are other makers' files (datexport.dll is Turbine's), so we never sign them.
             if ((Get-FileHash $installedDll).Hash -ne (Get-FileHash $dll.FullName).Hash) { throw "Install 1 installed a changed $($dll.Name)." }
           }
-          Assert-AdminOnly $appDir
-          Assert-AdminOnly $dataDir
+          foreach ($path in @($appDir, $dataDir, $appLog)) { Assert-PlayersOwn $path }
 
           Set-Content -Path $marker -Value 'uninstall must keep this'
 
@@ -501,7 +557,7 @@ jobs:
           if ((Get-LineCount $skipLine) -le $skipsBefore) { throw 'The app the installer started after install 3 did not skip its update.' }
           if ((Get-Content -Path $notice -Raw) -ne 'install 3 must restore this') { throw 'Install 3 did not restore the NOTICE it had replaced.' }
           if (Test-Path $record) { throw 'The app left the update record after its start.' }
-          Assert-AdminOnly $updatesDir
+          Assert-PlayersOwn $updatesDir
 
           # Install 4: a backup that cannot finish stops Setup with exit code 7 before it changes any file
           # or closes the app (#1679). LICENSE held with no sharing cannot be read into the backup.
@@ -558,7 +614,7 @@ jobs:
           function Get-InstalledLeftovers { @(Get-ChildItem -Path $appDir -Force -ErrorAction SilentlyContinue | Where-Object { @('data', 'updates') -notcontains $_.Name }) }
           Wait-Until { -not ((Get-InstalledLeftovers).Count -gt 0 -or (Test-Path $desktopLink) -or (Test-Path $startMenuLink) -or (Test-Path $uninstallKey)) } 120 'the uninstall to remove what Setup installed, both shortcuts and the uninstall entry'
           if (-not (Test-Path $marker)) { throw "The uninstall removed the app's data folder." }
-          Write-Host 'The signatures, the install, the re-install over the running app, the two failed installs, the refused uninstall and the uninstall all passed.'
+          Write-Host 'The signatures, the move from 0.2.2, the install, the re-install over the running app, the two failed installs, the refused uninstall and the uninstall all passed.'
 
       - name: Collect the logs of a failed run
         if: failure()
@@ -568,9 +624,12 @@ jobs:
           # A running app holds its log open, so it is stopped first.
           Get-Process -Name 'LotroPoPolsku' -ErrorAction SilentlyContinue | Stop-Process -Force
           Start-Sleep -Seconds 2
-          $appDir = Join-Path ${env:ProgramFiles(x86)} 'LotroPoPolsku'
-          foreach ($log in @((Join-Path $appDir 'data\LotroPoPolsku.log'), (Join-Path $appDir 'updates\update-install.log'))) {
-            if (Test-Path $log) { Copy-Item $log $logs }
+          # The second folder holds the old 0.2.2 of the move test, when the test stopped before it was removed.
+          $folders = @{ 'app' = Join-Path $env:LOCALAPPDATA 'Programs\LotroPoPolsku'; 'old-app' = Join-Path ${env:ProgramFiles(x86)} 'LotroPoPolsku' }
+          foreach ($name in $folders.Keys) {
+            foreach ($log in @((Join-Path $folders[$name] 'data\LotroPoPolsku.log'), (Join-Path $folders[$name] 'updates\update-install.log'))) {
+              if (Test-Path $log) { Copy-Item $log (Join-Path $logs "$name-$(Split-Path $log -Leaf)") }
+            }
           }
 
       - name: Upload the logs of a failed run

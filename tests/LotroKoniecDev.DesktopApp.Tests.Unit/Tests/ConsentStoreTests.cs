@@ -49,19 +49,38 @@ public sealed class ConsentStoreTests
         sut.AllowsUsageStatistics.ShouldBe(usageStatistics);
     }
 
-    [Fact]
-    public void Load_AnAnswerToOlderTexts_EndsBothConsentsAndAsksAgain()
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(1)]
+    public void Load_AnAnswerToOtherTexts_EndsBothConsentsAsksAgainAndLogsInformation(int versionsAway)
     {
-        // Arrange
-        _file.Contents = ViewModelBuilder.ConsentJson(true, true, textVersion: ConsentTexts.Version - 1);
+        // Arrange: a consent covers only the texts the player read, older or newer (an app put back after an update).
+        _file.Contents = ViewModelBuilder.ConsentJson(true, true, textVersion: ConsentTexts.Version + versionsAway);
+        using CapturingLoggerFactory loggerFactory = new();
 
         // Act
-        ConsentStore sut = Loaded();
+        ConsentStore sut = Loaded(loggerFactory.CreateLogger<ConsentStore>());
 
         // Assert
         sut.IsQuestionDue.ShouldBeTrue();
         sut.AllowsCrashReports.ShouldBeFalse();
         sut.AllowsUsageStatistics.ShouldBeFalse();
+        loggerFactory.Entries.ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Information);
+    }
+
+    [Fact]
+    public void AllowsCrashReports_BeforeAnyLoad_ReadsTheAnswerOnDisk()
+    {
+        // Arrange: no caller can ask before the answer on disk is known.
+        _file.Contents = ViewModelBuilder.ConsentJson(crashReports: true, usageStatistics: false);
+        ConsentStore sut = new(_file, _time, NullLogger<ConsentStore>.Instance);
+
+        // Act
+        bool allowed = sut.AllowsCrashReports;
+
+        // Assert
+        allowed.ShouldBeTrue();
+        sut.IsQuestionDue.ShouldBeFalse();
     }
 
     [Theory]

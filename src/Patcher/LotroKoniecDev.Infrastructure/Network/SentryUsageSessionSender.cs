@@ -23,7 +23,7 @@ public sealed class SentryUsageSessionSender : IUsageSessionSender
 
         SentryEnvelope envelope = new(_httpClient, _dsn);
 
-        // Sentry corrects a wrong clock on the player's computer by this time.
+        // Sentry uses this time to correct a wrong clock on the player's computer, within its own limits (spec 0021).
         envelope.WriteHeader(new EnvelopeHeader(_timeProvider.GetUtcNow()));
         envelope.WriteItem(length => new SessionItemHeader("session", length), ToJson(update));
         return envelope.PostAsync(isServerErrorTemporary: true, cancellationToken);

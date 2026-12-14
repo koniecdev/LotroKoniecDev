@@ -22,22 +22,34 @@ public sealed partial class ConsentStore
     private readonly IConsentFile _file;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<ConsentStore> _logger;
-    private ConsentDocument? _answer;
     private bool _isLoaded;
 
     /// <summary>Raised after every change of an answer, whether the write worked or not.</summary>
     public event EventHandler? Changed;
 
-    public bool AllowsCrashReports => _answer is { CrashReports.Allowed: true };
+    public bool AllowsCrashReports => Current is { CrashReports.Allowed: true };
 
-    public bool AllowsUsageStatistics => _answer is { UsageStatistics.Allowed: true };
+    public bool AllowsUsageStatistics => Current is { UsageStatistics.Allowed: true };
 
-    public bool IsQuestionDue => _answer is null;
+    public bool IsQuestionDue => Current is null;
 
     /// <summary>Why the last write failed, or <c>null</c> when it worked.</summary>
     public ErrorReportFailure? LastSaveFailure { get; private set; }
 
-    /// <summary>Reads the file once per run. A later call changes nothing, so the answer in use is the one written last.</summary>
+    private ConsentDocument? Current
+    {
+        get
+        {
+            Load();
+            return field;
+        }
+        set;
+    }
+
+    /// <summary>
+    /// Reads the file once per run. Every member reads it at its first use too, so no caller can ask before the answer
+    /// on disk is known. A later call changes nothing, so the answer in use is the one written last.
+    /// </summary>
     public void Load()
     {
         if (_isLoaded)
@@ -46,7 +58,7 @@ public sealed partial class ConsentStore
         }
 
         _isLoaded = true;
-        _answer = Read();
+        Current = Read();
     }
 
     /// <summary>
@@ -65,9 +77,9 @@ public sealed partial class ConsentStore
         DateTimeOffset now = _timeProvider.GetUtcNow();
         return Save(new ConsentDocument(
             ConsentTexts.Version,
-            _answer?.AskedAt ?? now,
-            Choice(_answer?.CrashReports, allowsCrashReports, now),
-            Choice(_answer?.UsageStatistics, allowsUsageStatistics, now)));
+            Current?.AskedAt ?? now,
+            Choice(Current?.CrashReports, allowsCrashReports, now),
+            Choice(Current?.UsageStatistics, allowsUsageStatistics, now)));
     }
 
     public bool SetCrashReports(bool allowed) => Answer(allowed, AllowsUsageStatistics);
@@ -126,7 +138,8 @@ public sealed partial class ConsentStore
 
     private bool Save(ConsentDocument answer)
     {
-        _answer = answer;
+        _isLoaded = true;
+        Current = answer;
         LastSaveFailure = null;
         bool written;
         try

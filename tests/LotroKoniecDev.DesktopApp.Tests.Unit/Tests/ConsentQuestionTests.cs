@@ -276,6 +276,12 @@ public sealed class ConsentQuestionTests
     {
         // A change of what a box covers must move ConsentTexts.Version, so the old consents end (spec 0021).
         ConsentTexts.Version.ShouldBe(1);
+        ConsentTexts.Intro.ShouldBe(
+            "Czy LOTRO po Polsku może wysyłać nam dane bez Twojego kliknięcia? Obie zgody są dobrowolne, a program działa tak samo bez nich.");
+        ConsentTexts.CommonNote.ShouldBe(
+            "Dane trafiają do Sentry, usługi, w której zbieramy błędy, na serwery w UE. Sentry otrzymuje też Twój adres IP. " +
+            "Każdą zgodę możesz w każdej chwili zmienić w ustawieniach programu. Cofnięcie zgody nie usuwa tego, co już wysłano.");
+        ConsentTexts.SettingsNote.ShouldBe("Zmiana działa od razu i zostaje zapisana. „Anuluj” jej nie cofa.");
         ConsentTexts.CrashReportsNote.ShouldBe(
             "Gdy program zamknie się z błędem, przy następnym uruchomieniu sam wyśle raport o tym błędzie, bez pytania. " +
             "Raport zawiera to samo, co raport wysyłany przyciskiem: opis błędu, wersję programu, systemu Windows i .NET " +
@@ -354,6 +360,23 @@ public sealed class ConsentQuestionTests
     }
 
     [Fact]
+    public void OpenPrivacyPolicy_AClickThatWorksAfterAFailedOne_TakesTheAddressAwayAndClaimsNoFailedSave()
+    {
+        // Arrange
+        ConsentViewModel viewModel = _builder.ConsentQuestion();
+        _builder.Explorer.Open(Arg.Any<string>()).Returns(false);
+        viewModel.OpenPrivacyPolicyCommand.Execute(null);
+        _builder.Explorer.Open(Arg.Any<string>()).Returns(true);
+
+        // Act
+        viewModel.OpenPrivacyPolicyCommand.Execute(null);
+
+        // Assert
+        viewModel.ErrorText.ShouldBeNull();
+        viewModel.IsErrorVisible.ShouldBeFalse();
+    }
+
+    [Fact]
     public void OpenPrivacyPolicy_ExplorerDoesNotStart_ShowsTheAddress()
     {
         // Arrange
@@ -366,6 +389,10 @@ public sealed class ConsentQuestionTests
         // Assert
         viewModel.ErrorText.ShouldBe("Nie udało się otworzyć: https://auth.lotro-translator.pl/Account/PrivacyPolicy#desktop-app");
     }
+
+    internal static CheckBox BoxLabelled(Window window, string label) =>
+        window.GetVisualDescendants().OfType<CheckBox>()
+            .Single(box => box.GetLogicalDescendants().OfType<TextBlock>().Any(text => text.Text == label));
 
     public ConsentQuestionTests(HeadlessSessionFixture fixture)
     {
@@ -386,10 +413,6 @@ public sealed class ConsentQuestionTests
             window.Close();
         }
     }
-
-    internal static CheckBox BoxLabelled(Window window, string label) =>
-        window.GetVisualDescendants().OfType<CheckBox>()
-            .Single(box => box.GetLogicalDescendants().OfType<TextBlock>().Any(text => text.Text == label));
 
     private static void Click(Window window, string buttonName)
     {

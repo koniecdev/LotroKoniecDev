@@ -1089,6 +1089,54 @@ public sealed class AppStartTests
     }
 
     [Fact]
+    public async Task Wire_AConsentingPlayersStart_KeepsTheInstallationIdOfThisVersion()
+    {
+        // Arrange: one store nothing has loaded, shared by the start and the statistics, as in the app's scope.
+        ViewModelBuilder consent = WithConsent(crashReports: false, usageStatistics: true);
+        ConsentStore unloaded = new(consent.ConsentFile, TimeProvider.System, NullLogger<ConsentStore>.Instance);
+        Guid installationId = Guid.NewGuid();
+        consent.UsageSessions.Record = new UsageSessionRecord(
+            "0.2.0", installationId, new UsageSessionState(Guid.NewGuid(), DateTimeOffset.UtcNow.AddHours(-1), DateTimeOffset.UtcNow, IsInitSent: true), []);
+        UsageStatisticsSession statistics = new(
+            unloaded,
+            new UsageSessionTracker(consent.UsageSessions, consent.SendSessionHandler, TimeProvider.System, NullLogger<UsageSessionTracker>.Instance),
+            new InstalledAppVersion("0.2.0"),
+            NullLogger<UsageStatisticsSession>.Instance);
+        FakeServiceProvider services = WithConsentServices(
+                Services(ViewModelBuilder.DevelopmentBuildCheck(), () => ViewModelBuilder.WithASavedGame().MainWindow()), consent)
+            .Add(() => unloaded)
+            .Add(() => statistics);
+
+        // Act
+        await StartAsync(services, new InMemoryCrashReportStore(), desktop => desktop.MainWindow is MainWindow);
+        await WaitUntil(() => consent.SentSessions.Count > 0);
+
+        // Assert: the last run's session was closed under the answer on disk, not deleted as if there were none.
+        consent.UsageSessions.DeleteCount.ShouldBe(0);
+        consent.UsageSessions.Record.ShouldNotBeNull().InstallationId.ShouldBe(installationId);
+    }
+
+    [Fact]
+    public async Task Wire_StatisticsThatCannotBeBuilt_StillOpenTheMainWindowAndLogTwoErrors()
+    {
+        // Arrange: both the close of the last session and the start of this one meet the broken service.
+        using CapturingLoggerFactory loggerFactory = new();
+        InvalidOperationException bug = new("The statistics' code is broken.");
+        FakeServiceProvider services = WithConsentServices(
+                Services(ViewModelBuilder.DevelopmentBuildCheck(), () => ViewModelBuilder.WithASavedGame().MainWindow()),
+                WithConsent(crashReports: false, usageStatistics: true))
+            .Add<UsageStatisticsSession>(() => throw bug)
+            .Add<ILoggerFactory>(() => loggerFactory);
+
+        // Act
+        bool handedOver = await StartAsync(services, new InMemoryCrashReportStore(), desktop => desktop.MainWindow is MainWindow);
+
+        // Assert
+        handedOver.ShouldBeTrue();
+        loggerFactory.Entries.Count(entry => entry.Exception == bug).ShouldBe(2);
+    }
+
+    [Fact]
     public async Task Wire_AnAskedWriteThatFails_ShowsNoQuestion()
     {
         // Arrange: a question that could not be recorded could come back at every start.

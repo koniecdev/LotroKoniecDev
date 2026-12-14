@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using System.Threading.Channels;
 using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.DesktopApp;
 using LotroKoniecDev.DesktopApp.Presentation.Consent;
@@ -110,27 +111,31 @@ public sealed class DesktopAppErrorReportTests
     }
 
     [Fact]
-    public async Task UsageStatistics_TurnedOnAndOff_SendOneSessionWithNoNameAndDeleteTheFile()
+    public void UsageStatistics_TurnedOnAndOff_SendOneSessionWithNoNameAndDeleteTheFile()
     {
         // Arrange
         using CountingHandler network = new();
         using ServiceProvider serviceProvider = BuildServiceProvider(network);
         using IServiceScope scope = serviceProvider.CreateScope();
         string sessionFile = Path.Combine(DesktopAppDependencyInjection.DataFolder, "session.json");
+        bool keptWhileOn = false;
         try
         {
             ConsentStore consent = scope.ServiceProvider.GetRequiredService<ConsentStore>();
             UsageStatisticsSession statistics = scope.ServiceProvider.GetRequiredService<UsageStatisticsSession>();
-            consent.Load();
-            statistics.Start();
 
-            // Act
-            consent.SetUsageStatistics(true);
+            // Act: on one thread, as on the app's UI thread, where the end of a send never runs between two statements.
+            OneThreadContext.Run(async () =>
+            {
+                statistics.Start();
+                consent.SetUsageStatistics(true);
+                await WaitUntil(() => network.Bodies.Count > 0);
+                keptWhileOn = File.Exists(sessionFile);
+                consent.SetUsageStatistics(false);
 
-            // The app ends a send and turns a switch on one UI thread; here the send must end first.
-            await WaitUntil(() => network.Bodies.Count > 0 && HoldsNoPendingUpdate(sessionFile));
-            bool keptWhileOn = File.Exists(sessionFile);
-            consent.SetUsageStatistics(false);
+                // The send's end runs now, and must write nothing back.
+                await Task.Delay(TimeSpan.FromMilliseconds(200));
+            });
 
             // Assert: the file named in the privacy policy, and gone with the switch.
             string body = network.Bodies.ShouldHaveSingleItem();
@@ -139,6 +144,7 @@ public sealed class DesktopAppErrorReportTests
             body.ShouldNotContain(Environment.MachineName, Case.Insensitive);
             keptWhileOn.ShouldBeTrue();
             File.Exists(sessionFile).ShouldBeFalse();
+            File.Exists(DesktopAppDependencyInjection.ConsentFilePath).ShouldBeTrue();
         }
         finally
         {
@@ -162,19 +168,6 @@ public sealed class DesktopAppErrorReportTests
         }
     }
 
-    private static bool HoldsNoPendingUpdate(string sessionFile)
-    {
-        try
-        {
-            return File.Exists(sessionFile) && File.ReadAllText(sessionFile).Contains("\"pending\":[]", StringComparison.Ordinal);
-        }
-        catch (IOException)
-        {
-            // The store replaces the file at that moment.
-            return false;
-        }
-    }
-
     private static async Task WaitUntil(Func<bool> condition)
     {
         using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
@@ -187,6 +180,43 @@ public sealed class DesktopAppErrorReportTests
     private static string[] AppFiles() => Directory.Exists(DesktopAppDependencyInjection.DataFolder)
         ? Directory.GetFiles(DesktopAppDependencyInjection.DataFolder, "*", SearchOption.AllDirectories)
         : [];
+
+    /// <summary>
+    /// Every await of the body comes back on the thread that runs it, as on the app's UI thread. A test that reads the
+    /// session file while it waits would hold it open, and Windows then refuses the store's replace of it.
+    /// </summary>
+    private sealed class OneThreadContext : SynchronizationContext
+    {
+        private readonly Channel<(SendOrPostCallback Callback, object? State)> _work =
+            Channel.CreateUnbounded<(SendOrPostCallback Callback, object? State)>();
+
+        public override void Post(SendOrPostCallback d, object? state) => _work.Writer.TryWrite((d, state));
+
+        public static void Run(Func<Task> body)
+        {
+            SynchronizationContext? previous = Current;
+            OneThreadContext context = new();
+            SetSynchronizationContext(context);
+            try
+            {
+                Task task = body();
+                task.ContinueWith(_ => context._work.Writer.Complete(), TaskScheduler.Default);
+                while (context._work.Reader.WaitToReadAsync().AsTask().GetAwaiter().GetResult())
+                {
+                    while (context._work.Reader.TryRead(out (SendOrPostCallback Callback, object? State) item))
+                    {
+                        item.Callback(item.State);
+                    }
+                }
+
+                task.GetAwaiter().GetResult();
+            }
+            finally
+            {
+                SetSynchronizationContext(previous);
+            }
+        }
+    }
 
     private sealed class CountingHandler : HttpMessageHandler
     {

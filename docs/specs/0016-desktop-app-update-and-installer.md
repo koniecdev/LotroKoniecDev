@@ -178,9 +178,10 @@ does (#1679). A failed update never blocks the game.
 - `CloseApplications=yes`, `RestartApplications=no`, no `AppMutex`. The `[Run]` entry starts the
   app at the end with `postinstall nowait runascurrentuser`: checked in a normal install, run on its
   own in a silent one, and `nowait` so the installer does not wait for the app to close. An installer
-  that runs with admin rights hands the exe to the player's own Explorer, so the app starts without them,
-  and with no desktop shell it starts nothing (#1707); every other one starts the exe itself. The restart
-  after a failed silent install is never made with admin rights either.
+  that runs with admin rights hands the exe to the player's own Explorer, so the app starts without them
+  (#1707). One that UAC raised starts nothing when there is no desktop shell, and every other one starts the
+  exe itself. The restart after a failed silent install is never made by a Setup that UAC raised either: the
+  app would only show its message. With UAC off it is made as before.
 - **Uninstall while the app runs:** the uninstaller cannot remove a running exe, so it asks in
   Polish to close the app first (OK checks again, Cancel stops the uninstall). The app holds the
   named mutex `Global\LotroPoPolsku_Running` while it runs, and `LotroPoPolsku_Running` beside it,
@@ -311,9 +312,11 @@ installer then moves the install:
      own, or a junction or symbolic link to a folder;
   8. a folder, or any folder inside it, where the player can add a file or a folder.
 
-  Rules 7 and 8 mean that only an administrator can have put anything anywhere into the folder. The grant of
-  the whole folder reaches every folder inside it and follows a hard link to the file behind it, and a folder
-  of another account could be full of them. The real game folder has 49 folders inside, and the check of all
+  Rules 7 and 8 check who owns each folder today and what the player's own account can add there. A game
+  folder as SSG's installer makes it passes them, and a folder that another account made or opened does not.
+  The grant of the whole folder reaches every folder inside it and follows a hard link to the file behind it,
+  and a folder of another account could be full of them. The guard checks the path first and reads the folders
+  inside only for a path that passed, so a saved path in a large tree costs no walk. The real game folder has 49 folders inside, and the check of all
   of them takes about 0.2 s.
 - The text for a refused folder gives no steps for changing the rights by hand, because the app refused the
   folder for safety. It names an antivirus as a possible cause, for a folder of the player's own, and

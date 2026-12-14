@@ -628,7 +628,8 @@ command and the kinds its default exclusions drop (environment variables, races 
 use, links, writes with admin rights in folders the player controls). It found one Medium in the guard of the
 grant, and the blind second code review found two more on the same path: a grant that reached into a folder
 inside the game folder, and a forced close by name in the move. All three were fixed in #1707 before its
-merge, with tests. The details of the first stay out of this public file. Four places where the docs said
+merge: the first two with tests, and the close, now limited to Setup's own account, by a check on a Windows PC
+only. The details of the first stay out of this public file. Four places where the docs said
 more than the code were brought in line.
 
 ## Small notes

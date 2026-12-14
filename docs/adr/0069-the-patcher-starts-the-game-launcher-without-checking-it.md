@@ -365,10 +365,12 @@ none. So every player got the Windows prompt at each start for the one case of a
   "Run as administrator" and every installer the player ever starts, and that program can show such a
   prompt by itself at any time, so this one prompt adds nothing to it.
 - **Hard links.** The grant follows a hard link to the file behind it; it does not follow a junction or a
-  symbolic link (measured). The guard looks at the game folder and every folder in it, so only an
-  administrator can have put a link anywhere into a folder it accepts. One case stays open, for the
-  whole-folder choice only: a link made after the first grant, if something resets the folder's rights and
-  the player agrees again.
+  symbolic link (measured). The guard reads today's owner of the game folder and of every folder in it, and
+  what the player's own account can add there. It does not see an account other than the owner that was
+  allowed to change a folder's rights, or another account that an administrator let write there by hand; a
+  game folder as SSG's installer makes it has neither. One more case stays open, for the whole-folder choice
+  only: a link made after the first grant, if something resets the folder's rights and the player agrees
+  again.
 - **The move from 0.2.x runs our installer as administrator once** (spec 0016, "The move from Program
   Files"). Where it writes comes from the player's own registry (the per-user programs folder, and the
   folder of an earlier per-player install), so a program of the player can steer that one run, and it can
@@ -376,8 +378,8 @@ none. So every player got the Windows prompt at each start for the one case of a
   rights in it too. Inno Setup's RedirectionGuard stops junctions that a non-admin made, from Inno Setup 6.7.0
   on, and only on Windows 11 and Windows 10 22H2 or later; it does not stop a hard link or a planted file.
   Such a program already has admin rights through 0.2.x itself until the move is done
-  (`docs/security/pre-launch-review.md`, F2.1). An elevated Setup never starts the app itself: through
-  Explorer, or not at all. The moved copy's uninstaller asks for admin
+  (`docs/security/pre-launch-review.md`, F2.1). A Setup that UAC raised never starts the app with its own
+  token: it hands it to Explorer, or starts nothing. The moved copy's uninstaller asks for admin
   rights, although its files are the player's, until the first update writes its log anew.
 - **Windows Administrator Protection** is not tested.
 

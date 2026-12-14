@@ -75,6 +75,11 @@ internal static class EventIds
     public const int ErrorReportSent = 5400;
     public const int ErrorReportNotSent = 5401;
 
+    // Usage statistics (5410–5419, inside the error reporting range: the same Sentry project)
+    public const int UsageSessionSent = 5410;
+    public const int UsageSessionNotSent = 5411;
+    public const int UsageSessionFileProblem = 5412;
+
     // Game Folder Access (5450–5499)
     public const int GameFolderGameFileNotHeld = 5450;
     public const int GameFolderRefused = 5451;

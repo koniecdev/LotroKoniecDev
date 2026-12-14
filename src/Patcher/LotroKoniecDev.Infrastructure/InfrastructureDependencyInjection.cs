@@ -84,6 +84,13 @@ public static class InfrastructureDependencyInjection
                 new Uri(SentryConstants.Dsn),
                 TimeProvider.System));
 
+        // The usage statistics go to the same project, through the same client (spec 0021).
+        services.AddSingleton<IUsageSessionSender>(serviceProvider =>
+            new SentryUsageSessionSender(
+                serviceProvider.GetRequiredKeyedService<HttpClient>(ErrorReportHttpClientKey),
+                new Uri(SentryConstants.Dsn),
+                TimeProvider.System));
+
         return services;
     }
 

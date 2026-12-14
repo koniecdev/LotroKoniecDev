@@ -10,6 +10,7 @@ using LotroKoniecDev.Application.Features.Patching;
 using LotroKoniecDev.Application.Features.PreflightChecking;
 using LotroKoniecDev.Application.Features.TranslationFileSyncing;
 using LotroKoniecDev.Application.Features.UpdateChecking;
+using LotroKoniecDev.Application.Features.UsageStatistics;
 using LotroKoniecDev.Application.Parsers;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -27,6 +28,7 @@ public static class ApplicationDependencyInjection
         services.AddScoped<IQueryHandler<CheckForAppUpdateQuery, Result<AppUpdateCheckResponse>>, CheckForAppUpdateQueryHandler>();
         services.AddScoped<ICommandHandler<InstallAppUpdateCommand, Result>, InstallAppUpdateCommandHandler>();
         services.AddScoped<ICommandHandler<SendErrorReportCommand, Result>, SendErrorReportCommandHandler>();
+        services.AddScoped<ICommandHandler<SendUsageSessionCommand, Result>, SendUsageSessionCommandHandler>();
         services.AddScoped<IQueryHandler<CheckGameFolderAccessQuery, Result<GameFolderAccessResponse>>, CheckGameFolderAccessQueryHandler>();
         services.AddScoped<ICommandHandler<GrantGameFolderAccessCommand, Result<GameFolderGrantOutcome>>, GrantGameFolderAccessCommandHandler>();
 
@@ -35,6 +37,7 @@ public static class ApplicationDependencyInjection
         services.AddSingleton<IValidator<SyncTranslationFileCommand>, SyncTranslationFileCommandValidator>();
         services.AddSingleton<IValidator<InstallAppUpdateCommand>, InstallAppUpdateCommandValidator>();
         services.AddSingleton<IValidator<SendErrorReportCommand>, SendErrorReportCommandValidator>();
+        services.AddSingleton<IValidator<SendUsageSessionCommand>, SendUsageSessionCommandValidator>();
         services.AddSingleton<IValidator<GrantGameFolderAccessCommand>, GrantGameFolderAccessCommandValidator>();
 
         services.AddSingleton<ReleaseSignatureVerifier>();

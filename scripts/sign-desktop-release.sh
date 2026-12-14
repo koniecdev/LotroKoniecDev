@@ -238,6 +238,9 @@ echo
 echo "Release:  ${TAG}"
 echo "Commit:   ${commit}"
 echo "Built by: ${run_url} (started ${run_created})"
+# The owner signs the installer on his own computer (ADR-0082, amendment of 2026-12-14): this is the hash his
+# scripts/sign-desktop-installer.ps1 printed with its MATCH line.
+echo "Installer SHA-256: $(cut -d ' ' -f 1 "$WORK/release/$CHECKSUM")"
 # By fingerprint, never by name: a key swapped for another under the same name must stand out. Only
 # the previous release counts, the same one the commit list starts at: a key any other tag holds
 # proves nothing, because anyone with write access can add a tag.

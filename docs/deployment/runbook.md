@@ -1561,7 +1561,8 @@ update comes from the owner.
    the key asks for anything, the script checks that the release, its tag, its run and its files are
    the ones one successful run built from `main`, and that every `desktop-v` release trusts this key.
    It does not check who started or approved that run: compare the run it prints under "Built by"
-   with the one you approved in step 4.
+   with the one you approved in step 4, and its "Installer SHA-256" with the hash on the `MATCH` line of
+   your signing script.
    Then it names the previous desktop release (the last one with a signature, or from before signing
    existed; it names any it skipped as never signed) and prints the keys in this release's signers
    file, by fingerprint, each one the previous release did not trust marked NEW (and each one it

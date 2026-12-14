@@ -323,6 +323,8 @@ grep -qxF -- "git show ${COMMIT}:src/Patcher/LotroKoniecDev.Application/Features
     || fail "expected the release's own signers file to be read"
 grep -qF -- "Previous release: desktop-v0.1.0 (${OLDER}, committed 2026-12-01)." "$OUT" \
     || fail 'expected the lists to name their start tag, commit and date'
+grep -qxF -- "Installer SHA-256: $(cut -d ' ' -f 1 "$FIX/release/$CHECKSUM")" "$OUT" \
+    || fail 'expected the installer hash, to compare with the MATCH line of the owner'"'"'s signing script'
 grep -qF -- 'Commits since desktop-v0.1.0:' "$OUT" || fail 'expected the commit list'
 grep -qF -- 'A change on main' "$OUT" || fail 'expected the commits'
 grep -qF -- 'can be moved by anyone with write access' "$OUT" || fail 'expected the warning that a tag can move'

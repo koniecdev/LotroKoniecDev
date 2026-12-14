@@ -18,6 +18,8 @@ internal static class StartTexts
 
     public const string WaitingForCrashAnswer = "Czekam na Twoją odpowiedź w oknie raportu…";
 
+    public const string SendingCrashReport = "Wysyłam raport o ostatnim błędzie…";
+
     private const string AntivirusHint =
         "Częstą przyczyną jest program antywirusowy: sprawdź, czy nie blokuje „LOTRO po Polsku”.";
 

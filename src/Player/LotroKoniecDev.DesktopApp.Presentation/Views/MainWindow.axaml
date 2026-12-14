@@ -1,5 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:consent="using:LotroKoniecDev.DesktopApp.Presentation.Consent"
         xmlns:reporting="using:LotroKoniecDev.DesktopApp.Presentation.ErrorReporting"
         xmlns:vm="using:LotroKoniecDev.DesktopApp.Presentation.ViewModels"
         x:Class="LotroKoniecDev.DesktopApp.Presentation.Views.MainWindow"
@@ -105,6 +106,13 @@
             <TextBlock Name="UpdateStatusText" Text="{Binding UpdateStatusText}"
                        IsVisible="{Binding IsUpdateStatusVisible}" TextWrapping="Wrap" />
             <reporting:ErrorReportPanel Name="UpdateReport" DataContext="{Binding UpdateReport}" />
+
+            <!-- The crash the start window reported with the player's consent (spec 0021). Hidden when there is none. -->
+            <StackPanel Name="CrashReportPanel" Spacing="8" IsVisible="{Binding CrashReport.IsVisible}">
+                <TextBlock Name="LastRunCrashedText" Text="{x:Static consent:ConsentTexts.LastRunCrashed}"
+                           FontWeight="SemiBold" TextWrapping="Wrap" />
+                <reporting:ErrorReportPanel Name="CrashReport" DataContext="{Binding CrashReport}" />
+            </StackPanel>
             <Button Name="SettingsButton" Content="Ustawienia" Click="OnSettingsClick" HorizontalAlignment="Right" />
         </StackPanel>
     </ScrollViewer>

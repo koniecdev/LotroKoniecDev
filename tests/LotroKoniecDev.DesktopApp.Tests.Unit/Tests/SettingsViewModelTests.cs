@@ -391,6 +391,77 @@ public sealed class SettingsViewModelTests
         loggerFactory.Entries.Where(entry => entry.Exception == bug).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Error);
     }
 
+    [Fact]
+    public void AllowsUsageStatistics_ToggledDuringARunWithNoGameFolder_SavesAtOnce()
+    {
+        // Arrange: withdrawing must be as easy as giving, so neither the busy gate nor the folder check holds it (spec 0021).
+        _builder.ConsentFile.Contents = ViewModelBuilder.ConsentJson(crashReports: true, usageStatistics: true);
+        SettingsViewModel viewModel = _builder.Settings();
+        viewModel.BeginEdit();
+        _builder.Gate.TryEnter();
+
+        // Act
+        viewModel.AllowsUsageStatistics = false;
+
+        // Assert
+        _builder.Consent.AllowsUsageStatistics.ShouldBeFalse();
+        _builder.Consent.AllowsCrashReports.ShouldBeTrue();
+        _builder.ConsentFile.WriteCount.ShouldBe(1);
+        viewModel.IsErrorVisible.ShouldBeFalse();
+        _builder.SettingsFile.Contents.ShouldBeNull();
+    }
+
+    [Fact]
+    public void AllowsCrashReports_AWriteThatFails_ShowsTheErrorWithAReport()
+    {
+        // Arrange
+        SettingsViewModel viewModel = _builder.Settings();
+        viewModel.BeginEdit();
+        _builder.ConsentFile.WriteFailure = new IOException("the disk is full");
+
+        // Act
+        viewModel.AllowsCrashReports = true;
+
+        // Assert
+        viewModel.ErrorText.ShouldBe("Nie udało się zapisać zgody. Twój wybór działa do zamknięcia programu.");
+        viewModel.Report.EventText.ShouldContain("Consent.SaveFailed");
+        viewModel.AllowsCrashReports.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void BeginEdit_WithAnAnswerInUse_ShowsBothSwitchesAsAnswered()
+    {
+        // Arrange
+        _builder.ConsentFile.Contents = ViewModelBuilder.ConsentJson(crashReports: false, usageStatistics: true);
+        SettingsViewModel viewModel = _builder.Settings();
+        List<string?> changed = [];
+        viewModel.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        // Act
+        viewModel.BeginEdit();
+
+        // Assert
+        viewModel.AllowsCrashReports.ShouldBeFalse();
+        viewModel.AllowsUsageStatistics.ShouldBeTrue();
+        changed.ShouldContain(nameof(SettingsViewModel.AllowsCrashReports));
+        changed.ShouldContain(nameof(SettingsViewModel.AllowsUsageStatistics));
+    }
+
+    [Fact]
+    public void Cancel_AfterASwitchWasToggled_LeavesTheSwitchSaved()
+    {
+        // Arrange
+        SettingsViewModel viewModel = _builder.Settings();
+        viewModel.BeginEdit();
+        viewModel.AllowsCrashReports = true;
+
+        // Act
+        viewModel.Cancel();
+
+        // Assert
+        _builder.Consent.AllowsCrashReports.ShouldBeTrue();
+    }
+
     private SettingsViewModel Editing(string gameFolder, string translationFile)
     {
         SettingsViewModel viewModel = _builder.Settings();

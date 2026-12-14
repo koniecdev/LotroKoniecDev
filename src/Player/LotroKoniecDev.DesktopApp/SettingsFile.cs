@@ -1,15 +1,16 @@
 using System.Text;
+using LotroKoniecDev.DesktopApp.Presentation.Consent;
 using LotroKoniecDev.DesktopApp.Presentation.Settings;
 
 namespace LotroKoniecDev.DesktopApp;
 
 /// <summary>
-/// <c>config.json</c> in the app's <c>data</c> folder. A save writes a new file next to it and moves it
+/// <c>config.json</c>, or <c>consent.json</c>, in the app's <c>data</c> folder. A save writes a new file next to it and moves it
 /// over the old one, so a crash never leaves half a file. The temporary name and the set-aside name are
 /// random, so nothing can be placed at either in advance, even in a developer build, whose folder the
 /// player can write to (ADR-0069 amendments of 2026-11-17, item 4, and 2026-11-18).
 /// </summary>
-internal sealed class SettingsFile : ISettingsFile
+internal sealed class SettingsFile : ISettingsFile, IConsentFile
 {
     private static readonly UTF8Encoding Utf8WithoutBom = new(encoderShouldEmitUTF8Identifier: false);
 

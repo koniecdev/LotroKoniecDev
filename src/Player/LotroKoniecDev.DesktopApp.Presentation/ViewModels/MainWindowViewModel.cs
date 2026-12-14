@@ -31,6 +31,9 @@ public sealed class MainWindowViewModel
 
     public ErrorReportViewModel UpdateReport { get; }
 
+    /// <summary>The crash report the start window sent with the player's consent (spec 0021). Hidden when there is none.</summary>
+    public ErrorReportViewModel CrashReport { get; private set; }
+
     /// <summary>The player is choosing now, so a disk scan that is still running must not choose for them.</summary>
     public SettingsViewModel OpenSettings()
     {
@@ -49,17 +52,27 @@ public sealed class MainWindowViewModel
         }
     }
 
+    /// <summary>The start window hands it over before the main window is built, so the panel needs no change notice.</summary>
+    public void ShowAutomaticCrashReport(ErrorReportViewModel report)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+
+        CrashReport = report;
+    }
+
     public MainWindowViewModel(
         ProgressBarViewModel progress,
         GameFolderViewModel gameFolder,
         SettingsViewModel settings,
         PatchAndPlayViewModel patchAndPlay,
-        ErrorReportViewModel updateReport)
+        ErrorReportViewModel updateReport,
+        ErrorReportViewModel crashReport)
     {
         Progress = progress;
         GameFolder = gameFolder;
         Settings = settings;
         PatchAndPlay = patchAndPlay;
         UpdateReport = updateReport;
+        CrashReport = crashReport;
     }
 }

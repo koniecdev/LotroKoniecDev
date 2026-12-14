@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using LotroKoniecDev.Application.Features.ErrorReporting;
+using LotroKoniecDev.DesktopApp.Presentation.Consent;
 using LotroKoniecDev.DesktopApp.Presentation.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation.Settings;
 using Microsoft.Extensions.Logging;
@@ -10,11 +11,13 @@ namespace LotroKoniecDev.DesktopApp.Presentation.ViewModels;
 /// <summary>
 /// The settings window (#43). Save refuses a value the app could not use, so the file only ever holds
 /// what the store accepts on the next start. A folder typed or picked here counts as the player's
-/// choice, like the CLI's <c>-d</c> (ADR-0069 §2).
+/// choice, like the CLI's <c>-d</c> (ADR-0069 §2). The two consents are not part of the save: each switch saves
+/// the moment it is toggled (spec 0021).
 /// </summary>
 public sealed partial class SettingsViewModel : INotifyPropertyChanged
 {
     private readonly DesktopSettingsStore _store;
+    private readonly ConsentStore _consent;
     private readonly IPathPicker _picker;
     private readonly OperationGate _gate;
     private readonly ILogger<SettingsViewModel> _logger;
@@ -43,6 +46,35 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
         }
     } = string.Empty;
 
+    /// <summary>
+    /// Saved the moment it changes, with no busy gate and no folder check: withdrawing a consent is as easy as giving
+    /// it, also during a run (GDPR art. 7(3), spec 0021). "Anuluj" does not undo it.
+    /// </summary>
+    public bool AllowsCrashReports
+    {
+        get
+        {
+            return _consent.AllowsCrashReports;
+        }
+        set
+        {
+            SetConsent(value, _consent.AllowsCrashReports, _consent.SetCrashReports, nameof(AllowsCrashReports));
+        }
+    }
+
+    /// <inheritdoc cref="AllowsCrashReports"/>
+    public bool AllowsUsageStatistics
+    {
+        get
+        {
+            return _consent.AllowsUsageStatistics;
+        }
+        set
+        {
+            SetConsent(value, _consent.AllowsUsageStatistics, _consent.SetUsageStatistics, nameof(AllowsUsageStatistics));
+        }
+    }
+
     public string? ErrorText { get; private set; }
 
     public bool IsErrorVisible => ErrorText is not null;
@@ -63,6 +95,8 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
         DesktopSettings current = _store.Current;
         GameFolder = current.GameFolder ?? string.Empty;
         TranslationFile = current.TranslationFileOverride ?? string.Empty;
+        OnPropertyChanged(nameof(AllowsCrashReports));
+        OnPropertyChanged(nameof(AllowsUsageStatistics));
         ShowError(null);
     }
 
@@ -94,12 +128,14 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
 
     public SettingsViewModel(
         DesktopSettingsStore store,
+        ConsentStore consent,
         IPathPicker picker,
         OperationGate gate,
         ErrorReportViewModel report,
         ILogger<SettingsViewModel> logger)
     {
         _store = store;
+        _consent = consent;
         _picker = picker;
         _gate = gate;
         Report = report;
@@ -152,6 +188,21 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
         ShowError(null);
         CloseRequested?.Invoke(this, EventArgs.Empty);
         return true;
+    }
+
+    private void SetConsent(bool value, bool current, Func<bool, bool> save, string propertyName)
+    {
+        if (value == current)
+        {
+            return;
+        }
+
+        if (!save(value) && _consent.LastSaveFailure is { } failure)
+        {
+            ShowFailure(ConsentTexts.SaveFailed, failure);
+        }
+
+        OnPropertyChanged(propertyName);
     }
 
     /// <summary>A cancelled dialog leaves the field as it was.</summary>

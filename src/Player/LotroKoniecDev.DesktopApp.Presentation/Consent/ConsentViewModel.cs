@@ -1,0 +1,120 @@
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
+using LotroKoniecDev.DesktopApp.Presentation.ErrorReporting;
+using LotroKoniecDev.DesktopApp.Presentation.ViewModels;
+
+namespace LotroKoniecDev.DesktopApp.Presentation.Consent;
+
+/// <summary>
+/// The question after the main window opens (spec 0021). Both boxes start unticked, and "Dalej" works with none
+/// ticked. The window's own close saves nothing, so the "asked, both off" written before it stands.
+/// </summary>
+public sealed class ConsentViewModel : INotifyPropertyChanged
+{
+    private readonly ConsentStore _store;
+    private readonly IExplorer _explorer;
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    /// <summary>Raised after "Dalej" saved the answer; the window closes itself.</summary>
+    public event EventHandler? CloseRequested;
+
+    public bool AllowsCrashReports
+    {
+        get;
+        set
+        {
+            SetField(ref field, value);
+        }
+    }
+
+    public bool AllowsUsageStatistics
+    {
+        get;
+        set
+        {
+            SetField(ref field, value);
+        }
+    }
+
+    public string? ErrorText { get; private set; }
+
+    public bool IsErrorVisible => ErrorText is not null;
+
+    public ErrorReportViewModel Report { get; }
+
+    public DelegateCommand ContinueCommand { get; }
+
+    public DelegateCommand OpenPrivacyPolicyCommand { get; }
+
+    /// <returns><c>true</c> when the answer was saved and the window may close.</returns>
+    public bool Continue()
+    {
+        if (_store.Answer(AllowsCrashReports, AllowsUsageStatistics))
+        {
+            ShowError(null);
+            CloseRequested?.Invoke(this, EventArgs.Empty);
+            return true;
+        }
+
+        ShowError(ConsentTexts.SaveFailed);
+        if (_store.LastSaveFailure is { } failure)
+        {
+            Report.Offer(failure);
+        }
+
+        return false;
+    }
+
+    public ConsentViewModel(ConsentStore store, IExplorer explorer, ErrorReportViewModel report)
+    {
+        _store = store;
+        _explorer = explorer;
+        Report = report;
+
+        // Not while a report of a failed save is on its way: the window then holds the only copy of its number.
+        ContinueCommand = new DelegateCommand(() => Continue(), () => !Report.IsSending);
+        OpenPrivacyPolicyCommand = new DelegateCommand(OpenPrivacyPolicy, () => true);
+        Report.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ErrorReportViewModel.IsSending))
+            {
+                ContinueCommand.RaiseCanExecuteChanged();
+            }
+        };
+    }
+
+    private void OpenPrivacyPolicy()
+    {
+        if (!_explorer.Open(ErrorReportViewModel.PrivacyPolicyAddress))
+        {
+            ShowError(ErrorReportTexts.NotOpened(ErrorReportViewModel.PrivacyPolicyAddress));
+        }
+    }
+
+    private void ShowError(string? text)
+    {
+        if (text is null)
+        {
+            Report.Clear();
+        }
+
+        ErrorText = text;
+        OnPropertyChanged(nameof(ErrorText));
+        OnPropertyChanged(nameof(IsErrorVisible));
+    }
+
+    private void SetField<T>(ref T field, T value, [CallerMemberName] string propertyName = "")
+    {
+        if (EqualityComparer<T>.Default.Equals(field, value))
+        {
+            return;
+        }
+
+        field = value;
+        OnPropertyChanged(propertyName);
+    }
+
+    private void OnPropertyChanged(string propertyName) =>
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+}

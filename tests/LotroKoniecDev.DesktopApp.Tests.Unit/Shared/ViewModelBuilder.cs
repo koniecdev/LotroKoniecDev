@@ -8,7 +8,9 @@ using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.Application.Features.GameFolderAccess;
 using LotroKoniecDev.Application.Features.GameLaunching;
 using LotroKoniecDev.Application.Features.TranslationFileSyncing;
+using LotroKoniecDev.Application.Features.UsageStatistics;
 using LotroKoniecDev.DesktopApp.Presentation;
+using LotroKoniecDev.DesktopApp.Presentation.Consent;
 using LotroKoniecDev.DesktopApp.Presentation.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation.Settings;
 using LotroKoniecDev.DesktopApp.Presentation.Start;
@@ -50,6 +52,8 @@ internal sealed class ViewModelBuilder
 
     public InMemorySettingsFile SettingsFile { get; } = new();
 
+    public InMemoryConsentFile ConsentFile { get; } = new();
+
     public InMemoryFileProbe Files { get; } = new();
 
     public IDatFileLocator Locator { get; } = Substitute.For<IDatFileLocator>();
@@ -83,11 +87,23 @@ internal sealed class ViewModelBuilder
     public ICommandHandler<SendErrorReportCommand, Result> SendReportHandler { get; } =
         Substitute.For<ICommandHandler<SendErrorReportCommand, Result>>();
 
+    public ICommandHandler<SendUsageSessionCommand, Result> SendSessionHandler { get; } =
+        Substitute.For<ICommandHandler<SendUsageSessionCommand, Result>>();
+
+    public InMemoryUsageSessionStore UsageSessions { get; } = new();
+
     public IDesktopLogReader LogReader { get; } = Substitute.For<IDesktopLogReader>();
 
     public IExplorer Explorer { get; } = Substitute.For<IExplorer>();
 
     public ITextClipboard Clipboard { get; } = Substitute.For<ITextClipboard>();
+
+    /// <summary>Every session update that went out.</summary>
+    public IReadOnlyList<UsageSessionUpdate> SentSessions => SendSessionHandler.ReceivedCalls()
+        .Select(call => call.GetArguments()[0])
+        .OfType<SendUsageSessionCommand>()
+        .Select(command => command.Update)
+        .ToList();
 
     /// <summary>The payload of every send the player started.</summary>
     public IReadOnlyList<ErrorReportPayload> SentReports => SendReportHandler.ReceivedCalls()
@@ -107,6 +123,28 @@ internal sealed class ViewModelBuilder
     public DesktopSettingsStore Store =>
         field ??= new DesktopSettingsStore(SettingsFile, Files, NullLogger<DesktopSettingsStore>.Instance);
 
+    /// <summary>Loaded at its first use, as the start of the app loads it.</summary>
+    public ConsentStore Consent
+    {
+        get
+        {
+            if (field is null)
+            {
+                field = new ConsentStore(ConsentFile, TimeProvider.System, NullLogger<ConsentStore>.Instance);
+                field.Load();
+            }
+
+            return field;
+        }
+    }
+
+    public UsageStatisticsSession Statistics =>
+        field ??= new UsageStatisticsSession(
+            Consent,
+            new UsageSessionTracker(UsageSessions, SendSessionHandler, TimeProvider.System, NullLogger<UsageSessionTracker>.Instance),
+            new InstalledAppVersion("0.2.0"),
+            NullLogger<UsageStatisticsSession>.Instance);
+
     public static string Rooted(params string[] parts) =>
         Path.Combine([Path.GetPathRoot(Path.GetTempPath())!, .. parts]);
 
@@ -116,6 +154,20 @@ internal sealed class ViewModelBuilder
         {
             ["gameFolder"] = gameFolder,
             ["translationFile"] = translationFile
+        };
+        return JsonSerializer.Serialize(document);
+    }
+
+    /// <summary>A consent file as the app writes it, for the current texts unless given.</summary>
+    public static string ConsentJson(bool crashReports, bool usageStatistics, int textVersion = ConsentTexts.Version)
+    {
+        const string at = "2026-12-14T10:00:00+00:00";
+        Dictionary<string, object?> document = new()
+        {
+            ["textVersion"] = textVersion,
+            ["askedAt"] = at,
+            ["crashReports"] = new Dictionary<string, object?> { ["allowed"] = crashReports, ["changedAt"] = at },
+            ["usageStatistics"] = new Dictionary<string, object?> { ["allowed"] = usageStatistics, ["changedAt"] = at }
         };
         return JsonSerializer.Serialize(document);
     }
@@ -145,7 +197,9 @@ internal sealed class ViewModelBuilder
         new(Locator, Store, Picker, Gate, ErrorReport(), GameFolderLogger);
 
     public SettingsViewModel Settings() =>
-        new(Store, Picker, Gate, ErrorReport(), SettingsLogger);
+        new(Store, Consent, Picker, Gate, ErrorReport(), SettingsLogger);
+
+    public ConsentViewModel ConsentQuestion() => new(Consent, Explorer, ErrorReport());
 
     /// <summary>A new one for every view model, as in the app. They share the stubs of this builder.</summary>
     public ErrorReportViewModel ErrorReport() =>
@@ -178,7 +232,7 @@ internal sealed class ViewModelBuilder
     public MainWindowViewModel MainWindow()
     {
         GameFolderViewModel gameFolder = GameFolder();
-        return new MainWindowViewModel(Progress, gameFolder, Settings(), PatchAndPlay(gameFolder), ErrorReport());
+        return new MainWindowViewModel(Progress, gameFolder, Settings(), PatchAndPlay(gameFolder), ErrorReport(), ErrorReport());
     }
 
     /// <summary>A start window whose install, unless given, ends with an error the installer reports.</summary>
@@ -264,6 +318,7 @@ internal sealed class ViewModelBuilder
         Explorer.Open(Arg.Any<string>()).Returns(true);
         Clipboard.SetTextAsync(Arg.Any<string>()).Returns(true);
         SendReportHandler.Handle(Arg.Any<SendErrorReportCommand>(), Arg.Any<CancellationToken>()).Returns(Result.Success());
+        SendSessionHandler.Handle(Arg.Any<SendUsageSessionCommand>(), Arg.Any<CancellationToken>()).Returns(Result.Success());
 
         Locator.LocateAll(Arg.Any<Action<string>?>())
             .Returns(Result.Failure<IReadOnlyList<DatFileLocation>>(DomainErrors.DatFileLocation.NoneFound));

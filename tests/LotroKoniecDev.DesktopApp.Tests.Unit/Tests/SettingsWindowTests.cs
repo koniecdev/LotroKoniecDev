@@ -52,7 +52,7 @@ public sealed class SettingsWindowTests
     [Fact]
     public async Task Show_WithTheSettingsInUse_HasNoSwitchThatTurnsThePatchOff()
     {
-        (bool NamedFound, int CheckBoxes) shown = await _fixture.Session.Dispatch(
+        (bool NamedFound, string?[] CheckBoxes) shown = await _fixture.Session.Dispatch(
             () =>
             {
                 SettingsWindow window = ShowWith(Editing(ViewModelBuilder.WithASavedGame()));
@@ -60,7 +60,7 @@ public sealed class SettingsWindowTests
                 {
                     return (
                         window.FindControl<CheckBox>("AutoPatchBox") is not null,
-                        window.GetLogicalDescendants().OfType<CheckBox>().Count());
+                        window.GetLogicalDescendants().OfType<CheckBox>().Select(box => box.Name).ToArray());
                 }
                 finally
                 {
@@ -69,9 +69,9 @@ public sealed class SettingsWindowTests
             },
             CancellationToken.None);
 
-        // „Graj” always applies the translation before it starts the launcher (#1668).
+        // „Graj” always applies the translation before it starts the launcher (#1668). The only boxes are the two consents (spec 0021).
         shown.NamedFound.ShouldBeFalse();
-        shown.CheckBoxes.ShouldBe(0);
+        shown.CheckBoxes.ShouldBe(["SettingsCrashReportsBox", "SettingsUsageStatisticsBox"]);
     }
 
     [Fact]

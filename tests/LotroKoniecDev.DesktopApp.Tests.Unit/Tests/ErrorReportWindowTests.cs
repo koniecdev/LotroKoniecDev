@@ -33,7 +33,8 @@ public sealed class ErrorReportWindowTests
                 window => Panels(window).Select(panel => panel.IsEffectivelyVisible).ToArray()),
             CancellationToken.None);
 
-        visible.ShouldBe([false, false, false]);
+        // The fourth is the automatic crash report's (spec 0021).
+        visible.ShouldBe([false, false, false, false]);
     }
 
     [Fact]

@@ -1,0 +1,52 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:consent="using:LotroKoniecDev.DesktopApp.Presentation.Consent"
+        xmlns:reporting="using:LotroKoniecDev.DesktopApp.Presentation.ErrorReporting"
+        x:Class="LotroKoniecDev.DesktopApp.Presentation.Consent.ConsentWindow"
+        x:DataType="consent:ConsentViewModel"
+        Title="Zgody"
+        Icon="/Assets/app.ico"
+        Width="520"
+        SizeToContent="Height"
+        CanResize="False"
+        CanMaximize="False"
+        CanMinimize="False"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner">
+    <!-- A laptop screen can be shorter than the window's content, so the content scrolls (#1463). -->
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="24" Spacing="16">
+            <TextBlock Name="ConsentIntroText" Text="{x:Static consent:ConsentTexts.Intro}" FontWeight="SemiBold" TextWrapping="Wrap" />
+
+            <!-- Two boxes, never ticked in advance: one consent per purpose (spec 0021). -->
+            <StackPanel Spacing="4">
+                <CheckBox Name="CrashReportsBox" IsChecked="{Binding AllowsCrashReports}">
+                    <TextBlock Text="{x:Static consent:ConsentTexts.CrashReportsLabel}" TextWrapping="Wrap" />
+                </CheckBox>
+                <TextBlock Name="CrashReportsNoteText" Text="{x:Static consent:ConsentTexts.CrashReportsNote}"
+                           FontSize="12" TextWrapping="Wrap" />
+            </StackPanel>
+
+            <StackPanel Spacing="4">
+                <CheckBox Name="UsageStatisticsBox" IsChecked="{Binding AllowsUsageStatistics}">
+                    <TextBlock Text="{x:Static consent:ConsentTexts.UsageStatisticsLabel}" TextWrapping="Wrap" />
+                </CheckBox>
+                <TextBlock Name="UsageStatisticsNoteText" Text="{x:Static consent:ConsentTexts.UsageStatisticsNote}"
+                           FontSize="12" TextWrapping="Wrap" />
+            </StackPanel>
+
+            <StackPanel Spacing="2">
+                <TextBlock Name="ConsentCommonNoteText" Text="{x:Static consent:ConsentTexts.CommonNote}" FontSize="12" TextWrapping="Wrap" />
+                <HyperlinkButton Name="ConsentPrivacyPolicyButton" Content="Polityka prywatności" Padding="0" FontSize="12"
+                                 Command="{Binding OpenPrivacyPolicyCommand}" />
+            </StackPanel>
+
+            <TextBlock Name="ConsentErrorText" Text="{Binding ErrorText}" IsVisible="{Binding IsErrorVisible}"
+                       TextWrapping="Wrap" FontWeight="SemiBold" />
+            <reporting:ErrorReportPanel Name="ConsentReport" DataContext="{Binding Report}" />
+
+            <Button Name="ConsentContinueButton" Content="Dalej" Command="{Binding ContinueCommand}"
+                    HorizontalAlignment="Right" />
+        </StackPanel>
+    </ScrollViewer>
+</Window>

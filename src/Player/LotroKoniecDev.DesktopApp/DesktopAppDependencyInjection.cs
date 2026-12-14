@@ -3,6 +3,7 @@ using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Application.Extensions;
 using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation;
+using LotroKoniecDev.DesktopApp.Presentation.Consent;
 using LotroKoniecDev.DesktopApp.Presentation.Settings;
 using LotroKoniecDev.Infrastructure;
 using LotroKoniecDev.Infrastructure.Storage;
@@ -34,6 +35,9 @@ internal static class DesktopAppDependencyInjection
 
     internal static readonly string SettingsFilePath = Path.Combine(DataFolder, "config.json");
 
+    /// <summary>The player's answer to the two consents, apart from the settings (spec 0021).</summary>
+    internal static readonly string ConsentFilePath = Path.Combine(DataFolder, "consent.json");
+
     /// <remarks>
     /// The handlers' log lines go to Serilog's static logger, which <see cref="Program"/> points at the
     /// log file, as the CLI does.
@@ -50,6 +54,8 @@ internal static class DesktopAppDependencyInjection
         services.AddWindowsInfrastructureServices();
         services.AddPresentationServices();
         services.AddSingleton<ISettingsFile>(new SettingsFile(SettingsFilePath));
+        services.AddSingleton<IConsentFile>(new SettingsFile(ConsentFilePath));
+        services.AddSingleton<IUsageSessionStore>(new UsageSessionStore(DataFolder));
         services.AddSingleton<IFileProbe, FileProbe>();
         services.AddSingleton(new InstalledAppVersion(ReadStampedVersion()));
         services.AddSingleton<IDesktopPatchWorkspace>(new DesktopPatchWorkspace(DataFolder));

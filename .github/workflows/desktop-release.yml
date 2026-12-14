@@ -531,6 +531,12 @@ jobs:
           }
           foreach ($path in @($appDir, $dataDir, $appLog)) { Assert-PlayersOwn $path }
 
+          # The consent question (spec 0021): before it shows, the app writes "asked, both off", and with no consent
+          # it keeps no usage statistics file. The question stays open; install 2 closes the app over it.
+          $consent = Get-Content -Raw -Path (Join-Path $dataDir 'consent.json') | ConvertFrom-Json
+          if ($consent.crashReports.allowed -ne $false -or $consent.usageStatistics.allowed -ne $false) { throw 'After install 1 a consent is on before the player answered.' }
+          if (Test-Path (Join-Path $dataDir 'session.json')) { throw 'After install 1 the app keeps usage statistics with no consent.' }
+
           Set-Content -Path $marker -Value 'uninstall must keep this'
 
           $handOversBefore = Get-LineCount $handOverLine

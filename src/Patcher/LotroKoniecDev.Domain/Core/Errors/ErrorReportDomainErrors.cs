@@ -15,6 +15,9 @@ public static partial class DomainErrors
 
         public const string RefusedCode = "ErrorReport.Refused";
 
+        /// <summary>A 5xx answer: Sentry has trouble of its own, so the same data may go through later.</summary>
+        public const string ServerErrorCode = "ErrorReport.ServerError";
+
         public const string FileSystemErrorCode = "ErrorReport.FileSystemError";
 
         /// <summary>The monthly limit of the plan, or too many reports in a short time.</summary>
@@ -29,6 +32,9 @@ public static partial class DomainErrors
 
         public static Error Refused(int statusCode) =>
             Error.IoError(RefusedCode, $"Sentry answered with status {statusCode}.");
+
+        public static Error ServerError(int statusCode) =>
+            Error.IoError(ServerErrorCode, $"Sentry answered with status {statusCode}.");
 
         public static Error FileSystemError(string path, string message) =>
             Error.IoError(FileSystemErrorCode, $"'{path}': {message}");

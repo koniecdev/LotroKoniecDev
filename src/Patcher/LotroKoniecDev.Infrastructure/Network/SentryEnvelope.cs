@@ -42,7 +42,11 @@ internal sealed class SentryEnvelope
         WriteLine(bytes);
     }
 
-    public async Task<Result> PostAsync(CancellationToken cancellationToken)
+    /// <param name="isServerErrorTemporary">
+    /// Whether a 5xx answer gets its own error, so the caller can try again later. A report keeps the plain refusal: the
+    /// player decides about a retry, and its text is the same.
+    /// </param>
+    public async Task<Result> PostAsync(bool isServerErrorTemporary, CancellationToken cancellationToken)
     {
         try
         {
@@ -58,6 +62,8 @@ internal sealed class SentryEnvelope
             {
                 HttpStatusCode.TooManyRequests => Result.Failure(DomainErrors.ErrorReport.LimitReached),
                 _ when response.IsSuccessStatusCode => Result.Success(),
+                >= HttpStatusCode.InternalServerError when isServerErrorTemporary =>
+                    Result.Failure(DomainErrors.ErrorReport.ServerError((int)response.StatusCode)),
                 _ => Result.Failure(DomainErrors.ErrorReport.Refused((int)response.StatusCode))
             };
         }

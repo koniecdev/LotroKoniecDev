@@ -26,7 +26,7 @@ public sealed class SentryErrorReportSender : IErrorReportSender
                 length => new AttachmentItemHeader("attachment", length, "text/plain", AttachmentFileName), payload.LogText);
         }
 
-        return envelope.PostAsync(cancellationToken);
+        return envelope.PostAsync(isServerErrorTemporary: false, cancellationToken);
     }
 
     /// <param name="httpClient">It must not follow redirects: the report goes to this one address only.</param>

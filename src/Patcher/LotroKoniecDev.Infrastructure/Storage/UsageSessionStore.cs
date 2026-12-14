@@ -43,9 +43,9 @@ public sealed class UsageSessionStore : IUsageSessionStore
 
         try
         {
-            return JsonSerializer.Deserialize<UsageSessionRecord>(json, JsonOptions) is { } record
+            return JsonSerializer.Deserialize<UsageSessionRecord>(json, JsonOptions) is { } record && IsWhole(record)
                 ? Result.Success<UsageSessionRecord?>(record)
-                : Result.Failure<UsageSessionRecord?>(DomainErrors.ErrorReport.FileSystemError(_path, "The file holds no record."));
+                : Result.Failure<UsageSessionRecord?>(DomainErrors.ErrorReport.FileSystemError(_path, "The file holds no whole record."));
         }
         catch (JsonException ex)
         {
@@ -100,6 +100,17 @@ public sealed class UsageSessionStore : IUsageSessionStore
 
         _path = Path.Combine(Path.GetFullPath(folder), FileName);
     }
+
+    /// <summary>The serializer does not check the items of a list or an empty id, so a value only a hand edit can make is checked here.</summary>
+    private static bool IsWhole(UsageSessionRecord record) =>
+        !string.IsNullOrWhiteSpace(record.AppVersion)
+        && record.InstallationId != Guid.Empty
+        && (record.Current is not { } current || current.SessionId != Guid.Empty)
+        && record.Pending.All(update =>
+            update is not null
+            && update.SessionId != Guid.Empty
+            && update.InstallationId != Guid.Empty
+            && !string.IsNullOrWhiteSpace(update.AppVersion));
 
     private static void TryDelete(string path)
     {

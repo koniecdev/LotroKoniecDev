@@ -1,5 +1,6 @@
 using LotroKoniecDev.Application.Abstractions.Messaging;
 using LotroKoniecDev.Application.Features.UsageStatistics;
+using LotroKoniecDev.Domain.Core.BuildingBlocks;
 using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
 using LotroKoniecDev.Tests.Shared;
@@ -298,15 +299,20 @@ public sealed class UsageSessionTrackerTests : IDisposable
         sent.ShouldBe([UsageSessionStatus.Abnormal, UsageSessionStatus.Ok]);
     }
 
+    public static TheoryData<string, Error> TemporaryFailures() => new()
+    {
+        { "no network", DomainErrors.ErrorReport.NetworkError("no such host") },
+        { "the limit", DomainErrors.ErrorReport.LimitReached },
+        { "a 500", DomainErrors.ErrorReport.ServerError(500) },
+        { "a 503", DomainErrors.ErrorReport.ServerError(503) }
+    };
+
     [Theory]
-    [InlineData(DomainErrors.ErrorReport.NetworkErrorCode)]
-    [InlineData(DomainErrors.ErrorReport.LimitReachedCode)]
-    public async Task SendPendingAsync_NoNetworkOrTheLimit_StopsAndKeepsTheQueue(string code)
+    [MemberData(nameof(TemporaryFailures))]
+    public async Task SendPendingAsync_ATemporaryFailure_StopsAndKeepsTheQueue(string reason, Error failure)
     {
         // Arrange
-        AnswerEverySend(Result.Failure(code == DomainErrors.ErrorReport.LimitReachedCode
-            ? DomainErrors.ErrorReport.LimitReached
-            : DomainErrors.ErrorReport.NetworkError("no such host")));
+        AnswerEverySend(Result.Failure(failure));
         StartedSession(out _, isInitSent: true);
         _sut.CloseLastRun(crashedAt: null);
         _sut.Begin(Version);
@@ -315,8 +321,8 @@ public sealed class UsageSessionTrackerTests : IDisposable
         await _sut.SendPendingAsync(() => true, CancellationToken.None);
 
         // Assert
-        _store.Record.ShouldNotBeNull().Pending.Count.ShouldBe(2);
-        _sendHandler.ReceivedCalls().Count().ShouldBe(1);
+        _store.Record.ShouldNotBeNull().Pending.Count.ShouldBe(2, reason);
+        _sendHandler.ReceivedCalls().Count().ShouldBe(1, reason);
     }
 
     [Fact]
@@ -390,6 +396,37 @@ public sealed class UsageSessionTrackerTests : IDisposable
         // Assert: the file is gone, and nothing may bring it back.
         _store.Record.ShouldBeNull();
         _store.WriteCount.ShouldBe(writesAfterForget);
+    }
+
+    [Fact]
+    public async Task SendPendingAsync_TurnedOffAndOnDuringASend_SendsTheNewSessionsFirstUpdate()
+    {
+        // Arrange
+        TaskCompletionSource<Result> firstAnswer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        List<Guid> sent = [];
+        _sendHandler.Handle(Arg.Do<SendUsageSessionCommand>(command => sent.Add(command.Update.SessionId)), Arg.Any<CancellationToken>())
+            .Returns(_ => sent.Count == 1 ? new ValueTask<Result>(firstAnswer.Task) : new ValueTask<Result>(Result.Success()));
+        _sut.Begin(Version);
+        Task sending = _sut.SendPendingAsync(() => true, CancellationToken.None);
+        while (sent.Count == 0)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(5));
+        }
+
+        // Act
+        _sut.Forget();
+        _sut.Begin(Version);
+        Guid newSession = _store.Record.ShouldNotBeNull().Current.ShouldNotBeNull().SessionId;
+        await _sut.SendPendingAsync(() => true, CancellationToken.None);
+        firstAnswer.SetResult(Result.Success());
+        await sending;
+
+        // Assert: the old update's answer writes nothing into the new file.
+        sent.Count.ShouldBe(2);
+        sent[1].ShouldBe(newSession);
+        UsageSessionRecord record = _store.Record.ShouldNotBeNull();
+        record.Pending.ShouldBeEmpty();
+        record.Current.ShouldNotBeNull().SessionId.ShouldBe(newSession);
     }
 
     [Fact]

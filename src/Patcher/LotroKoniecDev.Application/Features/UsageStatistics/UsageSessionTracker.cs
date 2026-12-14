@@ -97,8 +97,9 @@ public sealed partial class UsageSessionTracker
     }
 
     /// <summary>
-    /// Sends the queue oldest first. It stops at a 429, a network failure, or when <paramref name="isAllowed"/> says
-    /// no. A second call while one runs returns at once: the running one sends what was queued meanwhile.
+    /// Sends the queue oldest first. It stops at a 429, a 5xx, a network failure, or when <paramref name="isAllowed"/>
+    /// says no. A second call while one runs returns at once: the running one sends what was queued meanwhile, also
+    /// the first update of a session that started after the switch was turned off and on during a send.
     /// </summary>
     public async Task SendPendingAsync(Func<bool> isAllowed, CancellationToken cancellationToken)
     {
@@ -163,19 +164,28 @@ public sealed partial class UsageSessionTracker
     private static List<UsageSessionUpdate> Bound(IReadOnlyCollection<UsageSessionUpdate> pending) =>
         pending.Skip(Math.Max(0, pending.Count - MaxPendingUpdates)).ToList();
 
-    /// <summary>Worth a later try: the network or Sentry's limit. Any other refusal would come back the same.</summary>
+    /// <summary>Worth a later try: the network, Sentry's limit or Sentry's own trouble. Any other refusal would come back the same.</summary>
     private static bool IsWorthRetrying(Error error) =>
-        error.Code is DomainErrors.ErrorReport.NetworkErrorCode or DomainErrors.ErrorReport.LimitReachedCode;
+        error.Code is DomainErrors.ErrorReport.NetworkErrorCode
+            or DomainErrors.ErrorReport.LimitReachedCode
+            or DomainErrors.ErrorReport.ServerErrorCode;
 
     private async Task SendQueueAsync(Func<bool> isAllowed, CancellationToken cancellationToken)
     {
         int generation = _generation;
-        while (isAllowed() && generation == _generation && WithoutExpired() is { Pending: [var next, ..] })
+        while (isAllowed() && WithoutExpired() is { Pending: [{ } next, ..] })
         {
             Result sent = await SendAsync(next, cancellationToken);
 
-            // Turned off during the send: the file is gone, and nothing may bring it back.
-            if (generation != _generation || _record is not { } record)
+            // Turned off during the send: that update's file is gone, and nothing may bring it back. When the switch
+            // was turned on again meanwhile, the new file's queue goes next.
+            if (generation != _generation)
+            {
+                generation = _generation;
+                continue;
+            }
+
+            if (_record is not { } record)
             {
                 return;
             }
@@ -193,7 +203,8 @@ public sealed partial class UsageSessionTracker
     {
         try
         {
-            return await _sendHandler.Handle(new SendUsageSessionCommand(update), cancellationToken);
+            // On the thread pool, as every other network call of the desktop app: finding a proxy can block for seconds.
+            return await Task.Run(async () => await _sendHandler.Handle(new SendUsageSessionCommand(update), cancellationToken), cancellationToken);
         }
         catch (Exception ex)
         {

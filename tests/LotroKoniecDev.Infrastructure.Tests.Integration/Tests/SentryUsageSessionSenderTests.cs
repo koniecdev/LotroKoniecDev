@@ -113,6 +113,8 @@ public sealed class SentryUsageSessionSenderTests
     [InlineData(HttpStatusCode.TooManyRequests, DomainErrors.ErrorReport.LimitReachedCode)]
     [InlineData(HttpStatusCode.BadRequest, DomainErrors.ErrorReport.RefusedCode)]
     [InlineData(HttpStatusCode.Found, DomainErrors.ErrorReport.RefusedCode)]
+    [InlineData(HttpStatusCode.InternalServerError, DomainErrors.ErrorReport.ServerErrorCode)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, DomainErrors.ErrorReport.ServerErrorCode)]
     public async Task SendAsync_AnAnswerOtherThanSuccess_FailsWithItsReason(HttpStatusCode status, string expectedCode)
     {
         // Arrange

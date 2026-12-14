@@ -57,6 +57,10 @@ public sealed class UsageSessionStoreTests : IDisposable
     [InlineData("""{"appVersion":"0.4.0","installationId":"2d6f0d3c-6c1f-4a3e-9e5b-0d3b1f2a7c41","current":null}""")]
     [InlineData("""{"appVersion":"0.4.0","installationId":"2d6f0d3c-6c1f-4a3e-9e5b-0d3b1f2a7c41","current":null,"pending":null}""")]
     [InlineData("""{"appVersion":null,"installationId":"2d6f0d3c-6c1f-4a3e-9e5b-0d3b1f2a7c41","current":null,"pending":[]}""")]
+    [InlineData("""{"appVersion":" ","installationId":"2d6f0d3c-6c1f-4a3e-9e5b-0d3b1f2a7c41","current":null,"pending":[]}""")]
+    [InlineData("""{"appVersion":"0.4.0","installationId":"2d6f0d3c-6c1f-4a3e-9e5b-0d3b1f2a7c41","current":null,"pending":[null]}""")]
+    [InlineData("""{"appVersion":"0.4.0","installationId":"00000000-0000-0000-0000-000000000000","current":null,"pending":[]}""")]
+    [InlineData("""{"appVersion":"0.4.0","installationId":"2d6f0d3c-6c1f-4a3e-9e5b-0d3b1f2a7c41","current":{"sessionId":"00000000-0000-0000-0000-000000000000","startedAt":"2026-12-14T10:00:00Z","endedAt":null,"isInitSent":false},"pending":[]}""")]
     public void Read_AFileThatIsNotARecord_Fails(string contents)
     {
         // Arrange
@@ -90,6 +94,41 @@ public sealed class UsageSessionStoreTests : IDisposable
 
         // Assert
         read.IsSuccess.ShouldBe(isRead);
+    }
+
+    [Fact]
+    public void Read_AnUpdateWithAnEmptyId_Fails()
+    {
+        // Arrange: every such update would fail Sentry's check and count the session as sent.
+        Directory.CreateDirectory(_folder);
+        File.WriteAllText(FilePath, """
+            {"appVersion":"0.4.0","installationId":"2d6f0d3c-6c1f-4a3e-9e5b-0d3b1f2a7c41","current":null,"pending":[
+              {"sessionId":"8333339f-5675-4f89-a9a0-1c935255ab58","installationId":"00000000-0000-0000-0000-000000000000",
+               "init":true,"startedAt":"2026-12-14T10:00:00Z","timestamp":"2026-12-14T10:00:00Z","status":"ok",
+               "errors":0,"appVersion":"0.4.0"}]}
+            """);
+
+        // Act
+        Result<UsageSessionRecord?> read = new UsageSessionStore(_folder).Read();
+
+        // Assert
+        read.IsFailure.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Write_AFolderThatCannotBeMade_FailsAndLeavesNoTemporaryFile()
+    {
+        // Arrange: a file stands where the data folder should be.
+        string root = Path.GetDirectoryName(_folder)!;
+        Directory.CreateDirectory(root);
+        File.WriteAllText(_folder, "not a folder");
+
+        // Act
+        Result written = new UsageSessionStore(_folder).Write(Record());
+
+        // Assert
+        written.IsFailure.ShouldBeTrue();
+        Directory.GetFiles(root).ShouldBe([_folder]);
     }
 
     [Fact]

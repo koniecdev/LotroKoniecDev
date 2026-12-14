@@ -1708,7 +1708,7 @@ is stored anywhere, and no workflow logs in to Certum.
 | your script: no valid Certum code signing certificate | the login; then the certificate in the Certum panel: ended, revoked or not active yet |
 | ISCC: `signtool` failed, or gave up after its retries | the SimplySign login (a login or PIN window may wait behind other windows), then Certum's timestamp server; run the script again |
 | `signed-installer`: `DESKTOP_SIGNER_THUMBPRINT` is empty or not a thumbprint | set the variable (step 4 above) |
-| `signed-installer`: it found 0 or 2 draft releases of the run | run the script for this run, or again; delete an extra draft of this run |
+| `signed-installer`: it found 0 or 2 draft releases of the run | the run has ended, so your script refuses it now: "Re-run all jobs" of the run, sign it while it waits at its first approval, then approve; delete an extra draft of this run first |
 | `signed-installer`: signed with another certificate | after a renewal, update the variable. Otherwise someone changed the draft: Reject the run and find out who |
 | `signed-installer`: made for another run, or the `.sha256` does not match | someone changed the draft, or you signed another run: Reject the run, or sign this one again |
 | your script: `MISMATCH` | the run took a file you did not sign: Reject the run and find out who changed the draft |

@@ -32,7 +32,8 @@ After a crash the app asks once, at its next start. With no click nothing leaves
 
 ## Out of scope
 
-- Automatic reports, usage statistics and the two consents: #1675.
+- Automatic reports, usage statistics and the two consents: spec 0021 (#1675). Where this spec says "only
+  a click sends", spec 0021 adds the automatic crash report a player agreed to.
 - A crash that raises no managed exception: a fault inside `datexport.dll`, a stack overflow, a killed
   process. Also a fault before the crash handler is attached (ADR-0081, "Accepted trade-offs").
 - An installer that fails. Its cause is in `updates\update-install.log`, not in the app's log, so a
@@ -55,8 +56,10 @@ After a crash the app asks once, at its next start. With no click nothing leaves
 | Error | The exception with its inner exceptions and stack frames (type, method, file name with no folder, line). With no exception: the error's message |
 | Comment | The player's own text, up to 1,000 characters, optional |
 | Log | The last 200 lines of `data\LotroPoPolsku.log` up to the moment of the error, at most 256 KB, as the attachment `LotroPoPolsku.log`. A line is kept whole or left out, because a path cut in the middle would hide a name from the scrubber |
+| Sent automatically | The tag `send=auto`, only on a crash report the app sent with the player's consent (spec 0021). A report with no `send` tag was sent by a click |
 
 - Nothing else is sent: no user, no installation id, no computer name, no list of loaded libraries. The
+  installation id of the usage statistics (spec 0021) never goes in a report. The
   report tells Sentry never to keep the player's IP address from the connection (`infer_ip: never`).
   Sentry still works out a country and a city from that address, and no field of a report can stop it.
   A data scrubbing rule of the project removes them before they are stored (runbook, "Error reports from
@@ -81,6 +84,7 @@ After a crash the app asks once, at its next start. With no click nothing leaves
 | The update at start: a disk error or an unexpected error | `update the app` | the error's code, or `AppUpdate.Unexpected` |
 | A crash. The wrapper that reflection puts around an exception of a click handler is taken off | `crash` | `App.Crashed` |
 | The main window could not be built | `open the main window` | `App.MainWindowFailed` |
+| Saving a consent, in the question or the settings (spec 0021) | `save the consent` | `Consent.SaveFailed` |
 
 - The disk search of the first run that throws gets no button: the panel falls back to choosing the folder by
   hand, and the player can go on.
@@ -108,7 +112,8 @@ a replacement is never scrubbed again. In this order:
 - **Limits.** A name glued to other letters, the name of a network share, the bare name of another
   Windows account and the names of the player's own files stay. So does the content of a rejected line:
   the patcher's messages quote it, and with a wrong file chosen in the settings it can be any text. The
-  preview shows all of this, and the privacy policy says so. No text of the app promises more.
+  preview of a click report shows all of this, and the privacy policy says so. No text of the app promises
+  more. An automatic crash report (spec 0021) has no preview, so the question window says names may stay.
 
 ### The control next to an error
 
@@ -160,7 +165,8 @@ a replacement is never scrubbed again. In this order:
 - **The next start:**
   1. The update runs first (spec 0016). When the app ends for it, the marker waits for the start after it.
   2. The app reads the marker and deletes it.
-  3. It opens the report window over the start window, with "Ostatnio aplikacja zamknęła się z błędem.
+  3. With the player's consent to automatic reports (spec 0021), it sends the report with no question and
+     goes on to the main window. Otherwise it opens the report window over the start window, with "Ostatnio aplikacja zamknęła się z błędem.
      Wysłać raport?" and "Nie wysyłaj".
   4. Every way to close that window opens the main window. Closing it or "Nie wysyłaj" before a send sends
      nothing. While a send is on its way the player cannot close the window, for half a minute at most:
@@ -217,8 +223,8 @@ cannot be written, read or deleted is a Warning. A log line never holds the repo
 
 ## Acceptance criteria
 
-- [ ] With no click, the app sends no request to Sentry and writes no file for it. An open preview sends
-      nothing either.
+- [ ] With no click and no consent (spec 0021), the app sends no request to Sentry and writes no file for
+      it. An open preview sends nothing either.
 - [ ] One click sends one event with the log attachment. No user name, profile path or computer name
       appears in it.
 - [ ] The preview and "Skopiuj raport" hold the two texts that go out.

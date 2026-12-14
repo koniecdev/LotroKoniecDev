@@ -98,9 +98,12 @@ messaging interfaces, in the SharedKernel); consolidating that is an opt-in clea
   sends and to whom. A change that makes the app call a new address or send something new also
   rewrites every sentence there that it makes false, and moves the page's date, in the same PR. Its
   desktop release is published only after prod serves the new text (#1673).
-- An error the player cannot fix offers a report to Sentry next to it (spec 0020, ADR-0081). Only the
-  player's click sends one, and the app builds and posts it itself, without the Sentry SDK. A new
-  field in a report is a new thing the app sends, so the rule above holds for it.
+- An error the player cannot fix offers a report to Sentry next to it (spec 0020, ADR-0081). The app
+  builds and posts it itself, without the Sentry SDK. Only the player's click sends one, except a crash
+  report the player agreed to send automatically. That consent and the one for usage statistics are asked
+  after the main window opens, live in `data\consent.json`, and every automatic send asks the one consent
+  gate right before its request (spec 0021, ADR-0081 amendment of 2026-12-14). A new field in a report or a
+  session is a new thing the app sends, so the rule above holds for it.
 
 ## Run it (Windows; needs LOTRO)
 
@@ -123,7 +126,8 @@ desktop app, `CliExceptionHandler` in the CLI (Spectre's handler, the two proces
 and the catch around `Main`). They only write and pick the exit code: they never mark an exception
 handled or observed. In the desktop app, an exception that ends the app also leaves
 `data\crash-report.json` through `CrashRecorder`, and the next start asks about it once, after the
-update and before the main window (spec 0020). A new path that ends the app on an error records it
+update and before the main window, or sends it with no question when the player agreed to automatic
+reports (spec 0020, spec 0021). A new path that ends the app on an error records it
 there too. A task the desktop code starts and nothing awaits goes through
 `DroppedTask.Forget`, so its fault reaches the log when it happens; a bare `_ =` is only for a task
 that cannot fault, such as the one `ShowDialog` returns.

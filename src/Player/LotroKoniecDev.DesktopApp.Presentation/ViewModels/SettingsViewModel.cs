@@ -23,6 +23,9 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     private readonly ILogger<SettingsViewModel> _logger;
     private bool _isPicking;
 
+    /// <summary>The error on screen is a consent write that failed, so the next write that works takes it away.</summary>
+    private bool _isConsentErrorShown;
+
     public event PropertyChangedEventHandler? PropertyChanged;
 
     /// <summary>Raised after a successful save or a cancel; the window closes itself.</summary>
@@ -197,9 +200,18 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
             return;
         }
 
-        if (!save(value) && _consent.LastSaveFailure is { } failure)
+        if (save(value))
+        {
+            // The whole answer is saved now, so the error about an earlier write is no longer true.
+            if (_isConsentErrorShown)
+            {
+                ShowError(null);
+            }
+        }
+        else if (_consent.LastSaveFailure is { } failure)
         {
             ShowFailure(ConsentTexts.SaveFailed, failure);
+            _isConsentErrorShown = true;
         }
 
         OnPropertyChanged(propertyName);
@@ -251,6 +263,7 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     /// <summary>An error the player can fix here, so it offers no report.</summary>
     private void ShowError(string? text)
     {
+        _isConsentErrorShown = false;
         Report.Clear();
         ErrorText = text;
         OnPropertyChanged(nameof(ErrorText));

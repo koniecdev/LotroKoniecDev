@@ -22,10 +22,11 @@ internal static class ConsentTexts
     public const string UsageStatisticsLabel = "Wysyłaj statystyki użycia";
 
     public const string UsageStatisticsNote =
-        "Przy każdym uruchomieniu program wysyła wersję programu, czas startu i to, czy poprzednie uruchomienie " +
-        "zakończyło się błędem, razem z losowym numerem instalacji. Dzięki temu wiemy, ilu graczy ma daną wersję " +
-        "i jak często program się wywraca. Numer jest nowy przy każdej wersji programu i nie powstaje z danych " +
-        "o Tobie ani o komputerze.";
+        "Przy każdym uruchomieniu program wysyła wersję programu i czas startu, a przy następnym także to, czy " +
+        "poprzednie uruchomienie zakończyło się błędem i kiedy się zakończyło. Dołącza do tego losowy numer instalacji " +
+        "i losowy numer uruchomienia. Dzięki temu wiemy, ilu graczy ma daną wersję i jak często program się wywraca. " +
+        "Numer instalacji jest nowy przy każdej wersji programu, a żaden z tych numerów nie powstaje z danych o Tobie " +
+        "ani o komputerze.";
 
     public const string CommonNote =
         "Dane trafiają do Sentry, usługi, w której zbieramy błędy, na serwery w UE. Sentry otrzymuje też Twój adres IP. " +

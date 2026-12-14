@@ -11,7 +11,8 @@ namespace LotroKoniecDev.DesktopApp.Presentation.ErrorReporting;
 
 /// <summary>
 /// One report next to one error (spec 0020). Only <see cref="SendAsync"/> sends, and only the player's click
-/// calls it, except for a crash the player agreed to report automatically (spec 0021). Each place that shows errors has its own, so a new error there replaces only its own report.
+/// calls it, except for a crash the player agreed to report automatically (spec 0021). Each place that shows
+/// errors has its own, so a new error there replaces only its own report.
 /// </summary>
 /// <remarks>
 /// The preview, the copy and the send all use <see cref="CurrentPayload"/>, so the player sees the very text that

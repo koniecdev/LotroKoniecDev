@@ -266,8 +266,8 @@ public sealed class SettingsWindowTests
     [Fact]
     public async Task ClickZapisz_AReportOnAShortScreen_KeepsTheWindowInsideTheWorkArea()
     {
-        // Arrange: the report makes this window about twice as tall.
-        PixelRect workArea = new(0, 0, 1280, 360);
+        // Arrange: the report makes this window much taller. The work area holds the window before the report, not after.
+        PixelRect workArea = new(0, 0, 1280, 520);
         ViewModelBuilder builder = ViewModelBuilder.WithASavedGame();
         SettingsViewModel viewModel = Editing(builder);
         builder.SettingsFile.WriteFailure = new IOException("disk full");

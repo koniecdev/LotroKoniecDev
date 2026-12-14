@@ -1,8 +1,11 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
+using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation.Consent;
 using LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
+using LotroKoniecDev.Domain.Core.Monads;
 
 namespace LotroKoniecDev.DesktopApp.Tests.Unit.Tests;
 
@@ -116,6 +119,100 @@ public sealed class ConsentQuestionTests
         // Assert
         _builder.Consent.AllowsUsageStatistics.ShouldBeFalse();
         _builder.ConsentFile.WriteCount.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Show_OnAShortScreen_KeepsTheWindowInsideTheWorkArea()
+    {
+        // Arrange: a laptop at 125 % has less room than the question needs, and "Dalej" must stay reachable (#1463).
+        PixelRect workArea = new(0, 0, 1280, 360);
+
+        // Act
+        (double Height, double Bottom) shown = await _fixture.Session.Dispatch(
+            () =>
+            {
+                ConsentWindow window = new() { DataContext = _builder.ConsentQuestion(), WorkAreaSource = () => workArea };
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                try
+                {
+                    return (window.ClientSize.Height, window.Position.Y + window.ClientSize.Height);
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Assert
+        shown.Height.ShouldBeLessThanOrEqualTo(workArea.Height);
+        shown.Bottom.ShouldBeLessThanOrEqualTo(workArea.Bottom);
+    }
+
+    [Fact]
+    public async Task Close_WhileAReportOfAFailedSaveIsOnItsWay_IsRefusedAndDalejWaits()
+    {
+        // Arrange: the window then holds the only copy of the report's number (spec 0020).
+        _builder.ConsentFile.WriteFailure = new IOException("the disk is full");
+        TaskCompletionSource<Result> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _builder.SendReportHandler.Handle(Arg.Any<SendErrorReportCommand>(), Arg.Any<CancellationToken>())
+            .Returns(_ => new ValueTask<Result>(answer.Task));
+
+        // Act
+        (bool OpenDuring, bool DalejDuring, bool DalejAfter, bool OpenAfter) state = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                ConsentViewModel viewModel = _builder.ConsentQuestion();
+                ConsentWindow window = new() { DataContext = viewModel };
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                try
+                {
+                    Click(window, "ConsentContinueButton");
+                    viewModel.Report.SendCommand.Execute(null);
+                    Dispatcher.UIThread.RunJobs();
+                    PlayersClose.Request(window);
+                    bool openDuring = window.IsVisible;
+                    bool dalejDuring = window.FindControl<Button>("ConsentContinueButton")!.IsEffectivelyEnabled;
+                    answer.SetResult(Result.Success());
+                    await Task.Delay(TimeSpan.FromMilliseconds(100));
+                    Dispatcher.UIThread.RunJobs();
+                    bool dalejAfter = window.FindControl<Button>("ConsentContinueButton")!.IsEffectivelyEnabled;
+                    PlayersClose.Request(window);
+                    return (openDuring, dalejDuring, dalejAfter, window.IsVisible);
+                }
+                finally
+                {
+                    answer.TrySetResult(Result.Success());
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Assert
+        state.OpenDuring.ShouldBeTrue();
+        state.DalejDuring.ShouldBeFalse();
+        state.DalejAfter.ShouldBeTrue();
+        state.OpenAfter.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Texts_OfVersionOne_SayWhatEachBoxCovers()
+    {
+        // A change of what a box covers must move ConsentTexts.Version, so the old consents end (spec 0021).
+        ConsentTexts.Version.ShouldBe(1);
+        ConsentTexts.CrashReportsNote.ShouldBe(
+            "Gdy program zamknie się z błędem, przy następnym uruchomieniu sam wyśle raport o tym błędzie, bez pytania. " +
+            "Raport zawiera to samo, co raport wysyłany przyciskiem: opis błędu, wersję programu, systemu Windows i .NET " +
+            "oraz ostatnie 200 wierszy logu. Mogą w nim zostać nazwy, których program nie rozpozna. " +
+            "Inne błędy nadal wysyłasz przyciskiem „Wyślij raport”.");
+        ConsentTexts.UsageStatisticsNote.ShouldBe(
+            "Przy każdym uruchomieniu program wysyła wersję programu i czas startu, a przy następnym także to, czy " +
+            "poprzednie uruchomienie zakończyło się błędem i kiedy się zakończyło. Dołącza do tego losowy numer instalacji " +
+            "i losowy numer uruchomienia. Dzięki temu wiemy, ilu graczy ma daną wersję i jak często program się wywraca. " +
+            "Numer instalacji jest nowy przy każdej wersji programu, a żaden z tych numerów nie powstaje z danych o Tobie " +
+            "ani o komputerze.");
     }
 
     [Fact]

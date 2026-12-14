@@ -429,6 +429,41 @@ public sealed class SettingsViewModelTests
     }
 
     [Fact]
+    public void AllowsCrashReports_AWriteThatFailsThenOneThatWorks_TakesTheErrorAway()
+    {
+        // Arrange: the second write saves the whole answer, so the error about the first is no longer true.
+        SettingsViewModel viewModel = _builder.Settings();
+        viewModel.BeginEdit();
+        _builder.ConsentFile.WriteFailure = new IOException("the disk is full");
+        viewModel.AllowsCrashReports = true;
+        _builder.ConsentFile.WriteFailure = null;
+
+        // Act
+        viewModel.AllowsUsageStatistics = true;
+
+        // Assert
+        viewModel.IsErrorVisible.ShouldBeFalse();
+        viewModel.Report.IsVisible.ShouldBeFalse();
+        _builder.ConsentFile.WriteCount.ShouldBe(1);
+    }
+
+    [Fact]
+    public void AllowsCrashReports_AWriteThatWorksAfterAFailedSave_KeepsTheSaveError()
+    {
+        // Arrange: only an error about a consent goes when a consent write works.
+        _builder.Files.AddGame(GameFolder);
+        SettingsViewModel viewModel = Editing(GameFolder, string.Empty);
+        _builder.SettingsFile.WriteFailure = new IOException("the disk is full");
+        viewModel.Save();
+
+        // Act
+        viewModel.AllowsCrashReports = true;
+
+        // Assert
+        viewModel.ErrorText.ShouldBe("Nie udało się zapisać pliku ustawień. Zmiany działają do zamknięcia programu.");
+    }
+
+    [Fact]
     public void BeginEdit_WithAnAnswerInUse_ShowsBothSwitchesAsAnswered()
     {
         // Arrange

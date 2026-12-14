@@ -4,13 +4,19 @@ using LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
 using LotroKoniecDev.Tests.Shared;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 
 namespace LotroKoniecDev.DesktopApp.Tests.Unit.Tests;
 
 /// <summary>The player's two consents in <c>consent.json</c> (spec 0021, "The consent file").</summary>
 public sealed class ConsentStoreTests
 {
+    private static readonly DateTimeOffset AnsweredAt = new(2026, 12, 14, 10, 0, 0, TimeSpan.Zero);
+
+    private static readonly DateTimeOffset Now = new(2026, 12, 15, 8, 30, 0, TimeSpan.Zero);
+
     private readonly InMemoryConsentFile _file = new();
+    private readonly FakeTimeProvider _time = new(Now);
 
     [Fact]
     public void Load_NoFile_TurnsBothOffAndAsks()
@@ -125,6 +131,7 @@ public sealed class ConsentStoreTests
         sut.IsQuestionDue.ShouldBeFalse();
         JsonElement saved = JsonDocument.Parse(_file.Contents.ShouldNotBeNull()).RootElement;
         saved.GetProperty("textVersion").GetInt32().ShouldBe(ConsentTexts.Version);
+        saved.GetProperty("askedAt").GetDateTimeOffset().ShouldBe(Now);
         saved.GetProperty("crashReports").GetProperty("allowed").GetBoolean().ShouldBeFalse();
         saved.GetProperty("usageStatistics").GetProperty("allowed").GetBoolean().ShouldBeFalse();
     }
@@ -156,12 +163,10 @@ public sealed class ConsentStoreTests
 
         // Assert
         JsonElement saved = JsonDocument.Parse(_file.Contents.ShouldNotBeNull()).RootElement;
-        saved.GetProperty("askedAt").GetDateTimeOffset().ShouldBe(new DateTimeOffset(2026, 12, 14, 10, 0, 0, TimeSpan.Zero));
-        saved.GetProperty("crashReports").GetProperty("changedAt").GetDateTimeOffset()
-            .ShouldBe(new DateTimeOffset(2026, 12, 14, 10, 0, 0, TimeSpan.Zero));
+        saved.GetProperty("askedAt").GetDateTimeOffset().ShouldBe(AnsweredAt);
+        saved.GetProperty("crashReports").GetProperty("changedAt").GetDateTimeOffset().ShouldBe(AnsweredAt);
         saved.GetProperty("usageStatistics").GetProperty("allowed").GetBoolean().ShouldBeTrue();
-        saved.GetProperty("usageStatistics").GetProperty("changedAt").GetDateTimeOffset()
-            .ShouldBeGreaterThan(new DateTimeOffset(2026, 12, 14, 10, 0, 0, TimeSpan.Zero));
+        saved.GetProperty("usageStatistics").GetProperty("changedAt").GetDateTimeOffset().ShouldBe(Now);
     }
 
     [Fact]
@@ -200,7 +205,7 @@ public sealed class ConsentStoreTests
 
     private ConsentStore Loaded(ILogger<ConsentStore>? logger = null)
     {
-        ConsentStore store = new(_file, TimeProvider.System, logger ?? NullLogger<ConsentStore>.Instance);
+        ConsentStore store = new(_file, _time, logger ?? NullLogger<ConsentStore>.Instance);
         store.Load();
         return store;
     }

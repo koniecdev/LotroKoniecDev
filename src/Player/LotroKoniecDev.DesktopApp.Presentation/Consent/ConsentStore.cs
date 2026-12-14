@@ -103,10 +103,11 @@ public sealed partial class ConsentStore
             return null;
         }
 
-        ConsentDocument? document;
+        ConsentDocument document;
         try
         {
-            document = JsonSerializer.Deserialize<ConsentDocument>(json, JsonOptions);
+            document = JsonSerializer.Deserialize<ConsentDocument>(json, JsonOptions)
+                ?? throw new JsonException("The consent file holds no answer.");
         }
         catch (JsonException ex)
         {
@@ -114,9 +115,9 @@ public sealed partial class ConsentStore
             return null;
         }
 
-        if (document is not { TextVersion: ConsentTexts.Version })
+        if (document.TextVersion != ConsentTexts.Version)
         {
-            LogOtherTexts(_logger, document?.TextVersion ?? 0, ConsentTexts.Version);
+            LogOtherTexts(_logger, document.TextVersion, ConsentTexts.Version);
             return null;
         }
 

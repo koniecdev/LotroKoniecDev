@@ -53,7 +53,7 @@ Write-Host "The installer must be signed with the certificate $pin (DESKTOP_SIGN
 $tag = Get-TransportTag $runId
 $drafts = @(Get-AllReleases $repo $Gh | Where-Object { $_.draft -eq $true -and $_.tag_name -ceq $tag })
 if ($drafts.Count -ne 1) {
-    throw "Found $($drafts.Count) draft releases tagged $tag, not one. Run scripts/sign-desktop-installer.ps1 $runId on the signing computer, then run this job again."
+    throw "Found $($drafts.Count) draft releases tagged $tag, not one. Re-run all jobs of this run, sign it with scripts/sign-desktop-installer.ps1 $runId while it waits at its first approval, then approve."
 }
 $draft = $drafts[0]
 if ("$($draft.id)" -notmatch '^[0-9]+$') { throw "The draft $tag has no numeric id." }
@@ -92,3 +92,5 @@ Write-Host "The installer is signed by: $($signer.GetNameInfo('SimpleName', $fal
 Write-Host "SHA-256 $hash"
 "installer=$hash" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 "draft=$($draft.id)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+# GitHub ends a pwsh step with the exit code of its last program.
+exit 0

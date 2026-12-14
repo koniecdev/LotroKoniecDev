@@ -99,17 +99,18 @@ function Assert-FirstGate($Jobs) {
     }
 }
 
-function Assert-Checkout([string] $Commit) {
-    $head = git rev-parse HEAD
-    if ($LASTEXITCODE -ne 0) { throw 'This is not a git checkout.' }
+# $Root is the checkout this script and the build script come from: the code that runs next to the session.
+function Assert-Checkout([string] $Commit, [string] $Root) {
+    $head = git -C $Root rev-parse HEAD
+    if ($LASTEXITCODE -ne 0) { throw "$Root is not a git checkout." }
     if ($head -cne $Commit) { throw "This checkout is at $head, not at the run's commit $Commit (git fetch origin, then git switch --detach $Commit)." }
-    $changes = git status --porcelain --untracked-files=all
+    $changes = git -C $Root status --porcelain --untracked-files=all
     if ($LASTEXITCODE -ne 0) { throw 'git status failed.' }
     if ($changes) { throw "This checkout has changes or untracked files. Sign only from a clean checkout of the run's commit." }
     # Full ref names, so a tag called main changes nothing.
-    git fetch --quiet origin '+refs/heads/main:refs/remotes/origin/main'
+    git -C $Root fetch --quiet origin '+refs/heads/main:refs/remotes/origin/main'
     if ($LASTEXITCODE -ne 0) { throw 'git fetch origin main failed.' }
-    git merge-base --is-ancestor $Commit refs/remotes/origin/main
+    git -C $Root merge-base --is-ancestor $Commit refs/remotes/origin/main
     if ($LASTEXITCODE -ne 0) { throw "The commit $Commit is not on origin/main." }
 }
 
@@ -202,7 +203,8 @@ $run = Invoke-GhJson @('api', "repos/$Repo/actions/runs/$RunId")
 $version = Assert-Run $run $me
 $commit = "$($run.head_sha)"
 Assert-FirstGate (Get-RunJobs $RunId)
-Assert-Checkout $commit
+$checkout = Split-Path -Path $PSScriptRoot -Parent
+Assert-Checkout $commit $checkout
 $tag = Get-TransportTag $RunId
 Remove-FinishedRunDrafts (Get-AllReleases $Repo $Gh) $tag
 
@@ -225,7 +227,7 @@ try {
         if ($null -eq $certificate) { throw 'SimplySign Desktop offers no valid Certum code signing certificate.' }
         Write-Host "Signing with the certificate of $($certificate.GetNameInfo('SimpleName', $false)), thumbprint $($certificate.Thumbprint), valid until $($certificate.NotAfter.ToString('yyyy-MM-dd'))."
         & (Join-Path $PSScriptRoot 'ci\desktop-release-build-installer.ps1') -PublishDir $publish -Version $version -Stamp $stamp `
-            -Thumbprint $certificate.Thumbprint -OutputDir $installerDir -RepoRoot (Split-Path -Path $PSScriptRoot -Parent)
+            -Thumbprint $certificate.Thumbprint -OutputDir $installerDir -RepoRoot $checkout
     }
     finally { Stop-SigningClient }
 

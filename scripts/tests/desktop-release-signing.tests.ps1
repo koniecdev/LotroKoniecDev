@@ -49,9 +49,10 @@ function New-Exe([string] $path, [string] $source) {
 }
 
 # ---- The stand-in for gh. Each line of its list: a regex for the joined arguments, what to do (text, file, or
-# copydir: copy a folder's files into the folder after --dir), the text or path, the exit code, and how often the
-# line may answer (no limit when left out). The first line that matches answers. It refuses every
-# pending_deployments call: no script may approve.
+# copydir: copy a folder's files into the folder after --dir), the text or path, the exit code, how often the
+# line may answer (no limit when empty or left out), and a program to start, as the owner starts SimplySign
+# Desktop during a run. The first line that matches answers. It refuses every pending_deployments call: no
+# script may approve.
 $standIn = Join-Path $work 'gh.exe'
 $ghRules = Join-Path $work 'gh-rules.txt'
 $ghLog = Join-Path $work 'gh-calls.txt'
@@ -79,7 +80,8 @@ public static class StandIn
         {
             string[] parts = rules[i].Split('\t');
             if (parts.Length < 4 || !Regex.IsMatch(line, parts[0])) { continue; }
-            if (parts.Length > 4 && uses[i] >= int.Parse(parts[4])) { continue; }
+            if (parts.Length > 4 && parts[4] != "" && uses[i] >= int.Parse(parts[4])) { continue; }
+            if (parts.Length > 5 && parts[5] != "") { System.Diagnostics.Process.Start(parts[5]); }
             uses[i]++;
             File.WriteAllLines(usesPath, Array.ConvertAll(uses, u => u.ToString()));
             Stream output = Console.OpenStandardOutput();
@@ -102,7 +104,8 @@ public static class StandIn
 $env:STAND_IN_GH_RULES = $ghRules
 $env:STAND_IN_GH_LOG = $ghLog
 
-# Each rule: @(the call as gh gets it, what, value, exit code[, uses]). The call is matched whole and literally.
+# Each rule: @(the call as gh gets it, what, value, exit code[, uses[, program]]). The call is matched whole and
+# literally.
 function Set-GhRules([object[]] $rules) {
     $lines = foreach ($rule in $rules) { (@("^$([regex]::Escape($rule[0]))$") + $rule[1..($rule.Count - 1)]) -join "`t" }
     [System.IO.File]::WriteAllLines($ghRules, [string[]] @($lines))
@@ -173,10 +176,10 @@ public static class Program { public static void Main() { } }
     $goodAssets = @((New-Asset 11 $installerName), (New-Asset 12 "$installerName.sha256"))
 
     # ================= desktop-release-take-signed.ps1 =================
-    function Invoke-Take([string] $pin, [object[]] $releases, $served, [bool] $releaseDefaults = $false) {
-        $rules = @(, @($listCall, 'text', (ConvertTo-Pages $releases), 0))
+    function Invoke-Take([string] $pin, [object[]] $releases, $served, [bool] $releaseDefaults = $false, [int] $listExit = 0, [int] $installerExit = 0) {
+        $rules = @(, @($listCall, 'text', (ConvertTo-Pages $releases), $listExit))
         if ($null -ne $served) {
-            $rules += , @((Get-AssetCall 11), 'file', $served.Path, 0)
+            $rules += , @((Get-AssetCall 11), 'file', $served.Path, $installerExit)
             $rules += , @((Get-AssetCall 12), 'file', "$($served.Path).sha256", 0)
             $rules += , @((Get-AssetCall 13), 'file', "$($served.Path).sha256", 0)
         }
@@ -241,6 +244,12 @@ public static class Program { public static void Main() { } }
     }
     Complete-Case 'take refuses, with the release defaults: a signature Windows does not trust' @(
         Get-TakeRefusalProblems (Invoke-Take $owner.Thumbprint @($draft) $good $true) 'is UnknownError, not Valid'
+    )
+    Complete-Case 'take refuses: a release list it cannot read' @(
+        Get-TakeRefusalProblems (Invoke-Take $owner.Thumbprint @($draft) $good $false 1) 'Could not list the releases'
+    )
+    Complete-Case 'take refuses: an installer it cannot download' @(
+        Get-TakeRefusalProblems (Invoke-Take $owner.Thumbprint @($draft) $good $false 0 1) "Could not download $installerName"
     )
     $null = Invoke-Take '' @($draft) $good
     Complete-Case 'take: a missing pin stops it before it asks GitHub anything' @(if (@(Get-GhCalls).Count -gt 0) { "it called gh: $(@(Get-GhCalls) -join '; ')" })
@@ -325,32 +334,35 @@ public static class Program { public static void Main() { } }
         Complete-Case "owner refuses: $name" @(Get-RefusalProblems { Assert-FirstGate (Get-Jobs $jobs) } $expected)
     }
 
-    # A git repository with a remote, so the checkout checks run as on the owner's computer.
+    # A git repository with a remote, holding the files the owner's script runs, so the checkout checks and the
+    # whole run below work as on the owner's computer, where the script checks its own checkout.
     $origin = Join-Path $work 'origin.git'
     $clone = Join-Path $work 'clone'
+    $repoRoot = Join-Path $PSScriptRoot '..\..'
     git init --quiet --bare $origin
     git init --quiet $clone
-    Set-Content -Path (Join-Path $clone 'readme.txt') -Value 'one'
-    git -C $clone add readme.txt
+    foreach ($file in @('scripts\sign-desktop-installer.ps1', 'scripts\ci\desktop-release-shared.ps1', 'scripts\ci\desktop-release-build-installer.ps1',
+            'installer\LotroPoPolsku.iss', 'src\Player\LotroKoniecDev.DesktopApp.Presentation\Assets\app.ico', 'LICENSE', 'THIRD-PARTY-NOTICES.md')) {
+        New-Item -ItemType Directory -Force -Path (Split-Path (Join-Path $clone $file)) | Out-Null
+        Copy-Item -LiteralPath (Join-Path $repoRoot $file) -Destination (Join-Path $clone $file)
+    }
+    git -C $clone add --all
     git -C $clone commit --quiet -m one
     git -C $clone remote add origin $origin
     git -C $clone push --quiet origin HEAD:refs/heads/main
     if ($LASTEXITCODE -ne 0) { throw 'The test repository was not made.' }
     $cloneCommit = "$(git -C $clone rev-parse HEAD)"
 
-    Push-Location $clone
-    try {
-        Complete-Case 'owner: a clean checkout of a commit on origin/main' @(Get-PassProblems { Assert-Checkout $cloneCommit })
-        Complete-Case 'owner refuses: a checkout at another commit' @(Get-RefusalProblems { Assert-Checkout ('0' * 40) } "not at the run's commit")
-        Set-Content -Path (Join-Path $clone 'stray.txt') -Value 'x'
-        Complete-Case 'owner refuses: a checkout with an untracked file' @(Get-RefusalProblems { Assert-Checkout $cloneCommit } 'has changes or untracked files')
-        Remove-Item -LiteralPath (Join-Path $clone 'stray.txt')
-        Set-Content -Path (Join-Path $clone 'readme.txt') -Value 'two'
-        git -C $clone commit --quiet -am two
-        Complete-Case 'owner refuses: a commit that is not on origin/main' @(Get-RefusalProblems { Assert-Checkout "$(git -C $clone rev-parse HEAD)" } 'is not on origin/main')
-        git -C $clone reset --quiet --hard $cloneCommit
-    }
-    finally { Pop-Location }
+    Complete-Case 'owner: a clean checkout of a commit on origin/main' @(Get-PassProblems { Assert-Checkout $cloneCommit $clone })
+    Complete-Case 'owner refuses: a checkout at another commit' @(Get-RefusalProblems { Assert-Checkout ('0' * 40) $clone } "not at the run's commit")
+    Set-Content -Path (Join-Path $clone 'stray.txt') -Value 'x'
+    Complete-Case 'owner refuses: a checkout with an untracked file' @(Get-RefusalProblems { Assert-Checkout $cloneCommit $clone } 'has changes or untracked files')
+    Remove-Item -LiteralPath (Join-Path $clone 'stray.txt')
+    Add-Content -Path (Join-Path $clone 'LICENSE') -Value 'two'
+    git -C $clone commit --quiet -am two
+    Complete-Case 'owner refuses: a commit that is not on origin/main' @(Get-RefusalProblems { Assert-Checkout "$(git -C $clone rev-parse HEAD)" $clone } 'is not on origin/main')
+    git -C $clone reset --quiet --hard $cloneCommit
+    Complete-Case 'owner refuses: a folder that is not a git checkout' @(Get-RefusalProblems { Assert-Checkout $cloneCommit $work } 'is not a git checkout')
 
     # Drafts of ended runs go; a draft of a run that still waits, or that GitHub cannot read, stays.
     $releases = @(
@@ -456,51 +468,64 @@ public static class Client
     )
     Complete-Case 'owner: no certificate when none is valid for the issuer' @(if ($null -ne (Select-SigningCertificate 'No such issuer')) { 'it picked one' })
 
+
     # ================= sign-desktop-installer.ps1, the whole run, in a process of its own =================
     # signtool puts no root into a file, so the run signs with a certificate that is its own issuer, as the
     # pull request leg does. It ends last, so the script picks it.
     $certificates += New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Certum stand-in signer' -CertStoreLocation $store -NotAfter (Get-Date).AddDays(50)
+    $cloneScript = Join-Path $clone 'scripts\sign-desktop-installer.ps1'
     $runJson = ConvertTo-Line (New-Run @{ head_sha = $cloneCommit })
     $workFolder = Join-Path $work 'owner-run'
-    function Invoke-Owner([object[]] $rules, [string] $runId = $testRunId) {
+    # Started from another folder: the script checks its own checkout, not the folder it is started from.
+    function Invoke-Owner([object[]] $rules, [string] $issuer = 'Certum stand-in') {
         Set-GhRules $rules
-        Push-Location $clone
+        Push-Location $work
         try {
             # The empty line answers the script's "log in, then press Enter".
-            $output = ('' | & pwsh -NoProfile -File $ownerScript $runId -Gh $standIn -PollSeconds 1 -ExpectedStatus UnknownError `
-                -IssuerPattern 'Certum stand-in' -WorkFolder $workFolder 2>&1 | ForEach-Object { "$_" }) -join "`n"
+            $output = ('' | & pwsh -NoProfile -File $cloneScript $testRunId -Gh $standIn -PollSeconds 1 -ExpectedStatus UnknownError `
+                -IssuerPattern $issuer -WorkFolder $workFolder 2>&1 | ForEach-Object { "$_" }) -join "`n"
             $exitCode = $LASTEXITCODE
         }
         finally { Pop-Location }
         return @{ ExitCode = $exitCode; Plain = (ConvertTo-Plain $output); Calls = @(Get-GhCalls) }
     }
+    function Get-DraftCalls([hashtable] $result) { return @($result.Calls | Where-Object { $_.StartsWith('api -X POST') -or $_.StartsWith('release upload') }) }
     $jobsCall = "api repos/$repoName/actions/runs/$testRunId/jobs?filter=latest&per_page=100"
     $upload = "release upload $tag $workFolder\installer\$installerName $workFolder\installer\$installerName.sha256 --repo $repoName"
-    function Get-RunRules([string] $installerSource, [object[]] $jobsBeforeUpload) {
-        return @(
+    $appDownload = "run download $testRunId --repo $repoName --name desktop-app --dir $workFolder\publish"
+    # The run's answers in order: the first gate, the gate again before the upload, then what the waiting loop
+    # sees: still waiting, no answer at all, and the installer taken.
+    $waitingThenTaken = @(@((ConvertTo-Jobs $firstGate), 0, 1), @('', 1, 1), @((ConvertTo-Jobs $taken), 0, ''))
+    function Get-RunRules([string] $installerSource, [object[]] $jobsBeforeUpload = $firstGate, [object[]] $afterUpload = $waitingThenTaken,
+            [string] $appFolder = $appFolders.good, [string] $startDuringRun = '', [int] $uploadExit = 0) {
+        $rules = @(
             @('api user', 'text', '{"login":"owner"}', 0),
             @("api repos/$repoName/actions/runs/$testRunId", 'text', $runJson, 0),
             @($jobsCall, 'text', (ConvertTo-Jobs $firstGate), 0, 1),
-            @($jobsCall, 'text', (ConvertTo-Jobs $jobsBeforeUpload), 0, 1),
-            @($jobsCall, 'text', (ConvertTo-Jobs $taken), 0),
+            @($jobsCall, 'text', (ConvertTo-Jobs $jobsBeforeUpload), 0, 1)
+        )
+        foreach ($answer in $afterUpload) { $rules += , @($jobsCall, 'text', $answer[0], $answer[1], $answer[2]) }
+        $rules += @(
             @($listCall, 'text', (ConvertTo-Pages @()), 0),
-            @("run download $testRunId --repo $repoName --name desktop-app --dir $workFolder\publish", 'copydir', $appFolders.good, 0),
+            @($appDownload, 'copydir', $appFolder, 0, '', $startDuringRun),
             @($postCall, 'text', '{"id":9,"draft":true}', 0),
-            @($upload, 'text', '', 0),
+            @($upload, 'text', '', $uploadExit),
             @("run download $testRunId --repo $repoName --name desktop-installer --dir $workFolder\taken", 'copydir', $installerSource, 0)
         )
+        return $rules
     }
 
-    $result = Invoke-Owner (Get-RunRules "$workFolder\installer" $firstGate)
-    Complete-Case 'owner run: checks, builds, signs, uploads, and the run took exactly its file' @(
+    $result = Invoke-Owner (Get-RunRules "$workFolder\installer")
+    Complete-Case 'owner run: checks, builds, signs, uploads, waits out a moment with no answer, and the run took exactly its file' @(
         if ($result.ExitCode -ne 0) { "it exited with $($result.ExitCode): $($result.Plain)" }
         if (-not $result.Plain.Contains("MATCH: run $testRunId took exactly the installer signed here")) { "it does not say MATCH: $($result.Plain)" }
+        if (-not $result.Plain.Contains('Asking again')) { 'it did not wait out the moment with no answer' }
         if ($result.Calls.Count -eq 0 -or $result.Calls[0] -cne 'api user') { "its first call was '$(if ($result.Calls.Count) { $result.Calls[0] })'" }
         if (@($result.Calls | Where-Object { $_ -ceq $upload }).Count -ne 1) { 'it did not upload exactly once' }
         if (Test-Path $workFolder) { 'it left the signed files behind' }
     )
 
-    $result = Invoke-Owner (Get-RunRules (Split-Path $good.Path) $firstGate)
+    $result = Invoke-Owner (Get-RunRules (Split-Path $good.Path))
     Complete-Case 'owner run refuses: the run took a file other than the one signed here' @(
         if ($result.ExitCode -eq 0) { 'it exited with 0' }
         if (-not $result.Plain.Contains('MISMATCH')) { "it does not say MISMATCH: $($result.Plain)" }
@@ -511,12 +536,48 @@ public static class Client
     Complete-Case 'owner run refuses: an approval came before the upload' @(
         if ($result.ExitCode -eq 0) { 'it exited with 0' }
         if (-not $result.Plain.Contains('does not wait for its approval')) { "it does not say so: $($result.Plain)" }
-        if (@($result.Calls | Where-Object { $_.StartsWith('api -X POST') -or $_.StartsWith('release upload') }).Count -gt 0) { 'it made or filled a draft' }
+        if (@(Get-DraftCalls $result).Count -gt 0) { 'it made or filled a draft' }
+    )
+
+    $refused = @((New-Job 'Build the app' 'completed' 'success'), (New-Job 'Take the installer the owner signed' 'completed' 'failure'))
+    $result = Invoke-Owner (Get-RunRules "$workFolder\installer" $firstGate @(, @((ConvertTo-Jobs $refused), 0, '')))
+    Complete-Case 'owner run refuses: the run did not take the installer' @(
+        if ($result.ExitCode -eq 0) { 'it exited with 0' }
+        if (-not $result.Plain.Contains('ended with failure: the run did not take the installer')) { "it does not say so: $($result.Plain)" }
+        if (@($result.Calls | Where-Object { $_.Contains('desktop-installer') }).Count -gt 0) { 'it downloaded an installer anyway' }
+    )
+
+    $result = Invoke-Owner (Get-RunRules "$workFolder\installer" -uploadExit 1)
+    Complete-Case 'owner run refuses: an upload that failed' @(
+        if ($result.ExitCode -eq 0) { 'it exited with 0' }
+        if (-not $result.Plain.Contains('Could not upload the installer')) { "it does not say so: $($result.Plain)" }
+        if (@($result.Calls | Where-Object { $_.Contains('/jobs') }).Count -gt 2) { 'it waited for the run anyway' }
+    )
+
+    $result = Invoke-Owner (Get-RunRules "$workFolder\installer") 'No such issuer'
+    Complete-Case 'owner run refuses: no valid Certum certificate after the login' @(
+        if ($result.ExitCode -eq 0) { 'it exited with 0' }
+        if (-not $result.Plain.Contains('offers no valid Certum code signing certificate')) { "it does not say so: $($result.Plain)" }
+        if (@(Get-DraftCalls $result).Count -gt 0) { 'it made or filled a draft' }
+    )
+
+    # The owner starts SimplySign Desktop during the run, and the build fails: an app folder with no other files.
+    $exeOnly = Join-Path $work 'app-exe-only'
+    New-Item -ItemType Directory -Path $exeOnly | Out-Null
+    Copy-Item (Join-Path $appFolders.good 'LotroPoPolsku.exe') $exeOnly
+    $result = Invoke-Owner (Get-RunRules "$workFolder\installer" -appFolder $exeOnly -startDuringRun $clientPath)
+    $clientsLeft = @(Get-StandInClients).Count
+    Stop-SigningClient
+    Complete-Case 'owner run refuses: a failed build, and SimplySign Desktop is closed all the same' @(
+        if ($result.ExitCode -eq 0) { 'it exited with 0' }
+        if (-not $result.Plain.Contains('ISCC failed')) { "it does not say so: $($result.Plain)" }
+        if ($clientsLeft -gt 0) { 'SimplySign Desktop still runs' }
+        if (@(Get-DraftCalls $result).Count -gt 0) { 'it made or filled a draft' }
     )
 
     $null = Start-Process -FilePath $clientPath -PassThru
     Start-Sleep -Seconds 1
-    $result = Invoke-Owner (Get-RunRules "$workFolder\installer" $firstGate)
+    $result = Invoke-Owner (Get-RunRules "$workFolder\installer")
     Stop-SigningClient
     Complete-Case 'owner run refuses first of all: SimplySign Desktop already runs' @(
         if ($result.ExitCode -eq 0) { 'it exited with 0' }
@@ -524,7 +585,7 @@ public static class Client
         if ($result.Calls.Count -gt 0) { "it called gh: $($result.Calls -join '; ')" }
     )
 
-    $rules = Get-RunRules "$workFolder\installer" $firstGate
+    $rules = Get-RunRules "$workFolder\installer"
     $rules[1] = @("api repos/$repoName/actions/runs/$testRunId", 'text', (ConvertTo-Line (New-Run @{ head_sha = $cloneCommit; status = 'in_progress' })), 0)
     $result = Invoke-Owner $rules
     Complete-Case 'owner run refuses a run that does not wait, before it downloads anything' @(
@@ -533,15 +594,31 @@ public static class Client
         if (@($result.Calls | Where-Object { $_.StartsWith('run download') -or $_.Contains('/jobs') }).Count -gt 0) { "it went on: $($result.Calls -join '; ')" }
     )
 
+    # The owner's script finds the jobs by the names the workflow gives them.
+    $workflow = Get-Content -Raw -LiteralPath (Join-Path $repoRoot '.github\workflows\desktop-release.yml')
+    $jobNames = @{}
+    foreach ($match in [regex]::Matches($workflow, '(?m)^  ([a-z-]+):\r?\n    name: (.+?)\r?$')) { $jobNames[$match.Groups[1].Value] = $match.Groups[2].Value }
+    Complete-Case 'owner: the job names match the workflow' @(
+        foreach ($pair in @(@('build', $BuildJob), @('signed-installer', $TakeJob), @('install-test', $LaterJobs[0]), @('release', $LaterJobs[1]))) {
+            if ($jobNames[$pair[0]] -cne $pair[1]) { "the workflow names job $($pair[0]) '$($jobNames[$pair[0]])', the script '$($pair[1])'" }
+        }
+    )
+
     $approving = @(Get-ChildItem -Path (Join-Path $PSScriptRoot '..') -Recurse -Include 'sign-desktop-installer.ps1', 'desktop-release-*.ps1' |
         Where-Object { $_.FullName -notlike '*\tests\*' -and (Get-Content -Raw -LiteralPath $_.FullName).Contains('pending_deployments') })
     Complete-Case 'no script asks GitHub about approving a deployment' @(if ($approving.Count -gt 0) { "these do: $($approving.Name -join ', ')" })
 }
 finally {
     Get-Process -Name 'SimplySignDesktop' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $clientPath } | Stop-Process -Force
-    $certificates | ForEach-Object { Remove-Item -Path "$store\$($_.Thumbprint)" -DeleteKey -ErrorAction SilentlyContinue }
+    # Windows also copies a signing chain's certificates into the store of intermediate authorities.
+    foreach ($certificate in $certificates) {
+        Remove-Item -Path "$store\$($certificate.Thumbprint)" -DeleteKey -ErrorAction SilentlyContinue
+        Remove-Item -Path "Cert:\CurrentUser\CA\$($certificate.Thumbprint)" -ErrorAction SilentlyContinue
+    }
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 if ($failed -gt 0) { throw "$failed case(s) failed." }
 Write-Host 'All cases passed.'
+# GitHub ends a pwsh step with the exit code of its last program, and the last one here refused on purpose.
+exit 0

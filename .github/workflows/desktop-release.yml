@@ -169,6 +169,7 @@ jobs:
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
+            /.github/workflows/desktop-release.yml
             /installer/
             /scripts/ci/desktop-release-*
             /scripts/sign-desktop-installer.ps1

@@ -73,6 +73,7 @@ public sealed class UsageSessionStore : IUsageSessionStore
         }
     }
 
+    /// <summary>Also removes what a write killed halfway left next to it: that file holds the installation id too.</summary>
     public Result Delete()
     {
         try
@@ -81,6 +82,15 @@ public sealed class UsageSessionStore : IUsageSessionStore
             if (File.Exists(_path))
             {
                 File.Delete(_path);
+            }
+
+            string folder = Path.GetDirectoryName(_path)!;
+            if (Directory.Exists(folder))
+            {
+                foreach (string leftover in Directory.EnumerateFiles(folder, $"{FileName}.*"))
+                {
+                    File.Delete(leftover);
+                }
             }
 
             return File.Exists(_path)

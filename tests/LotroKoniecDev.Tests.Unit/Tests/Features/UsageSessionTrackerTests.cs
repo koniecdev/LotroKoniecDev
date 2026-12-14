@@ -153,7 +153,7 @@ public sealed class UsageSessionTrackerTests : IDisposable
     [Fact]
     public void CloseLastRun_ACrashFromBeforeTheSessionStarted_EndsTheSessionAtItsStart()
     {
-        // Arrange: a marker names no session, and Sentry refuses an end before the start (spec 0021, "Known gaps").
+        // Arrange: a marker names no session, and our own check refuses an end before the start (spec 0021, "Known gaps").
         StartedSession(out _);
 
         // Act
@@ -228,7 +228,7 @@ public sealed class UsageSessionTrackerTests : IDisposable
     [Fact]
     public void CloseLastRun_ACleanEndStampedBeforeTheStart_EndsAtTheStart()
     {
-        // Arrange: the clock was set back during the run, and Sentry refuses an end before the start.
+        // Arrange: the clock was set back during the run, and our own check refuses an end before the start.
         StartedSession(out _, endedAt: Start.AddMinutes(-30));
 
         // Act
@@ -420,6 +420,26 @@ public sealed class UsageSessionTrackerTests : IDisposable
         UsageSessionUpdate closing = _store.Record.ShouldNotBeNull().Pending.ShouldHaveSingleItem();
         closing.Status.ShouldBe(UsageSessionStatus.Abnormal);
         closing.Init.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task SendPendingAsync_TheLastRunsUpdateTakenAndThisRunsRefusedForNow_LeavesThisRunUncounted()
+    {
+        // Arrange: Sentry takes the last run's closing update, which counts that run, then answers 429.
+        StartedSession(out _, endedAt: Start.AddHours(1));
+        _sut.CloseLastRun(crashedAt: null);
+        _sut.Begin(Version);
+        int sends = 0;
+        _sendHandler.Handle(Arg.Any<SendUsageSessionCommand>(), Arg.Any<CancellationToken>())
+            .Returns(_ => ++sends == 1 ? Result.Success() : Result.Failure(DomainErrors.ErrorReport.LimitReached));
+
+        // Act
+        await _sut.SendPendingAsync(() => true, CancellationToken.None);
+
+        // Assert: only this run's own first update counts this run.
+        UsageSessionRecord record = _store.Record.ShouldNotBeNull();
+        record.Current.ShouldNotBeNull().IsInitSent.ShouldBeFalse();
+        record.Pending.ShouldHaveSingleItem().SessionId.ShouldBe(record.Current.SessionId);
     }
 
     [Fact]

@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.LogicalTree;
+using Avalonia.VisualTree;
 using Avalonia.Threading;
 using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation.Consent;
@@ -289,21 +290,25 @@ public sealed class ConsentQuestionTests
     }
 
     [Theory]
-    [InlineData("CrashReportsBox", true, false)]
-    [InlineData("UsageStatisticsBox", false, true)]
-    public async Task TickAndContinue_OneBox_TurnsOnOnlyItsOwnPurpose(string boxName, bool crashReports, bool usageStatistics)
+    [InlineData("Wysyłaj raporty o błędach automatycznie", "przy następnym uruchomieniu sam wyśle raport", true, false)]
+    [InlineData("Wysyłaj statystyki użycia", "losowy numer instalacji", false, true)]
+    public async Task TickAndContinue_TheBoxThePlayerReads_TurnsOnOnlyItsPurposeAndSitsOverItsNote(
+        string label, string notePart, bool crashReports, bool usageStatistics)
     {
-        // Act
-        await _fixture.Session.Dispatch(
+        // Act: the box is found by the text the player reads, never by its name.
+        string?[] note = await _fixture.Session.Dispatch(
             () => WithWindow(window =>
             {
-                window.FindControl<CheckBox>(boxName)!.IsChecked = true;
+                CheckBox box = BoxLabelled(window, label);
+                string?[] texts = ((Panel)box.Parent!).Children.OfType<TextBlock>().Select(text => text.Text).ToArray();
+                box.IsChecked = true;
                 Click(window, "ConsentContinueButton");
-                return true;
+                return texts;
             }),
             CancellationToken.None);
 
         // Assert
+        note.ShouldHaveSingleItem().ShouldNotBeNull().ShouldContain(notePart);
         _builder.Consent.AllowsCrashReports.ShouldBe(crashReports);
         _builder.Consent.AllowsUsageStatistics.ShouldBe(usageStatistics);
     }
@@ -381,6 +386,10 @@ public sealed class ConsentQuestionTests
             window.Close();
         }
     }
+
+    internal static CheckBox BoxLabelled(Window window, string label) =>
+        window.GetVisualDescendants().OfType<CheckBox>()
+            .Single(box => box.GetLogicalDescendants().OfType<TextBlock>().Any(text => text.Text == label));
 
     private static void Click(Window window, string buttonName)
     {

@@ -150,6 +150,22 @@ public sealed class UsageSessionStoreTests : IDisposable
     }
 
     [Fact]
+    public void Delete_AfterAWriteKilledHalfway_RemovesItsLeftoverToo()
+    {
+        // Arrange: the temporary file holds the installation id as well.
+        UsageSessionStore sut = new(_folder);
+        sut.Write(Record());
+        File.WriteAllText($"{FilePath}.k3j2h1g0.tmp", "the id of an earlier write");
+
+        // Act
+        Result deleted = sut.Delete();
+
+        // Assert
+        deleted.IsSuccess.ShouldBeTrue();
+        Directory.GetFiles(_folder).ShouldBeEmpty();
+    }
+
+    [Fact]
     public void Delete_NoFileAndNoFolder_Succeeds()
     {
         // Act

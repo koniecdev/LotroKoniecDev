@@ -327,9 +327,9 @@ public sealed class SettingsWindowTests
     }
 
     [Theory]
-    [InlineData("SettingsCrashReportsBox", true, false)]
-    [InlineData("SettingsUsageStatisticsBox", false, true)]
-    public async Task Tick_OneConsentBox_TurnsOnOnlyItsOwnPurpose(string boxName, bool crashReports, bool usageStatistics)
+    [InlineData("Wysyłaj raporty o błędach automatycznie", true, false)]
+    [InlineData("Wysyłaj statystyki użycia", false, true)]
+    public async Task Tick_TheConsentBoxThePlayerReads_TurnsOnOnlyItsOwnPurpose(string label, bool crashReports, bool usageStatistics)
     {
         // Arrange
         ViewModelBuilder builder = ViewModelBuilder.WithASavedGame();
@@ -342,7 +342,8 @@ public sealed class SettingsWindowTests
                 SettingsWindow window = ShowWith(Editing(builder));
                 try
                 {
-                    window.FindControl<CheckBox>(boxName)!.IsChecked = true;
+                    // Found by the text the player reads, never by its name.
+                    ConsentQuestionTests.BoxLabelled(window, label).IsChecked = true;
                     Dispatcher.UIThread.RunJobs();
                     return true;
                 }

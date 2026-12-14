@@ -146,7 +146,7 @@ public sealed partial class UsageSessionTracker
         bool countsTheSession = !session.IsInitSent;
         UsageSessionUpdate? closing = (session.EndedAt, crashedAt) switch
         {
-            // A clock set back during the run must not put the end before the start, which Sentry refuses.
+            // A clock set back during the run must not put the end before the start: our own check refuses such an update.
             ({ } endedAt, _) when countsTheSession => Closing(UsageSessionStatus.Exited, Latest(endedAt, session.StartedAt), errors: 0),
             ({ }, _) => null,
             // A marker names no session, so a crash from before the next session started is counted here (spec 0021).
@@ -298,6 +298,9 @@ public sealed partial class UsageSessionTracker
         Message = "The usage statistics file could not be used: {Error}")]
     private static partial void LogFileProblem(ILogger logger, string error);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Sending a usage session update threw instead of returning a result")]
+    [LoggerMessage(
+        EventId = EventIds.UsageSessionSendThrew,
+        Level = LogLevel.Error,
+        Message = "Sending a usage session update threw instead of returning a result")]
     private static partial void LogSendThrew(ILogger logger, Exception exception);
 }

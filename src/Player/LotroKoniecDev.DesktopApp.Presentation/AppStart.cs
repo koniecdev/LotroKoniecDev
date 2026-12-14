@@ -176,10 +176,10 @@ public static partial class AppStart
         /// <returns>The report sent with consent, for the main window to show, or <c>null</c>.</returns>
         private async Task<ErrorReportViewModel?> HandleTheLastCrashAsync(StartWindowViewModel? viewModel)
         {
-            // A scope with no consent store is a test's: no consent, so the app asks as before.
-            ConsentStore? consent = _appScope.GetService<ConsentStore>();
             try
             {
+                // A scope with no consent store is a test's: no consent, so the app asks as before.
+                ConsentStore? consent = _appScope.GetService<ConsentStore>();
                 consent?.Load();
                 CrashReport? crash = _crashRecorder.Take();
                 CloseLastSession(crash);

@@ -509,6 +509,45 @@ public sealed class SettingsViewModelTests
     }
 
     [Fact]
+    public void OpenPrivacyPolicy_AClickThatWorks_KeepsAnErrorThatIsNotTheLinks()
+    {
+        // Arrange
+        SettingsViewModel viewModel = _builder.Settings();
+        viewModel.BeginEdit();
+        _builder.ConsentFile.WriteFailure = new IOException("the disk is full");
+        viewModel.AllowsCrashReports = true;
+
+        // Act
+        viewModel.OpenPrivacyPolicyCommand.Execute(null);
+
+        // Assert
+        viewModel.ErrorText.ShouldBe("Nie udało się zapisać zgody. Twój wybór działa do zamknięcia programu.");
+        viewModel.Report.IsVisible.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void OpenPrivacyPolicy_AFailedClickThenOneThatWorks_BringsBackTheEarlierErrorWithItsReport()
+    {
+        // Arrange: a failed consent write, with its report offer on screen.
+        SettingsViewModel viewModel = _builder.Settings();
+        viewModel.BeginEdit();
+        _builder.ConsentFile.WriteFailure = new IOException("the disk is full");
+        viewModel.AllowsCrashReports = true;
+        _builder.Explorer.Open(Arg.Any<string>()).Returns(false);
+        viewModel.OpenPrivacyPolicyCommand.Execute(null);
+        bool reportKeptMeanwhile = viewModel.Report.IsVisible;
+        _builder.Explorer.Open(Arg.Any<string>()).Returns(true);
+
+        // Act
+        viewModel.OpenPrivacyPolicyCommand.Execute(null);
+
+        // Assert
+        reportKeptMeanwhile.ShouldBeTrue();
+        viewModel.ErrorText.ShouldBe("Nie udało się zapisać zgody. Twój wybór działa do zamknięcia programu.");
+        viewModel.Report.IsVisible.ShouldBeTrue();
+    }
+
+    [Fact]
     public void BeginEdit_WithAnAnswerInUse_ShowsBothSwitchesAsAnswered()
     {
         // Arrange

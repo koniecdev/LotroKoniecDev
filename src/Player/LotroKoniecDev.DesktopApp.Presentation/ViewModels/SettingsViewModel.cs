@@ -30,6 +30,9 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     /// <summary>The error on screen is a policy link that did not open, so a later click that works takes it away.</summary>
     private bool _isLinkErrorShown;
 
+    /// <summary>The error the link's own error covers, with its report kept, so a later click that works brings it back.</summary>
+    private string? _errorBeforeLink;
+
     public event PropertyChangedEventHandler? PropertyChanged;
 
     /// <summary>Raised after a successful save or a cancel; the window closes itself.</summary>
@@ -210,13 +213,19 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
         {
             if (_isLinkErrorShown)
             {
-                ShowError(null);
+                _isLinkErrorShown = false;
+                SetErrorText(_errorBeforeLink);
             }
 
             return;
         }
 
-        ShowError(ErrorReportTexts.NotOpened(ErrorReportViewModel.PrivacyPolicyAddress));
+        if (!_isLinkErrorShown)
+        {
+            _errorBeforeLink = ErrorText;
+        }
+
+        SetErrorText(ErrorReportTexts.NotOpened(ErrorReportViewModel.PrivacyPolicyAddress));
         _isLinkErrorShown = true;
     }
 
@@ -292,7 +301,14 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     {
         _isConsentErrorShown = false;
         _isLinkErrorShown = false;
+        _errorBeforeLink = null;
         Report.Clear();
+        SetErrorText(text);
+    }
+
+    /// <summary>Leaves the report of an earlier error where it is.</summary>
+    private void SetErrorText(string? text)
+    {
         ErrorText = text;
         OnPropertyChanged(nameof(ErrorText));
         OnPropertyChanged(nameof(IsErrorVisible));

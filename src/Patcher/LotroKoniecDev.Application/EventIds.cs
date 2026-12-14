@@ -79,6 +79,7 @@ internal static class EventIds
     public const int UsageSessionSent = 5410;
     public const int UsageSessionNotSent = 5411;
     public const int UsageSessionFileProblem = 5412;
+    public const int UsageSessionSendThrew = 5413;
 
     // Game Folder Access (5450–5499)
     public const int GameFolderGameFileNotHeld = 5450;

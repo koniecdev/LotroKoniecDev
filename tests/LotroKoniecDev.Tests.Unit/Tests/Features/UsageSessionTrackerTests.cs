@@ -534,12 +534,14 @@ public sealed class UsageSessionTrackerTests : IDisposable
         Task first = _sut.SendPendingAsync(() => true, CancellationToken.None);
         await UntilAsync(() => _sendHandler.ReceivedCalls().Any());
 
-        // Act
-        await _sut.SendPendingAsync(() => true, CancellationToken.None);
+        // Act: the test answers only after the second call, so a second call that also sends must not be awaited first.
+        Task second = _sut.SendPendingAsync(() => true, CancellationToken.None);
+        bool returnedAtOnce = second.IsCompleted;
         answer.SetResult(Result.Success());
-        await first;
+        await Task.WhenAll(first, second);
 
-        // Assert: the first update went out once, so the run is counted once.
+        // Assert: the first update went out once, so the run is not counted twice.
+        returnedAtOnce.ShouldBeTrue();
         _sendHandler.ReceivedCalls().Count().ShouldBe(1);
     }
 

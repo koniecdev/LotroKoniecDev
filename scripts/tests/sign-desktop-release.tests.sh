@@ -596,7 +596,7 @@ mkdir -p "$TMP_ROOT/swapped-release"
 cp "$FIX/release/$INSTALLER" "$TMP_ROOT/swapped-release/"
 printf '%064d  %s\n' 0 "$INSTALLER" > "$TMP_ROOT/swapped-release/$CHECKSUM"
 run_sign STUB_RELEASE_DIR="$TMP_ROOT/swapped-release"
-expect_not_signed 'is not the one run 47 built'
+expect_not_signed 'is not the one in the artifact of run 47'
 pass 'a .sha256 that is not the built one is refused'
 
 CASE='installer swapped'

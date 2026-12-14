@@ -2,13 +2,16 @@ name: Desktop release
 run-name: ${{ github.event_name == 'workflow_dispatch' && format('Desktop release {0}', inputs.version) || github.event.pull_request.title }}
 
 # The desktop app's installer and its GitHub Release (spec 0016; ADR-0070, amendments of 2026-11-16,
-# 2026-12-07 and 2026-12-13; ADR-0082 for the code signing).
+# 2026-12-07 and 2026-12-13; ADR-0082 for the code signing, amendment of 2026-12-14).
 #
 # "Run workflow" on main with a version X.Y.Z runs four jobs. The owner approves two of them in the
 # desktop-release environment:
 # 1. build: check the version and publish the exe.
-# 2. sign (first approval): log in to the owner's Certum account, then build the Inno Setup installer,
-#    which signs the exe, the uninstaller and the installer.
+# 2. signed-installer (first approval): before the approval the owner builds the Inno Setup installer on
+#    his own computer, which signs the exe, the uninstaller and the installer with his Certum
+#    certificate, and scripts/sign-desktop-installer.ps1 hands it to this run in a draft release. The job
+#    takes it, checks that it was signed for this run with the certificate pinned in the environment
+#    variable DESKTOP_SIGNER_THUMBPRINT, and deletes the draft.
 # 3. install-test: on a clean runner, check the signatures, move an installed 0.2.2 out of Program Files
 #    (#1707), then install it, install it again over the running app, make a third install fail and check
 #    that the installer put the app back and started it, make a fourth fail at its backup and check that
@@ -20,18 +23,18 @@ run-name: ${{ github.event_name == 'workflow_dispatch' && format('Desktop releas
 #
 # - Keep this rule: every job that creates a desktop-v tag or its release runs under
 #   environment: desktop-release (scripts/tests/commit-image.tests.sh checks it).
-# - That environment holds the Certum login, and only the sign job's login step reads it. No job both
-#   reads the login and may write to the repository, and neither our own app nor a NuGet package ever
-#   runs in the sign job.
+# - That environment holds no secret: no workflow logs in to Certum. Its variable
+#   DESKTOP_SIGNER_THUMBPRINT can be changed only by the owner.
 # - The second approval is the owner's check on this workflow's path, not a lock: it cannot stop a
 #   write credential that publishes without this workflow. The lock is the owner's hardware-key
 #   signature, uploaded after the release (ADR-0080): no app installs a release without it, and none
 #   offers one that has no signature file.
-# - A pull request that touches what goes into the installer runs the first three jobs with version
-#   0.0.0 and publishes nothing. It signs with a certificate it makes itself, so it needs no secret
-#   and never waits for an approval. A dispatch from any branch but main is refused, so the PR leg is
-#   the only proof of a change before its merge, and the first CI run that starts the desktop app.
-#   What it cannot prove is the Certum login (ADR-0082).
+# - A pull request that touches what goes into the installer runs build, sign and install-test with
+#   version 0.0.0 and publishes nothing. Its sign job builds the installer with the owner's build script
+#   and signs it with a certificate it makes itself, so it never waits for an approval. A dispatch from
+#   any branch but main is refused, so the PR leg is the only proof of a change before its merge, and
+#   the first CI run that starts the desktop app. It cannot prove the owner's computer: his Inno Setup,
+#   his signing tools and his certificate (ADR-0082).
 #
 # No workflow starts on a tag or a release (scripts/tests/commit-image.tests.sh checks it), and a
 # release made with GITHUB_TOKEN starts no other run. Not a required check, so the path filter is
@@ -55,7 +58,8 @@ on:
       - 'src/Utilities/LotroKoniecDev.Hateoas.Abstractions/**'
       - 'installer/**'
       - 'scripts/ci/desktop-release-*'
-      - 'scripts/tests/desktop-release-certum.tests.ps1'
+      - 'scripts/sign-desktop-installer.ps1'
+      - 'scripts/tests/desktop-release-signing.tests.ps1'
       - '.github/workflows/desktop-release.yml'
       - 'Directory.Build.props'
       - 'Directory.Packages.props'
@@ -143,15 +147,13 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # A pull request only. A release run takes the installer that the owner signed (signed-installer).
   sign:
     name: Build and sign the installer
     needs: build
-    # Empty on a pull request, which means no environment: no approval to wait for and no secret.
-    environment: ${{ github.event_name == 'workflow_dispatch' && 'desktop-release' || '' }}
+    if: github.event_name != 'workflow_dispatch'
     runs-on: windows-2025
-    # Short, because a window that nobody can answer would hang the job.
     timeout-minutes: 20
-    # Said here too, so a wider token for the whole workflow never reaches the job with the login.
     permissions:
       contents: read
     defaults:
@@ -161,9 +163,6 @@ jobs:
       installer-sha256: ${{ steps.sha256.outputs.installer }}
 
     steps:
-      # Only the files this job uses, so nothing else of the repo can run next to the login. Before the
-      # first approval the owner reads the changes in the ones that run (runbook, "Cutting a desktop
-      # release"): a new file that runs belongs in that command too.
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -172,7 +171,8 @@ jobs:
           sparse-checkout: |
             /installer/
             /scripts/ci/desktop-release-*
-            /scripts/tests/desktop-release-certum.tests.ps1
+            /scripts/sign-desktop-installer.ps1
+            /scripts/tests/desktop-release-signing.tests.ps1
             /src/Player/LotroKoniecDev.DesktopApp.Presentation/Assets/app.ico
             /LICENSE
             /THIRD-PARTY-NOTICES.md
@@ -183,80 +183,31 @@ jobs:
           name: desktop-app
           path: ${{ runner.temp }}/publish
 
-      - name: Install the Certum client
-        if: github.event_name == 'workflow_dispatch'
-        run: ./scripts/ci/desktop-release-certum-install.ps1
-
-      # The only step that gets the login. The session it opens lasts until the client ends.
-      - name: Log in to Certum
-        if: github.event_name == 'workflow_dispatch'
-        env:
-          CERTUM_EMAIL: ${{ secrets.CERTUM_EMAIL }}
-          CERTUM_OTPAUTH_URI: ${{ secrets.CERTUM_OTPAUTH_URI }}
-        run: ./scripts/ci/desktop-release-certum-login.ps1
-
-      - name: Test the Certum scripts with stand-ins
-        if: github.event_name != 'workflow_dispatch'
-        run: ./scripts/tests/desktop-release-certum.tests.ps1
+      - name: Test the owner's signing script and the script that takes his installer, with stand-ins
+        run: ./scripts/tests/desktop-release-signing.tests.ps1
 
       - name: Make a certificate for this run only
-        if: github.event_name != 'workflow_dispatch'
         run: |
           $certificate = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=LOTRO po Polsku pull request build' `
             -CertStoreLocation 'Cert:\CurrentUser\My' -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256 `
             -NotAfter (Get-Date).AddDays(1)
           "SIGNING_THUMBPRINT=$($certificate.Thumbprint)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
+      # The same build script the owner runs, with the same stamp a release run checks.
       - name: Build the installer and sign it, the exe and the uninstaller
         run: |
-          # The image's Inno Setup, by its real path: the ISCC on PATH is a Chocolatey shim. Each major
-          # installs into its own folder, so a missing 'Inno Setup 6' folder stops the build before a
-          # new major changes the compiler under us. ISCC.exe carries no version number of its own
-          # (it reads 0.0.0.0), so the version is only printed, from the compiler DLL, for the log.
-          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
-          if (-not (Test-Path $iscc)) { throw "Inno Setup 6 is not at $iscc." }
-          $compiler = Join-Path (Split-Path $iscc) 'ISCmplr.dll'
-          if (Test-Path $compiler) { Write-Host "Inno Setup compiler $((Get-Item $compiler).VersionInfo.FileVersion)" }
-
-          $signTool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\signtool.exe" |
-            Sort-Object { [version] $_.Directory.Parent.Name } | Select-Object -Last 1
-          if (-not $signTool) { throw 'The image has no signtool.exe.' }
-          Write-Host "signtool $($signTool.Directory.Parent.Name)"
-          if ($env:SIGNING_THUMBPRINT -notmatch '^[0-9A-F]{40}$') { throw 'No certificate to sign with.' }
-
-          # Inno Setup turns $q into a quote and $f into the file to sign, so PowerShell must not expand
-          # them: single quotes. No /Q, so a failed signing shows signtool's own message.
-          $signCommand = '$q{0}$q sign /sha1 {1} /fd sha256 /td sha256 /tr http://time.certum.pl /d $qLOTRO po Polsku$q $f' -f `
-            $signTool.FullName, $env:SIGNING_THUMBPRINT
-          & $iscc "/Scertum=$signCommand" `
-            /DSignToolName=certum `
-            "/DAppVersion=$env:APP_VERSION" `
-            "/DPublishDir=$env:RUNNER_TEMP\publish" `
-            "/DRepoRoot=$env:GITHUB_WORKSPACE" `
-            "/O$env:RUNNER_TEMP\installer" `
-            installer\LotroPoPolsku.iss
-          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with $LASTEXITCODE." }
+          . ./scripts/ci/desktop-release-shared.ps1
+          ./scripts/ci/desktop-release-build-installer.ps1 -PublishDir "$env:RUNNER_TEMP\publish" -Version $env:APP_VERSION `
+            -Stamp (Get-BuildStamp $env:APP_VERSION $env:GITHUB_SHA $env:GITHUB_RUN_ID) -Thumbprint $env:SIGNING_THUMBPRINT `
+            -OutputDir "$env:RUNNER_TEMP\installer" -RepoRoot $env:GITHUB_WORKSPACE
 
       # Also a job output: a later job can replace an artifact, but not the output of another job.
-      - name: Write the SHA-256 file
+      - name: Hand on the SHA-256
         id: sha256
         run: |
           $installer = Join-Path $env:RUNNER_TEMP "installer\$env:INSTALLER_NAME"
           $hash = (Get-FileHash -Algorithm SHA256 -Path $installer).Hash.ToLowerInvariant()
-          # sha256sum format, ASCII, LF, no byte order mark (spec 0016).
-          [System.IO.File]::WriteAllText("$installer.sha256", "$hash  $env:INSTALLER_NAME`n", [System.Text.Encoding]::ASCII)
-          Get-Content "$installer.sha256"
           "installer=$hash" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-
-      # Before the upload, and also after a failure, so the session ends with the signing.
-      - name: End the Certum session
-        if: always() && github.event_name == 'workflow_dispatch'
-        run: |
-          if (-not $env:SIMPLYSIGN_CLIENT) { Write-Host 'The client was not installed.'; exit 0 }
-          $closing = Start-Process -FilePath $env:SIMPLYSIGN_CLIENT -ArgumentList '/close' -PassThru
-          $null = $closing.WaitForExit(15000)
-          Start-Sleep -Seconds 3
-          Get-Process -Name 'SimplySignDesktop' -ErrorAction SilentlyContinue | Stop-Process -Force
 
       - name: Upload the installer
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -268,16 +219,74 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # A release run only (ADR-0082, amendment of 2026-12-14). The owner signs the installer on his computer
+  # with scripts/sign-desktop-installer.ps1 while this job waits for its approval, then approves.
+  signed-installer:
+    name: Take the installer the owner signed
+    needs: build
+    if: github.event_name == 'workflow_dispatch'
+    environment: desktop-release
+    runs-on: windows-2025
+    timeout-minutes: 15
+    # Write, because GitHub lists draft releases only to a token that may push. The job runs no code of
+    # the app, no package and no installer: it only reads the file and deletes the draft.
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: pwsh
+    outputs:
+      installer-sha256: ${{ steps.take.outputs.installer }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/ci/desktop-release-*
+
+      - name: Take and check the installer from this run's draft
+        id: take
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNER_THUMBPRINT: ${{ vars.DESKTOP_SIGNER_THUMBPRINT }}
+        run: ./scripts/ci/desktop-release-take-signed.ps1 -OutputDir "$env:RUNNER_TEMP\installer"
+
+      - name: Upload the installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-installer
+          path: |
+            ${{ runner.temp }}/installer/LotroPoPolsku-Setup-*.exe
+            ${{ runner.temp }}/installer/LotroPoPolsku-Setup-*.exe.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      # A draft left behind is no risk to the release: the owner's script deletes it at its next run.
+      - name: Delete the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT_ID: ${{ steps.take.outputs.draft }}
+        run: |
+          gh api -X DELETE "repos/$env:GITHUB_REPOSITORY/releases/$env:DRAFT_ID" | Out-Null
+          if ($LASTEXITCODE -ne 0) { Write-Host "::warning::The draft $env:DRAFT_ID was not deleted." }
+          exit 0
+
   install-test:
     name: Check the signatures, install and uninstall
-    needs: sign
+    needs: [sign, signed-installer]
+    # One of the two ran: a status check of its own, or the skipped one would skip this job too.
+    if: ${{ !cancelled() && (needs.sign.result == 'success' || needs.signed-installer.result == 'success') }}
     runs-on: windows-2025
     timeout-minutes: 40
     defaults:
       run:
         shell: pwsh
 
-    # No checkout: this job tests the files the sign job made, with nothing of the repo around them.
+    # No checkout: this job tests the files that sign made or signed-installer took, with nothing of the repo
+    # around them. Of the three signatures, signed-installer checked only the installer's.
     steps:
       - name: Download the app as it was before the signing
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -294,7 +303,7 @@ jobs:
       - name: Move 0.2.2 out of Program Files, install, install again over the running app, fail two installs, refuse a second copy, uninstall (refused while it runs, then for real)
         env:
           EVENT_NAME: ${{ github.event_name }}
-          SIGNED_SHA256: ${{ needs.sign.outputs.installer-sha256 }}
+          SIGNED_SHA256: ${{ needs.sign.outputs.installer-sha256 || needs.signed-installer.outputs.installer-sha256 }}
         run: |
           $installer = Join-Path $env:RUNNER_TEMP "installer\$env:INSTALLER_NAME"
           $logs = Join-Path $env:RUNNER_TEMP 'smoke'
@@ -373,7 +382,7 @@ jobs:
               }
             }
           }
-          # A release must be trusted by a Windows that never met Certum's client. A pull request signs with
+          # A release must be trusted by a Windows that never met the signing computer. A pull request signs with
           # a certificate nobody trusts, which reads UnknownError; a changed file reads HashMismatch and an
           # unsigned one NotSigned.
           $isRelease = $env:EVENT_NAME -eq 'workflow_dispatch'
@@ -402,8 +411,11 @@ jobs:
             if ($exitCode -ne 0) { throw "The installer exited with $exitCode ($logName)." }
           }
 
-          if ((Get-FileHash -Algorithm SHA256 -Path $installer).Hash.ToLowerInvariant() -cne $env:SIGNED_SHA256) { throw 'The installer is not the one the sign job made.' }
+          if ((Get-FileHash -Algorithm SHA256 -Path $installer).Hash.ToLowerInvariant() -cne $env:SIGNED_SHA256) { throw 'The installer is not the one the job before handed on.' }
           if ((Get-Content -Path "$installer.sha256" -Raw) -cne "$env:SIGNED_SHA256  $env:INSTALLER_NAME`n") { throw 'The .sha256 file does not name this installer.' }
+          # The stamp of Get-BuildStamp (scripts/ci/desktop-release-shared.ps1): this job checks out nothing.
+          $stamp = "$env:APP_VERSION+$($env:GITHUB_SHA.Substring(0, 12)).$env:GITHUB_RUN_ID"
+          if ((Get-Item -LiteralPath $installer).VersionInfo.ProductVersion -cne $stamp) { throw "The installer does not carry this run's stamp $stamp." }
           $signedBy = Assert-Signed $installer
           # The owner reads this line before the second approval. Only the name, which every signed file shows:
           # the other parts of a certificate's subject can hold a place or an e-mail address.
@@ -644,8 +656,9 @@ jobs:
 
   release:
     name: Tag and publish the release
-    needs: [sign, install-test]
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: [signed-installer, install-test]
+    # A status check of its own: install-test follows the skipped sign job, which would skip this job too.
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.signed-installer.result == 'success' && needs.install-test.result == 'success' }}
     environment: desktop-release
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -674,10 +687,10 @@ jobs:
           name: desktop-installer
           path: installer
 
-      - name: Check that these are the files the sign job made
+      - name: Check that these are the files the signed-installer job took
         working-directory: installer
         env:
-          SIGNED_SHA256: ${{ needs.sign.outputs.installer-sha256 }}
+          SIGNED_SHA256: ${{ needs.signed-installer.outputs.installer-sha256 }}
         run: |
           set -euo pipefail
           installer="LotroPoPolsku-Setup-$VERSION.exe"

@@ -1,7 +1,10 @@
-; The desktop app's installer (spec 0016). Built by .github/workflows/desktop-release.yml:
+; The desktop app's installer (spec 0016). Built by scripts/ci/desktop-release-build-installer.ps1, which the
+; pull request leg of .github/workflows/desktop-release.yml and the owner's scripts/sign-desktop-installer.ps1
+; run (ADR-0082, amendment of 2026-12-14):
 ;   ISCC /DAppVersion=X.Y.Z /DPublishDir=<dotnet publish folder> /DRepoRoot=<repo root> /O<out folder> LotroPoPolsku.iss
 ; With /S<name>=<command> and /DSignToolName=<name> too, it signs the exe, the uninstaller and the
-; installer (ADR-0082). Without them it builds an unsigned installer, for a local try.
+; installer, and /DBuildStamp=X.Y.Z+<12 digits of the commit>.<run id> names the release run the file is
+; for (Inno Setup keeps 50 characters of it). Without them it builds an unsigned installer, for a local try.
 ; The AppId ties every version to the same install: never change it.
 
 #ifndef AppVersion
@@ -22,6 +25,10 @@ AppVerName=LOTRO po Polsku {#AppVersion}
 AppPublisher=LotroKoniecDev
 AppPublisherURL=https://github.com/koniecdev/LotroKoniecDev
 VersionInfoVersion={#AppVersion}
+#ifdef BuildStamp
+; Signed with the file, so the release workflow refuses an installer that was signed for another run.
+VersionInfoProductTextVersion={#BuildStamp}
+#endif
 ; For the player alone, in their own profile and with no admin prompt (owner decision 3 of 2026-12-13
 ; on #1707). Never add PrivilegesRequiredOverridesAllowed: an install for all users would sit in a folder
 ; the app cannot write to, and every update would need an administrator again.
@@ -51,7 +58,7 @@ CloseApplications=yes
 RestartApplications=no
 #ifdef SignToolName
 SignTool={#SignToolName}
-; The timestamp server, or Certum's key right after the login, can refuse for a moment.
+; The timestamp server, or Certum's cloud key, can refuse for a moment.
 SignToolRetryCount=4
 SignToolRetryDelay=15000
 #endif

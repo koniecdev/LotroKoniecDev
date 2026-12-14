@@ -47,8 +47,9 @@ public sealed partial class ConsentStore
     }
 
     /// <summary>
-    /// Reads the file once per run. Every member reads it at its first use too, so no caller can ask before the answer
-    /// on disk is known. A later call changes nothing, so the answer in use is the one written last.
+    /// Reads the file once per run. Every member that reads the answer loads it first, so no caller can ask before the
+    /// answer on disk is known. A write before any read counts as loaded, and a later call changes nothing, so the
+    /// answer in use is the one written last.
     /// </summary>
     public void Load()
     {

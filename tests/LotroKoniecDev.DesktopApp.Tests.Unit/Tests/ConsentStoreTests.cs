@@ -69,6 +69,23 @@ public sealed class ConsentStoreTests
     }
 
     [Fact]
+    public void MarkAsked_BeforeAnyReadWithAWriteThatFails_KeepsBothOffForThisRun()
+    {
+        // Arrange: a later read of the file must not bring back the answer the failed write was to replace.
+        _file.Contents = ViewModelBuilder.ConsentJson(crashReports: true, usageStatistics: true);
+        _file.WriteFailure = new IOException("the disk is full");
+        ConsentStore sut = new(_file, _time, NullLogger<ConsentStore>.Instance);
+
+        // Act
+        sut.MarkAsked();
+
+        // Assert
+        sut.AllowsCrashReports.ShouldBeFalse();
+        sut.AllowsUsageStatistics.ShouldBeFalse();
+        sut.IsQuestionDue.ShouldBeFalse();
+    }
+
+    [Fact]
     public void AllowsCrashReports_BeforeAnyLoad_ReadsTheAnswerOnDisk()
     {
         // Arrange: no caller can ask before the answer on disk is known.

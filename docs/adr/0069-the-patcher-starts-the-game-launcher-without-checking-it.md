@@ -365,15 +365,19 @@ none. So every player got the Windows prompt at each start for the one case of a
   "Run as administrator" and every installer the player ever starts, and that program can show such a
   prompt by itself at any time, so this one prompt adds nothing to it.
 - **Hard links.** The grant follows a hard link to the file behind it; it does not follow a junction or a
-  symbolic link (measured). Only an administrator can have put a link into a folder the guard accepts. Two
-  cases stay open, for the whole-folder choice only: a link made after the first grant, if something resets
-  the folder's rights and the player agrees again; and a link in a sub-folder that someone had already
-  opened to every account by hand. A game installed by SSG's installer has no such sub-folder.
+  symbolic link (measured). The guard looks at the game folder and every folder in it, so only an
+  administrator can have put a link anywhere into a folder it accepts. One case stays open, for the
+  whole-folder choice only: a link made after the first grant, if something resets the folder's rights and
+  the player agrees again.
 - **The move from 0.2.x runs our installer as administrator once** (spec 0016, "The move from Program
-  Files"). It writes the new files into the player's profile, a folder a program of the player can prepare.
-  Inno Setup's RedirectionGuard stops junctions and symbolic links that a non-admin made there; it does not
-  stop a hard link or a planted file. Such a program already has admin rights through 0.2.x itself until
-  the move is done (`docs/security/pre-launch-review.md`, F2.1). The moved copy's uninstaller asks for admin
+  Files"). Where it writes comes from the player's own registry (the per-user programs folder, and the
+  folder of an earlier per-player install), so a program of the player can steer that one run, and it can
+  prepare the folder. When a per-player install is already there, Setup's backup and restore run with admin
+  rights in it too. Inno Setup's RedirectionGuard stops junctions that a non-admin made, from Inno Setup 6.7.0
+  on, and only on Windows 11 and Windows 10 22H2 or later; it does not stop a hard link or a planted file.
+  Such a program already has admin rights through 0.2.x itself until the move is done
+  (`docs/security/pre-launch-review.md`, F2.1). An elevated Setup never starts the app itself: through
+  Explorer, or not at all. The moved copy's uninstaller asks for admin
   rights, although its files are the player's, until the first update writes its log anew.
 - **Windows Administrator Protection** is not tested.
 

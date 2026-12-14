@@ -22,7 +22,7 @@ adds its own rows for every other flow, and #1675 adds the row for the usage sta
 | 6. Error reports | #1674 | 2026-12-13 | findings | four, all fixed in #1674 |
 | 6. Usage statistics | #1675 | – | pending | – |
 | Signing step of the release workflow | #1443 | 2026-12-13 | findings | four: three fixed in #1443, one closed by #1707; a case added to #1709 |
-| The app without admin rights | #1707 | 2026-12-13 | pending | – |
+| The app without admin rights | #1707 | 2026-12-14 | findings | three, all fixed in #1707 before its merge |
 
 Two more findings were reported privately. They are not listed by flow until they are fixed.
 
@@ -116,7 +116,7 @@ notes.
 | F1.8 | confirmed | Every start shows a UAC prompt with an unknown publisher, which a look-alike can copy | #1443 (case added; what stays after it is SG.1 in "The signing step of the release workflow"); closed by #1707 (no prompt at start) |
 | F1.9 | confirmed (missing hardening) | Old native libraries without ASLR flags run inside the elevated app | #1711 |
 | F1.10 | known | A program that holds the app's mutex name blocks the uninstall | ADR-0069, 2026-11-18 item 5 |
-| F1.11 | known | An install outside Program Files through `/DIR=` or an earlier folder needs an administrator | ADR-0069, 2026-11-18 item 3 |
+| F1.11 | known | An install outside Program Files through `/DIR=` or an earlier folder needs an administrator | ADR-0069, 2026-11-18 item 3; since #1707 the install is per player, and the folder of the move's one elevated run comes from the player's registry (ADR-0069, 2026-12-13) |
 
 ### Risks handed to this review
 
@@ -622,6 +622,14 @@ code at `ed3d47fd`, the app as players have it today.
 - **The move from 0.2.x** runs our installer as administrator once. It does not run the old uninstaller, so
   F1.1 applies to Inno Setup's own loader only.
 - Not tested: Windows Administrator Protection.
+
+The review of #1707's own change (2026-12-14) ran in a separate session on another model, with the built-in
+command and the kinds its default exclusions drop (environment variables, races between a check and its
+use, links, writes with admin rights in folders the player controls). It found one Medium in the guard of the
+grant, and the blind second code review found two more on the same path: a grant that reached into a folder
+inside the game folder, and a forced close by name in the move. All three were fixed in #1707 before its
+merge, with tests. The details of the first stay out of this public file. Four places where the docs said
+more than the code were brought in line.
 
 ## Small notes
 

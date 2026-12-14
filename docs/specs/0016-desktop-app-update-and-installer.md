@@ -178,8 +178,9 @@ does (#1679). A failed update never blocks the game.
 - `CloseApplications=yes`, `RestartApplications=no`, no `AppMutex`. The `[Run]` entry starts the
   app at the end with `postinstall nowait runascurrentuser`: checked in a normal install, run on its
   own in a silent one, and `nowait` so the installer does not wait for the app to close. An installer
-  that runs with admin rights hands the exe to the player's own Explorer, so the app starts without them
-  (#1707); every other one starts the exe itself.
+  that runs with admin rights hands the exe to the player's own Explorer, so the app starts without them,
+  and with no desktop shell it starts nothing (#1707); every other one starts the exe itself. The restart
+  after a failed silent install is never made with admin rights either.
 - **Uninstall while the app runs:** the uninstaller cannot remove a running exe, so it asks in
   Polish to close the app first (OK checks again, Cancel stops the uninstall). The app holds the
   named mutex `Global\LotroPoPolsku_Running` while it runs, and `LotroPoPolsku_Running` beside it,
@@ -216,7 +217,8 @@ installer then moves the install:
    that every version up to 0.2.2 installed, the old uninstaller, the old uninstall entry and both shared
    shortcuts. The install is done by then, so a step that fails is only logged. An old exe that cannot be
    deleted is renamed, so it can never start this move again.
-4. **It starts the new app through Explorer**, so the app runs without admin rights.
+4. **It starts the new app through Explorer**, so the app runs without admin rights. With no desktop shell
+   it starts nothing, and the player starts the app.
 
 - `data\` and `updates\` stay in the old folder, as after an uninstall. The new app copies the settings and
   every `games\<key>\` folder (with its ledger) from there at its start, whenever its own `data\` lacks
@@ -299,15 +301,20 @@ installer then moves the install:
   It opens the game file, takes the real path from the open file, and keeps the file open until `icacls`
   ends: Windows then lets nobody rename or replace the file or a folder above it. It refuses:
   1. a path that is not on a drive letter, such as a network share;
-  2. a drive root;
-  3. `Program Files` or `Program Files (x86)` itself, on any drive;
-  4. the Windows folder and everything in it;
-  5. a file that is not `client_local_English.dat`, or a folder with no `LotroLauncher.exe`;
-  6. a folder that Administrators, SYSTEM or TrustedInstaller do not own;
-  7. a folder where the player can create files.
+  2. a part of the path that Windows' path rules can read as another name: one that ends in a space or a
+     dot, or a device name such as `CON`;
+  3. a drive root;
+  4. `Program Files` or `Program Files (x86)` itself, on any drive;
+  5. the Windows folder and everything in it;
+  6. a file that is not `client_local_English.dat`, or a folder with no `LotroLauncher.exe`;
+  7. a folder that Administrators, SYSTEM or TrustedInstaller do not own, or that holds a folder they do not
+     own, or a junction or symbolic link to a folder;
+  8. a folder, or any folder inside it, where the player can add a file or a folder.
 
-  Rules 6 and 7 mean that only an administrator can have put anything into the folder. The grant follows a
-  hard link to the file behind it, and a folder of another account could be full of them.
+  Rules 7 and 8 mean that only an administrator can have put anything anywhere into the folder. The grant of
+  the whole folder reaches every folder inside it and follows a hard link to the file behind it, and a folder
+  of another account could be full of them. The real game folder has 49 folders inside, and the check of all
+  of them takes about 0.2 s.
 - The text for a refused folder gives no steps for changing the rights by hand, because the app refused the
   folder for safety. It names an antivirus as a possible cause, for a folder of the player's own, and
   otherwise tells the player to copy the game to an ordinary folder.

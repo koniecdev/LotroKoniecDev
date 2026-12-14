@@ -41,6 +41,39 @@ public sealed class GameFolderGrantPolicyTests
     }
 
     [Theory]
+    [InlineData(@"C:\Games\LOTRO \client_local_English.dat")]
+    [InlineData(@"C:\ProgramData \client_local_English.dat")]
+    [InlineData(@"C:\Program Files \client_local_English.dat")]
+    [InlineData(@"C:\Windows \client_local_English.dat")]
+    [InlineData(@"C:\Games\LOTRO.\client_local_English.dat")]
+    [InlineData(@"C:\A.\B\client_local_English.dat")]
+    [InlineData(@"C:\Games\CON\client_local_English.dat")]
+    [InlineData(@"C:\Games\nul.txt\client_local_English.dat")]
+    [InlineData(@"C:\Games\COM1 \client_local_English.dat")]
+    [InlineData(@"C:\Games\LOTRO\client_local_English.dat.")]
+    public void FindRefusal_APathPartWindowsCanReadAsAnotherName_IsRefused(string gameFilePath)
+    {
+        // Act
+        GameFolderRefusal? refusal = GameFolderGrantPolicy.FindRefusal(Facts(gameFilePath));
+
+        // Assert
+        refusal.ShouldBe(GameFolderRefusal.AmbiguousName);
+    }
+
+    [Theory]
+    [InlineData(@"C:\Games\CONSOLE\client_local_English.dat")]
+    [InlineData(@"C:\Games\.lotro\client_local_English.dat")]
+    [InlineData(@"C:\Games\LOTRO 2\client_local_English.dat")]
+    public void FindRefusal_ANameThatOnlyLooksSpecial_AllowsTheQuestion(string gameFilePath)
+    {
+        // Act
+        GameFolderRefusal? refusal = GameFolderGrantPolicy.FindRefusal(Facts(gameFilePath));
+
+        // Assert
+        refusal.ShouldBeNull();
+    }
+
+    [Theory]
     [InlineData(@"C:\Program Files (x86)\LOTRO\LotroLauncher.exe")]
     [InlineData(@"C:\Program Files (x86)\LOTRO\client_local_English.dat:stream")]
     [InlineData(@"C:\Program Files (x86)\LOTRO\client_local_English.dat.backup")]
@@ -74,6 +107,16 @@ public sealed class GameFolderGrantPolicyTests
     }
 
     [Fact]
+    public void FindRefusal_AFolderWithALinkInside_IsRefused()
+    {
+        // Act: the owner of a junction chose where it leads.
+        GameFolderRefusal? refusal = GameFolderGrantPolicy.FindRefusal(Facts(GameFile) with { HoldsALink = true });
+
+        // Assert
+        refusal.ShouldBe(GameFolderRefusal.HoldsALink);
+    }
+
+    [Fact]
     public void Folder_AGameFile_IsThePathUpToTheFile()
     {
         // Act
@@ -84,5 +127,5 @@ public sealed class GameFolderGrantPolicyTests
     }
 
     private static GameFolderFacts Facts(string gameFilePath) =>
-        new(gameFilePath, @"C:\Windows", HasLauncher: true, IsOwnedByAdministrators: true);
+        new(gameFilePath, @"C:\Windows", HasLauncher: true, IsOwnedByAdministrators: true, HoldsALink: false, Subfolders: []);
 }

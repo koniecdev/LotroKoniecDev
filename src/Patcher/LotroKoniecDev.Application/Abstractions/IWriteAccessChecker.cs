@@ -39,6 +39,12 @@ public interface IWriteAccessChecker
     bool CanWriteTo(string directoryPath);
 
     /// <summary>
+    /// Whether this process can add anything to the folder: a file, or a folder of its own to fill later. Makes
+    /// and deletes one of each to find out.
+    /// </summary>
+    bool CanAddTo(string directoryPath);
+
+    /// <summary>
     /// Reads the Read-only flag of <paramref name="filePath"/>, then opens the file for reading and
     /// writing and closes it at once. Says why a write would be refused, if it would. Never throws,
     /// and changes nothing in the file.

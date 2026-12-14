@@ -15,7 +15,7 @@ public sealed class CheckGameFolderAccessQueryHandlerTests : IDisposable
     private const string Folder = @"C:\Program Files (x86)\LOTRO";
 
     private static readonly GameFolderFacts Facts =
-        new(Folder + @"\client_local_English.dat", @"C:\Windows", HasLauncher: true, IsOwnedByAdministrators: true);
+        new(Folder + @"\client_local_English.dat", @"C:\Windows", HasLauncher: true, IsOwnedByAdministrators: true, HoldsALink: false, Subfolders: []);
 
     private readonly IWriteAccessChecker _writeAccessChecker = Substitute.For<IWriteAccessChecker>();
     private readonly IGameFolderGrantor _grantor = Substitute.For<IGameFolderGrantor>();
@@ -88,14 +88,29 @@ public sealed class CheckGameFolderAccessQueryHandlerTests : IDisposable
         // Assert
         result.Value.ShouldBe(GameFolderAccessResponse.Refused(Folder));
         _loggerFactory.Entries.ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Warning);
-        _writeAccessChecker.DidNotReceive().CanWriteTo(Arg.Any<string>());
+        _writeAccessChecker.DidNotReceive().CanAddTo(Arg.Any<string>());
     }
 
     [Fact]
     public async Task Handle_ThePlayerCanCreateFilesInTheFolder_RefusesIt()
     {
         // Arrange: any program could have put the game's two files there, as in C:\ProgramData.
-        _writeAccessChecker.CanWriteTo(Folder).Returns(true);
+        _writeAccessChecker.CanAddTo(Folder).Returns(true);
+
+        // Act
+        Result<GameFolderAccessResponse> result = await Check(SavedPath);
+
+        // Assert
+        result.Value.ShouldBe(GameFolderAccessResponse.Refused(Folder));
+    }
+
+    [Fact]
+    public async Task Handle_ThePlayerCanAddToAFolderDeepInside_RefusesIt()
+    {
+        // Arrange: a grant of the whole folder reaches that folder too, and a hard link put there with it.
+        const string deep = Folder + @"\screenshots\old";
+        _heldGameFile.Facts.Returns(Facts with { Subfolders = [Folder + @"\screenshots", deep] });
+        _writeAccessChecker.CanAddTo(deep).Returns(true);
 
         // Act
         Result<GameFolderAccessResponse> result = await Check(SavedPath);

@@ -9,6 +9,13 @@ internal static class GameFolderGrantPolicy
 {
     private static readonly string[] ProgramFilesNames = ["Program Files", "Program Files (x86)"];
 
+    private static readonly string[] DeviceNames =
+    [
+        "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "COM¹", "COM²", "COM³",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9", "LPT¹", "LPT²", "LPT³"
+    ];
+
     public static GameFolderRefusal? FindRefusal(GameFolderFacts facts)
     {
         ArgumentNullException.ThrowIfNull(facts);
@@ -20,6 +27,11 @@ internal static class GameFolderGrantPolicy
 
         // The first part is the drive.
         string[] parts = PartsOf(facts.Folder);
+        if (PartsOf(facts.GameFilePath).Skip(1).Any(IsAmbiguous))
+        {
+            return GameFolderRefusal.AmbiguousName;
+        }
+
         return parts switch
         {
             { Length: 1 } => GameFolderRefusal.DriveRoot,
@@ -28,6 +40,7 @@ internal static class GameFolderGrantPolicy
             _ when IsInside(parts, PartsOf(facts.WindowsFolder)) => GameFolderRefusal.WindowsFolder,
             _ when !facts.IsGameFile || !facts.HasLauncher => GameFolderRefusal.NotAGameFolder,
             _ when !facts.IsOwnedByAdministrators => GameFolderRefusal.NotOwnedByAdministrators,
+            _ when facts.HoldsALink => GameFolderRefusal.HoldsALink,
             _ => null
         };
     }
@@ -36,6 +49,14 @@ internal static class GameFolderGrantPolicy
         path.Length > 2 && char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] == '\\';
 
     private static string[] PartsOf(string path) => path.Split('\\', StringSplitOptions.RemoveEmptyEntries);
+
+    /// <summary>
+    /// The path comes from the open file, so it names the real folder. Windows' own path rules drop a space or a
+    /// dot at the end of a name and read a device name as a device, so a later step could reach another folder.
+    /// </summary>
+    private static bool IsAmbiguous(string part) =>
+        part.EndsWith(' ') || part.EndsWith('.')
+        || DeviceNames.Contains(part.Split('.')[0].TrimEnd(' '), StringComparer.OrdinalIgnoreCase);
 
     private static bool IsInside(string[] folder, string[] outerFolder) =>
         outerFolder.Length > 0

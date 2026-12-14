@@ -10,7 +10,10 @@ internal sealed class GameFolderGuard
 {
     private readonly IWriteAccessChecker _writeAccessChecker;
 
-    /// <remarks>The write try comes last: it makes a short-lived file, and a folder refused by its path must get none.</remarks>
+    /// <remarks>
+    /// The tries come last: each makes a short-lived file and folder, and a folder refused by its path must get
+    /// none. Every folder inside counts, because a grant of the whole folder reaches them all.
+    /// </remarks>
     public GameFolderRefusal? FindRefusal(GameFolderFacts facts)
     {
         ArgumentNullException.ThrowIfNull(facts);
@@ -20,7 +23,9 @@ internal sealed class GameFolderGuard
             return refusal;
         }
 
-        return _writeAccessChecker.CanWriteTo(facts.Folder) ? GameFolderRefusal.PlayerCanCreateFiles : null;
+        return facts.Subfolders.Prepend(facts.Folder).Any(_writeAccessChecker.CanAddTo)
+            ? GameFolderRefusal.PlayerCanCreateFiles
+            : null;
     }
 
     public GameFolderGuard(IWriteAccessChecker writeAccessChecker)

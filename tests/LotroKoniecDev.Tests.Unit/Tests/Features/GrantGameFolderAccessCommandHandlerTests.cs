@@ -16,7 +16,7 @@ public sealed class GrantGameFolderAccessCommandHandlerTests : IDisposable
     private const string Folder = @"C:\Program Files (x86)\LOTRO";
 
     private static readonly GameFolderFacts Facts =
-        new(Folder + @"\client_local_English.dat", @"C:\Windows", HasLauncher: true, IsOwnedByAdministrators: true);
+        new(Folder + @"\client_local_English.dat", @"C:\Windows", HasLauncher: true, IsOwnedByAdministrators: true, HoldsALink: false, Subfolders: []);
 
     private readonly IWriteAccessChecker _writeAccessChecker = Substitute.For<IWriteAccessChecker>();
     private readonly IGameFolderGrantor _grantor = Substitute.For<IGameFolderGrantor>();

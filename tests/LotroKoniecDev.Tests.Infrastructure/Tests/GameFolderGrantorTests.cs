@@ -31,10 +31,12 @@ public sealed class GameFolderGrantorTests : IDisposable
 
     public void Dispose()
     {
-        string junction = Path.Combine(_root, "link");
-        if (Directory.Exists(junction))
+        foreach (string junction in new[] { Path.Combine(_root, "link"), Path.Combine(GameFolder, "link") })
         {
-            Directory.Delete(junction);
+            if (Directory.Exists(junction))
+            {
+                Directory.Delete(junction);
+            }
         }
 
         Directory.Delete(_root, recursive: true);
@@ -81,6 +83,49 @@ public sealed class GameFolderGrantorTests : IDisposable
     }
 
     [Fact]
+    public void Hold_AFolderWithFoldersInside_ListsThemAllButNothingBehindALink()
+    {
+        // Arrange
+        string junction = Path.Combine(GameFolder, "link");
+        Directory.CreateDirectory(Path.Combine(_root, "outside", "deep"));
+        RunTool("cmd.exe", $"/c mklink /J \"{junction}\" \"{Path.Combine(_root, "outside")}\"");
+
+        // Act
+        using IHeldGameFile held = _sut.Hold(GameFile).Value;
+
+        // Assert: the link is one entry, and the guard refuses a folder that holds one.
+        held.Facts.Subfolders.Select(folder => folder.ToUpperInvariant())
+            .ShouldBe([Path.GetDirectoryName(SubFolderFile)!.ToUpperInvariant(), junction.ToUpperInvariant()], ignoreOrder: true);
+        held.Facts.HoldsALink.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Hold_AFolderWithNoLink_SaysSo()
+    {
+        // Act
+        using IHeldGameFile held = _sut.Hold(GameFile).Value;
+
+        // Assert
+        held.Facts.HoldsALink.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Hold_AFolderInsideThatThePlayerOwns_IsNotOwnedByAdministrators()
+    {
+        // Arrange: in an elevated run the game folder belongs to Administrators, and only this folder decides.
+        DirectoryInfo inside = new(Path.GetDirectoryName(SubFolderFile)!);
+        DirectorySecurity security = inside.GetAccessControl(AccessControlSections.Owner);
+        security.SetOwner(WindowsIdentity.GetCurrent().User!);
+        inside.SetAccessControl(security);
+
+        // Act
+        using IHeldGameFile held = _sut.Hold(GameFile).Value;
+
+        // Assert
+        held.Facts.IsOwnedByAdministrators.ShouldBeFalse();
+    }
+
+    [Fact]
     public void Hold_AFolderThePlayerOwns_IsNotOwnedByAdministrators()
     {
         // Arrange: an elevated run makes folders that belong to Administrators, so the owner is set here.
@@ -99,8 +144,8 @@ public sealed class GameFolderGrantorTests : IDisposable
     [Fact]
     public void Hold_AFileInTheWindowsFolder_IsOwnedByAdministrators()
     {
-        // Act: TrustedInstaller owns the system folder, as it owns Program Files.
-        using IHeldGameFile held = _sut.Hold(Path.Combine(Environment.SystemDirectory, "whoami.exe")).Value;
+        // Act: TrustedInstaller owns this folder, as it owns Program Files, and it has no folders inside.
+        using IHeldGameFile held = _sut.Hold(Path.Combine(Environment.SystemDirectory, "drivers", "etc", "hosts")).Value;
 
         // Assert
         held.Facts.IsOwnedByAdministrators.ShouldBeTrue();
@@ -164,7 +209,7 @@ public sealed class GameFolderGrantorTests : IDisposable
         GameFolderGrantScope scope, string expectedArguments)
     {
         // Arrange
-        GameFolderFacts facts = new(@"C:\Games\LOTRO\client_local_English.dat", @"C:\Windows", true, true);
+        GameFolderFacts facts = new(@"C:\Games\LOTRO\client_local_English.dat", @"C:\Windows", true, true, false, []);
 
         // Act
         ProcessStartInfo startInfo = GameFolderGrantor.CreateStartInfo(facts, scope);

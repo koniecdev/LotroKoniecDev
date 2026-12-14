@@ -121,6 +121,34 @@ public sealed class WriteAccessCheckerTests : IDisposable
         check.OsReason.ShouldNotBeNullOrWhiteSpace();
     }
 
+    [Fact]
+    public void CanAddTo_AFolderThisProcessMayWrite_SaysYesAndLeavesNothingBehind()
+    {
+        // Arrange
+        Directory.CreateDirectory(_directory);
+
+        // Act
+        bool canAdd = _sut.CanAddTo(_directory);
+
+        // Assert
+        canAdd.ShouldBeTrue();
+        Directory.EnumerateFileSystemEntries(_directory).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void CanAddTo_AMissingFolder_SaysNoAndMakesNoFolder()
+    {
+        // Arrange
+        string missing = Path.Combine(_directory, "missing");
+
+        // Act
+        bool canAdd = _sut.CanAddTo(missing);
+
+        // Assert
+        canAdd.ShouldBeFalse();
+        Directory.Exists(missing).ShouldBeFalse();
+    }
+
     private void CreateDatFile()
     {
         Directory.CreateDirectory(_directory);

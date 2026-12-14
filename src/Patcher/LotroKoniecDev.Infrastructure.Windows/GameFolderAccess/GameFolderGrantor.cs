@@ -70,11 +70,14 @@ public sealed partial class GameFolderGrantor : IGameFolderGrantor
             stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
             string realPath = RealPathOf(stream.SafeFileHandle);
             string folder = Path.GetDirectoryName(realPath) ?? realPath;
+            List<DirectoryInfo> subfolders = SubfoldersOf(folder);
             GameFolderFacts facts = new(
                 realPath,
                 Environment.GetFolderPath(Environment.SpecialFolder.Windows),
                 File.Exists(Path.Combine(folder, GameLauncher.LauncherExecutable)),
-                IsOwnedByAdministrators(folder));
+                IsOwnedByAdministrators(folder) && subfolders.All(subfolder => IsOwnedByAdministrators(subfolder.FullName)),
+                subfolders.Any(subfolder => subfolder.Attributes.HasFlag(FileAttributes.ReparsePoint)),
+                subfolders.Select(subfolder => subfolder.FullName).ToList());
 
             HeldGameFile held = new(stream, facts, _startProcess);
             stream = null;
@@ -118,6 +121,30 @@ public sealed partial class GameFolderGrantor : IGameFolderGrantor
             _ when path.StartsWith(LongPathPrefix, StringComparison.Ordinal) => path[LongPathPrefix.Length..],
             _ => path
         };
+    }
+
+    /// <summary>
+    /// Walked by hand, because .NET's own walk follows a junction, and one that points up would never end. A link
+    /// is listed but not entered. A folder that cannot be listed fails the hold, so nothing unseen gets the grant.
+    /// </summary>
+    private static List<DirectoryInfo> SubfoldersOf(string folder)
+    {
+        EnumerationOptions options = new() { AttributesToSkip = 0, IgnoreInaccessible = false };
+        List<DirectoryInfo> found = [];
+        Queue<DirectoryInfo> toList = new([new DirectoryInfo(folder)]);
+        while (toList.TryDequeue(out DirectoryInfo? current))
+        {
+            foreach (DirectoryInfo child in current.EnumerateDirectories("*", options))
+            {
+                found.Add(child);
+                if (!child.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                {
+                    toList.Enqueue(child);
+                }
+            }
+        }
+
+        return found;
     }
 
     private static bool IsOwnedByAdministrators(string folder) =>

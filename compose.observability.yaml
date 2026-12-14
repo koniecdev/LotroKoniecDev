@@ -68,7 +68,7 @@ services:
   # apps, and scrape the host and the containers.
   # ---------------------------------------------------------------------------------------------
   alloy:
-    image: grafana/alloy:v1.22.0@sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189
+    image: grafana/alloy:v1.22.1@sha256:74a1164f67d9ca7aa08e2d83cbe757bfcc1347376f89b90ac41ab1b668881ee9
     container_name: obs-alloy
     restart: unless-stopped
     command:
@@ -203,7 +203,7 @@ services:
         max-file: "3"
 
   prometheus:
-    image: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
     container_name: obs-prometheus
     profiles: ["backend"]
     restart: unless-stopped
@@ -233,7 +233,7 @@ services:
         max-file: "3"
 
   tempo:
-    image: grafana/tempo:2.10.10@sha256:12b0820f13ffa10ce956b6e9acc3b03f3cffded99109be6cc09d106fe56e5d38
+    image: grafana/tempo:2.10.11@sha256:e9b87299373f864bcab2ec24e7c65a02569128587f7db375fd2f6d7a0cd2a745
     container_name: obs-tempo
     profiles: ["backend"]
     restart: unless-stopped

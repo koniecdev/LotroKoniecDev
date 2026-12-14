@@ -127,8 +127,9 @@ version and how many runs end in a crash. Both can be changed in the settings at
   no id for the running app version. Each app version gets a new one, so a player cannot be linked across
   versions (owner decision 2). It goes only in session items, never in a report.
 - **A session starts** at the hand-over when the box is already ticked, at "Dalej" with the box ticked, or
-  when the switch is turned on in the settings. A run has at most one session. A session that starts sends
-  its first update (`init: true`, `status: ok`).
+  when the switch is turned on in the settings. A run has one session while the box stays ticked; turning the
+  switch off and on again starts a new one with a new installation id. A session that starts sends its first
+  update (`init: true`, `status: ok`).
 - **A clean end** (the app's normal exit) only writes `endedAt` into the file. It sends nothing.
 - **The next start**, right after the crash marker was taken, closes the last run's session:
   - `crashed` with `errors: 1`, when this start took a crash marker and the session had no clean end;
@@ -140,8 +141,9 @@ version and how many runs end in a crash. Both can be changed in the settings at
 - **Each update** carries the session's own id, the installation id, its start, its release and its
   environment, so a session of an older version is closed under that version.
 - **The queue.** Updates wait in `pending` and go out one envelope each, oldest first, after the question.
-  A 2xx answer or a refusal other than 429 removes one. A 429 or a network failure stops the run and keeps
-  the rest. An update whose start is more than five days old is dropped, because Sentry refuses it. The
+  A 2xx answer or a refusal that would come back the same (a 4xx other than 429) removes one. A 429, a 5xx
+  or a network failure stops the run and keeps the rest. A switch turned off and on during a send lets the
+  queue go on with the new session's first update. An update whose start is more than five days old is dropped, because Sentry refuses it. The
   queue holds at most 100 updates and drops the oldest past that.
 - **Turning statistics off** deletes `data\session.json`: the id, the session and the queue. A send already
   on its way finishes, and nothing is written after it.
@@ -156,6 +158,7 @@ version and how many runs end in a crash. Both can be changed in the settings at
   first update was counted, so that session counts as healthy.
 - A main window that cannot be built ends the app before any session starts.
 - Anyone with the public address of the Sentry project can add sessions and reports (ADR-0081 §4).
+- A player who turns the statistics off and on again counts as a new player in that version.
 
 ### Logging
 
@@ -172,12 +175,12 @@ crash report is Information, as a failed click report is (spec 0020).
 | First box | Wysyłaj raporty o błędach automatycznie |
 | Under the first box | Gdy program zamknie się z błędem, przy następnym uruchomieniu sam wyśle raport o tym błędzie, bez pytania. Raport zawiera to samo, co raport wysyłany przyciskiem: opis błędu, wersję programu, systemu Windows i .NET oraz ostatnie 200 wierszy logu. Mogą w nim zostać nazwy, których program nie rozpozna. Inne błędy nadal wysyłasz przyciskiem „Wyślij raport”. |
 | Second box | Wysyłaj statystyki użycia |
-| Under the second box | Przy każdym uruchomieniu program wysyła wersję programu, czas startu i to, czy poprzednie uruchomienie zakończyło się błędem, razem z losowym numerem instalacji. Dzięki temu wiemy, ilu graczy ma daną wersję i jak często program się wywraca. Numer jest nowy przy każdej wersji programu i nie powstaje z danych o Tobie ani o komputerze. |
+| Under the second box | Przy każdym uruchomieniu program wysyła wersję programu i czas startu, a przy następnym także to, czy poprzednie uruchomienie zakończyło się błędem i kiedy się zakończyło. Dołącza do tego losowy numer instalacji i losowy numer uruchomienia. Dzięki temu wiemy, ilu graczy ma daną wersję i jak często program się wywraca. Numer instalacji jest nowy przy każdej wersji programu, a żaden z tych numerów nie powstaje z danych o Tobie ani o komputerze. |
 | Under both | Dane trafiają do Sentry, usługi, w której zbieramy błędy, na serwery w UE. Sentry otrzymuje też Twój adres IP. Każdą zgodę możesz w każdej chwili zmienić w ustawieniach programu. Cofnięcie zgody nie usuwa tego, co już wysłano. |
 | Link | Polityka prywatności |
 | Button | Dalej |
 | Settings heading | Zgody |
-| Under the settings boxes | Zmiana działa od razu i zostaje zapisana. „Anuluj” jej nie cofa. |
+| Under the settings boxes | Zmiana działa od razu i zostaje zapisana. „Anuluj” jej nie cofa. (then the link "Polityka prywatności") |
 | A consent that could not be saved | Nie udało się zapisać zgody. Twój wybór działa do zamknięcia programu. |
 | Start window during the automatic report | Wysyłam raport o ostatnim błędzie… |
 | Main window above the automatic report | Ostatnio aplikacja zamknęła się z błędem. |
@@ -222,9 +225,10 @@ crash report is Information, as a failed click report is (spec 0020).
 
 ## Open questions
 
-- How long Sentry keeps session data. Sentry publishes no number for it. The owner reads it in the
-  organization's settings or asks Sentry support (owner decision 4). Until then the policy carries the
-  placeholder `[OKRES PRZECHOWYWANIA STATYSTYK — #1675]`, and no pull request opens.
+None. How long Sentry keeps session data is not published anywhere: not in the subscription settings, not in the
+docs, and Sentry's AI support answered about other data. So the policy states the criterion, the period Sentry
+sets for our plan (owner decision of 2026-12-14 on #1675, which replaces the earlier "number before the PR"). A
+later ticket writes the number in when a person at Sentry gives it.
 
 ## Assumptions
 

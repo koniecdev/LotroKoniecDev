@@ -194,8 +194,9 @@ Nobody with legal training checked this part either.
   inflated by a stranger, and nothing of ours can tell.
 - **Some runs are counted wrongly** (spec 0021, "Known gaps"): a crash before the hand-over, a marker that
   cannot be read, a player back after more than five days.
-- **The policy needs Sentry's retention of session data**, which Sentry does not publish. The owner reads it
-  from Sentry before the policy text goes live (owner decision 4).
+- **The policy cannot name how long Sentry keeps session data.** Sentry publishes no period for it, so the
+  policy states the criterion, the period Sentry sets for our plan (owner decision of 2026-12-14, which replaces
+  decision 4 of the same day). A later ticket writes the number in when a person at Sentry gives it.
 
 ### Implementation notes
 

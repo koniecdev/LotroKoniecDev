@@ -82,8 +82,9 @@ mutation score drops below it. It is a calibrated starting point; adjust it in t
   API unit suites (#1223, through the linked `tests/Shared/TimerWatchingTimeProvider`); as
   OpenIddict's stopped clock in `AuthSystem.API.Tests.Integration` (#1014); for the sign-out
   revoke's time limit in `Frontend.Tests.Unit` (#964); for the access token's refresh time in
-  both Frontend suites (#1025); and for the age of the desktop app's update record in
-  `Infrastructure.Tests.Integration` (#1679).
+  both Frontend suites (#1025); for the age of the desktop app's update record in
+  `Infrastructure.Tests.Integration` (#1679); and for the desktop app's usage sessions in `Tests.Unit` and the
+  times of its consent file in `DesktopApp.Tests.Unit` (#1675).
 - **Xunit.SkippableFact**: E2E tests that need Windows and a real DAT.
 - **Bogus**: generated user data in `AuthSystem.API.Tests.Integration` and `TranslationSystem.E2E.Tests`.
 - **coverlet.collector**: code coverage.

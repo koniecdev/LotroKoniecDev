@@ -30,7 +30,7 @@ public sealed class PrivacyPolicyPageTests : EndpointsTestBase
     [InlineData("<strong>Functional Software, Inc. (Sentry)</strong> — przyjmowanie i przechowywanie raportów o błędach i statystyk użycia aplikacji na komputer (sekcja 09); serwery we Frankfurcie (UE)")]
     [InlineData("transfer zabezpiecza program EU-U.S. Data Privacy Framework, a gdyby przestał obowiązywać, standardowe klauzule umowne")]
     [InlineData("raporty wysłane do 27 grudnia 2026 r. włącznie Sentry przechowuje najdłużej <strong>90 dni</strong>, a późniejsze najdłużej <strong>30 dni</strong>. Z kopii zapasowych Sentry raporty znikają najpóźniej 14 dni później")]
-    [InlineData("<strong>Statystyki użycia aplikacji na komputer</strong> — Sentry przechowuje je najdłużej")]
+    [InlineData("<strong>Statystyki użycia aplikacji na komputer</strong> — przez okres, który Sentry ustala dla planu, z którego korzystamy; nie możemy go zmienić. Cofnięcie zgody na statystyki nie usuwa tego, co już trafiło do Sentry")]
     [InlineData("<strong>Prawo do cofnięcia zgody</strong> — zgodę na automatyczne raporty o błędach i na statystyki użycia aplikacji na komputer możesz w każdej chwili cofnąć w ustawieniach tej aplikacji (sekcja 09)")]
     [InlineData("Cofnięcie zgody nie wpływa na zgodność z prawem przetwarzania, którego dokonano przed jej cofnięciem")]
     [InlineData("Co wysyła aplikacja „LOTRO po Polsku”, opisuje sekcja 09")]
@@ -58,12 +58,12 @@ public sealed class PrivacyPolicyPageTests : EndpointsTestBase
     [InlineData("Jeśli zgodzisz się na automatyczne raporty, po awarii aplikacja sama wysyła raport o niej przy następnym uruchomieniu, bez pytania")]
     [InlineData("Raport wysłany automatycznie ma też oznaczenie, że wysłano go bez kliknięcia")]
     [InlineData("Treść raportu wysyłanego przyciskiem możesz zobaczyć przed wysłaniem („Pokaż, co wyślemy”); raportu wysyłanego automatycznie aplikacja przed wysłaniem nie pokazuje")]
-    [InlineData("Jeśli zgodzisz się na statystyki użycia, przy każdym uruchomieniu aplikacja wysyła wersję aplikacji, czas uruchomienia i losowy identyfikator instalacji, a przy następnym uruchomieniu także to, czy poprzednie zakończyło się awarią")]
-    [InlineData("Identyfikator instalacji jest losowy: nie powstaje z danych o Tobie ani o komputerze")]
-    [InlineData("Przy każdej nowej wersji aplikacji powstaje nowy, więc nie łączymy uruchomień różnych wersji")]
+    [InlineData("Jeśli zgodzisz się na statystyki użycia, przy każdym uruchomieniu aplikacja wysyła wersję aplikacji, czas uruchomienia, losowy identyfikator instalacji i losowy identyfikator tego uruchomienia, a przy następnym uruchomieniu także to, czy poprzednie zakończyło się awarią i kiedy się zakończyło")]
+    [InlineData("Oba identyfikatory są losowe: nie powstają z danych o Tobie ani o komputerze")]
+    [InlineData("Przy każdej nowej wersji aplikacji, a także po wyłączeniu i ponownym włączeniu statystyk, powstaje nowy identyfikator instalacji, więc nie łączymy uruchomień różnych wersji")]
     [InlineData("""Aplikacja przechowuje go w pliku <code>data\session.json</code> i usuwa ten plik, gdy wyłączysz statystyki""")]
     [InlineData("Statystyki nie zawierają wersji systemu Windows ani dziennika, a raport o błędzie nie zawiera identyfikatora instalacji")]
-    [InlineData("Sentry otrzymuje też adres IP, z którego wysyłasz raport, czas wysłania i stałą nazwę programu; w ustawieniach Sentry wyłączyliśmy zapisywanie adresu IP i przybliżonej lokalizacji, którą Sentry na jego podstawie ustala")]
+    [InlineData("Sentry otrzymuje też adres IP, z którego wysyłasz raport lub statystyki, czas wysłania i stałą nazwę programu; w ustawieniach Sentry wyłączyliśmy zapisywanie adresu IP i przybliżonej lokalizacji, którą Sentry na jego podstawie ustala")]
     [InlineData("W raporcie aplikacja zastępuje nazwę konta Windows, ścieżkę folderu użytkownika i nazwę komputera tam, gdzie je rozpozna")]
     [InlineData("Ścieżka folderu gry zostaje. Mogą też zostać inne nazwy, na przykład nazwy Twoich własnych plików, oraz wiersze pliku z tłumaczeniem, który sam wskażesz w ustawieniach")]
     [InlineData("Jeśli chcesz, żebyśmy usunęli raport, napisz na adres podany w sekcji 08 i podaj ten numer")]
@@ -97,6 +97,7 @@ public sealed class PrivacyPolicyPageTests : EndpointsTestBase
     [InlineData("z dwoma miejscami")]
     [InlineData("Nie wysyła identyfikatora komputera ani statystyk użycia")]
     [InlineData("Całą treść raportu możesz zobaczyć przed wysłaniem")]
+    [InlineData("OKRES PRZECHOWYWANIA STATYSTYK")]
     public async Task PrivacyPolicyPage_ShouldNotMakeAClaimTheSiteDoesNotKeep_WhenAccessed(string claim)
     {
         // Act

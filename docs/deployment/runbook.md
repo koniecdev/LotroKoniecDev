@@ -3948,8 +3948,10 @@ of a release): sessions per release, crash-free sessions, and players counted by
 that is new for each app version, so a player who updated counts once in each version. Sessions are not
 billed and do not count toward the 5,000 errors.
 
-**How long Sentry keeps the statistics** is a number the privacy policy states (section 07). Sentry does not
-publish it. Where it was read: [OKRES PRZECHOWYWANIA STATYSTYK — #1675]. Check it again when the plan changes.
+**How long Sentry keeps the statistics** is not published by Sentry: neither the subscription settings nor the docs
+give a period for session data, and Sentry's AI support answered only about other data (2026-12-14). So the
+privacy policy (section 07) states the criterion, the period Sentry sets for our plan (owner decision of
+2026-12-14 on #1675). When a person at Sentry gives the number, write it into the policy.
 
 ### Not done yet
 

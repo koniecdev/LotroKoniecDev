@@ -1508,13 +1508,16 @@ update comes from the owner.
      ```powershell
      git fetch origin
      git switch --detach <this run's commit>
-     pwsh scripts/sign-desktop-installer.ps1 <run number>
+     pwsh scripts/sign-desktop-installer.ps1 <run id>
      ```
+
+     The run id is the long number at the end of the run's address (`…/actions/runs/<run id>`), not the
+     short run number the Actions list shows.
 
      The script checks the run and your checkout, downloads the run's exe, and asks you to start SimplySign
      Desktop and log in with the code from your phone. Run nothing else from the repository while you are
      logged in. Then it builds and signs the installer, closes SimplySign Desktop, uploads the installer to
-     the draft release `signed-installer-run-<run number>`, and asks for the **first approval**. After it,
+     the draft release `signed-installer-run-<run id>`, and asks for the **first approval**. After it,
      the run takes the file, and the script compares what the run took with its own files: it must print
      `MATCH`.
    - **Before the second approval**, some minutes later, check that the install test is green, that its
@@ -1526,7 +1529,7 @@ update comes from the owner.
      after that the files of the run are gone, so Reject the run, then start a new one.
    - **To drop a waiting run, Reject it** in the same dialog. A rejected run creates no tag and no
      release, and the version number stays free. A run rejected at its first approval after you signed
-     leaves the draft `signed-installer-run-<run number>`, with an installer signed in your name: delete it
+     leaves the draft `signed-installer-run-<run id>`, with an installer signed in your name: delete it
      on the Releases page (your script also deletes the drafts of ended runs at its next start). After a
      rejected second approval the signed installer still stays on the run page for 14 days, where anyone
      signed in to GitHub can download it, so delete the `desktop-installer` artifact there.
@@ -1688,7 +1691,9 @@ is stored anywhere, and no workflow logs in to Certum.
    It is public: every signed file shows it. After a login, PowerShell shows it:
    `Get-ChildItem Cert:\CurrentUser\My | Where-Object Issuer -match Certum | Format-List Subject, Thumbprint, NotAfter`.
    Never make it a repository variable: a job reads a repository variable of the same name when the
-   environment has none, and everyone who may write to the repository can change those.
+   environment has none, and everyone who may write to the repository can change those. GitHub's docs
+   let only the owner set an environment's variables in a personal account repository; its REST
+   reference reads looser, so the `MATCH` line stays your check too.
 5. Delete the secrets `CERTUM_EMAIL` and `CERTUM_OTPAUTH_URI` of the old login from the environment, if they
    are still there.
 

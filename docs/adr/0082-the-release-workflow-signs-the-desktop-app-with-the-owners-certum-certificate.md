@@ -322,8 +322,13 @@ proof of those.
   as in ADR-0080.
 - **Another certificate in the draft.** Anyone who may write to the repository can change the draft. The
   pinned thumbprint stops a file signed with any other certificate, and the stamp stops one signed for
-  another run. The variable keeps the owner's name out of the repository, and in a repository of a personal
-  account only the owner can change it. This replaces "Another Certum account in the secrets" above.
+  another run. The variable keeps the owner's name out of the repository. GitHub's docs say that only the
+  owner may set the variables of an environment in a repository of a personal account ("Store information
+  in variables"); its REST reference speaks of "collaborator access" for the same calls, and nobody has
+  tried them with a collaborator's account. If someone else could change the pin, the owner's script still
+  compares the file the run took with the one it signed (`MATCH`), the install test prints the holder's
+  name before the second approval, and no app takes an update without the hardware-key signature
+  (ADR-0080). This replaces "Another Certum account in the secrets" above.
 - **A signed installer that no run took.** The draft of a rejected run holds a signed installer that never
   passed the install test, and everyone who may write to the repository can download it. The owner's script
   deletes the drafts of runs that have ended, and the runbook says to delete the draft after a rejection.

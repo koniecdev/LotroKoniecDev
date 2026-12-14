@@ -4,6 +4,7 @@ using LotroKoniecDev.Application.Abstractions.Messaging;
 using LotroKoniecDev.Application.Features.AppUpdating;
 using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.Application.Features.Exporting;
+using LotroKoniecDev.Application.Features.GameFolderAccess;
 using LotroKoniecDev.Application.Features.GameLaunching;
 using LotroKoniecDev.Application.Features.Patching;
 using LotroKoniecDev.Application.Features.PreflightChecking;
@@ -26,14 +27,18 @@ public static class ApplicationDependencyInjection
         services.AddScoped<IQueryHandler<CheckForAppUpdateQuery, Result<AppUpdateCheckResponse>>, CheckForAppUpdateQueryHandler>();
         services.AddScoped<ICommandHandler<InstallAppUpdateCommand, Result>, InstallAppUpdateCommandHandler>();
         services.AddScoped<ICommandHandler<SendErrorReportCommand, Result>, SendErrorReportCommandHandler>();
+        services.AddScoped<IQueryHandler<CheckGameFolderAccessQuery, Result<GameFolderAccessResponse>>, CheckGameFolderAccessQueryHandler>();
+        services.AddScoped<ICommandHandler<GrantGameFolderAccessCommand, Result<GameFolderGrantOutcome>>, GrantGameFolderAccessCommandHandler>();
 
         services.AddSingleton<IValidator<ApplyPatchCommand>, ApplyPatchCommandValidator>();
         services.AddSingleton<IValidator<GameLaunchingCommand>, GameLaunchingCommandValidator>();
         services.AddSingleton<IValidator<SyncTranslationFileCommand>, SyncTranslationFileCommandValidator>();
         services.AddSingleton<IValidator<InstallAppUpdateCommand>, InstallAppUpdateCommandValidator>();
         services.AddSingleton<IValidator<SendErrorReportCommand>, SendErrorReportCommandValidator>();
+        services.AddSingleton<IValidator<GrantGameFolderAccessCommand>, GrantGameFolderAccessCommandValidator>();
 
         services.AddSingleton<ReleaseSignatureVerifier>();
+        services.AddSingleton<GameFolderGuard>();
         services.AddSingleton<ITranslationParser, TranslationFileParser>();
         services.AddSingleton<IGameUpdateChecker, GameUpdateChecker>();
         services.AddScoped<IPatchingService, PatchingService>();

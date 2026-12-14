@@ -180,6 +180,9 @@ stay until #42, which wires those buttons and replaces the labels (owner decisio
 
 ## Amendment (2026-11-18) — admin rights at start come with #1464
 
+**Replaced on 2026-12-13 (#1707):** the app asks for no admin rights, and a developer needs no elevated
+session to run it. See the last amendment.
+
 **Ticket:** #1464 (M4-13); owner decision 2 on #42 (2026-11-16).
 
 The app asks for admin rights once, at start (`requireAdministrator` in `app.manifest`), and never
@@ -422,6 +425,22 @@ earlier amendments say about the app's windows.
 for the update, which guards only against a fault in the graph that fails on every machine and that
 the release smoke test stops; a separate updater exe, which costs a second runtime, manifest and
 shortcut target; side-by-side version folders, which need a launcher project and a one-time move.
+
+## Amendment (2026-12-13) — no admin rights, and a sixth Windows port
+
+**Ticket:** #1707 (M4-25); owner decisions of 2026-12-13 there.
+
+The app runs without admin rights and is installed for each player in their own profile. ADR-0069's
+amendment of the same day holds the decision and its risks, and spec 0016 the behaviour.
+
+- A game folder that Windows protects gets write rights once, through Windows' own tool. That is a patcher
+  use case (`Application/Features/GameFolderAccess/`), and the start of the tool is a sixth Windows port,
+  `IGameFolderGrantor` in `LotroKoniecDev.Infrastructure.Windows`. The CLI registers it too and never calls
+  it.
+- The question sits in the main window above „Graj” (`GameFolderAccessViewModel`), between two runs and
+  never inside one, so it stops neither a close nor a Windows shutdown.
+- The check of a start as administrator and its message sit in the exe, like the single-copy message.
+  `dotnet run` and Rider's Run need no elevated session any more; an elevated one gets that message.
 
 ## References
 

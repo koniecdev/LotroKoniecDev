@@ -1,8 +1,8 @@
 namespace LotroKoniecDev.DesktopApp.Presentation;
 
 /// <summary>
-/// Windows Explorer opens a folder or a web address for the app. The app runs as administrator, and a browser
-/// it started itself would too.
+/// Windows Explorer opens a folder or a web address for the app, as if the player had opened it. The app can
+/// still run with admin rights, with UAC off, and a browser it started itself would get them too.
 /// </summary>
 public interface IExplorer
 {

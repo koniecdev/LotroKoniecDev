@@ -5,6 +5,7 @@ using LotroKoniecDev.Application.Abstractions.DatFilesServices;
 using LotroKoniecDev.Application.Abstractions.Messaging;
 using LotroKoniecDev.Application.Features.AppUpdating;
 using LotroKoniecDev.Application.Features.ErrorReporting;
+using LotroKoniecDev.Application.Features.GameFolderAccess;
 using LotroKoniecDev.Application.Features.GameLaunching;
 using LotroKoniecDev.Application.Features.TranslationFileSyncing;
 using LotroKoniecDev.DesktopApp.Presentation;
@@ -26,8 +27,8 @@ namespace LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
 /// The view models over in-memory settings, files and dialogs, with their handlers stubbed.
 /// <see cref="WithASavedGame"/> is the default for window tests: a saved folder that holds the game, so
 /// an opened window shows no first-run panel and starts no search. „Graj” succeeds by default:
-/// the download is current, and the launch writes nothing and starts the launcher. Every view model one
-/// builder makes shares its busy gate and its progress bar, as in the app.
+/// the download is current, the app may write to the game file, and the launch writes nothing and starts
+/// the launcher. Every view model one builder makes shares its busy gate and its progress bar, as in the app.
 /// </summary>
 internal sealed class ViewModelBuilder
 {
@@ -65,9 +66,17 @@ internal sealed class ViewModelBuilder
     public ICommandHandler<GameLaunchingCommand, Result<GameLaunchingResponse>> LaunchHandler { get; } =
         Substitute.For<ICommandHandler<GameLaunchingCommand, Result<GameLaunchingResponse>>>();
 
+    public IQueryHandler<CheckGameFolderAccessQuery, Result<GameFolderAccessResponse>> CheckAccessHandler { get; } =
+        Substitute.For<IQueryHandler<CheckGameFolderAccessQuery, Result<GameFolderAccessResponse>>>();
+
+    public ICommandHandler<GrantGameFolderAccessCommand, Result<GameFolderGrantOutcome>> GrantAccessHandler { get; } =
+        Substitute.For<ICommandHandler<GrantGameFolderAccessCommand, Result<GameFolderGrantOutcome>>>();
+
     public IDesktopPatchWorkspace Workspace { get; } = Substitute.For<IDesktopPatchWorkspace>();
 
     public IGameProcessDetector ProcessDetector { get; } = Substitute.For<IGameProcessDetector>();
+
+    public IWriteAccessChecker WriteAccessChecker { get; } = Substitute.For<IWriteAccessChecker>();
 
     public ISessionEndHold SessionEndHold { get; } = Substitute.For<ISessionEndHold>();
 
@@ -153,8 +162,11 @@ internal sealed class ViewModelBuilder
         new(
             SyncHandler,
             LaunchHandler,
+            CheckAccessHandler,
+            GrantAccessHandler,
             Workspace,
             ProcessDetector,
+            WriteAccessChecker,
             Store,
             gameFolder,
             Gate,
@@ -263,5 +275,9 @@ internal sealed class ViewModelBuilder
             .Returns(Result.Success(new TranslationFileSyncResponse(TranslationFileSyncOutcome.UpToDate, null)));
         LaunchHandler.Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>())
             .Returns(Result.Success(new GameLaunchingResponse(null, false, 0)));
+        CheckAccessHandler.Handle(Arg.Any<CheckGameFolderAccessQuery>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success(GameFolderAccessResponse.NotNeeded));
+        GrantAccessHandler.Handle(Arg.Any<GrantGameFolderAccessCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success(GameFolderGrantOutcome.Granted));
     }
 }

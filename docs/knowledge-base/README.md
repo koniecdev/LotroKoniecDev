@@ -56,6 +56,13 @@ Detailed analysis: [subfile-round-trip-scan-2026-10-21.md](subfile-round-trip-sc
 - Read-only scan of 311,970 subfiles (282,190 text, 806,120 fragments): **0 repeated fragment ids, 0 bytes after the last fragment, 0 round-trip mismatches, so 0 subfiles the #1194 write check refuses** (text and non-text)
 - **46% of text subfiles (129,165) store fragment ids out of ascending order** — a rebuild must keep file order, never sort by id
 
+### Which write rights stop the launcher's admin prompt — the whole folder, not the text file (2026-12-13)
+Detailed analysis: [launcher-write-rights-2026-12-13.md](launcher-write-rights-2026-12-13.md) (#1707)
+- Game in Program Files: with rights on the **whole folder** the real launcher stays without admin rights, and a text file it makes again inherits them; with rights on **`client_local_English.dat` only** our patch works and a game update keeps the right, but the launcher still asks at every start and a new text file has no right
+- The launcher makes a deleted text file again by itself (1.99 GB in under 15 s), in clean English
+- `icacls` with an inherited entry follows hard links, not junctions or symbolic links
+- Never test this with the `RunAsInvoker` switch: VirtualStore makes refused writes look good
+
 ### DAT Protection: NOT NEEDED — Translations Survive Updates (incl. MAJOR), per-SubFile
 Detailed analysis: [dat-protection.md](dat-protection.md)
 - **PROVEN by 9 independent tests** including majors 47.2→48.0 (2026-04-23) and 48.8→49.1 (2026-08-02)

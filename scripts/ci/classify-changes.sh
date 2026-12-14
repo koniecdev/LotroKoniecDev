@@ -95,7 +95,7 @@ INERT='^[^/]*\.md$|(^|/)(README|CLAUDE)\.md$|^scripts/.*\.(md|sh|ps1)$|^scripts/
 # automatic rollback and its CI-success gate (#1336); desktop-release-check.sh because a desktop
 # release runs it before it builds and tags, and desktop-release-cleanup.sh because a failed one runs
 # it to delete its tag (#45); scripts/sign-desktop-release.sh because it is the last check before the
-# maintainer's key signs a release that every installed app then runs as admin, and its self-test is
+# maintainer's key signs a release that every installed app then installs with no question, and its self-test is
 # the only check of it before a real signing (ADR-0080); and scripts/n1-compat.sh, the proof
 # those halves call, whose verdict classification decides whether a blocked promotion reads as
 # "your migrations break prod" or as "the proof never ran" (#679). scripts/run-script-checks.sh is

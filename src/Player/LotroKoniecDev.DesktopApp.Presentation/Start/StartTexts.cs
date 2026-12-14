@@ -59,7 +59,6 @@ internal static class StartTexts
         DomainErrors.AppUpdate.HashMismatchCode => ("pobrany instalator nie zgadza się z sumą kontrolną", false),
         DomainErrors.AppUpdate.SignatureInvalidCode => ("brak ważnego podpisu autora programu", false),
         DomainErrors.AppUpdate.FileSystemErrorCode => ("błąd zapisu lub odczytu pliku na dysku (szczegóły w logu programu)", true),
-        DomainErrors.AppUpdate.InstallerStartCancelledCode => ("nie zgodzono się na uruchomienie instalatora", false),
         DomainErrors.AppUpdate.InstallerStartFailedCode => ("nie udało się uruchomić instalatora", false),
         DomainErrors.AppUpdate.InstallerFailedCode => ("instalator zakończył pracę z błędem (szczegóły w pliku update-install.log w folderze updates programu)", false),
         _ => ("nieoczekiwany błąd", true)

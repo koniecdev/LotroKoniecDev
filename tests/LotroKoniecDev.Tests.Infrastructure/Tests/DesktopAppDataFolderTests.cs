@@ -6,9 +6,9 @@ using Microsoft.Extensions.DependencyInjection;
 namespace LotroKoniecDev.Tests.Infrastructure.Tests;
 
 /// <summary>
-/// Where the app keeps its own files (#1464): under the exe's folder, which only administrators can
-/// change once the app is installed under Program Files. Nothing goes to the player's AppData or temp
-/// folder, which any program of that player can change.
+/// Where the app keeps its own files (#1464): under the exe's folder, which the installer puts in the
+/// player's own profile (#1707). Nothing goes anywhere else, so an uninstall and a bug report have one place
+/// to look at.
 /// </summary>
 public sealed class DesktopAppDataFolderTests : IDisposable
 {
@@ -78,7 +78,7 @@ public sealed class DesktopAppDataFolderTests : IDisposable
         // Act
         IDesktopPatchWorkspace sut = serviceProvider.GetRequiredService<IDesktopPatchWorkspace>();
 
-        // Assert: the elevated app writes small files next to these, so none may sit in a folder the player chose (#42).
+        // Assert: the patcher writes small files next to these, so none may sit in a folder the player chose (#42).
         string dataFolder = Path.Combine(ExeFolder, "data");
         DesktopPatchFiles files = sut.FilesFor(Path.Combine(ExeFolder, "LOTRO", "client_local_English.dat"));
         sut.DownloadedTranslationFilePath.ShouldBe(Path.Combine(dataFolder, "download", "polish.txt"));

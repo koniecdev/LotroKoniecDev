@@ -2,7 +2,6 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using LotroKoniecDev.Application.Abstractions;
-using LotroKoniecDev.Application.Features.AppUpdating;
 using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
 
@@ -10,9 +9,9 @@ namespace LotroKoniecDev.Infrastructure.Windows.AppUpdating;
 
 /// <summary>
 /// Opens the downloaded installer read-only, sharing read access only and not delete, so no other
-/// program can write, delete or rename it while it is held. Windows starts the installer with admin
-/// rights from the held file, and the app waits for the started process to end. Inno Setup reads the
-/// file again by path later, after the hold ends, and the hold does not cover those reads (spec 0016).
+/// program can write, delete or rename it while it is held. Windows starts the installer from the held
+/// file with the player's own rights, and the app waits for the started process to end. Inno Setup reads
+/// the file again by path later, after the hold ends, and the hold does not cover those reads (spec 0016).
 /// </summary>
 public sealed class InstallerFileOpener : IInstallerFileOpener
 {
@@ -24,9 +23,8 @@ public sealed class InstallerFileOpener : IInstallerFileOpener
             FileName = installerPath,
             Arguments = arguments,
             WorkingDirectory = Path.GetDirectoryName(installerPath) ?? string.Empty,
-            Verb = DesktopReleasePolicy.InstallerStartVerb,
-            // A verb works only through the shell.
-            UseShellExecute = true
+            // Not through the shell, which can read how to start an .exe from the player's own registry.
+            UseShellExecute = false
         };
 
     public Result<IOpenedInstaller> Open(string installerPath)
@@ -67,9 +65,6 @@ public sealed class InstallerFileOpener : IInstallerFileOpener
 
     private sealed class OpenedInstaller : IOpenedInstaller
     {
-        /// <summary>Win32 <c>ERROR_CANCELLED</c>: the player said no to the admin prompt.</summary>
-        private const int ErrorCancelled = 1223;
-
         private readonly string _path;
         private readonly FileStream _stream;
         private readonly Func<ProcessStartInfo, Process?> _startProcess;
@@ -87,10 +82,6 @@ public sealed class InstallerFileOpener : IInstallerFileOpener
                 return process is null
                     ? Result.Failure<IStartedInstaller>(DomainErrors.AppUpdate.InstallerStartFailed("Windows started no process."))
                     : Result.Success<IStartedInstaller>(new StartedInstaller(process));
-            }
-            catch (Win32Exception ex) when (ex.NativeErrorCode == ErrorCancelled)
-            {
-                return Result.Failure<IStartedInstaller>(DomainErrors.AppUpdate.InstallerStartCancelled);
             }
             catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException)
             {
@@ -110,10 +101,6 @@ public sealed class InstallerFileOpener : IInstallerFileOpener
         }
     }
 
-    /// <summary>
-    /// The shell start asks Windows to keep the process handle, so the exit code of an installer that runs
-    /// with admin rights reaches this app, which runs with them too.
-    /// </summary>
     private sealed class StartedInstaller : IStartedInstaller
     {
         private readonly Process _process;

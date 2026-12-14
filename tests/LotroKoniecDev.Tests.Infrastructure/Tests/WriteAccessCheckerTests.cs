@@ -97,6 +97,61 @@ public sealed class WriteAccessCheckerTests : IDisposable
         check.OsReason.ShouldNotBeNullOrWhiteSpace();
     }
 
+    /// <summary>
+    /// The right to make a folder without the right to make a file still lets a program fill the new folder,
+    /// which it owns, later (#1707). (AD) is that right, without (WD).
+    /// </summary>
+    [Theory]
+    [InlineData("(RX)", false)]
+    [InlineData("(RX,AD)", true)]
+    [InlineData("(RX,WD)", true)]
+    public async Task CanAddTo_AFolderWhoseAclGivesTheseRights_SaysWhetherAnythingCanBeAdded(string rights, bool expected)
+    {
+        // Arrange: as in the file test above, /reset first, so only this account's entry stays.
+        Directory.CreateDirectory(_directory);
+        string account = $"{Environment.UserDomainName}\\{Environment.UserName}";
+        (await RunIcaclsAsync($"\"{_directory}\" /reset")).ShouldBe(0, "the test could not reset its own ACL");
+        (await RunIcaclsAsync($"\"{_directory}\" /inheritance:r /grant:r \"{account}:{rights}\"")).ShouldBe(0, "the test could not set the ACL");
+
+        try
+        {
+            // Act
+            bool canAdd = _sut.CanAddTo(_directory);
+
+            // Assert
+            canAdd.ShouldBe(expected);
+        }
+        finally
+        {
+            await RunIcaclsAsync($"\"{_directory}\" /reset /T");
+        }
+    }
+
+    [Fact]
+    public async Task CanAddTo_AFolderWhereANewFolderCannotBeDeleted_SaysYesAndLeavesThatFolder()
+    {
+        // Arrange: folders may be made, and the maker gets no right to delete one.
+        Directory.CreateDirectory(_directory);
+        string account = $"{Environment.UserDomainName}\\{Environment.UserName}";
+        (await RunIcaclsAsync($"\"{_directory}\" /reset")).ShouldBe(0, "the test could not reset its own ACL");
+        (await RunIcaclsAsync($"\"{_directory}\" /inheritance:r /grant:r \"{account}:(RX,AD)\"")).ShouldBe(0, "the test could not set the ACL");
+        (await RunIcaclsAsync($"\"{_directory}\" /grant \"{account}:(CI)(IO)(RX)\"")).ShouldBe(0, "the test could not set the ACL");
+
+        try
+        {
+            // Act
+            bool canAdd = _sut.CanAddTo(_directory);
+
+            // Assert: the answer stands although the folder it made stays.
+            canAdd.ShouldBeTrue();
+            Directory.GetDirectories(_directory).ShouldHaveSingleItem().ShouldContain(".lotrokoniec_foldertest_");
+        }
+        finally
+        {
+            await RunIcaclsAsync($"\"{_directory}\" /reset /T");
+        }
+    }
+
     private static bool CanOpen(string path, FileAccess access)
     {
         try

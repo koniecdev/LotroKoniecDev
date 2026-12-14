@@ -9,7 +9,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 namespace LotroKoniecDev.Infrastructure.Tests.Integration.Tests;
 
 /// <summary>
-/// The cross-platform registration under every patcher handler, on any OS. Only the five Windows
+/// The cross-platform registration under every patcher handler, on any OS. Only the six Windows
 /// ports and the host's progress reporter are stand-ins, so this is also the list a Linux host must
 /// fill (ADR-0033, 2026-11-18 amendment; #1322). The real Windows graph is checked in
 /// <c>Tests.Infrastructure</c>.
@@ -69,6 +69,7 @@ public sealed class InfrastructureDependencyInjectionTests
         services.TryAddSingleton(_ => Substitute.For<IDatFileLocator>());
         services.TryAddSingleton(_ => Substitute.For<IGameLauncher>());
         services.TryAddSingleton(_ => Substitute.For<IInstallerFileOpener>());
+        services.TryAddSingleton(_ => Substitute.For<IGameFolderGrantor>());
         services.TryAddScoped(_ => Substitute.For<IProgress<OperationProgress>>());
 
         return services.BuildServiceProvider(new ServiceProviderOptions

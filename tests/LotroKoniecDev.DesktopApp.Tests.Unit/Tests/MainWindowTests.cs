@@ -231,9 +231,9 @@ public sealed class MainWindowTests
             "choć przez ponad dekadę działania analogicznych projektów (rosyjskiego i hiszpańskiego) " +
             "nie odnotowano za nie banów. Korzystasz na własną odpowiedzialność.");
         notices.Launcher.ShouldNotBeNull().ShouldContain("LotroLauncher.exe");
-        notices.Launcher.ShouldContain("uprawnienia tej aplikacji (administratora)");
+        notices.Launcher.ShouldContain("zwykłe uprawnienia Twojego konta");
         notices.Launcher.ShouldNotContain("lotro.bat");
-        notices.Launcher.ShouldNotContain("sam prosi");
+        notices.Launcher.ShouldContain("sam prosi o prawa administratora");
         notices.BothVisible.ShouldBe(true);
     }
 
@@ -515,6 +515,78 @@ public sealed class MainWindowTests
         // Inside the work area, and inside the window's visible part, not hidden by the scroller.
         button.Top.ShouldBeGreaterThanOrEqualTo(Math.Max(LaptopWorkArea.Y, button.WindowTop));
         button.Bottom.ShouldBeLessThanOrEqualTo(Math.Min(LaptopWorkArea.Bottom, button.WindowBottom));
+    }
+
+    [Theory]
+    [InlineData("AllowWholeFolderButton")]
+    [InlineData("AllowGameFileOnlyButton")]
+    [InlineData("NotNowButton")]
+    public async Task Scroll_WhileTheAppAsksAboutTheGameFolderOnALaptopScreen_BringsTheAnswerOnScreen(string buttonName)
+    {
+        (double Top, double Bottom, double WindowTop, double WindowBottom) button = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                MainWindowViewModel viewModel = CreateViewModel();
+                MainWindow window = ShowWith(viewModel, () => LaptopWorkArea);
+                try
+                {
+                    await Settle(viewModel);
+                    _ = viewModel.PatchAndPlay.Access.AskAsync(ViewModelBuilder.SavedGameFolder);
+                    Dispatcher.UIThread.RunJobs();
+                    return ScreenEdgesAfterScrollingTo(window, window.FindControl<Button>(buttonName).ShouldNotBeNull());
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Inside the work area, and inside the window's visible part, not hidden by the scroller.
+        button.Top.ShouldBeGreaterThanOrEqualTo(Math.Max(LaptopWorkArea.Y, button.WindowTop));
+        button.Bottom.ShouldBeLessThanOrEqualTo(Math.Min(LaptopWorkArea.Bottom, button.WindowBottom));
+        button.Bottom.ShouldBeGreaterThan(button.Top);
+    }
+
+    [Fact]
+    public async Task Show_WhileTheAppAsksAboutTheGameFolder_ShowsTheQuestionWithBothNotesAndHidesThemAfterTheAnswer()
+    {
+        (bool Before, string? Question, string? FolderNote, string? FileNote, bool After) panel = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                MainWindowViewModel viewModel = CreateViewModel();
+                MainWindow window = ShowWith(viewModel);
+                try
+                {
+                    await Settle(viewModel);
+                    StackPanel asks = window.FindControl<StackPanel>("GameFolderAccessPanel").ShouldNotBeNull();
+                    bool before = asks.IsVisible;
+
+                    Task<GameFolderAccessAnswer> answer = viewModel.PatchAndPlay.Access.AskAsync(@"C:\LOTRO");
+                    Dispatcher.UIThread.RunJobs();
+                    (string?, string?, string?) texts = (
+                        window.FindControl<TextBlock>("GameFolderAccessQuestionText")!.Text,
+                        window.FindControl<TextBlock>("AllowWholeFolderNote")!.Text,
+                        window.FindControl<TextBlock>("AllowGameFileOnlyNote")!.Text);
+
+                    window.FindControl<Button>("NotNowButton")!.Command!.Execute(null);
+                    await answer;
+                    Dispatcher.UIThread.RunJobs();
+                    return (before, texts.Item1, texts.Item2, texts.Item3, asks.IsVisible);
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Both costs are on screen before the player picks: the folder opens more, and the file asks again.
+        panel.Before.ShouldBeFalse();
+        panel.Question.ShouldNotBeNull().ShouldContain(@"C:\LOTRO");
+        panel.FolderNote.ShouldNotBeNull().ShouldContain("launcher i deinstalator gry");
+        panel.FileNote.ShouldNotBeNull().ShouldContain("trzeba będzie wybrać jeszcze raz");
+        panel.After.ShouldBeFalse();
     }
 
     [Fact]

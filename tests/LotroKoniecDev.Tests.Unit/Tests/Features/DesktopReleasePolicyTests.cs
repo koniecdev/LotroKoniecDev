@@ -202,11 +202,4 @@ public sealed class DesktopReleasePolicyTests
         DesktopReleasePolicy.CheckTimeLimit.ShouldBe(TimeSpan.FromSeconds(10));
         DesktopReleasePolicy.DownloadTimeLimit.ShouldBe(TimeSpan.FromMinutes(10));
     }
-
-    [Fact]
-    public void InstallerStartVerb_IsRunAs()
-    {
-        // The only check of the verb that CI runs: the start itself is tested on Windows only (#1450).
-        DesktopReleasePolicy.InstallerStartVerb.ShouldBe("runas");
-    }
 }

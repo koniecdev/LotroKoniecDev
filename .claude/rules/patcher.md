@@ -28,7 +28,7 @@ work goes through the `dat-format-expert` agent.
 | `LotroKoniecDev.Application` | feature slices (`Features/<Area>/`): command/query records + slim handlers + services; `Abstractions/` ports incl. in-house `Messaging/` interfaces |
 | `LotroKoniecDev.Domain` | `Result`/`Maybe` monads, `Error` + `DomainErrors`, DAT models (`SubFile`, `Fragment`, `Translation`), `VarLenEncoder` |
 | `LotroKoniecDev.Infrastructure` | cross-platform adapters (`net10.0`): forum fetcher, TMS download and discovery, local stores, write and game-process checks, app-update download |
-| `LotroKoniecDev.Infrastructure.Windows` | native interop (`datexport.dll`, x86 Windows), DAT handler, registry locator, game launcher, installer start (ADR-0033, 2026-11-18 amendment) |
+| `LotroKoniecDev.Infrastructure.Windows` | native interop (`datexport.dll`, x86 Windows), DAT handler, registry locator, game launcher, installer start, write rights to a game folder (ADR-0033, 2026-11-18 amendment) |
 | `LotroKoniecDev.Primitives` | constants + enums, zero dependencies |
 | `tests/LotroKoniecDev.Tests.{Unit,Infrastructure,E2E}`, `tests/LotroKoniecDev.Infrastructure.Tests.Integration` | patcher tests (`Tests.Infrastructure` and `Tests.E2E` run on Windows only; the cross-platform adapters' tests run everywhere) |
 
@@ -40,9 +40,18 @@ messaging interfaces, in the SharedKernel); consolidating that is an opt-in clea
 - The first run finds the game and asks before it uses a folder from outside the allow-list
   (#43, ADR-0069 amendment). The settings window saves `config.json`, and the main window always
   shows the risk note and the launcher notice.
-- The app asks for admin rights at start and keeps everything it writes under its own folder
-  (`data\`, `updates\`), which only administrators can change under Program Files; one copy runs
-  per PC (#1464, ADR-0069 amendment of 2026-11-18).
+- The app runs without admin rights and is installed per player, in `%LOCALAPPDATA%\Programs`
+  (#1707, ADR-0069 amendment of 2026-12-13). It keeps everything it writes under its own folder
+  (`data\`, `updates\`), and one copy runs per PC. Started as administrator, it shows a message and
+  ends. Never add a step that needs admin rights: the one exception is the grant below.
+- A game folder that Windows protects gets write rights once, with Windows' own `icacls` and after the
+  player's choice in the main window: the whole folder, only the text file, or not now (spec 0016,
+  "Admin rights for a protected game folder"). Nothing of the choice is saved: the rights on the file are
+  the state. Any program of the player can change `config.json`, so every grant goes through
+  `GameFolderGuard`, and the question never sits inside a run.
+- An install of 0.2.x sits under Program Files with an app that runs as administrator. The installer moves
+  it when that app starts it, and the new app copies its `data\` at its first start (spec 0016, "The move
+  from Program Files"). The list of old files in the `.iss` is fixed: 0.2.2 was the last such version.
 - The main window has one run button, „Graj”, and no setting turns the patch off (#1668). „Graj”
   works on the app's own copy of the translation file, one per game file under `data\games\`, and
   runs the settled launch flow. It passes the main window's progress bar in
@@ -80,8 +89,8 @@ messaging interfaces, in the SharedKernel); consolidating that is an opt-in clea
   in `Presentation.Start` may depend on a main-window type (`DesktopAppStartTests`), and the update
   takes no busy gate. The app waits for the installer's exit code and never closes itself for an
   update. After a failed silent install the installer puts the app's files back and starts it with
-  `/after-failed-update`, and that one start skips the update; the update record in
-  `{app}\updates` drives the skips.
+  `/after-failed-update` (never from a Setup that UAC raised, #1707), and that one start skips the update;
+  the update record in `{app}\updates` drives the skips.
 - The privacy policy's desktop app section (`PrivacyPolicy.cshtml`, `#desktop-app`) says what the app
   sends and to whom. A change that makes the app call a new address or send something new also
   rewrites every sentence there that it makes false, and moves the page's date, in the same PR. Its
@@ -98,7 +107,7 @@ dotnet run --project src/Patcher/LotroKoniecDev.Cli -- export                 # 
 dotnet run --project src/Patcher/LotroKoniecDev.Cli -- patch polish           # translations/polish.txt → DAT
 dotnet run --project src/Patcher/LotroKoniecDev.Cli -- launch polish          # download (may overwrite translations/polish.txt) → patch if changed → launch; --skip-sync = no download
 # or the .bat wrappers: export.bat (no elevation) / patch.bat, lotro.bat (self-elevate)
-dotnet run --project src/Player/LotroKoniecDev.DesktopApp                     # desktop app LotroPoPolsku.exe (M4, ADR-0033); asks for admin rights, so run it (or Rider) elevated, else error 740
+dotnet run --project src/Player/LotroKoniecDev.DesktopApp                     # desktop app LotroPoPolsku.exe (M4, ADR-0033); never elevated: it then shows a message and ends (#1707)
 ```
 
 Exit codes (CLI): `0` success, `1` invalid arguments (incl. `ErrorType.Validation`), `2` file not
@@ -130,7 +139,7 @@ The desktop app (#41) is the same case: `DesktopAppDependencyInjection` validate
 resolves its view models from one app-wide scope. `DesktopAppDependencyInjectionTests` checks that
 graph, but only in the Windows-only `Tests.Infrastructure` suite, which only the non-required
 `windows-tests` workflow runs in CI (#1450). The cross-platform part of both graphs (Application
-plus `AddInfrastructureServices`, with stand-ins for the five Windows ports) is checked on Linux by
+plus `AddInfrastructureServices`, with stand-ins for the six Windows ports) is checked on Linux by
 `InfrastructureDependencyInjectionTests`.
 
 ## The download URL comes from discovery (#611)

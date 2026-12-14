@@ -30,6 +30,41 @@ public sealed class WriteAccessChecker : IWriteAccessChecker
         }
     }
 
+    public bool CanAddTo(string directoryPath)
+    {
+        // A missing folder would be made by the folder try below.
+        if (!Directory.Exists(directoryPath))
+        {
+            return false;
+        }
+
+        if (CanWriteTo(directoryPath))
+        {
+            return true;
+        }
+
+        string testFolder = Path.Combine(directoryPath, $".lotrokoniec_foldertest_{Guid.NewGuid():N}");
+        try
+        {
+            Directory.CreateDirectory(testFolder);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            return false;
+        }
+
+        try
+        {
+            Directory.Delete(testFolder);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            // An empty folder with a random name harms nothing; the answer is already known.
+        }
+
+        return true;
+    }
+
     public DatFileWriteCheck CheckFile(string filePath)
     {
         try

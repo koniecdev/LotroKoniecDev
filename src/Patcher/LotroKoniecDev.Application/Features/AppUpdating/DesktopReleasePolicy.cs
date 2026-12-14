@@ -27,12 +27,6 @@ public static partial class DesktopReleasePolicy
     public const long MaxInstallerBytes = 256 * 1024 * 1024;
 
     /// <summary>
-    /// Windows' "run as administrator" verb, so the admin prompt comes from the app's own start of the
-    /// held file and a "No" comes back to the app (spec 0016, "Why runas").
-    /// </summary>
-    public const string InstallerStartVerb = "runas";
-
-    /// <summary>
     /// The <c>-n</c> of <c>ssh-keygen -Y sign</c>, so a signature the keys make for anything else is
     /// never read as a release signature (ADR-0080).
     /// </summary>

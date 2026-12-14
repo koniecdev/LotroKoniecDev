@@ -12,7 +12,7 @@ namespace LotroKoniecDev.Infrastructure.Windows.GameLaunching;
 /// </summary>
 public sealed class GameLauncher : IGameLauncher
 {
-    private const string LauncherExecutable = "LotroLauncher.exe";
+    internal const string LauncherExecutable = "LotroLauncher.exe";
 
     public Result Launch(string datFilePath)
     {

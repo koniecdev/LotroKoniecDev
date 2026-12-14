@@ -88,7 +88,7 @@ internal sealed partial class InstallAppUpdateCommandHandler : ICommandHandler<I
         }
 
         // Checked before the text is parsed and before the installer is downloaded, so a release the
-        // maintainer's key did not sign never reaches the admin prompt (ADR-0080).
+        // maintainer's key did not sign is never started (ADR-0080).
         Result signature = _signatureVerifier.Verify(checksumFile.Value, signatureFile.Value);
         if (signature.IsFailure)
         {
@@ -200,8 +200,8 @@ internal sealed partial class InstallAppUpdateCommandHandler : ICommandHandler<I
     }
 
     /// <summary>
-    /// A refused host may be an attack, so it is a Warning; a failed download or a cancelled admin
-    /// prompt is the normal result of the player's network or choice (#977).
+    /// A refused host may be an attack, so it is a Warning; a failed download is the normal result of the
+    /// player's network (#977).
     /// </summary>
     private Error NotInstalled(Error error)
     {

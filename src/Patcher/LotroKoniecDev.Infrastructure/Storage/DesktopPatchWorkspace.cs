@@ -101,7 +101,7 @@ public sealed class DesktopPatchWorkspace : IDesktopPatchWorkspace
         }
     }
 
-    /// <param name="dataFolder">The app's own folder, which only administrators can change.</param>
+    /// <param name="dataFolder">The app's own data folder.</param>
     public DesktopPatchWorkspace(string dataFolder)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dataFolder);
@@ -156,7 +156,7 @@ public sealed class DesktopPatchWorkspace : IDesktopPatchWorkspace
             ? DomainErrors.DesktopPatchWorkspace.SourceUnreadable(sourcePath, exception.Message)
             : DomainErrors.DesktopPatchWorkspace.SourceNotFound(sourcePath);
 
-    /// <summary>An administrator may have set the flag by hand; it would stop every later replace.</summary>
+    /// <summary>The player may have set the flag by hand; it would stop every later replace.</summary>
     private static void ClearReadOnly(string path)
     {
         if (File.Exists(path) && File.GetAttributes(path).HasFlag(FileAttributes.ReadOnly))

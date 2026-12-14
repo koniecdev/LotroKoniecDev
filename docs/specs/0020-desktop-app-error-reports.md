@@ -6,7 +6,7 @@
 - **Ticket:** #1674 (M4-21)
 - **Related:** ADR-0081 (why Sentry, why a sender of our own, the legal reasoning), spec 0016 (the
   start of the app and the files it keeps), ADR-0033 (the two desktop projects, Polish texts),
-  ADR-0069 (the app runs as administrator and writes only under its own folder), ADR-0067 §7
+  ADR-0069 (the app writes only under its own folder), ADR-0067 §7
   (Sentry's answers are input from outside), wiki `Wersje-systemu` (1.0, point 6), #1672 (errors no
   code catches), #1673 (the privacy policy's desktop app section), #1675 (automatic reports with
   consent). Sibling slice to mirror: `Application/Features/AppUpdating/`.
@@ -148,9 +148,8 @@ a replacement is never scrubbed again. In this order:
   player marked and copied in the app stays too, but a crash loses it.
 - A 2xx answer means that Sentry took the report, not that it kept it: near the monthly limit it may still
   drop it.
-- The link and the folder open through Windows Explorer, so they open in the player's own session although
-  the app runs as administrator. This is checked for a player who is an administrator. It is not checked
-  for one who starts the app with the password of another account. When Explorer does not start, the
+- The link and the folder open through Windows Explorer, as if the player had opened them, so a browser
+  never gets admin rights from the app, also on a PC with UAC turned off. When Explorer does not start, the
   control shows the address or the path.
 
 ### The crash marker and the question

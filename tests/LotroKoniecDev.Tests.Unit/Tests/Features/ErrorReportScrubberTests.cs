@@ -41,7 +41,7 @@ public sealed class ErrorReportScrubberTests
     [InlineData(@"c:\users\ola\games", @"c:\users\<user>\games")]
     public void Scrub_TheFolderOfAnotherAccount_LosesOnlyTheName(string text, string expected)
     {
-        // Arrange: the app runs as administrator, and that can be another account than the player's.
+        // Arrange: a path can name another account, such as a game folder in that account's profile.
         ErrorReportScrubber sut = new(Janek);
 
         // Act

@@ -3,6 +3,7 @@ using LotroKoniecDev.Application;
 using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Application.Abstractions.Messaging;
 using LotroKoniecDev.Application.Features.ErrorReporting;
+using LotroKoniecDev.Application.Features.GameFolderAccess;
 using LotroKoniecDev.Application.Features.GameLaunching;
 using LotroKoniecDev.Application.Features.TranslationFileSyncing;
 using LotroKoniecDev.DesktopApp.Presentation.ErrorReporting;
@@ -11,6 +12,7 @@ using LotroKoniecDev.Domain.Core.BuildingBlocks;
 using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
 using LotroKoniecDev.Primitives.Constants;
+using LotroKoniecDev.Primitives.Enums;
 using Microsoft.Extensions.Logging;
 
 namespace LotroKoniecDev.DesktopApp.Presentation.ViewModels;
@@ -19,7 +21,8 @@ namespace LotroKoniecDev.DesktopApp.Presentation.ViewModels;
 /// The „Graj” button (#42, #1668). A run takes the busy gate, so it never overlaps a save of the settings,
 /// and works on the app's own copy of the translation file under <c>data</c>: the download, or the
 /// player's own file read as it is, which skips the download (owner decision 3 of 2026-11-18). Then it
-/// runs the settled launch flow, which applies the translation when needed and starts the launcher.
+/// runs the settled launch flow, which applies the translation when needed and starts the launcher. When
+/// Windows protects the game folder, it first asks what the app may change there (#1707).
 /// </summary>
 /// <remarks>
 /// The handlers run on the thread pool, so a patch never freezes the window, and the awaits come back
@@ -36,8 +39,11 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
 
     private readonly ICommandHandler<SyncTranslationFileCommand, Result<TranslationFileSyncResponse>> _syncHandler;
     private readonly ICommandHandler<GameLaunchingCommand, Result<GameLaunchingResponse>> _launchHandler;
+    private readonly IQueryHandler<CheckGameFolderAccessQuery, Result<GameFolderAccessResponse>> _checkAccessHandler;
+    private readonly ICommandHandler<GrantGameFolderAccessCommand, Result<GameFolderGrantOutcome>> _grantAccessHandler;
     private readonly IDesktopPatchWorkspace _workspace;
     private readonly IGameProcessDetector _processDetector;
+    private readonly IWriteAccessChecker _writeAccessChecker;
     private readonly DesktopSettingsStore _store;
     private readonly GameFolderViewModel _gameFolder;
     private readonly OperationGate _gate;
@@ -51,6 +57,8 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
     /// </summary>
     private ErrorReportFailure? _lastStepFailure;
 
+    private bool _isAskingForAccess;
+
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public string StatusText { get; private set; } = PatchAndPlayTexts.Ready;
@@ -60,8 +68,15 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
 
     public ErrorReportViewModel Report { get; }
 
+    /// <summary>The question about a game folder that Windows protects. Hidden while there is nothing to ask.</summary>
+    public GameFolderAccessViewModel Access { get; } = new();
+
     public DelegateCommand PlayCommand { get; }
 
+    /// <remarks>
+    /// The question comes between two runs, never inside one: a run refuses to close and holds a Windows
+    /// shutdown, and the player may take any time to answer (#1707).
+    /// </remarks>
     public async Task PlayAsync()
     {
         if (!TryBeginRun())
@@ -69,55 +84,20 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
             return;
         }
 
-        try
+        GameFolderAccessResponse access = await CheckAccessAsync(_store.Current);
+        GameFolderAccessAnswer answer = GameFolderAccessAnswer.NotNow;
+        if (access is { State: GameFolderAccessState.ConsentNeeded, Folder: { } folder })
         {
-            _sessionEndHold.Begin(PatchAndPlayTexts.SessionEndReason);
-            DesktopSettings settings = _store.Current;
-            if (DatFilePathIn(settings) is not { } datFilePath)
+            LeaveRun();
+            answer = await AskForAccessAsync(folder);
+            if (answer is GameFolderAccessAnswer.Withdrawn || !TryBeginRun())
             {
-                EndWithFailure(PatchAndPlayTexts.GameFileMissing);
+                ShowStatus(PatchAndPlayTexts.Ready);
                 return;
             }
-
-            if (await GameRunningTextAsync() is { } gameRunningText)
-            {
-                EndWithFailure(gameRunningText);
-                return;
-            }
-
-            DesktopPatchFiles files = _workspace.FilesFor(datFilePath);
-            ShowStatus(PatchAndPlayTexts.Launching);
-            PreparedTranslationFile prepared = await PrepareTranslationFileAsync(settings, files);
-            if (prepared.FailureText is { } failureText)
-            {
-                EndWithFailure(failureText);
-                return;
-            }
-
-            Result<GameLaunchingResponse> result = await RunAsync(
-                LaunchStep,
-                () => _launchHandler.Handle(
-                    new GameLaunchingCommand(datFilePath, files.GameVersionFilePath, files.WorkingTranslationFilePath, _progress),
-                    CancellationToken.None));
-            if (result.IsFailure)
-            {
-                EndWithFailure(DescribeFailure(result.Error));
-                return;
-            }
-
-            EndWithSuccess(PatchAndPlayTexts.WithEarlierDownloadNote(
-                DescribeLaunch(result.Value), prepared.UsedEarlierDownload));
         }
-        catch (Exception ex)
-        {
-            // The steps answer with Results, so this is a bug in the run's own code (#1672).
-            LogRunFailed(_logger, ex);
-            EndWithFailure(DescribeFailure(Unexpected("run", ex)));
-        }
-        finally
-        {
-            EndRun();
-        }
+
+        await FinishRunAsync(access, answer);
     }
 
     /// <summary>
@@ -156,8 +136,11 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
     public PatchAndPlayViewModel(
         ICommandHandler<SyncTranslationFileCommand, Result<TranslationFileSyncResponse>> syncHandler,
         ICommandHandler<GameLaunchingCommand, Result<GameLaunchingResponse>> launchHandler,
+        IQueryHandler<CheckGameFolderAccessQuery, Result<GameFolderAccessResponse>> checkAccessHandler,
+        ICommandHandler<GrantGameFolderAccessCommand, Result<GameFolderGrantOutcome>> grantAccessHandler,
         IDesktopPatchWorkspace workspace,
         IGameProcessDetector processDetector,
+        IWriteAccessChecker writeAccessChecker,
         DesktopSettingsStore store,
         GameFolderViewModel gameFolder,
         OperationGate gate,
@@ -168,8 +151,11 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
     {
         _syncHandler = syncHandler;
         _launchHandler = launchHandler;
+        _checkAccessHandler = checkAccessHandler;
+        _grantAccessHandler = grantAccessHandler;
         _workspace = workspace;
         _processDetector = processDetector;
+        _writeAccessChecker = writeAccessChecker;
         _store = store;
         _gameFolder = gameFolder;
         _gate = gate;
@@ -181,8 +167,155 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
         PlayCommand = new DelegateCommand(() => PlayAsync().Forget(_logger), CanStart);
         _gate.PropertyChanged += (_, _) => RefreshCommands();
         _gameFolder.PropertyChanged += (_, _) => RefreshCommands();
-        _store.Saved += (_, _) => RefreshCommands();
+        _store.Saved += (_, _) =>
+        {
+            Access.Withdraw();
+            RefreshCommands();
+        };
     }
+
+    private async Task FinishRunAsync(GameFolderAccessResponse access, GameFolderAccessAnswer answer)
+    {
+        try
+        {
+            _sessionEndHold.Begin(PatchAndPlayTexts.SessionEndReason);
+            DesktopSettings settings = _store.Current;
+            if (DatFilePathIn(settings) is not { } datFilePath)
+            {
+                EndWithFailure(PatchAndPlayTexts.GameFileMissing);
+                return;
+            }
+
+            if (await GameRunningTextAsync() is { } gameRunningText)
+            {
+                EndWithFailure(gameRunningText);
+                return;
+            }
+
+            MissingAccess? missingAccess = await SettleAccessAsync(datFilePath, access, answer);
+            DesktopPatchFiles files = _workspace.FilesFor(datFilePath);
+            ShowStatus(PatchAndPlayTexts.Launching);
+            PreparedTranslationFile prepared = await PrepareTranslationFileAsync(settings, files);
+            if (prepared.FailureText is { } failureText)
+            {
+                EndWithFailure(failureText);
+                return;
+            }
+
+            Result<GameLaunchingResponse> result = await RunAsync(
+                LaunchStep,
+                () => _launchHandler.Handle(
+                    new GameLaunchingCommand(datFilePath, files.GameVersionFilePath, files.WorkingTranslationFilePath, _progress),
+                    CancellationToken.None));
+            if (result.IsFailure)
+            {
+                bool isAccessTheCause = result.Error.Code == DomainErrors.GameLaunch.RepatchFailedCode
+                    && await IsStillMissingAsync(missingAccess, datFilePath);
+                EndWithFailure(isAccessTheCause
+                    ? DescribeMissingAccess(missingAccess!.Text, missingAccess)
+                    : DescribeFailure(result.Error));
+                return;
+            }
+
+            bool isRepairStopped = result.Value.RepairFailure is not null && await IsStillMissingAsync(missingAccess, datFilePath);
+            EndWithSuccess(PatchAndPlayTexts.WithEarlierDownloadNote(
+                isRepairStopped
+                    ? DescribeMissingAccess(GameFolderAccessTexts.RepairNotPossible, missingAccess!)
+                    : DescribeLaunch(result.Value),
+                prepared.UsedEarlierDownload));
+        }
+        catch (Exception ex)
+        {
+            // The steps answer with Results, so this is a bug in the run's own code (#1672).
+            LogRunFailed(_logger, ex);
+            EndWithFailure(DescribeFailure(Unexpected("run", ex)));
+        }
+        finally
+        {
+            EndRun();
+        }
+    }
+
+    /// <summary>
+    /// A running game is the run's own message, and its file answers nothing about the rights. A check that
+    /// fails never stops „Graj”: the patch then says itself what is wrong.
+    /// </summary>
+    private async Task<GameFolderAccessResponse> CheckAccessAsync(DesktopSettings settings)
+    {
+        Result<GameFolderAccessResponse> access = await RunAsync(
+            "check the rights to the game folder",
+            () => DatFilePathIn(settings) is { } datFilePath && !_processDetector.IsLotroRunning()
+                ? _checkAccessHandler.Handle(new CheckGameFolderAccessQuery(datFilePath), CancellationToken.None)
+                : new ValueTask<Result<GameFolderAccessResponse>>(Result.Success(GameFolderAccessResponse.NotNeeded)));
+        return access.IsSuccess ? access.Value : GameFolderAccessResponse.NotNeeded;
+    }
+
+    private async Task<GameFolderAccessAnswer> AskForAccessAsync(string folder)
+    {
+        _isAskingForAccess = true;
+        RefreshCommands();
+        ShowStatus(GameFolderAccessTexts.Waiting);
+        try
+        {
+            return await Access.AskAsync(folder);
+        }
+        finally
+        {
+            _isAskingForAccess = false;
+            RefreshCommands();
+        }
+    }
+
+    /// <summary>
+    /// Carries out the player's answer. Without the rights the run still goes on, because the launcher can
+    /// start when the translation needs no write (#1707).
+    /// </summary>
+    /// <returns>Why the rights are missing, or <c>null</c> when the app has them or never had to ask.</returns>
+    private async Task<MissingAccess?> SettleAccessAsync(
+        string datFilePath, GameFolderAccessResponse access, GameFolderAccessAnswer answer)
+    {
+        if (access.Folder is not { } folder)
+        {
+            return null;
+        }
+
+        if (access.State is GameFolderAccessState.Refused)
+        {
+            return new MissingAccess(GameFolderAccessTexts.Refused(folder), null);
+        }
+
+        if (answer is GameFolderAccessAnswer.NotNow)
+        {
+            return new MissingAccess(GameFolderAccessTexts.Declined, null);
+        }
+
+        GameFolderGrantScope scope = answer is GameFolderAccessAnswer.WholeFolder
+            ? GameFolderGrantScope.WholeFolder
+            : GameFolderGrantScope.GameFileOnly;
+        Result<GameFolderGrantOutcome> granted = await RunAsync(
+            "give the rights to the game folder",
+            () => _grantAccessHandler.Handle(
+                new GrantGameFolderAccessCommand(datFilePath, folder, scope), CancellationToken.None));
+
+        return granted switch
+        {
+            { IsFailure: true } => new MissingAccess(GameFolderAccessTexts.GrantFailed(folder), _lastStepFailure),
+            { Value: GameFolderGrantOutcome.PromptDeclined } => new MissingAccess(GameFolderAccessTexts.Declined, null),
+            _ => null
+        };
+    }
+
+    /// <summary>
+    /// The patch hides why it failed, so a new write check tells the missing rights from any other cause. Not
+    /// the check before the run: the launcher this run started counts as a running game, and it can hold the
+    /// game file.
+    /// </summary>
+    private async Task<bool> IsStillMissingAsync(MissingAccess? missingAccess, string datFilePath) =>
+        missingAccess is not null
+        && (await Task.Run(() => _writeAccessChecker.CheckFile(datFilePath))).Refusal is DatFileWriteRefusal.AccessDenied;
+
+    private string DescribeMissingAccess(string text, MissingAccess missingAccess) =>
+        missingAccess.Failure is { } failure ? WithReport(text, failure) : text;
 
     /// <summary>
     /// A download that fails falls back to the last download (spec 0001 Q5), never to the working copy:
@@ -342,6 +475,7 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
 
     private bool CanStart() =>
         !IsRunning
+        && !_isAskingForAccess
         && !_gate.IsBusy
         && !_gameFolder.IsPanelVisible
         && _store.Current.GameFolder is not null;
@@ -377,10 +511,15 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
 
     private void EndRun()
     {
+        LeaveRun();
+        _sessionEndHold.End();
+    }
+
+    private void LeaveRun()
+    {
         _progress.SetIndeterminate(false);
         _gate.Exit();
         SetRunning(false);
-        _sessionEndHold.End();
     }
 
     private void SetRunning(bool isRunning)
@@ -418,6 +557,9 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Windows asked to end the session during a run; the app holds it until the run ends")]
     private static partial void LogSessionEndHeld(ILogger logger);
+
+    /// <param name="Failure">The failed grant, which the player can report. A choice of theirs is not a failure.</param>
+    private sealed record MissingAccess(string Text, ErrorReportFailure? Failure);
 
     /// <param name="FailureText">The Polish text to show when the step failed, or <c>null</c> when the working copy is ready.</param>
     private sealed record PreparedTranslationFile(string? FailureText, bool UsedEarlierDownload)

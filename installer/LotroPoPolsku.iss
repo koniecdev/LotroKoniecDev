@@ -80,9 +80,9 @@ Name: "{autodesktop}\LOTRO po Polsku"; Filename: "{app}\LotroPoPolsku.exe"
 ; starts on its own. postinstall also keeps both entries after the step that removes an old install.
 ; An elevated Setup (the move from 0.2.x) hands the exe to the player's own Explorer, so the app starts
 ; without admin rights; runascurrentuser is needed there, because Inno's other choice does nothing for it.
-; With no desktop shell an elevated Setup starts nothing, so it never starts the app with its own token.
+; With no desktop shell a Setup that UAC raised starts nothing, so it never starts the app with that token.
 Filename: "{win}\explorer.exe"; Parameters: """{app}\LotroPoPolsku.exe"""; Description: "Uruchom LOTRO po Polsku"; Flags: postinstall nowait runascurrentuser; Check: StartsThroughExplorer
-Filename: "{app}\LotroPoPolsku.exe"; Description: "Uruchom LOTRO po Polsku"; Flags: postinstall nowait runascurrentuser; Check: not IsAdmin
+Filename: "{app}\LotroPoPolsku.exe"; Description: "Uruchom LOTRO po Polsku"; Flags: postinstall nowait runascurrentuser; Check: StartsDirectly
 
 ; No [UninstallDelete]: uninstall removes only what Setup installed. {app}\data (the settings, the
 ; log, and from #42 the downloaded translation file and its ledger) and {app}\updates stay, and the
@@ -115,6 +115,9 @@ const
   ShareAll = $00000007;
   OpenExisting = 3;
   InvalidHandle = $FFFFFFFF;
+  TokenQuery = $0008;
+  TokenElevationTypeClass = 18;
+  TokenElevationTypeFull = 2;
 
 var
   ReachedInstall: Boolean;
@@ -136,9 +139,34 @@ function OpenFile(Path: String; Access, Share, Security, Disposition, Flags, Tem
 function CloseOpenFile(Handle: Cardinal): Boolean;
   external 'CloseHandle@kernel32.dll stdcall setuponly';
 
+function GetCurrentProcess(): Cardinal;
+  external 'GetCurrentProcess@kernel32.dll stdcall setuponly';
+
+function OpenProcessToken(Process, DesiredAccess: Cardinal; var Token: Cardinal): Boolean;
+  external 'OpenProcessToken@advapi32.dll stdcall setuponly';
+
+function GetTokenInformation(Token: Cardinal; InfoClass: Integer; var Info: Integer; InfoLength: Cardinal;
+  var ReturnLength: Cardinal): Boolean;
+  external 'GetTokenInformation@advapi32.dll stdcall setuponly';
+
 function AppExePath(): String;
 begin
   Result := ExpandConstant('{app}\') + AppExeName;
+end;
+
+{ True only for a start that UAC raised: the same rule as the app's own AdminRightsCheck. With UAC off, and for
+  the built-in Administrator, every process has admin rights, and the app runs as it is. Never raises. }
+function RunsRaisedByUac(): Boolean;
+var
+  Token, ReturnLength: Cardinal;
+  ElevationType: Integer;
+begin
+  Result := False;
+  if not OpenProcessToken(GetCurrentProcess(), TokenQuery, Token) then
+    Exit;
+  if GetTokenInformation(Token, TokenElevationTypeClass, ElevationType, 4, ReturnLength) then
+    Result := ElevationType = TokenElevationTypeFull;
+  CloseOpenFile(Token);
 end;
 
 { The [Run] entries ask it after the old app is gone, so it must never raise an error: Setup would end and
@@ -146,6 +174,11 @@ end;
 function StartsThroughExplorer(): Boolean;
 begin
   Result := IsAdmin() and (FindWindowByClassName('Shell_TrayWnd') <> 0);
+end;
+
+function StartsDirectly(): Boolean;
+begin
+  Result := not StartsThroughExplorer() and not RunsRaisedByUac();
 end;
 
 { The account that sits at the screen. Empty when Windows does not say. }
@@ -399,8 +432,8 @@ begin
     DelTree(BackupFolderPath(), True, True, True);
   end;
 
-  { Never with admin rights: the app would only show its message, and it would run from the player's folder. }
-  if not IsAdmin() and not CheckForMutexes(AppRunningMutex) and FileExists(AppExePath()) then
+  { Never from a Setup that UAC raised: the app would only show its message, with that token. }
+  if not RunsRaisedByUac() and not CheckForMutexes(AppRunningMutex) and FileExists(AppExePath()) then
     Exec(AppExePath(), AfterFailedUpdateArgument, ExpandConstant('{app}'), SW_SHOWNORMAL, ewNoWait, ResultCode);
 end;
 

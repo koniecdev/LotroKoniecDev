@@ -52,8 +52,8 @@ function New-Exe([string] $path, [string] $source) {
 # ---- The stand-in for gh. Each line of its list: a regex for the joined arguments, what to do (text, file, or
 # copydir: copy a folder's files into the folder after --dir), the text or path, the exit code, how often the
 # line may answer (no limit when empty or left out), and a program to start, as the owner starts SimplySign
-# Desktop during a run. The first line that matches answers. It refuses every pending_deployments call: no
-# script may approve.
+# Desktop during a run; <NL> in a text stands for a line end. The first line that matches answers. It refuses
+# every pending_deployments call: no script may approve.
 $standIn = Join-Path $work 'gh.exe'
 $ghRules = Join-Path $work 'gh-rules.txt'
 $ghLog = Join-Path $work 'gh-calls.txt'
@@ -88,7 +88,7 @@ public static class StandIn
             uses[i]++;
             File.WriteAllLines(usesPath, Array.ConvertAll(uses, u => u.ToString()));
             Stream output = Console.OpenStandardOutput();
-            if (parts[1] == "text") { byte[] bytes = new System.Text.UTF8Encoding(false).GetBytes(parts[2]); output.Write(bytes, 0, bytes.Length); }
+            if (parts[1] == "text") { byte[] bytes = new System.Text.UTF8Encoding(false).GetBytes(parts[2].Replace("<NL>", "\n")); output.Write(bytes, 0, bytes.Length); }
             if (parts[1] == "file") { byte[] bytes = File.ReadAllBytes(parts[2]); output.Write(bytes, 0, bytes.Length); }
             if (parts[1] == "copydir")
             {
@@ -512,14 +512,17 @@ public static class Client
     Complete-Case 'owner: closes SimplySign Desktop after the signing' @(if (@(Get-StandInClients).Count -gt 0) { 'the client still runs' })
     Complete-Case 'owner: SimplySign Desktop does not run' @(Get-PassProblems { Assert-NoSigningClient })
 
-    # The valid code signing certificate of Certum that ends last.
-    $wanted = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=ends last' -Signer $authority -CertStoreLocation $store -NotAfter (Get-Date).AddDays(20)
+    # The one valid Certum code signing certificate: an issuer with one valid certificate, and decoys that are not.
+    $filterAuthority = New-SelfSignedCertificate -Type Custom -Subject 'CN=Filter authority stand-in' -KeyUsage CertSign -CertStoreLocation $store `
+        -TextExtension '2.5.29.19={text}CA=true' -NotBefore (Get-Date).AddDays(-30) -NotAfter (Get-Date).AddDays(60)
+    $certificates += $filterAuthority
+    $wanted = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=the valid one' -Signer $filterAuthority -CertStoreLocation $store -NotAfter (Get-Date).AddDays(20)
     $certificates += $wanted
-    $certificates += New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=ended' -Signer $authority -CertStoreLocation $store -NotBefore (Get-Date).AddDays(-10) -NotAfter (Get-Date).AddDays(-1)
-    $certificates += New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=not valid yet' -Signer $authority -CertStoreLocation $store -NotBefore (Get-Date).AddDays(1) -NotAfter (Get-Date).AddDays(29)
-    $certificates += New-SelfSignedCertificate -Type SSLServerAuthentication -Subject 'CN=another use' -Signer $authority -CertStoreLocation $store -NotAfter (Get-Date).AddDays(25)
-    # One that would win by its end date, but only its public part is in the store.
-    $withKey = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=no private key' -Signer $authority -CertStoreLocation $store -NotAfter (Get-Date).AddDays(40)
+    $certificates += New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=ended' -Signer $filterAuthority -CertStoreLocation $store -NotBefore (Get-Date).AddDays(-10) -NotAfter (Get-Date).AddDays(-1)
+    $certificates += New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=not valid yet' -Signer $filterAuthority -CertStoreLocation $store -NotBefore (Get-Date).AddDays(1) -NotAfter (Get-Date).AddDays(29)
+    $certificates += New-SelfSignedCertificate -Type SSLServerAuthentication -Subject 'CN=another use' -Signer $filterAuthority -CertStoreLocation $store -NotAfter (Get-Date).AddDays(25)
+    # Only its public part is in the store.
+    $withKey = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=no private key' -Signer $filterAuthority -CertStoreLocation $store -NotAfter (Get-Date).AddDays(40)
     $certificates += $withKey
     $publicPart = [System.Security.Cryptography.X509Certificates.X509CertificateLoader]::LoadCertificate($withKey.RawData)
     Remove-Item -Path "$store\$($withKey.Thumbprint)" -DeleteKey
@@ -527,10 +530,18 @@ public static class Client
     $userStore.Open('ReadWrite')
     $userStore.Add($publicPart)
     $userStore.Close()
-    $picked = Select-SigningCertificate 'Certum stand-in'
-    Complete-Case 'owner: picks the valid Certum code signing certificate with a private key that ends last' @(
+    $picked = Select-SigningCertificate 'Filter authority stand-in'
+    Complete-Case 'owner: picks the one valid Certum code signing certificate with a private key' @(
         if ($null -eq $picked -or $picked.Thumbprint -cne $wanted.Thumbprint) { "it picked $(if ($picked) { $picked.Subject } else { 'nothing' })" }
     )
+    # A renewal: two valid certificates of the issuer, and the run accepts only the pinned one.
+    $certificates += New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=the renewed one' -Signer $filterAuthority -CertStoreLocation $store -NotAfter (Get-Date).AddDays(50)
+    Complete-Case 'owner refuses to choose between two valid certificates' @(Get-RefusalProblems { Select-SigningCertificate 'Filter authority stand-in' } 'offers 2 valid Certum code signing certificates')
+    $chosen = Select-SigningCertificate 'Filter authority stand-in' $wanted.Thumbprint.ToLowerInvariant()
+    Complete-Case 'owner: takes the certificate the owner names by its thumbprint' @(
+        if ($null -eq $chosen -or $chosen.Thumbprint -cne $wanted.Thumbprint) { "it took $(if ($chosen) { $chosen.Subject } else { 'nothing' })" }
+    )
+    Complete-Case 'owner refuses a named certificate that is not valid' @(Get-RefusalProblems { Select-SigningCertificate 'Filter authority stand-in' $withKey.Thumbprint } 'No valid Certum code signing certificate has the thumbprint')
     Complete-Case 'owner: no certificate when none is valid for the issuer' @(if ($null -ne (Select-SigningCertificate 'No such issuer')) { 'it picked one' })
     # An issuer whose only certificate has ended: nothing else could win, so only the end date keeps it out.
     $endedAuthority = New-SelfSignedCertificate -Type Custom -Subject 'CN=Ended-only authority stand-in' -KeyUsage CertSign -CertStoreLocation $store `
@@ -539,22 +550,39 @@ public static class Client
     $certificates += New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=only ended' -Signer $endedAuthority -CertStoreLocation $store -NotBefore (Get-Date).AddDays(-10) -NotAfter (Get-Date).AddDays(-1)
     Complete-Case 'owner: no certificate when the issuer''s only one has ended' @(if ($null -ne (Select-SigningCertificate 'Ended-only authority stand-in')) { 'it picked the ended one' })
 
+    # The token gh uses: a classic or OAuth token with repo or public_repo could approve a deployment.
+    $userAnswer = 'HTTP/2.0 200 OK<NL>Content-Type: application/json; charset=utf-8<NL><NL>{"login":"owner"}'
+    function Get-ScopedAnswer([string] $scopes) { return "HTTP/2.0 200 OK<NL>X-Oauth-Scopes: $scopes<NL>Content-Type: application/json<NL><NL>{`"login`":`"owner`"}" }
+    foreach ($case in @(@('a fine-grained token, which names no scopes', $userAnswer, $null), @('a token with scopes that cannot approve', (Get-ScopedAnswer 'gist, read:org'), $null),
+            @('a token with the repo scope', (Get-ScopedAnswer 'gist, repo, workflow'), "has the scopes 'gist, repo, workflow'"), @('a token with the public_repo scope', (Get-ScopedAnswer 'public_repo'), "has the scopes 'public_repo'"))) {
+        $name, $answer, $expected = $case
+        Set-GhRules @(, @('api -i user', 'text', $answer, 0))
+        if ($null -eq $expected) {
+            $login = Get-SignedInUser
+            Complete-Case "owner: accepts $name" @(if ($login -cne 'owner') { "it read the login '$login'" })
+        }
+        else {
+            Complete-Case "owner refuses: $name" @(Get-RefusalProblems { Get-SignedInUser } $expected)
+        }
+    }
+
 
     # ================= sign-desktop-installer.ps1, the whole run, in a process of its own =================
     # signtool puts no root into a file, so the run signs with a certificate that is its own issuer, as the
-    # pull request leg does. It ends last, so the script picks it.
-    $certificates += New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Certum stand-in signer' -CertStoreLocation $store -NotAfter (Get-Date).AddDays(50)
+    # pull request leg does, and the only one of its issuer.
+    $runSigner = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Certum run signer' -CertStoreLocation $store -NotAfter (Get-Date).AddDays(50)
+    $certificates += $runSigner
     $cloneScript = Join-Path $clone 'scripts\sign-desktop-installer.ps1'
     $runJson = ConvertTo-Line (New-Run @{ head_sha = $cloneCommit })
     $workFolder = Join-Path $work 'owner-run'
     # Started from another folder: the script checks its own checkout, not the folder it is started from.
-    function Invoke-Owner([object[]] $rules, [string] $issuer = 'Certum stand-in', [string] $expectedStatus = 'UnknownError') {
+    function Invoke-Owner([object[]] $rules, [string] $issuer = 'Certum run signer', [string] $expectedStatus = 'UnknownError', [string[]] $extra = @()) {
         Set-GhRules $rules
         Push-Location $work
         try {
             # The empty line answers the script's "log in, then press Enter".
             $output = ('' | & pwsh -NoProfile -File $cloneScript $testRunId -Gh $standIn -PollSeconds 1 -ExpectedStatus $expectedStatus `
-                -IssuerPattern $issuer -WorkFolder $workFolder 2>&1 | ForEach-Object { "$_" }) -join "`n"
+                -IssuerPattern $issuer -WorkFolder $workFolder @extra 2>&1 | ForEach-Object { "$_" }) -join "`n"
             $exitCode = $LASTEXITCODE
         }
         finally { Pop-Location }
@@ -572,7 +600,7 @@ public static class Client
             [string] $appFolder = $appFolders.good, [string] $startDuringRun = '', [int] $uploadExit = 0, [object[]] $first = @()) {
         $rules = @($first)
         $rules += @(
-            @('api user', 'text', '{"login":"owner"}', 0),
+            @('api -i user', 'text', $userAnswer, 0),
             @("api repos/$repoName/actions/runs/$testRunId", 'text', $runJson, 0),
             @($jobsCall, 'text', (ConvertTo-Jobs $firstGate), 0, 1),
             @($jobsCall, 'text', (ConvertTo-Jobs $jobsBeforeUpload), 0, 1)
@@ -598,7 +626,7 @@ public static class Client
         if ($result.ExitCode -ne 0) { "it exited with $($result.ExitCode): $($result.Plain)" }
         if (-not $result.Plain.Contains("MATCH: run $testRunId took exactly the installer signed here")) { "it does not say MATCH: $($result.Plain)" }
         if (-not $result.Plain.Contains('Asking again')) { 'it did not wait out the moment with no answer' }
-        if ($result.Calls.Count -eq 0 -or $result.Calls[0] -cne 'api user') { "its first call was '$(if ($result.Calls.Count) { $result.Calls[0] })'" }
+        if ($result.Calls.Count -eq 0 -or $result.Calls[0] -cne 'api -i user') { "its first call was '$(if ($result.Calls.Count) { $result.Calls[0] })'" }
         if (@($result.Calls | Where-Object { $_ -ceq $upload }).Count -ne 1) { 'it did not upload exactly once' }
         if ($clientsAtDraft.Count -ne 2 -or @($clientsAtDraft | Where-Object { $_ -gt 0 }).Count -gt 0) { "SimplySign Desktop still ran when it made and filled the draft: $($clientsAtDraft -join ', ')" }
         if ($clientsLeft -gt 0) { 'SimplySign Desktop still runs after the script' }
@@ -620,10 +648,12 @@ public static class Client
     )
 
     $refused = @((New-Job 'Build the app' 'completed' 'success'), (New-Job 'Take the installer the owner signed' 'completed' 'failure'))
-    $result = Invoke-Owner (Get-RunRules "$workFolder\installer" $firstGate @(, @((ConvertTo-Jobs $refused), 0, '')))
-    Complete-Case 'owner run refuses: the run did not take the installer' @(
+    $result = Invoke-Owner (Get-RunRules "$workFolder\installer" $firstGate @(, @((ConvertTo-Jobs $refused), 0, '')) `
+        -first @(, @("api -X DELETE repos/$repoName/releases/9", 'text', '', 0)))
+    Complete-Case 'owner run refuses: the run did not take the installer, and its signed draft goes at once' @(
         if ($result.ExitCode -eq 0) { 'it exited with 0' }
-        if (-not $result.Plain.Contains('ended with failure: the run did not take the installer')) { "it does not say so: $($result.Plain)" }
+        if (-not $result.Plain.Contains('ended with failure: the run did not take the installer. Its draft signed-installer-run-4242 is deleted.')) { "it does not say so: $($result.Plain)" }
+        if (@($result.Calls | Where-Object { $_ -ceq "api -X DELETE repos/$repoName/releases/9" }).Count -ne 1) { 'it did not delete its draft' }
         if (@($result.Calls | Where-Object { $_.Contains('desktop-installer') }).Count -gt 0) { 'it downloaded an installer anyway' }
     )
 
@@ -654,7 +684,7 @@ public static class Client
         if (@($result.Calls | Where-Object { $_.Contains('DELETE') }).Count -ne 2) { 'it deleted other drafts too' }
     )
 
-    $result = Invoke-Owner (Get-RunRules "$workFolder\installer") 'Certum stand-in' 'Valid'
+    $result = Invoke-Owner (Get-RunRules "$workFolder\installer") 'Certum run signer' 'Valid'
     Complete-Case 'owner run refuses: its own check of the signed files, before the upload' @(
         if ($result.ExitCode -eq 0) { 'it exited with 0' }
         if (-not $result.Plain.Contains('is UnknownError, not Valid')) { "it does not say so: $($result.Plain)" }
@@ -679,17 +709,28 @@ public static class Client
         if ($clientsLeft -gt 0) { 'SimplySign Desktop still runs after the script' }
     )
 
-    # The checkout check and the clean-up of ended runs' drafts are part of the run, not only functions.
+    # The checkout check is part of the run, not only a function. The owner started SimplySign Desktop during the
+    # first checks, and the early stop closes it.
     Set-Content -Path (Join-Path $clone 'stray.txt') -Value 'x'
-    $result = Invoke-Owner (Get-RunRules "$workFolder\installer")
+    $result = Invoke-Owner (Get-RunRules "$workFolder\installer" -first @(, @('api -i user', 'text', $userAnswer, 0, '', $clientPath)))
     Remove-Item -LiteralPath (Join-Path $clone 'stray.txt')
-    Complete-Case 'owner run refuses: its own checkout has an untracked file' @(
+    $clientsLeft = @(Get-StandInClients).Count
+    Stop-SigningClient
+    Complete-Case 'owner run refuses: its own checkout has an untracked file, and SimplySign Desktop is closed all the same' @(
         if ($result.ExitCode -eq 0) { 'it exited with 0' }
         if (-not $result.Plain.Contains('has changes or untracked files')) { "it does not say so: $($result.Plain)" }
         if (@($result.Calls | Where-Object { $_.StartsWith('run download') }).Count -gt 0) { 'it downloaded the app anyway' }
+        if ($clientsLeft -gt 0) { 'SimplySign Desktop still runs after the script' }
     )
 
-    $result = Invoke-Owner (Get-RunRules "$workFolder\installer" -first @(, @('api user', 'text', '', 1)))
+    $result = Invoke-Owner (Get-RunRules "$workFolder\installer" -first @(, @('api -i user', 'text', (Get-ScopedAnswer 'repo'), 0)))
+    Complete-Case 'owner run refuses: a gh token that could approve, before it reads the run' @(
+        if ($result.ExitCode -eq 0) { 'it exited with 0' }
+        if (-not $result.Plain.Contains("has the scopes 'repo'")) { "it does not say so: $($result.Plain)" }
+        if ($result.Calls.Count -ne 1) { "it went on after that: $($result.Calls -join '; ')" }
+    )
+
+    $result = Invoke-Owner (Get-RunRules "$workFolder\installer" -first @(, @('api -i user', 'text', '', 1)))
     Complete-Case 'owner run refuses: gh cannot say who you are' @(
         if ($result.ExitCode -eq 0) { 'it exited with 0' }
         if (-not $result.Plain.Contains('gh api user failed')) { "it does not say so: $($result.Plain)" }
@@ -735,6 +776,23 @@ public static class Client
         if (-not $result.Plain.Contains('not waiting for an approval')) { "it does not say so: $($result.Plain)" }
         if (@($result.Calls | Where-Object { $_.StartsWith('run download') -or $_.Contains('/jobs') }).Count -gt 0) { "it went on: $($result.Calls -join '; ')" }
     )
+
+    # A renewal: a second valid certificate of the same issuer. The run must not guess which one the pin names.
+    $renewedSigner = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Certum run signer renewed' -CertStoreLocation $store -NotAfter (Get-Date).AddDays(55)
+    $certificates += $renewedSigner
+    $result = Invoke-Owner (Get-RunRules "$workFolder\installer")
+    Complete-Case 'owner run refuses: two valid certificates and no choice between them' @(
+        if ($result.ExitCode -eq 0) { 'it exited with 0' }
+        if (-not $result.Plain.Contains('offers 2 valid Certum code signing certificates')) { "it does not say so: $($result.Plain)" }
+        if (@(Get-DraftCalls $result).Count -gt 0) { 'it made or filled a draft' }
+    )
+    $result = Invoke-Owner (Get-RunRules "$workFolder\installer") -extra @('-Thumbprint', $runSigner.Thumbprint)
+    Complete-Case 'owner run: signs with the certificate the owner names while two are valid' @(
+        if ($result.ExitCode -ne 0) { "it exited with $($result.ExitCode): $($result.Plain)" }
+        if (-not $result.Plain.Contains("thumbprint $($runSigner.Thumbprint)")) { 'it signed with another certificate' }
+        if (-not $result.Plain.Contains('MATCH:')) { 'it did not end with MATCH' }
+    )
+    Remove-Item -Path "$store\$($renewedSigner.Thumbprint)" -DeleteKey
 
     # The run id is the script's one input: anything else ends with the usage line before any gh call.
     $usageCases = @(

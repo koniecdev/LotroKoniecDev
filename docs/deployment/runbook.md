@@ -1529,8 +1529,9 @@ update comes from the owner.
      after that the files of the run are gone, so Reject the run, then start a new one.
    - **To drop a waiting run, Reject it** in the same dialog. A rejected run creates no tag and no
      release, and the version number stays free. A run rejected at its first approval after you signed
-     leaves the draft `signed-installer-run-<run id>`, with an installer signed in your name: delete it
-     on the Releases page (your script also deletes the drafts of ended runs at its next start). After a
+     leaves the draft `signed-installer-run-<run id>`, with an installer signed in your name. Your script,
+     still waiting, deletes it when it sees the rejection; if it no longer runs, delete it on the Releases
+     page (the script also deletes the drafts of ended runs at its next start). After a
      rejected second approval the signed installer still stays on the run page for 14 days, where anyone
      signed in to GitHub can download it, so delete the `desktop-installer` artifact there.
      *Cancel* does not end a waiting run: it stays waiting (#592) and blocks the next dispatch, which
@@ -1686,7 +1687,8 @@ is stored anywhere, and no workflow logs in to Certum.
 3. Sign `gh` in with a token that has **Actions** read and **Contents** read and write on this repository,
    and never **Deployments**, **Administration** or **Environments** write: the script reads the run and
    makes the draft, and no token may approve a release
-   ([One-time setup per environment](#one-time-setup-per-environment)).
+   ([One-time setup per environment](#one-time-setup-per-environment)). The script refuses a classic or
+   OAuth token with the `repo` or `public_repo` scope, as `gh`'s sign-in in the browser gives one.
 4. Put the thumbprint of the certificate into the `desktop-release` environment as the variable
    `DESKTOP_SIGNER_THUMBPRINT` (Settings → Environments → `desktop-release` → Add environment variable).
    It is public: every signed file shows it. After a login, PowerShell shows it:
@@ -1707,6 +1709,8 @@ is stored anywhere, and no workflow logs in to Certum.
 | your script: the checkout is not at the run's commit, or has changes | a clean checkout, `git switch --detach <the run's commit>` |
 | your script or the build script: Inno Setup 6 or signtool is missing | the one-time setup above |
 | your script: no valid Certum code signing certificate | the login; then the certificate in the Certum panel: ended, revoked or not active yet |
+| your script: SimplySign Desktop offers 2 valid Certum code signing certificates | a renewal: run it again with `-Thumbprint` and the one `DESKTOP_SIGNER_THUMBPRINT` names |
+| your script: gh is signed in with a token that has the scopes … | sign `gh` in with the token of step 3 above |
 | ISCC: `signtool` failed, or gave up after its retries | the SimplySign login (a login or PIN window may wait behind other windows), then Certum's timestamp server; run the script again |
 | `signed-installer`: `DESKTOP_SIGNER_THUMBPRINT` is empty or not a thumbprint | set the variable (step 4 above); the run has ended, so "Re-run all jobs" and sign it again while it waits |
 | `signed-installer`: it found 0 or 2 draft releases of the run | the run has ended, so your script refuses it now: "Re-run all jobs" of the run, sign it while it waits at its first approval, then approve; delete an extra draft of this run first |
@@ -1721,8 +1725,9 @@ There is no switch that publishes an unsigned release.
 
 **The certificate ends on 2027-12-13.** Releases signed before that stay valid, because every signature
 has a timestamp. Buy the next one some weeks earlier, in the same account: Certum checks the buyer's
-identity first, which can take days. The script takes the valid certificate that ends last. Set
-`DESKTOP_SIGNER_THUMBPRINT` to the new thumbprint before the first release you sign with it, or the
+identity first, which can take days. While both certificates are valid, the script asks which one to use:
+run it with `-Thumbprint` and the one `DESKTOP_SIGNER_THUMBPRINT` names. Change the variable and the
+thumbprint you pass together, before the first release you sign with the new certificate, or the
 `signed-installer` job refuses that release.
 
 **If your computer or your Certum account may be in someone else's hands:** whoever controls your computer

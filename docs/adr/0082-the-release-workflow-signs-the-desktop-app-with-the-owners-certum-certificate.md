@@ -264,11 +264,13 @@ without D's problem of getting a 30-second code into a running job.
    that text, hence the short commit; the run id names one run and so one commit.
 3. **The owner's script**, `scripts/sign-desktop-installer.ps1 <run id>`, checks that the run is a release run
    of `main` that he started and that waits at its first approval, and that his checkout is clean and at the
-   run's commit. It refuses to start while SimplySign Desktop runs, downloads the run's exe, waits until he
-   has logged in, builds and signs, and closes SimplySign Desktop in any case. It uploads the installer and
+   run's commit, and it refuses a `gh` token with the `repo` or `public_repo` scope, which could approve. It
+   refuses to start while SimplySign Desktop runs, downloads the run's exe, waits until he has logged in, builds
+   and signs, and closes SimplySign Desktop in any case. While a renewed certificate and the old one are both
+   valid, it asks which one (`-Thumbprint`), because the run accepts only the pinned one. It uploads the installer and
    its `.sha256` to a draft release tagged `signed-installer-run-<run id>`, with no target commit. It never
    approves anything. After the first approval it downloads what the run took and compares it with its own
-   files byte for byte.
+   files byte for byte; when the run did not take it, it deletes the draft.
 4. **The `signed-installer` job** replaces `sign` in a release run. After the first approval it takes the
    installer from that draft and refuses it unless exactly one such draft holds exactly the two files, the
    `.sha256` matches, the stamp names this run, and the signature is valid, timestamped, from Certum, holds

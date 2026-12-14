@@ -7,7 +7,7 @@
 # since the last release you signed: the code of that commit runs next to your open SimplySign session. It
 # never approves anything: you give both approvals in the browser.
 #
-# Usage:   pwsh scripts/sign-desktop-installer.ps1 <run id>
+# Usage:   pwsh scripts/sign-desktop-installer.ps1 <run id> [-Thumbprint <the pinned one, while two are valid>]
 # Needs:   gh, signed in with a token that has Actions read and Contents write and no right to approve a
 #          deployment; Inno Setup 6 for all users; the Signing Tools of the Windows SDK; SimplySign Desktop
 #          (runbook, "The signing computer").
@@ -18,6 +18,8 @@
 [CmdletBinding(PositionalBinding = $false)]
 param(
     [Parameter(Position = 0)] [string] $RunId,
+    # Only while a renewed certificate and the old one are both valid: the one DESKTOP_SIGNER_THUMBPRINT names.
+    [string] $Thumbprint,
     # Only the self-test passes these: a stand-in for gh, how often to ask about the run, what its
     # self-signed files read, and a fixed folder for the files of the run.
     [string] $Gh = 'gh',
@@ -164,19 +166,44 @@ function Test-CodeSigningUse([System.Security.Cryptography.X509Certificates.X509
     return $false
 }
 
-# The valid code signing certificate of Certum that ends last, so a renewed one takes over by itself. Not the
-# Cert: drive, which can go on showing what it read first.
-function Select-SigningCertificate([string] $IssuerPattern) {
+# The valid Certum code signing certificate. While a renewed one and the old one are both valid, the owner names
+# the one that DESKTOP_SIGNER_THUMBPRINT pins, because the run refuses any other. Not the Cert: drive, which can go
+# on showing what it read first.
+function Select-SigningCertificate([string] $IssuerPattern, [string] $Thumbprint) {
     $store = [System.Security.Cryptography.X509Certificates.X509Store]::new('My', 'CurrentUser')
     $store.Open('ReadOnly')
     try {
         $now = Get-Date
-        return $store.Certificates |
+        $valid = @($store.Certificates |
             Where-Object { $_.HasPrivateKey -and $_.NotBefore -le $now -and $_.NotAfter -gt $now -and $_.Issuer -match $IssuerPattern -and (Test-CodeSigningUse $_) } |
-            Sort-Object -Property NotAfter -Descending |
-            Select-Object -First 1
+            Sort-Object -Property NotAfter -Descending)
     }
     finally { $store.Close() }
+    if ($Thumbprint) {
+        $wanted = ($Thumbprint -replace '\s', '').ToUpperInvariant()
+        $chosen = @($valid | Where-Object { $_.Thumbprint -ceq $wanted })
+        if ($chosen.Count -eq 0) { throw "No valid Certum code signing certificate has the thumbprint $wanted." }
+        return $chosen[0]
+    }
+    if ($valid.Count -gt 1) {
+        $list = ($valid | ForEach-Object { "$($_.Thumbprint) (until $($_.NotAfter.ToString('yyyy-MM-dd')))" }) -join ', '
+        throw "SimplySign Desktop offers $($valid.Count) valid Certum code signing certificates: $list. Run the script again with -Thumbprint and the one DESKTOP_SIGNER_THUMBPRINT names."
+    }
+    if ($valid.Count -eq 0) { return $null }
+    return $valid[0]
+}
+
+# The user gh is signed in as. A classic or OAuth token lists its scopes, and one with repo or public_repo can
+# approve a deployment, which no stored token may do (ADR-0082 §4). A fine-grained token lists none.
+function Get-SignedInUser {
+    $answer = (& $Gh api -i user) -join "`n"
+    if ($LASTEXITCODE -ne 0) { throw 'gh api user failed.' }
+    $head, $body = $answer -split "\r?\n\r?\n", 2
+    $scopes = [regex]::Match($head, '(?im)^X-OAuth-Scopes:[ \t]*(.*?)\r?$').Groups[1].Value
+    if ($scopes -match '(^|[\s,])(public_)?repo([\s,]|$)') {
+        throw "gh is signed in with a token that has the scopes '$scopes', which can approve a deployment. Sign gh in with a fine-grained token (runbook, 'The signing computer', step 3)."
+    }
+    return "$(($body | ConvertFrom-Json).login)"
 }
 
 function Assert-SameBytes([string] $Expected, [string] $Actual) {
@@ -191,8 +218,9 @@ function Publish-TransportDraft([string] $Tag, [string] $Id, [string] $Installer
         '-f', "tag_name=$Tag", '-f', "name=Signed installer for run $Id", '-F', 'draft=true',
         '-f', "body=Carries the installer signed on the owner's computer to release run $Id. The run takes it and deletes it. Never publish it.")
     if ($created.draft -ne $true) { throw "GitHub made $Tag a published release, not a draft. Delete it at once." }
-    & $Gh release upload $Tag $Installer "$Installer.sha256" --repo $Repo
+    & $Gh release upload $Tag $Installer "$Installer.sha256" --repo $Repo | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "Could not upload the installer to the draft $Tag." }
+    return "$($created.id)"
 }
 
 # The self-test dot-sources this file for its functions.
@@ -200,19 +228,22 @@ if ($MyInvocation.InvocationName -eq '.') { return }
 
 if ($RunId -notmatch '^[1-9][0-9]*$') { throw 'Usage: pwsh scripts/sign-desktop-installer.ps1 <run id>' }
 Assert-NoSigningClient
-$me = "$((Invoke-GhJson @('api', 'user')).login)"
-$run = Invoke-GhJson @('api', "repos/$Repo/actions/runs/$RunId")
-$version = Assert-Run $run $me
-$commit = "$($run.head_sha)"
-Assert-FirstGate (Get-RunJobs $RunId)
-$checkout = Split-Path -Path $PSScriptRoot -Parent
-Assert-Checkout $commit $checkout
-$tag = Get-TransportTag $RunId
-Remove-FinishedRunDrafts (Get-AllReleases $Repo $Gh) $tag
-
-if (-not $WorkFolder) { $WorkFolder = Join-Path ([System.IO.Path]::GetTempPath()) "lotro-sign-$RunId-$([Guid]::NewGuid().ToString('N'))" }
-$work = New-Item -ItemType Directory -Path $WorkFolder
+$work = $null
+# Every stop after this point closes SimplySign Desktop, also one before the signing after the owner started it
+# early, and deletes the signed files: they stay only in the run.
 try {
+    $me = Get-SignedInUser
+    $run = Invoke-GhJson @('api', "repos/$Repo/actions/runs/$RunId")
+    $version = Assert-Run $run $me
+    $commit = "$($run.head_sha)"
+    Assert-FirstGate (Get-RunJobs $RunId)
+    $checkout = Split-Path -Path $PSScriptRoot -Parent
+    Assert-Checkout $commit $checkout
+    $tag = Get-TransportTag $RunId
+    Remove-FinishedRunDrafts (Get-AllReleases $Repo $Gh) $tag
+
+    if (-not $WorkFolder) { $WorkFolder = Join-Path ([System.IO.Path]::GetTempPath()) "lotro-sign-$RunId-$([Guid]::NewGuid().ToString('N'))" }
+    $work = New-Item -ItemType Directory -Path $WorkFolder
     $publish = Join-Path $work 'publish'
     Get-App $RunId $version $publish
     Write-Host "Run $RunId builds version $version from $commit, and it waits at its first approval."
@@ -228,7 +259,7 @@ try {
         Read-Host 'Start SimplySign Desktop, log in with the code from your phone, then press Enter here' | Out-Null
         # The certificate stays in the store after a session ends, so it proves no login: the signing does,
         # and it fails when there is none.
-        $certificate = Select-SigningCertificate $IssuerPattern
+        $certificate = Select-SigningCertificate $IssuerPattern $Thumbprint
         if ($null -eq $certificate) { throw 'SimplySign Desktop offers no valid Certum code signing certificate.' }
         Write-Host "Signing with the certificate of $($certificate.GetNameInfo('SimpleName', $false)), thumbprint $($certificate.Thumbprint), valid until $($certificate.NotAfter.ToString('yyyy-MM-dd'))."
         & (Join-Path $PSScriptRoot 'ci\desktop-release-build-installer.ps1') -PublishDir $publish -Version $version -Stamp $stamp `
@@ -249,7 +280,7 @@ try {
     # You may have approved in the meantime: then the run would not take this file.
     Assert-FirstGate (Get-RunJobs $RunId)
     foreach ($old in @(Get-AllReleases $Repo $Gh | Where-Object { $_.draft -eq $true -and "$($_.tag_name)" -ceq $tag })) { Remove-Draft $old 'an earlier try for this run' }
-    Publish-TransportDraft $tag $RunId $installer
+    $draftId = Publish-TransportDraft $tag $RunId $installer
     Write-Host "Uploaded. SHA-256 $hash, signed with $($certificate.Thumbprint)."
     Write-Host "Now give the first approval in the browser: https://github.com/$Repo/actions/runs/$RunId"
 
@@ -263,7 +294,12 @@ try {
         }
         $take = @($jobs | Where-Object { "$($_.name)" -ceq $TakeJob }) | Select-Object -First 1
         if ($null -eq $take -or "$($take.status)" -cne 'completed') { continue }
-        if ("$($take.conclusion)" -cne 'success') { throw "The job '$TakeJob' ended with $($take.conclusion): the run did not take the installer." }
+        if ("$($take.conclusion)" -cne 'success') {
+            # No run takes this signed installer now, so it leaves the draft at once.
+            & $Gh api -X DELETE "repos/$Repo/releases/$draftId" | Out-Null
+            $draftNote = if ($LASTEXITCODE -eq 0) { "Its draft $tag is deleted." } else { "Delete its draft $tag on the Releases page." }
+            throw "The job '$TakeJob' ended with $($take.conclusion): the run did not take the installer. $draftNote"
+        }
         break
     }
     $taken = Join-Path $work 'taken'
@@ -275,10 +311,8 @@ try {
     Write-Host 'Give the second approval once the install test is green.'
 }
 finally {
-    # Also when the script stops before the signing, after the owner started SimplySign Desktop early.
     try { Stop-SigningClient }
     finally {
-        # The signed exe and installer stay only in the run.
-        Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+        if ($null -ne $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
     }
 }

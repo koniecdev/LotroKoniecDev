@@ -15,6 +15,9 @@ internal sealed class InMemoryUsageSessionStore : IUsageSessionStore
 
     public bool WriteFails { get; set; }
 
+    /// <summary>Another program holds the file, so the delete fails and the file stays.</summary>
+    public bool DeleteFails { get; set; }
+
     public int WriteCount { get; private set; }
 
     public int DeleteCount { get; private set; }
@@ -40,6 +43,11 @@ internal sealed class InMemoryUsageSessionStore : IUsageSessionStore
     public Result Delete()
     {
         DeleteCount++;
+        if (DeleteFails)
+        {
+            return Result.Failure(Failure());
+        }
+
         Record = null;
         IsUnreadable = false;
         return Result.Success();

@@ -96,16 +96,19 @@ public sealed class UsageSessionStoreTests : IDisposable
         read.IsSuccess.ShouldBe(isRead);
     }
 
-    [Fact]
-    public void Read_AnUpdateWithAnEmptyId_Fails()
+    [Theory]
+    [InlineData("8333339f-5675-4f89-a9a0-1c935255ab58", "00000000-0000-0000-0000-000000000000", "0.4.0")]
+    [InlineData("00000000-0000-0000-0000-000000000000", "2d6f0d3c-6c1f-4a3e-9e5b-0d3b1f2a7c41", "0.4.0")]
+    [InlineData("8333339f-5675-4f89-a9a0-1c935255ab58", "2d6f0d3c-6c1f-4a3e-9e5b-0d3b1f2a7c41", " ")]
+    public void Read_AnUpdateWithAnEmptyIdOrVersion_Fails(string sessionId, string installationId, string appVersion)
     {
-        // Arrange: every such update would fail Sentry's check and count the session as sent.
+        // Arrange: every such update would fail Sentry's check and be dropped.
         Directory.CreateDirectory(_folder);
-        File.WriteAllText(FilePath, """
+        File.WriteAllText(FilePath, $$"""
             {"appVersion":"0.4.0","installationId":"2d6f0d3c-6c1f-4a3e-9e5b-0d3b1f2a7c41","current":null,"pending":[
-              {"sessionId":"8333339f-5675-4f89-a9a0-1c935255ab58","installationId":"00000000-0000-0000-0000-000000000000",
+              {"sessionId":"{{sessionId}}","installationId":"{{installationId}}",
                "init":true,"startedAt":"2026-12-14T10:00:00Z","timestamp":"2026-12-14T10:00:00Z","status":"ok",
-               "errors":0,"appVersion":"0.4.0"}]}
+               "errors":0,"appVersion":"{{appVersion}}"}]}
             """);
 
         // Act

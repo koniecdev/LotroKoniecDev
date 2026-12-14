@@ -77,6 +77,23 @@ public sealed class SentryUsageSessionSenderTests
             .ShouldBe(["release=lotro-po-polsku@0.4.0", "environment=production"]);
     }
 
+    [Fact]
+    public async Task SendAsync_AnUpdate_FramesItsOneItemByItsLengthInBytes()
+    {
+        // Arrange
+        using HttpResponseMessage response = new(HttpStatusCode.OK);
+        using StubHttpMessageHandler handler = new(response);
+
+        // Act
+        await Sut(handler).SendAsync(Update, CancellationToken.None);
+
+        // Assert: the envelope's line, the item's line, the item, and the line break after it.
+        string[] lines = Encoding.UTF8.GetString(handler.LastRequestBody!).Split('\n');
+        lines.Length.ShouldBe(4);
+        lines[3].ShouldBeEmpty();
+        JsonDocument.Parse(lines[1]).RootElement.GetProperty("length").GetInt32().ShouldBe(Encoding.UTF8.GetByteCount(lines[2]));
+    }
+
     [Theory]
     [InlineData(UsageSessionStatus.Ok, "ok")]
     [InlineData(UsageSessionStatus.Exited, "exited")]
@@ -165,15 +182,10 @@ public sealed class SentryUsageSessionSenderTests
     private static SentryUsageSessionSender Sut(HttpMessageHandler handler) =>
         new(new HttpClient(handler, disposeHandler: false), Dsn, new FakeTimeProvider(Now));
 
-    /// <summary>Reads the bytes as Sentry does: a JSON line, then as many bytes as the item's line says.</summary>
+    /// <summary>The envelope's line, the item's line and the item; their framing has a test of its own.</summary>
     private static (JsonElement Header, JsonElement ItemHeader, JsonElement Session) ReadEnvelope(byte[] body)
     {
-        string text = Encoding.UTF8.GetString(body);
-        string[] lines = text.Split('\n');
-        lines.Length.ShouldBe(4);
-        lines[3].ShouldBeEmpty();
-        JsonElement itemHeader = JsonDocument.Parse(lines[1]).RootElement;
-        itemHeader.GetProperty("length").GetInt32().ShouldBe(Encoding.UTF8.GetByteCount(lines[2]));
-        return (JsonDocument.Parse(lines[0]).RootElement, itemHeader, JsonDocument.Parse(lines[2]).RootElement);
+        string[] lines = Encoding.UTF8.GetString(body).Split('\n');
+        return (JsonDocument.Parse(lines[0]).RootElement, JsonDocument.Parse(lines[1]).RootElement, JsonDocument.Parse(lines[2]).RootElement);
     }
 }

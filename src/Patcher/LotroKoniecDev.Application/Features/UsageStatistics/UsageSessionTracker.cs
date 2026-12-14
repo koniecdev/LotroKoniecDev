@@ -7,8 +7,8 @@ using Microsoft.Extensions.Logging;
 namespace LotroKoniecDev.Application.Features.UsageStatistics;
 
 /// <summary>
-/// The sessions of the usage statistics (spec 0021): one per run, closed at the next start, and sent through a
-/// queue. The caller calls it only while the player allows the statistics, and the queue asks again before
+/// The sessions of the usage statistics (spec 0021): one per run while the switch stays on, closed at the next
+/// start, and sent through a queue. The caller calls it only while the player allows the statistics, and the queue asks again before
 /// each send, so a switch turned off stops the next one.
 /// </summary>
 /// <remarks>The desktop app calls it on its UI thread only, so it needs no lock.</remarks>
@@ -42,7 +42,10 @@ public sealed partial class UsageSessionTracker
         }
     }
 
-    /// <summary>Starts this run's session and queues its first update. A run has at most one session.</summary>
+    /// <summary>
+    /// Starts this run's session and queues its first update. A second call starts nothing, unless the switch was
+    /// turned off in between (<see cref="Forget"/>).
+    /// </summary>
     public void Begin(string appVersion)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(appVersion);
@@ -143,10 +146,11 @@ public sealed partial class UsageSessionTracker
         bool countsTheSession = !session.IsInitSent;
         UsageSessionUpdate? closing = (session.EndedAt, crashedAt) switch
         {
-            ({ } endedAt, _) when countsTheSession => Closing(UsageSessionStatus.Exited, endedAt, errors: 0),
+            // A clock set back during the run must not put the end before the start, which Sentry refuses.
+            ({ } endedAt, _) when countsTheSession => Closing(UsageSessionStatus.Exited, Latest(endedAt, session.StartedAt), errors: 0),
             ({ }, _) => null,
             // A marker names no session, so a crash from before the next session started is counted here (spec 0021).
-            (null, { } at) => Closing(UsageSessionStatus.Crashed, at > session.StartedAt ? at : session.StartedAt, errors: 1),
+            (null, { } at) => Closing(UsageSessionStatus.Crashed, Latest(at, session.StartedAt), errors: 1),
             _ => Closing(UsageSessionStatus.Abnormal, session.StartedAt, errors: 0)
         };
 
@@ -160,6 +164,8 @@ public sealed partial class UsageSessionTracker
         UsageSessionUpdate Closing(UsageSessionStatus status, DateTimeOffset timestamp, int errors) =>
             new(session.SessionId, record.InstallationId, countsTheSession, session.StartedAt, timestamp, status, errors, record.AppVersion);
     }
+
+    private static DateTimeOffset Latest(DateTimeOffset first, DateTimeOffset second) => first > second ? first : second;
 
     private static List<UsageSessionUpdate> Bound(IReadOnlyCollection<UsageSessionUpdate> pending) =>
         pending.Skip(Math.Max(0, pending.Count - MaxPendingUpdates)).ToList();
@@ -195,7 +201,7 @@ public sealed partial class UsageSessionTracker
                 return;
             }
 
-            Save(Answered(record, next));
+            Save(Answered(record, next, sent.IsSuccess));
         }
     }
 
@@ -214,7 +220,11 @@ public sealed partial class UsageSessionTracker
         }
     }
 
-    private static UsageSessionRecord Answered(UsageSessionRecord record, UsageSessionUpdate answered)
+    /// <param name="wasTaken">
+    /// Only a taken first update counts the session. A refusal can come from a proxy or a firewall on the way, so the
+    /// closing update then carries <c>Init</c> instead.
+    /// </param>
+    private static UsageSessionRecord Answered(UsageSessionRecord record, UsageSessionUpdate answered, bool wasTaken)
     {
         List<UsageSessionUpdate> pending = record.Pending.ToList();
         int index = pending.IndexOf(answered);
@@ -223,7 +233,7 @@ public sealed partial class UsageSessionTracker
             pending.RemoveAt(index);
         }
 
-        UsageSessionState? current = record.Current is { } session && answered.Init && session.SessionId == answered.SessionId
+        UsageSessionState? current = record.Current is { } session && wasTaken && answered.Init && session.SessionId == answered.SessionId
             ? session with { IsInitSent = true }
             : record.Current;
         return record with { Current = current, Pending = pending };

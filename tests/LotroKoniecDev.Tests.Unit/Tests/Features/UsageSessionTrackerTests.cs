@@ -210,6 +210,49 @@ public sealed class UsageSessionTrackerTests : IDisposable
         closing.Timestamp.ShouldBe(Start.AddHours(1));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CloseLastRun_ACleanEndAndACrashMarkerOfALaterRun_IsNotCountedAsACrash(bool isInitSent)
+    {
+        // Arrange: run A ended cleanly, run B crashed before its hand-over, and this start takes B's marker.
+        StartedSession(out _, isInitSent, endedAt: Start.AddHours(1));
+
+        // Act
+        _sut.CloseLastRun(Start.AddHours(2));
+
+        // Assert
+        _store.Record.ShouldNotBeNull().Pending.ShouldNotContain(update => update.Status == UsageSessionStatus.Crashed);
+    }
+
+    [Fact]
+    public void CloseLastRun_ACleanEndStampedBeforeTheStart_EndsAtTheStart()
+    {
+        // Arrange: the clock was set back during the run, and Sentry refuses an end before the start.
+        StartedSession(out _, endedAt: Start.AddMinutes(-30));
+
+        // Act
+        _sut.CloseLastRun(crashedAt: null);
+
+        // Assert
+        _store.Record.ShouldNotBeNull().Pending.ShouldHaveSingleItem().Timestamp.ShouldBe(Start);
+    }
+
+    [Fact]
+    public void Begin_OverASessionNoStartClosed_ClosesItAsAbnormalFirst()
+    {
+        // Arrange: CloseLastRun threw at this start, and AppStart only logged it.
+        UsageSessionState open = StartedSession(out _, isInitSent: true);
+
+        // Act
+        _sut.Begin(Version);
+
+        // Assert
+        IReadOnlyList<UsageSessionUpdate> pending = _store.Record.ShouldNotBeNull().Pending;
+        pending.Select(update => update.Status).ShouldBe([UsageSessionStatus.Abnormal, UsageSessionStatus.Ok]);
+        pending[0].SessionId.ShouldBe(open.SessionId);
+    }
+
     [Fact]
     public void CloseLastRun_NoFile_WritesNothing()
     {
@@ -246,6 +289,27 @@ public sealed class UsageSessionTrackerTests : IDisposable
 
         // Assert
         _store.WriteCount.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Forget_ADeleteThatFails_SendsNothingMoreAndLogsAWarning()
+    {
+        // Arrange: another program, such as an antivirus, holds the file.
+        AnswerEverySend(Result.Success());
+        _sut.Begin(Version);
+        Guid firstId = _store.Record.ShouldNotBeNull().InstallationId;
+        _store.DeleteFails = true;
+
+        // Act
+        _sut.Forget();
+        await _sut.SendPendingAsync(() => true, CancellationToken.None);
+        int sentAfterForget = _sendHandler.ReceivedCalls().Count();
+        _sut.Begin(Version);
+
+        // Assert: the next start deletes it again, and a session started later gets a new id.
+        sentAfterForget.ShouldBe(0);
+        _loggerFactory.Entries.ShouldContain(entry => entry.Level == LogLevel.Warning);
+        _store.Record.ShouldNotBeNull().InstallationId.ShouldNotBe(firstId);
     }
 
     [Fact]
@@ -335,10 +399,27 @@ public sealed class UsageSessionTrackerTests : IDisposable
         // Act
         await _sut.SendPendingAsync(() => true, CancellationToken.None);
 
-        // Assert
+        // Assert: a proxy or a firewall can refuse too, so only a taken update counts the session.
         UsageSessionRecord record = _store.Record.ShouldNotBeNull();
         record.Pending.ShouldBeEmpty();
-        record.Current.ShouldNotBeNull().IsInitSent.ShouldBeTrue();
+        record.Current.ShouldNotBeNull().IsInitSent.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task CloseLastRun_AfterARefusedFirstUpdate_CountsTheSessionWithTheClosingUpdate()
+    {
+        // Arrange
+        AnswerEverySend(Result.Failure(DomainErrors.ErrorReport.Refused(407)));
+        _sut.Begin(Version);
+        await _sut.SendPendingAsync(() => true, CancellationToken.None);
+
+        // Act
+        _sut.CloseLastRun(crashedAt: null);
+
+        // Assert
+        UsageSessionUpdate closing = _store.Record.ShouldNotBeNull().Pending.ShouldHaveSingleItem();
+        closing.Status.ShouldBe(UsageSessionStatus.Abnormal);
+        closing.Init.ShouldBeTrue();
     }
 
     [Fact]
@@ -427,6 +508,22 @@ public sealed class UsageSessionTrackerTests : IDisposable
         UsageSessionRecord record = _store.Record.ShouldNotBeNull();
         record.Pending.ShouldBeEmpty();
         record.Current.ShouldNotBeNull().SessionId.ShouldBe(newSession);
+    }
+
+    [Fact]
+    public async Task SendPendingAsync_AnUpdateExactlyAtSentrysLimit_IsStillSent()
+    {
+        // Arrange
+        StartedSession(out _, isInitSent: true);
+        _sut.CloseLastRun(crashedAt: null);
+        AnswerEverySend(Result.Success());
+        _time.Advance(UsageSessionTracker.MaxUpdateAge);
+
+        // Act
+        await _sut.SendPendingAsync(() => true, CancellationToken.None);
+
+        // Assert
+        _sendHandler.ReceivedCalls().Count().ShouldBe(1);
     }
 
     [Fact]

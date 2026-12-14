@@ -823,6 +823,67 @@ public sealed class AppStartTests
     }
 
     [Fact]
+    public async Task Wire_ACrashDuringTheAutomaticSend_LeavesNoMarkerAndALaterOneDoes()
+    {
+        // Arrange: a crash that repeats during the send must not keep the player from the settings switch (spec 0021).
+        ViewModelBuilder consent = WithConsent(crashReports: true, usageStatistics: false);
+        TaskCompletionSource<Result> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        consent.SendReportHandler.Handle(Arg.Any<SendErrorReportCommand>(), Arg.Any<CancellationToken>())
+            .Returns(_ => new ValueTask<Result>(answer.Task));
+        InMemoryCrashReportStore store = new() { Marker = InMemoryCrashReportStore.Crash() };
+        CrashRecorder recorder = store.Recorder();
+        FakeServiceProvider services = WithConsentServices(
+            Services(ViewModelBuilder.DevelopmentBuildCheck(), () => ViewModelBuilder.WithASavedGame().MainWindow()), consent);
+
+        // Act
+        (bool KeptMeanwhile, bool KeptLater) state = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                IClassicDesktopStyleApplicationLifetime desktop = Substitute.For<IClassicDesktopStyleApplicationLifetime>();
+                AppStart.Wire(desktop, services, recorder, startedAfterFailedInstall: false, TimeSpan.Zero);
+                Window start = desktop.MainWindow.ShouldNotBeNull();
+                start.Show();
+                try
+                {
+                    await WaitUntil(() => consent.SendReportHandler.ReceivedCalls().Any());
+                    recorder.Record(new InvalidOperationException("the start window broke during the send"));
+                    bool keptMeanwhile = store.Marker is not null;
+                    answer.SetResult(Result.Success());
+                    await WaitUntil(() => desktop.MainWindow is MainWindow);
+                    recorder.Record(new InvalidOperationException("the main window broke"));
+                    return (keptMeanwhile, store.Marker is not null);
+                }
+                finally
+                {
+                    answer.TrySetResult(Result.Success());
+                    desktop.MainWindow?.Close();
+                    start.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Assert
+        state.KeptMeanwhile.ShouldBeFalse();
+        state.KeptLater.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Wire_AStartWithNoConsentAndNoCrash_DeletesAStatisticsFileAnEarlierRunLeft()
+    {
+        // Arrange
+        ViewModelBuilder consent = WithConsent(crashReports: false, usageStatistics: false);
+        consent.UsageSessions.Record = new UsageSessionRecord("0.2.0", Guid.NewGuid(), Current: null, []);
+        FakeServiceProvider services = WithConsentServices(
+            Services(ViewModelBuilder.DevelopmentBuildCheck(), () => ViewModelBuilder.WithASavedGame().MainWindow()), consent);
+
+        // Act
+        await StartAsync(services, new InMemoryCrashReportStore(), desktop => desktop.MainWindow is MainWindow);
+
+        // Assert
+        consent.UsageSessions.Record.ShouldBeNull();
+    }
+
+    [Fact]
     public async Task Wire_AfterACrashWithTheConsentToStatistics_ClosesTheLastSessionAsCrashed()
     {
         // Arrange: the crash marker of this start is what tells a crash from a killed process.

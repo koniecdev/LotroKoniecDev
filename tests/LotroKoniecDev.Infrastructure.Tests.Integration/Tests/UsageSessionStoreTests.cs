@@ -102,7 +102,7 @@ public sealed class UsageSessionStoreTests : IDisposable
     [InlineData("8333339f-5675-4f89-a9a0-1c935255ab58", "2d6f0d3c-6c1f-4a3e-9e5b-0d3b1f2a7c41", " ")]
     public void Read_AnUpdateWithAnEmptyIdOrVersion_Fails(string sessionId, string installationId, string appVersion)
     {
-        // Arrange: every such update would fail Sentry's check and be dropped.
+        // Arrange: every such update would fail our own check before the send and be dropped.
         Directory.CreateDirectory(_folder);
         File.WriteAllText(FilePath, $$"""
             {"appVersion":"0.4.0","installationId":"2d6f0d3c-6c1f-4a3e-9e5b-0d3b1f2a7c41","current":null,"pending":[

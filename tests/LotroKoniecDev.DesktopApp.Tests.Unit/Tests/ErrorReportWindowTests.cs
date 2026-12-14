@@ -38,6 +38,23 @@ public sealed class ErrorReportWindowTests
     }
 
     [Fact]
+    public async Task CrashReportPanel_NoAutomaticReport_HidesTheHeadingAboutALastCrash()
+    {
+        // Act
+        (bool Panel, bool Heading) shown = await _fixture.Session.Dispatch(
+            () => WithWindow(
+                new MainWindow { DataContext = ViewModelBuilder.WithASavedGame().MainWindow() },
+                window => (
+                    window.FindControl<StackPanel>("CrashReportPanel")!.IsEffectivelyVisible,
+                    window.FindControl<TextBlock>("LastRunCrashedText")!.IsEffectivelyVisible)),
+            CancellationToken.None);
+
+        // Assert: "Ostatnio aplikacja zamknęła się z błędem." shows only with a report about it (spec 0021).
+        shown.Panel.ShouldBeFalse();
+        shown.Heading.ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task Panel_AnErrorInThePlayRun_ShowsTheNoteTheLinkAndTheTwoButtonsNextToItsStatus()
     {
         // Arrange

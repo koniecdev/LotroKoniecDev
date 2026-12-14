@@ -162,6 +162,8 @@ version and how many runs end in a crash. Both can be changed in the settings at
 - Anyone with the public address of the Sentry project can add sessions and reports (ADR-0081 §4).
 - A player who turns the statistics off and on again counts as a new player in that version.
 - A first update whose answer was lost (the app ended during the send) is counted again by the closing update.
+- Sentry answers 200 and later drops an update from a computer whose clock runs a few minutes ahead, so such a
+  player is not counted.
 
 ### Logging
 

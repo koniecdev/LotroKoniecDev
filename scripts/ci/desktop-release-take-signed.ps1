@@ -30,10 +30,8 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 . (Join-Path $PSScriptRoot 'desktop-release-shared.ps1')
 
-# A thumbprint copied from the Windows certificate window comes in lower case with spaces, and often with
-# an invisible left-to-right mark in front.
 function Get-SignerPin([string] $Value) {
-    $pin = ($Value -replace "[\s$([char] 0x200E)$([char] 0x200F)]", '').ToUpperInvariant()
+    $pin = ConvertTo-Thumbprint $Value
     if (-not $pin) { throw 'DESKTOP_SIGNER_THUMBPRINT is empty. Set it in the desktop-release environment (runbook, "The signing computer").' }
     if ($pin -cnotmatch '^[0-9A-F]{40}$') { throw 'DESKTOP_SIGNER_THUMBPRINT is not a thumbprint of 40 hexadecimal digits.' }
     return $pin

@@ -20,7 +20,8 @@ run-name: ${{ github.event_name == 'workflow_dispatch' && format('Desktop releas
 #    with the installer and its .sha256.
 # A run that fails or is rejected before the last job leaves no tag and no release. So does an
 # approval after the installer artifact expired (14 days): the download fails before the tag. A run
-# rejected at its first approval after the owner signed leaves his draft, which the runbook says to delete.
+# rejected at its first approval after the owner signed leaves his draft until his script, still waiting,
+# deletes it (the runbook says what to do when it does not).
 #
 # - Keep this rule: every job that creates a desktop-v tag or its release runs under
 #   environment: desktop-release (scripts/tests/commit-image.tests.sh checks it).

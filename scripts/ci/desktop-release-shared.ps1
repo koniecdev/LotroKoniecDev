@@ -36,6 +36,12 @@ function Assert-CodeSignature([string] $Path, [string] $ExpectedStatus, [string]
     return $signer
 }
 
+# A thumbprint as people copy it: the Windows certificate window gives lower case with spaces, and often an
+# invisible left-to-right mark in front.
+function ConvertTo-Thumbprint([string] $Value) {
+    return ($Value -replace "[\s$([char] 0x200E)$([char] 0x200F)]", '').ToUpperInvariant()
+}
+
 # The product version text that the build script writes into the installer. The run id ties the file to one
 # run, and so to one commit. Inno Setup keeps only 50 characters of the text, so the commit is cut to 12.
 function Get-BuildStamp([string] $Version, [string] $Commit, [string] $RunId) {

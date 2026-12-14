@@ -476,8 +476,8 @@ hold:
 - The release run's `signed-installer` job takes the installer from a draft release with a write token, and
   refuses it unless its stamp names the run and the certificate pinned in `DESKTOP_SIGNER_THUMBPRINT`
   signed it. SG.3's holder line stays, and SG.4's job output now comes from `signed-installer`.
-- The draft of a rejected run holds a signed installer that no run took. The owner's script deletes the
-  drafts of ended runs, and the runbook says to delete it after a rejection.
+- The draft of a rejected run holds a signed installer that no run took. The owner's script deletes it when the
+  run does not take it, and the drafts of ended runs at its next start; the runbook covers the rest.
 - Not checked yet: the draft as GitHub hands it to the run's token, and the signing tools on the owner's
   computer. The first release after the merge proves them.
 

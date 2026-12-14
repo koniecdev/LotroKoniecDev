@@ -537,8 +537,10 @@ public static class Client
     # A renewal: two valid certificates of the issuer, and the run accepts only the pinned one.
     $certificates += New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=the renewed one' -Signer $filterAuthority -CertStoreLocation $store -NotAfter (Get-Date).AddDays(50)
     Complete-Case 'owner refuses to choose between two valid certificates' @(Get-RefusalProblems { Select-SigningCertificate 'Filter authority stand-in' } 'offers 2 valid Certum code signing certificates')
-    $chosen = Select-SigningCertificate 'Filter authority stand-in' $wanted.Thumbprint.ToLowerInvariant()
-    Complete-Case 'owner: takes the certificate the owner names by its thumbprint' @(
+    # As it comes from the Windows certificate window: lower case, spaces, an invisible mark in front.
+    $messyWanted = "$([char] 0x200E)" + (($wanted.Thumbprint.ToLowerInvariant() -split '(..)' | Where-Object { $_ }) -join ' ')
+    $chosen = Select-SigningCertificate 'Filter authority stand-in' $messyWanted
+    Complete-Case 'owner: takes the certificate the owner names by its thumbprint, copied as Windows shows it' @(
         if ($null -eq $chosen -or $chosen.Thumbprint -cne $wanted.Thumbprint) { "it took $(if ($chosen) { $chosen.Subject } else { 'nothing' })" }
     )
     Complete-Case 'owner refuses a named certificate that is not valid' @(Get-RefusalProblems { Select-SigningCertificate 'Filter authority stand-in' $withKey.Thumbprint } 'No valid Certum code signing certificate has the thumbprint')
@@ -728,6 +730,22 @@ public static class Client
         if ($result.ExitCode -eq 0) { 'it exited with 0' }
         if (-not $result.Plain.Contains("has the scopes 'repo'")) { "it does not say so: $($result.Plain)" }
         if ($result.Calls.Count -ne 1) { "it went on after that: $($result.Calls -join '; ')" }
+    )
+
+    # The run cannot be read, as with the short run number in place of the run id.
+    $result = Invoke-Owner (Get-RunRules "$workFolder\installer" -first @(, @("api repos/$repoName/actions/runs/$testRunId", 'text', '', 1)))
+    Complete-Case 'owner run refuses: a run that gh cannot read' @(
+        if ($result.ExitCode -eq 0) { 'it exited with 0' }
+        if (-not $result.Plain.Contains("gh api repos/$repoName/actions/runs/$testRunId failed")) { "it does not say so: $($result.Plain)" }
+        if ($result.Calls.Count -ne 2) { "it went on after that: $($result.Calls -join '; ')" }
+    )
+
+    # The run did not take the installer, and its draft cannot be deleted: the owner is told to do it.
+    $result = Invoke-Owner (Get-RunRules "$workFolder\installer" $firstGate @(, @((ConvertTo-Jobs $refused), 0, '')) `
+        -first @(, @("api -X DELETE repos/$repoName/releases/9", 'text', '', 1)))
+    Complete-Case 'owner run refuses: the run did not take the installer, and the draft must go by hand' @(
+        if ($result.ExitCode -eq 0) { 'it exited with 0' }
+        if (-not $result.Plain.Contains('Delete its draft signed-installer-run-4242 on the Releases page.')) { "it does not say so: $($result.Plain)" }
     )
 
     $result = Invoke-Owner (Get-RunRules "$workFolder\installer" -first @(, @('api -i user', 'text', '', 1)))

@@ -180,7 +180,7 @@ function Select-SigningCertificate([string] $IssuerPattern, [string] $Thumbprint
     }
     finally { $store.Close() }
     if ($Thumbprint) {
-        $wanted = ($Thumbprint -replace '\s', '').ToUpperInvariant()
+        $wanted = ConvertTo-Thumbprint $Thumbprint
         $chosen = @($valid | Where-Object { $_.Thumbprint -ceq $wanted })
         if ($chosen.Count -eq 0) { throw "No valid Certum code signing certificate has the thumbprint $wanted." }
         return $chosen[0]
@@ -226,7 +226,7 @@ function Publish-TransportDraft([string] $Tag, [string] $Id, [string] $Installer
 # The self-test dot-sources this file for its functions.
 if ($MyInvocation.InvocationName -eq '.') { return }
 
-if ($RunId -notmatch '^[1-9][0-9]*$') { throw 'Usage: pwsh scripts/sign-desktop-installer.ps1 <run id>' }
+if ($RunId -notmatch '^[1-9][0-9]*$') { throw 'Usage: pwsh scripts/sign-desktop-installer.ps1 <run id> [-Thumbprint <thumbprint>]' }
 Assert-NoSigningClient
 $work = $null
 # Every stop after this point closes SimplySign Desktop, also one before the signing after the owner started it

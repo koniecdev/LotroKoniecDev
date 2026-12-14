@@ -332,8 +332,9 @@ proof of those.
   name before the second approval, and no app takes an update without the hardware-key signature
   (ADR-0080). This replaces "Another Certum account in the secrets" above.
 - **A signed installer that no run took.** The draft of a rejected run holds a signed installer that never
-  passed the install test, and everyone who may write to the repository can download it. The owner's script
-  deletes the drafts of runs that have ended, and the runbook says to delete the draft after a rejection.
+  passed the install test, and everyone who may write to the repository can download it. The owner's script,
+  still waiting, deletes it when the run does not take it, and the drafts of ended runs at its next start; the
+  runbook says to delete it by hand when neither happens.
 - **A machine that is not GitHub's** (above) could now be given `signed-installer` and its write token. It
   still needs admin rights on the repository (#1709, case F5.5).
 - **A run started again.** A re-run of a release run from before this change runs the old workflow and fails

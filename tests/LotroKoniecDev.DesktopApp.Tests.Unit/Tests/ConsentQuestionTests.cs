@@ -197,6 +197,79 @@ public sealed class ConsentQuestionTests
         state.OpenAfter.ShouldBeFalse();
     }
 
+    [Theory]
+    [InlineData(WindowCloseReason.OSShutdown)]
+    [InlineData(WindowCloseReason.ApplicationShutdown)]
+    [InlineData(WindowCloseReason.OwnerWindowClosing)]
+    public async Task Close_ByWindowsOrTheAppWhileItsReportIsOnItsWay_NeverWaits(WindowCloseReason reason)
+    {
+        // Arrange
+        _builder.ConsentFile.WriteFailure = new IOException("the disk is full");
+        TaskCompletionSource<Result> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _builder.SendReportHandler.Handle(Arg.Any<SendErrorReportCommand>(), Arg.Any<CancellationToken>())
+            .Returns(_ => new ValueTask<Result>(answer.Task));
+
+        // Act
+        bool closed = await _fixture.Session.Dispatch(
+            () =>
+            {
+                ConsentViewModel viewModel = _builder.ConsentQuestion();
+                ConsentWindow window = new() { DataContext = viewModel };
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                bool isClosed = false;
+                window.Closed += (_, _) => isClosed = true;
+                try
+                {
+                    Click(window, "ConsentContinueButton");
+                    viewModel.Report.SendCommand.Execute(null);
+                    PlayersClose.Request(window, reason);
+                    return isClosed;
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+        answer.SetResult(Result.Success());
+
+        // Assert
+        closed.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Close_AfterADalejWhoseWriteFailed_KeepsTheBoxesAsThePlayerLastSawThem()
+    {
+        // Arrange: the app must never send against what the window showed when it closed.
+        _builder.ConsentFile.WriteFailure = new IOException("the disk is full");
+
+        // Act
+        await _fixture.Session.Dispatch(
+            () =>
+            {
+                ConsentWindow window = new() { DataContext = _builder.ConsentQuestion() };
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                try
+                {
+                    window.FindControl<CheckBox>("UsageStatisticsBox")!.IsChecked = true;
+                    Click(window, "ConsentContinueButton");
+                    window.FindControl<CheckBox>("UsageStatisticsBox")!.IsChecked = false;
+                    PlayersClose.Request(window);
+                    return true;
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Assert
+        _builder.Consent.AllowsUsageStatistics.ShouldBeFalse();
+    }
+
     [Fact]
     public void Texts_OfVersionOne_SayWhatEachBoxCovers()
     {

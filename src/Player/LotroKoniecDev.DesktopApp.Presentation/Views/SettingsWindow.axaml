@@ -48,7 +48,7 @@
                            FontSize="12" TextWrapping="Wrap" />
                 <!-- What each box sends and to whom, for a player who gives a consent here for the first time. -->
                 <HyperlinkButton Name="SettingsPrivacyPolicyButton" Content="Polityka prywatności" Padding="0" FontSize="12"
-                                 Command="{Binding Report.OpenPrivacyPolicyCommand}" />
+                                 Command="{Binding OpenPrivacyPolicyCommand}" />
             </StackPanel>
 
             <TextBlock Name="SettingsErrorText" Text="{Binding ErrorText}" IsVisible="{Binding IsErrorVisible}"

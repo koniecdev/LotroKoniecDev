@@ -8,6 +8,7 @@ public sealed partial class ConsentWindow : Window
 {
     private readonly WorkAreaKeeper _workAreaKeeper;
     private ConsentViewModel? _viewModel;
+    private bool _isClosedByContinue;
 
     /// <inheritdoc cref="WorkAreaKeeper.WorkAreaSource"/>
     internal Func<PixelRect?>? WorkAreaSource
@@ -50,11 +51,20 @@ public sealed partial class ConsentWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        if (!_isClosedByContinue)
+        {
+            _viewModel?.Closed();
+        }
+
         _viewModel?.CloseRequested -= OnCloseRequested;
         _viewModel = null;
 
         base.OnClosed(e);
     }
 
-    private void OnCloseRequested(object? sender, EventArgs e) => Close();
+    private void OnCloseRequested(object? sender, EventArgs e)
+    {
+        _isClosedByContinue = true;
+        Close();
+    }
 }

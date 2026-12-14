@@ -19,6 +19,7 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     private readonly DesktopSettingsStore _store;
     private readonly ConsentStore _consent;
     private readonly IPathPicker _picker;
+    private readonly IExplorer _explorer;
     private readonly OperationGate _gate;
     private readonly ILogger<SettingsViewModel> _logger;
     private bool _isPicking;
@@ -92,6 +93,9 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
 
     public DelegateCommand CancelCommand { get; }
 
+    /// <summary>What each consent sends and to whom, for a player who gives one here for the first time.</summary>
+    public DelegateCommand OpenPrivacyPolicyCommand { get; }
+
     /// <summary>Fills the fields from the settings in use, each time the window opens.</summary>
     public void BeginEdit()
     {
@@ -133,6 +137,7 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
         DesktopSettingsStore store,
         ConsentStore consent,
         IPathPicker picker,
+        IExplorer explorer,
         OperationGate gate,
         ErrorReportViewModel report,
         ILogger<SettingsViewModel> logger)
@@ -140,6 +145,7 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
         _store = store;
         _consent = consent;
         _picker = picker;
+        _explorer = explorer;
         _gate = gate;
         Report = report;
         _logger = logger;
@@ -150,6 +156,7 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
         // other window shows the number of a report that is on its way (spec 0020).
         SaveCommand = new DelegateCommand(() => Save(), () => !_isPicking && !Report.IsSending);
         CancelCommand = new DelegateCommand(Cancel, () => !Report.IsSending);
+        OpenPrivacyPolicyCommand = new DelegateCommand(OpenPrivacyPolicy, () => true);
         Report.PropertyChanged += OnReportChanged;
     }
 
@@ -191,6 +198,15 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
         ShowError(null);
         CloseRequested?.Invoke(this, EventArgs.Empty);
         return true;
+    }
+
+    /// <summary>The window's own error line, because the report panel stays hidden while there is no report.</summary>
+    private void OpenPrivacyPolicy()
+    {
+        if (!_explorer.Open(ErrorReportViewModel.PrivacyPolicyAddress))
+        {
+            ShowError(ErrorReportTexts.NotOpened(ErrorReportViewModel.PrivacyPolicyAddress));
+        }
     }
 
     private void SetConsent(bool value, bool current, Func<bool, bool> save, string propertyName)

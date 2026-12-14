@@ -464,6 +464,35 @@ public sealed class SettingsViewModelTests
     }
 
     [Fact]
+    public void OpenPrivacyPolicy_OpensTheDesktopAppSectionThroughExplorer()
+    {
+        // Arrange
+        SettingsViewModel viewModel = _builder.Settings();
+
+        // Act
+        viewModel.OpenPrivacyPolicyCommand.Execute(null);
+
+        // Assert
+        _builder.Explorer.Received(1).Open("https://auth.lotro-translator.pl/Account/PrivacyPolicy#desktop-app");
+        viewModel.IsErrorVisible.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void OpenPrivacyPolicy_ExplorerDoesNotStart_ShowsTheAddressOnTheWindowsOwnLine()
+    {
+        // Arrange: the report panel stays hidden while there is no report, so its notice would show nothing.
+        _builder.Explorer.Open(Arg.Any<string>()).Returns(false);
+        SettingsViewModel viewModel = _builder.Settings();
+
+        // Act
+        viewModel.OpenPrivacyPolicyCommand.Execute(null);
+
+        // Assert
+        viewModel.ErrorText.ShouldBe("Nie udało się otworzyć: https://auth.lotro-translator.pl/Account/PrivacyPolicy#desktop-app");
+        viewModel.IsErrorVisible.ShouldBeTrue();
+    }
+
+    [Fact]
     public void BeginEdit_WithAnAnswerInUse_ShowsBothSwitchesAsAnswered()
     {
         // Arrange

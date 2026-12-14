@@ -197,7 +197,7 @@ internal sealed class ViewModelBuilder
         new(Locator, Store, Picker, Gate, ErrorReport(), GameFolderLogger);
 
     public SettingsViewModel Settings() =>
-        new(Store, Consent, Picker, Gate, ErrorReport(), SettingsLogger);
+        new(Store, Consent, Picker, Explorer, Gate, ErrorReport(), SettingsLogger);
 
     public ConsentViewModel ConsentQuestion() => new(Consent, Explorer, ErrorReport());
 

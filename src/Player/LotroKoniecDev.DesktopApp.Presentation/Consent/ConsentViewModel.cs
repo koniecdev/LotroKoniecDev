@@ -14,6 +14,9 @@ public sealed class ConsentViewModel : INotifyPropertyChanged
     private readonly ConsentStore _store;
     private readonly IExplorer _explorer;
 
+    /// <summary>"Dalej" could not write the answer, so the answer in use is the one held for this run.</summary>
+    private bool _hasUnsavedAnswer;
+
     public event PropertyChangedEventHandler? PropertyChanged;
 
     /// <summary>Raised after "Dalej" saved the answer; the window closes itself.</summary>
@@ -52,11 +55,13 @@ public sealed class ConsentViewModel : INotifyPropertyChanged
     {
         if (_store.Answer(AllowsCrashReports, AllowsUsageStatistics))
         {
+            _hasUnsavedAnswer = false;
             ShowError(null);
             CloseRequested?.Invoke(this, EventArgs.Empty);
             return true;
         }
 
+        _hasUnsavedAnswer = true;
         ShowError(ConsentTexts.SaveFailed);
         if (_store.LastSaveFailure is { } failure)
         {
@@ -64,6 +69,18 @@ public sealed class ConsentViewModel : INotifyPropertyChanged
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// The window closed some other way than "Dalej". After a "Dalej" whose write failed, the answer held for the run
+    /// becomes the boxes as the player last saw them, so the app never sends against what the window showed.
+    /// </summary>
+    public void Closed()
+    {
+        if (_hasUnsavedAnswer)
+        {
+            _store.Answer(AllowsCrashReports, AllowsUsageStatistics);
+        }
     }
 
     public ConsentViewModel(ConsentStore store, IExplorer explorer, ErrorReportViewModel report)

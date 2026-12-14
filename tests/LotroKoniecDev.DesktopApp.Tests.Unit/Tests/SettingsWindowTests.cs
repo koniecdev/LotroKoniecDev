@@ -300,6 +300,33 @@ public sealed class SettingsWindowTests
     }
 
     [Fact]
+    public async Task ClickPrivacyPolicy_UnderTheConsents_OpensTheDesktopAppSection()
+    {
+        // Arrange
+        ViewModelBuilder builder = ViewModelBuilder.WithASavedGame();
+
+        // Act
+        await _fixture.Session.Dispatch(
+            () =>
+            {
+                SettingsWindow window = ShowWith(Editing(builder));
+                try
+                {
+                    Click(window, "SettingsPrivacyPolicyButton");
+                    return true;
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Assert
+        builder.Explorer.Received(1).Open("https://auth.lotro-translator.pl/Account/PrivacyPolicy#desktop-app");
+    }
+
+    [Fact]
     public async Task ClickAnuluj_Always_ClosesTheWindow()
     {
         bool stillOpen = await _fixture.Session.Dispatch(

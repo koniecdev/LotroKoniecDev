@@ -1031,6 +1031,7 @@ public sealed class AppStartTests
 
         // Act
         int questions = await QuestionsOverTheMainWindowAsync(services);
+        await WaitUntil(() => consent.SentSessions.Count > 0);
 
         // Assert
         questions.ShouldBe(0);

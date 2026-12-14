@@ -221,6 +221,9 @@ try {
     $name = "LotroPoPolsku-Setup-$version.exe"
     $installer = Join-Path $installerDir $name
     $stamp = Get-BuildStamp $version $commit $RunId
+    # Inno Setup and signtool run in an empty folder: Windows may load a library from the working folder, and
+    # the checkout root holds files outside the diff the owner reads.
+    Push-Location (New-Item -ItemType Directory -Path (Join-Path $work 'empty'))
     try {
         Read-Host 'Start SimplySign Desktop, log in with the code from your phone, then press Enter here' | Out-Null
         # The certificate stays in the store after a session ends, so it proves no login: the signing does,
@@ -231,7 +234,10 @@ try {
         & (Join-Path $PSScriptRoot 'ci\desktop-release-build-installer.ps1') -PublishDir $publish -Version $version -Stamp $stamp `
             -Thumbprint $certificate.Thumbprint -OutputDir $installerDir -RepoRoot $checkout
     }
-    finally { Stop-SigningClient }
+    finally {
+        Pop-Location
+        Stop-SigningClient
+    }
 
     foreach ($file in @((Join-Path $publish $AppExe), $installer)) {
         $signer = Assert-CodeSignature $file $ExpectedStatus $IssuerPattern
@@ -270,7 +276,9 @@ try {
 }
 finally {
     # Also when the script stops before the signing, after the owner started SimplySign Desktop early.
-    Stop-SigningClient
-    # The signed exe and installer stay only in the run.
-    Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+    try { Stop-SigningClient }
+    finally {
+        # The signed exe and installer stay only in the run.
+        Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }

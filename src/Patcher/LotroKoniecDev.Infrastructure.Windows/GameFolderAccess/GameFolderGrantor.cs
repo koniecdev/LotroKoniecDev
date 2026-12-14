@@ -36,6 +36,7 @@ public sealed partial class GameFolderGrantor : IGameFolderGrantor
     ];
 
     private readonly Func<ProcessStartInfo, Process?> _startProcess;
+    private readonly Func<string, SecurityIdentifier?> _readOwner;
 
     /// <remarks>
     /// The system folder comes from Windows, never from <c>%SystemRoot%</c> or <c>PATH</c>, which any program
@@ -70,16 +71,12 @@ public sealed partial class GameFolderGrantor : IGameFolderGrantor
             stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
             string realPath = RealPathOf(stream.SafeFileHandle);
             string folder = Path.GetDirectoryName(realPath) ?? realPath;
-            List<DirectoryInfo> subfolders = SubfoldersOf(folder);
             GameFolderFacts facts = new(
                 realPath,
                 Environment.GetFolderPath(Environment.SpecialFolder.Windows),
-                File.Exists(Path.Combine(folder, GameLauncher.LauncherExecutable)),
-                IsOwnedByAdministrators(folder) && subfolders.All(subfolder => IsOwnedByAdministrators(subfolder.FullName)),
-                subfolders.Any(subfolder => subfolder.Attributes.HasFlag(FileAttributes.ReparsePoint)),
-                subfolders.Select(subfolder => subfolder.FullName).ToList());
+                File.Exists(Path.Combine(folder, GameLauncher.LauncherExecutable)));
 
-            HeldGameFile held = new(stream, facts, _startProcess);
+            HeldGameFile held = new(stream, facts, _startProcess, _readOwner);
             stream = null;
             return Result.Success<IHeldGameFile>(held);
         }
@@ -94,14 +91,18 @@ public sealed partial class GameFolderGrantor : IGameFolderGrantor
     }
 
     public GameFolderGrantor()
-        : this(Process.Start)
+        : this(Process.Start, ReadOwner)
     {
     }
 
-    /// <summary>Tests replace the start, so each answer Windows can give is tested with no prompt.</summary>
-    internal GameFolderGrantor(Func<ProcessStartInfo, Process?> startProcess)
+    /// <summary>
+    /// Tests replace the start, so each answer Windows can give is tested with no prompt, and the owner read,
+    /// because only an administrator could give a test folder Administrators as its owner.
+    /// </summary>
+    internal GameFolderGrantor(Func<ProcessStartInfo, Process?> startProcess, Func<string, SecurityIdentifier?>? readOwner = null)
     {
         _startProcess = startProcess;
+        _readOwner = readOwner ?? ReadOwner;
     }
 
     /// <summary>The path Windows itself knows the file by. The prefix goes, because the player reads the path.</summary>
@@ -147,11 +148,9 @@ public sealed partial class GameFolderGrantor : IGameFolderGrantor
         return found;
     }
 
-    private static bool IsOwnedByAdministrators(string folder) =>
-        new DirectoryInfo(folder)
-            .GetAccessControl(AccessControlSections.Owner)
-            .GetOwner(typeof(SecurityIdentifier)) is SecurityIdentifier owner
-        && AdministratorOwners.Contains(owner);
+    private static SecurityIdentifier? ReadOwner(string folder) =>
+        new DirectoryInfo(folder).GetAccessControl(AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier))
+            as SecurityIdentifier;
 
     [LibraryImport("kernel32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     private static partial uint GetFinalPathNameByHandleW(
@@ -164,8 +163,30 @@ public sealed partial class GameFolderGrantor : IGameFolderGrantor
 
         private readonly FileStream _stream;
         private readonly Func<ProcessStartInfo, Process?> _startProcess;
+        private readonly Func<string, SecurityIdentifier?> _readOwner;
 
         public GameFolderFacts Facts { get; }
+
+        public Result<GameFolderTree> ReadTree()
+        {
+            try
+            {
+                List<string> subfolders = [];
+                bool holdsALink = false;
+                foreach (DirectoryInfo subfolder in SubfoldersOf(Facts.Folder))
+                {
+                    subfolders.Add(subfolder.FullName);
+                    holdsALink |= subfolder.Attributes.HasFlag(FileAttributes.ReparsePoint);
+                }
+
+                return Result.Success(new GameFolderTree(
+                    subfolders.Prepend(Facts.Folder).All(IsOwnedByAdministrators), holdsALink, subfolders));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or NotSupportedException)
+            {
+                return Result.Failure<GameFolderTree>(DomainErrors.GameFolderAccess.TreeUnreadable(Facts.Folder, ex.Message));
+            }
+        }
 
         public async Task<Result<int>> GrantAsync(GameFolderGrantScope scope, CancellationToken cancellationToken)
         {
@@ -192,11 +213,19 @@ public sealed partial class GameFolderGrantor : IGameFolderGrantor
 
         public void Dispose() => _stream.Dispose();
 
-        public HeldGameFile(FileStream stream, GameFolderFacts facts, Func<ProcessStartInfo, Process?> startProcess)
+        public HeldGameFile(
+            FileStream stream,
+            GameFolderFacts facts,
+            Func<ProcessStartInfo, Process?> startProcess,
+            Func<string, SecurityIdentifier?> readOwner)
         {
             _stream = stream;
             Facts = facts;
             _startProcess = startProcess;
+            _readOwner = readOwner;
         }
+
+        private bool IsOwnedByAdministrators(string folder) =>
+            _readOwner(folder) is { } owner && AdministratorOwners.Contains(owner);
     }
 }

@@ -18,6 +18,11 @@ public sealed class GameFolderGrantorTests : IDisposable
 {
     private static readonly SecurityIdentifier Users = new(WellKnownSidType.BuiltinUsersSid, null);
 
+    private static readonly SecurityIdentifier Administrators = new(WellKnownSidType.BuiltinAdministratorsSid, null);
+
+    private static readonly FileSystemAccessRule NobodyLists = new(
+        WindowsIdentity.GetCurrent().User!, FileSystemRights.ListDirectory, AccessControlType.Deny);
+
     private readonly string _root = Path.Combine(Path.GetTempPath(), $"lotro-grantor-tests-{Guid.NewGuid():N}");
     private readonly GameFolderGrantor _sut = new();
 
@@ -31,6 +36,14 @@ public sealed class GameFolderGrantorTests : IDisposable
 
     public void Dispose()
     {
+        DirectoryInfo inside = new(Path.GetDirectoryName(SubFolderFile)!);
+        if (inside.Exists)
+        {
+            DirectorySecurity security = inside.GetAccessControl();
+            security.RemoveAccessRule(NobodyLists);
+            inside.SetAccessControl(security);
+        }
+
         foreach (string junction in new[] { Path.Combine(_root, "link"), Path.Combine(GameFolder, "link") })
         {
             if (Directory.Exists(junction))
@@ -83,72 +96,137 @@ public sealed class GameFolderGrantorTests : IDisposable
     }
 
     [Fact]
-    public void Hold_AFolderWithFoldersInside_ListsThemAllButNothingBehindALink()
+    public void ReadTree_FoldersThreeLevelsDeep_ListsEveryOne()
     {
         // Arrange
+        string deep = Path.Combine(GameFolder, "raw", "en", "logo");
+        Directory.CreateDirectory(deep);
+        using IHeldGameFile held = _sut.Hold(GameFile).Value;
+
+        // Act
+        GameFolderTree tree = held.ReadTree().Value;
+
+        // Assert: a grant of the whole folder reaches every level.
+        Upper(tree.Subfolders).ShouldBe(
+            Upper([Path.GetDirectoryName(SubFolderFile)!, Path.Combine(GameFolder, "raw"), Path.Combine(GameFolder, "raw", "en"), deep]),
+            ignoreOrder: true);
+        tree.HoldsALink.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void ReadTree_AHiddenSystemFolderInside_ListsIt()
+    {
+        // Arrange
+        DirectoryInfo hidden = Directory.CreateDirectory(Path.Combine(GameFolder, "hidden"));
+        hidden.Attributes |= FileAttributes.Hidden | FileAttributes.System;
+        using IHeldGameFile held = _sut.Hold(GameFile).Value;
+
+        // Act
+        GameFolderTree tree = held.ReadTree().Value;
+
+        // Assert
+        Upper(tree.Subfolders).ShouldContain(hidden.FullName.ToUpperInvariant());
+    }
+
+    [Fact]
+    public void ReadTree_ALinkInside_ListsItButNothingBehindIt()
+    {
+        // Arrange: a link that points up would make a walk into it never end.
         string junction = Path.Combine(GameFolder, "link");
-        Directory.CreateDirectory(Path.Combine(_root, "outside", "deep"));
-        RunTool("cmd.exe", $"/c mklink /J \"{junction}\" \"{Path.Combine(_root, "outside")}\"");
-
-        // Act
+        RunTool("cmd.exe", $"/c mklink /J \"{junction}\" \"{_root}\"");
         using IHeldGameFile held = _sut.Hold(GameFile).Value;
 
-        // Assert: the link is one entry, and the guard refuses a folder that holds one.
-        held.Facts.Subfolders.Select(folder => folder.ToUpperInvariant())
-            .ShouldBe([Path.GetDirectoryName(SubFolderFile)!.ToUpperInvariant(), junction.ToUpperInvariant()], ignoreOrder: true);
-        held.Facts.HoldsALink.ShouldBeTrue();
-    }
-
-    [Fact]
-    public void Hold_AFolderWithNoLink_SaysSo()
-    {
         // Act
-        using IHeldGameFile held = _sut.Hold(GameFile).Value;
+        GameFolderTree tree = held.ReadTree().Value;
 
         // Assert
-        held.Facts.HoldsALink.ShouldBeFalse();
+        Upper(tree.Subfolders).ShouldBe(Upper([Path.GetDirectoryName(SubFolderFile)!, junction]), ignoreOrder: true);
+        tree.HoldsALink.ShouldBeTrue();
     }
 
     [Fact]
-    public void Hold_AFolderInsideThatThePlayerOwns_IsNotOwnedByAdministrators()
+    public void ReadTree_AFolderInsideThatCannotBeListed_IsAFailure()
     {
-        // Arrange: in an elevated run the game folder belongs to Administrators, and only this folder decides.
+        // Arrange: nothing unseen may get the grant.
         DirectoryInfo inside = new(Path.GetDirectoryName(SubFolderFile)!);
-        DirectorySecurity security = inside.GetAccessControl(AccessControlSections.Owner);
-        security.SetOwner(WindowsIdentity.GetCurrent().User!);
+        DirectorySecurity security = inside.GetAccessControl();
+        security.AddAccessRule(NobodyLists);
         inside.SetAccessControl(security);
-
-        // Act
         using IHeldGameFile held = _sut.Hold(GameFile).Value;
 
+        // Act
+        Result<GameFolderTree> tree = held.ReadTree();
+
         // Assert
-        held.Facts.IsOwnedByAdministrators.ShouldBeFalse();
+        tree.Error.Code.ShouldBe(DomainErrors.GameFolderAccess.TreeUnreadableCode);
     }
 
     [Fact]
-    public void Hold_AFolderThePlayerOwns_IsNotOwnedByAdministrators()
+    public void ReadTree_EveryFolderOwnedByAdministrators_SaysSoAfterAskingForEachOne()
     {
-        // Arrange: an elevated run makes folders that belong to Administrators, so the owner is set here.
+        // Arrange: only an administrator could give a test folder Administrators as its owner, so the read is replaced.
+        List<string> asked = [];
+        GameFolderGrantor sut = new(StartWithoutThePrompt, folder =>
+        {
+            asked.Add(folder.ToUpperInvariant());
+            return Administrators;
+        });
+        using IHeldGameFile held = sut.Hold(GameFile).Value;
+
+        // Act
+        GameFolderTree tree = held.ReadTree().Value;
+
+        // Assert
+        tree.IsOwnedByAdministrators.ShouldBeTrue();
+        asked.ShouldBe(Upper([GameFolder, Path.GetDirectoryName(SubFolderFile)!]), ignoreOrder: true);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReadTree_OneFolderSomeoneElseOwns_IsNotOwnedByAdministrators(bool isTheGameFolder)
+    {
+        // Arrange
+        string otherOwners = (isTheGameFolder ? GameFolder : Path.GetDirectoryName(SubFolderFile)!).ToUpperInvariant();
+        GameFolderGrantor sut = new(StartWithoutThePrompt, folder =>
+            folder.ToUpperInvariant() == otherOwners ? WindowsIdentity.GetCurrent().User : Administrators);
+        using IHeldGameFile held = sut.Hold(GameFile).Value;
+
+        // Act
+        GameFolderTree tree = held.ReadTree().Value;
+
+        // Assert
+        tree.IsOwnedByAdministrators.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void ReadTree_AFolderOfTrustedInstaller_IsOwnedByAdministrators()
+    {
+        // Arrange: the real owner read; TrustedInstaller owns this folder, as it owns Program Files.
+        using IHeldGameFile held = _sut.Hold(Path.Combine(Environment.SystemDirectory, "drivers", "etc", "hosts")).Value;
+
+        // Act
+        GameFolderTree tree = held.ReadTree().Value;
+
+        // Assert
+        tree.IsOwnedByAdministrators.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void ReadTree_AFolderThePlayerOwns_IsNotOwnedByAdministrators()
+    {
+        // Arrange: the real owner read. An elevated run makes folders that Administrators own, so the owner is set.
         DirectoryInfo folder = new(GameFolder);
         DirectorySecurity security = folder.GetAccessControl(AccessControlSections.Owner);
         security.SetOwner(WindowsIdentity.GetCurrent().User!);
         folder.SetAccessControl(security);
-
-        // Act
         using IHeldGameFile held = _sut.Hold(GameFile).Value;
 
-        // Assert
-        held.Facts.IsOwnedByAdministrators.ShouldBeFalse();
-    }
-
-    [Fact]
-    public void Hold_AFileInTheWindowsFolder_IsOwnedByAdministrators()
-    {
-        // Act: TrustedInstaller owns this folder, as it owns Program Files, and it has no folders inside.
-        using IHeldGameFile held = _sut.Hold(Path.Combine(Environment.SystemDirectory, "drivers", "etc", "hosts")).Value;
+        // Act
+        GameFolderTree tree = held.ReadTree().Value;
 
         // Assert
-        held.Facts.IsOwnedByAdministrators.ShouldBeTrue();
+        tree.IsOwnedByAdministrators.ShouldBeFalse();
     }
 
     [Theory]
@@ -209,7 +287,7 @@ public sealed class GameFolderGrantorTests : IDisposable
         GameFolderGrantScope scope, string expectedArguments)
     {
         // Arrange
-        GameFolderFacts facts = new(@"C:\Games\LOTRO\client_local_English.dat", @"C:\Windows", true, true, false, []);
+        GameFolderFacts facts = new(@"C:\Games\LOTRO\client_local_English.dat", @"C:\Windows", HasLauncher: true);
 
         // Act
         ProcessStartInfo startInfo = GameFolderGrantor.CreateStartInfo(facts, scope);
@@ -301,6 +379,8 @@ public sealed class GameFolderGrantorTests : IDisposable
         startInfo.CreateNoWindow = true;
         return Process.Start(startInfo);
     }
+
+    private static IEnumerable<string> Upper(IEnumerable<string> paths) => paths.Select(path => path.ToUpperInvariant());
 
     private static bool UsersCanModify(string path)
     {

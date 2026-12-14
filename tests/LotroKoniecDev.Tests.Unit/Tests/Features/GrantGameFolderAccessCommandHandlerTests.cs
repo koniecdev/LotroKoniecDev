@@ -6,6 +6,7 @@ using LotroKoniecDev.Domain.Core.Monads;
 using LotroKoniecDev.Primitives.Enums;
 using LotroKoniecDev.Tests.Shared;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LotroKoniecDev.Tests.Unit.Tests.Features;
 
@@ -16,7 +17,7 @@ public sealed class GrantGameFolderAccessCommandHandlerTests : IDisposable
     private const string Folder = @"C:\Program Files (x86)\LOTRO";
 
     private static readonly GameFolderFacts Facts =
-        new(Folder + @"\client_local_English.dat", @"C:\Windows", HasLauncher: true, IsOwnedByAdministrators: true, HoldsALink: false, Subfolders: []);
+        new(Folder + @"\client_local_English.dat", @"C:\Windows", HasLauncher: true);
 
     private readonly IWriteAccessChecker _writeAccessChecker = Substitute.For<IWriteAccessChecker>();
     private readonly IGameFolderGrantor _grantor = Substitute.For<IGameFolderGrantor>();
@@ -193,12 +194,13 @@ public sealed class GrantGameFolderAccessCommandHandlerTests : IDisposable
     public GrantGameFolderAccessCommandHandlerTests()
     {
         _heldGameFile.Facts.Returns(Facts);
+        _heldGameFile.ReadTree().Returns(Result.Success(new GameFolderTree(IsOwnedByAdministrators: true, HoldsALink: false, Subfolders: [])));
         _heldGameFile.GrantAsync(Arg.Any<GameFolderGrantScope>(), Arg.Any<CancellationToken>()).Returns(Result.Success(0));
         _grantor.Hold(SavedPath).Returns(Result.Success(_heldGameFile));
         _sut = new GrantGameFolderAccessCommandHandler(
             _writeAccessChecker,
             _grantor,
-            new GameFolderGuard(_writeAccessChecker),
+            new GameFolderGuard(_writeAccessChecker, NullLogger<GameFolderGuard>.Instance),
             new GrantGameFolderAccessCommandValidator(),
             _loggerFactory.CreateLogger<GrantGameFolderAccessCommandHandler>());
     }

@@ -21,6 +21,9 @@ public enum GameFolderRefusal
     /// <summary>The owner of the link chose where it leads, and the grant must stay inside the game folder.</summary>
     HoldsALink,
 
+    /// <summary>A folder inside could not be listed, so the app cannot know what a grant would reach.</summary>
+    FolderUnreadable,
+
     /// <summary>
     /// The player can add a file or a folder there, or in a folder inside it. A hard link put there would carry
     /// a grant of the whole folder to the file behind it.

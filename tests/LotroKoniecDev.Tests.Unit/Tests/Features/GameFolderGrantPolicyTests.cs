@@ -97,23 +97,46 @@ public sealed class GameFolderGrantPolicyTests
     }
 
     [Fact]
-    public void FindRefusal_AFolderAnotherAccountOwns_IsRefused()
+    public void FindRefusal_AnAdministratorsTree_AllowsTheQuestion()
+    {
+        // Act
+        GameFolderRefusal? refusal = GameFolderGrantPolicy.FindRefusal(Tree());
+
+        // Assert
+        refusal.ShouldBeNull();
+    }
+
+    [Fact]
+    public void FindRefusal_ATreeAnotherAccountOwnsAPartOf_IsRefused()
     {
         // Act: its owner can fill it with links and then take away the right to write there.
-        GameFolderRefusal? refusal = GameFolderGrantPolicy.FindRefusal(Facts(GameFile) with { IsOwnedByAdministrators = false });
+        GameFolderRefusal? refusal = GameFolderGrantPolicy.FindRefusal(Tree() with { IsOwnedByAdministrators = false });
 
         // Assert
         refusal.ShouldBe(GameFolderRefusal.NotOwnedByAdministrators);
     }
 
     [Fact]
-    public void FindRefusal_AFolderWithALinkInside_IsRefused()
+    public void FindRefusal_ATreeWithALinkInside_IsRefused()
     {
         // Act: the owner of a junction chose where it leads.
-        GameFolderRefusal? refusal = GameFolderGrantPolicy.FindRefusal(Facts(GameFile) with { HoldsALink = true });
+        GameFolderRefusal? refusal = GameFolderGrantPolicy.FindRefusal(Tree() with { HoldsALink = true });
 
         // Assert
         refusal.ShouldBe(GameFolderRefusal.HoldsALink);
+    }
+
+    [Theory]
+    [InlineData(@"C:\Games\LOTRO\screenshots ")]
+    [InlineData(@"C:\Games\LOTRO\raw\en.")]
+    [InlineData(@"C:\Games\LOTRO\AUX")]
+    public void FindRefusal_AFolderInsideWithANameWindowsCanReadTwice_IsRefused(string subfolder)
+    {
+        // Act
+        GameFolderRefusal? refusal = GameFolderGrantPolicy.FindRefusal(Tree() with { Subfolders = [@"C:\Games\LOTRO\raw", subfolder] });
+
+        // Assert
+        refusal.ShouldBe(GameFolderRefusal.AmbiguousName);
     }
 
     [Fact]
@@ -126,6 +149,8 @@ public sealed class GameFolderGrantPolicyTests
         folder.ShouldBe(@"C:\Program Files (x86)\StandingStoneGames\The Lord of the Rings Online");
     }
 
+    private static GameFolderTree Tree() => new(IsOwnedByAdministrators: true, HoldsALink: false, Subfolders: [@"C:\Games\LOTRO\raw"]);
+
     private static GameFolderFacts Facts(string gameFilePath) =>
-        new(gameFilePath, @"C:\Windows", HasLauncher: true, IsOwnedByAdministrators: true, HoldsALink: false, Subfolders: []);
+        new(gameFilePath, @"C:\Windows", HasLauncher: true);
 }

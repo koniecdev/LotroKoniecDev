@@ -39,8 +39,8 @@ public interface IWriteAccessChecker
     bool CanWriteTo(string directoryPath);
 
     /// <summary>
-    /// Whether this process can add anything to the folder: a file, or a folder of its own to fill later. Makes
-    /// and deletes one of each to find out.
+    /// Whether this process can add anything to the folder: a file, or a folder of its own to fill later. Tries
+    /// a file first and then a folder, and deletes what it made.
     /// </summary>
     bool CanAddTo(string directoryPath);
 

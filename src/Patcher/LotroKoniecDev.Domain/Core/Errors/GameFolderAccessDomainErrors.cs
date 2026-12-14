@@ -19,6 +19,8 @@ public static partial class DomainErrors
 
         public const string StillDeniedCode = "GameFolderAccess.StillDenied";
 
+        public const string TreeUnreadableCode = "GameFolderAccess.TreeUnreadable";
+
         public static Error PromptDeclined =>
             Error.Failure(PromptDeclinedCode, "The Windows admin prompt was cancelled, so no rights changed.");
 
@@ -34,6 +36,9 @@ public static partial class DomainErrors
 
         public static Error ToolNotStarted(string message) =>
             Error.Failure(ToolNotStartedCode, $"Windows' tool for rights could not be started: {message}");
+
+        public static Error TreeUnreadable(string folder, string message) =>
+            Error.IoError(TreeUnreadableCode, $"A folder inside '{folder}' cannot be read: {message}");
 
         public static Error StillDenied(string folder, int exitCode) =>
             Error.IoError(StillDeniedCode,

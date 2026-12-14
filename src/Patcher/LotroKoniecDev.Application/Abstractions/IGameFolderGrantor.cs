@@ -17,6 +17,12 @@ public interface IHeldGameFile : IDisposable
     GameFolderFacts Facts { get; }
 
     /// <summary>
+    /// Lists every folder inside the game folder with its owner. Called only for a path the cheap rules passed:
+    /// a large tree takes long to walk. A folder that cannot be listed is a failure.
+    /// </summary>
+    Result<GameFolderTree> ReadTree();
+
+    /// <summary>
     /// Starts Windows' own tool with admin rights, which shows the prompt, and waits for it to end. A "No"
     /// at the prompt is <c>GameFolderAccess.PromptDeclined</c>.
     /// </summary>

@@ -80,4 +80,5 @@ internal static class EventIds
     public const int GameFolderRefused = 5451;
     public const int GameFolderGrantDeclined = 5452;
     public const int GameFolderGrantEnded = 5453;
+    public const int GameFolderTreeUnreadable = 5454;
 }

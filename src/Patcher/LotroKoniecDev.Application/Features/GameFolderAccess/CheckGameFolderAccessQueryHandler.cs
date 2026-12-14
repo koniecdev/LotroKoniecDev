@@ -58,7 +58,7 @@ internal sealed partial class CheckGameFolderAccessQueryHandler
 
         using IHeldGameFile gameFile = held.Value;
         string folder = gameFile.Facts.Folder;
-        if (_guard.FindRefusal(gameFile.Facts) is { } refusal)
+        if (_guard.FindRefusal(gameFile) is { } refusal)
         {
             LogFolderRefused(_logger, folder, refusal);
             return GameFolderAccessResponse.Refused(folder);

@@ -49,7 +49,7 @@ internal sealed partial class GrantGameFolderAccessCommandHandler
                 DomainErrors.GameFolderAccess.FolderChanged(command.ShownFolder, folder));
         }
 
-        if (_guard.FindRefusal(gameFile.Facts) is { } refusal)
+        if (_guard.FindRefusal(gameFile) is { } refusal)
         {
             return Result.Failure<GameFolderGrantOutcome>(
                 DomainErrors.GameFolderAccess.FolderRefused(folder, refusal.ToString()));

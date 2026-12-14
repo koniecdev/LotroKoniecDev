@@ -3,7 +3,8 @@ namespace LotroKoniecDev.Application.Features.GameFolderAccess;
 /// <summary>
 /// The folders the app never asks rights for, by what Windows says about them (#1707). Any program of the
 /// player can change <c>config.json</c>, so without these rules it could point the player's "Yes" at a
-/// folder that is not the game's.
+/// folder that is not the game's. The path rules come first, because they cost nothing: the folders inside
+/// are read only for a path that passed them.
 /// </summary>
 internal static class GameFolderGrantPolicy
 {
@@ -39,8 +40,20 @@ internal static class GameFolderGrantPolicy
                 GameFolderRefusal.ProgramFilesFolder,
             _ when IsInside(parts, PartsOf(facts.WindowsFolder)) => GameFolderRefusal.WindowsFolder,
             _ when !facts.IsGameFile || !facts.HasLauncher => GameFolderRefusal.NotAGameFolder,
-            _ when !facts.IsOwnedByAdministrators => GameFolderRefusal.NotOwnedByAdministrators,
-            _ when facts.HoldsALink => GameFolderRefusal.HoldsALink,
+            _ => null
+        };
+    }
+
+    /// <remarks>Every folder inside is listed itself, so its own name is the one part left to check.</remarks>
+    public static GameFolderRefusal? FindRefusal(GameFolderTree tree)
+    {
+        ArgumentNullException.ThrowIfNull(tree);
+
+        return tree switch
+        {
+            _ when tree.Subfolders.Any(subfolder => IsAmbiguous(PartsOf(subfolder)[^1])) => GameFolderRefusal.AmbiguousName,
+            { IsOwnedByAdministrators: false } => GameFolderRefusal.NotOwnedByAdministrators,
+            { HoldsALink: true } => GameFolderRefusal.HoldsALink,
             _ => null
         };
     }

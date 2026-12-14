@@ -76,7 +76,8 @@ version and how many runs end in a crash. Both can be changed in the settings at
   only when that write succeeded, so a window that breaks can never come back at every start.
 - Both boxes start unticked, and "Dalej" works with none ticked. "Dalej" saves the ticks.
 - Any other close (the window's X, a Windows log-off) keeps both off, with no new question until
-  `textVersion` goes up. The switches in the settings stay available.
+  `textVersion` goes up. The switches in the settings stay available. After a "Dalej" whose write failed, a
+  close keeps the boxes as the player last saw them, for this run.
 - A fault while opening the window is logged and means no consent.
 - A move from 0.2.x and an update from a version without the question both ask once: those versions never
   wrote `consent.json`.
@@ -141,7 +142,8 @@ version and how many runs end in a crash. Both can be changed in the settings at
 - **Each update** carries the session's own id, the installation id, its start, its release and its
   environment, so a session of an older version is closed under that version.
 - **The queue.** Updates wait in `pending` and go out one envelope each, oldest first, after the question.
-  A 2xx answer or a refusal that would come back the same (a 4xx other than 429) removes one. A 429, a 5xx
+  A 2xx answer or a refusal that would come back the same (a 4xx other than 429) removes one. Only a 2xx counts
+  the session as sent; after a refusal the closing update carries `init: true` instead. A 429, a 5xx
   or a network failure stops the run and keeps the rest. A switch turned off and on during a send lets the
   queue go on with the new session's first update. An update whose start is more than five days old is dropped, because Sentry refuses it. The
   queue holds at most 100 updates and drops the oldest past that.
@@ -196,8 +198,9 @@ crash report is Information, as a failed click report is (spec 0020).
 - **Trigger:** the hand-over to the main window, "Dalej", a switch in the settings, the next start.
 - **Input:** `SendUsageSessionCommand(UsageSessionUpdate Update)`; the crash report goes through
   `SendErrorReportCommand` as in spec 0020.
-- **Output:** `Result`, with the same `DomainErrors.ErrorReport` failures as a report: `NetworkError`,
-  `LimitReached` (429) or `Refused`.
+- **Output:** `Result`. `DomainErrors.ErrorReport`: `NetworkError`, `LimitReached` (429), `ServerError` (any 5xx,
+  only for a session update; a report keeps `Refused` for it) or `Refused` (any other answer). The queue tries the
+  first three again at a later start.
 - **On the wire:** `POST https://{host}/api/{project}/envelope/`, one envelope per update. Its header holds
   only `sent_at`, and its one item is `{"type":"session"}` with `sid`, `did`, `init`, `started`,
   `timestamp`, `status`, `errors` and `attrs` (`release`, `environment`). The same client as the reports:

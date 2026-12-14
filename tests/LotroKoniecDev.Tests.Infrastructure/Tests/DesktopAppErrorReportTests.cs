@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.DesktopApp;
+using LotroKoniecDev.DesktopApp.Presentation.Consent;
 using LotroKoniecDev.DesktopApp.Presentation.ErrorReporting;
 using LotroKoniecDev.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
@@ -9,8 +10,9 @@ using Microsoft.Extensions.DependencyInjection;
 namespace LotroKoniecDev.Tests.Infrastructure.Tests;
 
 /// <summary>
-/// The report in the app's real container, with only the network replaced (spec 0020): nothing leaves the
-/// computer, and no file appears, before the player's click. No test sends to the real project.
+/// The report and the usage statistics in the app's real container, with only the network replaced (spec 0020,
+/// spec 0021): nothing leaves the computer, and no file appears, before the player's click or consent. No test sends
+/// to the real project. One class, so no two tests touch the app's data folder at once.
 /// </summary>
 public sealed class DesktopAppErrorReportTests
 {
@@ -71,15 +73,101 @@ public sealed class DesktopAppErrorReportTests
             scope.ServiceProvider.GetRequiredService<DesktopApp.Presentation.ViewModels.MainWindowViewModel>();
 
         // Assert: a new error in one place must not take away the report in another.
-        new[] { viewModel.UpdateReport, viewModel.PatchAndPlay.Report, viewModel.GameFolder.Report, viewModel.Settings.Report }
+        new[] { viewModel.UpdateReport, viewModel.CrashReport, viewModel.PatchAndPlay.Report, viewModel.GameFolder.Report, viewModel.Settings.Report }
             .Distinct()
             .Count()
-            .ShouldBe(4);
+            .ShouldBe(5);
+    }
+
+    [Fact]
+    public async Task UsageStatistics_WithNoConsent_SendNothingAndWriteNoFile()
+    {
+        // Arrange
+        using CountingHandler network = new();
+        using ServiceProvider serviceProvider = BuildServiceProvider(network);
+        using IServiceScope scope = serviceProvider.CreateScope();
+        string[] filesBefore = AppFiles();
+        try
+        {
+            ConsentStore consent = scope.ServiceProvider.GetRequiredService<ConsentStore>();
+            UsageStatisticsSession statistics = scope.ServiceProvider.GetRequiredService<UsageStatisticsSession>();
+
+            // Act: the start of a run, as AppStart drives it, with no answer on disk.
+            consent.Load();
+            statistics.CloseLastRun(crashedAt: null);
+            statistics.Start();
+            statistics.EndCleanly();
+            await Task.Delay(TimeSpan.FromMilliseconds(200));
+
+            // Assert
+            network.Bodies.ShouldBeEmpty();
+            AppFiles().ShouldBe(filesBefore);
+        }
+        finally
+        {
+            DeleteConsentFiles();
+        }
+    }
+
+    [Fact]
+    public async Task UsageStatistics_TurnedOnAndOff_SendOneSessionWithNoNameAndDeleteTheFile()
+    {
+        // Arrange
+        using CountingHandler network = new();
+        using ServiceProvider serviceProvider = BuildServiceProvider(network);
+        using IServiceScope scope = serviceProvider.CreateScope();
+        string sessionFile = Path.Combine(DesktopAppDependencyInjection.DataFolder, "session.json");
+        try
+        {
+            ConsentStore consent = scope.ServiceProvider.GetRequiredService<ConsentStore>();
+            UsageStatisticsSession statistics = scope.ServiceProvider.GetRequiredService<UsageStatisticsSession>();
+            consent.Load();
+            statistics.Start();
+
+            // Act
+            consent.SetUsageStatistics(true);
+            await WaitUntil(() => network.Bodies.Count > 0);
+            bool keptWhileOn = File.Exists(sessionFile);
+            consent.SetUsageStatistics(false);
+
+            // Assert: the file named in the privacy policy, and gone with the switch.
+            string body = network.Bodies.ShouldHaveSingleItem();
+            body.ShouldContain("\"type\":\"session\"");
+            body.ShouldNotContain(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), Case.Insensitive);
+            body.ShouldNotContain(Environment.MachineName, Case.Insensitive);
+            keptWhileOn.ShouldBeTrue();
+            File.Exists(sessionFile).ShouldBeFalse();
+        }
+        finally
+        {
+            DeleteConsentFiles();
+        }
     }
 
     private static ServiceProvider BuildServiceProvider(HttpMessageHandler network) =>
         DesktopAppDependencyInjection.BuildServiceProvider(services => services.AddKeyedSingleton(
             InfrastructureDependencyInjection.ErrorReportHttpClientKey, new HttpClient(network, disposeHandler: false)));
+
+    private static void DeleteConsentFiles()
+    {
+        foreach (string path in new[] { "consent.json", "session.json" }.Select(name => Path.Combine(DesktopAppDependencyInjection.DataFolder, name)))
+        {
+            // File.Delete throws on a folder that is not there.
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+    }
+
+    private static async Task WaitUntil(Func<bool> condition)
+    {
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
+        while (!condition())
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(10), timeout.Token);
+        }
+    }
 
     private static string[] AppFiles() => Directory.Exists(DesktopAppDependencyInjection.DataFolder)
         ? Directory.GetFiles(DesktopAppDependencyInjection.DataFolder, "*", SearchOption.AllDirectories)

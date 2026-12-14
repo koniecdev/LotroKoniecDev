@@ -35,7 +35,7 @@ Full project inventory (17 projects):
 | `LotroKoniecDev.TranslationSystem.E2E.Tests` | real-process TMS stack over HTTP | Docker (3 images) |
 | `LotroKoniecDev.Frontend.E2E.Tests` | Playwright browser stack | Docker (4 images + browser) |
 | `LotroKoniecDev.Infrastructure.Tests.Integration` | the patcher's cross-platform adapters against real files and stub HTTP handlers, and the Application + cross-platform registration with stand-ins for the six Windows ports; the error report on the wire, the crash marker and the end of the log (#1674); a usage session update on the wire and the usage session file (#1675) | nothing (no Docker); temp folders |
-| `LotroKoniecDev.Tests.Infrastructure` | the patcher's Windows adapters, the tests that need Windows file semantics, the desktop exe and the CLI exe (#1672); the error report in the real container with a stub network, and the log read while its logger holds it (#1674) | Windows + the x86 .NET runtime (elsewhere not run) |
+| `LotroKoniecDev.Tests.Infrastructure` | the patcher's Windows adapters, the tests that need Windows file semantics, the desktop exe and the CLI exe (#1672); the error report in the real container with a stub network, and the log read while its logger holds it (#1674); the usage statistics in the real container with no consent and on and off, where the consent file lives, the usage session file while another program holds it, and the registrations of the consent and the statistics (#1675) | Windows + the x86 .NET runtime (elsewhere not run) |
 | `LotroKoniecDev.Tests.E2E` | patcher CLI full pipeline | Windows (elsewhere not run) + real DAT (else skipped) |
 
 > **Bare `dotnet test` needs Docker.** Both `*.E2E.Tests` suites run whenever the whole solution

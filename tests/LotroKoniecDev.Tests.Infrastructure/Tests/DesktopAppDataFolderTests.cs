@@ -41,6 +41,16 @@ public sealed class DesktopAppDataFolderTests : IDisposable
     }
 
     [Fact]
+    public void ConsentFilePath_ThePlayersConsent_SitsInTheDataFolderNextToTheExe()
+    {
+        // Act
+        string consentFilePath = DesktopAppDependencyInjection.ConsentFilePath;
+
+        // Assert: the privacy policy names this file (spec 0021).
+        consentFilePath.ShouldBe(Path.Combine(ExeFolder, "data", "consent.json"));
+    }
+
+    [Fact]
     public void LogFilePath_TheAppsLog_SitsInTheDataFolderNextToTheExe()
     {
         // Act

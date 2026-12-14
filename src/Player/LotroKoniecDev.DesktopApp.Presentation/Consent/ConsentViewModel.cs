@@ -101,11 +101,18 @@ public sealed class ConsentViewModel : INotifyPropertyChanged
         };
     }
 
+    /// <summary>A later click that works takes away only the link's own error, never one about the save.</summary>
     private void OpenPrivacyPolicy()
     {
+        string notOpened = ErrorReportTexts.NotOpened(ErrorReportViewModel.PrivacyPolicyAddress);
         if (!_explorer.Open(ErrorReportViewModel.PrivacyPolicyAddress))
         {
-            ShowError(ErrorReportTexts.NotOpened(ErrorReportViewModel.PrivacyPolicyAddress));
+            ShowError(notOpened);
+        }
+        else if (ErrorText == notOpened)
+        {
+            // Back to the error about a failed "Dalej", with its report, when there is one.
+            ShowError(_hasUnsavedAnswer ? ConsentTexts.SaveFailed : null);
         }
     }
 

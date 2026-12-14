@@ -18,6 +18,7 @@ using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
 using LotroKoniecDev.Tests.Shared;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LotroKoniecDev.DesktopApp.Tests.Unit.Tests;
 
@@ -1006,6 +1007,27 @@ public sealed class AppStartTests
     }
 
     [Fact]
+    public async Task Wire_AnAnswerOnDisk_IsReadAtStartSoTheCrashGoesOutWithNoQuestion()
+    {
+        // Arrange: a store nothing has loaded, as the app's container gives it.
+        ViewModelBuilder consent = WithConsent(crashReports: true, usageStatistics: false);
+        ConsentStore unloaded = new(consent.ConsentFile, TimeProvider.System, NullLogger<ConsentStore>.Instance);
+        InMemoryCrashReportStore store = new() { Marker = InMemoryCrashReportStore.Crash() };
+        FakeServiceProvider services = WithConsentServices(
+                Services(ViewModelBuilder.DevelopmentBuildCheck(), () => ViewModelBuilder.WithASavedGame().MainWindow()), consent)
+            .Add(() => unloaded);
+
+        // Act
+        int questions = await QuestionsOverTheMainWindowAsync(services, store);
+
+        // Assert: the answer was neither asked again nor written over.
+        questions.ShouldBe(0);
+        consent.ConsentFile.WriteCount.ShouldBe(0);
+        unloaded.AllowsCrashReports.ShouldBeTrue();
+        consent.SentReports.ShouldHaveSingleItem();
+    }
+
+    [Fact]
     public async Task Wire_AnAskedWriteThatFails_ShowsNoQuestion()
     {
         // Arrange: a question that could not be recorded could come back at every start.
@@ -1098,12 +1120,12 @@ public sealed class AppStartTests
             .Add(consent.ErrorReport);
 
     /// <summary>How many windows the main window owns a moment after the hand-over.</summary>
-    private Task<int> QuestionsOverTheMainWindowAsync(FakeServiceProvider services) =>
+    private Task<int> QuestionsOverTheMainWindowAsync(FakeServiceProvider services, InMemoryCrashReportStore? crashes = null) =>
         _fixture.Session.Dispatch(
             async () =>
             {
                 IClassicDesktopStyleApplicationLifetime desktop = Substitute.For<IClassicDesktopStyleApplicationLifetime>();
-                AppStart.Wire(desktop, services, new InMemoryCrashReportStore().Recorder(), startedAfterFailedInstall: false, TimeSpan.Zero);
+                AppStart.Wire(desktop, services, (crashes ?? new InMemoryCrashReportStore()).Recorder(), startedAfterFailedInstall: false, TimeSpan.Zero);
                 Window start = desktop.MainWindow.ShouldNotBeNull();
                 start.Show();
                 try

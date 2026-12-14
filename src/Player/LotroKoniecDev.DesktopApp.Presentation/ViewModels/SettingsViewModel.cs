@@ -27,6 +27,9 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     /// <summary>The error on screen is a consent write that failed, so the next write that works takes it away.</summary>
     private bool _isConsentErrorShown;
 
+    /// <summary>The error on screen is a policy link that did not open, so a later click that works takes it away.</summary>
+    private bool _isLinkErrorShown;
+
     public event PropertyChangedEventHandler? PropertyChanged;
 
     /// <summary>Raised after a successful save or a cancel; the window closes itself.</summary>
@@ -203,10 +206,18 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     /// <summary>The window's own error line, because the report panel stays hidden while there is no report.</summary>
     private void OpenPrivacyPolicy()
     {
-        if (!_explorer.Open(ErrorReportViewModel.PrivacyPolicyAddress))
+        if (_explorer.Open(ErrorReportViewModel.PrivacyPolicyAddress))
         {
-            ShowError(ErrorReportTexts.NotOpened(ErrorReportViewModel.PrivacyPolicyAddress));
+            if (_isLinkErrorShown)
+            {
+                ShowError(null);
+            }
+
+            return;
         }
+
+        ShowError(ErrorReportTexts.NotOpened(ErrorReportViewModel.PrivacyPolicyAddress));
+        _isLinkErrorShown = true;
     }
 
     private void SetConsent(bool value, bool current, Func<bool, bool> save, string propertyName)
@@ -280,6 +291,7 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     private void ShowError(string? text)
     {
         _isConsentErrorShown = false;
+        _isLinkErrorShown = false;
         Report.Clear();
         ErrorText = text;
         OnPropertyChanged(nameof(ErrorText));

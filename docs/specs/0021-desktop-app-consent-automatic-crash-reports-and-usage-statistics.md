@@ -138,7 +138,7 @@ version and how many runs end in a crash. Both can be changed in the settings at
   - nothing, after a clean end whose first update reached Sentry. After a clean end whose first update did
     not, one `exited` update.
   - The closing update carries `init: true` when the first update never reached Sentry, so the run is
-    counted once. A first update still waiting in the queue is replaced by it.
+    counted. A first update still waiting in the queue is replaced by it.
 - **Each update** carries the session's own id, the installation id, its start, its release and its
   environment, so a session of an older version is closed under that version.
 - **The queue.** Updates wait in `pending` and go out one envelope each, oldest first, after the question.
@@ -161,6 +161,7 @@ version and how many runs end in a crash. Both can be changed in the settings at
 - A main window that cannot be built ends the app before any session starts.
 - Anyone with the public address of the Sentry project can add sessions and reports (ADR-0081 §4).
 - A player who turns the statistics off and on again counts as a new player in that version.
+- A first update whose answer was lost (the app ended during the send) is counted again by the closing update.
 
 ### Logging
 

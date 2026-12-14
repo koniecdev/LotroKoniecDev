@@ -489,10 +489,7 @@ public sealed class UsageSessionTrackerTests : IDisposable
             .Returns(_ => sent.Count == 1 ? new ValueTask<Result>(firstAnswer.Task) : new ValueTask<Result>(Result.Success()));
         _sut.Begin(Version);
         Task sending = _sut.SendPendingAsync(() => true, CancellationToken.None);
-        while (sent.Count == 0)
-        {
-            await Task.Delay(TimeSpan.FromMilliseconds(5));
-        }
+        await UntilAsync(() => sent.Count > 0);
 
         // Act
         _sut.Forget();
@@ -524,6 +521,42 @@ public sealed class UsageSessionTrackerTests : IDisposable
 
         // Assert
         _sendHandler.ReceivedCalls().Count().ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task SendPendingAsync_ASecondCallDuringASend_SendsNothingTwice()
+    {
+        // Arrange
+        TaskCompletionSource<Result> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _sendHandler.Handle(Arg.Any<SendUsageSessionCommand>(), Arg.Any<CancellationToken>())
+            .Returns(_ => new ValueTask<Result>(answer.Task));
+        _sut.Begin(Version);
+        Task first = _sut.SendPendingAsync(() => true, CancellationToken.None);
+        await UntilAsync(() => _sendHandler.ReceivedCalls().Any());
+
+        // Act
+        await _sut.SendPendingAsync(() => true, CancellationToken.None);
+        answer.SetResult(Result.Success());
+        await first;
+
+        // Assert: the first update went out once, so the run is counted once.
+        _sendHandler.ReceivedCalls().Count().ShouldBe(1);
+    }
+
+    [Fact]
+    public void Forget_BeforeAnyReadWithADeleteThatFails_StillGivesTheNextSessionANewId()
+    {
+        // Arrange: turned off before anything read the file, and another program holds it.
+        Guid oldId = Guid.NewGuid();
+        _store.Record = new UsageSessionRecord(Version, oldId, Current: null, []);
+        _store.DeleteFails = true;
+
+        // Act
+        _sut.Forget();
+        _sut.Begin(Version);
+
+        // Assert: the file that could not go must not bring the old id back.
+        _store.Record.ShouldNotBeNull().InstallationId.ShouldNotBe(oldId);
     }
 
     [Fact]
@@ -589,6 +622,15 @@ public sealed class UsageSessionTrackerTests : IDisposable
             : [new UsageSessionUpdate(session.SessionId, installationId, Init: true, Start, Start, UsageSessionStatus.Ok, 0, Version)];
         _store.Record = new UsageSessionRecord(Version, installationId, session, pending);
         return session;
+    }
+
+    private static async Task UntilAsync(Func<bool> condition)
+    {
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
+        while (!condition())
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(5), timeout.Token);
+        }
     }
 
     private void AnswerEverySend(Result answer) =>

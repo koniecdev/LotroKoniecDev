@@ -493,6 +493,22 @@ public sealed class SettingsViewModelTests
     }
 
     [Fact]
+    public void OpenPrivacyPolicy_AClickThatWorksAfterAFailedOne_TakesTheAddressAway()
+    {
+        // Arrange
+        SettingsViewModel viewModel = _builder.Settings();
+        _builder.Explorer.Open(Arg.Any<string>()).Returns(false);
+        viewModel.OpenPrivacyPolicyCommand.Execute(null);
+        _builder.Explorer.Open(Arg.Any<string>()).Returns(true);
+
+        // Act
+        viewModel.OpenPrivacyPolicyCommand.Execute(null);
+
+        // Assert
+        viewModel.IsErrorVisible.ShouldBeFalse();
+    }
+
+    [Fact]
     public void BeginEdit_WithAnAnswerInUse_ShowsBothSwitchesAsAnswered()
     {
         // Arrange

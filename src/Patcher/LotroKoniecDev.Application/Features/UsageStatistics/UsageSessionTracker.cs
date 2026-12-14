@@ -138,7 +138,7 @@ public sealed partial class UsageSessionTracker
 
     /// <summary>
     /// The closing update carries <c>Init</c> when the first one never reached Sentry, and replaces it when it still
-    /// waits, so the run is counted once.
+    /// waits, so the run is counted, and counted twice only when the answer to the first one was lost.
     /// </summary>
     private static List<UsageSessionUpdate> Close(UsageSessionRecord record, UsageSessionState session, DateTimeOffset? crashedAt)
     {

@@ -288,6 +288,66 @@ public sealed class ConsentQuestionTests
             "ani o komputerze.");
     }
 
+    [Theory]
+    [InlineData("CrashReportsBox", true, false)]
+    [InlineData("UsageStatisticsBox", false, true)]
+    public async Task TickAndContinue_OneBox_TurnsOnOnlyItsOwnPurpose(string boxName, bool crashReports, bool usageStatistics)
+    {
+        // Act
+        await _fixture.Session.Dispatch(
+            () => WithWindow(window =>
+            {
+                window.FindControl<CheckBox>(boxName)!.IsChecked = true;
+                Click(window, "ConsentContinueButton");
+                return true;
+            }),
+            CancellationToken.None);
+
+        // Assert
+        _builder.Consent.AllowsCrashReports.ShouldBe(crashReports);
+        _builder.Consent.AllowsUsageStatistics.ShouldBe(usageStatistics);
+    }
+
+    [Fact]
+    public async Task ClickPrivacyPolicy_ExplorerDoesNotStart_ShowsTheAddressInTheWindow()
+    {
+        // Arrange: the report panel stays hidden while there is no report, so its notice would show nothing.
+        _builder.Explorer.Open(Arg.Any<string>()).Returns(false);
+
+        // Act
+        (bool Shown, string? Text) error = await _fixture.Session.Dispatch(
+            () => WithWindow(window =>
+            {
+                Click(window, "ConsentPrivacyPolicyButton");
+                TextBlock line = window.FindControl<TextBlock>("ConsentErrorText")!;
+                return (line.IsEffectivelyVisible, line.Text);
+            }),
+            CancellationToken.None);
+
+        // Assert
+        error.Shown.ShouldBeTrue();
+        error.Text.ShouldBe("Nie udało się otworzyć: https://auth.lotro-translator.pl/Account/PrivacyPolicy#desktop-app");
+    }
+
+    [Fact]
+    public void OpenPrivacyPolicy_AClickThatWorksAfterAFailedSave_GoesBackToTheSaveErrorAndKeepsItsReport()
+    {
+        // Arrange
+        _builder.ConsentFile.WriteFailure = new IOException("the disk is full");
+        ConsentViewModel viewModel = _builder.ConsentQuestion();
+        viewModel.Continue();
+        _builder.Explorer.Open(Arg.Any<string>()).Returns(false);
+        viewModel.OpenPrivacyPolicyCommand.Execute(null);
+        _builder.Explorer.Open(Arg.Any<string>()).Returns(true);
+
+        // Act
+        viewModel.OpenPrivacyPolicyCommand.Execute(null);
+
+        // Assert
+        viewModel.ErrorText.ShouldBe("Nie udało się zapisać zgody. Twój wybór działa do zamknięcia programu.");
+        viewModel.Report.IsVisible.ShouldBeTrue();
+    }
+
     [Fact]
     public void OpenPrivacyPolicy_ExplorerDoesNotStart_ShowsTheAddress()
     {

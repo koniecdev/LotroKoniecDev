@@ -73,11 +73,12 @@ public sealed class UsageStatisticsSessionTests
     }
 
     [Fact]
-    public void Start_ThenTheSwitchTurnedOff_DeletesTheFileWithItsId()
+    public async Task Start_ThenTheSwitchTurnedOff_DeletesTheFileWithItsId()
     {
-        // Arrange
+        // Arrange: the app runs the send's end and the switch on its one UI thread; here the send must end first.
         _builder.ConsentFile.Contents = ViewModelBuilder.ConsentJson(crashReports: false, usageStatistics: true);
         _builder.Statistics.Start();
+        await SentAsync(1);
 
         // Act
         _builder.Consent.SetUsageStatistics(false);

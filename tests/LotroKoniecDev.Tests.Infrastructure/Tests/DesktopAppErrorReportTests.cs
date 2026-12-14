@@ -126,7 +126,9 @@ public sealed class DesktopAppErrorReportTests
 
             // Act
             consent.SetUsageStatistics(true);
-            await WaitUntil(() => network.Bodies.Count > 0);
+
+            // The app ends a send and turns a switch on one UI thread; here the send must end first.
+            await WaitUntil(() => network.Bodies.Count > 0 && HoldsNoPendingUpdate(sessionFile));
             bool keptWhileOn = File.Exists(sessionFile);
             consent.SetUsageStatistics(false);
 
@@ -157,6 +159,19 @@ public sealed class DesktopAppErrorReportTests
             {
                 File.Delete(path);
             }
+        }
+    }
+
+    private static bool HoldsNoPendingUpdate(string sessionFile)
+    {
+        try
+        {
+            return File.Exists(sessionFile) && File.ReadAllText(sessionFile).Contains("\"pending\":[]", StringComparison.Ordinal);
+        }
+        catch (IOException)
+        {
+            // The store replaces the file at that moment.
+            return false;
         }
     }
 

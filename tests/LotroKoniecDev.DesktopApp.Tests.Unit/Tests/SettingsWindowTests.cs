@@ -326,6 +326,38 @@ public sealed class SettingsWindowTests
         builder.Explorer.Received(1).Open("https://auth.lotro-translator.pl/Account/PrivacyPolicy#desktop-app");
     }
 
+    [Theory]
+    [InlineData("SettingsCrashReportsBox", true, false)]
+    [InlineData("SettingsUsageStatisticsBox", false, true)]
+    public async Task Tick_OneConsentBox_TurnsOnOnlyItsOwnPurpose(string boxName, bool crashReports, bool usageStatistics)
+    {
+        // Arrange
+        ViewModelBuilder builder = ViewModelBuilder.WithASavedGame();
+        builder.ConsentFile.Contents = ViewModelBuilder.ConsentJson(crashReports: false, usageStatistics: false);
+
+        // Act
+        await _fixture.Session.Dispatch(
+            () =>
+            {
+                SettingsWindow window = ShowWith(Editing(builder));
+                try
+                {
+                    window.FindControl<CheckBox>(boxName)!.IsChecked = true;
+                    Dispatcher.UIThread.RunJobs();
+                    return true;
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Assert
+        builder.Consent.AllowsCrashReports.ShouldBe(crashReports);
+        builder.Consent.AllowsUsageStatistics.ShouldBe(usageStatistics);
+    }
+
     [Fact]
     public async Task ClickAnuluj_Always_ClosesTheWindow()
     {

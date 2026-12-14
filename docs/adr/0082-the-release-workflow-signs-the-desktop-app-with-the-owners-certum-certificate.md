@@ -1,6 +1,7 @@
 # ADR-0082: The release workflow signs the desktop app with the owner's Certum certificate
 
-**Status:** Accepted
+**Status:** Accepted (amended 2026-12-14, #1731: the owner signs on his own computer, and no workflow logs in
+to Certum; see the amendment below)
 **Date:** 2026-12-13
 **Decision-makers:** Solo maintainer (the "Owner decision" comments on #1443 of 2026-12-06,
 2026-12-11 and 2026-12-13)
@@ -134,13 +135,13 @@ The first release after a change to the login is the proof of those.
 - The certificate names the owner, and everyone can read it in every signed file.
 - Windows SmartScreen can still warn about a new file until enough people have run it. A signature does
   not skip that, whatever the certificate costs.
-- A certificate lasts about a year and then has to be bought again (runbook, "The signing login").
+- A certificate lasts about a year and then has to be bought again (runbook, "The signing login", now "The signing computer").
 
 ### Remaining risks
 
 - **A stolen login.** Whoever has both secrets can sign any file in the owner's name until the owner
   replaces the seed, and those files stay trusted unless the certificate is revoked with a date before
-  their timestamps (runbook, "The signing login"). The owner accepted this on 2026-12-11. It does not reach installed apps: an update
+  their timestamps (runbook, "The signing login", now "The signing computer"). The owner accepted this on 2026-12-11. It does not reach installed apps: an update
   also needs the owner's hardware key (ADR-0080).
 - **A changed `main`.** A change to the workflow, to `scripts/ci/desktop-release-*` or to `installer/`
   runs in the `sign` job. If the owner approves the first gate without reading that change, it can take
@@ -235,11 +236,142 @@ retries a failed signing.
 It would remove the problem. Not possible today: the app asks for admin rights, changes another
 product's files and ships Turbine's library.
 
+## Amendment (2026-12-14): the owner signs on his own computer
+
+**Ticket:** #1731 (M4-29). **Owner decisions:** the two "Owner decision" comments on #1731 of 2026-12-14.
+They replace the 2026-12-11 ruling that ruled out alternative E.
+
+### Why
+
+The login of §2 needs the seed inside the QR code that Certum shows once, when the phone app is set up.
+That QR code was not kept. Certum's SimplySign manual (section 6.3) gives a new one only through a helpline
+reset with an identity check, and the Certum panel has no such option. The owner chose not to reset it, and
+to sign on his own computer instead, where he logs in to SimplySign Desktop with the code from his phone, as
+every Certum user does. So nothing stored can sign in his name, which is the safety of alternative D,
+without D's problem of getting a 30-second code into a running job.
+
+### What changes
+
+1. **The installer is compiled on the owner's computer.** Inno Setup makes and signs the uninstaller during
+   the compile (§1), so the compile runs where the certificate is. This replaces, for the installer, point 1
+   of the first owner decision of 2026-11-16 on #45 ("built in GitHub Actions"); it follows from the owner
+   decision of 2026-12-14. The run still builds the exe on GitHub's runner, and the owner's computer only
+   compiles the installer around it and signs.
+2. **One build script**, `scripts/ci/desktop-release-build-installer.ps1`, runs the compile and the signing
+   for both legs: a pull request runs it with a throwaway certificate, the owner with his Certum
+   certificate. It writes a stamp, `X.Y.Z+<12 digits of the commit>.<run id>`, into the installer's product
+   version text, so the signed file names the run it was made for. Inno Setup keeps only 50 characters of
+   that text, hence the short commit; the run id names one run and so one commit.
+3. **The owner's script**, `scripts/sign-desktop-installer.ps1 <run id>`, checks that the run is a release run
+   of `main` that he started and that waits at its first approval, and that his checkout is clean and at the
+   run's commit, and it refuses a `gh` token with the `repo` or `public_repo` scope, which could approve. It
+   refuses to start while SimplySign Desktop runs, downloads the run's exe, waits until he has logged in, builds
+   and signs, and closes SimplySign Desktop in any case. While a renewed certificate and the old one are both
+   valid, it asks which one (`-Thumbprint`), because the run accepts only the pinned one. It uploads the installer and
+   its `.sha256` to a draft release tagged `signed-installer-run-<run id>`, with no target commit. It never
+   approves anything. After the first approval it downloads what the run took and compares it with its own
+   files byte for byte; when the run did not take it, it deletes the draft.
+4. **The `signed-installer` job** replaces `sign` in a release run. After the first approval it takes the
+   installer from that draft and refuses it unless exactly one such draft holds exactly the two files, the
+   `.sha256` matches, the stamp names this run, and the signature is valid, timestamped, from Certum, holds
+   its issuer's certificate and was made with the certificate whose thumbprint is the `desktop-release`
+   environment variable `DESKTOP_SIGNER_THUMBPRINT`. It hands the file on as the `desktop-installer`
+   artifact, as `sign` did, and deletes the draft. It checks only the installer's signature: `install-test`
+   checks the exe's and the uninstaller's before anything is published, as before.
+5. **The transport draft is not the "draft for a manual check" that #45 ruled out:** it has no `desktop-v`
+   tag, it is never published, and the run deletes it. The release itself is still created published, by the
+   `release` job.
+6. Both Certum scripts, their self-test and the two secrets are gone. The environment holds no secret.
+
+### §3, as it stands now
+
+| Job | Holds a login | May write to the repository | Runs our app or a NuGet package |
+|---|---|---|---|
+| `build` | no | no | NuGet packages, in the build |
+| `sign`, pull request only | no | no | no |
+| `signed-installer`, release only | no | yes: GitHub lists draft releases only to a token that may push | no |
+| `install-test` | no | no | our app |
+| `release` | no | yes | no |
+
+### §6, as it stands now
+
+A pull request runs the build script with its own certificate, and the self-test of the owner's script and of
+the script that takes his installer, with a stand-in for `gh`. It proves the build script on the runner's
+Inno Setup, the three signed files, the stamp, the install, the update and the uninstall. It cannot prove the
+owner's computer (his Inno Setup, his signing tools, his certificate and his login), the draft as GitHub
+hands it to the run's token, or the job states GitHub reports. The first release after this change is the
+proof of those.
+
+### Consequences of the amendment
+
+- Positive: nothing stored can sign in the owner's name. No undocumented `/autologin`, no 280 MB client in
+  every run, and no client on a machine where nobody can answer its windows.
+- Negative: every release needs the owner at his Windows computer with his phone, and a one-time setup
+  there: PowerShell 7, Inno Setup 6 for all users, the Signing Tools of the Windows SDK, SimplySign Desktop
+  with its autostart off, and `gh` (runbook, "The signing computer").
+- Negative: his Inno Setup may be another minor version than the runner's. The install test runs on the
+  file he built, but nothing compares the two compilers.
+- Negative: the thumbprint must be set again when the certificate is renewed (it ends on 2027-12-13). A
+  forgotten update stops the release at `signed-installer`, before anything is published.
+
+### Remaining risks, as they stand now
+
+- **Code from `main` next to the open session.** The build script, the installer script (its preprocessor
+  can run programs at compile time) and the owner's script run on the owner's computer while SimplySign
+  Desktop is logged in, and with no PIN window any program of his can sign then. So before he runs the
+  script he reads what changed in those files and in the workflow since the last run he approved (runbook,
+  "Cutting a desktop release"), and the session is open only for the signing. Reading is a help, not a lock,
+  as in ADR-0080.
+- **Another certificate in the draft.** Anyone who may write to the repository can change the draft. The
+  pinned thumbprint stops a file signed with any other certificate, and the stamp stops one signed for
+  another run. The variable keeps the owner's name out of the repository. GitHub's docs say that only the
+  owner may set the variables of an environment in a repository of a personal account ("Store information
+  in variables"); its REST reference speaks of "collaborator access" for the same calls, and nobody has
+  tried them with a collaborator's account. If someone else could change the pin, the owner's script still
+  compares the file the run took with the one it signed (`MATCH`), the install test prints the holder's
+  name before the second approval, and no app takes an update without the hardware-key signature
+  (ADR-0080). This replaces "Another Certum account in the secrets" above.
+- **A signed installer that no run took.** The draft of a rejected run holds a signed installer that never
+  passed the install test, and everyone who may write to the repository can download it. The owner's script,
+  still waiting, deletes it when the run does not take it, and the drafts of ended runs at its next start; the
+  runbook says to delete it by hand when neither happens.
+- **A machine that is not GitHub's** (above) could now be given `signed-installer` and its write token. It
+  still needs admin rights on the repository (#1709, case F5.5).
+- **A run started again.** A re-run of a release run from before this change runs the old workflow and fails
+  at the missing login. A re-run of `signed-installer` after it deleted its draft needs a new signing.
+- Gone with the stored login: a stolen login, the account and the code on the client's command line, and a
+  client window that nobody can answer.
+
+### Alternatives considered for this amendment
+
+- **The helpline reset, keeping the login in the workflow.** Ruled out by the owner. It would also keep a
+  stored second factor that can sign in his name.
+- **D, a code typed into the run.** The job would need a channel to receive a 30-second code in time, while
+  this design uses Certum's normal login.
+- **A self-hosted runner on the owner's computer**, so the run itself signs. GitHub advises against
+  self-hosted runners for public repositories, and a repository runner of a personal account serves every
+  workflow. Rejected.
+- **Digest signing** (`signtool /dg`, then `/ds` on the owner's computer, then `/di`). It keeps the
+  repository's code off the signing computer, but Inno Setup signs the uninstaller during the compile, so the
+  run would need three round trips to the owner, and he would sign digests blind. Rejected for now; it is the
+  next step if reading the diff ever proves too little.
+- **Sign only the installer that the run built.** The exe and the uninstaller inside would stay unsigned,
+  and Windows would show an unknown publisher at the app's start (wiki `Wersje-systemu`, condition 3).
+  Rejected.
+- **The approval comment must equal the installer's SHA-256.** It binds the file with no setting to keep, at
+  the cost of a 64-character paste in every release. The owner chose the pinned thumbprint.
+- **A draft bound only by its name and target.** Anyone who may write can change those, so the binding sits
+  in the signed stamp instead.
+- **The owner's computer also builds the exe.** NuGet packages and MSBuild would run next to the open
+  session, and the run's pinned SDK would no longer decide the build. Rejected.
+
 ## Implementation Notes
 
-- `.github/workflows/desktop-release.yml`; `scripts/ci/desktop-release-certum-install.ps1` and
-  `scripts/ci/desktop-release-certum-login.ps1` with one self-test; `installer/LotroPoPolsku.iss`
-  (`SignToolName`).
+- `.github/workflows/desktop-release.yml`; `installer/LotroPoPolsku.iss` (`SignToolName`, `BuildStamp`).
+  Since the 2026-12-14 amendment: `scripts/ci/desktop-release-build-installer.ps1`,
+  `scripts/ci/desktop-release-take-signed.ps1`, `scripts/ci/desktop-release-shared.ps1` and
+  `scripts/sign-desktop-installer.ps1`, with one self-test, `scripts/tests/desktop-release-signing.tests.ps1`.
+  The two Certum scripts below went with that amendment.
 - The login script checks its code generator against the vectors of RFC 6238 before every login. A wrong
   generator would look exactly like a refused login.
 - It refuses an `otpauth://` line with no `algorithm`. The common default is SHA-1, Certum uses SHA-256,
@@ -250,7 +382,11 @@ product's files and ships Turbine's library.
 ## References
 
 - #1443 (the options, the owner's decisions), wiki `Wersje-systemu`
-- `docs/deployment/runbook.md`, "Cutting a desktop release" and "The signing login"
+- #1731 (the 2026-12-14 amendment and its owner decisions)
+- `docs/deployment/runbook.md`, "Cutting a desktop release" and "The signing computer"
+- [Certum: SimplySign manual for Android](https://files.certum.eu/documents/manual_en/SimplySign-Instruction-manual-Android-6-1-2.pdf),
+  section 6.3 (a new QR code only through a helpline reset)
+- [Inno Setup: VersionInfoProductTextVersion](https://jrsoftware.org/ishelp/topic_setup_versioninfoproducttextversion.htm)
 - `docs/security/pre-launch-review.md`, "The signing step"
 - [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238) (one-time codes)
 - [Inno Setup: SignTool](https://jrsoftware.org/ishelp/topic_setup_signtool.htm)

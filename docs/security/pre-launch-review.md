@@ -395,11 +395,12 @@ the approval.
 | F5.3 | known | A write credential can stop a release from being cut or signed (availability only) | ADR-0080 "A freeze" |
 | F5.4 | confirmed (low) | A rejected or failed release run can be revived for 30 days, and it publishes its old commit under a free version | #1709 |
 | F5.5 | unproven (GitHub behaviour) | The signing script proves which run built the files, not which machine ran it | #1709 |
-| F5.6 | not a finding | The signature vouches for what the GitHub-hosted build produced, and some build inputs float (the SDK patch, the image's Inno Setup 6) | trust in the build platform; an optional one-line note in ADR-0080 |
+| F5.6 | not a finding | The signature vouches for what the GitHub-hosted build produced, and some build inputs float (the SDK patch, the image's Inno Setup 6; since #1731 the installer is compiled with the owner's Inno Setup 6 on his computer) | trust in the build platform; an optional one-line note in ADR-0080 |
 
 No ADR hand-off belongs to this flow. The release job publishes at once, so F1.2's swap window opens
-at the publish. The signing script keeps no copy of what it checked and prints no installer hash, so it
-cannot tell the owner whether the file of the test install is the one it checked (#1709).
+at the publish. The signing script keeps no copy of what it checked, so it cannot tell the owner whether the
+file of the test install is the one it checked (#1709). Since #1731 it prints the installer's SHA-256, which
+the owner compares with the `MATCH` line of his own signing script.
 
 ## The signing step of the release workflow
 
@@ -462,6 +463,24 @@ may use the environment, so the change must be merged first, and it shows in the
 - What Windows says about one of our files after its certificate is revoked. Public sources say that a file
   whose timestamp is older than the revocation date stays trusted, and the runbook follows that.
 - What the Windows prompts show for the signed installer and app. The owner's test install shows it.
+
+### Since #1731 (2026-12-14)
+
+The owner signs on his own computer (ADR-0082, amendment of 2026-12-14), so parts of this section no longer
+hold:
+
+- No workflow logs in to Certum, and the environment holds no secret. The two Certum scripts and their
+  self-test are gone, and with them the stolen login and the account and code on a command line.
+- The installer is compiled and signed on the owner's computer, with `scripts/ci/desktop-release-build-installer.ps1`
+  and `scripts/sign-desktop-installer.ps1`. Code from `main` runs there next to his open SimplySign session,
+  so he reads SG.2's diff, now with his script in it, before he signs.
+- The release run's `signed-installer` job takes the installer from a draft release with a write token, and
+  refuses it unless its stamp names the run and the certificate pinned in `DESKTOP_SIGNER_THUMBPRINT`
+  signed it. SG.3's holder line stays, and SG.4's job output now comes from `signed-installer`.
+- The draft of a rejected run holds a signed installer that no run took. The owner's script deletes it when the
+  run does not take it, and the drafts of ended runs at its next start; the runbook covers the rest.
+- Not checked yet: the draft as GitHub hands it to the run's token, and the signing tools on the owner's
+  computer. The first release after the merge proves them.
 
 ## Flow 6 — Error reports
 

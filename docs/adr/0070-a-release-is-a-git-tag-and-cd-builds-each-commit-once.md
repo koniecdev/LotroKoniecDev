@@ -1,8 +1,8 @@
 # ADR-0070: A release is a git tag, and CD builds each commit once
 
 **Status:** Accepted (amended 2026-11-16 for desktop releases, #45, 2026-11-25 for the website,
-#1575, and 2026-12-07 for the owner's approval of a desktop release, #1637: see the amendments
-below)
+#1575, 2026-12-07 for the owner's approval of a desktop release, #1637, 2026-12-13 for the code
+signing, #1443, and 2026-12-14 for signing on the owner's computer, #1731: see the amendments below)
 **Date:** 2026-11-12
 **Decision-makers:** Solo maintainer (owner decisions recorded in #1344, 2026-11-12)
 **Amends:** [ADR-0012](0012-continuous-deployment-pipeline.md) §1 and Alternative D (semver images
@@ -358,6 +358,20 @@ and 2026-12-13. **The signing itself:** ADR-0082.
 - A rejected second approval still creates no tag and no release, and the version number stays free. But
   the signed installer stays on the run page for 14 days.
 
+## Amendment (2026-12-14): the owner signs on his own computer
+
+**Ticket:** #1731 (M4-29). **Owner decisions:** the "Owner decision" comments on #1731 of 2026-12-14.
+**The signing itself:** ADR-0082, amendment of 2026-12-14.
+
+- A release run's jobs are now `build`, `signed-installer`, `install-test` and `release`; a pull request
+  runs `sign` in place of `signed-installer`. `signed-installer` and `release` name the `desktop-release`
+  environment, so the owner still approves a release twice, and the second approval still comes after
+  the install test of the signed file.
+- **The environment holds no secret again.** It holds one variable, the thumbprint of the owner's
+  certificate. The first approval now says that the owner signed the installer on his computer and that
+  the run may take it. Like the second, it is a check on this workflow's path, not a lock: the pinned
+  thumbprint guards the signature, and the hardware-key signature guards every update (ADR-0080).
+
 ## References
 
 - #1344 (the bug and both owner decisions), epic #1346, wiki page `Wersje-systemu`
@@ -365,6 +379,7 @@ and 2026-12-13. **The signing itself:** ADR-0082.
 - #1575 (no release version on the website, the 2026-11-25 amendment)
 - #1637 (the owner approves each desktop release, the 2026-12-07 amendment)
 - #1443 and ADR-0082 (the code signing and the two approvals, the 2026-12-13 amendment)
+- #1731 and ADR-0082 (signing on the owner's computer, the 2026-12-14 amendment)
 - ADR-0012 §1, ADR-0008 §6, ADR-0024 Decision 1, ADR-0023, ADR-0071 (the backup)
 - #1336 (which refs may deploy, and the rollout's provenance check), #1424 (a hand run with
   `image_tag` still builds first)

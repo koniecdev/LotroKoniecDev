@@ -17,8 +17,8 @@
 #   2. its tag points straight at a commit, that commit is on main, and GitHub's tag list agrees;
 #      every other desktop-v release tag must point straight at a commit on main too;
 #   3. exactly one successful "Desktop release X.Y.Z" run built that commit from main;
-#   4. the release's .sha256 is byte for byte the one that run built, and the release's installer
-#      matches it;
+#   4. the release's .sha256 is byte for byte the one in that run's desktop-installer artifact, and the
+#      release's installer matches it;
 #   5. every desktop release on main that carries the signers file trusts this key, so no
 #      installed app is left on a release it cannot verify (ADR-0080, rotation).
 # Then it prints the keys in the release's signers file, by fingerprint, each one the previous
@@ -179,7 +179,7 @@ gh run download "$run_id" --repo "$REPO" --name desktop-installer --dir "$WORK/a
 gh release download "$TAG" --repo "$REPO" --pattern "$INSTALLER" --pattern "$CHECKSUM" --dir "$WORK/release" \
     || refuse "the files of ${TAG} could not be downloaded."
 cmp -s "$WORK/artifact/$CHECKSUM" "$WORK/release/$CHECKSUM" \
-    || refuse "the ${CHECKSUM} of ${TAG} is not the one run ${run_id} built. Someone changed the release."
+    || refuse "the ${CHECKSUM} of ${TAG} is not the one in the artifact of run ${run_id}. Someone changed the release."
 (cd "$WORK/release" && sha256sum --check --status --strict "$CHECKSUM") \
     || refuse "the ${INSTALLER} of ${TAG} does not match its ${CHECKSUM}. Someone changed the release."
 
@@ -238,6 +238,9 @@ echo
 echo "Release:  ${TAG}"
 echo "Commit:   ${commit}"
 echo "Built by: ${run_url} (started ${run_created})"
+# The owner signs the installer on his own computer (ADR-0082, amendment of 2026-12-14): this is the hash his
+# scripts/sign-desktop-installer.ps1 printed with its MATCH line.
+echo "Installer SHA-256: $(cut -d ' ' -f 1 "$WORK/release/$CHECKSUM")"
 # By fingerprint, never by name: a key swapped for another under the same name must stand out. Only
 # the previous release counts, the same one the commit list starts at: a key any other tag holds
 # proves nothing, because anyone with write access can add a tag.

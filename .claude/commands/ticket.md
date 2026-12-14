@@ -627,7 +627,8 @@ rebase brings them.
     the player path (owner decision on #1456, 2026-12-13): `src/Player/`, every `src/Patcher/`
     project except `LotroKoniecDev.Cli`, `src/Utilities/LotroKoniecDev.Hateoas.Abstractions/` (the
     desktop app runs all of these), `installer/`, `.github/workflows/desktop-release.yml`,
-    `scripts/ci/desktop-release-*` and `scripts/sign-desktop-release.sh`, and
+    `scripts/ci/desktop-release-*`, `scripts/sign-desktop-release.sh` and
+    `scripts/sign-desktop-installer.ps1`, and
     `Directory.Build.props`, `Directory.Packages.props` or `global.json` when the change reaches
     what the desktop app builds or ships (its SDK or runtime, its packages, its build properties).
     The built-in command leaves out kinds of finding that this path needs (environment variables,

@@ -14,11 +14,6 @@ public sealed class ErrorReportBuilder
 {
     public const int MaxCommentLength = 1000;
 
-    private const string ReleasePrefix = "lotro-po-polsku@";
-
-    /// <summary>The version of a build no release workflow stamped.</summary>
-    private const string DeveloperVersion = "0.0.0";
-
     /// <summary>Types of ours. Sentry folds away the frames of every other module.</summary>
     private const string OwnModulePrefix = "LotroKoniecDev.";
 
@@ -67,15 +62,27 @@ public sealed class ErrorReportBuilder
             draft.OccurredAt.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture),
             Platform: "csharp",
             Level: draft.IsCrash ? "fatal" : "error",
-            Release: ReleasePrefix + draft.Versions.App,
-            Environment: draft.Versions.App == DeveloperVersion ? "development" : "production",
-            new Dictionary<string, string> { ["step"] = failure.Step, ["code"] = failure.Code },
+            Release: SentryRelease.Name(draft.Versions.App),
+            Environment: SentryRelease.Environment(draft.Versions.App),
+            ToTags(draft),
             new ContextsDto(new VersionDto("Windows", draft.Versions.OperatingSystem), new VersionDto(".NET", draft.Versions.Runtime)),
             new SdkDto("lotro-po-polsku", draft.Versions.App, new SdkSettingsDto(InferIp: "never")),
             failure.Exception is null ? [failure.Step, failure.Code] : null,
             failure.Exception is null ? new MessageDto(_scrubber.Scrub(failure.Message)) : null,
             failure.Exception is { } exception ? new ExceptionsDto(ToExceptions(exception, isHandled: !draft.IsCrash)) : null,
             comment.Length == 0 ? null : new Dictionary<string, string> { ["comment"] = _scrubber.Scrub(comment) });
+    }
+
+    /// <summary>A report with no <c>send</c> tag was sent by a click, so a click report keeps the text spec 0020 pins.</summary>
+    private static Dictionary<string, string> ToTags(ErrorReportDraft draft)
+    {
+        Dictionary<string, string> tags = new() { ["step"] = draft.Failure.Step, ["code"] = draft.Failure.Code };
+        if (draft.IsSentAutomatically)
+        {
+            tags["send"] = "auto";
+        }
+
+        return tags;
     }
 
     /// <summary>Sentry wants the innermost exception first and shows the last one as the title.</summary>

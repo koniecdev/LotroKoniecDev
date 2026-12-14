@@ -1,4 +1,6 @@
 using Avalonia.Controls.ApplicationLifetimes;
+using LotroKoniecDev.Application.Features.ErrorReporting;
+using LotroKoniecDev.DesktopApp.Presentation.Consent;
 using LotroKoniecDev.DesktopApp.Presentation.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation.Start;
 using LotroKoniecDev.DesktopApp.Presentation.ViewModels;
@@ -14,7 +16,8 @@ namespace LotroKoniecDev.DesktopApp.Presentation;
 /// The app's first window (spec 0016): the start window runs the update check, and the update when
 /// there is one, before anything of the main window is built (owner decision of 2026-12-08 on #1679).
 /// The main window is built only at the hand-over, so a fault in it cannot stop the next update. After a
-/// crash the app asks about a report in between (spec 0020).
+/// crash the app asks about a report in between, or sends it when the player agreed to that (spec 0020, spec 0021).
+/// The question about the two consents comes after the hand-over, over the main window.
 /// </summary>
 public static partial class AppStart
 {
@@ -75,6 +78,15 @@ public static partial class AppStart
     [LoggerMessage(Level = LogLevel.Error, Message = "The desktop app could not ask about its last crash")]
     private static partial void LogCrashQuestionFailed(ILogger logger, Exception exception);
 
+    [LoggerMessage(Level = LogLevel.Error, Message = "The desktop app could not close the usage session of its last run")]
+    private static partial void LogLastSessionNotClosed(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The desktop app could not ask for the two consents, so both stay off")]
+    private static partial void LogConsentQuestionFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The desktop app could not start its usage statistics")]
+    private static partial void LogUsageStatisticsFailed(ILogger logger, Exception exception);
+
     [LoggerMessage(Level = LogLevel.Information, Message = HandOverLogMessage)]
     private static partial void LogHandedOver(ILogger logger);
 
@@ -113,7 +125,7 @@ public static partial class AppStart
                 return;
             }
 
-            await AskAboutTheLastCrashAsync(viewModel);
+            ErrorReportViewModel? automaticCrashReport = await HandleTheLastCrashAsync(viewModel);
 
             // The player answered by closing the start window, so the app ends as it does above.
             if (_startWindowClosed)
@@ -121,7 +133,11 @@ public static partial class AppStart
                 return;
             }
 
-            HandOver(outcome);
+            if (HandOver(outcome, automaticCrashReport) is { } mainWindow)
+            {
+                await AskForConsentAsync(mainWindow);
+                StartUsageStatistics();
+            }
         }
 
         public StartRun(
@@ -154,30 +170,97 @@ public static partial class AppStart
 
         /// <summary>
         /// After the update, which may repair the crash, and before the main window, which may be what crashes
-        /// (spec 0020). Every way out of the question opens the main window, a fault in it too.
+        /// (spec 0020). With the player's consent the report goes out with no question (spec 0021). Every way out
+        /// opens the main window, a fault in it too.
         /// </summary>
-        private async Task AskAboutTheLastCrashAsync(StartWindowViewModel? viewModel)
+        /// <returns>The report sent with consent, for the main window to show, or <c>null</c>.</returns>
+        private async Task<ErrorReportViewModel?> HandleTheLastCrashAsync(StartWindowViewModel? viewModel)
         {
             try
             {
-                if (_crashRecorder.Take() is not { } crash)
+                // A scope with no consent store is a test's: no consent, so the app asks as before.
+                ConsentStore? consent = _appScope.GetService<ConsentStore>();
+                consent?.Load();
+                CrashReport? crash = _crashRecorder.Take();
+                CloseLastSession(crash);
+                if (crash is null)
                 {
-                    return;
+                    return null;
                 }
 
                 _crashRecorder.Pause();
                 ErrorReportViewModel report = _appScope.GetRequiredService<ErrorReportViewModel>();
+                if (consent is { AllowsCrashReports: true })
+                {
+                    report.OfferCrash(crash, isSentAutomatically: true);
+                    viewModel?.ShowAutomaticCrashReport();
+                    await report.SendAsync();
+                    return report;
+                }
+
                 report.OfferCrash(crash);
                 viewModel?.ShowCrashQuestion();
                 await new ErrorReportWindow { DataContext = report }.ShowDialog(_startWindow);
+                return null;
             }
             catch (Exception ex)
             {
                 LogCrashQuestionFailed(_logger, ex);
+                return null;
             }
             finally
             {
                 _crashRecorder.Resume();
+            }
+        }
+
+        /// <summary>Right after the marker was taken, which tells a crash from a killed process (spec 0021).</summary>
+        private void CloseLastSession(CrashReport? crash)
+        {
+            try
+            {
+                _appScope.GetService<UsageStatisticsSession>()?.CloseLastRun(crash?.OccurredAt);
+            }
+            catch (Exception ex)
+            {
+                LogLastSessionNotClosed(_logger, ex);
+            }
+        }
+
+        /// <summary>
+        /// After the hand-over line, which the release workflow waits for (spec 0021). "Asked, both off" is written
+        /// first, and the question shows only when that write worked, so a broken window never comes back at every
+        /// start. A fault means no consent.
+        /// </summary>
+        private async Task AskForConsentAsync(MainWindow mainWindow)
+        {
+            try
+            {
+                if (_appScope.GetService<ConsentStore>() is { IsQuestionDue: true } consent && consent.MarkAsked())
+                {
+                    ConsentViewModel question = _appScope.GetRequiredService<ConsentViewModel>();
+                    await new ConsentWindow { DataContext = question }.ShowDialog(mainWindow);
+                }
+            }
+            catch (Exception ex)
+            {
+                LogConsentQuestionFailed(_logger, ex);
+            }
+        }
+
+        private void StartUsageStatistics()
+        {
+            try
+            {
+                if (_appScope.GetService<UsageStatisticsSession>() is { } statistics)
+                {
+                    statistics.Start();
+                    _desktop.Exit += (_, _) => statistics.EndCleanly();
+                }
+            }
+            catch (Exception ex)
+            {
+                LogUsageStatisticsFailed(_logger, ex);
             }
         }
 
@@ -186,12 +269,18 @@ public static partial class AppStart
         /// the last open window ends the app. A Windows shutdown or log-off reaches the lifetime before any
         /// window closes, so the hold of a „Graj” run is wired here (owner decision of 2026-12-06 on #42).
         /// </summary>
-        private void HandOver(StartOutcome outcome)
+        /// <returns>The main window, or <c>null</c> when it could not be built and the app ends.</returns>
+        private MainWindow? HandOver(StartOutcome outcome, ErrorReportViewModel? automaticCrashReport)
         {
             try
             {
                 MainWindowViewModel viewModel = _appScope.GetRequiredService<MainWindowViewModel>();
                 viewModel.ShowUpdateStatus(outcome.Reason, outcome.Failure);
+                if (automaticCrashReport is not null)
+                {
+                    viewModel.ShowAutomaticCrashReport(automaticCrashReport);
+                }
+
                 _desktop.ShutdownRequested += (_, e) =>
                 {
                     if (viewModel.PatchAndPlay.HoldSessionEnd())
@@ -205,6 +294,7 @@ public static partial class AppStart
                 mainWindow.Show();
                 _startWindow.Close();
                 LogHandedOver(_logger);
+                return mainWindow;
             }
             catch (Exception ex)
             {
@@ -212,6 +302,7 @@ public static partial class AppStart
                 LogMainWindowFailed(_logger, ex);
                 _crashRecorder.RecordMainWindowFailure(ex);
                 _desktop.Shutdown(1);
+                return null;
             }
         }
 

@@ -11,6 +11,10 @@ internal static class ErrorReportFailures
 
     public const string SaveSettingsFailedCode = "Settings.SaveFailed";
 
+    public const string SaveConsentStep = "save the consent";
+
+    public const string SaveConsentFailedCode = "Consent.SaveFailed";
+
     private const string UpdateStep = "update the app";
 
     public static ErrorReportFailure From(string step, Error error) => new(step, error.Code, error.Message);

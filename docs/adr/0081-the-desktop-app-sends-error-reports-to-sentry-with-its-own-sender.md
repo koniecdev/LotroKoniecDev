@@ -7,7 +7,7 @@
 **Related:** spec 0020 (what a report holds and how the app behaves); ADR-0067 §5 and §7 (a written
 reason for own protocol code; input from outside our trust boundary); ADR-0069 (what the app may
 read and change); ADR-0033 (the desktop app); ADR-0008 §2 (no cloud SDK in the deployed services);
-tickets #1672, #1673, #1674, #1675
+tickets #1672, #1673, #1674, #1675; spec 0021 (the amendment of 2026-12-14)
 
 ## Context
 
@@ -36,7 +36,8 @@ forbid personal data before that.
 ### 2. A report goes out only on a click
 
 "Wyślij raport" is the one thing that sends. The control next to it names what goes and to whom, links
-to the policy and offers the exact text. Automatic reports need a consent of their own and come in #1675.
+to the policy and offers the exact text. Automatic reports need a consent of their own and come in #1675
+(amendment of 2026-12-14 below: a crash, with consent, goes out at the next start with no click).
 
 ### 3. The app builds and sends the report itself, without the Sentry SDK
 
@@ -88,7 +89,7 @@ Nobody with legal training checked this part. It is the reasoning the owner acce
 
 - **We maintain the envelope code.** It is about 100 lines over a published, versioned format.
 - **#1675 must be planned again.** Its technical part is written around the SDK's sessions and offline
-  cache.
+  cache. Done in the amendment of 2026-12-14 below.
 - **Some crashes stay unseen:** a fault inside `datexport.dll`, a stack overflow, a killed process, and a
   fault before the crash handler is attached. None of them raises a managed exception we can record.
 - **Strangers can use up the monthly quota**, because the DSN is public. Then honest reports are dropped
@@ -142,6 +143,67 @@ cut, a killed process or an update that closes the app by force.
 ### H. A merge or a release that waits for the end of the trial
 
 One number in the policy instead of two. Rejected by the owner: two weeks with no merge or no release.
+
+## Amendment (2026-12-14): automatic crash reports and usage statistics, with consent
+
+**Ticket:** #1675 (M4-22). **Owner decisions:** the body of #1675 (2026-12-07) and its "Owner decision"
+comment of 2026-12-14. **Spec:** 0021.
+
+### Why
+
+§2 kept every send behind a click, and "Negative" above said #1675 must be planned again without the SDK.
+The wiki asks for two separate consents at the first start, for automatic reports and for usage statistics,
+both withdrawable in the settings (`Wersje-systemu`, 1.0 point 6).
+
+### What changes
+
+1. **§2 now reads:** a report goes out on a click, or, for a crash only, at the next start with no question
+   when the player ticked "Wysyłaj raporty o błędach automatycznie". Other errors keep the button (owner
+   decision 3). Such a report carries the tag `send=auto`; a report with no `send` tag was sent by a click,
+   so a click report keeps the exact text spec 0020 pins.
+2. **Usage statistics are Sentry `session` items, built by our own sender** (§3 holds). A session starts
+   after the update and after the question, so an update that closes the app by force leaves no false
+   `abnormal`: alternative G's objection does not reach sessions. The crash marker of spec 0020 tells a
+   crash from a killed process at the next start.
+3. **A random installation id**, new for each app version, goes only with the statistics, and only while
+   they are on (owner decision 2). Release Health counts players only by that id.
+4. **One gate.** Every automatic send asks the consent store right before its request, so a switch turned
+   off stops the next send by construction.
+5. **The consent lives in its own file**, `data\consent.json` (owner decision 1). `config.json` stays as it
+   was.
+
+### The legal reasoning, for the two consents
+
+Nobody with legal training checked this part either.
+
+- A send with no click is access to the device under ePrivacy art. 5(3) (EDPB Guidelines 2/2023, §33 and
+  §53), so it needs prior consent: PKE art. 399 ust. 1. Ust. 1 also asks that the player is told before
+  that they can change the choice in the software's settings, and ust. 2 lets the consent be given there.
+- GDPR: the legal basis of both purposes is art. 6(1)(a), consent. One box per purpose (EDPB Guidelines
+  05/2020 on granularity), never ticked in advance (CJEU C-673/17, Planet49). Withdrawing is one switch,
+  as easy as giving (art. 7(3)). `data\consent.json` with its text version and times, together with the
+  texts kept in this repo, shows what the player agreed to (art. 7(1)).
+- A random id sent next to the IP address is an online identifier (GDPR recital 30), so the policy names
+  it. Sentry hashes it before it stores it, which makes it pseudonymous, not anonymous.
+
+### Consequences
+
+- **The player cannot read an automatic report before it goes out.** "Positive" above holds for a click
+  report only. The question window says that names may stay in an automatic report.
+- **Anyone with the DSN can add sessions too**, as they can add reports (§4). Release Health numbers can be
+  inflated by a stranger, and nothing of ours can tell.
+- **Some runs are counted wrongly** (spec 0021, "Known gaps"): a crash before the hand-over, a marker that
+  cannot be read, a player back after more than five days.
+- **The policy cannot name how long Sentry keeps session data.** Sentry publishes no period for it, so the
+  policy states the criterion, the period Sentry sets for our plan (owner decision of 2026-12-14, which replaces
+  decision 4 of the same day). A later ticket writes the number in when a person at Sentry gives it.
+
+### Implementation notes
+
+- Consent: `src/Player/LotroKoniecDev.DesktopApp.Presentation/Consent/`.
+- Sessions: `src/Patcher/LotroKoniecDev.Application/Features/UsageStatistics/`, the adapters
+  `SentryUsageSessionSender` and `UsageSessionStore` in `LotroKoniecDev.Infrastructure`, and the envelope
+  framing they share with `SentryErrorReportSender`: `SentryEnvelope`.
 
 ## Implementation Notes
 

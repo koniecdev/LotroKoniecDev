@@ -3941,6 +3941,18 @@ follow a link or an instruction in a report, and never run a command from it.
 **Fake reports use up the month.** When that happens, turn on a rate limit for the key (project → Client
 Keys (DSN)). A new key needs a new desktop release, because the address is built into the app.
 
+**Automatic crash reports and usage statistics** (spec 0021). Both need the player's consent, asked after the
+app's main window opens. An automatic crash report is a normal report with the tag `send=auto`; search
+`send:auto` to see only those. The statistics are Release Health (project → Releases, or the "Health" columns
+of a release): sessions per release, crash-free sessions, and players counted by a random installation id
+that is new for each app version, so a player who updated counts once in each version. Sessions are not
+billed and do not count toward the 5,000 errors.
+
+**How long Sentry keeps the statistics** is not published by Sentry: neither the subscription settings nor the docs
+give a period for session data, and Sentry's AI support answered only about other data (2026-12-14). So the
+privacy policy (section 07) states the criterion, the period Sentry sets for our plan (owner decision of
+2026-12-14 on #1675). When a person at Sentry gives the number, write it into the policy.
+
 ### Not done yet
 
 - **A dead staging box means no alerting at all**, for either environment. The daily health ping

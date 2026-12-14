@@ -1,10 +1,14 @@
+using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Interactivity;
 using LotroKoniecDev.Application.Abstractions.Messaging;
 using LotroKoniecDev.Application.Features.AppUpdating;
+using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.Application.Features.GameLaunching;
+using LotroKoniecDev.Application.Features.UsageStatistics;
 using LotroKoniecDev.DesktopApp.Presentation;
+using LotroKoniecDev.DesktopApp.Presentation.Consent;
 using LotroKoniecDev.DesktopApp.Presentation.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation.Start;
 using LotroKoniecDev.DesktopApp.Presentation.ViewModels;
@@ -14,6 +18,7 @@ using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
 using LotroKoniecDev.Tests.Shared;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LotroKoniecDev.DesktopApp.Tests.Unit.Tests;
 
@@ -727,6 +732,445 @@ public sealed class AppStartTests
             () => AppStart.Wire(Substitute.For<IClassicDesktopStyleApplicationLifetime>(), null!, new InMemoryCrashReportStore().Recorder(), startedAfterFailedInstall: false, TimeSpan.Zero));
     }
 
+    [Fact]
+    public async Task Wire_AfterACrashWithTheConsentToReports_SendsItWithNoQuestionAndTheMainWindowShowsItsNumber()
+    {
+        // Arrange
+        ViewModelBuilder consent = WithConsent(crashReports: true, usageStatistics: false);
+        InMemoryCrashReportStore store = new() { Marker = InMemoryCrashReportStore.Crash() };
+        MainWindowViewModel viewModel = ViewModelBuilder.WithASavedGame().MainWindow();
+        FakeServiceProvider services = WithConsentServices(Services(ViewModelBuilder.DevelopmentBuildCheck(), () => viewModel), consent);
+
+        // Act: a question would wait for the player, so the hand-over alone shows that none was asked.
+        bool crashPanelShown = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                IClassicDesktopStyleApplicationLifetime desktop = Substitute.For<IClassicDesktopStyleApplicationLifetime>();
+                AppStart.Wire(desktop, services, store.Recorder(), startedAfterFailedInstall: false, TimeSpan.Zero);
+                Window start = desktop.MainWindow.ShouldNotBeNull();
+                start.Show();
+                try
+                {
+                    await WaitUntil(() => desktop.MainWindow is MainWindow);
+                    MainWindow main = (MainWindow)desktop.MainWindow;
+                    return main.FindControl<StackPanel>("CrashReportPanel").ShouldNotBeNull().IsEffectivelyVisible;
+                }
+                finally
+                {
+                    desktop.MainWindow?.Close();
+                    start.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Assert
+        crashPanelShown.ShouldBeTrue();
+        store.Marker.ShouldBeNull();
+        JsonDocument.Parse(consent.SentReports.ShouldHaveSingleItem().EventJson).RootElement
+            .GetProperty("tags").GetProperty("send").GetString().ShouldBe("auto");
+        viewModel.CrashReport.SentText.ShouldNotBeNull().ShouldContain(consent.SentReports[0].ReportNumber);
+    }
+
+    [Fact]
+    public async Task Wire_AfterACrashWithTheConsentAndNoNetwork_OpensTheMainWindowWithTheReportToSendAgain()
+    {
+        // Arrange: no network at start is the common way the automatic send fails.
+        ViewModelBuilder consent = WithConsent(crashReports: true, usageStatistics: false);
+        TaskCompletionSource<Result> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        consent.SendReportHandler.Handle(Arg.Any<SendErrorReportCommand>(), Arg.Any<CancellationToken>())
+            .Returns(_ => new ValueTask<Result>(answer.Task));
+        InMemoryCrashReportStore store = new() { Marker = InMemoryCrashReportStore.Crash() };
+        MainWindowViewModel viewModel = ViewModelBuilder.WithASavedGame().MainWindow();
+        FakeServiceProvider services = WithConsentServices(Services(ViewModelBuilder.DevelopmentBuildCheck(), () => viewModel), consent);
+
+        // Act
+        (string? StartText, bool Panel, string? Heading) shown = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                IClassicDesktopStyleApplicationLifetime desktop = Substitute.For<IClassicDesktopStyleApplicationLifetime>();
+                AppStart.Wire(desktop, services, store.Recorder(), startedAfterFailedInstall: false, TimeSpan.Zero);
+                Window start = desktop.MainWindow.ShouldNotBeNull();
+                start.Show();
+                try
+                {
+                    await WaitUntil(() => consent.SendReportHandler.ReceivedCalls().Any());
+                    string? startText = start.FindControl<TextBlock>("StartStatusText")?.Text;
+                    answer.SetResult(Result.Failure(DomainErrors.ErrorReport.NetworkError("no such host")));
+                    await WaitUntil(() => desktop.MainWindow is MainWindow);
+                    MainWindow main = (MainWindow)desktop.MainWindow;
+                    return (
+                        startText,
+                        main.FindControl<StackPanel>("CrashReportPanel").ShouldNotBeNull().IsEffectivelyVisible,
+                        main.FindControl<TextBlock>("LastRunCrashedText").ShouldNotBeNull().Text);
+                }
+                finally
+                {
+                    answer.TrySetResult(Result.Success());
+                    desktop.MainWindow?.Close();
+                    start.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Assert
+        shown.StartText.ShouldBe("Wysyłam raport o ostatnim błędzie…");
+        shown.Panel.ShouldBeTrue();
+        shown.Heading.ShouldBe("Ostatnio aplikacja zamknęła się z błędem.");
+        viewModel.CrashReport.IsFailed.ShouldBeTrue();
+        viewModel.CrashReport.SendText.ShouldBe("Wyślij ponownie");
+        consent.SentReports.ShouldHaveSingleItem();
+        store.Marker.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Wire_ACrashDuringTheAutomaticSend_LeavesNoMarkerAndALaterOneDoes()
+    {
+        // Arrange: a crash that repeats during the send must not keep the player from the settings switch (spec 0021).
+        ViewModelBuilder consent = WithConsent(crashReports: true, usageStatistics: false);
+        TaskCompletionSource<Result> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        consent.SendReportHandler.Handle(Arg.Any<SendErrorReportCommand>(), Arg.Any<CancellationToken>())
+            .Returns(_ => new ValueTask<Result>(answer.Task));
+        InMemoryCrashReportStore store = new() { Marker = InMemoryCrashReportStore.Crash() };
+        CrashRecorder recorder = store.Recorder();
+        FakeServiceProvider services = WithConsentServices(
+            Services(ViewModelBuilder.DevelopmentBuildCheck(), () => ViewModelBuilder.WithASavedGame().MainWindow()), consent);
+
+        // Act
+        (bool KeptMeanwhile, bool KeptLater) state = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                IClassicDesktopStyleApplicationLifetime desktop = Substitute.For<IClassicDesktopStyleApplicationLifetime>();
+                AppStart.Wire(desktop, services, recorder, startedAfterFailedInstall: false, TimeSpan.Zero);
+                Window start = desktop.MainWindow.ShouldNotBeNull();
+                start.Show();
+                try
+                {
+                    await WaitUntil(() => consent.SendReportHandler.ReceivedCalls().Any());
+                    recorder.Record(new InvalidOperationException("the start window broke during the send"));
+                    bool keptMeanwhile = store.Marker is not null;
+                    answer.SetResult(Result.Success());
+                    await WaitUntil(() => desktop.MainWindow is MainWindow);
+                    recorder.Record(new InvalidOperationException("the main window broke"));
+                    return (keptMeanwhile, store.Marker is not null);
+                }
+                finally
+                {
+                    answer.TrySetResult(Result.Success());
+                    desktop.MainWindow?.Close();
+                    start.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Assert
+        state.KeptMeanwhile.ShouldBeFalse();
+        state.KeptLater.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Wire_AStartWithNoConsentAndNoCrash_DeletesAStatisticsFileAnEarlierRunLeft()
+    {
+        // Arrange
+        ViewModelBuilder consent = WithConsent(crashReports: false, usageStatistics: false);
+        consent.UsageSessions.Record = new UsageSessionRecord("0.2.0", Guid.NewGuid(), Current: null, []);
+        FakeServiceProvider services = WithConsentServices(
+            Services(ViewModelBuilder.DevelopmentBuildCheck(), () => ViewModelBuilder.WithASavedGame().MainWindow()), consent);
+
+        // Act
+        await StartAsync(services, new InMemoryCrashReportStore(), desktop => desktop.MainWindow is MainWindow);
+
+        // Assert
+        consent.UsageSessions.Record.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Wire_AfterACrashWithTheConsentToStatistics_ClosesTheLastSessionAsCrashed()
+    {
+        // Arrange: the crash marker of this start is what tells a crash from a killed process.
+        ViewModelBuilder consent = WithConsent(crashReports: false, usageStatistics: true);
+        consent.UsageSessions.Record = new UsageSessionRecord(
+            "0.1.1",
+            Guid.NewGuid(),
+            new UsageSessionState(Guid.NewGuid(), DateTimeOffset.UtcNow.AddHours(-1), EndedAt: null, IsInitSent: true),
+            []);
+        InMemoryCrashReportStore store = new() { Marker = InMemoryCrashReportStore.Crash() };
+        FakeServiceProvider services = WithConsentServices(
+            Services(ViewModelBuilder.DevelopmentBuildCheck(), () => ViewModelBuilder.WithASavedGame().MainWindow()), consent);
+
+        // Act
+        await _fixture.Session.Dispatch(
+            async () =>
+            {
+                IClassicDesktopStyleApplicationLifetime desktop = Substitute.For<IClassicDesktopStyleApplicationLifetime>();
+                AppStart.Wire(desktop, services, store.Recorder(), startedAfterFailedInstall: false, TimeSpan.Zero);
+                Window start = desktop.MainWindow.ShouldNotBeNull();
+                start.Show();
+                try
+                {
+                    await WaitUntil(() => start.OwnedWindows.Count > 0);
+                    start.OwnedWindows[0].Close();
+                    await WaitUntil(() => desktop.MainWindow is MainWindow && consent.SentSessions.Count >= 2);
+                    return true;
+                }
+                finally
+                {
+                    desktop.MainWindow?.Close();
+                    start.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Assert
+        consent.SentSessions.Select(update => update.Status).ShouldBe([UsageSessionStatus.Crashed, UsageSessionStatus.Ok]);
+    }
+
+    [Fact]
+    public async Task Wire_TheAppEndsWithStatisticsOn_WritesTheCleanEnd()
+    {
+        // Arrange
+        ViewModelBuilder consent = WithConsent(crashReports: false, usageStatistics: true);
+        FakeServiceProvider services = WithConsentServices(
+                Services(ViewModelBuilder.DevelopmentBuildCheck(), () => ViewModelBuilder.WithASavedGame().MainWindow()), consent)
+            .Add(() => Substitute.For<IClipboardKeeper>());
+
+        // Act
+        bool endWritten = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                IClassicDesktopStyleApplicationLifetime desktop = Substitute.For<IClassicDesktopStyleApplicationLifetime>();
+                AppStart.Wire(desktop, services, new InMemoryCrashReportStore().Recorder(), startedAfterFailedInstall: false, TimeSpan.Zero);
+                Window start = desktop.MainWindow.ShouldNotBeNull();
+                start.Show();
+                try
+                {
+                    await WaitUntil(() => desktop.MainWindow is MainWindow && consent.UsageSessions.Record is { Current: not null });
+                    desktop.Exit += Raise.EventWith(desktop, new ControlledApplicationLifetimeExitEventArgs(0));
+                    return consent.UsageSessions.Record is { Current.EndedAt: not null };
+                }
+                finally
+                {
+                    desktop.MainWindow?.Close();
+                    start.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Assert: without it every run would be counted as killed.
+        endWritten.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Wire_AQuestionThatCannotBeBuilt_KeepsTheMainWindowAndBothConsentsOff()
+    {
+        // Arrange
+        using CapturingLoggerFactory loggerFactory = new();
+        InvalidOperationException bug = new("The question's code is broken.");
+        ViewModelBuilder consent = new();
+        FakeServiceProvider services = WithConsentServices(
+                Services(ViewModelBuilder.DevelopmentBuildCheck(), () => ViewModelBuilder.WithASavedGame().MainWindow()), consent)
+            .Add<ConsentViewModel>(() => throw bug)
+            .Add<ILoggerFactory>(() => loggerFactory);
+
+        // Act
+        int questions = await QuestionsOverTheMainWindowAsync(services);
+
+        // Assert: "asked" is written first, so a broken question does not come back at every start.
+        questions.ShouldBe(0);
+        consent.Consent.IsQuestionDue.ShouldBeFalse();
+        consent.Consent.AllowsCrashReports.ShouldBeFalse();
+        consent.Consent.AllowsUsageStatistics.ShouldBeFalse();
+        loggerFactory.Entries.Where(entry => entry.Exception == bug).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Error);
+    }
+
+    [Fact]
+    public async Task Wire_AfterACrashWithOnlyTheConsentToStatistics_StillAsksAboutTheReport()
+    {
+        // Arrange: each box turns on only its own purpose.
+        ViewModelBuilder consent = WithConsent(crashReports: false, usageStatistics: true);
+        InMemoryCrashReportStore store = new() { Marker = InMemoryCrashReportStore.Crash() };
+        FakeServiceProvider services = WithConsentServices(
+            Services(ViewModelBuilder.DevelopmentBuildCheck(), () => ViewModelBuilder.WithASavedGame().MainWindow()), consent);
+
+        // Act
+        bool asked = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                IClassicDesktopStyleApplicationLifetime desktop = Substitute.For<IClassicDesktopStyleApplicationLifetime>();
+                AppStart.Wire(desktop, services, store.Recorder(), startedAfterFailedInstall: false, TimeSpan.Zero);
+                Window start = desktop.MainWindow.ShouldNotBeNull();
+                start.Show();
+                try
+                {
+                    await WaitUntil(() => start.OwnedWindows.Count > 0);
+                    bool isReportWindow = start.OwnedWindows[0] is ErrorReportWindow;
+                    start.OwnedWindows[0].Close();
+                    await WaitUntil(() => desktop.MainWindow is MainWindow);
+                    return isReportWindow;
+                }
+                finally
+                {
+                    desktop.MainWindow?.Close();
+                    start.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Assert: the report needed the player.
+        asked.ShouldBeTrue();
+        consent.SentReports.ShouldBeEmpty();
+        consent.SentSessions.ShouldContain(update => update.Status == UsageSessionStatus.Ok);
+    }
+
+    [Fact]
+    public async Task Wire_AFreshInstall_AsksForTheTwoConsentsOverTheMainWindowAfterTheHandOver()
+    {
+        // Arrange
+        ViewModelBuilder consent = new();
+        using CapturingLoggerFactory loggerFactory = new();
+        FakeServiceProvider services = WithConsentServices(
+                Services(ViewModelBuilder.DevelopmentBuildCheck(), () => ViewModelBuilder.WithASavedGame().MainWindow()), consent)
+            .Add<ILoggerFactory>(() => loggerFactory);
+
+        // Act
+        (bool OverTheMainWindow, bool HandedOverFirst, string? Saved) state = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                IClassicDesktopStyleApplicationLifetime desktop = Substitute.For<IClassicDesktopStyleApplicationLifetime>();
+                AppStart.Wire(desktop, services, new InMemoryCrashReportStore().Recorder(), startedAfterFailedInstall: false, TimeSpan.Zero);
+                Window start = desktop.MainWindow.ShouldNotBeNull();
+                start.Show();
+                try
+                {
+                    await WaitUntil(() => desktop.MainWindow is MainWindow { OwnedWindows.Count: > 0 });
+                    Window question = desktop.MainWindow!.OwnedWindows.ShouldHaveSingleItem();
+                    bool handedOverFirst = loggerFactory.Entries.Any(entry => entry.Message == AppStart.HandOverLogMessage);
+                    string? saved = consent.ConsentFile.Contents;
+                    question.Close();
+                    return (question is ConsentWindow, handedOverFirst, saved);
+                }
+                finally
+                {
+                    desktop.MainWindow?.Close();
+                    start.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Assert: "asked, both off" is on disk before the question shows, and nothing went out.
+        state.OverTheMainWindow.ShouldBeTrue();
+        state.HandedOverFirst.ShouldBeTrue();
+        state.Saved.ShouldNotBeNull().ShouldContain("\"textVersion\": 1");
+        consent.Consent.IsQuestionDue.ShouldBeFalse();
+        consent.Consent.AllowsCrashReports.ShouldBeFalse();
+        consent.Consent.AllowsUsageStatistics.ShouldBeFalse();
+        consent.SentSessions.ShouldBeEmpty();
+        consent.UsageSessions.WriteCount.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Wire_AnAnswerOnDisk_IsReadAtStartSoTheCrashGoesOutWithNoQuestion()
+    {
+        // Arrange: a store nothing has loaded, as the app's container gives it.
+        ViewModelBuilder consent = WithConsent(crashReports: true, usageStatistics: false);
+        ConsentStore unloaded = new(consent.ConsentFile, TimeProvider.System, NullLogger<ConsentStore>.Instance);
+        InMemoryCrashReportStore store = new() { Marker = InMemoryCrashReportStore.Crash() };
+        FakeServiceProvider services = WithConsentServices(
+                Services(ViewModelBuilder.DevelopmentBuildCheck(), () => ViewModelBuilder.WithASavedGame().MainWindow()), consent)
+            .Add(() => unloaded);
+
+        // Act
+        int questions = await QuestionsOverTheMainWindowAsync(services, store);
+
+        // Assert: the answer was neither asked again nor written over.
+        questions.ShouldBe(0);
+        consent.ConsentFile.WriteCount.ShouldBe(0);
+        unloaded.AllowsCrashReports.ShouldBeTrue();
+        consent.SentReports.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task Wire_AConsentingPlayersStart_KeepsTheInstallationIdOfThisVersion()
+    {
+        // Arrange: one store nothing has loaded, shared by the start and the statistics, as in the app's scope.
+        ViewModelBuilder consent = WithConsent(crashReports: false, usageStatistics: true);
+        ConsentStore unloaded = new(consent.ConsentFile, TimeProvider.System, NullLogger<ConsentStore>.Instance);
+        Guid installationId = Guid.NewGuid();
+        consent.UsageSessions.Record = new UsageSessionRecord(
+            "0.2.0", installationId, new UsageSessionState(Guid.NewGuid(), DateTimeOffset.UtcNow.AddHours(-1), DateTimeOffset.UtcNow, IsInitSent: true), []);
+        UsageStatisticsSession statistics = new(
+            unloaded,
+            new UsageSessionTracker(consent.UsageSessions, consent.SendSessionHandler, TimeProvider.System, NullLogger<UsageSessionTracker>.Instance),
+            new InstalledAppVersion("0.2.0"),
+            NullLogger<UsageStatisticsSession>.Instance);
+        FakeServiceProvider services = WithConsentServices(
+                Services(ViewModelBuilder.DevelopmentBuildCheck(), () => ViewModelBuilder.WithASavedGame().MainWindow()), consent)
+            .Add(() => unloaded)
+            .Add(() => statistics);
+
+        // Act
+        await StartAsync(services, new InMemoryCrashReportStore(), desktop => desktop.MainWindow is MainWindow);
+        await WaitUntil(() => consent.SentSessions.Count > 0);
+
+        // Assert: the last run's session was closed under the answer on disk, not deleted as if there were none.
+        consent.UsageSessions.DeleteCount.ShouldBe(0);
+        consent.UsageSessions.Record.ShouldNotBeNull().InstallationId.ShouldBe(installationId);
+    }
+
+    [Fact]
+    public async Task Wire_StatisticsThatCannotBeBuilt_StillOpenTheMainWindowAndLogTwoErrors()
+    {
+        // Arrange: both the close of the last session and the start of this one meet the broken service.
+        using CapturingLoggerFactory loggerFactory = new();
+        InvalidOperationException bug = new("The statistics' code is broken.");
+        FakeServiceProvider services = WithConsentServices(
+                Services(ViewModelBuilder.DevelopmentBuildCheck(), () => ViewModelBuilder.WithASavedGame().MainWindow()),
+                WithConsent(crashReports: false, usageStatistics: true))
+            .Add<UsageStatisticsSession>(() => throw bug)
+            .Add<ILoggerFactory>(() => loggerFactory);
+
+        // Act
+        bool handedOver = await StartAsync(services, new InMemoryCrashReportStore(), desktop => desktop.MainWindow is MainWindow);
+
+        // Assert
+        handedOver.ShouldBeTrue();
+        loggerFactory.Entries.Count(entry => entry.Exception == bug).ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Wire_AnAskedWriteThatFails_ShowsNoQuestion()
+    {
+        // Arrange: a question that could not be recorded could come back at every start.
+        ViewModelBuilder consent = new();
+        consent.ConsentFile.WriteFailure = new UnauthorizedAccessException("read-only");
+        FakeServiceProvider services = WithConsentServices(
+            Services(ViewModelBuilder.DevelopmentBuildCheck(), () => ViewModelBuilder.WithASavedGame().MainWindow()), consent);
+
+        // Act
+        int questions = await QuestionsOverTheMainWindowAsync(services);
+
+        // Assert
+        questions.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Wire_AnAnswerInUse_ShowsNoQuestionAndStartsTheStatisticsItAllows()
+    {
+        // Arrange
+        ViewModelBuilder consent = WithConsent(crashReports: false, usageStatistics: true);
+        FakeServiceProvider services = WithConsentServices(
+            Services(ViewModelBuilder.DevelopmentBuildCheck(), () => ViewModelBuilder.WithASavedGame().MainWindow()), consent);
+
+        // Act
+        int questions = await QuestionsOverTheMainWindowAsync(services);
+        await WaitUntil(() => consent.SentSessions.Count > 0);
+
+        // Assert
+        questions.ShouldBe(0);
+        UsageSessionUpdate first = consent.SentSessions.ShouldHaveSingleItem();
+        first.Init.ShouldBeTrue();
+        first.Status.ShouldBe(UsageSessionStatus.Ok);
+    }
+
     public AppStartTests(HeadlessSessionFixture fixture)
     {
         _fixture = fixture;
@@ -760,6 +1204,44 @@ public sealed class AppStartTests
                 {
                     await WaitUntil(() => hasEnded(desktop));
                     return true;
+                }
+                finally
+                {
+                    desktop.MainWindow?.Close();
+                    start.Close();
+                }
+            },
+            CancellationToken.None);
+
+    private static ViewModelBuilder WithConsent(bool crashReports, bool usageStatistics)
+    {
+        ViewModelBuilder builder = new();
+        builder.ConsentFile.Contents = ViewModelBuilder.ConsentJson(crashReports, usageStatistics);
+        return builder;
+    }
+
+    /// <summary>The consent services of the app's scope; the other tests leave them out, as an app with no consent would.</summary>
+    private static FakeServiceProvider WithConsentServices(FakeServiceProvider services, ViewModelBuilder consent) =>
+        services
+            .Add(() => consent.Consent)
+            .Add(consent.ConsentQuestion)
+            .Add(() => consent.Statistics)
+            .Add(consent.ErrorReport);
+
+    /// <summary>How many windows the main window owns a moment after the hand-over.</summary>
+    private Task<int> QuestionsOverTheMainWindowAsync(FakeServiceProvider services, InMemoryCrashReportStore? crashes = null) =>
+        _fixture.Session.Dispatch(
+            async () =>
+            {
+                IClassicDesktopStyleApplicationLifetime desktop = Substitute.For<IClassicDesktopStyleApplicationLifetime>();
+                AppStart.Wire(desktop, services, (crashes ?? new InMemoryCrashReportStore()).Recorder(), startedAfterFailedInstall: false, TimeSpan.Zero);
+                Window start = desktop.MainWindow.ShouldNotBeNull();
+                start.Show();
+                try
+                {
+                    await WaitUntil(() => desktop.MainWindow is MainWindow);
+                    await Task.Delay(TimeSpan.FromMilliseconds(200));
+                    return desktop.MainWindow!.OwnedWindows.Count;
                 }
                 finally
                 {

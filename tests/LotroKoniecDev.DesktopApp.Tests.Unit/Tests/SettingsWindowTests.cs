@@ -52,7 +52,7 @@ public sealed class SettingsWindowTests
     [Fact]
     public async Task Show_WithTheSettingsInUse_HasNoSwitchThatTurnsThePatchOff()
     {
-        (bool NamedFound, int CheckBoxes) shown = await _fixture.Session.Dispatch(
+        (bool NamedFound, string?[] CheckBoxes) shown = await _fixture.Session.Dispatch(
             () =>
             {
                 SettingsWindow window = ShowWith(Editing(ViewModelBuilder.WithASavedGame()));
@@ -60,7 +60,7 @@ public sealed class SettingsWindowTests
                 {
                     return (
                         window.FindControl<CheckBox>("AutoPatchBox") is not null,
-                        window.GetLogicalDescendants().OfType<CheckBox>().Count());
+                        window.GetLogicalDescendants().OfType<CheckBox>().Select(box => box.Name).ToArray());
                 }
                 finally
                 {
@@ -69,9 +69,9 @@ public sealed class SettingsWindowTests
             },
             CancellationToken.None);
 
-        // „Graj” always applies the translation before it starts the launcher (#1668).
+        // „Graj” always applies the translation before it starts the launcher (#1668). The only boxes are the two consents (spec 0021).
         shown.NamedFound.ShouldBeFalse();
-        shown.CheckBoxes.ShouldBe(0);
+        shown.CheckBoxes.ShouldBe(["SettingsCrashReportsBox", "SettingsUsageStatisticsBox"]);
     }
 
     [Fact]
@@ -266,8 +266,8 @@ public sealed class SettingsWindowTests
     [Fact]
     public async Task ClickZapisz_AReportOnAShortScreen_KeepsTheWindowInsideTheWorkArea()
     {
-        // Arrange: the report makes this window about twice as tall.
-        PixelRect workArea = new(0, 0, 1280, 360);
+        // Arrange: the report makes this window much taller. The work area holds the window before the report, not after.
+        PixelRect workArea = new(0, 0, 1280, 520);
         ViewModelBuilder builder = ViewModelBuilder.WithASavedGame();
         SettingsViewModel viewModel = Editing(builder);
         builder.SettingsFile.WriteFailure = new IOException("disk full");
@@ -297,6 +297,66 @@ public sealed class SettingsWindowTests
         shown.Height.ShouldBeGreaterThan(shown.Before);
         shown.Height.ShouldBeLessThanOrEqualTo(workArea.Height);
         shown.Bottom.ShouldBeLessThanOrEqualTo(workArea.Bottom);
+    }
+
+    [Fact]
+    public async Task ClickPrivacyPolicy_UnderTheConsents_OpensTheDesktopAppSection()
+    {
+        // Arrange
+        ViewModelBuilder builder = ViewModelBuilder.WithASavedGame();
+
+        // Act
+        await _fixture.Session.Dispatch(
+            () =>
+            {
+                SettingsWindow window = ShowWith(Editing(builder));
+                try
+                {
+                    Click(window, "SettingsPrivacyPolicyButton");
+                    return true;
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Assert
+        builder.Explorer.Received(1).Open("https://auth.lotro-translator.pl/Account/PrivacyPolicy#desktop-app");
+    }
+
+    [Theory]
+    [InlineData("Wysyłaj raporty o błędach automatycznie", true, false)]
+    [InlineData("Wysyłaj statystyki użycia", false, true)]
+    public async Task Tick_TheConsentBoxThePlayerReads_TurnsOnOnlyItsOwnPurpose(string label, bool crashReports, bool usageStatistics)
+    {
+        // Arrange
+        ViewModelBuilder builder = ViewModelBuilder.WithASavedGame();
+        builder.ConsentFile.Contents = ViewModelBuilder.ConsentJson(crashReports: false, usageStatistics: false);
+
+        // Act
+        await _fixture.Session.Dispatch(
+            () =>
+            {
+                SettingsWindow window = ShowWith(Editing(builder));
+                try
+                {
+                    // Found by the text the player reads, never by its name.
+                    ConsentQuestionTests.BoxLabelled(window, label).IsChecked = true;
+                    Dispatcher.UIThread.RunJobs();
+                    return true;
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Assert
+        builder.Consent.AllowsCrashReports.ShouldBe(crashReports);
+        builder.Consent.AllowsUsageStatistics.ShouldBe(usageStatistics);
     }
 
     [Fact]

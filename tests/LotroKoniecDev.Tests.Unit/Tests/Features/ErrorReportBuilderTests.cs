@@ -342,6 +342,30 @@ public sealed class ErrorReportBuilderTests
         Parse(Result.Success(payload)).GetProperty("event_id").GetString().ShouldBe(payload.ReportNumber);
     }
 
+    [Fact]
+    public void Build_ACrashSentWithTheConsent_TagsItAsSentAutomatically()
+    {
+        // Arrange
+        ErrorReportDraft automatic = Draft(new ErrorReportFailure("crash", "App.Crashed", "x")) with { IsSentAutomatically = true };
+
+        // Act
+        JsonElement tags = Parse(_sut.Build(automatic, null)).GetProperty("tags");
+
+        // Assert
+        PropertyNames(tags).ShouldBe(["step", "code", "send"]);
+        tags.GetProperty("send").GetString().ShouldBe("auto");
+    }
+
+    [Fact]
+    public void Build_AReportOfAClick_HasNoSendTag()
+    {
+        // Act: a report with no send tag was sent by a click (spec 0021).
+        JsonElement tags = Parse(_sut.Build(Draft(new ErrorReportFailure("crash", "App.Crashed", "x")), null)).GetProperty("tags");
+
+        // Assert
+        PropertyNames(tags).ShouldBe(["step", "code"]);
+    }
+
     private static ErrorReportDraft Draft(ErrorReportFailure failure, string logText = "line 1\n") =>
         new(
             EventId,

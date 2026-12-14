@@ -265,6 +265,8 @@ installer then moves the install:
   player's own profile (ADR-0069, amendment of 2026-12-13):
   - `data\config.json` and `data\LotroPoPolsku.log`;
   - `data\crash-report.json`, from a crash until the next start (spec 0020);
+  - `data\consent.json`, the player's answer to the two consents, and `data\session.json`, only while
+    the usage statistics are on (spec 0021);
   - `updates\<guid>\`, one per downloaded installer, and `updates\update-install.log`;
   - from #42 on, the downloaded translation file and its sidecars, in `data\`.
 

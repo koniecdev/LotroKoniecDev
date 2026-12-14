@@ -391,6 +391,216 @@ public sealed class SettingsViewModelTests
         loggerFactory.Entries.Where(entry => entry.Exception == bug).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Error);
     }
 
+    [Fact]
+    public void AllowsUsageStatistics_ToggledDuringARunWithNoGameFolder_SavesAtOnce()
+    {
+        // Arrange: withdrawing must be as easy as giving, so neither the busy gate nor the folder check holds it (spec 0021).
+        _builder.ConsentFile.Contents = ViewModelBuilder.ConsentJson(crashReports: true, usageStatistics: true);
+        SettingsViewModel viewModel = _builder.Settings();
+        viewModel.BeginEdit();
+        _builder.Gate.TryEnter();
+
+        // Act
+        viewModel.AllowsUsageStatistics = false;
+
+        // Assert
+        _builder.Consent.AllowsUsageStatistics.ShouldBeFalse();
+        _builder.Consent.AllowsCrashReports.ShouldBeTrue();
+        _builder.ConsentFile.WriteCount.ShouldBe(1);
+        viewModel.IsErrorVisible.ShouldBeFalse();
+        _builder.SettingsFile.Contents.ShouldBeNull();
+    }
+
+    [Fact]
+    public void AllowsCrashReports_AWriteThatFails_ShowsTheErrorWithAReport()
+    {
+        // Arrange
+        SettingsViewModel viewModel = _builder.Settings();
+        viewModel.BeginEdit();
+        _builder.ConsentFile.WriteFailure = new IOException("the disk is full");
+
+        // Act
+        viewModel.AllowsCrashReports = true;
+
+        // Assert
+        viewModel.ErrorText.ShouldBe("Nie udało się zapisać zgody. Twój wybór działa do zamknięcia programu.");
+        viewModel.Report.EventText.ShouldContain("Consent.SaveFailed");
+        viewModel.AllowsCrashReports.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void AllowsCrashReports_AWriteThatFailsThenOneThatWorks_TakesTheErrorAway()
+    {
+        // Arrange: the second write saves the whole answer, so the error about the first is no longer true.
+        SettingsViewModel viewModel = _builder.Settings();
+        viewModel.BeginEdit();
+        _builder.ConsentFile.WriteFailure = new IOException("the disk is full");
+        viewModel.AllowsCrashReports = true;
+        _builder.ConsentFile.WriteFailure = null;
+
+        // Act
+        viewModel.AllowsUsageStatistics = true;
+
+        // Assert
+        viewModel.IsErrorVisible.ShouldBeFalse();
+        viewModel.Report.IsVisible.ShouldBeFalse();
+        _builder.ConsentFile.WriteCount.ShouldBe(1);
+    }
+
+    [Fact]
+    public void AllowsCrashReports_AWriteThatWorksAfterAFailedSave_KeepsTheSaveError()
+    {
+        // Arrange: only an error about a consent goes when a consent write works.
+        _builder.Files.AddGame(GameFolder);
+        SettingsViewModel viewModel = Editing(GameFolder, string.Empty);
+        _builder.SettingsFile.WriteFailure = new IOException("the disk is full");
+        viewModel.Save();
+
+        // Act
+        viewModel.AllowsCrashReports = true;
+
+        // Assert
+        viewModel.ErrorText.ShouldBe("Nie udało się zapisać pliku ustawień. Zmiany działają do zamknięcia programu.");
+    }
+
+    [Fact]
+    public void OpenPrivacyPolicy_OpensTheDesktopAppSectionThroughExplorer()
+    {
+        // Arrange
+        SettingsViewModel viewModel = _builder.Settings();
+
+        // Act
+        viewModel.OpenPrivacyPolicyCommand.Execute(null);
+
+        // Assert
+        _builder.Explorer.Received(1).Open("https://auth.lotro-translator.pl/Account/PrivacyPolicy#desktop-app");
+        viewModel.IsErrorVisible.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void OpenPrivacyPolicy_ExplorerDoesNotStart_ShowsTheAddressOnTheWindowsOwnLine()
+    {
+        // Arrange: the report panel stays hidden while there is no report, so its notice would show nothing.
+        _builder.Explorer.Open(Arg.Any<string>()).Returns(false);
+        SettingsViewModel viewModel = _builder.Settings();
+
+        // Act
+        viewModel.OpenPrivacyPolicyCommand.Execute(null);
+
+        // Assert
+        viewModel.ErrorText.ShouldBe("Nie udało się otworzyć: https://auth.lotro-translator.pl/Account/PrivacyPolicy#desktop-app");
+        viewModel.IsErrorVisible.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void OpenPrivacyPolicy_AClickThatWorksAfterAFailedOne_TakesTheAddressAway()
+    {
+        // Arrange
+        SettingsViewModel viewModel = _builder.Settings();
+        _builder.Explorer.Open(Arg.Any<string>()).Returns(false);
+        viewModel.OpenPrivacyPolicyCommand.Execute(null);
+        _builder.Explorer.Open(Arg.Any<string>()).Returns(true);
+
+        // Act
+        viewModel.OpenPrivacyPolicyCommand.Execute(null);
+
+        // Assert
+        viewModel.IsErrorVisible.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void OpenPrivacyPolicy_TwoFailedClicksThenOneThatWorks_BringsBackTheEarlierError()
+    {
+        // Arrange: the second failed click must not take the link's own text for the error to bring back.
+        SettingsViewModel viewModel = _builder.Settings();
+        viewModel.BeginEdit();
+        _builder.ConsentFile.WriteFailure = new IOException("the disk is full");
+        viewModel.AllowsCrashReports = true;
+        _builder.Explorer.Open(Arg.Any<string>()).Returns(false);
+        viewModel.OpenPrivacyPolicyCommand.Execute(null);
+        viewModel.OpenPrivacyPolicyCommand.Execute(null);
+        _builder.Explorer.Open(Arg.Any<string>()).Returns(true);
+
+        // Act
+        viewModel.OpenPrivacyPolicyCommand.Execute(null);
+
+        // Assert
+        viewModel.ErrorText.ShouldBe("Nie udało się zapisać zgody. Twój wybór działa do zamknięcia programu.");
+    }
+
+    [Fact]
+    public void OpenPrivacyPolicy_AClickThatWorks_KeepsAnErrorThatIsNotTheLinks()
+    {
+        // Arrange
+        SettingsViewModel viewModel = _builder.Settings();
+        viewModel.BeginEdit();
+        _builder.ConsentFile.WriteFailure = new IOException("the disk is full");
+        viewModel.AllowsCrashReports = true;
+
+        // Act
+        viewModel.OpenPrivacyPolicyCommand.Execute(null);
+
+        // Assert
+        viewModel.ErrorText.ShouldBe("Nie udało się zapisać zgody. Twój wybór działa do zamknięcia programu.");
+        viewModel.Report.IsVisible.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void OpenPrivacyPolicy_AFailedClickThenOneThatWorks_BringsBackTheEarlierErrorWithItsReport()
+    {
+        // Arrange: a failed consent write, with its report offer on screen.
+        SettingsViewModel viewModel = _builder.Settings();
+        viewModel.BeginEdit();
+        _builder.ConsentFile.WriteFailure = new IOException("the disk is full");
+        viewModel.AllowsCrashReports = true;
+        _builder.Explorer.Open(Arg.Any<string>()).Returns(false);
+        viewModel.OpenPrivacyPolicyCommand.Execute(null);
+        bool reportKeptMeanwhile = viewModel.Report.IsVisible;
+        _builder.Explorer.Open(Arg.Any<string>()).Returns(true);
+
+        // Act
+        viewModel.OpenPrivacyPolicyCommand.Execute(null);
+
+        // Assert
+        reportKeptMeanwhile.ShouldBeTrue();
+        viewModel.ErrorText.ShouldBe("Nie udało się zapisać zgody. Twój wybór działa do zamknięcia programu.");
+        viewModel.Report.IsVisible.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void BeginEdit_WithAnAnswerInUse_ShowsBothSwitchesAsAnswered()
+    {
+        // Arrange
+        _builder.ConsentFile.Contents = ViewModelBuilder.ConsentJson(crashReports: false, usageStatistics: true);
+        SettingsViewModel viewModel = _builder.Settings();
+        List<string?> changed = [];
+        viewModel.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        // Act
+        viewModel.BeginEdit();
+
+        // Assert
+        viewModel.AllowsCrashReports.ShouldBeFalse();
+        viewModel.AllowsUsageStatistics.ShouldBeTrue();
+        changed.ShouldContain(nameof(SettingsViewModel.AllowsCrashReports));
+        changed.ShouldContain(nameof(SettingsViewModel.AllowsUsageStatistics));
+    }
+
+    [Fact]
+    public void Cancel_AfterASwitchWasToggled_LeavesTheSwitchSaved()
+    {
+        // Arrange
+        SettingsViewModel viewModel = _builder.Settings();
+        viewModel.BeginEdit();
+        viewModel.AllowsCrashReports = true;
+
+        // Act
+        viewModel.Cancel();
+
+        // Assert
+        _builder.Consent.AllowsCrashReports.ShouldBeTrue();
+    }
+
     private SettingsViewModel Editing(string gameFolder, string translationFile)
     {
         SettingsViewModel viewModel = _builder.Settings();

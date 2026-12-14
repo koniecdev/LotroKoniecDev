@@ -5,8 +5,9 @@ was found, and where each finding went. "Clean" is a result too, and it counts o
 written down.
 
 #1456 reviewed the player path on 2026-12-13, at commit `ed3d47fd`: flows 1 to 5 below and the
-seams between them. #1674 reviewed its own part of flow 6, the error reports, on the same day. #699
-adds its own rows for every other flow, and #1675 adds the row for the usage statistics of flow 6.
+seams between them. #1674 reviewed its own part of flow 6, the error reports, on the same day, and
+#1675 reviewed the other part, the automatic crash reports and the usage statistics, on 2026-12-14.
+#699 adds its own rows for every other flow.
 #1443 reviewed the signing step it added to flow 5, also on 2026-12-13.
 
 ## Summary
@@ -20,7 +21,7 @@ adds its own rows for every other flow, and #1675 adds the row for the usage sta
 | 5. The desktop release workflow | #1456 | 2026-12-13 | findings | #1709 |
 | Seams between flows | #1456 | 2026-12-13 | findings | #1710, #1712, #1716, #1720; three cases closed by #1707 |
 | 6. Error reports | #1674 | 2026-12-13 | findings | four, all fixed in #1674 |
-| 6. Usage statistics | #1675 | – | pending | – |
+| 6. Usage statistics and automatic crash reports | #1675 | 2026-12-14 | findings | two, both fixed in #1675 |
 | Signing step of the release workflow | #1443 | 2026-12-13 | findings | four: three fixed in #1443, one closed by #1707; a case added to #1709 |
 | The app without admin rights | #1707 | 2026-12-14 | findings | three, all fixed in #1707 before its merge |
 
@@ -517,6 +518,56 @@ the other half of this flow, are #1675.
 - Which account Explorer opens the link and the folder in, when the player starts the app with
   another account's password.
 
+## Flow 6 — Usage statistics and automatic crash reports
+
+Reviewed in #1675 on 2026-12-14, with the code that adds the two consents (spec 0021, ADR-0081
+amendment of 2026-12-14): by the method above (one read-only agent on Claude Opus 5.5, at the branch's
+last commit) and by the code review rounds of the same ticket.
+
+### Checked
+
+- What leaves the PC, and when. An automatic crash report goes out at the start after a crash, only
+  with the first consent, and is the click report's text plus the tag `send=auto`. A session update
+  goes out at start, when the switch is turned on, and as the last run's closing update; it holds two
+  random ids, the times, the status, the release and the environment, and no free text.
+- Names of the player or the computer: a session item has none. An automatic report goes through the
+  same scrubber as a click report, and the new log lines with the profile path are caught by it.
+- Nothing is sent before a consent: every automatic send asks the live answer first, and a missing,
+  broken or older `consent.json` means both off. Before the question only "asked, both off" is
+  written. `session.json` is never written while the box is off, and a file left from before is
+  deleted at start. The release workflow checks both files after a fresh install.
+- A hostile answer from Sentry: only the status is read, no redirect is followed, the body is never
+  read, and a slow answer stops after 30 seconds. A 429 or a 5xx keeps the queue, which holds at most
+  100 updates for at most five days.
+- Races between the UI thread and a send on the thread pool, a switch turned off or on during a send,
+  and the app's end during a send.
+- A crafted `consent.json` or `session.json`. Only programs of the player can write them (ADR-0069),
+  so a hand edit is accepted, and both files are read strictly.
+
+### Findings
+
+| Id | Outcome | What | Where it went |
+|---|---|---|---|
+| F6.5 | confirmed | A `session.json` with a null update or an empty id read as a record, and the app then failed at every start | fixed in #1675: such a file reads as broken and is replaced |
+| F6.6 | confirmed | A write killed halfway left a temporary file with the installation id, which outlived "statistics off" | fixed in #1675: turning the statistics off deletes it too |
+
+### Accepted
+
+- An automatic report has no preview, so a name the scrubber misses can stay in it. The consent
+  text and the privacy policy both say so.
+- A withdrawal whose write fails holds only until the app closes; at the next start the old answer is
+  read from disk. The screen says so (spec 0021). Deleting `consent.json` when an "off" cannot be
+  written would close this, and is a possible follow-up.
+- A send already on its way finishes after the switch goes off, within 30 seconds (spec 0021).
+- At the first start of a new version, the closing update with the old id and the first update with
+  the new id leave one after the other from the same address. Release Health shows only totals, and
+  the project stores no address.
+- Anyone can send sessions to the project, because its address is public (ADR-0081).
+
+### Not checked
+
+- That Sentry shows the sessions of a real release: the Windows check before the merge of #1675.
+
 ## Seams between flows
 
 Reviewed where one flow's output is another flow's input: (1) the downloaded or own file into the DAT
@@ -662,8 +713,6 @@ more than the code were brought in line.
 
 ## Not in this pass
 
-- **The usage statistics of flow 6** (#1675). That ticket reviews its own sending path and adds its
-  row.
 - **The CLI's own download and patch path** (#699): `--tms-url`, the `.bat` wrappers,
   `DatPathResolver`, `BackupManager` and the CLI-only preflight check. #1456 handed #699 two CLI-only
   items: F3.4 and the CLI half of F3.1.

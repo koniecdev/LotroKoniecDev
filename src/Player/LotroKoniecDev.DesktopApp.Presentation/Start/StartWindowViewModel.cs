@@ -65,6 +65,9 @@ public sealed partial class StartWindowViewModel : INotifyPropertyChanged
     /// <summary>The report window covers this one, and this line says what the app waits for (spec 0020).</summary>
     public void ShowCrashQuestion() => Enter(StartPhase.Finished, StartTexts.WaitingForCrashAnswer);
 
+    /// <summary>The player agreed to automatic reports, so the crash goes out with no question (spec 0021).</summary>
+    public void ShowAutomaticCrashReport() => Enter(StartPhase.Finished, StartTexts.SendingCrashReport);
+
     public StartWindowViewModel(
         IQueryHandler<CheckForAppUpdateQuery, Result<AppUpdateCheckResponse>> checkHandler,
         ICommandHandler<InstallAppUpdateCommand, Result> installHandler,

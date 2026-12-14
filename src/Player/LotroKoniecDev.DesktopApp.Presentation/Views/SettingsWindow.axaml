@@ -1,5 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:consent="using:LotroKoniecDev.DesktopApp.Presentation.Consent"
         xmlns:reporting="using:LotroKoniecDev.DesktopApp.Presentation.ErrorReporting"
         xmlns:vm="using:LotroKoniecDev.DesktopApp.Presentation.ViewModels"
         x:Class="LotroKoniecDev.DesktopApp.Presentation.Views.SettingsWindow"
@@ -32,6 +33,22 @@
                     <Button Grid.Column="1" Name="BrowseTranslationFileButton" Content="Przeglądaj…"
                             Command="{Binding BrowseTranslationFileCommand}" />
                 </Grid>
+            </StackPanel>
+
+            <!-- Each box saves the moment it is toggled (spec 0021), so the save below does not cover it. -->
+            <StackPanel Spacing="4">
+                <TextBlock Text="Zgody" />
+                <CheckBox Name="SettingsCrashReportsBox" IsChecked="{Binding AllowsCrashReports}">
+                    <TextBlock Text="{x:Static consent:ConsentTexts.CrashReportsLabel}" TextWrapping="Wrap" />
+                </CheckBox>
+                <CheckBox Name="SettingsUsageStatisticsBox" IsChecked="{Binding AllowsUsageStatistics}">
+                    <TextBlock Text="{x:Static consent:ConsentTexts.UsageStatisticsLabel}" TextWrapping="Wrap" />
+                </CheckBox>
+                <TextBlock Name="SettingsConsentNoteText" Text="{x:Static consent:ConsentTexts.SettingsNote}"
+                           FontSize="12" TextWrapping="Wrap" />
+                <!-- What each box sends and to whom, for a player who gives a consent here for the first time. -->
+                <HyperlinkButton Name="SettingsPrivacyPolicyButton" Content="Polityka prywatności" Padding="0" FontSize="12"
+                                 Command="{Binding OpenPrivacyPolicyCommand}" />
             </StackPanel>
 
             <TextBlock Name="SettingsErrorText" Text="{Binding ErrorText}" IsVisible="{Binding IsErrorVisible}"

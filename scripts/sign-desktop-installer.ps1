@@ -219,7 +219,12 @@ function Publish-TransportDraft([string] $Tag, [string] $Id, [string] $Installer
         '-f', "body=Carries the installer signed on the owner's computer to release run $Id. The run takes it and deletes it. Never publish it.")
     if ($created.draft -ne $true) { throw "GitHub made $Tag a published release, not a draft. Delete it at once." }
     & $Gh release upload $Tag $Installer "$Installer.sha256" --repo $Repo | Out-Host
-    if ($LASTEXITCODE -ne 0) { throw "Could not upload the installer to the draft $Tag." }
+    if ($LASTEXITCODE -ne 0) {
+        # The draft may hold a part of the upload, signed in the owner's name, that no run will take.
+        & $Gh api -X DELETE "repos/$Repo/releases/$($created.id)" | Out-Null
+        $draftNote = if ($LASTEXITCODE -eq 0) { 'The draft is deleted again.' } else { "Delete the draft $Tag on the Releases page." }
+        throw "Could not upload the installer to the draft $Tag. $draftNote"
+    }
     return "$($created.id)"
 }
 

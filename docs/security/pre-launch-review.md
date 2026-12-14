@@ -398,8 +398,9 @@ the approval.
 | F5.6 | not a finding | The signature vouches for what the GitHub-hosted build produced, and some build inputs float (the SDK patch, the image's Inno Setup 6; since #1731 the installer is compiled with the owner's Inno Setup 6 on his computer) | trust in the build platform; an optional one-line note in ADR-0080 |
 
 No ADR hand-off belongs to this flow. The release job publishes at once, so F1.2's swap window opens
-at the publish. The signing script keeps no copy of what it checked and prints no installer hash, so it
-cannot tell the owner whether the file of the test install is the one it checked (#1709).
+at the publish. The signing script keeps no copy of what it checked, so it cannot tell the owner whether the
+file of the test install is the one it checked (#1709). Since #1731 it prints the installer's SHA-256, which
+the owner compares with the `MATCH` line of his own signing script.
 
 ## The signing step of the release workflow
 

@@ -129,6 +129,11 @@ function New-Release([long] $id, [string] $tag, [bool] $draft, [string] $name, [
 function New-Asset([long] $id, [string] $name) { return [ordered]@{ id = $id; name = $name } }
 # gh api --paginate --slurp: one array of pages.
 function ConvertTo-Pages([object[]] $releases) { return ConvertTo-Line @(, @($releases)) }
+# More than one page, as a list of over 100 releases comes back.
+function ConvertTo-PageList([object[]] $pages) {
+    $wrapped = foreach ($page in $pages) { , @($page) }
+    return ConvertTo-Line @($wrapped)
+}
 $listCall = "api --paginate --slurp repos/$repoName/releases?per_page=100"
 function Get-AssetCall([long] $id) { return "api -H Accept: application/octet-stream repos/$repoName/releases/assets/$id" }
 
@@ -191,8 +196,10 @@ public static class Program { public static void Main() { } }
     $goodAssets = @((New-Asset 11 $installerName), (New-Asset 12 "$installerName.sha256"))
 
     # ================= desktop-release-take-signed.ps1 =================
-    function Invoke-Take([string] $pin, [object[]] $releases, $served, [bool] $releaseDefaults = $false, [int] $listExit = 0, [int] $installerExit = 0, [hashtable] $override = @{}) {
-        $rules = @(, @($listCall, 'text', (ConvertTo-Pages $releases), $listExit))
+    # $pages: the releases as more than one page, in place of $releases.
+    function Invoke-Take([string] $pin, [object[]] $releases, $served, [bool] $releaseDefaults = $false, [int] $listExit = 0, [int] $installerExit = 0, [hashtable] $override = @{}, [object[]] $pages = $null) {
+        $list = if ($null -ne $pages) { ConvertTo-PageList $pages } else { ConvertTo-Pages $releases }
+        $rules = @(, @($listCall, 'text', $list, $listExit))
         if ($null -ne $served) {
             $rules += , @((Get-AssetCall 11), 'file', $served.Path, $installerExit)
             $rules += , @((Get-AssetCall 12), 'file', "$($served.Path).sha256", 0)
@@ -260,6 +267,16 @@ public static class Program { public static void Main() { } }
         $name, $pin, $releases, $served, $expected = $case
         Complete-Case "take refuses: $name" @(Get-TakeRefusalProblems (Invoke-Take $pin $releases $served) $expected)
     }
+    # Over 100 releases come back as more than one page: the draft can be on any of them.
+    $published = @(1..3 | ForEach-Object { New-Release (600 + $_) "desktop-v0.1.$_" $false "desktop-v0.1.$_" @() })
+    $result = Invoke-Take $owner.Thumbprint @() $good $false 0 0 @{} @(, $published + , @($draft))
+    Complete-Case 'take: the draft of this run on the second page of releases' @(
+        if ($result.ExitCode -ne 0) { "it exited with $($result.ExitCode): $($result.Plain)" }
+        if (($result.GhOutput -replace "`r", '') -cne "installer=$($good.Hash)`ndraft=7") { "it handed on '$($result.GhOutput)'" }
+    )
+    $result = Invoke-Take $owner.Thumbprint @() $good $false 0 0 @{} @(, @($draft) + , @((New-Release 8 $tag $true 'x' $goodAssets)))
+    Complete-Case 'take refuses: one draft of this run on each of two pages' @(Get-TakeRefusalProblems $result 'Found 2 draft releases')
+
     Complete-Case 'take refuses, with the release defaults: a signature Windows does not trust' @(
         Get-TakeRefusalProblems (Invoke-Take $owner.Thumbprint @($draft) $good $true) 'is UnknownError, not Valid'
     )
@@ -437,6 +454,11 @@ public static class Program { public static void Main() { } }
     )
     $problems = @(Get-PassProblems { Remove-FinishedRunDrafts $releases $tag })
     $deletes = @(Get-GhCalls | Where-Object { $_.Contains('DELETE') })
+    Set-GhRules @(, @($listCall, 'text', (ConvertTo-PageList @(, @((New-Release 1 'one' $true 'one' @()), (New-Release 2 'two' $false 'two' @())) + , @((New-Release 3 'three' $true 'three' @())))), 0))
+    $allReleases = @(Get-AllReleases $repoName $standIn)
+    Complete-Case 'owner: reads every page of the release list' @(
+        if ((($allReleases | ForEach-Object { $_.id }) -join ',') -cne '1,2,3') { "it read the releases $(($allReleases | ForEach-Object { $_.id }) -join ',')" }
+    )
     Complete-Case 'owner: deletes only the drafts of runs that have ended' @(
         $problems
         if (($deletes -join '|') -cne "api -X DELETE repos/$repoName/releases/501") { "it deleted: $($deletes -join '; ')" }
@@ -659,16 +681,18 @@ public static class Client
         if (@($result.Calls | Where-Object { $_.Contains('desktop-installer') }).Count -gt 0) { 'it downloaded an installer anyway' }
     )
 
-    $result = Invoke-Owner (Get-RunRules "$workFolder\installer" -uploadExit 1)
-    Complete-Case 'owner run refuses: an upload that failed' @(
+    $result = Invoke-Owner (Get-RunRules "$workFolder\installer" -uploadExit 1 -first @(, @("api -X DELETE repos/$repoName/releases/9", 'text', '', 0)))
+    Complete-Case 'owner run refuses: an upload that failed, and deletes the draft it made' @(
         if ($result.ExitCode -eq 0) { 'it exited with 0' }
-        if (-not $result.Plain.Contains('Could not upload the installer')) { "it does not say so: $($result.Plain)" }
+        if (-not $result.Plain.Contains('Could not upload the installer to the draft signed-installer-run-4242. The draft is deleted again.')) { "it does not say so: $($result.Plain)" }
+        if (@($result.Calls | Where-Object { $_ -ceq "api -X DELETE repos/$repoName/releases/9" }).Count -ne 1) { 'it did not delete the draft it made' }
         if (@($result.Calls | Where-Object { $_.Contains('/jobs') }).Count -gt 2) { 'it waited for the run anyway' }
     )
 
     # A second signing for the same run, as after "Re-run all jobs": the earlier draft goes before the new one.
     # Also a draft of a run that has ended, which the run deletes before it downloads anything.
-    $earlier = ConvertTo-Pages @((New-Release 777 $tag $true 'Signed installer for run 4242' $goodAssets), (New-Release 501 'signed-installer-run-111' $true 'x' @()))
+    # Two pages of releases: this run's earlier draft on the first, the ended run's on the second.
+    $earlier = ConvertTo-PageList @(, @((New-Release 777 $tag $true 'Signed installer for run 4242' $goodAssets)) + , @((New-Release 501 'signed-installer-run-111' $true 'x' @())))
     $result = Invoke-Owner (Get-RunRules "$workFolder\installer" -first @(
             @($listCall, 'text', $earlier, 0),
             @("api repos/$repoName/actions/runs/111", 'text', '{"status":"completed"}', 0),

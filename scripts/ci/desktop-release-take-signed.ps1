@@ -17,6 +17,7 @@
 # Exit:    0 = taken and checked, 1 = anything else.
 #
 # Self-test: scripts/tests/desktop-release-signing.tests.ps1. Windows-only, so it has no .sh twin.
+[CmdletBinding(PositionalBinding = $false)]
 param(
     [Parameter(Mandatory)] [string] $OutputDir,
     # Only the self-test passes these: a stand-in for gh, and what its self-signed files read.

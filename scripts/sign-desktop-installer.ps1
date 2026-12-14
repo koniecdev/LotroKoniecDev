@@ -14,8 +14,10 @@
 # Exit:    0 = the run took exactly the installer signed here, 1 = anything else.
 #
 # Self-test: scripts/tests/desktop-release-signing.tests.ps1. Windows-only, so it has no .sh twin.
+# Only the run id goes by position: a second word must never become one of the self-test's parameters.
+[CmdletBinding(PositionalBinding = $false)]
 param(
-    [string] $RunId,
+    [Parameter(Position = 0)] [string] $RunId,
     # Only the self-test passes these: a stand-in for gh, how often to ask about the run, what its
     # self-signed files read, and a fixed folder for the files of the run.
     [string] $Gh = 'gh',
@@ -267,6 +269,8 @@ try {
     Write-Host 'Give the second approval once the install test is green.'
 }
 finally {
+    # Also when the script stops before the signing, after the owner started SimplySign Desktop early.
+    Stop-SigningClient
     # The signed exe and installer stay only in the run.
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
 }

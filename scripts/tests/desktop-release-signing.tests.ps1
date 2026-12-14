@@ -184,7 +184,7 @@ public static class Program { public static void Main() { } }
     $goodAssets = @((New-Asset 11 $installerName), (New-Asset 12 "$installerName.sha256"))
 
     # ================= desktop-release-take-signed.ps1 =================
-    function Invoke-Take([string] $pin, [object[]] $releases, $served, [bool] $releaseDefaults = $false, [int] $listExit = 0, [int] $installerExit = 0) {
+    function Invoke-Take([string] $pin, [object[]] $releases, $served, [bool] $releaseDefaults = $false, [int] $listExit = 0, [int] $installerExit = 0, [hashtable] $override = @{}) {
         $rules = @(, @($listCall, 'text', (ConvertTo-Pages $releases), $listExit))
         if ($null -ne $served) {
             $rules += , @((Get-AssetCall 11), 'file', $served.Path, $installerExit)
@@ -197,6 +197,7 @@ public static class Program { public static void Main() { } }
         $outDir = Join-Path $work "taken-$([Guid]::NewGuid().ToString('N'))"
         $environment = @{ GITHUB_REPOSITORY = $repoName; GITHUB_RUN_ID = $runId; GITHUB_SHA = $commit; APP_VERSION = $version
             INSTALLER_NAME = $installerName; SIGNER_THUMBPRINT = $pin; GITHUB_OUTPUT = $outputFile }
+        foreach ($change in $override.GetEnumerator()) { $environment[$change.Name] = $change.Value }
         # A self-signed chain reads UnknownError on Windows; only the release default case keeps Valid.
         $arguments = @('-OutputDir', $outDir, '-Gh', $standIn)
         if (-not $releaseDefaults) { $arguments += '-ExpectedStatus', 'UnknownError' }
@@ -263,6 +264,17 @@ public static class Program { public static void Main() { } }
     )
     $null = Invoke-Take '' @($draft) $good
     Complete-Case 'take: a missing pin stops it before it asks GitHub anything' @(if (@(Get-GhCalls).Count -gt 0) { "it called gh: $(@(Get-GhCalls) -join '; ')" })
+    # The workflow's own values, broken as only a wrong edit of the workflow could break them.
+    $environmentRefusals = @(
+        @('a commit that is not one', @{ GITHUB_SHA = 'abc' }, 'is not a commit'),
+        @('a version that is not X.Y.Z', @{ APP_VERSION = '0.3' }, 'is not X.Y.Z'),
+        @('an installer name for another version', @{ INSTALLER_NAME = 'LotroPoPolsku-Setup-0.2.9.exe' }, 'does not name version'),
+        @('a run id that is not a number', @{ GITHUB_RUN_ID = 'x' }, 'is not a number')
+    )
+    foreach ($case in $environmentRefusals) {
+        $name, $override, $expected = $case
+        Complete-Case "take refuses: $name" @(Get-TakeRefusalProblems (Invoke-Take $owner.Thumbprint @($draft) $good $false 0 0 $override) $expected)
+    }
 
     # ================= desktop-release-build-installer.ps1, the checks before Inno Setup =================
     $buildRefusals = @(
@@ -454,7 +466,9 @@ public static class Program { public static void Main() { } }
         return $folder
     }
     $appFolders = @{ good = New-AppFolder 'good' "$version.0" $null; signed = New-AppFolder 'signed' "$version.0" $owner; old = New-AppFolder 'old' '0.2.9.0' $null }
-    $appCases = @(@('good', $null), @('signed', 'is already signed'), @('old', "is version 0.2.9.0, not $version"))
+    $appFolders.noExe = (New-Item -ItemType Directory -Path (Join-Path $work 'app-no-exe')).FullName
+    Set-Content -Path (Join-Path $appFolders.noExe 'other-maker.dll') -Value 'not ours'
+    $appCases = @(@('good', $null), @('signed', 'is already signed'), @('old', "is version 0.2.9.0, not $version"), @('noExe', 'has no LotroPoPolsku.exe'))
     foreach ($case in $appCases) {
         $label, $expected = $case
         $target = Join-Path $work "downloaded-$label"
@@ -679,6 +693,24 @@ public static class Client
         if (-not $result.Plain.Contains('not waiting for an approval')) { "it does not say so: $($result.Plain)" }
         if (@($result.Calls | Where-Object { $_.StartsWith('run download') -or $_.Contains('/jobs') }).Count -gt 0) { "it went on: $($result.Calls -join '; ')" }
     )
+
+    # The run id is the script's one input: anything else ends with the usage line before any gh call.
+    $usageCases = @(
+        @('no run id', @(), 'Usage: pwsh scripts/sign-desktop-installer.ps1 <run id>'),
+        @('a run id that is not a number', @('49197690784x'), 'Usage: pwsh scripts/sign-desktop-installer.ps1 <run id>'),
+        @('a second word, which must not become one of the self-test''s parameters', @($testRunId, 'extra'), 'A positional parameter cannot be found')
+    )
+    foreach ($case in $usageCases) {
+        $name, $arguments, $expected = $case
+        Set-GhRules @()
+        $output = (& pwsh -NoProfile -File $cloneScript @arguments -Gh $standIn 2>&1 | ForEach-Object { "$_" }) -join "`n"
+        $exitCode = $LASTEXITCODE
+        Complete-Case "owner run refuses: $name" @(
+            if ($exitCode -eq 0) { 'it exited with 0' }
+            if (-not (ConvertTo-Plain $output).Contains($expected)) { "the output does not say '$expected': $(ConvertTo-Plain $output)" }
+            if (@(Get-GhCalls).Count -gt 0) { "it called gh: $(@(Get-GhCalls) -join '; ')" }
+        )
+    }
 
     # The owner's script finds the jobs by the names the workflow gives them.
     $workflow = Get-Content -Raw -LiteralPath (Join-Path $repoRoot '.github\workflows\desktop-release.yml')

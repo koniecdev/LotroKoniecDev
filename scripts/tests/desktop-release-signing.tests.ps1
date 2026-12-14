@@ -365,7 +365,7 @@ public static class Program { public static void Main() { } }
 
     function New-Run([hashtable] $changes = @{}) {
         $run = [ordered]@{ id = 4242; path = '.github/workflows/desktop-release.yml'; event = 'workflow_dispatch'; head_branch = 'main'; status = 'waiting'
-            head_sha = $commit; display_title = "Desktop release $version"; triggering_actor = [ordered]@{ login = 'owner' } }
+            head_sha = $commit; display_title = "Desktop release $version"; actor = [ordered]@{ login = 'owner' }; triggering_actor = [ordered]@{ login = 'owner' } }
         foreach ($change in $changes.GetEnumerator()) { $run[$change.Name] = $change.Value }
         return $run
     }
@@ -377,6 +377,7 @@ public static class Program { public static void Main() { } }
         @('a run of another branch', @{ head_branch = 'feature' }, 'is not a run of main'),
         @('a run that does not wait', @{ status = 'in_progress' }, 'not waiting for an approval'),
         @('a run someone else started', @{ triggering_actor = [ordered]@{ login = 'someone' } }, 'was started by someone'),
+        @('a run someone else started first and you re-ran', @{ actor = [ordered]@{ login = 'someone' } }, 'was first started by someone'),
         @('a title with no full version', @{ display_title = 'Desktop release 0.3' }, "not 'Desktop release X.Y.Z'"),
         @('version 0.0.0', @{ display_title = 'Desktop release 0.0.0' }, 'never released'),
         @('no commit', @{ head_sha = 'abc' }, 'names no commit')
@@ -871,6 +872,16 @@ public static class Client
         if (-not $workflow.Contains("needs.signed-installer.result == 'success' && needs.install-test.result == 'success'")) { 'release no longer needs the take job and the install test to succeed' }
         if ($workflow -cnotmatch '(?m)^        run: \./scripts/ci/desktop-release-take-signed\.ps1 -OutputDir "\$env:RUNNER_TEMP\\installer"\r?$') { 'the take step is not the plain call with only -OutputDir' }
     )
+
+    # Every case above passes its own signature settings, so the defaults the real runs use are checked here.
+    $defaultProblems = foreach ($script in @('sign-desktop-installer.ps1', 'ci\desktop-release-take-signed.ps1')) {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot "..\$script"), [ref] $null, [ref] $null)
+        foreach ($pair in @(@('ExpectedStatus', 'Valid'), @('IssuerPattern', 'Certum'))) {
+            $parameter = $ast.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq $pair[0] }
+            if ("$($parameter.DefaultValue.Value)" -cne $pair[1]) { "$script sets -$($pair[0]) to '$($parameter.DefaultValue)', not '$($pair[1])'" }
+        }
+    }
+    Complete-Case 'both scripts check for a Valid Certum signature when no test says otherwise' @($defaultProblems)
 
     $approving = @(Get-ChildItem -Path (Join-Path $PSScriptRoot '..') -Recurse -Include 'sign-desktop-installer.ps1', 'desktop-release-*.ps1' |
         Where-Object { $_.FullName -notlike '*\tests\*' -and (Get-Content -Raw -LiteralPath $_.FullName).Contains('pending_deployments') })

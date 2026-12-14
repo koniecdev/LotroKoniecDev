@@ -78,6 +78,8 @@ function Assert-Run($Run, [string] $Me) {
     if ("$($Run.head_branch)" -cne 'main') { throw "Run $($Run.id) is not a run of main." }
     if ("$($Run.status)" -cne 'waiting') { throw "Run $($Run.id) is $($Run.status), not waiting for an approval." }
     if ("$($Run.triggering_actor.login)" -cne $Me) { throw "Run $($Run.id) was started by $($Run.triggering_actor.login), not by you ($Me)." }
+    # A re-run keeps the inputs of the first run, so the one who started that counts too.
+    if ("$($Run.actor.login)" -cne $Me) { throw "Run $($Run.id) was first started by $($Run.actor.login), not by you ($Me)." }
     if ("$($Run.head_sha)" -cnotmatch '^[0-9a-f]{40}$') { throw "Run $($Run.id) names no commit." }
     if ("$($Run.display_title)" -cnotmatch '^Desktop release ((0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$') {
         throw "Run $($Run.id) is titled '$($Run.display_title)', not 'Desktop release X.Y.Z'."

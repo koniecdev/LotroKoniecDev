@@ -119,9 +119,10 @@ for its touch and PIN, the script stops at the first failed check:
 2. the tag points straight at a commit, that commit is on `main`, and GitHub's tag list agrees;
    every other `desktop-v` release tag must point straight at a commit on `main` too;
 3. exactly one successful "Desktop release X.Y.Z" run built that commit from `main`;
-4. the release's `.sha256` is byte for byte the one in that run's build artifact, and the release's
-   installer matches it. GitHub's API offers no way to add an artifact to a run, so a file swapped
-   after the build is caught here;
+4. the release's `.sha256` is byte for byte the one in that run's `desktop-installer` artifact (since
+   ADR-0082's amendment of 2026-12-14, the installer the run took from the owner and checked), and the
+   release's installer matches it. GitHub's API offers no way to add an artifact to a run, so a file
+   swapped after the run is caught here;
 5. the key is trusted by every `desktop-v` release on `main` (§5), read the way the app reads the
    file.
 

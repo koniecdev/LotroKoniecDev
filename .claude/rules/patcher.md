@@ -13,6 +13,7 @@ paths:
   - "scripts/tests/desktop-release-*"
   - "scripts/sign-desktop-release.sh"
   - "scripts/tests/sign-desktop-release.tests.sh"
+  - "scripts/sign-desktop-installer.ps1"
 ---
 
 # Patcher and desktop app — detail
@@ -66,12 +67,14 @@ messaging interfaces, in the SharedKernel); consolidating that is an opt-in clea
   the owner approves the run in the `desktop-release` environment (#1637). Every job that creates a
   `desktop-v` tag or its release runs under that environment (ADR-0070, 2026-12-07 amendment;
   `scripts/tests/commit-image.tests.sh` checks it).
-- The release workflow signs the exe, the uninstaller and the installer with the owner's Certum
-  certificate, in its `sign` job, behind a first approval in the same environment (#1443, ADR-0082).
-  Only that job's login step may read the two `CERTUM_*` secrets. No job that reads them gets a write
-  token or runs our app, a NuGet package or an outside action that is not GitHub's own. Never sign a
-  DLL: they are other makers' files. There is no switch for an unsigned release. A pull request signs
-  with a throwaway certificate, so it cannot prove the login.
+- The owner signs the exe, the uninstaller and the installer with his Certum certificate on his own
+  computer, with `scripts/sign-desktop-installer.ps1`, and no workflow logs in to Certum (#1731; ADR-0082,
+  amendment of 2026-12-14). The release run's `signed-installer` job takes that installer from the run's
+  draft, behind the first approval, and refuses one that names another run in its stamp or that a
+  certificate other than the one in `DESKTOP_SIGNER_THUMBPRINT` signed. The `desktop-release` environment
+  holds no secret. Never sign a DLL: they are other makers' files. There is no switch for an unsigned
+  release. A pull request builds the installer with the same build script and signs it with a throwaway
+  certificate, so it cannot prove the owner's computer.
 - The owner approves a desktop release only in the browser, and no stored access token may have the
   right to approve one (owner decision of 2026-12-13 on #1443). So no script and no session approves it
   through the API.

@@ -33,8 +33,8 @@ because every client ships from this repo and deploys with it: no back-compat sh
 windows. A release is a git tag + a GitHub Release on the commit prod runs, and CD builds each
 commit once (ADR-0070; runbook → "Releases"). The desktop app has its own `desktop-vX.Y.Z`
 releases, made by "Run workflow" on `desktop-release.yml`. The owner approves each run twice in the
-`desktop-release` environment, before the code signing (ADR-0082) and before the publish, only in the
-browser and never through the API; no workflow starts on a tag (ADR-0070, 2026-11-16, 2026-12-07 and
+`desktop-release` environment, before the run takes the installer he signed on his own computer
+(ADR-0082) and before the publish, only in the browser and never through the API; no workflow starts on a tag (ADR-0070, 2026-11-16, 2026-12-07 and
 2026-12-13 amendments; spec 0016). An installed app installs a desktop release only
 when the owner's pinned hardware key signed it, and only one that carries a signature file
 (ADR-0080). It installs it at start, with no question, before the main window opens, and the owner

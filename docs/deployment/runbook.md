@@ -1080,8 +1080,8 @@ arms the staging leg and makes prod wait on it (ADR-0018).
 allows only `main` ([One-time setup per environment](#one-time-setup-per-environment)). A job on
 any other branch or tag that names `staging` or `production` is refused before it starts, so it
 never gets the environment's secrets: the deploy key, the Neon key and the smoke secret. The desktop
-app's release environment, `desktop-release`, has the same rule. Its secrets are the login that signs
-the app ([The signing login](#the-signing-login)). The deploy also checks that
+app's release environment, `desktop-release`, has the same rule. It holds no secret, only the thumbprint
+of the owner's certificate ([The signing computer](#the-signing-computer)). The deploy also checks that
 every image was built and attested by `cd.yml` from `main` (`scripts/ci/resolve-verified-digests.sh`),
 so an image that a branch built cannot be deployed by naming it as `image_tag`, and a tag that a branch
 moved fails the check. What this does not cover:
@@ -1246,13 +1246,12 @@ CD fails closed with a "not wired for ssh deploys" error until each environment 
 | secret | `SMOKE_CLIENT_SECRET` | `= OpenIddict__ApiClientSecret` from that box's `.env` |
 | secret | `NEON_API_KEY` | project-scoped Neon key (MIGR-04) |
 
-The third environment, `desktop-release`, deploys nothing and has only these two
-([The signing login](#the-signing-login)):
+The third environment, `desktop-release`, deploys nothing, holds no secret and has only this
+([The signing computer](#the-signing-computer)):
 
 | Kind | Name | Value |
 |---|---|---|
-| secret | `CERTUM_EMAIL` | the e-mail of the SimplySign account |
-| secret | `CERTUM_OTPAUTH_URI` | the whole text of the SimplySign QR code, `otpauth://totp/...` |
+| var | `DESKTOP_SIGNER_THUMBPRINT` | the thumbprint of the owner's Certum code signing certificate, 40 hexadecimal digits |
 
 > ⚠️ **A stale `SMOKE_CLIENT_SECRET` looks exactly like a broken deploy.** It is the one value here
 > that lives in *two* places, the box `.env` and the GitHub secret, and nothing keeps them in step.
@@ -1319,10 +1318,10 @@ the branch's images, and the next `main` deploy cannot roll back to them. So aft
 rule, put a `main` build back on staging at once: dispatch `cd.yml` from `main` and reject its
 production step.
 
-The signing login and the release job of `desktop-release.yml` are proven only after the merge: start
-a run from `main`, approve the signing, see the install test pass, and Reject the second approval
-([Cutting a desktop release](#cutting-a-desktop-release)). A temporary rule does not help there,
-because the workflow itself refuses every ref but `main`.
+The `signed-installer` and release jobs of `desktop-release.yml` are proven only after the merge: start a
+run from `main`, sign it on your computer, approve the first gate, see the install test pass, and Reject the
+second approval ([Cutting a desktop release](#cutting-a-desktop-release)). A temporary rule does not help
+there, because the workflow itself refuses every ref but `main`.
 
 **Mint a CD deploy key per box**: one key per environment, so a staging compromise cannot touch prod.
 It is the `deploy` user's key, never `root`'s:
@@ -1440,9 +1439,10 @@ live since 2026-11-15 (ADR-0071), so v0.1.0 needs only a prod commit that has AD
 ### Cutting a desktop release
 
 The desktop app has its own numbers, `desktop-vX.Y.Z`, separate from the server's (ADR-0070,
-amendments of 2026-11-16, 2026-12-07 and 2026-12-13; spec 0016). A desktop release is made by a
-workflow, never by hand. The owner approves each one twice, once for the code signing and once for the
-publishing, and then signs it with a hardware key (ADR-0080).
+amendments of 2026-11-16, 2026-12-07, 2026-12-13 and 2026-12-14; spec 0016). A desktop release is made by
+a workflow, never by hand. The owner signs its installer on his own computer, approves the run twice, once
+to let it take that installer and once for the publishing, and then signs the release with a hardware key
+(ADR-0080).
 
 The two signatures do different jobs. The **code signature** (Certum, ADR-0082) tells Windows and the
 player who made the file. The **hardware-key signature** (ADR-0080) tells the installed apps that this
@@ -1467,8 +1467,10 @@ update comes from the owner.
    `Desktop release X.Y.Z`.
 3. **What it does**, in four jobs:
    - *Build the app*: the exe stamped with the version, with a .NET 10 SDK.
-   - *Build and sign the installer*: waits for your **first approval**, logs in to Certum, and builds
-     the Inno Setup installer. That signs the exe, the uninstaller and the installer.
+   - *Take the installer the owner signed*: waits for your **first approval**. Before it, you build and
+     sign the Inno Setup installer on your computer (step 4), which signs the exe, the uninstaller and the
+     installer, and your script puts it in a draft release made for this run. The job takes it from there
+     and refuses it unless it names this run in its stamp and your pinned certificate signed it.
    - *Check the signatures, install and uninstall*: on a clean runner, checks the three signatures,
      installs it silently, installs it again over the running app, makes two installs fail on purpose,
      tries an uninstall while the app runs, uninstalls it, and checks each step.
@@ -1476,13 +1478,16 @@ update comes from the owner.
      create the tag `desktop-vX.Y.Z` on that commit and publish the release with
      `LotroPoPolsku-Setup-X.Y.Z.exe` and its `.sha256`. The release is not marked Latest. Installed
      apps do not offer it until you sign it with your hardware key (step 5).
-4. **Approve it, twice.** Each time: open your run in the browser → *Review deployments* → tick
-   `desktop-release` → *Approve and deploy*. Never approve through the API, and let no stored token
-   have the right to ([One-time setup per environment](#one-time-setup-per-environment)).
-   - **Before the first approval**, check that it is your run (its number), that its title shows the
-     version you meant, and that the run page shows the commit you meant. Then read what changed, since
-     the last release, in the files that run next to the signing login. Whoever changes them can take
-     the login (ADR-0082, "Remaining risks"). Start at the commit of the last run that **you approved**.
+4. **Sign the installer on your computer, then approve the run, twice.** Approve each time in the browser:
+   open your run → *Review deployments* → tick `desktop-release` → *Approve and deploy*. Never approve
+   through the API, and let no stored token have the right to
+   ([One-time setup per environment](#one-time-setup-per-environment)).
+   - **Before you sign**, while the run waits at its first approval, check that it is your run (its
+     number), that its title shows the version you meant, and that the run page shows the commit you
+     meant. Then read what changed, since the last release, in the files that run on your computer next to
+     your open SimplySign session, and in the workflow. Whoever changes them can sign in your name
+     (ADR-0082, amendment of 2026-12-14, "Remaining risks"). Start at the commit of the last run that
+     **you approved**.
      Do not start at the last green run, because a changed workflow can turn green with no approval, and
      not at a `desktop-v` tag, because anyone with write access can move it:
 
@@ -1493,26 +1498,44 @@ update comes from the owner.
          gh run view "$id" --json displayTitle,headSha,url; break
        fi
      done
-     git diff <that headSha> <this run's commit> -- .github/workflows/desktop-release.yml 'scripts/ci/desktop-release-*' installer/
+     git diff <that headSha> <this run's commit> -- .github/workflows/desktop-release.yml 'scripts/ci/desktop-release-*' scripts/sign-desktop-installer.ps1 installer/
      ```
 
      A change you do not know means: Reject the run and find out who made it.
-   - **Before the second approval**, some minutes later, check that the install test is green and that its
-     log says "The installer is signed by:" with your name.
+   - **Sign it**, on the computer set up in [The signing computer](#the-signing-computer), from a clean
+     checkout of the run's commit, with SimplySign Desktop closed:
+
+     ```powershell
+     git fetch origin
+     git switch --detach <this run's commit>
+     pwsh scripts/sign-desktop-installer.ps1 <run number>
+     ```
+
+     The script checks the run and your checkout, downloads the run's exe, and asks you to start SimplySign
+     Desktop and log in with the code from your phone. Run nothing else from the repository while you are
+     logged in. Then it builds and signs the installer, closes SimplySign Desktop, uploads the installer to
+     the draft release `signed-installer-run-<run number>`, and asks for the **first approval**. After it,
+     the run takes the file, and the script compares what the run took with its own files: it must print
+     `MATCH`.
+   - **Before the second approval**, some minutes later, check that the install test is green, that its
+     log says "The installer is signed by:" with your name, and that your script printed `MATCH`.
    - Approve only your own run, and Reject every other run that waits for an approval. If your run
      shows as pending, an older run is ahead of it: Reject that run when it reaches an approval, and
      yours goes on. If your run shows as cancelled, a newer dispatch replaced it while it was pending:
      Reject the other runs as they reach an approval, then start yours again. Approve within 14 days:
      after that the files of the run are gone, so Reject the run, then start a new one.
    - **To drop a waiting run, Reject it** in the same dialog. A rejected run creates no tag and no
-     release, and the version number stays free. After a rejected second approval the signed installer
-     still stays on the run page for 14 days, where anyone signed in to GitHub can download it, so delete
-     the `desktop-installer` artifact there.
+     release, and the version number stays free. A run rejected at its first approval after you signed
+     leaves the draft `signed-installer-run-<run number>`, with an installer signed in your name: delete it
+     on the Releases page (your script also deletes the drafts of ended runs at its next start). After a
+     rejected second approval the signed installer still stays on the run page for 14 days, where anyone
+     signed in to GitHub can download it, so delete the `desktop-installer` artifact there.
      *Cancel* does not end a waiting run: it stays waiting (#592) and blocks the next dispatch, which
      stays pending behind it.
-   - The first approval guards the signing login. The second one is your check on this workflow's path,
-     not a lock: a write credential can still publish without this workflow. The lock is your
-     signature in step 5: the app refuses a release your key did not sign (ADR-0080).
+   - Both approvals are checks on this workflow's path, not locks: a write credential can still publish
+     without this workflow. The locks are the pinned thumbprint, which refuses an installer your
+     certificate did not sign, and your hardware-key signature in step 5: the app refuses a release your
+     key did not sign (ADR-0080).
 5. **Sign it, after you installed and started it.** Every installed app installs a signed release at
    its next start, with no question, so your signature is the last check before every player gets
    it (owner decision of 2026-12-08 on #1679, ADR-0080 §6). First download `LotroPoPolsku-Setup-X.Y.Z.exe`
@@ -1562,7 +1585,8 @@ update comes from the owner.
      that says someone changed the release, or a tag that is not on `main`, means: stop, do not
      sign, and find out who changed it.
 6. **When it fails** before the release, nothing was published and the version number is still free:
-   fix, merge, run again. When the signing failed, see [The signing login](#the-signing-login). A failed
+   fix, merge, run again. When your script or the `signed-installer` job refused, see
+   [The signing computer](#the-signing-computer). A failed
    install test keeps the Inno logs and the app's log as an artifact. The installer is signed by then, so
    delete the run's `desktop-installer` artifact unless you run the failed job again. A
    release job that fails or is cancelled after it made the tag deletes that tag itself, unless the
@@ -1578,10 +1602,12 @@ update comes from the owner.
    `isDraft: true`. Delete it first with `gh release delete desktop-vX.Y.Z --yes`, then the tag.
 7. **Prefer "Run workflow" to "Re-run jobs".** The release job checks the version again before it
    makes the tag, so a re-run of an old release run refuses a version that is no longer the next
-   one. A re-run still publishes the installer that old run built, so run the workflow again when
-   `main` has changed since. A re-run waits for your approvals again. The exception is an install test
-   that failed for a passing reason: "Re-run failed jobs" runs it again on the same signed installer,
-   with no new signing.
+   one. A re-run still publishes the installer of that old run, so run the workflow again when `main`
+   has changed since. A re-run waits for your approvals again, and "Re-run all jobs", or a re-run of
+   `signed-installer` after it deleted its draft, needs a new signing: run your script again for that
+   run before the first approval. A run from before #1731 still has the Certum login, and it fails there.
+   The exception is an install test that failed for a passing reason: "Re-run failed jobs" runs it again
+   on the same signed installer, with no new signing.
 
 A published release that turns out broken: once signed, installed apps install it at their next start,
 so the fix is the next version. To take a release down (a legal request, LEGAL-09), delete it with its tag:
@@ -1628,69 +1654,80 @@ you sign the first such release, try it on your PC:
    `C:\Program Files (x86)\LotroPoPolsku` holds only `data` and `updates`, and the Windows settings list one
    "LOTRO po Polsku".
 
-### The signing login
+### The signing computer
 
-The release workflow signs the app with the owner's Certum certificate (ADR-0082). The certificate's key
-stays at Certum. To use it, the `sign` job logs in to SimplySign, Certum's cloud service, the way the
-phone app does: with the account's e-mail and a one-time code. Both values are secrets of the
-`desktop-release` environment. Never make them repository secrets: a workflow on any branch could then
-read them.
+The owner signs the app with his Certum certificate on his own Windows computer (ADR-0082, amendment of
+2026-12-14). The certificate's key stays at Certum: SimplySign Desktop, Certum's client, offers it to Windows
+while the owner is logged in with the account's e-mail and the code from the phone app. Nothing of that login
+is stored anywhere, and no workflow logs in to Certum.
 
-**Store them**, the first time and after every new QR code:
+**Set it up once:**
 
-1. In the owner's account in the Certum panel, issue a new SimplySign QR code ("re-issue"). When the
-   panel does not offer it, Certum's helpline does it, after an identity check and with an e-mailed link
-   that works for 24 hours. The old code probably stops working then, so scan the new one with the phone
-   app too.
-2. Save a picture of the QR code and read its text on your own computer, never on a website: the text is
-   the second factor itself. On Linux (`apt install zbar-tools`), this puts it straight into the secret
-   and shows nothing:
+1. Install PowerShell 7, the GitHub CLI, Inno Setup 6 **for all users** (the build script looks for it in
+   `C:\Program Files (x86)\Inno Setup 6`), the **Signing Tools** of the Windows SDK and SimplySign Desktop.
+   With winget, the SDK in a PowerShell started as administrator:
 
-   ```bash
-   zbarimg --raw --quiet qr.png | gh secret set CERTUM_OTPAUTH_URI --env desktop-release --repo koniecdev/LotroKoniecDev
-   gh secret set CERTUM_EMAIL --env desktop-release --repo koniecdev/LotroKoniecDev   # asks for the value
-   rm qr.png
+   ```powershell
+   winget install --id Microsoft.PowerShell --exact
+   winget install --id GitHub.cli --exact
+   winget install --id JRSoftware.InnoSetup --exact --scope machine
+   winget install --id Microsoft.WindowsSDK.10.0.26100 --exact --override "/features OptionId.SigningTools /quiet /norestart"
+   winget install --id Certum.SmartSignSimplySignDesktop --exact
    ```
 
-3. Check the names, never the values: `gh secret list --env desktop-release --repo koniecdev/LotroKoniecDev`.
+2. Turn off SimplySign Desktop's start with Windows (in its settings, and in Task Manager → Startup apps).
+   A session that opens at sign-in would be open while code from the repository runs, and with no PIN
+   window any program of yours can sign through it. The script refuses to start while SimplySign Desktop
+   runs.
+3. Sign `gh` in with a token that has **Actions** read and **Contents** read and write on this repository,
+   and never **Deployments**, **Administration** or **Environments** write: the script reads the run and
+   makes the draft, and no token may approve a release
+   ([One-time setup per environment](#one-time-setup-per-environment)).
+4. Put the thumbprint of the certificate into the `desktop-release` environment as the variable
+   `DESKTOP_SIGNER_THUMBPRINT` (Settings → Environments → `desktop-release` → Add environment variable).
+   It is public: every signed file shows it. After a login, PowerShell shows it:
+   `Get-ChildItem Cert:\CurrentUser\My | Where-Object Issuer -match Certum | Format-List Subject, Thumbprint, NotAfter`.
+   Never make it a repository variable: a job reads a repository variable of the same name when the
+   environment has none, and everyone who may write to the repository can change those.
+5. Delete the secrets `CERTUM_EMAIL` and `CERTUM_OTPAUTH_URI` of the old login from the environment, if they
+   are still there.
 
-**Try the login without a release:** start a run with the next free version, approve the signing, Reject
-the second approval, and delete the `desktop-installer` artifact on the run page. No release goes out, and
-the version number stays free. But the signed installer is public from the moment the `sign` job uploads
-it until you delete it, and a copy that someone took stays signed. The owner decided on 2026-12-13 that no
-`sign` job is approved before #1707 is merged, a login try included, so that no signed app that asks for
-admin rights ever exists (ADR-0082, "Remaining risks"). Never approve a run of an older commit.
+**When it fails:**
 
-**When the signing fails**, the log of the `sign` job, or of the install test, says which of these it is:
-
-| The log says | What to check |
+| Who says what | What to check |
 |---|---|
-| a secret is empty, or `CERTUM_OTPAUTH_URI` is not the whole text | store the secrets again (above) |
-| the client ended and gave no certificate | the account's e-mail, or a QR code that was issued again without a new secret; then the certificate (next row) |
-| the client still runs but gave no certificate that is valid today | the certificate in the Certum panel: ended, revoked or not active yet; then the account and the QR code (row above). Nobody has seen a real refused login yet, so the two can look alike |
-| `signtool` could not reach the timestamp server, or ISCC gave up after its retries | Certum's services; run the workflow again later |
+| your script: SimplySign Desktop already runs | close it (its tray icon, then Exit) and run the script again |
+| your script: the run is not waiting, not yours, not of `main`, or its first gate is passed | sign only your own release run of `main`, while it waits at its first approval |
+| your script: the checkout is not at the run's commit, or has changes | a clean checkout, `git switch --detach <the run's commit>` |
+| your script or the build script: Inno Setup 6 or signtool is missing | the one-time setup above |
+| your script: no valid Certum code signing certificate | the login; then the certificate in the Certum panel: ended, revoked or not active yet |
+| ISCC: `signtool` failed, or gave up after its retries | the SimplySign login (a login or PIN window may wait behind other windows), then Certum's timestamp server; run the script again |
+| `signed-installer`: `DESKTOP_SIGNER_THUMBPRINT` is empty or not a thumbprint | set the variable (step 4 above) |
+| `signed-installer`: it found 0 or 2 draft releases of the run | run the script for this run, or again; delete an extra draft of this run |
+| `signed-installer`: signed with another certificate | after a renewal, update the variable. Otherwise someone changed the draft: Reject the run and find out who |
+| `signed-installer`: made for another run, or the `.sha256` does not match | someone changed the draft, or you signed another run: Reject the run, or sign this one again |
+| your script: `MISMATCH` | the run took a file you did not sign: Reject the run and find out who changed the draft |
 | install test: a signature is not `Valid`, or does not hold the certificate of its issuer | Windows on a clean machine does not trust the file. Do not release it. Look at the file's signature on your PC, and for the missing issuer add Certum's intermediate to the sign command (`/ac`) in a pull request |
-| install test: a signature has no timestamp | Certum's timestamp server; run the workflow again later |
-| the SimplySign Desktop package has another SHA-256 | stop: Certum changed the file of a version that should never change. Find out why before you change the pinned hash |
+| install test: a signature has no timestamp | Certum's timestamp server; sign again later |
 
-Nobody has tested two logins of one account at the same time, so do not use SimplySign on your PC while
-the `sign` job runs. There is no switch that publishes an unsigned release. When Certum is down for long,
-take the signing out in a pull request.
+There is no switch that publishes an unsigned release.
 
 **The certificate ends on 2027-12-13.** Releases signed before that stay valid, because every signature
 has a timestamp. Buy the next one some weeks earlier, in the same account: Certum checks the buyer's
-identity first, which can take days. The workflow takes the valid certificate that ends last, so it needs
-no change.
+identity first, which can take days. The script takes the valid certificate that ends last. Set
+`DESKTOP_SIGNER_THUMBPRINT` to the new thumbprint before the first release you sign with it, or the
+`signed-installer` job refuses that release.
 
-**If the login may have leaked:** whoever has both values can sign any file in the owner's name. At once:
+**If your computer or your Certum account may be in someone else's hands:** whoever controls your computer
+while you are logged in, or your account together with your phone, can sign any file in your name. At once:
 
-1. Issue a new QR code and store it (above). That should end the old codes, but Certum does not say so.
-2. If you cannot do that within the hour, or a file you did not make carries your signature, have Certum
-   revoke the certificate, and ask for a revocation date **before the first misuse**. Windows goes on
-   trusting a file whose timestamp is older than that date, so a revocation from today on leaves the files
-   signed yesterday trusted. Our own releases signed after that date lose their valid signature too, and
-   new ones wait for a new certificate.
-3. Look at the runs of `desktop-release.yml`, and at who can write to the repository.
+1. Have Certum's helpline reset the access to SimplySign, which also gives the phone app a new code.
+2. If a file you did not make carries your signature, have Certum revoke the certificate, and ask for a
+   revocation date **before the first misuse**. Windows goes on trusting a file whose timestamp is older
+   than that date, so a revocation from today on leaves the files signed yesterday trusted. Our own
+   releases signed after that date lose their valid signature too, and new ones wait for a new certificate.
+3. Look at the draft releases and the runs of `desktop-release.yml`, and at who can write to the
+   repository.
 
 Installed apps are safe meanwhile: they install only an update that the hardware key signed (ADR-0080).
 

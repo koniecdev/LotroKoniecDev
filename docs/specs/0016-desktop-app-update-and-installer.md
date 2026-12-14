@@ -23,7 +23,9 @@
   their own profile, a game folder that Windows protects gets write rights once, and an install of 0.2.x
   moves out of Program Files by itself. This replaces #1464's admin rights at start and "for all users"
   from #45. See "Installer", "The move from Program Files", "Where the app keeps its files", "Admin rights
-  for a protected game folder" and "Update".
+  for a protected game folder" and "Update". 2026-12-14 by #1731 (M4-29): the owner builds and signs the
+  installer on his own computer, and a release run takes it from a draft release made for that run; no
+  workflow logs in to Certum. See "Release workflow" and ADR-0082.
 - **Related:** ADR-0080 (the signature on updates), ADR-0082 (the code signature), ADR-0070 (amended
   2026-11-16 for desktop releases, 2026-12-07 and 2026-12-13 for their approvals), ADR-0033 (the two desktop projects), ADR-0067 §7 (GitHub is
   outside our trust boundary), ADR-0069 (amended 2026-12-13 for an app without admin rights), wiki
@@ -106,15 +108,22 @@ does (#1679). A failed update never blocks the game.
   makes these checks, and `scripts/tests/desktop-release-check.tests.sh` tests each one in
   `pr-verify` and `ci`. Inputs reach scripts only through `env:`.
 - **Build** on `windows-2025`: publish the exe with `-p:Version=X.Y.Z -p:DebugType=embedded`.
-- **Sign** on a second `windows-2025` runner, in the `desktop-release` environment, so a dispatch waits
-  for the owner's first approval (#1443, ADR-0082): install Certum's client, log in with the
-  environment's two secrets, and build the installer with the image's Inno Setup 6 (called by its real
-  path), which signs the exe, the uninstaller and the installer, each with a timestamp. Then write the
-  SHA-256 file from the signed installer, and hand the same SHA-256 to the next jobs as a job output. A
-  missing secret, a failed login or a failed signature ends the
-  run here: there is no unsigned release.
-- **Install test** on a third, clean `windows-2025` runner: check that the installer is the one the sign job
-  made, matches its SHA-256 file and is signed, print who signed it, move a real installed 0.2.2 out of
+- **The owner signs, on his own computer** (#1731, ADR-0082 amendment of 2026-12-14): while the run waits
+  for its first approval, `scripts/sign-desktop-installer.ps1 <run id>` checks the run, downloads its exe,
+  and builds the installer with `scripts/ci/desktop-release-build-installer.ps1`, which runs Inno Setup 6
+  (called by its real path) and signs the exe, the uninstaller and the installer with his Certum
+  certificate, each with a timestamp. The installer's product version text is the stamp
+  `X.Y.Z+<12 digits of the commit>.<run id>`. The script writes the SHA-256 file and uploads both files to a
+  draft release tagged `signed-installer-run-<run id>`, then the owner approves.
+- **Take the owner's installer** on a second `windows-2025` runner, in the `desktop-release` environment,
+  after the first approval (`signed-installer`): take both files from exactly one draft of this run, and
+  refuse them unless the SHA-256 file matches, the stamp names this run, and the installer's signature is
+  valid, timestamped, from Certum, holds its issuer's certificate and was made with the certificate whose
+  thumbprint is the environment variable `DESKTOP_SIGNER_THUMBPRINT`. Then hand both files on as the
+  `desktop-installer` artifact, hand the SHA-256 to the next jobs as a job output, and delete the draft. A
+  missing draft or pin, or a file that fails a check, ends the run here: there is no unsigned release.
+- **Install test** on a third, clean `windows-2025` runner: check that the installer is the one the job
+  before handed on, matches its SHA-256 file, carries this run's stamp and is signed, print who signed it, move a real installed 0.2.2 out of
   Program Files (#1707, see "The move from Program Files"), uninstall it, install the new version with the app's update flags, check that the installed exe and the
   uninstaller are signed with the same certificate, that no other maker's DLL changed and that the exe
   carries version X.Y.Z, check the app's folders (#1464), install it a second time over the running app,
@@ -125,10 +134,12 @@ does (#1679). A failed update never blocks the game.
   in the `desktop-release` environment (#1637: the owner is its only reviewer, only `main` may use
   it, and administrators cannot skip it). A rejected run creates nothing. After the approval the job
   runs the version check again (so a re-run of that job alone refuses a version that is no longer
-  the next one), checks that both files are the ones the sign job made, then creates the ref `refs/tags/desktop-vX.Y.Z` on the dispatched commit through
+  the next one), checks that both files are the ones the `signed-installer` job took, then creates the ref `refs/tags/desktop-vX.Y.Z` on the dispatched commit through
   the git refs API (GitHub refuses an existing ref, so two runs cannot both win), then
   `gh release create --verify-tag --latest=false` with both files. The release is published at
-  once, with no draft (owner decisions on #45 and #1637). This second approval is the owner's check on
+  once, with no draft (owner decisions on #45 and #1637). The draft that carries the owner's installer to
+  the run is not such a draft: it has no `desktop-v` tag, it is never published, and the run deletes it.
+  This second approval is the owner's check on
   this workflow's path, not a lock: a write credential can still publish a release without this
   workflow. The app refuses such a release, because only the
   maintainer's hardware key can make its signature (ADR-0080).
@@ -139,11 +150,13 @@ does (#1679). A failed update never blocks the game.
   it does not expect, it keeps the tag and warns; the runbook says how to check it by hand.
 - **Not Latest:** a desktop release is never marked Latest. GitHub's "Latest" stays on the server's
   releases, and the server's release step passes `--latest` explicitly. The app never reads Latest.
-- **Pull request leg:** the same build, signing and install test, with version 0.0.0 and `contents: read`.
-  It signs with a self-signed certificate made in the run, which Windows does not trust, so the test
-  expects the status `UnknownError` there instead of `Valid`. It names no environment and skips the
-  release job, so it has no secret and never waits for an approval. It tests the two Certum scripts with a
-  stand-in client, but it cannot prove that Certum accepts the login (ADR-0082 §6). It is not a required check. It is the
+- **Pull request leg:** the same build and install test, with version 0.0.0 and `contents: read`. Its `sign`
+  job builds the installer with the owner's build script and signs it with a self-signed certificate made
+  in the run, which Windows does not trust, so the test expects the status `UnknownError` there instead of
+  `Valid`. It names no environment and skips `signed-installer` and the release job, so it never waits for
+  an approval. It tests the owner's script and the script that takes his installer with a stand-in for
+  `gh`, but it cannot prove the owner's computer, nor the draft as GitHub hands it to a release run (ADR-0082
+  §6, as amended on 2026-12-14). It is not a required check. It is the
   only proof of the workflow before it reaches `main`, and the first CI run that starts the desktop
   app (and so its composition root with `ValidateOnBuild`).
 
@@ -615,10 +628,12 @@ cross-platform Infrastructure, copies the old install's files. The check of a st
       tag and no release (#1637).
 - [ ] The exe, the uninstaller and the installer of a release are signed and timestamped with the
       owner's Certum certificate, `Get-AuthenticodeSignature` reports `Valid` for all three on a machine
-      that never saw Certum's client, and every DLL keeps its bytes. A missing secret, a failed login or
-      a failed signature leaves no tag and no release (#1443).
-- [ ] A pull request signs with a certificate of its own, reads no secret and waits for no approval
-      (#1443).
+      that never saw the signing computer, and every DLL keeps its bytes. An installer that is not in
+      exactly one draft of this run, names another run in its stamp, or carries a signature from any
+      certificate but the pinned one leaves no tag and no release (#1443, #1731).
+- [ ] No workflow logs in to Certum, and the `desktop-release` environment holds no secret (#1731).
+- [ ] A pull request builds the installer with the owner's build script, signs it with a certificate of its
+      own and waits for no approval (#1443, #1731).
 - [ ] No workflow starts on a tag, a release or a created ref; `commit-image.tests.sh` stays green
       (since #1637 it also checks the approval gate); actionlint passes.
 - [ ] The build and smoke test run on a pull request that touches the app's inputs, with version

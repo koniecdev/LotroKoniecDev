@@ -80,8 +80,9 @@ Name: "{autodesktop}\LOTRO po Polsku"; Filename: "{app}\LotroPoPolsku.exe"
 ; starts on its own. postinstall also keeps both entries after the step that removes an old install.
 ; An elevated Setup (the move from 0.2.x) hands the exe to the player's own Explorer, so the app starts
 ; without admin rights; runascurrentuser is needed there, because Inno's other choice does nothing for it.
+; With no desktop shell an elevated Setup starts nothing, so it never starts the app with its own token.
 Filename: "{win}\explorer.exe"; Parameters: """{app}\LotroPoPolsku.exe"""; Description: "Uruchom LOTRO po Polsku"; Flags: postinstall nowait runascurrentuser; Check: StartsThroughExplorer
-Filename: "{app}\LotroPoPolsku.exe"; Description: "Uruchom LOTRO po Polsku"; Flags: postinstall nowait runascurrentuser; Check: not StartsThroughExplorer
+Filename: "{app}\LotroPoPolsku.exe"; Description: "Uruchom LOTRO po Polsku"; Flags: postinstall nowait runascurrentuser; Check: not IsAdmin
 
 ; No [UninstallDelete]: uninstall removes only what Setup installed. {app}\data (the settings, the
 ; log, and from #42 the downloaded translation file and its ledger) and {app}\updates stay, and the
@@ -336,8 +337,10 @@ var
   Files: TArrayOfString;
 begin
   Log('Removing the old install in ' + OldFolder + '.');
-  { Never /T: this Setup can be a child of the app it ends. }
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM ' + AppExeName, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  { Only this account's copy: another account's new app may be writing its game file now, and Setup cannot see
+    its mutex. Never /T: this Setup can be a child of the app it ends. }
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /FI "IMAGENAME eq ' + AppExeName + '" /FI "USERNAME eq ' +
+    GetUserNameString() + '"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   for Attempt := 1 to 30 do
   begin
     if not CheckForMutexes(AppRunningMutex) then
@@ -396,7 +399,8 @@ begin
     DelTree(BackupFolderPath(), True, True, True);
   end;
 
-  if not CheckForMutexes(AppRunningMutex) and FileExists(AppExePath()) then
+  { Never with admin rights: the app would only show its message, and it would run from the player's folder. }
+  if not IsAdmin() and not CheckForMutexes(AppRunningMutex) and FileExists(AppExePath()) then
     Exec(AppExePath(), AfterFailedUpdateArgument, ExpandConstant('{app}'), SW_SHOWNORMAL, ewNoWait, ResultCode);
 end;
 

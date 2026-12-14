@@ -597,7 +597,7 @@ cross-platform Infrastructure, copies the old install's files. The check of a st
       grammar, 0.0.0, an existing `desktop-vX.Y.Z` tag, a version not above the highest
       `desktop-v` tag.
 - [ ] A valid dispatch publishes the exe stamped X.Y.Z with a .NET 10 SDK (any other SDK fails the
-      run), builds the installer with Inno Setup 6, and
+      run), takes the installer the owner built with Inno Setup 6 on his computer (#1731), and
       on the runner: the move from a real 0.2.2 (#1707), with the old exe held open, exits 7, leaves the
       old app running and makes no new folder, key or shortcut; without that hold it exits 0, ends the old
       app, leaves only `data\` and `updates\` in the old folder, removes the old key and both shared

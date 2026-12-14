@@ -1712,6 +1712,7 @@ is stored anywhere, and no workflow logs in to Certum.
 | `signed-installer`: signed with another certificate | the run has ended. After a renewal, update the variable, then "Re-run all jobs" and sign it again. Otherwise someone changed the draft: find out who before you sign anything again |
 | `signed-installer`: made for another run, or the `.sha256` does not match | the run has ended. Someone changed the draft, or you signed another run: find out which, then "Re-run all jobs" and sign this run while it waits |
 | your script: `MISMATCH` | the run took a file you did not sign: Reject it at its second approval, which comes after the install test, and find out who changed the draft |
+| your script: it could not download the installer that the run took | no `MATCH` yet: compare the SHA-256 that the `signed-installer` job printed in its log with the one your script printed after the upload. Approve the second gate only when they are equal; otherwise Reject it |
 | install test: a signature is not `Valid`, or does not hold the certificate of its issuer | Windows on a clean machine does not trust the file. Do not release it. Look at the file's signature on your PC, and for the missing issuer add Certum's intermediate to the sign command (`/ac`) in a pull request |
 | install test: a signature has no timestamp | Certum's timestamp server; the run has ended, so "Re-run all jobs" later and sign it again |
 

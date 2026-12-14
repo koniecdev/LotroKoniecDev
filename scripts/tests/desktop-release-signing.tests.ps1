@@ -10,6 +10,7 @@
 # run outside CI.
 #
 # Exit: 0 = every case passed, 1 = a case failed or the test could not run.
+#Requires -Version 7.5
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 if ($env:CI -ne 'true') { throw 'Run this only on a CI machine: it changes the certificate store and starts and ends a process named SimplySignDesktop.' }
@@ -149,8 +150,13 @@ public static class Program { public static void Main() { } }
         if ($null -ne $signer) {
             $signing = @{ LiteralPath = $path; Certificate = $signer; HashAlgorithm = 'SHA256'; IncludeChain = $chain }
             if ($timestamp) { $signing.TimestampServer = 'http://time.certum.pl' }
-            $result = Set-AuthenticodeSignature @signing
-            if ($null -eq $result.SignerCertificate) { throw "Signing $path failed: $($result.StatusMessage)" }
+            # The timestamp server can refuse for a moment, as the build's own signing allows for.
+            for ($attempt = 1; $attempt -le 4; $attempt++) {
+                $result = Set-AuthenticodeSignature @signing
+                if ($null -ne $result.SignerCertificate -and (-not $timestamp -or $null -ne $result.TimeStamperCertificate)) { break }
+                if ($attempt -eq 4) { throw "Signing $path failed: $($result.StatusMessage)" }
+                Start-Sleep -Seconds 10
+            }
         }
         return $path
     }
@@ -166,6 +172,8 @@ public static class Program { public static void Main() { } }
     $stamp = Get-BuildStamp $version $commit $runId
     $good = New-ServedInstaller 'good' $stamp $owner
     $otherRun = New-ServedInstaller 'other-run' (Get-BuildStamp $version $commit '4243') $owner
+    $otherVersion = New-ServedInstaller 'other-version' (Get-BuildStamp '0.2.9' $commit $runId) $owner
+    $otherCommit = New-ServedInstaller 'other-commit' (Get-BuildStamp $version ('f' * 40) $runId) $owner
     $unsigned = New-ServedInstaller 'unsigned' $stamp $null
     $otherSigner = New-ServedInstaller 'other-signer' $stamp $someoneElse
     $crlf = New-ServedInstaller 'crlf' $stamp $owner "`r`n"
@@ -232,6 +240,8 @@ public static class Program { public static void Main() { } }
         @('a third file in the draft', $owner.Thumbprint, @((New-Release 7 $tag $true 'x' ($goodAssets + (New-Asset 13 'extra.txt')))), $good, 'not exactly'),
         @('a .sha256 with Windows line ends', $owner.Thumbprint, @($draft), $crlf, 'does not name this installer as sha256sum would'),
         @('an installer stamped for another run', $owner.Thumbprint, @($draft), $otherRun, 'was made for'),
+        @('an installer stamped for another version', $owner.Thumbprint, @($draft), $otherVersion, 'was made for'),
+        @('an installer stamped for another commit', $owner.Thumbprint, @($draft), $otherCommit, 'was made for'),
         @('an unsigned installer', $owner.Thumbprint, @($draft), $unsigned, 'is NotSigned'),
         @('an installer signed by someone else', $owner.Thumbprint, @($draft), $otherSigner, 'is signed with the certificate'),
         @('a signature with no timestamp', $owner.Thumbprint, @($draft), $noTimestamp, 'has no timestamp'),
@@ -271,6 +281,30 @@ public static class Program { public static void Main() { } }
             if (-not (ConvertTo-Plain $output).Contains($expected)) { "the output does not say '$expected': $(ConvertTo-Plain $output)" }
             if (Test-Path (Join-Path $work 'never')) { 'it wrote an installer folder' }
         )
+    }
+    # The build script looks for Inno Setup 6 and signtool under Program Files (x86): a folder that lacks them.
+    $fakeProgramFiles = New-Item -ItemType Directory -Path (Join-Path $work 'program-files')
+    function Invoke-BuildWithTools {
+        $realProgramFiles = ${env:ProgramFiles(x86)}
+        ${env:ProgramFiles(x86)} = $fakeProgramFiles.FullName
+        try {
+            $output = (& pwsh -NoProfile -File $buildScript -PublishDir $work -Version $version -Stamp $stamp -Thumbprint ('A' * 40) `
+                -OutputDir (Join-Path $work 'never') -RepoRoot $work 2>&1 | ForEach-Object { "$_" }) -join "`n"
+            $exitCode = $LASTEXITCODE
+        }
+        finally { ${env:ProgramFiles(x86)} = $realProgramFiles }
+        return @{ ExitCode = $exitCode; Plain = (ConvertTo-Plain $output) }
+    }
+    foreach ($case in @(@('no Inno Setup 6 for all users', 'Inno Setup 6 is not at'), @('no signtool', 'No signtool.exe'))) {
+        $name, $expected = $case
+        $result = Invoke-BuildWithTools
+        Complete-Case "build refuses: $name" @(
+            if ($result.ExitCode -eq 0) { 'it exited with 0' }
+            if (-not $result.Plain.Contains($expected)) { "the output does not say '$expected': $($result.Plain)" }
+        )
+        # The second case finds a compiler where it looks, and no signtool.
+        New-Item -ItemType Directory -Force -Path (Join-Path $fakeProgramFiles 'Inno Setup 6') | Out-Null
+        Set-Content -Path (Join-Path $fakeProgramFiles 'Inno Setup 6\ISCC.exe') -Value 'not a compiler'
     }
 
     # ================= sign-desktop-installer.ps1, function by function =================
@@ -363,6 +397,9 @@ public static class Program { public static void Main() { } }
     Complete-Case 'owner refuses: a commit that is not on origin/main' @(Get-RefusalProblems { Assert-Checkout "$(git -C $clone rev-parse HEAD)" $clone } 'is not on origin/main')
     git -C $clone reset --quiet --hard $cloneCommit
     Complete-Case 'owner refuses: a folder that is not a git checkout' @(Get-RefusalProblems { Assert-Checkout $cloneCommit $work } 'is not a git checkout')
+    git -C $clone remote set-url origin (Join-Path $work 'no-such-origin.git')
+    Complete-Case 'owner refuses: a fetch of origin that fails' @(Get-RefusalProblems { Assert-Checkout $cloneCommit $clone } 'git fetch origin main failed')
+    git -C $clone remote set-url origin $origin
 
     # Drafts of ended runs go; a draft of a run that still waits, or that GitHub cannot read, stays.
     $releases = @(
@@ -385,6 +422,13 @@ public static class Program { public static void Main() { } }
         $problems
         if (($deletes -join '|') -cne "api -X DELETE repos/$repoName/releases/501") { "it deleted: $($deletes -join '; ')" }
     )
+    Set-GhRules @(
+        @("api repos/$repoName/actions/runs/111", 'text', '{"status":"completed"}', 0),
+        @("api repos/$repoName/actions/runs/222", 'text', '{"status":"waiting"}', 0),
+        @("api repos/$repoName/actions/runs/333", 'text', '', 1),
+        @("api -X DELETE repos/$repoName/releases/501", 'text', '', 1)
+    )
+    Complete-Case 'owner refuses: a draft it cannot delete' @(Get-RefusalProblems { Remove-FinishedRunDrafts $releases $tag } 'Could not delete the draft signed-installer-run-111')
 
     $postCall = "api -X POST repos/$repoName/releases -f tag_name=$tag -f name=Signed installer for run $runId -F draft=true -f body=Carries the installer signed on the owner's computer to release run $runId. The run takes it and deletes it. Never publish it."
     $installerPath = Join-Path $work "upload\$installerName"
@@ -477,12 +521,12 @@ public static class Client
     $runJson = ConvertTo-Line (New-Run @{ head_sha = $cloneCommit })
     $workFolder = Join-Path $work 'owner-run'
     # Started from another folder: the script checks its own checkout, not the folder it is started from.
-    function Invoke-Owner([object[]] $rules, [string] $issuer = 'Certum stand-in') {
+    function Invoke-Owner([object[]] $rules, [string] $issuer = 'Certum stand-in', [string] $expectedStatus = 'UnknownError') {
         Set-GhRules $rules
         Push-Location $work
         try {
             # The empty line answers the script's "log in, then press Enter".
-            $output = ('' | & pwsh -NoProfile -File $cloneScript $testRunId -Gh $standIn -PollSeconds 1 -ExpectedStatus UnknownError `
+            $output = ('' | & pwsh -NoProfile -File $cloneScript $testRunId -Gh $standIn -PollSeconds 1 -ExpectedStatus $expectedStatus `
                 -IssuerPattern $issuer -WorkFolder $workFolder 2>&1 | ForEach-Object { "$_" }) -join "`n"
             $exitCode = $LASTEXITCODE
         }
@@ -496,9 +540,11 @@ public static class Client
     # The run's answers in order: the first gate, the gate again before the upload, then what the waiting loop
     # sees: still waiting, no answer at all, and the installer taken.
     $waitingThenTaken = @(@((ConvertTo-Jobs $firstGate), 0, 1), @('', 1, 1), @((ConvertTo-Jobs $taken), 0, ''))
+    # $first: rules that answer before the usual ones, to change one answer.
     function Get-RunRules([string] $installerSource, [object[]] $jobsBeforeUpload = $firstGate, [object[]] $afterUpload = $waitingThenTaken,
-            [string] $appFolder = $appFolders.good, [string] $startDuringRun = '', [int] $uploadExit = 0) {
-        $rules = @(
+            [string] $appFolder = $appFolders.good, [string] $startDuringRun = '', [int] $uploadExit = 0, [object[]] $first = @()) {
+        $rules = @($first)
+        $rules += @(
             @('api user', 'text', '{"login":"owner"}', 0),
             @("api repos/$repoName/actions/runs/$testRunId", 'text', $runJson, 0),
             @($jobsCall, 'text', (ConvertTo-Jobs $firstGate), 0, 1),
@@ -554,6 +600,46 @@ public static class Client
         if (@($result.Calls | Where-Object { $_.Contains('/jobs') }).Count -gt 2) { 'it waited for the run anyway' }
     )
 
+    # A second signing for the same run, as after "Re-run all jobs": the earlier draft goes before the new one.
+    $earlier = ConvertTo-Pages @((New-Release 777 $tag $true 'Signed installer for run 4242' $goodAssets))
+    $result = Invoke-Owner (Get-RunRules "$workFolder\installer" -first @(@($listCall, 'text', $earlier, 0), @("api -X DELETE repos/$repoName/releases/777", 'text', '', 0)))
+    $deleteAt = [Array]::IndexOf($result.Calls, "api -X DELETE repos/$repoName/releases/777")
+    $postAt = [Array]::IndexOf($result.Calls, ($result.Calls | Where-Object { $_.StartsWith('api -X POST') } | Select-Object -First 1))
+    Complete-Case 'owner run: signs the same run again, and deletes its earlier draft before the upload' @(
+        if ($result.ExitCode -ne 0) { "it exited with $($result.ExitCode): $($result.Plain)" }
+        if ($deleteAt -lt 0) { 'it did not delete the earlier draft' }
+        if ($postAt -lt 0 -or $deleteAt -gt $postAt) { 'it made the new draft before it deleted the earlier one' }
+        if (@($result.Calls | Where-Object { $_.Contains('DELETE') }).Count -ne 1) { 'it deleted more than the earlier draft' }
+    )
+
+    $result = Invoke-Owner (Get-RunRules "$workFolder\installer") 'Certum stand-in' 'Valid'
+    Complete-Case 'owner run refuses: its own check of the signed files, before the upload' @(
+        if ($result.ExitCode -eq 0) { 'it exited with 0' }
+        if (-not $result.Plain.Contains('is UnknownError, not Valid')) { "it does not say so: $($result.Plain)" }
+        if (@(Get-DraftCalls $result).Count -gt 0) { 'it made or filled a draft' }
+    )
+
+    $result = Invoke-Owner (Get-RunRules "$workFolder\installer" -first @(, @("run download $testRunId --repo $repoName --name desktop-installer --dir $workFolder\taken", 'text', '', 1)))
+    Complete-Case 'owner run refuses: the file the run took cannot be downloaded' @(
+        if ($result.ExitCode -eq 0) { 'it exited with 0' }
+        if (-not $result.Plain.Contains("Could not download the installer that run $testRunId took")) { "it does not say so: $($result.Plain)" }
+        if ($result.Plain.Contains('MATCH:')) { 'it said MATCH' }
+    )
+
+    $result = Invoke-Owner (Get-RunRules "$workFolder\installer" -first @(, @($appDownload, 'text', '', 1)))
+    Complete-Case 'owner run refuses: the run''s app cannot be downloaded' @(
+        if ($result.ExitCode -eq 0) { 'it exited with 0' }
+        if (-not $result.Plain.Contains("Could not download the app of run $testRunId")) { "it does not say so: $($result.Plain)" }
+        if (@(Get-DraftCalls $result).Count -gt 0) { 'it made or filled a draft' }
+    )
+
+    $result = Invoke-Owner (Get-RunRules "$workFolder\installer" -first @(, @('api user', 'text', '', 1)))
+    Complete-Case 'owner run refuses: gh cannot say who you are' @(
+        if ($result.ExitCode -eq 0) { 'it exited with 0' }
+        if (-not $result.Plain.Contains('gh api user failed')) { "it does not say so: $($result.Plain)" }
+        if ($result.Calls.Count -ne 1) { "it went on after that: $($result.Calls -join '; ')" }
+    )
+
     $result = Invoke-Owner (Get-RunRules "$workFolder\installer") 'No such issuer'
     Complete-Case 'owner run refuses: no valid Certum certificate after the login' @(
         if ($result.ExitCode -eq 0) { 'it exited with 0' }
@@ -602,6 +688,14 @@ public static class Client
         foreach ($pair in @(@('build', $BuildJob), @('signed-installer', $TakeJob), @('install-test', $LaterJobs[0]), @('release', $LaterJobs[1]))) {
             if ($jobNames[$pair[0]] -cne $pair[1]) { "the workflow names job $($pair[0]) '$($jobNames[$pair[0]])', the script '$($pair[1])'" }
         }
+    )
+    # Ties kept by hand otherwise: the run title the owner's script reads, the result checks that alone stop a
+    # release after a failed job (the if: lines start with !cancelled()), and a take step with no test-only switch.
+    Complete-Case 'the workflow keeps the title, the result checks and the plain take step the scripts rely on' @(
+        if (-not $workflow.Contains("format('Desktop release {0}', inputs.version)")) { 'the run title is no longer "Desktop release X.Y.Z"' }
+        if (-not $workflow.Contains("(needs.sign.result == 'success' || needs.signed-installer.result == 'success')")) { 'install-test no longer needs one of the two installer jobs to succeed' }
+        if (-not $workflow.Contains("needs.signed-installer.result == 'success' && needs.install-test.result == 'success'")) { 'release no longer needs the take job and the install test to succeed' }
+        if ($workflow -cnotmatch '(?m)^        run: \./scripts/ci/desktop-release-take-signed\.ps1 -OutputDir "\$env:RUNNER_TEMP\\installer"\r?$') { 'the take step is not the plain call with only -OutputDir' }
     )
 
     $approving = @(Get-ChildItem -Path (Join-Path $PSScriptRoot '..') -Recurse -Include 'sign-desktop-installer.ps1', 'desktop-release-*.ps1' |

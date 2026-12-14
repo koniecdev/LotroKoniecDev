@@ -19,7 +19,8 @@ run-name: ${{ github.event_name == 'workflow_dispatch' && format('Desktop releas
 # 4. release (second approval): create the tag desktop-vX.Y.Z on this commit and publish the release
 #    with the installer and its .sha256.
 # A run that fails or is rejected before the last job leaves no tag and no release. So does an
-# approval after the installer artifact expired (14 days): the download fails before the tag.
+# approval after the installer artifact expired (14 days): the download fails before the tag. A run
+# rejected at its first approval after the owner signed leaves his draft, which the runbook says to delete.
 #
 # - Keep this rule: every job that creates a desktop-v tag or its release runs under
 #   environment: desktop-release (scripts/tests/commit-image.tests.sh checks it).

@@ -123,7 +123,7 @@ function Remove-FinishedRunDrafts($Releases, [string] $CurrentTag) {
         $otherRunId = "$($draft.tag_name)".Substring('signed-installer-run-'.Length)
         $answer = (& $Gh api "repos/$Repo/actions/runs/$otherRunId" 2>$null) -join "`n"
         if ($LASTEXITCODE -ne 0) {
-            Write-Host "Kept the draft of run ${otherRunId}: GitHub did not say whether that run has ended."
+            Write-Host "Kept the draft of run ${otherRunId}: GitHub did not say whether that run has ended. Delete it on the Releases page if that run is gone."
             continue
         }
         if ("$(($answer | ConvertFrom-Json).status)" -cne 'completed') { continue }

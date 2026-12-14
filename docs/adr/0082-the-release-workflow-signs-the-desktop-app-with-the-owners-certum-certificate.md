@@ -135,13 +135,13 @@ The first release after a change to the login is the proof of those.
 - The certificate names the owner, and everyone can read it in every signed file.
 - Windows SmartScreen can still warn about a new file until enough people have run it. A signature does
   not skip that, whatever the certificate costs.
-- A certificate lasts about a year and then has to be bought again (runbook, "The signing login").
+- A certificate lasts about a year and then has to be bought again (runbook, "The signing login", now "The signing computer").
 
 ### Remaining risks
 
 - **A stolen login.** Whoever has both secrets can sign any file in the owner's name until the owner
   replaces the seed, and those files stay trusted unless the certificate is revoked with a date before
-  their timestamps (runbook, "The signing login"). The owner accepted this on 2026-12-11. It does not reach installed apps: an update
+  their timestamps (runbook, "The signing login", now "The signing computer"). The owner accepted this on 2026-12-11. It does not reach installed apps: an update
   also needs the owner's hardware key (ADR-0080).
 - **A changed `main`.** A change to the workflow, to `scripts/ci/desktop-release-*` or to `installer/`
   runs in the `sign` job. If the owner approves the first gate without reading that change, it can take

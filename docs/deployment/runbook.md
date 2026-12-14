@@ -1707,13 +1707,13 @@ is stored anywhere, and no workflow logs in to Certum.
 | your script or the build script: Inno Setup 6 or signtool is missing | the one-time setup above |
 | your script: no valid Certum code signing certificate | the login; then the certificate in the Certum panel: ended, revoked or not active yet |
 | ISCC: `signtool` failed, or gave up after its retries | the SimplySign login (a login or PIN window may wait behind other windows), then Certum's timestamp server; run the script again |
-| `signed-installer`: `DESKTOP_SIGNER_THUMBPRINT` is empty or not a thumbprint | set the variable (step 4 above) |
+| `signed-installer`: `DESKTOP_SIGNER_THUMBPRINT` is empty or not a thumbprint | set the variable (step 4 above); the run has ended, so "Re-run all jobs" and sign it again while it waits |
 | `signed-installer`: it found 0 or 2 draft releases of the run | the run has ended, so your script refuses it now: "Re-run all jobs" of the run, sign it while it waits at its first approval, then approve; delete an extra draft of this run first |
-| `signed-installer`: signed with another certificate | after a renewal, update the variable. Otherwise someone changed the draft: Reject the run and find out who |
-| `signed-installer`: made for another run, or the `.sha256` does not match | someone changed the draft, or you signed another run: Reject the run, or sign this one again |
-| your script: `MISMATCH` | the run took a file you did not sign: Reject the run and find out who changed the draft |
+| `signed-installer`: signed with another certificate | the run has ended. After a renewal, update the variable, then "Re-run all jobs" and sign it again. Otherwise someone changed the draft: find out who before you sign anything again |
+| `signed-installer`: made for another run, or the `.sha256` does not match | the run has ended. Someone changed the draft, or you signed another run: find out which, then "Re-run all jobs" and sign this run while it waits |
+| your script: `MISMATCH` | the run took a file you did not sign: Reject it at its second approval, which comes after the install test, and find out who changed the draft |
 | install test: a signature is not `Valid`, or does not hold the certificate of its issuer | Windows on a clean machine does not trust the file. Do not release it. Look at the file's signature on your PC, and for the missing issuer add Certum's intermediate to the sign command (`/ac`) in a pull request |
-| install test: a signature has no timestamp | Certum's timestamp server; sign again later |
+| install test: a signature has no timestamp | Certum's timestamp server; the run has ended, so "Re-run all jobs" later and sign it again |
 
 There is no switch that publishes an unsigned release.
 

@@ -127,6 +127,31 @@ public sealed class WriteAccessCheckerTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task CanAddTo_AFolderWhereANewFolderCannotBeDeleted_SaysYesAndLeavesThatFolder()
+    {
+        // Arrange: folders may be made, and the maker gets no right to delete one.
+        Directory.CreateDirectory(_directory);
+        string account = $"{Environment.UserDomainName}\\{Environment.UserName}";
+        (await RunIcaclsAsync($"\"{_directory}\" /reset")).ShouldBe(0, "the test could not reset its own ACL");
+        (await RunIcaclsAsync($"\"{_directory}\" /inheritance:r /grant:r \"{account}:(RX,AD)\"")).ShouldBe(0, "the test could not set the ACL");
+        (await RunIcaclsAsync($"\"{_directory}\" /grant \"{account}:(CI)(IO)(RX)\"")).ShouldBe(0, "the test could not set the ACL");
+
+        try
+        {
+            // Act
+            bool canAdd = _sut.CanAddTo(_directory);
+
+            // Assert: the answer stands although the folder it made stays.
+            canAdd.ShouldBeTrue();
+            Directory.GetDirectories(_directory).ShouldHaveSingleItem().ShouldContain(".lotrokoniec_foldertest_");
+        }
+        finally
+        {
+            await RunIcaclsAsync($"\"{_directory}\" /reset /T");
+        }
+    }
+
     private static bool CanOpen(string path, FileAccess access)
     {
         try

@@ -300,9 +300,10 @@ jobs:
           $logs = Join-Path $env:RUNNER_TEMP 'smoke'
           New-Item -ItemType Directory -Force -Path $logs | Out-Null
 
-          # For the player alone, in their own profile (#1707). The runner is always an administrator, so every
-          # install here takes the elevated branch: Explorer starts the app, as after a player's move from
-          # 0.2.x. An install without admin rights is checked by hand on a Windows PC.
+          # For the player alone, in their own profile (#1707). The runner is an administrator with UAC off and
+          # a desktop shell, so Explorer starts the app after each install, as after a player's move from 0.2.x,
+          # and the installer's restart after install 3 runs as with UAC off. An install without admin rights,
+          # and a Setup that UAC raised, are checked by hand on a Windows PC.
           $appDir = Join-Path $env:LOCALAPPDATA 'Programs\LotroPoPolsku'
           $appExe = Join-Path $appDir 'LotroPoPolsku.exe'
           $desktopLink = Join-Path ([Environment]::GetFolderPath('Desktop')) 'LOTRO po Polsku.lnk'

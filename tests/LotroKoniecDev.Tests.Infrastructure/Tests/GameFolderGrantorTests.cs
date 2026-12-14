@@ -200,6 +200,20 @@ public sealed class GameFolderGrantorTests : IDisposable
     }
 
     [Fact]
+    public void ReadTree_AnOwnerThatCannotBeRead_IsAFailure()
+    {
+        // Arrange
+        GameFolderGrantor sut = new(StartWithoutThePrompt, _ => throw new UnauthorizedAccessException("denied"));
+        using IHeldGameFile held = sut.Hold(GameFile).Value;
+
+        // Act
+        Result<GameFolderTree> tree = held.ReadTree();
+
+        // Assert
+        tree.Error.Code.ShouldBe(DomainErrors.GameFolderAccess.TreeUnreadableCode);
+    }
+
+    [Fact]
     public void ReadTree_AFolderOfTrustedInstaller_IsOwnedByAdministrators()
     {
         // Arrange: the real owner read; TrustedInstaller owns this folder, as it owns Program Files.

@@ -218,8 +218,8 @@ installer then moves the install:
    that every version up to 0.2.2 installed, the old uninstaller, the old uninstall entry and both shared
    shortcuts. The install is done by then, so a step that fails is only logged. An old exe that cannot be
    deleted is renamed, so it can never start this move again.
-4. **It starts the new app through Explorer**, so the app runs without admin rights. With no desktop shell
-   it starts nothing, and the player starts the app.
+4. **It starts the new app through Explorer**, so the app runs without admin rights. With no desktop shell a
+   Setup that UAC raised starts nothing, and the player starts the app; with UAC off it starts the exe itself.
 
 - `data\` and `updates\` stay in the old folder, as after an uninstall. The new app copies the settings and
   every `games\<key>\` folder (with its ledger) from there at its start, whenever its own `data\` lacks

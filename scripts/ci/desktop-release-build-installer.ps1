@@ -33,12 +33,10 @@ if ($Thumbprint -cnotmatch '^[0-9A-F]{40}$') { throw 'No certificate to sign wit
 
 # Inno Setup 6 by its real path: on the runner the ISCC on PATH is a Chocolatey shim. Each major installs
 # into its own folder, so a missing 'Inno Setup 6' folder stops the build before a new major changes the
-# compiler under us. An install for one user only lands elsewhere, and this stops there too. ISCC.exe
-# carries no version number of its own, so the version is printed from the compiler DLL.
+# compiler under us. An install for one user only lands elsewhere, and this stops there too. Its files carry
+# no version number; ISCC prints its engine's version when it compiles.
 $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
 if (-not (Test-Path -LiteralPath $iscc)) { throw "Inno Setup 6 is not at $iscc. Install it for all users." }
-$compiler = Join-Path (Split-Path $iscc) 'ISCmplr.dll'
-if (Test-Path -LiteralPath $compiler) { Write-Host "Inno Setup compiler $((Get-Item -LiteralPath $compiler).VersionInfo.FileVersion)" }
 
 $signTool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\signtool.exe" -ErrorAction SilentlyContinue |
     Sort-Object { [version] $_.Directory.Parent.Name } | Select-Object -Last 1

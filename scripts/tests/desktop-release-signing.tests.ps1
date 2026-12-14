@@ -67,6 +67,8 @@ public static class StandIn
     {
         string line = string.Join(" ", arguments);
         File.AppendAllText(Environment.GetEnvironmentVariable("STAND_IN_GH_LOG"), line + "\n");
+        int clients = System.Diagnostics.Process.GetProcessesByName("SimplySignDesktop").Length;
+        File.AppendAllText(Environment.GetEnvironmentVariable("STAND_IN_GH_LOG") + ".clients", clients + "\t" + line + "\n");
         if (line.Contains("pending_deployments")) { Console.Error.WriteLine("The stand-in never approves."); return 97; }
         string rulesPath = Environment.GetEnvironmentVariable("STAND_IN_GH_RULES");
         string[] rules = File.ReadAllLines(rulesPath);
@@ -112,8 +114,13 @@ function Set-GhRules([object[]] $rules) {
     [System.IO.File]::WriteAllLines($ghRules, [string[]] @($lines))
     Remove-Item -LiteralPath "$ghRules.uses" -ErrorAction SilentlyContinue
     [System.IO.File]::WriteAllText($ghLog, '')
+    [System.IO.File]::WriteAllText("$ghLog.clients", '')
 }
 function Get-GhCalls { return @([System.IO.File]::ReadAllLines($ghLog) | Where-Object { $_ }) }
+# How many SimplySign Desktop processes ran at each call whose text starts with $start.
+function Get-ClientsAt([string] $start) {
+    return @([System.IO.File]::ReadAllLines("$ghLog.clients") | Where-Object { $_.Split("`t", 2)[1].StartsWith($start) } | ForEach-Object { [int] $_.Split("`t", 2)[0] })
+}
 
 function ConvertTo-Line($value) { return ConvertTo-Json -InputObject $value -Compress -Depth 10 }
 function New-Release([long] $id, [string] $tag, [bool] $draft, [string] $name, [object[]] $assets) {
@@ -525,6 +532,12 @@ public static class Client
         if ($null -eq $picked -or $picked.Thumbprint -cne $wanted.Thumbprint) { "it picked $(if ($picked) { $picked.Subject } else { 'nothing' })" }
     )
     Complete-Case 'owner: no certificate when none is valid for the issuer' @(if ($null -ne (Select-SigningCertificate 'No such issuer')) { 'it picked one' })
+    # An issuer whose only certificate has ended: nothing else could win, so only the end date keeps it out.
+    $endedAuthority = New-SelfSignedCertificate -Type Custom -Subject 'CN=Ended-only authority stand-in' -KeyUsage CertSign -CertStoreLocation $store `
+        -TextExtension '2.5.29.19={text}CA=true' -NotBefore (Get-Date).AddDays(-30) -NotAfter (Get-Date).AddDays(60)
+    $certificates += $endedAuthority
+    $certificates += New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=only ended' -Signer $endedAuthority -CertStoreLocation $store -NotBefore (Get-Date).AddDays(-10) -NotAfter (Get-Date).AddDays(-1)
+    Complete-Case 'owner: no certificate when the issuer''s only one has ended' @(if ($null -ne (Select-SigningCertificate 'Ended-only authority stand-in')) { 'it picked the ended one' })
 
 
     # ================= sign-desktop-installer.ps1, the whole run, in a process of its own =================
@@ -575,13 +588,20 @@ public static class Client
         return $rules
     }
 
-    $result = Invoke-Owner (Get-RunRules "$workFolder\installer")
-    Complete-Case 'owner run: checks, builds, signs, uploads, waits out a moment with no answer, and the run took exactly its file' @(
+    # The owner starts SimplySign Desktop while the run's app downloads; the session must be closed again before
+    # the draft is made.
+    $result = Invoke-Owner (Get-RunRules "$workFolder\installer" -startDuringRun $clientPath)
+    $clientsAtDraft = @(Get-ClientsAt 'api -X POST') + @(Get-ClientsAt 'release upload')
+    $clientsLeft = @(Get-StandInClients).Count
+    Stop-SigningClient
+    Complete-Case 'owner run: checks, builds, signs, closes SimplySign, uploads, waits out a moment with no answer, and the run took exactly its file' @(
         if ($result.ExitCode -ne 0) { "it exited with $($result.ExitCode): $($result.Plain)" }
         if (-not $result.Plain.Contains("MATCH: run $testRunId took exactly the installer signed here")) { "it does not say MATCH: $($result.Plain)" }
         if (-not $result.Plain.Contains('Asking again')) { 'it did not wait out the moment with no answer' }
         if ($result.Calls.Count -eq 0 -or $result.Calls[0] -cne 'api user') { "its first call was '$(if ($result.Calls.Count) { $result.Calls[0] })'" }
         if (@($result.Calls | Where-Object { $_ -ceq $upload }).Count -ne 1) { 'it did not upload exactly once' }
+        if ($clientsAtDraft.Count -ne 2 -or @($clientsAtDraft | Where-Object { $_ -gt 0 }).Count -gt 0) { "SimplySign Desktop still ran when it made and filled the draft: $($clientsAtDraft -join ', ')" }
+        if ($clientsLeft -gt 0) { 'SimplySign Desktop still runs after the script' }
         if (Test-Path $workFolder) { 'it left the signed files behind' }
     )
 
@@ -615,15 +635,23 @@ public static class Client
     )
 
     # A second signing for the same run, as after "Re-run all jobs": the earlier draft goes before the new one.
-    $earlier = ConvertTo-Pages @((New-Release 777 $tag $true 'Signed installer for run 4242' $goodAssets))
-    $result = Invoke-Owner (Get-RunRules "$workFolder\installer" -first @(@($listCall, 'text', $earlier, 0), @("api -X DELETE repos/$repoName/releases/777", 'text', '', 0)))
+    # Also a draft of a run that has ended, which the run deletes before it downloads anything.
+    $earlier = ConvertTo-Pages @((New-Release 777 $tag $true 'Signed installer for run 4242' $goodAssets), (New-Release 501 'signed-installer-run-111' $true 'x' @()))
+    $result = Invoke-Owner (Get-RunRules "$workFolder\installer" -first @(
+            @($listCall, 'text', $earlier, 0),
+            @("api repos/$repoName/actions/runs/111", 'text', '{"status":"completed"}', 0),
+            @("api -X DELETE repos/$repoName/releases/501", 'text', '', 0),
+            @("api -X DELETE repos/$repoName/releases/777", 'text', '', 0)))
+    $endedAt = [Array]::IndexOf($result.Calls, "api -X DELETE repos/$repoName/releases/501")
     $deleteAt = [Array]::IndexOf($result.Calls, "api -X DELETE repos/$repoName/releases/777")
+    $downloadAt = [Array]::IndexOf($result.Calls, $appDownload)
     $postAt = [Array]::IndexOf($result.Calls, ($result.Calls | Where-Object { $_.StartsWith('api -X POST') } | Select-Object -First 1))
-    Complete-Case 'owner run: signs the same run again, and deletes its earlier draft before the upload' @(
+    Complete-Case 'owner run: deletes an ended run''s draft first, signs the same run again, and deletes its earlier draft before the upload' @(
         if ($result.ExitCode -ne 0) { "it exited with $($result.ExitCode): $($result.Plain)" }
+        if ($endedAt -lt 0 -or $downloadAt -lt 0 -or $endedAt -gt $downloadAt) { 'it did not delete the ended run''s draft before the download' }
         if ($deleteAt -lt 0) { 'it did not delete the earlier draft' }
         if ($postAt -lt 0 -or $deleteAt -gt $postAt) { 'it made the new draft before it deleted the earlier one' }
-        if (@($result.Calls | Where-Object { $_.Contains('DELETE') }).Count -ne 1) { 'it deleted more than the earlier draft' }
+        if (@($result.Calls | Where-Object { $_.Contains('DELETE') }).Count -ne 2) { 'it deleted other drafts too' }
     )
 
     $result = Invoke-Owner (Get-RunRules "$workFolder\installer") 'Certum stand-in' 'Valid'
@@ -640,11 +668,25 @@ public static class Client
         if ($result.Plain.Contains('MATCH:')) { 'it said MATCH' }
     )
 
-    $result = Invoke-Owner (Get-RunRules "$workFolder\installer" -first @(, @($appDownload, 'text', '', 1)))
-    Complete-Case 'owner run refuses: the run''s app cannot be downloaded' @(
+    # The owner started SimplySign Desktop early, and the script stops before the signing.
+    $result = Invoke-Owner (Get-RunRules "$workFolder\installer" -first @(, @($appDownload, 'text', '', 1, '', $clientPath)))
+    $clientsLeft = @(Get-StandInClients).Count
+    Stop-SigningClient
+    Complete-Case 'owner run refuses: the run''s app cannot be downloaded, and SimplySign Desktop is closed all the same' @(
         if ($result.ExitCode -eq 0) { 'it exited with 0' }
         if (-not $result.Plain.Contains("Could not download the app of run $testRunId")) { "it does not say so: $($result.Plain)" }
         if (@(Get-DraftCalls $result).Count -gt 0) { 'it made or filled a draft' }
+        if ($clientsLeft -gt 0) { 'SimplySign Desktop still runs after the script' }
+    )
+
+    # The checkout check and the clean-up of ended runs' drafts are part of the run, not only functions.
+    Set-Content -Path (Join-Path $clone 'stray.txt') -Value 'x'
+    $result = Invoke-Owner (Get-RunRules "$workFolder\installer")
+    Remove-Item -LiteralPath (Join-Path $clone 'stray.txt')
+    Complete-Case 'owner run refuses: its own checkout has an untracked file' @(
+        if ($result.ExitCode -eq 0) { 'it exited with 0' }
+        if (-not $result.Plain.Contains('has changes or untracked files')) { "it does not say so: $($result.Plain)" }
+        if (@($result.Calls | Where-Object { $_.StartsWith('run download') }).Count -gt 0) { 'it downloaded the app anyway' }
     )
 
     $result = Invoke-Owner (Get-RunRules "$workFolder\installer" -first @(, @('api user', 'text', '', 1)))

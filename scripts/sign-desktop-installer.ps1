@@ -16,9 +16,13 @@
 # Self-test: scripts/tests/desktop-release-signing.tests.ps1. Windows-only, so it has no .sh twin.
 param(
     [string] $RunId,
-    # Only the self-test passes these: a stand-in for gh, and how often to ask about the run.
+    # Only the self-test passes these: a stand-in for gh, how often to ask about the run, what its
+    # self-signed files read, and a fixed folder for the files of the run.
     [string] $Gh = 'gh',
-    [int] $PollSeconds = 15
+    [int] $PollSeconds = 15,
+    [string] $ExpectedStatus = 'Valid',
+    [string] $IssuerPattern = 'Certum',
+    [string] $WorkFolder
 )
 
 $ErrorActionPreference = 'Stop'
@@ -102,16 +106,18 @@ function Assert-Checkout([string] $Commit) {
     $changes = git status --porcelain --untracked-files=all
     if ($LASTEXITCODE -ne 0) { throw 'git status failed.' }
     if ($changes) { throw "This checkout has changes or untracked files. Sign only from a clean checkout of the run's commit." }
-    git fetch --quiet origin main
+    # Full ref names, so a tag called main changes nothing.
+    git fetch --quiet origin '+refs/heads/main:refs/remotes/origin/main'
     if ($LASTEXITCODE -ne 0) { throw 'git fetch origin main failed.' }
-    git merge-base --is-ancestor $Commit origin/main
+    git merge-base --is-ancestor $Commit refs/remotes/origin/main
     if ($LASTEXITCODE -ne 0) { throw "The commit $Commit is not on origin/main." }
 }
 
 # A draft of a run that has ended holds a signed installer that no run will take. A draft of a run that
 # GitHub cannot read stays: it may be one that has not ended.
 function Remove-FinishedRunDrafts($Releases, [string] $CurrentTag) {
-    $drafts = @($Releases | Where-Object { $_.draft -eq $true -and "$($_.tag_name)" -cmatch '^signed-installer-run-[1-9][0-9]*$' -and "$($_.tag_name)" -cne $CurrentTag })
+    # An empty list arrives as $null, which Where-Object would hand on as one item.
+    $drafts = @($Releases | Where-Object { $null -ne $_ -and $_.draft -eq $true -and "$($_.tag_name)" -cmatch '^signed-installer-run-[1-9][0-9]*$' -and "$($_.tag_name)" -cne $CurrentTag })
     foreach ($draft in $drafts) {
         $otherRunId = "$($draft.tag_name)".Substring('signed-installer-run-'.Length)
         $answer = (& $Gh api "repos/$Repo/actions/runs/$otherRunId" 2>$null) -join "`n"
@@ -155,8 +161,8 @@ function Test-CodeSigningUse([System.Security.Cryptography.X509Certificates.X509
     return $false
 }
 
-# The valid code signing certificate of Certum that ends last, as the workflow took it before. Not the Cert:
-# drive, which can go on showing what it read first.
+# The valid code signing certificate of Certum that ends last, so a renewed one takes over by itself. Not the
+# Cert: drive, which can go on showing what it read first.
 function Select-SigningCertificate([string] $IssuerPattern) {
     $store = [System.Security.Cryptography.X509Certificates.X509Store]::new('My', 'CurrentUser')
     $store.Open('ReadOnly')
@@ -200,7 +206,8 @@ Assert-Checkout $commit
 $tag = Get-TransportTag $RunId
 Remove-FinishedRunDrafts (Get-AllReleases $Repo $Gh) $tag
 
-$work = New-Item -ItemType Directory -Path (Join-Path ([System.IO.Path]::GetTempPath()) "lotro-sign-$RunId-$([Guid]::NewGuid().ToString('N'))")
+if (-not $WorkFolder) { $WorkFolder = Join-Path ([System.IO.Path]::GetTempPath()) "lotro-sign-$RunId-$([Guid]::NewGuid().ToString('N'))" }
+$work = New-Item -ItemType Directory -Path $WorkFolder
 try {
     $publish = Join-Path $work 'publish'
     Get-App $RunId $version $publish
@@ -214,7 +221,7 @@ try {
         Read-Host 'Start SimplySign Desktop, log in with the code from your phone, then press Enter here' | Out-Null
         # The certificate stays in the store after a session ends, so it proves no login: the signing does,
         # and it fails when there is none.
-        $certificate = Select-SigningCertificate 'Certum'
+        $certificate = Select-SigningCertificate $IssuerPattern
         if ($null -eq $certificate) { throw 'SimplySign Desktop offers no valid Certum code signing certificate.' }
         Write-Host "Signing with the certificate of $($certificate.GetNameInfo('SimpleName', $false)), thumbprint $($certificate.Thumbprint), valid until $($certificate.NotAfter.ToString('yyyy-MM-dd'))."
         & (Join-Path $PSScriptRoot 'ci\desktop-release-build-installer.ps1') -PublishDir $publish -Version $version -Stamp $stamp `
@@ -223,7 +230,7 @@ try {
     finally { Stop-SigningClient }
 
     foreach ($file in @((Join-Path $publish $AppExe), $installer)) {
-        $signer = Assert-CodeSignature $file 'Valid' 'Certum'
+        $signer = Assert-CodeSignature $file $ExpectedStatus $IssuerPattern
         if ($signer.Thumbprint -cne $certificate.Thumbprint) { throw "$(Split-Path $file -Leaf) is signed with $($signer.Thumbprint), not with $($certificate.Thumbprint)." }
     }
     if ((Get-ProductVersionText $installer) -cne $stamp) { throw "The installer carries the stamp '$(Get-ProductVersionText $installer)', not $stamp." }
@@ -238,7 +245,13 @@ try {
 
     while ($true) {
         Start-Sleep -Seconds $PollSeconds
-        $take = @(Get-RunJobs $RunId | Where-Object { "$($_.name)" -ceq $TakeJob }) | Select-Object -First 1
+        # The upload is done, so a moment without an answer from GitHub must not end the wait.
+        try { $jobs = Get-RunJobs $RunId }
+        catch {
+            Write-Host "GitHub did not answer about run $RunId. Asking again."
+            continue
+        }
+        $take = @($jobs | Where-Object { "$($_.name)" -ceq $TakeJob }) | Select-Object -First 1
         if ($null -eq $take -or "$($take.status)" -cne 'completed') { continue }
         if ("$($take.conclusion)" -cne 'success') { throw "The job '$TakeJob' ended with $($take.conclusion): the run did not take the installer." }
         break

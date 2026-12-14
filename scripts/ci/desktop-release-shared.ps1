@@ -43,6 +43,7 @@ function Get-BuildStamp([string] $Version, [string] $Commit, [string] $RunId) {
     return "$Version+$($Commit.Substring(0, 12)).$RunId"
 }
 
+# Inno Setup pads the text with spaces to its 50 characters.
 function Get-ProductVersionText([string] $Path) {
-    return "$((Get-Item -LiteralPath $Path).VersionInfo.ProductVersion)"
+    return "$((Get-Item -LiteralPath $Path).VersionInfo.ProductVersion)".TrimEnd()
 }

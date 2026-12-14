@@ -6,7 +6,8 @@
 #
 # A draft can be changed by anyone who may write to the repository. So the file must name this run in its
 # signed stamp, and its signature must come from the certificate pinned in the desktop-release
-# environment, which only the owner can change.
+# environment. GitHub's docs give only the owner the right to set an environment's variables in a
+# personal account repository (its REST reference reads looser).
 #
 # Env:     GH_TOKEN (contents: write: GitHub lists draft releases only to a token that may push),
 #          GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_SHA, APP_VERSION, INSTALLER_NAME, GITHUB_OUTPUT,
@@ -31,7 +32,7 @@ Set-StrictMode -Version Latest
 # A thumbprint copied from the Windows certificate window comes in lower case with spaces, and often with
 # an invisible left-to-right mark in front.
 function Get-SignerPin([string] $Value) {
-    $pin = ($Value -replace '[\s‎‏]', '').ToUpperInvariant()
+    $pin = ($Value -replace "[\s$([char] 0x200E)$([char] 0x200F)]", '').ToUpperInvariant()
     if (-not $pin) { throw 'DESKTOP_SIGNER_THUMBPRINT is empty. Set it in the desktop-release environment (runbook, "The signing computer").' }
     if ($pin -cnotmatch '^[0-9A-F]{40}$') { throw 'DESKTOP_SIGNER_THUMBPRINT is not a thumbprint of 40 hexadecimal digits.' }
     return $pin

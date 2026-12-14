@@ -24,7 +24,7 @@ run-name: ${{ github.event_name == 'workflow_dispatch' && format('Desktop releas
 # - Keep this rule: every job that creates a desktop-v tag or its release runs under
 #   environment: desktop-release (scripts/tests/commit-image.tests.sh checks it).
 # - That environment holds no secret: no workflow logs in to Certum. Its variable
-#   DESKTOP_SIGNER_THUMBPRINT can be changed only by the owner.
+#   DESKTOP_SIGNER_THUMBPRINT pins the owner's certificate (GitHub's docs let only the owner set it).
 # - The second approval is the owner's check on this workflow's path, not a lock: it cannot stop a
 #   write credential that publishes without this workflow. The lock is the owner's hardware-key
 #   signature, uploaded after the release (ADR-0080): no app installs a release without it, and none
@@ -414,8 +414,9 @@ jobs:
           if ((Get-FileHash -Algorithm SHA256 -Path $installer).Hash.ToLowerInvariant() -cne $env:SIGNED_SHA256) { throw 'The installer is not the one the job before handed on.' }
           if ((Get-Content -Path "$installer.sha256" -Raw) -cne "$env:SIGNED_SHA256  $env:INSTALLER_NAME`n") { throw 'The .sha256 file does not name this installer.' }
           # The stamp of Get-BuildStamp (scripts/ci/desktop-release-shared.ps1): this job checks out nothing.
+          # Inno Setup pads the text with spaces to its 50 characters.
           $stamp = "$env:APP_VERSION+$($env:GITHUB_SHA.Substring(0, 12)).$env:GITHUB_RUN_ID"
-          if ((Get-Item -LiteralPath $installer).VersionInfo.ProductVersion -cne $stamp) { throw "The installer does not carry this run's stamp $stamp." }
+          if ((Get-Item -LiteralPath $installer).VersionInfo.ProductVersion.TrimEnd() -cne $stamp) { throw "The installer does not carry this run's stamp $stamp." }
           $signedBy = Assert-Signed $installer
           # The owner reads this line before the second approval. Only the name, which every signed file shows:
           # the other parts of a certificate's subject can hold a place or an e-mail address.

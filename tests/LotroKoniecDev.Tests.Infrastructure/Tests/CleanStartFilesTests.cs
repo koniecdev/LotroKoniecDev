@@ -49,6 +49,24 @@ public sealed class CleanStartFilesTests : IDisposable
     }
 
     [Fact]
+    public void Inspect_AGameFileHeldWithNoSharing_StillSeesBothFilesAndSaysItIsInUse()
+    {
+        // Arrange: the header read fails here, and the settle must still see the file set aside and wait.
+        WriteGameFile();
+        File.WriteAllText(SetAsidePath, "old game");
+        using FileStream holder = new(DatFilePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+
+        // Act
+        CleanStartFileState state = _sut.Inspect(DatFilePath);
+
+        // Assert
+        state.HasGameFile.ShouldBeTrue();
+        state.HasSetAside.ShouldBeTrue();
+        state.IsGameFileInUse.ShouldBeTrue();
+        state.GameFileRecordedLength.ShouldBeNull();
+    }
+
+    [Fact]
     public void Inspect_AGameFileAReaderHolds_SaysItIsFree()
     {
         // Arrange
@@ -145,7 +163,7 @@ public sealed class CleanStartFilesTests : IDisposable
     [Fact]
     public void Inspect_AGameFileThatCannotBeRead_DoesNotCountAsInUse()
     {
-        // Arrange: a file no program writes is not "the launcher still writing"; the DAT open judges it later.
+        // Arrange: a file no program writes is not "the launcher still writing"; the settle finds no DAT header in it.
         WriteGameFile();
         Icacls($"\"{DatFilePath}\" /deny *S-1-1-0:(RD)");
 

@@ -99,8 +99,9 @@ public sealed class SettleCleanStartCommandHandlerTests
     [InlineData(0, 1000)]
     public async Task Handle_ANewFileFarShorterThanTheOldOne_DeletesItAndPutsTheOldOneBack(long newLength, long oldLength)
     {
-        // Arrange
-        _files.Inspect(DatFilePath).Returns(NewFileNextToTheOldOne with { GameFileLength = newLength, SetAsideLength = oldLength });
+        // Arrange: the header agrees with the short length, so only the length limit refuses the file.
+        _files.Inspect(DatFilePath).Returns(
+            NewFileNextToTheOldOne with { GameFileLength = newLength, GameFileRecordedLength = newLength, SetAsideLength = oldLength });
 
         // Act
         Result<CleanStartSettlement> result = await Settle();

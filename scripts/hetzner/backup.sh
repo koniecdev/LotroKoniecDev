@@ -42,14 +42,10 @@ ENV_FILE="${ENV_FILE:-$STACK_DIR/.env}"
 BACKUP_DIR="${BACKUP_DIR:-$STACK_DIR/backups}"
 # The agent's host exporter reads *.prom files here (.docker/observability/alloy/config.alloy).
 METRICS_DIR="${METRICS_DIR:-$BACKUP_DIR/metrics}"
-# Must be the Neon server's major or newer: pg_dump refuses a newer server. Pinned by digest, because
-# the container gets the prod password every night. No Dependabot entry reads this file: bump by
-# hand with `docker buildx imagetools inspect postgres:18.<n>-alpine`. deploy.sh prunes it two weeks
-# after its build date, and the next run pulls it again.
-POSTGRES_IMAGE="${POSTGRES_IMAGE:-postgres:18.7-alpine@sha256:75dcac3dfb1cd01ca3536910bbc84128759362f8b118bf8c55b38a94f68f3b73}"
-# Never sees .env, but it reads what anyone who can push to the repository chose to put there, so a
-# changed image must not slip in unseen. Pinned by digest, and bumped by hand like the one above.
-GIT_IMAGE="${GIT_IMAGE:-alpine/git:2.56.1@sha256:e4b3f90659bd0bb4f68a3ebbefe976ec5d7b65e9299ec7f11448ecb876b719ec}"
+# The postgres and git images, pinned by digest. CD copies the file next to this script, and
+# Dependabot moves its pins (#1739). deploy.sh prunes an image two weeks after its build date, and
+# the next run pulls it again.
+PINS_FILE="${PINS_FILE:-$STACK_DIR/compose.backup.yaml}"
 DATABASE_KEYS="${DATABASE_KEYS:-ConnectionStrings__AuthDatabase ConnectionStrings__TranslationDatabase}"
 REPOSITORIES='repo=https://github.com/koniecdev/LotroKoniecDev.git wiki=https://github.com/koniecdev/LotroKoniecDev.wiki.git'
 # Only the tests and a local proof against stand-in buckets set these four; a box derives the EU
@@ -72,6 +68,38 @@ env_value() {
     sed -n "s/^$1=//p" "$ENV_FILE" | head -1 \
         | sed -e 's/\r$//' -e 's/[[:space:]]*$//' -e "s/^'\(.*\)'\$/\1/" -e 's/^"\(.*\)"$/\1/'
 }
+
+# The one pinned ref of an image in the pins file: exactly one `image: <name>:<tag>@sha256:<digest>`
+# line for that name. Bash only, because it runs before the tool check below, which must still name
+# a missing tool. The daily scan reads the same lines (scripts/ci/list-third-party-images.sh).
+pinned_image() {
+    local name="$1" line ref found='' count=0
+    if [ ! -f "$PINS_FILE" ] || [ ! -r "$PINS_FILE" ]; then
+        fail "$PINS_FILE is missing or cannot be read. CD copies it next to this script (runbook → Database backups). Nothing was dumped."
+        return 2
+    fi
+    while IFS= read -r line || [ -n "$line" ]; do
+        line="${line%$'\r'}"
+        [[ "$line" =~ ^[[:space:]]*image:[[:space:]]*(.*)$ ]] || continue
+        ref="${BASH_REMATCH[1]}"
+        ref="${ref%"${ref##*[![:space:]]}"}"
+        [[ "$ref" == "$name":* ]] || continue
+        found="$ref"
+        count=$((count + 1))
+    done < "$PINS_FILE"
+    if [ "$count" -ne 1 ]; then
+        fail "$PINS_FILE has $count 'image: $name:…' lines; it needs exactly one. Nothing was dumped."
+        return 2
+    fi
+    if [[ ! "$found" =~ ^${name}:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$ ]]; then
+        fail "$PINS_FILE pins '$found', which is not $name:<tag>@sha256:<digest>. Nothing was dumped."
+        return 2
+    fi
+    printf '%s' "$found"
+}
+
+POSTGRES_IMAGE="$(pinned_image postgres)" || exit 2
+GIT_IMAGE="$(pinned_image alpine/git)" || exit 2
 
 # The runbook's restore steps load this reader and the pinned image from here, so a key read there
 # is the key the dumps were encrypted with: eval "$(bash /opt/lotro/backup.sh --helpers)".

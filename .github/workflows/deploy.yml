@@ -386,9 +386,12 @@ jobs:
           # running stack. Every box gets it and the metrics folder the agent reads, but only a box
           # whose crontab runs it (prod) writes anything there. It lands under a new name and is then
           # renamed: bash reads a script while it runs, so a copy over a running backup would break it.
+          # Its image pins (compose.backup.yaml, #1739) go first, the same way, so a new backup.sh
+          # never starts next to the old pins.
+          scp compose.backup.yaml "box:${STACK_DIR}/compose.backup.yaml.new"
           scp scripts/hetzner/backup.sh "box:${STACK_DIR}/backup.sh.new"
           # shellcheck disable=SC2029
-          ssh box "chmod 755 ${STACK_DIR}/deploy.sh ${STACK_DIR}/backup.sh.new && mv -f ${STACK_DIR}/backup.sh.new ${STACK_DIR}/backup.sh"
+          ssh box "chmod 755 ${STACK_DIR}/deploy.sh ${STACK_DIR}/backup.sh.new && mv -f ${STACK_DIR}/compose.backup.yaml.new ${STACK_DIR}/compose.backup.yaml && mv -f ${STACK_DIR}/backup.sh.new ${STACK_DIR}/backup.sh"
 
       # The rollout itself (scripts/hetzner/deploy.sh, on the box): pull → assert the pulled digests are
       # the attested ones → the one-shot migrator as a gate → `up -d` → reload Caddy → set the e-mail

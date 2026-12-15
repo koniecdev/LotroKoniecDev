@@ -276,8 +276,8 @@ read, so a bump can never leave a copy behind:
   exactly one `image: <name>:<tag>@sha256:<digest>` line per image, with bash alone, and stops the
   night (exit 2, before any dump) on a missing file, a missing or doubled pin, or a pin without a
   digest. The lister reads the file at prod's deployed commit, and `backup.sh` at a commit from
-  before it, so the scan keeps reading prod's backup images until prod's next promotion and after
-  any rollback.
+  before it, so the scan still finds prod's backup images while prod runs a commit from before this
+  change.
 
 **Dependabot.** The docker-compose entry allows `rabbitmq`, `postgres` and `alpine/git` besides
 Caddy and the observability images, each in a pull request of its own. It ignores majors of
@@ -298,8 +298,9 @@ Only the third-party half runs: `list-third-party-images.sh --proposed <base>` l
 pull request adds, compared with every server file at its base, and each gets a leg with the same
 Trivy gate and that image's exception file. A new digest under the same tag is a new ref; a comment,
 a removed pin or a pin moved between server files is not. With no new ref, the scan job is skipped
-and the run is green. It is not a required check, so its paths filter breaks no rule. A red leg
-means: keep `on-hold` and wait for the next build. A finding that no build will fix gets its §3
+and the run is green. It is not a required check, so its paths filter breaks no rule. It still
+stops the merge: `/merge-train` waits for every check of a pull request, required or not, and skips
+one with a failed check. A red leg means: keep `on-hold` and wait for the next build. A finding that no build will fix gets its §3
 exception through its own pull request to `main`, which also clears the daily scan of the old pin;
 then `@dependabot rebase` scans the Dependabot pull request again (a re-run keeps the old merge
 commit, and a commit pushed into a Dependabot pull request stops Dependabot from rebasing it).
@@ -313,9 +314,10 @@ opens the pull request). The fix is never a pin moved by hand.
 
 **RabbitMQ minors.** The first one, 4.3 to 4.4, is safe: the broker on the servers was created on
 4.3.4 (#575), and a new node turns on every stable feature flag. After an update the new version's
-flags stay off, and RabbitMQ asks for every stable flag to be on before the next minor. #1742 makes
-the deploy turn them on before it swaps the broker image; it must land before a 4.5 pull request is
-merged.
+flags stay off, and RabbitMQ asks for every stable flag to be on before the next minor. Until #1742
+makes the deploy turn them on before it swaps the broker image, Dependabot ignores RabbitMQ 4.5 and
+later. Without that, a 4.4 pull request left on hold would turn into a 4.5 one, because Dependabot
+proposes only the newest version. #1742 removes the ignore.
 
 ## References
 

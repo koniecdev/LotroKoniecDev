@@ -175,6 +175,12 @@ updates:
       # our own. A git major needs no such step, so it comes like any other version.
       - dependency-name: "rabbitmq"
         update-types: ["version-update:semver-major"]
+      # The broker on the servers starts a new minor only when every stable feature flag of the minor
+      # it runs is on, and nothing turns on 4.4's flags yet. Dependabot proposes only the newest
+      # version, so without this a 4.4 pull request left on hold would turn into 4.5. #1742 makes the
+      # deploy turn the flags on, and removes this entry.
+      - dependency-name: "rabbitmq"
+        versions: [">= 4.5"]
       - dependency-name: "postgres"
         update-types: ["version-update:semver-major"]
       # A major of an observability component changes its config format, so it comes in a PR of our

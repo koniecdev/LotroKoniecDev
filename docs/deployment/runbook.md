@@ -3497,7 +3497,8 @@ names an environment"). To drop a waiting run, choose *Reject* in the same dialo
   Caddy, RabbitMQ, the backup's `postgres` and `alpine/git`, and one for the observability group.
   Each carries `on-hold`. The same pull request runs the image scan on the refs it adds: its legs
   are named `Scan third-party / <ref> (proposed)`. A RabbitMQ one also runs the integration suites
-  and the E2E suites on the new broker. Read it, then:
+  and the browser E2E suite on the new broker. `/merge-train` skips a pull request with a failed
+  check, required or not, so a red leg stops the merge. Read it, then:
   - every check green → remove `on-hold` and run `/merge-train` (no self-assign for Dependabot).
     CD deploys staging; prod gets it with the next promotion, and the daily scan turns green the
     day after that deploy. An observability pin also needs the hand deploy below;
@@ -3506,8 +3507,9 @@ names an environment"). To drop a waiting run, choose *Reject* in the same dialo
     request of its own to `main`; then comment `@dependabot rebase` on the Dependabot pull request,
     so its scan runs again with that file. Never push a commit into a Dependabot pull request: it
     stops rebasing it, and a re-run of the old run reads the old files;
-  - a RabbitMQ minor version → 4.3 to 4.4 is fine. Before any later minor, #1742 must have run on
-    both boxes, because the broker refuses a minor when the last one's feature flags are off.
+  - a RabbitMQ minor version → 4.3 to 4.4 is fine. Dependabot ignores 4.5 and later until #1742
+    lands, because the broker refuses a minor when the last one's feature flags are off, and
+    nothing turns them on before #1742.
 
   **A red third-party leg.** Read the finding in the leg's log, then take the first answer that fits:
   1. A newer build or release of that image fixes it: its Dependabot pull request carries it, or

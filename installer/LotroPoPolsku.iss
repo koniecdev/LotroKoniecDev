@@ -92,9 +92,10 @@ Filename: "{win}\explorer.exe"; Parameters: """{app}\LotroPoPolsku.exe"""; Descr
 Filename: "{app}\LotroPoPolsku.exe"; Description: "Uruchom LOTRO po Polsku"; Flags: postinstall nowait runascurrentuser; Check: StartsDirectly
 
 ; No [UninstallDelete]: uninstall removes only what Setup installed. {app}\data (the settings, the
-; log, and from #42 the downloaded translation file and its ledger) and {app}\updates stay, and the
-; game folder is never touched. Nothing here may delete {app}\updates itself during an install: the
-; running installer of an update sits in it. Only the backup below, a folder inside it, is deleted.
+; log, and from #42 the downloaded translation file and its ledger) and {app}\updates stay. The game
+; folder changes only through the app's own question at uninstall (spec 0022). Nothing here may delete
+; {app}\updates itself during an install: the running installer of an update sits in it. Only the
+; backup below, a folder inside it, is deleted.
 
 [Code]
 const
@@ -106,6 +107,9 @@ const
   { The app's copy is DesktopReleasePolicy.AfterFailedUpdateArgument. The release smoke test fails when
     the two differ, because the restarted app would then not skip its update. }
   AfterFailedUpdateArgument = '/after-failed-update';
+  { The app's copy is RestoreEnglishOnUninstall.Argument. Only a hand uninstall proves the two match: a silent
+    one never starts the app. }
+  RestoreEnglishArgument = '/restore-english';
   BackupFolderName = 'install-backup';
   { Written last, so a backup that a full disk cut short is never restored over good files. }
   BackupCompleteName = 'backup-complete.marker';
@@ -144,17 +148,17 @@ function OpenFile(Path: String; Access, Share, Security, Disposition, Flags, Tem
   external 'CreateFileW@kernel32.dll stdcall setuponly';
 
 function CloseOpenFile(Handle: Cardinal): Boolean;
-  external 'CloseHandle@kernel32.dll stdcall setuponly';
+  external 'CloseHandle@kernel32.dll stdcall';
 
 function GetCurrentProcess(): Cardinal;
-  external 'GetCurrentProcess@kernel32.dll stdcall setuponly';
+  external 'GetCurrentProcess@kernel32.dll stdcall';
 
 function OpenProcessToken(Process, DesiredAccess: Cardinal; var Token: Cardinal): Boolean;
-  external 'OpenProcessToken@advapi32.dll stdcall setuponly';
+  external 'OpenProcessToken@advapi32.dll stdcall';
 
 function GetTokenInformation(Token: Cardinal; InfoClass: Integer; var Info: Integer; InfoLength: Cardinal;
   var ReturnLength: Cardinal): Boolean;
-  external 'GetTokenInformation@advapi32.dll stdcall setuponly';
+  external 'GetTokenInformation@advapi32.dll stdcall';
 
 function AppExePath(): String;
 begin
@@ -442,6 +446,24 @@ begin
   { Never from a Setup that UAC raised: the app would only show its message, with that token. }
   if not RunsRaisedByUac() and not CheckForMutexes(AppRunningMutex) and FileExists(AppExePath()) then
     Exec(AppExePath(), AfterFailedUpdateArgument, ExpandConstant('{app}'), SW_SHOWNORMAL, ewNoWait, ResultCode);
+end;
+
+{ After Inno's own "remove?" confirmation and before any file goes, the app asks whether to give the game back
+  its English (spec 0022). Never from a silent uninstall, and never from one that UAC raised: the app would run
+  with that token, and any program of the player can change the game folder it reads (owner decision of
+  2026-12-15). The uninstall goes on whatever the app does. }
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  ResultCode: Integer;
+begin
+  if CurUninstallStep <> usUninstall then
+    Exit;
+  if UninstallSilent() or RunsRaisedByUac() or not FileExists(AppExePath()) then
+    Exit;
+  if Exec(AppExePath(), RestoreEnglishArgument, ExpandConstant('{app}'), SW_SHOWNORMAL, ewWaitUntilTerminated, ResultCode) then
+    Log('The question about the game''s English ended with ' + IntToStr(ResultCode) + '.')
+  else
+    Log('The question about the game''s English did not start: ' + SysErrorMessage(ResultCode));
 end;
 
 { The uninstaller cannot remove a running exe, so it asks the player to close the app first. A silent

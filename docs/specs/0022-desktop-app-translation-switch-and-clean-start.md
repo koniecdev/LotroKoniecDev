@@ -76,9 +76,9 @@ From the ticket body (2026-12-14) and the `**Owner decision:**` comment on #1733
 
 ### Before the run (the question about rights comes between runs, as in #1707)
 
-- **P1.** A set-aside is due when there is no file set aside, the game file exists, and either the
-  switch is off and `clean-game-file` is missing, or the switch is on and `clean-start-requested`
-  exists. Then the check asks for the right to add a file in the game folder.
+- **P1.** A set-aside is due when there is no file set aside, the game file and `LotroLauncher.exe`
+  exist (only the launcher makes the new file), and either the switch is off and `clean-game-file` is
+  missing, or the switch is on and `clean-start-requested` exists. Then the check asks for the right to add a file in the game folder.
 - **P2.** Otherwise, with the switch on, the check of #1707 runs as before.
 - **P3.** Otherwise there is no check: the run writes nothing into the game folder.
 - The whole-folder check holds the game file, applies the path rules, then tries to add a file in the
@@ -101,7 +101,8 @@ From the ticket body (2026-12-14) and the `**Owner decision:**` comment on #1733
     subfiles of the last patch's snapshot): the new file is deleted and the old one goes back, as in (a).
   - (d) The new file is good: the game's patch state is cleared (the ledger, the iteration snapshot
     and the game version file with the stored hash), `clean-start-requested` goes, `clean-game-file`
-    is written, and the file set aside is deleted. When the delete fails, the launcher starts with no
+    is written, and the file set aside is deleted. The ledger goes last before the mark, so a reset cut
+    short keeps it with the old file. When the delete fails, the launcher starts with no
     patch and the status says the old file is removed at the next „Graj”.
   - (e) The game file is marked clean and a file set aside is still there: a settle kept the new file and
     could not delete the old one. Only the delete is tried again. The old file back would be Polish with
@@ -149,9 +150,11 @@ version file would make the next „Graj” skip the patch.
 - It asks only when the saved folder passes the store's own check, holds `LotroLauncher.exe` and the
   game file or the file set aside, and the game file is not marked as the launcher's clean one.
 - A running game or launcher gives a Polish message, and nothing changes.
-- A file set aside is settled first, as the next „Graj” would settle it (R4): the launcher's new file
-  stays when it is whole, else the old file goes back. When the launcher is still writing, nothing
-  changes and a message says so. After the settle the app asks only when a Polish game file is left.
+- A file set aside is settled first, as the next „Graj” would settle it (R4), also next to a game file
+  marked clean (R4(e)): no „Graj” comes after the uninstall. The launcher's new file stays when it is
+  whole, else the old file goes back. When the launcher is still writing, nothing changes and a message
+  says so. When the old file cannot be deleted, a message names it, so the player can delete the 2 GB by
+  hand. After the settle the app asks only when a Polish game file is left.
 - The question is a Windows message box with „Nie” as the default button, the game folder and one
   line on what each answer does. „Tak” deletes the game file and any file set aside, clears the game's
   patch state and writes `clean-game-file`. „Nie” changes nothing more.

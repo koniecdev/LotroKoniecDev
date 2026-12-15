@@ -484,13 +484,18 @@ jobs:
           $fakeGame = Join-Path $env:RUNNER_TEMP 'fake-lotro'
           $fakeGameFiles = @('client_local_English.dat', 'client_local_English.dat.lotropopolsku-odlozony', 'LotroLauncher.exe') |
             ForEach-Object { Join-Path $fakeGame $_ }
+          # Each file holds its own name, so a rename between them shows up too.
           function Set-FakeGame {
             New-Item -ItemType Directory -Force -Path $fakeGame, $dataDir | Out-Null
-            foreach ($file in $fakeGameFiles) { Set-Content -LiteralPath $file -Value 'a game file a silent uninstall keeps' }
+            foreach ($file in $fakeGameFiles) { [IO.File]::WriteAllText($file, (Split-Path -Leaf $file)) }
             [IO.File]::WriteAllText((Join-Path $dataDir 'config.json'), (@{ gameFolder = $fakeGame } | ConvertTo-Json))
           }
           function Assert-FakeGameKept([string] $which) {
-            foreach ($file in $fakeGameFiles) { if (-not (Test-Path -LiteralPath $file)) { throw "The silent uninstall of $which removed $file." } }
+            foreach ($file in $fakeGameFiles) {
+              if (-not (Test-Path -LiteralPath $file) -or [IO.File]::ReadAllText($file) -ne (Split-Path -Leaf $file)) {
+                throw "The silent uninstall of $which changed $file."
+              }
+            }
           }
 
           # Back to a clean PC for the installs below.
@@ -647,6 +652,12 @@ jobs:
 
           Get-App | Stop-Process -Force
           Wait-Until { (Get-App).Count -eq 0 } 60 'the app to end before the uninstall'
+          # The start the uninstaller makes (spec 0022). With settings that name no game it asks nothing and ends at
+          # once; an app that did not know the flag would open its window instead and never end.
+          [IO.File]::WriteAllText((Join-Path $dataDir 'config.json'), '{}')
+          $restoreExitCode = Invoke-AndWait $appExe @('/restore-english')
+          if ($restoreExitCode -ne 0) { throw "The app started with /restore-english exited with $restoreExitCode." }
+          if ((Get-App).Count -ne 0) { throw 'The app started with /restore-english is still running.' }
           Set-FakeGame
           $exitCode = Invoke-AndWait $uninstaller @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "`"/LOG=$(Join-Path $logs 'uninstall.log')`"")
           if ($exitCode -ne 0) { throw "The uninstaller exited with $exitCode." }

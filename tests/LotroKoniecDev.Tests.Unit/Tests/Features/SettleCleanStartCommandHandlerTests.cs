@@ -22,7 +22,7 @@ public sealed class SettleCleanStartCommandHandlerTests
     private static readonly DesktopPatchFiles Files = new("/app/data/games/key/polish.txt", "/app/data/games/key/last_known_game_version.txt");
 
     private static readonly CleanStartFileState NewFileNextToTheOldOne = new(
-        HasGameFile: true, HasSetAside: true, HasLauncher: true, GameFileLength: 1000, SetAsideLength: 1000, HasJournal: false, IsGameFileInUse: false);
+        HasGameFile: true, HasSetAside: true, HasLauncher: true, GameFileLength: 1000, SetAsideLength: 1000, IsGameFileInUse: false);
 
     private readonly ICleanStartFiles _files = Substitute.For<ICleanStartFiles>();
     private readonly IDatFileHandler _datFileHandler = Substitute.For<IDatFileHandler>();
@@ -72,13 +72,11 @@ public sealed class SettleCleanStartCommandHandlerTests
         result.Error.Code.ShouldBe(DomainErrors.CleanStart.AccessDeniedCode);
     }
 
-    [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    public async Task Handle_TheLauncherIsStillWriting_ChangesNoFile(bool hasJournal, bool isInUse)
+    [Fact]
+    public async Task Handle_AProgramStillWritesTheNewFile_ChangesNoFile()
     {
         // Arrange
-        _files.Inspect(DatFilePath).Returns(NewFileNextToTheOldOne with { HasJournal = hasJournal, IsGameFileInUse = isInUse });
+        _files.Inspect(DatFilePath).Returns(NewFileNextToTheOldOne with { IsGameFileInUse = true });
 
         // Act
         Result<CleanStartSettlement> result = await Settle();

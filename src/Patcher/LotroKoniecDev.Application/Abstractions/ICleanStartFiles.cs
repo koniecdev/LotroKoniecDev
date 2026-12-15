@@ -32,10 +32,15 @@ public interface ICleanStartFiles
     /// patch starts from zero, and drops the request. Then marks the game file as the clean one.
     /// </summary>
     Result ResetPatchState(DesktopPatchFiles files);
+
+    /// <summary>
+    /// Deletes the game version file with the hash of the last translation file that was applied, so the next patch
+    /// runs whatever the translation file holds. The uninstall does it before it deletes the game file.
+    /// </summary>
+    Result ForgetStoredHash(DesktopPatchFiles files);
 }
 
 /// <param name="HasLauncher">The launcher sits in the game folder, so the folder is a game's.</param>
-/// <param name="HasJournal">The launcher's journal sits next to the game file, so its write is not finished.</param>
 /// <param name="IsGameFileInUse">Another program holds the game file open for writing.</param>
 public sealed record CleanStartFileState(
     bool HasGameFile,
@@ -43,7 +48,6 @@ public sealed record CleanStartFileState(
     bool HasLauncher,
     long GameFileLength,
     long SetAsideLength,
-    bool HasJournal,
     bool IsGameFileInUse);
 
 /// <param name="IsRequested">„Napraw teksty” asked for a clean start of this game.</param>

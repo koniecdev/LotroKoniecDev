@@ -18,12 +18,17 @@ public sealed class CleanStartRequests
     public event EventHandler? Requested;
 
     /// <summary>
-    /// A request waits for its „Graj”, or the game file is set aside and waits for the launcher's new one. A few file
-    /// lookups and no open of the game file, because the settings window asks on the UI thread.
+    /// Not while a request waits for its „Graj” or the game file is set aside, and not for a game file that is already
+    /// the launcher's clean one: a patch from zero repairs it, with no second 2 GB download. A few file lookups and no
+    /// open of the game file, because the settings window asks on the UI thread.
     /// </summary>
-    public bool IsUnderWay(string datFilePath) =>
-        _files.ReadMarks(_workspace.FilesFor(datFilePath)).IsRequested
-        || _probe.FileExists(Path.Combine(Path.GetDirectoryName(datFilePath) ?? string.Empty, DatFileConstants.SetAsideDatFileName));
+    public bool CanRequest(string datFilePath)
+    {
+        CleanStartMarks marks = _files.ReadMarks(_workspace.FilesFor(datFilePath));
+        return !marks.IsRequested
+            && !marks.IsClean
+            && !_probe.FileExists(Path.Combine(Path.GetDirectoryName(datFilePath) ?? string.Empty, DatFileConstants.SetAsideDatFileName));
+    }
 
     public Result Request(string datFilePath)
     {

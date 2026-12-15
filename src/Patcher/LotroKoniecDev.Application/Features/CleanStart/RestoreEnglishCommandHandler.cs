@@ -53,6 +53,14 @@ internal sealed partial class RestoreEnglishCommandHandler : ICommandHandler<Res
             return Result.Failure(DomainErrors.GameLaunch.GameAlreadyRunning);
         }
 
+        // The stored hash goes first: once the game file is gone no „Graj” comes to fix the state, and a hash left
+        // behind would make a later install skip the patch on the launcher's clean file.
+        Result hashForgotten = _files.ForgetStoredHash(command.Files);
+        if (hashForgotten.IsFailure)
+        {
+            return hashForgotten;
+        }
+
         Result gameFileDeleted = _files.DeleteGameFile(command.DatFilePath);
         if (gameFileDeleted.IsFailure)
         {

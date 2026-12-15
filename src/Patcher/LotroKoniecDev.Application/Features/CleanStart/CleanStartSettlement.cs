@@ -5,7 +5,7 @@ public enum CleanStartSettlement
 {
     NothingSetAside = 1,
 
-    /// <summary>The launcher is still writing the new file, so nothing changed.</summary>
+    /// <summary>A program still holds the new file open for writing, so nothing changed.</summary>
     NotFinished,
 
     /// <summary>The launcher made no whole new file, so the old one is back, Polish and all.</summary>

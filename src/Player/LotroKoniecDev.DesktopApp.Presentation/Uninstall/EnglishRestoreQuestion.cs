@@ -68,7 +68,7 @@ public sealed class EnglishRestoreQuestion
 
         if (settled.Value is CleanStartSettlement.NotFinished)
         {
-            warn(EnglishRestoreTexts.LauncherStillWriting);
+            warn(EnglishRestoreTexts.FileStillInUse);
             return;
         }
 

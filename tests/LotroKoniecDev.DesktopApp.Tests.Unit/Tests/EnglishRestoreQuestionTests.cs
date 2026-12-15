@@ -161,7 +161,7 @@ public sealed class EnglishRestoreQuestionTests
     }
 
     [Fact]
-    public async Task RunAsync_TheLauncherIsStillWriting_SaysSoAndAsksNothing()
+    public async Task RunAsync_AProgramStillWritesTheNewFile_SaysSoAndAsksNothing()
     {
         // Arrange
         _builder.SettleHandler.Handle(Arg.Any<SettleCleanStartCommand>(), Arg.Any<CancellationToken>())
@@ -171,7 +171,7 @@ public sealed class EnglishRestoreQuestionTests
         await RunAsync();
 
         // Assert
-        _warnings.ShouldBe([EnglishRestoreTexts.LauncherStillWriting]);
+        _warnings.ShouldBe([EnglishRestoreTexts.FileStillInUse]);
         _questions.ShouldBeEmpty();
     }
 

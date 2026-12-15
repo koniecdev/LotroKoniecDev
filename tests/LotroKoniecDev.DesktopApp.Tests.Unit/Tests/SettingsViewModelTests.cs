@@ -706,6 +706,22 @@ public sealed class SettingsViewModelTests
     }
 
     [Fact]
+    public void BeginEdit_AGameFileThatIsAlreadyTheLaunchersCleanOne_OffersNoRepair()
+    {
+        // Arrange: the switch was off and a clean start ended; the next „Graj” with the switch on patches from zero.
+        _builder.Files.AddGame(GameFolder);
+        _builder.Store.Save(new DesktopSettings(GameFolder, null, TranslationEnabled: false));
+        _builder.CleanStartFiles.ReadMarks(Arg.Any<DesktopPatchFiles>()).Returns(new CleanStartMarks(IsRequested: false, IsClean: true));
+        SettingsViewModel viewModel = _builder.Settings();
+
+        // Act
+        viewModel.BeginEdit();
+
+        // Assert
+        viewModel.RepairTextsCommand.CanExecute(null).ShouldBeFalse();
+    }
+
+    [Fact]
     public void BeginEdit_AGameFileSetAside_OffersNoRepair()
     {
         // Arrange: the switch was off and one „Graj” set the game file aside; the launcher's new file is not settled yet.

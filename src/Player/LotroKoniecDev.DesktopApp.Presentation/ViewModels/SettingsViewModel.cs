@@ -146,7 +146,7 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
         TranslationFile = current.TranslationFileOverride ?? string.Empty;
         TranslationEnabled = current.TranslationEnabled;
         SetRepairStatus(null);
-        SetCanRepair(SavedDatFilePath() is { } datFilePath && !_cleanStarts.IsUnderWay(datFilePath));
+        SetCanRepair(SavedDatFilePath() is { } datFilePath && _cleanStarts.CanRequest(datFilePath));
         OnPropertyChanged(nameof(AllowsCrashReports));
         OnPropertyChanged(nameof(AllowsUsageStatistics));
         ShowError(null);

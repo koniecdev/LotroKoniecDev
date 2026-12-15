@@ -84,9 +84,11 @@ internal sealed partial class SettleCleanStartCommandHandler
             return PutBack(command.DatFilePath);
         }
 
-        if (state.HasJournal || state.IsGameFileInUse)
+        // „Graj” and the uninstall settle only while no launcher runs, so a launcher's journal left in the folder is from
+        // a write that stopped: the launcher clears it at its next start, and the checks below judge the file.
+        if (state.IsGameFileInUse)
         {
-            LogNotFinished(_logger, state.HasJournal, state.IsGameFileInUse);
+            LogNotFinished(_logger);
             return Result.Success(CleanStartSettlement.NotFinished);
         }
 
@@ -183,8 +185,8 @@ internal sealed partial class SettleCleanStartCommandHandler
     [LoggerMessage(
         EventId = EventIds.CleanStartNotFinished,
         Level = LogLevel.Information,
-        Message = "Clean start: the launcher has not finished the new game file (journal: {HasJournal}, held by a writer: {IsInUse})")]
-    private static partial void LogNotFinished(ILogger logger, bool hasJournal, bool isInUse);
+        Message = "Clean start: a program still holds the new game file open for writing")]
+    private static partial void LogNotFinished(ILogger logger);
 
     [LoggerMessage(
         EventId = EventIds.CleanStartNewFileBroken,

@@ -9,8 +9,8 @@ internal static class EnglishRestoreTexts
     public const string GameRunning =
         "Gra albo jej launcher działa, więc program nie zmienił plików gry. Odinstalowanie trwa dalej.";
 
-    public const string LauncherStillWriting =
-        "Launcher gry jeszcze zapisuje plik z tekstami gry, więc program nie zmienił plików gry. Odinstalowanie trwa dalej.";
+    public const string FileStillInUse =
+        "Inny program zapisuje teraz plik z tekstami gry, więc program nie zmienił plików gry. Odinstalowanie trwa dalej.";
 
     public static string Question(string folder) =>
         $"Przywrócić angielską wersję gry?\n\nFolder gry: {folder}\n\nJeśli tak, program usunie plik z polskimi " +
@@ -23,5 +23,5 @@ internal static class EnglishRestoreTexts
         "sam. Odinstalowanie trwa dalej.";
 
     public static string Failed(string folder) =>
-        $"Nie udało się zmienić plików gry w folderze {folder}. Odinstalowanie trwa dalej.";
+        $"Nie udało się dokończyć zmian w plikach gry w folderze {folder}. Odinstalowanie trwa dalej.";
 }

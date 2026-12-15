@@ -55,23 +55,25 @@ public sealed class CleanStartFilesTests : IDisposable
 
         // Assert
         state.ShouldBe(new CleanStartFileState(
-            HasGameFile: true, HasSetAside: true, HasLauncher: true, GameFileLength: 4, SetAsideLength: 8, HasJournal: false, IsGameFileInUse: false));
+            HasGameFile: true, HasSetAside: true, HasLauncher: true, GameFileLength: 4, SetAsideLength: 8, IsGameFileInUse: false));
     }
 
-    [Theory]
-    [InlineData("client_local_English.dat.jrnl")]
-    [InlineData("client_local_English.jrnl")]
-    public void Inspect_TheLaunchersJournalNextToTheGameFile_SaysItIsStillWriting(string journal)
+    [Fact]
+    public void ForgetStoredHash_AfterAPatch_DeletesOnlyTheGameVersionFile()
     {
         // Arrange
-        WriteGameFile("game");
-        File.WriteAllBytes(Path.Combine(GameFolder, journal), new byte[29]);
+        Directory.CreateDirectory(Path.GetDirectoryName(Files.WorkingTranslationFilePath)!);
+        string ledger = Files.WorkingTranslationFilePath + ".ledger";
+        File.WriteAllText(Files.GameVersionFilePath, "stored hash");
+        File.WriteAllText(ledger, "ledger");
 
         // Act
-        CleanStartFileState state = _sut.Inspect(DatFilePath);
+        Result result = _sut.ForgetStoredHash(Files);
 
-        // Assert
-        state.HasJournal.ShouldBeTrue();
+        // Assert: the ledger stays with the game file it describes until the reset.
+        result.IsSuccess.ShouldBeTrue();
+        File.Exists(Files.GameVersionFilePath).ShouldBeFalse();
+        File.Exists(ledger).ShouldBeTrue();
     }
 
     [Fact]
@@ -81,7 +83,7 @@ public sealed class CleanStartFilesTests : IDisposable
         CleanStartFileState state = _sut.Inspect(DatFilePath);
 
         // Assert
-        state.ShouldBe(new CleanStartFileState(false, false, false, 0, 0, false, false));
+        state.ShouldBe(new CleanStartFileState(false, false, false, 0, 0, false));
     }
 
     [Fact]
@@ -94,7 +96,7 @@ public sealed class CleanStartFilesTests : IDisposable
         CleanStartFileState state = _sut.Inspect(path);
 
         // Assert
-        state.ShouldBe(new CleanStartFileState(false, false, false, 0, 0, false, false));
+        state.ShouldBe(new CleanStartFileState(false, false, false, 0, 0, false));
     }
 
     [Fact]

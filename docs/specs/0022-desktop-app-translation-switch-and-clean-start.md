@@ -93,9 +93,11 @@ From the ticket body (2026-12-14) and the `**Owner decision:**` comment on #1733
   - (a) No new game file: the file set aside goes back. The status says the clean start failed and,
     when a set-aside is still due, that the next „Graj” tries again. The run then goes on (R6 or R7)
     and moves nothing again.
-  - (b) The launcher is still writing (a `client_local_English*.jrnl` in the folder, or the new file
-    cannot be opened with read sharing only): no file changes, the launcher starts, and the status
-    asks the player to close it at its login screen and click „Graj” again.
+  - (b) A program still holds the new file open for writing: no file changes, the launcher starts,
+    and the status asks the player to close it at its login screen and click „Graj” again. A launcher's
+    journal next to the game file is not read: „Graj” and the uninstall settle only while no launcher
+    runs, so a journal there is left from a write that stopped, and the launcher clears it at its next
+    start. The checks of (c) judge the file instead.
   - (c) The new file is broken (it cannot be opened read-only, its length is under half the length of
     the file set aside, it lists no text subfile, or it lists under 90 % of the text subfiles of the
     last patch's snapshot): the new file is deleted and the old one goes back, as in (a). The length
@@ -137,7 +139,8 @@ version file would make the next „Graj” skip the patch.
 - The switch is saved by „Zapisz” with the other fields, under the busy gate. „Anuluj” drops a change
   that was not saved.
 - „Napraw teksty” shows only while the switch in the window is on. It needs a saved game folder that
-  holds a game, and no clean start under way. It writes `clean-start-requested` for the saved game at
+  holds a game, no clean start under way, and a game file that is not already marked clean (a patch
+  from zero repairs that one, with no second download). It writes `clean-start-requested` for the saved game at
   once, under the busy gate, and „Anuluj” does not undo it. The request counts only while the saved
   switch is on (P1). It closes an open question about rights, as a save does.
 - The main window shows a line while the switch is off.
@@ -154,12 +157,13 @@ version file would make the next „Graj” skip the patch.
 - A running game or launcher gives a Polish message, and nothing changes.
 - A file set aside is settled first, as the next „Graj” would settle it (R4), also next to a game file
   marked clean (R4(e)): no „Graj” comes after the uninstall. The launcher's new file stays when it is
-  whole, else the old file goes back. When the launcher is still writing, nothing changes and a message
+  whole, else the old file goes back. When a program still writes the new file, nothing changes and a message
   says so. When the old file cannot be deleted, a message names it, so the player can delete the 2 GB by
   hand. After the settle the app asks only when a Polish game file is left.
 - The question is a Windows message box with „Nie” as the default button, the game folder and one
   line on what each answer does. „Tak” deletes the game file and any file set aside, clears the game's
-  patch state and writes `clean-game-file`. „Nie” changes nothing more.
+  patch state and writes `clean-game-file`; the stored hash goes first, before the game file, so a
+  later install never skips its patch on the launcher's clean file. „Nie” changes nothing more.
 - A file Windows refuses gives a Polish message, and the uninstall goes on.
 
 ## Contract
@@ -192,8 +196,8 @@ version file would make the next „Graj” skip the patch.
 - [ ] After a crash between the move and the launcher's new file, or a launcher started by hand, the
       next „Graj” settles the file set aside.
 - [ ] After a clean file, neither the game version file nor the ledger makes „Graj” skip the patch.
-- [ ] A broken new file with no journal and no writer is deleted and the old file goes back; a file
-      set aside that cannot be deleted never blocks a run.
+- [ ] A broken new file that no program writes is deleted and the old file goes back; a file set
+      aside that cannot be deleted never blocks a run.
 - [ ] Both silent uninstalls in `desktop-release.yml` leave a game file and a file set aside untouched.
 
 ## Known limits
@@ -215,8 +219,6 @@ version file would make the next „Graj” skip the patch.
 
 - [needs live test] The launcher has written the new file by the time it shows its login screen.
   The KB does not say it. The `needs-windows-check` steps cover it; if it fails, R4(b) waits.
-- [needs live test] The name of the launcher's journal. `update-50/BASELINE.md` gives only
-  `<name>.jrnl`, so the check matches `client_local_English*.jrnl`.
 
 ## Assumptions
 

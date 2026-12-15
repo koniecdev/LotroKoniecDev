@@ -26,6 +26,7 @@ public sealed class RestoreEnglishCommandHandlerTests
 
         // Assert: a later install then patches from zero instead of trusting the old stored hash.
         result.IsSuccess.ShouldBeTrue();
+        _files.Received(1).ForgetStoredHash(Files);
         _files.Received(1).DeleteGameFile(DatFilePath);
         _files.Received(1).DeleteSetAside(DatFilePath);
         _files.Received(1).ResetPatchState(Files);
@@ -42,6 +43,21 @@ public sealed class RestoreEnglishCommandHandlerTests
 
         // Assert
         result.Error.Code.ShouldBe(DomainErrors.GameLaunch.AlreadyRunningCode);
+        _files.DidNotReceive().DeleteGameFile(Arg.Any<string>());
+        _files.DidNotReceive().DeleteSetAside(Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task Handle_TheStoredHashCannotGo_IsAFailureAndDeletesNoGameFile()
+    {
+        // Arrange: with the game file gone no „Graj” comes to fix a hash that stays, and a later install would skip its patch.
+        _files.ForgetStoredHash(Files).Returns(Result.Failure(DomainErrors.CleanStart.FileSystemError(Files.GameVersionFilePath, "locked")));
+
+        // Act
+        Result result = await Restore();
+
+        // Assert
+        result.Error.Code.ShouldBe(DomainErrors.CleanStart.FileSystemErrorCode);
         _files.DidNotReceive().DeleteGameFile(Arg.Any<string>());
         _files.DidNotReceive().DeleteSetAside(Arg.Any<string>());
     }
@@ -103,6 +119,7 @@ public sealed class RestoreEnglishCommandHandlerTests
 
     public RestoreEnglishCommandHandlerTests()
     {
+        _files.ForgetStoredHash(Arg.Any<DesktopPatchFiles>()).Returns(Result.Success());
         _files.DeleteGameFile(Arg.Any<string>()).Returns(Result.Success());
         _files.DeleteSetAside(Arg.Any<string>()).Returns(Result.Success());
         _files.ResetPatchState(Arg.Any<DesktopPatchFiles>()).Returns(Result.Success());

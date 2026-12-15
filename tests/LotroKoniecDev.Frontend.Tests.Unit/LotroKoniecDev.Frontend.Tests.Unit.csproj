@@ -49,6 +49,10 @@
 
     <ItemGroup>
         <ProjectReference Include="..\..\src\Frontend\LotroKoniecDev.Frontend\LotroKoniecDev.Frontend.csproj" />
+        <!-- Test-only: the website keeps its own copy of the desktop app's release rule, and the parity test
+             runs the same release lists through the app's own update check. The patcher Application is
+             net10.0/AnyCPU, so this stays cross-platform; the website itself never references it. -->
+        <ProjectReference Include="..\..\src\Patcher\LotroKoniecDev.Application\LotroKoniecDev.Application.csproj" />
     </ItemGroup>
 
 </Project>

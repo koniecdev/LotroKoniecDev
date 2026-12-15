@@ -10,6 +10,7 @@ using LotroKoniecDev.Frontend.Components.Pages.ImportExport;
 using LotroKoniecDev.Frontend.Components.Pages.Translations;
 using LotroKoniecDev.Frontend.Infrastructure.Auth;
 using LotroKoniecDev.Frontend.Infrastructure.Auth.DeadSession;
+using LotroKoniecDev.Frontend.Infrastructure.DesktopReleases;
 using LotroKoniecDev.Frontend.Infrastructure.Discovery;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients;
 
@@ -30,6 +31,7 @@ public static class DependencyInjection
             services.AddDeadSessionRegistry();
             services.AddDiscoveryCache();
             services.AddFrontendAuthentication();
+            services.AddDesktopInstallerLocator();
 
             services.AddScoped<TranslationListLoader>();
             services.AddScoped<TranslationEditorLoader>();

@@ -321,7 +321,7 @@ public sealed class DesktopInstallerLocatorTests : IDisposable
 
         // Act
         _time.Advance(DesktopInstallerLocator.LookupTimeLimit);
-        Uri? installer = await lookup;
+        Uri? installer = await lookup.WaitAsync(TimeSpan.FromSeconds(30));
 
         // Assert
         installer.ShouldBeNull();
@@ -377,7 +377,7 @@ public sealed class DesktopInstallerLocatorTests : IDisposable
 
         // Act
         await _hostStopped.CancelAsync();
-        Uri? installer = await lookup;
+        Uri? installer = await lookup.WaitAsync(TimeSpan.FromSeconds(30));
 
         // Assert
         installer.ShouldBeNull();
@@ -397,7 +397,7 @@ public sealed class DesktopInstallerLocatorTests : IDisposable
 
         // Act
         _gitHub.Hold.SetResult();
-        Uri?[] installers = await Task.WhenAll(visitors);
+        Uri?[] installers = await Task.WhenAll(visitors).WaitAsync(TimeSpan.FromSeconds(30));
 
         // Assert
         installers.ShouldAllBe(installer => installer == Installer030);
@@ -423,7 +423,7 @@ public sealed class DesktopInstallerLocatorTests : IDisposable
         secondVisitor.ShouldBe(Installer030);
         firstVisitor.IsCompleted.ShouldBeFalse();
         _gitHub.Hold.SetResult();
-        (await firstVisitor).ShouldBe(PublishedReleaseBuilder.InstallerUri("desktop-v0.4.0"));
+        (await firstVisitor.WaitAsync(TimeSpan.FromSeconds(30))).ShouldBe(PublishedReleaseBuilder.InstallerUri("desktop-v0.4.0"));
     }
 
     [Fact]
@@ -439,7 +439,7 @@ public sealed class DesktopInstallerLocatorTests : IDisposable
         // Act
         await firstVisitorLeaves.CancelAsync();
         _gitHub.Hold.SetResult();
-        await firstVisitor;
+        await firstVisitor.WaitAsync(TimeSpan.FromSeconds(30));
         Uri? nextVisitor = await _sut.FindInstallerAsync(CancellationToken.None);
 
         // Assert
@@ -464,7 +464,7 @@ public sealed class DesktopInstallerLocatorTests : IDisposable
         // Assert
         await Should.ThrowAsync<OperationCanceledException>(secondVisitor);
         _gitHub.Hold.SetResult();
-        await firstVisitor;
+        await firstVisitor.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
     [Theory]
@@ -481,6 +481,7 @@ public sealed class DesktopInstallerLocatorTests : IDisposable
     [InlineData(null, null, "+30", 1)]
     [InlineData(null, "0", "abc", 1)]
     [InlineData(null, "0", "-5", 1)]
+    [InlineData(null, "0", "-99999999999999999", 1)]
     [InlineData(null, "0", "99999999999999999", 1)]
     [InlineData("120", "0", "+30", 2)]
     public void RateLimitWait_GitHubsHeaders_FollowGitHubsOrderWithinAMinuteAndAnHour(

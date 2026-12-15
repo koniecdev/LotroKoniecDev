@@ -2,8 +2,8 @@ namespace LotroKoniecDev.Application.Abstractions;
 
 /// <summary>
 /// The files of the desktop app's clean start (spec 0022): the game file and the one set aside next to it,
-/// and the markers in the game's own folder of the patch state. Every method takes the game file's path,
-/// even when only the file set aside exists.
+/// and the markers in the game's own folder of the patch state. The game folder's methods take the game
+/// file's path, even when only the file set aside exists; the markers' methods take the game's patch files.
 /// </summary>
 public interface ICleanStartFiles
 {

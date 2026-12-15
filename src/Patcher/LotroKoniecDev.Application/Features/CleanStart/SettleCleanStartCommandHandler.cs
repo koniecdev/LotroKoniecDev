@@ -22,7 +22,7 @@ internal sealed partial class SettleCleanStartCommandHandler
 {
     /// <summary>
     /// Each patch run can grow our file by 1 MiB (<c>docs/knowledge-base/update-50/RESULTS.md</c>), so after many runs the
-    /// old file is far larger than a clean one. A write cut short is shorter still.
+    /// old file is far larger than a clean one. A write that stopped early is far shorter.
     /// </summary>
     private const double WholeLengthShare = 0.5;
 

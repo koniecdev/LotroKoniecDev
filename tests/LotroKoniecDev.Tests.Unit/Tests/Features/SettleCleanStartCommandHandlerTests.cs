@@ -214,6 +214,17 @@ public sealed class SettleCleanStartCommandHandlerTests
     }
 
     [Fact]
+    public async Task Handle_TheListingOfTheNewFileThrows_StillClosesTheDat()
+    {
+        // Arrange
+        _datFileHandler.GetAllSubfileSizes(ReadOnlyHandle).Returns(_ => throw new InvalidOperationException("native fault"));
+
+        // Act & Assert
+        await Should.ThrowAsync<InvalidOperationException>(async () => await Settle());
+        _datFileHandler.Received(1).Close(ReadOnlyHandle);
+    }
+
+    [Fact]
     public async Task Handle_ADeletedNewFileThatCannotGoAway_IsAFailureAndPutsNothingBack()
     {
         // Arrange

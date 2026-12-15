@@ -129,7 +129,10 @@ public sealed class CleanStartFiles : ICleanStartFiles
         }
     }
 
-    /// <summary>Only a sharing violation means a writer: a file that cannot be read at all fails the DAT open later.</summary>
+    /// <summary>
+    /// Any I/O failure of a read open, such as a sharing violation, counts as a writer. A file the rights do not let
+    /// the player read is no writer: the DAT open then judges it.
+    /// </summary>
     private static bool IsHeldForWriting(string datFilePath)
     {
         try

@@ -14,8 +14,8 @@ namespace LotroKoniecDev.DesktopApp.Presentation.ViewModels;
 /// The settings window (#43). Save refuses a value the app could not use, so the file only ever holds
 /// what the store accepts on the next start. A folder typed or picked here counts as the player's
 /// choice, like the CLI's <c>-d</c> (ADR-0069 §2). The two consents are not part of the save: each switch saves
-/// the moment it is toggled (spec 0021). „Spolszczenie” is part of the save, and „Napraw teksty” is an action of its
-/// own that „Anuluj” does not undo (spec 0022).
+/// the moment it is toggled (spec 0021). „Spolszczenie” is part of the save, and „Napraw teksty” and its withdrawal
+/// are actions of their own that „Anuluj” does not undo (spec 0022).
 /// </summary>
 public sealed partial class SettingsViewModel : INotifyPropertyChanged
 {
@@ -28,8 +28,11 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     private readonly ILogger<SettingsViewModel> _logger;
     private bool _isPicking;
 
-    /// <summary>The saved folder holds a game, and no clean start of it is under way.</summary>
+    /// <summary>The saved game may get a „Napraw teksty” request now (<see cref="CleanStartRequests.CanRequest"/>).</summary>
     private bool _canRepair;
+
+    /// <summary>A request of the saved game waits, and its game file is not set aside yet.</summary>
+    private bool _canWithdrawRepair;
 
     /// <summary>The error on screen is a consent write that failed, so the next write that works takes it away.</summary>
     private bool _isConsentErrorShown;
@@ -90,6 +93,11 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
 
     public bool IsRepairStatusVisible => RepairStatusText is not null;
 
+    /// <summary>A request of the saved game waits for its „Graj”, so the window offers its withdrawal instead of a second request.</summary>
+    public bool IsRepairRequested { get; private set; }
+
+    public bool IsRepairOffered => !IsRepairRequested;
+
     /// <summary>
     /// Saved the moment it changes, with no busy gate and no folder check: withdrawing a consent is as easy as giving
     /// it, also during a run (GDPR art. 7(3), spec 0021). "Anuluj" does not undo it.
@@ -135,6 +143,8 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
 
     public DelegateCommand RepairTextsCommand { get; }
 
+    public DelegateCommand WithdrawRepairCommand { get; }
+
     /// <summary>What each consent sends and to whom, for a player who gives one here for the first time.</summary>
     public DelegateCommand OpenPrivacyPolicyCommand { get; }
 
@@ -145,8 +155,8 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
         GameFolder = current.GameFolder ?? string.Empty;
         TranslationFile = current.TranslationFileOverride ?? string.Empty;
         TranslationEnabled = current.TranslationEnabled;
-        SetRepairStatus(null);
-        SetCanRepair(SavedDatFilePath() is { } datFilePath && _cleanStarts.CanRequest(datFilePath));
+        RefreshRepair(SavedDatFilePath());
+        SetRepairStatus(IsRepairRequested ? SettingsTexts.RepairRequested : null);
         OnPropertyChanged(nameof(AllowsCrashReports));
         OnPropertyChanged(nameof(AllowsUsageStatistics));
         ShowError(null);
@@ -188,14 +198,13 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
 
         try
         {
-            if (SavedDatFilePath() is not { } datFilePath)
+            if (SavedGameOrShowWhy() is not { } datFilePath)
             {
-                SetCanRepair(false);
-                ShowError(_store.Current.GameFolder is { } folder ? SettingsTexts.NoGameIn(folder) : SettingsTexts.NoGameFolder);
                 return;
             }
 
             Result requested = _cleanStarts.Request(datFilePath);
+            RefreshRepair(datFilePath);
             if (requested.IsFailure)
             {
                 ShowFailure(SettingsTexts.RepairFailed, ErrorReportFailures.From("ask for a clean start", requested.Error));
@@ -204,7 +213,50 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
 
             ShowError(null);
             SetRepairStatus(SettingsTexts.RepairRequested);
-            SetCanRepair(false);
+        }
+        finally
+        {
+            _gate.Exit();
+        }
+    }
+
+    /// <summary>
+    /// Takes the busy gate as <see cref="RepairTexts"/> does. A „Graj” since the window opened may have set the game
+    /// file aside, and then only that „Graj”'s settle may go on.
+    /// </summary>
+    public void WithdrawRepair()
+    {
+        if (!_gate.TryEnter())
+        {
+            ShowError(SettingsTexts.RepairBusy);
+            return;
+        }
+
+        try
+        {
+            if (SavedGameOrShowWhy() is not { } datFilePath)
+            {
+                return;
+            }
+
+            if (!_cleanStarts.CanWithdraw(datFilePath))
+            {
+                RefreshRepair(datFilePath);
+                ShowError(IsRepairRequested ? SettingsTexts.RepairWithdrawTooLate : null);
+                SetRepairStatus(IsRepairRequested ? SettingsTexts.RepairRequested : null);
+                return;
+            }
+
+            Result withdrawn = _cleanStarts.Withdraw(datFilePath);
+            RefreshRepair(datFilePath);
+            if (withdrawn.IsFailure)
+            {
+                ShowFailure(SettingsTexts.RepairWithdrawFailed, ErrorReportFailures.From("withdraw a clean start", withdrawn.Error));
+                return;
+            }
+
+            ShowError(null);
+            SetRepairStatus(SettingsTexts.RepairWithdrawn);
         }
         finally
         {
@@ -242,6 +294,7 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
         SaveCommand = new DelegateCommand(() => Save(), () => !_isPicking && !Report.IsSending);
         CancelCommand = new DelegateCommand(Cancel, () => !Report.IsSending);
         RepairTextsCommand = new DelegateCommand(RepairTexts, () => _canRepair && !Report.IsSending);
+        WithdrawRepairCommand = new DelegateCommand(WithdrawRepair, () => _canWithdrawRepair && !Report.IsSending);
         OpenPrivacyPolicyCommand = new DelegateCommand(OpenPrivacyPolicy, () => true);
         Report.PropertyChanged += OnReportChanged;
     }
@@ -253,6 +306,7 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
             SaveCommand.RaiseCanExecuteChanged();
             CancelCommand.RaiseCanExecuteChanged();
             RepairTextsCommand.RaiseCanExecuteChanged();
+            WithdrawRepairCommand.RaiseCanExecuteChanged();
         }
     }
 
@@ -370,10 +424,29 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
             ? Path.Combine(folder, DatFileConstants.DatFileName)
             : null;
 
-    private void SetCanRepair(bool canRepair)
+    /// <returns>The saved game file, or <c>null</c> after the error that says why there is none.</returns>
+    private string? SavedGameOrShowWhy()
     {
-        _canRepair = canRepair;
+        if (SavedDatFilePath() is { } datFilePath)
+        {
+            return datFilePath;
+        }
+
+        RefreshRepair(null);
+        ShowError(_store.Current.GameFolder is { } folder ? SettingsTexts.NoGameIn(folder) : SettingsTexts.NoGameFolder);
+        return null;
+    }
+
+    /// <summary>Reads the request again from the markers, so the window never offers a button for a state that is gone.</summary>
+    private void RefreshRepair(string? datFilePath)
+    {
+        _canRepair = datFilePath is not null && _cleanStarts.CanRequest(datFilePath);
+        _canWithdrawRepair = datFilePath is not null && _cleanStarts.CanWithdraw(datFilePath);
+        IsRepairRequested = datFilePath is not null && _cleanStarts.IsRequested(datFilePath);
+        OnPropertyChanged(nameof(IsRepairRequested));
+        OnPropertyChanged(nameof(IsRepairOffered));
         RepairTextsCommand.RaiseCanExecuteChanged();
+        WithdrawRepairCommand.RaiseCanExecuteChanged();
     }
 
     private void SetRepairStatus(string? text)

@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation.ViewModels;
 using LotroKoniecDev.DesktopApp.Presentation.Views;
@@ -98,6 +99,39 @@ public sealed class SettingsWindowTests
         shown.Button.ShouldBe("Napraw teksty");
         shown.ButtonVisible.ShouldBeTrue();
         shown.ButtonEnabled.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Show_ARepairRequestWaiting_ShowsItsWithdrawalInsteadOfTheRepairButton()
+    {
+        ViewModelBuilder builder = ViewModelBuilder.WithASavedGame();
+        builder.CleanStartFiles.ReadMarks(Arg.Any<DesktopPatchFiles>()).Returns(new CleanStartMarks(IsRequested: true, IsClean: false));
+
+        (bool RepairVisible, object? Withdrawal, bool WithdrawalVisible, bool WithdrawalEnabled) shown = await _fixture.Session.Dispatch(
+            () =>
+            {
+                SettingsWindow window = ShowWith(Editing(builder));
+                try
+                {
+                    Button withdrawal = window.FindControl<Button>("WithdrawRepairButton")!;
+                    return (
+                        window.FindControl<Button>("RepairTextsButton")!.IsVisible,
+                        withdrawal.Content,
+                        withdrawal.IsVisible,
+                        withdrawal.IsEnabled);
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Spec 0022: one button in one place, so the window does not grow.
+        shown.RepairVisible.ShouldBeFalse();
+        shown.Withdrawal.ShouldBe("Anuluj naprawę tekstów");
+        shown.WithdrawalVisible.ShouldBeTrue();
+        shown.WithdrawalEnabled.ShouldBeTrue();
     }
 
     [Fact]

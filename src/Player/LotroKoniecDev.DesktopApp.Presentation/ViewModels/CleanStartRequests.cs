@@ -6,8 +6,8 @@ namespace LotroKoniecDev.DesktopApp.Presentation.ViewModels;
 
 /// <summary>
 /// „Napraw teksty” in the settings window (spec 0022). The next „Graj” carries it out. An open question about
-/// the rights to the game folder may be about a run without it, so a request closes that question, as a save of
-/// the settings does.
+/// the rights to the game folder may be about a run without it, so a request or its withdrawal closes that question,
+/// as a save of the settings does.
 /// </summary>
 public sealed class CleanStartRequests
 {
@@ -15,7 +15,7 @@ public sealed class CleanStartRequests
     private readonly IDesktopPatchWorkspace _workspace;
     private readonly IFileProbe _probe;
 
-    public event EventHandler? Requested;
+    public event EventHandler? Changed;
 
     /// <summary>
     /// Not while a request waits for its „Graj” or the game file is set aside, and not for a game file that is already
@@ -24,27 +24,38 @@ public sealed class CleanStartRequests
     /// </summary>
     public bool CanRequest(string datFilePath)
     {
-        CleanStartMarks marks = _files.ReadMarks(_workspace.FilesFor(datFilePath));
-        return !marks.IsRequested
-            && !marks.IsClean
-            && !_probe.FileExists(Path.Combine(Path.GetDirectoryName(datFilePath) ?? string.Empty, DatFileConstants.SetAsideDatFileName));
+        CleanStartMarks marks = MarksOf(datFilePath);
+        return !marks.IsRequested && !marks.IsClean && !IsSetAside(datFilePath);
     }
 
-    public Result Request(string datFilePath)
-    {
-        Result requested = _files.RequestCleanStart(_workspace.FilesFor(datFilePath));
-        if (requested.IsSuccess)
-        {
-            Requested?.Invoke(this, EventArgs.Empty);
-        }
+    public bool IsRequested(string datFilePath) => MarksOf(datFilePath).IsRequested;
 
-        return requested;
-    }
+    /// <summary>Only while nothing is set aside: once the game file is moved, the next „Graj” has to settle it.</summary>
+    public bool CanWithdraw(string datFilePath) => IsRequested(datFilePath) && !IsSetAside(datFilePath);
+
+    public Result Request(string datFilePath) => Notify(_files.RequestCleanStart(_workspace.FilesFor(datFilePath)));
+
+    public Result Withdraw(string datFilePath) => Notify(_files.WithdrawCleanStart(_workspace.FilesFor(datFilePath)));
 
     public CleanStartRequests(ICleanStartFiles files, IDesktopPatchWorkspace workspace, IFileProbe probe)
     {
         _files = files;
         _workspace = workspace;
         _probe = probe;
+    }
+
+    private CleanStartMarks MarksOf(string datFilePath) => _files.ReadMarks(_workspace.FilesFor(datFilePath));
+
+    private bool IsSetAside(string datFilePath) =>
+        _probe.FileExists(Path.Combine(Path.GetDirectoryName(datFilePath) ?? string.Empty, DatFileConstants.SetAsideDatFileName));
+
+    private Result Notify(Result changed)
+    {
+        if (changed.IsSuccess)
+        {
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+
+        return changed;
     }
 }

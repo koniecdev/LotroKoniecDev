@@ -368,6 +368,7 @@ internal sealed class ViewModelBuilder
         CleanStartFiles.ReadMarks(Arg.Any<DesktopPatchFiles>()).Returns(new CleanStartMarks(IsRequested: false, IsClean: false));
         CleanStartFiles.SetAside(Arg.Any<string>()).Returns(Result.Success());
         CleanStartFiles.RequestCleanStart(Arg.Any<DesktopPatchFiles>()).Returns(Result.Success());
+        CleanStartFiles.WithdrawCleanStart(Arg.Any<DesktopPatchFiles>()).Returns(Result.Success());
         CleanStartFiles.ForgetCleanGameFile(Arg.Any<DesktopPatchFiles>()).Returns(Result.Success());
     }
 }

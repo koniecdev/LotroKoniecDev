@@ -670,27 +670,30 @@ public sealed class SettingsViewModelTests
     }
 
     [Fact]
-    public void RepairTexts_ASavedGame_RequestsItsCleanStartAtOnceAndSaysWhen()
+    public void RepairTexts_ASavedGame_RequestsItsCleanStartAtOnceAndOffersItsWithdrawal()
     {
         // Arrange
         _builder.Files.AddGame(GameFolder);
         _builder.Store.Save(new DesktopSettings(GameFolder, null));
         DesktopPatchFiles savedGame = new(ViewModelBuilder.Rooted("Saved", "polish.txt"), ViewModelBuilder.Rooted("Saved", "version.txt"));
         _builder.Workspace.FilesFor(Path.Combine(GameFolder, DatFileConstants.DatFileName)).Returns(savedGame);
+        GivenMarkersThatFollowTheRequests(isRequested: false);
         SettingsViewModel viewModel = _builder.Settings();
         viewModel.BeginEdit();
 
         // Act
         viewModel.RepairTextsCommand.Execute(null);
 
-        // Assert: „Anuluj” cannot undo it, and a second click is not offered.
+        // Assert: „Anuluj” cannot undo it, and a second request is not offered; its withdrawal is (owner decision of 2026-12-15).
         _builder.CleanStartFiles.Received(1).RequestCleanStart(savedGame);
         viewModel.RepairStatusText.ShouldBe(SettingsTexts.RepairRequested);
+        viewModel.IsRepairRequested.ShouldBeTrue();
         viewModel.RepairTextsCommand.CanExecute(null).ShouldBeFalse();
+        viewModel.WithdrawRepairCommand.CanExecute(null).ShouldBeTrue();
     }
 
     [Fact]
-    public void BeginEdit_ACleanStartAlreadyUnderWay_OffersNoRepair()
+    public void BeginEdit_ARequestWaiting_OffersItsWithdrawalInsteadOfASecondRequest()
     {
         // Arrange
         _builder.Files.AddGame(GameFolder);
@@ -702,6 +705,28 @@ public sealed class SettingsViewModelTests
         viewModel.BeginEdit();
 
         // Assert
+        viewModel.IsRepairRequested.ShouldBeTrue();
+        viewModel.RepairStatusText.ShouldBe(SettingsTexts.RepairRequested);
+        viewModel.RepairTextsCommand.CanExecute(null).ShouldBeFalse();
+        viewModel.WithdrawRepairCommand.CanExecute(null).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void BeginEdit_ARequestWaitingWithTheGameFileSetAside_OffersNoWithdrawal()
+    {
+        // Arrange: one „Graj” set the game file aside; only the next „Graj”'s settle may go on.
+        _builder.Files.AddGame(GameFolder);
+        _builder.Files.Add(Path.Combine(GameFolder, DatFileConstants.SetAsideDatFileName));
+        _builder.Store.Save(new DesktopSettings(GameFolder, null));
+        _builder.CleanStartFiles.ReadMarks(Arg.Any<DesktopPatchFiles>()).Returns(new CleanStartMarks(IsRequested: true, IsClean: false));
+        SettingsViewModel viewModel = _builder.Settings();
+
+        // Act
+        viewModel.BeginEdit();
+
+        // Assert
+        viewModel.IsRepairRequested.ShouldBeTrue();
+        viewModel.WithdrawRepairCommand.CanExecute(null).ShouldBeFalse();
         viewModel.RepairTextsCommand.CanExecute(null).ShouldBeFalse();
     }
 
@@ -807,6 +832,111 @@ public sealed class SettingsViewModelTests
         viewModel.RepairStatusText.ShouldBeNull();
     }
 
+    [Fact]
+    public void WithdrawRepair_ARequestWaiting_DropsItAndOffersTheRepairAgain()
+    {
+        // Arrange
+        _builder.Files.AddGame(GameFolder);
+        _builder.Store.Save(new DesktopSettings(GameFolder, null));
+        DesktopPatchFiles savedGame = new(ViewModelBuilder.Rooted("Saved", "polish.txt"), ViewModelBuilder.Rooted("Saved", "version.txt"));
+        _builder.Workspace.FilesFor(Path.Combine(GameFolder, DatFileConstants.DatFileName)).Returns(savedGame);
+        GivenMarkersThatFollowTheRequests(isRequested: true);
+        SettingsViewModel viewModel = _builder.Settings();
+        viewModel.BeginEdit();
+
+        // Act
+        viewModel.WithdrawRepairCommand.Execute(null);
+
+        // Assert
+        _builder.CleanStartFiles.Received(1).WithdrawCleanStart(savedGame);
+        viewModel.RepairStatusText.ShouldBe(SettingsTexts.RepairWithdrawn);
+        viewModel.IsRepairRequested.ShouldBeFalse();
+        viewModel.RepairTextsCommand.CanExecute(null).ShouldBeTrue();
+        viewModel.WithdrawRepairCommand.CanExecute(null).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void WithdrawRepair_DuringARun_DropsNothingAndSaysWhy()
+    {
+        // Arrange
+        _builder.Files.AddGame(GameFolder);
+        _builder.Store.Save(new DesktopSettings(GameFolder, null));
+        _builder.CleanStartFiles.ReadMarks(Arg.Any<DesktopPatchFiles>()).Returns(new CleanStartMarks(IsRequested: true, IsClean: false));
+        SettingsViewModel viewModel = _builder.Settings();
+        viewModel.BeginEdit();
+        _builder.Gate.TryEnter();
+
+        // Act
+        viewModel.WithdrawRepairCommand.Execute(null);
+
+        // Assert
+        viewModel.ErrorText.ShouldBe(SettingsTexts.RepairBusy);
+        _builder.CleanStartFiles.DidNotReceive().WithdrawCleanStart(Arg.Any<DesktopPatchFiles>());
+    }
+
+    [Fact]
+    public void WithdrawRepair_TheGameFileWasSetAsideSinceTheWindowOpened_DropsNothingAndSaysItIsTooLate()
+    {
+        // Arrange
+        _builder.Files.AddGame(GameFolder);
+        _builder.Store.Save(new DesktopSettings(GameFolder, null));
+        _builder.CleanStartFiles.ReadMarks(Arg.Any<DesktopPatchFiles>()).Returns(new CleanStartMarks(IsRequested: true, IsClean: false));
+        SettingsViewModel viewModel = _builder.Settings();
+        viewModel.BeginEdit();
+        _builder.Files.Add(Path.Combine(GameFolder, DatFileConstants.SetAsideDatFileName));
+
+        // Act
+        viewModel.WithdrawRepairCommand.Execute(null);
+
+        // Assert
+        viewModel.ErrorText.ShouldBe(SettingsTexts.RepairWithdrawTooLate);
+        viewModel.WithdrawRepairCommand.CanExecute(null).ShouldBeFalse();
+        _builder.CleanStartFiles.DidNotReceive().WithdrawCleanStart(Arg.Any<DesktopPatchFiles>());
+    }
+
+    [Fact]
+    public void WithdrawRepair_TheSavedGameIsGoneSinceTheWindowOpened_SaysSo()
+    {
+        // Arrange
+        string gameFile = Path.Combine(GameFolder, DatFileConstants.DatFileName);
+        _builder.Files.Add(gameFile);
+        _builder.Store.Save(new DesktopSettings(GameFolder, null));
+        _builder.CleanStartFiles.ReadMarks(Arg.Any<DesktopPatchFiles>()).Returns(new CleanStartMarks(IsRequested: true, IsClean: false));
+        SettingsViewModel viewModel = _builder.Settings();
+        viewModel.BeginEdit();
+        _builder.Files.Remove(gameFile);
+
+        // Act
+        viewModel.WithdrawRepairCommand.Execute(null);
+
+        // Assert
+        viewModel.ErrorText.ShouldBe(SettingsTexts.NoGameIn(GameFolder));
+        viewModel.WithdrawRepairCommand.CanExecute(null).ShouldBeFalse();
+        _builder.CleanStartFiles.DidNotReceive().WithdrawCleanStart(Arg.Any<DesktopPatchFiles>());
+    }
+
+    [Fact]
+    public void WithdrawRepair_TheRequestCannotBeDeleted_OffersAReportAndKeepsTheWithdrawal()
+    {
+        // Arrange
+        _builder.Files.AddGame(GameFolder);
+        _builder.Store.Save(new DesktopSettings(GameFolder, null));
+        _builder.CleanStartFiles.ReadMarks(Arg.Any<DesktopPatchFiles>()).Returns(new CleanStartMarks(IsRequested: true, IsClean: false));
+        _builder.CleanStartFiles.WithdrawCleanStart(Arg.Any<DesktopPatchFiles>())
+            .Returns(Result.Failure(DomainErrors.CleanStart.AccessDenied(ViewModelBuilder.WorkingTranslationFilePath, "denied")));
+        SettingsViewModel viewModel = _builder.Settings();
+        viewModel.BeginEdit();
+
+        // Act
+        viewModel.WithdrawRepairCommand.Execute(null);
+
+        // Assert
+        viewModel.ErrorText.ShouldBe(SettingsTexts.RepairWithdrawFailed);
+        viewModel.Report.IsVisible.ShouldBeTrue();
+        viewModel.IsRepairRequested.ShouldBeTrue();
+        viewModel.WithdrawRepairCommand.CanExecute(null).ShouldBeTrue();
+    }
+
     private SettingsViewModel Editing(string gameFolder, string translationFile)
     {
         SettingsViewModel viewModel = _builder.Settings();
@@ -814,5 +944,22 @@ public sealed class SettingsViewModelTests
         viewModel.GameFolder = gameFolder;
         viewModel.TranslationFile = translationFile;
         return viewModel;
+    }
+
+    /// <summary>The markers say what the last request or withdrawal left, as the real files do.</summary>
+    private void GivenMarkersThatFollowTheRequests(bool isRequested)
+    {
+        bool requested = isRequested;
+        _builder.CleanStartFiles.ReadMarks(Arg.Any<DesktopPatchFiles>()).Returns(_ => new CleanStartMarks(requested, IsClean: false));
+        _builder.CleanStartFiles.RequestCleanStart(Arg.Any<DesktopPatchFiles>()).Returns(_ =>
+        {
+            requested = true;
+            return Result.Success();
+        });
+        _builder.CleanStartFiles.WithdrawCleanStart(Arg.Any<DesktopPatchFiles>()).Returns(_ =>
+        {
+            requested = false;
+            return Result.Success();
+        });
     }
 }

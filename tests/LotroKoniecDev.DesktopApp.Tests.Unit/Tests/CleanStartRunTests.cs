@@ -476,6 +476,34 @@ public sealed class CleanStartRunTests
         after.Status.ShouldBe(PatchAndPlayTexts.Ready);
     }
 
+    [Fact]
+    public async Task RepairWithdrawal_WhileTheQuestionIsOpen_WithdrawsIt()
+    {
+        // Arrange: the question is about the clean start that „Napraw teksty” asked for.
+        ViewModelBuilder builder = ProtectedGame();
+        builder.SettingsFile.Contents = ViewModelBuilder.SettingsJson(gameFolder: ViewModelBuilder.SavedGameFolder, translationEnabled: true);
+        builder.CleanStartFiles.ReadMarks(Arg.Any<DesktopPatchFiles>()).Returns(new CleanStartMarks(IsRequested: true, IsClean: false));
+
+        (bool PanelVisible, string Status) after = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                PatchAndPlayViewModel viewModel = Create(builder);
+                Task play = viewModel.PlayAsync();
+                await WaitForTheQuestion(viewModel);
+
+                // Act: „Anuluj naprawę tekstów” in the settings window, after which the run needs other rights.
+                builder.CleanStarts.Withdraw(ViewModelBuilder.SavedDatFilePath);
+                await play;
+                Dispatcher.UIThread.RunJobs();
+                return (viewModel.Access.IsPanelVisible, viewModel.StatusText);
+            },
+            CancellationToken.None);
+
+        // Assert
+        after.PanelVisible.ShouldBeFalse();
+        after.Status.ShouldBe(PatchAndPlayTexts.Ready);
+    }
+
     [Theory]
     [InlineData(false, true)]
     [InlineData(true, false)]

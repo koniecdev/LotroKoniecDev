@@ -263,6 +263,32 @@ public sealed class CleanStartFilesTests : IDisposable
     }
 
     [Fact]
+    public void WithdrawCleanStart_ARequestWaiting_DropsItAndKeepsTheCleanMark()
+    {
+        // Arrange
+        _sut.ResetPatchState(Files);
+        _sut.RequestCleanStart(Files);
+
+        // Act
+        Result result = _sut.WithdrawCleanStart(Files);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        _sut.ReadMarks(Files).ShouldBe(new CleanStartMarks(IsRequested: false, IsClean: true));
+    }
+
+    [Fact]
+    public void WithdrawCleanStart_NoRequest_IsDoneAlready()
+    {
+        // Act
+        Result result = _sut.WithdrawCleanStart(Files);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        _sut.ReadMarks(Files).IsRequested.ShouldBeFalse();
+    }
+
+    [Fact]
     public void ResetPatchState_AfterAPatch_DeletesTheStateTheNextPatchWouldSkipOnAndMarksTheFileClean()
     {
         // Arrange

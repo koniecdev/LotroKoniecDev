@@ -24,6 +24,9 @@ public interface ICleanStartFiles
 
     Result RequestCleanStart(DesktopPatchFiles files);
 
+    /// <summary>Drops a request of „Napraw teksty”. A request that is not there is already dropped.</summary>
+    Result WithdrawCleanStart(DesktopPatchFiles files);
+
     /// <summary>The game file is about to get our Polish, so it no longer counts as the clean one.</summary>
     Result ForgetCleanGameFile(DesktopPatchFiles files);
 

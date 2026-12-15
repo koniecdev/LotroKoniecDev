@@ -192,7 +192,7 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
         };
         // The main window reads the switch before the first-run panel loads the settings.
         _store.Loaded += (_, _) => OnPropertyChanged(nameof(IsTranslationOff));
-        cleanStartRequests.Requested += (_, _) =>
+        cleanStartRequests.Changed += (_, _) =>
         {
             Access.Withdraw();
             RefreshCommands();

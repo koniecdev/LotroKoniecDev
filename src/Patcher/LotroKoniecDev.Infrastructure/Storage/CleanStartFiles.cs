@@ -67,6 +67,13 @@ public sealed class CleanStartFiles : ICleanStartFiles
         return WriteMark(RequestedMarkPath(files));
     }
 
+    public Result WithdrawCleanStart(DesktopPatchFiles files)
+    {
+        ArgumentNullException.ThrowIfNull(files);
+
+        return Delete(RequestedMarkPath(files));
+    }
+
     public Result ForgetCleanGameFile(DesktopPatchFiles files)
     {
         ArgumentNullException.ThrowIfNull(files);

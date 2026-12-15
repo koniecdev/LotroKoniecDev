@@ -37,6 +37,13 @@ internal static class SettingsTexts
 
     public const string RepairFailed = "Nie udało się zapisać prośby o naprawę tekstów.";
 
+    public const string RepairWithdrawn = "Anulowano naprawę tekstów.";
+
+    public const string RepairWithdrawFailed = "Nie udało się anulować naprawy tekstów.";
+
+    public const string RepairWithdrawTooLate =
+        "Plik z tekstami gry jest już odłożony, więc naprawy nie da się anulować. Dokończy ją następne „Graj”.";
+
     public const string RepairBusy = "Trwa inna operacja. Spróbuj, gdy się skończy.";
 
     public const string NoGameFolder =

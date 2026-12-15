@@ -11,7 +11,7 @@ services:
   # digest. Its major must be the Neon server's major or newer, because pg_dump refuses a newer
   # server, so Dependabot proposes no major: a new one comes in a PR of our own.
   postgres:
-    image: postgres:18.7-alpine@sha256:75dcac3dfb1cd01ca3536910bbc84128759362f8b118bf8c55b38a94f68f3b73
+    image: postgres:18.7-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
   # Clones the repository and the wiki and packs them into bundles. It never sees .env, but it reads
   # what anyone who can push to the repository put there, so a changed image must not slip in unseen.
   git:

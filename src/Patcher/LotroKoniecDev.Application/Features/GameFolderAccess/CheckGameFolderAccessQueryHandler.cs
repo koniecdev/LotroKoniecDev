@@ -81,7 +81,7 @@ internal sealed partial class CheckGameFolderAccessQueryHandler
     [LoggerMessage(
         EventId = EventIds.GameFolderGameFileNotHeld,
         Level = LogLevel.Warning,
-        Message = "Windows refuses a write in the game folder, and the game file cannot be read either, so the app does not ask for rights: {Error}")]
+        Message = "The game file cannot be held open, so the app does not ask for rights to its folder: {Error}")]
     private static partial void LogNotHeld(ILogger logger, string error);
 
     [LoggerMessage(

@@ -76,17 +76,20 @@ public sealed class CleanStartFiles : ICleanStartFiles
         return Delete(CleanMarkPath(files));
     }
 
-    /// <remarks>The clean mark comes last, so a reset cut short never marks a file whose old state is still there.</remarks>
+    /// <remarks>
+    /// The clean mark comes last, so a reset cut short never marks a file whose old state is still there. The ledger goes
+    /// right before it: a reset cut short keeps the ledger with the old file it describes, should that file go back.
+    /// </remarks>
     public Result ResetPatchState(DesktopPatchFiles files)
     {
         ArgumentNullException.ThrowIfNull(files);
 
         string[] stateFiles =
         [
-            TranslationLedger.LedgerPath(files.WorkingTranslationFilePath),
             SubFileIterationSnapshotStore.SnapshotPath(files.WorkingTranslationFilePath),
             files.GameVersionFilePath,
-            RequestedMarkPath(files)
+            RequestedMarkPath(files),
+            TranslationLedger.LedgerPath(files.WorkingTranslationFilePath)
         ];
         foreach (string stateFile in stateFiles)
         {

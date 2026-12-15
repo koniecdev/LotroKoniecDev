@@ -59,6 +59,7 @@ internal static class EventIds
     public const int CleanStartOldFileKept = 5154;
     public const int CleanStartLauncherOnly = 5155;
     public const int EnglishRestored = 5156;
+    public const int CleanStartSnapshotUnusable = 5157;
 
     // Translation File Syncing (5200–5299)
     public const int TranslationFileEndpointFallbackToCache = 5200;

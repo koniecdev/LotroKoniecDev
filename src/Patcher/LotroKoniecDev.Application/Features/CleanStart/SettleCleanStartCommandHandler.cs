@@ -156,7 +156,12 @@ internal sealed partial class SettleCleanStartCommandHandler
 
         // The snapshot of the last patch is missing for a game the app never patched; the checks above then decide.
         Result<SubFileIterationSnapshot?> lastPatch = _snapshotStore.Read(command.Files.WorkingTranslationFilePath);
-        return lastPatch is { IsSuccess: true, Value: { Count: > 0 } snapshot } && textSubFiles < snapshot.Count * WholeFileShare
+        if (lastPatch.IsFailure)
+        {
+            LogSnapshotUnusable(_logger, lastPatch.Error.Message);
+        }
+
+        return lastPatch is { IsSuccess: true, Value: { } snapshot } && textSubFiles < snapshot.Count * WholeFileShare
             ? string.Create(
                 CultureInfo.InvariantCulture,
                 $"it lists {textSubFiles} text subfiles, under 90 % of the {snapshot.Count} of the last patch")
@@ -180,6 +185,12 @@ internal sealed partial class SettleCleanStartCommandHandler
         Level = LogLevel.Warning,
         Message = "Clean start: the new game file is not whole ({Damage}), so it is deleted and the old one goes back")]
     private static partial void LogNewFileBroken(ILogger logger, string damage);
+
+    [LoggerMessage(
+        EventId = EventIds.CleanStartSnapshotUnusable,
+        Level = LogLevel.Warning,
+        Message = "Clean start: the snapshot of the last patch cannot be read ({Error}), so its count of text subfiles does not judge the new file")]
+    private static partial void LogSnapshotUnusable(ILogger logger, string error);
 
     [LoggerMessage(
         EventId = EventIds.CleanStartOldFileKept,

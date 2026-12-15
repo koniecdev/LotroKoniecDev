@@ -257,6 +257,20 @@ public sealed class SettleCleanStartCommandHandlerTests
     }
 
     [Fact]
+    public async Task Handle_ASnapshotThatCannotBeRead_LetsTheOtherChecksDecide()
+    {
+        // Arrange: a broken or locked .iterations file.
+        _snapshotStore.Read(Files.WorkingTranslationFilePath)
+            .Returns(Result.Failure<SubFileIterationSnapshot?>(Error.Failure("Snapshot.Unreadable", "locked")));
+
+        // Act
+        Result<CleanStartSettlement> result = await Settle();
+
+        // Assert
+        result.Value.ShouldBe(CleanStartSettlement.Settled);
+    }
+
+    [Fact]
     public async Task Handle_TheOldFileCannotBeDeleted_KeepsTheNewOneAndSaysSo()
     {
         // Arrange

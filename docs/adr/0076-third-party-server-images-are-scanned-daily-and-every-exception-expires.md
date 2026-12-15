@@ -1,14 +1,15 @@
 # ADR-0076: Third-Party Server Images Are Scanned Daily, and Every Exception Expires
 
 **Status:** Accepted (amended 2026-11-24: Grafana gets patches only; amended 2026-12-07: a tenth
-image, and the backup reader reads every image line; see the amendments below)
+image, and the backup reader reads every image line; amended 2026-12-15: Dependabot moves every
+server pin, and its pull request is scanned; see the amendments below)
 **Date:** 2026-11-24
 **Decision-makers:** Solo maintainer (ticket #1325, owner decision of 2026-11-24 on the issue)
 **Related:** `.github/workflows/image-scan.yml`, `scripts/ci/list-third-party-images.sh`,
 `scripts/tests/list-third-party-images.tests.sh`, `.github/trivy/`, `.github/dependabot.yml`,
-`compose.hetzner.yaml`, `compose.prod.yaml`, `compose.observability.yaml`,
-`scripts/hetzner/backup.sh`; ADR-0012 (H1), ADR-0050 §2, ADR-0060 §4, ADR-0067 §7, ADR-0070;
-tickets #1325, #1326, #1001, #1521
+`compose.hetzner.yaml`, `compose.prod.yaml`, `compose.observability.yaml`, `compose.backup.yaml`,
+`scripts/hetzner/backup.sh`, `tests/Shared/RabbitMqImage.cs`; ADR-0012 (H1), ADR-0015 §3–4,
+ADR-0050 §2, ADR-0060 §4, ADR-0067 §7, ADR-0070, ADR-0071; tickets #1325, #1326, #1001, #1521, #1739
 
 ## Context
 
@@ -246,10 +247,83 @@ who can push to the repository put there, so it is pinned and scanned like the `
 `postgres` it stays manual under §5: its pin is in `backup.sh`, which Dependabot does not read. On
 2026-12-07 Trivy found no HIGH or CRITICAL finding in it, so it has no exception file.
 
+## Amendment (2026-12-15, #1739): Dependabot moves every server pin, and its pull request is scanned
+
+**Supersedes:** in §5, "RabbitMQ and `postgres` stay manual"; in the amendment of 2026-12-07, "Like
+`postgres` it stays manual under §5"; the rejection of alternatives M and N. It reverses §2 of the
+owner decision on #1325.
+
+**What went wrong.** From 2026-11-27 the scan was red on RabbitMQ and on the backup's `postgres`,
+and fixed builds of both were out. Nobody moved either pin, because the plan was "the scan says
+when, and a person moves it", and the scan's e-mail looked the same every day. An alarm is not an
+update mechanism. The owner ruled on #1739: "To ma być automatyczne wszystko i tyle", meaning every
+update comes on its own up to the pull request, and the merge stays his.
+
+**One source per pin.** Each image now has one pin that the servers, the tests and Dependabot all
+read, so a bump can never leave a copy behind:
+
+- RabbitMQ: `compose.hetzner.yaml`. Every test broker reads that line at run time
+  (`tests/Shared/RabbitMqImage.cs`), so the suites run on the servers' exact image, management UI
+  and digest included (ADR-0015 §4: derive the value from the pin a bot manages, never copy it).
+  The classifier counts `compose.hetzner.yaml` as a code input, so a pull request that moves only
+  that pin runs the integration suites on the new broker, and `e2e.yml` runs the browser stack on a
+  Dependabot one. Its copies in `compose.yaml` (tag only) and `compose.prod.yaml` stay, because
+  compose cannot read an image from another file without `extends`, and that breaks the dev stack.
+  The same Dependabot pull request moves all three, as it moves Caddy's two copies.
+- The backup's `postgres` and `alpine/git`: `compose.backup.yaml`, a compose file that nobody runs
+  and that only holds the two pins. CD copies it next to `backup.sh` on every box, before
+  `backup.sh`, and outside the rollback unit, as `backup.sh` is (ADR-0071). `backup.sh` reads
+  exactly one `image: <name>:<tag>@sha256:<digest>` line per image, with bash alone, and stops the
+  night (exit 2, before any dump) on a missing file, a missing or doubled pin, or a pin without a
+  digest. The lister reads the file at prod's deployed commit, and `backup.sh` at a commit from
+  before it, so the scan keeps reading prod's backup images until prod's next promotion and after
+  any rollback.
+
+**Dependabot.** The docker-compose entry allows `rabbitmq`, `postgres` and `alpine/git` besides
+Caddy and the observability images, each in a pull request of its own. It ignores majors of
+`rabbitmq` (its feature flags move first) and `postgres` (it must be Neon's major or newer), not of
+`alpine/git`: the backup only clones and bundles, so a git major needs no data step, and an ignore
+would leave the pin on a line that stops being patched. The entry checks every day at 06:00 UTC,
+weekends included (`daily` skips them), with `cooldown.default-days: 0` (the default waits 3 days
+after a release). Dependabot allows one entry per ecosystem, folder and branch, so the schedule and
+the labels cover Caddy and the observability images too. Every pull request of the entry keeps
+`on-hold`: the owner reads it, removes the label and runs `/merge-train`. A Dependabot pull request
+needs no self-assign (ADR-0060 §4). `on-hold` stays on RabbitMQ although CI now runs its image: CI
+starts a fresh broker, never the servers' broker with its data, and a CD rollback after a minor
+update would start the older broker on that data, which RabbitMQ does not support.
+
+**The scan on the pull request (alternative N, adopted).** `image-scan.yml` also runs on a pull
+request that changes `compose.hetzner.yaml`, `compose.backup.yaml` or `compose.observability.yaml`.
+Only the third-party half runs: `list-third-party-images.sh --proposed <base>` lists the refs the
+pull request adds, compared with every server file at its base, and each gets a leg with the same
+Trivy gate and that image's exception file. A new digest under the same tag is a new ref; a comment,
+a removed pin or a pin moved between server files is not. With no new ref, the scan job is skipped
+and the run is green. It is not a required check, so its paths filter breaks no rule. A red leg
+means: keep `on-hold` and wait for the next build. A finding that no build will fix gets its §3
+exception through its own pull request to `main`, which also clears the daily scan of the old pin;
+then `@dependabot rebase` scans the Dependabot pull request again (a re-run keeps the old merge
+commit, and a commit pushed into a Dependabot pull request stops Dependabot from rebasing it).
+
+**What this rests on.** A same-tag rebuild reaches us only while Dependabot proposes digest-only
+updates. dependabot-core has an experiment, `docker_digest_only_update_suppression` (PR #15103),
+that stops them when GitHub turns it on. It was off on 2026-11-16 (#1445). If the daily scan goes
+red on a pinned tag that has a fixed rebuild, and no Dependabot pull request comes within a day,
+that experiment is on: file a ticket for an automatic replacement (such as our own workflow that
+opens the pull request). The fix is never a pin moved by hand.
+
+**RabbitMQ minors.** The first one, 4.3 to 4.4, is safe: the broker on the servers was created on
+4.3.4 (#575), and a new node turns on every stable feature flag. After an update the new version's
+flags stay off, and RabbitMQ asks for every stable flag to be on before the next minor. #1742 makes
+the deploy turn them on before it swaps the broker image; it must land before a 4.5 pull request is
+merged.
+
 ## References
 
 - #1325 (this decision and the owner's answers), #1326 (the daily scan of our own images), #1001
-  (Dependabot for Caddy), #1521 (the deployed-commit gap)
+  (Dependabot for Caddy), #1521 (the deployed-commit gap), #1739 (Dependabot for every server pin,
+  and the owner's answers)
+- GitHub Docs, "Dependabot options reference" (`cooldown`, `schedule.interval: cron`); dependabot-core
+  PR #15103; RabbitMQ docs, "Feature Flags" and "Upgrading RabbitMQ"
 - Trivy v0.70.0 `pkg/result/ignore.go`, `filter.go`; `aquasecurity/trivy-action` v0.36.0
   `entrypoint.sh`
 - `tianon/gosu` `SECURITY.md`; `golang.org/x/vuln/cmd/govulncheck`

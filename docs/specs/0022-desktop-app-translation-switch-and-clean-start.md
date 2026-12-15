@@ -6,7 +6,8 @@
 - **Ticket:** #1733 (M4-30)
 - **Related:** spec 0016 (installer, uninstall, protected game folder), spec 0012 (Tier 0 snapshot),
   ADR-0033 (amendment of 2026-12-15), ADR-0047 §3 and §4, ADR-0069 (amendment of 2026-12-13),
-  `docs/knowledge-base/launcher-write-rights-2026-12-13.md`, #1728, #1707, #383
+  `docs/knowledge-base/launcher-write-rights-2026-12-13.md`,
+  `docs/knowledge-base/launcher-clean-start-write-2026-12-15.md`, #1728, #1707, #383, #1745
 
 ## Business context
 
@@ -37,7 +38,7 @@ repairs every old Polish text with one button, and can get the English game back
 
 ## Owner decisions
 
-From the ticket body (2026-12-14) and the `**Owner decision:**` comment on #1733 (2026-12-15):
+From the ticket body (2026-12-14) and the two `**Owner decision:**` comments on #1733 (2026-12-15):
 
 1. A switch, not a one-time button. The switch and „Napraw teksty” sit in the settings window, and
    „Napraw teksty” is part of this work.
@@ -57,6 +58,13 @@ From the ticket body (2026-12-14) and the `**Owner decision:**` comment on #1733
 7. An uninstaller that UAC raised does not ask and does not touch the game (2026-12-15, answer 4).
    "Raised" means `RunsRaisedByUac`, the same rule as the app's `AdminRightsCheck`: with UAC off, or for
    the built-in Administrator, the uninstaller still asks.
+8. A new file shorter than the size its DAT header records is broken (R4(c)), because the launcher
+   writes in place and never repairs a cut file (measured,
+   `docs/knowledge-base/launcher-clean-start-write-2026-12-15.md`). A good new file still replaces the
+   old one at once. Keeping the old file until something proves the new one is #1745 (2026-12-15,
+   second `**Owner decision:**` comment, answer 1).
+9. A „Napraw teksty” request can be withdrawn while nothing has been moved yet (2026-12-15, second
+   `**Owner decision:**` comment, answer 2).
 
 ## Business rules & edge cases
 
@@ -98,10 +106,14 @@ From the ticket body (2026-12-14) and the `**Owner decision:**` comment on #1733
     journal next to the game file is not read: „Graj” and the uninstall settle only while no launcher
     runs, so a journal there is left from a write that stopped, and the launcher clears it at its next
     start. The checks of (c) judge the file instead.
-  - (c) The new file is broken (it cannot be opened read-only, its length is under half the length of
-    the file set aside, it lists no text subfile, or it lists under 90 % of the text subfiles of the
-    last patch's snapshot): the new file is deleted and the old one goes back, as in (a). The length
-    limit is loose on purpose: each patch run can grow our file by 1 MiB
+  - (c) The new file is broken (its length is under half the length of the file set aside, it has no
+    DAT header, it is shorter than the file size its DAT header records, it cannot be opened read-only,
+    it lists no text subfile, or it lists under 90 % of the text subfiles of the last patch's
+    snapshot): the new file is deleted and the old one goes back, as in (a). The launcher writes the
+    file in place, and a launcher stopped while it writes leaves a short file that it never repairs;
+    the header check catches that file (`docs/knowledge-base/launcher-clean-start-write-2026-12-15.md`).
+    A launcher stopped while it applies updates leaves a whole file, which its next start finishes. The
+    length limit is loose on purpose: each patch run can grow our file by 1 MiB
     (`docs/knowledge-base/update-50/RESULTS.md`), so the old file can be far larger than a clean one.
   - (d) The new file is good: the game's patch state is cleared (the ledger, the iteration snapshot
     and the game version file with the stored hash), `clean-start-requested` goes, `clean-game-file`
@@ -143,6 +155,9 @@ version file would make the next „Graj” skip the patch.
   from zero repairs that one, with no second download). It writes `clean-start-requested` for the saved game at
   once, under the busy gate, and „Anuluj” does not undo it. The request counts only while the saved
   switch is on (P1). It closes an open question about rights, as a save does.
+- While the request waits and no file is set aside, the same place shows „Anuluj naprawę tekstów”. It
+  deletes `clean-start-requested` at once, under the busy gate, and closes an open question about
+  rights too. Once the file is set aside, neither button works until the next „Graj” settles it.
 - The main window shows a line while the switch is off.
 
 ### Uninstall
@@ -198,6 +213,9 @@ version file would make the next „Graj” skip the patch.
 - [ ] After a clean file, neither the game version file nor the ledger makes „Graj” skip the patch.
 - [ ] A broken new file that no program writes is deleted and the old file goes back; a file set
       aside that cannot be deleted never blocks a run.
+- [ ] A new file shorter than the size its DAT header records counts as broken.
+- [ ] A waiting „Napraw teksty” request can be withdrawn with „Anuluj naprawę tekstów” until the game
+      file is set aside.
 - [ ] Both silent uninstalls in `desktop-release.yml` leave a game file and a file set aside untouched.
 
 ## Known limits
@@ -208,7 +226,11 @@ version file would make the next „Graj” skip the patch.
 - After „Tak” at uninstall, the game cannot start until SSG's server serves the file again.
 - The 2 GB file set aside stays until the next „Graj”.
 - A CLI patch while the switch is off makes `clean-game-file` wrong: the next „Graj” with the switch
-  off starts only the launcher on a Polish file. „Napraw teksty” is the way out.
+  off starts only the launcher on a Polish file. The way out: turn the switch on and click „Graj” once
+  (R7 drops the mark), then turn it off again or click „Napraw teksty”.
+- A power cut in the seconds right after the launcher's write can leave a file of the right length
+  whose data never reached the disk. R4(c) keeps it, and the old file is deleted. #1745 looks for a
+  signal that would catch it.
 - Steam installs are not checked (ADR-0033, 2026-12-07).
 - A launcher repair or a hand delete outside the app is #383.
 - The uninstaller's flag has two copies, the `.iss` constant and `EnglishRestoreQuestion.Argument`.
@@ -217,12 +239,15 @@ version file would make the next „Graj” skip the patch.
 
 ## Open questions
 
-- [needs live test] The launcher has written the new file by the time it shows its login screen.
-  The KB does not say it. The `needs-windows-check` steps cover it; if it fails, R4(b) waits.
+None. Measured on 2026-12-15 (`docs/knowledge-base/launcher-clean-start-write-2026-12-15.md`): the
+launcher wrote the whole file within a minute of its start, before it went quiet. A player who closes
+it earlier leaves a short file, which R4(c) refuses, so the old file goes back and the next „Graj”
+tries again.
 
 ## Assumptions
 
-- A file renamed in the game folder counts as missing for the launcher, as a deleted one does.
+- A file renamed in the game folder counts as missing for the launcher, as a deleted one does
+  (measured on 2026-12-15).
 - A file `client_local_English.dat.lotropopolsku-odlozony` next to the game file does not disturb
   the launcher, as the CLI's `.backup` has not since M1.
 - The limits leave room for a game update between the patch and the clean start, and the length limit

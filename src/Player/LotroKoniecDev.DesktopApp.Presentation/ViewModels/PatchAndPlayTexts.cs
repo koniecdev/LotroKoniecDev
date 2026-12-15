@@ -65,9 +65,10 @@ internal static class PatchAndPlayTexts
         "Uruchomiono launcher gry: pobierze teraz czysty plik z tekstami gry. Gdy pokaże ekran logowania, zamknij go " +
         "i kliknij „Graj”, a program nałoży spolszczenie od nowa.";
 
+    /// <summary>„Graj” settles only while no launcher or game runs, so the program that holds the file is another one.</summary>
     public const string CleanStartNotFinished =
-        "Launcher gry jeszcze nie skończył zapisywać pliku z tekstami gry, więc program uruchomił go jeszcze raz. " +
-        "Gdy pokaże ekran logowania, zamknij go i kliknij „Graj”.";
+        "Inny program wciąż zapisuje plik z tekstami gry, więc nic w nim nie zmieniono. Uruchomiono launcher gry: " +
+        "gdy pokaże ekran logowania, zamknij go i kliknij „Graj”.";
 
     public const string CleanStartOldFileKept =
         "Launcher gry zrobił nowy plik z tekstami gry, ale program nie mógł usunąć starego. Usunie go przy " +

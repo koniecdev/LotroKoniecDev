@@ -239,9 +239,11 @@ window has two more controls (spec 0022):
   launcher. Turn it on again, and the next „Graj” applies the translation.
 - **„Napraw teksty”** gives the game the same clean start with the translation on. When the launcher shows
   its login screen, close it and click „Graj” again: the translation is applied from zero. Use it when
-  old Polish texts stay in the game, for example after a move from the CLI.
-- If the launcher does not make the new file, the next „Graj” puts the old file back, so the game still
-  starts, and tries again at the „Graj” after that.
+  old Polish texts stay in the game, for example after a move from the CLI. Until the next „Graj” moves
+  the file, the same place shows „Anuluj naprawę tekstów”, which drops the request.
+- If the launcher does not make the new file, or leaves it unfinished (for example when it is closed too
+  early), the next „Graj” puts the old file back, so the game still starts, and tries again at the „Graj”
+  after that.
 - Uninstalling the app asks „Przywrócić angielską wersję gry?”. „Tak” deletes the game's text file, and the
   launcher downloads a clean one at its next start.
 

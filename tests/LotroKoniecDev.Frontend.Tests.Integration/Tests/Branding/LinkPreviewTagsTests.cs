@@ -57,6 +57,9 @@ public sealed partial class LinkPreviewTagsTests : IClassFixture<ProductionFront
     [InlineData("/regulamin", "https://localhost/regulamin")]
     [InlineData("/terms", "https://localhost/regulamin")]
     [InlineData("/regulamin?utm_source=discord", "https://localhost/regulamin")]
+    [InlineData("/instalacja", "https://localhost/instalacja")]
+    [InlineData("/install", "https://localhost/instalacja")]
+    [InlineData("/instalacja?pobieranie=niedostepne", "https://localhost/instalacja")]
     public async Task Get_PublicPage_GivesItsOneAddressAsCanonicalAndOgUrl(string path, string expectedAddress)
     {
         // Arrange
@@ -73,6 +76,7 @@ public sealed partial class LinkPreviewTagsTests : IClassFixture<ProductionFront
     [Theory]
     [InlineData("/")]
     [InlineData("/regulamin")]
+    [InlineData("/instalacja")]
     public async Task Get_PublicPage_SendsItsTitleAndDescriptionAsPreviewText(string path)
     {
         // Arrange
@@ -97,6 +101,7 @@ public sealed partial class LinkPreviewTagsTests : IClassFixture<ProductionFront
     [Theory]
     [InlineData("/")]
     [InlineData("/regulamin")]
+    [InlineData("/instalacja")]
     [InlineData("/no-such-page")]
     public async Task Get_AnyPage_SendsTheSiteWidePreviewTags(string path)
     {
@@ -154,6 +159,7 @@ public sealed partial class LinkPreviewTagsTests : IClassFixture<ProductionFront
     [Theory]
     [InlineData("/")]
     [InlineData("/regulamin")]
+    [InlineData("/instalacja")]
     public async Task Get_PageOnAnotherHost_GivesThatHostInEveryAddress(string path)
     {
         // Arrange

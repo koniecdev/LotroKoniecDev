@@ -4,6 +4,7 @@ using LotroKoniecDev.Frontend;
 using LotroKoniecDev.Frontend.Components;
 using LotroKoniecDev.Frontend.Components.Pages.Account;
 using LotroKoniecDev.Frontend.Components.Pages.ImportExport;
+using LotroKoniecDev.Frontend.Components.Pages.Install;
 using LotroKoniecDev.Frontend.Infrastructure.Auth;
 using LotroKoniecDev.Frontend.Infrastructure.Errors;
 using LotroKoniecDev.Frontend.Infrastructure.Security;
@@ -226,6 +227,7 @@ try
 
     app.MapAuthEndpoints();
     app.MapImportExportEndpoints();
+    app.MapInstallEndpoints();
     app.MapAccountEndpoints();
     app.MapRazorComponents<App>();
 

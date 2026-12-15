@@ -22,7 +22,13 @@ public sealed class SettleCleanStartCommandHandlerTests
     private static readonly DesktopPatchFiles Files = new("/app/data/games/key/polish.txt", "/app/data/games/key/last_known_game_version.txt");
 
     private static readonly CleanStartFileState NewFileNextToTheOldOne = new(
-        HasGameFile: true, HasSetAside: true, HasLauncher: true, GameFileLength: 1000, SetAsideLength: 1000, IsGameFileInUse: false);
+        HasGameFile: true,
+        HasSetAside: true,
+        HasLauncher: true,
+        GameFileLength: 1000,
+        GameFileRecordedLength: 1000,
+        SetAsideLength: 1000,
+        IsGameFileInUse: false);
 
     private readonly ICleanStartFiles _files = Substitute.For<ICleanStartFiles>();
     private readonly IDatFileHandler _datFileHandler = Substitute.For<IDatFileHandler>();
@@ -109,7 +115,60 @@ public sealed class SettleCleanStartCommandHandlerTests
     public async Task Handle_ANewFileAtHalfTheOldOne_KeepsIt()
     {
         // Arrange: many patch runs grow the old file, so a clean one can be far smaller (spec 0022).
-        _files.Inspect(DatFilePath).Returns(NewFileNextToTheOldOne with { GameFileLength = 500, SetAsideLength = 1000 });
+        _files.Inspect(DatFilePath).Returns(
+            NewFileNextToTheOldOne with { GameFileLength = 500, GameFileRecordedLength = 500, SetAsideLength = 1000 });
+
+        // Act
+        Result<CleanStartSettlement> result = await Settle();
+
+        // Assert
+        result.Value.ShouldBe(CleanStartSettlement.Settled);
+    }
+
+    [Theory]
+    [InlineData(1_043_334_114, 1_910_505_472, 1_989_173_552)]
+    [InlineData(999, 1000, 1000)]
+    public async Task Handle_ANewFileShorterThanItsHeaderRecords_DeletesItAndPutsTheOldOneBack(
+        long newLength, long recordedLength, long oldLength)
+    {
+        // Arrange: the first row is the launcher stopped at 52 % of its first write, which its next start does not repair.
+        _files.Inspect(DatFilePath).Returns(
+            NewFileNextToTheOldOne with { GameFileLength = newLength, GameFileRecordedLength = recordedLength, SetAsideLength = oldLength });
+
+        // Act
+        Result<CleanStartSettlement> result = await Settle();
+
+        // Assert
+        result.Value.ShouldBe(CleanStartSettlement.PutBack);
+        _files.Received(1).DeleteGameFile(DatFilePath);
+        _files.Received(1).PutBack(DatFilePath);
+    }
+
+    [Fact]
+    public async Task Handle_ANewFileWithNoDatHeader_DeletesItAndPutsTheOldOneBack()
+    {
+        // Arrange
+        _files.Inspect(DatFilePath).Returns(NewFileNextToTheOldOne with { GameFileRecordedLength = null });
+
+        // Act
+        Result<CleanStartSettlement> result = await Settle();
+
+        // Assert
+        result.Value.ShouldBe(CleanStartSettlement.PutBack);
+        _files.Received(1).DeleteGameFile(DatFilePath);
+        _files.Received(1).PutBack(DatFilePath);
+    }
+
+    [Theory]
+    [InlineData(1_956_667_696, 1_956_667_696, 1_989_173_552)]
+    [InlineData(1000, 1000, 1000)]
+    [InlineData(1001, 1000, 1000)]
+    [InlineData(1000, 0, 1000)]
+    public async Task Handle_ANewFileAtLeastAsLongAsItsHeaderRecords_KeepsIt(long newLength, long recordedLength, long oldLength)
+    {
+        // Arrange: the first row is the launcher stopped at 98 %, in the stage that keeps the header in step with the bytes.
+        _files.Inspect(DatFilePath).Returns(
+            NewFileNextToTheOldOne with { GameFileLength = newLength, GameFileRecordedLength = recordedLength, SetAsideLength = oldLength });
 
         // Act
         Result<CleanStartSettlement> result = await Settle();

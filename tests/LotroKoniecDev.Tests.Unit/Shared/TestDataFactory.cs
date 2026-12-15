@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Text;
 using LotroKoniecDev.Domain.Core.Utilities;
 
@@ -5,6 +6,14 @@ namespace LotroKoniecDev.Tests.Unit.Shared;
 
 internal static class TestDataFactory
 {
+    /// <summary>The magic number of a DAT superblock: the bytes <c>42 54 00 00</c> at 0x140.</summary>
+    internal const uint DatHeaderMagic = 0x5442;
+
+    /// <summary>The end of the recorded file size, the last superblock field the clean start reads.</summary>
+    internal const int DatHeaderEnd = 0x14C;
+
+    private const int DatHeaderMagicOffset = 0x140;
+
     /// <summary>
     /// Creates binary SubFile data matching the DAT format:
     /// FileId (4B) | Unknown1 (4B) | Unknown2 (1B) | FragCount (VarLen) | Fragment[]
@@ -216,6 +225,31 @@ internal static class TestDataFactory
         WriteRawCodeUnits(writer, argStringCodeUnits);
 
         return stream.ToArray();
+    }
+
+    /// <summary>
+    /// Creates the first <paramref name="length"/> bytes of a DAT file: zeros, with <paramref name="magic"/> at 0x140
+    /// and <paramref name="recordedFileLength"/> at 0x148, both 32-bit little-endian, as far as they fit.
+    /// </summary>
+    internal static byte[] CreateDatFileStart(uint recordedFileLength, uint magic = DatHeaderMagic, int length = DatHeaderEnd)
+    {
+        byte[] superblockFields = new byte[12];
+        BinaryPrimitives.WriteUInt32LittleEndian(superblockFields, magic);
+        BinaryPrimitives.WriteUInt32LittleEndian(superblockFields.AsSpan(8), recordedFileLength);
+
+        return CreateDatFileStart(superblockFields, length);
+    }
+
+    /// <summary>
+    /// Creates the first <paramref name="length"/> bytes of a DAT file: zeros, with <paramref name="superblockFields"/>
+    /// copied to 0x140 as far as they fit.
+    /// </summary>
+    internal static byte[] CreateDatFileStart(byte[] superblockFields, int length = DatHeaderEnd)
+    {
+        byte[] bytes = new byte[Math.Max(length, DatHeaderMagicOffset + superblockFields.Length)];
+        superblockFields.CopyTo(bytes, DatHeaderMagicOffset);
+
+        return bytes[..length];
     }
 
     private static void WriteTestFragment(BinaryWriter writer, ulong fragmentId)

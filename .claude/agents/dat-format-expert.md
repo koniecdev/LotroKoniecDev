@@ -22,6 +22,7 @@ src/Patcher/LotroKoniecDev.Domain/
 ├── Models/SubFile.cs            binary container: Parse(byte[]) / Serialize()
 ├── Models/Fragment.cs           Pieces + ArgRefs + ArgStrings; Parse(BinaryReader) / Write(BinaryWriter); TryReorderArgRefs(int[])
 ├── Models/Translation.cs        one parsed translation line
+├── Models/DatFileHeader.cs      the file size the DAT superblock records (clean start, spec 0022)
 ├── Core/Utilities/VarLenEncoder.cs   Read / Write / GetEncodedLength
 └── Core/Errors/DatFileDomainErrors.cs + TranslationDomainErrors.cs
 
@@ -50,6 +51,12 @@ SubFile (text, FileId high byte = 0x25 — SubFile.IsTextFile checks fileId >> 2
 
 VarLen: 0–127 → 1 byte; 128–32767 → 2 bytes, high bit flag on first byte (0x80).
         VarLenEncoder.GetEncodedLength tells you which.
+
+DAT superblock (start of the .dat file; all uint32 little-endian):
+  0x140 magic 0x5442 | 0x144 block size (0x100) | 0x148 file size | 0x14C version | 0x150 version 2
+  0x154 free head | 0x158 free tail | 0x15C free size | 0x160 root directory offset
+  A whole file holds exactly the size at 0x148; a launcher write cut short leaves fewer bytes
+  (docs/knowledge-base/launcher-clean-start-write-2026-12-15.md).
 ```
 
 Critical format facts:

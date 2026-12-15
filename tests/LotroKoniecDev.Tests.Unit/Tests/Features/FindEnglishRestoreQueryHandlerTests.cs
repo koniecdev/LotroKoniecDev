@@ -68,7 +68,7 @@ public sealed class FindEnglishRestoreQueryHandlerTests
     }
 
     private static CleanStartFileState State(bool hasGameFile, bool hasSetAside, bool hasLauncher) =>
-        new(hasGameFile, hasSetAside, hasLauncher, GameFileLength: 100, SetAsideLength: 100, IsGameFileInUse: false);
+        new(hasGameFile, hasSetAside, hasLauncher, GameFileLength: 100, GameFileRecordedLength: 100, SetAsideLength: 100, IsGameFileInUse: false);
 
     private ValueTask<Result<bool>> Find() =>
         _sut.Handle(new FindEnglishRestoreQuery(DatFilePath, Files), CancellationToken.None);

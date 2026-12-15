@@ -214,7 +214,8 @@ message.
   desktop app's own update: its version, the release policy, the check and the install, #45, and
   the release signature's verifier, #1598).
 - `Tests/Models/`: `Fragment`, `SubFile`, `Translation`, the source digest, the iteration
-  snapshot and which game folders need the player's confirmation (`DatFileLocation`, ADR-0069).
+  snapshot, the file size a DAT header records (`DatFileHeader`) and which game folders need the
+  player's confirmation (`DatFileLocation`, ADR-0069).
 - `Tests/Parsers/`: the translation file parser, `TranslationLineCarver` and
   `TranslationLineEscaper`.
 
@@ -325,7 +326,8 @@ test skips, so the `needs-windows-check` hand check (`docs/labels.md`) still cov
 ## E2E Tests (LotroKoniecDev.Tests.E2E)
 
 Full-pipeline tests that drive the CLI (`ExportE2ETests`, `PatchE2ETests`, `ErrorPathE2ETests`)
-against a real DAT. They use `SkippableFact` and **skip** when
+against a real DAT, plus `CleanStartFilesE2ETests`, which only reads the real DAT's header and needs
+no copy. They use `SkippableFact` and **skip** when
 `TestData/client_local_English.dat` is missing (setup: the project's `README.md`). Off Windows the
 project is not run at all, because the CLI is a win-x86 program: `dotnet test` prints one
 `LotroKoniecDev.Tests.E2E: not run` line instead (`WindowsOnlyTestRun.targets`, #816).

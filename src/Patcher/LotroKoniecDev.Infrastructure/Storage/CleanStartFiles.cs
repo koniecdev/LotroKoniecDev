@@ -2,6 +2,7 @@ using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Domain.Core.BuildingBlocks;
 using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
+using LotroKoniecDev.Domain.Models;
 using LotroKoniecDev.Primitives.Constants;
 
 namespace LotroKoniecDev.Infrastructure.Storage;
@@ -34,12 +35,13 @@ public sealed class CleanStartFiles : ICleanStartFiles
                 HasSetAside: setAside.Exists,
                 HasLauncher: File.Exists(Path.Combine(folder, DatFileConstants.LauncherFileName)),
                 GameFileLength: gameFile.Exists ? gameFile.Length : 0,
+                GameFileRecordedLength: gameFile.Exists ? ReadRecordedLength(datFilePath) : null,
                 SetAsideLength: setAside.Exists ? setAside.Length : 0,
                 IsGameFileInUse: gameFile.Exists && IsHeldForWriting(datFilePath));
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException or UnauthorizedAccessException)
         {
-            return new CleanStartFileState(false, false, false, 0, 0, IsGameFileInUse: false);
+            return new CleanStartFileState(false, false, false, 0, null, 0, IsGameFileInUse: false);
         }
     }
 
@@ -119,6 +121,25 @@ public sealed class CleanStartFiles : ICleanStartFiles
 
     private static string MarkPath(DesktopPatchFiles files, string name) =>
         Path.Combine(Path.GetDirectoryName(files.WorkingTranslationFilePath) ?? string.Empty, name);
+
+    /// <summary>
+    /// Reads only the start of the file, never through <c>datexport.dll</c>. The share mode lets the read pass a launcher
+    /// that writes the file. A file it cannot read records no length.
+    /// </summary>
+    private static long? ReadRecordedLength(string datFilePath)
+    {
+        try
+        {
+            using FileStream stream = new(datFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            Span<byte> fileStart = stackalloc byte[DatFileHeader.BytesNeeded];
+            int read = stream.ReadAtLeast(fileStart, fileStart.Length, throwOnEndOfStream: false);
+            return DatFileHeader.ReadRecordedFileLength(fileStart[..read]);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>
     /// Any I/O failure of a read open, such as a sharing violation, counts as a writer. A file the rights do not let

@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
@@ -13,6 +14,14 @@ namespace LotroKoniecDev.Infrastructure.Tests.Integration.Tests;
 /// </summary>
 public sealed class CleanStartFilesTests : IDisposable
 {
+    private const uint DatHeaderMagic = 0x5442;
+
+    private const int DatHeaderMagicOffset = 0x140;
+
+    private const int DatHeaderFileLengthOffset = 0x148;
+
+    private const int DatHeaderEnd = 0x14C;
+
     private readonly string _root = Path.Combine(Path.GetTempPath(), $"lotro-clean-start-tests-{Guid.NewGuid():N}");
 
     private readonly CleanStartFiles _sut = new();
@@ -55,7 +64,61 @@ public sealed class CleanStartFilesTests : IDisposable
 
         // Assert
         state.ShouldBe(new CleanStartFileState(
-            HasGameFile: true, HasSetAside: true, HasLauncher: true, GameFileLength: 4, SetAsideLength: 8, IsGameFileInUse: false));
+            HasGameFile: true,
+            HasSetAside: true,
+            HasLauncher: true,
+            GameFileLength: 4,
+            GameFileRecordedLength: null,
+            SetAsideLength: 8,
+            IsGameFileInUse: false));
+    }
+
+    [Theory]
+    [InlineData(0x14C, 0x14C)]
+    [InlineData(4096, 4096)]
+    [InlineData(4096, 1_910_505_472)]
+    public void Inspect_AGameFileWithADatHeader_ReadsTheLengthItRecords(int fileLength, uint recordedLength)
+    {
+        // Arrange: the last row is a file the launcher stopped writing, which holds less than its header records.
+        WriteGameFile(DatFile(fileLength, DatHeaderMagic, recordedLength));
+
+        // Act
+        CleanStartFileState state = _sut.Inspect(DatFilePath);
+
+        // Assert
+        state.GameFileRecordedLength.ShouldBe((long)recordedLength);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(0x14B)]
+    public void Inspect_AGameFileShorterThanADatHeader_RecordsNoLength(int fileLength)
+    {
+        // Arrange
+        WriteGameFile(DatFile(fileLength, DatHeaderMagic, 1000));
+
+        // Act
+        CleanStartFileState state = _sut.Inspect(DatFilePath);
+
+        // Assert: the file is still there, so the settle judges it instead of taking it as missing.
+        state.HasGameFile.ShouldBeTrue();
+        state.GameFileRecordedLength.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData(0u)]
+    [InlineData(0x4254u)]
+    public void Inspect_AGameFileWithAWrongMagic_RecordsNoLength(uint magic)
+    {
+        // Arrange
+        WriteGameFile(DatFile(4096, magic, 4096));
+
+        // Act
+        CleanStartFileState state = _sut.Inspect(DatFilePath);
+
+        // Assert
+        state.HasGameFile.ShouldBeTrue();
+        state.GameFileRecordedLength.ShouldBeNull();
     }
 
     [Fact]
@@ -83,7 +146,7 @@ public sealed class CleanStartFilesTests : IDisposable
         CleanStartFileState state = _sut.Inspect(DatFilePath);
 
         // Assert
-        state.ShouldBe(new CleanStartFileState(false, false, false, 0, 0, false));
+        state.ShouldBe(new CleanStartFileState(false, false, false, 0, null, 0, false));
     }
 
     [Fact]
@@ -96,7 +159,7 @@ public sealed class CleanStartFilesTests : IDisposable
         CleanStartFileState state = _sut.Inspect(path);
 
         // Assert
-        state.ShouldBe(new CleanStartFileState(false, false, false, 0, 0, false));
+        state.ShouldBe(new CleanStartFileState(false, false, false, 0, null, 0, false));
     }
 
     [Fact]
@@ -270,10 +333,28 @@ public sealed class CleanStartFilesTests : IDisposable
         _sut.ReadMarks(Files).IsClean.ShouldBeFalse();
     }
 
+    /// <summary>
+    /// A file of <paramref name="length"/> zero bytes, with <paramref name="magic"/> at 0x140 and
+    /// <paramref name="recordedLength"/> at 0x148, both 32-bit little-endian, as far as they fit.
+    /// </summary>
+    private static byte[] DatFile(int length, uint magic, uint recordedLength)
+    {
+        byte[] bytes = new byte[Math.Max(length, DatHeaderEnd)];
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(DatHeaderMagicOffset), magic);
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(DatHeaderFileLengthOffset), recordedLength);
+        return bytes[..length];
+    }
+
     /// <remarks>ASCII text, so the length in bytes is the number of letters.</remarks>
     private void WriteGameFile(string text)
     {
         Directory.CreateDirectory(GameFolder);
         File.WriteAllText(DatFilePath, text);
+    }
+
+    private void WriteGameFile(byte[] content)
+    {
+        Directory.CreateDirectory(GameFolder);
+        File.WriteAllBytes(DatFilePath, content);
     }
 }

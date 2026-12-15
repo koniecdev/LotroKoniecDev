@@ -41,12 +41,16 @@ public interface ICleanStartFiles
 }
 
 /// <param name="HasLauncher">The launcher sits in the game folder, so the folder is a game's.</param>
+/// <param name="GameFileRecordedLength">
+/// The file size the game file's DAT header records, or <c>null</c> when the header cannot be read or is no DAT header.
+/// </param>
 /// <param name="IsGameFileInUse">Another program holds the game file open for writing.</param>
 public sealed record CleanStartFileState(
     bool HasGameFile,
     bool HasSetAside,
     bool HasLauncher,
     long GameFileLength,
+    long? GameFileRecordedLength,
     long SetAsideLength,
     bool IsGameFileInUse);
 

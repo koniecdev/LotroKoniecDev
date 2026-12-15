@@ -50,7 +50,13 @@ internal sealed class ViewModelBuilder
 
     /// <summary>The game folder as the app finds it before any clean start.</summary>
     public static readonly CleanStartFileState GameFileOnly = new(
-        HasGameFile: true, HasSetAside: false, HasLauncher: true, GameFileLength: 100, SetAsideLength: 0, IsGameFileInUse: false);
+        HasGameFile: true,
+        HasSetAside: false,
+        HasLauncher: true,
+        GameFileLength: 100,
+        GameFileRecordedLength: 100,
+        SetAsideLength: 0,
+        IsGameFileInUse: false);
 
     public static readonly string LogFolder = Rooted("App", "data");
 

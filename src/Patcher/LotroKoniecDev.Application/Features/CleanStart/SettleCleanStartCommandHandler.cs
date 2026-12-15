@@ -141,6 +141,19 @@ internal sealed partial class SettleCleanStartCommandHandler
                 $"it holds {state.GameFileLength} bytes, under half of the old file's {state.SetAsideLength}");
         }
 
+        // The launcher records the size before it writes the bytes, and its next start does not repair a file cut short.
+        if (state.GameFileRecordedLength is not { } recordedLength)
+        {
+            return "it has no DAT header";
+        }
+
+        if (state.GameFileLength < recordedLength)
+        {
+            return string.Create(
+                CultureInfo.InvariantCulture,
+                $"it holds {state.GameFileLength} bytes, but its header records {recordedLength}");
+        }
+
         Result<int> opened = _datFileHandler.Open(command.DatFilePath, DatFileAccess.Read);
         if (opened.IsFailure)
         {

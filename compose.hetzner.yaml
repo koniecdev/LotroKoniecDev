@@ -38,9 +38,9 @@
 #
 # Dependabot proposes the next pin (#1001). When a new Caddy image is out (a new release, or a Docker
 # Hub rebuild of the pinned tag, which changes only the digest), it opens one pull request that
-# changes this line and the one in compose.prod.yaml together. It never offers 2.11.6, and by
-# default it waits 3 days after a release. The pull request carries `on-hold`, so it is merged only
-# after the owner has read it and removed the label. Keep the pin on an `image:` line that the
+# changes this line and the one in compose.prod.yaml together, on the next daily check. It never
+# offers 2.11.6. The pull request carries `on-hold`, so it is merged only after the owner has read it
+# and removed the label. Keep the pin on an `image:` line that the
 # services merge in with `<<:`. Dependabot rewrites only text that reads `image: <ref>`. With the
 # image as the anchor's direct value, its update fails and no pull request opens at all.
 x-caddy-image: &caddy-image
@@ -139,12 +139,12 @@ services:
     oom_score_adj: 0
 
   rabbitmq:
-    # Version pinned in lockstep with the dev compose.yaml, compose.prod.yaml and the test brokers'
-    # tests/Shared/RabbitMqImage.cs (same image minus the management UI). Bump all four together, or
-    # the suite keeps proving the dead-letter topology against a different broker generation than
-    # the one this stack runs. Pinned by digest, so the daily scan checks the bytes the box pulled
-    # (ADR-0076). No Dependabot entry moves it: take the digest with
-    # `docker buildx imagetools inspect rabbitmq:<version>-management-alpine`.
+    # The one RabbitMQ pin (#1739). Every test broker reads this line (tests/Shared/RabbitMqImage.cs),
+    # so the suites prove the dead-letter topology on the broker this stack runs. Keep it a plain
+    # `image: rabbitmq:<tag>@sha256:<digest>` line. Pinned by digest, so the daily scan checks the
+    # bytes the box pulled (ADR-0076). Dependabot proposes each new build, patch and minor version,
+    # with its copies in compose.yaml and compose.prod.yaml. A major comes in a PR of our own,
+    # because its feature flags must be moved first.
     image: rabbitmq:4.3.8-management-alpine@sha256:977a6cf07ea9065116aaa40e7dc147ad25621d71a654248d36d79e5e7500be3e
     restart: unless-stopped
     # Application tier — see the header. Staging: expendable. Prod: the outbox relay and the e-mail

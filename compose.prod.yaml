@@ -83,11 +83,8 @@ services:
     restart: "no"
 
   rabbitmq:
-    # Version pinned in lockstep with the dev compose.yaml, compose.hetzner.yaml and the
-    # test brokers' tests/Shared/RabbitMqImage.cs (same image minus the management UI). Bump all four
-    # together, or the suite keeps proving the dead-letter topology against a different broker
-    # generation than the one the stacks run. Same digest as compose.hetzner.yaml, so this stack
-    # runs what the boxes run.
+    # A copy of the servers' pin in compose.hetzner.yaml, digest included, so this stack runs what
+    # the boxes run. Dependabot moves it in the same pull request as that pin (#1739).
     image: rabbitmq:4.3.8-management-alpine@sha256:977a6cf07ea9065116aaa40e7dc147ad25621d71a654248d36d79e5e7500be3e
     # RabbitMQ keys its on-disk state (users, quorum-queue membership, parked dead letters) by node
     # name, which defaults to rabbit@<hostname> — and compose hostnames are random per container.

@@ -59,7 +59,8 @@ docker image ls --filter label=lotrokoniecdev.e2e --format '{{.Repository}}:{{.T
 Without Docker the suite fails fast, because it cannot boot the stack. It is **off the PR/CI gate
 by name** (`*.E2E.Tests`) and runs through `.github/workflows/e2e.yml` (job `e2e-frontend`): by hand
 with `workflow_dispatch`, on its own only on Dependabot PRs that touch `Directory.Packages.props`,
-`.config/dotnet-tools.json` or a Dockerfile (CI-03 / #433), or as a local run.
+`.config/dotnet-tools.json`, a Dockerfile (CI-03 / #433) or `compose.hetzner.yaml`, whose RabbitMQ pin
+the stack's broker runs (#1739), or as a local run.
 
 ## Locator strategy
 

@@ -43,6 +43,8 @@
     <ItemGroup>
         <Compile Include="..\Shared\CapturingLoggerFactory.cs" Link="Shared\CapturingLoggerFactory.cs" />
         <Compile Include="..\Shared\TimerWatchingTimeProvider.cs" Link="Shared\TimerWatchingTimeProvider.cs" />
+        <!-- Only its parser is tested here; nothing in this suite starts a broker (#1739). -->
+        <Compile Include="..\Shared\RabbitMqImage.cs" Link="Shared\RabbitMqImage.cs" />
     </ItemGroup>
 
     <ItemGroup>

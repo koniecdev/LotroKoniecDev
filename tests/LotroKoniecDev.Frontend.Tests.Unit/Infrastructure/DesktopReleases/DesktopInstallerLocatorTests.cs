@@ -36,7 +36,8 @@ public sealed class DesktopInstallerLocatorTests : IDisposable
             HttpResponseMessage response = GitHubStandIn.Json("[]");
             response.Content.Headers.ContentLength = DesktopReleaseRule.MaxReleaseListBytes + 1;
             return response;
-        }
+        },
+        ["a list too large with no length"] = () => GitHubStandIn.Unsized(DesktopReleaseRule.MaxReleaseListBytes + 1)
     };
 
     private readonly FakeTimeProvider _time = new(Start);
@@ -198,6 +199,48 @@ public sealed class DesktopInstallerLocatorTests : IDisposable
         // Assert
         installer.ShouldBe(Installer030);
         _logs.Entries.ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Warning);
+    }
+
+    [Theory]
+    [InlineData("utf8")]
+    [InlineData("bogus")]
+    [InlineData("utf-7")]
+    [InlineData("\"utf-8\"")]
+    [InlineData("iso-8859-2")]
+    public async Task FindInstallerAsync_AnAnswerThatNamesAnyCharset_ReadsItAsUtf8(string charset)
+    {
+        // Arrange: JSON is UTF-8 whatever the header says, and a name .NET does not know must not end the request
+        // in a 500.
+        _gitHub.Answer = () =>
+        {
+            HttpResponseMessage response = GitHubStandIn.ReleaseList("desktop-v0.3.0");
+            response.Content.Headers.ContentType = MediaTypeHeaderValue.Parse($"application/json; charset={charset}");
+            return response;
+        };
+
+        // Act
+        Uri? installer = await _sut.FindInstallerAsync(CancellationToken.None);
+
+        // Assert
+        installer.ShouldBe(Installer030);
+        _logs.Entries.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task FindInstallerAsync_AnAnswerWithAByteOrderMark_ReadsIt()
+    {
+        // Arrange
+        byte[] json = Encoding.UTF8.GetBytes(GitHubStandIn.ReleaseListJson("desktop-v0.3.0"));
+        _gitHub.Answer = () => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent([.. Encoding.UTF8.Preamble, .. json])
+        };
+
+        // Act
+        Uri? installer = await _sut.FindInstallerAsync(CancellationToken.None);
+
+        // Assert
+        installer.ShouldBe(Installer030);
     }
 
     [Fact]

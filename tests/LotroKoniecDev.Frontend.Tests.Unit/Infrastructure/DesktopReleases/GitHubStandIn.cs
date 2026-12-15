@@ -28,9 +28,10 @@ internal sealed class GitHubStandIn : HttpMessageHandler
     public HttpClient CreateClient() => new(this, disposeHandler: false);
 
     /// <summary>A list that holds a signed release for each tag, the way GitHub writes it.</summary>
-    public static HttpResponseMessage ReleaseList(params string[] signedTags)
-    {
-        string json = JsonSerializer.Serialize(signedTags.Select(tag => new
+    public static HttpResponseMessage ReleaseList(params string[] signedTags) => Json(ReleaseListJson(signedTags));
+
+    public static string ReleaseListJson(params string[] signedTags) =>
+        JsonSerializer.Serialize(signedTags.Select(tag => new
         {
             tag_name = tag,
             draft = false,
@@ -42,12 +43,15 @@ internal sealed class GitHubStandIn : HttpMessageHandler
             })
         }));
 
-        return Json(json);
-    }
-
     public static HttpResponseMessage Json(string json) => new(HttpStatusCode.OK)
     {
         Content = new StringContent(json, Encoding.UTF8, "application/json")
+    };
+
+    /// <summary>A body of the given size that names no length, as a chunked answer does.</summary>
+    public static HttpResponseMessage Unsized(long bytes) => new(HttpStatusCode.OK)
+    {
+        Content = new UnsizedContent(bytes)
     };
 
     protected override async Task<HttpResponseMessage> SendAsync(
@@ -65,5 +69,31 @@ internal sealed class GitHubStandIn : HttpMessageHandler
         }
 
         return Answer();
+    }
+
+    private sealed class UnsizedContent : HttpContent
+    {
+        private readonly long _bytes;
+
+        public UnsizedContent(long bytes)
+        {
+            _bytes = bytes;
+        }
+
+        protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+        {
+            byte[] chunk = new byte[64 * 1024];
+            Array.Fill(chunk, (byte)' ');
+            for (long written = 0; written < _bytes; written += chunk.Length)
+            {
+                await stream.WriteAsync(chunk.AsMemory(0, (int)Math.Min(chunk.Length, _bytes - written)));
+            }
+        }
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
     }
 }

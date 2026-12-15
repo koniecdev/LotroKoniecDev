@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Text;
 
 namespace LotroKoniecDev.Frontend.Infrastructure.DesktopReleases;
 
@@ -160,13 +161,10 @@ internal sealed partial class DesktopInstallerLocator
                 return Failed(previous, WaitAfterFailure, isOutage: status >= 500, $"GitHub answered {status}");
             }
 
-            if (response.Content.Headers.ContentLength > DesktopReleaseRule.MaxReleaseListBytes)
+            if (await TryReadUtf8BodyAsync(response.Content, lookupToken) is not { } body)
             {
                 return Failed(previous, WaitAfterFailure, isOutage: false, "the release list is too large");
             }
-
-            await response.Content.LoadIntoBufferAsync(DesktopReleaseRule.MaxReleaseListBytes, lookupToken);
-            string body = await response.Content.ReadAsStringAsync(lookupToken);
 
             if (!GitHubReleaseList.TryParse(body, out IReadOnlyList<PublishedRelease>? releases))
             {
@@ -213,6 +211,32 @@ internal sealed partial class DesktopInstallerLocator
             wait);
 
         return previous with { NextLookupAt = _timeProvider.GetUtcNow() + wait };
+    }
+
+    /// <summary>
+    /// The body as UTF-8, the only encoding JSON allows (RFC 8259), whatever charset the answer names: a name
+    /// .NET does not know would throw out of <see cref="HttpContent.ReadAsStringAsync()"/>. <c>null</c> when
+    /// the body is over the limit, also when GitHub sent no length or a false one.
+    /// </summary>
+    private static async Task<string?> TryReadUtf8BodyAsync(HttpContent content, CancellationToken cancellationToken)
+    {
+        if (content.Headers.ContentLength > DesktopReleaseRule.MaxReleaseListBytes)
+        {
+            return null;
+        }
+
+        try
+        {
+            await content.LoadIntoBufferAsync(DesktopReleaseRule.MaxReleaseListBytes, cancellationToken);
+        }
+        catch (HttpRequestException exception) when (exception.HttpRequestError == HttpRequestError.ConfigurationLimitExceeded)
+        {
+            return null;
+        }
+
+        byte[] body = await content.ReadAsByteArrayAsync(cancellationToken);
+        int bomLength = body.AsSpan().StartsWith(Encoding.UTF8.Preamble) ? Encoding.UTF8.Preamble.Length : 0;
+        return Encoding.UTF8.GetString(body, bomLength, body.Length - bomLength);
     }
 
     private static string? SingleHeaderValue(HttpResponseHeaders headers, string name) =>

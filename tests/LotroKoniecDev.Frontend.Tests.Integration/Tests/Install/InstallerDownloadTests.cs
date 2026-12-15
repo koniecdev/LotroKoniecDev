@@ -107,6 +107,9 @@ public sealed class InstallerDownloadTests : IClassFixture<ProductionFrontendFac
     private WebApplicationFactory<Program> CreateHost(HttpMessageHandler gitHub) =>
         _factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
+            // Any client this test does not name ends at a dead server, so a renamed GitHub client fails the test
+            // instead of calling the real GitHub.
+            services.ConfigureHttpClientDefaults(client => client.ConfigurePrimaryHttpMessageHandler(() => new UnreachableServer()));
             services.AddHttpClient(GitHubClientName).ConfigurePrimaryHttpMessageHandler(() => gitHub);
             services.AddHttpClient(DashboardTranslationSystem.ClientName)
                 .ConfigurePrimaryHttpMessageHandler(() => new NotFoundServer());

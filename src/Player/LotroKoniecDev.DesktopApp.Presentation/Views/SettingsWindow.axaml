@@ -35,6 +35,23 @@
                 </Grid>
             </StackPanel>
 
+            <!-- The switch is saved with the fields above; „Napraw teksty” and its withdrawal act at once, for the saved game (spec 0022). -->
+            <StackPanel Spacing="4">
+                <TextBlock Text="Spolszczenie" />
+                <ToggleSwitch Name="TranslationEnabledSwitch" IsChecked="{Binding TranslationEnabled}"
+                              OnContent="Włączone" OffContent="Wyłączone" />
+                <TextBlock Name="TranslationSwitchNoteText" Text="{Binding TranslationSwitchNote}" FontSize="12" TextWrapping="Wrap" />
+                <StackPanel Spacing="4" IsVisible="{Binding IsRepairVisible}">
+                    <Button Name="RepairTextsButton" Content="Napraw teksty" Command="{Binding RepairTextsCommand}"
+                            IsVisible="{Binding IsRepairOffered}" />
+                    <Button Name="WithdrawRepairButton" Content="Anuluj naprawę tekstów" Command="{Binding WithdrawRepairCommand}"
+                            IsVisible="{Binding IsRepairRequested}" />
+                    <TextBlock Name="RepairNoteText" Text="{Binding RepairNote}" FontSize="12" TextWrapping="Wrap" />
+                    <TextBlock Name="RepairStatusText" Text="{Binding RepairStatusText}" IsVisible="{Binding IsRepairStatusVisible}"
+                               TextWrapping="Wrap" FontWeight="SemiBold" />
+                </StackPanel>
+            </StackPanel>
+
             <!-- Each box saves the moment it is toggled (spec 0021), so the save below does not cover it. -->
             <StackPanel Spacing="4">
                 <TextBlock Text="Zgody" />

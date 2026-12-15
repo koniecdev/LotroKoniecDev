@@ -5,6 +5,7 @@ using LotroKoniecDev.DesktopApp.Presentation.Consent;
 using LotroKoniecDev.DesktopApp.Presentation.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation.Settings;
 using LotroKoniecDev.DesktopApp.Presentation.Start;
+using LotroKoniecDev.DesktopApp.Presentation.Uninstall;
 using LotroKoniecDev.DesktopApp.Presentation.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -33,6 +34,7 @@ public static class PresentationDependencyInjection
         services.AddSingleton<IPathPicker, AvaloniaPathPicker>();
         services.AddScoped<DesktopSettingsStore>();
         services.AddScoped<GameFolderViewModel>();
+        services.AddScoped<CleanStartRequests>();
         services.AddScoped<SettingsViewModel>();
 
         // One gate for every operation that reports to that bar, so two never run at once.
@@ -54,6 +56,9 @@ public static class PresentationDependencyInjection
         services.AddScoped<StartWindowViewModel>();
         services.AddScoped<PatchAndPlayViewModel>();
         services.AddScoped<MainWindowViewModel>();
+
+        // The start the uninstaller makes (spec 0022). It builds no window.
+        services.AddScoped<EnglishRestoreQuestion>();
 
         return services;
     }

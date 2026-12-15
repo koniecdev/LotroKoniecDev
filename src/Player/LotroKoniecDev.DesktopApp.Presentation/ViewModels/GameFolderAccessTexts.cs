@@ -4,7 +4,8 @@ namespace LotroKoniecDev.DesktopApp.Presentation.ViewModels;
 
 /// <summary>
 /// The Polish texts around the write rights to a game folder that Windows protects (#1707). They name the
-/// text file and not the folder, because both of the player's choices end at that file.
+/// text file and not the folder, because every run that asks ends at that file: a patch writes it, and a clean
+/// start moves it aside.
 /// </summary>
 internal static class GameFolderAccessTexts
 {
@@ -30,6 +31,12 @@ internal static class GameFolderAccessTexts
     public static string Question(string folder) =>
         "Gra jest w folderze chronionym przez Windows, więc program nie może zmienić pliku z tekstami gry " +
         $"i nałożyć spolszczenia. Folder gry: {folder}. Wybierz, co wolno będzie zmieniać. " +
+        "Potem Windows zapyta o zgodę administratora.";
+
+    /// <summary>A clean start renames the game file, so it needs the whole folder (spec 0022).</summary>
+    public static string CleanStartQuestion(string folder) =>
+        "Gra jest w folderze chronionym przez Windows. Żeby launcher gry mógł zrobić czysty plik z tekstami gry, " +
+        $"program musi odłożyć obecny plik na bok, a do tego potrzebuje zgody na zmiany w całym folderze gry: {folder}. " +
         "Potem Windows zapyta o zgodę administratora.";
 
     /// <summary>It never asks the player to turn an antivirus off (owner decision of 2026-12-08 on #1679).</summary>

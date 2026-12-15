@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation.ViewModels;
 using LotroKoniecDev.DesktopApp.Presentation.Views;
@@ -50,7 +51,7 @@ public sealed class SettingsWindowTests
     }
 
     [Fact]
-    public async Task Show_WithTheSettingsInUse_HasNoSwitchThatTurnsThePatchOff()
+    public async Task Show_WithTheSettingsInUse_HasNoCheckBoxBesideTheConsents()
     {
         (bool NamedFound, string?[] CheckBoxes) shown = await _fixture.Session.Dispatch(
             () =>
@@ -69,9 +70,97 @@ public sealed class SettingsWindowTests
             },
             CancellationToken.None);
 
-        // „Graj” always applies the translation before it starts the launcher (#1668). The only boxes are the two consents (spec 0021).
+        // „Spolszczenie” is a ToggleSwitch (spec 0022), so the only boxes are the two consents (spec 0021).
         shown.NamedFound.ShouldBeFalse();
         shown.CheckBoxes.ShouldBe(["SettingsCrashReportsBox", "SettingsUsageStatisticsBox"]);
+    }
+
+    [Fact]
+    public async Task Show_WithTheSettingsInUse_ShowsTheSwitchAndTheRepairButton()
+    {
+        (bool? SwitchOn, object? Button, bool ButtonVisible, bool ButtonEnabled, bool WithdrawalVisible) shown = await _fixture.Session.Dispatch(
+            () =>
+            {
+                SettingsWindow window = ShowWith(Editing(ViewModelBuilder.WithASavedGame()));
+                try
+                {
+                    Button button = window.FindControl<Button>("RepairTextsButton")!;
+                    return (
+                        window.FindControl<ToggleSwitch>("TranslationEnabledSwitch")!.IsChecked,
+                        button.Content,
+                        button.IsVisible,
+                        button.IsEnabled,
+                        window.FindControl<Button>("WithdrawRepairButton")!.IsVisible);
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Spec 0022: on by default, and „Napraw teksty” works for the saved game.
+        shown.SwitchOn.ShouldBe(true);
+        shown.Button.ShouldBe("Napraw teksty");
+        shown.ButtonVisible.ShouldBeTrue();
+        shown.ButtonEnabled.ShouldBeTrue();
+        shown.WithdrawalVisible.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Show_ARepairRequestWaiting_ShowsItsWithdrawalInsteadOfTheRepairButton()
+    {
+        ViewModelBuilder builder = ViewModelBuilder.WithASavedGame();
+        builder.CleanStartFiles.ReadMarks(Arg.Any<DesktopPatchFiles>()).Returns(new CleanStartMarks(IsRequested: true, IsClean: false));
+
+        (bool RepairVisible, object? Withdrawal, bool WithdrawalVisible, bool WithdrawalEnabled) shown = await _fixture.Session.Dispatch(
+            () =>
+            {
+                SettingsWindow window = ShowWith(Editing(builder));
+                try
+                {
+                    Button withdrawal = window.FindControl<Button>("WithdrawRepairButton")!;
+                    return (
+                        window.FindControl<Button>("RepairTextsButton")!.IsVisible,
+                        withdrawal.Content,
+                        withdrawal.IsVisible,
+                        withdrawal.IsEnabled);
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Spec 0022: one button in one place, so the window does not grow.
+        shown.RepairVisible.ShouldBeFalse();
+        shown.Withdrawal.ShouldBe("Anuluj naprawę tekstów");
+        shown.WithdrawalVisible.ShouldBeTrue();
+        shown.WithdrawalEnabled.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task ToggleTheSwitchOff_InTheWindow_HidesTheRepairButton()
+    {
+        bool visible = await _fixture.Session.Dispatch(
+            () =>
+            {
+                SettingsWindow window = ShowWith(Editing(ViewModelBuilder.WithASavedGame()));
+                try
+                {
+                    window.FindControl<ToggleSwitch>("TranslationEnabledSwitch")!.IsChecked = false;
+                    Dispatcher.UIThread.RunJobs();
+                    return window.FindControl<Button>("RepairTextsButton")!.IsEffectivelyVisible;
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+
+        visible.ShouldBeFalse();
     }
 
     [Fact]
@@ -267,7 +356,7 @@ public sealed class SettingsWindowTests
     public async Task ClickZapisz_AReportOnAShortScreen_KeepsTheWindowInsideTheWorkArea()
     {
         // Arrange: the report makes this window much taller. The work area holds the window before the report, not after.
-        PixelRect workArea = new(0, 0, 1280, 520);
+        PixelRect workArea = new(0, 0, 1280, 660);
         ViewModelBuilder builder = ViewModelBuilder.WithASavedGame();
         SettingsViewModel viewModel = Editing(builder);
         builder.SettingsFile.WriteFailure = new IOException("disk full");

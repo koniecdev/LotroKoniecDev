@@ -39,6 +39,7 @@ public sealed partial class DesktopSettingsStore
 
     private static readonly string GameFolderField = FieldName(nameof(SettingsFileDocument.GameFolder));
     private static readonly string TranslationFileField = FieldName(nameof(SettingsFileDocument.TranslationFile));
+    private static readonly string TranslationEnabledField = FieldName(nameof(SettingsFileDocument.TranslationEnabled));
 
     private readonly ISettingsFile _file;
     private readonly IFileProbe _probe;
@@ -46,6 +47,9 @@ public sealed partial class DesktopSettingsStore
 
     /// <summary>Raised after every save, when the settings in use have changed, whether the write worked or not.</summary>
     public event EventHandler<SettingsSavedEventArgs>? Saved;
+
+    /// <summary>Raised after every load. The main window reads the settings before the first-run panel loads them.</summary>
+    public event EventHandler? Loaded;
 
     public DesktopSettings Current { get; private set; } = DesktopSettings.Default;
 
@@ -63,55 +67,9 @@ public sealed partial class DesktopSettingsStore
     /// <returns>A Polish note for each value the load dropped.</returns>
     public IReadOnlyList<string> Load()
     {
-        HasUnusableFile = false;
-        JsonDocument document;
-        try
-        {
-            if (!_file.Exists())
-            {
-                Current = DesktopSettings.Default;
-                return [];
-            }
-
-            document = JsonDocument.Parse(_file.Read(), HandEditOptions);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            LogFileUnreadable(_logger, ex);
-            return UseDefaultsInsteadOfTheFile(SettingsTexts.FileUnreadable);
-        }
-        catch (JsonException ex)
-        {
-            LogFileBroken(_logger, ex);
-            return UseDefaultsInsteadOfTheFile(SettingsTexts.FileBroken);
-        }
-
-        using (document)
-        {
-            JsonElement root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object)
-            {
-                LogFileBroken(_logger, null);
-                return UseDefaultsInsteadOfTheFile(SettingsTexts.FileBroken);
-            }
-
-            List<string> notes = [];
-            try
-            {
-                Current = new DesktopSettings(
-                    ReadGameFolder(ReadString(root, GameFolderField, SettingsTexts.GameFolderDropped, notes), notes),
-                    ReadTranslationFile(ReadString(root, TranslationFileField, SettingsTexts.TranslationFileDropped, notes), notes));
-            }
-            catch (InvalidOperationException ex)
-            {
-                // JsonDocument accepts an escape that is not text (a lone "\uD800"); reading a value or
-                // matching a field name with one throws only here.
-                LogFileBroken(_logger, ex);
-                return UseDefaultsInsteadOfTheFile(SettingsTexts.FileBroken);
-            }
-
-            return notes;
-        }
+        IReadOnlyList<string> notes = LoadFile();
+        Loaded?.Invoke(this, EventArgs.Empty);
+        return notes;
     }
 
     /// <summary>
@@ -153,13 +111,15 @@ public sealed partial class DesktopSettingsStore
     }
 
     /// <summary>
-    /// A game folder is usable only when it holds the game file. A relative path is refused: it would
-    /// depend on the folder the app was started from.
+    /// A game folder is usable only when it holds the game file, or the game file a clean start set aside
+    /// until the launcher makes a new one (spec 0022). A relative path is refused: it would depend on the
+    /// folder the app was started from.
     /// </summary>
     public bool ContainsGame(string? folder) =>
         !string.IsNullOrWhiteSpace(folder)
         && Path.IsPathFullyQualified(folder)
-        && _probe.FileExists(Path.Combine(folder, DatFileConstants.DatFileName));
+        && (_probe.FileExists(Path.Combine(folder, DatFileConstants.DatFileName))
+            || _probe.FileExists(Path.Combine(folder, DatFileConstants.SetAsideDatFileName)));
 
     public bool TranslationFileExists(string? path) =>
         !string.IsNullOrWhiteSpace(path)
@@ -171,6 +131,60 @@ public sealed partial class DesktopSettingsStore
         _file = file;
         _probe = probe;
         _logger = logger;
+    }
+
+    private IReadOnlyList<string> LoadFile()
+    {
+        HasUnusableFile = false;
+        JsonDocument document;
+        try
+        {
+            if (!_file.Exists())
+            {
+                Current = DesktopSettings.Default;
+                return [];
+            }
+
+            document = JsonDocument.Parse(_file.Read(), HandEditOptions);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            LogFileUnreadable(_logger, ex);
+            return UseDefaultsInsteadOfTheFile(SettingsTexts.FileUnreadable);
+        }
+        catch (JsonException ex)
+        {
+            LogFileBroken(_logger, ex);
+            return UseDefaultsInsteadOfTheFile(SettingsTexts.FileBroken);
+        }
+
+        using (document)
+        {
+            JsonElement root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                LogFileBroken(_logger, null);
+                return UseDefaultsInsteadOfTheFile(SettingsTexts.FileBroken);
+            }
+
+            List<string> notes = [];
+            try
+            {
+                Current = new DesktopSettings(
+                    ReadGameFolder(ReadString(root, GameFolderField, SettingsTexts.GameFolderDropped, notes), notes),
+                    ReadTranslationFile(ReadString(root, TranslationFileField, SettingsTexts.TranslationFileDropped, notes), notes),
+                    ReadTranslationEnabled(root, notes));
+            }
+            catch (InvalidOperationException ex)
+            {
+                // JsonDocument accepts an escape that is not text (a lone "\uD800"); reading a value or
+                // matching a field name with one throws only here.
+                LogFileBroken(_logger, ex);
+                return UseDefaultsInsteadOfTheFile(SettingsTexts.FileBroken);
+            }
+
+            return notes;
+        }
     }
 
     private IReadOnlyList<string> UseDefaultsInsteadOfTheFile(string note)
@@ -200,6 +214,28 @@ public sealed partial class DesktopSettingsStore
                 LogValueRefused(_logger, field);
                 notes.Add(droppedNote);
                 return null;
+        }
+    }
+
+    /// <summary>A missing field and a JSON <c>null</c> mean on, the default. Any other kind than a bool is dropped with its note.</summary>
+    private bool ReadTranslationEnabled(JsonElement root, List<string> notes)
+    {
+        if (!root.TryGetProperty(TranslationEnabledField, out JsonElement value))
+        {
+            return true;
+        }
+
+        switch (value.ValueKind)
+        {
+            case JsonValueKind.True:
+            case JsonValueKind.Null:
+                return true;
+            case JsonValueKind.False:
+                return false;
+            default:
+                LogValueRefused(_logger, TranslationEnabledField);
+                notes.Add(SettingsTexts.TranslationEnabledDropped);
+                return true;
         }
     }
 

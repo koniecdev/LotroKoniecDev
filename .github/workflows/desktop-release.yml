@@ -478,12 +478,34 @@ jobs:
             if ((Get-FileHash (Join-Path $dataDir $file)).Hash -ne (Get-FileHash (Join-Path $oldData $file)).Hash) { throw "The new app did not bring $file along." }
           }
 
+          # A game folder that the settings name, for both silent uninstalls (spec 0022). A silent uninstall never
+          # starts the app's question about the game's English, so the game file and the one a clean start set
+          # aside must stay as they are.
+          $fakeGame = Join-Path $env:RUNNER_TEMP 'fake-lotro'
+          $fakeGameFiles = @('client_local_English.dat', 'client_local_English.dat.lotropopolsku-odlozony', 'LotroLauncher.exe') |
+            ForEach-Object { Join-Path $fakeGame $_ }
+          # Each file holds its own name, so a rename between them shows up too.
+          function Set-FakeGame {
+            New-Item -ItemType Directory -Force -Path $fakeGame, $dataDir | Out-Null
+            foreach ($file in $fakeGameFiles) { [IO.File]::WriteAllText($file, (Split-Path -Leaf $file)) }
+            [IO.File]::WriteAllText((Join-Path $dataDir 'config.json'), (@{ gameFolder = $fakeGame } | ConvertTo-Json))
+          }
+          function Assert-FakeGameKept([string] $which) {
+            foreach ($file in $fakeGameFiles) {
+              if (-not (Test-Path -LiteralPath $file) -or [IO.File]::ReadAllText($file) -ne (Split-Path -Leaf $file)) {
+                throw "The silent uninstall of $which changed $file."
+              }
+            }
+          }
+
           # Back to a clean PC for the installs below.
           $moved | Stop-Process -Force
           Wait-Until { (Get-App).Count -eq 0 } 60 'the moved app to end'
+          Set-FakeGame
           $exitCode = Invoke-AndWait (Join-Path $appDir 'unins000.exe') @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
           if ($exitCode -ne 0) { throw "The uninstaller of the moved app exited with $exitCode." }
           Wait-Until { -not ((Test-Path $uninstallKey) -or (Test-Path (Join-Path $appDir 'unins000.exe'))) } 120 'the moved app to be uninstalled'
+          Assert-FakeGameKept 'the moved app'
           Remove-Item -LiteralPath $appDir, $oldDir -Recurse -Force
 
           Install 'install-1.log'
@@ -630,6 +652,13 @@ jobs:
 
           Get-App | Stop-Process -Force
           Wait-Until { (Get-App).Count -eq 0 } 60 'the app to end before the uninstall'
+          # The start the uninstaller makes (spec 0022). With settings that name no game it asks nothing and ends at
+          # once; an app that did not know the flag would open its window instead and never end.
+          [IO.File]::WriteAllText((Join-Path $dataDir 'config.json'), '{}')
+          $restoreExitCode = Invoke-AndWait $appExe @('/restore-english')
+          if ($restoreExitCode -ne 0) { throw "The app started with /restore-english exited with $restoreExitCode." }
+          if ((Get-App).Count -ne 0) { throw 'The app started with /restore-english is still running.' }
+          Set-FakeGame
           $exitCode = Invoke-AndWait $uninstaller @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "`"/LOG=$(Join-Path $logs 'uninstall.log')`"")
           if ($exitCode -ne 0) { throw "The uninstaller exited with $exitCode." }
           # The uninstaller hands over to a copy of itself and finishes after this process ends. It leaves
@@ -637,6 +666,7 @@ jobs:
           function Get-InstalledLeftovers { @(Get-ChildItem -Path $appDir -Force -ErrorAction SilentlyContinue | Where-Object { @('data', 'updates') -notcontains $_.Name }) }
           Wait-Until { -not ((Get-InstalledLeftovers).Count -gt 0 -or (Test-Path $desktopLink) -or (Test-Path $startMenuLink) -or (Test-Path $uninstallKey)) } 120 'the uninstall to remove what Setup installed, both shortcuts and the uninstall entry'
           if (-not (Test-Path $marker)) { throw "The uninstall removed the app's data folder." }
+          Assert-FakeGameKept 'the install'
           Write-Host 'The signatures, the move from 0.2.2, the install, the re-install over the running app, the two failed installs, the refused uninstall and the uninstall all passed.'
 
       - name: Collect the logs of a failed run

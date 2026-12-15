@@ -124,6 +124,94 @@ public sealed class MainWindowTests
     }
 
     [Fact]
+    public async Task Show_TheTranslationSavedOff_ShowsTheLineOnceTheStartLoadsTheSettings()
+    {
+        // Arrange: as AppStart hands over, the window is built before the first-run panel loads the settings.
+        ViewModelBuilder builder = ViewModelBuilder.WithASavedGame();
+        builder.SettingsFile.Contents = ViewModelBuilder.SettingsJson(
+            gameFolder: ViewModelBuilder.SavedGameFolder, translationEnabled: false);
+
+        (bool Visible, string? Text) line = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                MainWindowViewModel viewModel = builder.MainWindow();
+                MainWindow window = ShowWith(viewModel);
+                try
+                {
+                    // Act
+                    await viewModel.GameFolder.StartAsync();
+                    Dispatcher.UIThread.RunJobs();
+                    TextBlock text = window.FindControl<TextBlock>("TranslationOffText")!;
+                    return (text.IsVisible, text.Text);
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Assert
+        line.Visible.ShouldBeTrue();
+        line.Text.ShouldBe("Spolszczenie jest wyłączone. Włączysz je w „Ustawieniach”.");
+    }
+
+    [Fact]
+    public async Task Show_TheTranslationOn_HidesTheLine()
+    {
+        bool visible = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                MainWindowViewModel viewModel = CreateViewModel();
+                MainWindow window = ShowWith(viewModel);
+                try
+                {
+                    await viewModel.GameFolder.StartAsync();
+                    Dispatcher.UIThread.RunJobs();
+                    return window.FindControl<TextBlock>("TranslationOffText")!.IsVisible;
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+
+        visible.ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task Show_TheQuestionAboutAProtectedFolder_OffersTheTextFileAloneOnlyForAPatch(bool offersGameFileOnly, bool expected)
+    {
+        (bool Button, bool Note) shown = await _fixture.Session.Dispatch(
+            () =>
+            {
+                MainWindowViewModel viewModel = CreateViewModel();
+                MainWindow window = ShowWith(viewModel);
+                try
+                {
+                    _ = viewModel.PatchAndPlay.Access.AskAsync(@"C:\Program Files (x86)\LOTRO", offersGameFileOnly);
+                    Dispatcher.UIThread.RunJobs();
+                    return (
+                        window.FindControl<Button>("AllowGameFileOnlyButton")!.IsVisible,
+                        window.FindControl<TextBlock>("AllowGameFileOnlyNote")!.IsVisible);
+                }
+                finally
+                {
+                    viewModel.PatchAndPlay.Access.Withdraw();
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // A clean start renames the game file, which only the whole folder allows (owner decision of 2026-12-15).
+        shown.Button.ShouldBe(expected);
+        shown.Note.ShouldBe(expected);
+    }
+
+    [Fact]
     public async Task Show_WithASavedGame_HasNoButtonThatOnlyAppliesTheTranslation()
     {
         (bool NamedFound, IReadOnlyList<object?> Labels) buttons = await _fixture.Session.Dispatch(

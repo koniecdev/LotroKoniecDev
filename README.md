@@ -229,6 +229,24 @@ translation file keeps its own record of what it wrote (`<file>.ledger`). So edi
 only on rows that still hold English, and a row you patched from the copy later refuses the
 server's translation as `source moved` (see `source_digest` below).
 
+### The desktop app: turning the translation off
+
+The desktop app (`LotroPoPolsku.exe`, ADR-0033) runs the same flow behind one button, „Graj”. Its settings
+window has two more controls (spec 0022):
+
+- **„Spolszczenie”** turns the translation off. The next „Graj” moves the game's text file aside, and the
+  game's launcher downloads a clean English one when it starts. After that „Graj” only starts the
+  launcher. Turn it on again, and the next „Graj” applies the translation.
+- **„Napraw teksty”** gives the game the same clean start with the translation on. When the launcher shows
+  its login screen, close it and click „Graj” again: the translation is applied from zero. Use it when
+  old Polish texts stay in the game, for example after a move from the CLI. Until the next „Graj” moves
+  the file, the same place shows „Anuluj naprawę tekstów”, which drops the request.
+- If the launcher does not make the new file, or leaves it unfinished (for example when it is closed too
+  early), the next „Graj” puts the old file back, so the game still starts, and tries again at the „Graj”
+  after that.
+- Uninstalling the app asks „Przywrócić angielską wersję gry?”. „Tak” deletes the game's text file, and the
+  launcher downloads a clean one at its next start.
+
 ### Translation file format (the inter-context contract)
 
 Each line is one translation; `#` starts a comment:

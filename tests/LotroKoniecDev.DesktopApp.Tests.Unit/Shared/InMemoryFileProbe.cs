@@ -12,5 +12,8 @@ internal sealed class InMemoryFileProbe : IFileProbe
 
     public void Add(string path) => _files.Add(path);
 
+    /// <summary>A file another program deleted while the app ran.</summary>
+    public void Remove(string path) => _files.Remove(path);
+
     public void AddGame(string folder) => Add(Path.Combine(folder, DatFileConstants.DatFileName));
 }

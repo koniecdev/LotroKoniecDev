@@ -4,6 +4,7 @@ using LotroKoniecDev.Application.Features.AppUpdating;
 using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation;
 using LotroKoniecDev.DesktopApp.Presentation.ErrorReporting;
+using LotroKoniecDev.DesktopApp.Presentation.Uninstall;
 using LotroKoniecDev.Domain.Core.Monads;
 using LotroKoniecDev.Infrastructure.Storage;
 using Microsoft.Extensions.DependencyInjection;
@@ -41,11 +42,18 @@ public sealed class Program
         // move from 0.2.x, and the locator's data\ probe is relative to it.
         Environment.CurrentDirectory = AppContext.BaseDirectory;
 
+        // Only the uninstaller passes it (spec 0022). Its refusals below show nothing: the uninstall goes on anyway.
+        bool restoringEnglish = args.Contains(EnglishRestoreQuestion.Argument, StringComparer.OrdinalIgnoreCase);
+
         // Before everything else, so a start as administrator touches no file and no lock (#1707).
         ElevationType? elevationType = AdminRightsCheck.Read();
         if (AdminRightsCheck.MustRefuse(elevationType))
         {
-            AdminStartMessage.Show();
+            if (!restoringEnglish)
+            {
+                AdminStartMessage.Show();
+            }
+
             return 0;
         }
 
@@ -53,7 +61,11 @@ public sealed class Program
         using RunningCopyClaim runningCopy = RunningCopyClaim.Create(new WindowsRunningMutexOpener());
         if (runningCopy.IsRefused)
         {
-            AlreadyRunningMessage.Show();
+            if (!restoringEnglish)
+            {
+                AlreadyRunningMessage.Show();
+            }
+
             return 0;
         }
 
@@ -88,6 +100,11 @@ public sealed class Program
         }
 
         Log.Information("The app runs with the Windows elevation type {ElevationType}", elevationType);
+        if (restoringEnglish)
+        {
+            return RestoreEnglish(unhandledExceptions);
+        }
+
         CopyOldInstallData();
 
         // Only the installer passes it, after a failed install: that one start skips the update (#1679).
@@ -122,6 +139,25 @@ public sealed class Program
             throw;
         }
 #pragma warning restore S2139
+        finally
+        {
+            Log.CloseAndFlush();
+        }
+    }
+
+    /// <summary>The uninstaller logs the exit code, and goes on whatever it is.</summary>
+    private static int RestoreEnglish(UnhandledExceptionLog unhandledExceptions)
+    {
+        try
+        {
+            RestoreEnglishOnUninstall.Run();
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            unhandledExceptions.ReportFatal(ex);
+            return 1;
+        }
         finally
         {
             Log.CloseAndFlush();

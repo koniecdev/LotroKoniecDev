@@ -51,6 +51,16 @@ internal static class EventIds
     public const int LaunchClearStoredHashFailed = 5137;
     public const int LaunchNothingAppliedHashNotRecorded = 5138;
 
+    // Clean start (5150–5169, inside the game launching range: „Graj” runs it, spec 0022)
+    public const int CleanStartNoNewFile = 5150;
+    public const int CleanStartNotFinished = 5151;
+    public const int CleanStartNewFileBroken = 5152;
+    public const int CleanStartSettled = 5153;
+    public const int CleanStartOldFileKept = 5154;
+    public const int CleanStartLauncherOnly = 5155;
+    public const int EnglishRestored = 5156;
+    public const int CleanStartSnapshotUnusable = 5157;
+
     // Translation File Syncing (5200–5299)
     public const int TranslationFileEndpointFallbackToCache = 5200;
     public const int TranslationFileEndpointHintNotPersisted = 5201;

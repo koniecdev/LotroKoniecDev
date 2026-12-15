@@ -342,6 +342,9 @@ none. So every player got the Windows prompt at each start for the one case of a
      for admin rights at every start, because it writes into every data file of the game
      (`docs/knowledge-base/launcher-write-rights-2026-12-13.md`). When the launcher makes a deleted text
      file again, the new one has no such right, and the app asks again.
+   - *2026-12-15 (#1733, spec 0022):* a clean start renames the game file, which adds a file to the
+     folder, so its question offers only the whole folder or „Nie teraz”. A grant of the whole folder
+     counts only when the folder takes a new file too, also after an earlier grant of the file alone.
 4. **The folder is checked before the grant,** because any program of the player can change `config.json`.
    The app works on the path Windows gives for the open game file, holds that file until the grant ends, and
    refuses every folder that is not an administrator's game folder. Spec 0016 lists the rules.

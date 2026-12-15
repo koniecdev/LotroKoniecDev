@@ -4,6 +4,7 @@ using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Application.Abstractions.DatFilesServices;
 using LotroKoniecDev.Application.Abstractions.Messaging;
 using LotroKoniecDev.Application.Features.AppUpdating;
+using LotroKoniecDev.Application.Features.CleanStart;
 using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.Application.Features.GameFolderAccess;
 using LotroKoniecDev.Application.Features.GameLaunching;
@@ -30,7 +31,8 @@ namespace LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
 /// <see cref="WithASavedGame"/> is the default for window tests: a saved folder that holds the game, so
 /// an opened window shows no first-run panel and starts no search. „Graj” succeeds by default:
 /// the download is current, the app may write to the game file, and the launch writes nothing and starts
-/// the launcher. Every view model one builder makes shares its busy gate and its progress bar, as in the app.
+/// the launcher. The game file is there, nothing is set aside, and no clean start is due. Every view model one
+/// builder makes shares its busy gate, its progress bar and its clean start requests, as in the app.
 /// </summary>
 internal sealed class ViewModelBuilder
 {
@@ -45,6 +47,16 @@ internal sealed class ViewModelBuilder
     public static readonly string GameVersionFilePath = Rooted("App", "data", "games", "0123456789abcdef", "last_known_game_version.txt");
 
     public static readonly DesktopPatchFiles GameFiles = new(WorkingTranslationFilePath, GameVersionFilePath);
+
+    /// <summary>The game folder as the app finds it before any clean start.</summary>
+    public static readonly CleanStartFileState GameFileOnly = new(
+        HasGameFile: true,
+        HasSetAside: false,
+        HasLauncher: true,
+        GameFileLength: 100,
+        GameFileRecordedLength: 100,
+        SetAsideLength: 0,
+        IsGameFileInUse: false);
 
     public static readonly string LogFolder = Rooted("App", "data");
 
@@ -76,7 +88,15 @@ internal sealed class ViewModelBuilder
     public ICommandHandler<GrantGameFolderAccessCommand, Result<GameFolderGrantOutcome>> GrantAccessHandler { get; } =
         Substitute.For<ICommandHandler<GrantGameFolderAccessCommand, Result<GameFolderGrantOutcome>>>();
 
+    public ICommandHandler<SettleCleanStartCommand, Result<CleanStartSettlement>> SettleHandler { get; } =
+        Substitute.For<ICommandHandler<SettleCleanStartCommand, Result<CleanStartSettlement>>>();
+
+    public ICommandHandler<StartLauncherCommand, Result> StartLauncherHandler { get; } =
+        Substitute.For<ICommandHandler<StartLauncherCommand, Result>>();
+
     public IDesktopPatchWorkspace Workspace { get; } = Substitute.For<IDesktopPatchWorkspace>();
+
+    public ICleanStartFiles CleanStartFiles { get; } = Substitute.For<ICleanStartFiles>();
 
     public IGameProcessDetector ProcessDetector { get; } = Substitute.For<IGameProcessDetector>();
 
@@ -123,6 +143,8 @@ internal sealed class ViewModelBuilder
     public DesktopSettingsStore Store =>
         field ??= new DesktopSettingsStore(SettingsFile, Files, NullLogger<DesktopSettingsStore>.Instance);
 
+    public CleanStartRequests CleanStarts => field ??= new CleanStartRequests(CleanStartFiles, Workspace, Files);
+
     /// <summary>Loaded at its first use, as the start of the app loads it.</summary>
     public ConsentStore Consent
     {
@@ -148,12 +170,13 @@ internal sealed class ViewModelBuilder
     public static string Rooted(params string[] parts) =>
         Path.Combine([Path.GetPathRoot(Path.GetTempPath())!, .. parts]);
 
-    public static string SettingsJson(string? gameFolder = null, string? translationFile = null)
+    public static string SettingsJson(string? gameFolder = null, string? translationFile = null, bool? translationEnabled = null)
     {
         Dictionary<string, object?> document = new()
         {
             ["gameFolder"] = gameFolder,
-            ["translationFile"] = translationFile
+            ["translationFile"] = translationFile,
+            ["translationEnabled"] = translationEnabled
         };
         return JsonSerializer.Serialize(document);
     }
@@ -197,7 +220,7 @@ internal sealed class ViewModelBuilder
         new(Locator, Store, Picker, Gate, ErrorReport(), GameFolderLogger);
 
     public SettingsViewModel Settings() =>
-        new(Store, Consent, Picker, Explorer, Gate, ErrorReport(), SettingsLogger);
+        new(Store, Consent, Picker, Explorer, Gate, CleanStarts, ErrorReport(), SettingsLogger);
 
     public ConsentViewModel ConsentQuestion() => new(Consent, Explorer, ErrorReport());
 
@@ -218,11 +241,15 @@ internal sealed class ViewModelBuilder
             LaunchHandler,
             CheckAccessHandler,
             GrantAccessHandler,
+            SettleHandler,
+            StartLauncherHandler,
             Workspace,
+            CleanStartFiles,
             ProcessDetector,
             WriteAccessChecker,
             Store,
             gameFolder,
+            CleanStarts,
             Gate,
             Progress,
             SessionEndHold,
@@ -334,5 +361,14 @@ internal sealed class ViewModelBuilder
             .Returns(Result.Success(GameFolderAccessResponse.NotNeeded));
         GrantAccessHandler.Handle(Arg.Any<GrantGameFolderAccessCommand>(), Arg.Any<CancellationToken>())
             .Returns(Result.Success(GameFolderGrantOutcome.Granted));
+        SettleHandler.Handle(Arg.Any<SettleCleanStartCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success(CleanStartSettlement.NothingSetAside));
+        StartLauncherHandler.Handle(Arg.Any<StartLauncherCommand>(), Arg.Any<CancellationToken>()).Returns(Result.Success());
+        CleanStartFiles.Inspect(Arg.Any<string>()).Returns(GameFileOnly);
+        CleanStartFiles.ReadMarks(Arg.Any<DesktopPatchFiles>()).Returns(new CleanStartMarks(IsRequested: false, IsClean: false));
+        CleanStartFiles.SetAside(Arg.Any<string>()).Returns(Result.Success());
+        CleanStartFiles.RequestCleanStart(Arg.Any<DesktopPatchFiles>()).Returns(Result.Success());
+        CleanStartFiles.WithdrawCleanStart(Arg.Any<DesktopPatchFiles>()).Returns(Result.Success());
+        CleanStartFiles.ForgetCleanGameFile(Arg.Any<DesktopPatchFiles>()).Returns(Result.Success());
     }
 }

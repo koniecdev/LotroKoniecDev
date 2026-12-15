@@ -90,6 +90,8 @@ public sealed class SubFileIterationSnapshotStore : ISubFileIterationSnapshotSto
         }
     }
 
+    internal static string SnapshotPath(string translationFilePath) => translationFilePath + ".iterations";
+
     private static string FormatEntry(KeyValuePair<int, int> entry)
         => string.Create(CultureInfo.InvariantCulture, $"{entry.Key}{FieldSeparator}{entry.Value}");
 
@@ -107,6 +109,4 @@ public sealed class SubFileIterationSnapshotStore : ISubFileIterationSnapshotSto
             && SubFile.IsTextFile(fileId)
             && int.TryParse(fields[1], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out iteration);
     }
-
-    private static string SnapshotPath(string translationFilePath) => translationFilePath + ".iterations";
 }

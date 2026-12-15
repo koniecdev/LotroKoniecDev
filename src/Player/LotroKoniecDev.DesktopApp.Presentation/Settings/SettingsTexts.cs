@@ -23,6 +23,32 @@ internal static class SettingsTexts
     public const string TranslationFileDropped =
         "Ścieżka do własnego pliku tłumaczenia w pliku ustawień nie jest pełną ścieżką, więc program ją pominął.";
 
+    public const string TranslationEnabledDropped =
+        "Ustawienie „Spolszczenie” w pliku ustawień ma złą wartość, więc program je pominął i spolszczenie jest włączone.";
+
+    public const string TranslationSwitchNote =
+        "Gdy wyłączysz spolszczenie, przy następnym „Graj” launcher gry pobierze czysty, angielski plik z tekstami gry.";
+
+    public const string RepairNote =
+        "Gdy w grze zostały stare polskie teksty, na przykład po programie w wierszu poleceń. Przy następnym „Graj” " +
+        "launcher gry pobierze czysty plik z tekstami gry, a przy kolejnym program nałoży na niego spolszczenie od nowa.";
+
+    public const string RepairRequested = "Teksty zostaną naprawione przy następnym „Graj” z włączonym spolszczeniem.";
+
+    public const string RepairFailed = "Nie udało się zapisać prośby o naprawę tekstów.";
+
+    public const string RepairWhileSetAside =
+        "Plik z tekstami gry jest teraz odłożony, więc naprawy nie da się zamówić. Najpierw kliknij „Graj”.";
+
+    public const string RepairWithdrawn = "Anulowano naprawę tekstów.";
+
+    public const string RepairWithdrawFailed = "Nie udało się anulować naprawy tekstów.";
+
+    public const string RepairWithdrawTooLate =
+        "Plik z tekstami gry jest już odłożony, więc naprawy nie da się anulować. Dokończy ją następne „Graj”.";
+
+    public const string RepairBusy = "Trwa inna operacja. Spróbuj, gdy się skończy.";
+
     public const string NoGameFolder =
         $"Wskaż folder gry, czyli folder z plikiem {DatFileConstants.DatFileName}.";
 

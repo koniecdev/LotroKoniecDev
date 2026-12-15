@@ -70,8 +70,11 @@ internal sealed partial class GrantGameFolderAccessCommandHandler
         LogGrantEnded(_logger, command.Scope, folder, granted.Value);
 
         // The file decides, not the tool's exit code. Any other refusal, such as a running game, is not
-        // about the rights, and the patch reports it itself.
-        return _writeAccessChecker.CheckFile(command.DatFilePath).Refusal is DatFileWriteRefusal.AccessDenied
+        // about the rights, and the patch reports it itself. After an earlier grant of the file alone, the file
+        // passes even when this grant of the folder failed, so the folder is checked too (spec 0022).
+        bool isStillDenied = _writeAccessChecker.CheckFile(command.DatFilePath).Refusal is DatFileWriteRefusal.AccessDenied
+            || command.Scope is GameFolderGrantScope.WholeFolder && !_writeAccessChecker.CanWriteTo(folder);
+        return isStillDenied
             ? Result.Failure<GameFolderGrantOutcome>(DomainErrors.GameFolderAccess.StillDenied(folder, granted.Value))
             : Result.Success(GameFolderGrantOutcome.Granted);
     }

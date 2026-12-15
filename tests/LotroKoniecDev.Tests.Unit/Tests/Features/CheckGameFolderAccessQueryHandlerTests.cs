@@ -166,6 +166,46 @@ public sealed class CheckGameFolderAccessQueryHandlerTests : IDisposable
         result.Value.ShouldBe(GameFolderAccessResponse.NotNeeded);
     }
 
+    [Fact]
+    public async Task Handle_ACleanStartWhereTheAppCanAddAFile_AsksNothing()
+    {
+        // Arrange
+        _writeAccessChecker.CanWriteTo(Folder).Returns(true);
+
+        // Act
+        Result<GameFolderAccessResponse> result = await Check(SavedPath, GameFolderAccessNeed.WholeFolder);
+
+        // Assert
+        result.Value.ShouldBe(GameFolderAccessResponse.NotNeeded);
+    }
+
+    [Fact]
+    public async Task Handle_ACleanStartAfterAGrantOfTheFileAlone_AsksAboutTheWholeFolder()
+    {
+        // Arrange: the patch could write, but a rename adds a file to the folder (spec 0022).
+        _writeAccessChecker.CheckFile(SavedPath).Returns(new DatFileWriteCheck(DatFileWriteRefusal.None));
+
+        // Act
+        Result<GameFolderAccessResponse> result = await Check(SavedPath, GameFolderAccessNeed.WholeFolder);
+
+        // Assert
+        result.Value.ShouldBe(GameFolderAccessResponse.ConsentNeeded(Folder));
+    }
+
+    [Fact]
+    public async Task Handle_ACleanStartInAFolderThePathRulesRefuse_RefusesItAndWritesNoTestFileThere()
+    {
+        // Arrange
+        _heldGameFile.Facts.Returns(Facts with { GameFilePath = @"C:\client_local_English.dat" });
+
+        // Act
+        Result<GameFolderAccessResponse> result = await Check(SavedPath, GameFolderAccessNeed.WholeFolder);
+
+        // Assert
+        result.Value.State.ShouldBe(GameFolderAccessState.Refused);
+        _writeAccessChecker.DidNotReceive().CanWriteTo(Arg.Any<string>());
+    }
+
     public CheckGameFolderAccessQueryHandlerTests()
     {
         _writeAccessChecker.CheckFile(SavedPath).Returns(new DatFileWriteCheck(DatFileWriteRefusal.AccessDenied));
@@ -179,6 +219,6 @@ public sealed class CheckGameFolderAccessQueryHandlerTests : IDisposable
             _loggerFactory.CreateLogger<CheckGameFolderAccessQueryHandler>());
     }
 
-    private ValueTask<Result<GameFolderAccessResponse>> Check(string path) =>
-        _sut.Handle(new CheckGameFolderAccessQuery(path), CancellationToken.None);
+    private ValueTask<Result<GameFolderAccessResponse>> Check(string path, GameFolderAccessNeed need = GameFolderAccessNeed.GameFile) =>
+        _sut.Handle(new CheckGameFolderAccessQuery(path, need), CancellationToken.None);
 }

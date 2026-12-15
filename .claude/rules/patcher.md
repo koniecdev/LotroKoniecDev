@@ -49,21 +49,29 @@ messaging interfaces, in the SharedKernel); consolidating that is an opt-in clea
   player's choice in the main window: the whole folder, only the text file, or not now (spec 0016,
   "Admin rights for a protected game folder"). Nothing of the choice is saved: the rights on the file are
   the state. Any program of the player can change `config.json`, so every grant goes through
-  `GameFolderGuard`, and the question never sits inside a run.
+  `GameFolderGuard`, and the question never sits inside a run. A clean start renames the game file, so its
+  question offers only the whole folder or not now (spec 0022).
 - An install of 0.2.x sits under Program Files with an app that runs as administrator. The installer moves
   it when that app starts it, and the new app copies its `data\` at its first start (spec 0016, "The move
   from Program Files"). The list of old files in the `.iss` is fixed: 0.2.2 was the last such version.
-- The main window has one run button, „Graj”, and no setting turns the patch off (#1668). „Graj”
-  works on the app's own copy of the translation file, one per game file under `data\games\`, and
-  runs the settled launch flow. It passes the main window's progress bar in
-  `GameLaunchingCommand.Progress`, because the CLI's progress port in DI prints a line per report.
+- The main window has one run button, „Graj”. „Spolszczenie” in the settings turns the patch off:
+  „Graj” then gives the game a clean English text file, which only the game's launcher can make, and
+  starts only the launcher through `StartLauncherCommand`. „Napraw teksty” gives the same clean start
+  with the switch on (spec 0022; owner decisions on #1733, which reverse #1668's "no setting turns the
+  patch off"). The patch state is cleared only when the launcher's new file is checked, never at the
+  move: a file that goes back needs its ledger (ADR-0047 §4). „Graj” works on the app's own copy of the
+  translation file, one per game file under `data\games\`, and runs the settled launch flow. It passes
+  the main window's progress bar in `GameLaunchingCommand.Progress`, because the CLI's progress port in
+  DI prints a line per report.
   A run holds a Windows shutdown or log-off, and every label is Polish (#42; ADR-0033 amendments of
   2026-11-18, "Patch and Play", and 2026-12-07, "one button").
 - No setting chooses the translation server: „Graj” always downloads from
   `TmsConstants.DefaultBaseUrl`, and a hidden setting for testing is ruled out too (#1481, ADR-0033
   amendment of 2026-12-06). Adding one back needs a new owner decision.
 - The Inno Setup installer, its release workflow and the update at start: spec 0016 (#45). The
-  release workflow creates the `desktop-vX.Y.Z` tag only after its Windows install test passes and
+  uninstaller starts the app with `/restore-english`, which only asks whether to give the game back its
+  English; a silent uninstall and one that UAC raised never do (spec 0022). The release workflow
+  creates the `desktop-vX.Y.Z` tag only after its Windows install test passes and
   the owner approves the run in the `desktop-release` environment (#1637). Every job that creates a
   `desktop-v` tag or its release runs under that environment (ADR-0070, 2026-12-07 amendment;
   `scripts/tests/commit-image.tests.sh` checks it).

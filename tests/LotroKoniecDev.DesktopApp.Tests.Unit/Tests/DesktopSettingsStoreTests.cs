@@ -1,6 +1,8 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using LotroKoniecDev.DesktopApp.Presentation.Settings;
 using LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
+using LotroKoniecDev.Primitives.Constants;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LotroKoniecDev.DesktopApp.Tests.Unit.Tests;
@@ -273,7 +275,7 @@ public sealed class DesktopSettingsStoreTests
     [InlineData("null")]
     public void Load_WithAnOldAutoPatchValue_IgnoresItAndKeepsEveryOtherValue(string oldValue)
     {
-        // Arrange: „Graj” always applies the translation (#1668), so this key is never read.
+        // Arrange: the old checkbox's key; the switch „Spolszczenie” has a key of its own (spec 0022), so this one is never read.
         _builder.Files.Add(TranslationFile);
         string json = ViewModelBuilder.SettingsJson(GameFolder, TranslationFile);
         _builder.SettingsFile.Contents = json[..^1] + ",\"autoPatch\":" + oldValue + "}";
@@ -664,6 +666,85 @@ public sealed class DesktopSettingsStoreTests
 
         // Assert
         containsGame.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void ContainsGame_WithOnlyTheGameFileACleanStartSetAside_ReturnsTrue()
+    {
+        // Arrange: the launcher has not made the new file yet (spec 0022).
+        _builder.Files.Add(Path.Combine(GameFolder, DatFileConstants.SetAsideDatFileName));
+
+        // Act
+        bool containsGame = _builder.Store.ContainsGame(GameFolder);
+
+        // Assert
+        containsGame.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData("false", false)]
+    [InlineData("true", true)]
+    [InlineData("null", true)]
+    public void Load_TheTranslationSwitch_ReadsItWithNoNote(string value, bool expected)
+    {
+        // Arrange
+        JsonObject document = JsonNode.Parse(ViewModelBuilder.SettingsJson(GameFolder))!.AsObject();
+        document["translationEnabled"] = JsonNode.Parse(value);
+        _builder.SettingsFile.Contents = document.ToJsonString();
+
+        // Act
+        IReadOnlyList<string> notes = _builder.Store.Load();
+
+        // Assert
+        notes.ShouldBeEmpty();
+        _builder.Store.Current.TranslationEnabled.ShouldBe(expected);
+    }
+
+    [Fact]
+    public void Load_AFileFromBeforeTheSwitch_KeepsTheTranslationOn()
+    {
+        // Arrange
+        _builder.SettingsFile.Contents = "{\"gameFolder\":" + JsonSerializer.Serialize(GameFolder) + "}";
+
+        // Act
+        IReadOnlyList<string> notes = _builder.Store.Load();
+
+        // Assert
+        notes.ShouldBeEmpty();
+        _builder.Store.Current.ShouldBe(new DesktopSettings(GameFolder, null, TranslationEnabled: true));
+    }
+
+    [Theory]
+    [InlineData("\"false\"")]
+    [InlineData("0")]
+    [InlineData("{}")]
+    public void Load_ATranslationSwitchOfTheWrongJsonKind_KeepsItOnAndEveryOtherValue(string wrongValue)
+    {
+        // Arrange
+        JsonObject document = JsonNode.Parse(ViewModelBuilder.SettingsJson(GameFolder))!.AsObject();
+        document["translationEnabled"] = JsonNode.Parse(wrongValue);
+        _builder.SettingsFile.Contents = document.ToJsonString();
+
+        // Act
+        IReadOnlyList<string> notes = _builder.Store.Load();
+
+        // Assert
+        notes.ShouldBe([SettingsTexts.TranslationEnabledDropped]);
+        _builder.Store.Current.ShouldBe(new DesktopSettings(GameFolder, null, TranslationEnabled: true));
+    }
+
+    [Fact]
+    public void Save_TheTranslationOff_ThenLoad_GivesItBack()
+    {
+        // Arrange
+        _builder.Store.Save(new DesktopSettings(GameFolder, null, TranslationEnabled: false));
+        DesktopSettingsStore reopened = new(_builder.SettingsFile, _builder.Files, NullLogger<DesktopSettingsStore>.Instance);
+
+        // Act
+        reopened.Load();
+
+        // Assert
+        reopened.Current.TranslationEnabled.ShouldBeFalse();
     }
 
     [Fact]

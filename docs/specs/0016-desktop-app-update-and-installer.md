@@ -25,7 +25,10 @@
   from #45. See "Installer", "The move from Program Files", "Where the app keeps its files", "Admin rights
   for a protected game folder" and "Update". 2026-12-14 by #1731 (M4-29): the owner builds and signs the
   installer on his own computer, and a release run takes it from a draft release made for that run; no
-  workflow logs in to Certum. See "Release workflow" and ADR-0082.
+  workflow logs in to Certum. See "Release workflow" and ADR-0082. 2026-12-15 by #1733 (M4-30): the
+  uninstaller asks whether to give the game back its English, which reverses decision 4 of 2026-11-16 on
+  #45 ("the game folder is never touched"), and a clean start asks only for the whole game folder. See
+  "Uninstall", "Admin rights for a protected game folder" and spec 0022.
 - **Related:** ADR-0080 (the signature on updates), ADR-0082 (the code signature), ADR-0070 (amended
   2026-11-16 for desktop releases, 2026-12-07 and 2026-12-13 for their approvals), ADR-0033 (the two desktop projects), ADR-0067 §7 (GitHub is
   outside our trust boundary), ADR-0069 (amended 2026-12-13 for an app without admin rights), wiki
@@ -65,8 +68,6 @@ does (#1679). A failed update never blocks the game.
 - The CLI wrappers `patch.bat` and `lotro.bat`, which start themselves again as administrator (#1707).
 - The Patch and Play buttons and their use of the shared busy gate: #42 (a comment on #42 names the
   gate).
-- Restoring English game files on uninstall: no such feature exists, and the uninstaller never
-  touches the game folder.
 
 ## Business rules & edge cases
 
@@ -212,8 +213,10 @@ does (#1679). A failed update never blocks the game.
 - **Uninstall removes only what the installer put in** (owner decision): the program files, both
   shortcuts and the uninstall entry. `{app}\data` (the settings, the log, and from #42 the downloaded
   `polish.txt` and its `.ledger`, ADR-0047 §4) and `{app}\updates` stay, so the install folder stays
-  too. The game folder is never touched, so the game stays Polish until the LOTRO launcher repairs
-  its files.
+  too. The game folder changes only when the player answers „Tak” to the app's question „Przywrócić
+  angielską wersję gry?”, which the uninstaller starts after its own confirmation (spec 0022; owner
+  decision of 2026-12-14 on #1733, which reverses decision 4 of 2026-11-16 on #45). A silent uninstall,
+  and one that UAC raised, never asks and never touches the game.
 
 ### The move from Program Files (#1707)
 
@@ -302,6 +305,9 @@ installer then moves the install:
 
   Measured with the real launcher: `docs/knowledge-base/launcher-write-rights-2026-12-13.md`.
 - Nothing about the choice is saved. The rights on the game file are the state, and every „Graj” reads them.
+- A clean start (spec 0022) renames the game file, which adds a file to the folder. Only the whole folder
+  allows that, so its question offers „Cały folder gry” and „Nie teraz” only, and its grant counts only when
+  the folder takes a new file too (owner decision of 2026-12-15 on #1733).
 - No run is going while the panel is open, so the player can close the app and Windows can shut down. A
   save of the settings closes the panel, because it may name another folder.
 - After „Nie teraz”, a "No" at the Windows prompt, a refused folder or a failed grant, the run goes on

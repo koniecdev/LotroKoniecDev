@@ -442,6 +442,41 @@ amendment of the same day holds the decision and its risks, and spec 0016 the be
 - The check of a start as administrator and its message sit in the exe, like the single-copy message.
   `dotnet run` and Rider's Run need no elevated session any more; an elevated one gets that message.
 
+## Amendment (2026-12-15) — „Spolszczenie” turns the patch off, and „Napraw teksty”
+
+**Ticket:** #1733 (M4-30); owner decisions in its body (2026-12-14) and in its "Owner decision" comment
+(2026-12-15). Spec 0022 holds the behaviour.
+
+- **A setting turns the patch off again.** „Spolszczenie” in the settings window (`translationEnabled` in
+  `config.json`, on when it is missing). This reverses the bullet "No setting turns the patch off" of the
+  amendment of 2026-12-07 and decision 2 on #1668. Unlike the checkbox #1668 removed, off does not leave
+  old Polish in the game: „Graj” first gives the game a clean English text file, which only the game's
+  launcher can make.
+- **A second starter of the launcher.** With the switch off, and right after a clean start set the game
+  file aside, „Graj” starts only the launcher, through `StartLauncherCommand`, from the game folder. Every
+  other start still goes through `GameLaunchingCommand` and its strategy, so the launch order stays in one
+  place, and the view model still does not inject `IGameLauncher`.
+- **The clean start is a patcher use case** (`Application/Features/CleanStart/`). `SettleCleanStartCommand`
+  decides at the next „Graj” whether the launcher's new file stays. The cross-platform port
+  `ICleanStartFiles` renames and deletes the game files and keeps two markers per game under
+  `data\games\<key>\`. The view model injects it next to its other three ports.
+- **The uninstaller starts the app with `/restore-english`.** That start reads the flag before anything
+  else, ends quietly when UAC raised it or another copy runs, never builds a window, never runs the update
+  and asks nothing but „Przywrócić angielską wersję gry?” in a Windows message box. It acts through
+  `FindEnglishRestoreQuery` and `RestoreEnglishCommand`.
+
+**Alternatives that were not chosen.**
+
+- *The uninstaller's logic in Inno Setup's Pascal, as the ticket first said.* It would need its own reader
+  of `config.json`, its own check for a running game and a note file to tell the app that a game's patch
+  state must go. None of it can be unit-tested, and the silent uninstalls in CI never reach it.
+- *A flag on `GameLaunchingCommand` that skips the patch.* Its translation and version paths would mean
+  nothing then, and the CLI's command would carry a setting only the app has.
+- *`IGameLauncher` back in the view model.* The amendment of 2026-12-07 took it out so that one place
+  starts the launcher in the normal flow; a command keeps the view model composing handlers.
+- *English from the translation server.* The `||` file carries no English, and the server's English can be
+  older than the game's (ADR-0047).
+
 ## References
 
 - `docs/knowledge-base/russian-project.md` + `docs/RUSSIAN_PROJECT_RESEARCH.md` §3, §9.1 —

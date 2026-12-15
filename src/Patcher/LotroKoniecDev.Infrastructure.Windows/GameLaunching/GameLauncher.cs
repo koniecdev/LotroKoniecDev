@@ -54,23 +54,23 @@ public sealed class GameLauncher : IGameLauncher
         }
     }
 
-    private static string ResolveLauncherPath(string datFilePath)
+    private static string ResolveLauncherPath(string gameFileOrFolder)
     {
         // ShellExecute reads a relative file name against the working directory we pass, so a
         // relative path would start a different file than the one checked here.
-        string fullDatFilePath = Path.GetFullPath(datFilePath);
+        string fullPath = Path.GetFullPath(gameFileOrFolder);
 
-        if (Directory.Exists(fullDatFilePath))
+        if (Directory.Exists(fullPath))
         {
-            return Path.Combine(fullDatFilePath, LauncherExecutable);
+            return Path.Combine(fullPath, LauncherExecutable);
         }
 
-        if (File.Exists(fullDatFilePath))
+        if (File.Exists(fullPath))
         {
-            string dirPath = Path.GetDirectoryName(fullDatFilePath) ?? string.Empty;
+            string dirPath = Path.GetDirectoryName(fullPath) ?? string.Empty;
             return Path.Combine(dirPath, LauncherExecutable);
         }
 
-        return Path.Combine(fullDatFilePath, LauncherExecutable);
+        return Path.Combine(fullPath, LauncherExecutable);
     }
 }

@@ -102,7 +102,7 @@ internal static class PatchAndPlayTexts
 
     /// <summary>The owner decision of 2026-12-14: the old file goes back, and the next „Graj” tries again.</summary>
     public static string CleanStartFailed(bool willRetry) =>
-        "Launcher gry nie zrobił nowego pliku z tekstami gry, więc program przywrócił poprzedni plik i gra nadal ma " +
+        "Launcher gry nie zrobił całego nowego pliku z tekstami gry, więc program przywrócił poprzedni plik i gra nadal ma " +
         "polskie teksty." + (willRetry ? " Program spróbuje ponownie przy następnym „Graj”." : string.Empty);
 
     /// <summary>Owner decision 1 of 2026-12-15: a clean start needs the whole folder.</summary>

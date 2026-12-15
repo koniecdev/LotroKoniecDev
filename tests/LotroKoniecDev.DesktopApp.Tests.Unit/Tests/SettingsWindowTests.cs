@@ -78,14 +78,19 @@ public sealed class SettingsWindowTests
     [Fact]
     public async Task Show_WithTheSettingsInUse_ShowsTheSwitchAndTheRepairButton()
     {
-        (bool? SwitchOn, object? Button, bool ButtonVisible, bool ButtonEnabled) shown = await _fixture.Session.Dispatch(
+        (bool? SwitchOn, object? Button, bool ButtonVisible, bool ButtonEnabled, bool WithdrawalVisible) shown = await _fixture.Session.Dispatch(
             () =>
             {
                 SettingsWindow window = ShowWith(Editing(ViewModelBuilder.WithASavedGame()));
                 try
                 {
                     Button button = window.FindControl<Button>("RepairTextsButton")!;
-                    return (window.FindControl<ToggleSwitch>("TranslationEnabledSwitch")!.IsChecked, button.Content, button.IsVisible, button.IsEnabled);
+                    return (
+                        window.FindControl<ToggleSwitch>("TranslationEnabledSwitch")!.IsChecked,
+                        button.Content,
+                        button.IsVisible,
+                        button.IsEnabled,
+                        window.FindControl<Button>("WithdrawRepairButton")!.IsVisible);
                 }
                 finally
                 {
@@ -99,6 +104,7 @@ public sealed class SettingsWindowTests
         shown.Button.ShouldBe("Napraw teksty");
         shown.ButtonVisible.ShouldBeTrue();
         shown.ButtonEnabled.ShouldBeTrue();
+        shown.WithdrawalVisible.ShouldBeFalse();
     }
 
     [Fact]

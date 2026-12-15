@@ -1,4 +1,5 @@
 using LotroKoniecDev.Application.Abstractions;
+using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation.Settings;
 using LotroKoniecDev.DesktopApp.Presentation.ViewModels;
 using LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
@@ -935,6 +936,54 @@ public sealed class SettingsViewModelTests
         viewModel.Report.IsVisible.ShouldBeTrue();
         viewModel.IsRepairRequested.ShouldBeTrue();
         viewModel.WithdrawRepairCommand.CanExecute(null).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void WithdrawRepair_TheRequestIsGoneSinceTheWindowOpened_OffersTheRepairWithNoError()
+    {
+        // Arrange: only a marker deleted by hand gets here, because the window is a dialog over „Graj”.
+        _builder.Files.AddGame(GameFolder);
+        _builder.Store.Save(new DesktopSettings(GameFolder, null));
+        bool requested = true;
+        _builder.CleanStartFiles.ReadMarks(Arg.Any<DesktopPatchFiles>()).Returns(_ => new CleanStartMarks(requested, IsClean: false));
+        SettingsViewModel viewModel = _builder.Settings();
+        viewModel.BeginEdit();
+        requested = false;
+
+        // Act
+        viewModel.WithdrawRepairCommand.Execute(null);
+
+        // Assert
+        viewModel.ErrorText.ShouldBeNull();
+        viewModel.RepairStatusText.ShouldBeNull();
+        viewModel.IsRepairRequested.ShouldBeFalse();
+        viewModel.RepairTextsCommand.CanExecute(null).ShouldBeTrue();
+        _builder.CleanStartFiles.DidNotReceive().WithdrawCleanStart(Arg.Any<DesktopPatchFiles>());
+    }
+
+    [Fact]
+    public void WithdrawRepairCommand_WhileAReportIsOnItsWay_IsOff()
+    {
+        // Arrange
+        _builder.Files.AddGame(GameFolder);
+        _builder.Store.Save(new DesktopSettings(GameFolder, null));
+        _builder.CleanStartFiles.ReadMarks(Arg.Any<DesktopPatchFiles>()).Returns(new CleanStartMarks(IsRequested: true, IsClean: false));
+        _builder.CleanStartFiles.WithdrawCleanStart(Arg.Any<DesktopPatchFiles>())
+            .Returns(Result.Failure(DomainErrors.CleanStart.AccessDenied(ViewModelBuilder.WorkingTranslationFilePath, "denied")));
+        TaskCompletionSource<Result> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _builder.SendReportHandler.Handle(Arg.Any<SendErrorReportCommand>(), Arg.Any<CancellationToken>())
+            .Returns(_ => new ValueTask<Result>(answer.Task));
+        SettingsViewModel viewModel = _builder.Settings();
+        viewModel.BeginEdit();
+        viewModel.WithdrawRepairCommand.Execute(null);
+
+        // Act
+        viewModel.Report.SendCommand.Execute(null);
+        bool canWithdraw = viewModel.WithdrawRepairCommand.CanExecute(null);
+        answer.SetResult(Result.Success());
+
+        // Assert
+        canWithdraw.ShouldBeFalse();
     }
 
     private SettingsViewModel Editing(string gameFolder, string translationFile)

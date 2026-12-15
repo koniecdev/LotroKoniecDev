@@ -106,7 +106,7 @@ From the ticket body (2026-12-14) and the two `**Owner decision:**` comments on 
     and the status asks the player to close it at its login screen and click „Graj” again. A launcher's
     journal next to the game file is not read: „Graj” and the uninstall settle only while no launcher
     runs, so a journal there is left from a write that stopped. The checks of (c) judge the file
-    instead (see "Assumptions" for what is not measured).
+    instead (see "Assumptions" for what a stopped launcher leaves).
   - (c) The new file is broken (its length is under half the length of the file set aside, it has no
     DAT header, it is shorter than the file size its DAT header records, it cannot be opened read-only,
     it lists no text subfile, or it lists under 90 % of the text subfiles of the last patch's
@@ -255,7 +255,7 @@ tries again.
 - The limits leave room for a game update between the patch and the clean start, and the length limit
   also for the growth of many patch runs. If the new file falls below them anyway, the old file goes
   back and the next „Graj” tries again.
-- Not measured: whether a launcher stopped while it applies updates leaves its journal
-  (`client_local_English.dat.jrnl`) next to the game file, and what its next start does with one. Measured
-  only that such a launcher finished the file at its next start
-  (`docs/knowledge-base/launcher-clean-start-write-2026-12-15.md`).
+- A launcher stopped while it applies updates leaves its journal (`client_local_English.dat.jrnl`) next to
+  the game file only when a batch was running. Either way the file's length equals the size in its header,
+  so R4(c) keeps it, and the launcher's next start deletes the journal and finishes the file (measured on
+  2026-12-15, `docs/knowledge-base/launcher-clean-start-write-2026-12-15.md`).

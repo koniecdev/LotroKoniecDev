@@ -67,6 +67,7 @@ Detailed analysis: [launcher-write-rights-2026-12-13.md](launcher-write-rights-2
 Detailed analysis: [launcher-clean-start-write-2026-12-15.md](launcher-clean-start-write-2026-12-15.md) (#1733)
 - The new `client_local_English.dat` is written under its real name: 1 MB parts downloaded into `downloading\`, written into the file in about 4 s, then forward iterations with a journal
 - Stopped at 52 %, the launcher left a short file and its next start said "No data patching necessary": the game stays broken; stopped at 98 % (forward iterations), its next start finished the file
+- Stopped while a batch of forward iterations runs, it leaves its journal `client_local_English.dat.jrnl`; its next start deletes the journal and finishes the file
 - The DAT header's file size (offset 0x148) equals the length of every whole file and is larger than a file cut while the parts are written; a whole file has zero bytes near its end, so zeros prove nothing
 
 ### DAT Protection: NOT NEEDED — Translations Survive Updates (incl. MAJOR), per-SubFile

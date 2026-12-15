@@ -56,4 +56,25 @@ More findings from the same runs:
 - `datexport.dll` fails cleanly on a damaged file, or lists fewer subfiles; it never crashed the app in
   these tests (#1733 review, round 5).
 
+## A launcher stopped while it applies updates (later the same day)
+
+Measured in the Windows check of PR #1746, through the app's own „Graj” with the translation off, on the
+same copy of the game and launcher. The launcher's process was killed in its forward-iteration stage.
+
+- The launcher applies the iterations in batches. Its journal `client_local_English.dat.jrnl` exists only
+  while a batch runs, and goes away between batches.
+- **Killed between two batches:** no journal stayed. The game file was 1,925,210,416 bytes, the same as
+  the size in its header, and 431 downloaded iterations waited in `forward\`. The app's next „Graj” kept the
+  file. The launcher's next start said "Data patching complete. 478 iterations applied" and grew the file
+  to 1,989,173,552 bytes.
+- **Killed while a batch ran:** a journal of 10,605,484 bytes stayed next to a game file of 1,925,210,416
+  bytes, the same as its header. The app's next „Graj” kept the file and did not read the journal. The
+  launcher deleted the journal 2.6 s after its start, applied 478 iterations and ended at 1,989,173,552
+  bytes. Its log does not mention the journal.
+- In both cases the export of the finished file is the same, row for row, as the export of a file the
+  launcher downloaded from zero.
+
+So a stopped update leaves a file that its header calls whole, with or without a journal, and the
+launcher's next start finishes it.
+
 One game version, one PC, one connection. The app builds on these results: spec 0022, rule R4(c).

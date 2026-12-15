@@ -111,6 +111,23 @@ public sealed class CleanStartRunTests
         builder.CleanStartFiles.Received(1).ForgetCleanGameFile(ViewModelBuilder.GameFiles);
     }
 
+    [Fact]
+    public async Task PlayAsync_OnWithACleanGameAndNoTranslationFile_KeepsTheCleanMark()
+    {
+        // Arrange: the game file stays clean English, so a later switch-off needs no second 2 GB download.
+        ViewModelBuilder builder = SavedGame(translationEnabled: true);
+        builder.CleanStartFiles.ReadMarks(Arg.Any<DesktopPatchFiles>()).Returns(new CleanStartMarks(IsRequested: false, IsClean: true));
+        builder.Workspace.UseTranslationFile(Arg.Any<string>(), Arg.Any<DesktopPatchFiles>())
+            .Returns(Result.Failure(DomainErrors.DesktopPatchWorkspace.FileSystemError(ViewModelBuilder.WorkingTranslationFilePath, "disk full")));
+
+        // Act
+        await PlayAsync(builder);
+
+        // Assert
+        builder.CleanStartFiles.DidNotReceive().ForgetCleanGameFile(Arg.Any<DesktopPatchFiles>());
+        await builder.LaunchHandler.DidNotReceive().Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>());
+    }
+
     [Theory]
     [InlineData(CleanStartSettlement.NotFinished)]
     [InlineData(CleanStartSettlement.SettledOldFileKept)]

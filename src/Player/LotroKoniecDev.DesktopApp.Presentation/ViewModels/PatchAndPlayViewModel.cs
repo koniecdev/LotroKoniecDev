@@ -240,18 +240,19 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
                 return;
             }
 
-            // Before the patch: a run that stops half way must not leave the file marked as clean English.
-            Result forgotten = await RunAsync("forget the clean game file", () => _cleanStartFiles.ForgetCleanGameFile(files));
-            if (forgotten.IsFailure)
-            {
-                EndWithFailure(Joined(WithReport(PatchAndPlayTexts.WorkspaceFailed, _lastStepFailure!), notes));
-                return;
-            }
-
             PreparedTranslationFile prepared = await PrepareTranslationFileAsync(settings, files);
             if (prepared.FailureText is { } failureText)
             {
                 EndWithFailure(Joined(failureText, notes));
+                return;
+            }
+
+            // Right before the patch: a run that stops half way must not leave the file marked as clean English, and a
+            // run that fails before it keeps the mark, so a later switch-off needs no second download.
+            Result forgotten = await RunAsync("forget the clean game file", () => _cleanStartFiles.ForgetCleanGameFile(files));
+            if (forgotten.IsFailure)
+            {
+                EndWithFailure(Joined(WithReport(PatchAndPlayTexts.WorkspaceFailed, _lastStepFailure!), notes));
                 return;
             }
 

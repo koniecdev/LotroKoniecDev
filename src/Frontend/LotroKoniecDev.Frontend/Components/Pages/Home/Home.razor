@@ -3,6 +3,7 @@
 @attribute [StreamRendering]
 @using System.Globalization
 @using Microsoft.AspNetCore.Authorization
+@using LotroKoniecDev.Frontend.Components.Pages.Install
 @using LotroKoniecDev.Frontend.Infrastructure.Auth
 @using LotroKoniecDev.Frontend.Infrastructure.HttpClients
 @using LotroKoniecDev.TranslationSystem.Contracts.Progress
@@ -118,21 +119,18 @@
             <div class="panel-body">
                 <ol class="steps">
                     <li>
-                        <strong>Pobierz patcher</strong> — narzędzie z GitHuba, które wgrywa polskie
-                        teksty prosto do plików.
+                        <strong>Pobierz aplikację</strong> — „LOTRO po Polsku” na Windows 10 i 11.
                     </li>
                     <li>
-                        <strong>Uruchom grę przez patcher</strong> — przy każdym starcie sam pobiera
-                        najnowsze spolszczenie i podmienia teksty.
+                        <strong>Zainstaluj ją</strong> — przy pierwszym starcie sama znajdzie grę, a przy
+                        każdym kolejnym pobierze najnowsze spolszczenie.
                     </li>
                     <li>
-                        <strong>Graj po polsku</strong> — spolszczenie przeżywa aktualizacje LOTRO.
+                        <strong>Kliknij „Graj”</strong> — aplikacja wgra teksty i uruchomi grę.
                     </li>
                 </ol>
                 <div class="editor-actions">
-                    <a class="btn btn-primary" href="@ExternalLinks.PatcherReadme" rel="noopener">Patcher CLI</a>
-                    @* Becomes the installer download once the first desktop release exists (epic #472). *@
-                    <span class="btn btn-ghost is-disabled" role="link" aria-disabled="true">Aplikacja Windows (wkrótce)</span>
+                    <a class="btn btn-primary" href="@InstallEndpointsExtensions.PagePath">Pobierz aplikację</a>
                 </div>
             </div>
         </section>

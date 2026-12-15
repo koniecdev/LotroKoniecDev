@@ -17,6 +17,8 @@ set -euo pipefail
 # With CDPATH set, `cd` to a relative path may print the folder, and that text would end up here (#1048).
 SCRIPTS_DIR="$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)"
 BACKUP_SH="$SCRIPTS_DIR/hetzner/backup.sh"
+# The real pins file, which CD copies next to backup.sh on the box (#1739).
+PINS_SOURCE="$SCRIPTS_DIR/../compose.backup.yaml"
 REAL_OPENSSL="$(command -v openssl)"
 export REAL_OPENSSL
 TMP_ROOT="$(mktemp -d)"
@@ -236,6 +238,7 @@ new_stack() {
         echo "BACKUP_B2_SECRET_ACCESS_KEY=${B2_SECRET}"
     } > "$STACK/.env"
     chmod 600 "$STACK/.env"
+    cp "$PINS_SOURCE" "$STACK/compose.backup.yaml"
     echo "$OLD_METRIC" > "$STACK/backups/metrics/lotro_backup.prom"
     echo "$OLD_REPO_METRIC" > "$STACK/backups/metrics/lotro_repo_backup.prom"
 }
@@ -386,9 +389,9 @@ pass "git runs pinned, as the backup's user, without capabilities, sees only its
     || fail "each place must get its own key pair, got: $(sort -u "$STACK/key-ids.log" | tr '\n' ' ')"
 pass "R2 gets the R2 key pair and B2 the B2 key pair, never the other one"
 
-# The daily scan reads its list of backup images from backup.sh (ADR-0076). Every container this run
-# started must be on that list, or an image could run on prod and never be scanned.
-scanned_images="$(bash "$SCRIPTS_DIR/ci/list-third-party-images.sh" --backup "$BACKUP_SH")"
+# The daily scan reads its list of backup images from compose.backup.yaml (ADR-0076, #1739). Every
+# container this run started must be on that list, or an image could run on prod and never be scanned.
+scanned_images="$(bash "$SCRIPTS_DIR/ci/list-third-party-images.sh" --compose "$PINS_SOURCE")"
 [ "$(wc -l <<< "$scanned_images")" = 2 ] || fail "the lister must print the postgres and the git image, got: $scanned_images"
 while IFS= read -r docker_call; do
     used=''
@@ -439,6 +442,7 @@ helper_key="$(eval "$helpers"; env_value BACKUP_ENCRYPTION_KEY)"
 helper_image="$(eval "$helpers"; printf '%s' "${PG_IMAGE:-}")"
 [[ "$helper_image" =~ ^postgres:[^\ ]+@sha256:[0-9a-f]{64}$ ]] || fail "the helpers must give the pinned image, got '$helper_image'"
 grep -qF " $helper_image pg_dump " "$TMP_ROOT/happy/calls.log" || fail "the helpers' image must be the one pg_dump runs in"
+grep -qF -- "image: $helper_image" "$PINS_SOURCE" || fail "the helpers' image must be the postgres pin of compose.backup.yaml"
 pass "--helpers gives the runbook backup.sh's own reader and pinned image, and prints no secret"
 
 new_stack unknown-argument
@@ -751,6 +755,62 @@ set -e
 grep -q "'flock' is not installed" <<< "$LAST_OUTPUT" || fail "the output must name the tool"
 [ ! -s "$STACK/calls.log" ] || fail "nothing may be dumped"
 pass "a missing tool stops the run before any dump, and names the tool"
+
+# ---------------------------------------------------------------------------------------------------
+# The images come from compose.backup.yaml, which Dependabot moves (#1739). A file the box lacks or
+# that names an image in a way backup.sh cannot trust stops the night loudly: the alert reads the
+# metric, and a quiet fallback to another image is what the pins file exists to prevent.
+CASE="the pins file"
+new_stack no-pins
+rm -f "$STACK/compose.backup.yaml"
+run_backup
+[ "$LAST_STATUS" = 2 ] || fail "expected exit 2, got $LAST_STATUS"
+grep -q 'compose.backup.yaml is missing or cannot be read' <<< "$LAST_OUTPUT" || fail "the output must name the file"
+[ ! -s "$STACK/calls.log" ] || fail "nothing may run without the pins"
+metric_untouched && repo_metric_untouched || fail "both metrics must keep the last good run"
+pass "a missing pins file stops the run before any dump or clone, and names the file"
+
+new_stack no-postgres-pin
+sed -i '/image: postgres:/d' "$STACK/compose.backup.yaml"
+run_backup
+[ "$LAST_STATUS" = 2 ] || fail "expected exit 2, got $LAST_STATUS"
+grep -qF "has 0 'image: postgres:…' lines" <<< "$LAST_OUTPUT" || fail "the output must say which pin is missing"
+[ ! -s "$STACK/calls.log" ] || fail "nothing may run without the postgres pin"
+pass "a pins file without the postgres pin stops the run before anything runs"
+
+new_stack two-git-pins
+grep 'image: alpine/git:' "$PINS_SOURCE" >> "$STACK/compose.backup.yaml"
+run_backup
+[ "$LAST_STATUS" = 2 ] || fail "expected exit 2, got $LAST_STATUS"
+grep -qF "has 2 'image: alpine/git:…' lines" <<< "$LAST_OUTPUT" || fail "the output must say the git pin is doubled"
+[ ! -s "$STACK/calls.log" ] || fail "nothing may run with a doubled pin"
+pass "two git pins stop the run, so a pin is never picked by its order in the file"
+
+new_stack tag-only-pin
+sed -i 's/\(image: postgres:[^@]*\)@sha256:[0-9a-f]*/\1/' "$STACK/compose.backup.yaml"
+run_backup
+[ "$LAST_STATUS" = 2 ] || fail "expected exit 2, got $LAST_STATUS"
+grep -qF 'which is not postgres:<tag>@sha256:<digest>' <<< "$LAST_OUTPUT" || fail "the output must say the pin has no digest"
+[ ! -s "$STACK/calls.log" ] || fail "no container may get the prod password from an image without a digest"
+pass "a postgres pin without a digest stops the run, because that container gets the prod password"
+
+new_stack crlf-pins
+sed -i 's/$/\r/' "$STACK/compose.backup.yaml"
+run_backup
+[ "$LAST_STATUS" = 0 ] || fail "expected exit 0, got $LAST_STATUS"
+postgres_pin="$(grep -oE 'postgres:[^[:space:]]+' "$PINS_SOURCE")"
+grep -qF " $postgres_pin pg_dump " "$STACK/calls.log" || fail "pg_dump must run in the pinned image"
+pass "a pins file with Windows line ends gives the same pins"
+
+new_stack helpers-no-pins
+rm -f "$STACK/compose.backup.yaml"
+set +e
+LAST_OUTPUT="$(env PATH="$STACK/bin:$PATH" STUB_STATE="$STACK" STACK_DIR="$STACK" bash "$BACKUP_SH" --helpers 2>&1)"
+LAST_STATUS=$?
+set -e
+[ "$LAST_STATUS" = 2 ] || fail "expected exit 2, got $LAST_STATUS"
+grep -q 'PG_IMAGE=' <<< "$LAST_OUTPUT" && fail "--helpers must give the runbook no image when the pins file is missing"
+pass "--helpers gives the runbook no image when the pins file is missing"
 
 # ---------------------------------------------------------------------------------------------------
 CASE="the lock"

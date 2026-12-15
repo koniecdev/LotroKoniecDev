@@ -8,8 +8,9 @@ name: E2E
 #                   logout loop in a real headless Chromium (ADR-0009).
 # Both projects are named `...E2E.Tests` (not `*.Tests.Unit`/`*.Tests.Integration`), so pr-verify/ci skip
 # them by convention, and the suite runs automatically in exactly ONE place: Dependabot PRs whose diff
-# touches `Directory.Packages.props`, `.config/dotnet-tools.json` or a `Dockerfile*` (CI-03 / #405).
-# A weekly dependency bump is precisely the moment "does the whole thing still work end to end" is being
+# touches `Directory.Packages.props`, `.config/dotnet-tools.json`, a `Dockerfile*` (CI-03 / #405) or
+# `compose.hetzner.yaml`, whose RabbitMQ pin the browser stack's broker runs (#1739).
+# A dependency bump is precisely the moment "does the whole thing still work end to end" is being
 # asked, and on a base-image bump the fixtures rebuild the images themselves — exercising the new base
 # deeper than a build-and-scan can reach. Everywhere else it stays manual (workflow_dispatch, any ref):
 # human PRs never run it (job-level actor gate below), a github-actions bump has nothing for E2E to
@@ -27,6 +28,7 @@ on:
       - '.config/dotnet-tools.json'
       - 'Dockerfile*'
       - '**/Dockerfile*'
+      - 'compose.hetzner.yaml'
 
 concurrency:
   group: e2e-${{ github.ref }}

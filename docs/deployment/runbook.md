@@ -79,7 +79,7 @@ TLS-terminating ingress:
 | **frontend** | `lotrokoniecdev-frontend` | `:8080` (HTTP) | `/health/live`, `/health/ready` (no deep check) | Data Protection keyring → `/keys` |
 | **migrator** | `lotrokoniecdev-migrator` | one-shot (exits 0) | exit code | — |
 | _ingress_ | **Caddy**, pinned by tag and digest in the `x-caddy-image` anchor of `compose.hetzner.yaml` (`compose.prod.yaml` mirrors it; the anchor's comment says how Dependabot moves both; never 2.11.6, it crashes — #988) | `:80`, `:443` | — | ACME certs + config volumes |
-| _broker_ | **RabbitMQ** (`rabbitmq:4.3.8-management-alpine`, pinned by tag and digest — see the compose comment; no Dependabot entry moves it, the daily image scan says when it must move, ADR-0076) | `:5672` in-stack (AMQP; auth-api, and tms-api for the account events of ADR-0065) | `rabbitmq-diagnostics ping` (container healthcheck) + the `rabbitmq` check of auth's deep `/health` | broker state (users, quorum queues, parked dead letters) → `rabbitmq-data` volume |
+| _broker_ | **RabbitMQ** (`rabbitmq:4.3.8-management-alpine`, pinned by tag and digest in `compose.hetzner.yaml`, the one pin every test broker reads; Dependabot proposes each new build, patch and minor, ADR-0076 amendment of 2026-12-15) | `:5672` in-stack (AMQP; auth-api, and tms-api for the account events of ADR-0065) | `rabbitmq-diagnostics ping` (container healthcheck) + the `rabbitmq` check of auth's deep `/health` | broker state (users, quorum queues, parked dead letters) → `rabbitmq-data` volume |
 
 Container contract (ADR-0008 §2): each app serves **plain HTTP on `:8080`** behind a TLS-terminating
 ingress, runs **non-root**, logs **structured JSON to stdout**, and takes **all runtime
@@ -2346,8 +2346,10 @@ bucket under a compliance lock that not even its own account can remove (ADR-007
 2026-12-07). Staging has the first two only: it is disposable, and a nightly dump would use up its
 free plan's 5 GB of transfer.
 
-`/opt/lotro/backup.sh` (from `scripts/hetzner/backup.sh`; CD copies it to every box) runs from the
-`deploy` user's crontab on **lotro-prod** at 01:00 UTC. First every database, auth first: a table
+`/opt/lotro/backup.sh` (from `scripts/hetzner/backup.sh`; CD copies it to every box, with its image
+pins in `/opt/lotro/compose.backup.yaml`, #1739) runs from the `deploy` user's crontab on
+**lotro-prod** at 01:00 UTC. A missing pins file, or a pin it cannot trust, stops the night before
+any dump, and the alert below fires. First every database, auth first: a table
 that is never empty on prod must have rows → `pg_dump` in a `postgres` container pinned by digest
 against the direct host → `pg_restore` reads the whole dump → AES-256. Then each encrypted dump goes
 to R2 and to B2 under the same name, and each upload is downloaded again and compared byte for byte.
@@ -2664,7 +2666,8 @@ When the check fails:
 
 Every procedure below runs on the prod box as `deploy` and starts with these lines. The `eval` line
 takes `env_value` and `PG_IMAGE` from `backup.sh` itself: the same reader of `.env` values, so a key
-read here is the key the dumps were encrypted with, and the same digest-pinned image. `psql_in` hands
+read here is the key the dumps were encrypted with, and the same digest-pinned image, which
+`backup.sh` reads from `compose.backup.yaml` next to it. `psql_in` hands
 the password to the container as `PGPASSWORD`, never in argv, where `ps` on the box would show it.
 `DOCKER_CONFIG` keeps a registry login stored for `deploy` out of the image pulls, as in `deploy.sh`.
 Every connection string below is the keyword form without a password.
@@ -3483,19 +3486,40 @@ names an environment"). To drop a waiting run, choose *Reject* in the same dialo
     promotion.
   - **The ten third-party images** (ADR-0076): Caddy and RabbitMQ from `compose.hetzner.yaml` at
     each environment's deployed commit, the backup's `postgres` and `alpine/git` from
-    `scripts/hetzner/backup.sh` at prod's (only prod's crontab runs it), and the observability stack from
+    `compose.backup.yaml` at prod's (only prod's crontab runs it; `scripts/hetzner/backup.sh` at a
+    commit from before that file), and the observability stack from
     `compose.observability.yaml` on `main`. The job summary of
     *List the third-party images* names every leg. A leg named `<environment>: …` could not read
     that environment's files, and its first step says why.
 
+  **Dependabot pull requests for the server images** (#1739, ADR-0076 amendment of 2026-12-15).
+  Dependabot checks every day at 06:00 UTC and opens one pull request per new build or version of
+  Caddy, RabbitMQ, the backup's `postgres` and `alpine/git`, and one for the observability group.
+  Each carries `on-hold`. The same pull request runs the image scan on the refs it adds: its legs
+  are named `Scan third-party / <ref> (proposed)`. A RabbitMQ one also runs the integration suites
+  and the browser E2E suite on the new broker. `/merge-train` skips a pull request with a failed
+  check, required or not, so a red leg stops the merge. Read it, then:
+  - every check green → remove `on-hold` and run `/merge-train` (no self-assign for Dependabot).
+    CD deploys staging; prod gets it with the next promotion, and the daily scan turns green the
+    day after that deploy. An observability pin also needs the hand deploy below;
+  - a red `(proposed)` leg → keep `on-hold` and wait: Dependabot replaces the pull request when the
+    next build is out. A finding that no build will fix gets its exception (step 3 below) in a pull
+    request of its own to `main`; then comment `@dependabot rebase` on the Dependabot pull request,
+    so its scan runs again with that file. Never push a commit into a Dependabot pull request: it
+    stops rebasing it, and a re-run of the old run reads the old files;
+  - a RabbitMQ minor version → 4.3 to 4.4 is fine. Dependabot ignores 4.5 and later until #1742
+    lands, because the broker refuses a minor when the last one's feature flags are off, and
+    nothing turns them on before #1742.
+
   **A red third-party leg.** Read the finding in the leg's log, then take the first answer that fits:
-  1. A newer release of that image fixes it: move the pin, tag and digest
-     (`docker buildx imagetools inspect <image>:<tag>`). For an observability image, the Dependabot
-     pull request of the `observability` group may already carry it, but never a new Grafana minor:
-     that move is our own pull request, after a clean scan of the new version (ADR-0076, amendment
-     of 2026-11-24). For RabbitMQ, move all four
-     pins (the compose comment). Then deploy it: CD for `compose.hetzner.yaml` and `backup.sh`, the
-     hand deploy for the observability stack (below).
+  1. A newer build or release of that image fixes it: its Dependabot pull request carries it, or
+     will after the next daily check (above). A new Grafana minor never comes that way: that move is
+     our own pull request, after a clean scan of the new version (ADR-0076, amendment of
+     2026-11-24), and so is a RabbitMQ or `postgres` major. A fixed build on Docker Hub with no
+     Dependabot pull request a day later means Dependabot stopped proposing same-tag builds
+     (ADR-0076, amendment of 2026-12-15): file a ticket for an automatic replacement, and do not
+     move the pin by hand. After the merge, CD deploys `compose.hetzner.yaml` and
+     `compose.backup.yaml`; the observability stack needs the hand deploy (below).
   2. Only prod is red: the fix may already be on staging and need a promotion.
   3. No release fixes it yet: add an entry to that image's exception file,
      `.github/trivy/<repository, / written as ->.trivyignore.yaml` (create it when missing; it is
@@ -3599,9 +3623,8 @@ config (the same reason `deploy.sh` reloads Caddy). It costs about a minute of t
 tag and digest, and Dependabot proposes new versions in one `observability` pull request with the
 `on-hold` label. Majors are left out, because they change config formats, and so are Grafana
 minors (the reason is next to the rule in `.github/dependabot.yml`). Before removing `on-hold`,
-scan the branch (`gh workflow run image-scan.yml --ref <its branch>`) and read each observability
-leg, not only the colour of the run: a leg for a deployed image can make the run red for another
-reason. A minor can break config too: Alloy lists breaking changes in its minor releases. So also
+read the pull request's own `Scan third-party / … (proposed)` legs: they scan only the images it
+brings (#1739). A minor can break config too: Alloy lists breaking changes in its minor releases. So also
 read each changelog against the files under `.docker/observability/`, and boot the new images with
 them on your machine: copy that folder and `compose.observability.yaml` into a scratch folder,
 write a `.env` from `.env.observability.example` with placeholders and `OBS_NETWORK` set to a
@@ -3966,7 +3989,7 @@ Each box is **fully disposable**: nothing on it is the source of truth for anyth
 |---|---|---|
 | Databases | Neon (prod + staging, PITR + MIGR-04 snapshots); prod also as a nightly encrypted dump in R2 and in B2 | nothing to do; when the Neon project itself is lost, [Database backups](#database-backups) → "Neon is gone"; when every account but B2 is lost, "Restore with nothing but the paper sheet" |
 | Code and wiki | GitHub; a nightly git bundle of each in B2 | clone from a bundle ([Restore with nothing but the paper sheet](#restore-with-nothing-but-the-paper-sheet), step 4) |
-| Backup job | `/opt/lotro/backup.sh` (CD copies it) + one line in the `deploy` user's crontab (prod only) + the `BACKUP_*` keys in the box `.env` | add the crontab line again ([Database backups](#database-backups) → Wiring, step 6) |
+| Backup job | `/opt/lotro/backup.sh` and its image pins `/opt/lotro/compose.backup.yaml` (CD copies both) + one line in the `deploy` user's crontab (prod only) + the `BACKUP_*` keys in the box `.env` | add the crontab line again ([Database backups](#database-backups) → Wiring, step 6) |
 | Images | GHCR (built by `cd.yml`) | nothing to do |
 | Config | this repo (`compose.hetzner.yaml`, Caddyfile, `deploy.sh`, `compose.observability.yaml` + `.docker/observability/`) | copy again |
 | Secrets | `/opt/lotro/.env` and `/opt/obs/.env` per box: the owner's backup, and every value can be minted again ([Secrets](#secrets)) **except `BACKUP_ENCRYPTION_KEY`**: without it every dump in R2 and B2 is unreadable, so its other copies are the password manager and the [paper sheet](#the-paper-sheet) | restore or re-mint; restore the backup key, never mint a new one over it |

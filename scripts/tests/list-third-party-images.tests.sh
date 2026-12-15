@@ -20,6 +20,10 @@
 #      our own images never read an exception file. A broken copy of the workflow proves each check
 #      still fires. No root .trivyignore or trivy.yaml may exist, because every scan in a checkout
 #      would read it.
+#   5. A pull request that moves a pin, most often from Dependabot, would merge an image nobody
+#      scanned (#1739). --proposed lists exactly the refs the pull request adds, compared with its
+#      base, and the workflow runs it on such a pull request, skips the scan job when no ref is new
+#      (an empty matrix fails a job) and never runs on pull_request_target.
 # CI-only (Linux runners), so no .ps1 twin.
 # shellcheck disable=SC2016 # compose, backup.sh and workflow text holds `${` that must stay literal.
 set -uo pipefail
@@ -203,6 +207,17 @@ NEW="$(git_in_repo rev-parse HEAD)"
 git_in_repo rm -q scripts/hetzner/backup.sh
 git_in_repo commit -qm 'no backup'
 NO_BACKUP="$(git_in_repo rev-parse HEAD)"
+# Since #1739 the backup's pins are in compose.backup.yaml, and backup.sh names no image of its own.
+mkdir -p "$MATRIX_REPO/scripts/hetzner"
+printf 'services:\n  postgres:\n    image: postgres:18.8-alpine@%s\n  git:\n    image: alpine/git:2.56.1@%s\n' \
+    "$D1" "$D2" > "$MATRIX_REPO/compose.backup.yaml"
+printf 'PINS_FILE="${PINS_FILE:-$STACK_DIR/compose.backup.yaml}"\n' > "$MATRIX_REPO/scripts/hetzner/backup.sh"
+git_in_repo add -A
+git_in_repo commit -qm 'pins file'
+PINS="$(git_in_repo rev-parse HEAD)"
+printf 'services:\n  postgres:\n    image: "postgres:18.8-alpine"\n' > "$MATRIX_REPO/compose.backup.yaml"
+git_in_repo commit -qam 'bad pins file'
+BAD_PINS="$(git_in_repo rev-parse HEAD)"
 git_in_repo checkout -q "$NEW"
 
 # expect_matrix <description> <jq test on the output> <args…>: exit 0, valid JSON, never empty, and
@@ -249,12 +264,25 @@ expect_matrix 'an upper-case commit is an error leg' \
 expect_matrix 'a commit this checkout does not have is an error leg' \
     '[.include[] | select(.leg == "production: unknown commit")] | length == 1' \
     "staging=$NEW" "production=$(printf 'f%.0s' {1..40})"
-expect_matrix 'backup.sh is read at the production commit only, because only prod runs the backup' \
+expect_matrix 'the backup pins are read at the production commit only, from backup.sh before compose.backup.yaml existed' \
     '([.include[] | select(.leg | startswith("staging: cannot list"))] | length == 0)
      and ([.include[] | select(.ref | startswith("postgres:"))] | length == 1 and (.[0].leg | endswith(" (production)")))' \
     "staging=$NO_BACKUP" "production=$OLD"
-expect_matrix 'a commit without backup.sh is an error leg, and its compose images stay' \
-    '([.include[] | select(.leg == "production: cannot list scripts/hetzner/backup.sh")] | length == 1)
+expect_matrix 'a commit with compose.backup.yaml gives its pins, and its backup.sh is not read' \
+    '([.include[] | select(.error != "")] | length == 0)
+     and ([.include[] | select(.ref == "postgres:18.8-alpine@'"$D1"'")][0].leg == "postgres:18.8-alpine@111111111111 (production)")
+     and ([.include[] | select(.ref == "alpine/git:2.56.1@'"$D2"'")] | length == 1)' \
+    "staging=$NEW" "production=$PINS"
+expect_matrix 'compose.backup.yaml at the staging commit is not read' \
+    '([.include[] | select(.ref | startswith("postgres:18.8"))] | length == 0)
+     and ([.include[] | select(.ref | startswith("postgres:18.7"))][0].leg == "postgres:18.7-alpine@222222222222 (production)")' \
+    "staging=$PINS" "production=$OLD"
+expect_matrix 'a pins file the reader cannot trust is an error leg, with no fall back to backup.sh' \
+    '([.include[] | select(.leg == "production: cannot list compose.backup.yaml")] | length == 1 and (.[0].error | length > 0))
+     and ([.include[] | select(.ref | startswith("postgres:"))] | length == 0)' \
+    "staging=$NEW" "production=$BAD_PINS"
+expect_matrix 'a commit with neither pins file nor backup.sh is an error leg, and its compose images stay' \
+    '([.include[] | select(.leg == "production: cannot list the backup images")] | length == 1)
      and ([.include[] | select(.ref | startswith("rabbitmq:4.3.8"))][0].leg | test("staging, production"))' \
     "staging=$NEW" "production=$NO_BACKUP"
 mv compose.observability.yaml compose.observability.yaml.away
@@ -269,6 +297,108 @@ expect_exit 2 'an environment given twice is a wrong call' --matrix "staging=$NE
 expect_exit 2 'an argument without = is a wrong call' --matrix "staging" "production=$OLD"
 cd -- "$TMP_ROOT" || exit 1
 expect_exit 2 'outside a repo is a wrong call' --matrix "staging=$NEW" "production=$OLD"
+cd -- "$REPO_ROOT" || exit 1
+
+# ── 3b. --proposed in a throwaway repo ────────────────────────────────────────────────────────
+CASE='proposed'
+PROPOSED_REPO="$TMP_ROOT/proposed"
+git_in_proposed() {
+    git -C "$PROPOSED_REPO" "$@"
+}
+mkdir -p "$PROPOSED_REPO/.github/trivy" "$PROPOSED_REPO/scripts/hetzner"
+git init -q -b main "$PROPOSED_REPO"
+cat > "$PROPOSED_REPO/compose.hetzner.yaml" <<EOF
+x-caddy-image: &caddy-image
+  image: caddy:2.11.9-alpine@${D1}
+services:
+  caddy:
+    <<: *caddy-image
+  api:
+    image: ghcr.io/\${IMAGE_NAMESPACE:-koniecdev}/lotrokoniecdev-tms-api:\${IMAGE_TAG:-latest}
+  rabbitmq:
+    # The broker.
+    image: rabbitmq:4.3.8-management-alpine@${D1}
+EOF
+git_in_proposed add -A
+git_in_proposed commit -qm 'only the stack'
+INITIAL="$(git_in_proposed rev-parse HEAD)"
+printf 'services:\n  loki:\n    image: grafana/loki:3.7.10@%s\n  tempo:\n    image: grafana/tempo:2.9.0@%s\n' "$D1" "$D1" \
+    > "$PROPOSED_REPO/compose.observability.yaml"
+printf 'services:\n  rabbitmq:\n    image: rabbitmq:4.3.8-management-alpine@%s\n' "$D1" > "$PROPOSED_REPO/compose.prod.yaml"
+printf 'POSTGRES_IMAGE="${POSTGRES_IMAGE:-postgres:18.7-alpine@%s}"\nGIT_IMAGE="${GIT_IMAGE:-alpine/git:2.56.1@%s}"\n' \
+    "$D1" "$D1" > "$PROPOSED_REPO/scripts/hetzner/backup.sh"
+printf '{"vulnerabilities":[]}\n' > "$PROPOSED_REPO/.github/trivy/rabbitmq.trivyignore.yaml"
+printf '{"vulnerabilities":[]}\n' > "$PROPOSED_REPO/.github/trivy/grafana-loki.trivyignore.yaml"
+git_in_proposed add -A
+git_in_proposed commit -qm 'backup pins in backup.sh'
+OLD_BASE="$(git_in_proposed rev-parse HEAD)"
+printf 'services:\n  postgres:\n    image: postgres:18.7-alpine@%s\n  git:\n    image: alpine/git:2.56.1@%s\n' "$D1" "$D1" \
+    > "$PROPOSED_REPO/compose.backup.yaml"
+printf 'PINS_FILE="${PINS_FILE:-$STACK_DIR/compose.backup.yaml}"\n' > "$PROPOSED_REPO/scripts/hetzner/backup.sh"
+git_in_proposed add -A
+git_in_proposed commit -qm 'backup pins in compose.backup.yaml'
+BASE="$(git_in_proposed rev-parse HEAD)"
+
+# expect_proposed <description> <jq test on the output> <args…>: exit 0, valid JSON with an include
+# list, and the jq test holds. The working tree goes back to the last commit afterwards.
+expect_proposed() {
+    local description="$1" test="$2"
+    shift 2
+    run_script --proposed "$@"
+    if [ "$LAST_STATUS" -eq 0 ] \
+        && jq -e '.include | type == "array"' <<< "$LAST_STDOUT" > /dev/null 2>&1 \
+        && jq -e "$test" <<< "$LAST_STDOUT" > /dev/null 2>&1; then
+        pass "$description"
+    else
+        fail "$description (exit ${LAST_STATUS})"
+    fi
+    git_in_proposed checkout -q -- .
+}
+
+cd -- "$PROPOSED_REPO" || exit 1
+expect_output '{"include":[]}' 'no change brings an empty matrix' --proposed "$BASE"
+sed -i 's/# The broker./# The message broker./' compose.hetzner.yaml
+expect_proposed 'a comment change brings no leg' '.include == []' "$BASE"
+sed -i "s/rabbitmq:4.3.8-management-alpine@${D1}/rabbitmq:4.4.2-management-alpine@${D2}/" compose.hetzner.yaml compose.prod.yaml
+expect_proposed 'a moved pin is one leg, labelled proposed, with its exception file' \
+    '.include | length == 1 and .[0].ref == "rabbitmq:4.4.2-management-alpine@'"$D2"'"
+     and .[0].leg == "rabbitmq:4.4.2-management-alpine@222222222222 (proposed)"
+     and .[0].ignore == ".github/trivy/rabbitmq.trivyignore.yaml" and .[0].error == ""' "$BASE"
+sed -i "s/caddy:2.11.9-alpine@${D1}/caddy:2.11.9-alpine@${D2}/" compose.hetzner.yaml
+expect_proposed 'a new digest under the same tag is one leg' \
+    '.include | length == 1 and .[0].ref == "caddy:2.11.9-alpine@'"$D2"'" and .[0].ignore == ""' "$BASE"
+sed -i "s/grafana\/loki:3.7.10@${D1}/grafana\/loki:3.7.11@${D2}/" compose.observability.yaml
+expect_proposed 'a new observability pin is one leg with its exception file' \
+    '.include | length == 1 and .[0].ref == "grafana/loki:3.7.11@'"$D2"'"
+     and .[0].ignore == ".github/trivy/grafana-loki.trivyignore.yaml"' "$BASE"
+sed -i "s/postgres:18.7-alpine@${D1}/postgres:18.8-alpine@${D2}/" compose.backup.yaml
+expect_proposed 'a new backup pin is one leg' \
+    '.include | length == 1 and .[0].leg == "postgres:18.8-alpine@222222222222 (proposed)"' "$BASE"
+sed -i '/tempo/d' compose.observability.yaml
+expect_proposed 'a removed pin brings no leg' '.include == []' "$BASE"
+sed -i '/git/d' compose.backup.yaml
+printf '  git:\n    image: alpine/git:2.56.1@%s\n' "$D1" >> compose.hetzner.yaml
+expect_proposed 'a pin moved to another server file brings no leg' '.include == []' "$BASE"
+sed -i "s/rabbitmq:4.3.8-management-alpine@${D1}/rabbitmq:4.4.2-management-alpine@${D2}/" compose.prod.yaml
+expect_proposed 'a new ref only in compose.prod.yaml brings no leg, because no server runs that file' '.include == []' "$BASE"
+rm compose.backup.yaml
+sed -i "s/rabbitmq:4.3.8-management-alpine@${D1}/rabbitmq:4.4.2-management-alpine@${D2}/" compose.hetzner.yaml
+expect_proposed 'a server file missing from the working tree is an error leg, and the other new refs are still listed' \
+    '([.include[] | select(.leg == "proposed: cannot list compose.backup.yaml")] | length == 1 and (.[0].error | length > 0))
+     and ([.include[] | select(.ref | startswith("rabbitmq:4.4.2"))] | length == 1)' "$BASE"
+expect_proposed 'a base from before compose.backup.yaml has its backup pins read from backup.sh' '.include == []' "$OLD_BASE"
+sed -i "s/postgres:18.7-alpine@${D1}/postgres:18.8-alpine@${D2}/" compose.backup.yaml
+expect_proposed 'a new backup pin against a base from before compose.backup.yaml is one leg' \
+    '.include | length == 1 and (.[0].ref | startswith("postgres:18.8"))' "$OLD_BASE"
+expect_proposed 'a base file that cannot be read adds no ref, so its images count as new' \
+    '[.include[].ref | sub("@.*$"; "")] | sort == ["alpine/git:2.56.1", "grafana/loki:3.7.10", "grafana/tempo:2.9.0", "postgres:18.7-alpine"]' \
+    "$INITIAL"
+expect_exit 2 'no base is a wrong call' --proposed
+expect_exit 2 'two bases are a wrong call' --proposed "$BASE" "$BASE"
+expect_exit 2 'a short base is a wrong call' --proposed "${BASE:0:7}"
+expect_exit 2 'a base this checkout does not have is a wrong call' --proposed "$(printf 'f%.0s' {1..40})"
+cd -- "$TMP_ROOT" || exit 1
+expect_exit 2 'outside a repo is a wrong call' --proposed "$BASE"
 cd -- "$REPO_ROOT" || exit 1
 
 # ── 4. --check-exceptions ─────────────────────────────────────────────────────────────────────
@@ -361,15 +491,12 @@ grafana/tempo
 postgres
 prom/prometheus
 rabbitmq'
-run_script --compose compose.hetzner.yaml compose.observability.yaml
-compose_refs="$LAST_STDOUT"
+run_script --compose compose.hetzner.yaml compose.observability.yaml compose.backup.yaml
 compose_status="$LAST_STATUS"
-run_script --backup scripts/hetzner/backup.sh
-backup_status="$LAST_STATUS"
-SERVER_REFS="${compose_refs}"$'\n'"${LAST_STDOUT}"
-LAST_OUTPUT="$SERVER_REFS"
+SERVER_REFS="$LAST_STDOUT"
+LAST_OUTPUT="$SERVER_REFS"$'\n'"$(< "$TMP_ROOT/stderr")"
 repositories="$(sed -E 's/@.*$//; s/:[^:]*$//' <<< "$SERVER_REFS" | sort -u)"
-if [ "$compose_status" -eq 0 ] && [ "$backup_status" -eq 0 ] && [ "$repositories" = "$EXPECTED_REPOSITORIES" ] \
+if [ "$compose_status" -eq 0 ] && [ "$repositories" = "$EXPECTED_REPOSITORIES" ] \
     && [ "$(wc -l <<< "$SERVER_REFS")" -eq 10 ]; then
     pass 'the servers run exactly the ten expected third-party images'
 else
@@ -379,6 +506,14 @@ if ! grep -qvE '@sha256:[0-9a-f]{64}$' <<< "$SERVER_REFS"; then
     pass 'every third-party server image is pinned by digest'
 else
     fail 'every third-party server image is pinned by digest'
+fi
+# One source per pin (#1739): Dependabot moves compose.backup.yaml, so a ref in backup.sh would stay
+# behind and run instead.
+LAST_OUTPUT="$(grep -nE '(postgres|alpine/git):[A-Za-z0-9._-]+' scripts/hetzner/backup.sh)"
+if [ -z "$LAST_OUTPUT" ]; then
+    pass 'backup.sh names no image of its own; compose.backup.yaml holds its pins'
+else
+    fail 'backup.sh names no image of its own; compose.backup.yaml holds its pins'
 fi
 
 exception_files=()
@@ -420,9 +555,19 @@ has_line() {
     grep -qxF -- "$2" <<< "$1"
 }
 
+# on_block <file>: the lines of the top-level `on:` key.
+on_block() {
+    awk '
+        $0 == "on:" { inside = 1; next }
+        inside && /^[^ #]/ { exit }
+        inside { print }
+    ' "$1"
+}
+
 # workflow_problems <file>: one line per broken rule, nothing when the shape holds.
 workflow_problems() {
-    local file="$1" resolve own list scan first_step
+    local file="$1" triggers resolve own list scan first_step pin_file
+    triggers="$(on_block "$file")"
     resolve="$(job_block "$file" resolve)"
     own="$(job_block "$file" scan)"
     list="$(job_block "$file" third-party-list)"
@@ -430,6 +575,27 @@ workflow_problems() {
     [ -n "$own" ] || echo 'no scan job'
     [ -n "$list" ] || echo 'no third-party-list job'
     [ -n "$scan" ] || echo 'no third-party-scan job'
+
+    # A pull request that moves a server pin runs the third-party half on the refs it adds (#1739).
+    # pull_request_target would read the base's files with a write token.
+    if has_line "$triggers" '  pull_request:'; then
+        for pin_file in compose.hetzner.yaml compose.backup.yaml compose.observability.yaml; do
+            has_line "$triggers" "      - ${pin_file}" || echo "a pull request that moves a pin in ${pin_file} is not scanned"
+        done
+    else
+        echo 'a pull request that moves a server pin is not scanned'
+    fi
+    if grep -qF 'pull_request_target' "$file"; then
+        echo 'the workflow runs on pull_request_target'
+    fi
+    has_line "$resolve" "    if: github.repository == 'koniecdev/LotroKoniecDev' && github.event_name != 'pull_request'" \
+        || echo 'resolve runs on a pull request'
+    has_line "$own" "    if: \${{ !cancelled() && github.repository == 'koniecdev/LotroKoniecDev' && github.event_name != 'pull_request' }}" \
+        || echo 'our own images are scanned on a pull request'
+    has_line "$list" '            base="$(git rev-parse HEAD^1)"' \
+        && grep -qF './scripts/ci/list-third-party-images.sh --proposed "$base"' <<< "$list" \
+        || echo 'the list job does not compare a pull request with its base'
+    has_line "$list" '      legs: ${{ steps.list.outputs.legs }}' || echo 'the list job does not hand on the number of legs'
 
     # The deployed commits reach the list job, even when one environment failed to resolve.
     has_line "$resolve" '            echo "${environment}_commit=${sha}" >> "$GITHUB_OUTPUT"' \
@@ -445,8 +611,9 @@ workflow_problems() {
     grep -qF './scripts/ci/list-third-party-images.sh --matrix' <<< "$list" || echo 'the list job does not run --matrix'
 
     # One leg per image: it runs when resolve failed, it fails on a finding, and it never stops another.
-    has_line "$scan" "    if: \${{ !cancelled() && needs.third-party-list.result == 'success' && github.repository == 'koniecdev/LotroKoniecDev' }}" \
+    has_line "$scan" "    if: \${{ !cancelled() && needs.third-party-list.result == 'success' && needs.third-party-list.outputs.legs != '0' && github.repository == 'koniecdev/LotroKoniecDev' }}" \
         || echo 'the third-party legs do not run when resolve failed'
+    grep -qF "needs.third-party-list.outputs.legs != '0'" <<< "$scan" || echo 'the scan job runs with an empty matrix'
     has_line "$scan" '      fail-fast: false' || echo 'one red third-party leg cancels the others'
     first_step="$(awk '/^    steps:$/ { steps = 1; next } steps && /^      - / { print; exit }' <<< "$scan")"
     [ "$first_step" = '      - name: Check that the image could be listed' ] \
@@ -525,8 +692,25 @@ expect_changed 'a third-party leg that scans for CRITICAL only' 'HIGH and CRITIC
 expect_changed 'one red leg cancels the others' 'cancels the others' third-party-scan \
     '      fail-fast: false' '      fail-fast: true'
 expect_changed 'the legs follow the default success(), which counts resolve' 'do not run when resolve failed' third-party-scan \
-    "    if: \${{ !cancelled() && needs.third-party-list.result == 'success' && github.repository == 'koniecdev/LotroKoniecDev' }}" \
+    "    if: \${{ !cancelled() && needs.third-party-list.result == 'success' && needs.third-party-list.outputs.legs != '0' && github.repository == 'koniecdev/LotroKoniecDev' }}" \
+    "    if: \${{ needs.third-party-list.outputs.legs != '0' && github.repository == 'koniecdev/LotroKoniecDev' }}"
+expect_changed 'the legs run on an empty matrix' 'runs with an empty matrix' third-party-scan \
+    "    if: \${{ !cancelled() && needs.third-party-list.result == 'success' && needs.third-party-list.outputs.legs != '0' && github.repository == 'koniecdev/LotroKoniecDev' }}" \
+    "    if: \${{ !cancelled() && needs.third-party-list.result == 'success' && github.repository == 'koniecdev/LotroKoniecDev' }}"
+expect_changed 'the list job hands on no number of legs' 'does not hand on the number of legs' third-party-list \
+    '      legs: ${{ steps.list.outputs.legs }}' -
+expect_changed 'the list job compares a pull request with itself' 'does not compare a pull request with its base' third-party-list \
+    '            base="$(git rev-parse HEAD^1)"' '            base="$(git rev-parse HEAD)"'
+expect_changed 'resolve runs on a pull request' 'resolve runs on a pull request' resolve \
+    "    if: github.repository == 'koniecdev/LotroKoniecDev' && github.event_name != 'pull_request'" \
     "    if: github.repository == 'koniecdev/LotroKoniecDev'"
+expect_changed 'our own images scanned on a pull request' 'our own images are scanned on a pull request' scan \
+    "    if: \${{ !cancelled() && github.repository == 'koniecdev/LotroKoniecDev' && github.event_name != 'pull_request' }}" \
+    "    if: \${{ !cancelled() && github.repository == 'koniecdev/LotroKoniecDev' }}"
+expect_broken 'the workflow on pull_request_target' 'runs on pull_request_target' 's/^  pull_request:$/  pull_request_target:/'
+expect_broken 'no pull request trigger' 'a pull request that moves a server pin is not scanned' '/^  pull_request:$/d'
+expect_broken 'the backup pins left out of the pull request paths' 'moves a pin in compose.backup.yaml is not scanned' \
+    '/^      - compose.backup.yaml$/d'
 expect_changed 'the list job is skipped when resolve failed' 'list job does not run when resolve failed' third-party-list \
     "    if: \${{ !cancelled() && github.repository == 'koniecdev/LotroKoniecDev' }}" \
     "    if: github.repository == 'koniecdev/LotroKoniecDev'"

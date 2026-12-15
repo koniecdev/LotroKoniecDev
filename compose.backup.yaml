@@ -1,0 +1,18 @@
+# The images of the nightly backup (scripts/hetzner/backup.sh, ADR-0071). Nobody runs this file with
+# compose: it only holds the two pins, in the one form Dependabot can move (#1739, ADR-0076). CD
+# copies it next to backup.sh on every box, backup.sh reads both refs from it, and the daily image
+# scan reads it at prod's deployed commit. Dependabot's docker-compose entry opens a pull request for
+# each new build or version, and the image scan checks the new image on that pull request.
+#
+# Keep each pin on its own `image: <name>:<tag>@sha256:<digest>` line: backup.sh reads exactly one
+# such line per image, and stops the night's backup on anything else.
+services:
+  # pg_dump and pg_restore. The container gets the prod password every night, so it is pinned by
+  # digest. Its major must be the Neon server's major or newer, because pg_dump refuses a newer
+  # server, so Dependabot proposes no major: a new one comes in a PR of our own.
+  postgres:
+    image: postgres:18.7-alpine@sha256:75dcac3dfb1cd01ca3536910bbc84128759362f8b118bf8c55b38a94f68f3b73
+  # Clones the repository and the wiki and packs them into bundles. It never sees .env, but it reads
+  # what anyone who can push to the repository put there, so a changed image must not slip in unseen.
+  git:
+    image: alpine/git:2.56.1@sha256:e4b3f90659bd0bb4f68a3ebbefe976ec5d7b65e9299ec7f11448ecb876b719ec

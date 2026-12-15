@@ -7,17 +7,30 @@
 #                       a ref this reader cannot trust (another `${`, a quote, a comment, no tag),
 #                       or has an image key in another form (`- image:`, `{image: …}`, `"image":`,
 #                       `image :`).
-#   --backup <file>     Prints the default of every <NAME>_IMAGE line in scripts/hetzner/backup.sh.
-#                       Exit 2 when there is none, when one is not <NAME>_IMAGE="${<NAME>_IMAGE:-<ref>}"
-#                       with a plain ref, or when a name is set twice.
+#   --backup <file>     Prints the default of every <NAME>_IMAGE line in scripts/hetzner/backup.sh as
+#                       it was before #1739, when the backup's pins lived there. Exit 2 when there is
+#                       none, when one is not <NAME>_IMAGE="${<NAME>_IMAGE:-<ref>}" with a plain ref,
+#                       or when a name is set twice.
 #   --matrix staging=<sha> production=<sha>
-#                       Run from the repo. Reads compose.hetzner.yaml at each deployed commit,
-#                       backup.sh at prod's (only prod runs the backup) and
+#                       Run from the repo. Reads compose.hetzner.yaml at each deployed commit, the
+#                       backup's pins at prod's (only prod runs the backup) and
 #                       compose.observability.yaml from the working tree, and prints the
 #                       scan matrix as one JSON line: {"include":[{"leg","ref","ignore","error"}…]}.
-#                       A commit that is not a full SHA, or a file that cannot be read, becomes an
-#                       item with an `error`, so only that leg fails and every other image is still
-#                       scanned. The output is never empty. Exit 2 only on wrong arguments.
+#                       The backup's pins are compose.backup.yaml, or backup.sh at a commit from
+#                       before that file. A commit that is not a full SHA, or a file that cannot be
+#                       read, becomes an item with an `error`, so only that leg fails and every other
+#                       image is still scanned. The output is never empty. Exit 2 only on wrong
+#                       arguments.
+#   --proposed <base-sha>
+#                       Run from the repo, on a pull request. Prints the same matrix for the refs
+#                       that the working tree's server files (compose.hetzner.yaml,
+#                       compose.backup.yaml, compose.observability.yaml) pin and that none of them
+#                       pinned at the base commit: the new images a merge would bring (#1739). Each
+#                       leg is labelled `proposed` and takes its exception file from the working
+#                       tree. A working-tree file that cannot be read is an error item. A base file
+#                       that cannot be read adds no ref, so its images count as new. With no new
+#                       ref the matrix is empty: {"include":[]}. Exit 2 on wrong arguments, or when
+#                       the base is not a full SHA of this checkout.
 #   --check-exceptions [--today YYYY-MM-DD] <file>…
 #                       Checks the exception files under .github/trivy/ (one per image; ADR-0076).
 #                       Exit 1 when an entry breaks a rule, 2 on wrong arguments or a missing file.
@@ -36,6 +49,9 @@ readonly OTHER_IMAGE_FORM="(^|[^A-Za-z0-9_-])[\"']?image[\"']?[[:space:]]*:"
 readonly OUR_IMAGES_PREFIX='ghcr.io/${IMAGE_NAMESPACE'
 readonly TRIVY_DIR='.github/trivy'
 readonly ENVIRONMENTS=(staging production)
+readonly SERVER_FILES=(compose.hetzner.yaml compose.backup.yaml compose.observability.yaml)
+readonly BACKUP_PINS='compose.backup.yaml'
+readonly OLD_BACKUP_SCRIPT='scripts/hetzner/backup.sh'
 
 log() {
     printf '%s\n' "$*" >&2
@@ -43,7 +59,7 @@ log() {
 
 usage() {
     log "list-third-party-images.sh: $*"
-    log 'Usage: --compose <file>… | --backup <file> | --matrix staging=<sha> production=<sha> | --check-exceptions [--today YYYY-MM-DD] <file>…'
+    log 'Usage: --compose <file>… | --backup <file> | --matrix staging=<sha> production=<sha> | --proposed <base-sha> | --check-exceptions [--today YYYY-MM-DD] <file>…'
     exit 2
 }
 
@@ -177,7 +193,7 @@ ignore_file() {
 }
 
 matrix() {
-    local arg environment sha path reader root ref
+    local arg environment sha root
     local -A commits=()
     [ "$#" -gt 0 ] || usage '--matrix needs staging=<sha> and production=<sha>.'
     for arg in "$@"; do
@@ -211,25 +227,38 @@ matrix() {
             add_error "${environment}: unknown commit" "The ${environment} deployed commit ${sha} is not in this checkout, so the images that ${environment} runs cannot be read."
             continue
         fi
-        for path in compose.hetzner.yaml scripts/hetzner/backup.sh; do
-            # Every box gets backup.sh, but only prod's crontab runs it (runbook, "Database backups").
-            if [ "$path" = 'scripts/hetzner/backup.sh' ] && [ "$environment" != production ]; then
-                continue
-            fi
-            if ! git show "${sha}:${path}" > "$WORK/file" 2> "$WORK/show.err"; then
-                add_error "${environment}: cannot list ${path}" "${path} cannot be read at the ${environment} deployed commit ${sha}: $(< "$WORK/show.err")"
-                continue
-            fi
-            reader=read_compose
-            [ "$path" = 'scripts/hetzner/backup.sh' ] && reader=read_backup
-            collect "$environment" "$reader" "$WORK/file" "${path} at ${sha:0:12}"
-        done
+        collect_at "$environment" "$sha" compose.hetzner.yaml read_compose
+        # Every box gets the backup, but only prod's crontab runs it (runbook, "Database backups").
+        [ "$environment" = production ] || continue
+        if git cat-file -e "${sha}:${BACKUP_PINS}" 2> /dev/null; then
+            collect_at "$environment" "$sha" "$BACKUP_PINS" read_compose
+        elif git cat-file -e "${sha}:${OLD_BACKUP_SCRIPT}" 2> /dev/null; then
+            collect_at "$environment" "$sha" "$OLD_BACKUP_SCRIPT" read_backup
+        else
+            add_error "${environment}: cannot list the backup images" "Neither ${BACKUP_PINS} nor ${OLD_BACKUP_SCRIPT} is at the ${environment} deployed commit ${sha}, so the backup's images cannot be read."
+        fi
     done
     collect observability read_compose compose.observability.yaml 'compose.observability.yaml'
 
-    local index message
+    print_matrix "${ITEM_REFS[@]}"
+}
+
+# Reads one file at one commit through one reader and adds its refs, or one error item that says why
+# not.
+collect_at() {
+    local label="$1" sha="$2" path="$3" reader="$4"
+    if ! git show "${sha}:${path}" > "$WORK/file" 2> "$WORK/show.err"; then
+        add_error "${label}: cannot list ${path}" "${path} cannot be read at the ${label} deployed commit ${sha}: $(< "$WORK/show.err")"
+        return
+    fi
+    collect "$label" "$reader" "$WORK/file" "${path} at ${sha:0:12}"
+}
+
+# print_matrix <ref>…: one JSON line with an item for each given ref and each error.
+print_matrix() {
+    local ref index message
     {
-        for ref in "${ITEM_REFS[@]}"; do
+        for ref in "$@"; do
             printf '%s\t%s\t%s\t\n' "$(leg_name "$ref") (${ITEM_LABELS[$ref]})" "$ref" "$(ignore_file "$ref")"
         done
         for index in "${!ERROR_LEGS[@]}"; do
@@ -238,6 +267,48 @@ matrix() {
             printf '%s\t\t\t%s\n' "${ERROR_LEGS[$index]}" "${message//$'\t'/ }"
         done
     } | jq -cRn '{include: ([inputs | split("\t") | {leg: .[0], ref: .[1], ignore: .[2], error: .[3]}] | sort_by(.leg))}'
+}
+
+# ── --proposed ─────────────────────────────────────────────────────────────────────────────────
+# A ref counts as new when no server file pinned it at the base, so a pin that moved from one file to
+# another, a removed pin and a comment change bring no leg, and a new digest under the same tag does.
+proposed() {
+    local base root path refs ref
+    local -A known=()
+    local -a new_refs=()
+    [ "$#" -eq 1 ] || usage '--proposed takes exactly one base commit.'
+    base="$1"
+    [[ "$base" =~ ^[0-9a-f]{40}$ ]] || usage "--proposed base '${base}' is not a full commit SHA."
+    root="$(git rev-parse --show-toplevel 2> /dev/null)" || usage '--proposed runs inside the repo.'
+    cd -- "$root"
+    git cat-file -e "${base}^{commit}" 2> /dev/null || usage "--proposed base ${base} is not in this checkout."
+    WORK="$(mktemp -d)"
+    trap 'rm -rf "$WORK"' EXIT
+
+    for path in "${SERVER_FILES[@]}"; do
+        if git show "${base}:${path}" > "$WORK/file" 2> /dev/null \
+            && refs="$(read_compose "$WORK/file" "$path" 2> /dev/null)"; then
+            while IFS= read -r ref; do
+                known[$ref]=1
+            done <<< "$refs"
+        fi
+    done
+    # A base from before compose.backup.yaml has the backup's pins in backup.sh.
+    if ! git cat-file -e "${base}:${BACKUP_PINS}" 2> /dev/null \
+        && git show "${base}:${OLD_BACKUP_SCRIPT}" > "$WORK/file" 2> /dev/null \
+        && refs="$(read_backup "$WORK/file" "$OLD_BACKUP_SCRIPT" 2> /dev/null)"; then
+        while IFS= read -r ref; do
+            known[$ref]=1
+        done <<< "$refs"
+    fi
+
+    for path in "${SERVER_FILES[@]}"; do
+        collect proposed read_compose "$path" "$path"
+    done
+    for ref in "${ITEM_REFS[@]}"; do
+        [ -n "${known[$ref]+set}" ] || new_refs+=("$ref")
+    done
+    print_matrix "${new_refs[@]}"
 }
 
 # ── --check-exceptions ─────────────────────────────────────────────────────────────────────────
@@ -351,6 +422,9 @@ case "$mode" in
         ;;
     --matrix)
         matrix "$@"
+        ;;
+    --proposed)
+        proposed "$@"
         ;;
     --check-exceptions)
         check_exceptions "$@"

@@ -150,6 +150,37 @@ public sealed class DesktopInstallerLocatorTests : IDisposable
     }
 
     [Fact]
+    public async Task FindInstallerAsync_TheConnectionBreaksInTheBodyWithNoGoodAddressYet_OffersNothingAndLogsAWarning()
+    {
+        // Arrange: a broken body is an outage, not a list too large.
+        _gitHub.Answer = GitHubStandIn.BrokenBody;
+
+        // Act
+        Uri? installer = await _sut.FindInstallerAsync(CancellationToken.None);
+
+        // Assert
+        installer.ShouldBeNull();
+        CapturingLoggerProvider.LogEntry entry = _logs.Entries.ShouldHaveSingleItem();
+        entry.Level.ShouldBe(LogLevel.Warning);
+        entry.Message.ShouldNotContain("too large");
+    }
+
+    [Fact]
+    public async Task FindInstallerAsync_TheConnectionBreaksInTheBodyAfterAGoodLookup_ServesTheLastGoodAddressAndLogsInformation()
+    {
+        // Arrange
+        await FindAGoodAddressFirstAsync();
+        _gitHub.Answer = GitHubStandIn.BrokenBody;
+
+        // Act
+        Uri? installer = await _sut.FindInstallerAsync(CancellationToken.None);
+
+        // Assert
+        installer.ShouldBe(Installer030);
+        _logs.Entries.ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Information);
+    }
+
+    [Fact]
     public async Task FindInstallerAsync_AfterAFailedLookup_WaitsAMinuteBeforeAskingGitHubAgain()
     {
         // Arrange

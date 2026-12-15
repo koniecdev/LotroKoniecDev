@@ -17,17 +17,7 @@ public sealed class DesktopReleasesDependencyInjectionExtensionsTests
     {
         // Arrange
         using GitHubStandIn gitHub = new() { Answer = () => GitHubStandIn.ReleaseList("desktop-v0.3.0") };
-        ServiceCollection services = new();
-        services.AddLogging();
-        services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
-        services.AddHttpClientDefaults();
-        services.AddDesktopInstallerLocator();
-        services.AddHttpClient(DesktopInstallerLocator.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => gitHub);
-        await using ServiceProvider provider = services.BuildServiceProvider(new ServiceProviderOptions
-        {
-            ValidateScopes = true,
-            ValidateOnBuild = true
-        });
+        await using ServiceProvider provider = BuildProvider(gitHub);
 
         // Act
         Uri? installer = await provider.GetRequiredService<DesktopInstallerLocator>().FindInstallerAsync(CancellationToken.None);
@@ -39,5 +29,36 @@ public sealed class DesktopReleasesDependencyInjectionExtensionsTests
         request.Headers.Authorization.ShouldBeNull();
         request.Headers.Select(header => header.Key)
             .ShouldNotContain(name => name.StartsWith("X-LOTRO", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task AddDesktopInstallerLocator_GitHubFails_TheLookupAsksOnceWithNoRetry()
+    {
+        // Arrange: the locator bounds its own calls, so no retry handler may sit on this client.
+        using GitHubStandIn gitHub = new() { Answer = () => new HttpResponseMessage(System.Net.HttpStatusCode.ServiceUnavailable) };
+        await using ServiceProvider provider = BuildProvider(gitHub);
+
+        // Act
+        Uri? installer = await provider.GetRequiredService<DesktopInstallerLocator>().FindInstallerAsync(CancellationToken.None);
+
+        // Assert
+        installer.ShouldBeNull();
+        gitHub.Calls.ShouldBe(1);
+    }
+
+    private static ServiceProvider BuildProvider(GitHubStandIn gitHub)
+    {
+        ServiceCollection services = new();
+        services.AddLogging();
+        services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
+        services.AddHttpClientDefaults();
+        services.AddDesktopInstallerLocator();
+        services.AddHttpClient(DesktopInstallerLocator.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => gitHub);
+
+        return services.BuildServiceProvider(new ServiceProviderOptions
+        {
+            ValidateScopes = true,
+            ValidateOnBuild = true
+        });
     }
 }

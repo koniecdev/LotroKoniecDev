@@ -585,7 +585,7 @@ The home page's „Dla graczy” box has one button, to the website's own instal
 - The call to GitHub carries a generic User-Agent and nothing of ours: no token, no caller key, no visitor
   address. Its client follows no redirect and does not retry.
 - Logging (#977): a rate-limit answer, an answer we cannot use (a redirect, an error status below 500, a
-  body that is not GitHub's list, no signed desktop release) and any failure with no address to serve are
+  body that is not GitHub's list or is too large, no signed desktop release) and any failure with no address to serve are
   Warning. A timeout, a 5xx or a network error while the last good address is served is Information.
 - The page tells the player, next to the button, that the app updates itself with no question, where the
   privacy policy's desktop app section is, and how to remove the app (the `data` and `updates` folders

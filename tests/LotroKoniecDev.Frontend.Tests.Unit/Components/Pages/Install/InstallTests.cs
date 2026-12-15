@@ -138,7 +138,9 @@ public sealed class InstallTests : BunitContext
 
         IRenderedComponent<InstallComponent> component = Render<InstallComponent>();
 
-        component.Find("#pobierz [role=alert]").TextContent.ShouldContain("Spróbuj ponownie za kilka minut");
+        IElement notice = component.Find("#pobierz [role=alert]");
+        notice.TextContent.ShouldContain("Spróbuj ponownie za kilka minut");
+        notice.QuerySelector(".dot").ShouldNotBeNull();
         component.FindAll("#pobierz a.btn-primary").ShouldHaveSingleItem();
     }
 

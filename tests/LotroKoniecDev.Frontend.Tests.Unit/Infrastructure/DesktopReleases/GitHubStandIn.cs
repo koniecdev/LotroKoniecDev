@@ -57,6 +57,12 @@ internal sealed class GitHubStandIn : HttpMessageHandler
         Content = new StringContent(json, Encoding.UTF8, "application/json")
     };
 
+    /// <summary>A body whose connection breaks after the first byte.</summary>
+    public static HttpResponseMessage BrokenBody() => new(HttpStatusCode.OK)
+    {
+        Content = new BrokenContent()
+    };
+
     /// <summary>A body of the given size that names no length, as a chunked answer does.</summary>
     public static HttpResponseMessage Unsized(long bytes) => new(HttpStatusCode.OK)
     {
@@ -78,6 +84,21 @@ internal sealed class GitHubStandIn : HttpMessageHandler
         }
 
         return Answer();
+    }
+
+    private sealed class BrokenContent : HttpContent
+    {
+        protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+        {
+            await stream.WriteAsync("["u8.ToArray());
+            throw new IOException("The connection was closed in the middle of the body.");
+        }
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
     }
 
     private sealed class StalledContent : HttpContent

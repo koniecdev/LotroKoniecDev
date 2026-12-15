@@ -2,6 +2,7 @@ using FluentValidation;
 using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Application.Abstractions.Messaging;
 using LotroKoniecDev.Application.Features.AppUpdating;
+using LotroKoniecDev.Application.Features.CleanStart;
 using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.Application.Features.Exporting;
 using LotroKoniecDev.Application.Features.GameFolderAccess;
@@ -31,6 +32,10 @@ public static class ApplicationDependencyInjection
         services.AddScoped<ICommandHandler<SendUsageSessionCommand, Result>, SendUsageSessionCommandHandler>();
         services.AddScoped<IQueryHandler<CheckGameFolderAccessQuery, Result<GameFolderAccessResponse>>, CheckGameFolderAccessQueryHandler>();
         services.AddScoped<ICommandHandler<GrantGameFolderAccessCommand, Result<GameFolderGrantOutcome>>, GrantGameFolderAccessCommandHandler>();
+        services.AddScoped<ICommandHandler<StartLauncherCommand, Result>, StartLauncherCommandHandler>();
+        services.AddScoped<ICommandHandler<SettleCleanStartCommand, Result<CleanStartSettlement>>, SettleCleanStartCommandHandler>();
+        services.AddScoped<IQueryHandler<FindEnglishRestoreQuery, Result<bool>>, FindEnglishRestoreQueryHandler>();
+        services.AddScoped<ICommandHandler<RestoreEnglishCommand, Result<EnglishRestoreOutcome>>, RestoreEnglishCommandHandler>();
 
         services.AddSingleton<IValidator<ApplyPatchCommand>, ApplyPatchCommandValidator>();
         services.AddSingleton<IValidator<GameLaunchingCommand>, GameLaunchingCommandValidator>();
@@ -39,6 +44,9 @@ public static class ApplicationDependencyInjection
         services.AddSingleton<IValidator<SendErrorReportCommand>, SendErrorReportCommandValidator>();
         services.AddSingleton<IValidator<SendUsageSessionCommand>, SendUsageSessionCommandValidator>();
         services.AddSingleton<IValidator<GrantGameFolderAccessCommand>, GrantGameFolderAccessCommandValidator>();
+        services.AddSingleton<IValidator<StartLauncherCommand>, StartLauncherCommandValidator>();
+        services.AddSingleton<IValidator<SettleCleanStartCommand>, SettleCleanStartCommandValidator>();
+        services.AddSingleton<IValidator<RestoreEnglishCommand>, RestoreEnglishCommandValidator>();
 
         services.AddSingleton<ReleaseSignatureVerifier>();
         services.AddSingleton<GameFolderGuard>();

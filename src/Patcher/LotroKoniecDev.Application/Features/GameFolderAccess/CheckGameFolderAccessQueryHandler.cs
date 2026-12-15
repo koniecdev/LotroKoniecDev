@@ -7,8 +7,9 @@ using Microsoft.Extensions.Logging;
 namespace LotroKoniecDev.Application.Features.GameFolderAccess;
 
 /// <summary>
-/// Whether „Graj” must ask the player for write rights first (#1707). The rights on the game file are the
-/// only state: no choice is saved, so a file the launcher made again is asked about again.
+/// Whether „Graj” must ask the player for write rights first (#1707): to the game file for a patch, or to the
+/// whole folder for a clean start, which adds a file there (spec 0022). The rights are the only state: no
+/// choice is saved, so a file the launcher made again is asked about again.
 /// </summary>
 internal sealed partial class CheckGameFolderAccessQueryHandler
     : IQueryHandler<CheckGameFolderAccessQuery, Result<GameFolderAccessResponse>>
@@ -26,7 +27,7 @@ internal sealed partial class CheckGameFolderAccessQueryHandler
         return string.IsNullOrWhiteSpace(query.DatFilePath)
             ? new ValueTask<Result<GameFolderAccessResponse>>(Result.Failure<GameFolderAccessResponse>(
                 Error.Validation($"{nameof(CheckGameFolderAccessQuery)}.Validation", "DatFilePath must not be empty.")))
-            : new ValueTask<Result<GameFolderAccessResponse>>(Result.Success(Check(query.DatFilePath)));
+            : new ValueTask<Result<GameFolderAccessResponse>>(Result.Success(Check(query)));
     }
 
     public CheckGameFolderAccessQueryHandler(
@@ -41,15 +42,16 @@ internal sealed partial class CheckGameFolderAccessQueryHandler
         _logger = logger;
     }
 
-    private GameFolderAccessResponse Check(string datFilePath)
+    private GameFolderAccessResponse Check(CheckGameFolderAccessQuery query)
     {
-        if (_writeAccessChecker.CheckFile(datFilePath).Refusal is not DatFileWriteRefusal.AccessDenied)
+        bool isWholeFolder = query.Need is GameFolderAccessNeed.WholeFolder;
+        if (!isWholeFolder && _writeAccessChecker.CheckFile(query.DatFilePath).Refusal is not DatFileWriteRefusal.AccessDenied)
         {
             return GameFolderAccessResponse.NotNeeded;
         }
 
-        // A file that cannot even be read gets no question: the patch itself says what is wrong.
-        Result<IHeldGameFile> held = _grantor.Hold(datFilePath);
+        // A file that cannot even be read gets no question: the patch or the move itself says what is wrong.
+        Result<IHeldGameFile> held = _grantor.Hold(query.DatFilePath);
         if (held.IsFailure)
         {
             LogNotHeld(_logger, held.Error.Message);
@@ -58,6 +60,15 @@ internal sealed partial class CheckGameFolderAccessQueryHandler
 
         using IHeldGameFile gameFile = held.Value;
         string folder = gameFile.Facts.Folder;
+
+        // The try makes a short-lived file, so a folder its path rules refuse gets none (the guard's rule).
+        if (isWholeFolder
+            && GameFolderGrantPolicy.FindRefusal(gameFile.Facts) is null
+            && _writeAccessChecker.CanWriteTo(folder))
+        {
+            return GameFolderAccessResponse.NotNeeded;
+        }
+
         if (_guard.FindRefusal(gameFile) is { } refusal)
         {
             LogFolderRefused(_logger, folder, refusal);
@@ -70,12 +81,12 @@ internal sealed partial class CheckGameFolderAccessQueryHandler
     [LoggerMessage(
         EventId = EventIds.GameFolderGameFileNotHeld,
         Level = LogLevel.Warning,
-        Message = "Windows refuses a write to the game file, and it cannot be read either, so the app does not ask for rights: {Error}")]
+        Message = "Windows refuses a write in the game folder, and the game file cannot be read either, so the app does not ask for rights: {Error}")]
     private static partial void LogNotHeld(ILogger logger, string error);
 
     [LoggerMessage(
         EventId = EventIds.GameFolderRefused,
         Level = LogLevel.Warning,
-        Message = "Windows refuses a write to the game file in {Folder}, and the app must not ask for rights to that folder: {Refusal}")]
+        Message = "Windows refuses a write in {Folder}, and the app must not ask for rights to that folder: {Refusal}")]
     private static partial void LogFolderRefused(ILogger logger, string folder, GameFolderRefusal refusal);
 }

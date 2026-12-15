@@ -87,6 +87,8 @@ public sealed class TranslationLedger : ITranslationLedger
         }
     }
 
+    internal static string LedgerPath(string translationFilePath) => translationFilePath + ".ledger";
+
     private static string FormatEntry(KeyValuePair<LedgerKey, string> entry)
         => string.Create(
             CultureInfo.InvariantCulture,
@@ -119,6 +121,4 @@ public sealed class TranslationLedger : ITranslationLedger
         digest = fields[2];
         return true;
     }
-
-    private static string LedgerPath(string translationFilePath) => translationFilePath + ".ledger";
 }

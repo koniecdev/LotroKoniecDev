@@ -1,0 +1,198 @@
+using LotroKoniecDev.Application.Abstractions;
+using LotroKoniecDev.Domain.Core.BuildingBlocks;
+using LotroKoniecDev.Domain.Core.Errors;
+using LotroKoniecDev.Domain.Core.Monads;
+using LotroKoniecDev.Primitives.Constants;
+
+namespace LotroKoniecDev.Infrastructure.Storage;
+
+/// <summary>
+/// The game file, the one set aside next to it, and the two markers of a clean start (spec 0022). Every
+/// change in the game folder is a rename or a delete, never a copy: the file holds 2 GB.
+/// </summary>
+public sealed class CleanStartFiles : ICleanStartFiles
+{
+    private const string RequestedMarkName = "clean-start-requested";
+
+    private const string CleanMarkName = "clean-game-file";
+
+    /// <summary>The name of the launcher's journal is not measured (spec 0022), so any journal of the game file counts.</summary>
+    private const string JournalPattern = "client_local_English*.jrnl";
+
+    public CleanStartFileState Inspect(string datFilePath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(datFilePath);
+
+        string folder = Path.GetDirectoryName(Path.GetFullPath(datFilePath)) ?? string.Empty;
+        FileInfo gameFile = new(datFilePath);
+        FileInfo setAside = new(SetAsidePath(datFilePath));
+        return new CleanStartFileState(
+            HasGameFile: gameFile.Exists,
+            HasSetAside: setAside.Exists,
+            HasLauncher: File.Exists(Path.Combine(folder, DatFileConstants.LauncherFileName)),
+            GameFileLength: gameFile.Exists ? gameFile.Length : 0,
+            SetAsideLength: setAside.Exists ? setAside.Length : 0,
+            HasJournal: HasJournal(folder),
+            IsGameFileInUse: gameFile.Exists && IsHeldForWriting(datFilePath));
+    }
+
+    public Result SetAside(string datFilePath) => Move(datFilePath, SetAsidePath(datFilePath));
+
+    public Result PutBack(string datFilePath) => Move(SetAsidePath(datFilePath), datFilePath);
+
+    public Result DeleteSetAside(string datFilePath) => Delete(SetAsidePath(datFilePath));
+
+    public Result DeleteGameFile(string datFilePath) => Delete(datFilePath);
+
+    public CleanStartMarks ReadMarks(DesktopPatchFiles files)
+    {
+        ArgumentNullException.ThrowIfNull(files);
+
+        return new CleanStartMarks(File.Exists(RequestedMarkPath(files)), File.Exists(CleanMarkPath(files)));
+    }
+
+    public Result RequestCleanStart(DesktopPatchFiles files)
+    {
+        ArgumentNullException.ThrowIfNull(files);
+
+        return WriteMark(RequestedMarkPath(files));
+    }
+
+    public Result ForgetCleanGameFile(DesktopPatchFiles files)
+    {
+        ArgumentNullException.ThrowIfNull(files);
+
+        return Delete(CleanMarkPath(files));
+    }
+
+    /// <remarks>The clean mark comes last, so a reset cut short never marks a file whose old state is still there.</remarks>
+    public Result ResetPatchState(DesktopPatchFiles files)
+    {
+        ArgumentNullException.ThrowIfNull(files);
+
+        string[] stateFiles =
+        [
+            TranslationLedger.LedgerPath(files.WorkingTranslationFilePath),
+            SubFileIterationSnapshotStore.SnapshotPath(files.WorkingTranslationFilePath),
+            files.GameVersionFilePath,
+            RequestedMarkPath(files)
+        ];
+        foreach (string stateFile in stateFiles)
+        {
+            Result deleted = Delete(stateFile);
+            if (deleted.IsFailure)
+            {
+                return deleted;
+            }
+        }
+
+        return WriteMark(CleanMarkPath(files));
+    }
+
+    private static string SetAsidePath(string datFilePath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(datFilePath);
+
+        return Path.Combine(Path.GetDirectoryName(datFilePath) ?? string.Empty, DatFileConstants.SetAsideDatFileName);
+    }
+
+    private static string RequestedMarkPath(DesktopPatchFiles files) => MarkPath(files, RequestedMarkName);
+
+    private static string CleanMarkPath(DesktopPatchFiles files) => MarkPath(files, CleanMarkName);
+
+    private static string MarkPath(DesktopPatchFiles files, string name) =>
+        Path.Combine(Path.GetDirectoryName(files.WorkingTranslationFilePath) ?? string.Empty, name);
+
+    private static bool HasJournal(string folder)
+    {
+        try
+        {
+            return Directory.Exists(folder) && Directory.EnumerateFiles(folder, JournalPattern).Any();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Only a sharing violation means a writer: a file that cannot be read at all fails the DAT open later.</summary>
+    private static bool IsHeldForWriting(string datFilePath)
+    {
+        try
+        {
+            using (new FileStream(datFilePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+            }
+
+            return false;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false;
+        }
+        catch (FileNotFoundException)
+        {
+            return false;
+        }
+        catch (IOException)
+        {
+            return true;
+        }
+    }
+
+    private static Result Move(string from, string to)
+    {
+        try
+        {
+            File.Move(from, to, overwrite: false);
+            return Result.Success();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return Result.Failure(Failure(from, ex));
+        }
+    }
+
+    /// <summary>A missing file, or a game that has no folder of its own yet, is already deleted.</summary>
+    private static Result Delete(string path)
+    {
+        try
+        {
+            if (!File.Exists(path))
+            {
+                return Result.Success();
+            }
+
+            if (File.GetAttributes(path).HasFlag(FileAttributes.ReadOnly))
+            {
+                File.SetAttributes(path, File.GetAttributes(path) & ~FileAttributes.ReadOnly);
+            }
+
+            File.Delete(path);
+            return Result.Success();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return Result.Failure(Failure(path, ex));
+        }
+    }
+
+    private static Result WriteMark(string path)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path) ?? string.Empty);
+            File.WriteAllText(path, string.Empty);
+            return Result.Success();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return Result.Failure(Failure(path, ex));
+        }
+    }
+
+    private static Error Failure(string path, Exception exception) =>
+        exception is UnauthorizedAccessException
+            ? DomainErrors.CleanStart.AccessDenied(path, exception.Message)
+            : DomainErrors.CleanStart.FileSystemError(path, exception.Message);
+}

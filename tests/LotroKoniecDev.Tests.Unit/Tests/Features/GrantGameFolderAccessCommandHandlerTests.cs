@@ -191,9 +191,36 @@ public sealed class GrantGameFolderAccessCommandHandlerTests : IDisposable
         _grantor.DidNotReceive().Hold(Arg.Any<string>());
     }
 
+    [Fact]
+    public async Task Handle_AWholeFolderGrantAfterAGrantOfTheFileAlone_IsAFailureWhenTheFolderStillRefusesAFile()
+    {
+        // Arrange: the earlier grant lets the file pass, so only the folder shows that this grant did not land.
+        _writeAccessChecker.CanWriteTo(Folder).Returns(false);
+
+        // Act
+        Result<GameFolderGrantOutcome> result = await Grant(GameFolderGrantScope.WholeFolder);
+
+        // Assert
+        result.Error.Code.ShouldBe(DomainErrors.GameFolderAccess.StillDeniedCode);
+    }
+
+    [Fact]
+    public async Task Handle_AGrantOfTheFileAloneInAFolderThatRefusesAFile_IsGranted()
+    {
+        // Arrange
+        _writeAccessChecker.CanWriteTo(Folder).Returns(false);
+
+        // Act
+        Result<GameFolderGrantOutcome> result = await Grant(GameFolderGrantScope.GameFileOnly);
+
+        // Assert
+        result.Value.ShouldBe(GameFolderGrantOutcome.Granted);
+    }
+
     public GrantGameFolderAccessCommandHandlerTests()
     {
         _heldGameFile.Facts.Returns(Facts);
+        _writeAccessChecker.CanWriteTo(Folder).Returns(true);
         _heldGameFile.ReadTree().Returns(Result.Success(new GameFolderTree(IsOwnedByAdministrators: true, HoldsALink: false, Subfolders: [])));
         _heldGameFile.GrantAsync(Arg.Any<GameFolderGrantScope>(), Arg.Any<CancellationToken>()).Returns(Result.Success(0));
         _grantor.Hold(SavedPath).Returns(Result.Success(_heldGameFile));

@@ -55,6 +55,7 @@ public static class InfrastructureDependencyInjection
         services.AddSingleton<ITranslationFileCache, TranslationFileCache>();
         services.AddSingleton<ITranslationLedger, TranslationLedger>();
         services.AddSingleton<ISubFileIterationSnapshotStore, SubFileIterationSnapshotStore>();
+        services.AddSingleton<ICleanStartFiles, CleanStartFiles>();
         services.AddSingleton<IGameVersionFileStore, GameVersionFileStore>();
         services.AddSingleton<IFileHasher, FileHasher>();
 

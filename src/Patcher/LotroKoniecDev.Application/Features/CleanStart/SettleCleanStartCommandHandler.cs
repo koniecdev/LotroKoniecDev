@@ -1,0 +1,183 @@
+using System.Globalization;
+using FluentValidation;
+using FluentValidation.Results;
+using LotroKoniecDev.Application.Abstractions;
+using LotroKoniecDev.Application.Abstractions.DatFilesServices;
+using LotroKoniecDev.Application.Abstractions.Messaging;
+using LotroKoniecDev.Application.Extensions;
+using LotroKoniecDev.Domain.Models;
+using LotroKoniecDev.Primitives.Enums;
+using Microsoft.Extensions.Logging;
+
+namespace LotroKoniecDev.Application.Features.CleanStart;
+
+/// <summary>
+/// The „Graj” after a clean start (spec 0022, R4). The new file stays only when the launcher finished a whole
+/// game file. Otherwise the old file goes back (owner decision of 2026-12-14), so the player never ends up
+/// without a game. The patch state is cleared only here, never at the move: a file that goes back needs its
+/// ledger (ADR-0047 §4).
+/// </summary>
+internal sealed partial class SettleCleanStartCommandHandler
+    : ICommandHandler<SettleCleanStartCommand, Result<CleanStartSettlement>>
+{
+    /// <summary>A game update between the last patch and the clean start changes the file a little; a write cut short loses far more.</summary>
+    private const double WholeFileShare = 0.9;
+
+    private readonly ICleanStartFiles _files;
+    private readonly IDatFileHandler _datFileHandler;
+    private readonly ISubFileIterationSnapshotStore _snapshotStore;
+    private readonly IValidator<SettleCleanStartCommand> _validator;
+    private readonly ILogger<SettleCleanStartCommandHandler> _logger;
+
+    public ValueTask<Result<CleanStartSettlement>> Handle(SettleCleanStartCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+
+        ValidationResult validationResult = _validator.Validate(command);
+        if (!validationResult.IsValid)
+        {
+            return new ValueTask<Result<CleanStartSettlement>>(
+                Result.Failure<CleanStartSettlement>(validationResult.ToValidationError(nameof(SettleCleanStartCommand))));
+        }
+
+        return new ValueTask<Result<CleanStartSettlement>>(Settle(command));
+    }
+
+    public SettleCleanStartCommandHandler(
+        ICleanStartFiles files,
+        IDatFileHandler datFileHandler,
+        ISubFileIterationSnapshotStore snapshotStore,
+        IValidator<SettleCleanStartCommand> validator,
+        ILogger<SettleCleanStartCommandHandler> logger)
+    {
+        _files = files;
+        _datFileHandler = datFileHandler;
+        _snapshotStore = snapshotStore;
+        _validator = validator;
+        _logger = logger;
+    }
+
+    private Result<CleanStartSettlement> Settle(SettleCleanStartCommand command)
+    {
+        CleanStartFileState state = _files.Inspect(command.DatFilePath);
+        if (!state.HasSetAside)
+        {
+            return Result.Success(CleanStartSettlement.NothingSetAside);
+        }
+
+        if (!state.HasGameFile)
+        {
+            LogNoNewFile(_logger);
+            return PutBack(command.DatFilePath);
+        }
+
+        if (state.HasJournal || state.IsGameFileInUse)
+        {
+            LogNotFinished(_logger, state.HasJournal, state.IsGameFileInUse);
+            return Result.Success(CleanStartSettlement.NotFinished);
+        }
+
+        if (FindDamage(command, state) is { } damage)
+        {
+            LogNewFileBroken(_logger, damage);
+            Result deleted = _files.DeleteGameFile(command.DatFilePath);
+            return deleted.IsFailure
+                ? Result.Failure<CleanStartSettlement>(deleted.Error)
+                : PutBack(command.DatFilePath);
+        }
+
+        Result reset = _files.ResetPatchState(command.Files);
+        if (reset.IsFailure)
+        {
+            return Result.Failure<CleanStartSettlement>(reset.Error);
+        }
+
+        Result removed = _files.DeleteSetAside(command.DatFilePath);
+        if (removed.IsFailure)
+        {
+            LogOldFileKept(_logger, removed.Error.Message);
+            return Result.Success(CleanStartSettlement.SettledOldFileKept);
+        }
+
+        LogSettled(_logger);
+        return Result.Success(CleanStartSettlement.Settled);
+    }
+
+    private Result<CleanStartSettlement> PutBack(string datFilePath)
+    {
+        Result putBack = _files.PutBack(datFilePath);
+        return putBack.IsFailure
+            ? Result.Failure<CleanStartSettlement>(putBack.Error)
+            : Result.Success(CleanStartSettlement.PutBack);
+    }
+
+    /// <returns>Why the new file is not a whole game file, or <c>null</c> when it is.</returns>
+    private string? FindDamage(SettleCleanStartCommand command, CleanStartFileState state)
+    {
+        if (state.GameFileLength < state.SetAsideLength * WholeFileShare)
+        {
+            return string.Create(
+                CultureInfo.InvariantCulture,
+                $"it holds {state.GameFileLength} bytes, under 90 % of the old file's {state.SetAsideLength}");
+        }
+
+        Result<int> opened = _datFileHandler.Open(command.DatFilePath, DatFileAccess.Read);
+        if (opened.IsFailure)
+        {
+            return $"it cannot be opened read-only: {opened.Error.Message}";
+        }
+
+        int textSubFiles;
+        try
+        {
+            textSubFiles = SubFileIterationSnapshot.FromSubfileSizes(_datFileHandler.GetAllSubfileSizes(opened.Value)).Count;
+        }
+        finally
+        {
+            _datFileHandler.Close(opened.Value);
+        }
+
+        if (textSubFiles == 0)
+        {
+            return "it lists no text subfile";
+        }
+
+        // The snapshot of the last patch is missing for a game the app never patched; the checks above then decide.
+        Result<SubFileIterationSnapshot?> lastPatch = _snapshotStore.Read(command.Files.WorkingTranslationFilePath);
+        return lastPatch is { IsSuccess: true, Value: { Count: > 0 } snapshot } && textSubFiles < snapshot.Count * WholeFileShare
+            ? string.Create(
+                CultureInfo.InvariantCulture,
+                $"it lists {textSubFiles} text subfiles, under 90 % of the {snapshot.Count} of the last patch")
+            : null;
+    }
+
+    [LoggerMessage(
+        EventId = EventIds.CleanStartNoNewFile,
+        Level = LogLevel.Information,
+        Message = "Clean start: the launcher made no new game file, so the old one goes back")]
+    private static partial void LogNoNewFile(ILogger logger);
+
+    [LoggerMessage(
+        EventId = EventIds.CleanStartNotFinished,
+        Level = LogLevel.Information,
+        Message = "Clean start: the launcher has not finished the new game file (journal: {HasJournal}, held by a writer: {IsInUse})")]
+    private static partial void LogNotFinished(ILogger logger, bool hasJournal, bool isInUse);
+
+    [LoggerMessage(
+        EventId = EventIds.CleanStartNewFileBroken,
+        Level = LogLevel.Warning,
+        Message = "Clean start: the new game file is not whole ({Damage}), so it is deleted and the old one goes back")]
+    private static partial void LogNewFileBroken(ILogger logger, string damage);
+
+    [LoggerMessage(
+        EventId = EventIds.CleanStartOldFileKept,
+        Level = LogLevel.Warning,
+        Message = "Clean start: the new game file stays, but the old one could not be deleted: {Error}")]
+    private static partial void LogOldFileKept(ILogger logger, string error);
+
+    [LoggerMessage(
+        EventId = EventIds.CleanStartSettled,
+        Level = LogLevel.Information,
+        Message = "Clean start: the launcher's new game file stays, and the game's patch state is cleared")]
+    private static partial void LogSettled(ILogger logger);
+}

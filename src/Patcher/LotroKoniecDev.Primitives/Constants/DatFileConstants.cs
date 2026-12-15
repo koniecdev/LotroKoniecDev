@@ -5,6 +5,14 @@ public static class DatFileConstants
     /// <summary>The game file that holds the English texts. A game folder is valid only when it has it.</summary>
     public const string DatFileName = "client_local_English.dat";
 
+    /// <summary>
+    /// The game file the desktop app renamed for a clean start, next to where it was (spec 0022). Never the
+    /// CLI's <c>.backup</c>, which is the CLI's own file.
+    /// </summary>
+    public const string SetAsideDatFileName = DatFileName + ".lotropopolsku-odlozony";
+
+    public const string LauncherFileName = "LotroLauncher.exe";
+
     /// <summary>A text file in the DAT archive has 0x25 as the high byte of its file id.</summary>
     public const int TextFileMarker = 0x25;
 

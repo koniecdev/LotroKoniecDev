@@ -2,6 +2,7 @@ using System.Diagnostics;
 using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
+using LotroKoniecDev.Primitives.Constants;
 
 namespace LotroKoniecDev.Infrastructure.Windows.GameLaunching;
 
@@ -12,13 +13,13 @@ namespace LotroKoniecDev.Infrastructure.Windows.GameLaunching;
 /// </summary>
 public sealed class GameLauncher : IGameLauncher
 {
-    internal const string LauncherExecutable = "LotroLauncher.exe";
+    internal const string LauncherExecutable = DatFileConstants.LauncherFileName;
 
-    public Result Launch(string datFilePath)
+    public Result Launch(string gameFileOrFolder)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(datFilePath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(gameFileOrFolder);
 
-        string launcherPath = ResolveLauncherPath(datFilePath);
+        string launcherPath = ResolveLauncherPath(gameFileOrFolder);
 
         if (!File.Exists(launcherPath))
         {

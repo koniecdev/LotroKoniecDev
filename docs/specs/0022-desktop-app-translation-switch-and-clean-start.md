@@ -103,12 +103,19 @@ From the ticket body (2026-12-14) and the `**Owner decision:**` comment on #1733
     and the game version file with the stored hash), `clean-start-requested` goes, `clean-game-file`
     is written, and the file set aside is deleted. When the delete fails, the launcher starts with no
     patch and the status says the old file is removed at the next „Graj”.
+  - (e) The game file is marked clean and a file set aside is still there: a settle kept the new file and
+    could not delete the old one. Only the delete is tried again. The old file back would be Polish with
+    no ledger, so its rows would stay skipped (ADR-0047 §4).
   - The app never patches while a file set aside exists.
 - **R5.** A set-aside is due (P1, read again) and nothing went back in this run: the game file is
   renamed, and the launcher starts from the game folder with no download and no patch.
-  - „Nie teraz” or a "No" at the Windows prompt moves nothing. A refused folder, a failed grant or a
-    move that Windows refuses moves nothing either. The status says the clean start needs rights to
-    the whole game folder, or names the refused folder. The run then goes on (R6 or R7).
+  - „Nie teraz” or a "No" at the Windows prompt moves nothing. After a refused folder or a failed grant
+    the move is still tried: a folder the app may not ask about can still let the player write. When
+    Windows refuses the move, nothing moves. The status says the clean start needs rights to the whole
+    game folder (after a failed grant, with a report), or names the folder when the app had nothing to
+    ask. The run then goes on (R6 or R7).
+  - The `clean-game-file` mark goes before the move: next to a file set aside it means that a settle
+    already kept the launcher's new file and only the delete of the old one failed.
   - With the switch off, the game then plays in Polish for this run, and the status says so.
 - **R6.** Switch off: the launcher starts. No download, no patch.
 - **R7.** Switch on: `clean-game-file` goes first, then the flow of today (download, patch, launch).
@@ -139,23 +146,25 @@ version file would make the next „Graj” skip the patch.
   goes, and waits for it. The uninstall goes on whatever the app does.
 - The app reads the flag before anything else. A start that UAC raised, or a second copy, ends quietly.
   It never opens a window of its own, never runs the update and never asks about a crash or a consent.
-- It asks only when the saved game folder holds `LotroLauncher.exe` and the game file or the file set
-  aside, and the game file is not already the clean one with nothing set aside. The question is a Windows
-  message box with „Nie” as the default button and the game folder on a second line.
-- „Tak”: the game file and the file set aside are deleted, and the game's patch state is cleared
-  with `clean-game-file` written. „Nie” with only the file set aside puts it back. „Nie” with both
-  deletes the file set aside and clears the patch state, as the settle does.
-- A running game or launcher, or a file Windows refuses, gives a Polish message, and the uninstall
-  goes on with the game untouched.
+- It asks only when the saved folder passes the store's own check, holds `LotroLauncher.exe` and the
+  game file or the file set aside, and the game file is not marked as the launcher's clean one.
+- A running game or launcher gives a Polish message, and nothing changes.
+- A file set aside is settled first, as the next „Graj” would settle it (R4): the launcher's new file
+  stays when it is whole, else the old file goes back. When the launcher is still writing, nothing
+  changes and a message says so. After the settle the app asks only when a Polish game file is left.
+- The question is a Windows message box with „Nie” as the default button, the game folder and one
+  line on what each answer does. „Tak” deletes the game file and any file set aside, clears the game's
+  patch state and writes `clean-game-file`. „Nie” changes nothing more.
+- A file Windows refuses gives a Polish message, and the uninstall goes on.
 
 ## Contract
 
 - **Trigger:** „Graj” and the settings window in the desktop app; `LotroPoPolsku.exe /restore-english`
   from the uninstaller.
 - **Input:** `SettleCleanStartCommand(DatFilePath, Files)`, `StartLauncherCommand(GameFolder)`,
-  `FindEnglishRestoreQuery(DatFilePath, Files)`, `RestoreEnglishCommand(DatFilePath, Files, RestoreEnglish)`,
+  `FindEnglishRestoreQuery(DatFilePath, Files)`, `RestoreEnglishCommand(DatFilePath, Files)`,
   `CheckGameFolderAccessQuery(DatFilePath, Need)`.
-- **Output:** `CleanStartSettlement`, `EnglishRestoreOutcome`, the Polish status of „Graj”.
+- **Output:** `CleanStartSettlement`, the Polish status of „Graj”, the uninstaller's message boxes.
 - **Errors:** every file step answers with a `Result`; a failure is shown in Polish, with a report
   only where the player cannot fix the cause.
 - **Files touched:** `client_local_English.dat` and `client_local_English.dat.lotropopolsku-odlozony`
@@ -171,8 +180,8 @@ version file would make the next „Graj” skip the patch.
 - [ ] If the launcher does not make a new file, the next „Graj” puts the old file back and the game starts.
 - [ ] The uninstaller asks the question with „Nie” as the default. „Tak” deletes the game's text
       file. A silent uninstall never touches it.
-- [ ] The clean start's question offers only „Cały folder gry” and „Nie teraz”, and „Nie teraz”, a
-      refusal or a failed grant moves nothing.
+- [ ] The clean start's question offers only „Cały folder gry” and „Nie teraz”. „Nie teraz” and a "No"
+      at the Windows prompt move nothing, and a move Windows refuses moves nothing.
 - [ ] Off means English for a newly chosen game folder too.
 - [ ] An uninstaller raised by UAC asks nothing and touches nothing.
 - [ ] After a crash between the move and the launcher's new file, or a launcher started by hand, the
@@ -193,8 +202,9 @@ version file would make the next „Graj” skip the patch.
   off starts only the launcher on a Polish file. „Napraw teksty” is the way out.
 - Steam installs are not checked (ADR-0033, 2026-12-07).
 - A launcher repair or a hand delete outside the app is #383.
-- The uninstaller's flag has two copies, the `.iss` constant and the app's. Only a hand uninstall with
-  „Tak” and „Nie” proves they match: a silent uninstall exits before it starts the app.
+- The uninstaller's flag has two copies, the `.iss` constant and `EnglishRestoreQuestion.Argument`.
+  `DesktopAppUninstallArgumentTests` keeps them equal; only a hand uninstall proves the start itself,
+  because a silent uninstall never starts the app.
 
 ## Open questions
 

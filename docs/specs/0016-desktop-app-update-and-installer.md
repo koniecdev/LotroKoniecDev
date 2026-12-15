@@ -213,10 +213,11 @@ does (#1679). A failed update never blocks the game.
 - **Uninstall removes only what the installer put in** (owner decision): the program files, both
   shortcuts and the uninstall entry. `{app}\data` (the settings, the log, and from #42 the downloaded
   `polish.txt` and its `.ledger`, ADR-0047 §4) and `{app}\updates` stay, so the install folder stays
-  too. The game folder changes only when the player answers „Tak” to the app's question „Przywrócić
-  angielską wersję gry?”, which the uninstaller starts after its own confirmation (spec 0022; owner
-  decision of 2026-12-14 on #1733, which reverses decision 4 of 2026-11-16 on #45). A silent uninstall,
-  and one that UAC raised, never asks and never touches the game.
+  too. The game folder changes only through the app's question „Przywrócić angielską wersję gry?”, which
+  the uninstaller starts after its own confirmation: it first settles a clean start the player left half
+  way, as the next „Graj” would, and „Tak” deletes the game's text file (spec 0022; owner decision of
+  2026-12-14 on #1733, which reverses decision 4 of 2026-11-16 on #45). A silent uninstall, and one that
+  UAC raised, never asks and never touches the game.
 
 ### The move from Program Files (#1707)
 

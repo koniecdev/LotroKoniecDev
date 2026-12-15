@@ -462,8 +462,10 @@ amendment of the same day holds the decision and its risks, and spec 0016 the be
   `data\games\<key>\`. The view model injects it next to its other three ports.
 - **The uninstaller starts the app with `/restore-english`.** That start reads the flag before anything
   else, ends quietly when UAC raised it or another copy runs, never builds a window, never runs the update
-  and asks nothing but „Przywrócić angielską wersję gry?” in a Windows message box. It acts through
-  `FindEnglishRestoreQuery` and `RestoreEnglishCommand`.
+  and asks nothing but „Przywrócić angielską wersję gry?” in a Windows message box. It runs
+  `EnglishRestoreQuestion` (Presentation), which settles a clean start left half way through
+  `SettleCleanStartCommand`, as the next „Graj” would, before it asks, and then acts through
+  `RestoreEnglishCommand`.
 
 **Alternatives that were not chosen.**
 

@@ -21,12 +21,16 @@ internal sealed partial class SettleCleanStartCommandHandler
     : ICommandHandler<SettleCleanStartCommand, Result<CleanStartSettlement>>
 {
     /// <summary>
-    /// Each patch run can grow our file by 1 MiB (<c>docs/knowledge-base/update-50/RESULTS.md</c>), so after many runs the
-    /// old file is far larger than a clean one. A write that stopped early is far shorter.
+    /// Loose on purpose: each patch run can grow our file by 1 MiB (<c>docs/knowledge-base/update-50/RESULTS.md</c>), so
+    /// after many runs the old file is far larger than a clean one. The header check catches a write cut short; this
+    /// limit catches a far smaller file whose own header agrees with its length.
     /// </summary>
     private const double WholeLengthShare = 0.5;
 
-    /// <summary>A game update between the last patch and the clean start changes the list a little; a write cut short loses far more.</summary>
+    /// <summary>
+    /// A game update between the last patch and the clean start changes the list a little. A file cut at 90 % still lists
+    /// almost all of it, so the header check, not this one, catches a write cut short.
+    /// </summary>
     private const double WholeSubFileShare = 0.9;
 
     private readonly ICleanStartFiles _files;
@@ -85,7 +89,7 @@ internal sealed partial class SettleCleanStartCommandHandler
         }
 
         // „Graj” and the uninstall settle only while no launcher runs, so a launcher's journal left in the folder is from
-        // a write that stopped: the launcher clears it at its next start, and the checks below judge the file.
+        // a write that stopped. It is not read: the checks below judge the file (spec 0022, R4(b)).
         if (state.IsGameFileInUse)
         {
             LogNotFinished(_logger);
@@ -144,7 +148,7 @@ internal sealed partial class SettleCleanStartCommandHandler
         // The launcher records the size before it writes the bytes, and its next start does not repair a file cut short.
         if (state.GameFileRecordedLength is not { } recordedLength)
         {
-            return "it has no DAT header";
+            return "no DAT header can be read from it";
         }
 
         if (state.GameFileLength < recordedLength)

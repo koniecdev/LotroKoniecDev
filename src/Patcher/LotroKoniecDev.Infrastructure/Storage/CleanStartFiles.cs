@@ -150,7 +150,7 @@ public sealed class CleanStartFiles : ICleanStartFiles
 
     /// <summary>
     /// Any I/O failure of a read open, such as a sharing violation, counts as a writer. A file the rights do not let
-    /// the player read is no writer: the DAT open then judges it.
+    /// the player read is no writer: the settle then finds no DAT header in it.
     /// </summary>
     private static bool IsHeldForWriting(string datFilePath)
     {

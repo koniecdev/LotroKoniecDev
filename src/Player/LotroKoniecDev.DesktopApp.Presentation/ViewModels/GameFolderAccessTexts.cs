@@ -4,7 +4,8 @@ namespace LotroKoniecDev.DesktopApp.Presentation.ViewModels;
 
 /// <summary>
 /// The Polish texts around the write rights to a game folder that Windows protects (#1707). They name the
-/// text file and not the folder, because both of the player's choices end at that file.
+/// text file and not the folder, because every run that asks ends at that file: a patch writes it, and a clean
+/// start moves it aside.
 /// </summary>
 internal static class GameFolderAccessTexts
 {

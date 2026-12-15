@@ -7,7 +7,10 @@ namespace LotroKoniecDev.Application.Abstractions;
 /// </summary>
 public interface ICleanStartFiles
 {
-    /// <summary>Reads what the game folder holds now. Never throws: a file it cannot read counts as missing.</summary>
+    /// <summary>
+    /// Reads what the game folder holds now. Never throws: a path it cannot use counts as a folder that holds nothing,
+    /// and a game file it cannot read records no length.
+    /// </summary>
     CleanStartFileState Inspect(string datFilePath);
 
     /// <summary>Renames the game file to the name set aside. Never overwrites a file already set aside.</summary>

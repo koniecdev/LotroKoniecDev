@@ -86,7 +86,8 @@ From the ticket body (2026-12-14) and the two `**Owner decision:**` comments on 
 
 - **P1.** A set-aside is due when there is no file set aside, the game file and `LotroLauncher.exe`
   exist (only the launcher makes the new file), and either the switch is off and `clean-game-file` is
-  missing, or the switch is on and `clean-start-requested` exists. Then the check asks for the right to add a file in the game folder.
+  missing, or the switch is on and `clean-start-requested` exists. Then the check asks for the right to
+  add a file in the game folder.
 - **P2.** Otherwise, with the switch on, the check of #1707 runs as before.
 - **P3.** Otherwise there is no check: the run writes nothing into the game folder.
 - The whole-folder check holds the game file, applies the path rules, then tries to add a file in the
@@ -104,8 +105,8 @@ From the ticket body (2026-12-14) and the two `**Owner decision:**` comments on 
   - (b) A program still holds the new file open for writing: no file changes, the launcher starts,
     and the status asks the player to close it at its login screen and click „Graj” again. A launcher's
     journal next to the game file is not read: „Graj” and the uninstall settle only while no launcher
-    runs, so a journal there is left from a write that stopped, and the launcher clears it at its next
-    start. The checks of (c) judge the file instead.
+    runs, so a journal there is left from a write that stopped. The checks of (c) judge the file
+    instead (see "Assumptions" for what is not measured).
   - (c) The new file is broken (its length is under half the length of the file set aside, it has no
     DAT header, it is shorter than the file size its DAT header records, it cannot be opened read-only,
     it lists no text subfile, or it lists under 90 % of the text subfiles of the last patch's
@@ -152,8 +153,8 @@ version file would make the next „Graj” skip the patch.
   that was not saved.
 - „Napraw teksty” shows only while the switch in the window is on. It needs a saved game folder that
   holds a game, no clean start under way, and a game file that is not already marked clean (a patch
-  from zero repairs that one, with no second download). It writes `clean-start-requested` for the saved game at
-  once, under the busy gate, and „Anuluj” does not undo it. The request counts only while the saved
+  from zero repairs that one, with no second download). It writes `clean-start-requested` for the
+  saved game at once, under the busy gate, and „Anuluj” does not undo it. The request counts only while the saved
   switch is on (P1). It closes an open question about rights, as a save does.
 - While the request waits and no file is set aside, the same place shows „Anuluj naprawę tekstów”. It
   deletes `clean-start-requested` at once, under the busy gate, and closes an open question about
@@ -253,3 +254,7 @@ tries again.
 - The limits leave room for a game update between the patch and the clean start, and the length limit
   also for the growth of many patch runs. If the new file falls below them anyway, the old file goes
   back and the next „Graj” tries again.
+- Not measured: whether a launcher stopped while it applies updates leaves its journal
+  (`client_local_English.dat.jrnl`) next to the game file, and what its next start does with one. Measured
+  only that such a launcher finished the file at its next start
+  (`docs/knowledge-base/launcher-clean-start-write-2026-12-15.md`).

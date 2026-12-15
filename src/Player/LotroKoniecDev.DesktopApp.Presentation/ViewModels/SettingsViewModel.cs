@@ -186,7 +186,8 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
 
     /// <summary>
     /// For the game in the saved folder, not the one typed above: the next „Graj” runs on the saved one. Takes the
-    /// busy gate, so it never lands in the middle of a run.
+    /// busy gate, so it never lands in the middle of a run, and asks again under it: the window can open during a run
+    /// that sets the game file aside.
     /// </summary>
     public void RepairTexts()
     {
@@ -200,6 +201,14 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
         {
             if (SavedGameOrShowWhy() is not { } datFilePath)
             {
+                return;
+            }
+
+            if (!_cleanStarts.CanRequest(datFilePath))
+            {
+                RefreshRepair(datFilePath);
+                ShowError(_cleanStarts.IsSetAside(datFilePath) ? SettingsTexts.RepairWhileSetAside : null);
+                SetRepairStatus(IsRepairRequested ? SettingsTexts.RepairRequested : null);
                 return;
             }
 

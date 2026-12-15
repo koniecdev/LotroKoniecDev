@@ -31,11 +31,14 @@ internal static class SettingsTexts
 
     public const string RepairNote =
         "Gdy w grze zostały stare polskie teksty, na przykład po programie w wierszu poleceń. Przy następnym „Graj” " +
-        "launcher gry pobierze czysty plik z tekstami gry, a program nałoży na niego spolszczenie od nowa.";
+        "launcher gry pobierze czysty plik z tekstami gry, a przy kolejnym program nałoży na niego spolszczenie od nowa.";
 
     public const string RepairRequested = "Teksty zostaną naprawione przy następnym „Graj” z włączonym spolszczeniem.";
 
     public const string RepairFailed = "Nie udało się zapisać prośby o naprawę tekstów.";
+
+    public const string RepairWhileSetAside =
+        "Plik z tekstami gry jest teraz odłożony, więc naprawy nie da się zamówić. Najpierw kliknij „Graj”.";
 
     public const string RepairWithdrawn = "Anulowano naprawę tekstów.";
 

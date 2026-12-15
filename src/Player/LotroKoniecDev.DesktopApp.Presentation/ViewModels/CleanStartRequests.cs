@@ -33,6 +33,9 @@ public sealed class CleanStartRequests
     /// <summary>Only while nothing is set aside: once the game file is moved, the next „Graj” has to settle it.</summary>
     public bool CanWithdraw(string datFilePath) => IsRequested(datFilePath) && !IsSetAside(datFilePath);
 
+    public bool IsSetAside(string datFilePath) =>
+        _probe.FileExists(Path.Combine(Path.GetDirectoryName(datFilePath) ?? string.Empty, DatFileConstants.SetAsideDatFileName));
+
     public Result Request(string datFilePath) => Notify(_files.RequestCleanStart(_workspace.FilesFor(datFilePath)));
 
     public Result Withdraw(string datFilePath) => Notify(_files.WithdrawCleanStart(_workspace.FilesFor(datFilePath)));
@@ -45,9 +48,6 @@ public sealed class CleanStartRequests
     }
 
     private CleanStartMarks MarksOf(string datFilePath) => _files.ReadMarks(_workspace.FilesFor(datFilePath));
-
-    private bool IsSetAside(string datFilePath) =>
-        _probe.FileExists(Path.Combine(Path.GetDirectoryName(datFilePath) ?? string.Empty, DatFileConstants.SetAsideDatFileName));
 
     private Result Notify(Result changed)
     {

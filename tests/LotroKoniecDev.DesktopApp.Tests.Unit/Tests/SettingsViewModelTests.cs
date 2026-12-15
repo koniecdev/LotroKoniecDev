@@ -814,6 +814,49 @@ public sealed class SettingsViewModelTests
     }
 
     [Fact]
+    public void RepairTexts_TheGameFileWasSetAsideSinceTheWindowOpened_RequestsNothingAndSaysWhy()
+    {
+        // Arrange: the window opened during a run that then set the game file aside.
+        _builder.Files.AddGame(GameFolder);
+        _builder.Store.Save(new DesktopSettings(GameFolder, null));
+        SettingsViewModel viewModel = _builder.Settings();
+        viewModel.BeginEdit();
+        _builder.Files.Add(Path.Combine(GameFolder, DatFileConstants.SetAsideDatFileName));
+
+        // Act
+        viewModel.RepairTextsCommand.Execute(null);
+
+        // Assert
+        viewModel.ErrorText.ShouldBe(SettingsTexts.RepairWhileSetAside);
+        viewModel.RepairTextsCommand.CanExecute(null).ShouldBeFalse();
+        _builder.CleanStartFiles.DidNotReceive().RequestCleanStart(Arg.Any<DesktopPatchFiles>());
+    }
+
+    [Fact]
+    public void RepairTextsCommand_WhileAReportIsOnItsWay_IsOff()
+    {
+        // Arrange
+        _builder.Files.AddGame(GameFolder);
+        _builder.Store.Save(new DesktopSettings(GameFolder, null));
+        _builder.CleanStartFiles.RequestCleanStart(Arg.Any<DesktopPatchFiles>())
+            .Returns(Result.Failure(DomainErrors.CleanStart.AccessDenied(ViewModelBuilder.WorkingTranslationFilePath, "denied")));
+        TaskCompletionSource<Result> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _builder.SendReportHandler.Handle(Arg.Any<SendErrorReportCommand>(), Arg.Any<CancellationToken>())
+            .Returns(_ => new ValueTask<Result>(answer.Task));
+        SettingsViewModel viewModel = _builder.Settings();
+        viewModel.BeginEdit();
+        viewModel.RepairTextsCommand.Execute(null);
+
+        // Act
+        viewModel.Report.SendCommand.Execute(null);
+        bool canRepair = viewModel.RepairTextsCommand.CanExecute(null);
+        answer.SetResult(Result.Success());
+
+        // Assert
+        canRepair.ShouldBeFalse();
+    }
+
+    [Fact]
     public void RepairTexts_TheRequestCannotBeWritten_OffersAReport()
     {
         // Arrange

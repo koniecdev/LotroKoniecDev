@@ -28,7 +28,9 @@
   workflow logs in to Certum. See "Release workflow" and ADR-0082. 2026-12-15 by #1733 (M4-30): the
   uninstaller asks whether to give the game back its English, which reverses decision 4 of 2026-11-16 on
   #45 ("the game folder is never touched"), and a clean start asks only for the whole game folder. See
-  "Uninstall", "Admin rights for a protected game folder" and spec 0022.
+  "Uninstall", "Admin rights for a protected game folder" and spec 0022. 2026-12-15 by #1650 (M4-18): the
+  website's install page offers the newest signed installer through its own download address. See "The
+  website's download button".
 - **Related:** ADR-0080 (the signature on updates), ADR-0082 (the code signature), ADR-0070 (amended
   2026-11-16 for desktop releases, 2026-12-07 and 2026-12-13 for their approvals), ADR-0033 (the two desktop projects), ADR-0067 §7 (GitHub is
   outside our trust boundary), ADR-0069 (amended 2026-12-13 for an app without admin rights), wiki
@@ -550,6 +552,45 @@ installer then moves the install:
   the signature is the one gate before a release reaches every player (ADR-0080 §6).
 - Key rotation and key loss: ADR-0080 §5. Every release is signed by a key that every shipped
   version trusts, and the script refuses any other.
+
+### The website's download button (#1650)
+
+The home page's „Dla graczy” box has one button, to the website's own install page `/instalacja` (alias
+`/install`). Players never land on a GitHub page (owner decisions 1 and 2 of 2026-12-15 on #1650).
+
+- The install page's download button links to `GET /download/installer` on the website. That route answers
+  a `302` straight to the installer of the release the app would install: the same list call, the same pick
+  and the same file addresses as "Update check". The website may not reference the patcher, so it keeps its
+  own copy of the rule (`Frontend/Infrastructure/DesktopReleases/`), and `DesktopReleaseRuleParityTests`
+  runs the same release lists through the app's own check. The redirect goes to the address the rule builds,
+  never to GitHub's string.
+- Like the app's offer, it checks that the signature file is there, not the signature: the browser fetches
+  the installer from GitHub, so the website never sees its bytes. #1740 brings the real check, with a copy
+  on our own server.
+- It looks only when someone clicks, never when the page renders, and never in the background. One lookup
+  runs at a time. A found address is served for 10 minutes. A failed lookup waits at least a minute, or
+  until GitHub's rate limit resets (`retry-after`, or `x-ratelimit-reset` when `x-ratelimit-remaining` is 0),
+  at most an hour. The lookup runs on the host's stop token with a 10-second limit, never on the visitor's
+  token, so a visitor who leaves cannot start a second lookup.
+- No HybridCache, unlike the ticket's first task list: one key with one expiry would drop the last good
+  address after 10 minutes and could not hold the wait. A small in-memory locator does it, one value for
+  every visitor.
+- After a failed lookup the button keeps serving the last good address. That helps when GitHub's API fails
+  or rate-limits us, not when all of GitHub is down or the release was deleted: then the player still
+  reaches GitHub's own error page (#1740). With no address found yet, the route goes back to
+  `/instalacja?pobieranie=niedostepne`, which shows a Polish notice. Never a `503`: the status pages send
+  that one to the sign-in notice.
+- The link turns off Blazor's enhanced navigation (`data-enhance-nav="false"`) and has no `download`
+  attribute, so a click is one plain download and the notice page is never saved as a file.
+- The call to GitHub carries a generic User-Agent and nothing of ours: no token, no caller key, no visitor
+  address. Its client follows no redirect and does not retry.
+- Logging (#977): a rate-limit answer, an answer we cannot use (a redirect, an error status below 500, a
+  body that is not GitHub's list, no signed desktop release) and any failure with no address to serve are
+  Warning. A timeout, a 5xx or a network error while the last good address is served is Information.
+- The page tells the player, next to the button, that the app updates itself with no question, where the
+  privacy policy's desktop app section is, and how to remove the app (the `data` and `updates` folders
+  stay), as PKE art. 399 ust. 4 asks (decision 4 of 2026-12-15). Its guide names the publisher on the code
+  signature (ADR-0082), so a player can tell our installer from a look-alike.
 
 ### Logging (#977)
 

@@ -19,6 +19,9 @@ internal sealed class GitHubStandIn : HttpMessageHandler
 
     public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    /// <summary>Set when a body made by <see cref="StalledBody"/> starts to be read.</summary>
+    public TaskCompletionSource BodyStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     public int Calls => Volatile.Read(ref _calls);
 
     public HttpRequestMessage? LastRequest { get; private set; }
@@ -26,6 +29,12 @@ internal sealed class GitHubStandIn : HttpMessageHandler
     public CancellationToken LastToken { get; private set; }
 
     public HttpClient CreateClient() => new(this, disposeHandler: false);
+
+    /// <summary>Headers at once, then a body that sends its first byte and stops until its reader gives up.</summary>
+    public HttpResponseMessage StalledBody() => new(HttpStatusCode.OK)
+    {
+        Content = new StalledContent(BodyStarted)
+    };
 
     /// <summary>A list that holds a signed release for each tag, the way GitHub writes it.</summary>
     public static HttpResponseMessage ReleaseList(params string[] signedTags) => Json(ReleaseListJson(signedTags));
@@ -69,6 +78,35 @@ internal sealed class GitHubStandIn : HttpMessageHandler
         }
 
         return Answer();
+    }
+
+    private sealed class StalledContent : HttpContent
+    {
+        private readonly TaskCompletionSource _started;
+
+        public StalledContent(TaskCompletionSource started)
+        {
+            _started = started;
+        }
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
+            SerializeToStreamAsync(stream, context, CancellationToken.None);
+
+        protected override async Task SerializeToStreamAsync(
+            Stream stream,
+            TransportContext? context,
+            CancellationToken cancellationToken)
+        {
+            await stream.WriteAsync("["u8.ToArray(), cancellationToken);
+            _started.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+        }
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
     }
 
     private sealed class UnsizedContent : HttpContent

@@ -301,6 +301,23 @@ public sealed class DesktopInstallerLocatorTests : IDisposable
     }
 
     [Fact]
+    public async Task FindInstallerAsync_GitHubStopsHalfwayThroughTheBody_GivesUpAtTheTimeLimit()
+    {
+        // Arrange: the time limit covers the body too, or one stalled answer would hold the lookup for ever.
+        _gitHub.Answer = _gitHub.StalledBody;
+        Task<Uri?> lookup = _sut.FindInstallerAsync(CancellationToken.None);
+        await _gitHub.BodyStarted.Task;
+
+        // Act
+        _time.Advance(DesktopInstallerLocator.LookupTimeLimit);
+        Uri? installer = await lookup.WaitAsync(TimeSpan.FromSeconds(30));
+
+        // Assert
+        installer.ShouldBeNull();
+        _logs.Entries.ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Warning);
+    }
+
+    [Fact]
     public async Task FindInstallerAsync_TheHostStopsDuringALookup_LogsNoFailure()
     {
         // Arrange

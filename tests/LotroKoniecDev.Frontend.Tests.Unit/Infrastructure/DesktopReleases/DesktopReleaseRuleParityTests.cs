@@ -88,7 +88,9 @@ public sealed class DesktopReleaseRuleParityTests
     {
         // Arrange
         PublishedRelease[] releases = ReleaseLists[listName];
-        IQueryHandler<CheckForAppUpdateQuery, AppCheckResult> appCheck = AppUpdateCheckOver(releases);
+        using ServiceProvider app = AppOver(releases);
+        IQueryHandler<CheckForAppUpdateQuery, AppCheckResult> appCheck =
+            app.GetRequiredService<IQueryHandler<CheckForAppUpdateQuery, AppCheckResult>>();
 
         // Act
         Uri? offeredByTheWebsite = DesktopReleaseRule.FindNewestInstaller(releases);
@@ -111,7 +113,7 @@ public sealed class DesktopReleaseRuleParityTests
         bool appParsed = DesktopReleasePolicy.TryParseTag(tag, out DesktopVersion? appVersion);
 
         websiteParsed.ShouldBe(appParsed);
-        websiteVersion?.ToString().ShouldBe(appVersion?.ToString());
+        (websiteVersion?.ToString()).ShouldBe(appVersion?.ToString());
     }
 
     [Theory]
@@ -140,9 +142,8 @@ public sealed class DesktopReleaseRuleParityTests
         DesktopReleaseRule.MaxReleaseListBytes.ShouldBe(DesktopReleasePolicy.MaxReleaseListBytes);
     }
 
-    /// <summary>The app's own update check, built by its own registration, over a stub GitHub client.</summary>
-    private static IQueryHandler<CheckForAppUpdateQuery, AppCheckResult> AppUpdateCheckOver(
-        IEnumerable<PublishedRelease> releases)
+    /// <summary>The app's own registration, over a stub GitHub client.</summary>
+    private static ServiceProvider AppOver(IEnumerable<PublishedRelease> releases)
     {
         IGitHubReleaseClient releaseClient = Substitute.For<IGitHubReleaseClient>();
         IReadOnlyList<GitHubRelease> appReleases = releases
@@ -155,13 +156,11 @@ public sealed class DesktopReleaseRuleParityTests
         releaseClient.ListReleasesAsync(Arg.Any<CancellationToken>())
             .Returns(PatcherResult.Success(appReleases));
 
-        ServiceProvider services = new ServiceCollection()
+        return new ServiceCollection()
             .AddLogging()
             .AddApplicationServices()
             .AddSingleton(releaseClient)
             .AddSingleton(Substitute.For<IAppUpdateWorkspace>())
             .BuildServiceProvider();
-
-        return services.GetRequiredService<IQueryHandler<CheckForAppUpdateQuery, AppCheckResult>>();
     }
 }

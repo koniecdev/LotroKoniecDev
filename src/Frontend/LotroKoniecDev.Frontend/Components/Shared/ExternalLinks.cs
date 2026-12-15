@@ -4,9 +4,6 @@ internal static class ExternalLinks
 {
     internal const string Repository = "https://github.com/koniecdev/LotroKoniecDev";
 
-    /// <summary>The README heading "The Patcher (game-side CLI)". No test checks that the heading keeps this name.</summary>
-    internal const string PatcherReadme = Repository + "#the-patcher-game-side-cli";
-
     /// <summary>
     /// A wiki page for translators: the rules change almost daily, and a wiki edit needs no deploy (#1579). Nothing
     /// checks that the wiki still has a page by this name, and GitHub answers a missing page with the wiki home.

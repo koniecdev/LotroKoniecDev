@@ -64,6 +64,7 @@ public sealed class PrivacyPolicyPageTests : EndpointsTestBase
     [InlineData("""Aplikacja przechowuje go w pliku <code>data\session.json</code> i usuwa ten plik, gdy wyłączysz statystyki""")]
     [InlineData("Statystyki nie zawierają wersji systemu Windows ani dziennika, a raport o błędzie nie zawiera identyfikatora instalacji")]
     [InlineData("Sentry otrzymuje też adres IP, z którego wysyłasz raport lub statystyki, czas wysłania i stałą nazwę programu; w ustawieniach Sentry wyłączyliśmy zapisywanie adresu IP i przybliżonej lokalizacji, którą Sentry na jego podstawie ustala")]
+    [InlineData("Instalator, który pobierasz przyciskiem na stronie instalacji, Twoja przeglądarka pobiera bezpośrednio z serwisu GitHub. GitHub otrzymuje wtedy Twój adres IP i dane przeglądarki i jest ich odrębnym administratorem, tak jak przy sprawdzaniu aktualizacji")]
     [InlineData("W raporcie aplikacja zastępuje nazwę konta Windows, ścieżkę folderu użytkownika i nazwę komputera tam, gdzie je rozpozna")]
     [InlineData("Ścieżka folderu gry zostaje. Mogą też zostać inne nazwy, na przykład nazwy Twoich własnych plików, oraz wiersze pliku z tłumaczeniem, który sam wskażesz w ustawieniach")]
     [InlineData("Jeśli chcesz, żebyśmy usunęli raport, napisz na adres podany w sekcji 08 i podaj ten numer")]

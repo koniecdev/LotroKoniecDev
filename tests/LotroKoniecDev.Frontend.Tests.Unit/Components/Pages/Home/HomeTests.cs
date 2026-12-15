@@ -4,7 +4,7 @@ using Bunit.Rendering;
 using Bunit.TestDoubles;
 using LotroKoniecDev.Frontend.Components.Pages.Home;
 using LotroKoniecDev.Frontend.Components.Pages.ImportExport;
-using LotroKoniecDev.Frontend.Components.Shared;
+using LotroKoniecDev.Frontend.Components.Pages.Install;
 using LotroKoniecDev.Frontend.Infrastructure.Auth;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients.TranslationSystemHttpClients;
@@ -21,8 +21,8 @@ namespace LotroKoniecDev.Frontend.Tests.Unit.Components.Pages.Home;
 
 /// <summary>
 /// The landing page (#309): the progress band from the public counters, a calm message on an API outage,
-/// and the buttons that follow whether the visitor is signed in. Players get the patcher, never the file
-/// it downloads itself (#1575).
+/// and the buttons that follow whether the visitor is signed in. Players get the desktop app's install page,
+/// never the file it downloads itself (#1575, #1650).
 /// </summary>
 public sealed class HomeTests : BunitContext
 {
@@ -121,40 +121,39 @@ public sealed class HomeTests : BunitContext
     }
 
     [Fact]
-    public void Render_Always_OffersThePatcherInsteadOfTheTranslationFile()
+    public void Render_Always_OffersOneButtonToTheInstallPageAndNeverTheTranslationFile()
     {
         AddAuthorization().SetNotAuthorized();
         StubProgress(ApiResult.Success(new PublicProgressResponse(0, 0, 0, null)));
 
         IRenderedComponent<HomeComponent> component = RenderHome();
 
-        IElement patcher = component.Find("#dla-graczy a.btn-primary");
-        patcher.GetAttribute("href").ShouldBe(ExternalLinks.PatcherReadme);
-        patcher.TextContent.ShouldBe("Patcher CLI");
+        IElement app = component.FindAll("#dla-graczy .editor-actions > *").ShouldHaveSingleItem();
+        app.TagName.ShouldBe("A");
+        app.ClassList.ShouldContain("btn-primary");
+        app.GetAttribute("href").ShouldBe(InstallEndpointsExtensions.PagePath);
+        app.TextContent.ShouldBe("Pobierz aplikację");
         component.FindAll("a[download]").ShouldBeEmpty();
         component.FindAll($"a[href='{ImportExportEndpointsExtensions.DownloadPath}']").ShouldBeEmpty();
         component.FindAll("a[href='/translations']").ShouldNotBeEmpty();
     }
 
     [Fact]
-    public void Render_Always_ShowsTheWindowsAppAsADisabledButtonWithNoAddress()
+    public void Render_PlayersBox_LinksNowhereOnGitHub()
     {
+        // Players never land on a GitHub page (owner decision 1 of 2026-12-15 on #1650).
         AddAuthorization().SetNotAuthorized();
         StubProgress(ApiResult.Success(new PublicProgressResponse(0, 0, 0, null)));
 
         IRenderedComponent<HomeComponent> component = RenderHome();
 
-        IElement app = component.FindAll("#dla-graczy .editor-actions > *")
-            .Single(button => button.TextContent == "Aplikacja Windows (wkrótce)");
-        app.TagName.ShouldBe("SPAN");
-        app.HasAttribute("href").ShouldBeFalse();
-        app.GetAttribute("aria-disabled").ShouldBe("true");
-        app.GetAttribute("role").ShouldBe("link");
-        app.ClassList.ShouldContain("is-disabled");
+        component.FindAll("#dla-graczy a")
+            .Select(link => link.GetAttribute("href") ?? string.Empty)
+            .ShouldAllBe(href => !href.Contains("github", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
-    public void Render_Always_ListsWhatThePatcherDoesInThePlayerSteps()
+    public void Render_Always_DescribesTheDesktopAppInThePlayerSteps()
     {
         AddAuthorization().SetNotAuthorized();
         StubProgress(ApiResult.Success(new PublicProgressResponse(0, 0, 0, null)));
@@ -164,7 +163,7 @@ public sealed class HomeTests : BunitContext
         string[] steps = component.FindAll("#dla-graczy .steps li strong")
             .Select(step => step.TextContent)
             .ToArray();
-        steps.ShouldBe(["Pobierz patcher", "Uruchom grę przez patcher", "Graj po polsku"]);
+        steps.ShouldBe(["Pobierz aplikację", "Zainstaluj ją", "Kliknij „Graj”"]);
     }
 
     [Fact]

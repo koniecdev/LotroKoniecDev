@@ -706,6 +706,41 @@ public sealed class SettingsViewModelTests
     }
 
     [Fact]
+    public void BeginEdit_AGameFileSetAside_OffersNoRepair()
+    {
+        // Arrange: the switch was off and one „Graj” set the game file aside; the launcher's new file is not settled yet.
+        _builder.Files.AddGame(GameFolder);
+        _builder.Files.Add(Path.Combine(GameFolder, DatFileConstants.SetAsideDatFileName));
+        _builder.Store.Save(new DesktopSettings(GameFolder, null, TranslationEnabled: false));
+        SettingsViewModel viewModel = _builder.Settings();
+
+        // Act
+        viewModel.BeginEdit();
+
+        // Assert
+        viewModel.RepairTextsCommand.CanExecute(null).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void RepairTexts_TheSavedGameIsGoneSinceTheWindowOpened_SaysSo()
+    {
+        // Arrange
+        string gameFile = Path.Combine(GameFolder, DatFileConstants.DatFileName);
+        _builder.Files.Add(gameFile);
+        _builder.Store.Save(new DesktopSettings(GameFolder, null));
+        SettingsViewModel viewModel = _builder.Settings();
+        viewModel.BeginEdit();
+        _builder.Files.Remove(gameFile);
+
+        // Act
+        viewModel.RepairTextsCommand.Execute(null);
+
+        // Assert
+        viewModel.ErrorText.ShouldBe(SettingsTexts.NoGameIn(GameFolder));
+        _builder.CleanStartFiles.DidNotReceive().RequestCleanStart(Arg.Any<DesktopPatchFiles>());
+    }
+
+    [Fact]
     public void BeginEdit_NoSavedGame_OffersNoRepair()
     {
         // Arrange

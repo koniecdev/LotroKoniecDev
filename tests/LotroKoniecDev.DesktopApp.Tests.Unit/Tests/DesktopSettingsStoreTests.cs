@@ -275,7 +275,7 @@ public sealed class DesktopSettingsStoreTests
     [InlineData("null")]
     public void Load_WithAnOldAutoPatchValue_IgnoresItAndKeepsEveryOtherValue(string oldValue)
     {
-        // Arrange: „Graj” always applies the translation (#1668), so this key is never read.
+        // Arrange: the old checkbox's key; the switch „Spolszczenie” has a key of its own (spec 0022), so this one is never read.
         _builder.Files.Add(TranslationFile);
         string json = ViewModelBuilder.SettingsJson(GameFolder, TranslationFile);
         _builder.SettingsFile.Contents = json[..^1] + ",\"autoPatch\":" + oldValue + "}";

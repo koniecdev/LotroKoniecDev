@@ -18,8 +18,8 @@ public sealed class CleanStartRequests
     public event EventHandler? Requested;
 
     /// <summary>
-    /// A request waits for its „Graj”, or the game file is set aside and waits for the launcher's new one. Only two
-    /// file lookups, because the settings window asks on the UI thread.
+    /// A request waits for its „Graj”, or the game file is set aside and waits for the launcher's new one. A few file
+    /// lookups and no open of the game file, because the settings window asks on the UI thread.
     /// </summary>
     public bool IsUnderWay(string datFilePath) =>
         _files.ReadMarks(_workspace.FilesFor(datFilePath)).IsRequested

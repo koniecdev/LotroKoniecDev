@@ -191,6 +191,7 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
             if (SavedDatFilePath() is not { } datFilePath)
             {
                 SetCanRepair(false);
+                ShowError(_store.Current.GameFolder is { } folder ? SettingsTexts.NoGameIn(folder) : SettingsTexts.NoGameFolder);
                 return;
             }
 

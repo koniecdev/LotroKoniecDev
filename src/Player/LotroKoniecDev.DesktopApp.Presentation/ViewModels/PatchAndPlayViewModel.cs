@@ -403,8 +403,9 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
     /// </summary>
     private bool IsSetAsideDue(string datFilePath, DesktopSettings settings)
     {
+        // Only the launcher makes the new file, so a folder without it keeps its game file in place.
         CleanStartFileState state = _cleanStartFiles.Inspect(datFilePath);
-        if (state.HasSetAside || !state.HasGameFile)
+        if (state.HasSetAside || !state.HasGameFile || !state.HasLauncher)
         {
             return false;
         }

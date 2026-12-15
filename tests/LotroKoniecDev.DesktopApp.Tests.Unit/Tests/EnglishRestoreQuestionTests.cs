@@ -15,6 +15,8 @@ namespace LotroKoniecDev.DesktopApp.Tests.Unit.Tests;
 /// </summary>
 public sealed class EnglishRestoreQuestionTests
 {
+    private static readonly string SetAsidePath = Path.Combine(ViewModelBuilder.SavedGameFolder, DatFileConstants.SetAsideDatFileName);
+
     private readonly ViewModelBuilder _builder = ViewModelBuilder.WithASavedGame();
 
     private readonly IQueryHandler<FindEnglishRestoreQuery, Result<bool>> _findHandler =
@@ -124,6 +126,41 @@ public sealed class EnglishRestoreQuestionTests
     }
 
     [Fact]
+    public async Task RunAsync_AnOldFileLeftNextToACleanGameFile_TriesItsDeleteAndAsksNothing()
+    {
+        // Arrange: an earlier settle kept the launcher's file and could not delete the old one; no „Graj” comes after this.
+        _findHandler.Handle(Arg.Any<FindEnglishRestoreQuery>(), Arg.Any<CancellationToken>()).Returns(Result.Success(false));
+        _builder.Files.Add(SetAsidePath);
+        _builder.SettleHandler.Handle(Arg.Any<SettleCleanStartCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success(CleanStartSettlement.Settled));
+
+        // Act
+        await RunAsync();
+
+        // Assert
+        await _builder.SettleHandler.Received(1).Handle(
+            new SettleCleanStartCommand(ViewModelBuilder.SavedDatFilePath, ViewModelBuilder.GameFiles), Arg.Any<CancellationToken>());
+        _questions.ShouldBeEmpty();
+        _warnings.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task RunAsync_TheOldFileStillCannotBeDeleted_NamesItAndAsksNothing()
+    {
+        // Arrange
+        _builder.Files.Add(SetAsidePath);
+        _builder.SettleHandler.Handle(Arg.Any<SettleCleanStartCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success(CleanStartSettlement.SettledOldFileKept));
+
+        // Act
+        await RunAsync();
+
+        // Assert: the 2 GB stay, so the player must know which file to delete.
+        _warnings.ShouldBe([EnglishRestoreTexts.OldFileKept(SetAsidePath)]);
+        _questions.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task RunAsync_TheLauncherIsStillWriting_SaysSoAndAsksNothing()
     {
         // Arrange
@@ -180,7 +217,6 @@ public sealed class EnglishRestoreQuestionTests
 
     public EnglishRestoreQuestionTests()
     {
-        _builder.Files.Add(Path.Combine(ViewModelBuilder.SavedGameFolder, DatFileConstants.LauncherFileName));
         _findHandler.Handle(Arg.Any<FindEnglishRestoreQuery>(), Arg.Any<CancellationToken>()).Returns(Result.Success(true));
         _restoreHandler.Handle(Arg.Any<RestoreEnglishCommand>(), Arg.Any<CancellationToken>()).Returns(Result.Success());
     }
@@ -189,6 +225,7 @@ public sealed class EnglishRestoreQuestionTests
         new EnglishRestoreQuestion(
                 _builder.Store,
                 _builder.Workspace,
+                _builder.Files,
                 _builder.ProcessDetector,
                 _findHandler,
                 _builder.SettleHandler,

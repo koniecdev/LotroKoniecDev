@@ -350,7 +350,7 @@ public sealed class CleanStartRunTests
     }
 
     [Fact]
-    public async Task PlayAsync_TheGameRuns_SettlesAndMovesNothing()
+    public async Task PlayAsync_TheGameRuns_SettlesNothingAndMovesNothing()
     {
         // Arrange
         ViewModelBuilder builder = SavedGame(translationEnabled: false);
@@ -362,6 +362,20 @@ public sealed class CleanStartRunTests
         // Assert
         run.Status.ShouldBe(PatchAndPlayTexts.GameRunning);
         await builder.SettleHandler.DidNotReceive().Handle(Arg.Any<SettleCleanStartCommand>(), Arg.Any<CancellationToken>());
+        builder.CleanStartFiles.DidNotReceive().SetAside(Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task PlayAsync_TurnedOffInAFolderWithoutTheLauncher_KeepsTheGameFileInPlace()
+    {
+        // Arrange: only the launcher makes the new file.
+        ViewModelBuilder builder = SavedGame(translationEnabled: false);
+        builder.CleanStartFiles.Inspect(Arg.Any<string>()).Returns(ViewModelBuilder.GameFileOnly with { HasLauncher = false });
+
+        // Act
+        await PlayAsync(builder);
+
+        // Assert
         builder.CleanStartFiles.DidNotReceive().SetAside(Arg.Any<string>());
     }
 

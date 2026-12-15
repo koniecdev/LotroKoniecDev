@@ -21,6 +21,7 @@ public sealed class EnglishRestoreQuestion
 
     private readonly DesktopSettingsStore _store;
     private readonly IDesktopPatchWorkspace _workspace;
+    private readonly IFileProbe _probe;
     private readonly IGameProcessDetector _processDetector;
     private readonly IQueryHandler<FindEnglishRestoreQuery, Result<bool>> _findHandler;
     private readonly ICommandHandler<SettleCleanStartCommand, Result<CleanStartSettlement>> _settleHandler;
@@ -41,8 +42,11 @@ public sealed class EnglishRestoreQuestion
         }
 
         string datFilePath = Path.Combine(folder, DatFileConstants.DatFileName);
+        string setAsidePath = Path.Combine(folder, DatFileConstants.SetAsideDatFileName);
         DesktopPatchFiles files = _workspace.FilesFor(datFilePath);
-        if (!await ShouldAskAsync(datFilePath, files))
+
+        // A file set aside next to a clean game file waits for a delete that failed once; no „Graj” comes after this.
+        if (!_probe.FileExists(setAsidePath) && !await ShouldAskAsync(datFilePath, files))
         {
             return;
         }
@@ -68,6 +72,12 @@ public sealed class EnglishRestoreQuestion
             return;
         }
 
+        if (settled.Value is CleanStartSettlement.SettledOldFileKept)
+        {
+            warn(EnglishRestoreTexts.OldFileKept(setAsidePath));
+            return;
+        }
+
         if (!await ShouldAskAsync(datFilePath, files) || !ask(EnglishRestoreTexts.Question(folder)))
         {
             return;
@@ -85,6 +95,7 @@ public sealed class EnglishRestoreQuestion
     public EnglishRestoreQuestion(
         DesktopSettingsStore store,
         IDesktopPatchWorkspace workspace,
+        IFileProbe probe,
         IGameProcessDetector processDetector,
         IQueryHandler<FindEnglishRestoreQuery, Result<bool>> findHandler,
         ICommandHandler<SettleCleanStartCommand, Result<CleanStartSettlement>> settleHandler,
@@ -92,6 +103,7 @@ public sealed class EnglishRestoreQuestion
     {
         _store = store;
         _workspace = workspace;
+        _probe = probe;
         _processDetector = processDetector;
         _findHandler = findHandler;
         _settleHandler = settleHandler;

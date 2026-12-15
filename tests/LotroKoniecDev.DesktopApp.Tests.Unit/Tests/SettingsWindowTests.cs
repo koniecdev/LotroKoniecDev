@@ -69,8 +69,7 @@ public sealed class SettingsWindowTests
             },
             CancellationToken.None);
 
-        // The old auto-patch box of #1668 left Polish in the game; the switch „Spolszczenie” replaced it (spec 0022).
-        // The only boxes are the two consents (spec 0021).
+        // „Spolszczenie” is a ToggleSwitch (spec 0022), so the only boxes are the two consents (spec 0021).
         shown.NamedFound.ShouldBeFalse();
         shown.CheckBoxes.ShouldBe(["SettingsCrashReportsBox", "SettingsUsageStatisticsBox"]);
     }

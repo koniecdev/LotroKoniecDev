@@ -39,6 +39,7 @@ public sealed partial class DesktopSettingsStore
 
     private static readonly string GameFolderField = FieldName(nameof(SettingsFileDocument.GameFolder));
     private static readonly string TranslationFileField = FieldName(nameof(SettingsFileDocument.TranslationFile));
+    private static readonly string TranslationEnabledField = FieldName(nameof(SettingsFileDocument.TranslationEnabled));
 
     private readonly ISettingsFile _file;
     private readonly IFileProbe _probe;
@@ -100,7 +101,8 @@ public sealed partial class DesktopSettingsStore
             {
                 Current = new DesktopSettings(
                     ReadGameFolder(ReadString(root, GameFolderField, SettingsTexts.GameFolderDropped, notes), notes),
-                    ReadTranslationFile(ReadString(root, TranslationFileField, SettingsTexts.TranslationFileDropped, notes), notes));
+                    ReadTranslationFile(ReadString(root, TranslationFileField, SettingsTexts.TranslationFileDropped, notes), notes),
+                    ReadTranslationEnabled(root, notes));
             }
             catch (InvalidOperationException ex)
             {
@@ -153,13 +155,15 @@ public sealed partial class DesktopSettingsStore
     }
 
     /// <summary>
-    /// A game folder is usable only when it holds the game file. A relative path is refused: it would
-    /// depend on the folder the app was started from.
+    /// A game folder is usable only when it holds the game file, or the game file a clean start set aside
+    /// until the launcher makes a new one (spec 0022). A relative path is refused: it would depend on the
+    /// folder the app was started from.
     /// </summary>
     public bool ContainsGame(string? folder) =>
         !string.IsNullOrWhiteSpace(folder)
         && Path.IsPathFullyQualified(folder)
-        && _probe.FileExists(Path.Combine(folder, DatFileConstants.DatFileName));
+        && (_probe.FileExists(Path.Combine(folder, DatFileConstants.DatFileName))
+            || _probe.FileExists(Path.Combine(folder, DatFileConstants.SetAsideDatFileName)));
 
     public bool TranslationFileExists(string? path) =>
         !string.IsNullOrWhiteSpace(path)
@@ -200,6 +204,28 @@ public sealed partial class DesktopSettingsStore
                 LogValueRefused(_logger, field);
                 notes.Add(droppedNote);
                 return null;
+        }
+    }
+
+    /// <summary>A missing field and a JSON <c>null</c> mean on, the default. Any other kind than a bool is dropped with its note.</summary>
+    private bool ReadTranslationEnabled(JsonElement root, List<string> notes)
+    {
+        if (!root.TryGetProperty(TranslationEnabledField, out JsonElement value))
+        {
+            return true;
+        }
+
+        switch (value.ValueKind)
+        {
+            case JsonValueKind.True:
+            case JsonValueKind.Null:
+                return true;
+            case JsonValueKind.False:
+                return false;
+            default:
+                LogValueRefused(_logger, TranslationEnabledField);
+                notes.Add(SettingsTexts.TranslationEnabledDropped);
+                return true;
         }
     }
 

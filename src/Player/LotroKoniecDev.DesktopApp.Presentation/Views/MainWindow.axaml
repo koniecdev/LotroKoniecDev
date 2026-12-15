@@ -78,14 +78,21 @@
                         Command="{Binding PatchAndPlay.Access.AllowWholeFolderCommand}"
                         HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
                 <TextBlock Name="AllowWholeFolderNote" Text="{Binding PatchAndPlay.Access.WholeFolderNote}" FontSize="12" TextWrapping="Wrap" />
+                <!-- A clean start renames the game file, so its question offers no file alone (spec 0022). -->
                 <Button Name="AllowGameFileOnlyButton" Content="Tylko plik z tekstami gry"
                         Command="{Binding PatchAndPlay.Access.AllowGameFileOnlyCommand}"
+                        IsVisible="{Binding PatchAndPlay.Access.IsGameFileOnlyOffered}"
                         HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
-                <TextBlock Name="AllowGameFileOnlyNote" Text="{Binding PatchAndPlay.Access.GameFileOnlyNote}" FontSize="12" TextWrapping="Wrap" />
+                <TextBlock Name="AllowGameFileOnlyNote" Text="{Binding PatchAndPlay.Access.GameFileOnlyNote}" FontSize="12" TextWrapping="Wrap"
+                           IsVisible="{Binding PatchAndPlay.Access.IsGameFileOnlyOffered}" />
                 <Button Name="NotNowButton" Content="Nie teraz"
                         Command="{Binding PatchAndPlay.Access.NotNowCommand}"
                         HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
             </StackPanel>
+
+            <!-- Only while „Spolszczenie” is off in the settings (spec 0022). -->
+            <TextBlock Name="TranslationOffText" Text="{Binding PatchAndPlay.TranslationOffNote}"
+                       IsVisible="{Binding PatchAndPlay.IsTranslationOff}" TextWrapping="Wrap" FontWeight="SemiBold" />
 
             <!-- Disabled while any operation holds the busy gate, while a panel asks, and with no game folder. -->
             <Button Name="PlayButton" Content="Graj"

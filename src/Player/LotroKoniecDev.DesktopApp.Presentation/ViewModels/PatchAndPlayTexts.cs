@@ -52,6 +52,30 @@ internal static class PatchAndPlayTexts
 
     public const string CloseRefused = "Poczekaj, aż ta operacja się skończy. Potem zamknij okno.";
 
+    /// <summary>The main window's line while „Spolszczenie” is off (spec 0022).</summary>
+    public const string TranslationOff = "Spolszczenie jest wyłączone. Włączysz je w „Ustawieniach”.";
+
+    public const string LauncherStartedTranslationOff = "Spolszczenie jest wyłączone. Uruchomiono launcher gry.";
+
+    public const string TranslationTurnedOff =
+        "Spolszczenie wyłączone. Uruchomiono launcher gry: pobierze teraz angielski plik z tekstami gry, " +
+        "a potem możesz grać po angielsku.";
+
+    public const string RepairStarted =
+        "Uruchomiono launcher gry: pobierze teraz czysty plik z tekstami gry. Gdy pokaże ekran logowania, zamknij go " +
+        "i kliknij „Graj”, a program nałoży spolszczenie od nowa.";
+
+    public const string CleanStartNotFinished =
+        "Launcher gry jeszcze nie skończył zapisywać pliku z tekstami gry, więc program uruchomił go jeszcze raz. " +
+        "Gdy pokaże ekran logowania, zamknij go i kliknij „Graj”.";
+
+    public const string CleanStartOldFileKept =
+        "Launcher gry zrobił nowy plik z tekstami gry, ale program nie mógł usunąć starego. Usunie go przy " +
+        "następnym „Graj”. Uruchomiono launcher gry.";
+
+    public const string CleanStartSettleFailed =
+        "Nie udało się sprawdzić pliku z tekstami gry, który zrobił launcher gry.";
+
     /// <summary>Windows shows it on its "this app is preventing shutdown" screen (owner decision of 2026-12-06).</summary>
     public const string SessionEndReason = "Trwa nakładanie spolszczenia";
 
@@ -75,6 +99,24 @@ internal static class PatchAndPlayTexts
         $"Brakuje pobranego pliku spolszczenia {path}. Usuń też plik {path}.etag i spróbuj ponownie, " +
         "a program pobierze spolszczenie od nowa.";
 
+    /// <summary>The owner decision of 2026-12-14: the old file goes back, and the next „Graj” tries again.</summary>
+    public static string CleanStartFailed(bool willRetry) =>
+        "Launcher gry nie zrobił nowego pliku z tekstami gry, więc program przywrócił poprzedni plik i gra nadal ma " +
+        "polskie teksty." + (willRetry ? " Program spróbuje ponownie przy następnym „Graj”." : string.Empty);
+
+    /// <summary>Owner decision 1 of 2026-12-15: a clean start needs the whole folder.</summary>
+    public static string CleanStartNeedsWholeFolder(bool translationEnabled) =>
+        CleanStartNotDone(translationEnabled) +
+        "program nie może zmieniać plików w folderze gry. Kliknij „Graj” jeszcze raz i wybierz „Cały folder gry”.";
+
+    public static string CleanStartFolderRefused(string folder, bool translationEnabled) =>
+        CleanStartNotDone(translationEnabled) +
+        $"program nie może zmieniać plików w folderze {folder}. Skopiuj grę do zwykłego folderu, na przykład " +
+        "C:\\Games\\LOTRO, i wybierz go w „Ustawieniach”.";
+
+    public static string SetAsideFailed(bool translationEnabled) =>
+        CleanStartNotDone(translationEnabled) + "nie udało się odłożyć pliku z tekstami gry na bok.";
+
     /// <returns>The text, and whether the player can report the error: not when they can fix its cause.</returns>
     public static (string Text, bool IsReportable) ForError(Error error) => error.Code switch
     {
@@ -91,4 +133,9 @@ internal static class PatchAndPlayTexts
 
     public static string WithEarlierDownloadNote(string text, bool usedEarlierDownload) =>
         usedEarlierDownload ? $"{text} {UsedEarlierDownload}" : text;
+
+    private static string CleanStartNotDone(bool translationEnabled) =>
+        translationEnabled
+            ? "Stare polskie teksty zostały w grze, bo "
+            : "Gra nadal ma polskie teksty, bo ";
 }

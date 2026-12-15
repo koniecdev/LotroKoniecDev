@@ -1,0 +1,410 @@
+using Avalonia.Threading;
+using LotroKoniecDev.Application.Abstractions;
+using LotroKoniecDev.Application.Features.CleanStart;
+using LotroKoniecDev.Application.Features.GameFolderAccess;
+using LotroKoniecDev.Application.Features.GameLaunching;
+using LotroKoniecDev.Application.Features.TranslationFileSyncing;
+using LotroKoniecDev.DesktopApp.Presentation.ViewModels;
+using LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
+using LotroKoniecDev.Domain.Core.BuildingBlocks;
+using LotroKoniecDev.Domain.Core.Errors;
+using LotroKoniecDev.Domain.Core.Monads;
+using LotroKoniecDev.Primitives.Constants;
+
+namespace LotroKoniecDev.DesktopApp.Tests.Unit.Tests;
+
+/// <summary>
+/// „Graj” with „Spolszczenie” off, and after „Napraw teksty” (spec 0022): the game file is set aside, the launcher
+/// makes a clean English one, and the next „Graj” settles it. The handlers and the files are stubbed.
+/// </summary>
+[Collection(HeadlessSessionCollection.Name)]
+public sealed class CleanStartRunTests
+{
+    private const string ProtectedFolder = @"C:\Program Files (x86)\LOTRO";
+
+    private static readonly string SetAsidePath = Path.Combine(ViewModelBuilder.SavedGameFolder, DatFileConstants.SetAsideDatFileName);
+
+    private readonly HeadlessSessionFixture _fixture;
+
+    [Fact]
+    public async Task PlayAsync_TurnedOffOnAPolishGame_SetsTheGameFileAsideAndStartsOnlyTheLauncher()
+    {
+        // Arrange
+        ViewModelBuilder builder = SavedGame(translationEnabled: false);
+
+        // Act
+        RunResult run = await PlayAsync(builder);
+
+        // Assert: no download and no patch, the launcher starts from the folder, as the game file is renamed.
+        run.Status.ShouldBe(
+            "Spolszczenie wyłączone. Uruchomiono launcher gry: pobierze teraz angielski plik z tekstami gry, " +
+            "a potem możesz grać po angielsku.");
+        builder.CleanStartFiles.Received(1).SetAside(ViewModelBuilder.SavedDatFilePath);
+        await builder.StartLauncherHandler.Received(1).Handle(
+            new StartLauncherCommand(ViewModelBuilder.SavedGameFolder), Arg.Any<CancellationToken>());
+        await builder.SyncHandler.DidNotReceive().Handle(Arg.Any<SyncTranslationFileCommand>(), Arg.Any<CancellationToken>());
+        await builder.LaunchHandler.DidNotReceive().Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task PlayAsync_TurnedOffOnACleanGame_OnlyStartsTheLauncher()
+    {
+        // Arrange
+        ViewModelBuilder builder = SavedGame(translationEnabled: false);
+        builder.CleanStartFiles.ReadMarks(Arg.Any<DesktopPatchFiles>()).Returns(new CleanStartMarks(IsRequested: false, IsClean: true));
+
+        // Act
+        RunResult run = await PlayAsync(builder);
+
+        // Assert
+        run.Status.ShouldBe("Spolszczenie jest wyłączone. Uruchomiono launcher gry.");
+        builder.CleanStartFiles.DidNotReceive().SetAside(Arg.Any<string>());
+        await builder.LaunchHandler.DidNotReceive().Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task PlayAsync_TurnedOffAndTheLauncherMadeNoNewFile_PutsTheOldOneBackAndMovesNothingAgain()
+    {
+        // Arrange: the owner decision of 2026-12-14. The handler put the old file back.
+        ViewModelBuilder builder = SavedGame(translationEnabled: false);
+        GivenSettlement(builder, CleanStartSettlement.PutBack);
+
+        // Act
+        RunResult run = await PlayAsync(builder);
+
+        // Assert
+        run.Status.ShouldBe(
+            $"{PatchAndPlayTexts.LauncherStartedTranslationOff} {PatchAndPlayTexts.CleanStartFailed(willRetry: true)}");
+        builder.CleanStartFiles.DidNotReceive().SetAside(Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task PlayAsync_RepairRequested_SetsTheGameFileAsideAndAsksForASecondGraj()
+    {
+        // Arrange
+        ViewModelBuilder builder = SavedGame(translationEnabled: true);
+        builder.CleanStartFiles.ReadMarks(Arg.Any<DesktopPatchFiles>()).Returns(new CleanStartMarks(IsRequested: true, IsClean: false));
+
+        // Act
+        RunResult run = await PlayAsync(builder);
+
+        // Assert
+        run.Status.ShouldBe(PatchAndPlayTexts.RepairStarted);
+        builder.CleanStartFiles.Received(1).SetAside(ViewModelBuilder.SavedDatFilePath);
+        await builder.LaunchHandler.DidNotReceive().Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task PlayAsync_OnAfterACleanStart_ForgetsTheCleanMarkAndPatches()
+    {
+        // Arrange
+        ViewModelBuilder builder = SavedGame(translationEnabled: true);
+        GivenSettlement(builder, CleanStartSettlement.Settled);
+        builder.LaunchHandler.Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success(new GameLaunchingResponse(null, false, 0, TranslationsApplied: true, AppliedCount: 10)));
+
+        // Act
+        RunResult run = await PlayAsync(builder);
+
+        // Assert: the mark goes before the patch, so a run cut short never leaves Polish marked as clean.
+        run.Status.ShouldBe("Spolszczenie nałożone. Uruchomiono launcher gry.");
+        builder.CleanStartFiles.Received(1).ForgetCleanGameFile(ViewModelBuilder.GameFiles);
+    }
+
+    [Theory]
+    [InlineData(CleanStartSettlement.NotFinished)]
+    [InlineData(CleanStartSettlement.SettledOldFileKept)]
+    public async Task PlayAsync_ANewFileThatCannotBePatchedYet_StartsOnlyTheLauncher(CleanStartSettlement settlement)
+    {
+        // Arrange: the app never patches while a file is set aside.
+        ViewModelBuilder builder = SavedGame(translationEnabled: true);
+        GivenSettlement(builder, settlement);
+
+        // Act
+        RunResult run = await PlayAsync(builder);
+
+        // Assert
+        run.Status.ShouldBe(settlement is CleanStartSettlement.NotFinished
+            ? PatchAndPlayTexts.CleanStartNotFinished
+            : PatchAndPlayTexts.CleanStartOldFileKept);
+        await builder.LaunchHandler.DidNotReceive().Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>());
+        builder.CleanStartFiles.DidNotReceive().SetAside(Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task PlayAsync_TheSettleFails_StopsWithAReportAndStartsNothing()
+    {
+        // Arrange
+        ViewModelBuilder builder = SavedGame(translationEnabled: true);
+        builder.SettleHandler.Handle(Arg.Any<SettleCleanStartCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Failure<CleanStartSettlement>(DomainErrors.CleanStart.FileSystemError(SetAsidePath, "locked")));
+
+        // Act
+        RunResult run = await PlayAsync(builder);
+
+        // Assert
+        run.Status.ShouldBe($"{PatchAndPlayTexts.CleanStartSettleFailed} {PatchAndPlayTexts.LogHint}");
+        run.IsReportOffered.ShouldBeTrue();
+        await builder.StartLauncherHandler.DidNotReceive().Handle(Arg.Any<StartLauncherCommand>(), Arg.Any<CancellationToken>());
+        await builder.LaunchHandler.DidNotReceive().Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task PlayAsync_WindowsRefusesTheMove_PlaysInPolishAndSaysWhy()
+    {
+        // Arrange
+        ViewModelBuilder builder = SavedGame(translationEnabled: false);
+        builder.CleanStartFiles.SetAside(ViewModelBuilder.SavedDatFilePath)
+            .Returns(Result.Failure(DomainErrors.CleanStart.AccessDenied(ViewModelBuilder.SavedDatFilePath, "denied")));
+
+        // Act
+        RunResult run = await PlayAsync(builder);
+
+        // Assert
+        run.Status.ShouldBe(
+            $"{PatchAndPlayTexts.LauncherStartedTranslationOff} {PatchAndPlayTexts.CleanStartNeedsWholeFolder(translationEnabled: false)}");
+    }
+
+    [Fact]
+    public async Task PlayAsync_TheMoveFailsForAnotherReason_OffersAReport()
+    {
+        // Arrange
+        ViewModelBuilder builder = SavedGame(translationEnabled: false);
+        builder.CleanStartFiles.SetAside(ViewModelBuilder.SavedDatFilePath)
+            .Returns(Result.Failure(DomainErrors.CleanStart.FileSystemError(ViewModelBuilder.SavedDatFilePath, "disk error")));
+
+        // Act
+        RunResult run = await PlayAsync(builder);
+
+        // Assert
+        run.Status.ShouldBe(
+            $"{PatchAndPlayTexts.LauncherStartedTranslationOff} {PatchAndPlayTexts.SetAsideFailed(translationEnabled: false)} {PatchAndPlayTexts.LogHint}");
+        run.IsReportOffered.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task PlayAsync_ACleanStartInAProtectedFolder_AsksOnlyForTheWholeFolder()
+    {
+        // Arrange
+        ViewModelBuilder builder = ProtectedGame();
+
+        (string? Question, bool FileOnlyOffered, bool FileOnlyClickable) asked = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                PatchAndPlayViewModel viewModel = Create(builder);
+
+                // Act
+                Task play = viewModel.PlayAsync();
+                await WaitForTheQuestion(viewModel);
+                (string?, bool, bool) snapshot = (
+                    viewModel.Access.QuestionText,
+                    viewModel.Access.IsGameFileOnlyOffered,
+                    viewModel.Access.AllowGameFileOnlyCommand.CanExecute(null));
+                viewModel.Access.Withdraw();
+                await play;
+                return snapshot;
+            },
+            CancellationToken.None);
+
+        // Assert: owner decision 1 of 2026-12-15.
+        asked.Question.ShouldBe(GameFolderAccessTexts.CleanStartQuestion(ProtectedFolder));
+        asked.FileOnlyOffered.ShouldBeFalse();
+        asked.FileOnlyClickable.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task PlayAsync_NotNowToACleanStart_MovesNothingAndStillStartsTheLauncher()
+    {
+        // Arrange
+        ViewModelBuilder builder = ProtectedGame();
+
+        // Act
+        RunResult run = await PlayAndAnswerAsync(builder, viewModel => viewModel.Access.NotNowCommand);
+
+        // Assert
+        run.Status.ShouldBe(
+            $"{PatchAndPlayTexts.LauncherStartedTranslationOff} {PatchAndPlayTexts.CleanStartNeedsWholeFolder(translationEnabled: false)}");
+        builder.CleanStartFiles.DidNotReceive().SetAside(Arg.Any<string>());
+        await builder.GrantAccessHandler.DidNotReceive().Handle(Arg.Any<GrantGameFolderAccessCommand>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task PlayAsync_TheWholeFolderForACleanStart_GrantsItThenSetsTheGameFileAside()
+    {
+        // Arrange
+        ViewModelBuilder builder = ProtectedGame();
+        builder.GrantAccessHandler.Handle(
+                new GrantGameFolderAccessCommand(ViewModelBuilder.SavedDatFilePath, ProtectedFolder, GameFolderGrantScope.WholeFolder),
+                Arg.Any<CancellationToken>())
+            .Returns(Result.Success(GameFolderGrantOutcome.Granted));
+
+        // Act
+        RunResult run = await PlayAndAnswerAsync(builder, viewModel => viewModel.Access.AllowWholeFolderCommand);
+
+        // Assert
+        run.Status.ShouldBe(PatchAndPlayTexts.TranslationTurnedOff);
+        builder.CleanStartFiles.Received(1).SetAside(ViewModelBuilder.SavedDatFilePath);
+    }
+
+    [Fact]
+    public async Task PlayAsync_AfterACrashWithOnlyTheFileSetAside_SettlesIt()
+    {
+        // Arrange: the app closed between the move and the launcher's new file, so the folder holds only the old one.
+        ViewModelBuilder builder = new();
+        builder.Files.Add(SetAsidePath);
+        builder.SettingsFile.Contents = ViewModelBuilder.SettingsJson(gameFolder: ViewModelBuilder.SavedGameFolder);
+        GivenSettlement(builder, CleanStartSettlement.PutBack);
+
+        // Act
+        RunResult run = await PlayAsync(builder);
+
+        // Assert: no first-run panel and no "game file missing"; the old file went back and the game starts.
+        run.Status.ShouldBe($"{PatchAndPlayTexts.LauncherStarted} {PatchAndPlayTexts.CleanStartFailed(willRetry: false)}");
+        await builder.SettleHandler.Received(1).Handle(
+            new SettleCleanStartCommand(ViewModelBuilder.SavedDatFilePath, ViewModelBuilder.GameFiles), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RepairRequest_WhileTheQuestionIsOpen_WithdrawsIt()
+    {
+        // Arrange
+        ViewModelBuilder builder = ProtectedGame();
+
+        (bool PanelVisible, string Status) after = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                PatchAndPlayViewModel viewModel = Create(builder);
+                Task play = viewModel.PlayAsync();
+                await WaitForTheQuestion(viewModel);
+
+                // Act: „Napraw teksty” in the settings window, which may change what the run needs.
+                builder.CleanStarts.Request(ViewModelBuilder.SavedDatFilePath);
+                await play;
+                Dispatcher.UIThread.RunJobs();
+                return (viewModel.Access.IsPanelVisible, viewModel.StatusText);
+            },
+            CancellationToken.None);
+
+        // Assert
+        after.PanelVisible.ShouldBeFalse();
+        after.Status.ShouldBe(PatchAndPlayTexts.Ready);
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task IsTranslationOff_TheSavedSwitch_ShowsTheLineOnlyWhenOff(bool translationEnabled, bool expected)
+    {
+        // Arrange
+        ViewModelBuilder builder = SavedGame(translationEnabled);
+
+        // Act
+        bool isOff = await _fixture.Session.Dispatch(() => Create(builder).IsTranslationOff, CancellationToken.None);
+
+        // Assert
+        isOff.ShouldBe(expected);
+    }
+
+    [Fact]
+    public async Task IsTranslationOff_AfterASaveThatTurnsItOff_TellsTheWindow()
+    {
+        // Arrange
+        ViewModelBuilder builder = SavedGame(translationEnabled: true);
+
+        (bool IsOff, bool Told) after = await _fixture.Session.Dispatch(
+            () =>
+            {
+                PatchAndPlayViewModel viewModel = Create(builder);
+                bool told = false;
+                viewModel.PropertyChanged += (_, e) => told |= e.PropertyName == nameof(PatchAndPlayViewModel.IsTranslationOff);
+
+                // Act
+                builder.Store.Save(builder.Store.Current with { TranslationEnabled = false });
+                return (viewModel.IsTranslationOff, told);
+            },
+            CancellationToken.None);
+
+        // Assert
+        after.IsOff.ShouldBeTrue();
+        after.Told.ShouldBeTrue();
+    }
+
+    public CleanStartRunTests(HeadlessSessionFixture fixture)
+    {
+        _fixture = fixture;
+    }
+
+    private static ViewModelBuilder SavedGame(bool translationEnabled)
+    {
+        ViewModelBuilder builder = new();
+        builder.Files.AddGame(ViewModelBuilder.SavedGameFolder);
+        builder.SettingsFile.Contents = ViewModelBuilder.SettingsJson(
+            gameFolder: ViewModelBuilder.SavedGameFolder, translationEnabled: translationEnabled);
+        return builder;
+    }
+
+    /// <summary>The switch is off on a Polish game in a folder Windows protects, so the run asks for the whole folder.</summary>
+    private static ViewModelBuilder ProtectedGame()
+    {
+        ViewModelBuilder builder = SavedGame(translationEnabled: false);
+        builder.CheckAccessHandler.Handle(
+                new CheckGameFolderAccessQuery(ViewModelBuilder.SavedDatFilePath, GameFolderAccessNeed.WholeFolder),
+                Arg.Any<CancellationToken>())
+            .Returns(Result.Success(GameFolderAccessResponse.ConsentNeeded(ProtectedFolder)));
+        builder.GrantAccessHandler.Handle(Arg.Any<GrantGameFolderAccessCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Failure<GameFolderGrantOutcome>(Error.Failure("Test.WrongCommand", "not the expected command")));
+        return builder;
+    }
+
+    private static void GivenSettlement(ViewModelBuilder builder, CleanStartSettlement settlement) =>
+        builder.SettleHandler.Handle(Arg.Any<SettleCleanStartCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success(settlement));
+
+    private static PatchAndPlayViewModel Create(ViewModelBuilder builder)
+    {
+        builder.Store.Load();
+        return builder.PatchAndPlay(builder.GameFolder());
+    }
+
+    private Task<RunResult> PlayAsync(ViewModelBuilder builder) =>
+        _fixture.Session.Dispatch(
+            async () =>
+            {
+                PatchAndPlayViewModel viewModel = Create(builder);
+                await viewModel.PlayAsync();
+                Dispatcher.UIThread.RunJobs();
+                return new RunResult(viewModel.StatusText, viewModel.Report.IsVisible);
+            },
+            CancellationToken.None);
+
+    private Task<RunResult> PlayAndAnswerAsync(ViewModelBuilder builder, Func<PatchAndPlayViewModel, DelegateCommand> button) =>
+        _fixture.Session.Dispatch(
+            async () =>
+            {
+                PatchAndPlayViewModel viewModel = Create(builder);
+                Task play = viewModel.PlayAsync();
+                await WaitForTheQuestion(viewModel);
+                button(viewModel).Execute(null);
+                await play;
+                Dispatcher.UIThread.RunJobs();
+                return new RunResult(viewModel.StatusText, viewModel.Report.IsVisible);
+            },
+            CancellationToken.None);
+
+    private static async Task WaitForTheQuestion(PatchAndPlayViewModel viewModel)
+    {
+        DateTime deadline = DateTime.UtcNow.AddSeconds(10);
+        while (!viewModel.Access.IsPanelVisible)
+        {
+            if (DateTime.UtcNow > deadline)
+            {
+                throw new TimeoutException("The app did not ask about the game folder.");
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(20));
+            Dispatcher.UIThread.RunJobs();
+        }
+    }
+
+    private sealed record RunResult(string Status, bool IsReportOffered);
+}

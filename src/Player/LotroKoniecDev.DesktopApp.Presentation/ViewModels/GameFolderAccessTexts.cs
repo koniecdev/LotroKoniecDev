@@ -32,6 +32,12 @@ internal static class GameFolderAccessTexts
         $"i nałożyć spolszczenia. Folder gry: {folder}. Wybierz, co wolno będzie zmieniać. " +
         "Potem Windows zapyta o zgodę administratora.";
 
+    /// <summary>A clean start renames the game file, so it needs the whole folder (spec 0022).</summary>
+    public static string CleanStartQuestion(string folder) =>
+        "Gra jest w folderze chronionym przez Windows. Żeby launcher gry mógł zrobić czysty plik z tekstami gry, " +
+        $"program musi odłożyć obecny plik na bok, a do tego potrzebuje zgody na zmiany w całym folderze gry: {folder}. " +
+        "Potem Windows zapyta o zgodę administratora.";
+
     /// <summary>It never asks the player to turn an antivirus off (owner decision of 2026-12-08 on #1679).</summary>
     public static string GrantFailed(string folder) =>
         $"Program nadal nie może zmienić pliku {folder}\\{DatFileConstants.DatFileName}, więc spolszczenie nie " +

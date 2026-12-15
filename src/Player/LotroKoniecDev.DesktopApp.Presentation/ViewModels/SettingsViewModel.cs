@@ -4,6 +4,8 @@ using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation.Consent;
 using LotroKoniecDev.DesktopApp.Presentation.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation.Settings;
+using LotroKoniecDev.Domain.Core.Monads;
+using LotroKoniecDev.Primitives.Constants;
 using Microsoft.Extensions.Logging;
 
 namespace LotroKoniecDev.DesktopApp.Presentation.ViewModels;
@@ -12,7 +14,8 @@ namespace LotroKoniecDev.DesktopApp.Presentation.ViewModels;
 /// The settings window (#43). Save refuses a value the app could not use, so the file only ever holds
 /// what the store accepts on the next start. A folder typed or picked here counts as the player's
 /// choice, like the CLI's <c>-d</c> (ADR-0069 §2). The two consents are not part of the save: each switch saves
-/// the moment it is toggled (spec 0021).
+/// the moment it is toggled (spec 0021). „Spolszczenie” is part of the save, and „Napraw teksty” is an action of its
+/// own that „Anuluj” does not undo (spec 0022).
 /// </summary>
 public sealed partial class SettingsViewModel : INotifyPropertyChanged
 {
@@ -21,8 +24,12 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
     private readonly IPathPicker _picker;
     private readonly IExplorer _explorer;
     private readonly OperationGate _gate;
+    private readonly CleanStartRequests _cleanStarts;
     private readonly ILogger<SettingsViewModel> _logger;
     private bool _isPicking;
+
+    /// <summary>The saved folder holds a game, and no clean start of it is under way.</summary>
+    private bool _canRepair;
 
     /// <summary>The error on screen is a consent write that failed, so the next write that works takes it away.</summary>
     private bool _isConsentErrorShown;
@@ -55,6 +62,33 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
             SetField(ref field, value);
         }
     } = string.Empty;
+
+    public bool TranslationEnabled
+    {
+        get;
+        set
+        {
+            if (field == value)
+            {
+                return;
+            }
+
+            field = value;
+            OnPropertyChanged(nameof(TranslationEnabled));
+            OnPropertyChanged(nameof(IsRepairVisible));
+        }
+    } = true;
+
+    public string TranslationSwitchNote { get; } = SettingsTexts.TranslationSwitchNote;
+
+    /// <summary>A clean start with the switch off would only give the game the English it gets anyway.</summary>
+    public bool IsRepairVisible => TranslationEnabled;
+
+    public string RepairNote { get; } = SettingsTexts.RepairNote;
+
+    public string? RepairStatusText { get; private set; }
+
+    public bool IsRepairStatusVisible => RepairStatusText is not null;
 
     /// <summary>
     /// Saved the moment it changes, with no busy gate and no folder check: withdrawing a consent is as easy as giving
@@ -99,6 +133,8 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
 
     public DelegateCommand CancelCommand { get; }
 
+    public DelegateCommand RepairTextsCommand { get; }
+
     /// <summary>What each consent sends and to whom, for a player who gives one here for the first time.</summary>
     public DelegateCommand OpenPrivacyPolicyCommand { get; }
 
@@ -108,6 +144,9 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
         DesktopSettings current = _store.Current;
         GameFolder = current.GameFolder ?? string.Empty;
         TranslationFile = current.TranslationFileOverride ?? string.Empty;
+        TranslationEnabled = current.TranslationEnabled;
+        SetRepairStatus(null);
+        SetCanRepair(SavedDatFilePath() is { } datFilePath && !_cleanStarts.IsUnderWay(datFilePath));
         OnPropertyChanged(nameof(AllowsCrashReports));
         OnPropertyChanged(nameof(AllowsUsageStatistics));
         ShowError(null);
@@ -135,6 +174,43 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
 
     public void Cancel() => CloseRequested?.Invoke(this, EventArgs.Empty);
 
+    /// <summary>
+    /// For the game in the saved folder, not the one typed above: the next „Graj” runs on the saved one. Takes the
+    /// busy gate, so it never lands in the middle of a run.
+    /// </summary>
+    public void RepairTexts()
+    {
+        if (!_gate.TryEnter())
+        {
+            ShowError(SettingsTexts.RepairBusy);
+            return;
+        }
+
+        try
+        {
+            if (SavedDatFilePath() is not { } datFilePath)
+            {
+                SetCanRepair(false);
+                return;
+            }
+
+            Result requested = _cleanStarts.Request(datFilePath);
+            if (requested.IsFailure)
+            {
+                ShowFailure(SettingsTexts.RepairFailed, ErrorReportFailures.From("ask for a clean start", requested.Error));
+                return;
+            }
+
+            ShowError(null);
+            SetRepairStatus(SettingsTexts.RepairRequested);
+            SetCanRepair(false);
+        }
+        finally
+        {
+            _gate.Exit();
+        }
+    }
+
     public Task BrowseGameFolderAsync() => BrowseAsync(_picker.PickGameFolderAsync, path => GameFolder = path);
 
     public Task BrowseTranslationFileAsync() => BrowseAsync(_picker.PickTranslationFileAsync, path => TranslationFile = path);
@@ -145,6 +221,7 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
         IPathPicker picker,
         IExplorer explorer,
         OperationGate gate,
+        CleanStartRequests cleanStarts,
         ErrorReportViewModel report,
         ILogger<SettingsViewModel> logger)
     {
@@ -153,6 +230,7 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
         _picker = picker;
         _explorer = explorer;
         _gate = gate;
+        _cleanStarts = cleanStarts;
         Report = report;
         _logger = logger;
 
@@ -162,6 +240,7 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
         // other window shows the number of a report that is on its way (spec 0020).
         SaveCommand = new DelegateCommand(() => Save(), () => !_isPicking && !Report.IsSending);
         CancelCommand = new DelegateCommand(Cancel, () => !Report.IsSending);
+        RepairTextsCommand = new DelegateCommand(RepairTexts, () => _canRepair && !Report.IsSending);
         OpenPrivacyPolicyCommand = new DelegateCommand(OpenPrivacyPolicy, () => true);
         Report.PropertyChanged += OnReportChanged;
     }
@@ -172,6 +251,7 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
         {
             SaveCommand.RaiseCanExecuteChanged();
             CancelCommand.RaiseCanExecuteChanged();
+            RepairTextsCommand.RaiseCanExecuteChanged();
         }
     }
 
@@ -192,9 +272,12 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
             return false;
         }
 
-        _store.Save(new DesktopSettings(
-            folder,
-            translationFile.Length == 0 ? null : translationFile));
+        _store.Save(_store.Current with
+        {
+            GameFolder = folder,
+            TranslationFileOverride = translationFile.Length == 0 ? null : translationFile,
+            TranslationEnabled = TranslationEnabled
+        });
         if (_store.LastSaveFailure is { } failure)
         {
             ShowFailure(SettingsTexts.SaveFailed, failure);
@@ -279,6 +362,24 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
         {
             SetPicking(false);
         }
+    }
+
+    private string? SavedDatFilePath() =>
+        _store.Current.GameFolder is { } folder && _store.ContainsGame(folder)
+            ? Path.Combine(folder, DatFileConstants.DatFileName)
+            : null;
+
+    private void SetCanRepair(bool canRepair)
+    {
+        _canRepair = canRepair;
+        RepairTextsCommand.RaiseCanExecuteChanged();
+    }
+
+    private void SetRepairStatus(string? text)
+    {
+        RepairStatusText = text;
+        OnPropertyChanged(nameof(RepairStatusText));
+        OnPropertyChanged(nameof(IsRepairStatusVisible));
     }
 
     /// <summary>Explorer's "Copy as path" puts quotes around the path.</summary>

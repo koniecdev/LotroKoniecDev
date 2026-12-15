@@ -1,6 +1,10 @@
+using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.DesktopApp.Presentation.Settings;
 using LotroKoniecDev.DesktopApp.Presentation.ViewModels;
 using LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
+using LotroKoniecDev.Domain.Core.Errors;
+using LotroKoniecDev.Domain.Core.Monads;
+using LotroKoniecDev.Primitives.Constants;
 using LotroKoniecDev.Tests.Shared;
 using Microsoft.Extensions.Logging;
 
@@ -599,6 +603,157 @@ public sealed class SettingsViewModelTests
 
         // Assert
         _builder.Consent.AllowsCrashReports.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Save_TheSwitchTurnedOff_SavesItWithTheOtherFields()
+    {
+        // Arrange
+        _builder.Files.AddGame(GameFolder);
+        SettingsViewModel viewModel = Editing(GameFolder, string.Empty);
+        viewModel.TranslationEnabled = false;
+
+        // Act
+        viewModel.SaveCommand.Execute(null);
+
+        // Assert
+        _builder.Store.Current.ShouldBe(new DesktopSettings(GameFolder, null, TranslationEnabled: false));
+    }
+
+    [Fact]
+    public void Cancel_AfterTheSwitchWasTurnedOff_KeepsItOn()
+    {
+        // Arrange
+        _builder.Files.AddGame(GameFolder);
+        _builder.Store.Save(new DesktopSettings(GameFolder, null));
+        SettingsViewModel viewModel = _builder.Settings();
+        viewModel.BeginEdit();
+        viewModel.TranslationEnabled = false;
+
+        // Act
+        viewModel.CancelCommand.Execute(null);
+        viewModel.BeginEdit();
+
+        // Assert
+        _builder.Store.Current.TranslationEnabled.ShouldBeTrue();
+        viewModel.TranslationEnabled.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Save_WithOnlyTheGameFileACleanStartSetAside_SavesTheFolder()
+    {
+        // Arrange: the launcher has not made the new file yet, and the folder is still the game's (spec 0022).
+        _builder.Files.Add(Path.Combine(GameFolder, DatFileConstants.SetAsideDatFileName));
+        SettingsViewModel viewModel = Editing(GameFolder, string.Empty);
+
+        // Act
+        bool saved = viewModel.Save();
+
+        // Assert
+        saved.ShouldBeTrue();
+        _builder.Store.Current.GameFolder.ShouldBe(GameFolder);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void TranslationEnabled_InTheWindow_ShowsTheRepairButtonOnlyWhenOn(bool translationEnabled, bool expected)
+    {
+        // Arrange
+        SettingsViewModel viewModel = _builder.Settings();
+
+        // Act
+        viewModel.TranslationEnabled = translationEnabled;
+
+        // Assert
+        viewModel.IsRepairVisible.ShouldBe(expected);
+    }
+
+    [Fact]
+    public void RepairTexts_ASavedGame_RequestsItsCleanStartAtOnceAndSaysWhen()
+    {
+        // Arrange
+        _builder.Files.AddGame(GameFolder);
+        _builder.Store.Save(new DesktopSettings(GameFolder, null));
+        DesktopPatchFiles savedGame = new(ViewModelBuilder.Rooted("Saved", "polish.txt"), ViewModelBuilder.Rooted("Saved", "version.txt"));
+        _builder.Workspace.FilesFor(Path.Combine(GameFolder, DatFileConstants.DatFileName)).Returns(savedGame);
+        SettingsViewModel viewModel = _builder.Settings();
+        viewModel.BeginEdit();
+
+        // Act
+        viewModel.RepairTextsCommand.Execute(null);
+
+        // Assert: „Anuluj” cannot undo it, and a second click is not offered.
+        _builder.CleanStartFiles.Received(1).RequestCleanStart(savedGame);
+        viewModel.RepairStatusText.ShouldBe(SettingsTexts.RepairRequested);
+        viewModel.RepairTextsCommand.CanExecute(null).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void BeginEdit_ACleanStartAlreadyUnderWay_OffersNoRepair()
+    {
+        // Arrange
+        _builder.Files.AddGame(GameFolder);
+        _builder.Store.Save(new DesktopSettings(GameFolder, null));
+        _builder.CleanStartFiles.ReadMarks(Arg.Any<DesktopPatchFiles>()).Returns(new CleanStartMarks(IsRequested: true, IsClean: false));
+        SettingsViewModel viewModel = _builder.Settings();
+
+        // Act
+        viewModel.BeginEdit();
+
+        // Assert
+        viewModel.RepairTextsCommand.CanExecute(null).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void BeginEdit_NoSavedGame_OffersNoRepair()
+    {
+        // Arrange
+        SettingsViewModel viewModel = _builder.Settings();
+
+        // Act
+        viewModel.BeginEdit();
+
+        // Assert
+        viewModel.RepairTextsCommand.CanExecute(null).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void RepairTexts_DuringARun_RequestsNothingAndSaysWhy()
+    {
+        // Arrange
+        _builder.Files.AddGame(GameFolder);
+        _builder.Store.Save(new DesktopSettings(GameFolder, null));
+        SettingsViewModel viewModel = _builder.Settings();
+        viewModel.BeginEdit();
+        _builder.Gate.TryEnter();
+
+        // Act
+        viewModel.RepairTextsCommand.Execute(null);
+
+        // Assert
+        viewModel.ErrorText.ShouldBe(SettingsTexts.RepairBusy);
+        _builder.CleanStartFiles.DidNotReceive().RequestCleanStart(Arg.Any<DesktopPatchFiles>());
+    }
+
+    [Fact]
+    public void RepairTexts_TheRequestCannotBeWritten_OffersAReport()
+    {
+        // Arrange
+        _builder.Files.AddGame(GameFolder);
+        _builder.Store.Save(new DesktopSettings(GameFolder, null));
+        _builder.CleanStartFiles.RequestCleanStart(Arg.Any<DesktopPatchFiles>())
+            .Returns(Result.Failure(DomainErrors.CleanStart.FileSystemError(ViewModelBuilder.WorkingTranslationFilePath, "disk full")));
+        SettingsViewModel viewModel = _builder.Settings();
+        viewModel.BeginEdit();
+
+        // Act
+        viewModel.RepairTextsCommand.Execute(null);
+
+        // Assert
+        viewModel.ErrorText.ShouldBe(SettingsTexts.RepairFailed);
+        viewModel.Report.IsVisible.ShouldBeTrue();
+        viewModel.RepairStatusText.ShouldBeNull();
     }
 
     private SettingsViewModel Editing(string gameFolder, string translationFile)

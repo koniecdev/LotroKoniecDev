@@ -33,6 +33,7 @@ public static class PresentationDependencyInjection
         services.AddSingleton<IPathPicker, AvaloniaPathPicker>();
         services.AddScoped<DesktopSettingsStore>();
         services.AddScoped<GameFolderViewModel>();
+        services.AddScoped<CleanStartRequests>();
         services.AddScoped<SettingsViewModel>();
 
         // One gate for every operation that reports to that bar, so two never run at once.

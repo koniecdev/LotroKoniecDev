@@ -7,8 +7,9 @@ namespace LotroKoniecDev.DesktopApp.Presentation.Settings;
 /// </summary>
 internal sealed record SettingsFileDocument(
     string? GameFolder,
-    string? TranslationFile)
+    string? TranslationFile,
+    bool TranslationEnabled)
 {
     public static SettingsFileDocument From(DesktopSettings settings) =>
-        new(settings.GameFolder, settings.TranslationFileOverride);
+        new(settings.GameFolder, settings.TranslationFileOverride, settings.TranslationEnabled);
 }

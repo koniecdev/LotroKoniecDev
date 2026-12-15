@@ -833,6 +833,27 @@ public sealed class SettingsViewModelTests
     }
 
     [Fact]
+    public void RepairTexts_TheGameFileWasMarkedCleanSinceTheWindowOpened_RequestsNothingWithNoError()
+    {
+        // Arrange: only a marker written by another program gets here, because the window is a dialog over „Graj”.
+        _builder.Files.AddGame(GameFolder);
+        _builder.Store.Save(new DesktopSettings(GameFolder, null));
+        bool clean = false;
+        _builder.CleanStartFiles.ReadMarks(Arg.Any<DesktopPatchFiles>()).Returns(_ => new CleanStartMarks(IsRequested: false, clean));
+        SettingsViewModel viewModel = _builder.Settings();
+        viewModel.BeginEdit();
+        clean = true;
+
+        // Act
+        viewModel.RepairTextsCommand.Execute(null);
+
+        // Assert
+        viewModel.ErrorText.ShouldBeNull();
+        viewModel.RepairTextsCommand.CanExecute(null).ShouldBeFalse();
+        _builder.CleanStartFiles.DidNotReceive().RequestCleanStart(Arg.Any<DesktopPatchFiles>());
+    }
+
+    [Fact]
     public void RepairTextsCommand_WhileAReportIsOnItsWay_IsOff()
     {
         // Arrange

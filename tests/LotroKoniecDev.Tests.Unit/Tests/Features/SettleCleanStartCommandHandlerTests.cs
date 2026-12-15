@@ -95,6 +95,24 @@ public sealed class SettleCleanStartCommandHandlerTests
     }
 
     [Theory]
+    [InlineData(1000L, null)]
+    [InlineData(500L, 1000L)]
+    public async Task Handle_AHeldNewFileThatLooksBroken_WaitsAndDeletesNothing(long newLength, long? recordedLength)
+    {
+        // Arrange: a writer with no sharing hides the header, and one that shares reading shows a file still short of it.
+        _files.Inspect(DatFilePath).Returns(
+            NewFileNextToTheOldOne with { GameFileLength = newLength, GameFileRecordedLength = recordedLength, IsGameFileInUse = true });
+
+        // Act
+        Result<CleanStartSettlement> result = await Settle();
+
+        // Assert
+        result.Value.ShouldBe(CleanStartSettlement.NotFinished);
+        _files.DidNotReceive().DeleteGameFile(Arg.Any<string>());
+        _files.DidNotReceive().PutBack(Arg.Any<string>());
+    }
+
+    [Theory]
     [InlineData(499, 1000)]
     [InlineData(0, 1000)]
     public async Task Handle_ANewFileFarShorterThanTheOldOne_DeletesItAndPutsTheOldOneBack(long newLength, long oldLength)

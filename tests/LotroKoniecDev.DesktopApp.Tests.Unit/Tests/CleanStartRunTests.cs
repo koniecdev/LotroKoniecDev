@@ -316,6 +316,43 @@ public sealed class CleanStartRunTests
         await builder.CheckAccessHandler.DidNotReceive().Handle(Arg.Any<CheckGameFolderAccessQuery>(), Arg.Any<CancellationToken>());
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PlayAsync_TurnedOffWithAFileAlreadySetAside_AsksNoRights(bool hasGameFile)
+    {
+        // Arrange: the second „Graj” of a clean start settles it; nothing is set aside again (spec 0022, P1).
+        ViewModelBuilder builder = SavedGame(translationEnabled: false);
+        builder.CleanStartFiles.Inspect(Arg.Any<string>())
+            .Returns(ViewModelBuilder.GameFileOnly with { HasGameFile = hasGameFile, HasSetAside = true });
+        GivenSettlement(builder, CleanStartSettlement.NotFinished);
+
+        // Act
+        await PlayAsync(builder);
+
+        // Assert
+        await builder.CheckAccessHandler.DidNotReceive().Handle(Arg.Any<CheckGameFolderAccessQuery>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task PlayAsync_ARepairWithAFileAlreadySetAside_AsksAboutTheGameFileNotTheWholeFolder()
+    {
+        // Arrange
+        ViewModelBuilder builder = SavedGame(translationEnabled: true);
+        builder.CleanStartFiles.Inspect(Arg.Any<string>()).Returns(ViewModelBuilder.GameFileOnly with { HasSetAside = true });
+        builder.CleanStartFiles.ReadMarks(Arg.Any<DesktopPatchFiles>()).Returns(new CleanStartMarks(IsRequested: true, IsClean: false));
+        GivenSettlement(builder, CleanStartSettlement.NotFinished);
+
+        // Act
+        await PlayAsync(builder);
+
+        // Assert
+        await builder.CheckAccessHandler.Received(1).Handle(
+            new CheckGameFolderAccessQuery(ViewModelBuilder.SavedDatFilePath, GameFolderAccessNeed.GameFile), Arg.Any<CancellationToken>());
+        await builder.CheckAccessHandler.DidNotReceive().Handle(
+            new CheckGameFolderAccessQuery(ViewModelBuilder.SavedDatFilePath, GameFolderAccessNeed.WholeFolder), Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task PlayAsync_TheCleanMarkCannotBeDroppedBeforeAPatch_StopsWithAReport()
     {

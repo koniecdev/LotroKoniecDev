@@ -17,7 +17,8 @@ internal sealed class GitHubStandIn : HttpMessageHandler
     /// <summary>When set, every call waits for it, or for its own token.</summary>
     public TaskCompletionSource? Hold { get; set; }
 
-    public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    /// <summary>Set by the next call. A test that waits for a later call puts a fresh one here first.</summary>
+    public TaskCompletionSource Entered { get; set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>Set when a body made by <see cref="StalledBody"/> starts to be read.</summary>
     public TaskCompletionSource BodyStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);

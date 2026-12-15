@@ -332,6 +332,25 @@ public sealed class DesktopInstallerLocatorTests : IDisposable
     }
 
     [Fact]
+    public async Task FindInstallerAsync_GitHubDoesNotAnswerInTimeAfterAGoodLookup_ServesTheLastGoodAddressAndLogsInformation()
+    {
+        // Arrange
+        await FindAGoodAddressFirstAsync();
+        _gitHub.Entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _gitHub.Hold = new TaskCompletionSource();
+        Task<Uri?> lookup = _sut.FindInstallerAsync(CancellationToken.None);
+        await _gitHub.Entered.Task;
+
+        // Act
+        _time.Advance(DesktopInstallerLocator.LookupTimeLimit);
+        Uri? installer = await lookup.WaitAsync(TimeSpan.FromSeconds(30));
+
+        // Assert
+        installer.ShouldBe(Installer030);
+        _logs.Entries.ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Information);
+    }
+
+    [Fact]
     public async Task FindInstallerAsync_GitHubStopsHalfwayThroughTheBody_GivesUpAtTheTimeLimit()
     {
         // Arrange: the time limit covers the body too, or one stalled answer would hold the lookup for ever.
@@ -391,6 +410,7 @@ public sealed class DesktopInstallerLocatorTests : IDisposable
         // Arrange
         await FindAGoodAddressFirstAsync();
         _time.Advance(DesktopInstallerLocator.FreshFor);
+        _gitHub.Entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _gitHub.Hold = new TaskCompletionSource();
         _gitHub.Answer = () => GitHubStandIn.ReleaseList("desktop-v0.4.0");
         Task<Uri?> firstVisitor = _sut.FindInstallerAsync(CancellationToken.None);
@@ -520,7 +540,7 @@ public sealed class DesktopInstallerLocatorTests : IDisposable
     private async Task FindAGoodAddressFirstAsync()
     {
         _gitHub.Answer = () => GitHubStandIn.ReleaseList("desktop-v0.3.0");
-        (await _sut.FindInstallerAsync(CancellationToken.None)).ShouldBe(Installer030);
+        await _sut.FindInstallerAsync(CancellationToken.None);
         _time.Advance(DesktopInstallerLocator.FreshFor);
     }
 

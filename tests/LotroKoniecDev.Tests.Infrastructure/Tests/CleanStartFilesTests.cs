@@ -178,6 +178,29 @@ public sealed class CleanStartFilesTests : IDisposable
         _sut.ReadMarks(files).IsClean.ShouldBeFalse();
     }
 
+    [Fact]
+    public void ResetPatchState_AFileBeforeTheLedgerThatCannotGo_KeepsTheLedger()
+    {
+        // Arrange: the ledger goes last, so a reset cut short keeps it with the old file it describes (ADR-0047 §4).
+        DesktopPatchFiles files = new(Path.Combine(_directory, "data", "polish.txt"), Path.Combine(_directory, "data", "version.txt"));
+        Directory.CreateDirectory(Path.Combine(_directory, "data"));
+        string ledger = files.WorkingTranslationFilePath + ".ledger";
+        string snapshot = files.WorkingTranslationFilePath + ".iterations";
+        File.WriteAllText(ledger, "ledger");
+        File.WriteAllText(snapshot, "snapshot");
+        Result result;
+        using (new FileStream(snapshot, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            // Act
+            result = _sut.ResetPatchState(files);
+        }
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        File.Exists(ledger).ShouldBeTrue();
+        _sut.ReadMarks(files).IsClean.ShouldBeFalse();
+    }
+
     private static void Icacls(string arguments)
     {
         using Process process = Process.Start(new ProcessStartInfo

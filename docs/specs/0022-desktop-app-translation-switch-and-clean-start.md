@@ -96,9 +96,11 @@ From the ticket body (2026-12-14) and the `**Owner decision:**` comment on #1733
   - (b) The launcher is still writing (a `client_local_English*.jrnl` in the folder, or the new file
     cannot be opened with read sharing only): no file changes, the launcher starts, and the status
     asks the player to close it at its login screen and click „Graj” again.
-  - (c) The new file is broken (it cannot be opened read-only, its length is under 90 % of the
-    length of the file set aside, it lists no text subfile, or it lists under 90 % of the text
-    subfiles of the last patch's snapshot): the new file is deleted and the old one goes back, as in (a).
+  - (c) The new file is broken (it cannot be opened read-only, its length is under half the length of
+    the file set aside, it lists no text subfile, or it lists under 90 % of the text subfiles of the
+    last patch's snapshot): the new file is deleted and the old one goes back, as in (a). The length
+    limit is loose on purpose: each patch run can grow our file by 1 MiB
+    (`docs/knowledge-base/update-50/RESULTS.md`), so the old file can be far larger than a clean one.
   - (d) The new file is good: the game's patch state is cleared (the ledger, the iteration snapshot
     and the game version file with the stored hash), `clean-start-requested` goes, `clean-game-file`
     is written, and the file set aside is deleted. The ledger goes last before the mark, so a reset cut
@@ -221,5 +223,6 @@ version file would make the next „Graj” skip the patch.
 - A file renamed in the game folder counts as missing for the launcher, as a deleted one does.
 - A file `client_local_English.dat.lotropopolsku-odlozony` next to the game file does not disturb
   the launcher, as the CLI's `.backup` has not since M1.
-- The 90 % limits leave room for a game update between the patch and the clean start. If an update
-  shrinks the file by more, the old file goes back and the next „Graj” tries again.
+- The limits leave room for a game update between the patch and the clean start, and the length limit
+  also for the growth of many patch runs. If the new file falls below them anyway, the old file goes
+  back and the next „Graj” tries again.

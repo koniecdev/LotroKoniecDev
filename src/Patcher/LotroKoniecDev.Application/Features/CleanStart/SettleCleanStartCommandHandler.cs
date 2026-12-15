@@ -20,8 +20,14 @@ namespace LotroKoniecDev.Application.Features.CleanStart;
 internal sealed partial class SettleCleanStartCommandHandler
     : ICommandHandler<SettleCleanStartCommand, Result<CleanStartSettlement>>
 {
-    /// <summary>A game update between the last patch and the clean start changes the file a little; a write cut short loses far more.</summary>
-    private const double WholeFileShare = 0.9;
+    /// <summary>
+    /// Each patch run can grow our file by 1 MiB (<c>docs/knowledge-base/update-50/RESULTS.md</c>), so after many runs the
+    /// old file is far larger than a clean one. A write cut short is shorter still.
+    /// </summary>
+    private const double WholeLengthShare = 0.5;
+
+    /// <summary>A game update between the last patch and the clean start changes the list a little; a write cut short loses far more.</summary>
+    private const double WholeSubFileShare = 0.9;
 
     private readonly ICleanStartFiles _files;
     private readonly IDatFileHandler _datFileHandler;
@@ -126,11 +132,11 @@ internal sealed partial class SettleCleanStartCommandHandler
     /// <returns>Why the new file is not a whole game file, or <c>null</c> when it is.</returns>
     private string? FindDamage(SettleCleanStartCommand command, CleanStartFileState state)
     {
-        if (state.GameFileLength < state.SetAsideLength * WholeFileShare)
+        if (state.GameFileLength < state.SetAsideLength * WholeLengthShare)
         {
             return string.Create(
                 CultureInfo.InvariantCulture,
-                $"it holds {state.GameFileLength} bytes, under 90 % of the old file's {state.SetAsideLength}");
+                $"it holds {state.GameFileLength} bytes, under half of the old file's {state.SetAsideLength}");
         }
 
         Result<int> opened = _datFileHandler.Open(command.DatFilePath, DatFileAccess.Read);
@@ -161,7 +167,7 @@ internal sealed partial class SettleCleanStartCommandHandler
             LogSnapshotUnusable(_logger, lastPatch.Error.Message);
         }
 
-        return lastPatch is { IsSuccess: true, Value: { } snapshot } && textSubFiles < snapshot.Count * WholeFileShare
+        return lastPatch is { IsSuccess: true, Value: { } snapshot } && textSubFiles < snapshot.Count * WholeSubFileShare
             ? string.Create(
                 CultureInfo.InvariantCulture,
                 $"it lists {textSubFiles} text subfiles, under 90 % of the {snapshot.Count} of the last patch")

@@ -366,6 +366,44 @@ public sealed class CleanStartRunTests
     }
 
     [Fact]
+    public async Task PlayAsync_NotNowToARepair_PatchesAsUsualAndSaysTheOldTextsStay()
+    {
+        // Arrange: „Napraw teksty” waits, and the player does not give the whole folder this time.
+        ViewModelBuilder builder = ProtectedGame();
+        builder.SettingsFile.Contents = ViewModelBuilder.SettingsJson(gameFolder: ViewModelBuilder.SavedGameFolder, translationEnabled: true);
+        builder.CleanStartFiles.ReadMarks(Arg.Any<DesktopPatchFiles>()).Returns(new CleanStartMarks(IsRequested: true, IsClean: false));
+
+        // Act
+        RunResult run = await PlayAndAnswerAsync(builder, viewModel => viewModel.Access.NotNowCommand);
+
+        // Assert: the request stays for the next „Graj” (owner decision 1 of 2026-12-15).
+        run.Status.ShouldBe($"{PatchAndPlayTexts.LauncherStarted} {PatchAndPlayTexts.CleanStartNeedsWholeFolder(translationEnabled: true)}");
+        builder.CleanStartFiles.DidNotReceive().SetAside(Arg.Any<string>());
+        await builder.LaunchHandler.Received(1).Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task PlayAsync_TheGameStartedWhileWindowsAsked_MovesNothing()
+    {
+        // Arrange
+        ViewModelBuilder builder = ProtectedGame();
+        builder.GrantAccessHandler.Handle(Arg.Any<GrantGameFolderAccessCommand>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                builder.ProcessDetector.IsLotroRunning().Returns(true);
+                return new ValueTask<Result<GameFolderGrantOutcome>>(Result.Success(GameFolderGrantOutcome.Granted));
+            });
+
+        // Act
+        RunResult run = await PlayAndAnswerAsync(builder, viewModel => viewModel.Access.AllowWholeFolderCommand);
+
+        // Assert
+        run.Status.ShouldBe(PatchAndPlayTexts.GameRunning);
+        builder.CleanStartFiles.DidNotReceive().SetAside(Arg.Any<string>());
+        await builder.SettleHandler.DidNotReceive().Handle(Arg.Any<SettleCleanStartCommand>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task PlayAsync_TurnedOffInAFolderWithoutTheLauncher_KeepsTheGameFileInPlace()
     {
         // Arrange: only the launcher makes the new file.

@@ -218,6 +218,14 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
             }
 
             MissingAccess? missingAccess = await SettleAccessAsync(datFilePath, check.Response, answer);
+
+            // The player may have started the game while Windows asked, and a clean start renames its file.
+            if (check.Response.State is GameFolderAccessState.ConsentNeeded && await GameRunningTextAsync() is { } startedMeanwhile)
+            {
+                EndWithFailure(startedMeanwhile);
+                return;
+            }
+
             DesktopPatchFiles files = _workspace.FilesFor(datFilePath);
             ShowStatus(PatchAndPlayTexts.Launching);
             List<string> notes = [];

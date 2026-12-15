@@ -227,6 +227,34 @@ public sealed class CleanStartFilesTests : IDisposable
     }
 
     [Fact]
+    public void RequestCleanStart_AFolderInTheWayOfTheMark_FailsAndRequestsNothing()
+    {
+        // Arrange
+        Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(Files.WorkingTranslationFilePath)!, "clean-start-requested"));
+
+        // Act
+        Result result = _sut.RequestCleanStart(Files);
+
+        // Assert: „Napraw teksty” then shows its failure instead of throwing on the UI thread.
+        result.IsFailure.ShouldBeTrue();
+        _sut.ReadMarks(Files).IsRequested.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void ResetPatchState_AFolderInTheWayOfTheCleanMark_FailsAndMarksNothingClean()
+    {
+        // Arrange
+        Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(Files.WorkingTranslationFilePath)!, "clean-game-file"));
+
+        // Act
+        Result result = _sut.ResetPatchState(Files);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        _sut.ReadMarks(Files).IsClean.ShouldBeFalse();
+    }
+
+    [Fact]
     public void ForgetCleanGameFile_AfterAReset_DropsTheMark()
     {
         // Arrange

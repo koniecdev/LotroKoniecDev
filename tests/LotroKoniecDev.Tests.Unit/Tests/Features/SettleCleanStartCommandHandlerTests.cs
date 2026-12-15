@@ -91,7 +91,7 @@ public sealed class SettleCleanStartCommandHandlerTests
     }
 
     [Theory]
-    [InlineData(899, 1000)]
+    [InlineData(499, 1000)]
     [InlineData(0, 1000)]
     public async Task Handle_ANewFileFarShorterThanTheOldOne_DeletesItAndPutsTheOldOneBack(long newLength, long oldLength)
     {
@@ -108,10 +108,10 @@ public sealed class SettleCleanStartCommandHandlerTests
     }
 
     [Fact]
-    public async Task Handle_ANewFileAtNinetyPercentOfTheOldOne_KeepsIt()
+    public async Task Handle_ANewFileAtHalfTheOldOne_KeepsIt()
     {
-        // Arrange: the limit itself counts as whole (spec 0022).
-        _files.Inspect(DatFilePath).Returns(NewFileNextToTheOldOne with { GameFileLength = 900, SetAsideLength = 1000 });
+        // Arrange: many patch runs grow the old file, so a clean one can be far smaller (spec 0022).
+        _files.Inspect(DatFilePath).Returns(NewFileNextToTheOldOne with { GameFileLength = 500, SetAsideLength = 1000 });
 
         // Act
         Result<CleanStartSettlement> result = await Settle();

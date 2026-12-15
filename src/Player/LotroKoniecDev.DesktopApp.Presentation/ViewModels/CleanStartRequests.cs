@@ -1,5 +1,6 @@
 using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Domain.Core.Monads;
+using LotroKoniecDev.Primitives.Constants;
 
 namespace LotroKoniecDev.DesktopApp.Presentation.ViewModels;
 
@@ -12,12 +13,17 @@ public sealed class CleanStartRequests
 {
     private readonly ICleanStartFiles _files;
     private readonly IDesktopPatchWorkspace _workspace;
+    private readonly IFileProbe _probe;
 
     public event EventHandler? Requested;
 
-    /// <summary>A request waits for its „Graj”, or the game file is set aside and waits for the launcher's new one.</summary>
+    /// <summary>
+    /// A request waits for its „Graj”, or the game file is set aside and waits for the launcher's new one. Only two
+    /// file lookups, because the settings window asks on the UI thread.
+    /// </summary>
     public bool IsUnderWay(string datFilePath) =>
-        _files.ReadMarks(_workspace.FilesFor(datFilePath)).IsRequested || _files.Inspect(datFilePath).HasSetAside;
+        _files.ReadMarks(_workspace.FilesFor(datFilePath)).IsRequested
+        || _probe.FileExists(Path.Combine(Path.GetDirectoryName(datFilePath) ?? string.Empty, DatFileConstants.SetAsideDatFileName));
 
     public Result Request(string datFilePath)
     {
@@ -30,9 +36,10 @@ public sealed class CleanStartRequests
         return requested;
     }
 
-    public CleanStartRequests(ICleanStartFiles files, IDesktopPatchWorkspace workspace)
+    public CleanStartRequests(ICleanStartFiles files, IDesktopPatchWorkspace workspace, IFileProbe probe)
     {
         _files = files;
         _workspace = workspace;
+        _probe = probe;
     }
 }

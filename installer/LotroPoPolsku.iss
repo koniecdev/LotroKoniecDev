@@ -107,8 +107,7 @@ const
   { The app's copy is DesktopReleasePolicy.AfterFailedUpdateArgument. The release smoke test fails when
     the two differ, because the restarted app would then not skip its update. }
   AfterFailedUpdateArgument = '/after-failed-update';
-  { The app's copy is RestoreEnglishOnUninstall.Argument. Only a hand uninstall proves the two match: a silent
-    one never starts the app. }
+  { The app's copy is EnglishRestoreQuestion.Argument; DesktopAppUninstallArgumentTests keeps the two equal. }
   RestoreEnglishArgument = '/restore-english';
   BackupFolderName = 'install-backup';
   { Written last, so a backup that a full disk cut short is never restored over good files. }

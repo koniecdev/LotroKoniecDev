@@ -150,7 +150,7 @@ public sealed class CleanStartRunTests
     }
 
     [Fact]
-    public async Task PlayAsync_WindowsRefusesTheMove_PlaysInPolishAndSaysWhy()
+    public async Task PlayAsync_WindowsRefusesAMoveTheAppHadNothingToAskAbout_PlaysInPolishAndNamesTheFolder()
     {
         // Arrange
         ViewModelBuilder builder = SavedGame(translationEnabled: false);
@@ -160,9 +160,10 @@ public sealed class CleanStartRunTests
         // Act
         RunResult run = await PlayAsync(builder);
 
-        // Assert
+        // Assert: no question will come at the next „Graj” either, so the folder itself is the cause.
         run.Status.ShouldBe(
-            $"{PatchAndPlayTexts.LauncherStartedTranslationOff} {PatchAndPlayTexts.CleanStartNeedsWholeFolder(translationEnabled: false)}");
+            $"{PatchAndPlayTexts.LauncherStartedTranslationOff} " +
+            PatchAndPlayTexts.CleanStartFolderRefused(ViewModelBuilder.SavedGameFolder, translationEnabled: false));
     }
 
     [Fact]
@@ -244,6 +245,139 @@ public sealed class CleanStartRunTests
         // Assert
         run.Status.ShouldBe(PatchAndPlayTexts.TranslationTurnedOff);
         builder.CleanStartFiles.Received(1).SetAside(ViewModelBuilder.SavedDatFilePath);
+    }
+
+    [Fact]
+    public async Task PlayAsync_NoAtTheWindowsPromptForACleanStart_MovesNothing()
+    {
+        // Arrange
+        ViewModelBuilder builder = ProtectedGame();
+        builder.GrantAccessHandler.Handle(Arg.Any<GrantGameFolderAccessCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success(GameFolderGrantOutcome.PromptDeclined));
+
+        // Act
+        RunResult run = await PlayAndAnswerAsync(builder, viewModel => viewModel.Access.AllowWholeFolderCommand);
+
+        // Assert
+        run.Status.ShouldBe(
+            $"{PatchAndPlayTexts.LauncherStartedTranslationOff} {PatchAndPlayTexts.CleanStartNeedsWholeFolder(translationEnabled: false)}");
+        builder.CleanStartFiles.DidNotReceive().SetAside(Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task PlayAsync_AFailedGrantForACleanStart_TriesTheMoveAndOffersAReport()
+    {
+        // Arrange: ProtectedGame's grant fails.
+        ViewModelBuilder builder = ProtectedGame();
+        builder.CleanStartFiles.SetAside(ViewModelBuilder.SavedDatFilePath)
+            .Returns(Result.Failure(DomainErrors.CleanStart.AccessDenied(ViewModelBuilder.SavedDatFilePath, "denied")));
+
+        // Act
+        RunResult run = await PlayAndAnswerAsync(builder, viewModel => viewModel.Access.AllowWholeFolderCommand);
+
+        // Assert
+        run.Status.ShouldBe(
+            $"{PatchAndPlayTexts.LauncherStartedTranslationOff} {PatchAndPlayTexts.CleanStartNeedsWholeFolder(translationEnabled: false)} " +
+            PatchAndPlayTexts.LogHint);
+        run.IsReportOffered.ShouldBeTrue();
+        builder.CleanStartFiles.Received(1).SetAside(ViewModelBuilder.SavedDatFilePath);
+    }
+
+    [Fact]
+    public async Task PlayAsync_AFolderTheAppMayNotAskAbout_TriesTheMoveAndNamesTheFolderWhenWindowsRefuses()
+    {
+        // Arrange: a folder the guard refuses can still let the player write, so the move is tried.
+        ViewModelBuilder builder = SavedGame(translationEnabled: false);
+        builder.CheckAccessHandler.Handle(Arg.Any<CheckGameFolderAccessQuery>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success(GameFolderAccessResponse.Refused(ProtectedFolder)));
+        builder.CleanStartFiles.SetAside(ViewModelBuilder.SavedDatFilePath)
+            .Returns(Result.Failure(DomainErrors.CleanStart.AccessDenied(ViewModelBuilder.SavedDatFilePath, "denied")));
+
+        // Act
+        RunResult run = await PlayAsync(builder);
+
+        // Assert
+        run.Status.ShouldBe(
+            $"{PatchAndPlayTexts.LauncherStartedTranslationOff} {PatchAndPlayTexts.CleanStartFolderRefused(ProtectedFolder, translationEnabled: false)}");
+        builder.CleanStartFiles.Received(1).SetAside(ViewModelBuilder.SavedDatFilePath);
+    }
+
+    [Fact]
+    public async Task PlayAsync_TurnedOffOnACleanGame_AsksNoRights()
+    {
+        // Arrange: the run writes nothing into the game folder.
+        ViewModelBuilder builder = SavedGame(translationEnabled: false);
+        builder.CleanStartFiles.ReadMarks(Arg.Any<DesktopPatchFiles>()).Returns(new CleanStartMarks(IsRequested: false, IsClean: true));
+
+        // Act
+        await PlayAsync(builder);
+
+        // Assert
+        await builder.CheckAccessHandler.DidNotReceive().Handle(Arg.Any<CheckGameFolderAccessQuery>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task PlayAsync_TheCleanMarkCannotBeDroppedBeforeAPatch_StopsWithAReport()
+    {
+        // Arrange
+        ViewModelBuilder builder = SavedGame(translationEnabled: true);
+        builder.CleanStartFiles.ForgetCleanGameFile(Arg.Any<DesktopPatchFiles>())
+            .Returns(Result.Failure(DomainErrors.CleanStart.FileSystemError(ViewModelBuilder.WorkingTranslationFilePath, "locked")));
+
+        // Act
+        RunResult run = await PlayAsync(builder);
+
+        // Assert: a patch now would leave Polish marked as clean English.
+        run.Status.ShouldBe($"{PatchAndPlayTexts.WorkspaceFailed} {PatchAndPlayTexts.LogHint}");
+        await builder.LaunchHandler.DidNotReceive().Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task PlayAsync_TheCleanMarkCannotBeDroppedBeforeAMove_MovesNothing()
+    {
+        // Arrange: the mark next to a file set aside would mean that a settle already kept a new file.
+        ViewModelBuilder builder = SavedGame(translationEnabled: true);
+        builder.CleanStartFiles.ReadMarks(Arg.Any<DesktopPatchFiles>()).Returns(new CleanStartMarks(IsRequested: true, IsClean: true));
+        builder.CleanStartFiles.ForgetCleanGameFile(Arg.Any<DesktopPatchFiles>())
+            .Returns(Result.Failure(DomainErrors.CleanStart.FileSystemError(ViewModelBuilder.WorkingTranslationFilePath, "locked")));
+
+        // Act
+        RunResult run = await PlayAsync(builder);
+
+        // Assert
+        builder.CleanStartFiles.DidNotReceive().SetAside(Arg.Any<string>());
+        run.IsReportOffered.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task PlayAsync_TheGameRuns_SettlesAndMovesNothing()
+    {
+        // Arrange
+        ViewModelBuilder builder = SavedGame(translationEnabled: false);
+        builder.ProcessDetector.IsLotroRunning().Returns(true);
+
+        // Act
+        RunResult run = await PlayAsync(builder);
+
+        // Assert
+        run.Status.ShouldBe(PatchAndPlayTexts.GameRunning);
+        await builder.SettleHandler.DidNotReceive().Handle(Arg.Any<SettleCleanStartCommand>(), Arg.Any<CancellationToken>());
+        builder.CleanStartFiles.DidNotReceive().SetAside(Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task PlayAsync_TheLauncherDoesNotStartAfterTheMove_SaysSo()
+    {
+        // Arrange
+        ViewModelBuilder builder = SavedGame(translationEnabled: false);
+        builder.StartLauncherHandler.Handle(Arg.Any<StartLauncherCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Failure(DomainErrors.GameLaunch.LauncherNotFound(ViewModelBuilder.SavedGameFolder)));
+
+        // Act
+        RunResult run = await PlayAsync(builder);
+
+        // Assert: the file set aside waits for the next „Graj”, which puts it back when nothing new came.
+        run.Status.ShouldBe(PatchAndPlayTexts.LauncherNotFound);
     }
 
     [Fact]

@@ -50,7 +50,7 @@ public sealed class SettingsWindowTests
     }
 
     [Fact]
-    public async Task Show_WithTheSettingsInUse_HasNoSwitchThatTurnsThePatchOff()
+    public async Task Show_WithTheSettingsInUse_HasNoCheckBoxBesideTheConsents()
     {
         (bool NamedFound, string?[] CheckBoxes) shown = await _fixture.Session.Dispatch(
             () =>
@@ -69,9 +69,59 @@ public sealed class SettingsWindowTests
             },
             CancellationToken.None);
 
-        // „Graj” always applies the translation before it starts the launcher (#1668). The only boxes are the two consents (spec 0021).
+        // The old auto-patch box of #1668 left Polish in the game; the switch „Spolszczenie” replaced it (spec 0022).
+        // The only boxes are the two consents (spec 0021).
         shown.NamedFound.ShouldBeFalse();
         shown.CheckBoxes.ShouldBe(["SettingsCrashReportsBox", "SettingsUsageStatisticsBox"]);
+    }
+
+    [Fact]
+    public async Task Show_WithTheSettingsInUse_ShowsTheSwitchAndTheRepairButton()
+    {
+        (bool? SwitchOn, object? Button, bool ButtonVisible, bool ButtonEnabled) shown = await _fixture.Session.Dispatch(
+            () =>
+            {
+                SettingsWindow window = ShowWith(Editing(ViewModelBuilder.WithASavedGame()));
+                try
+                {
+                    Button button = window.FindControl<Button>("RepairTextsButton")!;
+                    return (window.FindControl<ToggleSwitch>("TranslationEnabledSwitch")!.IsChecked, button.Content, button.IsVisible, button.IsEnabled);
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Spec 0022: on by default, and „Napraw teksty” works for the saved game.
+        shown.SwitchOn.ShouldBe(true);
+        shown.Button.ShouldBe("Napraw teksty");
+        shown.ButtonVisible.ShouldBeTrue();
+        shown.ButtonEnabled.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task ToggleTheSwitchOff_InTheWindow_HidesTheRepairButton()
+    {
+        bool visible = await _fixture.Session.Dispatch(
+            () =>
+            {
+                SettingsWindow window = ShowWith(Editing(ViewModelBuilder.WithASavedGame()));
+                try
+                {
+                    window.FindControl<ToggleSwitch>("TranslationEnabledSwitch")!.IsChecked = false;
+                    Dispatcher.UIThread.RunJobs();
+                    return window.FindControl<Button>("RepairTextsButton")!.IsEffectivelyVisible;
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+
+        visible.ShouldBeFalse();
     }
 
     [Fact]

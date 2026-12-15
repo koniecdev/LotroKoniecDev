@@ -137,7 +137,7 @@ internal sealed class ViewModelBuilder
     public DesktopSettingsStore Store =>
         field ??= new DesktopSettingsStore(SettingsFile, Files, NullLogger<DesktopSettingsStore>.Instance);
 
-    public CleanStartRequests CleanStarts => field ??= new CleanStartRequests(CleanStartFiles, Workspace);
+    public CleanStartRequests CleanStarts => field ??= new CleanStartRequests(CleanStartFiles, Workspace, Files);
 
     /// <summary>Loaded at its first use, as the start of the app loads it.</summary>
     public ConsentStore Consent

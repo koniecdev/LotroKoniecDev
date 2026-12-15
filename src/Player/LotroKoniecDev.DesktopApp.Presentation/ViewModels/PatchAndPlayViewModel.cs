@@ -190,6 +190,8 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
             RefreshCommands();
             OnPropertyChanged(nameof(IsTranslationOff));
         };
+        // The main window reads the switch before the first-run panel loads the settings.
+        _store.Loaded += (_, _) => OnPropertyChanged(nameof(IsTranslationOff));
         cleanStartRequests.Requested += (_, _) =>
         {
             Access.Withdraw();
@@ -324,7 +326,7 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
             return true;
         }
 
-        if (await SetAsideAsync(datFilePath, settings, check, missingAccess) is { } stayed)
+        if (await SetAsideAsync(datFilePath, files, settings, check, missingAccess) is { } stayed)
         {
             notes.Add(stayed);
             return true;
@@ -343,14 +345,19 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
     /// </summary>
     /// <returns>Why the game file stayed, or <c>null</c> when it is set aside.</returns>
     private async Task<string?> SetAsideAsync(
-        string datFilePath, DesktopSettings settings, AccessCheck check, MissingAccess? missingAccess)
+        string datFilePath, DesktopPatchFiles files, DesktopSettings settings, AccessCheck check, MissingAccess? missingAccess)
     {
-        string blocked = check.Response is { State: GameFolderAccessState.Refused, Folder: { } folder }
-            ? PatchAndPlayTexts.CleanStartFolderRefused(folder, settings.TranslationEnabled)
-            : PatchAndPlayTexts.CleanStartNeedsWholeFolder(settings.TranslationEnabled);
+        string needsWholeFolder = PatchAndPlayTexts.CleanStartNeedsWholeFolder(settings.TranslationEnabled);
         if (missingAccess is { IsPlayersChoice: true })
         {
-            return blocked;
+            return needsWholeFolder;
+        }
+
+        // The mark belongs to the file in place: next to a file set aside it would mean a settle already kept the new one.
+        Result forgotten = await RunAsync("forget the clean game file", () => _cleanStartFiles.ForgetCleanGameFile(files));
+        if (forgotten.IsFailure)
+        {
+            return WithReport(PatchAndPlayTexts.SetAsideFailed(settings.TranslationEnabled), _lastStepFailure!);
         }
 
         Result setAside = await RunAsync("set the game file aside", () => _cleanStartFiles.SetAside(datFilePath));
@@ -364,7 +371,11 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
             return WithReport(PatchAndPlayTexts.SetAsideFailed(settings.TranslationEnabled), _lastStepFailure!);
         }
 
-        return missingAccess is null ? blocked : DescribeMissingAccess(blocked, missingAccess);
+        // Only a grant that failed leads back to the question; with nothing to ask, the folder itself is the cause.
+        return missingAccess is { Failure: not null }
+            ? DescribeMissingAccess(needsWholeFolder, missingAccess)
+            : PatchAndPlayTexts.CleanStartFolderRefused(
+                check.Response.Folder ?? Path.GetDirectoryName(datFilePath) ?? datFilePath, settings.TranslationEnabled);
     }
 
     /// <summary>From the game folder: a clean start may have just renamed the game file.</summary>

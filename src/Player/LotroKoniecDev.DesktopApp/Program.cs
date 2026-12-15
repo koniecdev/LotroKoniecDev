@@ -4,6 +4,7 @@ using LotroKoniecDev.Application.Features.AppUpdating;
 using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation;
 using LotroKoniecDev.DesktopApp.Presentation.ErrorReporting;
+using LotroKoniecDev.DesktopApp.Presentation.Uninstall;
 using LotroKoniecDev.Domain.Core.Monads;
 using LotroKoniecDev.Infrastructure.Storage;
 using Microsoft.Extensions.DependencyInjection;
@@ -42,7 +43,7 @@ public sealed class Program
         Environment.CurrentDirectory = AppContext.BaseDirectory;
 
         // Only the uninstaller passes it (spec 0022). Its refusals below show nothing: the uninstall goes on anyway.
-        bool restoringEnglish = args.Contains(RestoreEnglishOnUninstall.Argument, StringComparer.OrdinalIgnoreCase);
+        bool restoringEnglish = args.Contains(EnglishRestoreQuestion.Argument, StringComparer.OrdinalIgnoreCase);
 
         // Before everything else, so a start as administrator touches no file and no lock (#1707).
         ElevationType? elevationType = AdminRightsCheck.Read();

@@ -33,7 +33,7 @@ internal static class SettingsTexts
         "Gdy w grze zostały stare polskie teksty, na przykład po programie w wierszu poleceń. Przy następnym „Graj” " +
         "launcher gry pobierze czysty plik z tekstami gry, a program nałoży na niego spolszczenie od nowa.";
 
-    public const string RepairRequested = "Teksty zostaną naprawione przy następnym „Graj”.";
+    public const string RepairRequested = "Teksty zostaną naprawione przy następnym „Graj” z włączonym spolszczeniem.";
 
     public const string RepairFailed = "Nie udało się zapisać prośby o naprawę tekstów.";
 

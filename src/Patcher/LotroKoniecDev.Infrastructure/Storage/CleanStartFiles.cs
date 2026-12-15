@@ -19,21 +19,32 @@ public sealed class CleanStartFiles : ICleanStartFiles
     /// <summary>The name of the launcher's journal is not measured (spec 0022), so any journal of the game file counts.</summary>
     private const string JournalPattern = "client_local_English*.jrnl";
 
+    /// <remarks>
+    /// The path comes from <c>config.json</c>, which any program of the player can change, so a path Windows
+    /// cannot read counts as a folder that holds nothing.
+    /// </remarks>
     public CleanStartFileState Inspect(string datFilePath)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(datFilePath);
 
-        string folder = Path.GetDirectoryName(Path.GetFullPath(datFilePath)) ?? string.Empty;
-        FileInfo gameFile = new(datFilePath);
-        FileInfo setAside = new(SetAsidePath(datFilePath));
-        return new CleanStartFileState(
-            HasGameFile: gameFile.Exists,
-            HasSetAside: setAside.Exists,
-            HasLauncher: File.Exists(Path.Combine(folder, DatFileConstants.LauncherFileName)),
-            GameFileLength: gameFile.Exists ? gameFile.Length : 0,
-            SetAsideLength: setAside.Exists ? setAside.Length : 0,
-            HasJournal: HasJournal(folder),
-            IsGameFileInUse: gameFile.Exists && IsHeldForWriting(datFilePath));
+        try
+        {
+            string folder = Path.GetDirectoryName(Path.GetFullPath(datFilePath)) ?? string.Empty;
+            FileInfo gameFile = new(datFilePath);
+            FileInfo setAside = new(SetAsidePath(datFilePath));
+            return new CleanStartFileState(
+                HasGameFile: gameFile.Exists,
+                HasSetAside: setAside.Exists,
+                HasLauncher: File.Exists(Path.Combine(folder, DatFileConstants.LauncherFileName)),
+                GameFileLength: gameFile.Exists ? gameFile.Length : 0,
+                SetAsideLength: setAside.Exists ? setAside.Length : 0,
+                HasJournal: HasJournal(folder),
+                IsGameFileInUse: gameFile.Exists && IsHeldForWriting(datFilePath));
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException or UnauthorizedAccessException)
+        {
+            return new CleanStartFileState(false, false, false, 0, 0, HasJournal: false, IsGameFileInUse: false);
+        }
     }
 
     public Result SetAside(string datFilePath) => Move(datFilePath, SetAsidePath(datFilePath));

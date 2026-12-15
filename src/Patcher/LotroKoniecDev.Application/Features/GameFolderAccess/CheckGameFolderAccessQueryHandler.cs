@@ -87,6 +87,6 @@ internal sealed partial class CheckGameFolderAccessQueryHandler
     [LoggerMessage(
         EventId = EventIds.GameFolderRefused,
         Level = LogLevel.Warning,
-        Message = "Windows refuses a write in {Folder}, and the app must not ask for rights to that folder: {Refusal}")]
+        Message = "The app must not ask for write rights to {Folder}: {Refusal}")]
     private static partial void LogFolderRefused(ILogger logger, string folder, GameFolderRefusal refusal);
 }

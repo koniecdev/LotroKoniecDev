@@ -5,8 +5,9 @@ using LotroKoniecDev.Domain.Core.BuildingBlocks;
 namespace LotroKoniecDev.Application.Features.CleanStart;
 
 /// <summary>
-/// The uninstaller asks only about a game folder that holds the launcher and a game file of ours to remove
-/// (spec 0022). A game file that is already the launcher's clean one, with nothing set aside, needs nothing.
+/// The uninstaller asks only about a game folder that holds the launcher and a game file of ours (spec 0022).
+/// A game file marked as the launcher's clean one needs nothing: a file left set aside next to it only waits for
+/// a delete that failed once.
 /// </summary>
 internal sealed class FindEnglishRestoreQueryHandler : IQueryHandler<FindEnglishRestoreQuery, Result<bool>>
 {
@@ -33,12 +34,7 @@ internal sealed class FindEnglishRestoreQueryHandler : IQueryHandler<FindEnglish
     private bool ShouldAsk(FindEnglishRestoreQuery query)
     {
         CleanStartFileState state = _files.Inspect(query.DatFilePath);
-        return state switch
-        {
-            { HasLauncher: false } => false,
-            { HasGameFile: false, HasSetAside: false } => false,
-            { HasSetAside: false } => !_files.ReadMarks(query.Files).IsClean,
-            _ => true
-        };
+        return state is { HasLauncher: true } and ({ HasGameFile: true } or { HasSetAside: true })
+            && !_files.ReadMarks(query.Files).IsClean;
     }
 }

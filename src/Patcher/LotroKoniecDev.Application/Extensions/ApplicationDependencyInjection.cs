@@ -35,7 +35,7 @@ public static class ApplicationDependencyInjection
         services.AddScoped<ICommandHandler<StartLauncherCommand, Result>, StartLauncherCommandHandler>();
         services.AddScoped<ICommandHandler<SettleCleanStartCommand, Result<CleanStartSettlement>>, SettleCleanStartCommandHandler>();
         services.AddScoped<IQueryHandler<FindEnglishRestoreQuery, Result<bool>>, FindEnglishRestoreQueryHandler>();
-        services.AddScoped<ICommandHandler<RestoreEnglishCommand, Result<EnglishRestoreOutcome>>, RestoreEnglishCommandHandler>();
+        services.AddScoped<ICommandHandler<RestoreEnglishCommand, Result>, RestoreEnglishCommandHandler>();
 
         services.AddSingleton<IValidator<ApplyPatchCommand>, ApplyPatchCommandValidator>();
         services.AddSingleton<IValidator<GameLaunchingCommand>, GameLaunchingCommandValidator>();

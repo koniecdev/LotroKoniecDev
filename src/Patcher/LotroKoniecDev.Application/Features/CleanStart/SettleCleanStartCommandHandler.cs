@@ -65,6 +65,13 @@ internal sealed partial class SettleCleanStartCommandHandler
             return Result.Success(CleanStartSettlement.NothingSetAside);
         }
 
+        // An earlier settle kept the new file and could not delete the old one. Only the delete is tried again:
+        // the old file back would be Polish with no ledger, so its rows would stay skipped (ADR-0047 §4).
+        if (_files.ReadMarks(command.Files).IsClean)
+        {
+            return DeleteOldFile(command.DatFilePath);
+        }
+
         if (!state.HasGameFile)
         {
             LogNoNewFile(_logger);
@@ -92,14 +99,19 @@ internal sealed partial class SettleCleanStartCommandHandler
             return Result.Failure<CleanStartSettlement>(reset.Error);
         }
 
-        Result removed = _files.DeleteSetAside(command.DatFilePath);
+        LogSettled(_logger);
+        return DeleteOldFile(command.DatFilePath);
+    }
+
+    private Result<CleanStartSettlement> DeleteOldFile(string datFilePath)
+    {
+        Result removed = _files.DeleteSetAside(datFilePath);
         if (removed.IsFailure)
         {
             LogOldFileKept(_logger, removed.Error.Message);
             return Result.Success(CleanStartSettlement.SettledOldFileKept);
         }
 
-        LogSettled(_logger);
         return Result.Success(CleanStartSettlement.Settled);
     }
 

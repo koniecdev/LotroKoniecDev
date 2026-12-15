@@ -108,6 +108,69 @@ public sealed class SettleCleanStartCommandHandlerTests
     }
 
     [Fact]
+    public async Task Handle_ANewFileAtNinetyPercentOfTheOldOne_KeepsIt()
+    {
+        // Arrange: the limit itself counts as whole (spec 0022).
+        _files.Inspect(DatFilePath).Returns(NewFileNextToTheOldOne with { GameFileLength = 900, SetAsideLength = 1000 });
+
+        // Act
+        Result<CleanStartSettlement> result = await Settle();
+
+        // Assert
+        result.Value.ShouldBe(CleanStartSettlement.Settled);
+    }
+
+    [Theory]
+    [InlineData(9, CleanStartSettlement.Settled)]
+    [InlineData(8, CleanStartSettlement.PutBack)]
+    public async Task Handle_ANewFileWithSomeTextSubfilesOfTheLastPatch_KeepsItFromNinetyPercent(
+        int listed, CleanStartSettlement expected)
+    {
+        // Arrange
+        int[] lastPatch = Enumerable.Range(1, 10).Select(index => 0x25000000 + index).ToArray();
+        GivenLastPatchSnapshot(lastPatch);
+        GivenNewFileLists(lastPatch[..listed]);
+
+        // Act
+        Result<CleanStartSettlement> result = await Settle();
+
+        // Assert
+        result.Value.ShouldBe(expected);
+    }
+
+    [Fact]
+    public async Task Handle_AFileStillSetAsideNextToAFileMarkedClean_OnlyDeletesItAgain()
+    {
+        // Arrange: an earlier settle kept the new file and could not delete the old one; now the new one fails a check.
+        _files.ReadMarks(Files).Returns(new CleanStartMarks(IsRequested: false, IsClean: true));
+        _datFileHandler.Open(DatFilePath, DatFileAccess.Read).Returns(Result.Failure<int>(Error.Failure("Dat.OpenFailed", "busy")));
+
+        // Act
+        Result<CleanStartSettlement> result = await Settle();
+
+        // Assert: the old Polish file never comes back without its ledger (ADR-0047 §4).
+        result.Value.ShouldBe(CleanStartSettlement.Settled);
+        _files.Received(1).DeleteSetAside(DatFilePath);
+        _files.DidNotReceive().PutBack(Arg.Any<string>());
+        _files.DidNotReceive().DeleteGameFile(Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task Handle_AFileStillSetAsideThatStillCannotBeDeleted_KeepsTheNewFile()
+    {
+        // Arrange
+        _files.ReadMarks(Files).Returns(new CleanStartMarks(IsRequested: false, IsClean: true));
+        _files.DeleteSetAside(DatFilePath).Returns(Result.Failure(DomainErrors.CleanStart.FileSystemError(DatFilePath, "locked")));
+
+        // Act
+        Result<CleanStartSettlement> result = await Settle();
+
+        // Assert
+        result.Value.ShouldBe(CleanStartSettlement.SettledOldFileKept);
+        _files.DidNotReceive().PutBack(Arg.Any<string>());
+    }
+
+    [Fact]
     public async Task Handle_ANewFileThatCannotBeOpened_DeletesItAndPutsTheOldOneBack()
     {
         // Arrange
@@ -236,6 +299,7 @@ public sealed class SettleCleanStartCommandHandlerTests
     public SettleCleanStartCommandHandlerTests()
     {
         _files.Inspect(DatFilePath).Returns(NewFileNextToTheOldOne);
+        _files.ReadMarks(Files).Returns(new CleanStartMarks(IsRequested: false, IsClean: false));
         _files.PutBack(Arg.Any<string>()).Returns(Result.Success());
         _files.DeleteGameFile(Arg.Any<string>()).Returns(Result.Success());
         _files.DeleteSetAside(Arg.Any<string>()).Returns(Result.Success());

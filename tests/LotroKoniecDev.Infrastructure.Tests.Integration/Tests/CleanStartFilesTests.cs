@@ -85,6 +85,19 @@ public sealed class CleanStartFilesTests : IDisposable
     }
 
     [Fact]
+    public void Inspect_APathWindowsCannotRead_HoldsNothing()
+    {
+        // Arrange: config.json is input from outside (ADR-0067 §7), so a hand edit can put any character in the path.
+        string path = Path.Combine(_root, "ga\0me", DatFileConstants.DatFileName);
+
+        // Act
+        CleanStartFileState state = _sut.Inspect(path);
+
+        // Assert
+        state.ShouldBe(new CleanStartFileState(false, false, false, 0, 0, false, false));
+    }
+
+    [Fact]
     public void SetAside_TheGameFile_RenamesItNextToWhereItWas()
     {
         // Arrange

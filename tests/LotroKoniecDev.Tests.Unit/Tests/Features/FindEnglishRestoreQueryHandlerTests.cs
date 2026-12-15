@@ -20,7 +20,7 @@ public sealed class FindEnglishRestoreQueryHandlerTests
     [InlineData(true, false, false, true)]
     [InlineData(false, true, false, true)]
     [InlineData(true, true, false, true)]
-    [InlineData(true, true, true, true)]
+    [InlineData(true, true, true, false)]
     [InlineData(true, false, true, false)]
     [InlineData(false, false, false, false)]
     public async Task Handle_AGameFolderWithTheLauncher_AsksOnlyWhenAFileOfOursIsThere(

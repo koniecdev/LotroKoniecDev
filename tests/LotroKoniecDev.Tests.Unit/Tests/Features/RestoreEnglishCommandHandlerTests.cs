@@ -1,6 +1,5 @@
 using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Application.Features.CleanStart;
-using LotroKoniecDev.Domain.Core.BuildingBlocks;
 using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
 using LotroKoniecDev.Primitives.Enums;
@@ -8,7 +7,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LotroKoniecDev.Tests.Unit.Tests.Features;
 
-/// <summary>The uninstaller's answer (spec 0022, owner decision of 2026-12-14).</summary>
+/// <summary>The uninstaller's „Tak” (spec 0022, owner decision of 2026-12-14).</summary>
 public sealed class RestoreEnglishCommandHandlerTests
 {
     private const string DatFilePath = "/game/client_local_English.dat";
@@ -19,99 +18,42 @@ public sealed class RestoreEnglishCommandHandlerTests
     private readonly IGameProcessDetector _processDetector = Substitute.For<IGameProcessDetector>();
     private readonly RestoreEnglishCommandHandler _sut;
 
-    [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
-    public async Task Handle_Tak_DeletesEveryGameFileOfOursAndClearsThePatchState(bool hasGameFile, bool hasSetAside)
+    [Fact]
+    public async Task Handle_Tak_DeletesEveryGameFileOfOursAndClearsThePatchState()
     {
-        // Arrange
-        GivenGameFolder(hasGameFile, hasSetAside);
-
         // Act
-        Result<EnglishRestoreOutcome> result = await Restore(restoreEnglish: true);
+        Result result = await Restore();
 
-        // Assert
-        result.Value.ShouldBe(EnglishRestoreOutcome.Restored);
+        // Assert: a later install then patches from zero instead of trusting the old stored hash.
+        result.IsSuccess.ShouldBeTrue();
         _files.Received(1).DeleteGameFile(DatFilePath);
         _files.Received(1).DeleteSetAside(DatFilePath);
         _files.Received(1).ResetPatchState(Files);
     }
 
     [Fact]
-    public async Task Handle_NieWithOnlyTheGameFile_ChangesNothing()
-    {
-        // Arrange
-        GivenGameFolder(hasGameFile: true, hasSetAside: false);
-
-        // Act
-        Result<EnglishRestoreOutcome> result = await Restore(restoreEnglish: false);
-
-        // Assert
-        result.Value.ShouldBe(EnglishRestoreOutcome.NothingChanged);
-        _files.DidNotReceive().DeleteGameFile(Arg.Any<string>());
-        _files.DidNotReceive().ResetPatchState(Arg.Any<DesktopPatchFiles>());
-    }
-
-    [Fact]
-    public async Task Handle_NieWithOnlyTheFileSetAside_PutsItBack()
-    {
-        // Arrange
-        GivenGameFolder(hasGameFile: false, hasSetAside: true);
-
-        // Act
-        Result<EnglishRestoreOutcome> result = await Restore(restoreEnglish: false);
-
-        // Assert: the old file goes back with the ledger that describes it.
-        result.Value.ShouldBe(EnglishRestoreOutcome.PutBack);
-        _files.Received(1).PutBack(DatFilePath);
-        _files.DidNotReceive().ResetPatchState(Arg.Any<DesktopPatchFiles>());
-    }
-
-    [Fact]
-    public async Task Handle_NieWithTheLaunchersNewFileAndTheOldOne_KeepsTheNewOne()
-    {
-        // Arrange
-        GivenGameFolder(hasGameFile: true, hasSetAside: true);
-
-        // Act
-        Result<EnglishRestoreOutcome> result = await Restore(restoreEnglish: false);
-
-        // Assert
-        result.Value.ShouldBe(EnglishRestoreOutcome.OldFileDeleted);
-        _files.Received(1).DeleteSetAside(DatFilePath);
-        _files.DidNotReceive().DeleteGameFile(Arg.Any<string>());
-        _files.Received(1).ResetPatchState(Files);
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Handle_TheGameRuns_ChangesNoFile(bool restoreEnglish)
+    public async Task Handle_TheGameRuns_ChangesNoFile()
     {
         // Arrange: the game can hold its file with delete sharing, so a delete that works proves nothing.
-        GivenGameFolder(hasGameFile: true, hasSetAside: true);
         _processDetector.IsLotroRunning().Returns(true);
 
         // Act
-        Result<EnglishRestoreOutcome> result = await Restore(restoreEnglish);
+        Result result = await Restore();
 
         // Assert
         result.Error.Code.ShouldBe(DomainErrors.GameLaunch.AlreadyRunningCode);
         _files.DidNotReceive().DeleteGameFile(Arg.Any<string>());
         _files.DidNotReceive().DeleteSetAside(Arg.Any<string>());
-        _files.DidNotReceive().PutBack(Arg.Any<string>());
     }
 
     [Fact]
     public async Task Handle_TheGameFileCannotBeDeleted_IsAFailureAndKeepsTheRest()
     {
         // Arrange
-        GivenGameFolder(hasGameFile: true, hasSetAside: true);
         _files.DeleteGameFile(DatFilePath).Returns(Result.Failure(DomainErrors.CleanStart.AccessDenied(DatFilePath, "denied")));
 
         // Act
-        Result<EnglishRestoreOutcome> result = await Restore(restoreEnglish: true);
+        Result result = await Restore();
 
         // Assert
         result.Error.Code.ShouldBe(DomainErrors.CleanStart.AccessDeniedCode);
@@ -120,10 +62,39 @@ public sealed class RestoreEnglishCommandHandlerTests
     }
 
     [Fact]
-    public async Task Handle_NoPath_IsAValidationFailureAndTouchesNothing()
+    public async Task Handle_TheFileSetAsideCannotBeDeleted_IsAFailureAndKeepsThePatchState()
+    {
+        // Arrange
+        _files.DeleteSetAside(DatFilePath).Returns(Result.Failure(DomainErrors.CleanStart.FileSystemError(DatFilePath, "locked")));
+
+        // Act
+        Result result = await Restore();
+
+        // Assert
+        result.Error.Code.ShouldBe(DomainErrors.CleanStart.FileSystemErrorCode);
+        _files.DidNotReceive().ResetPatchState(Arg.Any<DesktopPatchFiles>());
+    }
+
+    [Fact]
+    public async Task Handle_ThePatchStateCannotBeCleared_IsAFailure()
+    {
+        // Arrange
+        _files.ResetPatchState(Files).Returns(Result.Failure(DomainErrors.CleanStart.FileSystemError(Files.GameVersionFilePath, "locked")));
+
+        // Act
+        Result result = await Restore();
+
+        // Assert
+        result.Error.Code.ShouldBe(DomainErrors.CleanStart.FileSystemErrorCode);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    public async Task Handle_NoPath_IsAValidationFailureAndTouchesNothing(string path)
     {
         // Act
-        Result<EnglishRestoreOutcome> result = await _sut.Handle(new RestoreEnglishCommand("", Files, RestoreEnglish: true), CancellationToken.None);
+        Result result = await _sut.Handle(new RestoreEnglishCommand(path, Files), CancellationToken.None);
 
         // Assert
         result.Error.Type.ShouldBe(ErrorType.Validation);
@@ -132,7 +103,6 @@ public sealed class RestoreEnglishCommandHandlerTests
 
     public RestoreEnglishCommandHandlerTests()
     {
-        _files.PutBack(Arg.Any<string>()).Returns(Result.Success());
         _files.DeleteGameFile(Arg.Any<string>()).Returns(Result.Success());
         _files.DeleteSetAside(Arg.Any<string>()).Returns(Result.Success());
         _files.ResetPatchState(Arg.Any<DesktopPatchFiles>()).Returns(Result.Success());
@@ -140,10 +110,6 @@ public sealed class RestoreEnglishCommandHandlerTests
             _files, _processDetector, new RestoreEnglishCommandValidator(), NullLogger<RestoreEnglishCommandHandler>.Instance);
     }
 
-    private void GivenGameFolder(bool hasGameFile, bool hasSetAside) =>
-        _files.Inspect(DatFilePath).Returns(new CleanStartFileState(
-            hasGameFile, hasSetAside, HasLauncher: true, GameFileLength: 100, SetAsideLength: 100, HasJournal: false, IsGameFileInUse: false));
-
-    private ValueTask<Result<EnglishRestoreOutcome>> Restore(bool restoreEnglish) =>
-        _sut.Handle(new RestoreEnglishCommand(DatFilePath, Files, restoreEnglish), CancellationToken.None);
+    private ValueTask<Result> Restore() =>
+        _sut.Handle(new RestoreEnglishCommand(DatFilePath, Files), CancellationToken.None);
 }

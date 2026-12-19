@@ -402,7 +402,9 @@ rebase brings them.
   report the conflict without a PR (step 8). Every gate below then runs on what will merge.
 - **The session runs the quick checks, never the whole suite** (#1594). The quick checks are
   `dotnet build LotroKoniecDev.slnx`, `dotnet test <project>` for each test project the diff
-  touches and no other, and the guard runner (below). The diff is
+  touches and no other, the guard runner (below), and, through the same runner, each self-test
+  under `scripts/tests/` that the diff touches or that runs a script the diff touches
+  (`grep -l <script name> scripts/tests/*.tests.sh`; the gate runs none of them). The diff is
   `git diff --name-only origin/main...HEAD` before the first review round and after a rebase, and
   `git diff --name-only <last reviewed SHA>..HEAD` after a fix. A touched integration or E2E
   project takes minutes (the auth integration suite about five); you may limit it with `--filter`
@@ -448,6 +450,13 @@ rebase brings them.
   worktree remove --force` it; an E2E proof also leaves Docker images tagged with the folder name,
   so remove them as `tests/LotroKoniecDev.Frontend.E2E.Tests/README.md` shows. A change no test can
   pin (pure presentation) goes under **Doubts** with the page or step to check by hand.
+  - **The mutant version proves a test for a Minor test gap** (below): commit the test, add the
+    worktree at `HEAD`, run the reviewer's saved mutant script with that folder as its argument in
+    place of the revert, then build and test as above. One worktree serves several mutants: run
+    `git -C <folder> checkout -- .` between them. For a bash self-test, run
+    `scripts/run-script-checks.sh <path>` from the ticket's worktree (green) and from the proof folder (red:
+    the runner names that file failing). A test that this OS cannot run, or a proof build that
+    fails (on Windows a nested folder can hit MSB3030, #1235), cannot be proven here.
 - **The guard scripts CI runs, every time** (in the quick checks and in every `gate-runner` run) —
   they are bash greps and take seconds. Run them in one call of the runner, which prints a result
   line for each:
@@ -465,6 +474,42 @@ rebase brings them.
   `gate-runner` beside it on the same commit** (#1594). `git diff --shortstat origin/main...HEAD`
   sizes it for the report. The base is always `origin/main`: a local `main` can be behind it (in a
   worktree it is never pulled), and a stale base pulls other merged work into the diff.
+  - **Before each round, the hunt for missing tests** (`.claude/agents/test-gap-hunter.md`,
+    #1747). The `code-reviewer` used to spend whole rounds asking for one more test, because each
+    fresh reviewer tries other mutants. A `test-gap-hunter` tries one mutant on every changed
+    branch instead, on this session's model, before the round, and drafts the tests no test
+    catches yet.
+    - **When.** The quick checks are green and the tree is the commit the round will review (the
+      checks of the next bullet). The base is the commit named in the last hunt report of this
+      review that ends with a `HUNT:` line, or, for the review's first hunt, `git merge-base HEAD
+      origin/main` (a new review, as the second pass bullet names them, starts there again). When
+      `git diff --name-only <base> HEAD` names no production file (every file is under `tests/`,
+      `scripts/tests/`, `scripts/claude/`, `docs/` or `.claude/`, or is Markdown), there is no hunt
+      for this round.
+    - **Spawn** one `test-gap-hunter`, alone and in the foreground, never with `name`, `model` or
+      `effort`. Its brief: the ticket number, the round, the commit, the base, the probe folder
+      (the absolute path of `.claude/worktrees/h<round>` in this worktree, or `h<round>b`,
+      `h<round>c` when taken), the test projects and filters of the last quick checks, and
+      `<scratchpad>/<n>-hunt-r<round>.md` (with `-<k>` when taken). A session whose agent list has
+      no `test-gap-hunter` spawns `general-purpose` instead, told to read
+      `.claude/agents/test-gap-hunter.md`, to follow it and to use only the tools it lists. One
+      that goes to the background follows the rule for that below.
+    - **Check its file and the tree.** The file exists, it is newer than the commit, it names the
+      commit and the base, and its last line is `HUNT: CLEAN` or `HUNT: SURVIVORS <k>`. Check the
+      tree as after a reviewer (below). A hunter that ended on an error, wrote no good file, wrote
+      `HUNT: NOT RUN` or changed the tree gets one fresh run (the fallback above when its type is
+      unknown). A second failure: the round goes on without the hunt, the report's Proof says so,
+      and the base stays, so the next hunt covers this delta too. A hunt is not a gate, and its
+      failure is not a reviewer failure.
+    - **Each survivor and each suspected defect is a claim:** read the mutant and the code. A
+      suspected defect that holds is a defect of this diff: fix it with a regression test before
+      the round. For a survivor, check the hunter's draft against `code-reviewer.md` Phase 7 and
+      the member order, put it in place, commit it and run the quick checks (green on `HEAD`). The hunter's
+      run already proved it red on its mutant; a test you change beyond putting it in place gets
+      the mutant version of the regression proof (above). A test that needs a product change (a
+      new seam) is fine here, because the round reviews it.
+    - **Into the round's brief** go only the branches left without a test, each with its reason:
+      `equivalent`, `no mutant`, `not probed here`, and a suspected defect you dispute.
   - **Each round starts both agents in one message.** First the quick checks are green, the spec
     and docs are committed (the first two bullets of this step), and the tree is the commit the
     briefs will name: `git status --porcelain` prints nothing, `git rev-parse HEAD` prints that
@@ -504,7 +549,9 @@ rebase brings them.
     a `gate-runner` only when the round's verdict is APPROVE (otherwise the next round's gate
     covers the fix commit). The other agent's report stands when it names the same commit. When an
     agent goes to the background again, spawn the next pair one after the other. A run that went to
-    the background is not a stall and does not count toward the second stall below.
+    the background is not a stall and does not count toward the second stall below. A
+    `test-gap-hunter` that went to the background follows the same rule, alone: in a headless
+    session spawn it again in the foreground, with a new file name and probe folder.
 
     **A gate run that stalled** (it ended in the foreground with no good file), **or a `GATES: RED`
     with no code to fix** (an infrastructure error, such as a container that did not start), gets
@@ -521,6 +568,12 @@ rebase brings them.
     - the commit under review: the SHA `git rev-parse HEAD` prints, with nothing uncommitted. A
       `gate-runner` runs the gates on it at the same time, and the reviewer runs none
       (`code-reviewer.md` Phase 0);
+    - the round number, and from round 2 the line "the commit the previous round reviewed:
+      `<SHA>`" (the SHA in that round's report). No such line means round 1. A fallback keeps its
+      round's number, and a new review (the second pass bullet names them) starts again at round 1;
+    - whether a `test-gap-hunter` ran before this round, and the branches it left without a test,
+      each with its reason. Never its report or its list of caught mutants: a fresh reviewer
+      would trust them and probe elsewhere;
     - the maintainer's decisions, quoted from the gate's answers and the `Owner decision` comments on the issue that pass step 2's test, and the follow-up tickets already filed, so they are not raised again as blockers;
     - every assumption the plan made and every reason it gives for not taking an alternative the
       ticket or `/buddy` names, and the second `/buddy` run's corrections this session applied
@@ -530,7 +583,8 @@ rebase brings them.
     - "read-only: run nothing that changes this folder; a probe runs in
       `.claude/worktrees/ticket-<n>-probe-r<round>` (`code-reviewer.md` Phase 0)";
     - the bar: Critical/Major as `code-reviewer.md` defines them, its hard rule on untested
-      unhappy paths included; wording and taste anywhere, text a user sees included, are Minor and do
+      unhappy paths included, with its one exception, the Minor test gap from round 2
+      (`code-reviewer.md` → Severities); wording and taste anywhere, text a user sees included, are Minor and do
       not block APPROVE; only text a user sees that is wrong (false, misleading or broken) is visible
       wrong behaviour (`code-reviewer.md` → Severities);
     - "write the report, the reviewed SHA and a final `VERDICT:` line with the Write tool to
@@ -567,6 +621,27 @@ rebase brings them.
     as REQUEST CHANGES: answer each question from the wiki, the knowledge base, a spec, an ADR or
     the code, cite the source, and fix.
 
+    **A Minor test gap** (`code-reviewer.md` → Severities, round 2 and later) is a Minor fix that
+    must land, and it needs no new round only within these limits. Anything outside them goes to a
+    normal round (a fresh `code-reviewer`, as above):
+    - **Its own commit.** The tests for Minor test gaps go in commits with nothing else in them.
+      `git diff --numstat <parent> <commit>` shows no deleted line, and every file is a test file
+      under `tests/` or a self-test under `scripts/tests/`. The commit may add test methods,
+      `[InlineData]` rows, `using` lines, and constants or fields that the new tests use. A new or
+      changed helper, builder, fake or fixture, a new or changed `*.verified.*` file (the test
+      catches its mutant with an inline assert, #571), a project or props file, or any other file
+      sends it to a normal round.
+    - **Checked and proven.** Each test meets `code-reviewer.md` Phase 7 (a true unit test, the
+      `.Received()` policy, Shouldly asserts inline, `MethodName_Scenario_ExpectedResult`, the
+      right project) and the member order. It is green on `HEAD` (the quick checks) and red on the
+      reviewer's saved mutant script (the mutant version of the regression proof, above). A test
+      this OS cannot run, or one you cannot prove that way, goes to a normal round. A test that
+      fails on `HEAD` has found a behaviour defect: fix it, and the next round reviews it.
+    - **Untouched code.** An ordinary Minor fix that changes the code a Minor test gap is about
+      sends that gap's test to a normal round.
+    - **When.** These commits land before the second pass, or before step 8's gate run when the
+      second pass has already run.
+
     **A choice only the maintainer can make.** Some findings need one: a design-route Major whose
     right design needs the maintainer (step 8), or a question that none of those sources answers
     and that is a business rule or a design choice (a NEEDS DISCUSSION question, or a Critical or
@@ -589,7 +664,8 @@ rebase brings them.
   - **Trust a verdict only after you check its file** (the `-<k>` file the reviewer's final
     message names, when it names one; that file wins over the path its brief named, which then
     holds an earlier reviewer's report): it exists, it is newer than
-    the commit it names, and that commit is `HEAD` or differs from it only by Minor fixes, the second pass's
+    the commit it names, and that commit is `HEAD` or differs from it only by Minor fixes (a
+    Minor test gap's commit only within its limits, above), the second pass's
     bucket-1 fixes (below) or a rebase with no conflict (step 8), with the gates green again (step
     8's `gate-runner` run proves them on the commit you push). A
     reviewer that reports "completed" with no file, or with a file that has no `VERDICT:` line, has
@@ -599,12 +675,15 @@ rebase brings them.
     that names a commit other than the one its brief named is stale. A stall that one message does
     not fix, a stale file and a changed tree (below) are reviewer failures: the fallback above
     replaces that reviewer for the same round.
-  - **The tree right after each reviewer ends, a fallback included** (not at a later check of a
-    verdict, when your own commits have moved `HEAD`): check it the same way as before the round
+  - **The tree right after each reviewer ends, a fallback included, and right after each
+    `test-gap-hunter` ends** (not at a later check of a verdict, when your own commits have moved
+    `HEAD`): check it the same way as before the round
     (`git status --porcelain`, `git rev-parse HEAD`, `git branch --show-current`). Gitignored
-    paths do not show there, so the check does not cover them: the gate and probe folders, `bin/`,
-    `obj/`, `.claude/settings.local.json`. When a check fails, the reviewer changed this folder:
-    it is the only agent that works here.
+    paths do not show there, so the check does not cover them: the gate, probe and hunt folders,
+    `bin/`, `obj/`, `.claude/settings.local.json`. When a check fails, the agent that just ended
+    changed this folder: the reviewer and the hunter are the only agents that work here, one at a
+    time. The steps below say "the reviewer"; for a hunter, read "the hunter", and its failure
+    follows the hunt's own rule above, not the reviewer fallback.
     - First look at the change: `git -C <this worktree> diff <SHA>` (the tree against the reviewed
       commit, so committed, staged and unstaged changes all show), the new files, and for a moved
       `HEAD` `git -C <this worktree> log --oneline --left-right <SHA>...HEAD`. When it is not
@@ -823,7 +902,7 @@ The PR body (or the issue comment, when there is no PR) ends with:
 ```markdown
 ## Ticket report
 **Shipped:** <what changed, behaviorally, 1-3 lines>
-**Proof:** <each gate with its actual result: build, the suite counts (from the last `gate-runner` run on the pushed commit, step 8), guards, the model the triage ran on, the `code-reviewer` rounds with their verdicts and the model each ran on ("not named" when a report has no `Model:` line; for a fallback, why it ran in plain words, never the raw error), the second-pass `/code-review` split (fixed / filed / already decided / opinion, each rejection with its reason), CodeQL (see below)>
+**Proof:** <each gate with its actual result: build, the suite counts (from the last `gate-runner` run on the pushed commit, step 8), guards, the model the triage ran on, the `code-reviewer` rounds with their verdicts and the model each ran on ("not named" when a report has no `Model:` line; for a fallback, why it ran in plain words, never the raw error), each hunt (its round and model, the branches caught / survived / equivalent / no mutant / not probed here, or why it did not run), each test added for a survivor or a Minor test gap with its mutant and its green and red results, the second-pass `/code-review` split (fixed / filed / already decided / opinion, each rejection with its reason), CodeQL (see below)>
 **Assumptions:** <every judgment call made without the user, each with why + risk — "none" is a valid entry, silence is not; the second `/buddy` run's corrections applied without a revision, and each dropped one with its reason (step 2), or none when the gate's revision replaced them>
 **Doubts:** <anything not fully verified or that smells — same rule>
 **Follow-ups:** <tickets filed, or bullets worth one>
@@ -837,8 +916,9 @@ entry.
 
 This report is the hand-off contract: a later session fixes what it lists without re-deriving the
 whole ticket. Before the final reply, run `git worktree remove --force` on every gate folder
-(`.claude/worktrees/ticket-<n>-gate*`) this session left, and on every probe folder
-(`ticket-<n>-probe-*`) a reviewer left, then remove their E2E images as step 7 says. Your final reply to the user, once CodeQL is clear: the verdicts in one line each,
+(`.claude/worktrees/ticket-<n>-gate*`) this session left, on every probe folder
+(`ticket-<n>-probe-*`) a reviewer left, and on every hunt folder (`.claude/worktrees/h*`) a
+`test-gap-hunter` left, then remove their E2E images as step 7 says. Your final reply to the user, once CodeQL is clear: the verdicts in one line each,
 the PR link, the worktree's full path (step 0; open it in Rider to see the change), the line step
 0 asks for when it could not fast-forward the main checkout, and
 "session done — `/clear` before the next ticket". If at any point
@@ -867,7 +947,8 @@ and say so in the final reply.
 - Never re-read a file already in context; prefer one targeted `grep -n` over `cat`-ing whole files.
 - Subagents only where this command names them: the `ticket-triage` of step 2 (every ticket, with
   its revisions and its fallback), the `/buddy` challenge of step 2 (every ticket) and of a later design bet (step 3), the reviews
-  of step 7 (the `code-reviewer` rounds and their fallback, the `gate-runner` beside each round,
+  of step 7 (the `test-gap-hunter` before each round, with its retry and fallback, the
+  `code-reviewer` rounds and their fallback, the `gate-runner` beside each round,
   the second pass and `/security-review`), step 8's `gate-runner` run, and `dat-format-expert` for
   DAT work. The repo cap is 4 in parallel.
 - The session dies after step 9's final reply. A second ticket in this context pays this

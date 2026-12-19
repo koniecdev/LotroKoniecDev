@@ -183,9 +183,12 @@ everything that matters must be committed and pushed.
    until the step-6 rebase brings them.
 6. **Verify "done": run `/ticket` step 7 as written** (read `.claude/commands/ticket.md` → step
    7). That is: commit and sync with `origin/main` before any gate, the quick checks between
-   rounds (the zero-warning build, the test projects the diff touches, the guard scripts), the
-   regression-test proof, the `code-reviewer` rounds (on every diff, with their fallback), each
-   with a `gate-runner` beside it that runs the whole suite with its counts, the second pass with its four buckets (whose job
+   rounds (the zero-warning build, the test projects the diff touches, the guard scripts, the
+   self-tests the diff reaches), the regression-test proof and its mutant version, the
+   `test-gap-hunter` before each round (with its one retry and its fallback), the
+   `code-reviewer` rounds (on every diff, with their fallback), each
+   with a `gate-runner` beside it that runs the whole suite with its counts, the limits under
+   which a Minor test gap needs no new round, the second pass with its four buckets (whose job
    the check is comes first: ADR-0067), and `/security-review` when the diff touches native
    interop, file protection, auth, or the player path (the folders `/ticket` step 7 lists). Every
    commit message references the ticket and ends with the
@@ -198,7 +201,9 @@ everything that matters must be committed and pushed.
    - **Every agent runs in the foreground, and none gets a `name`:** a background or named agent
      never hands its report back. A round's `gate-runner` and `code-reviewer` go in one message;
      one that still goes to the background is spawned again alone, and after that the pair runs
-     one after the other, as `/ticket` step 7 says ("An agent that went to the background"). A second-pass `/code-review` that still ends up in the background
+     one after the other, as `/ticket` step 7 says ("An agent that went to the background"). A
+     `test-gap-hunter` that goes to the background is spawned again alone, with a new file name
+     and probe folder. A second-pass `/code-review` that still ends up in the background
      → run it as a foreground `general-purpose` agent instead, on the model a plain subagent gets, with only the
      order to find correctness bugs in `git diff origin/main...HEAD` and the code around it: no
      plan, no ticket and no earlier review, so it stays blind. Never a `code-reviewer`, which runs
@@ -218,7 +223,9 @@ everything that matters must be committed and pushed.
      that is not clearly an agent's, or one the put-back does not clear (`/ticket` step 7's tree
      check). A stalled `gate-runner` is not a
      reviewer failure: beside a round it follows `/ticket` step 7's gate stall rule, and before a
-     push step 8's.
+     push step 8's. A failed `test-gap-hunter` is not one either: it gets one fresh run, and after
+     a second failure the round goes on without the hunt (`/ticket` step 7). A change in the
+     worktree that is not clearly the hunter's stops the run as above.
    - **A ticket you file from bucket 2** (a new one, or an open ticket that gets a case added) gets
      the `audit` label as well: nobody checked the case live, and the owner triages it before the
      loop may pick it up.

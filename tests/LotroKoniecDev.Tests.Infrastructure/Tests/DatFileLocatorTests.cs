@@ -889,12 +889,15 @@ public sealed class DatFileLocatorTests : IDisposable
             .Message.ShouldBe("Game search leaves out drive U:\\: it is a Removable drive, not a fixed one");
     }
 
-    [Fact]
-    public void LocateAll_ALibraryOnAMadeUpHostWithATilde_IsRefusedWithoutLookingForTheHost()
+    [Theory]
+    [InlineData(@"\")]
+    [InlineData("/")]
+    public void LocateAll_ALibraryOnAMadeUpHostWithATilde_IsRefusedWithoutLookingForTheHost(string separator)
     {
-        // Arrange: Path.GetFullPath asks a host about a name with '~'. A warm-up run first, so the timing is the lookup.
+        // Arrange: Path.GetFullPath asks a host about a name with '~', and Windows reads '/' as '\'.
+        // A warm-up run first, so the timing is the lookup.
         Locator().LocateAll();
-        WriteLibraryList(DefaultSteamFolder, $@"\\{NewHostName()}\share\Lib~1");
+        WriteLibraryList(DefaultSteamFolder, string.Join(separator, string.Empty, string.Empty, NewHostName(), "share", "Lib~1"));
 
         // Act
         Stopwatch watch = Stopwatch.StartNew();
@@ -906,12 +909,15 @@ public sealed class DatFileLocatorTests : IDisposable
         watch.ElapsedMilliseconds.ShouldBeLessThan(QuickMilliseconds, $"the search took {watch.ElapsedMilliseconds} ms");
     }
 
-    [Fact]
-    public void LocateAll_ASteamPathOnAMadeUpHostWithATilde_IsRefusedWithoutLookingForTheHost()
+    [Theory]
+    [InlineData(@"\")]
+    [InlineData("/")]
+    public void LocateAll_ASteamPathOnAMadeUpHostWithATilde_IsRefusedWithoutLookingForTheHost(string separator)
     {
-        // Arrange: any program of the player can write this value.
+        // Arrange: any program of the player can write this value, and Steam itself writes it with '/'.
         Locator().LocateAll();
-        _registry[(RegistryHive.CurrentUser, @"Software\Valve\Steam", "SteamPath")] = $@"\\{NewHostName()}\share\Steam~1";
+        _registry[(RegistryHive.CurrentUser, @"Software\Valve\Steam", "SteamPath")] =
+            string.Join(separator, string.Empty, string.Empty, NewHostName(), "share", "Steam~1");
 
         // Act
         Stopwatch watch = Stopwatch.StartNew();

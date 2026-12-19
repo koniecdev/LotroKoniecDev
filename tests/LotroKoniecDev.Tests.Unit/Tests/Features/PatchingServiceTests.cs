@@ -818,6 +818,115 @@ public sealed class PatchingServiceTests
     }
 
     [Fact]
+    public void ApplyTranslations_FragmentHoldingAnOlderTextTheRowLists_ShouldWriteTheNewerText()
+    {
+        // Arrange: clause (d), #1728. Another copy of the patcher wrote "Stara wersja" and this copy's
+        // ledger is empty, but the server lists that text as an older approved text of the row.
+        SetupAllPassingDefaults();
+        _datFileHandler.GetSubfileData(DatHandle, TextFileId, 100)
+            .Returns(Result.Success(TestDataFactory.CreateTextSubFileData(TextFileId, "Stara wersja")));
+        SetupTranslations(CreateTranslation(
+            gossipId: 1,
+            content: "Nowa wersja",
+            olderDigests: [SourceDigest.ForExportForm("Starsza wersja", 0), SourceDigest.ForExportForm("Stara wersja", 0)]));
+
+        // Act
+        Result<PatchSummaryResponse> result = _sut.ApplyTranslations("/translations/polish.txt", "/game/client_local_English.dat");
+
+        // Assert
+        result.Value.AppliedTranslations.ShouldBe(1);
+        result.Value.SourceMovedTranslations.ShouldBe(0);
+    }
+
+    [Fact]
+    public void ApplyTranslations_RowWrittenThroughAnOlderText_ShouldRecordTheNewTextInTheLedger()
+    {
+        // Arrange: the next run of this copy must know what it wrote, as after any other write (§4).
+        SetupAllPassingDefaults();
+        _datFileHandler.GetSubfileData(DatHandle, TextFileId, 100)
+            .Returns(Result.Success(TestDataFactory.CreateTextSubFileData(TextFileId, "Stara wersja")));
+        SetupTranslations(CreateTranslation(
+            gossipId: 1,
+            content: "Nowa wersja",
+            olderDigests: [SourceDigest.ForExportForm("Stara wersja", 0)]));
+
+        // Act
+        _sut.ApplyTranslations("/translations/polish.txt", "/game/client_local_English.dat");
+
+        // Assert
+        _translationLedger.Received(1).Save(
+            "/translations/polish.txt",
+            Arg.Is<IReadOnlyDictionary<LedgerKey, string>>(entries =>
+                entries[new LedgerKey(TextFileId, 1)] == SourceDigest.ForExportForm("Nowa wersja", 0)));
+    }
+
+    [Fact]
+    public void ApplyTranslations_EnglishChangedUnderARowThatListsOlderTexts_ShouldStillSkipItAndReportSourceMoved()
+    {
+        // Arrange: the ADR-0047 invariant holds with clause (d). The fragment holds new English, which is
+        // none of the row's older Polish texts.
+        SetupAllPassingDefaults();
+        _datFileHandler.GetSubfileData(DatHandle, TextFileId, 100)
+            .Returns(Result.Success(TestDataFactory.CreateTextSubFileData(TextFileId, "Changed English")));
+        SetupTranslations(CreateTranslation(
+            gossipId: 1,
+            content: "Nowa wersja",
+            sourceDigest: SourceDigest.ForExportForm("Old English", 0),
+            olderDigests: [SourceDigest.ForExportForm("Stara wersja", 0)]));
+
+        // Act
+        Result<PatchSummaryResponse> result = _sut.ApplyTranslations("/translations/polish.txt", "/game/client_local_English.dat");
+
+        // Assert
+        result.Value.AppliedTranslations.ShouldBe(0);
+        result.Value.SourceMovedTranslations.ShouldBe(1);
+    }
+
+    [Fact]
+    public void ApplyTranslations_NewEnglishEqualToAnOlderTextTheRowLists_ShouldWriteOverIt()
+    {
+        // Arrange: the trade-off the owner accepted on 2026-12-19 (ADR-0047 amendment). A fingerprint
+        // knows a text only by its content, so English that is exactly an older Polish text of the row
+        // looks like our own write. Pinned so that a change of this rule is a deliberate one.
+        SetupAllPassingDefaults();
+        _datFileHandler.GetSubfileData(DatHandle, TextFileId, 100)
+            .Returns(Result.Success(TestDataFactory.CreateTextSubFileData(TextFileId, "Westfold")));
+        SetupTranslations(CreateTranslation(
+            gossipId: 1,
+            content: "Zachodnia Bruzda",
+            sourceDigest: SourceDigest.ForExportForm("Westfold Vale", 0),
+            olderDigests: [SourceDigest.ForExportForm("Westfold", 0)]));
+
+        // Act
+        Result<PatchSummaryResponse> result = _sut.ApplyTranslations("/translations/polish.txt", "/game/client_local_English.dat");
+
+        // Assert
+        result.Value.AppliedTranslations.ShouldBe(1);
+        result.Value.SourceMovedTranslations.ShouldBe(0);
+    }
+
+    [Fact]
+    public void ApplyTranslations_WhenAnOlderDigestLineWasBroken_ShouldListItsWarningAfterTheRejectedLines()
+    {
+        // Arrange: the summary is the only channel the CLI prints. A broken #older line rejects no row, so
+        // its warning comes after the rejected lines' warnings.
+        SetupAllPassingDefaults();
+        _translationParser.ParseFile(Arg.Any<string>())
+            .Returns(Result.Success(new TranslationParseResult([CreateTranslation()], ["Rejected row line"], 1)
+            {
+                OlderDigestWarnings = ["Broken #older line"]
+            }));
+
+        // Act
+        Result<PatchSummaryResponse> result = _sut.ApplyTranslations("/translations/polish.txt", "/game/client_local_English.dat");
+
+        // Assert
+        result.Value.Warnings.ShouldContain("Broken #older line");
+        result.Value.Warnings.ToList().IndexOf("Broken #older line")
+            .ShouldBeGreaterThan(result.Value.Warnings.ToList().IndexOf("Rejected row line"));
+    }
+
+    [Fact]
     public void ApplyTranslations_FragmentAlreadyHoldingExactlyThisTranslation_ShouldStillApplyAndSeedTheLedger()
     {
         // Arrange: clause (c), a re-run over a DAT patched before the ledger existed. Only our own
@@ -1569,7 +1678,8 @@ public sealed class PatchingServiceTests
         string content = "Przetlumaczony tekst",
         int[]? argsOrder = null,
         bool isApproved = true,
-        string? sourceDigest = null) =>
+        string? sourceDigest = null,
+        IReadOnlyList<string>? olderDigests = null) =>
         new()
         {
             FileId = fileId,
@@ -1578,7 +1688,8 @@ public sealed class PatchingServiceTests
             ArgsOrder = argsOrder,
             ArgsId = null,
             IsApproved = isApproved,
-            SourceDigest = sourceDigest ?? PristineSourceDigest
+            SourceDigest = sourceDigest ?? PristineSourceDigest,
+            OlderDigests = olderDigests ?? []
         };
 
     /// <summary>A row from a six-column translation file, hand-made or older than ADR-0047.</summary>

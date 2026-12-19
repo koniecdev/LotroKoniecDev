@@ -2,6 +2,7 @@ using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Application.Parsers;
 using LotroKoniecDev.Domain.Core.Monads;
 using LotroKoniecDev.Domain.Models;
+using LotroKoniecDev.Tests.Shared;
 
 namespace LotroKoniecDev.Tests.Unit.Tests.Parsers;
 
@@ -499,5 +500,217 @@ public sealed class TranslationFileParserTests : IDisposable
         result.IsSuccess.ShouldBeTrue();
         result.Value.Content.ShouldBe("Trzy rury|||");
         result.Value.SourceDigest.ShouldBe("2f2d1cb2f502250a");
+    }
+
+    [Fact]
+    public void ParseFile_WithTheGoldenOlderDigestLine_ShouldAttachItsDigestsToTheRow()
+    {
+        // Arrange: the bytes the TMS serializer writes (OlderDigestLineGoldenCase, ADR-0047 amendment of
+        // 2026-12-19).
+        string filePath = Path.Combine(_tempDirectory, "older-golden.txt");
+        File.WriteAllText(filePath, OlderDigestLineGoldenCase.Lines);
+
+        // Act
+        Result<TranslationParseResult> result = _parser.ParseFile(filePath);
+
+        // Assert
+        Translation row = result.Value.Translations.ShouldHaveSingleItem();
+        row.FileId.ShouldBe(OlderDigestLineGoldenCase.FileId);
+        row.Content.ShouldBe(OlderDigestLineGoldenCase.Content);
+        row.SourceDigest.ShouldBe(OlderDigestLineGoldenCase.SourceDigest);
+        row.OlderDigests.ShouldBe(OlderDigestLineGoldenCase.OlderDigests);
+        result.Value.Warnings.ShouldBeEmpty();
+        result.Value.OlderDigestWarnings.ShouldBeEmpty();
+        result.Value.RejectedLineCount.ShouldBe(0);
+    }
+
+    [Fact]
+    public void ParseFile_OlderDigestLineBeforeItsRow_ShouldStillAttachIt()
+    {
+        // Arrange
+        string filePath = Path.Combine(_tempDirectory, "older-first.txt");
+        File.WriteAllLines(filePath,
+        [
+            "#older||100||200||00112233445566ff",
+            "100||200||Nowa wersja||NULL||NULL||1||a37cc1683216cd32"
+        ]);
+
+        // Act
+        Result<TranslationParseResult> result = _parser.ParseFile(filePath);
+
+        // Assert
+        result.Value.Translations.ShouldHaveSingleItem().OlderDigests.ShouldBe(["00112233445566ff"]);
+    }
+
+    [Fact]
+    public void ParseFile_TwoOlderDigestLinesForOneRow_ShouldGiveTheRowBothLists()
+    {
+        // Arrange
+        string filePath = Path.Combine(_tempDirectory, "older-twice.txt");
+        File.WriteAllLines(filePath,
+        [
+            "100||200||Nowa wersja||NULL||NULL||1||a37cc1683216cd32",
+            "#older||100||200||00112233445566ff",
+            "#older||100||200||9c02e4d1a7f0b366||ffeeddccbbaa0099"
+        ]);
+
+        // Act
+        Result<TranslationParseResult> result = _parser.ParseFile(filePath);
+
+        // Assert
+        result.Value.Translations.ShouldHaveSingleItem().OlderDigests
+            .ShouldBe(["00112233445566ff", "9c02e4d1a7f0b366", "ffeeddccbbaa0099"]);
+    }
+
+    [Fact]
+    public void ParseFile_RowListedTwiceWithOneOlderDigestLine_ShouldGiveTheDigestsToBothCopies()
+    {
+        // Arrange: a hand-made file may list a key twice; the write guard sees each copy on its own.
+        string filePath = Path.Combine(_tempDirectory, "older-duplicate-row.txt");
+        File.WriteAllLines(filePath,
+        [
+            "100||200||Pierwsza||NULL||NULL||1||a37cc1683216cd32",
+            "100||200||Druga||NULL||NULL||1||a37cc1683216cd32",
+            "#older||100||200||00112233445566ff"
+        ]);
+
+        // Act
+        Result<TranslationParseResult> result = _parser.ParseFile(filePath);
+
+        // Assert
+        result.Value.Translations.Count.ShouldBe(2);
+        result.Value.Translations.ShouldAllBe(row => row.OlderDigests.Count == 1 && row.OlderDigests[0] == "00112233445566ff");
+    }
+
+    [Fact]
+    public void ParseFile_OlderDigestLineWithNoRow_ShouldBeIgnoredWithoutAWarning()
+    {
+        // Arrange: the row may have left the file while the line stayed in a hand-edited copy.
+        string filePath = Path.Combine(_tempDirectory, "older-orphan.txt");
+        File.WriteAllLines(filePath,
+        [
+            "100||200||Nowa wersja||NULL||NULL||1||a37cc1683216cd32",
+            "#older||100||999||00112233445566ff"
+        ]);
+
+        // Act
+        Result<TranslationParseResult> result = _parser.ParseFile(filePath);
+
+        // Assert
+        result.Value.Translations.ShouldHaveSingleItem().OlderDigests.ShouldBeEmpty();
+        result.Value.OlderDigestWarnings.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("#older||100||200")]
+    [InlineData("#older||")]
+    [InlineData("#older||abc||200||00112233445566ff")]
+    [InlineData("#older||100||-1||00112233445566ff")]
+    [InlineData("#older||100||200||not-a-digest")]
+    [InlineData("#older||100||200||00112233445566f")]
+    [InlineData("#older||100||200||00112233445566ff||")]
+    [InlineData("#older||100||200||00112233445566ff||Zażółć gęślą")]
+    public void ParseFile_BrokenOlderDigestLine_ShouldReportItApartAndKeepTheRowWithoutDigests(string brokenLine)
+    {
+        // Arrange: a broken line rejects no row (ADR-0047 amendment of 2026-12-19), so it must not reach
+        // Warnings or RejectedLineCount, which decide whether the file patched nothing.
+        string filePath = Path.Combine(_tempDirectory, "older-broken.txt");
+        File.WriteAllLines(filePath, ["100||200||Nowa wersja||NULL||NULL||1||a37cc1683216cd32", brokenLine]);
+
+        // Act
+        Result<TranslationParseResult> result = _parser.ParseFile(filePath);
+
+        // Assert
+        result.Value.Translations.ShouldHaveSingleItem().OlderDigests.ShouldBeEmpty();
+        result.Value.OlderDigestWarnings.ShouldHaveSingleItem().ShouldContain(brokenLine);
+        result.Value.Warnings.ShouldBeEmpty();
+        result.Value.RejectedLineCount.ShouldBe(0);
+    }
+
+    [Fact]
+    public void ParseFile_RejectedRowNextToABrokenOlderDigestLine_ShouldKeepTheRowAsTheFirstReason()
+    {
+        // Arrange: when every row is rejected, the patch reports Warnings[0] as the reason, so a broken
+        // #older line must never take that place.
+        string filePath = Path.Combine(_tempDirectory, "older-broken-and-rejected.txt");
+        File.WriteAllLines(filePath, ["#older||100||200||xyz", "100||200||Content||1-x||NULL||1"]);
+
+        // Act
+        Result<TranslationParseResult> result = _parser.ParseFile(filePath);
+
+        // Assert
+        result.Value.Translations.ShouldBeEmpty();
+        result.Value.RejectedLineCount.ShouldBe(1);
+        result.Value.Warnings.ShouldHaveSingleItem().ShouldContain("args_order");
+        result.Value.OlderDigestWarnings.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public void ParseFile_WithMoreBrokenOlderDigestLinesThanTheWarningCap_ShouldQuoteTheCapAndCountTheRest()
+    {
+        // Arrange
+        string filePath = Path.Combine(_tempDirectory, "older-all-broken.txt");
+        File.WriteAllLines(filePath, Enumerable.Range(0, 150).Select(index => $"#older||100||{index}||xyz"));
+
+        // Act
+        Result<TranslationParseResult> result = _parser.ParseFile(filePath);
+
+        // Assert
+        result.Value.OlderDigestWarnings.Count.ShouldBe(101);
+        result.Value.OlderDigestWarnings[^1].ShouldContain("and 50 more broken #older lines");
+        result.Value.Warnings.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("# older||100||200||00112233445566ff")]
+    [InlineData("#OLDER||100||200||00112233445566ff")]
+    [InlineData(" #older||100||200||00112233445566ff")]
+    [InlineData("#older lines follow their rows")]
+    public void ParseFile_CommentThatIsNotAnOlderDigestLine_ShouldStayAComment(string comment)
+    {
+        // Arrange: only the exact prefix the TMS writes is read; every other # line is a comment, as in
+        // every released copy.
+        string filePath = Path.Combine(_tempDirectory, "older-lookalike.txt");
+        File.WriteAllLines(filePath, ["100||200||Nowa wersja||NULL||NULL||1||a37cc1683216cd32", comment]);
+
+        // Act
+        Result<TranslationParseResult> result = _parser.ParseFile(filePath);
+
+        // Assert
+        result.Value.Translations.ShouldHaveSingleItem().OlderDigests.ShouldBeEmpty();
+        result.Value.OlderDigestWarnings.ShouldBeEmpty();
+        result.Value.Warnings.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ParseFile_WithEveryHashLineRemoved_ShouldGiveTheSameRows()
+    {
+        // Arrange: a released copy skips every # line, so this is what it reads from the new file. The
+        // rows must be the same, field by field, with or without the #older lines (#1728, criterion 3).
+        string[] rows =
+        [
+            "100||200||Masz <--DO_NOT_TOUCH!--> zlota||2-1||1-2||1||a37cc1683216cd32",
+            "100||201||Druga||NULL||NULL||1||9c02e4d1a7f0b366",
+            "100||202||Nie zatwierdzona||NULL||NULL||0||00112233445566ff"
+        ];
+        string withOlderLines = Path.Combine(_tempDirectory, "with-older.txt");
+        string withoutHashLines = Path.Combine(_tempDirectory, "without-hash.txt");
+        File.WriteAllLines(withOlderLines,
+        [
+            rows[0], "#older||100||200||00112233445566ff||9c02e4d1a7f0b366",
+            rows[1], "#older||100||201||ffeeddccbbaa0099",
+            rows[2]
+        ]);
+        File.WriteAllLines(withoutHashLines, rows);
+
+        // Act
+        IReadOnlyList<Translation> newReader = _parser.ParseFile(withOlderLines).Value.Translations;
+        IReadOnlyList<Translation> releasedReader = _parser.ParseFile(withoutHashLines).Value.Translations;
+
+        // Assert
+        newReader.Select(row => (row.FileId, row.GossipId, row.Content, row.IsApproved, row.SourceDigest))
+            .ShouldBe(releasedReader.Select(row => (row.FileId, row.GossipId, row.Content, row.IsApproved, row.SourceDigest)));
+        newReader.Select(row => row.ArgsOrder).ShouldBe(releasedReader.Select(row => row.ArgsOrder));
+        newReader.Select(row => row.ArgsId).ShouldBe(releasedReader.Select(row => row.ArgsId));
     }
 }

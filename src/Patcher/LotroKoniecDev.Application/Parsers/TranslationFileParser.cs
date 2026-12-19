@@ -16,6 +16,9 @@ namespace LotroKoniecDev.Application.Parsers;
 /// the content may hold the separator and may end in any number of <c>|</c>.
 /// <see cref="TranslationLineEscaper"/> unescapes the content (ADR-0039), so
 /// <see cref="Translation.Content"/> always holds the raw text that goes into the DAT.
+/// A line <c>#older||file_id||gossip_id||digest[||digest…]</c> lists the digests of a row's older
+/// approved texts (ADR-0047, amendment of 2026-12-19). Released copies skip it as a comment; this one
+/// attaches it to its row as <see cref="Translation.OlderDigests"/>.
 /// </remarks>
 public sealed class TranslationFileParser : ITranslationParser
 {
@@ -23,6 +26,10 @@ public sealed class TranslationFileParser : ITranslationParser
     private const int MinSeparatorCount = 5;
     private const string AbsentArgs = "NULL";
     private const char ArgsPositionSeparator = '-';
+    private const string OlderDigestLinePrefix = "#older||";
+
+    /// <summary>The prefix, the file id, the gossip id and at least one digest.</summary>
+    private const int MinOlderDigestLineFieldCount = 4;
 
     /// <summary>
     /// The same limit the TMS import uses (spec 0006). It only limits how many rejected lines are
@@ -43,9 +50,32 @@ public sealed class TranslationFileParser : ITranslationParser
         List<Translation> translations = [];
         List<string> warnings = [];
         int rejectedLineCount = 0;
+        Dictionary<(int FileId, ulong GossipId), List<string>> olderDigestsByRow = [];
+        List<string> olderDigestWarnings = [];
+        int brokenOlderDigestLineCount = 0;
 
         foreach (string line in File.ReadLines(filePath))
         {
+            if (line.StartsWith(OlderDigestLinePrefix, StringComparison.Ordinal))
+            {
+                Result<OlderDigestLine> olderDigestLine = ParseOlderDigestLine(line);
+
+                if (olderDigestLine.IsSuccess)
+                {
+                    AddOlderDigests(olderDigestsByRow, olderDigestLine.Value);
+                    continue;
+                }
+
+                brokenOlderDigestLineCount++;
+
+                if (olderDigestWarnings.Count < MaxCollectedWarnings)
+                {
+                    olderDigestWarnings.Add(olderDigestLine.Error.Message);
+                }
+
+                continue;
+            }
+
             if (ShouldSkipLine(line))
             {
                 continue;
@@ -67,19 +97,21 @@ public sealed class TranslationFileParser : ITranslationParser
             }
         }
 
-        int quotedWarnings = warnings.Count;
-        if (rejectedLineCount > quotedWarnings)
-        {
-            warnings.Add($"... and {rejectedLineCount - quotedWarnings} more rejected lines (only the first {MaxCollectedWarnings} are listed).");
-        }
+        AddOverflowEntry(warnings, rejectedLineCount, "rejected lines");
+        AddOverflowEntry(olderDigestWarnings, brokenOlderDigestLineCount, "broken #older lines");
 
-        // Sort by FileId and then GossipId, so patching reads the DAT in order.
+        // The digests are attached only after the whole file is read, so a #older line may stand before
+        // its row. Sort by FileId and then GossipId, so patching reads the DAT in order.
         List<Translation> sortedTranslations = translations
+            .Select(translation => AttachOlderDigests(translation, olderDigestsByRow))
             .OrderBy(t => t.FileId)
             .ThenBy(t => t.GossipId)
             .ToList();
 
-        return Result.Success(new TranslationParseResult(sortedTranslations, warnings, rejectedLineCount));
+        return Result.Success(new TranslationParseResult(sortedTranslations, warnings, rejectedLineCount)
+        {
+            OlderDigestWarnings = olderDigestWarnings
+        });
     }
 
     public Result<Translation> ParseLine(string line)
@@ -143,6 +175,85 @@ public sealed class TranslationFileParser : ITranslationParser
         string.IsNullOrWhiteSpace(line) || line.TrimStart().StartsWith('#');
 
     /// <summary>
+    /// The line has no content field, only ids and hex digests, so cutting it on the separator is safe.
+    /// The carver exists to keep a separator inside content intact (ADR-0042).
+    /// </summary>
+    private static Result<OlderDigestLine> ParseOlderDigestLine(string line)
+    {
+        string[] fields = line.Split(FieldSeparator);
+
+        if (fields.Length < MinOlderDigestLineFieldCount)
+        {
+            return Result.Failure<OlderDigestLine>(
+                DomainErrors.Translation.ParseError(line, "A #older line needs a file id, a gossip id and at least one digest."));
+        }
+
+        if (!int.TryParse(fields[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int fileId))
+        {
+            return Result.Failure<OlderDigestLine>(
+                DomainErrors.Translation.ParseError(line, $"File id '{fields[1]}' is not a valid integer."));
+        }
+
+        if (!ulong.TryParse(fields[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out ulong gossipId))
+        {
+            return Result.Failure<OlderDigestLine>(
+                DomainErrors.Translation.ParseError(line, $"Gossip id '{fields[2]}' is not a valid integer."));
+        }
+
+        string[] digests = fields[3..];
+        string? notADigest = digests.FirstOrDefault(digest => !SourceDigest.IsWireForm(digest));
+
+        if (notADigest is not null)
+        {
+            return Result.Failure<OlderDigestLine>(
+                DomainErrors.Translation.ParseError(line, $"'{notADigest}' is not a digest of {SourceDigest.WireLength} hex characters."));
+        }
+
+        return Result.Success(new OlderDigestLine(fileId, gossipId, digests));
+    }
+
+    private static void AddOlderDigests(
+        Dictionary<(int FileId, ulong GossipId), List<string>> olderDigestsByRow,
+        OlderDigestLine olderDigestLine)
+    {
+        (int, ulong) key = (olderDigestLine.FileId, olderDigestLine.GossipId);
+
+        if (!olderDigestsByRow.TryGetValue(key, out List<string>? digests))
+        {
+            digests = [];
+            olderDigestsByRow[key] = digests;
+        }
+
+        digests.AddRange(olderDigestLine.Digests);
+    }
+
+    private static Translation AttachOlderDigests(
+        Translation translation,
+        Dictionary<(int FileId, ulong GossipId), List<string>> olderDigestsByRow) =>
+        olderDigestsByRow.TryGetValue((translation.FileId, translation.GossipId), out List<string>? digests)
+            ? new Translation
+            {
+                FileId = translation.FileId,
+                GossipId = translation.GossipId,
+                Content = translation.Content,
+                ArgsOrder = translation.ArgsOrder,
+                ArgsId = translation.ArgsId,
+                IsApproved = translation.IsApproved,
+                SourceDigest = translation.SourceDigest,
+                OlderDigests = digests
+            }
+            : translation;
+
+    private static void AddOverflowEntry(List<string> warnings, int totalCount, string what)
+    {
+        int quotedCount = warnings.Count;
+        if (totalCount > quotedCount)
+        {
+            warnings.Add($"... and {totalCount - quotedCount} more {what} (only the first {MaxCollectedWarnings} are listed).");
+        }
+    }
+
+    /// <summary>
     /// Reads an argument column such as "1-2-3" into 0-indexed integers. An absent column
     /// (<c>NULL</c>, empty or blank) gives <see langword="null"/> arguments. Anything else that is not
     /// ASCII decimal numbers separated by <c>-</c> fails, so the caller rejects and reports the row
@@ -180,4 +291,6 @@ public sealed class TranslationFileParser : ITranslationParser
 
     private static string DescribeMalformedArgs(string column, string value)
         => $"The {column} column '{value}' is neither NULL nor a '-' separated list of integers.";
+
+    private sealed record OlderDigestLine(int FileId, ulong GossipId, IReadOnlyList<string> Digests);
 }

@@ -31,6 +31,13 @@ public sealed class Translation
     /// </summary>
     public string? SourceDigest { get; init; }
 
+    /// <summary>
+    /// The digests of this row's older approved texts, from the file's <c>#older</c> line (ADR-0047,
+    /// amendment of 2026-12-19). A fragment that holds one of them holds our own earlier write, whichever
+    /// copy of the patcher made it, so the write guard lets a newer text replace it.
+    /// </summary>
+    public IReadOnlyList<string> OlderDigests { get; init; } = [];
+
     public bool HasArguments => ArgsOrder is { Length: > 0 };
 
     /// <summary>The same value as <see cref="GossipId"/>, under the name the DAT uses.</summary>

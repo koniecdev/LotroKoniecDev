@@ -55,7 +55,7 @@ public sealed class SteamLibraryReader
         !string.IsNullOrWhiteSpace(name)
         && !name.EndsWith('.')
         && !name.EndsWith(' ')
-        && !name.Any(character => character is '\\' or '/' or ':' || char.IsControl(character));
+        && !name.Any(character => character is '\\' or '/' or ':' || LogSafeText.CanBreakALine(character));
 
     private static (SteamFileStatus Status, IReadOnlyList<SteamKeyValue> Pairs, FileSystemProblem? Problem) ReadKeyValues(string file)
     {

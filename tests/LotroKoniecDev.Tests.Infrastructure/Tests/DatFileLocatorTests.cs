@@ -505,6 +505,10 @@ public sealed class DatFileLocatorTests : IDisposable
     [Theory]
     [InlineData("\n")]
     [InlineData("\r")]
+    [InlineData("\u001B")]
+    [InlineData("\u0085")]
+    [InlineData("\u2028")]
+    [InlineData("\u2029")]
     public void LocateAll_AFullLocalLibraryPathWithALineBreak_IsRefusedAndNeverWrittenRaw(string lineBreak)
     {
         // Arrange: the root is a real local drive, so only the line break makes the path unusable.
@@ -515,37 +519,49 @@ public sealed class DatFileLocatorTests : IDisposable
         Locator().LocateAll();
 
         // Assert
-        Log.ShouldNotContain(entry => entry.Message.Contains('\n') || entry.Message.Contains('\r'));
+        Log.ShouldNotContain(entry => entry.Message.Contains(lineBreak));
         Log.Where(entry => entry.EventId.Id == WindowsEventIds.SteamLibraryRefused).ShouldHaveSingleItem()
             .Message.ShouldContain("?12:00:00.000 [WRN] forged line");
     }
 
-    [Fact]
-    public void LocateAll_ASteamPathWithALineBreakOnALocalDrive_IsRefusedAndNeverWrittenRaw()
+    [Theory]
+    [InlineData("\n")]
+    [InlineData("\r")]
+    [InlineData("\u001B")]
+    [InlineData("\u0085")]
+    [InlineData("\u2028")]
+    [InlineData("\u2029")]
+    public void LocateAll_ASteamPathWithALineBreakOnALocalDrive_IsRefusedAndNeverWrittenRaw(string lineBreak)
     {
         // Arrange: any program of the player can write this value.
-        _registry[(RegistryHive.CurrentUser, @"Software\Valve\Steam", "SteamPath")] = Path.Combine(_root, "Steam") + "\n12:00:00.000 [WRN] forged line";
+        _registry[(RegistryHive.CurrentUser, @"Software\Valve\Steam", "SteamPath")] = Path.Combine(_root, "Steam") + lineBreak + "12:00:00.000 [WRN] forged line";
 
         // Act
         Locator().LocateAll();
 
         // Assert
-        Log.ShouldNotContain(entry => entry.Message.Contains('\n'));
+        Log.ShouldNotContain(entry => entry.Message.Contains(lineBreak));
         Log.Where(entry => entry.EventId.Id == WindowsEventIds.SteamFolderRefused).ShouldHaveSingleItem()
             .Message.ShouldContain("Steam?12:00:00.000");
     }
 
-    [Fact]
-    public void LocateAll_ARegistryInstallFolderWithALineBreak_NeverWritesItRawIntoTheCheckedLine()
+    [Theory]
+    [InlineData("\n")]
+    [InlineData("\r")]
+    [InlineData("\u001B")]
+    [InlineData("\u0085")]
+    [InlineData("\u2028")]
+    [InlineData("\u2029")]
+    public void LocateAll_ARegistryInstallFolderWithALineBreak_NeverWritesItRawIntoTheCheckedLine(string lineBreak)
     {
         // Arrange: LocalPath never sees a registry install folder, so only the "checked" line keeps its line break out.
-        _registry[(RegistryHive.LocalMachine, @"SOFTWARE\StandingStoneGames\The Lord of the Rings Online", "InstallLocation")] = Path.Combine(_root, "LOTRO") + "\n12:00:00.000 [WRN] forged line";
+        _registry[(RegistryHive.LocalMachine, @"SOFTWARE\StandingStoneGames\The Lord of the Rings Online", "InstallLocation")] = Path.Combine(_root, "LOTRO") + lineBreak + "12:00:00.000 [WRN] forged line";
 
         // Act
         Locator().LocateAll();
 
         // Assert
-        Log.ShouldNotContain(entry => entry.Message.Contains('\n'));
+        Log.ShouldNotContain(entry => entry.Message.Contains(lineBreak));
         Log.ShouldContain(entry => entry.EventId.Id == WindowsEventIds.GameFilePlaceChecked && entry.Message.Contains("LOTRO?12:00:00.000 [WRN] forged line"));
     }
 
@@ -559,7 +575,10 @@ public sealed class DatFileLocatorTests : IDisposable
         Locator().LocateAll();
 
         // Assert
-        Log.Where(entry => entry.EventId.Id == WindowsEventIds.SteamLibraryRefused).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Warning);
+        CapturingLoggerFactory.LogEntry refusal = Log.Where(entry => entry.EventId.Id == WindowsEventIds.SteamLibraryRefused).ShouldHaveSingleItem();
+        refusal.Level.ShouldBe(LogLevel.Warning);
+        refusal.Message.ShouldContain("… (characters cut: ");
+        refusal.Message.Length.ShouldBeLessThan(1000);
     }
 
     [Fact]
@@ -665,6 +684,38 @@ public sealed class DatFileLocatorTests : IDisposable
         location.DisplayName.ShouldBe("Local (data/)");
         location.NeedsConfirmation.ShouldBeTrue();
         _scannedRoots.ShouldBe([ScanRoot]);
+    }
+
+    [Fact]
+    public void LocateAll_AFolderGivenUpWithALineBreakInItsNameOrMessage_NeverWritesItRaw()
+    {
+        // Arrange: any account can make a folder, and Windows' message is printed in the same line.
+        string folder = Path.Combine(ScanRoot, "broken\u2028[WRN] forged line");
+        _scan = _ => EmptyWalk(new GivenUpFolder(folder, new FileSystemProblem(nameof(IOException), 5, "Access is denied.\n12:00:00.000 [WRN] forged line")));
+
+        // Act
+        Locator().LocateAll();
+
+        // Assert
+        Log.ShouldNotContain(entry => entry.Message.Contains('\u2028') || entry.Message.Contains('\n'));
+        CapturingLoggerFactory.LogEntry givenUp = Log.Where(entry => entry.EventId.Id == WindowsEventIds.FolderGivenUp).ShouldHaveSingleItem();
+        givenUp.Message.ShouldContain("broken?[WRN] forged line");
+        givenUp.Message.ShouldEndWith("Access is denied.?12:00:00.000 [WRN] forged line");
+    }
+
+    [Fact]
+    public void LocateAll_ARealGameFolderWithALineBreakInItsName_IsFoundAndNeverWrittenRaw()
+    {
+        // Arrange: Windows lets any account make a folder whose name holds U+2028.
+        string gameFile = CreateGame(Path.Combine(ScanRoot, "LOTRO\u2028[WRN] forged line"));
+
+        // Act
+        Result<IReadOnlyList<DatFileLocation>> result = Locator().LocateAll();
+
+        // Assert
+        result.Value.ShouldHaveSingleItem().Path.ShouldBe(gameFile);
+        Log.ShouldNotContain(entry => entry.Message.Contains('\u2028'));
+        Log.ShouldContain(entry => entry.EventId.Id == WindowsEventIds.GameFilePlaceChecked && entry.Message.Contains("LOTRO?[WRN] forged line"));
     }
 
     public DatFileLocatorTests()

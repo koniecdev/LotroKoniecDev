@@ -234,6 +234,9 @@ public sealed class SteamLibraryReaderTests : IDisposable
     [InlineData("LOTRO.")]
     [InlineData("LOTRO ")]
     [InlineData(@"LO\tTRO")]
+    [InlineData("LO\u0085TRO")]
+    [InlineData("LO\u2028TRO")]
+    [InlineData("LO\u2029TRO")]
     public void ReadInstallFolder_ANameThatIsNotOnePlainFolder_IsRefused(string installdir)
     {
         // Arrange: the manifest sits in the Steam folder, which every account on the PC may write.

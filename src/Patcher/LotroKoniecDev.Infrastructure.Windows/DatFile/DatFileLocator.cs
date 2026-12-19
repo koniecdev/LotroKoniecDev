@@ -99,11 +99,12 @@ public sealed partial class DatFileLocator : IDatFileLocator
     /// <summary>
     /// A full path on a drive letter of a fixed or removable drive, or null. Steam's files and the player's
     /// registry are input any program of the player can write, so nothing on a network or a device path is
-    /// touched: opening one would send the player's Windows credentials to that host (ADR-0067 §7).
+    /// touched: opening one would send the player's Windows credentials to that host (ADR-0067 §7). A path with a
+    /// character that can break a log line is refused too, so an accepted path is safe to log.
     /// </summary>
     private static string? LocalPath(string value, IReadOnlyList<SearchDrive> drives)
     {
-        if (value.Any(char.IsControl) || !Path.IsPathFullyQualified(value))
+        if (value.Any(LogSafeText.CanBreakALine) || !Path.IsPathFullyQualified(value))
         {
             return null;
         }
@@ -127,14 +128,6 @@ public sealed partial class DatFileLocator : IDatFileLocator
 
         return isOnLocalDrive ? fullPath : null;
     }
-
-    /// <summary>
-    /// A value from a file or the registry may hold a line break, which would forge a log line. A path with a
-    /// control character is never accepted, so only a refused value or an install folder from the machine's
-    /// registry needs this.
-    /// </summary>
-    private static string Printable(string value) =>
-        string.Concat(value.Select(character => char.IsControl(character) ? '?' : character));
 
     private static bool PathsEqual(string a, string b) =>
         string.Equals(
@@ -163,7 +156,7 @@ public sealed partial class DatFileLocator : IDatFileLocator
         string displayName)
     {
         bool hasGameFile = File.Exists(path);
-        LogGameFilePlaceChecked(_logger, Printable(path), source, hasGameFile);
+        LogGameFilePlaceChecked(_logger, LogSafeText.Printable(path), source, hasGameFile);
         if (hasGameFile && !locations.Any(l => PathsEqual(l.Path, path)))
         {
             locations.Add(new DatFileLocation(path, source, displayName));
@@ -183,7 +176,7 @@ public sealed partial class DatFileLocator : IDatFileLocator
             SteamLibraryList list = _steamLibraryReader.ReadLibraries(steamFolder);
             if (list.Status is SteamFileStatus.Read)
             {
-                LogSteamLibraryListRead(_logger, list.File, list.Libraries.Count);
+                LogSteamLibraryListRead(_logger, LogSafeText.Printable(list.File), list.Libraries.Count);
             }
             else
             {
@@ -195,7 +188,7 @@ public sealed partial class DatFileLocator : IDatFileLocator
                 string? library = LocalPath(listed, drives);
                 if (library is null)
                 {
-                    LogSteamLibraryRefused(_logger, Printable(listed));
+                    LogSteamLibraryRefused(_logger, LogSafeText.Printable(listed));
                 }
                 else if (!libraries.Contains(library, StringComparer.OrdinalIgnoreCase))
                 {
@@ -220,7 +213,7 @@ public sealed partial class DatFileLocator : IDatFileLocator
                 }
                 else
                 {
-                    LogSteamGameFolderRefused(_logger, folderName, library);
+                    LogSteamGameFolderRefused(_logger, LogSafeText.Printable(folderName), LogSafeText.Printable(library));
                 }
             }
         }
@@ -246,13 +239,13 @@ public sealed partial class DatFileLocator : IDatFileLocator
         string? folder = LocalPath(value, drives);
         if (folder is null)
         {
-            LogSteamFolderRefused(_logger, origin, Printable(value));
+            LogSteamFolderRefused(_logger, origin, LogSafeText.Printable(value));
             return;
         }
 
         if (!folders.Contains(folder, StringComparer.OrdinalIgnoreCase))
         {
-            LogSteamFolderFound(_logger, folder, origin);
+            LogSteamFolderFound(_logger, LogSafeText.Printable(folder), origin);
             folders.Add(folder);
         }
     }
@@ -262,7 +255,7 @@ public sealed partial class DatFileLocator : IDatFileLocator
         SteamInstallFolder manifest = _steamLibraryReader.ReadInstallFolder(library);
         if (manifest.Name is not null)
         {
-            LogSteamManifestRead(_logger, manifest.File, manifest.Name);
+            LogSteamManifestRead(_logger, LogSafeText.Printable(manifest.File), LogSafeText.Printable(manifest.Name));
             string[] names = [manifest.Name, .. SteamGameFolderNames];
             return names.Distinct(StringComparer.OrdinalIgnoreCase);
         }
@@ -271,15 +264,16 @@ public sealed partial class DatFileLocator : IDatFileLocator
         return SteamGameFolderNames;
     }
 
-    private void LogSteamFileProblem(string file, SteamFileStatus status, FileSystemProblem? problem)
+    private void LogSteamFileProblem(string path, SteamFileStatus status, FileSystemProblem? problem)
     {
+        string file = LogSafeText.Printable(path);
         switch (status)
         {
             case SteamFileStatus.Missing:
                 LogSteamFileMissing(_logger, file);
                 break;
             case SteamFileStatus.Unreadable when problem is not null:
-                LogSteamFileUnreadable(_logger, file, problem.ExceptionType, problem.HResult, problem.Message);
+                LogSteamFileUnreadable(_logger, file, problem.ExceptionType, problem.HResult, LogSafeText.Printable(problem.Message));
                 break;
             case SteamFileStatus.TooLarge:
                 LogSteamFileRefused(_logger, file, $"it is larger than {SteamLibraryReader.MaxFileBytes} bytes");
@@ -361,7 +355,7 @@ public sealed partial class DatFileLocator : IDatFileLocator
             // A drive full of broken folders must not push the rest of the search out of the report's last 200 lines.
             foreach (GivenUpFolder folder in walk.GivenUp.Take(Math.Max(0, MaxGivenUpLines - givenUp)))
             {
-                LogFolderGivenUp(_logger, folder.Folder, folder.Problem.ExceptionType, folder.Problem.HResult, folder.Problem.Message);
+                LogFolderGivenUp(_logger, LogSafeText.Printable(folder.Folder), folder.Problem.ExceptionType, folder.Problem.HResult, LogSafeText.Printable(folder.Problem.Message));
             }
 
             givenUp += walk.GivenUp.Count;

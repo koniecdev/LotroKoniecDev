@@ -812,6 +812,79 @@ public sealed class DatFileLocatorTests : IDisposable
         _scannedRoots.ShouldBeEmpty();
     }
 
+    [Fact]
+    public void LocateAll_AManifestNamingSteamsUsualFolderInAnotherCase_ChecksThatPlaceOnce()
+    {
+        // Arrange: a real install has a manifest, and it names the folder the search tries anyway.
+        string library = Path.Combine(_root, "SteamLibrary");
+        WriteLibraryList(DefaultSteamFolder, library);
+        WriteManifest(library, SteamGameFolder.ToUpperInvariant());
+        CreateGame(Path.Combine(library, "steamapps", "common", SteamGameFolder));
+
+        // Act
+        Result<IReadOnlyList<DatFileLocation>> result = Locator().LocateAll();
+
+        // Assert
+        result.Value.ShouldHaveSingleItem().Source.ShouldBe(DatFileSource.Steam);
+        string placesInTheLibrary = Path.Combine(library, "steamapps", "common");
+        Log.Count(entry => entry.EventId.Id == WindowsEventIds.GameFilePlaceChecked && entry.Message.Contains(placesInTheLibrary, StringComparison.OrdinalIgnoreCase)).ShouldBe(2);
+    }
+
+    [Theory]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    public void LocateAll_ARegistryReadThatFailsWithAnotherWindowsError_IsLoggedAndTheSearchGoesOn(Type exceptionType)
+    {
+        // Arrange: a refused read comes as UnauthorizedAccessException, a key marked for deletion as IOException.
+        Exception failure = exceptionType == typeof(IOException)
+            ? new IOException("Illegal operation attempted on a registry key that has been marked for deletion.")
+            : new UnauthorizedAccessException("Access to the registry key is denied.");
+        Func<RegistryHive, string, string, string?> failingRegistry = (_, _, _) => throw failure;
+        string gameFile = CreateGame(Path.Combine(DefaultSteamFolder, "steamapps", "common", SteamGameFolder));
+
+        // Act
+        Result<IReadOnlyList<DatFileLocation>> result = Locator(failingRegistry).LocateAll();
+
+        // Assert
+        result.Value.ShouldHaveSingleItem().Path.ShouldBe(gameFile);
+        Log.Count(entry => entry.EventId.Id == WindowsEventIds.RegistryUnreadable && entry.Level == LogLevel.Warning).ShouldBe(11);
+    }
+
+    [Fact]
+    public void LocateAll_DrivesThatWindowsRefusesToList_AreLoggedAndTheKnownPlacesAreStillChecked()
+    {
+        // Arrange
+        string installFolder = Path.Combine(_root, "Custom LOTRO");
+        _registry[(RegistryHive.LocalMachine, @"SOFTWARE\StandingStoneGames\The Lord of the Rings Online", "GameFolder")] = installFolder;
+        string gameFile = CreateGame(installFolder);
+        _listDrives = () => throw new UnauthorizedAccessException("Access is denied.");
+
+        // Act
+        Result<IReadOnlyList<DatFileLocation>> result = Locator().LocateAll();
+
+        // Assert
+        result.Value.ShouldHaveSingleItem().Path.ShouldBe(gameFile);
+        Log.Where(entry => entry.Level >= LogLevel.Warning).ShouldHaveSingleItem().EventId.Id.ShouldBe(WindowsEventIds.DrivesUnlisted);
+    }
+
+    [Fact]
+    public void LocateAll_ARemovableDrive_IsLeftOutOfTheScanAndLogged()
+    {
+        // Arrange: a Steam library may sit on a USB drive, but the scan walks fixed drives only.
+        string usbRoot = Path.Combine(_root, "usb");
+        CreateGame(Path.Combine(usbRoot, "LOTRO"));
+        _drives.Add(new SearchDrive(@"U:\", DriveType.Removable, () => true, usbRoot));
+
+        // Act
+        Result<IReadOnlyList<DatFileLocation>> result = Locator().LocateAll();
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        _scannedRoots.ShouldBe([ScanRoot]);
+        Log.Where(entry => entry.EventId.Id == WindowsEventIds.DriveNotFixed).ShouldHaveSingleItem()
+            .Message.ShouldBe("Game search leaves out drive U:\\: it is a Removable drive, not a fixed one");
+    }
+
     public DatFileLocatorTests()
     {
         Directory.CreateDirectory(ScanRoot);

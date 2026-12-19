@@ -1,6 +1,6 @@
 # Spec 0023: The players' file names the older approved texts of each row
 
-- **Status:** Agreed
+- **Status:** Implemented
 - **Date:** 2026-12-19
 - **Author:** Claude (ticket session), from the owner decisions on #1728
 - **Ticket:** #1728 (M4-27)

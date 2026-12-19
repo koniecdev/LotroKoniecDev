@@ -125,6 +125,9 @@ public sealed class SteamKeyValuesParserTests
     [InlineData("a \"b\"")]
     [InlineData("\"a\" b")]
     [InlineData("\"a\" / \"b\"")]
+    [InlineData("\"a\" \"b\" /")]
+    [InlineData("\"a\" \"b\\")]
+    [InlineData("\"a\" { \"b\" } \"c\"")]
     public void Parse_BrokenText_IsBroken(string text)
     {
         // Act

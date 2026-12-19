@@ -386,6 +386,106 @@ public sealed class DatFileLocatorTests : IDisposable
         Log.Where(entry => entry.EventId.Id == WindowsEventIds.SteamLibraryRefused).ShouldHaveSingleItem().Message.ShouldContain("SteamLibrary?12:00:00");
     }
 
+    [Fact]
+    public void LocateAll_ASteamFolderWithANullCharacter_IsRefusedWithAWarningAndTheSearchGoesOn()
+    {
+        // Arrange: .NET refuses to normalise a path with a null character, and any program of the player can write this value.
+        _registry[(RegistryHive.CurrentUser, @"Software\Valve\Steam", "SteamPath")] = Path.Combine(_root, "Steam") + "\0x";
+        string gameFile = CreateGame(Path.Combine(DefaultSteamFolder, "steamapps", "common", SteamGameFolder));
+
+        // Act
+        Result<IReadOnlyList<DatFileLocation>> result = Locator().LocateAll();
+
+        // Assert
+        result.Value.ShouldHaveSingleItem().Path.ShouldBe(gameFile);
+        CapturingLoggerFactory.LogEntry refusal = Log.Where(entry => entry.EventId.Id == WindowsEventIds.SteamFolderRefused).ShouldHaveSingleItem();
+        refusal.Level.ShouldBe(LogLevel.Warning);
+        refusal.Message.ShouldContain("Steam?x");
+    }
+
+    [Fact]
+    public void LocateAll_TwoRegistryKeysNameTheSameFolder_ListItOnce()
+    {
+        // Arrange: an install can leave the same folder under two keys, spelled in another case.
+        string installFolder = Path.Combine(_root, "Custom LOTRO");
+        _registry[(RegistryHive.LocalMachine, @"SOFTWARE\StandingStoneGames\The Lord of the Rings Online", "InstallLocation")] = installFolder;
+        _registry[(RegistryHive.LocalMachine, @"SOFTWARE\WOW6432Node\StandingStoneGames\The Lord of the Rings Online", "InstallLocation")] = installFolder.ToUpperInvariant();
+        string gameFile = CreateGame(installFolder);
+
+        // Act
+        Result<IReadOnlyList<DatFileLocation>> result = Locator().LocateAll();
+
+        // Assert
+        result.Value.ShouldHaveSingleItem().Path.ShouldBe(gameFile);
+    }
+
+    [Fact]
+    public void LocateAll_ALibraryListedTwice_IsCheckedOnce()
+    {
+        // Arrange: the list names the same library twice, in another case and with a trailing separator.
+        string library = Path.Combine(_root, "SteamLibrary");
+        WriteLibraryList(DefaultSteamFolder, library, library.ToUpperInvariant() + @"\");
+        string gameFile = CreateGame(Path.Combine(library, "steamapps", "common", SteamGameFolder));
+
+        // Act
+        Locator().LocateAll();
+
+        // Assert
+        Log.Count(entry => entry.EventId.Id == WindowsEventIds.GameFilePlaceChecked && entry.Message.Contains(gameFile, StringComparison.OrdinalIgnoreCase)).ShouldBe(1);
+    }
+
+    [Fact]
+    public void LocateAll_ALibraryListThatCannotBeRead_IsLoggedWithTheWindowsErrorAndTheSearchGoesOn()
+    {
+        // Arrange: Windows refuses to open a folder as a file, so a folder in the list's place cannot be read.
+        string listFile = Path.Combine(DefaultSteamFolder, "steamapps", "libraryfolders.vdf");
+        Directory.CreateDirectory(listFile);
+        string gameFile = CreateGame(Path.Combine(DefaultSteamFolder, "steamapps", "common", SteamGameFolder));
+
+        // Act
+        Result<IReadOnlyList<DatFileLocation>> result = Locator().LocateAll();
+
+        // Assert
+        result.Value.ShouldHaveSingleItem().Path.ShouldBe(gameFile);
+        Log.Where(entry => entry.EventId.Id == WindowsEventIds.SteamFileUnreadable).ShouldHaveSingleItem()
+            .Message.ShouldStartWith($"Game search could not read {listFile}: UnauthorizedAccessException 0x80070005");
+    }
+
+    [Fact]
+    public void LocateAll_ALibraryListNestedTooDeep_IsRefusedWithAWarningAndTheSearchGoesOn()
+    {
+        // Arrange
+        int depth = SteamLibraryReader.MaxDepth + 1;
+        WriteText(Path.Combine(DefaultSteamFolder, "steamapps", "libraryfolders.vdf"),
+            string.Concat(Enumerable.Repeat("\"k\" { ", depth)) + string.Concat(Enumerable.Repeat("} ", depth)));
+        string gameFile = CreateGame(Path.Combine(DefaultSteamFolder, "steamapps", "common", SteamGameFolder));
+
+        // Act
+        Result<IReadOnlyList<DatFileLocation>> result = Locator().LocateAll();
+
+        // Assert
+        result.Value.ShouldHaveSingleItem().Path.ShouldBe(gameFile);
+        CapturingLoggerFactory.LogEntry refusal = Log.Where(entry => entry.EventId.Id == WindowsEventIds.SteamFileRefused).ShouldHaveSingleItem();
+        refusal.Level.ShouldBe(LogLevel.Warning);
+        refusal.Message.ShouldContain($"nests deeper than {SteamLibraryReader.MaxDepth} levels");
+    }
+
+    [Fact]
+    public void LocateAll_ExactlyTwentyFoldersGivenUp_ListsEachAndNoCountLine()
+    {
+        // Arrange: twenty is the cap, so nothing is left to count.
+        _scan = root => EmptyWalk(Enumerable.Range(1, 20)
+            .Select(number => new GivenUpFolder(Path.Combine(root, $"broken-{number}"), new FileSystemProblem(nameof(IOException), 5, "Access is denied.")))
+            .ToArray());
+
+        // Act
+        Locator().LocateAll();
+
+        // Assert
+        Log.Count(entry => entry.EventId.Id == WindowsEventIds.FolderGivenUp).ShouldBe(20);
+        Log.ShouldNotContain(entry => entry.EventId.Id == WindowsEventIds.MoreFoldersGivenUp);
+    }
+
     public DatFileLocatorTests()
     {
         Directory.CreateDirectory(ScanRoot);

@@ -154,6 +154,21 @@ public sealed class SteamLibraryReaderTests : IDisposable
     }
 
     [Fact]
+    public void ReadLibraries_AFolderInTheListsPlace_IsUnreadableWithTheProblem()
+    {
+        // Arrange: a folder cannot be opened as a file.
+        Directory.CreateDirectory(LibraryListFile);
+
+        // Act
+        SteamLibraryList list = _sut.ReadLibraries(_root);
+
+        // Assert
+        list.Status.ShouldBe(SteamFileStatus.Unreadable);
+        list.Libraries.ShouldBeEmpty();
+        list.Problem.ShouldNotBeNull();
+    }
+
+    [Fact]
     public void ReadInstallFolder_AManifest_ReturnsTheFolderItNames()
     {
         // Arrange
@@ -191,6 +206,7 @@ public sealed class SteamLibraryReaderTests : IDisposable
     [InlineData("\"AppState\" { \"appid\" \"212500\" }")]
     [InlineData("\"AppState\" { \"InstalledDepots\" { \"installdir\" \"Lord of the Rings Online\" } }")]
     [InlineData("\"AppState\" { \"installdir\" ")]
+    [InlineData("\"Other\" { \"installdir\" \"Lord of the Rings Online\" }")]
     public void ReadInstallFolder_NoFolderNameAtTheTop_IsBroken(string text)
     {
         // Arrange

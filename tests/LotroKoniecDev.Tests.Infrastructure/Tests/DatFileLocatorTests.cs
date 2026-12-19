@@ -1033,6 +1033,52 @@ public sealed class DatFileLocatorTests : IDisposable
         Log.Where(entry => entry.Level >= LogLevel.Warning).ShouldHaveSingleItem().EventId.Id.ShouldBe(WindowsEventIds.DrivesUnlisted);
     }
 
+    [Fact]
+    public void LocateAll_ALibraryListOfExactlyTheCap_ChecksEachLibraryAndLogsNoCut()
+    {
+        // Arrange: a list at the cap is checked whole, so the search must not say it cut the list.
+        string[] libraries = Enumerable.Range(1, 64).Select(number => $"library-{number}").ToArray();
+        WriteLibraryList(DefaultSteamFolder, libraries);
+
+        // Act
+        Locator().LocateAll();
+
+        // Assert
+        Log.Count(entry => entry.EventId.Id == WindowsEventIds.SteamLibraryRefused).ShouldBe(64);
+        Log.ShouldNotContain(entry => entry.EventId.Id == WindowsEventIds.SteamLibraryListCut);
+    }
+
+    [Fact]
+    public void LocateAll_ASteamListThatNamesItsOwnFolder_ChecksThatFolderOnce()
+    {
+        // Arrange: Steam's list always names Steam's own folder as well.
+        WriteLibraryList(DefaultSteamFolder, DefaultSteamFolder);
+        string gameFile = CreateGame(Path.Combine(DefaultSteamFolder, "steamapps", "common", SteamGameFolder));
+
+        // Act
+        Locator().LocateAll();
+
+        // Assert
+        Log.Count(entry => entry.EventId.Id == WindowsEventIds.GameFilePlaceChecked && entry.Message.Contains(gameFile, StringComparison.OrdinalIgnoreCase)).ShouldBe(1);
+    }
+
+    [Fact]
+    public void LocateAll_DrivesThatCannotBeListedAndAGameUnderTheOldFolderNameInTheDefaultSteamFolder_FindsItAsSteam()
+    {
+        // Arrange
+        string gameFile = CreateGame(Path.Combine(DefaultSteamFolder, "steamapps", "common", "The Lord of the Rings Online"));
+        _listDrives = () => throw new IOException("The device is not ready.");
+
+        // Act
+        Result<IReadOnlyList<DatFileLocation>> result = Locator().LocateAll();
+
+        // Assert
+        DatFileLocation location = result.Value.ShouldHaveSingleItem();
+        location.Path.ShouldBe(gameFile);
+        location.Source.ShouldBe(DatFileSource.Steam);
+        location.DisplayName.ShouldBe("Steam");
+    }
+
     public DatFileLocatorTests()
     {
         Directory.CreateDirectory(ScanRoot);

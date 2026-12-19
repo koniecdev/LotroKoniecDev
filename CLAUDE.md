@@ -557,7 +557,11 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   approval when its result is exactly the approved code on top of `main`, and so does the train's
   own recorded conflict fix (ADR-0060, amended 2026-09-28 and 2026-10-05). After a squash merge,
   **keep both the local and the remote branch**: plain `gh pr merge --squash` (never
-  `--delete-branch`), and never `git branch -d/-D` or `git push origin --delete`.
+  `--delete-branch`), and never `git branch -d/-D` or `git push origin --delete`. The one exception
+  is Dependabot's branches (owner decision on #1762, ADR-0060 amendment of 2026-12-19):
+  `delete-merged-dependabot-branches.yml` deletes the branch of a merged `dependabot[bot]` pull
+  request, because Dependabot uses the same branch name again and loses its next pull request,
+  with no error, while the old branch exists (#1763). Our own branches stay.
 
 ## Code style (C#) — repo-authoritative
 

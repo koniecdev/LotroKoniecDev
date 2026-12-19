@@ -305,12 +305,22 @@ exception through its own pull request to `main`, which also clears the daily sc
 then `@dependabot rebase` scans the Dependabot pull request again (a re-run keeps the old merge
 commit, and a commit pushed into a Dependabot pull request stops Dependabot from rebasing it).
 
-**What this rests on.** A same-tag rebuild reaches us only while Dependabot proposes digest-only
-updates. dependabot-core has an experiment, `docker_digest_only_update_suppression` (PR #15103),
-that stops them when GitHub turns it on. It was off on 2026-11-16 (#1445). If the daily scan goes
-red on a pinned tag that has a fixed rebuild, and no Dependabot pull request comes within a day,
-that experiment is on: file a ticket for an automatic replacement (such as our own workflow that
-opens the pull request). The fix is never a pin moved by hand.
+**What this rests on** (corrected 2026-12-19, #1763). A same-tag rebuild reaches us only while
+Dependabot opens its digest-only pull requests. Two things stop them, and the Dependabot job's log
+tells them apart (`gh run list --workflow "Dependabot Updates"`, then `gh run view <id> --log`):
+- The log says `created`, and the call that creates the pull request answers 204, but no pull
+  request appears. A branch with the same name still exists, and Dependabot loses the pull request
+  with no error. `gh api repos/{owner}/{repo}/git/matching-refs/heads/dependabot/` lists them.
+  `delete-merged-dependabot-branches.yml` deletes the branch of a merged Dependabot pull request
+  right after the merge and every morning before Dependabot runs (ADR-0060, amendment of
+  2026-12-19); a red run of it names the branch it could not delete. This is what stopped the
+  postgres and RabbitMQ pull requests from 2026-12-16 and the .NET base images' from 2026-11-09.
+- The log says there is no update and makes no create call, although the registry has a newer
+  build under the tag. Then dependabot-core's experiment `docker_digest_only_update_suppression`
+  (PR #15103), which acts inside the update check, is on. It was off on 2026-11-16 (#1445). File a
+  ticket for an automatic replacement (such as our own workflow that opens the pull request).
+
+The fix is never a pin moved by hand.
 
 **RabbitMQ minors.** The first one, 4.3 to 4.4, is safe: the broker on the servers was created on
 4.3.4 (#575), and a new node turns on every stable feature flag. After an update the new version's

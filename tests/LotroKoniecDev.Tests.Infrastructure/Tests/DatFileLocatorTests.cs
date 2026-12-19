@@ -718,6 +718,42 @@ public sealed class DatFileLocatorTests : IDisposable
         Log.ShouldContain(entry => entry.EventId.Id == WindowsEventIds.GameFilePlaceChecked && entry.Message.Contains("LOTRO?[WRN] forged line"));
     }
 
+    [Fact]
+    public void LocateAll_ASteamFolderLongerThanTheLogCap_IsCutInEveryLogLine()
+    {
+        // Arrange: a real local folder can be thousands of characters long, and any program of the player can name it in the registry.
+        string steamFolder = Path.Combine([_root, .. Enumerable.Repeat(new string('s', 200), 15)]);
+        _registry[(RegistryHive.CurrentUser, @"Software\Valve\Steam", "SteamPath")] = steamFolder;
+        WriteLibraryList(steamFolder, steamFolder);
+        Directory.CreateDirectory(Path.Combine(steamFolder, "steamapps", "appmanifest_212500.acf"));
+
+        // Act
+        Locator().LocateAll();
+
+        // Assert
+        Log.ShouldContain(entry => entry.EventId.Id == WindowsEventIds.SteamFolderFound && entry.Message.Contains("… (characters cut: "));
+        Log.ShouldContain(entry => entry.EventId.Id == WindowsEventIds.SteamLibraryListRead);
+        Log.ShouldContain(entry => entry.EventId.Id == WindowsEventIds.SteamFileUnreadable);
+        Log.ShouldAllBe(entry => entry.Message.Length < 3 * LogSafeText.MaxPrintedLength);
+    }
+
+    [Fact]
+    public void LocateAll_AManifestFolderNameLongerThanWindowsAllows_IsCutInEveryLogLine()
+    {
+        // Arrange: the manifest is input any account may write, and its folder name goes into two log lines.
+        string library = Path.Combine(_root, "SteamLibrary");
+        WriteLibraryList(DefaultSteamFolder, library);
+        WriteManifest(library, new string('a', 40_000));
+
+        // Act
+        Locator().LocateAll();
+
+        // Assert
+        Log.ShouldContain(entry => entry.EventId.Id == WindowsEventIds.SteamManifestRead);
+        Log.ShouldContain(entry => entry.EventId.Id == WindowsEventIds.SteamGameFolderRefused);
+        Log.ShouldAllBe(entry => entry.Message.Length < 3 * LogSafeText.MaxPrintedLength);
+    }
+
     public DatFileLocatorTests()
     {
         Directory.CreateDirectory(ScanRoot);

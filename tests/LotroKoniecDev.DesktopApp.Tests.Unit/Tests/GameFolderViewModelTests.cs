@@ -584,6 +584,43 @@ public sealed class GameFolderViewModelTests
     }
 
     [Fact]
+    public async Task DropPendingScan_WhileTheSearchRuns_LogsThatTheSearchIsDropped()
+    {
+        // Arrange: without this line a dropped search and one that found nothing look the same in the log (#1682).
+        using ManualResetEventSlim release = new();
+        using CapturingLoggerFactory loggerFactory = new();
+        _builder.GameFolderLogger = new Logger<GameFolderViewModel>(loggerFactory);
+        StallSearch(release, ViewModelBuilder.Location(KnownFolder, DatFileSource.StandingStoneGames));
+        GameFolderViewModel viewModel = _builder.GameFolder();
+        Task start = viewModel.StartAsync();
+
+        // Act
+        viewModel.DropPendingScan();
+        release.Set();
+        await start;
+
+        // Assert
+        CapturingLoggerFactory.LogEntry entry = loggerFactory.Entries.ShouldHaveSingleItem();
+        entry.Level.ShouldBe(LogLevel.Information);
+        entry.Message.ShouldContain("started choosing the game folder while the search ran");
+    }
+
+    [Fact]
+    public void DropPendingScan_WithNoSearchRunning_LogsNothing()
+    {
+        // Arrange
+        using CapturingLoggerFactory loggerFactory = new();
+        _builder.GameFolderLogger = new Logger<GameFolderViewModel>(loggerFactory);
+        GameFolderViewModel viewModel = _builder.GameFolder();
+
+        // Act
+        viewModel.DropPendingScan();
+
+        // Assert
+        loggerFactory.Entries.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task StartAsync_AfterThePlayerStartedChoosingWithALostFolder_NamesTheLostFolder()
     {
         // Arrange

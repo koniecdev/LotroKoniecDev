@@ -133,6 +133,7 @@ public sealed partial class GameFolderViewModel : INotifyPropertyChanged
             return;
         }
 
+        LogSearchDropped(_logger);
         _isSearching = false;
         AskForFolder(HandPrompt());
     }
@@ -394,6 +395,10 @@ public sealed partial class GameFolderViewModel : INotifyPropertyChanged
 
     [LoggerMessage(Level = LogLevel.Information, Message = "The saved game folder no longer holds the game file ({Folder}); the app looks for the game again")]
     private static partial void LogSavedFolderLost(ILogger logger, string folder);
+
+    /// <summary>Tells a search the player cut short from one that found nothing; the locator logs what it found later (#1682).</summary>
+    [LoggerMessage(Level = LogLevel.Information, Message = "The player started choosing the game folder while the search ran; the search's result will not be used")]
+    private static partial void LogSearchDropped(ILogger logger);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The desktop app's game-folder search or folder picker threw instead of returning a value")]
     private static partial void LogUnexpectedFailure(ILogger logger, Exception exception);

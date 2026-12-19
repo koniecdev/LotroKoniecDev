@@ -1,6 +1,7 @@
 # ADR-0047: Stale Polish never lands over changed English — the patcher checks the row's source per row, at write time
 
-**Status:** Accepted
+**Status:** Accepted (amended 2026-12-19: #1728 adds the older approved texts of a row as a fourth
+source, and the API rebuilds the stored file at every start; see the amendment at the end)
 **Date:** 2026-08-17
 **Decision-makers:** Solo maintainer
 **Related:** Patcher (`Features/Patching/PatchingService`, `Parsers/*`, `Infrastructure/Storage/TranslationFileCache`), TMS distribution (`Parsing/TranslationFileSerializer`, `Features/TranslationFiles/PrecomputedTranslationFileProjector`), `TranslationSystem.Domain` `SourceHash`, `docs/specs/0001-game-update-lifecycle-and-translation-invalidation.md` (§"Invalidation & fallback-to-English" — amended), `docs/specs/0012-update-resilience.md` (Tier 0 + Tier 1 — amended), ADR-0045 (one Consequences bullet superseded, the verdict demoted), ADR-0039/0042/0043 (the `||` contract), tickets #659 (UR-27, the implementation), #563 (UR-20, `SourceHash`), #565 (UR-10), #566 (UR-11), #660 (UR-28)
@@ -121,8 +122,9 @@ exactly as `export` would compose it, and writes iff:
 - it equals the digest of **this row's own translation** in export form (the Polish text with
   identity args taken from the fragment's `ArgRefs.Count`, exactly the function §4 applies after a
   write — never from the row's own `args_order`, which may be `NULL` on a hand-made row) — the
-  fragment already holds exactly what the row would write. The write is a no-op and always safe (nothing but our own patch puts
-  that text there), and it (re)seeds the ledger entry. This clause is what makes a DAT patched
+  fragment already holds exactly what the row would write. The write is a no-op and always safe (only our own patch puts that
+  text there, unless a later English is exactly that Polish; see the 2026-12-19 amendment), and it
+  (re)seeds the ledger entry. This clause is what makes a DAT patched
   before the ledger existed bootstrap by itself for every row on its current translation; a row
   holding an *older* Polish still needs the ledger (§4).
 
@@ -148,8 +150,9 @@ is the export-form digest of the fragment **after** the write (its Polish text w
 the same function as §3, applied to what the patcher just put there). It is **upserted, never rebuilt**: a
 successful write of a row upserts that row's entry; entries for rows *absent* from the current
 artifact (a row edited back to Draft, a soft-removed row) or skipped in this run are **kept**. A
-stale entry can never over-admit — its text sits on the fragment only if we put it there — whereas
-dropping one strands a fragment holding our older Polish: edit an Approved row (Draft, out of the
+stale entry over-admits only when a later English is exactly the Polish it names (the accepted case
+of the 2026-12-19 amendment); otherwise its text sits on the fragment only if we put it there —
+whereas dropping one strands a fragment holding our older Polish: edit an Approved row (Draft, out of the
 artifact), let every player's next `launch` re-patch, re-approve it as P2, and a rebuilt ledger no
 longer knows P1, so P2 matches nothing and the row is `source moved` on every box until SSG replaces
 its SubFile. Rows whose `PutSubfileData` failed are not upserted (the DAT does not hold them). The
@@ -214,8 +217,9 @@ build, not an update day.
   together. `translations/polish.txt`, `example_polish.txt` and the E2E artifacts get real digests
   (the `export` header keeps saying "translate this file", and now that still works).
 - Every artifact grows by 18 bytes per row (`||` + 16 hex).
-- A lost ledger under-patches rows that hold an older Polish until an SSG update touches their
-  SubFile or the DAT is restored; a crash mid-patch leaves the rows written after the last ledger
+- A lost ledger under-patches rows that hold an older Polish that the server's history of approved
+  texts does not list (2026-12-19 amendment) until an SSG update touches their SubFile or the DAT is
+  restored; a crash mid-patch leaves the rows written after the last ledger
   swap in the same state on the next run. Both fail toward English, never toward masking. Accepted.
 - Six-column translation files stop patching (they still parse and still launch). There is no
   `--unguarded` switch, deliberately — the invariant has no operator override.
@@ -237,7 +241,8 @@ build, not an update day.
 - **Deploy ordering.** The stored artifact is regenerated only on the next approve/import signal
   (`TranslationFileRebuildWorker`), so without a one-time regeneration every upgraded CLI would sit
   on a six-column artifact — patching nothing — until someone approves something. #659 ships the
-  regeneration with the deploy (Implementation Notes).
+  regeneration with the deploy (Implementation Notes). Since the 2026-12-19 amendment every API
+  start schedules a rebuild of each stored file, not only one that predates the column.
 - The English text is still not present on the wire, so a translator-facing "the source changed"
   diagnosis on the client is impossible; that stays the TMS's job (spec 0001's
   `PreviousSourceText`).
@@ -316,7 +321,9 @@ can and does rewrite. Rejected; the sidecar is keyed to the translation file nex
   `PutSubfileData` failed (§4).
 - **Regeneration on deploy:** the API regenerates the stored artifact once at startup when it
   predates the column (a format stamp in the artifact header comment, or the absence of the column
-  in its first data row) — otherwise upgraded CLIs patch nothing until the next approve.
+  in its first data row) — otherwise upgraded CLIs patch nothing until the next approve. Replaced
+  by the 2026-12-19 amendment: every start schedules a rebuild of each stored file, and the
+  first-row probe is gone.
 - **Parity:** one fixture file linked into `tests/LotroKoniecDev.Tests.Unit` and
   `tests/LotroKoniecDev.TranslationSystem.Domain.Tests.Unit`.
 - **Docs:** spec 0001 §"Invalidation & fallback-to-English" names the pre-import window and points
@@ -354,3 +361,116 @@ can and does rewrite. Rejected; the sidecar is keyed to the translation file nex
 - `docs/knowledge-base/vnum-observations.md` — no content version in the DAT
 - Tickets #659, #563, #565, #566, #660; #656 (E5 per-SubFile snapshot — detection of *where* the
   launcher wrote, complementary to this ADR's *whether a row may be written*)
+
+## Amendment 2026-12-19 (#1728): the server names the older approved texts of each row
+
+**Why.** Each copy of the patcher keeps its own ledger (§4), so a game that one copy patched keeps our
+older Polish when another copy patches it: the desktop app after the command-line patcher, a CLI in a
+new folder, a moved game folder, a deleted ledger. That copy cannot tell the older Polish from changed
+English, so it skips the row as `source moved`. The trade-off above was written when the maintainer
+was the only user; on 2026-12-13 one player's first „Graj” after installing the app skipped 134 rows,
+a corrected button label among them. The owner decided (2026-12-13) that the server fixes it: the
+players' file carries the fingerprints of each row's older approved texts, the patcher looks for no
+other copy's ledger, and the player does nothing. The proposals table (ADR-0078) already holds every
+approved text since 2026-11-29.
+
+**The line (§2).** A row may be followed by one line
+
+```
+#older||<file_id>||<gossip_id>||<digest>[||<digest>…]
+620756992||1001||Panel Wtyczek||NULL||NULL||1||3f9a1c0e7b2d4a55
+#older||620756992||1001||9c02e4d1a7f0b366
+```
+
+Each digest is the export-form digest of an older approved Polish text of that row: the same function
+as §3 and §4, with identity args counted from the row's own English `args_order`, never from the
+file's `args_order` column (#1532 may put a translator's order there). The digests are sorted
+ordinally with no duplicates, and the line is written only when the row has at least one. It is not a
+translation line: it has no content field, only digits and hex, so the CARVE rule of ADR-0042 (which
+protects content) does not apply and the line is cut on `||`. Every released reader skips a line whose
+trimmed start is `#` (the patcher's parser since its first commit, and the TMS import), so a released
+CLI patches the same rows as before, and the format change needs no version signal (this answers the
+"pre-ADR CLI" bullet above for every later in-comment addition). A broken line is ignored whole and
+reported as a warning after the row warnings, in its own list with its own cap: it never rejects a
+row, never counts as a rejected line and never becomes the reason of `NoTranslationsEveryLineRejected`.
+
+**Which texts.** The row's proposals with outcome Approved, minus the live text and minus a text whose
+digest equals the row's `source_digest` (clauses (a) and (c) already admit both). **The cutoff** (owner
+decision 2026-12-19): a row whose English never changed (`LastSourceChangeInVersion` empty) keeps all
+of them; any other row keeps only the texts decided at or after the `DetectedAt` of that version. So a
+text written for an older English never opens a fragment that now holds a newer one, and the case
+"SSG brings back an older English that equals one of our older Polish texts" stays closed.
+
+**The write rule (§3) gets a fourth clause:**
+
+- (d) it equals one of the row's older digests: the fragment holds an older approved Polish text of
+  this row, written by our patcher, whatever copy wrote it.
+
+The write is recorded in the ledger like any other. One rule in `PatchingService` covers the CLI, the
+desktop app and the Tier-0 repair. **This is not Alternative D.** D was per-client history keyed by a
+client identity; this is the server's own approval history, the same for every client, so no client
+identity is needed and the ledger stays the local record of what this copy wrote.
+
+**Accepted trade-off: content alone** (owner decision 2026-12-19). A fingerprint recognises our text
+by its content, like the ledger (§4) and clause (c) already did for the last text one copy wrote. If
+SSG ships a new English that is exactly an older approved Polish of the same row, written for the
+current English, and a player patches before we import that update, clause (d) writes today's Polish
+over that English. The cutoff keeps this to texts written for the current English. Closing it fully
+would need the history of every row's English, which the server does not keep. The wiki page
+"Opóźniony import" says so.
+
+**Known limits** (all fail toward `source moved`, never toward masking, except the case above):
+
+- Texts replaced before 2026-11-29 are not in the history (8 of the 134 rows of 2026-12-13).
+- A text that went into a DAT with a trailing line break before #1476 cleaned it never matches its
+  cleaned proposal (`BackfillTranslationProposals`).
+- **The register→import window.** `DetectedAt` is the time the version was registered; no import time
+  is stored. A text approved between registering the version that last changed a row and the end of
+  that import counts as approved after the change. A second import into an older processed version
+  (`GameVersion.MarkAsProcessed` allows it, as a repair) widens this, for the rows it changes, back to
+  that version's registration, which can be weeks. Backfilled texts carry as their decision time the
+  row's last update before 2026-11-29, so a version registered before that day and imported after it
+  can count such a text as after the change.
+- A poisoned row (above) or one repaired by a later import gets a new `LastSourceChangeInVersion` and
+  loses its older digests; it stays `source moved`, as before.
+- Waiting texts and a player's own hand-edited texts get no digest.
+
+**Rejected anchors for the cutoff.** The earliest `CreatedAt` of the rows a version added is a real
+import time with no migration, but it is a rule nobody wrote down, it gives nothing for an import that
+added no rows, and it can land after the change when only a re-import added rows. A
+`GameVersion.ProcessedAt`, a per-row time of the last English change, or the English stored on each
+proposal would close the window, but each needs a migration and still needs a time anchor for the
+proposals decided before it. The owner accepted the window instead.
+
+**Rejected carriers.** An eighth column: a released carver reads the last field as `source_digest` or
+`approved`, so released copies would skip or reject every row. A second download under its own rel
+(ADR-0041): one more endpoint, rel, cache and client call, and two files that can disagree; the owner
+decided that the players' file carries the digests.
+
+**The stored file is rebuilt at every API start** (replaces "Deploy ordering" and "Regeneration on
+deploy" above). `TranslationFileFormatUpgradeService` schedules one rebuild per stored language through
+the rebuild worker, which retries a failed rebuild; with no stored file it schedules nothing, and only
+an unreadable list of stored files at start leaves the file to the next approve or import. The file's
+content alone cannot show missing digests (most rows have none), so a first-row probe cannot replace
+this, and a header stamp would be a constant every later format change must remember to bump. With the
+same data and code the rebuild writes the same bytes and the same ETag (the ETag is the content's
+SHA-256), so clients re-download nothing. This keeps the owner decision of 2026-06-11 (wiki
+`Import-do-TMS`): the file is still built in advance and never on request, once per process start; the
+rebuild never changes which rows or texts the file holds; its bytes change only when the code writes
+the same approved rows in a new form (as the format upgrade above already did at start) or when a
+rebuild scheduled by an approve or an import was lost at shutdown. Spec 0001's list of rebuild triggers
+names it.
+
+**Deploy order.** The desktop app gets clause (d) only in a new desktop release, and a downloaded CLI
+only in a copy taken after it. Releasing the app first repairs players sooner: the app re-patches only
+when the players' file changes, so if the server goes first, the old app re-patches once with the same
+rows and the new app waits for the next change of the file, usually the next approve. **The first
+deploy can race CD's smoke leg 5** (`scripts/smoke.sh`: a download, then `If-None-Match` expecting
+304): the start-up rebuild lands about two seconds after the start and changes the ETag once. If it
+lands between the two requests, the leg sees 200, the smoke goes red and CD rolls the box back. That is
+a timing race, not a broken release: run the deploy again. An approve during a smoke can cause the
+same race today.
+
+**Docs.** Spec 0023 (the rules), spec 0001 (the guard's sources and the rebuild triggers), spec 0012,
+spec 0016, spec 0022, `README.md` → "Translation file format", the `CLAUDE.md` format bullet, and the
+wiki pages `Opóźniony-import`, `Import-do-TMS` and `Import-eksportu-z-gry-(exported.txt)`.

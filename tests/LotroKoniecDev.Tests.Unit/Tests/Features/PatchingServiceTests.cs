@@ -921,6 +921,7 @@ public sealed class PatchingServiceTests
         Result<PatchSummaryResponse> result = _sut.ApplyTranslations("/translations/polish.txt", "/game/client_local_English.dat");
 
         // Assert
+        result.Value.Warnings.ShouldContain("Rejected row line");
         result.Value.Warnings.ShouldContain("Broken #older line");
         result.Value.Warnings.ToList().IndexOf("Broken #older line")
             .ShouldBeGreaterThan(result.Value.Warnings.ToList().IndexOf("Rejected row line"));
@@ -1689,7 +1690,7 @@ public sealed class PatchingServiceTests
             ArgsId = null,
             IsApproved = isApproved,
             SourceDigest = sourceDigest ?? PristineSourceDigest,
-            OlderDigests = olderDigests ?? []
+            OlderDigests = (olderDigests ?? []).ToHashSet()
         };
 
     /// <summary>A row from a six-column translation file, hand-made or older than ADR-0047.</summary>

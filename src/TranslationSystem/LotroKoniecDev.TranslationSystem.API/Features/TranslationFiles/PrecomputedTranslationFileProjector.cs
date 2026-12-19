@@ -143,9 +143,9 @@ internal sealed class PrecomputedTranslationFileProjector : IPrecomputedTranslat
     /// <summary>
     /// The row's older approved texts, hashed the way the patcher hashes a fragment that holds them
     /// (ADR-0047, amendment of 2026-12-19). After an English change only the texts decided since the
-    /// version that brought it was registered count, so a text written for an older English never opens
-    /// a fragment that holds a newer one. The live text and the English itself are left out: the patcher
-    /// already admits both.
+    /// version that brought it was registered count, so a text written for an older English does not open
+    /// a fragment that holds a newer one; texts approved between that registration and the import are the
+    /// known exception. The live text and the English itself are left out: the patcher already admits both.
     /// </summary>
     private static IReadOnlyList<string> OlderDigestsOf(
         ArtifactSourceRow sourceRow,

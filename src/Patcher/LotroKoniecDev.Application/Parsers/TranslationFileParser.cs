@@ -50,7 +50,7 @@ public sealed class TranslationFileParser : ITranslationParser
         List<Translation> translations = [];
         List<string> warnings = [];
         int rejectedLineCount = 0;
-        Dictionary<(int FileId, ulong GossipId), List<string>> olderDigestsByRow = [];
+        Dictionary<(int FileId, ulong GossipId), HashSet<string>> olderDigestsByRow = [];
         List<string> olderDigestWarnings = [];
         int brokenOlderDigestLineCount = 0;
 
@@ -212,25 +212,32 @@ public sealed class TranslationFileParser : ITranslationParser
         return Result.Success(new OlderDigestLine(fileId, gossipId, digests));
     }
 
+    /// <summary>
+    /// Stored in lower case, the form <see cref="SourceDigest"/> computes, so the write guard can look a
+    /// fragment's digest up in the set as it is. Reading accepts upper case for a hand-edited file.
+    /// </summary>
     private static void AddOlderDigests(
-        Dictionary<(int FileId, ulong GossipId), List<string>> olderDigestsByRow,
+        Dictionary<(int FileId, ulong GossipId), HashSet<string>> olderDigestsByRow,
         OlderDigestLine olderDigestLine)
     {
         (int, ulong) key = (olderDigestLine.FileId, olderDigestLine.GossipId);
 
-        if (!olderDigestsByRow.TryGetValue(key, out List<string>? digests))
+        if (!olderDigestsByRow.TryGetValue(key, out HashSet<string>? digests))
         {
-            digests = [];
+            digests = new HashSet<string>(StringComparer.Ordinal);
             olderDigestsByRow[key] = digests;
         }
 
-        digests.AddRange(olderDigestLine.Digests);
+        foreach (string digest in olderDigestLine.Digests)
+        {
+            digests.Add(digest.ToLowerInvariant());
+        }
     }
 
     private static Translation AttachOlderDigests(
         Translation translation,
-        Dictionary<(int FileId, ulong GossipId), List<string>> olderDigestsByRow) =>
-        olderDigestsByRow.TryGetValue((translation.FileId, translation.GossipId), out List<string>? digests)
+        Dictionary<(int FileId, ulong GossipId), HashSet<string>> olderDigestsByRow) =>
+        olderDigestsByRow.TryGetValue((translation.FileId, translation.GossipId), out HashSet<string>? digests)
             ? new Translation
             {
                 FileId = translation.FileId,

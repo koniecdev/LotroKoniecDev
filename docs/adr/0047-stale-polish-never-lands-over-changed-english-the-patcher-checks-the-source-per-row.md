@@ -394,12 +394,13 @@ CLI patches the same rows as before, and the format change needs no version sign
 reported as a warning after the row warnings, in its own list with its own cap: it never rejects a
 row, never counts as a rejected line and never becomes the reason of `NoTranslationsEveryLineRejected`.
 
-**Which texts.** The row's proposals with outcome Approved, minus the live text and minus a text whose
-digest equals the row's `source_digest` (clauses (a) and (c) already admit both). **The cutoff** (owner
-decision 2026-12-19): a row whose English never changed (`LastSourceChangeInVersion` empty) keeps all
-of them; any other row keeps only the texts decided at or after the `DetectedAt` of that version. So a
-text written for an older English never opens a fragment that now holds a newer one, and the case
-"SSG brings back an older English that equals one of our older Polish texts" stays closed.
+**Which texts.** The row's proposals with outcome Approved, minus the live text and minus a text equal
+to the row's English, both compared in the export form the line uses (clauses (c) and (a) already admit
+those two). **The cutoff** (owner decision 2026-12-19): a row whose English never changed
+(`LastSourceChangeInVersion` empty) keeps all of them; any other row keeps only the texts decided at or
+after the `DetectedAt` of that version. So a text written for an older English does not open a fragment
+that now holds a newer one, and the case "SSG brings back an older English that equals one of our older
+Polish texts" stays closed, except for texts approved inside the register→import window (below).
 
 **The write rule (§3) gets a fourth clause:**
 
@@ -419,7 +420,8 @@ over that English. The cutoff keeps this to texts written for the current Englis
 would need the history of every row's English, which the server does not keep. The wiki page
 "Opóźniony import" says so.
 
-**Known limits** (all fail toward `source moved`, never toward masking, except the case above):
+**Known limits** (all fail toward `source moved`, never toward masking, except the case above and the
+register→import window):
 
 - Texts replaced before 2026-11-29 are not in the history (8 of the 134 rows of 2026-12-13).
 - A text that went into a DAT with a trailing line break before #1476 cleaned it never matches its

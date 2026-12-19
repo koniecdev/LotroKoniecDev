@@ -42,11 +42,13 @@ game holds, at the next patch, with no step for the player.
   when the row has at least one older digest. Each digest is 16 lower-case hex characters. The line
   starts with `#`, so every released reader skips it as a comment.
 - **Which texts.** The proposals of the row with outcome Approved, except the live text and a text
-  whose digest equals the row's `source_digest` (the patcher already admits both).
+  equal to the row's English, both compared in the line's export form (the patcher already admits
+  both).
 - **The cutoff** (owner decision 2026-12-19). A row whose English never changed keeps all of them. A
   row whose English changed keeps only the texts decided at or after the registration time
   (`DetectedAt`) of the game version in its `LastSourceChangeInVersion`. A text written for an older
-  English never opens a fragment that now holds a newer English.
+  English does not open a fragment that now holds a newer English, except a text approved between
+  registering that version and importing it (see Assumptions).
 - **The digest** is the patcher's export form of the Polish text: identity args `1-2-…-n`, where `n`
   is the number of positions in the row's own English `args_order`, never the file's column (#1532).
 - **Order.** Digests sorted ordinally, no duplicates, so the same data always gives the same file and

@@ -1,3 +1,5 @@
+using System.Collections;
+using System.Reflection;
 using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Application.Parsers;
 using LotroKoniecDev.Domain.Core.Monads;
@@ -516,9 +518,10 @@ public sealed class TranslationFileParserTests : IDisposable
         // Assert
         Translation row = result.Value.Translations.ShouldHaveSingleItem();
         row.FileId.ShouldBe(OlderDigestLineGoldenCase.FileId);
+        row.GossipId.ShouldBe((ulong)OlderDigestLineGoldenCase.GossipId);
         row.Content.ShouldBe(OlderDigestLineGoldenCase.Content);
         row.SourceDigest.ShouldBe(OlderDigestLineGoldenCase.SourceDigest);
-        row.OlderDigests.ShouldBe(OlderDigestLineGoldenCase.OlderDigests);
+        row.OlderDigests.ShouldBe(OlderDigestLineGoldenCase.OlderDigests, ignoreOrder: true);
         result.Value.Warnings.ShouldBeEmpty();
         result.Value.OlderDigestWarnings.ShouldBeEmpty();
         result.Value.RejectedLineCount.ShouldBe(0);
@@ -559,7 +562,7 @@ public sealed class TranslationFileParserTests : IDisposable
 
         // Assert
         result.Value.Translations.ShouldHaveSingleItem().OlderDigests
-            .ShouldBe(["00112233445566ff", "9c02e4d1a7f0b366", "ffeeddccbbaa0099"]);
+            .ShouldBe(["00112233445566ff", "9c02e4d1a7f0b366", "ffeeddccbbaa0099"], ignoreOrder: true);
     }
 
     [Fact]
@@ -579,7 +582,47 @@ public sealed class TranslationFileParserTests : IDisposable
 
         // Assert
         result.Value.Translations.Count.ShouldBe(2);
-        result.Value.Translations.ShouldAllBe(row => row.OlderDigests.Count == 1 && row.OlderDigests[0] == "00112233445566ff");
+        result.Value.Translations.ShouldAllBe(row => row.OlderDigests.Count == 1 && row.OlderDigests.Contains("00112233445566ff"));
+    }
+
+    [Fact]
+    public void ParseFile_OlderDigestsInUpperCaseOrRepeated_ShouldBeKeptOnceInLowerCase()
+    {
+        // Arrange: the write guard looks the fragment's lower-case digest up in the set as it is, and a
+        // hand-edited file may use upper case or list a digest twice.
+        string filePath = Path.Combine(_tempDirectory, "older-case.txt");
+        File.WriteAllLines(filePath,
+        [
+            "100||200||Nowa wersja||NULL||NULL||1||a37cc1683216cd32",
+            "#older||100||200||00112233445566FF||00112233445566ff",
+            "#older||100||200||00112233445566ff"
+        ]);
+
+        // Act
+        Result<TranslationParseResult> result = _parser.ParseFile(filePath);
+
+        // Assert
+        result.Value.Translations.ShouldHaveSingleItem().OlderDigests.ShouldBe(["00112233445566ff"]);
+    }
+
+    [Fact]
+    public void ParseFile_SameGossipIdInTwoFiles_ShouldAttachTheDigestsOnlyToTheRowOfTheirFile()
+    {
+        // Arrange: a gossip id is unique only inside its file, so the line is matched on both ids.
+        string filePath = Path.Combine(_tempDirectory, "older-two-files.txt");
+        File.WriteAllLines(filePath,
+        [
+            "100||200||W pliku 100||NULL||NULL||1||a37cc1683216cd32",
+            "101||200||W pliku 101||NULL||NULL||1||a37cc1683216cd32",
+            "#older||101||200||00112233445566ff"
+        ]);
+
+        // Act
+        IReadOnlyList<Translation> rows = _parser.ParseFile(filePath).Value.Translations;
+
+        // Assert
+        rows.Single(row => row.FileId == 100).OlderDigests.ShouldBeEmpty();
+        rows.Single(row => row.FileId == 101).OlderDigests.ShouldBe(["00112233445566ff"]);
     }
 
     [Fact]
@@ -707,10 +750,28 @@ public sealed class TranslationFileParserTests : IDisposable
         IReadOnlyList<Translation> newReader = _parser.ParseFile(withOlderLines).Value.Translations;
         IReadOnlyList<Translation> releasedReader = _parser.ParseFile(withoutHashLines).Value.Translations;
 
-        // Assert
-        newReader.Select(row => (row.FileId, row.GossipId, row.Content, row.IsApproved, row.SourceDigest))
-            .ShouldBe(releasedReader.Select(row => (row.FileId, row.GossipId, row.Content, row.IsApproved, row.SourceDigest)));
-        newReader.Select(row => row.ArgsOrder).ShouldBe(releasedReader.Select(row => row.ArgsOrder));
-        newReader.Select(row => row.ArgsId).ShouldBe(releasedReader.Select(row => row.ArgsId));
+        // Assert: every property but the digests, read through reflection, so a property added to Translation
+        // later and not copied when the digests are attached fails here.
+        PropertyInfo[] comparedProperties = typeof(Translation).GetProperties()
+            .Where(property => property.Name != nameof(Translation.OlderDigests))
+            .ToArray();
+        newReader.Count.ShouldBe(releasedReader.Count);
+        for (int index = 0; index < newReader.Count; index++)
+        {
+            foreach (PropertyInfo property in comparedProperties)
+            {
+                object? newValue = property.GetValue(newReader[index]);
+                object? releasedValue = property.GetValue(releasedReader[index]);
+
+                if (newValue is IEnumerable newSequence and not string)
+                {
+                    newSequence.Cast<object>().ShouldBe(((IEnumerable)releasedValue!).Cast<object>(), property.Name);
+                }
+                else
+                {
+                    newValue.ShouldBe(releasedValue, property.Name);
+                }
+            }
+        }
     }
 }

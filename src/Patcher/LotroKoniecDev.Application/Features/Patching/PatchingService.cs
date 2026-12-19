@@ -270,8 +270,8 @@ internal sealed class PatchingService : IPatchingService
                         || string.Equals(currentDigest, writtenDigest, StringComparison.Ordinal)
                         // (d) an older approved text of this row that the server lists. Another copy of
                         //     the patcher wrote it, so this copy's ledger does not know it (ADR-0047,
-                        //     amendment of 2026-12-19).
-                        || translation.OlderDigests.Any(olderDigest => SourceDigest.Matches(currentDigest, olderDigest));
+                        //     amendment of 2026-12-19). Both sides are lower case, so a set lookup is enough.
+                        || translation.OlderDigests.Contains(currentDigest);
 
                     if (!admitted)
                     {

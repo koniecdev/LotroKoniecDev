@@ -409,14 +409,18 @@ nothing about where the search had looked.
    source and is used with no question, like the default Steam folder (owner decision of 2026-12-09). Its
    `[!]` mark comes with #1298, for every Steam entry (owner decision of 2026-12-19).
 2. **Steam players may move from a question to none.** The search looked for the folder
-   `The Lord of the Rings Online`, a name nothing backs; Steam's own name is probably
-   `Lord of the Rings Online` (SteamDB). So a Steam install may have been found only by the drive scan, with
-   its question. The search now takes the folder name from the game's app manifest and tries both names.
-   The `needs-windows-check` run records the real name.
+   `The Lord of the Rings Online`, a name nothing backs. Steam's own name is `Lord of the Rings Online`: the
+   app manifest that Steam wrote for a new install on 2026-12-19 says so in `installdir`, as SteamDB does.
+   So a Steam install may have been found only by the drive scan, with its question. The search now takes
+   the folder name from the game's app manifest and tries both names.
 3. **The same risk as the default Steam folder.** The list and the manifests sit in the Steam folder, which
    every account may write (Negative, above). Such an account can name another folder as a library, or
    another folder name for the game. That is the risk the owner accepted in #1298. `SteamPath` is in the
-   player's own registry, so changing it needs a program that runs as the player. The limits on this input
+   player's own registry, so changing it needs a program that runs as the player. The machine's
+   `InstallPath` is no safer: on a current Steam install, checked on 2026-12-19, the group `Users` has full
+   control of the key `HKLM\SOFTWARE\WOW6432Node\Valve\Steam` (the weakness behind CVE-2019-14743), so any
+   account can change it. That adds nothing to the risk of the Steam folder itself, and the same limits
+   apply to it. The limits on this input
    (ADR-0067 §7):
    - Only a full path on a local fixed or removable drive with a letter is touched, never a network or
      device path, because opening one sends the player's Windows credentials to that host. The drive is

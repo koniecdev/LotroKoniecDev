@@ -384,13 +384,13 @@ public sealed partial class DatFileLocator : IDatFileLocator
     [LoggerMessage(EventId = EventIds.SteamFolderAbsent, Level = LogLevel.Information, Message = "Game search: no Steam folder in {Origin}")]
     private static partial void LogSteamFolderAbsent(ILogger logger, string origin);
 
-    [LoggerMessage(EventId = EventIds.SteamFolderRefused, Level = LogLevel.Warning, Message = "Game search refused the Steam folder from {Origin}, because it is not a full path on a local drive: {Folder}")]
+    [LoggerMessage(EventId = EventIds.SteamFolderRefused, Level = LogLevel.Warning, Message = "Game search refused the Steam folder from {Origin}, because it is not a full path on a local drive or it holds a character that cannot be logged: {Folder}")]
     private static partial void LogSteamFolderRefused(ILogger logger, string origin, string folder);
 
     [LoggerMessage(EventId = EventIds.SteamLibraryListRead, Level = LogLevel.Information, Message = "Game search: Steam's library list {File} names this many libraries: {Count}")]
     private static partial void LogSteamLibraryListRead(ILogger logger, string file, int count);
 
-    [LoggerMessage(EventId = EventIds.SteamLibraryRefused, Level = LogLevel.Warning, Message = "Game search refused the Steam library {Library}, because it is not a full path on a local drive")]
+    [LoggerMessage(EventId = EventIds.SteamLibraryRefused, Level = LogLevel.Warning, Message = "Game search refused the Steam library {Library}, because it is not a full path on a local drive or it holds a character that cannot be logged")]
     private static partial void LogSteamLibraryRefused(ILogger logger, string library);
 
     [LoggerMessage(EventId = EventIds.SteamGameFolderRefused, Level = LogLevel.Warning, Message = "Game search refused the game folder {Name} in the Steam library {Library}, because Windows does not read it as a folder on a local drive")]

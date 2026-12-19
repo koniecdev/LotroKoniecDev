@@ -419,8 +419,11 @@ nothing about where the search had looked.
    player's own registry, so changing it needs a program that runs as the player. The limits on this input
    (ADR-0067 §7): only a full path on a local fixed or removable drive with a letter is touched, never a
    network or device path, because opening one sends the player's Windows credentials to that host; the
-   folder name from a manifest must be one plain folder name; a file larger than 1 MiB or nested deeper than
-   8 levels is refused. Each refusal is a Warning in the log. Any account can still make a junction in the
+   folder name from a manifest must be one plain folder name; a path or folder name that holds a character
+   some reader of the log takes as a line break (a control character, U+2028, U+2029) is refused, so it
+   cannot forge a log line; a file larger than 1 MiB or nested deeper than 8 levels is refused. Each refusal
+   is a Warning in the log, and every value from outside is printed there with such characters replaced and
+   cut at 500 characters. Any account can still make a junction in the
    Steam folder that points somewhere else, with no admin rights; that was so before and stays so.
 4. **The drive scan walks the folders itself.** An error in one folder skips that folder, not the rest of
    the drive. The walk never enters a folder link (a junction or a symbolic link) or a folder marked System.

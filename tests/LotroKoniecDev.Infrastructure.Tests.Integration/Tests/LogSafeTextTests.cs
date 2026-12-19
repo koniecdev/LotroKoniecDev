@@ -75,4 +75,17 @@ public sealed class LogSafeTextTests
         // Assert
         printed.ShouldBe($"{new string('a', LogSafeText.MaxPrintedLength)}… (characters cut: 7)");
     }
+
+    [Fact]
+    public void Printable_ACutThroughACharacterOfTwoHalves_KeepsNeitherHalf()
+    {
+        // Arrange: the cap falls between the two UTF-16 halves of one emoji.
+        string value = new string('a', LogSafeText.MaxPrintedLength - 1) + "\U0001F600" + "tail";
+
+        // Act
+        string printed = LogSafeText.Printable(value);
+
+        // Assert
+        printed.ShouldBe($"{new string('a', LogSafeText.MaxPrintedLength - 1)}… (characters cut: 6)");
+    }
 }

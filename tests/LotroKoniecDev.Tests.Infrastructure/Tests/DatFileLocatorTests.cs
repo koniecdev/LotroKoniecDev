@@ -754,6 +754,39 @@ public sealed class DatFileLocatorTests : IDisposable
         Log.ShouldAllBe(entry => entry.Message.Length < 3 * LogSafeText.MaxPrintedLength);
     }
 
+    [Fact]
+    public void LocateAll_AManifestInALibraryLongerThanTheLogCap_CutsItsPathAndItsFolderName()
+    {
+        // Arrange: a real library folder of about 700 characters, and a manifest whose folder name is far too long.
+        string library = Path.Combine([_root, .. Enumerable.Repeat(new string('l', 200), 3), "SteamLibrary"]);
+        WriteLibraryList(DefaultSteamFolder, library);
+        WriteManifest(library, new string('a', 40_000));
+
+        // Act
+        Locator().LocateAll();
+
+        // Assert
+        CapturingLoggerFactory.LogEntry manifest = Log.Where(entry => entry.EventId.Id == WindowsEventIds.SteamManifestRead).ShouldHaveSingleItem();
+        (manifest.Message.Split("… (characters cut: ").Length - 1).ShouldBe(2);
+    }
+
+    [Fact]
+    public void LocateAll_ARefusedGameFolderInALibraryLongerThanTheLogCap_CutsTheNameAndTheLibrary()
+    {
+        // Arrange
+        string library = Path.Combine([_root, .. Enumerable.Repeat(new string('l', 200), 3), "SteamLibrary"]);
+        WriteLibraryList(DefaultSteamFolder, library);
+        WriteManifest(library, new string('a', 40_000));
+
+        // Act
+        Locator().LocateAll();
+
+        // Assert
+        CapturingLoggerFactory.LogEntry refusal = Log.Where(entry => entry.EventId.Id == WindowsEventIds.SteamGameFolderRefused).ShouldHaveSingleItem();
+        refusal.Level.ShouldBe(LogLevel.Warning);
+        (refusal.Message.Split("… (characters cut: ").Length - 1).ShouldBe(2);
+    }
+
     public DatFileLocatorTests()
     {
         Directory.CreateDirectory(ScanRoot);

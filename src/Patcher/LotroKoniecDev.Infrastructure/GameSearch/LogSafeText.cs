@@ -16,8 +16,13 @@ public static class LogSafeText
     public static string Printable(string value)
     {
         string safe = string.Concat(value.Select(character => CanBreakALine(character) ? '?' : character));
-        return safe.Length > MaxPrintedLength
-            ? $"{safe[..MaxPrintedLength]}… (characters cut: {safe.Length - MaxPrintedLength})"
-            : safe;
+        if (safe.Length <= MaxPrintedLength)
+        {
+            return safe;
+        }
+
+        // A cut between the two halves of one character would leave half of it in the log.
+        int kept = char.IsHighSurrogate(safe[MaxPrintedLength - 1]) ? MaxPrintedLength - 1 : MaxPrintedLength;
+        return $"{safe[..kept]}… (characters cut: {safe.Length - kept})";
     }
 }

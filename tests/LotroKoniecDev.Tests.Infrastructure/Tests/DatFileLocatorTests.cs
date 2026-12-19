@@ -1,0 +1,435 @@
+using System.Security;
+using LotroKoniecDev.Domain.Core.Errors;
+using LotroKoniecDev.Domain.Core.Monads;
+using LotroKoniecDev.Domain.Models;
+using LotroKoniecDev.Infrastructure.GameSearch;
+using LotroKoniecDev.Infrastructure.Windows.DatFile;
+using LotroKoniecDev.Primitives.Enums;
+using LotroKoniecDev.Tests.Shared;
+using Microsoft.Extensions.Logging;
+using Microsoft.Win32;
+using WindowsEventIds = LotroKoniecDev.Infrastructure.Windows.EventIds;
+
+namespace LotroKoniecDev.Tests.Infrastructure.Tests;
+
+/// <summary>
+/// The game search over temporary folders, a registry stand-in and stand-in drives (#1682), so no test reads
+/// or writes the real registry or finds the real installs of the PC it runs on (ADR-0069).
+/// </summary>
+public sealed class DatFileLocatorTests : IDisposable
+{
+    private const string GameFile = "client_local_English.dat";
+
+    private const string SteamGameFolder = "Lord of the Rings Online";
+
+    private readonly string _root = Path.Combine(Path.GetTempPath(), $"lotro-locator-tests-{Guid.NewGuid():N}");
+    private readonly Dictionary<(RegistryHive Hive, string Key, string Value), string> _registry = [];
+    private readonly List<SearchDrive> _drives = [];
+    private readonly List<string> _scannedRoots = [];
+    private readonly CapturingLoggerFactory _loggerFactory = new();
+    private Func<string, GameFileWalkResult> _scan = root => new GameFileWalk().Walk(root, GameFile);
+    private Func<IReadOnlyList<SearchDrive>> _listDrives;
+
+    private string TempDrive => Path.GetPathRoot(_root)!;
+
+    private string ScanRoot => Path.Combine(_root, "drive");
+
+    private string DefaultSteamFolder => Path.Combine(_root, "steam-default");
+
+    private IReadOnlyList<CapturingLoggerFactory.LogEntry> Log => _loggerFactory.Entries;
+
+    public void Dispose()
+    {
+        _loggerFactory.Dispose();
+        if (Directory.Exists(_root))
+        {
+            Directory.Delete(_root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void LocateAll_GameInASecondSteamLibrary_FindsItAsSteamWithoutTheScan()
+    {
+        // Arrange: Steam keeps the game on another library than its own folder, and says so in its list.
+        string steamFolder = Path.Combine(_root, "Steam");
+        string library = Path.Combine(_root, "Games", "SteamLibrary");
+        _registry[(RegistryHive.CurrentUser, @"Software\Valve\Steam", "SteamPath")] = steamFolder.Replace('\\', '/');
+        WriteLibraryList(steamFolder, steamFolder, library);
+        string gameFile = CreateGame(Path.Combine(library, "steamapps", "common", SteamGameFolder));
+        string scanHit = CreateGame(Path.Combine(ScanRoot, "LOTRO"));
+
+        // Act
+        Result<IReadOnlyList<DatFileLocation>> result = Locator().LocateAll();
+
+        // Assert
+        DatFileLocation location = result.Value.ShouldHaveSingleItem();
+        location.Path.ShouldBe(gameFile);
+        location.Source.ShouldBe(DatFileSource.Steam);
+        location.DisplayName.ShouldBe($"Steam library ({library})");
+        location.NeedsConfirmation.ShouldBeFalse();
+        _scannedRoots.ShouldBeEmpty();
+        result.Value.ShouldNotContain(found => found.Path == scanHit);
+    }
+
+    [Fact]
+    public void LocateAll_TheSteamFolderInHklm_IsReadToo()
+    {
+        // Arrange
+        string steamFolder = Path.Combine(_root, "Steam");
+        _registry[(RegistryHive.LocalMachine, @"SOFTWARE\WOW6432Node\Valve\Steam", "InstallPath")] = steamFolder;
+        string gameFile = CreateGame(Path.Combine(steamFolder, "steamapps", "common", SteamGameFolder));
+
+        // Act
+        Result<IReadOnlyList<DatFileLocation>> result = Locator().LocateAll();
+
+        // Assert
+        DatFileLocation location = result.Value.ShouldHaveSingleItem();
+        location.Path.ShouldBe(gameFile);
+        location.DisplayName.ShouldBe("Steam");
+    }
+
+    [Fact]
+    public void LocateAll_TheGameUnderTheOldFolderNameInTheDefaultSteamFolder_IsFound()
+    {
+        // Arrange
+        string gameFile = CreateGame(Path.Combine(DefaultSteamFolder, "steamapps", "common", "The Lord of the Rings Online"));
+
+        // Act
+        Result<IReadOnlyList<DatFileLocation>> result = Locator().LocateAll();
+
+        // Assert
+        DatFileLocation location = result.Value.ShouldHaveSingleItem();
+        location.Path.ShouldBe(gameFile);
+        location.Source.ShouldBe(DatFileSource.Steam);
+        location.DisplayName.ShouldBe("Steam");
+    }
+
+    [Fact]
+    public void LocateAll_AManifestNamesTheGameFolder_LooksThere()
+    {
+        // Arrange
+        string library = Path.Combine(_root, "SteamLibrary");
+        WriteLibraryList(DefaultSteamFolder, library);
+        WriteManifest(library, "LOTRO by Steam");
+        string gameFile = CreateGame(Path.Combine(library, "steamapps", "common", "LOTRO by Steam"));
+
+        // Act
+        Result<IReadOnlyList<DatFileLocation>> result = Locator().LocateAll();
+
+        // Assert
+        result.Value.ShouldHaveSingleItem().Path.ShouldBe(gameFile);
+        Log.ShouldContain(entry => entry.EventId.Id == WindowsEventIds.SteamManifestRead && entry.Message.Contains("LOTRO by Steam"));
+    }
+
+    [Fact]
+    public void LocateAll_ManifestFolderNameThatLeavesTheLibrary_IsRefusedWithAWarning()
+    {
+        // Arrange: the manifest sits in the Steam folder, which every account on the PC may write.
+        string library = Path.Combine(_root, "SteamLibrary");
+        WriteLibraryList(DefaultSteamFolder, library);
+        WriteManifest(library, @"..\\..\\..\\elsewhere");
+        CreateGame(Path.Combine(_root, "elsewhere"));
+
+        // Act
+        Result<IReadOnlyList<DatFileLocation>> result = Locator().LocateAll();
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        CapturingLoggerFactory.LogEntry refusal = Log.Where(entry => entry.EventId.Id == WindowsEventIds.SteamFileRefused).ShouldHaveSingleItem();
+        refusal.Level.ShouldBe(LogLevel.Warning);
+        refusal.Message.ShouldContain("appmanifest_212500.acf");
+    }
+
+    [Fact]
+    public void LocateAll_LibrariesOnANetworkPathOrANetworkDrive_AreRefusedWithAWarning()
+    {
+        // Arrange: opening a path on another host would send the player's Windows credentials there.
+        _drives.Add(new SearchDrive(@"N:\", DriveType.Network, () => throw new InvalidOperationException("never asked"), @"N:\"));
+        WriteLibraryList(DefaultSteamFolder, @"\\server\share\Steam", @"N:\SteamLibrary", @"\\?\C:\SteamLibrary", "SteamLibrary");
+        _scan = _ => EmptyWalk();
+
+        // Act
+        Result<IReadOnlyList<DatFileLocation>> result = Locator().LocateAll();
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        List<CapturingLoggerFactory.LogEntry> refusals = Log.Where(entry => entry.EventId.Id == WindowsEventIds.SteamLibraryRefused).ToList();
+        refusals.Select(entry => entry.Level).ShouldBe([LogLevel.Warning, LogLevel.Warning, LogLevel.Warning, LogLevel.Warning]);
+        Log.ShouldNotContain(entry => entry.Message.Contains(@"\\server\share\Steam\steamapps"));
+    }
+
+    [Fact]
+    public void LocateAll_ASteamFolderThatIsNotAFullLocalPath_IsRefusedWithAWarning()
+    {
+        // Arrange
+        _registry[(RegistryHive.CurrentUser, @"Software\Valve\Steam", "SteamPath")] = "Steam";
+
+        // Act
+        Locator().LocateAll();
+
+        // Assert
+        CapturingLoggerFactory.LogEntry refusal = Log.Where(entry => entry.EventId.Id == WindowsEventIds.SteamFolderRefused).ShouldHaveSingleItem();
+        refusal.Level.ShouldBe(LogLevel.Warning);
+        refusal.Message.ShouldContain("HKCU SteamPath");
+    }
+
+    [Fact]
+    public void LocateAll_TheSameSteamFolderFromTwoPlaces_IsReadOnce()
+    {
+        // Arrange: Steam writes its own registry value with forward slashes and its own case.
+        _registry[(RegistryHive.CurrentUser, @"Software\Valve\Steam", "SteamPath")] = DefaultSteamFolder.ToUpperInvariant().Replace('\\', '/');
+        WriteLibraryList(DefaultSteamFolder, DefaultSteamFolder);
+        CreateGame(Path.Combine(DefaultSteamFolder, "steamapps", "common", SteamGameFolder));
+
+        // Act
+        Result<IReadOnlyList<DatFileLocation>> result = Locator().LocateAll();
+
+        // Assert
+        result.Value.ShouldHaveSingleItem().Source.ShouldBe(DatFileSource.Steam);
+        Log.Count(entry => entry.EventId.Id == WindowsEventIds.SteamFolderFound).ShouldBe(1);
+        Log.Count(entry => entry.EventId.Id == WindowsEventIds.SteamLibraryListRead).ShouldBe(1);
+    }
+
+    [Fact]
+    public void LocateAll_AnOversizedLibraryList_IsRefusedWithAWarningAndTheSearchGoesOn()
+    {
+        // Arrange
+        Directory.CreateDirectory(Path.Combine(DefaultSteamFolder, "steamapps"));
+        File.WriteAllBytes(Path.Combine(DefaultSteamFolder, "steamapps", "libraryfolders.vdf"), new byte[SteamLibraryReader.MaxFileBytes + 1]);
+        string gameFile = CreateGame(Path.Combine(DefaultSteamFolder, "steamapps", "common", SteamGameFolder));
+
+        // Act
+        Result<IReadOnlyList<DatFileLocation>> result = Locator().LocateAll();
+
+        // Assert
+        result.Value.ShouldHaveSingleItem().Path.ShouldBe(gameFile);
+        Log.Where(entry => entry.EventId.Id == WindowsEventIds.SteamFileRefused).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Warning);
+    }
+
+    [Fact]
+    public void LocateAll_ABrokenLibraryList_IsLoggedAndTheSearchGoesOn()
+    {
+        // Arrange
+        WriteText(Path.Combine(DefaultSteamFolder, "steamapps", "libraryfolders.vdf"), "\"libraryfolders\" { \"0\" {");
+        string gameFile = CreateGame(Path.Combine(DefaultSteamFolder, "steamapps", "common", SteamGameFolder));
+
+        // Act
+        Result<IReadOnlyList<DatFileLocation>> result = Locator().LocateAll();
+
+        // Assert
+        result.Value.ShouldHaveSingleItem().Path.ShouldBe(gameFile);
+        Log.Where(entry => entry.EventId.Id == WindowsEventIds.SteamFileBroken).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Information);
+    }
+
+    [Fact]
+    public void LocateAll_TheRegistryNamesAnInstallFolder_FindsItThere()
+    {
+        // Arrange
+        string installFolder = Path.Combine(_root, "Custom LOTRO");
+        _registry[(RegistryHive.LocalMachine, @"SOFTWARE\WOW6432Node\StandingStoneGames\The Lord of the Rings Online", "InstallLocation")] = installFolder;
+        string gameFile = CreateGame(installFolder);
+
+        // Act
+        Result<IReadOnlyList<DatFileLocation>> result = Locator().LocateAll();
+
+        // Assert
+        DatFileLocation location = result.Value.ShouldHaveSingleItem();
+        location.Path.ShouldBe(gameFile);
+        location.Source.ShouldBe(DatFileSource.Registry);
+        Log.ShouldNotContain(entry => entry.EventId.Id == WindowsEventIds.NoRegistryInstall);
+    }
+
+    [Fact]
+    public void LocateAll_ARegistryReadThatFails_IsLoggedAndTheSearchGoesOn()
+    {
+        // Arrange
+        Func<RegistryHive, string, string, string?> failingRegistry = (_, _, _) => throw new SecurityException("Requested registry access is not allowed.");
+        string gameFile = CreateGame(Path.Combine(DefaultSteamFolder, "steamapps", "common", SteamGameFolder));
+
+        // Act
+        Result<IReadOnlyList<DatFileLocation>> result = Locator(failingRegistry).LocateAll();
+
+        // Assert
+        result.Value.ShouldHaveSingleItem().Path.ShouldBe(gameFile);
+        Log.Where(entry => entry.EventId.Id == WindowsEventIds.RegistryUnreadable)
+            .ShouldAllBe(entry => entry.Level == LogLevel.Warning && entry.Exception != null && entry.Exception.GetType() == typeof(SecurityException));
+        Log.Count(entry => entry.EventId.Id == WindowsEventIds.RegistryUnreadable).ShouldBe(11);
+    }
+
+    [Fact]
+    public void LocateAll_NothingInTheKnownPlaces_ScansAndFindsAGameFolderUnderADriveRoot()
+    {
+        // Arrange: the case of 2026-12-13, a game in <drive>:\LOTRO that is not a Steam install.
+        string gameFile = CreateGame(Path.Combine(ScanRoot, "LOTRO"));
+
+        // Act
+        Result<IReadOnlyList<DatFileLocation>> result = Locator().LocateAll();
+
+        // Assert
+        DatFileLocation location = result.Value.ShouldHaveSingleItem();
+        location.Path.ShouldBe(gameFile);
+        location.Source.ShouldBe(DatFileSource.DiskScan);
+        location.NeedsConfirmation.ShouldBeTrue();
+        Log.Where(entry => entry.EventId.Id == WindowsEventIds.DriveScanned).ShouldHaveSingleItem().Message.ShouldContain("1 game files");
+    }
+
+    [Fact]
+    public void LocateAll_DrivesThatAreNotFixedOrNotReady_AreLeftOutAndLogged()
+    {
+        // Arrange: asking a network or CD drive whether it is ready can wait on it.
+        _drives.Add(new SearchDrive(@"N:\", DriveType.Network, () => throw new InvalidOperationException("never asked"), @"N:\"));
+        _drives.Add(new SearchDrive(@"E:\", DriveType.CDRom, () => throw new InvalidOperationException("never asked"), @"E:\"));
+        _drives.Add(new SearchDrive(@"F:\", DriveType.Fixed, () => false, @"F:\"));
+
+        // Act
+        Locator().LocateAll();
+
+        // Assert
+        _scannedRoots.ShouldBe([ScanRoot]);
+        Log.Where(entry => entry.EventId.Id == WindowsEventIds.DriveNotFixed).Select(entry => entry.Message)
+            .ShouldBe(["Game search leaves out drive N:\\: it is a Network drive, not a fixed one", "Game search leaves out drive E:\\: it is a CDRom drive, not a fixed one"]);
+        Log.Where(entry => entry.EventId.Id == WindowsEventIds.DriveNotReady).ShouldHaveSingleItem().Message.ShouldContain(@"F:\");
+    }
+
+    [Fact]
+    public void LocateAll_AFolderTheScanGaveUpOn_IsLoggedWithTheWindowsErrorCode()
+    {
+        // Arrange: Windows' link guard answers 448, which .NET hands over as a plain IOException (#1719).
+        string folder = Path.Combine(ScanRoot, "Moved Library");
+        _scan = _ => EmptyWalk(new GivenUpFolder(folder, new FileSystemProblem(nameof(IOException), unchecked((int)0x800701C0), "The path cannot be traversed because it contains an untrusted mount point.")));
+
+        // Act
+        Locator().LocateAll();
+
+        // Assert
+        CapturingLoggerFactory.LogEntry givenUp = Log.Where(entry => entry.EventId.Id == WindowsEventIds.FolderGivenUp).ShouldHaveSingleItem();
+        givenUp.Message.ShouldBe($"Game search gave up on folder {folder}: IOException 0x800701C0 The path cannot be traversed because it contains an untrusted mount point.");
+        givenUp.Level.ShouldBe(LogLevel.Information);
+    }
+
+    [Fact]
+    public void LocateAll_ManyFoldersGivenUpOnTwoDrives_LogsTwentyAndThenTheCount()
+    {
+        // Arrange: a drive full of broken folders must not push the rest of the search out of the report's 200 lines.
+        string secondRoot = Path.Combine(_root, "drive-2");
+        _drives.Add(new SearchDrive(@"G:\", DriveType.Fixed, () => true, secondRoot));
+        _scan = root => EmptyWalk(Enumerable.Range(1, 15)
+            .Select(number => new GivenUpFolder(Path.Combine(root, $"broken-{number}"), new FileSystemProblem(nameof(IOException), 5, "Access is denied.")))
+            .ToArray());
+
+        // Act
+        Locator().LocateAll();
+
+        // Assert
+        Log.Count(entry => entry.EventId.Id == WindowsEventIds.FolderGivenUp).ShouldBe(20);
+        Log.Where(entry => entry.EventId.Id == WindowsEventIds.MoreFoldersGivenUp).ShouldHaveSingleItem().Message.ShouldContain("10 more folders");
+    }
+
+    [Fact]
+    public void LocateAll_DrivesThatCannotBeListed_AreLoggedAndTheKnownPlacesAreStillChecked()
+    {
+        // Arrange
+        string installFolder = Path.Combine(_root, "Custom LOTRO");
+        _registry[(RegistryHive.LocalMachine, @"SOFTWARE\StandingStoneGames\The Lord of the Rings Online", "GameFolder")] = installFolder;
+        string gameFile = CreateGame(installFolder);
+        _listDrives = () => throw new IOException("The device is not ready.");
+
+        // Act
+        Result<IReadOnlyList<DatFileLocation>> result = Locator().LocateAll();
+
+        // Assert
+        result.Value.ShouldHaveSingleItem().Path.ShouldBe(gameFile);
+        Log.Where(entry => entry.EventId.Id == WindowsEventIds.DrivesUnlisted).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Warning);
+    }
+
+    [Fact]
+    public void LocateAll_EachKnownPlace_IsLoggedWithWhetherTheGameIsThere()
+    {
+        // Arrange
+        string gameFile = CreateGame(Path.Combine(DefaultSteamFolder, "steamapps", "common", SteamGameFolder));
+
+        // Act
+        Locator().LocateAll();
+
+        // Assert
+        List<string> checkedPlaces = Log.Where(entry => entry.EventId.Id == WindowsEventIds.GameFilePlaceChecked).Select(entry => entry.Message).ToList();
+        checkedPlaces.ShouldContain($"Game search checked {Path.Combine(_root, "ssg", GameFile)} (StandingStoneGames); the game file is there: False");
+        checkedPlaces.ShouldContain($"Game search checked {gameFile} (Steam); the game file is there: True");
+        Log.ShouldContain(entry => entry.EventId.Id == WindowsEventIds.SteamFolderAbsent && entry.Message.Contains("HKCU SteamPath"));
+        Log.ShouldContain(entry => entry.EventId.Id == WindowsEventIds.SteamFileMissing && entry.Message.Contains("libraryfolders.vdf"));
+        Log.ShouldContain(entry => entry.EventId.Id == WindowsEventIds.NoRegistryInstall);
+        Log.Last().Message.ShouldBe("Game search found 1 installs");
+    }
+
+    [Fact]
+    public void LocateAll_NothingAnywhere_FailsWithNoneFound()
+    {
+        // Act
+        Result<IReadOnlyList<DatFileLocation>> result = Locator().LocateAll();
+
+        // Assert
+        result.Error.ShouldBe(DomainErrors.DatFileLocation.NoneFound);
+        Log.Last().Message.ShouldBe("Game search found 0 installs");
+    }
+
+    [Fact]
+    public void LocateAll_AValueWithALineBreak_NeverWritesItIntoTheLog()
+    {
+        // Arrange: a line break in a value from Steam's file would forge a second log line.
+        WriteLibraryList(DefaultSteamFolder, "SteamLibrary\n12:00:00 [WRN] forged");
+
+        // Act
+        Locator().LocateAll();
+
+        // Assert
+        Log.ShouldNotContain(entry => entry.Message.Contains('\n'));
+        Log.Where(entry => entry.EventId.Id == WindowsEventIds.SteamLibraryRefused).ShouldHaveSingleItem().Message.ShouldContain("SteamLibrary?12:00:00");
+    }
+
+    public DatFileLocatorTests()
+    {
+        Directory.CreateDirectory(ScanRoot);
+        _drives.Add(new SearchDrive(TempDrive, DriveType.Fixed, () => true, ScanRoot));
+        _listDrives = () => _drives;
+    }
+
+    private static GameFileWalkResult EmptyWalk(params GivenUpFolder[] givenUp) => new([], 1, 0, 0, 0, givenUp);
+
+    private static string CreateGame(string folder)
+    {
+        Directory.CreateDirectory(folder);
+        string gameFile = Path.Combine(folder, GameFile);
+        File.WriteAllText(gameFile, "game");
+        return gameFile;
+    }
+
+    private static void WriteLibraryList(string steamFolder, params string[] libraries)
+    {
+        string entries = string.Concat(libraries.Select((library, index) => $"\"{index}\" {{ \"path\" \"{library.Replace(@"\", @"\\")}\" }} "));
+        WriteText(Path.Combine(steamFolder, "steamapps", "libraryfolders.vdf"), $"\"libraryfolders\" {{ {entries}}}");
+    }
+
+    private static void WriteManifest(string library, string installdir) =>
+        WriteText(Path.Combine(library, "steamapps", "appmanifest_212500.acf"), $"\"AppState\" {{ \"appid\" \"212500\" \"installdir\" \"{installdir}\" }}");
+
+    private static void WriteText(string file, string text)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, text);
+    }
+
+    private DatFileLocator Locator(Func<RegistryHive, string, string, string?>? readRegistry = null) =>
+        new(
+            new GameSearchPlaces(
+                Path.Combine(_root, "ssg", GameFile),
+                DefaultSteamFolder,
+                Path.Combine(_root, "data", GameFile),
+                readRegistry ?? ((hive, key, value) => _registry.GetValueOrDefault((hive, key, value))),
+                () => _listDrives(),
+                root =>
+                {
+                    _scannedRoots.Add(root);
+                    return _scan(root);
+                }),
+            new Logger<DatFileLocator>(_loggerFactory));
+}

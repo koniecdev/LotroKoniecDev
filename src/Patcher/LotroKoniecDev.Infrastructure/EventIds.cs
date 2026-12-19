@@ -8,4 +8,6 @@ internal static class EventIds
 {
     // Diagnostics (5500–5599)
     public const int GameProcessCheckFailed = 5500;
+
+    // 5600–5699: the game search, in LotroKoniecDev.Infrastructure.Windows.EventIds
 }

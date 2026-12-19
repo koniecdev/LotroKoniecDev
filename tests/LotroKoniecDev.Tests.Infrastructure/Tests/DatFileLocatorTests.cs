@@ -945,6 +945,42 @@ public sealed class DatFileLocatorTests : IDisposable
         Log.ShouldNotContain(entry => entry.Level >= LogLevel.Warning);
     }
 
+    [Fact]
+    public void LocateAll_ALibraryOnADriveThatIsNotListed_IsRefusedWithAWarningAndNeverChecked()
+    {
+        // Arrange: Steam's list still names a library on a USB drive that is unplugged now.
+        char unlistedLetter = char.ToUpperInvariant(TempDrive[0]) == 'Q' ? 'R' : 'Q';
+        string library = $@"{unlistedLetter}:\SteamLibrary";
+        WriteLibraryList(DefaultSteamFolder, library);
+
+        // Act
+        Locator().LocateAll();
+
+        // Assert
+        CapturingLoggerFactory.LogEntry refusal = Log.Where(entry => entry.EventId.Id == WindowsEventIds.SteamLibraryRefused).ShouldHaveSingleItem();
+        refusal.Level.ShouldBe(LogLevel.Warning);
+        refusal.Message.ShouldContain(library);
+        Log.ShouldNotContain(entry => entry.Message.Contains($@"{library}\steamapps"));
+    }
+
+    [Fact]
+    public void LocateAll_ASteamPathOnADriveThatIsNotListed_IsRefusedWithAWarningAndNeverRead()
+    {
+        // Arrange: Steam itself sat on a drive that is gone, and its registry value stayed.
+        char unlistedLetter = char.ToUpperInvariant(TempDrive[0]) == 'Q' ? 'R' : 'Q';
+        string steamFolder = $"{unlistedLetter}:/steam";
+        _registry[(RegistryHive.CurrentUser, @"Software\Valve\Steam", "SteamPath")] = steamFolder;
+
+        // Act
+        Locator().LocateAll();
+
+        // Assert
+        CapturingLoggerFactory.LogEntry refusal = Log.Where(entry => entry.EventId.Id == WindowsEventIds.SteamFolderRefused).ShouldHaveSingleItem();
+        refusal.Level.ShouldBe(LogLevel.Warning);
+        refusal.Message.ShouldContain(steamFolder);
+        Log.ShouldNotContain(entry => entry.Message.Contains($@"{unlistedLetter}:\steam\steamapps"));
+    }
+
     public DatFileLocatorTests()
     {
         Directory.CreateDirectory(ScanRoot);

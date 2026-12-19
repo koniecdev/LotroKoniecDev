@@ -163,7 +163,8 @@ handled, nor impossible-by-construction, nor another part's job** is a finding.
 **When the brief says a `test-gap-hunter` ran before this round** (`/ticket` step 7, #1747), one
 mutant has already been tried on every branch the round's delta changed, and the session added the
 tests the hunter drafted. Two kinds of code got no mutant: the branches the brief lists as left
-without a test, and code the session changed after the hunt (a seam, a defect fix). Spend your own
+without a test, and code the session changed after the hunt (a seam, a defect fix:
+`git diff <hunted commit> <SHA>`, with the hunted commit from the brief). Spend your own
 probes there, and where one mutant per branch does not reach: a boundary, another mutant on a
 branch that already has a test, an edge case from the matrix that has no branch of its own. Never look for the hunter's report: its list of caught mutants would steer
 you away from branches whose test may still be too weak.

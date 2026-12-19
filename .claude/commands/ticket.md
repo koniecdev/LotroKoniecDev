@@ -453,13 +453,15 @@ rebase brings them.
   pin (pure presentation) goes under **Doubts** with the page or step to check by hand.
   - **The mutant version proves a test against a saved mutant script** (the reviewer's for a Minor
     test gap, or the hunter's for a draft you changed; both below): commit the test, then
-    `git worktree add --detach .claude/worktrees/m<round> HEAD` (a short name, so a Windows build
-    with long paths off does not fail on MSB3030, #1235), run the saved script with that folder as
+    `git worktree add --detach .claude/worktrees/m<round> HEAD` (or `m<round>b` when taken; a
+    short name, so a Windows build with long paths off does not fail on MSB3030, #1235), run the saved script with that folder as
     its argument in place of the revert, then build and test as above. One worktree serves several
     mutants: run `git -C <folder> checkout -- .` between them. For a bash self-test, run
     `scripts/run-script-checks.sh <path>` from the ticket's worktree (green) and from the proof folder (red:
     the runner names that file failing). A test that this OS cannot run, or a proof build that
-    fails, cannot be proven here. Remove the folder with `git worktree remove --force` afterwards.
+    fails, cannot be proven here. Remove the folder with `git worktree remove --force` afterwards,
+    and its E2E images by their `-<folder>-<hash>` tag as above: the short name does not carry
+    `-ticket-<n>-`, so the loop's cleanup does not find them.
 - **The guard scripts CI runs, every time** (in the quick checks and in every `gate-runner` run) —
   they are bash greps and take seconds. Run them in one call of the runner, which prints a result
   line for each:
@@ -480,10 +482,10 @@ rebase brings them.
   - **Before each round, the hunt for missing tests** (`.claude/agents/test-gap-hunter.md`,
     #1747). The `code-reviewer` used to spend whole rounds asking for one more test, because each
     fresh reviewer tries other mutants. A `test-gap-hunter` tries one mutant on every changed
-    branch instead, on this session's model, before the round, and drafts the tests no test
-    catches yet.
+    branch instead, on this session's model, before the round, and drafts a test for each mutant
+    that no test catches yet.
     - **When.** One hunt per round, before it: the quick checks are green and the tree is clean at
-      `HEAD` (the checks of the next bullet). What you commit after the hunt (its tests, a seam, a
+      `HEAD` (the checks of the next bullet, "Each round starts both agents"). What you commit after the hunt (its tests, a seam, a
       defect fix) is reviewed by the round and hunted before the next one. The base is the commit
       of the last hunt of this review whose report passed the check below, or, for the review's
       first hunt, `git merge-base HEAD origin/main` (a new review, as the second pass bullet names
@@ -509,9 +511,11 @@ rebase brings them.
     - **Each survivor and each suspected defect is a claim:** read the mutant and the code. A
       suspected defect that holds is a defect of this diff: fix it with a regression test before
       the round. For a survivor, check the hunter's draft against `code-reviewer.md` Phase 7 and
-      the member order, put it in place, commit it and run the quick checks (green on `HEAD`). The hunter's
-      run already proved it red on its mutant; a test you change beyond putting it in place gets
-      the mutant version of the regression proof (above), with the hunter's script. A test that needs a product change (a
+      the member order, put it in place, commit it and run the quick checks (green on `HEAD`). A
+      draft whose row shows its red result on the mutant is proven by the hunter's run. A draft
+      without that result (it needed a seam or a helper first), or one you change beyond putting
+      it in place, gets the mutant version of the regression proof (above), with the hunter's
+      script. A test that needs a product change (a
       new seam) is fine here, because the round reviews it.
     - **Into the round's brief** go only the branches left without a test, each with its reason:
       `equivalent`, `no mutant`, `not probed here`, a suspected defect you dispute, and a survivor
@@ -577,8 +581,8 @@ rebase brings them.
     - the round number, and from round 2 the line "the commit the previous round reviewed:
       `<SHA>`" (the SHA in that round's report). No such line means round 1. A fallback keeps its
       round's number, and a new review (the second pass bullet names them) starts again at round 1;
-    - whether a `test-gap-hunter` ran before this round, and the branches it left without a test,
-      each with its reason. Never its report or its list of caught mutants: a fresh reviewer
+    - whether a `test-gap-hunter` ran before this round, the commit it hunted, and the branches it
+      left without a test, each with its reason. Never its report or its list of caught mutants: a fresh reviewer
       would trust them and probe elsewhere;
     - the maintainer's decisions, quoted from the gate's answers and the `Owner decision` comments on the issue that pass step 2's test, and the follow-up tickets already filed, so they are not raised again as blockers;
     - every assumption the plan made and every reason it gives for not taking an alternative the
@@ -634,7 +638,8 @@ rebase brings them.
       `git diff --numstat <parent> <commit>` shows no deleted line, and every file is a test file
       under `tests/` or a self-test under `scripts/tests/`. The commit may add test methods,
       `[InlineData]` rows, `using` lines, and constants or fields that the new tests use, in an
-      existing test class or in a new one that holds nothing else. A constructor, a setup method,
+      existing test class or in a new one that holds nothing else, or new test cases in a bash
+      self-test. A constructor, a setup method,
       a new or changed helper, builder, fake or fixture, a new or changed `*.verified.*` file (the test
       catches its mutant with an inline assert, #571), a project or props file, or any other file
       sends it to a normal round.

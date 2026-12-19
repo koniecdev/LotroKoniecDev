@@ -21,9 +21,10 @@ The brief names:
 
 - the ticket number and the round;
 - the commit to hunt (`<SHA>`) and the base (`<base SHA>`): the commit of the last hunt in this
-  review, or the merge base with `origin/main` for the first one;
+  review whose report passed the session's check, or the merge base with `origin/main` for the
+  first one;
 - the probe folder to create, `.claude/worktrees/h<round>` inside the session's worktree (a short
-  name on purpose: on Windows, a longer nested folder fails MSBuild with MSB3030, #1235);
+  name on purpose: on Windows, a longer nested folder can fail MSBuild with MSB3030, #1235);
 - the test projects and filters of the session's last quick checks;
 - the report file, `<scratchpad>/<n>-hunt-r<round>.md`.
 
@@ -42,8 +43,8 @@ The brief names:
    goes to a log file with `>`); scratch files are named `<report path without .md>-<name>`; git
    never goes into a script, a chain or a pipe; on Windows, paths in Bash use forward slashes.
 4. **Never run a gate.** No `dotnet build LotroKoniecDev.slnx`, no `dotnet test` without a project,
-   and no guard script: the `gate-runner` runs those on the same commit.
-5. **Every command runs in the foreground** with the longest Bash timeout the tool allows (one hour
+   and no guard script: the `gate-runner` runs those beside the review round.
+5. **Every build, test run and runner call runs in the foreground** with the longest Bash timeout the tool allows (one hour
    in the backlog loop), in the form `cd <probe folder> && <command> > <log> 2>&1 && echo GREEN ||
    echo RED`, with the log next to the report file. Then read the log. Never pipe a build or a test
    run to `tail` or `grep`: the pipe hides its exit code.
@@ -82,7 +83,8 @@ Before any mutant, build each test project you may use once in the probe folder,
 `--no-incremental -p:TreatWarningsAsErrors=false -p:WarningsAsErrors=
 -p:EnforceCodeStyleInBuild=false -p:RunAnalyzersDuringBuild=false`. Then run every test you may
 use, both sets above, on the unchanged code, with `dotnet test <project> --no-build --filter …
---blame-hang-timeout 2m` (no filter for a whole unit project of set 2). A mutant counts as caught
+--blame-hang-timeout 2m --blame-hang-dump-type none` (no filter for a whole unit project of
+set 2). A mutant counts as caught
 only through a test that passed in this baseline.
 
 A project whose baseline does not build, or ends red, gets no mutants: mark each of its branches
@@ -101,8 +103,8 @@ For each branch in scope:
    or `python3 <file> <probe folder>`.
 2. **Build and test.** After the baseline, build without `--no-incremental` but with the other
    switches above: the mutant and the reset both change file times, so an incremental build sees
-   them. Then run `dotnet test <project> --no-build`, with the same filter and
-   `--blame-hang-timeout 2m` as in the baseline, unit test classes before integration ones. For a
+   them. Then run `dotnet test <project> --no-build`, with the same filter and hang switches as in
+   the baseline, unit test classes before integration ones. For a
    script, run its bash self-tests through `scripts/run-script-checks.sh <path>` from the probe
    folder (on Windows that needs Docker).
 3. **Read the result.**

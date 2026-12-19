@@ -376,4 +376,16 @@ public sealed class ParserContractParityTests
         patcher.Approved.ShouldBe(tms.Approved);
         patcher.SourceDigest.ShouldBe(tms.SourceDigest);
     }
+
+    [Theory]
+    [InlineData("Panel Wtyczek", 0)]
+    [InlineData("Masz <--DO_NOT_TOUCH!--> zlota", 1)]
+    [InlineData("Masz <--DO_NOT_TOUCH!--> zlota i <--DO_NOT_TOUCH!--> srebra.", 2)]
+    [InlineData("Wiersz jeden\nWiersz dwa", 0)]
+    [InlineData("", 3)]
+    public void BothExportFormDigests_ShouldAgree(string text, int argumentCount)
+        // The #older line lists TMS digests that the patcher compares with what a fragment holds (ADR-0047,
+        // amendment of 2026-12-19), so the two export forms must be the same function.
+        => SourceHash.ComputeExportForm(text, argumentCount).ToWireDigest()
+            .ShouldBe(LotroKoniecDev.Domain.Models.SourceDigest.ForExportForm(text, argumentCount));
 }

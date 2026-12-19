@@ -183,7 +183,8 @@ public class TranslationSystemApiFactory : WebApplicationFactory<Program>, IAsyn
         }
     }
 
-    private async Task WaitForArtifactRebuildQuiesceAsync()
+    /// <summary>Waits until every rebuild the scheduler holds has finished.</summary>
+    public async Task WaitForArtifactRebuildQuiesceAsync()
     {
         TranslationFileRebuildScheduler scheduler =
             Services.GetRequiredService<TranslationFileRebuildScheduler>();

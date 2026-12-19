@@ -19,8 +19,9 @@ using Microsoft.Extensions.Hosting;
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration.Tests.TranslationFiles;
 
 /// <summary>
-/// The deploy-time catch-up of ADR-0047, against real PostgreSQL: only a real database proves that the
-/// prefix query translates to SQL, and the service would hide that failure in a log line.
+/// The rebuild at every start (ADR-0047, amendment of 2026-12-19), against real PostgreSQL: only a real
+/// database proves that the read of the stored files translates to SQL, and the service would hide that
+/// failure in a log line. The service only schedules, so each test waits for the rebuild worker.
 /// </summary>
 [Collection("TranslationApi")]
 public sealed class TranslationFileFormatUpgradeServiceTests : IAsyncLifetime
@@ -76,20 +77,30 @@ public sealed class TranslationFileFormatUpgradeServiceTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task UpgradeAsync_WithAnArtifactThatAlreadyCarriesTheColumn_ShouldLeaveItUntouched()
+    public async Task UpgradeAsync_WithAStoredFileInTheCurrentFormat_ShouldStillRebuildItWithTheOlderTexts()
     {
-        // Arrange: a current artifact that does not match the approved set, so an unchanged body proves
-        // the upgrade did not fire.
-        await SeedApprovedAsync(gossipId: 1, polish: "Alfa", english: "Alpha source");
-        string current = $"{FileId}||1||Cos calkiem innego||NULL||NULL||1||a37cc1683216cd32\r\n";
-        await StoreArtifactAsync(current);
+        // Arrange: a file with the seventh column but without #older lines. Its content alone cannot show
+        // that a line is missing, so the start rebuilds every stored file (#1728).
+        using IServiceScope scope = _factory.Services.CreateScope();
+        ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
+        Translation row = Translation.CreateUntranslated(
+            FragmentKey.Create(FileId, 1).Value,
+            TranslationSource.Create("Manage Plugins", null, null).Value,
+            _versionId,
+            Now).Value;
+        await dbContext.SeedApprovedTextAsync(row, "Zarzadzaj Wtyczkami", _submitterId, _submitterId, Now);
+        await dbContext.SeedApprovedTextAsync(row, "Panel Wtyczek", _submitterId, _submitterId, Now.AddDays(7));
+        string englishDigest = SourceHash.Compute("Manage Plugins", null, null).ToWireDigest();
+        await StoreArtifactAsync($"{FileId}||1||Panel Wtyczek||NULL||NULL||1||{englishDigest}\r\n");
 
         // Act
         await UpgradeAsync();
 
         // Assert
         string body = await (await _factory.CreateClient().GetAsync(Route)).Content.ReadAsStringAsync();
-        body.ShouldBe(current);
+        body.ShouldBe(
+            $"{FileId}||1||Panel Wtyczek||NULL||NULL||1||{englishDigest}\r\n"
+            + $"#older||{FileId}||1||{SourceHash.ComputeExportForm("Zarzadzaj Wtyczkami", 0).ToWireDigest()}\r\n");
     }
 
     [Fact]
@@ -113,6 +124,7 @@ public sealed class TranslationFileFormatUpgradeServiceTests : IAsyncLifetime
             .Single();
 
         await service.UpgradeAsync(CancellationToken.None);
+        await _factory.WaitForArtifactRebuildQuiesceAsync();
     }
 
     private async Task StoreArtifactAsync(string content)

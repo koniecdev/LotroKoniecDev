@@ -28,6 +28,7 @@ public readonly record struct SourceHash(ulong High, ulong Low)
     private const byte PresentFieldMarker = 1;
     private const int FieldHeaderSize = 5;
     private const int WireDigestBytes = WireDigestLength / 2;
+    private const char ArgsPositionSeparator = '-';
 
     /// <summary>
     /// The <c>source_digest</c> column (ADR-0047 §2): the first eight digest bytes, in digest order, as
@@ -81,6 +82,24 @@ public readonly record struct SourceHash(ulong High, ulong Low)
     /// </summary>
     public static SourceHash? ComputeEcho(string? translatedText, string? argsOrder, string? argsId)
         => translatedText is null ? null : Compute(translatedText, argsOrder, argsId);
+
+    /// <summary>
+    /// The hash the patcher computes for a fragment that holds <paramref name="text"/> and has
+    /// <paramref name="argumentCount"/> argument references: identity args <c>1-2-…-n</c>, or none for 0.
+    /// The twin of the patcher's <c>SourceDigest.ForExportForm</c>. The players' file lists a row's older
+    /// approved texts in this form (ADR-0047, amendment of 2026-12-19).
+    /// </summary>
+    public static SourceHash ComputeExportForm(string text, int argumentCount)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentOutOfRangeException.ThrowIfNegative(argumentCount);
+
+        string? identityArgs = argumentCount == 0
+            ? null
+            : string.Join(ArgsPositionSeparator, Enumerable.Range(1, argumentCount));
+
+        return Compute(text, identityArgs, identityArgs);
+    }
 
     /// <summary>
     /// Pass the args columns the way <see cref="TranslationSource"/> keeps them: <c>null</c> when

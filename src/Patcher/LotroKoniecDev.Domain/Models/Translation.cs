@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using LotroKoniecDev.Primitives.Constants;
 
 namespace LotroKoniecDev.Domain.Models;
@@ -30,6 +31,15 @@ public sealed class Translation
     /// patcher's write guard refuses the row.
     /// </summary>
     public string? SourceDigest { get; init; }
+
+    /// <summary>
+    /// The digests of this row's older approved texts, from the file's <c>#older</c> line (ADR-0047,
+    /// amendment of 2026-12-19), in lower case like <see cref="Models.SourceDigest"/> writes them. A
+    /// fragment that holds one of them holds our own earlier write, whichever copy of the patcher made it,
+    /// so the write guard lets a newer text replace it. A set, so a file that repeats a key or a digest
+    /// cannot make that check slow.
+    /// </summary>
+    public IReadOnlySet<string> OlderDigests { get; init; } = FrozenSet<string>.Empty;
 
     public bool HasArguments => ArgsOrder is { Length: > 0 };
 

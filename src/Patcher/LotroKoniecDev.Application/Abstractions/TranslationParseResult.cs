@@ -18,4 +18,12 @@ namespace LotroKoniecDev.Application.Abstractions;
 public sealed record TranslationParseResult(
     IReadOnlyList<Translation> Translations,
     IReadOnlyList<string> Warnings,
-    int RejectedLineCount);
+    int RejectedLineCount)
+{
+    /// <summary>
+    /// One entry per broken <c>#older</c> line, with the same limit and "… and N more" entry as
+    /// <see cref="Warnings"/>. Kept apart because such a line rejects no row: it never counts in
+    /// <see cref="RejectedLineCount"/> and never becomes the reason a file patched nothing.
+    /// </summary>
+    public IReadOnlyList<string> OlderDigestWarnings { get; init; } = [];
+}

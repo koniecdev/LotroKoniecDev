@@ -95,7 +95,8 @@ internal sealed class PatchingService : IPatchingService
         {
             Dictionary<int, (int Size, int Iteration)> fileSizes = _datFileHandler.GetAllSubfileSizes(datFileHandle);
 
-            List<string> warnings = [.. parseWarnings];
+            // A broken #older line rejects no row, so its warnings come after the rejected lines' ones.
+            List<string> warnings = [.. parseWarnings, .. translationParseResult.Value.OlderDigestWarnings];
             int appliedCount = 0;
             int skippedCount = 0;
 
@@ -266,7 +267,11 @@ internal sealed class PatchingService : IPatchingService
                         // (c) what this row would write. The write changes nothing, only our own patch
                         //     could have put that text there, and it fills the ledger back in. This is
                         //     how a DAT patched before the ledger existed catches up.
-                        || string.Equals(currentDigest, writtenDigest, StringComparison.Ordinal);
+                        || string.Equals(currentDigest, writtenDigest, StringComparison.Ordinal)
+                        // (d) an older approved text of this row that the server lists. Another copy of
+                        //     the patcher wrote it, so this copy's ledger does not know it (ADR-0047,
+                        //     amendment of 2026-12-19). Both sides are lower case, so a set lookup is enough.
+                        || translation.OlderDigests.Contains(currentDigest);
 
                     if (!admitted)
                     {

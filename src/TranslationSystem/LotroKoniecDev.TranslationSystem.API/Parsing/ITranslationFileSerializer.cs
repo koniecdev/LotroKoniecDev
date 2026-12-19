@@ -13,7 +13,14 @@ internal sealed record ArtifactRow(
     string Content,
     string? ArgsOrder,
     string? ArgsId,
-    string SourceDigest);
+    string SourceDigest)
+{
+    /// <summary>
+    /// The export-form digests of the row's older approved texts, sorted ordinally, written on a
+    /// <c>#older</c> line after the row (ADR-0047, amendment of 2026-12-19). Empty writes no line.
+    /// </summary>
+    public IReadOnlyList<string> OlderDigests { get; init; } = [];
+}
 
 /// <summary>
 /// The caller passes the rows already filtered and sorted; this only formats them.

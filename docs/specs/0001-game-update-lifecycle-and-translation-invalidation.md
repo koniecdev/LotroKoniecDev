@@ -173,7 +173,8 @@ For every row of the uploaded export, compared against the stored source state b
   orchestrator by construction) would re-inject them. So a third mechanism closes the window on
   the client: (3) the artifact carries per row the digest of the English the translation was
   approved against, and the **patcher writes a row only when the fragment currently holds that
-  English or what the patcher itself last wrote there** (local ledger); anything else is left
+  English, what the patcher itself last wrote there** (local ledger), **or an older approved text of
+  the row that the artifact lists** (ADR-0047 amendment of 2026-12-19, #1728); anything else is left
   alone and reported as `source moved`. Exclusion (2) remains the TMS-side truth; the guard (3) is
   what makes the pre-import window safe. ADR-0047 has the ruling, the format change and the
   rejected alternatives.
@@ -215,7 +216,9 @@ For every row of the uploaded export, compared against the stored source state b
   pre-built artifact with an `ETag`/content-hash, so a thundering herd after an update hits static
   bytes, and `If-None-Match` turns no-change polls into 304s. Regeneration triggers (decided):
   every write that changes the distributed set — approve, version processing — and nothing else
-  (since #1384 a save is a waiting proposal and never changes the set, spec 0014); players receive newly approved translations without
+  (since #1384 a save is a waiting proposal and never changes the set, spec 0014), plus, at every API
+  start, a rebuild of an already stored file (ADR-0047 amendment of 2026-12-19, #1728), which never
+  adds or drops a row and, with no change, writes the same file and ETag; players receive newly approved translations without
   waiting for a game patch.
 - The CLI is the end-user client (decided): on `launch` it asks the endpoint with
   `If-None-Match` of the cached artifact's ETag — 304 → proceed with the cached file (the proven

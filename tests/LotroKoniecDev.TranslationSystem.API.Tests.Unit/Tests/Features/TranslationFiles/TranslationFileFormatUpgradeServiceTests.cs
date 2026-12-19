@@ -6,7 +6,7 @@ namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Tests.Features.Transla
 
 /// <summary>
 /// Pins the catch: an exception leaving a <see cref="Microsoft.Extensions.Hosting.BackgroundService"/>
-/// stops the host, while an old artifact only means a worse patch (ADR-0047, "Deploy ordering").
+/// stops the host, while an old file only means a worse patch (ADR-0047, amendment of 2026-12-19).
 /// </summary>
 public sealed class TranslationFileFormatUpgradeServiceTests
 {
@@ -16,7 +16,7 @@ public sealed class TranslationFileFormatUpgradeServiceTests
         // Arrange: opening the scope, the upgrade's first step, fails.
         TranslationFileFormatUpgradeService service = new(
             new ThrowingScopeFactory(() => new InvalidOperationException("database unreachable")),
-            new UntouchedProjector(),
+            new UntouchedScheduler(),
             NullLogger<TranslationFileFormatUpgradeService>.Instance);
 
         // Act
@@ -40,9 +40,9 @@ public sealed class TranslationFileFormatUpgradeServiceTests
         public IServiceScope CreateScope() => throw _failure();
     }
 
-    private sealed class UntouchedProjector : IPrecomputedTranslationFileProjector
+    private sealed class UntouchedScheduler : ITranslationFileRebuildScheduler
     {
-        public Task RebuildAsync(string language, CancellationToken cancellationToken)
-            => throw new InvalidOperationException("Nothing should be regenerated in this test.");
+        public void Schedule(string language)
+            => throw new InvalidOperationException("Nothing should be scheduled in this test.");
     }
 }

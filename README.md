@@ -227,7 +227,9 @@ them downloads anything or replaces the file. A plain `launch <name>` may replac
 server's file. Do not switch between a copy under another name and the server's file: each
 translation file keeps its own record of what it wrote (`<file>.ledger`). So edits from a copy land
 only on rows that still hold English, and a row you patched from the copy later refuses the
-server's translation as `source moved` (see `source_digest` below).
+server's translation as `source moved` (see `source_digest` below). This is about your own texts
+only: a row that holds an older approved text from the server takes the newer one from any copy of
+the patcher, because the server's file lists the older approved texts of each row (`#older`, below).
 
 ### The desktop app: turning the translation off
 
@@ -239,7 +241,8 @@ window has two more controls (spec 0022):
   launcher. Turn it on again, and the next „Graj” applies the translation.
 - **„Napraw teksty”** gives the game the same clean start with the translation on. When the launcher shows
   its login screen, close it and click „Graj” again: the translation is applied from zero. Use it when
-  old Polish texts stay in the game, for example after a move from the CLI. Until the next „Graj” moves
+  old Polish texts stay in the game: a text replaced before 2026-11-29, which the server's file cannot
+  name (see `#older` below), or a text from a copy you edited yourself. Until the next „Graj” moves
   the file, the same place shows „Anuluj naprawę tekstów”, which drops the request.
 - If the launcher does not make the new file, or leaves it unfinished (for example when it is closed too
   early), the next „Graj” puts the old file back, so the game still starts, and tries again at the „Graj”
@@ -249,7 +252,8 @@ window has two more controls (spec 0022):
 
 ### Translation file format (the inter-context contract)
 
-Each line is one translation; `#` starts a comment:
+Each line is one translation; `#` starts a comment (one kind of `#` line, `#older`, is read; see
+below):
 
 ```
 file_id||gossip_id||translated_text||args_order||args_id||approved||source_digest
@@ -272,6 +276,23 @@ the DAT still holds that English (or what the patcher itself last wrote there), 
 made for the previous game version never lands on top of a reworded one: the player sees English
 instead. A row without the column is parsed, reported and **not** written. Readers on both sides
 still accept the older six-column form; the writers always emit seven.
+
+A row may be followed by a line that lists the digests of its older approved texts (ADR-0047,
+amendment of 2026-12-19; spec 0023):
+
+```
+620757437||19237534||Panel Wtyczek||NULL||NULL||1||3f9a1c0e7b2d4a55
+#older||620757437||19237534||00112233445566ff||9c02e4d1a7f0b366
+```
+
+Each digest is hashed the way the patcher hashes a fragment that holds the text, and the patcher also
+writes a row over a fragment that holds one of them. So another copy of the patcher (the desktop app
+after the CLI, a copy in a new folder, a moved game) still replaces our older Polish with the newer
+approved text, with no ledger of its own. The server lists only texts approved since the row's last
+English change, and its history starts on 2026-11-29, so a text replaced before that day is not
+listed. Patchers released before this line existed skip it as a comment. One accepted trade-off: a
+new English that is exactly an older approved Polish of the row, written for the current English,
+counts as our own text and gets today's translation.
 
 `<--DO_NOT_TOUCH!-->` marks a game-supplied argument and must be kept verbatim: a row with a
 different number of them than the English is refused when it is saved, and the patcher reports it

@@ -105,7 +105,7 @@ corrections with stale Polish — and TMS imports stay correct at any corpus sca
   *Amended 2026-08-17 (ADR-0047 §5):* **the verdict no longer gates the repair.** The no-masking
   invariant is enforced per row at write time (artifact `source_digest` + local ledger — the
   patcher writes a row only over the English it was translated from or over its own earlier
-  write), which also covers the pre-registration window the verdict never could. The verdict and
+  write, which since #1728 includes an older approved text the artifact lists for the row), which also covers the pre-registration window the verdict never could. The verdict and
   the artifact GameVersion (#562) stay as the preflight/UI signal; the sentinel repairs from the
   local artifact whatever the verdict says.
 - ~~Offline ⇒ never force-patch; proceed to launch (degrade to English for wiped rows).~~

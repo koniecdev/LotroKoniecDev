@@ -2,12 +2,14 @@
 using LotroKoniecDev.Cli.Commands;
 using LotroKoniecDev.Infrastructure;
 using LotroKoniecDev.Infrastructure.Windows;
+using LotroKoniecDev.Infrastructure.Windows.DatFile;
 using LotroKoniecDev.Cli.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Serilog;
 using Serilog.Events;
 using Serilog.Extensions.Logging;
+using Serilog.Filters;
 using Spectre.Console;
 using Spectre.Console.Cli;
 
@@ -15,6 +17,8 @@ namespace LotroKoniecDev.Cli;
 
 public sealed class Program
 {
+    private static readonly Func<LogEvent, bool> FromGameSearch = Matching.FromSource<DatFileLocator>();
+
     internal static ServiceCollection CreateServices()
     {
         ServiceCollection services = new();
@@ -52,6 +56,13 @@ public sealed class Program
         return app;
     }
 
+    /// <summary>
+    /// The game search logs every place it looks (#1682), and the console already shows its progress lines,
+    /// so the rest of its lines go to the file only, unless they are warnings.
+    /// </summary>
+    internal static bool IsShownOnConsole(LogEvent logEvent) =>
+        logEvent.Level >= LogEventLevel.Warning || !FromGameSearch(logEvent);
+
     private static async Task<int> Main(string[] args)
     {
         // The file sink stays at Debug: it is the trail users attach to a bug report, full paths
@@ -60,7 +71,9 @@ public sealed class Program
         string logFilePath = Path.Combine(GlobalSettings.DataDir, "patcher.log");
         Log.Logger = new LoggerConfiguration()
             .MinimumLevel.Debug()
-            .WriteTo.Console(restrictedToMinimumLevel: LogEventLevel.Information)
+            .WriteTo.Logger(console => console
+                .Filter.ByIncludingOnly(IsShownOnConsole)
+                .WriteTo.Console(restrictedToMinimumLevel: LogEventLevel.Information))
             .WriteTo.File(logFilePath,
                 outputTemplate: "{Timestamp:HH:mm:ss.fff} [{Level:u3}] {Message:lj}{NewLine}{Exception}")
             .CreateLogger();

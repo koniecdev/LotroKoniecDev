@@ -479,6 +479,22 @@ amendment of the same day holds the decision and its risks, and spec 0016 the be
 - *English from the translation server.* The `||` file carries no English, and the server's English can be
   older than the game's (ADR-0047).
 
+## Amendment (2026-12-19) — the Windows project may use the cross-platform one (#1682)
+
+**Ticket:** #1682 (M4-24).
+
+The game search now reads Steam's library list and walks the drives folder by folder. Neither calls a
+Windows-only API, so by the placement rule of 2026-11-18 that code goes to `LotroKoniecDev.Infrastructure`,
+where the Linux gate tests it. `DatFileLocator` stays in `LotroKoniecDev.Infrastructure.Windows`, because it
+reads the registry, and it uses that code. So `Infrastructure.Windows` now references `Infrastructure`.
+
+- Only this direction is allowed. NU1201 still stops a `net10.0` project from referencing the Windows one,
+  so the reference cannot turn into a cycle.
+- The two registration methods stay apart: `AddWindowsInfrastructureServices()` still does not call
+  `AddInfrastructureServices()`, and each host on Windows calls both.
+- No host gains an assembly: the CLI, the desktop exe and `Tests.Infrastructure` already referenced both
+  projects.
+
 ## References
 
 - `docs/knowledge-base/russian-project.md` + `docs/RUSSIAN_PROJECT_RESEARCH.md` §3, §9.1 —

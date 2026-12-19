@@ -118,7 +118,7 @@ Check every modified/new file against these layer rules:
 | Domain | Primitives only | Application, Infrastructure, any NuGet except Primitives |
 | Application | Domain, Primitives | Infrastructure, CLI |
 | Infrastructure (cross-platform, `net10.0`) | Application, Domain, Primitives, Hateoas.Abstractions | CLI, DesktopApp, Infrastructure.Windows, P/Invoke |
-| Infrastructure.Windows (`net10.0-windows`, x86) | Application, Domain, Primitives | CLI, DesktopApp, Infrastructure |
+| Infrastructure.Windows (`net10.0-windows`, x86) | Application, Domain, Primitives, Infrastructure (ADR-0033, 2026-12-19 amendment) | CLI, DesktopApp |
 | CLI | Application, Infrastructure, Infrastructure.Windows | - |
 | Primitives | nothing | anything |
 

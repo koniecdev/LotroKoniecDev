@@ -22,6 +22,9 @@
     <ItemGroup>
         <ProjectReference Include="..\LotroKoniecDev.Domain\LotroKoniecDev.Domain.csproj"/>
         <ProjectReference Include="..\LotroKoniecDev.Application\LotroKoniecDev.Application.csproj"/>
+        <!-- The game search reads Steam's files and walks the drives with cross-platform code, so its
+             tests run on Linux too (ADR-0033 placement rule, #1682). Only this direction is allowed. -->
+        <ProjectReference Include="..\LotroKoniecDev.Infrastructure\LotroKoniecDev.Infrastructure.csproj"/>
     </ItemGroup>
 
     <ItemGroup>

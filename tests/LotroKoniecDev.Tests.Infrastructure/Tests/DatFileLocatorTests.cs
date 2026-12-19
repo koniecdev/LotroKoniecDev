@@ -600,7 +600,7 @@ public sealed class DatFileLocatorTests : IDisposable
         // Assert
         CapturingLoggerFactory.LogEntry refusal = Log.Where(entry => entry.EventId.Id == WindowsEventIds.SteamGameFolderRefused).ShouldHaveSingleItem();
         refusal.Level.ShouldBe(LogLevel.Warning);
-        refusal.Message.ShouldBe($"Game search refused the game folder NUL in the Steam library {library}, because Windows does not read it as a folder on a local drive");
+        refusal.Message.ShouldBe($"Game search refused the game folder NUL in the Steam library {library}, because Windows does not read it as a folder on a local drive or it holds a character that cannot be logged");
         Log.ShouldNotContain(entry => entry.EventId.Id == WindowsEventIds.GameFilePlaceChecked && entry.Message.Contains("NUL"));
     }
 

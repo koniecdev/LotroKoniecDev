@@ -428,7 +428,7 @@ public sealed partial class DatFileLocator : IDatFileLocator
     [LoggerMessage(EventId = EventIds.SteamLibraryRefused, Level = LogLevel.Warning, Message = "Game search refused the Steam library {Library}, because it is not a full path on a local drive or it holds a character that cannot be logged")]
     private static partial void LogSteamLibraryRefused(ILogger logger, string library);
 
-    [LoggerMessage(EventId = EventIds.SteamGameFolderRefused, Level = LogLevel.Warning, Message = "Game search refused the game folder {Name} in the Steam library {Library}, because Windows does not read it as a folder on a local drive")]
+    [LoggerMessage(EventId = EventIds.SteamGameFolderRefused, Level = LogLevel.Warning, Message = "Game search refused the game folder {Name} in the Steam library {Library}, because Windows does not read it as a folder on a local drive or it holds a character that cannot be logged")]
     private static partial void LogSteamGameFolderRefused(ILogger logger, string name, string library);
 
     [LoggerMessage(EventId = EventIds.SteamLibraryListCut, Level = LogLevel.Warning, Message = "Game search checks only the first {Max} of the {Count} libraries that {File} names")]

@@ -49,7 +49,8 @@ public sealed class SteamLibraryReader
 
     /// <summary>
     /// A name that cannot leave the library when it is joined to it: no separator, no drive, no <c>..</c>,
-    /// and no trailing dot or space, which Windows drops from a path.
+    /// and no trailing dot or space, which Windows drops from a path. A name that could break a log line
+    /// (<see cref="LogSafeText.CanBreakALine"/>) is refused too.
     /// </summary>
     internal static bool IsSingleFolderName(string name) =>
         !string.IsNullOrWhiteSpace(name)

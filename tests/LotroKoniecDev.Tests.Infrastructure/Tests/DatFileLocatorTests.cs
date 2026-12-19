@@ -787,6 +787,31 @@ public sealed class DatFileLocatorTests : IDisposable
         (refusal.Message.Split("… (characters cut: ").Length - 1).ShouldBe(2);
     }
 
+    [Fact]
+    public void LocateAll_AnOrdinarySteamInstallInASecondLibrary_IsFoundAndLogsNoWarning()
+    {
+        // Arrange: what Steam writes on a real PC: its folder in lower case with forward slashes in HKCU, a list
+        // that names its own folder and a second library, and a manifest there with Steam's usual folder name.
+        string steamFolder = Path.Combine(_root, "Steam");
+        string library = Path.Combine(_root, "Games", "SteamLibrary");
+        _registry[(RegistryHive.CurrentUser, @"Software\Valve\Steam", "SteamPath")] = steamFolder.ToLowerInvariant().Replace('\\', '/');
+        _registry[(RegistryHive.LocalMachine, @"SOFTWARE\WOW6432Node\Valve\Steam", "InstallPath")] = steamFolder;
+        WriteLibraryList(steamFolder, steamFolder, library);
+        WriteManifest(library, SteamGameFolder);
+        string gameFile = CreateGame(Path.Combine(library, "steamapps", "common", SteamGameFolder));
+
+        // Act
+        Result<IReadOnlyList<DatFileLocation>> result = Locator().LocateAll();
+
+        // Assert
+        DatFileLocation location = result.Value.ShouldHaveSingleItem();
+        location.Path.ShouldBe(gameFile);
+        location.NeedsConfirmation.ShouldBeFalse();
+        Log.ShouldNotContain(entry => entry.Level >= LogLevel.Warning);
+        Log.Count(entry => entry.EventId.Id == WindowsEventIds.SteamFolderFound).ShouldBe(2);
+        _scannedRoots.ShouldBeEmpty();
+    }
+
     public DatFileLocatorTests()
     {
         Directory.CreateDirectory(ScanRoot);

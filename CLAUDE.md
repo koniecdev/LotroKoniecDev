@@ -126,7 +126,7 @@ The order is fixed (precedent #726 → #728):
 | Touch the game-content catalog (CatalogEntry/TextSlot, Companion zip import, catalog browser, memberships) | `docs/specs/0008-game-content-catalog-layer.md` + `docs/knowledge-base/lotro-companion-data-model.md` (the verified `key:<FileId>:<GossipId>` join; never join on text). Naming rule: **never "entity"** in this layer |
 | Implement a feature whose business rules are fuzzy | **`/spec`** first (seed → questions → agreed spec in `docs/specs/`) |
 | Plan any ticket's fix, or act on a negative claim, a cause outside the repo, or a ticket's own conclusion | the **`ticket-triage`** agent writes the verdict and the plan, then **`/buddy`** with its design challenge, before the verdict is posted, on every ticket (no `/buddy` → its fallback agent): `/ticket` step 2 |
-| Review a finished change | the **`code-reviewer`** agent (on Fable) on every diff, small ones too, a fresh one per round until it approves (no round limit, #1556), then `/code-review` as the second pass (`/ticket` step 7); the whole suite runs once per commit in a **`gate-runner`** run in its own throwaway worktree, beside every round and before a push no green gate report covers (`/ticket` steps 7 and 8) |
+| Review a finished change | the **`code-reviewer`** agent (on Fable) on every diff, small ones too, a fresh one per round until it approves (no round limit, #1556), then `/code-review` as the second pass (`/ticket` step 7); before each round a **`test-gap-hunter`** on the session's model tries one mutant on every changed branch and drafts the missing tests (#1747); the whole suite runs once per commit in a **`gate-runner`** run in its own throwaway worktree, beside every round and before a push no green gate report covers (`/ticket` steps 7 and 8) |
 | Sort review findings, file one, or triage an `audit` ticket | **ADR-0067 §8** (what is not a finding) + ADR-0008 §3 (the bar for a startup check) + ADR-0069 (the game launcher is not checked) + `docs/labels.md` → "One bug class per ticket" |
 | Understand the backlog / milestones | `gh issue list` + Roadmap below |
 | Compare with the Russian sister project | `docs/RUSSIAN_PROJECT_RESEARCH.md` + `docs/knowledge-base/russian-project.md` |
@@ -408,9 +408,12 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   `/code-review` stays the second pass, and the whole suite runs once per commit, in a
   `gate-runner` run in its own throwaway worktree: beside every review round, and before a push
   when no green gate report names that commit yet (`/ticket` steps 7 and 8, #1319, #1594). The
-  reviewer runs no gate, so its Fable time goes to the review alone.
-  `ticket-triage`, `gate-runner`, `dat-format-expert`, `/code-review` and `/security-review` follow
-  the session's model and effort. When Fable is not available, each review round falls back once
+  reviewer runs no gate, so its Fable time goes to the review alone. Nor does it run the full hunt
+  for missing tests: a `test-gap-hunter` does that before each round, and from round 2 a missing
+  test for unchanged code the reviewer showed right is a Minor test gap the session fixes without
+  a new round (`/ticket` step 7, #1747).
+  `ticket-triage`, `gate-runner`, `test-gap-hunter`, `dat-format-expert`, `/code-review` and
+  `/security-review` follow the session's model and effort. When Fable is not available, each review round falls back once
   to a `general-purpose` agent that follows the same agent file, on the model a plain subagent gets
   (the session's, or `CLAUDE_CODE_SUBAGENT_MODEL` when it is set), and the report says so; the
   triage has the same one retry (`/ticket` step 2). Never pass `model` or `effort` when you spawn
@@ -654,8 +657,8 @@ the rules below: `.claude/rules/testing.md`.
   PR, so a leg you skip locally fails on a runner minutes later. A suite that cannot run here is
   unproven: say which, and do not open the PR. In a ticket run this whole-suite run happens once per
   commit, in a `gate-runner` run (`/ticket` steps 7 and 8, #1594). Between review rounds the
-  session runs only quick checks (the build, the test projects the diff touches, the guards); they
-  are not the gate.
+  session runs only quick checks (the build, the test projects the diff touches, the guards and
+  the self-tests the diff reaches); they are not the gate.
 - **Edge cases are first-class.** The happy path is the floor. `[Theory]` + `[InlineData]` for the
   unhappy-path/boundary matrix (empty, max, malformed, already-in-state).
 - **AAA always; assertions inline in the test method.** DRY the Arrange (builders), never the
@@ -691,8 +694,8 @@ the rules below: `.claude/rules/testing.md`.
 3. **Decision before code.** A non-trivial modeling/architecture choice → **`/adr`** first.
 4. **Slice, mirror, test, review.** Branch as `/ticket` step 5 says (`gh issue develop <n> --list`
    first). Implement by mirroring the nearest sibling slice, add tests, commit and rebase on
-   `origin/main`, then run the review gate (`/ticket` step 7: the **`code-reviewer`** agent on
-   every diff with a `gate-runner` beside each round, then `/code-review` as the second pass; **`/security-review`** for
+   `origin/main`, then run the review gate (`/ticket` step 7: a `test-gap-hunter` before each
+   round, the **`code-reviewer`** agent on every diff with a `gate-runner` beside each round, then `/code-review` as the second pass; **`/security-review`** for
    anything touching native interop, file protection, auth, or the player path: the desktop app
    and the patcher code it runs, the installer and the desktop release workflow, with the folders
    in `/ticket` step 7).

@@ -189,8 +189,9 @@ if ! refs=$(gh api --paginate "repos/$GH_REPO/git/matching-refs/heads/dependabot
     cat "$err_file"
     exit 1
 fi
-# --paginate prints one JSON array per page, so -s joins them. An empty answer is no answer.
-if [ -z "$refs" ] || ! branches=$(jq -sr 'if all(type == "array") then add // [] | .[] | .ref | ltrimstr("refs/heads/") else error("not an array") end' <<< "$refs" 2> /dev/null); then
+# --paginate prints one JSON array per page, so -s joins them. An empty or blank answer is no
+# answer: jq -s reads it as no page, `add` gives null, and iterating null fails.
+if [ -z "$refs" ] || ! branches=$(jq -sr 'if all(type == "array") then add | .[] | .ref | ltrimstr("refs/heads/") else error("not an array") end' <<< "$refs" 2> /dev/null); then
     echo '::error::The list of the Dependabot branches is not a JSON array.'
     summary 'FAIL: the list of the Dependabot branches is not a JSON array'
     exit 1

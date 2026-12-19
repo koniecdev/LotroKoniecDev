@@ -483,7 +483,7 @@ expect_out '::error::Could not list the Dependabot branches.'
 expect_out 'gh: Server Error (HTTP 502)'
 pass 'a failed list fails the run'
 
-for body in '{"message":"x"}' 'not json' '' '[] {}'; do
+for body in '{"message":"x"}' 'not json' '' ' ' '[] {}'; do
     CASE="list not an array: '$body'"
     reset_data
     refs_answer ok "$body"

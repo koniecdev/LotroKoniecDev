@@ -49,8 +49,9 @@ and the guard scripts on the same commit at the same time, in a worktree of its 
      the file exists or was not read, pick another name. Never Read a file an earlier reviewer left.
    - A mutant is a small script that changes the probe copy, and it fails unless its target text
      matches exactly once. It takes the root folder as its first argument and edits paths relative
-     to it, so the session can run it in another folder (#1747). Run every script with one plain
-     `bash <file> <folder>` or `python3 <file> <folder>` call (`bash` on Windows). A job that would need a heredoc goes into such a script, and so does a
+     to it, so the session can run it in another folder (#1747). Run a mutant script with one
+     plain `bash <file> <folder>` or `python3 <file> <folder>` call, and any other script with
+     `bash <file>` or `python3 <file>` (`bash` on Windows). A job that would need a heredoc goes into such a script, and so does a
      long quoted program (`python3 -c '…'`, a long `sed` expression): the guard refuses those too.
    - On Windows, write every path you pass to Bash with forward slashes (`C:/…`): Git Bash drops
      the backslashes of an unquoted `C:\…` path.
@@ -161,9 +162,10 @@ handled, nor impossible-by-construction, nor another part's job** is a finding.
 
 **When the brief says a `test-gap-hunter` ran before this round** (`/ticket` step 7, #1747), one
 mutant has already been tried on every branch the round's delta changed, and the session added the
-tests the hunter drafted. Spend your own probes where one mutant per branch does not reach: a
-boundary, another mutant on a branch that already has a test, an edge case from the matrix that has
-no branch of its own. Never look for the hunter's report: its list of caught mutants would steer
+tests the hunter drafted. Two kinds of code got no mutant: the branches the brief lists as left
+without a test, and code the session changed after the hunt (a seam, a defect fix). Spend your own
+probes there, and where one mutant per branch does not reach: a boundary, another mutant on a
+branch that already has a test, an edge case from the matrix that has no branch of its own. Never look for the hunter's report: its list of caught mutants would steer
 you away from branches whose test may still be too weak.
 
 **Respect the house rules while doing it (do NOT over-defend):**
@@ -336,8 +338,8 @@ round reviewed; with no such line you review round 1, where every missing test k
 1. The code the test is about is unchanged since that commit:
    `git diff <previous reviewed SHA> <SHA> -- <file>` shows no change to its lines. A rename, or a
    rebase that changed those lines, fails this condition.
-2. Your own probe showed that this code behaves right today: the real code passes where your
-   mutant fails (Phase 0 item 2).
+2. Your own probe showed that this code behaves right today: a probe test you wrote, or a direct
+   run, passes on the real code and fails on your mutant (Phase 0 item 2).
 3. You name the mutant and the test to add, and you save the mutant script in the report folder
    (Phase 0 item 3). When your probe used a test you wrote, save a copy of it there too.
 

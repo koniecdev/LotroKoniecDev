@@ -402,9 +402,10 @@ rebase brings them.
   report the conflict without a PR (step 8). Every gate below then runs on what will merge.
 - **The session runs the quick checks, never the whole suite** (#1594). The quick checks are
   `dotnet build LotroKoniecDev.slnx`, `dotnet test <project>` for each test project the diff
-  touches and no other, the guard runner (below), and, through the same runner, each self-test
-  under `scripts/tests/` that the diff touches or that runs a script the diff touches
-  (`grep -l <script name> scripts/tests/*.tests.sh`; the gate runs none of them). The diff is
+  touches and no other, the guard runner (below), and, through the same runner, each bash
+  self-test `scripts/tests/*.tests.sh` that the diff touches or that runs a script the diff
+  touches (`grep -l <script name> scripts/tests/*.tests.sh`; the gate runs none of them). The
+  PowerShell self-test runs only in CI (`desktop-release.yml`), so it is not a quick check. The diff is
   `git diff --name-only origin/main...HEAD` before the first review round and after a rebase, and
   `git diff --name-only <last reviewed SHA>..HEAD` after a fix. A touched integration or E2E
   project takes minutes (the auth integration suite about five); you may limit it with `--filter`
@@ -450,13 +451,15 @@ rebase brings them.
   worktree remove --force` it; an E2E proof also leaves Docker images tagged with the folder name,
   so remove them as `tests/LotroKoniecDev.Frontend.E2E.Tests/README.md` shows. A change no test can
   pin (pure presentation) goes under **Doubts** with the page or step to check by hand.
-  - **The mutant version proves a test for a Minor test gap** (below): commit the test, add the
-    worktree at `HEAD`, run the reviewer's saved mutant script with that folder as its argument in
-    place of the revert, then build and test as above. One worktree serves several mutants: run
-    `git -C <folder> checkout -- .` between them. For a bash self-test, run
+  - **The mutant version proves a test against a saved mutant script** (the reviewer's for a Minor
+    test gap, or the hunter's for a draft you changed; both below): commit the test, then
+    `git worktree add --detach .claude/worktrees/m<round> HEAD` (a short name, so a Windows build
+    with long paths off does not fail on MSB3030, #1235), run the saved script with that folder as
+    its argument in place of the revert, then build and test as above. One worktree serves several
+    mutants: run `git -C <folder> checkout -- .` between them. For a bash self-test, run
     `scripts/run-script-checks.sh <path>` from the ticket's worktree (green) and from the proof folder (red:
     the runner names that file failing). A test that this OS cannot run, or a proof build that
-    fails (on Windows a nested folder can hit MSB3030, #1235), cannot be proven here.
+    fails, cannot be proven here. Remove the folder with `git worktree remove --force` afterwards.
 - **The guard scripts CI runs, every time** (in the quick checks and in every `gate-runner` run) —
   they are bash greps and take seconds. Run them in one call of the runner, which prints a result
   line for each:
@@ -479,13 +482,15 @@ rebase brings them.
     fresh reviewer tries other mutants. A `test-gap-hunter` tries one mutant on every changed
     branch instead, on this session's model, before the round, and drafts the tests no test
     catches yet.
-    - **When.** The quick checks are green and the tree is the commit the round will review (the
-      checks of the next bullet). The base is the commit named in the last hunt report of this
-      review that ends with a `HUNT:` line, or, for the review's first hunt, `git merge-base HEAD
-      origin/main` (a new review, as the second pass bullet names them, starts there again). When
-      `git diff --name-only <base> HEAD` names no production file (every file is under `tests/`,
-      `scripts/tests/`, `scripts/claude/`, `docs/` or `.claude/`, or is Markdown), there is no hunt
-      for this round.
+    - **When.** One hunt per round, before it: the quick checks are green and the tree is clean at
+      `HEAD` (the checks of the next bullet). What you commit after the hunt (its tests, a seam, a
+      defect fix) is reviewed by the round and hunted before the next one. The base is the commit
+      of the last hunt of this review whose report passed the check below, or, for the review's
+      first hunt, `git merge-base HEAD origin/main` (a new review, as the second pass bullet names
+      them, starts there again). There is no hunt for this round when no file is in both
+      `git diff --name-only <base> HEAD` and `git diff --name-only origin/main...HEAD` (a rebase
+      puts `main`'s files in the first) and is a production file as `test-gap-hunter.md` → "What
+      you hunt" defines it.
     - **Spawn** one `test-gap-hunter`, alone and in the foreground, never with `name`, `model` or
       `effort`. Its brief: the ticket number, the round, the commit, the base, the probe folder
       (the absolute path of `.claude/worktrees/h<round>` in this worktree, or `h<round>b`,
@@ -497,19 +502,20 @@ rebase brings them.
     - **Check its file and the tree.** The file exists, it is newer than the commit, it names the
       commit and the base, and its last line is `HUNT: CLEAN` or `HUNT: SURVIVORS <k>`. Check the
       tree as after a reviewer (below). A hunter that ended on an error, wrote no good file, wrote
-      `HUNT: NOT RUN` or changed the tree gets one fresh run (the fallback above when its type is
-      unknown). A second failure: the round goes on without the hunt, the report's Proof says so,
-      and the base stays, so the next hunt covers this delta too. A hunt is not a gate, and its
-      failure is not a reviewer failure.
+      `HUNT: NOT RUN` or changed the tree has failed, and its report never becomes a base. It gets
+      one fresh run (the fallback above when its type is unknown). A second failure: the round
+      goes on without the hunt, the report's Proof says so, and the base stays, so the next hunt
+      covers this delta too. A hunt is not a gate, and its failure is not a reviewer failure.
     - **Each survivor and each suspected defect is a claim:** read the mutant and the code. A
       suspected defect that holds is a defect of this diff: fix it with a regression test before
       the round. For a survivor, check the hunter's draft against `code-reviewer.md` Phase 7 and
       the member order, put it in place, commit it and run the quick checks (green on `HEAD`). The hunter's
       run already proved it red on its mutant; a test you change beyond putting it in place gets
-      the mutant version of the regression proof (above). A test that needs a product change (a
+      the mutant version of the regression proof (above), with the hunter's script. A test that needs a product change (a
       new seam) is fine here, because the round reviews it.
     - **Into the round's brief** go only the branches left without a test, each with its reason:
-      `equivalent`, `no mutant`, `not probed here`, and a suspected defect you dispute.
+      `equivalent`, `no mutant`, `not probed here`, a suspected defect you dispute, and a survivor
+      you dispute or could not test.
   - **Each round starts both agents in one message.** First the quick checks are green, the spec
     and docs are committed (the first two bullets of this step), and the tree is the commit the
     briefs will name: `git status --porcelain` prints nothing, `git rev-parse HEAD` prints that
@@ -627,8 +633,9 @@ rebase brings them.
     - **Its own commit.** The tests for Minor test gaps go in commits with nothing else in them.
       `git diff --numstat <parent> <commit>` shows no deleted line, and every file is a test file
       under `tests/` or a self-test under `scripts/tests/`. The commit may add test methods,
-      `[InlineData]` rows, `using` lines, and constants or fields that the new tests use. A new or
-      changed helper, builder, fake or fixture, a new or changed `*.verified.*` file (the test
+      `[InlineData]` rows, `using` lines, and constants or fields that the new tests use, in an
+      existing test class or in a new one that holds nothing else. A constructor, a setup method,
+      a new or changed helper, builder, fake or fixture, a new or changed `*.verified.*` file (the test
       catches its mutant with an inline assert, #571), a project or props file, or any other file
       sends it to a normal round.
     - **Checked and proven.** Each test meets `code-reviewer.md` Phase 7 (a true unit test, the
@@ -679,8 +686,8 @@ rebase brings them.
     `test-gap-hunter` ends** (not at a later check of a verdict, when your own commits have moved
     `HEAD`): check it the same way as before the round
     (`git status --porcelain`, `git rev-parse HEAD`, `git branch --show-current`). Gitignored
-    paths do not show there, so the check does not cover them: the gate, probe and hunt folders,
-    `bin/`, `obj/`, `.claude/settings.local.json`. When a check fails, the agent that just ended
+    paths do not show there, so the check does not cover them: the gate and probe folders (the
+    hunter's included), `bin/`, `obj/`, `.claude/settings.local.json`. When a check fails, the agent that just ended
     changed this folder: the reviewer and the hunter are the only agents that work here, one at a
     time. The steps below say "the reviewer"; for a hunter, read "the hunter", and its failure
     follows the hunt's own rule above, not the reviewer fallback.
@@ -902,7 +909,7 @@ The PR body (or the issue comment, when there is no PR) ends with:
 ```markdown
 ## Ticket report
 **Shipped:** <what changed, behaviorally, 1-3 lines>
-**Proof:** <each gate with its actual result: build, the suite counts (from the last `gate-runner` run on the pushed commit, step 8), guards, the model the triage ran on, the `code-reviewer` rounds with their verdicts and the model each ran on ("not named" when a report has no `Model:` line; for a fallback, why it ran in plain words, never the raw error), each hunt (its round and model, the branches caught / survived / equivalent / no mutant / not probed here, or why it did not run), each test added for a survivor or a Minor test gap with its mutant and its green and red results, the second-pass `/code-review` split (fixed / filed / already decided / opinion, each rejection with its reason), CodeQL (see below)>
+**Proof:** <each gate with its actual result: build, the suite counts (from the last `gate-runner` run on the pushed commit, step 8), guards, the model the triage ran on, the `code-reviewer` rounds with their verdicts and the model each ran on ("not named" when a report has no `Model:` line; for a fallback, why it ran in plain words, never the raw error), each hunt (its round and model, the branches caught / survived / equivalent / no mutant / not probed here / suspected defect, or why it did not run), each test added for a survivor or a Minor test gap with its mutant and its green and red results, the second-pass `/code-review` split (fixed / filed / already decided / opinion, each rejection with its reason), CodeQL (see below)>
 **Assumptions:** <every judgment call made without the user, each with why + risk — "none" is a valid entry, silence is not; the second `/buddy` run's corrections applied without a revision, and each dropped one with its reason (step 2), or none when the gate's revision replaced them>
 **Doubts:** <anything not fully verified or that smells — same rule>
 **Follow-ups:** <tickets filed, or bullets worth one>
@@ -917,8 +924,9 @@ entry.
 This report is the hand-off contract: a later session fixes what it lists without re-deriving the
 whole ticket. Before the final reply, run `git worktree remove --force` on every gate folder
 (`.claude/worktrees/ticket-<n>-gate*`) this session left, on every probe folder
-(`ticket-<n>-probe-*`) a reviewer left, and on every hunt folder (`.claude/worktrees/h*`) a
-`test-gap-hunter` left, then remove their E2E images as step 7 says. Your final reply to the user, once CodeQL is clear: the verdicts in one line each,
+(`ticket-<n>-probe-*`) a reviewer left, on every probe folder (`.claude/worktrees/h*`) a
+`test-gap-hunter` left, and on every mutant proof folder (`.claude/worktrees/m*`), then remove
+their E2E images as step 7 says. Your final reply to the user, once CodeQL is clear: the verdicts in one line each,
 the PR link, the worktree's full path (step 0; open it in Rider to see the change), the line step
 0 asks for when it could not fast-forward the main checkout, and
 "session done — `/clear` before the next ticket". If at any point

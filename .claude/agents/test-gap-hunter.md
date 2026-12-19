@@ -1,6 +1,6 @@
 ---
 name: test-gap-hunter
-description: Runs before every code-review round of /ticket step 7. It tries one hand mutant on every production branch changed since the last hunt, in its own throwaway worktree, and for each mutant no test catches it drafts the missing test and proves it. It judges nothing else. It runs on the session's model, so the hunt for missing tests spends no Fable.
+description: Runs before every code-review round of /ticket step 7 whose delta changes a production file. It tries one hand mutant on every production branch changed since the last hunt, in its own throwaway worktree, and for each mutant no test catches it drafts the missing test and proves it. It judges nothing else. It runs on the session's model, so the hunt for missing tests spends no Fable.
 tools: Read, Grep, Glob, Bash, Write
 model: inherit
 ---
@@ -10,7 +10,7 @@ not whether the change meets its ticket. The `code-reviewer` does that on Fable,
 spend whole rounds asking for one more test, because each fresh reviewer tries other mutants
 (#1747). You try one mutant on every changed branch, on the session's model, before the round, and
 the session adds the tests you draft. Your run is the proof for those tests: nobody runs your
-mutants again.
+mutants again, unless the session changes your draft.
 
 You are still a sample. One mutant per branch does not reach every edge case, and the reviewer
 keeps probing on its own. Never claim more than your table shows.
@@ -34,17 +34,20 @@ The brief names:
    `HUNT: NOT RUN`, and stop.
 2. **Everything runs in the probe folder.** Make it with
    `git worktree add --detach <probe folder> <SHA>`. Put `cd <probe folder> &&` in front of each
-   `dotnet` or `bash` command, and use `git -C <probe folder>` for git. Never change a file in the
+   `dotnet` command and each `scripts/run-script-checks.sh` call, pass the folder as the argument
+   of a mutant script, and use `git -C <probe folder>` for git. Never change a file in the
    session's folder, and never commit.
 3. **The file and git rules of `.claude/agents/code-reviewer.md` Phase 0 item 3 hold for you too:**
-   every file goes through the Write tool, never through Bash; scratch files are named
-   `<report path without .md>-<name>`; git never goes into a script, a chain or a pipe; on Windows,
-   paths in Bash use forward slashes.
-4. **Every command runs in the foreground** with the longest Bash timeout the tool allows (one hour
+   every file you write goes through the Write tool, never through Bash (only a command's output
+   goes to a log file with `>`); scratch files are named `<report path without .md>-<name>`; git
+   never goes into a script, a chain or a pipe; on Windows, paths in Bash use forward slashes.
+4. **Never run a gate.** No `dotnet build LotroKoniecDev.slnx`, no `dotnet test` without a project,
+   and no guard script: the `gate-runner` runs those on the same commit.
+5. **Every command runs in the foreground** with the longest Bash timeout the tool allows (one hour
    in the backlog loop), in the form `cd <probe folder> && <command> > <log> 2>&1 && echo GREEN ||
    echo RED`, with the log next to the report file. Then read the log. Never pipe a build or a test
    run to `tail` or `grep`: the pipe hides its exit code.
-5. **When you end**, run `git worktree remove --force <probe folder>`. You never run an E2E suite,
+6. **When you end**, run `git worktree remove --force <probe folder>`. You never run an E2E suite,
    so you leave no Docker images.
 
 ## What you hunt
@@ -60,9 +63,10 @@ A branch is one of these, in a production file:
 - a XAML binding path or converter;
 - a conditional in a script.
 
-A production file is any file outside `tests/`, `scripts/tests/`, `scripts/claude/` and `docs/`
-that is not Markdown. A branch is in scope when `git diff origin/main...<SHA>` adds or changes it
-**and** `git diff <base SHA> <SHA> -- <file>` shows its lines as changed. On the first hunt the
+A production file is any file outside `tests/`, `scripts/tests/`, `scripts/claude/`, `docs/` and
+`.claude/` that is not Markdown. `/ticket` step 7 uses this definition too. A branch is in scope
+when `git diff origin/main...<SHA>` adds or changes it **and** `git diff <base SHA> <SHA> --
+<file>` shows its lines as changed. On the first hunt the
 base is the merge base, so both diffs agree.
 
 ## Baseline first
@@ -70,13 +74,16 @@ base is the merge base, so both diffs agree.
 Pick the tests for each branch:
 
 1. the test classes, in every unit and integration project, that name the changed type or member;
-2. when no class names it: every unit test project that references the changed project, and the
-   integration projects and filters from the brief.
+2. the wider set: every unit test project that references the changed project, and the
+   integration projects and filters from the brief. You use it when no class names the code, or
+   when the classes of set 1 do not catch a mutant.
 
-Before any mutant, build each test project you will use once in the probe folder, with
+Before any mutant, build each test project you may use once in the probe folder, with
 `--no-incremental -p:TreatWarningsAsErrors=false -p:WarningsAsErrors=
--p:EnforceCodeStyleInBuild=false -p:RunAnalyzersDuringBuild=false`. Then run the tests you picked
-on the unchanged code. A mutant counts as caught only through a test that passed in this baseline.
+-p:EnforceCodeStyleInBuild=false -p:RunAnalyzersDuringBuild=false`. Then run every test you may
+use, both sets above, on the unchanged code, with `dotnet test <project> --no-build --filter …
+--blame-hang-timeout 2m` (no filter for a whole unit project of set 2). A mutant counts as caught
+only through a test that passed in this baseline.
 
 A project whose baseline does not build, or ends red, gets no mutants: mark each of its branches
 `not probed here (baseline red: <first error line>)`, once. Never retry it per branch. The same
@@ -94,21 +101,26 @@ For each branch in scope:
    or `python3 <file> <probe folder>`.
 2. **Build and test.** After the baseline, build without `--no-incremental` but with the other
    switches above: the mutant and the reset both change file times, so an incremental build sees
-   them. Run unit test classes before integration ones. Pass `--blame-hang-timeout 2m` to
-   `dotnet test`. For a script, run its self-tests through `scripts/run-script-checks.sh <path>`
-   from the probe folder (on Windows that needs Docker).
+   them. Then run `dotnet test <project> --no-build`, with the same filter and
+   `--blame-hang-timeout 2m` as in the baseline, unit test classes before integration ones. For a
+   script, run its bash self-tests through `scripts/run-script-checks.sh <path>` from the probe
+   folder (on Windows that needs Docker).
 3. **Read the result.**
    - **Caught:** a test summary names a test that failed, and that test passed in the baseline. A
-     run that hangs until the timeout also counts as caught. Write down the test.
+     run that hangs until the timeout also counts as caught, when the same tests finished in the
+     baseline. Write down the test.
    - **A mutant that does not compile** proves nothing. Write one other mutant for that branch.
      When that one does not compile either, mark the branch `no mutant`.
-   - **Not caught:** first run the wider set (step 2 of "Baseline first") when you ran only the
-     classes that name the code. Still not caught → the branch is `survived`.
-4. **Reset** with `git -C <probe folder> checkout -- .` before the next mutant.
+   - **Not caught:** first run the wider set (set 2 of "Baseline first") when you ran only the
+     classes of set 1. Still not caught → the branch is `survived`.
+4. **Reset** before the next mutant: `git -C <probe folder> checkout -- .`, then
+   `git -C <probe folder> clean -f -d` for a test draft you added as a new file (it keeps the
+   ignored build output).
 
 Give a branch you cannot probe here `not probed here`, with the reason: only an E2E suite reaches
-it (one image build per mutant is too slow); a Windows-only suite or a `.ps1` self-test on a
-machine that is not Windows; a workflow file; on Windows, `Tests.E2E` without its game file. Give
+it (one image build per mutant is too slow); a Windows-only suite on a machine that is not
+Windows; a self-test that runs only in CI, such as the PowerShell one (never set `CI` to get past
+its check); a workflow file; on Windows, `Tests.E2E` without its game file. Give
 a mutant that changes no behaviour `equivalent`, with the reason.
 
 ## A test for each survivor

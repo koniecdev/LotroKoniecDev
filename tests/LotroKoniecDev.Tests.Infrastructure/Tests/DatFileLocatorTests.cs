@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security;
 using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
@@ -21,6 +22,9 @@ public sealed class DatFileLocatorTests : IDisposable
     private const string GameFile = "client_local_English.dat";
 
     private const string SteamGameFolder = "Lord of the Rings Online";
+
+    /// <summary>Looking for a host that does not exist takes Windows seconds; a refusal from the text takes none.</summary>
+    private const int QuickMilliseconds = 1500;
 
     private readonly string _root = Path.Combine(Path.GetTempPath(), $"lotro-locator-tests-{Guid.NewGuid():N}");
     private readonly Dictionary<(RegistryHive Hive, string Key, string Value), string> _registry = [];
@@ -885,12 +889,65 @@ public sealed class DatFileLocatorTests : IDisposable
             .Message.ShouldBe("Game search leaves out drive U:\\: it is a Removable drive, not a fixed one");
     }
 
+    [Fact]
+    public void LocateAll_ALibraryOnAMadeUpHostWithATilde_IsRefusedWithoutLookingForTheHost()
+    {
+        // Arrange: Path.GetFullPath asks a host about a name with '~'. A warm-up run first, so the timing is the lookup.
+        Locator().LocateAll();
+        WriteLibraryList(DefaultSteamFolder, $@"\\{NewHostName()}\share\Lib~1");
+
+        // Act
+        Stopwatch watch = Stopwatch.StartNew();
+        Locator().LocateAll();
+        watch.Stop();
+
+        // Assert
+        Log.Count(entry => entry.EventId.Id == WindowsEventIds.SteamLibraryRefused && entry.Level == LogLevel.Warning).ShouldBe(1);
+        watch.ElapsedMilliseconds.ShouldBeLessThan(QuickMilliseconds, $"the search took {watch.ElapsedMilliseconds} ms");
+    }
+
+    [Fact]
+    public void LocateAll_ASteamPathOnAMadeUpHostWithATilde_IsRefusedWithoutLookingForTheHost()
+    {
+        // Arrange: any program of the player can write this value.
+        Locator().LocateAll();
+        _registry[(RegistryHive.CurrentUser, @"Software\Valve\Steam", "SteamPath")] = $@"\\{NewHostName()}\share\Steam~1";
+
+        // Act
+        Stopwatch watch = Stopwatch.StartNew();
+        Locator().LocateAll();
+        watch.Stop();
+
+        // Assert
+        Log.Count(entry => entry.EventId.Id == WindowsEventIds.SteamFolderRefused && entry.Level == LogLevel.Warning).ShouldBe(1);
+        watch.ElapsedMilliseconds.ShouldBeLessThan(QuickMilliseconds, $"the search took {watch.ElapsedMilliseconds} ms");
+    }
+
+    [Fact]
+    public void LocateAll_ALocalLibraryWithATildeInItsName_IsStillFound()
+    {
+        // Arrange: a tilde is an ordinary character of a folder name.
+        string library = Path.Combine(_root, "Steam~Library");
+        WriteLibraryList(DefaultSteamFolder, library);
+        string gameFile = CreateGame(Path.Combine(library, "steamapps", "common", SteamGameFolder));
+
+        // Act
+        Result<IReadOnlyList<DatFileLocation>> result = Locator().LocateAll();
+
+        // Assert
+        result.Value.ShouldHaveSingleItem().Path.ShouldBe(gameFile);
+        Log.ShouldNotContain(entry => entry.Level >= LogLevel.Warning);
+    }
+
     public DatFileLocatorTests()
     {
         Directory.CreateDirectory(ScanRoot);
         _drives.Add(new SearchDrive(TempDrive, DriveType.Fixed, () => true, ScanRoot));
         _listDrives = () => _drives;
     }
+
+    /// <summary>New each time and at most 15 characters, so no cache answers and Windows also asks the local network.</summary>
+    private static string NewHostName() => $"P{Guid.NewGuid():N}"[..15];
 
     private static GameFileWalkResult EmptyWalk(params GivenUpFolder[] givenUp) => new([], 1, 0, 0, 0, givenUp);
 

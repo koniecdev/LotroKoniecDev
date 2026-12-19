@@ -104,7 +104,11 @@ public sealed partial class DatFileLocator : IDatFileLocator
     /// </summary>
     private static string? LocalPath(string value, IReadOnlyList<SearchDrive> drives)
     {
-        if (value.Any(LogSafeText.CanBreakALine) || !Path.IsPathFullyQualified(value))
+        // Path.GetFullPath asks the file system about a name with '~' (a short 8.3 name), and on a network path
+        // that means asking the host, so the drive is checked on the text first and again on the full path.
+        if (value.Any(LogSafeText.CanBreakALine)
+            || !Path.IsPathFullyQualified(value)
+            || !IsOnLocalDrive(Path.GetPathRoot(value), drives))
         {
             return null;
         }
@@ -119,15 +123,16 @@ public sealed partial class DatFileLocator : IDatFileLocator
             return null;
         }
 
-        string? root = Path.GetPathRoot(fullPath);
-        bool isOnLocalDrive = root is [char letter, ':', '\\']
-            && char.IsAsciiLetter(letter)
-            && drives.Any(drive =>
-                drive.Type is DriveType.Fixed or DriveType.Removable
-                && string.Equals(drive.Name, root, StringComparison.OrdinalIgnoreCase));
-
-        return isOnLocalDrive ? fullPath : null;
+        return IsOnLocalDrive(Path.GetPathRoot(fullPath), drives) ? fullPath : null;
     }
+
+    /// <summary>Path.GetPathRoot turns forward slashes into backslashes, so Steam's own <c>C:/…</c> passes.</summary>
+    private static bool IsOnLocalDrive(string? root, IReadOnlyList<SearchDrive> drives) =>
+        root is [char letter, ':', '\\']
+        && char.IsAsciiLetter(letter)
+        && drives.Any(drive =>
+            drive.Type is DriveType.Fixed or DriveType.Removable
+            && string.Equals(drive.Name, root, StringComparison.OrdinalIgnoreCase));
 
     private static bool PathsEqual(string a, string b) =>
         string.Equals(

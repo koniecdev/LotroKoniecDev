@@ -44,10 +44,15 @@ The brief names:
    never goes into a script, a chain or a pipe; on Windows, paths in Bash use forward slashes.
 4. **Never run a gate.** No `dotnet build LotroKoniecDev.slnx`, no `dotnet test` without a project,
    and no guard script: the `gate-runner` runs those beside the review round.
-5. **Every build, test run and runner call runs in the foreground** with the longest Bash timeout the tool allows (one hour
-   in the backlog loop), in the form `cd <probe folder> && <command> > <log> 2>&1 && echo GREEN ||
-   echo RED`, with the log next to the report file. Then read the log. Never pipe a build or a test
-   run to `tail` or `grep`: the pipe hides its exit code.
+5. **Every build, test run and runner call runs in the foreground** with the longest Bash timeout
+   the tool allows (one hour in the backlog loop), in the form `cd <probe folder> && <command> >
+   <log> 2>&1 && echo GREEN || echo RED`, with the log next to the report file. Then read the log.
+   Never pipe a build or a test run to `tail` or `grep`: the pipe hides its exit code. A call that
+   reaches the Bash timeout proves nothing: it is neither red nor a hang. If the tool moved it to
+   the background (an interactive session does that), wait for it to end and use its GREEN or RED;
+   never start a second `dotnet test` in the probe folder while one still runs (#889). If the tool
+   stopped it, run the same tests one class at a time; when that is still too slow, mark the
+   branches it was for `not probed here (too slow)`.
 6. **When you end**, run `git worktree remove --force <probe folder>`. You never run an E2E suite,
    so you leave no Docker images.
 
@@ -67,8 +72,8 @@ A branch is one of these, in a production file:
 A production file is any file outside `tests/`, `scripts/tests/`, `scripts/claude/`, `docs/` and
 `.claude/` that is not Markdown. `/ticket` step 7 uses this definition too. A branch is in scope
 when `git diff origin/main...<SHA>` adds or changes it **and** `git diff <base SHA> <SHA> --
-<file>` shows its lines as changed. On the first hunt the
-base is the merge base, so both diffs agree.
+<file>` shows its lines as changed. On the first hunt the base is the merge base, so both diffs
+agree.
 
 ## Baseline first
 
@@ -84,8 +89,7 @@ Before any mutant, build each test project you may use once in the probe folder,
 -p:EnforceCodeStyleInBuild=false -p:RunAnalyzersDuringBuild=false`. Then run every test you may
 use, both sets above, on the unchanged code, with `dotnet test <project> --no-build --filter …
 --blame-hang-timeout 2m --blame-hang-dump-type none` (no filter for a whole unit project of
-set 2). A mutant counts as caught
-only through a test that passed in this baseline.
+set 2). A mutant counts as caught only through a test that passed in this baseline.
 
 A project whose baseline does not build, or ends red, gets no mutants: mark each of its branches
 `not probed here (baseline red: <first error line>)`, once. Never retry it per branch. The same
@@ -103,14 +107,21 @@ For each branch in scope:
    or `python3 <file> <probe folder>`.
 2. **Build and test.** After the baseline, build without `--no-incremental` but with the other
    switches above: the mutant and the reset both change file times, so an incremental build sees
-   them. Then run `dotnet test <project> --no-build`, with the same filter and hang switches as in
-   the baseline, unit test classes before integration ones. For a
+   them. Build every test project right before you run it with this mutant, the projects of set 2
+   included: each test project keeps its own copy of the production code in its `bin`, so a
+   project you did not build since the last mutant or reset tests old code. Then run
+   `dotnet test <project> --no-build`, with the same filter and hang switches as in the baseline,
+   unit test classes before integration ones. For a
    script, run its bash self-tests through `scripts/run-script-checks.sh <path>` from the probe
    folder (on Windows that needs Docker).
 3. **Read the result.**
-   - **Caught:** a test summary names a test that failed, and that test passed in the baseline. A
-     run that hangs until the timeout also counts as caught, when the same tests finished in the
-     baseline. Write down the test.
+   - **Caught:** a test summary names a test that failed on an assertion or an exception from the
+     code under test, and that test passed in the baseline. A failure that is not about the code
+     (a container that did not start, a Docker or pull error, a timeout waiting for a service)
+     proves nothing: run that project once more; when it fails that way again, mark the branch
+     `not probed here (infrastructure)`. A run that the `--blame-hang-timeout` stops counts as
+     caught only when a second run of the same mutant hangs too, and the same tests finished in
+     the baseline. Write down the test.
    - **A mutant that does not compile** proves nothing. Write one other mutant for that branch.
      When that one does not compile either, mark the branch `no mutant`.
    - **Not caught:** first run the wider set (set 2 of "Baseline first") when you ran only the

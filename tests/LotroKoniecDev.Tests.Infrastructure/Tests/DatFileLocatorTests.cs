@@ -344,6 +344,21 @@ public sealed class DatFileLocatorTests : IDisposable
     }
 
     [Fact]
+    public void LocateAll_DrivesThatCannotBeListedAndNoGameInTheKnownPlaces_FailsWithNoneFoundAndReportsNoScan()
+    {
+        // Arrange: with no drive list nothing can be scanned, so the search must not say it scans.
+        _listDrives = () => throw new IOException("The device is not ready.");
+        List<string> progress = [];
+
+        // Act
+        Result<IReadOnlyList<DatFileLocation>> result = Locator().LocateAll(progress.Add);
+
+        // Assert
+        result.Error.ShouldBe(DomainErrors.DatFileLocation.NoneFound);
+        progress.ShouldBeEmpty();
+    }
+
+    [Fact]
     public void LocateAll_EachKnownPlace_IsLoggedWithWhetherTheGameIsThere()
     {
         // Arrange
@@ -518,6 +533,20 @@ public sealed class DatFileLocatorTests : IDisposable
         Log.ShouldNotContain(entry => entry.Message.Contains('\n'));
         Log.Where(entry => entry.EventId.Id == WindowsEventIds.SteamFolderRefused).ShouldHaveSingleItem()
             .Message.ShouldContain("Steam?12:00:00.000");
+    }
+
+    [Fact]
+    public void LocateAll_ARegistryInstallFolderWithALineBreak_NeverWritesItRawIntoTheCheckedLine()
+    {
+        // Arrange: LocalPath never sees a registry install folder, so only the "checked" line keeps its line break out.
+        _registry[(RegistryHive.LocalMachine, @"SOFTWARE\StandingStoneGames\The Lord of the Rings Online", "InstallLocation")] = Path.Combine(_root, "LOTRO") + "\n12:00:00.000 [WRN] forged line";
+
+        // Act
+        Locator().LocateAll();
+
+        // Assert
+        Log.ShouldNotContain(entry => entry.Message.Contains('\n'));
+        Log.ShouldContain(entry => entry.EventId.Id == WindowsEventIds.GameFilePlaceChecked && entry.Message.Contains("LOTRO?12:00:00.000 [WRN] forged line"));
     }
 
     [Fact]

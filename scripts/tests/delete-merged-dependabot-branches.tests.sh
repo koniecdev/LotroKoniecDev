@@ -357,7 +357,8 @@ expect_summary "- FAIL \`$BRANCH\`: #1750 was merged at aaaaaaaaaa, but the bran
 pass 'a merged branch that points at another commit is not deleted, and fails the run'
 
 for answer in 'fail|gh: Server Error (HTTP 502)' 'fail|error connecting to api.github.com' \
-              'ok|not json' 'ok|[]' 'ok|{"ref":"x","object":{"sha":"short"}}' 'ok|{"ref":"x","object":"text"}'; do
+              'ok|not json' 'ok|[]' 'ok|{"ref":"x","object":{"sha":"short"}}' 'ok|{"ref":"x","object":"text"}' \
+              "ok|$(ref_of "$BRANCH" "$SHA_A") not json"; do
     CASE="read fails: '${answer#*|}'"
     reset_data
     merged_branch
@@ -435,7 +436,8 @@ pass 'a list item that is not a pull request fails the branch'
 for newest in "{\"number\":1750,\"state\":\"closed\",\"user\":null,\"merged_at\":\"$MERGED_AT\",\"head\":{\"sha\":\"$SHA_A\"}}" \
               "{\"number\":1750,\"state\":\"closed\",\"user\":{\"login\":\"dependabot[bot]\"},\"merged_at\":\"$MERGED_AT\",\"head\":null}" \
               "{\"state\":\"closed\",\"user\":{\"login\":\"dependabot[bot]\"},\"merged_at\":\"$MERGED_AT\",\"head\":{\"sha\":\"$SHA_A\"}}" \
-              "{\"number\":1750,\"state\":\"closed\",\"user\":{\"login\":\"\"},\"merged_at\":null,\"head\":{\"sha\":\"$SHA_A\"}}"; do
+              "{\"number\":1750,\"state\":\"closed\",\"user\":{\"login\":\"\"},\"merged_at\":null,\"head\":{\"sha\":\"$SHA_A\"}}" \
+              "{\"number\":1750,\"state\":\"closed\",\"user\":\"dependabot[bot]\",\"merged_at\":\"$MERGED_AT\",\"head\":{\"sha\":\"$SHA_A\"}}"; do
     CASE="newest pull request incomplete: $newest"
     reset_data
     refs_answer ok "$(refs_of "$BRANCH")"
@@ -483,7 +485,7 @@ expect_out '::error::Could not list the Dependabot branches.'
 expect_out 'gh: Server Error (HTTP 502)'
 pass 'a failed list fails the run'
 
-for body in '{"message":"x"}' 'not json' '' ' ' '[] {}'; do
+for body in '{"message":"x"}' 'not json' '' ' ' '[] {}' 'null' '{"page":{"ref":"refs/heads/dependabot/x"}}'; do
     CASE="list not an array: '$body'"
     reset_data
     refs_answer ok "$body"
@@ -505,5 +507,18 @@ for repo in '' 'koniecdev' 'koniecdev/LotroKoniecDev/x' 'koniec dev/x'; do
     grep -qF -- '::error::delete-merged-dependabot-branches.sh: GH_REPO' "$ERR" || fail 'expected the usage reason'
     pass 'an empty or malformed GH_REPO is a usage error (exit 2), before any call'
 done
+
+CASE='GH_REPO unset'
+reset_data
+: > "$CALLS"
+rm -f "$SUMMARY"
+LAST_STATUS=0
+env -u GH_REPO PATH="$BIN:$PATH" STUB_CALLS="$CALLS" STUB_DATA="$DATA" STUB_REPO="$REPO" \
+    GITHUB_STEP_SUMMARY="$SUMMARY" "$SCRIPT" > "$OUT" 2> "$ERR" || LAST_STATUS=$?
+expect_status 2
+[ ! -s "$CALLS" ] || fail 'a usage error must not call gh'
+grep -qxF -- '::error::delete-merged-dependabot-branches.sh: GH_REPO is not set.' "$ERR" \
+    || fail 'expected the reason: GH_REPO is not set'
+pass 'an unset GH_REPO is a usage error (exit 2) with its own reason, before any call'
 
 printf '\nAll %d delete-merged-dependabot-branches case(s) passed.\n' "$cases"

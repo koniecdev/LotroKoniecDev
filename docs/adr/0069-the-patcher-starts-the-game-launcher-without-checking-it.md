@@ -395,12 +395,65 @@ this ADR:
 - *Refuse a game file with a second name (hard link).* It closes nothing that the owner rule leaves open,
   and any program could block the question by making one.
 
+## Amendment (2026-12-19) — Steam's other libraries, and a search that logs (#1682)
+
+**Ticket:** #1682 (M4-24). Owner decisions on #1682 of 2026-12-09 (in the ticket's body) and 2026-12-19
+(comment).
+
+A player whose game sits in a second Steam library had to point the app to it by hand, and the log said
+nothing about where the search had looked.
+
+1. **Steam's own list of libraries is a known place.** The search finds the Steam folder (the player's
+   registry value `SteamPath`, the machine's `InstallPath`, the default folder), reads
+   `steamapps\libraryfolders.vdf` there and looks in every library the list names. A hit is the Steam
+   source and is used with no question, like the default Steam folder (owner decision of 2026-12-09). Its
+   `[!]` mark comes with #1298, for every Steam entry (owner decision of 2026-12-19).
+2. **Steam players may move from a question to none.** The search looked for the folder
+   `The Lord of the Rings Online`, a name nothing backs; Steam's own name is probably
+   `Lord of the Rings Online` (SteamDB). So a Steam install may have been found only by the drive scan, with
+   its question. The search now takes the folder name from the game's app manifest and tries both names.
+   The `needs-windows-check` run records the real name.
+3. **The same risk as the default Steam folder.** The list and the manifests sit in the Steam folder, which
+   every account may write (Negative, above). Such an account can name another folder as a library, or
+   another folder name for the game. That is the risk the owner accepted in #1298. `SteamPath` is in the
+   player's own registry, so changing it needs a program that runs as the player. The limits on this input
+   (ADR-0067 §7): only a full path on a local fixed or removable drive with a letter is touched, never a
+   network or device path, because opening one sends the player's Windows credentials to that host; the
+   folder name from a manifest must be one plain folder name; a file larger than 1 MiB or nested deeper than
+   8 levels is refused. Each refusal is a Warning in the log. Any account can still make a junction in the
+   Steam folder that points somewhere else, with no admin rights; that was so before and stays so.
+4. **The drive scan walks the folders itself.** An error in one folder skips that folder, not the rest of
+   the drive. The walk never enters a folder link (a junction or a symbolic link) or a folder marked System.
+   A link may point back up, and in the first session after an install Windows may refuse to follow a link
+   that a non-admin made (RedirectionGuard, #1719); one such refusal used to end the scan of the whole
+   drive. That is one possible cause of the case of 2026-12-13 (a game in `<drive>:\LOTRO`), next to a
+   search the player cut short. A volume mounted in a folder is left out too. A game reached only through a
+   link is still found at its real place, when that place is on a fixed drive.
+5. **Every step is in the log:** each place checked, each Steam folder and list, each drive (also one left
+   out), each drive's counts, up to 20 folders given up with Windows' error code, and in the desktop app a
+   search the player cut short. The CLI console keeps only the search's warnings, because it already prints
+   the search's progress; its log file keeps every line.
+
+**Alternatives weighed** (the ticket's triage and its two challenges):
+
+- *Steam's uninstall entry in the registry* (`Steam App 212500`, value `InstallLocation`): an admin writes
+  it, and it needs no parser. Not chosen: nothing proves that Steam writes it for every library and keeps it
+  current, and the owner ruled on the library list.
+- *A subclass of .NET's `FileSystemEnumerator` that goes on after an error.* It can name a folder whose
+  open failed, but no test can make a real folder fail with any chosen Windows error. The hand walk is
+  tested through a stand-in listing, on Linux too.
+- *Stop at the first hit, or scan the top-level folders first,* so a search ends before the player gives
+  up: out of scope. The new log lines show first whether searches are cut short; #1729 adds a button to
+  search again.
+
 ## References
 
 - #392: AUDIT-SEC-02, the attack and the two guards
 - #1290: the unsigned launcher, the options and the owner's choice
 - #1292: a test for the scan confirmation
 - #1298: a game folder another account creates in the Steam folder
+- #1682: Steam's other libraries and the search's log
+- #1719: Windows' link guard in the first session after an install
 - #43: the desktop app's auto-detection
 - spec 0011, LEGAL-12: the risk notice the launcher notice follows
 - `docs/knowledge-base/update-50/RESULTS.md` (PR #1291): the measurement that found it

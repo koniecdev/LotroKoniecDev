@@ -41,6 +41,7 @@
     <ItemGroup>
         <!-- Linked, not copied: one hostile-string theory source shared by every unit suite (#569). -->
         <Compile Include="..\Shared\NaughtyStringCases.cs" Link="Shared\NaughtyStringCases.cs" />
+        <Compile Include="..\Shared\OlderDigestLineGoldenCase.cs" Link="Shared\OlderDigestLineGoldenCase.cs" />
     </ItemGroup>
 
     <ItemGroup>

@@ -46,4 +46,17 @@ public sealed class SourceHashWireDigestTests
         // It tells a seventh column from a six-column line's approved field, so a false positive
         // silently mis-carves the row.
         => SourceHash.IsWireDigest(value).ShouldBe(expected);
+
+    [Theory]
+    [InlineData("Witaj w Srodziemiu!", 0, "a37cc1683216cd32")]
+    [InlineData("Tekst z <--DO_NOT_TOUCH!--> argumentem", 1, "eacc6a53f9a2ae91")]
+    [InlineData("Masz <--DO_NOT_TOUCH!--> zlota i <--DO_NOT_TOUCH!--> srebra.", 2, "efd5d8d264a9eb18")]
+    public void ComputeExportForm_OnAGoldenText_ShouldHashItWithIdentityArgs(string text, int argumentCount, string expected)
+        // The golden values of SourceDigestGoldenCases with identity args: what the patcher computes for a
+        // fragment that holds the text (ADR-0047, amendment of 2026-12-19).
+        => SourceHash.ComputeExportForm(text, argumentCount).ToWireDigest().ShouldBe(expected);
+
+    [Fact]
+    public void ComputeExportForm_WithANegativeArgumentCount_ShouldThrow()
+        => Should.Throw<ArgumentOutOfRangeException>(() => SourceHash.ComputeExportForm("Tekst", -1));
 }

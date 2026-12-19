@@ -194,8 +194,8 @@ internal static class ApiDependencyInjection
                 serviceProvider.GetRequiredService<TranslationFileRebuildScheduler>());
             services.AddHostedService<TranslationFileRebuildWorker>();
 
-            // Rewrites an artifact stored before ADR-0047 added source_digest, or an updated CLI patches
-            // nothing until the next approve ("Deploy ordering" in its Consequences).
+            // Schedules a rebuild of every stored file at every start, so a new form of the file reaches
+            // players without waiting for the next approve (ADR-0047, amendment of 2026-12-19).
             services.AddHostedService<TranslationFileFormatUpgradeService>();
 
             // PERF-09, ADR-0064. A singleton for its one-write-at-a-time gate; disposing it at shutdown

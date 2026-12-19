@@ -1,4 +1,5 @@
 using LotroKoniecDev.TranslationSystem.API.Parsing;
+using LotroKoniecDev.Tests.Shared;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Tests.Parsing;
 
@@ -59,4 +60,43 @@ public sealed class TranslationFileSerializerTests
     [Fact]
     public void Serialize_WithNoRows_ShouldReturnEmptyString()
         => Serialize().ShouldBe(string.Empty);
+
+    [Fact]
+    public void Serialize_RowWithOlderDigests_ShouldWriteTheGoldenOlderLineRightAfterIt()
+    {
+        // Arrange: the patcher's Tests.Unit reads the same golden bytes (ADR-0047, amendment of 2026-12-19).
+        ArtifactRow row = new(
+            OlderDigestLineGoldenCase.FileId,
+            OlderDigestLineGoldenCase.GossipId,
+            OlderDigestLineGoldenCase.Content,
+            null,
+            null,
+            OlderDigestLineGoldenCase.SourceDigest)
+        {
+            OlderDigests = OlderDigestLineGoldenCase.OlderDigests
+        };
+
+        // Act
+        string serialized = Serialize(row);
+
+        // Assert
+        serialized.ShouldBe(OlderDigestLineGoldenCase.Lines);
+    }
+
+    [Fact]
+    public void Serialize_RowsWithAndWithoutOlderDigests_ShouldWriteALineOnlyAfterTheRowThatHasThem()
+    {
+        // Arrange
+        ArtifactRow withoutOlder = new(1, 2, "Pierwszy", null, null, Digest);
+        ArtifactRow withOlder = new(1, 3, "Drugi", null, null, Digest) { OlderDigests = ["00112233445566ff"] };
+
+        // Act
+        string serialized = Serialize(withoutOlder, withOlder);
+
+        // Assert
+        serialized.ShouldBe(
+            $"1||2||Pierwszy||NULL||NULL||1||{Digest}\r\n"
+            + $"1||3||Drugi||NULL||NULL||1||{Digest}\r\n"
+            + "#older||1||3||00112233445566ff\r\n");
+    }
 }

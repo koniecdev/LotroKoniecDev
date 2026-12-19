@@ -10,13 +10,16 @@ namespace LotroKoniecDev.TranslationSystem.API.Parsing;
 /// </summary>
 /// <remarks>
 /// No six-column mode: the patcher writes a row only when the fragment still holds the English that
-/// <c>source_digest</c> describes (ADR-0047), so a file without it patches nothing.
+/// <c>source_digest</c> describes (ADR-0047), so a file without it patches nothing. A row with older
+/// approved texts is followed by <c>#older||file_id||gossip_id||digest[||digest…]</c>, which every
+/// released patcher skips as a comment (ADR-0047, amendment of 2026-12-19).
 /// </remarks>
 internal sealed class TranslationFileSerializer : ITranslationFileSerializer
 {
     private const string FieldSeparator = "||";
     private const string LineTerminator = "\r\n";
     private const string NullArgs = "NULL";
+    private const string OlderDigestLinePrefix = "#older";
 
     public string Serialize(IReadOnlyList<ArtifactRow> rows)
     {
@@ -34,6 +37,23 @@ internal sealed class TranslationFileSerializer : ITranslationFileSerializer
                 .Append(row.ArgsId ?? NullArgs).Append(FieldSeparator)
                 .Append('1').Append(FieldSeparator)
                 .Append(row.SourceDigest).Append(LineTerminator);
+
+            if (row.OlderDigests.Count == 0)
+            {
+                continue;
+            }
+
+            builder
+                .Append(OlderDigestLinePrefix).Append(FieldSeparator)
+                .Append(row.FileId.ToString(CultureInfo.InvariantCulture)).Append(FieldSeparator)
+                .Append(row.GossipId.ToString(CultureInfo.InvariantCulture));
+
+            foreach (string olderDigest in row.OlderDigests)
+            {
+                builder.Append(FieldSeparator).Append(olderDigest);
+            }
+
+            builder.Append(LineTerminator);
         }
 
         return builder.ToString();

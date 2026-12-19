@@ -253,9 +253,13 @@ then GossipId for sequential DAT I/O. The rules below stay in force; each ADR ho
   (`Translation.FindUnsupportedCharacter`). `ParserContractParityTests` keeps the two copies equal.
 - **Stale Polish never lands over changed English: an INVARIANT enforced per row at write time**
   (ADR-0047, #659). The 7th column `source_digest` (16 hex of the framed SHA-256 `SourceHash`) must
-  match the fragment's English or what the patcher last wrote there (`<file>.ledger`), whatever path
-  writes the DAT; otherwise the row is skipped and reported as `source moved`. No operator override;
-  a six-column file is not patchable; digest parity is a golden fixture pinned on both sides.
+  match the fragment's English, what the patcher last wrote there (`<file>.ledger`), or one of the
+  row's older approved texts that the server lists on the `#older` line after the row (ADR-0047
+  amendment, #1728), whatever path writes the DAT; otherwise the row is skipped and reported as
+  `source moved`. One accepted exception (owner decision of 2026-12-19): a new English that is
+  exactly an older approved Polish of the row, written for the current English, counts as our own
+  text. No operator override; a six-column file is not patchable; digest parity is a golden fixture
+  pinned on both sides.
 - **Changing this format requires an ADR + updated golden fixtures in BOTH contexts.**
 
 ## Game update behavior — empirically settled, do not re-test

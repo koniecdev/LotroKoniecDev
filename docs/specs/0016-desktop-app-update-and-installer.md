@@ -246,7 +246,8 @@ installer then moves the install:
   profile is a folder that a program of the player can fill with links. A copy that fails is a Warning in
   the log, the app goes on, and the next start tries again. One limit: when the player runs „Graj” in
   between, that game has a new folder, so its old ledger is never copied. Some of its rows then keep our older
-  Polish until the game replaces them (ADR-0047 §4).
+  Polish that the server's file does not list (replaced before 2026-11-29; ADR-0047, amendment of 2026-12-19)
+  until the game replaces them (ADR-0047 §4).
 - The old uninstaller is not used: it refuses while the app runs, and it starts a copy of itself from the
   player's `%TEMP%` with admin rights.
 - **Not covered.** The uninstaller of a moved copy asks for admin rights until the first update writes its
@@ -287,8 +288,9 @@ installer then moves the install:
   way the app starts anyway.
 - **Per account, not per PC** (#1707). Each Windows account has its own install, settings, log and
   ledgers, and no other account can read them. Two accounts that play one shared game therefore keep two
-  ledgers. A row that the other account patched, and whose Polish changed since, is skipped as "source
-  moved" until that account runs the app again or a game update brings the English back (ADR-0047 §4).
+  ledgers. A row that the other account patched, and whose Polish changed since, takes the newer text when
+  the server's file lists the older one (ADR-0047, amendment of 2026-12-19). Otherwise it is skipped as
+  "source moved" until that account runs the app again or a game update brings the English back (ADR-0047 §4).
 - `data\` is not a place for a DAT. The locator's `data\client_local_English.dat` probe resolves
   against the working directory, which the app sets to its own folder at start, whoever starts it.
   That source needs the player's confirmation (ADR-0069).

@@ -123,7 +123,8 @@ From the ticket body (2026-12-14) and the two `**Owner decision:**` comments on 
     patch and the status says the old file is removed at the next „Graj”.
   - (e) The game file is marked clean and a file set aside is still there: a settle kept the new file and
     could not delete the old one. Only the delete is tried again. The old file back would be Polish with
-    no ledger, so its rows would stay skipped (ADR-0047 §4).
+    no ledger, so its rows that hold a text the server's file does not list would stay skipped (ADR-0047
+    §4 and its amendment of 2026-12-19).
   - The app never patches while a file set aside exists.
 - **R5.** A set-aside is due (P1, read again) and nothing went back in this run: the game file is
   renamed, and the launcher starts from the game folder with no download and no patch.
@@ -143,8 +144,9 @@ From the ticket body (2026-12-14) and the two `**Owner decision:**` comments on 
 
 ### The patch state is cleared at the settle, never at the move
 
-A file that goes back must keep its ledger: without it every row that holds our older Polish is
-skipped as "source moved" (ADR-0047 §4). This differs from the ticket's task "clear the ledger when
+A file that goes back must keep its ledger: without it every row that holds an older Polish the
+server's file does not list is skipped as "source moved" (ADR-0047 §4 and its amendment of
+2026-12-19). This differs from the ticket's task "clear the ledger when
 the file is moved aside". Clearing only the ledger is not enough either: the stored hash in the game
 version file would make the next „Graj” skip the patch.
 

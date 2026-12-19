@@ -51,17 +51,20 @@ public sealed partial class DatFileLocator : IDatFileLocator
 
     public Result<IReadOnlyList<DatFileLocation>> LocateAll(Action<string>? progress = null)
     {
-        IReadOnlyList<SearchDrive> drives = ListDrives();
+        IReadOnlyList<SearchDrive>? drives = ListDrives();
         List<DatFileLocation> locations = [];
 
         TryAddIfExists(locations, _places.SsgDatPath, DatFileSource.StandingStoneGames,
             "Standing Stone Games (default)");
 
-        AddFromSteam(locations, drives);
+        if (drives is not null)
+        {
+            AddFromSteam(locations, drives);
+        }
 
         AddFromRegistry(locations);
 
-        if (locations.Count == 0)
+        if (locations.Count == 0 && drives is not null)
         {
             progress?.Invoke("No installation found in standard locations. Scanning drives...");
             LogDriveScanStarts(_logger);
@@ -100,7 +103,7 @@ public sealed partial class DatFileLocator : IDatFileLocator
     /// </summary>
     private static string? LocalPath(string value, IReadOnlyList<SearchDrive> drives)
     {
-        if (!Path.IsPathFullyQualified(value))
+        if (value.Any(char.IsControl) || !Path.IsPathFullyQualified(value))
         {
             return null;
         }
@@ -125,7 +128,11 @@ public sealed partial class DatFileLocator : IDatFileLocator
         return isOnLocalDrive ? fullPath : null;
     }
 
-    /// <summary>A value from a file or the registry may hold a line break, which would forge a log line.</summary>
+    /// <summary>
+    /// A value from a file or the registry may hold a line break, which would forge a log line. A path with a
+    /// control character is never accepted, so only a refused value or an install folder from the machine's
+    /// registry needs this.
+    /// </summary>
     private static string Printable(string value) =>
         string.Concat(value.Select(character => char.IsControl(character) ? '?' : character));
 
@@ -135,7 +142,8 @@ public sealed partial class DatFileLocator : IDatFileLocator
             Path.GetFullPath(b),
             StringComparison.OrdinalIgnoreCase);
 
-    private IReadOnlyList<SearchDrive> ListDrives()
+    /// <summary>Null when Windows cannot list the drives: then no path can be checked as local.</summary>
+    private IReadOnlyList<SearchDrive>? ListDrives()
     {
         try
         {
@@ -144,7 +152,7 @@ public sealed partial class DatFileLocator : IDatFileLocator
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             LogDrivesUnlisted(_logger, ex);
-            return [];
+            return null;
         }
     }
 
@@ -155,7 +163,7 @@ public sealed partial class DatFileLocator : IDatFileLocator
         string displayName)
     {
         bool hasGameFile = File.Exists(path);
-        LogGameFilePlaceChecked(_logger, path, source, hasGameFile);
+        LogGameFilePlaceChecked(_logger, Printable(path), source, hasGameFile);
         if (hasGameFile && !locations.Any(l => PathsEqual(l.Path, path)))
         {
             locations.Add(new DatFileLocation(path, source, displayName));
@@ -204,11 +212,15 @@ public sealed partial class DatFileLocator : IDatFileLocator
 
             foreach (string folderName in SteamGameFolderNamesIn(library))
             {
-                // Checked again after the join, so the path can never leave the checked library.
+                // Checked again after the join: Windows reads a name such as NUL as a device, not a folder.
                 if (LocalPath(Path.Join(library, "steamapps", "common", folderName), drives) is string gameFolder)
                 {
                     TryAddIfExists(locations, Path.Join(gameFolder, DatFileConstants.DatFileName),
                         DatFileSource.Steam, displayName);
+                }
+                else
+                {
+                    LogSteamGameFolderRefused(_logger, folderName, library);
                 }
             }
         }
@@ -381,11 +393,14 @@ public sealed partial class DatFileLocator : IDatFileLocator
     [LoggerMessage(EventId = EventIds.SteamFolderRefused, Level = LogLevel.Warning, Message = "Game search refused the Steam folder from {Origin}, because it is not a full path on a local drive: {Folder}")]
     private static partial void LogSteamFolderRefused(ILogger logger, string origin, string folder);
 
-    [LoggerMessage(EventId = EventIds.SteamLibraryListRead, Level = LogLevel.Information, Message = "Game search: Steam's library list {File} names {Count} libraries")]
+    [LoggerMessage(EventId = EventIds.SteamLibraryListRead, Level = LogLevel.Information, Message = "Game search: Steam's library list {File} names this many libraries: {Count}")]
     private static partial void LogSteamLibraryListRead(ILogger logger, string file, int count);
 
     [LoggerMessage(EventId = EventIds.SteamLibraryRefused, Level = LogLevel.Warning, Message = "Game search refused the Steam library {Library}, because it is not a full path on a local drive")]
     private static partial void LogSteamLibraryRefused(ILogger logger, string library);
+
+    [LoggerMessage(EventId = EventIds.SteamGameFolderRefused, Level = LogLevel.Warning, Message = "Game search refused the game folder {Name} in the Steam library {Library}, because Windows does not read it as a folder on a local drive")]
+    private static partial void LogSteamGameFolderRefused(ILogger logger, string name, string library);
 
     [LoggerMessage(EventId = EventIds.SteamManifestRead, Level = LogLevel.Information, Message = "Game search: Steam's manifest {File} names the game folder {Name}")]
     private static partial void LogSteamManifestRead(ILogger logger, string file, string name);
@@ -420,18 +435,18 @@ public sealed partial class DatFileLocator : IDatFileLocator
     [LoggerMessage(EventId = EventIds.DriveScanning, Level = LogLevel.Debug, Message = "Game search scans drive {Drive}")]
     private static partial void LogDriveScanning(ILogger logger, string drive);
 
-    [LoggerMessage(EventId = EventIds.DriveScanned, Level = LogLevel.Information, Message = "Game search scanned drive {Drive}: {Hits} game files, {FoldersRead} folders read, {FoldersRefused} folders refused access, {LinksSkipped} folder links and {SystemFoldersSkipped} system folders skipped, {GivenUp} folders given up")]
+    [LoggerMessage(EventId = EventIds.DriveScanned, Level = LogLevel.Information, Message = "Game search scanned drive {Drive}: game files {Hits}, folders read {FoldersRead}, folders that refused access {FoldersRefused}, folder links skipped {LinksSkipped}, system folders skipped {SystemFoldersSkipped}, folders given up {GivenUp}")]
     private static partial void LogDriveScanned(ILogger logger, string drive, int hits, int foldersRead, int foldersRefused, int linksSkipped, int systemFoldersSkipped, int givenUp);
 
     [LoggerMessage(EventId = EventIds.FolderGivenUp, Level = LogLevel.Information, Message = "Game search gave up on folder {Folder}: {ExceptionType} 0x{HResult:X8} {Message}")]
     private static partial void LogFolderGivenUp(ILogger logger, string folder, string exceptionType, int hResult, string message);
 
-    [LoggerMessage(EventId = EventIds.MoreFoldersGivenUp, Level = LogLevel.Information, Message = "Game search gave up on {Count} more folders, not listed one by one")]
+    [LoggerMessage(EventId = EventIds.MoreFoldersGivenUp, Level = LogLevel.Information, Message = "Game search gave up on more folders, not listed one by one: {Count}")]
     private static partial void LogMoreFoldersGivenUp(ILogger logger, int count);
 
     [LoggerMessage(EventId = EventIds.DrivesUnlisted, Level = LogLevel.Warning, Message = "Game search could not list the drives, so it skips the Steam libraries and the drive scan")]
     private static partial void LogDrivesUnlisted(ILogger logger, Exception exception);
 
-    [LoggerMessage(EventId = EventIds.GameSearchEnded, Level = LogLevel.Information, Message = "Game search found {Count} installs")]
+    [LoggerMessage(EventId = EventIds.GameSearchEnded, Level = LogLevel.Information, Message = "Game search finished; installs found: {Count}")]
     private static partial void LogGameSearchEnded(ILogger logger, int count);
 }

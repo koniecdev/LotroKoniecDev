@@ -270,7 +270,7 @@ public sealed class DatFileLocatorTests : IDisposable
         location.Path.ShouldBe(gameFile);
         location.Source.ShouldBe(DatFileSource.DiskScan);
         location.NeedsConfirmation.ShouldBeTrue();
-        Log.Where(entry => entry.EventId.Id == WindowsEventIds.DriveScanned).ShouldHaveSingleItem().Message.ShouldContain("1 game files");
+        Log.Where(entry => entry.EventId.Id == WindowsEventIds.DriveScanned).ShouldHaveSingleItem().Message.ShouldContain("game files 1,");
     }
 
     [Fact]
@@ -322,7 +322,7 @@ public sealed class DatFileLocatorTests : IDisposable
 
         // Assert
         Log.Count(entry => entry.EventId.Id == WindowsEventIds.FolderGivenUp).ShouldBe(20);
-        Log.Where(entry => entry.EventId.Id == WindowsEventIds.MoreFoldersGivenUp).ShouldHaveSingleItem().Message.ShouldContain("10 more folders");
+        Log.Where(entry => entry.EventId.Id == WindowsEventIds.MoreFoldersGivenUp).ShouldHaveSingleItem().Message.ShouldEndWith("not listed one by one: 10");
     }
 
     [Fact]
@@ -339,7 +339,8 @@ public sealed class DatFileLocatorTests : IDisposable
 
         // Assert
         result.Value.ShouldHaveSingleItem().Path.ShouldBe(gameFile);
-        Log.Where(entry => entry.EventId.Id == WindowsEventIds.DrivesUnlisted).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Warning);
+        Log.Where(entry => entry.Level >= LogLevel.Warning).ShouldHaveSingleItem().EventId.Id.ShouldBe(WindowsEventIds.DrivesUnlisted);
+        _scannedRoots.ShouldBeEmpty();
     }
 
     [Fact]
@@ -358,7 +359,7 @@ public sealed class DatFileLocatorTests : IDisposable
         Log.ShouldContain(entry => entry.EventId.Id == WindowsEventIds.SteamFolderAbsent && entry.Message.Contains("HKCU SteamPath"));
         Log.ShouldContain(entry => entry.EventId.Id == WindowsEventIds.SteamFileMissing && entry.Message.Contains("libraryfolders.vdf"));
         Log.ShouldContain(entry => entry.EventId.Id == WindowsEventIds.NoRegistryInstall);
-        Log.Last().Message.ShouldBe("Game search found 1 installs");
+        Log.Last().Message.ShouldBe("Game search finished; installs found: 1");
     }
 
     [Fact]
@@ -369,7 +370,7 @@ public sealed class DatFileLocatorTests : IDisposable
 
         // Assert
         result.Error.ShouldBe(DomainErrors.DatFileLocation.NoneFound);
-        Log.Last().Message.ShouldBe("Game search found 0 installs");
+        Log.Last().Message.ShouldBe("Game search finished; installs found: 0");
     }
 
     [Fact]
@@ -484,6 +485,157 @@ public sealed class DatFileLocatorTests : IDisposable
         // Assert
         Log.Count(entry => entry.EventId.Id == WindowsEventIds.FolderGivenUp).ShouldBe(20);
         Log.ShouldNotContain(entry => entry.EventId.Id == WindowsEventIds.MoreFoldersGivenUp);
+    }
+
+    [Theory]
+    [InlineData("\n")]
+    [InlineData("\r")]
+    public void LocateAll_AFullLocalLibraryPathWithALineBreak_IsRefusedAndNeverWrittenRaw(string lineBreak)
+    {
+        // Arrange: the root is a real local drive, so only the line break makes the path unusable.
+        string library = Path.Combine(_root, "SteamLibrary") + lineBreak + "12:00:00.000 [WRN] forged line";
+        WriteLibraryList(DefaultSteamFolder, library);
+
+        // Act
+        Locator().LocateAll();
+
+        // Assert
+        Log.ShouldNotContain(entry => entry.Message.Contains('\n') || entry.Message.Contains('\r'));
+        Log.Where(entry => entry.EventId.Id == WindowsEventIds.SteamLibraryRefused).ShouldHaveSingleItem()
+            .Message.ShouldContain("?12:00:00.000 [WRN] forged line");
+    }
+
+    [Fact]
+    public void LocateAll_ASteamPathWithALineBreakOnALocalDrive_IsRefusedAndNeverWrittenRaw()
+    {
+        // Arrange: any program of the player can write this value.
+        _registry[(RegistryHive.CurrentUser, @"Software\Valve\Steam", "SteamPath")] = Path.Combine(_root, "Steam") + "\n12:00:00.000 [WRN] forged line";
+
+        // Act
+        Locator().LocateAll();
+
+        // Assert
+        Log.ShouldNotContain(entry => entry.Message.Contains('\n'));
+        Log.Where(entry => entry.EventId.Id == WindowsEventIds.SteamFolderRefused).ShouldHaveSingleItem()
+            .Message.ShouldContain("Steam?12:00:00.000");
+    }
+
+    [Fact]
+    public void LocateAll_ALibraryPathLongerThanWindowsAllows_IsRefusedWithAWarning()
+    {
+        // Arrange: .NET refuses to make such a path full, and the list is input any account may write.
+        WriteLibraryList(DefaultSteamFolder, Path.Combine(_root, new string('a', 40_000)));
+
+        // Act
+        Locator().LocateAll();
+
+        // Assert
+        Log.Where(entry => entry.EventId.Id == WindowsEventIds.SteamLibraryRefused).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Warning);
+    }
+
+    [Fact]
+    public void LocateAll_AManifestNamingADevice_IsRefusedWithAWarningAndNeverChecked()
+    {
+        // Arrange: Windows reads the folder name NUL as its null device, so the joined path is not a folder at all.
+        string library = Path.Combine(_root, "SteamLibrary");
+        WriteLibraryList(DefaultSteamFolder, library);
+        WriteManifest(library, "NUL");
+
+        // Act
+        Locator().LocateAll();
+
+        // Assert
+        CapturingLoggerFactory.LogEntry refusal = Log.Where(entry => entry.EventId.Id == WindowsEventIds.SteamGameFolderRefused).ShouldHaveSingleItem();
+        refusal.Level.ShouldBe(LogLevel.Warning);
+        refusal.Message.ShouldBe($"Game search refused the game folder NUL in the Steam library {library}, because Windows does not read it as a folder on a local drive");
+        Log.ShouldNotContain(entry => entry.EventId.Id == WindowsEventIds.GameFilePlaceChecked && entry.Message.Contains("NUL"));
+    }
+
+    [Theory]
+    [InlineData(DriveType.Fixed, true)]
+    [InlineData(DriveType.Removable, true)]
+    [InlineData(DriveType.CDRom, false)]
+    [InlineData(DriveType.Ram, false)]
+    [InlineData(DriveType.Unknown, false)]
+    [InlineData(DriveType.NoRootDirectory, false)]
+    [InlineData(DriveType.Network, false)]
+    public void LocateAll_ALibraryOnADriveOfEachType_IsTouchedOnlyOnAFixedOrRemovableOne(DriveType type, bool touched)
+    {
+        // Arrange: a Steam library on a USB drive or an SD card is common; nothing else counts as local.
+        _drives.Add(new SearchDrive(@"Q:\", type, () => false, @"Q:\"));
+        WriteLibraryList(DefaultSteamFolder, @"Q:\SteamLibrary");
+        _scan = _ => EmptyWalk();
+
+        // Act
+        Locator().LocateAll();
+
+        // Assert
+        Log.Any(entry => entry.EventId.Id == WindowsEventIds.GameFilePlaceChecked && entry.Message.Contains(@"Q:\SteamLibrary\steamapps\common")).ShouldBe(touched);
+        Log.Any(entry => entry.EventId.Id == WindowsEventIds.SteamLibraryRefused && entry.Level == LogLevel.Warning).ShouldBe(!touched);
+    }
+
+    [Fact]
+    public void LocateAll_TheSteamFolderOnARemovableDrive_IsFoundAsSteam()
+    {
+        // Arrange
+        _drives.Clear();
+        _drives.Add(new SearchDrive(TempDrive, DriveType.Removable, () => throw new InvalidOperationException("never asked"), ScanRoot));
+        string steamFolder = Path.Combine(_root, "Steam");
+        _registry[(RegistryHive.CurrentUser, @"Software\Valve\Steam", "SteamPath")] = steamFolder;
+        string gameFile = CreateGame(Path.Combine(steamFolder, "steamapps", "common", SteamGameFolder));
+
+        // Act
+        Result<IReadOnlyList<DatFileLocation>> result = Locator().LocateAll();
+
+        // Assert
+        DatFileLocation location = result.Value.ShouldHaveSingleItem();
+        location.Path.ShouldBe(gameFile);
+        location.Source.ShouldBe(DatFileSource.Steam);
+    }
+
+    [Fact]
+    public void LocateAll_NothingInTheKnownPlaces_ReportsTheScanAndEachDriveAsProgress()
+    {
+        // Arrange: the CLI console shows these two lines and none of the search's log lines below Warning.
+        List<string> progress = [];
+
+        // Act
+        Locator().LocateAll(progress.Add);
+
+        // Assert
+        progress.ShouldBe(["No installation found in standard locations. Scanning drives...", $"Scanning {TempDrive} for LOTRO installation..."]);
+    }
+
+    [Fact]
+    public void LocateAll_AGameInAKnownPlace_ReportsNoProgress()
+    {
+        // Arrange
+        CreateGame(Path.Combine(DefaultSteamFolder, "steamapps", "common", SteamGameFolder));
+        List<string> progress = [];
+
+        // Act
+        Locator().LocateAll(progress.Add);
+
+        // Assert
+        progress.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void LocateAll_AGameOnlyInTheDataFolder_IsFoundAndNeedsThePlayersYes()
+    {
+        // Arrange: the tool can be started from any folder, so data\ there is not a known install (ADR-0069 §2).
+        string gameFile = CreateGame(Path.Combine(_root, "data"));
+
+        // Act
+        Result<IReadOnlyList<DatFileLocation>> result = Locator().LocateAll();
+
+        // Assert
+        DatFileLocation location = result.Value.ShouldHaveSingleItem();
+        location.Path.ShouldBe(gameFile);
+        location.Source.ShouldBe(DatFileSource.LocalFallback);
+        location.DisplayName.ShouldBe("Local (data/)");
+        location.NeedsConfirmation.ShouldBeTrue();
+        _scannedRoots.ShouldBe([ScanRoot]);
     }
 
     public DatFileLocatorTests()

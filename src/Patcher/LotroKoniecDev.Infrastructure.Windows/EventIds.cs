@@ -29,4 +29,5 @@ internal static class EventIds
     public const int MoreFoldersGivenUp = 5619;
     public const int DrivesUnlisted = 5620;
     public const int GameSearchEnded = 5621;
+    public const int SteamGameFolderRefused = 5622;
 }

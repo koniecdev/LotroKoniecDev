@@ -417,14 +417,22 @@ nothing about where the search had looked.
    every account may write (Negative, above). Such an account can name another folder as a library, or
    another folder name for the game. That is the risk the owner accepted in #1298. `SteamPath` is in the
    player's own registry, so changing it needs a program that runs as the player. The limits on this input
-   (ADR-0067 §7): only a full path on a local fixed or removable drive with a letter is touched, never a
-   network or device path, because opening one sends the player's Windows credentials to that host; the
-   folder name from a manifest must be one plain folder name; a path or folder name that holds a character
-   some reader of the log takes as a line break (a control character, U+2028, U+2029) is refused, so it
-   cannot forge a log line; a file larger than 1 MiB or nested deeper than 8 levels is refused. Each refusal
-   is a Warning in the log, and every value from outside is printed there with such characters replaced and
-   cut at 500 characters. Any account can still make a junction in the
-   Steam folder that points somewhere else, with no admin rights; that was so before and stays so.
+   (ADR-0067 §7):
+   - Only a full path on a local fixed or removable drive with a letter is touched, never a network or
+     device path, because opening one sends the player's Windows credentials to that host. The drive is
+     checked on the text first, before Windows is asked anything about the path: Windows asks a network
+     host about a short 8.3 name.
+   - A path or folder name that holds a character some reader of the log takes as a line break (a control
+     character, U+2028, U+2029) is refused, on its text and again after Windows turns a short name into
+     the long one, so it cannot forge a log line.
+   - The folder name from a manifest must be one plain folder name.
+   - At most 64 libraries are taken from one list, and a file larger than 1 MiB or nested deeper than 8
+     levels is refused.
+   - Each refusal is a Warning in the log, and every value from outside is printed there with such
+     characters replaced and cut at 500 characters.
+
+   Any account can still make a junction in the Steam folder that points somewhere else, with no admin
+   rights; that was so before and stays so.
 4. **The drive scan walks the folders itself.** An error in one folder skips that folder, not the rest of
    the drive. The walk never enters a folder link (a junction or a symbolic link) or a folder marked System.
    A link may point back up, and in the first session after an install Windows may refuse to follow a link

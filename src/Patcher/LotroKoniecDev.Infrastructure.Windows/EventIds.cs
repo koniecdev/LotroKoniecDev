@@ -30,4 +30,5 @@ internal static class EventIds
     public const int DrivesUnlisted = 5620;
     public const int GameSearchEnded = 5621;
     public const int SteamGameFolderRefused = 5622;
+    public const int SteamLibraryListCut = 5623;
 }

@@ -20,6 +20,9 @@ public sealed partial class DatFileLocator : IDatFileLocator
 {
     private const int MaxGivenUpLines = 20;
 
+    /// <summary>A player has a handful of libraries; any account can write the list, so one list cannot flood the search.</summary>
+    private const int MaxLibrariesPerList = 64;
+
     private const string SteamUserKey = @"Software\Valve\Steam";
 
     private const string SteamMachineKey = @"SOFTWARE\WOW6432Node\Valve\Steam";
@@ -60,6 +63,10 @@ public sealed partial class DatFileLocator : IDatFileLocator
         if (drives is not null)
         {
             AddFromSteam(locations, drives);
+        }
+        else
+        {
+            AddFromDefaultSteamFolder(locations);
         }
 
         AddFromRegistry(locations);
@@ -123,7 +130,10 @@ public sealed partial class DatFileLocator : IDatFileLocator
             return null;
         }
 
-        return IsOnLocalDrive(Path.GetPathRoot(fullPath), drives) ? fullPath : null;
+        // A short name can stand for a long one that holds such a character.
+        return !fullPath.Any(LogSafeText.CanBreakALine) && IsOnLocalDrive(Path.GetPathRoot(fullPath), drives)
+            ? fullPath
+            : null;
     }
 
     /// <summary>Path.GetPathRoot turns forward slashes into backslashes, so Steam's own <c>C:/…</c> passes.</summary>
@@ -176,6 +186,7 @@ public sealed partial class DatFileLocator : IDatFileLocator
     {
         List<string> steamFolders = SteamFolders(drives);
         List<string> libraries = [.. steamFolders];
+        HashSet<string> known = new(steamFolders, StringComparer.OrdinalIgnoreCase);
         foreach (string steamFolder in steamFolders)
         {
             SteamLibraryList list = _steamLibraryReader.ReadLibraries(steamFolder);
@@ -188,14 +199,19 @@ public sealed partial class DatFileLocator : IDatFileLocator
                 LogSteamFileProblem(list.File, list.Status, list.Problem);
             }
 
-            foreach (string listed in list.Libraries)
+            if (list.Libraries.Count > MaxLibrariesPerList)
+            {
+                LogSteamLibraryListCut(_logger, LogSafeText.Printable(list.File), list.Libraries.Count, MaxLibrariesPerList);
+            }
+
+            foreach (string listed in list.Libraries.Take(MaxLibrariesPerList))
             {
                 string? library = LocalPath(listed, drives);
                 if (library is null)
                 {
                     LogSteamLibraryRefused(_logger, LogSafeText.Printable(listed));
                 }
-                else if (!libraries.Contains(library, StringComparer.OrdinalIgnoreCase))
+                else if (known.Add(library))
                 {
                     libraries.Add(library);
                 }
@@ -221,6 +237,20 @@ public sealed partial class DatFileLocator : IDatFileLocator
                     LogSteamGameFolderRefused(_logger, LogSafeText.Printable(folderName), LogSafeText.Printable(library));
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// Without the drive list no path from outside can be checked as local, but the default Steam folder comes
+    /// from Windows itself, so a Steam install there is still found.
+    /// </summary>
+    private void AddFromDefaultSteamFolder(List<DatFileLocation> locations)
+    {
+        foreach (string folderName in SteamGameFolderNames)
+        {
+            TryAddIfExists(locations,
+                Path.Join(_places.DefaultSteamFolder, "steamapps", "common", folderName, DatFileConstants.DatFileName),
+                DatFileSource.Steam, "Steam");
         }
     }
 
@@ -401,6 +431,9 @@ public sealed partial class DatFileLocator : IDatFileLocator
     [LoggerMessage(EventId = EventIds.SteamGameFolderRefused, Level = LogLevel.Warning, Message = "Game search refused the game folder {Name} in the Steam library {Library}, because Windows does not read it as a folder on a local drive")]
     private static partial void LogSteamGameFolderRefused(ILogger logger, string name, string library);
 
+    [LoggerMessage(EventId = EventIds.SteamLibraryListCut, Level = LogLevel.Warning, Message = "Game search checks only the first {Max} of the {Count} libraries that {File} names")]
+    private static partial void LogSteamLibraryListCut(ILogger logger, string file, int count, int max);
+
     [LoggerMessage(EventId = EventIds.SteamManifestRead, Level = LogLevel.Information, Message = "Game search: Steam's manifest {File} names the game folder {Name}")]
     private static partial void LogSteamManifestRead(ILogger logger, string file, string name);
 
@@ -443,7 +476,7 @@ public sealed partial class DatFileLocator : IDatFileLocator
     [LoggerMessage(EventId = EventIds.MoreFoldersGivenUp, Level = LogLevel.Information, Message = "Game search gave up on more folders, not listed one by one: {Count}")]
     private static partial void LogMoreFoldersGivenUp(ILogger logger, int count);
 
-    [LoggerMessage(EventId = EventIds.DrivesUnlisted, Level = LogLevel.Warning, Message = "Game search could not list the drives, so it skips the Steam libraries and the drive scan")]
+    [LoggerMessage(EventId = EventIds.DrivesUnlisted, Level = LogLevel.Warning, Message = "Game search could not list the drives, so of the Steam places it checks only the default folder, and it runs no drive scan")]
     private static partial void LogDrivesUnlisted(ILogger logger, Exception exception);
 
     [LoggerMessage(EventId = EventIds.GameSearchEnded, Level = LogLevel.Information, Message = "Game search finished; installs found: {Count}")]

@@ -6,6 +6,7 @@ using LotroKoniecDev.Domain.Models;
 using LotroKoniecDev.Infrastructure.GameSearch;
 using LotroKoniecDev.Infrastructure.Windows.DatFile;
 using LotroKoniecDev.Primitives.Enums;
+using LotroKoniecDev.Tests.Infrastructure.Shared;
 using LotroKoniecDev.Tests.Shared;
 using Microsoft.Extensions.Logging;
 using Microsoft.Win32;
@@ -979,6 +980,57 @@ public sealed class DatFileLocatorTests : IDisposable
         refusal.Level.ShouldBe(LogLevel.Warning);
         refusal.Message.ShouldContain(steamFolder);
         Log.ShouldNotContain(entry => entry.Message.Contains($@"{unlistedLetter}:\steam\steamapps"));
+    }
+
+    [Fact]
+    public void LocateAll_AShortNameOfALibraryWhoseLongNameHoldsALineBreak_IsRefusedAndNeverWrittenRaw()
+    {
+        // Arrange: Path.GetFullPath turns the short name back into the long one, so the check runs on both.
+        string library = Path.Combine(_root, "Library\u2028[WRN] forged line");
+        CreateGame(Path.Combine(library, "steamapps", "common", SteamGameFolder));
+        WriteLibraryList(DefaultSteamFolder, ShortPathName.For(library));
+
+        // Act
+        Result<IReadOnlyList<DatFileLocation>> result = Locator().LocateAll();
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        Log.Where(entry => entry.EventId.Id == WindowsEventIds.SteamLibraryRefused).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Warning);
+        Log.ShouldNotContain(entry => entry.Message.Contains('\u2028'));
+    }
+
+    [Fact]
+    public void LocateAll_ALibraryListLongerThanTheCap_ChecksOnlyTheFirstOnesAndWarnsOnce()
+    {
+        // Arrange: any account can write the list, so a long one must not flood the log or hold the search.
+        string[] libraries = Enumerable.Range(1, 70).Select(number => $"library-{number}").ToArray();
+        WriteLibraryList(DefaultSteamFolder, libraries);
+
+        // Act
+        Locator().LocateAll();
+
+        // Assert
+        Log.Count(entry => entry.EventId.Id == WindowsEventIds.SteamLibraryRefused).ShouldBe(64);
+        CapturingLoggerFactory.LogEntry cut = Log.Where(entry => entry.EventId.Id == WindowsEventIds.SteamLibraryListCut).ShouldHaveSingleItem();
+        cut.Level.ShouldBe(LogLevel.Warning);
+        cut.Message.ShouldStartWith("Game search checks only the first 64 of the 70 libraries that ");
+    }
+
+    [Fact]
+    public void LocateAll_DrivesThatCannotBeListedAndAGameInTheDefaultSteamFolder_FindsItAsSteam()
+    {
+        // Arrange: the default Steam folder comes from Windows itself, so it needs no drive list.
+        string gameFile = CreateGame(Path.Combine(DefaultSteamFolder, "steamapps", "common", SteamGameFolder));
+        _listDrives = () => throw new IOException("The device is not ready.");
+
+        // Act
+        Result<IReadOnlyList<DatFileLocation>> result = Locator().LocateAll();
+
+        // Assert
+        DatFileLocation location = result.Value.ShouldHaveSingleItem();
+        location.Path.ShouldBe(gameFile);
+        location.Source.ShouldBe(DatFileSource.Steam);
+        Log.Where(entry => entry.Level >= LogLevel.Warning).ShouldHaveSingleItem().EventId.Id.ShouldBe(WindowsEventIds.DrivesUnlisted);
     }
 
     public DatFileLocatorTests()

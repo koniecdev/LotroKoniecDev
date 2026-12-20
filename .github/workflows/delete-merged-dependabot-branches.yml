@@ -1,11 +1,9 @@
 name: Delete merged Dependabot branches
 
-# Why this exists (#1763): Dependabot names its branch after what it updates and uses the same name
-# for the next update of that image or group. While a branch with that name exists, the next pull
-# request is lost with no error: the Dependabot job says `created`, and no pull request appears. Our
-# own branches are never deleted (CLAUDE.md), and Dependabot deletes its own only after some merges,
-# so the .NET base images got no new build for six weeks. The owner ruled on #1762: delete
-# Dependabot's branches, and only Dependabot's (ADR-0060, amendment of 2026-12-19).
+# Why this exists (#1763): while the branch of a merged Dependabot pull request exists, Dependabot
+# loses its next pull request with the same branch name, with no error. The owner ruled on #1762:
+# delete Dependabot's branches, and only Dependabot's (the mechanism and the options weighed:
+# ADR-0060, amendment of 2026-12-19).
 #
 # scripts/ci/delete-merged-dependabot-branches.sh does the work and says which branches it deletes.
 # It runs on three triggers, and every run checks every Dependabot branch:
@@ -20,8 +18,8 @@ name: Delete merged Dependabot branches
 # Never pull_request_target: GitHub refuses it on this public repository (#1678), and nothing here
 # needs a fork's access. A run for a pull request from a fork gets a read-only token anyway.
 # No concurrency group: the script reads each branch again right before and right after its
-# delete, so two runs at once are safe. A group would let a run whose job is skipped (the merge of
-# one of our own pull requests) cancel a waiting run that has work to do.
+# delete, so two runs at once are safe. A workflow-level group would let a run whose job is skipped
+# (the merge of one of our own pull requests) cancel a waiting run that has work to do.
 
 on:
   pull_request:

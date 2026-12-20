@@ -3588,17 +3588,26 @@ names an environment"). To drop a waiting run, choose *Reject* in the same dialo
   `gh workflow run delete-merged-dependabot-branches.yml`. Every run checks every branch under
   `dependabot/` and deletes one only when no pull request is open on it, its newest pull request is a
   merged Dependabot one, and the branch still points at that pull request's head commit. Its job
-  summary has one line per branch: `DELETED`, `KEPT` with the reason, or `FAIL`. A `KEPT` line with a
-  warning (no pull request, closed without a merge, opened by someone else) stays green: the owner's
-  ruling covers merged branches only. A `FAIL` line turns the run red, and GitHub e-mails the user who
-  last changed its cron line:
-  - `… but the branch now points at …`: a merged Dependabot branch got a commit after its merge, and
-    it blocks Dependabot like the others. Look at that commit
-    (`gh api repos/{owner}/{repo}/git/ref/heads/<branch>`). When Dependabot made it and no pull request
-    is open on the branch, delete the branch by hand
+  summary has one line per branch: `DELETED`, `GONE` (deleted before this run reached it), `KEPT`
+  with the reason, or `FAIL`.
+  - A `KEPT` line with a warning (no pull request, closed without a merge, opened by someone else)
+    leaves the run green, because the owner's ruling covers merged branches only. Such a branch still
+    makes Dependabot lose its next pull request with that name. When one blocks a pull request you
+    need, look at the branch's pull requests (`gh pr list --state all --head <branch>`). If only
+    Dependabot opened them and none is open, delete the branch by hand
     (`gh api -X DELETE repos/{owner}/{repo}/git/refs/heads/<branch>`); otherwise leave it and ask.
-  - `could not read …` or `the delete …`: a GitHub error, and the line under it shows GitHub's answer.
-    The next run tries again; start it by hand when a Dependabot pull request is due.
+  - A `FAIL` line turns the run red. A failed scheduled run e-mails the user who last changed its cron
+    line; a run after a merge or by hand notifies the person who started it.
+  - `FAIL … but the branch now points at …`: a merged Dependabot branch got a commit after its merge,
+    and it blocks Dependabot like the others. Look at that commit
+    (`gh api repos/{owner}/{repo}/git/ref/heads/<branch>`). When Dependabot made it and no pull request
+    is open on the branch, delete the branch by hand (as above); otherwise leave it and ask.
+  - `FAIL … the name has a character this script does not accept`: a branch under `dependabot/` with a
+    character such as `(` or a space. Look at it and delete it by hand only if Dependabot made it.
+  - Any other `FAIL` (`could not read …`, `the delete …`, `… is not a JSON array`, `… has no number,
+    author or head commit …`): a GitHub error or an answer the script cannot read; the line under it
+    shows GitHub's answer when there was one. The next run tries again; start it by hand when a
+    Dependabot pull request is due.
 - **Post-deploy smoke**: every CD rollout, with automatic rollback on red.
 - **Grafana**: logs, metrics and traces for **both projects** from both boxes, on the stack described
   below (epic #707).

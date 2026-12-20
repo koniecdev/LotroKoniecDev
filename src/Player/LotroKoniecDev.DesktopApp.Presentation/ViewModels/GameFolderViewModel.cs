@@ -10,18 +10,16 @@ using Microsoft.Extensions.Logging;
 namespace LotroKoniecDev.DesktopApp.Presentation.ViewModels;
 
 /// <summary>
-/// The game-folder panel (#43). It finds the game when no usable folder is saved, at start and again
-/// whenever the player asks (#1729), and it asks the player about every folder from a source outside the
-/// allow-list (ADR-0069 §2, the #1292 ruling). Only one known install found on a first run is saved with
-/// no question. A saved folder that lost its game file is replaced only after the player says so.
+/// The game-folder panel (#43). It finds the game when no usable folder is saved, at start and whenever
+/// the player asks again (#1729), and it asks the player about every folder from a source outside the
+/// allow-list (ADR-0069 §2, the #1292 ruling). A saved folder that lost its game file is replaced only
+/// after the player says so.
 /// </summary>
 /// <remarks>
 /// The disk scan cannot be cancelled, so its result is dropped once the player opens the folder picker
-/// or the settings window: a late result must never choose for a player who is already choosing. A
-/// search the player starts while a dropped scan still runs waits for that scan and uses its result, so
-/// two scans never read the disks at once. The settings file and the saved folder are checked on the UI
-/// thread before a search starts, so a saved folder on a network share that does not answer holds the
-/// window until the share times out.
+/// or the settings window, and a new search started meanwhile waits for that scan instead of starting a
+/// second one. The saved folder is checked on the UI thread before every search, so a saved folder on a
+/// network share that does not answer holds the window until the share times out.
 /// </remarks>
 public sealed partial class GameFolderViewModel : INotifyPropertyChanged
 {
@@ -131,7 +129,7 @@ public sealed partial class GameFolderViewModel : INotifyPropertyChanged
 
     /// <summary>
     /// The same search as at start, asked for by the player (#1729). A saved folder that holds the game
-    /// again is used with no question (ADR-0069 §3), as at start.
+    /// again is used with no question (ADR-0069, amendment of 2026-11-17, point 3), as at start.
     /// </summary>
     public async Task SearchAgainAsync()
     {

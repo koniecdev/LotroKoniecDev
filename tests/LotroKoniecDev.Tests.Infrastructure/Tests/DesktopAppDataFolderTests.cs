@@ -82,18 +82,20 @@ public sealed class DesktopAppDataFolderTests : IDisposable
     }
 
     [Fact]
-    public void BuildServiceProvider_TheInstallersLogInAReport_IsTheFileTheUpdateHasTheInstallerWrite()
+    public void BuildServiceProvider_TheInstallersLogInAReport_IsTheWholeFileTheUpdateHasTheInstallerWrite()
     {
-        // Arrange: a report of a failed update reads the file Setup wrote, with its UTF-8 mark (#1723).
+        // Arrange: a report of a failed update reads the file Setup wrote, with its UTF-8 mark, and keeps every line,
+        // because a failed restore writes a line per file per try (owner decision on #1723).
         using ServiceProvider serviceProvider = DesktopAppDependencyInjection.BuildServiceProvider();
         string installerLog = serviceProvider.GetRequiredService<IAppUpdateWorkspace>().PrepareInstallerLogPath().Value;
-        File.WriteAllText(installerLog, "a line Setup wrote\r\n", new UTF8Encoding(true));
+        string log = string.Concat(Enumerable.Range(1, 300).Select(line => $"line {line} that Setup wrote\r\n"));
+        File.WriteAllText(installerLog, log, new UTF8Encoding(true));
 
         // Act
         IDesktopLogReader sut = serviceProvider.GetRequiredService<ErrorReportLogSources>().Installer.Reader;
 
         // Assert
-        sut.ReadTail(sut.ReadLength()).ShouldBe("a line Setup wrote\r\n");
+        sut.ReadTail(sut.ReadLength()).ShouldBe(log);
         sut.LogFolder.ShouldBe(_updatesFolder);
     }
 

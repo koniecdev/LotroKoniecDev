@@ -22,7 +22,7 @@ public sealed class AppUpdateWorkspace : IAppUpdateWorkspace
     /// <summary>The installer writes and deletes it under the same name (<c>installer/LotroPoPolsku.iss</c>).</summary>
     public const string UnfinishedInstallMarkerName = "install-unfinished.marker";
 
-    /// <summary>With <see cref="OldLogRetryPause"/>, about as long as the installer waits for a file an antivirus holds.</summary>
+    /// <summary>With <see cref="OldLogRetryPause"/>, about five seconds: an antivirus holds a file only for a moment.</summary>
     private const int OldLogTries = 10;
 
     private static readonly TimeSpan OldLogRetryPause = TimeSpan.FromMilliseconds(500);

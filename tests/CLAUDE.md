@@ -267,8 +267,9 @@ Tests of the patcher's cross-platform adapters (`LotroKoniecDev.Infrastructure`,
 the game file refuses a write (Read-only flag, a missing file), the network adapters (downloader,
 discovery client, forum fetcher, the desktop app's GitHub release client), the desktop update's
 download folders (#45), its update record (#1679), the installer's marker of an unfinished install and
-its name in the installer script (#1710), and the copies of the translation file „Graj” uses
-(#42). The GitHub client
+its name in the installer script (#1710), the installer's log a report of a failed update reads, with its
+UTF-8 mark, the old log deleted before each update and no account name in the script's log lines (#1723),
+and the copies of the translation file „Graj” uses (#42). The GitHub client
 must hand back the signed `.sha256` text byte for byte, served as `application/octet-stream` or with
 no content type (#1598).
 The network tests drive the adapters' integrity, response-size and timeout checks over an in-memory
@@ -292,8 +293,9 @@ game folder (#1707: the real `icacls` on a temporary folder, with no prompt) and
 keys' release signatures through the verifier in a 32-bit process (#1598), plus the
 cases of the cross-platform adapters that need Windows file semantics: the write check's ACL and
 held-file refusals (#1248), the update folder clean-up while an installer holds its file, the
-update record while another program holds it, the exit code of a started installer (#1679), and a read of the player's translation file that fails after the open (a range
-another program locked, #42).
+update record while another program holds it, the exit code of a started installer (#1679), the installer's old log while
+another program holds it and the whole installer log the app's real container reads for a report (#1723), and a read of the
+player's translation file that fails after the open (a range another program locked, #42).
 Desktop app suites sit here too, because only this Windows suite can load the x86 exe:
 `DesktopAppDependencyInjectionTests` builds its composition root with the real adapters,
 `DesktopAppManifestTests` reads the built `LotroPoPolsku.exe`, `DesktopSettingsFileTests`

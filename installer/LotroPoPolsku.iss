@@ -432,13 +432,13 @@ begin
   end;
 end;
 
-procedure LogLeft(const Files: TArrayOfString);
+procedure LogLeft(const Files: TArrayOfString; const Reason: String);
 var
   Index: Integer;
 begin
   for Index := 0 to GetArrayLength(Files) - 1 do
     if Files[Index] <> '' then
-      Log('Left ' + ExpandConstant('{app}\') + Files[Index] + ' as it is: it could not be put back.');
+      Log('Left ' + ExpandConstant('{app}\') + Files[Index] + ' as it is: ' + Reason + '.');
 end;
 
 { Copies the files back, every file once per try, and tries again the ones that failed. True when all are back. }
@@ -472,7 +472,7 @@ begin
     if Attempt < RestoreTries then
       Sleep(RestorePause);
   end;
-  LogLeft(Files);
+  LogLeft(Files, 'it could not be put back');
 end;
 
 { Puts back only the files the failed install changed, each compared once before any copy. When the copy had
@@ -505,7 +505,7 @@ begin
     Exe := [AppExeName];
     if not PutBack(Exe) then
     begin
-      LogLeft(Changed);
+      LogLeft(Changed, 'the exe could not go back first');
       Result := False;
       Exit;
     end;

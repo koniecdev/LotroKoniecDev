@@ -733,7 +733,8 @@ cross-platform Infrastructure, copies the old install's files. The check of a st
       alive, and no other account has rights to `{app}\updates`; install 4, with `LICENSE` held so that the backup
       cannot read it, exits 7, leaves the app running and `NOTICE` as it was, and leaves no backup
       (#1679); install 4b, with an old backup it cannot delete, exits 7, leaves the app running and
-      `NOTICE` as it was, and install 4c, whose old backup lets go while Setup tries again, works (#1710);
+      `NOTICE` as it was, install 4c, whose old backup lets go while Setup tries again, works, and install
+      4d, with a held file where the backup folder goes, logs it and exits 7 (#1710);
       installs 5 and 6 fail like install 3 with the backup's exe held with no
       sharing (#1710), and both have the marker by the restore's first failed try: install 5 lets it go at
       that try, logs the exe put back on a later try,

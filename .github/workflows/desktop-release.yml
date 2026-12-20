@@ -704,6 +704,22 @@ jobs:
           if (Test-Path $stuckFile) { throw 'Install 4c worked but left the old backup.' }
           if (Test-Path $unfinishedMarker) { throw 'Install 4c worked but left the marker of an unfinished install.' }
 
+          # Install 4d: a held file sits where the backup folder goes, so the folder cannot be made. Setup logs it and
+          # stops with exit code 7 before it changes any file.
+          Set-Content -Path $backupFolder -Value 'a file where the backup folder goes'
+          $beforeIds = (Get-App).Id
+          $heldBlocker = [System.IO.File]::Open($backupFolder, 'Open', 'Read', 'None')
+          try {
+            $exitCode = Invoke-AndWait $installer (Get-InstallArguments 'install-4d.log')
+          }
+          finally {
+            $heldBlocker.Dispose()
+          }
+          if ($exitCode -ne 7) { throw "Install 4d exited with $exitCode, not 7 for a backup folder it cannot make; see install-4d.log." }
+          if ((Get-LineCount 'for the backup.' (Join-Path $logs 'install-4d.log')) -eq 0) { throw 'Install 4d did not log the backup folder it could not make.' }
+          if (@(Get-Process -Id $beforeIds -ErrorAction SilentlyContinue).Count -ne $beforeIds.Count) { throw 'Install 4d closed the app although it stopped at its backup.' }
+          Remove-Item -LiteralPath $backupFolder -Force
+
           # Installs 5 to 17 test the restore (#1710), and all but install 8 fail like install 3. $backupExeHold says
           # what this shell does once the backup is complete. 'UntilFirstTry' and 'UntilEnd' hold the backup's exe
           # with no sharing: the restore cannot read it, so a copy that had installed the new exe tries to put the old

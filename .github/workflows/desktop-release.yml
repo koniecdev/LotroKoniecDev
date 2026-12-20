@@ -303,7 +303,7 @@ jobs:
           name: desktop-installer
           path: ${{ runner.temp }}/installer
 
-      - name: Move 0.2.2 out of Program Files, install, install again over the running app, fail two installs, refuse a second copy, uninstall (refused while it runs, then for real)
+      - name: Move 0.2.2 out of Program Files, install, install again over the running app, fail four installs, refuse a second copy, uninstall (refused while it runs, then for real)
         env:
           EVENT_NAME: ${{ github.event_name }}
           SIGNED_SHA256: ${{ needs.sign.outputs.installer-sha256 || needs.signed-installer.outputs.installer-sha256 }}
@@ -329,6 +329,10 @@ jobs:
           $handOverLine = 'The desktop app opened its main window'
           # CheckForAppUpdateQueryHandler's skip line, after a failed install or download.
           $skipLine = 'skipped its update at this start'
+          # CheckForAppUpdateQueryHandler's line after a finished install, and its Warning when the installer's
+          # marker says the last install did not finish (#1710).
+          $updatedLine = 'The desktop app was updated to'
+          $unfinishedLine = 'The last install of the desktop app did not finish'
           # AlreadyRunningMessage.Caption, written with escapes so the script stays ASCII.
           $refusalCaption = "LOTRO po Polsku ju`u{017C} dzia`u{0142}a"
           # A startup hook in the environment must load nothing into the app (StartupHookSupport=false in
@@ -561,13 +565,32 @@ jobs:
 
           Set-Content -Path $marker -Value 'uninstall must keep this'
 
+          $updatesDir = Join-Path $appDir 'updates'
+          # The record the app writes before it starts Setup (AppUpdateWorkspace.RecordFileName).
+          $record = Join-Path $updatesDir 'update-record.json'
+          # The installer's marker of a failed install that could not put every file back (AppUpdateWorkspace.UnfinishedInstallMarkerName).
+          $unfinishedMarker = Join-Path $updatesDir 'install-unfinished.marker'
+          function Write-Record([string] $version) {
+            New-Item -ItemType Directory -Force -Path $updatesDir | Out-Null
+            [ordered]@{ kind = 'InstallStarted'; version = $version; writtenAt = (Get-Date).ToUniversalTime().ToString('o') } |
+              ConvertTo-Json | Set-Content -Path $record -Encoding utf8NoBOM
+          }
+
+          # Install 2 is an update that works, with the record the app wrote for this very version: the new app
+          # logs its update, and finds no marker that would make it install the same version again (#1710).
+          Write-Record $env:APP_VERSION
           $handOversBefore = Get-LineCount $handOverLine
+          $updatesBefore = Get-LineCount $updatedLine
+          $unfinishedBefore = Get-LineCount $unfinishedLine
           Install 'install-2.log'
           Wait-Until { @(Get-Process -Id $firstIds -ErrorAction SilentlyContinue).Count -eq 0 } 60 'install 2 to close the running app'
           Wait-Until { @(Get-App | Where-Object { $firstIds -notcontains $_.Id }).Count -gt 0 } 60 'the app to start after install 2'
           # Also covers the mutex the uninstaller checks, which the app creates a moment after its process appears.
           Wait-ForHandOver $handOversBefore 'after install 2'
           Assert-NoRefusedCopy 'after install 2'
+          if ((Get-LineCount $updatedLine) -le $updatesBefore) { throw 'The app did not log its update after install 2.' }
+          if ((Get-LineCount $unfinishedLine) -ne $unfinishedBefore) { throw 'After install 2, which worked, the app says the install did not finish.' }
+          if (Test-Path $unfinishedMarker) { throw 'Install 2 worked but left the marker of an unfinished install.' }
 
           # Install 3: a silent update whose copy fails (#1679). Inno Setup never puts back a file it
           # already replaced, so the installer backs the app up first, restores it after the failure and
@@ -577,13 +600,8 @@ jobs:
           # Restart Manager closes no program for it: LICENSE is not an .exe, .dll or .chm.
           $notice = Join-Path $appDir 'NOTICE'
           $license = Join-Path $appDir 'LICENSE'
-          $updatesDir = Join-Path $appDir 'updates'
-          # The record the app writes before it starts Setup (AppUpdateWorkspace.RecordFileName), for a
-          # version that is not the installed one. The installer's restart skips its update only with it.
-          $record = Join-Path $updatesDir 'update-record.json'
-          New-Item -ItemType Directory -Force -Path $updatesDir | Out-Null
-          [ordered]@{ kind = 'InstallStarted'; version = '9.9.9'; writtenAt = (Get-Date).ToUniversalTime().ToString('o') } |
-            ConvertTo-Json | Set-Content -Path $record -Encoding utf8NoBOM
+          # A record for a version that is not the installed one. The installer's restart skips its update only with it.
+          Write-Record '9.9.9'
           Set-Content -Path $notice -Value 'install 3 must restore this' -NoNewline
           $beforeIds = (Get-App).Id
           $handOversBefore = Get-LineCount $handOverLine
@@ -602,6 +620,7 @@ jobs:
           if ((Get-LineCount $skipLine) -le $skipsBefore) { throw 'The app the installer started after install 3 did not skip its update.' }
           if ((Get-Content -Path $notice -Raw) -ne 'install 3 must restore this') { throw 'Install 3 did not restore the NOTICE it had replaced.' }
           if (Test-Path $record) { throw 'The app left the update record after its start.' }
+          if (Test-Path $unfinishedMarker) { throw 'Install 3 put every file back but left the marker of an unfinished install.' }
           Assert-PlayersOwn $updatesDir
 
           # Install 4: a backup that cannot finish stops Setup with exit code 7 before it changes any file
@@ -618,6 +637,75 @@ jobs:
           if (@(Get-Process -Id $beforeIds -ErrorAction SilentlyContinue).Count -ne $beforeIds.Count) { throw 'Install 4 closed the app although its backup failed.' }
           if ((Get-Content -Path $notice -Raw) -ne 'install 3 must restore this') { throw 'Install 4 changed NOTICE although its backup failed.' }
           if (Test-Path (Join-Path $updatesDir 'install-backup')) { throw 'Install 4 left its half backup behind.' }
+
+          # Installs 5 and 6 fail like install 3, and the backup's exe is held with no sharing once the backup is
+          # complete (#1710). The restore cannot read it, so it counts the exe as changed and tries to put it back
+          # before anything else; the hold ends at the restore's first failed try (5) or when Setup ends (6). The
+          # Restart Manager looks only at the files Setup installs, so it leaves this shell alone.
+          $backupFolder = Join-Path $updatesDir 'install-backup'
+          function Invoke-WithHeldBackupExe([string] $logName, [bool] $releaseAtFirstTry) {
+            $setupLog = Join-Path $logs $logName
+            $process = Start-Process -FilePath $installer -ArgumentList (Get-InstallArguments $logName) -PassThru
+            $null = $process.Handle
+            $heldExe = $null
+            try {
+              Wait-Until { (Test-Path (Join-Path $backupFolder 'backup-complete.marker')) -or $process.HasExited } 120 "the backup of $logName"
+              if ($process.HasExited) { throw "Setup ended before its backup was complete; see $logName." }
+              $heldExe = [System.IO.File]::Open((Join-Path $backupFolder 'LotroPoPolsku.exe'), 'Open', 'Read', 'None')
+              if ($releaseAtFirstTry) {
+                Wait-Until { ((Get-LineCount 'LotroPoPolsku.exe (try 1 of' $setupLog) -gt 0) -or $process.HasExited } 120 "the first failed copy back of the exe in $logName"
+                $heldExe.Dispose()
+                $heldExe = $null
+              }
+              if (-not $process.WaitForExit(300000)) { throw "Setup did not finish within 5 minutes; see $logName." }
+            }
+            finally {
+              if ($null -ne $heldExe) { $heldExe.Dispose() }
+            }
+            return $process.ExitCode
+          }
+          function Invoke-FailedInstall([string] $logName, [string] $noticeText, [bool] $releaseAtFirstTry) {
+            Set-Content -Path $notice -Value $noticeText -NoNewline
+            $idsBefore = (Get-App).Id
+            $handOversBeforeThis = Get-LineCount $handOverLine
+            $skipsBeforeThis = Get-LineCount $skipLine
+            $heldLicense = [System.IO.File]::Open($license, 'Open', 'Read', 'Read')
+            try {
+              $exitCode = Invoke-WithHeldBackupExe $logName $releaseAtFirstTry
+            }
+            finally {
+              $heldLicense.Dispose()
+            }
+            if ($exitCode -ne 5) { throw "$logName exited with $exitCode, not 5 for a copy that failed." }
+            Wait-Until { @(Get-App | Where-Object { $idsBefore -notcontains $_.Id }).Count -gt 0 } 60 "the installer to start the app again after $logName"
+            Wait-ForHandOver $handOversBeforeThis "after $logName"
+            Assert-NoRefusedCopy "after $logName"
+            if ((Get-LineCount $skipLine) -le $skipsBeforeThis) { throw "The app the installer started after $logName did not skip its update." }
+            if (Test-Path $record) { throw "The app left the update record after $logName." }
+          }
+
+          # Install 5: the exe comes back on a later try, then the rest, and the install counts as put back.
+          Write-Record '9.9.9'
+          Invoke-FailedInstall 'install-5.log' 'install 5 must restore this' $true
+          if ((Get-LineCount 'LotroPoPolsku.exe on try' (Join-Path $logs 'install-5.log')) -eq 0) { throw 'Install 5 did not log the exe it put back on a later try.' }
+          if ((Get-Content -Path $notice -Raw) -ne 'install 5 must restore this') { throw 'Install 5 did not restore the NOTICE it had replaced.' }
+          if (Test-Path $unfinishedMarker) { throw 'Install 5 put every file back but left the marker of an unfinished install.' }
+
+          # Install 6: the exe never comes back, so nothing else does either (every library is already new by then),
+          # and the marker stays. The record names this very version, as after a failed update to it: the restart
+          # skips with the Warning, and never logs the update as done.
+          Write-Record $env:APP_VERSION
+          $updatesBefore = Get-LineCount $updatedLine
+          $unfinishedBefore = Get-LineCount $unfinishedLine
+          Invoke-FailedInstall 'install-6.log' 'install 6 must not restore this' $false
+          if ((Get-LineCount 'LotroPoPolsku.exe as the failed install wrote it' (Join-Path $logs 'install-6.log')) -eq 0) { throw 'Install 6 did not log the exe it could not put back.' }
+          if ((Get-Content -Path $notice -Raw) -eq 'install 6 must not restore this') { throw 'Install 6 put NOTICE back although the exe stayed new.' }
+          if (-not (Test-Path $unfinishedMarker)) { throw 'Install 6 could not put the exe back but left no marker of an unfinished install.' }
+          if ((Get-LineCount $unfinishedLine) -le $unfinishedBefore) { throw 'The app the installer started after install 6 did not log the unfinished install.' }
+          if ((Get-LineCount $updatedLine) -ne $updatesBefore) { throw 'The app the installer started after install 6 logged an update that did not finish.' }
+          # A player's start would install this version again now; a pull request's 0.0.0 build never checks, so the
+          # unit tests prove that part. The marker goes, so the steps below start from a finished install.
+          Remove-Item -LiteralPath $unfinishedMarker
           $runningIds = (Get-App).Id
 
           # A second start shows the message and ends; the first copy keeps running. It starts in a
@@ -667,7 +755,7 @@ jobs:
           Wait-Until { -not ((Get-InstalledLeftovers).Count -gt 0 -or (Test-Path $desktopLink) -or (Test-Path $startMenuLink) -or (Test-Path $uninstallKey)) } 120 'the uninstall to remove what Setup installed, both shortcuts and the uninstall entry'
           if (-not (Test-Path $marker)) { throw "The uninstall removed the app's data folder." }
           Assert-FakeGameKept 'the install'
-          Write-Host 'The signatures, the move from 0.2.2, the install, the re-install over the running app, the two failed installs, the refused uninstall and the uninstall all passed.'
+          Write-Host 'The signatures, the move from 0.2.2, the install, the re-install over the running app, the four failed installs, the refused uninstall and the uninstall all passed.'
 
       - name: Collect the logs of a failed run
         if: failure()

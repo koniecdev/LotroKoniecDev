@@ -1325,6 +1325,119 @@ public sealed class GameFolderViewModelTests
         viewModel.PromptText.ShouldBe(GameFolderTexts.NotFound);
     }
 
+    [Fact]
+    public async Task SearchAgainCommand_WhenTheSearchFaultsBeforeItsScan_WritesTheExceptionToTheLog()
+    {
+        // Arrange: a bug in a binding throws once, when the search turns the button off.
+        using CapturingLoggerFactory loggerFactory = new();
+        _builder.GameFolderLogger = new Logger<GameFolderViewModel>(loggerFactory);
+        GameFolderViewModel viewModel = _builder.GameFolder();
+        viewModel.DropPendingScan();
+        await viewModel.StartAsync();
+        InvalidOperationException bug = new("a bug in a binding");
+        bool hasThrown = false;
+        viewModel.SearchAgainCommand.CanExecuteChanged += (_, _) =>
+        {
+            if (!hasThrown)
+            {
+                hasThrown = true;
+                throw bug;
+            }
+        };
+
+        // Act
+        viewModel.SearchAgainCommand.Execute(null);
+
+        // Assert
+        loggerFactory.Entries.Where(entry => entry.Exception == bug).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Error);
+    }
+
+    [Fact]
+    public async Task StartAsync_WhenTheSearchFaultsAfterItsScan_WritesTheExceptionToTheLog()
+    {
+        // Arrange: a bug in a binding throws once, when the end of the scan turns the button back on.
+        using CapturingLoggerFactory loggerFactory = new();
+        _builder.GameFolderLogger = new Logger<GameFolderViewModel>(loggerFactory);
+        GameFolderViewModel viewModel = _builder.GameFolder();
+        InvalidOperationException bug = new("a bug in a binding");
+        int raised = 0;
+        viewModel.SearchAgainCommand.CanExecuteChanged += (_, _) =>
+        {
+            raised++;
+            if (raised == 2)
+            {
+                throw bug;
+            }
+        };
+
+        // Act
+        await viewModel.StartAsync();
+
+        // Assert
+        loggerFactory.Entries.Where(entry => entry.Exception == bug).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Error);
+    }
+
+    [Fact]
+    public async Task StartAsync_WhenTheSearchFaultsBeforeItsScan_WritesTheExceptionToTheLog()
+    {
+        // Arrange: a bug in a binding throws once, when the start's search turns the button off.
+        using CapturingLoggerFactory loggerFactory = new();
+        _builder.GameFolderLogger = new Logger<GameFolderViewModel>(loggerFactory);
+        GameFolderViewModel viewModel = _builder.GameFolder();
+        InvalidOperationException bug = new("a bug in a binding");
+        bool hasThrown = false;
+        viewModel.SearchAgainCommand.CanExecuteChanged += (_, _) =>
+        {
+            if (!hasThrown)
+            {
+                hasThrown = true;
+                throw bug;
+            }
+        };
+
+        // Act
+        await viewModel.StartAsync();
+
+        // Assert
+        loggerFactory.Entries.Where(entry => entry.Exception == bug).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Error);
+    }
+
+    [Fact]
+    public async Task SearchAgainAsync_AfterAScanThatFaulted_ScansAgain()
+    {
+        // Arrange: the end of the start's scan throws twice (its offer, then its catch), so the scan's task faults.
+        GameFolderViewModel viewModel = _builder.GameFolder();
+        int raised = 0;
+        bool throwsOnTheNextPanelChange = false;
+        viewModel.SearchAgainCommand.CanExecuteChanged += (_, _) =>
+        {
+            raised++;
+            if (raised == 2)
+            {
+                throwsOnTheNextPanelChange = true;
+                throw new InvalidOperationException("a bug in a binding");
+            }
+        };
+        viewModel.PropertyChanged += (_, _) =>
+        {
+            if (throwsOnTheNextPanelChange)
+            {
+                throwsOnTheNextPanelChange = false;
+                throw new InvalidOperationException("a second bug in a binding");
+            }
+        };
+        await viewModel.StartAsync();
+        viewModel.PromptText.ShouldBe(GameFolderTexts.NotFound);
+        _builder.Locating(ViewModelBuilder.Location(KnownFolder, DatFileSource.StandingStoneGames));
+
+        // Act
+        await viewModel.SearchAgainAsync();
+
+        // Assert
+        viewModel.IsPanelVisible.ShouldBeFalse();
+        _builder.Store.Current.GameFolder.ShouldBe(KnownFolder);
+    }
+
     private void StallSearch(ManualResetEventSlim release, params DatFileLocation[] locations)
     {
         foreach (DatFileLocation location in locations)

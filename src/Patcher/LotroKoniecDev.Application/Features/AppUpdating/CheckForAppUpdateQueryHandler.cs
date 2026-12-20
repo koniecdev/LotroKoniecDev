@@ -24,7 +24,7 @@ internal sealed partial class CheckForAppUpdateQueryHandler
         bool unfinishedInstall = _workspace.HasUnfinishedInstall();
         if (unfinishedInstall)
         {
-            LogUnfinishedInstall(_logger, query.InstalledVersion ?? string.Empty);
+            LogUnfinishedInstall(_logger, query.InstalledVersion);
         }
 
         // Also before the version check: the record acts once, and the release smoke test runs a
@@ -229,7 +229,7 @@ internal sealed partial class CheckForAppUpdateQueryHandler
         EventId = EventIds.AppUpdateUnfinishedInstall,
         Level = LogLevel.Warning,
         Message = "The last install of the desktop app did not finish, so its files may be mixed; {Installed} runs now")]
-    private static partial void LogUnfinishedInstall(ILogger logger, string installed);
+    private static partial void LogUnfinishedInstall(ILogger logger, string? installed);
 
     [LoggerMessage(
         EventId = EventIds.AppUpdateReinstalling,

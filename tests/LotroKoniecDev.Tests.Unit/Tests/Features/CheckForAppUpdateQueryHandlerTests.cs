@@ -453,6 +453,195 @@ public sealed class CheckForAppUpdateQueryHandlerTests
         result.Value.Outcome.ShouldBe(AppUpdateCheckOutcome.Skipped);
     }
 
+    [Fact]
+    public async Task Handle_AnUnfinishedInstallAtTheInstallersRestart_SkipsWithAWarningAndNoUpdatedLine()
+    {
+        // Arrange: the restore could not put the new exe back, so the restarted app is the version it failed to install.
+        InstallerLeftItsMarker();
+        HasRecord(AppUpdateRecordKind.InstallStarted, Installed, TimeSpan.FromMinutes(1));
+        using CapturingLoggerFactory logs = new();
+        CheckForAppUpdateQueryHandler sut = new(_releaseClient, _workspace, logs.CreateLogger<CheckForAppUpdateQueryHandler>());
+
+        // Act
+        Result<AppUpdateCheckResponse> result = await sut.Handle(
+            new CheckForAppUpdateQuery(Installed, StartedAfterFailedInstall: true), CancellationToken.None);
+
+        // Assert
+        result.Value.Outcome.ShouldBe(AppUpdateCheckOutcome.Skipped);
+        logs.Entries.ShouldContain(logged => logged.EventId.Id == 5314 && logged.Level == LogLevel.Warning);
+        logs.Entries.ShouldNotContain(logged => logged.EventId.Id == 5311);
+    }
+
+    [Fact]
+    public async Task Handle_AnUnfinishedInstallAtAPlayersStart_OffersTheInstalledVersionAgain()
+    {
+        // Arrange
+        InstallerLeftItsMarker();
+        ReturnsReleases(Release("desktop-v0.2.0"));
+        using CapturingLoggerFactory logs = new();
+        CheckForAppUpdateQueryHandler sut = new(_releaseClient, _workspace, logs.CreateLogger<CheckForAppUpdateQueryHandler>());
+
+        // Act
+        Result<AppUpdateCheckResponse> result = await sut.Handle(new CheckForAppUpdateQuery(Installed), CancellationToken.None);
+
+        // Assert
+        result.Value.Outcome.ShouldBe(AppUpdateCheckOutcome.UpdateAvailable);
+        result.Value.Update.ShouldNotBeNull().Version.ShouldBe(new DesktopVersion(0, 2, 0));
+        logs.Entries.Where(logged => logged.EventId.Id == 5315).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Information);
+    }
+
+    [Theory]
+    [InlineData(false, 61)]
+    [InlineData(true, 61)]
+    [InlineData(false, 60 * 24)]
+    public async Task Handle_AnUnfinishedInstallWithAnOldRecordForTheInstalledVersion_OffersItAgain(bool startedAfterFailedInstall, int minutesAgo)
+    {
+        // Arrange: the record is too old to be the start Setup made right after its install.
+        InstallerLeftItsMarker();
+        HasRecord(AppUpdateRecordKind.InstallStarted, Installed, TimeSpan.FromMinutes(minutesAgo));
+        ReturnsReleases(Release("desktop-v0.2.0"));
+
+        // Act
+        Result<AppUpdateCheckResponse> result = await _sut.Handle(
+            new CheckForAppUpdateQuery(Installed, startedAfterFailedInstall), CancellationToken.None);
+
+        // Assert
+        result.Value.Outcome.ShouldBe(AppUpdateCheckOutcome.UpdateAvailable);
+    }
+
+    [Fact]
+    public async Task Handle_AnUnfinishedInstallWithAFailedStartOfAnotherVersion_OffersTheInstalledVersionAgain()
+    {
+        // Arrange: a player's start after the restored exe failed to install the newer version it names.
+        InstallerLeftItsMarker();
+        HasRecord(AppUpdateRecordKind.InstallStarted, "0.3.0", TimeSpan.FromMinutes(1));
+        ReturnsReleases(Release("desktop-v0.2.0"));
+
+        // Act
+        Result<AppUpdateCheckResponse> result = await Check();
+
+        // Assert
+        result.Value.Outcome.ShouldBe(AppUpdateCheckOutcome.UpdateAvailable);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(59)]
+    [InlineData(-59)]
+    public async Task Handle_AnUnfinishedInstallAtSetupsOwnStartAfterASuccess_WaitsForALaterStart(int minutesAgo)
+    {
+        // Arrange: Setup could not delete its marker after a success and starts the app with no flag. A repair
+        // now would install again with nobody at the PC, every time (owner decision of 2026-12-08 on #1679).
+        InstallerLeftItsMarker();
+        HasRecord(AppUpdateRecordKind.InstallStarted, Installed, TimeSpan.FromMinutes(minutesAgo));
+        ReturnsReleases(Release("desktop-v0.2.0"));
+
+        // Act
+        Result<AppUpdateCheckResponse> result = await Check();
+
+        // Assert
+        result.Value.Outcome.ShouldBe(AppUpdateCheckOutcome.UpToDate);
+    }
+
+    [Fact]
+    public async Task Handle_AnUnfinishedInstallAtSetupsOwnStartAfterASuccess_LogsTheUpdateAndTheWarning()
+    {
+        // Arrange
+        InstallerLeftItsMarker();
+        HasRecord(AppUpdateRecordKind.InstallStarted, Installed, TimeSpan.FromMinutes(1));
+        ReturnsReleases(Release("desktop-v0.2.0"));
+        using CapturingLoggerFactory logs = new();
+        CheckForAppUpdateQueryHandler sut = new(_releaseClient, _workspace, logs.CreateLogger<CheckForAppUpdateQueryHandler>());
+
+        // Act
+        await sut.Handle(new CheckForAppUpdateQuery(Installed), CancellationToken.None);
+
+        // Assert
+        logs.Entries.ShouldContain(logged => logged.EventId.Id == 5311 && logged.Level == LogLevel.Information);
+        logs.Entries.ShouldContain(logged => logged.EventId.Id == 5314 && logged.Level == LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task Handle_AnUnfinishedInstallAndANewerRelease_OffersTheNewerOne()
+    {
+        // Arrange
+        InstallerLeftItsMarker();
+        ReturnsReleases(Release("desktop-v0.2.0"), Release("desktop-v0.3.0"));
+        using CapturingLoggerFactory logs = new();
+        CheckForAppUpdateQueryHandler sut = new(_releaseClient, _workspace, logs.CreateLogger<CheckForAppUpdateQueryHandler>());
+
+        // Act
+        Result<AppUpdateCheckResponse> result = await sut.Handle(new CheckForAppUpdateQuery(Installed), CancellationToken.None);
+
+        // Assert
+        result.Value.Update.ShouldNotBeNull().Version.ShouldBe(new DesktopVersion(0, 3, 0));
+        logs.Entries.ShouldNotContain(logged => logged.EventId.Id == 5315);
+    }
+
+    [Theory]
+    [InlineData("desktop-v0.1.0")]
+    [InlineData("v0.2.0")]
+    public async Task Handle_AnUnfinishedInstallWithNoSignedReleaseOfThatVersion_IsUpToDateWithTheWarning(string tag)
+    {
+        // Arrange: only an older desktop release, or the server's release of the same number.
+        InstallerLeftItsMarker();
+        ReturnsReleases(Release(tag), Release("desktop-v0.1.0"));
+        using CapturingLoggerFactory logs = new();
+        CheckForAppUpdateQueryHandler sut = new(_releaseClient, _workspace, logs.CreateLogger<CheckForAppUpdateQueryHandler>());
+
+        // Act
+        Result<AppUpdateCheckResponse> result = await sut.Handle(new CheckForAppUpdateQuery(Installed), CancellationToken.None);
+
+        // Assert
+        result.Value.Outcome.ShouldBe(AppUpdateCheckOutcome.UpToDate);
+        logs.Entries.ShouldContain(logged => logged.EventId.Id == 5314 && logged.Level == LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task Handle_AnUnfinishedInstallAndAnUnsignedReleaseOfThatVersion_IsUpToDate()
+    {
+        // Arrange: the maintainer has not signed this version's release (ADR-0080).
+        InstallerLeftItsMarker();
+        GitHubRelease unsigned = Release("desktop-v0.2.0");
+        ReturnsReleases(unsigned with { Assets = [.. unsigned.Assets.Where(asset => !asset.Name.EndsWith(".sig", StringComparison.Ordinal))] });
+
+        // Act
+        Result<AppUpdateCheckResponse> result = await Check();
+
+        // Assert
+        result.Value.Outcome.ShouldBe(AppUpdateCheckOutcome.UpToDate);
+    }
+
+    [Fact]
+    public async Task Handle_AnUnfinishedInstallAfterAFailedDownload_StillSkipsThisStartOnce()
+    {
+        // Arrange: the repair's download failed (owner decision of 2026-12-08 on #1679); the marker stays for the next start.
+        InstallerLeftItsMarker();
+        HasRecord(AppUpdateRecordKind.DownloadFailed, Installed, TimeSpan.FromMinutes(1));
+
+        // Act
+        Result<AppUpdateCheckResponse> result = await Check();
+
+        // Assert
+        result.Value.Outcome.ShouldBe(AppUpdateCheckOutcome.Skipped);
+        result.Value.SkippedAfter.ShouldBe(AppUpdateRecordKind.DownloadFailed);
+    }
+
+    [Fact]
+    public async Task Handle_ADevelopmentBuildWithAnUnfinishedInstallAtTheInstallersRestart_StillSkips()
+    {
+        // Arrange: the release smoke test proves the partial restore with a developer build and a record for it.
+        InstallerLeftItsMarker();
+        HasRecord(AppUpdateRecordKind.InstallStarted, "0.0.0", TimeSpan.FromMinutes(1));
+
+        // Act
+        Result<AppUpdateCheckResponse> result = await _sut.Handle(
+            new CheckForAppUpdateQuery("0.0.0", StartedAfterFailedInstall: true), CancellationToken.None);
+
+        // Assert
+        result.Value.Outcome.ShouldBe(AppUpdateCheckOutcome.Skipped);
+    }
+
     public CheckForAppUpdateQueryHandlerTests()
     {
         _sut = new CheckForAppUpdateQueryHandler(
@@ -478,6 +667,8 @@ public sealed class CheckForAppUpdateQueryHandlerTests
 
     private void HasRecord(AppUpdateRecordKind kind, string version, TimeSpan age, bool deleted = true) =>
         _workspace.TakeUpdateRecord().Returns(new TakenUpdateRecord(kind, version, age, deleted));
+
+    private void InstallerLeftItsMarker() => _workspace.HasUnfinishedInstall().Returns(true);
 
     private void ReturnsReleases(params GitHubRelease[] releases) =>
         _releaseClient.ListReleasesAsync(Arg.Any<CancellationToken>())

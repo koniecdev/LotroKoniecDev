@@ -21,9 +21,15 @@ internal sealed partial class CheckForAppUpdateQueryHandler
         // Runs before the version check, so a developer build cleans up too.
         _workspace.CleanUpOldDownloads();
 
+        bool unfinishedInstall = _workspace.HasUnfinishedInstall();
+        if (unfinishedInstall)
+        {
+            LogUnfinishedInstall(_logger, query.InstalledVersion ?? string.Empty);
+        }
+
         // Also before the version check: the record acts once, and the release smoke test runs a
         // developer build (spec 0016, "The update record").
-        if (TakeFailedAttempt(query) is { } failedAttempt)
+        if (TakeFailedAttempt(query, unfinishedInstall, out bool repairWaits) is { } failedAttempt)
         {
             LogSkipped(_logger, failedAttempt.Kind.ToString(), failedAttempt.Version);
             return Result.Success(AppUpdateCheckResponse.Skipped(failedAttempt.Kind));
@@ -52,6 +58,14 @@ internal sealed partial class CheckForAppUpdateQueryHandler
 
         if (!newest.Version.IsNewerThan(installed))
         {
+            // The installer's marker says some files may still be old or new, so the same version goes
+            // over them once more (spec 0016, "An install that fails").
+            if (unfinishedInstall && !repairWaits && newest.Version == installed)
+            {
+                LogReinstalling(_logger, installed.ToString());
+                return Result.Success(AppUpdateCheckResponse.UpdateAvailable(newest));
+            }
+
             return Result.Success(AppUpdateCheckResponse.UpToDate());
         }
 
@@ -75,10 +89,14 @@ internal sealed partial class CheckForAppUpdateQueryHandler
     /// installs in a loop with nobody at the PC, and the player's next start tries again (owner decision
     /// of 2026-12-08 on #1679). A record that cannot be deleted never skips for good: the download's
     /// skips only once deleted, and the install's only on the installer's restart and while it is fresh.
-    /// A record that cannot be read skips only the installer's restart.
+    /// A record that cannot be read skips only the installer's restart. With the installer's marker of an
+    /// unfinished install, a fresh record for the installed version without the flag is Setup's own start
+    /// after a success whose marker stayed: <paramref name="repairWaits"/> then holds the repair for a later
+    /// start, so a marker that cannot be deleted never installs in a loop.
     /// </summary>
-    private TakenUpdateRecord? TakeFailedAttempt(CheckForAppUpdateQuery query)
+    private TakenUpdateRecord? TakeFailedAttempt(CheckForAppUpdateQuery query, bool unfinishedInstall, out bool repairWaits)
     {
+        repairWaits = false;
         TakenUpdateRecord? record = _workspace.TakeUpdateRecord();
         if (record is null)
         {
@@ -94,13 +112,15 @@ internal sealed partial class CheckForAppUpdateQueryHandler
         {
             case AppUpdateRecordKind.DownloadFailed:
                 return record.Deleted ? record : null;
-            case AppUpdateRecordKind.InstallStarted when string.Equals(record.Version, query.InstalledVersion, StringComparison.Ordinal):
+            case AppUpdateRecordKind.InstallStarted when NamesTheInstalledVersion(record, query) && !unfinishedInstall:
                 LogInstalled(_logger, record.Version);
                 return null;
+            case AppUpdateRecordKind.InstallStarted when NamesTheInstalledVersion(record, query) && !query.StartedAfterFailedInstall && IsFresh(record):
+                LogInstalled(_logger, record.Version);
+                repairWaits = true;
+                return null;
             case AppUpdateRecordKind.InstallStarted:
-                return query.StartedAfterFailedInstall && record.Age.Duration() <= DesktopReleasePolicy.FailedInstallSkipWindow
-                    ? record
-                    : null;
+                return query.StartedAfterFailedInstall && IsFresh(record) ? record : null;
             default:
                 // Only the installer's restart after a failed install carries the flag, so a record that
                 // cannot be read still stops a loop of installs with nobody at the PC.
@@ -153,6 +173,12 @@ internal sealed partial class CheckForAppUpdateQueryHandler
         return newest;
     }
 
+    private static bool NamesTheInstalledVersion(TakenUpdateRecord record, CheckForAppUpdateQuery query) =>
+        string.Equals(record.Version, query.InstalledVersion, StringComparison.Ordinal);
+
+    private static bool IsFresh(TakenUpdateRecord record) =>
+        record.Age.Duration() <= DesktopReleasePolicy.FailedInstallSkipWindow;
+
     private static Uri? FindAssetUri(GitHubRelease release, DesktopVersion version, string assetName)
     {
         Uri expected = DesktopReleasePolicy.DownloadUri(version, assetName);
@@ -197,6 +223,19 @@ internal sealed partial class CheckForAppUpdateQueryHandler
         Level = LogLevel.Information,
         Message = "The desktop app was updated to {Version}")]
     private static partial void LogInstalled(ILogger logger, string version);
+
+    /// <summary>Only a failed install that could not put every file back leaves the marker (#977).</summary>
+    [LoggerMessage(
+        EventId = EventIds.AppUpdateUnfinishedInstall,
+        Level = LogLevel.Warning,
+        Message = "The last install of the desktop app did not finish, so its files may be mixed; {Installed} runs now")]
+    private static partial void LogUnfinishedInstall(ILogger logger, string installed);
+
+    [LoggerMessage(
+        EventId = EventIds.AppUpdateReinstalling,
+        Level = LogLevel.Information,
+        Message = "The desktop app offers {Version} again, because its last install did not finish")]
+    private static partial void LogReinstalling(ILogger logger, string version);
 
     /// <summary>Only the app writes the record, so a broken one should never happen (#977).</summary>
     [LoggerMessage(

@@ -20,6 +20,8 @@ public sealed class AppUpdateWorkspaceTests : IDisposable
 
     private string RecordPath => Path.Combine(DownloadsRoot, "update-record.json");
 
+    private string MarkerPath => Path.Combine(DownloadsRoot, "install-unfinished.marker");
+
     public void Dispose()
     {
         if (Directory.Exists(_root))
@@ -318,6 +320,74 @@ public sealed class AppUpdateWorkspaceTests : IDisposable
         // Assert: the clean-up runs before the record is read, at every start.
         Directory.Exists(old).ShouldBeFalse();
         File.Exists(RecordPath).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void DeleteUpdateRecord_AWrittenRecord_RemovesIt()
+    {
+        // Arrange
+        AppUpdateWorkspace sut = new(DownloadsRoot, LogFolder);
+        sut.WriteUpdateRecord(AppUpdateRecordKind.InstallStarted, "0.3.0");
+
+        // Act
+        sut.DeleteUpdateRecord();
+
+        // Assert
+        File.Exists(RecordPath).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void DeleteUpdateRecord_NoRecordNorFolder_DoesNothing()
+    {
+        // Arrange
+        AppUpdateWorkspace sut = new(DownloadsRoot, LogFolder);
+
+        // Act + Assert
+        Should.NotThrow(sut.DeleteUpdateRecord);
+    }
+
+    [Fact]
+    public void HasUnfinishedInstall_TheInstallersMarker_IsTrue()
+    {
+        // Arrange: the installer writes the marker into the app's updates folder after a failed install.
+        Directory.CreateDirectory(DownloadsRoot);
+        File.WriteAllText(MarkerPath, string.Empty);
+        AppUpdateWorkspace sut = new(DownloadsRoot, LogFolder);
+
+        // Act
+        bool unfinished = sut.HasUnfinishedInstall();
+
+        // Assert
+        unfinished.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void HasUnfinishedInstall_NoMarkerNorFolder_IsFalse()
+    {
+        // Arrange
+        AppUpdateWorkspace sut = new(DownloadsRoot, LogFolder);
+
+        // Act
+        bool unfinished = sut.HasUnfinishedInstall();
+
+        // Assert
+        unfinished.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void CleanUpOldDownloads_WithTheInstallersMarker_KeepsIt()
+    {
+        // Arrange
+        AppUpdateWorkspace sut = new(DownloadsRoot, DownloadsRoot);
+        string old = sut.CreateDownloadFolder().Value;
+        File.WriteAllText(MarkerPath, string.Empty);
+
+        // Act
+        sut.CleanUpOldDownloads();
+
+        // Assert: only a successful install deletes the marker, so the start's clean-up must leave it.
+        Directory.Exists(old).ShouldBeFalse();
+        sut.HasUnfinishedInstall().ShouldBeTrue();
     }
 
     private string CreateBlockingFile()

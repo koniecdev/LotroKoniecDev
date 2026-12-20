@@ -285,6 +285,23 @@ public sealed class InstallAppUpdateCommandHandlerTests : IDisposable
     }
 
     [Fact]
+    public async Task Handle_TheInstallerDoesNotStart_DeletesTheRecordItWrote()
+    {
+        // Arrange
+        _installer.Start(Arg.Any<string>()).Returns(Result.Failure<IStartedInstaller>(DomainErrors.AppUpdate.InstallerStartFailed("blocked")));
+
+        // Act
+        await Install(Command());
+
+        // Assert: a repair of the installed version would otherwise read as finished at the next start (spec 0016).
+        Received.InOrder(() =>
+        {
+            _workspace.WriteUpdateRecord(AppUpdateRecordKind.InstallStarted, "0.3.0");
+            _workspace.DeleteUpdateRecord();
+        });
+    }
+
+    [Fact]
     public async Task Handle_TheSignatureFile_IsReadFromThisVersionsReleaseWithItsFourKibLimit()
     {
         // Act
@@ -435,6 +452,29 @@ public sealed class InstallAppUpdateCommandHandlerTests : IDisposable
         entry.Level.ShouldBe(LogLevel.Warning);
         entry.EventId.Id.ShouldBe(5309);
         entry.Message.ShouldContain("exit code 5");
+    }
+
+    [Fact]
+    public async Task Handle_TheInstallerEndsWithAnErrorWhileTheAppRuns_DeletesTheRecord()
+    {
+        // Arrange
+        _startedInstaller.WaitForExitAsync(Arg.Any<CancellationToken>()).Returns(7);
+
+        // Act
+        await Install(Command());
+
+        // Assert: the record has no other trace once the handler returns.
+        _workspace.Received(1).DeleteUpdateRecord();
+    }
+
+    [Fact]
+    public async Task Handle_AnInstallerThatEndsWell_KeepsTheRecordForTheNewVersion()
+    {
+        // Act
+        await Install(Command());
+
+        // Assert: the new version reads it to log its update and to tell Setup's own start from a player's.
+        _workspace.DidNotReceive().DeleteUpdateRecord();
     }
 
     [Fact]

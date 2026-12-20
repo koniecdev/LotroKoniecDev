@@ -140,6 +140,8 @@ internal sealed partial class InstallAppUpdateCommandHandler : ICommandHandler<I
         int exitCode = await installer.WaitForExitAsync(cancellationToken);
         if (exitCode != 0)
         {
+            // A repair of the installed version would otherwise read as finished at the next start.
+            _workspace.DeleteUpdateRecord();
             LogInstallerFailed(_logger, command.Version.ToString(), exitCode);
             return Result.Failure(DomainErrors.AppUpdate.InstallerFailed(exitCode));
         }
@@ -175,9 +177,14 @@ internal sealed partial class InstallAppUpdateCommandHandler : ICommandHandler<I
         }
 
         Result<IStartedInstaller> started = installer.Start(DesktopReleasePolicy.InstallerArguments(logPath));
-        return started.IsFailure
-            ? Result.Failure<IStartedInstaller>(NotInstalled(started.Error))
-            : started;
+        if (started.IsFailure)
+        {
+            // No install ran, and a repair of the installed version would otherwise read as finished.
+            _workspace.DeleteUpdateRecord();
+            return Result.Failure<IStartedInstaller>(NotInstalled(started.Error));
+        }
+
+        return started;
     }
 
     /// <summary>

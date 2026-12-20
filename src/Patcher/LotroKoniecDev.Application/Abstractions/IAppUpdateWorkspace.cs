@@ -32,6 +32,18 @@ public interface IAppUpdateWorkspace
 
     /// <summary>Reads the record and deletes it, so it acts at most once. <c>null</c> when there is none.</summary>
     TakenUpdateRecord? TakeUpdateRecord();
+
+    /// <summary>
+    /// Deletes the record after an installer that never ran, so the next start does not take it for a
+    /// finished install. Best effort.
+    /// </summary>
+    void DeleteUpdateRecord();
+
+    /// <summary>
+    /// Whether the installer left its marker of a failed install that could not put every file back
+    /// (spec 0016, "An install that fails"). Only a successful install deletes it, never the app.
+    /// </summary>
+    bool HasUnfinishedInstall();
 }
 
 public enum AppUpdateRecordKind

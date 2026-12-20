@@ -7,6 +7,7 @@ written down.
 #1456 reviewed the player path on 2026-12-13, at commit `ed3d47fd`: flows 1 to 5 below and the
 seams between them. #1674 reviewed its own part of flow 6, the error reports, on the same day, and
 #1675 reviewed the other part, the automatic crash reports and the usage statistics, on 2026-12-14.
+#1723 reviewed the report of a failed update, which carries the installer's log, on 2026-12-20.
 #699 adds its own rows for every other flow.
 #1443 reviewed the signing step it added to flow 5, also on 2026-12-13.
 
@@ -22,6 +23,7 @@ seams between them. #1674 reviewed its own part of flow 6, the error reports, on
 | Seams between flows | #1456 | 2026-12-13 | findings | #1710, #1712, #1716, #1720; three cases closed by #1707 |
 | 6. Error reports | #1674 | 2026-12-13 | findings | four, all fixed in #1674 |
 | 6. Usage statistics and automatic crash reports | #1675 | 2026-12-14 | findings | two, both fixed in #1675 |
+| 6. The report of a failed update | #1723 | 2026-12-20 | findings | two, both fixed in #1723 before its merge |
 | Signing step of the release workflow | #1443 | 2026-12-13 | findings | four: three fixed in #1443, one closed by #1707; a case added to #1709 |
 | The app without admin rights | #1707 | 2026-12-14 | findings | three, all fixed in #1707 before its merge |
 
@@ -645,6 +647,41 @@ in #1707, and the next section lists what stays elevated after it.
 | ADR-0080 `:197`: first installs and installs by hand | confirmed | 1 | #1443 (cases added) |
 | ADR-0033, amendment of 2026-12-06 (`:324`): hostile text in the own `polish.txt` | confirmed | 4 | #1714, #1715, #1716, #1711, #1656 |
 | Spec 0016 `:575`: ADR-0069's item 6 handed to #1456 | covered by the bullet verdicts above | 2 | – |
+
+## Flow 6 — The report of a failed update
+
+Reviewed in #1723 on 2026-12-20, with the code that adds it (spec 0020, "A failed update"; ADR-0081 amendment
+of 2026-12-20): by `/security-review` (one read-only agent on Claude Mythos 5.2, at the branch's last commit),
+by the code review rounds of the same ticket and by two forced failures on the owner's PC.
+
+### Checked
+
+- What leaves the PC, and when. The installer's log of the last attempt goes out only on a click, in place of
+  the app's log. The automatic crash report never carries it.
+- Names. The log goes through the same scrubber as the app's log. Two real logs of failed updates from the
+  signed 0.5.0 installer, with made-up names, are the tests' fixture. Two forced failures on the owner's PC were
+  sent from the app and read back from Sentry: no account name, profile path or computer name in the event or
+  in the attachment.
+- An old log never passes as this attempt's log: the app deletes or empties it before each Setup.
+- A hostile local file. Any program of the player can write `updates\`. A planted `update-install.log` changes
+  only the text the preview shows before the click. A planted `update-record.json` reaches the report only as
+  a version that parses.
+- The delete of the old log removes a link, not its target, and the app runs without admin rights.
+- "Otwórz folder z logiem" opens a fixed path under the app's folder through Explorer.
+
+### Findings
+
+| Id | Outcome | What | Where it went |
+|---|---|---|---|
+| F6.7 | confirmed | The installer logged the account that runs Setup and the one at the screen when they differ, and the report would send both | fixed in #1723: the line names neither account, and a test checks every log line of the script |
+| F6.8 | confirmed (low) | The version of a failed install went from `update-record.json` into the report as it stood | fixed in #1723: only a version that parses goes on |
+
+### Accepted
+
+- A OneDrive folder named after a company or a school, and the short 8.3 form of a user folder outside a
+  `Users` folder, can stay in the installer's log. The preview shows them, and spec 0020 lists them.
+- The names of other programs that used the app's files during the install go with the log. The privacy
+  policy names them.
 
 ## The app without admin rights (#1707)
 

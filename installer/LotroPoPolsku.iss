@@ -75,7 +75,7 @@ Source: "{#PublishDir}\*"; DestDir: "{app}"; Excludes: "*.pdb,\data,\updates,\Lo
 ; does nothing without a SignTool. Never put the flag on the line above: datexport.dll and the other
 ; DLLs are not ours to sign. It comes after every file of the line above, and the restore after a failed
 ; install relies on that order.
-Source: "{#PublishDir}\LotroPoPolsku.exe"; DestDir: "{app}"; Flags: ignoreversion sign; BeforeInstall: NoteExeReached
+Source: "{#PublishDir}\LotroPoPolsku.exe"; DestDir: "{app}"; Flags: ignoreversion sign; AfterInstall: NoteExeInstalled
 Source: "{#RepoRoot}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RepoRoot}\THIRD-PARTY-NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 
@@ -143,7 +143,7 @@ var
   ReachedInstall: Boolean;
   FinishedInstall: Boolean;
   BackupMade: Boolean;
-  ReachedExe: Boolean;
+  ExeInstalled: Boolean;
 
 function WTSQuerySessionInformation(Server, SessionId: Cardinal; InfoClass: Integer;
   var Buffer: Cardinal; var BytesReturned: Cardinal): Boolean;
@@ -176,10 +176,10 @@ begin
   Result := ExpandConstant('{app}\') + AppExeName;
 end;
 
-{ Before the exe's own copy. Without it, a failed install never touched the exe, and the restore leaves it alone. }
-procedure NoteExeReached();
+{ Only after the exe's own copy finished: a copy that stopped before the exe, or at it, left the old exe in place. }
+procedure NoteExeInstalled();
 begin
-  ReachedExe := True;
+  ExeInstalled := True;
 end;
 
 { True only for a start that UAC raised: the same rule as the app's own AdminRightsCheck. With UAC off, and for
@@ -283,7 +283,7 @@ end;
   updates\ are never shipped, and the uninstaller is Setup's own. }
 function IsLeftOut(const Name: String; AtRoot: Boolean): Boolean;
 begin
-  Result := AtRoot and ((CompareText(Name, 'data') = 0) or (CompareText(Name, 'updates') = 0) or
+  Result := AtRoot and ((CompareText(Name, 'data') = 0) or (CompareText(Name, UpdatesFolderName) = 0) or
     (CompareText(Copy(Name, 1, 5), 'unins') = 0));
 end;
 
@@ -390,6 +390,12 @@ begin
   Log('Could not delete ' + Path + '.');
 end;
 
+procedure AddFile(var Files: TArrayOfString; const Name: String);
+begin
+  SetArrayLength(Files, GetArrayLength(Files) + 1);
+  Files[GetArrayLength(Files) - 1] := Name;
+end;
+
 { Adds the backup's files to Files, as paths below Root. The backup's own marker is not a file of the app. }
 procedure CollectFiles(const Root, Relative: String; var Files: TArrayOfString);
 var
@@ -405,10 +411,7 @@ begin
         if FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY <> 0 then
           CollectFiles(Root, Relative + FindRec.Name + '\', Files)
         else
-        begin
-          SetArrayLength(Files, GetArrayLength(Files) + 1);
-          Files[GetArrayLength(Files) - 1] := Relative + FindRec.Name;
-        end;
+          AddFile(Files, Relative + FindRec.Name);
       end;
     until not FindNext(FindRec);
   finally
@@ -435,7 +438,7 @@ var
 begin
   for Index := 0 to GetArrayLength(Files) - 1 do
     if Files[Index] <> '' then
-      Log('Left ' + ExpandConstant('{app}\') + Files[Index] + ' as the failed install wrote it.');
+      Log('Left ' + ExpandConstant('{app}\') + Files[Index] + ' as it is: it could not be put back.');
 end;
 
 { Copies the files back, every file once per try, and tries again the ones that failed. True when all are back. }
@@ -472,9 +475,10 @@ begin
   LogLeft(Files);
 end;
 
-{ Puts back only the files the failed install changed, each compared once before any copy. The exe goes first
-  when the copy reached it, and when the exe cannot go back, nothing else does: by the [Files] order every
-  library is new by then, and the new exe belongs with them. True when every changed file is back. }
+{ Puts back only the files the failed install changed, each compared once before any copy. When the copy had
+  installed the new exe, it goes first, and when it cannot go back, nothing else does: by the [Files] order every
+  library is new by then, and the new exe belongs with them. An exe the copy never replaced is still the old one:
+  it goes back only when the failed copy left none, and never stops the rest. True when every changed file is back. }
 function RestoreBackup(): Boolean;
 var
   Files, Changed, Exe: TArrayOfString;
@@ -486,12 +490,14 @@ begin
   for Index := 0 to GetArrayLength(Files) - 1 do
   begin
     if CompareText(Files[Index], AppExeName) = 0 then
-      ExeChanged := ReachedExe and not SameContent(BackupFolderPath() + '\' + AppExeName, AppExePath())
-    else if not SameContent(BackupFolderPath() + '\' + Files[Index], ExpandConstant('{app}\') + Files[Index]) then
     begin
-      SetArrayLength(Changed, GetArrayLength(Changed) + 1);
-      Changed[GetArrayLength(Changed) - 1] := Files[Index];
-    end;
+      if ExeInstalled then
+        ExeChanged := not SameContent(BackupFolderPath() + '\' + AppExeName, AppExePath())
+      else if not FileExists(AppExePath()) then
+        AddFile(Changed, AppExeName);
+    end
+    else if not SameContent(BackupFolderPath() + '\' + Files[Index], ExpandConstant('{app}\') + Files[Index]) then
+      AddFile(Changed, Files[Index]);
   end;
 
   if ExeChanged then

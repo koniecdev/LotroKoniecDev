@@ -661,6 +661,7 @@ jobs:
           if (@(Get-Process -Id $beforeIds -ErrorAction SilentlyContinue).Count -ne $beforeIds.Count) { throw 'Install 4 closed the app although its backup failed.' }
           if ((Get-Content -Path $notice -Raw) -ne 'install 3 must restore this') { throw 'Install 4 changed NOTICE although its backup failed.' }
           if (Test-Path (Join-Path $updatesDir 'install-backup')) { throw 'Install 4 left its half backup behind.' }
+          if ((Get-LineCount 'Could not copy' (Join-Path $logs 'install-4.log')) -eq 0) { throw 'Install 4 did not log the file it could not copy into the backup.' }
 
           # Install 4b: an old backup that Setup cannot delete stops it with exit code 7 before it changes any file
           # (#1710), so a file of an older backup can never mix into this run's backup.
@@ -854,6 +855,7 @@ jobs:
           if (Test-Path $unfinishedMarker) { throw 'Install 8 worked but left the marker of an unfinished install.' }
           if ((Get-LineCount $updatedLine) -le $updatesBefore) { throw 'The app did not log its update after install 8.' }
           if ((Get-LineCount $unfinishedLine) -ne $unfinishedBefore) { throw 'The app Setup started after install 8 found the marker the install should have deleted first.' }
+          if ((Get-LineCount 'The old backup could not be deleted yet' (Join-Path $logs 'install-8.log')) -gt 0) { throw 'Install 8 tried the old backup again although nothing held it.' }
 
           # Install 9: the copy stops at NOTICE, before the exe, so the new exe was never installed. The exe the copy
           # never replaced is still the old one: the restore leaves it alone, so the held backup copy of it stops

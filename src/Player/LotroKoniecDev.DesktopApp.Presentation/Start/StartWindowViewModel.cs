@@ -59,10 +59,10 @@ public sealed partial class StartWindowViewModel : INotifyPropertyChanged
             { Outcome: AppUpdateCheckOutcome.CheckFailed, Failure: { } failure } =>
                 Finish(StartTexts.CheckFailed(failure, _installedVersion.Value), ReportableFailure(failure)),
             // The installer that restarted the app failed, and its log holds why (#1723).
-            { Outcome: AppUpdateCheckOutcome.Skipped, SkippedAfter: AppUpdateRecordKind.InstallStarted, SkippedVersion: var failedVersion } =>
+            { Outcome: AppUpdateCheckOutcome.Skipped, SkippedAfter: AppUpdateRecordKind.InstallStarted } =>
                 Finish(
                     StartTexts.Skipped(AppUpdateRecordKind.InstallStarted, _installedVersion.Value),
-                    ErrorReportFailures.InstallerFailedBefore(failedVersion),
+                    ErrorReportFailures.InstallerFailedBefore(check.Value.SkippedVersion),
                     ErrorReportLog.Installer),
             { Outcome: AppUpdateCheckOutcome.Skipped, SkippedAfter: { } failedAttempt } =>
                 Finish(StartTexts.Skipped(failedAttempt, _installedVersion.Value)),

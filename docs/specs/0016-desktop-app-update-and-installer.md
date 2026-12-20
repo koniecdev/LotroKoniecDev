@@ -744,7 +744,9 @@ cross-platform Infrastructure, copies the old install's files. The check of a st
       deleted before the restore, tries no copy and keeps the marker; install 14, whose backup lost its
       exe after the copy installed the new one, puts nothing back and keeps the marker; install 15, with a
       backup exe that differs and the new `NOTICE` held when the restore starts, copies nothing, keeps the
-      installed exe and the marker, and logs why; the uninstall removes what Setup installed,
+      installed exe and the marker, and logs why; install 16, like install 15 with `NOTICE` let go once the
+      restore logs that it waits and a library gone missing, puts the exe, the library and `NOTICE` back and
+      leaves no marker; the uninstall removes what Setup installed,
       both shortcuts and the key, and leaves only `data\` (and `updates\`) in the install folder,
       with a marker file in `{app}\data`.
 - [ ] After install 1 (#1464, #1707): the installed exe and the installer ask for `asInvoker`; the app the

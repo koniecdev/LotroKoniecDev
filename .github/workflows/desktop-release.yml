@@ -681,7 +681,7 @@ jobs:
           if ((Get-Content -Path $notice -Raw) -ne 'install 3 must restore this') { throw 'Install 4b changed NOTICE although it stopped at its backup.' }
           Remove-Item -LiteralPath $backupFolder -Recurse -Force
 
-          # Installs 5 to 15 test the restore (#1710), and all but install 8 fail like install 3. $backupExeHold says
+          # Installs 5 to 16 test the restore (#1710), and all but install 8 fail like install 3. $backupExeHold says
           # what this shell does once the backup is complete. 'UntilFirstTry' and 'UntilEnd' hold the backup's exe
           # with no sharing: the restore cannot read it, so a copy that had installed the new exe tries to put the old
           # one back first; the hold ends at the first failed try or when Setup ends, and by that first try the marker
@@ -690,7 +690,8 @@ jobs:
           # exe and the sub-folder the test planted instead. 'DeleteBackup' removes the whole backup, as a player's
           # start of the app does during the copy. 'DeleteBackupExe' removes only the backup's exe, as an antivirus
           # might. 'HoldNewNotice' makes the backup's exe differ and holds the new NOTICE with no sharing once the copy
-          # reached LICENSE. 'SecondWrite' holds the backup's exe to the end and removes the
+          # reached LICENSE. 'WaitForNotice' changes the installed exe, deletes a library and holds the new NOTICE
+          # only until the restore logs that it waits. 'SecondWrite' holds the backup's exe to the end and removes the
           # folder that blocked the first marker write once Setup logged that. The Restart Manager looks only at the
           # files Setup installs, so it leaves the backup's holder alone.
           $extraFolder = Join-Path $appDir 'extra'
@@ -720,6 +721,17 @@ jobs:
                 # LICENSE comes after NOTICE and the exe, so once Setup starts on it, both are the new ones.
                 Wait-Until { ((Get-LineCount "Dest filename: $license" $setupLog) -gt 0) -or $process.HasExited } 120 "the copy to reach LICENSE in $logName"
                 $heldExe = [System.IO.File]::Open($notice, 'Open', 'Read', 'None')
+              }
+              elseif ($backupExeHold -eq 'WaitForNotice') {
+                Wait-Until { ((Get-LineCount "Dest filename: $license" $setupLog) -gt 0) -or $process.HasExited } 120 "the copy to reach LICENSE in $logName"
+                # The installed exe gets one more byte, so it differs from the backup's and must go back; a library the
+                # copy installed goes missing; the new NOTICE is held until the restore says it waits for it.
+                [System.IO.File]::AppendAllText($appExe, ' ')
+                Remove-Item -LiteralPath (Join-Path $appDir 'zlib1T.dll')
+                $heldExe = [System.IO.File]::Open($notice, 'Open', 'Read', 'None')
+                Wait-Until { ((Get-LineCount 'NOTICE, so the restore waits (try 1 of' $setupLog) -gt 0) -or $process.HasExited } 120 "the restore to wait for NOTICE in $logName"
+                $heldExe.Dispose()
+                $heldExe = $null
               }
               else {
                 $heldExe = [System.IO.File]::Open((Join-Path $backupFolder 'LotroPoPolsku.exe'), 'Open', 'Read', 'None')
@@ -894,8 +906,22 @@ jobs:
           Invoke-FailedInstall 'install-15.log' 'LICENSE' 'HoldNewNotice'
           if ((Get-FileHash -LiteralPath $appExe).Hash -ne $exeHashBefore) { throw 'Install 15 put the old exe back although a changed file stayed held.' }
           if ((Get-LineCount 'another program held a changed file' (Join-Path $logs 'install-15.log')) -eq 0) { throw 'Install 15 did not log why the new version stayed whole.' }
+          if ((Get-LineCount 'Another program still holds' (Join-Path $logs 'install-15.log')) -eq 0) { throw 'Install 15 did not log which file stayed held.' }
           if (-not (Test-Path -LiteralPath $unfinishedMarker -PathType Leaf)) { throw 'Install 15 copied nothing back but left no marker of an unfinished install.' }
           Remove-Item -LiteralPath $unfinishedMarker
+
+          # Install 16: like install 15, but the held NOTICE is let go once the restore says it waits, and a library
+          # the copy installed is gone (a missing file holds nothing up). The restore then puts everything back: the
+          # exe as it was before, the library, NOTICE, and no marker stays.
+          Write-Record '9.9.9'
+          Set-Content -Path $notice -Value 'install 16 must restore this' -NoNewline
+          $exeHashBefore = (Get-FileHash -LiteralPath $appExe).Hash
+          $libraryHashBefore = (Get-FileHash -LiteralPath (Join-Path $appDir 'zlib1T.dll')).Hash
+          Invoke-FailedInstall 'install-16.log' 'LICENSE' 'WaitForNotice'
+          if ((Get-FileHash -LiteralPath $appExe).Hash -ne $exeHashBefore) { throw 'Install 16 did not put the exe back after the held file was let go.' }
+          if (-not (Test-Path (Join-Path $appDir 'zlib1T.dll')) -or (Get-FileHash -LiteralPath (Join-Path $appDir 'zlib1T.dll')).Hash -ne $libraryHashBefore) { throw 'Install 16 did not put back the library that went missing.' }
+          if ((Get-Content -Path $notice -Raw) -ne 'install 16 must restore this') { throw 'Install 16 did not restore NOTICE after it was let go.' }
+          if (Test-Path $unfinishedMarker) { throw 'Install 16 put every file back but left the marker of an unfinished install.' }
           $runningIds = (Get-App).Id
 
           # A second start shows the message and ends; the first copy keeps running. It starts in a

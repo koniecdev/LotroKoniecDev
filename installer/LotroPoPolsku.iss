@@ -503,6 +503,9 @@ begin
       if not NobodyHolds(ExpandConstant('{app}\') + Files[Index]) then
       begin
         Result := False;
+        if Attempt = 1 then
+          Log('Another program holds ' + ExpandConstant('{app}\') + Files[Index] + ', so the restore waits (try 1 of ' +
+            IntToStr(RestoreTries) + ').');
         if Attempt = RestoreTries then
           Log('Another program still holds ' + ExpandConstant('{app}\') + Files[Index] + '.');
       end;

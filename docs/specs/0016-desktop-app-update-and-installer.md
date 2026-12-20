@@ -537,13 +537,15 @@ installer then moves the install:
   `{app}\updates\install-unfinished.marker`. Then it puts back the files the failed install changed:
   - It compares each file with its backup once (SHA-256), before any copy. A file that is missing, or
     that it cannot read, counts as changed.
-  - The exe goes first, and only when the copy reached it: a hook on the exe's line in `[Files]` notes
-    that. The exe's line comes after every file of the publish folder, so once the copy reached the
-    exe, every library is new. When the exe cannot go back, nothing else does: a new exe next to new
-    libraries is never worse than one next to old libraries.
+  - When the copy installed the new exe, the exe goes first: a hook that runs after the exe's own copy
+    finished (`AfterInstall` on its line in `[Files]`) notes that. The exe's line comes after every file
+    of the publish folder, so by then every library is new. When the exe cannot go back, nothing else
+    does: a new exe next to new libraries is never worse than an old one next to new libraries.
+  - When the copy stopped before the exe, or at it, the exe is still the old one. It goes back only when
+    the failed copy left none, and it never stops the rest, so the libraries always go back then.
   - A copy that fails is tried again, up to 20 tries 500 ms apart, because an antivirus often holds a
     file it has just seen for a moment. Setup's log names each failed try, each file that came back
-    on a later try, and each file left as the failed install wrote it.
+    on a later try, and each file it could not put back.
   - The restore deletes nothing; Inno Setup's rollback has already removed the files that only the
     newer version added.
 - When every changed file is back and no earlier failed install left the marker, Setup deletes the
@@ -707,7 +709,9 @@ cross-platform Infrastructure, copies the old install's files. The check of a st
       old app running and makes no new folder, key or shortcut; without that hold it exits 0, ends the old
       app, leaves only `data\` and `updates\` in the old folder, removes the old key and both shared
       shortcuts, and the new app opens its main window with the same settings and the same ledger; then, on
-      a clean PC again, install 1 exits 0 and leaves the exe with `NOTICE`, `LICENSE` and
+      a clean PC again, install 0, over an empty folder that holds only an old backup with its marker and a
+      held `LICENSE`, exits 5, puts nothing of the old backup in place, deletes it, leaves no marker and
+      starts nothing (#1710, case f); install 1 exits 0 and leaves the exe with `NOTICE`, `LICENSE` and
       `THIRD-PARTY-NOTICES.md` and no `*.pdb`, both shortcuts, the uninstall key, and an app
       process that opened its main window and is still alive 10 s later; install 2 over the running
       app, with an install-started record for its own version, exits 0 and leaves a new app process
@@ -717,11 +721,16 @@ cross-platform Infrastructure, copies the old install's files. The check of a st
       puts the old `NOTICE` back, leaves no marker, starts the app, which skips its update, takes the record and stays
       alive, and no other account has rights to `{app}\updates`; install 4, with `LICENSE` held so that the backup
       cannot read it, exits 7, leaves the app running and `NOTICE` as it was, and leaves no backup
-      (#1679); installs 5 and 6 fail like install 3 with the backup's exe held with no sharing (#1710):
-      install 5 lets it go at the restore's first failed try, logs the exe put back on a later try,
-      puts the old `NOTICE` back and leaves no marker; install 6 holds it to the end, logs the exe as
-      left, puts no other file back, keeps the marker, and its restarted app, with a record for this
-      very version, skips its update, logs the unfinished install and logs no update; the uninstall removes what Setup installed,
+      (#1679); install 4b, with an old backup it cannot delete, exits 7, leaves the app running and
+      `NOTICE` as it was (#1710); installs 5 and 6 fail like install 3 with the backup's exe held with no
+      sharing (#1710): install 5 lets it go at the restore's first failed try, logs the exe put back on a
+      later try, puts the old `NOTICE` back and leaves no marker; install 6 holds it to the end, logs the
+      exe as left, puts no other file back, keeps the marker, and its restarted app, with a record for this
+      very version, skips its update, logs the unfinished install and logs no update; install 7 fails like
+      install 3 with that marker still there, puts every file back and keeps the marker; install 8 works,
+      deletes the marker before the new app starts, and that app logs its update and no unfinished install;
+      install 9 stops at a held `NOTICE`, before the exe, with the backup's exe held to the end, and never
+      tries to put the exe back and leaves no marker; the uninstall removes what Setup installed,
       both shortcuts and the key, and leaves only `data\` (and `updates\`) in the install folder,
       with a marker file in `{app}\data`.
 - [ ] After install 1 (#1464, #1707): the installed exe and the installer ask for `asInvoker`; the app the
@@ -806,7 +815,7 @@ cross-platform Infrastructure, copies the old install's files. The check of a st
       a failed install skips once; a player's start, an old record and a record that names the
       installed version never skip; a record that cannot be deleted never skips twice (#1679).
 - [ ] Every install over an earlier one backs up and restores, silent or in the wizard, and first deletes
-      any old backup. The restore puts back only changed files, the exe first when the copy reached it,
+      any old backup. The restore puts back only changed files, the exe first when the copy installed it,
       and nothing else when the exe cannot go back; it tries a failed copy again and logs each try (#1710).
 - [ ] A failed install that could not put every file back keeps the marker of an unfinished install, and
       only a success deletes it. With the marker, the installer's restart skips with a Warning and logs no

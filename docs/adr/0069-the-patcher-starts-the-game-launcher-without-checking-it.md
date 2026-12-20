@@ -461,6 +461,37 @@ nothing about where the search had looked.
   up: out of scope. The new log lines show first whether searches are cut short; #1729 adds a button to
   search again.
 
+## Amendment (2026-12-20) — the player can start the search again (#1729)
+
+**Ticket:** #1729 (M4-28). Owner decision in the ticket's body (2026-12-13): the panel gets the button
+„Szukaj ponownie”.
+
+The search ran once, at start. A player whose game it did not find, or who cut it short by opening the
+folder dialog, could only point the app to the folder by hand or start the app again.
+
+1. **A second button, „Szukaj ponownie”, next to „Wybierz folder gry…”.** It runs the same search with
+   the same rules as §2 of the amendment of 2026-11-17, and the panel shows the result in the same way. So
+   the last point of that §2 now reads: nothing found, or „Nie”, leads to the folder dialog and to this
+   button. The button is off while a search runs and while the folder dialog is open. The settings window
+   does not change.
+2. **The saved folder is checked first (§3 of the same amendment).** A saved folder that holds the game
+   again, for example on a drive that is back, is used with no question and no search.
+3. **Never two scans at once.** The drive scan cannot be cancelled, so a dropped scan still reads the
+   disks. A new search started in that time waits for that scan and uses its result. This refines the last
+   sentence of that §2: a dropped result is still ignored, unless the player starts a new search before
+   that scan ends; then the new search uses it. The player has stopped choosing and asked for a search, so a
+   late result still never chooses for a player who is choosing. That result can miss a game installed
+   while the scan ran; one more click after it ends starts a fresh scan.
+
+**Alternatives weighed** (the ticket's triage and its two challenges):
+
+- *Wait for the dropped scan, then scan again:* the result is always fresh, but each click in that time
+  costs a second full scan of every drive, and the ticket asks to use the running scan's result.
+- *A scan that can be cancelled:* it needs a cancellation token through the locator port the CLI shares
+  and through the whole walk, and a new search would still wait for the cancel to land.
+- *Search again on its own when the dialog closes with no choice:* it does not help a player who installs
+  the game later, and the owner chose a button.
+
 ## References
 
 - #392: AUDIT-SEC-02, the attack and the two guards
@@ -469,6 +500,7 @@ nothing about where the search had looked.
 - #1298: a game folder another account creates in the Steam folder
 - #1682: Steam's other libraries and the search's log
 - #1719: Windows' link guard in the first session after an install
+- #1729: the button to search again
 - #43: the desktop app's auto-detection
 - spec 0011, LEGAL-12: the risk notice the launcher notice follows
 - `docs/knowledge-base/update-50/RESULTS.md` (PR #1291): the measurement that found it

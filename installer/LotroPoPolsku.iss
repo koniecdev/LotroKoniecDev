@@ -308,7 +308,11 @@ begin
           if FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY <> 0 then
             Result := CopyTree(SourcePath, DestPath, False)
           else
+          begin
             Result := FileCopy(SourcePath, DestPath, False);
+            if not Result then
+              Log('Could not copy ' + SourcePath + ' into the backup.');
+          end;
           if not Result then
             Exit;
         end;
@@ -325,14 +329,29 @@ end;
   Manager closes it later, inside the install step, and an error here stops Setup with exit code 7 before any
   file changes. The script stays ASCII, so each Polish letter is written as its code. }
 function BackUpBeforeUpdate(): String;
+var
+  Attempt: Integer;
+  Ready: Boolean;
 begin
   Result := '';
-  { Whatever the exe: only this run's own backup may ever be restored. }
-  DelTree(BackupFolderPath(), True, True, True);
+  { Whatever the exe: only this run's own backup may ever be restored. A folder deleted a moment ago can stay,
+    and refuse to be made again, until a scanner lets it go, so this is tried as long as one copy back may try. }
+  Ready := False;
+  for Attempt := 1 to RestoreTries do
+  begin
+    DelTree(BackupFolderPath(), True, True, True);
+    Ready := not DirExists(BackupFolderPath()) and (not FileExists(AppExePath()) or ForceDirectories(BackupFolderPath()));
+    if Ready then
+      Break;
+    if Attempt = 1 then
+      Log('The old backup could not be deleted yet, so Setup tries again (try 1 of ' + IntToStr(RestoreTries) + ').');
+    if Attempt < RestoreTries then
+      Sleep(RestorePause);
+  end;
   if not FileExists(AppExePath()) then
     Exit;
 
-  if DirExists(BackupFolderPath()) or not CopyTree(ExpandConstant('{app}'), BackupFolderPath(), True) or
+  if not Ready or not CopyTree(ExpandConstant('{app}'), BackupFolderPath(), True) or
      not SaveStringToFile(BackupFolderPath() + '\' + BackupCompleteName, 'complete', False) then
   begin
     DelTree(BackupFolderPath(), True, True, True);
@@ -516,12 +535,10 @@ begin
   end;
 end;
 
-{ Puts back only the files the failed install changed, each compared once before any copy. When the copy had
-  installed the new exe, by the [Files] order every library is new too, so the restore is all or nothing: it
-  starts only when no other program holds a changed file, the exe goes first, and when it cannot go back, nothing
-  else does. A new exe next to new libraries is never worse than an old one next to a new library. An exe the copy
-  never replaced is still the old one: it goes back only when the failed copy left none, and never stops the rest.
-  True when every changed file is back. }
+{ Puts back the files the failed install changed, and is true when all are back (spec 0016, "An install that
+  fails"). Once the copy installed the new exe, every library is new too ([Files] order), so the restore is all
+  or nothing then: it waits for every changed file and puts the exe back first. An exe the copy never replaced is
+  still the old one, so the restore puts back what it can toward the old version, with no wait. }
 function RestoreBackup(): Boolean;
 var
   Files, Changed, Exe, Targets: TArrayOfString;
@@ -546,7 +563,7 @@ begin
     AddFile(Targets, AppExeName);
     if not WaitUntilFree(Targets) then
     begin
-      LogLeft(Targets, 'another program held a changed file, so the new version stays whole');
+      LogLeft(Targets, 'another program held a changed file, so the restore copied nothing and the new exe stays with the new libraries');
       Result := False;
       Exit;
     end;

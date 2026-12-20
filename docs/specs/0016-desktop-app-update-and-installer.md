@@ -733,9 +733,9 @@ cross-platform Infrastructure, copies the old install's files. The check of a st
       install 9 stops at a held `NOTICE`, before the exe, with the backup's exe held to the end, and never
       tries to put the exe back and leaves no marker; install 10 stops at the exe itself (the app stopped,
       its exe held, `/NOCLOSEAPPLICATIONS`), puts `NOTICE` back, never tries the exe and leaves no marker;
-      install 11 stops before the exe with the exe deleted, puts the old exe back and leaves no marker;
+      install 11 stops before the exe with the exe and a planted sub-folder deleted, puts both back and leaves no marker;
       install 12, like install 6 with a folder under the marker's name until Setup logs the failed first
-      write, makes the marker in the second write; the uninstall removes what Setup installed,
+      write, makes the marker in the second write; install 13, whose backup is deleted before the restore, keeps the marker; the uninstall removes what Setup installed,
       both shortcuts and the key, and leaves only `data\` (and `updates\`) in the install folder,
       with a marker file in `{app}\data`.
 - [ ] After install 1 (#1464, #1707): the installed exe and the installer ask for `asInvoker`; the app the

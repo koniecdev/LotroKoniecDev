@@ -512,7 +512,7 @@ installer then moves the install:
   - A file the app cannot read is deleted and logged as a Warning. On the installer's restart it
     still skips that start, like `InstallStarted`, so a record an antivirus holds cannot start a loop
     of installs; at a player's start it skips nothing.
-- The release smoke test writes such a record by hand for its installs 2, 3, 5 and 6, so it repeats
+- The release smoke test writes such a record by hand before most of its installs, so it repeats
   the file name, and it looks for the installer's marker under its name. The installer script repeats
   the argument. That run fails when either copy differs. `UnfinishedInstallMarkerNameTests` keeps the
   marker's name and the `updates` folder equal in the app and the installer script.
@@ -723,14 +723,19 @@ cross-platform Infrastructure, copies the old install's files. The check of a st
       cannot read it, exits 7, leaves the app running and `NOTICE` as it was, and leaves no backup
       (#1679); install 4b, with an old backup it cannot delete, exits 7, leaves the app running and
       `NOTICE` as it was (#1710); installs 5 and 6 fail like install 3 with the backup's exe held with no
-      sharing (#1710): install 5 lets it go at the restore's first failed try, logs the exe put back on a
-      later try, puts the old `NOTICE` back and leaves no marker; install 6 holds it to the end, logs the
+      sharing (#1710), and both have the marker by the restore's first failed try: install 5 lets it go at
+      that try, logs the exe put back on a later try,
+      puts the old `NOTICE` back and leaves no marker; install 6 holds it to the end, logs the
       exe as left, puts no other file back, keeps the marker, and its restarted app, with a record for this
       very version, skips its update, logs the unfinished install and logs no update; install 7 fails like
       install 3 with that marker still there, puts every file back and keeps the marker; install 8 works,
       deletes the marker before the new app starts, and that app logs its update and no unfinished install;
       install 9 stops at a held `NOTICE`, before the exe, with the backup's exe held to the end, and never
-      tries to put the exe back and leaves no marker; the uninstall removes what Setup installed,
+      tries to put the exe back and leaves no marker; install 10 stops at the exe itself (the app stopped,
+      its exe held, `/NOCLOSEAPPLICATIONS`), puts `NOTICE` back, never tries the exe and leaves no marker;
+      install 11 stops before the exe with the exe deleted, puts the old exe back and leaves no marker;
+      install 12, like install 6 with a folder under the marker's name until Setup logs the failed first
+      write, makes the marker in the second write; the uninstall removes what Setup installed,
       both shortcuts and the key, and leaves only `data\` (and `updates\`) in the install folder,
       with a marker file in `{app}\data`.
 - [ ] After install 1 (#1464, #1707): the installed exe and the installer ask for `asInvoker`; the app the

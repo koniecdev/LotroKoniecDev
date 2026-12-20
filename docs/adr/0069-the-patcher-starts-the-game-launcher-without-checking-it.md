@@ -378,7 +378,8 @@ none. So every player got the Windows prompt at each start for the one case of a
   Files"). Where it writes comes from the player's own registry (the per-user programs folder, and the
   folder of an earlier per-player install), so a program of the player can steer that one run, and it can
   prepare the folder. When a per-player install is already there, Setup's backup and restore run with admin
-  rights in it too. Inno Setup's RedirectionGuard stops junctions that a non-admin made, from Inno Setup 6.7.0
+  rights in it too, and since #1710 so do those of a wizard Setup that a player starts "as administrator" by
+  hand. Inno Setup's RedirectionGuard stops junctions that a non-admin made, from Inno Setup 6.7.0
   on, and only on Windows 11 and Windows 10 22H2 or later; it does not stop a hard link or a planted file.
   Such a program already has admin rights through 0.2.x itself until the move is done
   (`docs/security/pre-launch-review.md`, F2.1). A Setup that UAC raised never starts the app with its own

@@ -15,6 +15,9 @@ public sealed class ErrorReportViewModelTests
 {
     private static readonly ErrorReportFailure Failure = new("launch", "GameLaunch.LaunchFailed", @"C:\Users\Łukasz\Games is locked");
 
+    private static readonly ErrorReportFailure UpdateFailure = new(
+        "update the app", DomainErrors.AppUpdate.InstallerFailedCode, "The installer ended with exit code 5. Version 0.3.0 was not installed.");
+
     private readonly ViewModelBuilder _builder = new();
     private readonly ErrorReportViewModel _sut;
 
@@ -587,6 +590,127 @@ public sealed class ErrorReportViewModelTests
 
         // Assert
         _sut.IsLogMissing.ShouldBe(isMissing);
+    }
+
+    [Fact]
+    public void Offer_AFailedUpdate_ShowsTheInstallersLogUnderItsOwnTexts()
+    {
+        // Act
+        _sut.Offer(UpdateFailure, ErrorReportLog.Installer);
+
+        // Assert: the texts the owner approved on #1723.
+        _sut.LogText.ShouldBe(ViewModelBuilder.InstallerLogText);
+        _sut.NoteText.ShouldBe("Raport trafi do Sentry, usługi, w której zbieramy błędy. Zawiera opis błędu, wersję programu i systemu Windows oraz log instalatora z ostatniej próby aktualizacji.");
+        _sut.LogLabel.ShouldBe("Log instalatora");
+        _sut.LogMissingText.ShouldBe("Nie udało się odczytać logu instalatora, więc raport go nie zawiera.");
+    }
+
+    [Fact]
+    public async Task Offer_AFailedUpdateThePlayerReadsAndCopies_SendsNothingWithoutTheClick()
+    {
+        // Act
+        _sut.Offer(UpdateFailure, ErrorReportLog.Installer);
+        string preview = _sut.EventText + _sut.LogText;
+        await _sut.CopyAsync();
+        _sut.OpenLogFolderCommand.Execute(null);
+
+        // Assert
+        preview.ShouldNotBeEmpty();
+        _builder.SendReportHandler.ReceivedCalls().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task SendAsync_AFailedUpdate_SendsThePreviewUnderTheInstallersLogName()
+    {
+        // Arrange
+        _sut.Offer(UpdateFailure, ErrorReportLog.Installer);
+        string previewedLog = _sut.LogText;
+
+        // Act
+        await _sut.SendAsync();
+
+        // Assert
+        ErrorReportPayload sent = _builder.SentReports.ShouldHaveSingleItem();
+        sent.LogText.ShouldBe(previewedLog);
+        sent.AttachmentFileName.ShouldBe("update-install.log");
+    }
+
+    [Fact]
+    public void Offer_AnInstallersLogOfMoreThan200Lines_KeepsEveryLine()
+    {
+        // Arrange: the log of one attempt is sent whole (owner decision on #1723).
+        string installerLog = string.Concat(Enumerable.Range(1, 300).Select(line => $"line {line}\r\n"));
+        _builder.InstallerLogReader.ReadTail(Arg.Any<long>()).Returns(installerLog);
+
+        // Act
+        _sut.Offer(UpdateFailure, ErrorReportLog.Installer);
+
+        // Assert
+        _sut.LogText.ShouldBe(installerLog);
+    }
+
+    [Fact]
+    public void Offer_AnInstallersLogThatCannotBeRead_SaysSoAndPromisesNoLog()
+    {
+        // Arrange
+        _builder.InstallerLogReader.ReadTail(Arg.Any<long>()).Returns(string.Empty);
+
+        // Act
+        _sut.Offer(UpdateFailure, ErrorReportLog.Installer);
+
+        // Assert
+        _sut.IsLogMissing.ShouldBeTrue();
+        _sut.NoteText.ShouldBe("Raport trafi do Sentry, usługi, w której zbieramy błędy. Zawiera opis błędu oraz wersję programu i systemu Windows.");
+        _sut.LogMissingText.ShouldBe("Nie udało się odczytać logu instalatora, więc raport go nie zawiera.");
+    }
+
+    [Fact]
+    public void OpenLogFolderCommand_AReportOfAFailedUpdate_OpensTheInstallersFolder()
+    {
+        // Arrange
+        _builder.Explorer.Open(ViewModelBuilder.InstallerLogFolder).Returns(false);
+        _sut.Offer(UpdateFailure, ErrorReportLog.Installer);
+
+        // Act
+        _sut.OpenLogFolderCommand.Execute(null);
+
+        // Assert
+        _sut.NoticeText.ShouldBe($"Nie udało się otworzyć: {ViewModelBuilder.InstallerLogFolder}");
+    }
+
+    [Fact]
+    public void Offer_AnErrorOfTheAppAfterAFailedUpdate_ShowsTheAppsLogUnderItsTexts()
+    {
+        // Arrange
+        _sut.Offer(UpdateFailure, ErrorReportLog.Installer);
+
+        // Act
+        _sut.Offer(Failure);
+
+        // Assert
+        _sut.LogText.ShouldBe(ViewModelBuilder.LogText);
+        _sut.LogLabel.ShouldBe("Ostatnie wiersze logu");
+        _sut.NoteText.ShouldContain("ostatnie 200 wierszy logu");
+    }
+
+    [Fact]
+    public async Task Offer_AFailedUpdateWhileAReportIsOnItsWay_ShowsTheInstallersLogOnceTheAnswerIsOnScreen()
+    {
+        // Arrange
+        TaskCompletionSource<Result> answer = AnsweringLater();
+        _sut.Offer(Failure);
+        Task send = _sut.SendAsync();
+
+        // Act
+        _sut.Offer(UpdateFailure, ErrorReportLog.Installer);
+        string labelMeanwhile = _sut.LogLabel;
+        answer.SetResult(Result.Success());
+        await send;
+
+        // Assert
+        labelMeanwhile.ShouldBe("Ostatnie wiersze logu");
+        _sut.LogLabel.ShouldBe("Log instalatora");
+        _sut.LogText.ShouldBe(ViewModelBuilder.InstallerLogText);
     }
 
     public ErrorReportViewModelTests()

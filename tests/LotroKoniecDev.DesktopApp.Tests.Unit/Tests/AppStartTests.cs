@@ -563,6 +563,31 @@ public sealed class AppStartTests
     }
 
     [Fact]
+    public async Task Wire_AFailedInstallWithTheConsentToCrashReports_OffersTheInstallersLogAndSendsNothingWithoutAClick()
+    {
+        // Arrange: only a crash goes out with no click (owner decision 3 on #1675), so a failed update waits for the player (#1723).
+        ViewModelBuilder consent = WithConsent(crashReports: true, usageStatistics: false);
+        ViewModelBuilder main = ViewModelBuilder.WithASavedGame();
+        MainWindowViewModel viewModel = main.MainWindow();
+        FakeServiceProvider services = WithConsentServices(
+            Services(
+                ViewModelBuilder.CheckAnswering(AppUpdateCheckResponse.UpdateAvailable(Update)),
+                () => viewModel,
+                ViewModelBuilder.InstallAnswering(Result.Failure(DomainErrors.AppUpdate.InstallerFailed(5)))),
+            consent);
+
+        // Act
+        await StartAsync(services, new InMemoryCrashReportStore(), desktop => desktop.MainWindow is MainWindow);
+
+        // Assert
+        viewModel.UpdateReport.IsVisible.ShouldBeTrue();
+        viewModel.UpdateReport.LogText.ShouldBe(ViewModelBuilder.InstallerLogText);
+        viewModel.UpdateReport.EventText.ShouldContain("AppUpdate.InstallerFailed");
+        main.SentReports.ShouldBeEmpty();
+        consent.SentReports.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Wire_AWindowsShutdownDuringARun_IsHeldUntilTheRunEnds()
     {
         // Arrange: Windows' shutdown or log-off reaches the lifetime before any window closes.

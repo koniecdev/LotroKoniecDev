@@ -1,5 +1,7 @@
+using System.Text;
 using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.DesktopApp;
+using LotroKoniecDev.DesktopApp.Presentation.ErrorReporting;
 using LotroKoniecDev.Domain.Core.Monads;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -77,6 +79,22 @@ public sealed class DesktopAppDataFolderTests : IDisposable
         installerLog.IsSuccess.ShouldBeTrue();
         Path.GetDirectoryName(downloadFolder.Value).ShouldBe(_updatesFolder);
         installerLog.Value.ShouldBe(Path.Combine(_updatesFolder, "update-install.log"));
+    }
+
+    [Fact]
+    public void BuildServiceProvider_TheInstallersLogInAReport_IsTheFileTheUpdateHasTheInstallerWrite()
+    {
+        // Arrange: a report of a failed update reads the file Setup wrote, with its UTF-8 mark (#1723).
+        using ServiceProvider serviceProvider = DesktopAppDependencyInjection.BuildServiceProvider();
+        string installerLog = serviceProvider.GetRequiredService<IAppUpdateWorkspace>().PrepareInstallerLogPath().Value;
+        File.WriteAllText(installerLog, "a line Setup wrote\r\n", new UTF8Encoding(true));
+
+        // Act
+        IDesktopLogReader sut = serviceProvider.GetRequiredService<ErrorReportLogSources>().Installer.Reader;
+
+        // Assert
+        sut.ReadTail(sut.ReadLength()).ShouldBe("a line Setup wrote\r\n");
+        sut.LogFolder.ShouldBe(_updatesFolder);
     }
 
     [Fact]

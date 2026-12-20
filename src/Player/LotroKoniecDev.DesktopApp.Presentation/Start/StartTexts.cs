@@ -43,7 +43,8 @@ internal static class StartTexts
 
     /// <summary>
     /// Whether the player can report the error (spec 0020). A network that fails and a release the app refuses
-    /// are not errors of this app, and a failed installer has its cause in a log of its own.
+    /// are not errors of this app. A failed installer has its cause in a log of its own, so its report carries that
+    /// log (#1723).
     /// </summary>
     public static bool IsReportable(Error error) => Reason(error).IsReportable;
 
@@ -62,7 +63,7 @@ internal static class StartTexts
         DomainErrors.AppUpdate.SignatureInvalidCode => ("brak ważnego podpisu autora programu", false),
         DomainErrors.AppUpdate.FileSystemErrorCode => ("błąd zapisu lub odczytu pliku na dysku (szczegóły w logu programu)", true),
         DomainErrors.AppUpdate.InstallerStartFailedCode => ("nie udało się uruchomić instalatora", false),
-        DomainErrors.AppUpdate.InstallerFailedCode => ("instalator zakończył pracę z błędem (szczegóły w pliku update-install.log w folderze updates programu)", false),
+        DomainErrors.AppUpdate.InstallerFailedCode => ("instalator zakończył pracę z błędem (szczegóły w pliku update-install.log w folderze updates programu)", true),
         _ => ("nieoczekiwany błąd", true)
     };
 }

@@ -482,6 +482,37 @@ public sealed class ErrorReportWindowTests
     }
 
     [Theory]
+    [InlineData(ViewModelBuilder.InstallerLogText, false)]
+    [InlineData("", true)]
+    public async Task Window_AReportOfAFailedUpdate_NamesTheInstallersLog(string installerLog, bool isMissing)
+    {
+        // Arrange
+        ViewModelBuilder builder = new();
+        builder.InstallerLogReader.ReadTail(Arg.Any<long>()).Returns(installerLog);
+        ErrorReportViewModel report = builder.ErrorReport();
+        report.Offer(
+            new ErrorReportFailure("update the app", "AppUpdate.InstallerFailed", "The installer ended with exit code 5. Version 0.3.0 was not installed."),
+            ErrorReportLog.Installer);
+
+        // Act
+        (string? Label, string? Missing, string? Log, string? Note) state = await _fixture.Session.Dispatch(
+            () => WithWindow(
+                new ErrorReportWindow { DataContext = report },
+                window => (
+                    VisibleText(window, "LogLabelText"),
+                    VisibleText(window, "LogMissingText"),
+                    window.FindControl<TextBox>("LogPreviewBox").ShouldNotBeNull().Text,
+                    VisibleText(window, "ErrorReportNoteText"))),
+            CancellationToken.None);
+
+        // Assert
+        state.Label.ShouldBe("Log instalatora");
+        state.Missing.ShouldBe(isMissing ? "Nie udało się odczytać logu instalatora, więc raport go nie zawiera." : null);
+        (state.Log ?? string.Empty).ShouldBe(installerLog);
+        state.Note.ShouldBe(isMissing ? "Raport trafi do Sentry, usługi, w której zbieramy błędy. Zawiera opis błędu oraz wersję programu i systemu Windows." : "Raport trafi do Sentry, usługi, w której zbieramy błędy. Zawiera opis błędu, wersję programu i systemu Windows oraz log instalatora z ostatniej próby aktualizacji.");
+    }
+
+    [Theory]
     [InlineData("the log of the newer error\n")]
     [InlineData("")]
     public async Task Window_OpenWhenANewerErrorTakesThePlace_ShowsTheNewerEventAndItsLog(string newerLog)

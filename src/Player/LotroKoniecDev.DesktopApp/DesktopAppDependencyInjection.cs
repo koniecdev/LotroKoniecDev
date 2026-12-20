@@ -4,6 +4,7 @@ using LotroKoniecDev.Application.Extensions;
 using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation;
 using LotroKoniecDev.DesktopApp.Presentation.Consent;
+using LotroKoniecDev.DesktopApp.Presentation.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation.Settings;
 using LotroKoniecDev.Infrastructure;
 using LotroKoniecDev.Infrastructure.Storage;
@@ -61,6 +62,9 @@ internal static class DesktopAppDependencyInjection
         services.AddSingleton<IDesktopPatchWorkspace>(new DesktopPatchWorkspace(DataFolder));
         services.AddSingleton<ISessionEndHold, WindowsSessionEndHold>();
         services.AddSingleton<IDesktopLogReader>(new DesktopLogReader(Program.LogFilePath));
+        services.AddSingleton(serviceProvider => new ErrorReportLogSources(
+            serviceProvider.GetRequiredService<IDesktopLogReader>(),
+            serviceProvider.GetRequiredKeyedService<IDesktopLogReader>(InfrastructureDependencyInjection.InstallerLogReaderKey)));
         services.AddSingleton(_ => ComputerNames.Current());
         services.AddSingleton<IExplorer, WindowsExplorer>();
         services.AddSingleton<IClipboardKeeper, WindowsClipboardKeeper>();

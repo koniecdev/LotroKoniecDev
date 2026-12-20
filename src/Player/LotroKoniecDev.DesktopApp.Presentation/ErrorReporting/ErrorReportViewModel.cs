@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Application.Abstractions.Messaging;
 using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation.ViewModels;
@@ -16,7 +15,7 @@ namespace LotroKoniecDev.DesktopApp.Presentation.ErrorReporting;
 /// </summary>
 /// <remarks>
 /// The preview, the copy and the send all use <see cref="CurrentPayload"/>, so the player sees the very text that
-/// goes out.
+/// goes out. A report carries one log, and its texts and folder come with it (#1723).
 /// </remarks>
 public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
 {
@@ -30,16 +29,17 @@ public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
 
     private readonly ICommandHandler<SendErrorReportCommand, Result> _sendHandler;
     private readonly ErrorReportBuilder _builder;
-    private readonly IDesktopLogReader _logReader;
+    private readonly ErrorReportLogSources _logs;
     private readonly InstalledAppVersion _installedVersion;
     private readonly IExplorer _explorer;
     private readonly ITextClipboard _clipboard;
     private readonly ILogger<ErrorReportViewModel> _logger;
     private ErrorReportDraft? _draft;
+    private ErrorReportLogSource _log;
     private ErrorReportPayload? _payload;
 
     /// <summary>The report of a newer error, which waits until the answer about this one is on screen.</summary>
-    private ErrorReportDraft? _next;
+    private (ErrorReportDraft Draft, ErrorReportLogSource Log)? _next;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -64,7 +64,7 @@ public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
     public bool IsCommentEditable => CanSend();
 
     /// <summary>It lists what goes out, so it names the log only when the report holds one.</summary>
-    public string NoteText => IsLogMissing ? ErrorReportTexts.NoteWithoutLog : ErrorReportTexts.Note;
+    public string NoteText => IsLogMissing ? ErrorReportTexts.NoteWithoutLog : _log.Note;
 
     public bool IsFailed => State == ErrorReportState.Failed;
 
@@ -115,6 +115,10 @@ public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
 
     public bool IsLogMissing => _draft is not null && LogText.Length == 0;
 
+    public string LogLabel => _log.PreviewLabel;
+
+    public string LogMissingText => _log.MissingText;
+
     public DelegateCommand SendCommand { get; }
 
     public DelegateCommand CopyCommand { get; }
@@ -125,17 +129,24 @@ public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
 
     private bool IsCrash => _draft is { IsCrash: true };
 
-    public void Offer(ErrorReportFailure failure)
+    /// <param name="log">A failed update carries the installer's log, where its cause is (#1723).</param>
+    public void Offer(ErrorReportFailure failure, ErrorReportLog log = ErrorReportLog.App)
     {
         ArgumentNullException.ThrowIfNull(failure);
 
-        Show(new ErrorReportDraft(
+        ErrorReportLogSource source = _logs.For(log);
+        ErrorReportDraft draft = new(
             Guid.NewGuid(),
             failure,
             DateTimeOffset.UtcNow,
             IsCrash: false,
             ErrorReportVersions.Current(_installedVersion.Value),
-            _logReader.ReadTail(_logReader.ReadLength())));
+            source.Reader.ReadTail(source.Reader.ReadLength()))
+        {
+            AttachmentFileName = source.AttachmentFileName,
+            MaxLogLines = source.MaxLines
+        };
+        Show(draft, source);
     }
 
     /// <param name="isSentAutomatically">The player agreed to automatic reports, so the report carries <c>send=auto</c> (spec 0021).</param>
@@ -143,18 +154,20 @@ public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
     {
         ArgumentNullException.ThrowIfNull(crash);
 
-        Show(new ErrorReportDraft(
-            Guid.NewGuid(),
-            crash.Failure,
-            crash.OccurredAt,
-            IsCrash: true,
-            crash.Versions,
-            _logReader.ReadTail(crash.LogLength),
-            isSentAutomatically));
+        Show(
+            new ErrorReportDraft(
+                Guid.NewGuid(),
+                crash.Failure,
+                crash.OccurredAt,
+                IsCrash: true,
+                crash.Versions,
+                _logs.App.Reader.ReadTail(crash.LogLength),
+                isSentAutomatically),
+            _logs.App);
     }
 
     /// <summary>Takes the report away, unless it is on its way: see <see cref="Show"/>.</summary>
-    public void Clear() => Show(null);
+    public void Clear() => Show(null, _logs.App);
 
     public async Task SendAsync()
     {
@@ -180,7 +193,7 @@ public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
         if (_next is { } next)
         {
             _next = null;
-            Show(next);
+            Show(next.Draft, next.Log);
         }
     }
 
@@ -207,7 +220,7 @@ public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
     public ErrorReportViewModel(
         ICommandHandler<SendErrorReportCommand, Result> sendHandler,
         ErrorReportBuilder builder,
-        IDesktopLogReader logReader,
+        ErrorReportLogSources logs,
         InstalledAppVersion installedVersion,
         IExplorer explorer,
         ITextClipboard clipboard,
@@ -215,7 +228,8 @@ public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
     {
         _sendHandler = sendHandler;
         _builder = builder;
-        _logReader = logReader;
+        _logs = logs;
+        _log = logs.App;
         _installedVersion = installedVersion;
         _explorer = explorer;
         _clipboard = clipboard;
@@ -223,7 +237,7 @@ public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
 
         SendCommand = new DelegateCommand(() => SendAsync().Forget(_logger), CanSend);
         CopyCommand = new DelegateCommand(() => CopyAsync().Forget(_logger), () => _draft is not null);
-        OpenLogFolderCommand = new DelegateCommand(() => Open(_logReader.LogFolder), () => true);
+        OpenLogFolderCommand = new DelegateCommand(() => Open(_log.Reader.LogFolder), () => true);
         OpenPrivacyPolicyCommand = new DelegateCommand(() => Open(PrivacyPolicyAddress), () => true);
     }
 
@@ -263,16 +277,17 @@ public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
     /// A report on its way keeps its place until the answer, so the player can still send it again when it fails. A
     /// clear does nothing then, and a newer error waits.
     /// </summary>
-    private void Show(ErrorReportDraft? draft)
+    private void Show(ErrorReportDraft? draft, ErrorReportLogSource log)
     {
         if (IsSending)
         {
-            _next = draft;
+            _next = draft is null ? null : (draft, log);
             return;
         }
 
         bool replacesAFailedOne = draft is not null && IsFailed;
         _draft = draft;
+        _log = log;
         _payload = null;
         Enter(draft is null ? ErrorReportState.Hidden : ErrorReportState.Ready, null);
 
@@ -283,6 +298,8 @@ public sealed partial class ErrorReportViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(NoteText));
         OnPropertyChanged(nameof(LogText));
         OnPropertyChanged(nameof(IsLogMissing));
+        OnPropertyChanged(nameof(LogLabel));
+        OnPropertyChanged(nameof(LogMissingText));
     }
 
     private void Enter(ErrorReportState state, string? statusText)

@@ -43,12 +43,12 @@ public sealed class MainWindowViewModel
     }
 
     /// <summary>The start window hands over before the main window is built, so the line needs no change notice.</summary>
-    public void ShowUpdateStatus(string? text, ErrorReportFailure? failure = null)
+    public void ShowUpdateStatus(string? text, ErrorReportFailure? failure = null, ErrorReportLog log = ErrorReportLog.App)
     {
         UpdateStatusText = text;
         if (failure is not null)
         {
-            UpdateReport.Offer(failure);
+            UpdateReport.Offer(failure, log);
         }
     }
 

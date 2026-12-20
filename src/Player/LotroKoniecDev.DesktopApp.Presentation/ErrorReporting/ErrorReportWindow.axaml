@@ -24,10 +24,10 @@
                          Height="150" FontSize="12" />
             </StackPanel>
             <StackPanel Spacing="4">
-                <TextBlock Text="Ostatnie wiersze logu" />
+                <TextBlock Name="LogLabelText" Text="{Binding LogLabel}" />
                 <TextBox Name="LogPreviewBox" Text="{Binding LogText, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True"
                          IsVisible="{Binding !IsLogMissing}" Height="120" FontSize="12" />
-                <TextBlock Name="LogMissingText" Text="Nie udało się odczytać logu, więc raport go nie zawiera."
+                <TextBlock Name="LogMissingText" Text="{Binding LogMissingText}"
                            IsVisible="{Binding IsLogMissing}" TextWrapping="Wrap" />
             </StackPanel>
             <TextBlock Name="AlsoSentText" Text="Sentry otrzyma też Twój adres IP, czas wysłania raportu i stałą nazwę programu."

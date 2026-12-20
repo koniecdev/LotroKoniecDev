@@ -296,7 +296,10 @@ var
 begin
   Result := ForceDirectories(Dest);
   if not Result then
+  begin
+    Log('Could not make ' + Dest + ' for the backup.');
     Exit;
+  end;
   if FindFirst(Source + '\*', FindRec) then
   begin
     try
@@ -331,27 +334,30 @@ end;
 function BackUpBeforeUpdate(): String;
 var
   Attempt: Integer;
-  Ready: Boolean;
 begin
   Result := '';
-  { Whatever the exe: only this run's own backup may ever be restored. A folder deleted a moment ago can stay,
-    and refuse to be made again, until a scanner lets it go, so this is tried as long as one copy back may try. }
-  Ready := False;
+  { Whatever the exe: only this run's own backup may ever be restored. With no exe there is nothing to back up,
+    so the old backup is deleted once and Setup goes on. }
+  if not FileExists(AppExePath()) then
+  begin
+    DelTree(BackupFolderPath(), True, True, True);
+    Exit;
+  end;
+
+  { The old backup can stay while another program holds one of its files, so the delete is tried as long as one
+    copy back may try. }
   for Attempt := 1 to RestoreTries do
   begin
     DelTree(BackupFolderPath(), True, True, True);
-    Ready := not DirExists(BackupFolderPath()) and (not FileExists(AppExePath()) or ForceDirectories(BackupFolderPath()));
-    if Ready then
+    if not DirExists(BackupFolderPath()) then
       Break;
     if Attempt = 1 then
       Log('The old backup could not be deleted yet, so Setup tries again (try 1 of ' + IntToStr(RestoreTries) + ').');
     if Attempt < RestoreTries then
       Sleep(RestorePause);
   end;
-  if not FileExists(AppExePath()) then
-    Exit;
 
-  if not Ready or not CopyTree(ExpandConstant('{app}'), BackupFolderPath(), True) or
+  if DirExists(BackupFolderPath()) or not CopyTree(ExpandConstant('{app}'), BackupFolderPath(), True) or
      not SaveStringToFile(BackupFolderPath() + '\' + BackupCompleteName, 'complete', False) then
   begin
     DelTree(BackupFolderPath(), True, True, True);

@@ -34,8 +34,8 @@ public interface IAppUpdateWorkspace
     TakenUpdateRecord? TakeUpdateRecord();
 
     /// <summary>
-    /// Deletes the record after an installer that never ran, so the next start does not take it for a
-    /// finished install. Best effort.
+    /// Deletes the record after an installer that did not start, or that stopped while the app still ran,
+    /// so the next start does not take it for a finished install. Best effort.
     /// </summary>
     void DeleteUpdateRecord();
 

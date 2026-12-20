@@ -84,15 +84,10 @@ internal sealed partial class CheckForAppUpdateQueryHandler
     }
 
     /// <summary>
-    /// The failed attempt this start skips the update for, or <c>null</c>. A failed download skips the
-    /// next start, once. A failed install skips only the installer's own restart, so the app never
-    /// installs in a loop with nobody at the PC, and the player's next start tries again (owner decision
-    /// of 2026-12-08 on #1679). A record that cannot be deleted never skips for good: the download's
-    /// skips only once deleted, and the install's only on the installer's restart and while it is fresh.
-    /// A record that cannot be read skips only the installer's restart. With the installer's marker of an
-    /// unfinished install, a fresh record for the installed version without the flag is Setup's own start
-    /// after a success whose marker stayed: <paramref name="repairWaits"/> then holds the repair for a later
-    /// start, so a marker that cannot be deleted never installs in a loop.
+    /// The failed attempt this start skips the update for, or <c>null</c>: a failed download skips the next
+    /// start once, and a failed install only the installer's own restart (owner decision of 2026-12-08 on
+    /// #1679). <paramref name="repairWaits"/> holds the repair of an unfinished install at Setup's own start
+    /// after a success, so a marker Setup could not delete never installs in a loop (spec 0016, "The update record").
     /// </summary>
     private TakenUpdateRecord? TakeFailedAttempt(CheckForAppUpdateQuery query, bool unfinishedInstall, out bool repairWaits)
     {

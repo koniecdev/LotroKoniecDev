@@ -132,6 +132,7 @@ const
   WtsUserName = 5;
   MaxUserNameLength = 256;
   DeleteAccess = $00010000;
+  GenericWrite = $40000000;
   ShareAll = $00000007;
   OpenExisting = 3;
   InvalidHandle = $FFFFFFFF;
@@ -475,34 +476,77 @@ begin
   LogLeft(Files, 'it could not be put back');
 end;
 
+{ Opens the file for writing with no sharing and closes it again, which changes nothing. True when it is not
+  there, or when no other program has it open now. }
+function NobodyHolds(const Path: String): Boolean;
+var
+  Handle: Cardinal;
+begin
+  Result := not FileExists(Path);
+  if Result then
+    Exit;
+  Handle := OpenFile(Path, GenericWrite, 0, 0, OpenExisting, 0, 0);
+  Result := Handle <> InvalidHandle;
+  if Result then
+    CloseOpenFile(Handle);
+end;
+
+{ Waits, as long as one copy back may try, until no other program holds any of the app's files in the list. }
+function WaitUntilFree(const Files: TArrayOfString): Boolean;
+var
+  Attempt, Index: Integer;
+begin
+  for Attempt := 1 to RestoreTries do
+  begin
+    Result := True;
+    for Index := 0 to GetArrayLength(Files) - 1 do
+      if not NobodyHolds(ExpandConstant('{app}\') + Files[Index]) then
+      begin
+        Result := False;
+        if Attempt = RestoreTries then
+          Log('Another program still holds ' + ExpandConstant('{app}\') + Files[Index] + '.');
+      end;
+    if Result then
+      Exit;
+    if Attempt < RestoreTries then
+      Sleep(RestorePause);
+  end;
+end;
+
 { Puts back only the files the failed install changed, each compared once before any copy. When the copy had
-  installed the new exe, it goes first, and when it cannot go back, nothing else does: by the [Files] order every
-  library is new by then, and the new exe belongs with them. An exe the copy never replaced is still the old one:
-  it goes back only when the failed copy left none, and never stops the rest. True when every changed file is back. }
+  installed the new exe, by the [Files] order every library is new too, so the restore is all or nothing: it
+  starts only when no other program holds a changed file, the exe goes first, and when it cannot go back, nothing
+  else does. A new exe next to new libraries is never worse than an old one next to a new library. An exe the copy
+  never replaced is still the old one: it goes back only when the failed copy left none, and never stops the rest.
+  True when every changed file is back. }
 function RestoreBackup(): Boolean;
 var
-  Files, Changed, Exe: TArrayOfString;
+  Files, Changed, Exe, Targets: TArrayOfString;
   Index: Integer;
   ExeChanged: Boolean;
 begin
   CollectFiles(BackupFolderPath(), '', Files);
-  ExeChanged := False;
   for Index := 0 to GetArrayLength(Files) - 1 do
-  begin
-    if CompareText(Files[Index], AppExeName) = 0 then
-    begin
-      if ExeInstalled then
-        ExeChanged := not SameContent(BackupFolderPath() + '\' + AppExeName, AppExePath())
-      else if not FileExists(AppExePath()) then
-        AddFile(Changed, AppExeName);
-    end
-    else if not SameContent(BackupFolderPath() + '\' + Files[Index], ExpandConstant('{app}\') + Files[Index]) then
+    if (CompareText(Files[Index], AppExeName) <> 0) and
+       not SameContent(BackupFolderPath() + '\' + Files[Index], ExpandConstant('{app}\') + Files[Index]) then
       AddFile(Changed, Files[Index]);
-  end;
+  { Decided from the files themselves, not from the backup's list: a backup that lost its exe counts as changed. }
+  ExeChanged := ExeInstalled and not SameContent(BackupFolderPath() + '\' + AppExeName, AppExePath());
+  if not ExeInstalled and not FileExists(AppExePath()) then
+    AddFile(Changed, AppExeName);
 
   if ExeChanged then
   begin
     Exe := [AppExeName];
+    for Index := 0 to GetArrayLength(Changed) - 1 do
+      AddFile(Targets, Changed[Index]);
+    AddFile(Targets, AppExeName);
+    if not WaitUntilFree(Targets) then
+    begin
+      LogLeft(Targets, 'another program held a changed file, so the new version stays whole');
+      Result := False;
+      Exit;
+    end;
     if not PutBack(Exe) then
     begin
       LogLeft(Changed, 'the exe could not go back first');

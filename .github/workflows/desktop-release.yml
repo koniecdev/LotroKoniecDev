@@ -615,6 +615,7 @@ jobs:
           if ((Get-LineCount $updatedLine) -le $updatesBefore) { throw 'The app did not log its update after install 2.' }
           if ((Get-LineCount $unfinishedLine) -ne $unfinishedBefore) { throw 'After install 2, which worked, the app says the install did not finish.' }
           if (Test-Path $unfinishedMarker) { throw 'Install 2 worked but left the marker of an unfinished install.' }
+          if ((Get-LineCount 'The old backup could not be deleted yet' (Join-Path $logs 'install-2.log')) -gt 0) { throw 'Install 2 tried an old backup again although there was none.' }
 
           # Install 3: a silent update whose copy fails (#1679). Inno Setup never puts back a file it
           # already replaced, so the installer backs the app up first, restores it after the failure and
@@ -855,7 +856,6 @@ jobs:
           if (Test-Path $unfinishedMarker) { throw 'Install 8 worked but left the marker of an unfinished install.' }
           if ((Get-LineCount $updatedLine) -le $updatesBefore) { throw 'The app did not log its update after install 8.' }
           if ((Get-LineCount $unfinishedLine) -ne $unfinishedBefore) { throw 'The app Setup started after install 8 found the marker the install should have deleted first.' }
-          if ((Get-LineCount 'The old backup could not be deleted yet' (Join-Path $logs 'install-8.log')) -gt 0) { throw 'Install 8 tried the old backup again although nothing held it.' }
 
           # Install 9: the copy stops at NOTICE, before the exe, so the new exe was never installed. The exe the copy
           # never replaced is still the old one: the restore leaves it alone, so the held backup copy of it stops
@@ -934,7 +934,7 @@ jobs:
           $exeHashBefore = (Get-FileHash -LiteralPath $appExe).Hash
           Invoke-FailedInstall 'install-15.log' 'LICENSE' 'HoldNewNotice'
           if ((Get-FileHash -LiteralPath $appExe).Hash -ne $exeHashBefore) { throw 'Install 15 put the old exe back although a changed file stayed held.' }
-          if ((Get-LineCount 'another program held a changed file' (Join-Path $logs 'install-15.log')) -eq 0) { throw 'Install 15 did not log why the new version stayed whole.' }
+          if ((Get-LineCount 'another program held a changed file' (Join-Path $logs 'install-15.log')) -eq 0) { throw 'Install 15 did not log why it copied nothing back.' }
           if ((Get-LineCount 'Another program still holds' (Join-Path $logs 'install-15.log')) -eq 0) { throw 'Install 15 did not log which file stayed held.' }
           if (-not (Test-Path -LiteralPath $unfinishedMarker -PathType Leaf)) { throw 'Install 15 copied nothing back but left no marker of an unfinished install.' }
           Remove-Item -LiteralPath $unfinishedMarker

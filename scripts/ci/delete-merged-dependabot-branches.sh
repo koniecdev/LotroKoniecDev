@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
 #
-# Deletes the branch of a merged Dependabot pull request (#1763, ADR-0060 amendment of 2026-12-19).
-# Dependabot names its branch after what it updates and uses the same name for the next update of
-# that image or group. While a branch with that name exists, the next pull request is lost with no
-# error. delete-merged-dependabot-branches.yml runs this after a Dependabot merge, every day before
-# Dependabot's own runs, and by hand.
+# Deletes the branches of merged Dependabot pull requests, because Dependabot loses its next pull
+# request with the same branch name while the old branch exists (#1763; why, and the owner's
+# ruling: ADR-0060, amendment of 2026-12-19). delete-merged-dependabot-branches.yml runs it.
 #
 # It reads only the branches under dependabot/, so it never touches one of ours. It deletes a branch
 # only when all three hold:
@@ -13,13 +11,14 @@
 #   * the branch still points at that pull request's head commit, read right before the delete.
 # A merged one that points at another commit fails the run: it blocks Dependabot like the others,
 # and only a person can tell why it moved. A branch with no pull request, or whose newest pull
-# request was closed without a merge or opened by someone else, stays with a warning: the owner's
-# ruling covers merged branches only. An answer the script cannot read fails that branch, and the
-# run fails after the other branches.
+# request was closed without a merge or opened by someone else, stays with a warning: the ruling
+# covers merged branches only. An answer the script cannot read fails that branch, and the run
+# fails after the other branches.
 #
 # Env:     GH_REPO (required, owner/name); `gh` needs a token that can write the contents and read
 #          the pull requests (GH_TOKEN in CI). GITHUB_STEP_SUMMARY (optional) gets one line per branch.
-# Output:  one line per branch on stdout, a ::warning:: or ::error:: line where one applies.
+# Output:  one DELETED, GONE, KEPT or FAIL line per branch on stdout, as a ::warning:: or ::error::
+#          line where one applies; under a FAIL line, GitHub's answer when there was one.
 # Exit:    0 = every branch deleted, already gone, or kept on purpose; 1 = a branch or the list
 #          failed; 2 = usage error.
 #
@@ -52,6 +51,11 @@ deleted() {
     summary "DELETED \`$1\`: $2"
 }
 
+gone() {
+    echo "GONE $1: $2"
+    summary "GONE \`$1\`: $2"
+}
+
 kept() {
     echo "KEPT $1: $2"
     summary "KEPT \`$1\`: $2"
@@ -77,7 +81,6 @@ fail_branch() {
 read_ref() {
     local answer
     REF_STATE=''
-    : > "$err_file"
     if answer=$(gh api "repos/$GH_REPO/git/ref/heads/$1" 2> "$err_file"); then
         REF_STATE=$(jq -r 'if type == "object" then .object.sha // "" else "" end' <<< "$answer" 2> /dev/null) \
             || REF_STATE=''
@@ -92,12 +95,13 @@ read_ref() {
 check_branch() {
     local branch="$1" pulls count open newest number login merged head_sha delete_ok delete_err
 
+    # A FAIL line prints this file, so it must never hold the answer of the branch before.
+    : > "$err_file"
     if ! [[ "$branch" =~ ^dependabot/[A-Za-z0-9._/+-]+$ ]]; then
-        fail_branch "$branch" 'the name has a character Dependabot does not use; check it by hand'
+        fail_branch "$branch" 'the name has a character this script does not accept; check it by hand'
         return
     fi
 
-    : > "$err_file"
     if ! pulls=$(gh api -X GET "repos/$GH_REPO/pulls" -f state=all -f "head=$owner:$branch" \
         -f sort=created -f direction=desc -f per_page=100 2> "$err_file"); then
         fail_branch "$branch" 'could not read its pull requests'
@@ -117,7 +121,7 @@ check_branch() {
         return
     fi
     if [ -n "$open" ]; then
-        kept "$branch" "pull request #$open is open"
+        kept "$branch" "a pull request is open on it: #$open"
         return
     fi
 
@@ -143,7 +147,7 @@ check_branch() {
         return
     fi
     if [ "$REF_STATE" = gone ]; then
-        kept "$branch" "already gone after the merge of #$number"
+        gone "$branch" "#$number was merged, and the branch was already deleted"
         return
     fi
     if [ "$REF_STATE" != "$head_sha" ]; then
@@ -153,7 +157,6 @@ check_branch() {
 
     delete_ok=yes
     delete_err=''
-    : > "$err_file"
     gh api -X DELETE "repos/$GH_REPO/git/refs/heads/$branch" > /dev/null 2> "$err_file" || delete_ok=no
     if [ "$delete_ok" = no ]; then
         delete_err=$(cat "$err_file")
@@ -174,7 +177,7 @@ check_branch() {
     if [ "$delete_ok" = yes ]; then
         deleted "$branch" "#$number was merged"
     else
-        kept "$branch" "already gone after the merge of #$number (the delete found nothing to delete)"
+        gone "$branch" "#$number was merged, and the branch was deleted before this run could"
     fi
 }
 
@@ -182,16 +185,15 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     echo '## Merged Dependabot branches' >> "$GITHUB_STEP_SUMMARY"
 fi
 
-: > "$err_file"
 if ! refs=$(gh api --paginate "repos/$GH_REPO/git/matching-refs/heads/dependabot/" 2> "$err_file"); then
     echo '::error::Could not list the Dependabot branches.'
     summary 'FAIL: could not list the Dependabot branches'
     cat "$err_file"
     exit 1
 fi
-# --paginate prints one JSON array per page, so -s joins them. An empty or blank answer is no
-# answer: jq -s reads it as no page, `add` gives null, and iterating null fails.
-if [ -z "$refs" ] || ! branches=$(jq -sr 'if all(type == "array") then add | .[] | .ref | ltrimstr("refs/heads/") else error("not an array") end' <<< "$refs" 2> /dev/null); then
+# gh joins the pages of --paginate into one array; -s also takes one array per page. An empty or
+# blank answer is no answer: -s reads it as no page, `add` gives null, and iterating null fails.
+if ! branches=$(jq -sr 'if all(type == "array") then add | .[] | .ref | ltrimstr("refs/heads/") else error("not an array") end' <<< "$refs" 2> /dev/null); then
     echo '::error::The list of the Dependabot branches is not a JSON array.'
     summary 'FAIL: the list of the Dependabot branches is not a JSON array'
     exit 1

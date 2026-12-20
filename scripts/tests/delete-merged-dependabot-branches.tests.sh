@@ -250,7 +250,7 @@ expect_out "DELETED $BRANCH: #1750 was merged"
 [ ! -e "$SUMMARY" ] || fail 'no summary file must be written without GITHUB_STEP_SUMMARY'
 pass 'outside a workflow it writes no summary'
 
-CASE='two pages'
+CASE='one array per page'
 reset_data
 refs_answer ok "$(refs_of "$BRANCH")$(refs_of "$OTHER")"
 pulls_answer "$BRANCH" ok "[$(pr 1750 closed 'dependabot[bot]' "$MERGED_AT" "$SHA_A")]"
@@ -261,7 +261,7 @@ run_sweep
 expect_status 0
 expect_out "DELETED $BRANCH: #1750 was merged"
 expect_out "DELETED $OTHER: #1704 was merged"
-pass 'every page of the branch list is read'
+pass 'a list answer of one array per page is read whole'
 
 # --- the branch was already gone ----------------------------------------------------------------
 
@@ -272,7 +272,8 @@ ref_answers "$BRANCH" 404 ''
 run_sweep
 expect_status 0
 expect_calls "$LIST_CALL" "$(pulls_call "$BRANCH")" "$(ref_call "$BRANCH")"
-expect_out "KEPT $BRANCH: already gone after the merge of #1750"
+expect_out "GONE $BRANCH: #1750 was merged, and the branch was already deleted"
+expect_summary "- GONE \`$BRANCH\`: #1750 was merged, and the branch was already deleted"
 expect_no_warning
 pass 'a branch Dependabot deleted after the list is not deleted again'
 
@@ -284,7 +285,7 @@ delete_answer "$BRANCH" fail 'gh: Reference does not exist (HTTP 422)'
 run_sweep
 expect_status 0
 expect_calls "$LIST_CALL" "$(pulls_call "$BRANCH")" "$(ref_call "$BRANCH")" "$(delete_call "$BRANCH")" "$(ref_call "$BRANCH")"
-expect_out "KEPT $BRANCH: already gone after the merge of #1750 (the delete found nothing to delete)"
+expect_out "GONE $BRANCH: #1750 was merged, and the branch was deleted before this run could"
 expect_no_warning
 pass 'a failed delete of a branch someone else deleted first is green'
 
@@ -297,9 +298,24 @@ pulls_answer "$BRANCH" ok "[$(pr 1770 open 'dependabot[bot]' null "$SHA_B"),$(pr
 run_sweep
 expect_status 0
 expect_calls "$LIST_CALL" "$(pulls_call "$BRANCH")"
-expect_out "KEPT $BRANCH: pull request #1770 is open"
+expect_out "KEPT $BRANCH: a pull request is open on it: #1770"
+expect_summary "- KEPT \`$BRANCH\`: a pull request is open on it: #1770"
 expect_no_warning
 pass 'a branch with an open pull request stays'
+
+# GitHub allows a second pull request from one branch to another base, so an open one can be older
+# than a merged one. The read answers are there so that a script which goes on would delete it.
+CASE='older pull request open'
+reset_data
+refs_answer ok "$(refs_of "$BRANCH")"
+pulls_answer "$BRANCH" ok "[$(pr 1750 closed 'dependabot[bot]' "$MERGED_AT" "$SHA_A"),$(pr 1700 open 'dependabot[bot]' null "$SHA_B"),$(pr 1690 open 'dependabot[bot]' null "$SHA_B")]"
+ref_answers "$BRANCH" ok "$(ref_of "$BRANCH" "$SHA_A")" 404 ''
+run_sweep
+expect_status 0
+expect_calls "$LIST_CALL" "$(pulls_call "$BRANCH")"
+expect_out "KEPT $BRANCH: a pull request is open on it: #1700, #1690"
+expect_no_warning
+pass 'any open pull request keeps the branch, not only the newest one'
 
 CASE='no branch'
 reset_data
@@ -341,6 +357,7 @@ run_sweep
 expect_status 0
 expect_calls "$LIST_CALL" "$(pulls_call "$BRANCH")"
 expect_out "::warning::KEPT $BRANCH: its newest pull request #642 was closed without a merge"
+expect_summary "- KEPT \`$BRANCH\`: its newest pull request #642 was closed without a merge"
 pass 'a branch whose newest pull request was closed without a merge stays, with a warning'
 
 # --- the branch fails the run -------------------------------------------------------------------
@@ -456,9 +473,36 @@ for name in 'dependabot/x y' 'dependabot/a?b' 'dependabot/' 'feature/x'; do
     run_sweep
     expect_status 1
     expect_calls "$LIST_CALL"
-    expect_out "::error::FAIL $name: the name has a character Dependabot does not use; check it by hand"
+    expect_out "::error::FAIL $name: the name has a character this script does not accept; check it by hand"
     pass 'a name outside dependabot/ or with an odd character fails, with no call for it'
 done
+
+# The line under a FAIL is GitHub's answer for that branch, so an odd name, which makes no call,
+# must not show the answer left over from the branch before it.
+ODD='dependabot/nuget/x(y)'
+CASE='odd name after a deleted branch'
+reset_data
+refs_answer ok "$(refs_of "$BRANCH" "$ODD")"
+pulls_answer "$BRANCH" ok "[$(pr 1750 closed 'dependabot[bot]' "$MERGED_AT" "$SHA_A")]"
+ref_answers "$BRANCH" ok "$(ref_of "$BRANCH" "$SHA_A")" 404 ''
+run_sweep
+expect_status 1
+expect_out "DELETED $BRANCH: #1750 was merged"
+expect_out "::error::FAIL $ODD: the name has a character this script does not accept; check it by hand"
+if grep -qF -- 'HTTP 404' "$OUT"; then
+    fail 'the 404 of the read after the delete must not show under the odd name'
+fi
+pass 'no GitHub answer of the branch before shows under an odd name'
+
+CASE='odd name after a failed branch'
+reset_data
+refs_answer ok "$(refs_of "$BRANCH" "$ODD")"
+pulls_answer "$BRANCH" fail 'gh: Server Error (HTTP 502)'
+run_sweep
+expect_status 1
+[ "$(grep -cF -- 'gh: Server Error (HTTP 502)' "$OUT")" -eq 1 ] \
+    || fail "expected GitHub's answer once, under the branch it belongs to"
+pass "GitHub's answer shows once, under its own branch"
 
 CASE='two branches, one fails'
 reset_data
@@ -483,6 +527,7 @@ expect_status 1
 expect_calls "$LIST_CALL"
 expect_out '::error::Could not list the Dependabot branches.'
 expect_out 'gh: Server Error (HTTP 502)'
+expect_summary '- FAIL: could not list the Dependabot branches'
 pass 'a failed list fails the run'
 
 for body in '{"message":"x"}' 'not json' '' ' ' '[] {}' 'null' '{"page":{"ref":"refs/heads/dependabot/x"}}'; do
@@ -493,6 +538,7 @@ for body in '{"message":"x"}' 'not json' '' ' ' '[] {}' 'null' '{"page":{"ref":"
     expect_status 1
     expect_calls "$LIST_CALL"
     expect_out '::error::The list of the Dependabot branches is not a JSON array.'
+    expect_summary '- FAIL: the list of the Dependabot branches is not a JSON array'
     pass 'a list answer that is not a JSON array, or empty, fails the run'
 done
 

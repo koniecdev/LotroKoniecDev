@@ -525,7 +525,8 @@ installer then moves the install:
   that fails partway could leave a new exe next to old libraries, and that app may not start.
 - So every install over an earlier one (`{app}\LotroPoPolsku.exe` exists), silent or in the wizard
   (#1710), makes a backup in `PrepareToInstall`. Every install first deletes an old backup, whatever
-  the exe, so only this run's own backup is ever put back. Then it copies every file of `{app}` (all but
+  the exe, so only this run's own backup is ever put back; with no exe it tries once and goes on, since
+  it makes no backup. Then it copies every file of `{app}` (all but
   `data\`, `updates\` and the uninstaller) into `{app}\updates\install-backup\`, and writes a marker
   file last. An old backup that cannot be deleted within the same 20 tries as a copy back, or a backup
   that cannot finish (a full disk), stops

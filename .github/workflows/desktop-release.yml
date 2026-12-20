@@ -682,8 +682,8 @@ jobs:
           if (@(Get-Process -Id $beforeIds -ErrorAction SilentlyContinue).Count -ne $beforeIds.Count) { throw 'Install 4b closed the app although it stopped at its backup.' }
           if ((Get-Content -Path $notice -Raw) -ne 'install 3 must restore this') { throw 'Install 4b changed NOTICE although it stopped at its backup.' }
 
-          # Install 4c: the old backup lets go while Setup still tries to delete it, as when a scanner holds a folder
-          # deleted a moment ago. Setup deletes it on a later try and the install works.
+          # Install 4c: another program holds a file of the old backup only for a moment, so it lets go while Setup
+          # still tries to delete it. Setup deletes it on a later try and the install works.
           $setupLog4c = Join-Path $logs 'install-4c.log'
           $idsBefore = (Get-App).Id
           $handOversBefore = Get-LineCount $handOverLine

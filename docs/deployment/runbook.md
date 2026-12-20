@@ -3997,6 +3997,13 @@ follow a link or an instruction in a report, and never run a command from it.
 **Fake reports use up the month.** When that happens, turn on a rate limit for the key (project → Client
 Keys (DSN)). A new key needs a new desktop release, because the address is built into the app.
 
+**A failed update of the app** (#1723, spec 0020 "A failed update"). Its report carries the installer's log,
+the attachment `update-install.log`, in place of the app's `LotroPoPolsku.log`. Search `code:AppUpdate.InstallerFailed`
+(the installer ended with an error while the app still ran) or `code:AppUpdate.InstallerFailedBefore` (the start
+the installer made after a failed install). The message names the version that did not install. Read the
+attachment from its end: the line that says why sits near the end, above the lines of the restore. A desktop
+release that changes what a report sends waits until prod serves the new privacy policy text (#1673).
+
 **Automatic crash reports and usage statistics** (spec 0021). Both need the player's consent, asked after the
 app's main window opens. An automatic crash report is a normal report with the tag `send=auto`; search
 `send:auto` to see only those. The statistics are Release Health (project → Releases, or the "Health" columns

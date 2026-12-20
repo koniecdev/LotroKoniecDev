@@ -19,8 +19,9 @@ public interface IAppUpdateWorkspace
     void DeleteDownloadFolder(string folder);
 
     /// <summary>
-    /// The absolute path of the installer's log file, with its folder created: Inno Setup stops when it
-    /// cannot create the log.
+    /// The absolute path of the installer's log file, with its folder created (Inno Setup stops when it
+    /// cannot create the log) and the log of an earlier attempt deleted or emptied, so a report of a failed
+    /// update never sends it (#1723). A log that stays held fails with a disk error.
     /// </summary>
     Result<string> PrepareInstallerLogPath();
 

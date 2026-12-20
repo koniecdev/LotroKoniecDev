@@ -4,7 +4,10 @@ using LotroKoniecDev.Infrastructure.Storage;
 
 namespace LotroKoniecDev.Infrastructure.Tests.Integration.Tests;
 
-/// <summary>The end of the app's log (spec 0020). A log a live writer holds open needs Windows, so it lives in <c>Tests.Infrastructure</c>.</summary>
+/// <summary>
+/// The end of the app's log and of the installer's (spec 0020, #1723). A log a live writer holds open needs Windows, so
+/// it lives in <c>Tests.Infrastructure</c>.
+/// </summary>
 public sealed class DesktopLogReaderTests : IDisposable
 {
     private readonly string _path = Path.Combine(Path.GetTempPath(), $"lotro-log-reader-tests-{Guid.NewGuid():N}.log");
@@ -94,6 +97,60 @@ public sealed class DesktopLogReaderTests : IDisposable
 
         // Assert
         tail.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ReadTail_ALogWrittenAsInnoSetupWritesIt_GivesItsLinesWithoutTheUtf8Mark(bool startsWithTheMark)
+    {
+        // Arrange: Inno Setup starts its log with the UTF-8 mark and ends each line with CR LF.
+        File.WriteAllText(
+            _path,
+            "2026-12-20 21:05:27.415   Log opened. (Time zone: UTC+01:00)\r\n2026-12-20 21:05:37.299   Log closed.\r\n",
+            new UTF8Encoding(startsWithTheMark));
+
+        // Act
+        string tail = _sut.ReadTail(_sut.ReadLength());
+
+        // Assert
+        tail.ShouldBe("2026-12-20 21:05:27.415   Log opened. (Time zone: UTC+01:00)\r\n2026-12-20 21:05:37.299   Log closed.\r\n");
+    }
+
+    [Fact]
+    public void ReadTail_ALogOfOnlyTheUtf8Mark_GivesNothing()
+    {
+        // Arrange
+        File.WriteAllBytes(_path, Encoding.UTF8.Preamble.ToArray());
+
+        // Act
+        string tail = _sut.ReadTail(_sut.ReadLength());
+
+        // Assert
+        tail.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ReadTail_AReaderOfAllLines_GivesALogOfMoreThan200LinesWhole()
+    {
+        // Arrange: the installer's log holds one attempt, so its report keeps every line (owner decision on #1723).
+        string log = string.Concat(Enumerable.Range(1, 300).Select(line => $"wiersz {line}\r\n"));
+        File.WriteAllText(_path, log, new UTF8Encoding(true));
+        DesktopLogReader sut = new(_path, DesktopLogTail.AllLines);
+
+        // Act
+        string tail = sut.ReadTail(sut.ReadLength());
+
+        // Assert
+        tail.ShouldBe(log);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void Constructor_NoLineToKeep_Throws(int maxLines)
+    {
+        Should.Throw<ArgumentOutOfRangeException>(() => new DesktopLogReader(_path, maxLines));
     }
 
     [Fact]

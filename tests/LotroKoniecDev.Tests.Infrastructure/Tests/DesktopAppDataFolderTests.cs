@@ -1,5 +1,7 @@
+using System.Text;
 using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.DesktopApp;
+using LotroKoniecDev.DesktopApp.Presentation.ErrorReporting;
 using LotroKoniecDev.Domain.Core.Monads;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -77,6 +79,24 @@ public sealed class DesktopAppDataFolderTests : IDisposable
         installerLog.IsSuccess.ShouldBeTrue();
         Path.GetDirectoryName(downloadFolder.Value).ShouldBe(_updatesFolder);
         installerLog.Value.ShouldBe(Path.Combine(_updatesFolder, "update-install.log"));
+    }
+
+    [Fact]
+    public void BuildServiceProvider_TheInstallersLogInAReport_IsTheWholeFileTheUpdateHasTheInstallerWrite()
+    {
+        // Arrange: a report of a failed update reads the file Setup wrote, with its UTF-8 mark, and keeps every line,
+        // because a failed restore writes a line per file per try (owner decision on #1723).
+        using ServiceProvider serviceProvider = DesktopAppDependencyInjection.BuildServiceProvider();
+        string installerLog = serviceProvider.GetRequiredService<IAppUpdateWorkspace>().PrepareInstallerLogPath().Value;
+        string log = string.Concat(Enumerable.Range(1, 300).Select(line => $"line {line} that Setup wrote\r\n"));
+        File.WriteAllText(installerLog, log, new UTF8Encoding(true));
+
+        // Act
+        IDesktopLogReader sut = serviceProvider.GetRequiredService<ErrorReportLogSources>().Installer.Reader;
+
+        // Assert
+        sut.ReadTail(sut.ReadLength()).ShouldBe(log);
+        sut.LogFolder.ShouldBe(_updatesFolder);
     }
 
     [Fact]

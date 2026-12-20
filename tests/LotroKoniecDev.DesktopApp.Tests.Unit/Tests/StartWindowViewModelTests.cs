@@ -3,6 +3,7 @@ using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Application.Abstractions.Messaging;
 using LotroKoniecDev.Application.Features.AppUpdating;
 using LotroKoniecDev.Application.Features.ErrorReporting;
+using LotroKoniecDev.DesktopApp.Presentation.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation.Start;
 using LotroKoniecDev.DesktopApp.Presentation.ViewModels;
 using LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
@@ -201,7 +202,7 @@ public sealed class StartWindowViewModelTests
     }
 
     [Fact]
-    public async Task RunAsync_TheInstallerEndsWithAnError_PointsAtAnAntivirusAndSaysTheNextStartTriesAgain()
+    public async Task RunAsync_TheInstallerEndsWithAnError_PointsAtAnAntivirusAndOffersAReportWithTheInstallersLog()
     {
         // Arrange
         StartWindowViewModel viewModel = ViewModelBuilder.StartWindow(
@@ -212,10 +213,14 @@ public sealed class StartWindowViewModelTests
         StartOutcome outcome = await Run(viewModel);
 
         // Assert: never "turn it off" and never "download it by hand" (owner decision of 2026-12-08 on #1679, ADR-0080 §7).
+        // The cause is in the installer's log, so the report carries that log (#1723).
         outcome.ShouldBe(StartOutcome.HandOver(
             "Aktualizacja się nie udała: instalator zakończył pracę z błędem (szczegóły w pliku update-install.log w folderze updates programu). "
             + "Częstą przyczyną jest program antywirusowy: sprawdź, czy nie blokuje „LOTRO po Polsku”. "
-            + "Program działa dalej w wersji 0.2.0 i spróbuje ponownie przy następnym uruchomieniu."));
+            + "Program działa dalej w wersji 0.2.0 i spróbuje ponownie przy następnym uruchomieniu.",
+            new ErrorReportFailure(
+                "update the app", DomainErrors.AppUpdate.InstallerFailedCode, "The installer ended with exit code 5. Version 0.3.0 was not installed."),
+            ErrorReportLog.Installer));
     }
 
     [Fact]
@@ -237,22 +242,38 @@ public sealed class StartWindowViewModelTests
         outcome.Failure.ShouldNotBeNull().Exception.ShouldNotBeNull().Type.ShouldBe("System.InvalidOperationException");
     }
 
-    [Theory]
-    [InlineData(AppUpdateRecordKind.DownloadFailed,
-        "Tym razem program nie szukał aktualizacji, bo ostatnie pobieranie się nie udało. Działa w wersji 0.2.0 i spróbuje ponownie przy następnym uruchomieniu.")]
-    [InlineData(AppUpdateRecordKind.InstallStarted,
-        "Aktualizacja się nie udała. Częstą przyczyną jest program antywirusowy: sprawdź, czy nie blokuje „LOTRO po Polsku”. Program działa w wersji 0.2.0 i spróbuje ponownie przy następnym uruchomieniu.")]
-    public async Task RunAsync_ASkippedUpdate_HandsOverWithWhyInPolish(AppUpdateRecordKind failedAttempt, string reason)
+    [Fact]
+    public async Task RunAsync_AnUpdateSkippedAfterAFailedDownload_HandsOverWithWhyInPolishAndNoReport()
     {
         // Arrange
         StartWindowViewModel viewModel = ViewModelBuilder.StartWindow(
-            ViewModelBuilder.CheckAnswering(AppUpdateCheckResponse.Skipped(failedAttempt)));
+            ViewModelBuilder.CheckAnswering(AppUpdateCheckResponse.Skipped(AppUpdateRecordKind.DownloadFailed, "0.3.0")));
 
         // Act
         StartOutcome outcome = await Run(viewModel);
 
         // Assert
-        outcome.ShouldBe(StartOutcome.HandOver(reason));
+        outcome.ShouldBe(StartOutcome.HandOver(
+            "Tym razem program nie szukał aktualizacji, bo ostatnie pobieranie się nie udało. Działa w wersji 0.2.0 i spróbuje ponownie przy następnym uruchomieniu."));
+    }
+
+    [Theory]
+    [InlineData("0.3.0", "The installer could not install version 0.3.0 and started the app again.")]
+    [InlineData(null, "The installer could not install version unknown and started the app again.")]
+    public async Task RunAsync_AnUpdateSkippedAfterAFailedInstall_OffersAReportWithTheInstallersLog(string? failedVersion, string message)
+    {
+        // Arrange: the installer that failed started the app, and its record names the version, unless it could not be read.
+        StartWindowViewModel viewModel = ViewModelBuilder.StartWindow(
+            ViewModelBuilder.CheckAnswering(AppUpdateCheckResponse.Skipped(AppUpdateRecordKind.InstallStarted, failedVersion)));
+
+        // Act
+        StartOutcome outcome = await Run(viewModel);
+
+        // Assert
+        outcome.ShouldBe(StartOutcome.HandOver(
+            "Aktualizacja się nie udała. Częstą przyczyną jest program antywirusowy: sprawdź, czy nie blokuje „LOTRO po Polsku”. Program działa w wersji 0.2.0 i spróbuje ponownie przy następnym uruchomieniu.",
+            new ErrorReportFailure("update the app", "AppUpdate.InstallerFailedBefore", message),
+            ErrorReportLog.Installer));
     }
 
     [Fact]

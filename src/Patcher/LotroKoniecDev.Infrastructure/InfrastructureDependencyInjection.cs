@@ -1,5 +1,7 @@
 using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Application.Abstractions.DatFilesServices;
+using LotroKoniecDev.Application.Features.AppUpdating;
+using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.Infrastructure.AppUpdating;
 using LotroKoniecDev.Infrastructure.Diagnostics;
 using LotroKoniecDev.Infrastructure.Network;
@@ -27,6 +29,12 @@ public static class InfrastructureDependencyInjection
     /// goes only to the address the privacy policy names (ADR-0081).
     /// </summary>
     public const string ErrorReportHttpClientKey = "error-report";
+
+    /// <summary>
+    /// The service key of the <see cref="IDesktopLogReader"/> of the installer's log, which a report of a failed
+    /// update carries in place of the app's log (#1723).
+    /// </summary>
+    public const string InstallerLogReaderKey = "installer-log";
 
     /// <summary>Longer than the other clients' limit: a report can hold 256 KB, and a home upload can be slow.</summary>
     private static readonly TimeSpan ErrorReportTimeLimit = TimeSpan.FromSeconds(30);
@@ -64,12 +72,11 @@ public static class InfrastructureDependencyInjection
         services.AddSingleton<IGitHubReleaseClient, GitHubReleaseClient>();
 
         // The downloads and the installer's log stay under the exe's folder, next to the app's other files
-        // (spec 0016). The CLI registers it too but never calls the update.
-        services.AddSingleton<IAppUpdateWorkspace>(_ =>
-        {
-            string updatesFolder = Path.Combine(AppContext.BaseDirectory, AppUpdateWorkspace.FolderName);
-            return new AppUpdateWorkspace(updatesFolder, updatesFolder);
-        });
+        // (spec 0016). The CLI registers both too but never calls the update or reads the log.
+        string updatesFolder = Path.Combine(AppContext.BaseDirectory, AppUpdateWorkspace.FolderName);
+        services.AddSingleton<IAppUpdateWorkspace>(_ => new AppUpdateWorkspace(updatesFolder, updatesFolder));
+        services.AddKeyedSingleton<IDesktopLogReader>(InstallerLogReaderKey, (_, _) =>
+            new DesktopLogReader(Path.Combine(updatesFolder, DesktopReleasePolicy.InstallerLogFileName), DesktopLogTail.AllLines));
 
         // The desktop app's error reports (spec 0020). The CLI registers the sender too but never calls it.
         services.AddKeyedSingleton<HttpClient>(ErrorReportHttpClientKey, (_, _) =>

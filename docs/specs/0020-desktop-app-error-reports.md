@@ -3,7 +3,7 @@
 - **Status:** Implemented
 - **Date:** 2026-12-13
 - **Author:** koniecdev
-- **Ticket:** #1674 (M4-21)
+- **Ticket:** #1674 (M4-21); the failed update: #1723 (M4-26)
 - **Related:** ADR-0081 (why Sentry, why a sender of our own, the legal reasoning), spec 0016 (the
   start of the app and the files it keeps), ADR-0033 (the two desktop projects, Polish texts),
   ADR-0069 (the app writes only under its own folder), ADR-0067 §7
@@ -36,9 +36,10 @@ After a crash the app asks once, at its next start. With no click nothing leaves
   a click sends", spec 0021 adds the automatic crash report a player agreed to.
 - A crash that raises no managed exception: a fault inside `datexport.dll`, a stack overflow, a killed
   process. Also a fault before the crash handler is attached (ADR-0081, "Accepted trade-offs").
-- An installer that fails. Its cause is in `updates\update-install.log`, not in the app's log, so a
-  button next to it would send a report with nothing useful in it: #1723.
 - The CLI.
+
+An installer that fails was out of scope until #1723, because its cause is in its own log, not in the app's.
+It is in scope now, with that log: see "A failed update" below.
 
 ## Business rules & edge cases
 
@@ -55,7 +56,7 @@ After a crash the app asks once, at its next start. With no click nothing leaves
 | Versions | Windows and .NET |
 | Error | The exception with its inner exceptions and stack frames (type, method, file name with no folder, line). With no exception: the error's message |
 | Comment | The player's own text, up to 1,000 characters, optional |
-| Log | The last 200 lines of `data\LotroPoPolsku.log` up to the moment of the error, at most 256 KB, as the attachment `LotroPoPolsku.log`. A line is kept whole or left out, because a path cut in the middle would hide a name from the scrubber |
+| Log | The last 200 lines of `data\LotroPoPolsku.log` up to the moment of the error, at most 256 KB, as the attachment `LotroPoPolsku.log`. A line is kept whole or left out, because a path cut in the middle would hide a name from the scrubber. A failed update carries the installer's log instead (below) |
 | Sent automatically | The tag `send=auto`, only on a crash report the app sent with the player's consent (spec 0021). A report with no `send` tag was sent by a click |
 
 - Nothing else is sent: no user, no installation id, no computer name, no list of loaded libraries. The
@@ -82,6 +83,8 @@ After a crash the app asks once, at its next start. With no click nothing leaves
 | The pickers of the settings window | `choose a path in the settings` | `Settings.PickerFailed` |
 | Saving the settings, in both windows | `save the settings` | `Settings.SaveFailed` |
 | The update at start: a disk error or an unexpected error | `update the app` | the error's code, or `AppUpdate.Unexpected` |
+| The update at start: the installer ended with an error while the app still ran (#1723) | `update the app` | `AppUpdate.InstallerFailed`, with the exit code and the version that did not install |
+| The update at start: the start the installer made after a failed install (#1723) | `update the app` | `AppUpdate.InstallerFailedBefore`, with the version that did not install, or `unknown` when its record holds no version |
 | A crash. The wrapper that reflection puts around an exception of a click handler is taken off | `crash` | `App.Crashed` |
 | The main window could not be built | `open the main window` | `App.MainWindowFailed` |
 | Saving a consent, in the question or the settings (spec 0021) | `save the consent` | `Consent.SaveFailed` |
@@ -89,9 +92,28 @@ After a crash the app asks once, at its next start. With no click nothing leaves
 - The disk search of the first run that throws gets no button: the panel falls back to choosing the folder by
   hand, and the player can go on.
 - A text that asks the player to fix something gets no button: the game is running, the launcher or the
-  game file is missing, no network, a missing file of the player's own.
+  game file is missing, no network, a missing file of the player's own. A text that only names a common
+  cause keeps its button: the two lines about a failed install say that an antivirus is a common cause, and
+  the player cannot know whether it was (#1723).
 - In „Graj”, the sentence that names the log file is added exactly when a report is offered. One method
   does both, so the two cannot drift apart.
+
+### A failed update (#1723)
+
+- Two lines offer the report: the installer that ended with an error while the app still ran, and the start
+  that the installer made after a failed install (`/after-failed-update`). A skipped update after a failed
+  download and an installer that did not start keep no button: their cause is not in the installer's log.
+- The report carries `updates\update-install.log` in place of the app's log, as the attachment
+  `update-install.log`. It holds the whole log of the last attempt, within the 256 KB limit, because
+  Inno Setup writes a new log for each attempt and the cause can sit above the last 200 lines (owner decision
+  on #1723). Inno Setup starts the file with the UTF-8 mark, which the app leaves out.
+- Before it starts Setup, the app deletes the log of the last attempt, or empties it when another program
+  holds it open. It tries for about five seconds, and then the update fails as a disk error. So a log that a
+  report sends was always written by the attempt that failed. Inno Setup overwrites the file too, but a Setup
+  that fails before it opens its log would leave the old one.
+- The window and the note name the installer's log, and "Otwórz folder z logiem" opens `updates`.
+- Only a click sends it, also when the player agreed to automatic reports: that consent covers crashes only
+  (spec 0021).
 
 ### Scrubbing
 
@@ -110,7 +132,10 @@ a replacement is never scrubbed again. In this order:
 - When a rule cannot tell where a name ends, it removes the rest of the line. An ordinary quoted path
   keeps the rest of its line.
 - **Limits.** A name glued to other letters, the name of a network share, the bare name of another
-  Windows account and the names of the player's own files stay. So does the content of a rejected line:
+  Windows account and the names of the player's own files stay. So do folder names inside the user folder,
+  such as a OneDrive folder named after a company or a school in the path of a desktop shortcut in the
+  installer's log, and the short 8.3 form of a user folder that is not under a folder named `Users`, which
+  that log can hold in the path of its temp folder. So does the content of a rejected line:
   the patcher's messages quote it, and with a wrong file chosen in the settings it can be any text. The
   preview of a click report shows all of this, and the privacy policy says so. No text of the app promises
   more. An automatic crash report (spec 0021) has no preview, so the question window says names may stay.
@@ -187,15 +212,16 @@ cannot be written, read or deleted is a Warning. A log line never holds the repo
 |---|---|
 | Note | Raport trafi do Sentry, usługi, w której zbieramy błędy. Zawiera opis błędu, wersję programu i systemu Windows oraz ostatnie 200 wierszy logu. |
 | Note with no log | Raport trafi do Sentry, usługi, w której zbieramy błędy. Zawiera opis błędu oraz wersję programu i systemu Windows. |
+| Note of a failed update (#1723) | Raport trafi do Sentry, usługi, w której zbieramy błędy. Zawiera opis błędu, wersję programu i systemu Windows oraz log instalatora z ostatniej próby aktualizacji. |
 | Link | Polityka prywatności |
 | Buttons | Wyślij raport · Pokaż, co wyślemy (możesz dodać komentarz) |
 | Window title | Raport o błędzie |
 | After a crash | Ostatnio aplikacja zamknęła się z błędem. Wysłać raport? |
 | Start window meanwhile | Czekam na Twoją odpowiedź w oknie raportu… |
 | Comment label | Komentarz (opcjonalnie, do 1000 znaków) |
-| Preview labels | Opis błędu · Ostatnie wiersze logu |
+| Preview labels | Opis błędu · Ostatnie wiersze logu; for a failed update: Log instalatora |
 | Under the preview | Sentry otrzyma też Twój adres IP, czas wysłania raportu i stałą nazwę programu. |
-| No log lines | Nie udało się odczytać logu, więc raport go nie zawiera. |
+| No log lines | Nie udało się odczytać logu, więc raport go nie zawiera. For a failed update: Nie udało się odczytać logu instalatora, więc raport go nie zawiera. |
 | Sending | Wysyłam raport… |
 | Sent | Raport wysłany. Numer raportu: {id}. Podaj ten numer na Discordzie, jeśli chcesz coś dopisać albo poprosić o usunięcie raportu. |
 | No network | Nie udało się wysłać raportu. Sprawdź połączenie z internetem i spróbuj ponownie. |

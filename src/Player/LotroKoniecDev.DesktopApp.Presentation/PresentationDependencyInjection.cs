@@ -20,7 +20,8 @@ public static class PresentationDependencyInjection
     /// <see cref="ISettingsFile"/>, <see cref="IConsentFile"/>, <see cref="IFileProbe"/> and
     /// <see cref="LotroKoniecDev.Application.Abstractions.IUsageSessionStore"/> adapters, the
     /// <see cref="InstalledAppVersion"/> it was built with, the patch workspace in its data folder, the
-    /// reader of its log, the <see cref="ComputerNames"/> a report must not hold, the Windows
+    /// <see cref="ErrorReportLogSources"/> built from the readers of its log and the installer's, the
+    /// <see cref="ComputerNames"/> a report must not hold, the Windows
     /// <see cref="ISessionEndHold"/>, the <see cref="IExplorer"/> and the <see cref="IClipboardKeeper"/>.
     /// </remarks>
     public static IServiceCollection AddPresentationServices(this IServiceCollection services)

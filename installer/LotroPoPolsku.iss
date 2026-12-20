@@ -226,7 +226,8 @@ begin
 end;
 
 { With the password of another administrator, Setup would install into that administrator's profile, and the
-  player would have no app. }
+  player would have no app. The log line names neither account: a report of a failed update sends this log, and
+  the app can remove only the player's own name from it (#1723). }
 function RunsAsAnotherAccount(): Boolean;
 var
   DesktopUser: String;
@@ -237,7 +238,7 @@ begin
   DesktopUser := DesktopUserName();
   Result := (DesktopUser <> '') and (AnsiUppercase(DesktopUser) <> AnsiUppercase(GetUserNameString()));
   if Result then
-    Log('Setup runs as ' + GetUserNameString() + ', but ' + DesktopUser + ' sits at the screen.');
+    Log('Setup runs as another account than the one that sits at the screen.');
 end;
 
 { The folder of an install under Program Files that this Setup may replace, or an empty text. Only an

@@ -13,6 +13,19 @@ internal static class ErrorReportTexts
     public const string NoteWithoutLog =
         "Raport trafi do Sentry, usługi, w której zbieramy błędy. Zawiera opis błędu oraz wersję programu i systemu Windows.";
 
+    /// <summary>The wording the owner approved on #1723.</summary>
+    public const string InstallerNote =
+        "Raport trafi do Sentry, usługi, w której zbieramy błędy. Zawiera opis błędu, wersję programu i systemu Windows " +
+        "oraz log instalatora z ostatniej próby aktualizacji.";
+
+    public const string AppLogLabel = "Ostatnie wiersze logu";
+
+    public const string InstallerLogLabel = "Log instalatora";
+
+    public const string AppLogMissing = "Nie udało się odczytać logu, więc raport go nie zawiera.";
+
+    public const string InstallerLogMissing = "Nie udało się odczytać logu instalatora, więc raport go nie zawiera.";
+
     public const string CrashQuestion = "Ostatnio aplikacja zamknęła się z błędem. Wysłać raport?";
 
     public const string Send = "Wyślij raport";

@@ -275,7 +275,7 @@ public static partial class AppStart
             try
             {
                 MainWindowViewModel viewModel = _appScope.GetRequiredService<MainWindowViewModel>();
-                viewModel.ShowUpdateStatus(outcome.Reason, outcome.Failure);
+                viewModel.ShowUpdateStatus(outcome.Reason, outcome.Failure, outcome.Log);
                 if (automaticCrashReport is not null)
                 {
                     viewModel.ShowAutomaticCrashReport(automaticCrashReport);

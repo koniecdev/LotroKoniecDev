@@ -7,7 +7,8 @@
 **Related:** spec 0020 (what a report holds and how the app behaves); ADR-0067 §5 and §7 (a written
 reason for own protocol code; input from outside our trust boundary); ADR-0069 (what the app may
 read and change); ADR-0033 (the desktop app); ADR-0008 §2 (no cloud SDK in the deployed services);
-tickets #1672, #1673, #1674, #1675; spec 0021 (the amendment of 2026-12-14)
+tickets #1672, #1673, #1674, #1675; spec 0021 (the amendment of 2026-12-14); #1723 (the amendment of
+2026-12-20)
 
 ## Context
 
@@ -205,6 +206,64 @@ Nobody with legal training checked this part either.
   `SentryUsageSessionSender` and `UsageSessionStore` in `LotroKoniecDev.Infrastructure`, and the envelope
   framing they share with `SentryErrorReportSender`: `SentryEnvelope`.
 
+## Amendment (2026-12-20): a failed update sends the installer's log
+
+**Ticket:** #1723 (M4-26). **Owner decisions:** the "Owner decision" comment on #1723 of 2026-12-20 (the
+length of the log, the policy's wording, the app's texts). **Spec:** 0020, "A failed update".
+
+### Why
+
+A failed update showed a line with no "Wyślij raport". Its cause is in Inno Setup's own log, and a report
+with the app's log would carry nothing useful, so spec 0020 left it out. We never heard about failed updates.
+
+### What changes
+
+1. **Two lines offer the report:** the installer that ended with an error while the app still ran, and the
+   start that the installer made after a failed install. The report carries `updates\update-install.log` in
+   place of the app's log, as the attachment `update-install.log`.
+2. **The whole log of the last attempt, within 256 KB** (owner decision 2). Inno Setup writes a new log for
+   each attempt, and the last 200 lines can lose the cause: a failed restore writes a line per file per try.
+3. **A report carries one log, picked together with its texts.** One value holds the reader, the attachment
+   name, the limit, the note, the preview label and the line for a missing log, so the installer's log never
+   shows under the texts of the app's log.
+4. **The app deletes or empties the old log before each Setup.** The line after the installer's restart needs
+   no check: Setup restarts the app only after its install step, long after it opened and overwrote its log.
+   For the other line, a delete before the start is simpler than comparing times, and it makes "the log is
+   missing" true.
+5. **§2 holds:** only a click sends this report. The consent to automatic reports covers crashes only.
+
+### Alternatives considered
+
+- **Both logs as two attachments.** The app's log adds only what the message already says (the exit code and
+  the versions), and it sends more data.
+- **Automatic sending.** Owner decision 3 on #1675 keeps every error but a crash on the button.
+- **Copy the installer's log into the app's log at the next start.** The installer's lines, with the names of
+  other programs, would then ride in every later automatic crash report, which has no preview.
+- **The installer posts the report itself, from its Pascal code.** No preview and no click (§2), and a
+  second sender (§3).
+- **Counts in the usage statistics.** They need consent, and they say that something failed, not why.
+- **Compare file times to find an old log, or a log name per attempt in the update record.** See point 4.
+  The second needs a change to the record and a clean-up step, and removes nothing the delete leaves.
+- **A flag that the report's control checks in several places.** The label, the note, the folder and the
+  limit change together, so one value picked once leaves no way to mix them.
+- **The last 200 lines, as for the app's log.** See point 2.
+
+### Consequences
+
+- **The installer's log holds more kinds of data:** the time zone, the versions of Windows and Inno Setup,
+  paths of the app's files and the temp folder, and the names of programs that used the app's files. The
+  scrubber removes the user folder and the names it knows. A OneDrive folder named after a company or a
+  school stays (spec 0020, "Limits"). The preview shows it all, and the policy lists these kinds of data.
+- **A log that another program holds for more than about five seconds fails the update** as a disk error,
+  which can be reported with the app's log. Setup could not create its log then either.
+
+### Implementation notes
+
+- The log source: `ErrorReportLog`, `ErrorReportLogSource` and `ErrorReportLogSources` in
+  `src/Player/LotroKoniecDev.DesktopApp.Presentation/ErrorReporting/`. The exe builds them from the reader
+  of its log and the keyed reader `InfrastructureDependencyInjection.InstallerLogReaderKey`.
+- The file name: `DesktopReleasePolicy.InstallerLogFileName`. The delete: `AppUpdateWorkspace.PrepareInstallerLogPath`.
+
 ## Implementation Notes
 
 - Report, scrubber, payload and command: `src/Patcher/LotroKoniecDev.Application/Features/ErrorReporting/`.
@@ -220,7 +279,7 @@ Nobody with legal training checked this part either.
 ## References
 
 - Spec 0020, spec 0016, ADR-0008, ADR-0033, ADR-0067, ADR-0069.
-- Tickets #1672, #1673, #1674, #1675.
+- Tickets #1672, #1673, #1674, #1675, #1723.
 - Sentry: [envelopes](https://develop.sentry.dev/sdk/foundations/envelopes/),
   [data retention](https://docs.sentry.io/security-legal-pii/security/data-retention-periods/),
   [terms](https://sentry.io/terms/), [DPA](https://sentry.io/legal/dpa/),

@@ -3,6 +3,7 @@ using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
 using LotroKoniecDev.Tests.Shared;
+using LotroKoniecDev.Tests.Unit.Shared;
 
 namespace LotroKoniecDev.Tests.Unit.Tests.Features;
 
@@ -365,6 +366,99 @@ public sealed class ErrorReportBuilderTests
         // Assert
         PropertyNames(tags).ShouldBe(["step", "code"]);
     }
+
+    public static TheoryData<string> RealInstallerLogs() =>
+    [
+        FailedInstallerLogs.BackupFailed,
+        FailedInstallerLogs.CopyFailed,
+        FailedInstallerLogs.Shortcuts
+    ];
+
+    [Theory]
+    [MemberData(nameof(RealInstallerLogs))]
+    public void Build_ARealLogOfTheInstaller_LeavesNoNameInEitherText(string installerLog)
+    {
+        // Arrange: a name with Polish letters and a space, which Windows also writes as a short 8.3 name (#1723).
+        ErrorReportBuilder sut = new(new ErrorReportScrubber(new ComputerNames(
+            FailedInstallerLogs.AccountName, FailedInstallerLogs.ProfilePath, FailedInstallerLogs.MachineName, "salon-pc")));
+        ErrorReportDraft draft = InstallerDraft(installerLog);
+
+        // Act
+        ErrorReportPayload payload = sut.Build(draft, null).Value;
+
+        // Assert
+        foreach (string text in new[] { payload.EventJson, payload.LogText })
+        {
+            text.ShouldNotContain("Łukasz", Case.Insensitive);
+            text.ShouldNotContain("Kowalski", Case.Insensitive);
+            text.ShouldNotContain("UKASZK", Case.Insensitive);
+            text.ShouldNotContain("SALON", Case.Insensitive);
+        }
+    }
+
+    [Fact]
+    public void Build_TheLogOfAFailedCopy_KeepsItsCauseAndItsFirstLine()
+    {
+        // Arrange
+        ErrorReportBuilder sut = new(new ErrorReportScrubber(new ComputerNames(
+            FailedInstallerLogs.AccountName, FailedInstallerLogs.ProfilePath, FailedInstallerLogs.MachineName, "salon-pc")));
+
+        // Act
+        ErrorReportPayload payload = sut.Build(InstallerDraft(FailedInstallerLogs.CopyFailed), null).Value;
+
+        // Assert: the whole log of one attempt, 162 lines, with the file Setup could not replace.
+        payload.LogText.ShouldStartWith("2026-12-20 21:05:27.415   Log opened. (Time zone: UTC+01:00)\r\n");
+        payload.LogText.ShouldContain(@"%USERPROFILE%\AppData\Local\Programs\LotroPoPolsku\LICENSE" + "\r\n"
+            + "                          \r\n"
+            + "                          Wystąpił błąd podczas próby zamiany istniejącego pliku:");
+        payload.LogText.ShouldContain(@"Created temporary directory: C:\Users\<user>\AppData\Local\Temp\is-IO2ED5LYFW.tmp");
+        payload.LogText.Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Length.ShouldBe(162);
+    }
+
+    [Theory]
+    [InlineData(DesktopLogTail.MaxLines, 200)]
+    [InlineData(DesktopLogTail.AllLines, 301)]
+    public void Build_ALogOfMoreThan200Lines_KeepsTheLinesTheDraftAsksFor(int maxLogLines, int expectedLines)
+    {
+        // Arrange: a restore that cannot put files back logs a line per file per try, after the line that says why.
+        string log = "Installing the file.\r\n" + string.Concat(Enumerable.Repeat("Could not put back LICENSE (try 1 of 20).\r\n", 300));
+        ErrorReportDraft draft = Draft(new ErrorReportFailure("update the app", "AppUpdate.InstallerFailed", "x"), log) with { MaxLogLines = maxLogLines };
+
+        // Act
+        ErrorReportPayload payload = _sut.Build(draft, null).Value;
+
+        // Assert
+        payload.LogText.Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Length.ShouldBe(expectedLines);
+    }
+
+    [Fact]
+    public void Build_ADraftOfTheAppsLog_NamesTheAttachmentAfterTheAppsLog()
+    {
+        // Act
+        ErrorReportPayload payload = _sut.Build(Draft(new ErrorReportFailure("launch", "X", "x")), null).Value;
+
+        // Assert
+        payload.AttachmentFileName.ShouldBe("LotroPoPolsku.log");
+    }
+
+    [Fact]
+    public void Build_ADraftOfTheInstallersLog_NamesTheAttachmentAfterTheInstallersLog()
+    {
+        // Act
+        ErrorReportPayload payload = _sut.Build(InstallerDraft("line 1\r\n"), null).Value;
+
+        // Assert
+        payload.AttachmentFileName.ShouldBe("update-install.log");
+    }
+
+    private static ErrorReportDraft InstallerDraft(string installerLog) =>
+        Draft(
+            new ErrorReportFailure("update the app", "AppUpdate.InstallerFailed", "The installer ended with exit code 5. Version 0.5.0 was not installed."),
+            installerLog) with
+        {
+            AttachmentFileName = "update-install.log",
+            MaxLogLines = DesktopLogTail.AllLines
+        };
 
     private static ErrorReportDraft Draft(ErrorReportFailure failure, string logText = "line 1\n") =>
         new(

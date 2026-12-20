@@ -14,6 +14,7 @@
 
     <ItemGroup>
         <InternalsVisibleTo Include="LotroKoniecDev.Infrastructure.Tests.Integration" />
+        <InternalsVisibleTo Include="LotroKoniecDev.Tests.Infrastructure" />
     </ItemGroup>
 
     <ItemGroup>

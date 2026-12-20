@@ -446,7 +446,9 @@ installer then moves the install:
 - It starts the installer with the player's own rights, as a plain child process (`UseShellExecute = false`,
   #1707), with exactly these arguments:
   `/SILENT /NOCANCEL /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /FORCECLOSEAPPLICATIONS "/LOG=<log>"`,
-  where `<log>` is `{app}\updates\update-install.log` and its folder is created first.
+  where `<log>` is `{app}\updates\update-install.log` and its folder is created first. The log of the
+  last attempt is deleted first, or emptied when another program holds it, so a report of a failed update
+  never sends it (#1723, spec 0020 "A failed update").
   The arguments are one pinned string, never `ArgumentList`: .NET escapes an inner quote as `\"`,
   which Inno does not read. `/NOCANCEL` hides Setup's Cancel button: Setup closes the app before it
   copies, so a cancel would leave the player with no app running. `/FORCECLOSEAPPLICATIONS` ends the

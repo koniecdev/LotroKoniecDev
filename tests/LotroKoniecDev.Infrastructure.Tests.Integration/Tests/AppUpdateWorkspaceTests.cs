@@ -145,6 +145,37 @@ public sealed class AppUpdateWorkspaceTests : IDisposable
     }
 
     [Fact]
+    public void PrepareInstallerLogPath_TheLogOfAnEarlierAttempt_IsDeleted()
+    {
+        // Arrange: a Setup that fails before it opens its log would leave it, and a report would send it as this attempt's (#1723).
+        Directory.CreateDirectory(LogFolder);
+        string oldLog = Path.Combine(LogFolder, "update-install.log");
+        File.WriteAllText(oldLog, "the log of the last attempt\r\n");
+        AppUpdateWorkspace sut = new(DownloadsRoot, LogFolder);
+
+        // Act
+        Result<string> logPath = sut.PrepareInstallerLogPath();
+
+        // Assert
+        logPath.Value.ShouldBe(Path.GetFullPath(oldLog));
+        File.Exists(oldLog).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void PrepareInstallerLogPath_AFolderWhereTheLogShouldBe_IsAFileSystemError()
+    {
+        // Arrange: nothing can delete or empty it, and Setup could not create its log there either.
+        Directory.CreateDirectory(Path.Combine(LogFolder, "update-install.log"));
+        AppUpdateWorkspace sut = new(DownloadsRoot, LogFolder, TimeProvider.System, TimeSpan.Zero);
+
+        // Act
+        Result<string> logPath = sut.PrepareInstallerLogPath();
+
+        // Assert
+        logPath.Error.Code.ShouldBe(DomainErrors.AppUpdate.FileSystemErrorCode);
+    }
+
+    [Fact]
     public void CleanUpOldDownloads_TheInstallerLogInTheDownloadsFolder_KeepsTheLog()
     {
         // Arrange: the desktop app keeps the installer's log in the downloads folder itself.

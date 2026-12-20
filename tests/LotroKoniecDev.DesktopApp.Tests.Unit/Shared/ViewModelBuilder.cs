@@ -36,6 +36,11 @@ namespace LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
 /// </summary>
 internal sealed class ViewModelBuilder
 {
+    public const string LogText = "a line of the log\n";
+
+    /// <summary>A line Inno Setup writes when a file it must replace is in use.</summary>
+    public const string InstallerLogText = "2026-12-20 21:05:30.351   DeleteFile: The existing file appears to be in use (32). Retrying.\r\n";
+
     public static readonly string SavedGameFolder = Rooted("Games", "LOTRO");
 
     public static readonly string SavedDatFilePath = Path.Combine(SavedGameFolder, DatFileConstants.DatFileName);
@@ -60,7 +65,7 @@ internal sealed class ViewModelBuilder
 
     public static readonly string LogFolder = Rooted("App", "data");
 
-    public const string LogText = "a line of the log\n";
+    public static readonly string InstallerLogFolder = Rooted("App", "updates");
 
     public InMemorySettingsFile SettingsFile { get; } = new();
 
@@ -113,6 +118,8 @@ internal sealed class ViewModelBuilder
     public InMemoryUsageSessionStore UsageSessions { get; } = new();
 
     public IDesktopLogReader LogReader { get; } = Substitute.For<IDesktopLogReader>();
+
+    public IDesktopLogReader InstallerLogReader { get; } = Substitute.For<IDesktopLogReader>();
 
     public IExplorer Explorer { get; } = Substitute.For<IExplorer>();
 
@@ -229,7 +236,7 @@ internal sealed class ViewModelBuilder
         new(
             SendReportHandler,
             new ErrorReportBuilder(new ErrorReportScrubber(new ComputerNames("Łukasz", @"C:\Users\Łukasz", "SALON-PC", "salon-pc"))),
-            LogReader,
+            new ErrorReportLogSources(LogReader, InstallerLogReader),
             new InstalledAppVersion("0.2.0"),
             Explorer,
             Clipboard,
@@ -342,6 +349,9 @@ internal sealed class ViewModelBuilder
         // Only for the length the log has now: a report that asks for another one gets no lines, as from the real reader.
         LogReader.ReadLength().Returns(LogText.Length);
         LogReader.ReadTail(LogText.Length).Returns(LogText);
+        InstallerLogReader.LogFolder.Returns(InstallerLogFolder);
+        InstallerLogReader.ReadLength().Returns(InstallerLogText.Length);
+        InstallerLogReader.ReadTail(InstallerLogText.Length).Returns(InstallerLogText);
         Explorer.Open(Arg.Any<string>()).Returns(true);
         Clipboard.SetTextAsync(Arg.Any<string>()).Returns(true);
         SendReportHandler.Handle(Arg.Any<SendErrorReportCommand>(), Arg.Any<CancellationToken>()).Returns(Result.Success());

@@ -7,8 +7,10 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using LotroKoniecDev.Application;
+using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.Application.Features.GameLaunching;
 using LotroKoniecDev.Application.Features.TranslationFileSyncing;
+using LotroKoniecDev.DesktopApp.Presentation.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation.ViewModels;
 using LotroKoniecDev.DesktopApp.Presentation.Views;
 using LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
@@ -1425,11 +1427,17 @@ public sealed class MainWindowTests
 
     private static MainWindowViewModel CreateViewModel() => ViewModelBuilder.WithASavedGame().MainWindow();
 
-    /// <summary>The tallest case (#1463): the list of found copies and the longest update line at once.</summary>
+    /// <summary>
+    /// The tallest case (#1463): the list of found copies and the longest update line at once, with the report a failed
+    /// install offers next to it (#1723).
+    /// </summary>
     private static MainWindowViewModel EightInstallsAndAnUpdateLine()
     {
         MainWindowViewModel viewModel = new ViewModelBuilder().Locating(EightInstalls()).MainWindow();
-        viewModel.ShowUpdateStatus(LongestUpdateReason);
+        viewModel.ShowUpdateStatus(
+            LongestUpdateReason,
+            new ErrorReportFailure("update the app", "AppUpdate.InstallerFailed", "The installer ended with exit code 5. Version 0.3.0 was not installed."),
+            ErrorReportLog.Installer);
         return viewModel;
     }
 

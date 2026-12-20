@@ -7,8 +7,6 @@ namespace LotroKoniecDev.Infrastructure.Network;
 /// <summary>Posts one report to Sentry in its documented envelope format, without the Sentry SDK (ADR-0081 §3).</summary>
 public sealed class SentryErrorReportSender : IErrorReportSender
 {
-    public const string AttachmentFileName = "LotroPoPolsku.log";
-
     private readonly HttpClient _httpClient;
     private readonly Uri _dsn;
     private readonly TimeProvider _timeProvider;
@@ -23,7 +21,7 @@ public sealed class SentryErrorReportSender : IErrorReportSender
         if (payload.LogText.Length > 0)
         {
             envelope.WriteItem(
-                length => new AttachmentItemHeader("attachment", length, "text/plain", AttachmentFileName), payload.LogText);
+                length => new AttachmentItemHeader("attachment", length, "text/plain", payload.AttachmentFileName), payload.LogText);
         }
 
         return envelope.PostAsync(isServerErrorTemporary: false, cancellationToken);

@@ -80,4 +80,43 @@ public sealed class DesktopLogTailTests
     {
         DesktopLogTail.Fit(string.Empty).ShouldBeEmpty();
     }
+
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(3, 3)]
+    [InlineData(999, 999)]
+    [InlineData(DesktopLogTail.AllLines, 1000)]
+    public void Fit_ALineLimit_KeepsThatManyOfTheLastLines(int maxLines, int expectedLines)
+    {
+        // Arrange
+        string log = string.Concat(Enumerable.Range(1, 1000).Select(line => $"line {line}\r\n"));
+
+        // Act
+        string tail = DesktopLogTail.Fit(log, maxLines);
+
+        // Assert
+        tail.Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Length.ShouldBe(expectedLines);
+        tail.ShouldStartWith($"line {1000 - expectedLines + 1}\r\n");
+    }
+
+    [Fact]
+    public void Fit_AllLinesOverTheByteLimit_StillKeepsOnlyWhatFits()
+    {
+        // Arrange: the installer's log has no line limit, only the byte limit (#1723).
+        string line = new string('ż', DesktopLogTail.MaxBytes / 5) + "\r\n";
+
+        // Act
+        string tail = DesktopLogTail.Fit(line + line + line, DesktopLogTail.AllLines);
+
+        // Assert
+        tail.ShouldBe(line + line);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void Fit_NoLineToKeep_Throws(int maxLines)
+    {
+        Should.Throw<ArgumentOutOfRangeException>(() => DesktopLogTail.Fit("a\n", maxLines));
+    }
 }

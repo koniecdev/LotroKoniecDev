@@ -39,6 +39,12 @@ public static partial class DesktopReleasePolicy
     /// </summary>
     public const string AfterFailedUpdateArgument = "/after-failed-update";
 
+    /// <summary>
+    /// The file the app has the installer write its log to, in the app's <c>updates</c> folder. A report of a
+    /// failed update sends it under this name too (#1723).
+    /// </summary>
+    public const string InstallerLogFileName = "update-install.log";
+
     private const string GitHubHost = "github.com";
 
     private const string GitHubApiHost = "api.github.com";

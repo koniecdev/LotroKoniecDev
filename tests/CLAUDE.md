@@ -27,7 +27,7 @@ Full project inventory (17 projects):
 | `LotroKoniecDev.TranslationSystem.Domain.Tests.Unit` | TMS domain unit | nothing (pure); Stryker target |
 | `LotroKoniecDev.TranslationSystem.API.Tests.Unit` | TMS handlers, auth and endpoints (fake read DbContext, stub accessor and provisioner), and the account event consumer's pauses on a fake clock (#1223) | nothing (pure) |
 | `LotroKoniecDev.Frontend.Tests.Unit` | Blazor SSR components and infrastructure (bUnit); the website's copy of the desktop app's release rule, which `DesktopReleaseRuleParityTests` runs side by side with the app's own update check through a test-only reference to the patcher Application (#1650) | nothing (pure) |
-| `LotroKoniecDev.DesktopApp.Tests.Unit` | desktop app UI (#41, #43, #45): the view models (incl. the progress bar the update and „Graj” report to, the busy gate, the first-run search and its questions, and the search the player starts again (#1729), the settings and their store over an in-memory `config.json`, and „Graj” over stubbed handlers with a fake shutdown hold, #42, #1668), the dialog adapter's answers when no dialog can open, the main window and settings window layouts, a run's disabled buttons, bar and refused close, the start window's update with no question, the closes it refuses, its hand-over to the main window with the reason and the hold of a Windows shutdown during a run, the update with a main window that cannot be built (#1679), and the rule that answers Windows' end-of-session question, on Avalonia's headless platform; the one-running-copy rule over a fake mutex opener (#1464); the question about a protected game folder and the run after each answer (#1707); the log of exceptions no code caught and of tasks nothing awaits (#1672); the error report (#1674): which errors offer one, that only a click sends, its control and window, and the question after a crash; the two consents (#1675): the consent file, the question after the hand-over, the settings switches, the automatic crash report and the usage sessions they start or end; the translation switch, „Napraw teksty”, „Graj” with a clean start of the game's text file and the uninstaller's question about the game's English (#1733) | nothing (no screen; runs on Linux too) |
+| `LotroKoniecDev.DesktopApp.Tests.Unit` | desktop app UI (#41, #43, #45): the view models (incl. the progress bar the update and „Graj” report to, the busy gate, the first-run search and its questions, and the search the player starts again (#1729), the settings and their store over an in-memory `config.json`, and „Graj” over stubbed handlers with a fake shutdown hold, #42, #1668), the dialog adapter's answers when no dialog can open, the main window and settings window layouts, a run's disabled buttons, bar and refused close, the start window's update with no question, the closes it refuses, its hand-over to the main window with the reason and the hold of a Windows shutdown during a run, the update with a main window that cannot be built (#1679), and the rule that answers Windows' end-of-session question, on Avalonia's headless platform; the one-running-copy rule over a fake mutex opener (#1464); the question about a protected game folder and the run after each answer (#1707); the log of exceptions no code caught and of tasks nothing awaits (#1672); the error report (#1674): which errors offer one, that only a click sends, its control and window, and the question after a crash, and the report of a failed update with the installer's log (#1723); the two consents (#1675): the consent file, the question after the hand-over, the settings switches, the automatic crash report and the usage sessions they start or end; the translation switch, „Napraw teksty”, „Graj” with a clean start of the game's text file and the uninstaller's question about the game's English (#1733) | nothing (no screen; runs on Linux too) |
 | `LotroKoniecDev.AuthSystem.API.Tests.Unit` | auth-api: startup settings checks, handlers, middleware, pages, services, outbox and inbox, seed retry policy, when the timed jobs run (#948); the parser that finds the test brokers' image in `compose.hetzner.yaml` (#1739) | nothing (pure) |
 | `LotroKoniecDev.TranslationSystem.API.Tests.Integration` | in-process API against real PostgreSQL (Testcontainers; forged test tokens) | Docker |
 | `LotroKoniecDev.AuthSystem.API.Tests.Integration` | in-process auth-api against real PostgreSQL (Testcontainers) | Docker |
@@ -205,9 +205,10 @@ message.
 ## Unit Tests (LotroKoniecDev.Tests.Unit)
 
 - `Shared/`: `TestDataFactory` (binary SubFile builder; extend it, do not hand-roll bytes),
-  `InMemoryDatFileHandler` (a DAT in memory that keeps state across a patch, an update and launches)
-  and `ReleaseSignatureBuilder` (desktop release signatures made with a software key, with one part
-  broken at a time, #1598).
+  `InMemoryDatFileHandler` (a DAT in memory that keeps state across a patch, an update and launches),
+  `ReleaseSignatureBuilder` (desktop release signatures made with a software key, with one part
+  broken at a time, #1598) and `FailedInstallerLogs` (two real Inno Setup logs of failed updates, with
+  made-up names in place of the real ones, #1723).
 - `Tests/Core/`: `Error`, `ValueObject`, `Result`, `VarLenEncoder`, the default TMS address.
 - `Tests/Extensions/`: the `Result` extensions and the `LoadSubFile` guards against corrupt data.
 - `Tests/Features/`: the handlers and services (export, patch, launch with the Tier 0 wipe repair,
@@ -266,8 +267,9 @@ Tests of the patcher's cross-platform adapters (`LotroKoniecDev.Infrastructure`,
 the game file refuses a write (Read-only flag, a missing file), the network adapters (downloader,
 discovery client, forum fetcher, the desktop app's GitHub release client), the desktop update's
 download folders (#45), its update record (#1679), the installer's marker of an unfinished install and
-its name in the installer script (#1710), and the copies of the translation file „Graj” uses
-(#42). The GitHub client
+its name in the installer script (#1710), the installer's log a report of a failed update reads, with its
+UTF-8 mark, the old log deleted before each update and no account name in the script's log lines (#1723),
+and the copies of the translation file „Graj” uses (#42). The GitHub client
 must hand back the signed `.sha256` text byte for byte, served as `application/octet-stream` or with
 no content type (#1598).
 The network tests drive the adapters' integrity, response-size and timeout checks over an in-memory
@@ -291,8 +293,9 @@ game folder (#1707: the real `icacls` on a temporary folder, with no prompt) and
 keys' release signatures through the verifier in a 32-bit process (#1598), plus the
 cases of the cross-platform adapters that need Windows file semantics: the write check's ACL and
 held-file refusals (#1248), the update folder clean-up while an installer holds its file, the
-update record while another program holds it, the exit code of a started installer (#1679), and a read of the player's translation file that fails after the open (a range
-another program locked, #42).
+update record while another program holds it, the exit code of a started installer (#1679), the installer's old log while
+another program holds it and the whole installer log the app's real container reads for a report (#1723), and a read of the
+player's translation file that fails after the open (a range another program locked, #42).
 Desktop app suites sit here too, because only this Windows suite can load the x86 exe:
 `DesktopAppDependencyInjectionTests` builds its composition root with the real adapters,
 `DesktopAppManifestTests` reads the built `LotroPoPolsku.exe`, `DesktopSettingsFileTests`

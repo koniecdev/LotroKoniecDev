@@ -1,11 +1,13 @@
 using System.ComponentModel;
 using LotroKoniecDev.Application;
+using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Application.Abstractions.Messaging;
 using LotroKoniecDev.Application.Features.AppUpdating;
 using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation.ViewModels;
 using LotroKoniecDev.Domain.Core.BuildingBlocks;
+using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
 using Microsoft.Extensions.Logging;
 
@@ -56,6 +58,12 @@ public sealed partial class StartWindowViewModel : INotifyPropertyChanged
             { Outcome: AppUpdateCheckOutcome.UpdateAvailable, Update: { } update } => await InstallAsync(update),
             { Outcome: AppUpdateCheckOutcome.CheckFailed, Failure: { } failure } =>
                 Finish(StartTexts.CheckFailed(failure, _installedVersion.Value), ReportableFailure(failure)),
+            // The installer that restarted the app failed, and its log holds why (#1723).
+            { Outcome: AppUpdateCheckOutcome.Skipped, SkippedAfter: AppUpdateRecordKind.InstallStarted } =>
+                Finish(
+                    StartTexts.Skipped(AppUpdateRecordKind.InstallStarted, _installedVersion.Value),
+                    ErrorReportFailures.InstallerFailedBefore(check.Value.SkippedVersion),
+                    ErrorReportLog.Installer),
             { Outcome: AppUpdateCheckOutcome.Skipped, SkippedAfter: { } failedAttempt } =>
                 Finish(StartTexts.Skipped(failedAttempt, _installedVersion.Value)),
             _ => Finish(null)
@@ -92,9 +100,15 @@ public sealed partial class StartWindowViewModel : INotifyPropertyChanged
 
         // The installer closes the app before it copies, so a success that reaches the app means it
         // ended with the app still running. It starts the new version itself.
-        return result.IsSuccess
-            ? StartOutcome.EndApp
-            : Finish(StartTexts.InstallFailed(result.Error, _installedVersion.Value), ReportableFailure(result.Error));
+        if (result.IsSuccess)
+        {
+            return StartOutcome.EndApp;
+        }
+
+        string reason = StartTexts.InstallFailed(result.Error, _installedVersion.Value);
+        return result.Error.Code == DomainErrors.AppUpdate.InstallerFailedCode
+            ? Finish(reason, ErrorReportFailures.InstallerFailed(result.Error, update.Version), ErrorReportLog.Installer)
+            : Finish(reason, ReportableFailure(result.Error));
     }
 
     private ErrorReportFailure? ReportableFailure(Error error) =>
@@ -119,12 +133,12 @@ public sealed partial class StartWindowViewModel : INotifyPropertyChanged
         }
     }
 
-    private StartOutcome Finish(string? reason, ErrorReportFailure? failure = null)
+    private StartOutcome Finish(string? reason, ErrorReportFailure? failure = null, ErrorReportLog log = ErrorReportLog.App)
     {
         // The main window shows the same bar, which would keep the percent the download reached.
         Progress.Report(new OperationProgress(0, 1));
         Enter(StartPhase.Finished, StatusText);
-        return StartOutcome.HandOver(reason, failure);
+        return StartOutcome.HandOver(reason, failure, log);
     }
 
     /// <summary>

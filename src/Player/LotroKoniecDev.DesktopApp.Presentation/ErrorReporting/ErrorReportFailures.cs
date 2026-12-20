@@ -1,4 +1,5 @@
 using System.Reflection;
+using LotroKoniecDev.Application.Features.AppUpdating;
 using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.Domain.Core.BuildingBlocks;
 
@@ -15,6 +16,9 @@ internal static class ErrorReportFailures
 
     public const string SaveConsentFailedCode = "Consent.SaveFailed";
 
+    /// <summary>The start the installer made after it failed: the update record names the version it could not install (#1723).</summary>
+    public const string InstallerFailedBeforeCode = "AppUpdate.InstallerFailedBefore";
+
     private const string UpdateStep = "update the app";
 
     public static ErrorReportFailure From(string step, Error error) => new(step, error.Code, error.Message);
@@ -28,6 +32,13 @@ internal static class ErrorReportFailures
     public static ErrorReportFailure Update(Error error) => From(UpdateStep, error);
 
     public static ErrorReportFailure Update(string code, Exception exception) => From(UpdateStep, code, exception);
+
+    public static ErrorReportFailure InstallerFailed(Error error, DesktopVersion version) =>
+        new(UpdateStep, error.Code, $"{error.Message} Version {version} was not installed.");
+
+    /// <param name="version"><c>null</c> when the update record could not be read.</param>
+    public static ErrorReportFailure InstallerFailedBefore(string? version) =>
+        new(UpdateStep, InstallerFailedBeforeCode, $"The installer could not install version {version ?? "unknown"} and started the app again.");
 
     /// <summary>
     /// Avalonia calls a click handler through reflection, which wraps every exception from one in the same

@@ -1331,7 +1331,7 @@ away in real production too.
 
 ## Part 11 — CI/CD and production
 
-### 11.1 The pipelines (GitHub Actions, 17 workflows)
+### 11.1 The pipelines (GitHub Actions, 18 workflows)
 
 | Workflow | When | What it guards |
 |---|---|---|
@@ -1346,6 +1346,7 @@ away in real production too.
 | `health-ping` | daily cron | probes the three public origins once a day (deep `/health`, with the health check key) |
 | `image-scan` | daily cron | scans every image the servers run with the same Trivy gate as `cd`, so a vulnerability published after the build shows up: our four images (#1326) and the ten third-party images, with an exception file per image whose entries expire (ADR-0076) |
 | `cd-janitor` | nightly cron | cancels CD runs left waiting at the `production` approval gate for more than 24 h, so an old candidate can never be approved by accident (#527) |
+| `delete-merged-dependabot-branches` | after a Dependabot merge + daily cron + manual | deletes the branch of a merged Dependabot pull request, because Dependabot loses its next pull request with the same branch name while the old branch exists; our own branches stay (#1763, ADR-0060) |
 | `codeql` | PRs + weekly schedule | static security analysis; no PR merges with an open alert |
 | `gitleaks` | PRs/pushes | secret scanning |
 | `actionlint` | every PR | lints `.github/workflows/` so workflow-only PRs cannot merge broken |

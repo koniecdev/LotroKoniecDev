@@ -2,14 +2,20 @@
 # Keeps the auth server and the four shipped images on patched dependencies, and surfaces newer
 # action versions to pin against (the SHA-pinning follow-up, H6).
 #
-# Target shape: exactly ONE pull request per ecosystem per week -- nuget, github-actions, docker.
-# Three is the floor, not a preference: Dependabot raises pull requests per ecosystem and cannot
-# combine across them. Every group below therefore matches "*" with no `update-types` filter, so
-# nothing can fall outside a group and earn a pull request of its own.
-# The fourth entry, docker-compose, is the one exception. It checks every day and opens a pull
-# request whenever a server image it watches has a new build or version: one each for Caddy,
-# RabbitMQ, the backup's postgres and its git image, and one for the observability group (#1739).
-# All of them carry `on-hold`, so /merge-train leaves them for the owner to read (ADR-0060 §4).
+# Target shape: ONE pull request per ecosystem and run. nuget and github-actions check every week.
+# docker and docker-compose check every day, so a fixed base or server image arrives the next
+# morning. One per ecosystem is the floor, not a preference: Dependabot raises pull requests per
+# ecosystem and cannot combine across them. Every group in the first three entries therefore
+# matches "*" with no `update-types` filter, so nothing can fall outside a group and earn a pull
+# request of its own.
+# docker opens one pull request for the three .NET images whenever Microsoft publishes a new build
+# of the 10.0 tags (#1763). docker-compose is the one entry with more than one pull request: one
+# each for Caddy, RabbitMQ, the backup's postgres and its git image, and one for the observability
+# group (#1739). All of docker-compose's carry `on-hold`, so /merge-train leaves them for the owner
+# to read (ADR-0060 §4).
+# delete-merged-dependabot-branches.yml deletes the branch of every merged Dependabot pull request,
+# because Dependabot loses its next pull request with the same branch name while that branch exists
+# (#1763, ADR-0060 amendment of 2026-12-19).
 #
 # Security updates are deliberately NOT grouped (that needs `applies-to: security-updates`). They
 # should keep arriving as their own immediate pull requests -- a CVE fix must never sit behind a
@@ -27,8 +33,8 @@ updates:
       # ONE pull request for every nuget update, majors included. Omitting `update-types` is what
       # does it: with the old ["minor","patch"] restriction a major matched no group at all and got
       # its own PR (#511 NSubstitute, #510 Npgsql+Serilog, #234, #233), so a quiet week still
-      # produced four or five. Dependabot cannot merge across ecosystems, so three PRs a week --
-      # nuget, github-actions, docker -- is the floor, and this brings us to it.
+      # produced four or five. Dependabot cannot merge across ecosystems, so one nuget PR a week is
+      # the floor, and this brings us to it.
       # Trade-off, accepted deliberately: one breaking major now blocks the whole batch and there is
       # no way to merge the good half. The fix is an `ignore` entry for the offender (see below for
       # the working example), after which Dependabot rebuilds the PR without it.
@@ -96,8 +102,16 @@ updates:
       - "/src/AuthSystem/LotroKoniecDev.AuthSystem.API"
       - "/src/TranslationSystem/LotroKoniecDev.TranslationSystem.API"
       - "/src/Frontend/LotroKoniecDev.Frontend"
+    # Every day, weekends included, like the docker-compose entry below: a .NET base image with a
+    # fixed Ubuntu package should reach the deploy the next morning, not the next Monday (#1763).
+    # Dependabot skips the cooldown for mcr.microsoft.com today, because it finds no publication date
+    # there ("No verified registry publication date source for mcr.microsoft.com; skipping
+    # cooldown"). The 0 keeps it that way if it starts to find one.
     schedule:
-      interval: "weekly"
+      interval: "cron"
+      cronjob: "0 6 * * *"
+    cooldown:
+      default-days: 0
     groups:
       docker-base-images:
         patterns: ["*"]

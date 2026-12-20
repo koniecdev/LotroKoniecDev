@@ -3478,7 +3478,9 @@ names an environment"). To drop a waiting run, choose *Reject* in the same dialo
   the next one. Trigger it on demand: `gh workflow run image-scan.yml`. It has two halves:
   - **Our four images** (#1326), found from each environment's newest successful deployment record.
     After a deploy or rollback by hand on the box it scans the recorded image, not the running one.
-    A red leg usually means the base image pins need to move (#1324). When the newest base image still
+    A red leg usually means the base image pins need to move (#1324). Dependabot's `docker` entry
+    proposes the newest .NET 10.0 builds every morning (#1763), so look for its pull request first.
+    When the newest base image still
     has no fix and Ubuntu does, add the package to the `apt-get install` line of the image's final or
     `base` stage, and take it out again when the base image has the fix (#1699). If the package is
     already on that line, change the line: the build cache keeps the old package until the line or the
@@ -3516,9 +3518,11 @@ names an environment"). To drop a waiting run, choose *Reject* in the same dialo
      will after the next daily check (above). A new Grafana minor never comes that way: that move is
      our own pull request, after a clean scan of the new version (ADR-0076, amendment of
      2026-11-24), and so is a RabbitMQ or `postgres` major. A fixed build on Docker Hub with no
-     Dependabot pull request a day later means Dependabot stopped proposing same-tag builds
-     (ADR-0076, amendment of 2026-12-15): file a ticket for an automatic replacement, and do not
-     move the pin by hand. After the merge, CD deploys `compose.hetzner.yaml` and
+     Dependabot pull request a day later: read the log of that morning's Dependabot job (ADR-0076,
+     amendment of 2026-12-15, "What this rests on"). `created` with no pull request means a branch
+     with the same name is still there: see the Dependabot branch sweep (below). No create call at
+     all means Dependabot stopped proposing same-tag builds: file a ticket for an automatic
+     replacement. Either way, do not move the pin by hand. After the merge, CD deploys `compose.hetzner.yaml` and
      `compose.backup.yaml`; the observability stack needs the hand deploy (below).
   2. Only prod is red: the fix may already be on staging and need a promotion.
   3. No release fixes it yet: add an entry to that image's exception file,
@@ -3576,6 +3580,35 @@ names an environment"). To drop a waiting run, choose *Reject* in the same dialo
   `compose.observability.yaml` and exception files. Caddy, RabbitMQ and `postgres` are read at the
   deployed commits, so scan a new pin of theirs locally with the exception file from the branch:
   `docker run --rm -v "$PWD/.github/trivy:/ign:ro" aquasec/trivy:0.70.0 image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --ignorefile /ign/caddy.trivyignore.yaml <image>:<tag>@<digest>`.
+- **The Dependabot branch sweep**: [`.github/workflows/delete-merged-dependabot-branches.yml`](../../.github/workflows/delete-merged-dependabot-branches.yml)
+  (#1763, ADR-0060 amendment of 2026-12-19). While the branch of a merged Dependabot pull request
+  exists, Dependabot's next pull request with the same branch name is lost with no error, so this
+  workflow deletes it. It runs about a minute after a Dependabot merge, every day at 05:17 UTC
+  (before the daily Dependabot runs at 06:00 UTC; GitHub may start it late), and on demand:
+  `gh workflow run delete-merged-dependabot-branches.yml`. Every run checks every branch under
+  `dependabot/` and deletes one only when no pull request is open on it, its newest pull request is a
+  merged Dependabot one, and the branch still points at that pull request's head commit. Its job
+  summary has one line per branch: `DELETED`, `GONE` (deleted before this run reached it), `KEPT`
+  with the reason, or `FAIL`.
+  - A `KEPT` line with a warning (no pull request, closed without a merge, opened by someone else)
+    leaves the run green, because the owner's ruling covers merged branches only. Such a branch still
+    makes Dependabot lose its next pull request with that name. When one blocks a pull request you
+    need, look at the branch's pull requests (`gh pr list --state all --head <branch>`). If only
+    Dependabot opened them and none is open, delete the branch by hand
+    (`gh api -X DELETE repos/{owner}/{repo}/git/refs/heads/<branch>`); otherwise leave it and ask.
+  - A `FAIL` line turns the run red. A failed scheduled run e-mails the user who last changed its cron
+    line; a run after a merge or by hand notifies the person who started it.
+  - `FAIL … but the branch now points at …`: a merged Dependabot branch got a commit after its merge,
+    and it blocks Dependabot like the others. See who made that commit
+    (`gh api repos/{owner}/{repo}/commits/<branch> --jq '.author.login, .commit.message'`). When
+    Dependabot made it and no pull request is open on the branch, delete the branch by hand (as
+    above); otherwise leave it and ask.
+  - `FAIL … the name has a character this script does not accept`: a branch under `dependabot/` with a
+    character such as `(` or a space. Look at it and delete it by hand only if Dependabot made it.
+  - Any other `FAIL` (`could not read …`, `the delete …`, `… is not a JSON array`, `… has no number,
+    author or head commit …`): a GitHub error or an answer the script cannot read. The job log (not
+    the summary) shows GitHub's answer under the FAIL line, when there was one. The next run tries
+    again; start it by hand when a Dependabot pull request is due.
 - **Post-deploy smoke**: every CD rollout, with automatic rollback on red.
 - **Grafana**: logs, metrics and traces for **both projects** from both boxes, on the stack described
   below (epic #707).

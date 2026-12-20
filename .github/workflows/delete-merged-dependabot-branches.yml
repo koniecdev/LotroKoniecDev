@@ -1,0 +1,58 @@
+name: Delete merged Dependabot branches
+
+# Why this exists (#1763): while the branch of a merged Dependabot pull request exists, Dependabot
+# loses its next pull request with the same branch name, with no error. The owner ruled on #1762:
+# delete Dependabot's branches, and only Dependabot's (the mechanism and the options weighed:
+# ADR-0060, amendment of 2026-12-19).
+#
+# scripts/ci/delete-merged-dependabot-branches.sh does the work and says which branches it deletes.
+# It runs on three triggers, and every run checks every Dependabot branch:
+#   * a merged Dependabot pull request, so its branch is gone about a minute later. The job-level
+#     `if:` is the only place that reads the event's payload. GitHub's docs say that payload can be
+#     empty for a merged pull request; then the job is skipped, and the daily run deletes the branch.
+#   * every day at 05:17 UTC, before the daily Dependabot runs at 06:00 UTC. It catches a merge
+#     whose run was missed or failed, which would otherwise block that image or group for good.
+#     GitHub may start it late, and a failed scheduled run e-mails the user who last changed the
+#     cron line.
+#   * by hand (workflow_dispatch).
+#
+# Never pull_request_target: GitHub refuses it on this public repository (#1678), and nothing here
+# needs a fork's access. A run for a pull request from a fork gets a read-only token anyway.
+# No concurrency group: the script reads each branch again right before and right after its
+# delete, so two runs at once are safe. A workflow-level group would let a run whose job is skipped
+# (the merge of one of our own pull requests) cancel a waiting run that has work to do.
+
+on:
+  pull_request:
+    types: [closed]
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  sweep:
+    name: delete merged Dependabot branches
+    # Never on a fork: it would delete the fork owner's branches.
+    if: >-
+      github.repository == 'koniecdev/LotroKoniecDev' &&
+      (github.event_name != 'pull_request' ||
+       (github.event.pull_request.merged == true &&
+        github.event.pull_request.user.login == 'dependabot[bot]'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - name: Check out the script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Delete the branches of merged Dependabot pull requests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: ./scripts/ci/delete-merged-dependabot-branches.sh

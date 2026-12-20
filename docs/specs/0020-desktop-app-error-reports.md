@@ -84,7 +84,7 @@ It is in scope now, with that log: see "A failed update" below.
 | Saving the settings, in both windows | `save the settings` | `Settings.SaveFailed` |
 | The update at start: a disk error or an unexpected error | `update the app` | the error's code, or `AppUpdate.Unexpected` |
 | The update at start: the installer ended with an error while the app still ran (#1723) | `update the app` | `AppUpdate.InstallerFailed`, with the exit code and the version that did not install |
-| The update at start: the start the installer made after a failed install (#1723) | `update the app` | `AppUpdate.InstallerFailedBefore`, with the version that did not install, or `unknown` when its record could not be read |
+| The update at start: the start the installer made after a failed install (#1723) | `update the app` | `AppUpdate.InstallerFailedBefore`, with the version that did not install, or `unknown` when its record holds no version |
 | A crash. The wrapper that reflection puts around an exception of a click handler is taken off | `crash` | `App.Crashed` |
 | The main window could not be built | `open the main window` | `App.MainWindowFailed` |
 | Saving a consent, in the question or the settings (spec 0021) | `save the consent` | `Consent.SaveFailed` |
@@ -95,6 +95,8 @@ It is in scope now, with that log: see "A failed update" below.
   game file is missing, no network, a missing file of the player's own. A text that only names a common
   cause keeps its button: the two lines about a failed install say that an antivirus is a common cause, and
   the player cannot know whether it was (#1723).
+- In „Graj”, the sentence that names the log file is added exactly when a report is offered. One method
+  does both, so the two cannot drift apart.
 
 ### A failed update (#1723)
 
@@ -112,8 +114,6 @@ It is in scope now, with that log: see "A failed update" below.
 - The window and the note name the installer's log, and "Otwórz folder z logiem" opens `updates`.
 - Only a click sends it, also when the player agreed to automatic reports: that consent covers crashes only
   (spec 0021).
-- In „Graj”, the sentence that names the log file is added exactly when a report is offered. One method
-  does both, so the two cannot drift apart.
 
 ### Scrubbing
 
@@ -134,7 +134,8 @@ a replacement is never scrubbed again. In this order:
 - **Limits.** A name glued to other letters, the name of a network share, the bare name of another
   Windows account and the names of the player's own files stay. So do folder names inside the user folder,
   such as a OneDrive folder named after a company or a school in the path of a desktop shortcut in the
-  installer's log. So does the content of a rejected line:
+  installer's log, and the short 8.3 form of a user folder that is not under a folder named `Users`, which
+  that log can hold in the path of its temp folder. So does the content of a rejected line:
   the patcher's messages quote it, and with a wrong file chosen in the settings it can be any text. The
   preview of a click report shows all of this, and the privacy policy says so. No text of the app promises
   more. An automatic crash report (spec 0021) has no preview, so the question window says names may stay.

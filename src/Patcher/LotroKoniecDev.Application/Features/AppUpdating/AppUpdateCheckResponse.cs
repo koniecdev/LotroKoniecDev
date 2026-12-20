@@ -40,7 +40,7 @@ public enum AppUpdateCheckOutcome
 public sealed record AvailableAppUpdate(DesktopVersion Version, Uri InstallerUri, Uri ChecksumUri);
 
 /// <param name="SkippedAfter">What failed last time, for <see cref="AppUpdateCheckOutcome.Skipped"/>.</param>
-/// <param name="SkippedVersion">The version that failed last time, or <c>null</c> when its record could not be read.</param>
+/// <param name="SkippedVersion">The version that failed last time, or <c>null</c> when its record holds none.</param>
 public sealed record AppUpdateCheckResponse(
     AppUpdateCheckOutcome Outcome,
     AvailableAppUpdate? Update,

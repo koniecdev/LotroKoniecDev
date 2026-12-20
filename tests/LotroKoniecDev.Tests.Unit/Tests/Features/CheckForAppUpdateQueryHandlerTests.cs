@@ -426,10 +426,11 @@ public sealed class CheckForAppUpdateQueryHandlerTests
     [Theory]
     [InlineData(AppUpdateRecordKind.InstallStarted, "0.3.0", "0.3.0")]
     [InlineData(AppUpdateRecordKind.Unreadable, "", null)]
+    [InlineData(AppUpdateRecordKind.InstallStarted, "0.3.0 C:\\Users\\Janek", null)]
     public async Task Handle_TheInstallersRestartAfterAFailedInstall_NamesTheVersionThatFailed(
         AppUpdateRecordKind kind, string recordVersion, string? expectedVersion)
     {
-        // Arrange: the report of the failed update names that version (#1723), unless its record could not be read.
+        // Arrange: the report of the failed update names that version (#1723), unless its record holds none.
         HasRecord(kind, recordVersion, TimeSpan.Zero);
 
         // Act

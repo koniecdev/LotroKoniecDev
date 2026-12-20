@@ -10,16 +10,18 @@ using Microsoft.Extensions.Logging;
 namespace LotroKoniecDev.DesktopApp.Presentation.ViewModels;
 
 /// <summary>
-/// The first-run panel (#43). It finds the game when no usable folder is saved, and it asks the player
-/// about every folder from a source outside the allow-list (ADR-0069 §2, the #1292 ruling). Only one
-/// known install found on a first run is saved with no question. A saved folder that lost its game
-/// file is replaced only after the player says so.
+/// The game-folder panel (#43). It finds the game when no usable folder is saved, at start and again
+/// whenever the player asks (#1729), and it asks the player about every folder from a source outside the
+/// allow-list (ADR-0069 §2, the #1292 ruling). Only one known install found on a first run is saved with
+/// no question. A saved folder that lost its game file is replaced only after the player says so.
 /// </summary>
 /// <remarks>
 /// The disk scan cannot be cancelled, so its result is dropped once the player opens the folder picker
-/// or the settings window: a late result must never choose for a player who is already choosing.
-/// The settings file and the saved folder are checked on the UI thread before the search starts, so a
-/// saved folder on a network share that does not answer holds the window until the share times out.
+/// or the settings window: a late result must never choose for a player who is already choosing. A
+/// search the player starts while a dropped scan still runs waits for that scan and uses its result, so
+/// two scans never read the disks at once. The settings file and the saved folder are checked on the UI
+/// thread before a search starts, so a saved folder on a network share that does not answer holds the
+/// window until the share times out.
 /// </remarks>
 public sealed partial class GameFolderViewModel : INotifyPropertyChanged
 {
@@ -29,6 +31,7 @@ public sealed partial class GameFolderViewModel : INotifyPropertyChanged
     private readonly OperationGate _gate;
     private readonly ILogger<GameFolderViewModel> _logger;
     private Task? _start;
+    private Task? _scan;
     private IReadOnlyList<string> _loadNotes = [];
     private string? _lostFolder;
     private DatFileLocation? _offered;
@@ -61,6 +64,8 @@ public sealed partial class GameFolderViewModel : INotifyPropertyChanged
     public DelegateCommand DeclineCommand { get; }
 
     public DelegateCommand ChooseFolderCommand { get; }
+
+    public DelegateCommand SearchAgainCommand { get; }
 
     /// <summary>Runs once. A second call returns the first run, so the window's own start and a test can both await it.</summary>
     public Task StartAsync() => _start ??= RunStartAsync();
@@ -124,6 +129,38 @@ public sealed partial class GameFolderViewModel : INotifyPropertyChanged
         }
     }
 
+    /// <summary>
+    /// The same search as at start, asked for by the player (#1729). A saved folder that holds the game
+    /// again is used with no question (ADR-0069 §3), as at start.
+    /// </summary>
+    public async Task SearchAgainAsync()
+    {
+        if (_isSearching || _isPicking)
+        {
+            return;
+        }
+
+        try
+        {
+            LogSearchStartedAgain(_logger);
+            ShowStatus(null);
+            if (_store.ContainsGame(_store.Current.GameFolder))
+            {
+                _lostFolder = null;
+                HidePanel();
+                return;
+            }
+
+            await SearchAsync();
+        }
+        catch (Exception ex)
+        {
+            LogUnexpectedFailure(_logger, ex);
+            SetSearching(false);
+            AskForFolder(GameFolderTexts.NotFound);
+        }
+    }
+
     /// <summary>Called when the player starts choosing on their own, in the picker or the settings window.</summary>
     public void DropPendingScan()
     {
@@ -134,7 +171,7 @@ public sealed partial class GameFolderViewModel : INotifyPropertyChanged
         }
 
         LogSearchDropped(_logger);
-        _isSearching = false;
+        SetSearching(false);
         AskForFolder(HandPrompt());
     }
 
@@ -159,6 +196,7 @@ public sealed partial class GameFolderViewModel : INotifyPropertyChanged
         ConfirmCommand = new DelegateCommand(Confirm, () => _offered is not null);
         DeclineCommand = new DelegateCommand(Decline, () => _offered is not null);
         ChooseFolderCommand = new DelegateCommand(() => ChooseFolderAsync().Forget(_logger), () => !_isPicking);
+        SearchAgainCommand = new DelegateCommand(() => SearchAgainAsync().Forget(_logger), () => !_isSearching && !_isPicking);
         _store.Saved += OnSettingsSaved;
     }
 
@@ -191,21 +229,51 @@ public sealed partial class GameFolderViewModel : INotifyPropertyChanged
                 return;
             }
 
-            _isSearching = true;
-            ShowPanel(GameFolderTexts.Searching, null, []);
-            IReadOnlyList<DatFileLocation> locations = await LocateAsync();
-            if (_isScanDropped)
-            {
-                return;
-            }
+            await SearchAsync();
+        }
+        catch (Exception ex)
+        {
+            LogUnexpectedFailure(_logger, ex);
+            SetSearching(false);
+            AskForFolder(GameFolderTexts.NotFound);
+        }
+    }
 
-            _isSearching = false;
+    /// <summary>Joins the scan that still runs, or starts one.</summary>
+    private Task SearchAsync()
+    {
+        SetSearching(true);
+        ShowPanel(GameFolderTexts.Searching, null, []);
+        if (_scan is { IsCompleted: false })
+        {
+            LogSearchJoinsRunningScan(_logger);
+            return _scan;
+        }
+
+        _scan = RunScanAsync();
+        return _scan;
+    }
+
+    /// <summary>
+    /// The one handler of a scan, so a scan's result is offered at most once. After a drop the result
+    /// waits for nobody, unless the player has started a new search since.
+    /// </summary>
+    private async Task RunScanAsync()
+    {
+        IReadOnlyList<DatFileLocation> locations = await LocateAsync();
+        if (!_isSearching)
+        {
+            return;
+        }
+
+        try
+        {
+            SetSearching(false);
             Offer(locations);
         }
         catch (Exception ex)
         {
             LogUnexpectedFailure(_logger, ex);
-            _isSearching = false;
             AskForFolder(GameFolderTexts.NotFound);
         }
     }
@@ -377,6 +445,13 @@ public sealed partial class GameFolderViewModel : INotifyPropertyChanged
     {
         _isPicking = isPicking;
         ChooseFolderCommand.RaiseCanExecuteChanged();
+        SearchAgainCommand.RaiseCanExecuteChanged();
+    }
+
+    private void SetSearching(bool isSearching)
+    {
+        _isSearching = isSearching;
+        SearchAgainCommand.RaiseCanExecuteChanged();
     }
 
     private void OnPanelChanged()
@@ -399,6 +474,13 @@ public sealed partial class GameFolderViewModel : INotifyPropertyChanged
     /// <summary>Tells a search the player cut short from one that found nothing; the locator logs what it found later (#1682).</summary>
     [LoggerMessage(Level = LogLevel.Information, Message = "The player started choosing the game folder while the search ran; the search's result will not be used")]
     private static partial void LogSearchDropped(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The player started the search for the game again")]
+    private static partial void LogSearchStartedAgain(ILogger logger);
+
+    /// <summary>The scan cannot be cancelled, so a second one would read the disks at the same time.</summary>
+    [LoggerMessage(Level = LogLevel.Information, Message = "The new search waits for the scan that still runs and uses its result")]
+    private static partial void LogSearchJoinsRunningScan(ILogger logger);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The desktop app's game-folder search or folder picker threw instead of returning a value")]
     private static partial void LogUnexpectedFailure(ILogger logger, Exception exception);

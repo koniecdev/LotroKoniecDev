@@ -803,6 +803,371 @@ public sealed class GameFolderViewModelTests
         loggerFactory.Entries.Where(entry => entry.Exception == bug).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Error);
     }
 
+    [Fact]
+    public async Task SearchAgainAsync_AfterNothingWasFound_FindsTheGameInstalledSinceThen()
+    {
+        // Arrange
+        GameFolderViewModel viewModel = _builder.GameFolder();
+        await viewModel.StartAsync();
+        viewModel.PromptText.ShouldBe(GameFolderTexts.NotFound);
+        _builder.Locating(ViewModelBuilder.Location(KnownFolder, DatFileSource.StandingStoneGames));
+
+        // Act
+        await viewModel.SearchAgainAsync();
+
+        // Assert: the same rules as at start, so one known install is saved with no question (ADR-0069 §2).
+        viewModel.IsPanelVisible.ShouldBeFalse();
+        _builder.Store.Current.GameFolder.ShouldBe(KnownFolder);
+    }
+
+    [Fact]
+    public async Task SearchAgainAsync_AfterThePickerWasClosedWithNoChoice_ScansAgainAndOffersTheNewResult()
+    {
+        // Arrange: the start's scan ends while the picker is open, so its result is dropped.
+        using ManualResetEventSlim release = new();
+        StallFirstSearch(release, [], [ViewModelBuilder.Location(ScannedFolder, DatFileSource.DiskScan)]);
+        TaskCompletionSource<string?> dialog = new();
+        _builder.Picker.PickGameFolderAsync().Returns(dialog.Task);
+        GameFolderViewModel viewModel = _builder.GameFolder();
+        Task start = viewModel.StartAsync();
+        Task choose = viewModel.ChooseFolderAsync();
+        release.Set();
+        await start;
+        dialog.SetResult(null);
+        await choose;
+
+        // Act
+        await viewModel.SearchAgainAsync();
+
+        // Assert
+        viewModel.IsQuestionVisible.ShouldBeTrue();
+        viewModel.PromptText.ShouldBe(GameFolderTexts.FoundOne(ScannedFolder, DatFileSource.DiskScan, needsConfirmation: true));
+    }
+
+    [Fact]
+    public async Task SearchAgainAsync_WhileADroppedScanStillRuns_UsesItsResultWithoutASecondScan()
+    {
+        // Arrange: the settings window dropped the start's scan, which cannot be cancelled and still reads the disks.
+        using ManualResetEventSlim release = new();
+        StallSearch(release, ViewModelBuilder.Location(KnownFolder, DatFileSource.StandingStoneGames));
+        GameFolderViewModel viewModel = _builder.GameFolder();
+        List<string?> saved = [];
+        _builder.Store.Saved += (_, _) => saved.Add(_builder.Store.Current.GameFolder);
+        Task start = viewModel.StartAsync();
+        viewModel.DropPendingScan();
+
+        // Act
+        Task again = viewModel.SearchAgainAsync();
+        release.Set();
+        await again;
+        await start;
+
+        // Assert: one scan, and its result offered once, so the one known install is saved once.
+        _builder.Locator.Received(1).LocateAll(Arg.Any<Action<string>?>());
+        saved.ShouldBe([KnownFolder]);
+        viewModel.IsPanelVisible.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task SearchAgainAsync_WhileADroppedScanStillRuns_LogsThatItWaitsForThatScan()
+    {
+        // Arrange: a joined scan writes no locator lines of its own, so the log must say why (#1682).
+        using ManualResetEventSlim release = new();
+        using CapturingLoggerFactory loggerFactory = new();
+        _builder.GameFolderLogger = new Logger<GameFolderViewModel>(loggerFactory);
+        StallSearch(release);
+        GameFolderViewModel viewModel = _builder.GameFolder();
+        Task start = viewModel.StartAsync();
+        viewModel.DropPendingScan();
+
+        // Act
+        Task again = viewModel.SearchAgainAsync();
+        release.Set();
+        await again;
+        await start;
+
+        // Assert
+        loggerFactory.Entries.Select(entry => (entry.Level, entry.Message)).ShouldBe(
+        [
+            (LogLevel.Information, "The player started choosing the game folder while the search ran; the search's result will not be used"),
+            (LogLevel.Information, "The player started the search for the game again"),
+            (LogLevel.Information, "The new search waits for the scan that still runs and uses its result")
+        ]);
+    }
+
+    [Fact]
+    public async Task SearchAgainAsync_AfterTheJoinedScanIsDroppedAgain_SavesNothing()
+    {
+        // Arrange
+        using ManualResetEventSlim release = new();
+        StallSearch(release, ViewModelBuilder.Location(KnownFolder, DatFileSource.StandingStoneGames));
+        GameFolderViewModel viewModel = _builder.GameFolder();
+        Task start = viewModel.StartAsync();
+        viewModel.DropPendingScan();
+        Task again = viewModel.SearchAgainAsync();
+
+        // Act
+        viewModel.DropPendingScan();
+        release.Set();
+        await again;
+        await start;
+
+        // Assert
+        viewModel.PromptText.ShouldBe(GameFolderTexts.ChooseByHand);
+        _builder.Store.Current.GameFolder.ShouldBeNull();
+        _builder.SettingsFile.Contents.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task DropPendingScan_WhileTheNewSearchRuns_AsksForTheFolderAndIgnoresTheResult()
+    {
+        // Arrange
+        GameFolderViewModel viewModel = _builder.GameFolder();
+        await viewModel.StartAsync();
+        using ManualResetEventSlim release = new();
+        StallSearch(release, ViewModelBuilder.Location(KnownFolder, DatFileSource.StandingStoneGames));
+        Task again = viewModel.SearchAgainAsync();
+
+        // Act: the player opens the settings window while the new search runs.
+        viewModel.DropPendingScan();
+        release.Set();
+        await again;
+
+        // Assert
+        viewModel.PromptText.ShouldBe(GameFolderTexts.ChooseByHand);
+        _builder.Store.Current.GameFolder.ShouldBeNull();
+        _builder.SettingsFile.Contents.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task ChooseFolderAsync_WhileTheNewSearchRuns_DropsItsResult()
+    {
+        // Arrange
+        _builder.Files.AddGame(PickedFolder);
+        GameFolderViewModel viewModel = _builder.PickingFolder(PickedFolder).GameFolder();
+        await viewModel.StartAsync();
+        using ManualResetEventSlim release = new();
+        StallSearch(release, ViewModelBuilder.Location(KnownFolder, DatFileSource.StandingStoneGames));
+        Task again = viewModel.SearchAgainAsync();
+
+        // Act
+        await viewModel.ChooseFolderAsync();
+        release.Set();
+        await again;
+
+        // Assert: the late result must not replace what the player picked.
+        _builder.Store.Current.GameFolder.ShouldBe(PickedFolder);
+        viewModel.IsPanelVisible.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task SearchAgainAsync_WithALostFolderAndNoInstall_NamesTheLostFolder()
+    {
+        // Arrange
+        _builder.SettingsFile.Contents = ViewModelBuilder.SettingsJson(PickedFolder);
+        GameFolderViewModel viewModel = _builder.GameFolder();
+        viewModel.DropPendingScan();
+        await viewModel.StartAsync();
+        viewModel.PromptText.ShouldBe(GameFolderTexts.Lost(PickedFolder));
+
+        // Act
+        await viewModel.SearchAgainAsync();
+
+        // Assert
+        viewModel.PromptText.ShouldBe(GameFolderTexts.LostAndNotFound(PickedFolder));
+        _builder.Store.Current.GameFolder.ShouldBe(PickedFolder);
+    }
+
+    [Fact]
+    public async Task SearchAgainAsync_WhenTheLostFolderHoldsTheGameAgain_UsesItWithoutAQuestionOrASearch()
+    {
+        // Arrange: the drive with the saved folder is back; a search could even find that same folder.
+        _builder.SettingsFile.Contents = ViewModelBuilder.SettingsJson(PickedFolder);
+        GameFolderViewModel viewModel = _builder.GameFolder();
+        viewModel.DropPendingScan();
+        await viewModel.StartAsync();
+        _builder.Files.AddGame(PickedFolder);
+
+        // Act
+        await viewModel.SearchAgainAsync();
+
+        // Assert: a saved folder that holds the game is used with no question (ADR-0069 §3).
+        viewModel.IsPanelVisible.ShouldBeFalse();
+        _builder.Store.Current.GameFolder.ShouldBe(PickedFolder);
+        _builder.Locator.DidNotReceive().LocateAll(Arg.Any<Action<string>?>());
+    }
+
+    [Fact]
+    public async Task SearchAgainAsync_AfterAStatusLine_RemovesIt()
+    {
+        // Arrange: a refused save left a line under the panel.
+        GameFolderViewModel viewModel = _builder.Locating(ViewModelBuilder.Location(ScannedFolder, DatFileSource.DiskScan)).GameFolder();
+        await viewModel.StartAsync();
+        _builder.Gate.TryEnter();
+        viewModel.Confirm();
+        _builder.Gate.Exit();
+        viewModel.StatusText.ShouldBe(GameFolderTexts.Busy);
+
+        // Act
+        await viewModel.SearchAgainAsync();
+
+        // Assert
+        viewModel.IsStatusVisible.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task SearchAgainAsync_WhileTheSearchRuns_ReturnsAtOnce()
+    {
+        // Arrange
+        using ManualResetEventSlim release = new();
+        StallSearch(release);
+        GameFolderViewModel viewModel = _builder.GameFolder();
+        Task start = viewModel.StartAsync();
+
+        // Act
+        Task again = viewModel.SearchAgainAsync();
+        bool returnedAtOnce = again.IsCompleted;
+        release.Set();
+        await start;
+
+        // Assert
+        returnedAtOnce.ShouldBeTrue();
+        viewModel.PromptText.ShouldBe(GameFolderTexts.NotFound);
+    }
+
+    [Fact]
+    public async Task SearchAgainAsync_WhileThePickerIsOpen_LetsNoResultChooseForThePlayer()
+    {
+        // Arrange
+        TaskCompletionSource<string?> dialog = new();
+        _builder.Picker.PickGameFolderAsync().Returns(dialog.Task);
+        GameFolderViewModel viewModel = _builder.GameFolder();
+        await viewModel.StartAsync();
+        _builder.Locating(ViewModelBuilder.Location(KnownFolder, DatFileSource.StandingStoneGames));
+        Task choose = viewModel.ChooseFolderAsync();
+
+        // Act
+        await viewModel.SearchAgainAsync();
+        dialog.SetResult(null);
+        await choose;
+
+        // Assert
+        _builder.Store.Current.GameFolder.ShouldBeNull();
+        viewModel.PromptText.ShouldBe(GameFolderTexts.NotFound);
+    }
+
+    [Fact]
+    public async Task SearchAgainCommand_DuringTheSearch_IsOffAndComesBackWhenItEnds()
+    {
+        // Arrange: a button asks the command again only when it raises the change.
+        using ManualResetEventSlim release = new();
+        StallSearch(release);
+        GameFolderViewModel viewModel = _builder.GameFolder();
+        List<bool> shown = [];
+        viewModel.SearchAgainCommand.CanExecuteChanged += (_, _) => shown.Add(viewModel.SearchAgainCommand.CanExecute(null));
+
+        // Act
+        Task start = viewModel.StartAsync();
+        bool duringTheSearch = viewModel.SearchAgainCommand.CanExecute(null);
+        release.Set();
+        await start;
+
+        // Assert
+        duringTheSearch.ShouldBeFalse();
+        shown.ShouldBe([false, true]);
+    }
+
+    [Fact]
+    public async Task SearchAgainCommand_WhileThePickerIsOpen_IsOffAndComesBackWhenItCloses()
+    {
+        // Arrange
+        TaskCompletionSource<string?> dialog = new();
+        _builder.Picker.PickGameFolderAsync().Returns(dialog.Task);
+        GameFolderViewModel viewModel = _builder.GameFolder();
+        await viewModel.StartAsync();
+        List<bool> shown = [];
+        viewModel.SearchAgainCommand.CanExecuteChanged += (_, _) => shown.Add(viewModel.SearchAgainCommand.CanExecute(null));
+
+        // Act
+        Task choose = viewModel.ChooseFolderAsync();
+        bool whilePicking = viewModel.SearchAgainCommand.CanExecute(null);
+        dialog.SetResult(null);
+        await choose;
+
+        // Assert
+        whilePicking.ShouldBeFalse();
+        shown.ShouldBe([false, true]);
+    }
+
+    [Fact]
+    public async Task DropPendingScan_WhileTheSearchRuns_TurnsTheSearchAgainCommandBackOn()
+    {
+        // Arrange: the settings window drops the search without the picker, so nothing else tells the button.
+        using ManualResetEventSlim release = new();
+        StallSearch(release);
+        GameFolderViewModel viewModel = _builder.GameFolder();
+        Task start = viewModel.StartAsync();
+        List<bool> shown = [];
+        viewModel.SearchAgainCommand.CanExecuteChanged += (_, _) => shown.Add(viewModel.SearchAgainCommand.CanExecute(null));
+
+        // Act
+        viewModel.DropPendingScan();
+        release.Set();
+        await start;
+
+        // Assert
+        shown.ShouldBe([true]);
+    }
+
+    [Fact]
+    public async Task SearchAgainCommand_WhenTheSearchFaultsBeforeItsScan_AsksForTheFolderAndStaysOn()
+    {
+        // Arrange: a bug in a binding throws once, when the search turns the button off.
+        GameFolderViewModel viewModel = _builder.GameFolder();
+        viewModel.DropPendingScan();
+        await viewModel.StartAsync();
+        viewModel.PromptText.ShouldBe(GameFolderTexts.ChooseByHand);
+        bool hasThrown = false;
+        viewModel.SearchAgainCommand.CanExecuteChanged += (_, _) =>
+        {
+            if (!hasThrown)
+            {
+                hasThrown = true;
+                throw new InvalidOperationException("a bug in a binding");
+            }
+        };
+
+        // Act
+        viewModel.SearchAgainCommand.Execute(null);
+
+        // Assert
+        viewModel.PromptText.ShouldBe(GameFolderTexts.NotFound);
+        viewModel.SearchAgainCommand.CanExecute(null).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task SearchAgainCommand_TheSearchFaultsInItsOwnCatch_WritesTheLastExceptionToTheLog()
+    {
+        // Arrange: the button does not await the search it starts, so only Forget can log its fault (#1672).
+        using CapturingLoggerFactory loggerFactory = new();
+        _builder.GameFolderLogger = new Logger<GameFolderViewModel>(loggerFactory);
+        GameFolderViewModel viewModel = _builder.GameFolder();
+        await viewModel.StartAsync();
+        List<InvalidOperationException> thrown = [];
+        viewModel.PropertyChanged += (_, _) =>
+        {
+            InvalidOperationException bug = new("a bug in a binding");
+            thrown.Add(bug);
+            throw bug;
+        };
+
+        // Act
+        viewModel.SearchAgainCommand.Execute(null);
+
+        // Assert: the search's catch shows the folder button, which throws again and ends the task.
+        loggerFactory.Entries.Where(entry => entry.Exception == thrown[^1]).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Error);
+    }
+
     private void StallSearch(ManualResetEventSlim release, params DatFileLocation[] locations)
     {
         foreach (DatFileLocation location in locations)
@@ -815,5 +1180,22 @@ public sealed class GameFolderViewModelTests
             release.Wait(TimeSpan.FromSeconds(10));
             return Result.Success<IReadOnlyList<DatFileLocation>>(locations);
         });
+    }
+
+    /// <summary>Only the first search waits for <paramref name="release"/>; every later one finds <paramref name="later"/>.</summary>
+    private void StallFirstSearch(ManualResetEventSlim release, DatFileLocation[] first, DatFileLocation[] later)
+    {
+        foreach (DatFileLocation location in first.Concat(later))
+        {
+            _builder.Files.Add(location.Path);
+        }
+
+        _builder.Locator.LocateAll(Arg.Any<Action<string>?>()).Returns(
+            _ =>
+            {
+                release.Wait(TimeSpan.FromSeconds(10));
+                return Result.Success<IReadOnlyList<DatFileLocation>>(first);
+            },
+            _ => Result.Success<IReadOnlyList<DatFileLocation>>(later));
     }
 }

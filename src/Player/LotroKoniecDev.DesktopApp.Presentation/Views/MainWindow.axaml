@@ -57,9 +57,15 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                 </ScrollViewer>
-                <Button Name="ChooseGameFolderButton" Content="Wybierz folder gry…"
-                        Command="{Binding GameFolder.ChooseFolderCommand}"
-                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
+                    <Button Grid.Column="0" Name="ChooseGameFolderButton" Content="Wybierz folder gry…"
+                            Command="{Binding GameFolder.ChooseFolderCommand}"
+                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+                    <!-- The search runs on its own only once, at start (#1729). -->
+                    <Button Grid.Column="1" Name="SearchAgainButton" Content="Szukaj ponownie"
+                            Command="{Binding GameFolder.SearchAgainCommand}"
+                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+                </Grid>
             </StackPanel>
             <TextBlock Name="GameFolderStatusText" Text="{Binding GameFolder.StatusText}"
                        IsVisible="{Binding GameFolder.IsStatusVisible}" TextWrapping="Wrap" />

@@ -21,6 +21,7 @@ trap 'rm -rf "$TMP_ROOT"' EXIT
 REPO='koniecdev/LotroKoniecDev'
 SHA_A='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
 SHA_B='bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+SHA_REAL='15d2b26b9953f0c7e8a1d4b6c2e9f0a3b5d7c8e1'
 MERGED_AT='2026-12-15T17:49:13Z'
 BRANCH='dependabot/docker_compose/postgres-18-alpine'
 OTHER='dependabot/nuget/nuget-2a9fa21e3f'
@@ -239,6 +240,18 @@ run_sweep
 expect_status 0
 expect_out "DELETED $BRANCH: #1750 was merged"
 pass 'only the newest pull request decides'
+
+NUGET='dependabot/nuget/Microsoft.OpenApi-2.0.1'
+CASE='upper-case name with dots, commit id with digits'
+reset_data
+refs_answer ok "$(refs_of "$NUGET")"
+pulls_answer "$NUGET" ok "[$(pr 1800 closed 'dependabot[bot]' "$MERGED_AT" "$SHA_REAL")]"
+ref_answers "$NUGET" ok "$(ref_of "$NUGET" "$SHA_REAL")" 404 ''
+run_sweep
+expect_status 0
+expect_calls "$LIST_CALL" "$(pulls_call "$NUGET")" "$(ref_call "$NUGET")" "$(delete_call "$NUGET")" "$(ref_call "$NUGET")"
+expect_out "DELETED $NUGET: #1800 was merged"
+pass 'a branch name with upper-case letters and dots, at a commit id with digits, is deleted'
 
 CASE='no summary file'
 reset_data
@@ -464,6 +477,21 @@ for newest in "{\"number\":1750,\"state\":\"closed\",\"user\":null,\"merged_at\"
     expect_calls "$LIST_CALL" "$(pulls_call "$BRANCH")"
     expect_out "::error::FAIL $BRANCH: its newest pull request has no number, author or head commit in the answer"
     pass 'a newest pull request with a missing field fails the branch, never a green skip'
+done
+
+# The read answers 404, so a script that went on would report GONE and exit 0.
+for newest in "{\"number\":1750,\"state\":\"closed\",\"user\":{\"login\":\"dependabot[bot]\"},\"merged_at\":\"$MERGED_AT\",\"head\":{\"sha\":\"short\"}}" \
+              "{\"number\":\"x\",\"state\":\"closed\",\"user\":{\"login\":\"dependabot[bot]\"},\"merged_at\":\"$MERGED_AT\",\"head\":{\"sha\":\"$SHA_A\"}}"; do
+    CASE="newest pull request malformed: $newest"
+    reset_data
+    refs_answer ok "$(refs_of "$BRANCH")"
+    pulls_answer "$BRANCH" ok "[$newest]"
+    ref_answers "$BRANCH" 404 ''
+    run_sweep
+    expect_status 1
+    expect_calls "$LIST_CALL" "$(pulls_call "$BRANCH")"
+    expect_out "::error::FAIL $BRANCH: its newest pull request has no number, author or head commit in the answer"
+    pass 'a head commit that is not 40 hex characters, or a number that is not digits, fails the branch'
 done
 
 for name in 'dependabot/x y' 'dependabot/a?b' 'dependabot/' 'feature/x'; do

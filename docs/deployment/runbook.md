@@ -3584,7 +3584,7 @@ names an environment"). To drop a waiting run, choose *Reject* in the same dialo
   (#1763, ADR-0060 amendment of 2026-12-19). While the branch of a merged Dependabot pull request
   exists, Dependabot's next pull request with the same branch name is lost with no error, so this
   workflow deletes it. It runs about a minute after a Dependabot merge, every day at 05:17 UTC
-  (before Dependabot's 06:00 UTC runs; GitHub may start it late), and on demand:
+  (before the daily Dependabot runs at 06:00 UTC; GitHub may start it late), and on demand:
   `gh workflow run delete-merged-dependabot-branches.yml`. Every run checks every branch under
   `dependabot/` and deletes one only when no pull request is open on it, its newest pull request is a
   merged Dependabot one, and the branch still points at that pull request's head commit. Its job
@@ -3599,15 +3599,16 @@ names an environment"). To drop a waiting run, choose *Reject* in the same dialo
   - A `FAIL` line turns the run red. A failed scheduled run e-mails the user who last changed its cron
     line; a run after a merge or by hand notifies the person who started it.
   - `FAIL … but the branch now points at …`: a merged Dependabot branch got a commit after its merge,
-    and it blocks Dependabot like the others. Look at that commit
-    (`gh api repos/{owner}/{repo}/git/ref/heads/<branch>`). When Dependabot made it and no pull request
-    is open on the branch, delete the branch by hand (as above); otherwise leave it and ask.
+    and it blocks Dependabot like the others. See who made that commit
+    (`gh api repos/{owner}/{repo}/commits/<branch> --jq '.author.login, .commit.message'`). When
+    Dependabot made it and no pull request is open on the branch, delete the branch by hand (as
+    above); otherwise leave it and ask.
   - `FAIL … the name has a character this script does not accept`: a branch under `dependabot/` with a
     character such as `(` or a space. Look at it and delete it by hand only if Dependabot made it.
   - Any other `FAIL` (`could not read …`, `the delete …`, `… is not a JSON array`, `… has no number,
-    author or head commit …`): a GitHub error or an answer the script cannot read; the line under it
-    shows GitHub's answer when there was one. The next run tries again; start it by hand when a
-    Dependabot pull request is due.
+    author or head commit …`): a GitHub error or an answer the script cannot read. The job log (not
+    the summary) shows GitHub's answer under the FAIL line, when there was one. The next run tries
+    again; start it by hand when a Dependabot pull request is due.
 - **Post-deploy smoke**: every CD rollout, with automatic rollback on red.
 - **Grafana**: logs, metrics and traces for **both projects** from both boxes, on the stack described
   below (epic #707).

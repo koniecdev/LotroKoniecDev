@@ -31,8 +31,8 @@ hand, after every deploy had stopped at the image scan. postgres and RabbitMQ lo
 from 2026-12-16.
 
 **What runs.** `delete-merged-dependabot-branches.yml` runs `delete-merged-dependabot-branches.sh`
-on three triggers: a merged Dependabot pull request, every day at 05:17 UTC (before Dependabot's
-own runs at 06:00 UTC), and by hand. Every run checks every branch under `dependabot/` and deletes
+on three triggers: a merged Dependabot pull request, every day at 05:17 UTC (before the daily
+Dependabot runs at 06:00 UTC), and by hand. Every run checks every branch under `dependabot/` and deletes
 one only when no pull request is open on it, its newest pull request was opened by `dependabot[bot]`
 and merged, and the branch still points at that pull request's head commit when it is read right
 before the delete. A merged one that points at another commit fails the run, because it blocks
@@ -59,7 +59,7 @@ Dependabot closed itself without a merge, so the daily run does not warn about i
   browser, and the train lives outside this repo.
 - *Also delete the branch of a Dependabot pull request closed without a merge.* The ruling covers
   merged ones only. Dependabot deleted 12 of the 13 such branches itself, and the 13th (#642) is
-  the one deleted by hand above.
+  the one the temporary step deletes once, above.
 - *A branch name unique to each run.* Dependabot has no such option: its branch name template has
   no value that changes from run to run.
 

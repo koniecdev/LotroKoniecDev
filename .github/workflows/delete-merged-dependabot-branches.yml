@@ -10,9 +10,10 @@ name: Delete merged Dependabot branches
 #   * a merged Dependabot pull request, so its branch is gone about a minute later. The job-level
 #     `if:` is the only place that reads the event's payload. GitHub's docs say that payload can be
 #     empty for a merged pull request; then the job is skipped, and the daily run deletes the branch.
-#   * every day at 05:17 UTC, before Dependabot's own runs at 06:00 UTC. It catches a merge whose run
-#     was missed or failed, which would otherwise block that image or group for good. GitHub may
-#     start it late, and a failed scheduled run e-mails the user who last changed the cron line.
+#   * every day at 05:17 UTC, before the daily Dependabot runs at 06:00 UTC. It catches a merge
+#     whose run was missed or failed, which would otherwise block that image or group for good.
+#     GitHub may start it late, and a failed scheduled run e-mails the user who last changed the
+#     cron line.
 #   * by hand (workflow_dispatch).
 #
 # Never pull_request_target: GitHub refuses it on this public repository (#1678), and nothing here

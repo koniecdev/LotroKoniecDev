@@ -417,6 +417,136 @@ public sealed class MainWindowTests
     }
 
     [Fact]
+    public async Task ClickWybierzFolderGry_OnAFolderThatHoldsTheGame_SavesItAndHidesThePanel()
+    {
+        string pickedFolder = ViewModelBuilder.Rooted("Moje gry", "LOTRO");
+        ViewModelBuilder builder = new ViewModelBuilder().PickingFolder(pickedFolder);
+        builder.Files.AddGame(pickedFolder);
+        bool? panelVisible = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                MainWindowViewModel viewModel = builder.MainWindow();
+                MainWindow window = ShowWith(viewModel);
+                try
+                {
+                    await Settle(viewModel);
+                    Button chooseFolder = window.FindControl<Button>("ChooseGameFolderButton").ShouldNotBeNull();
+                    chooseFolder.Command.ShouldNotBeNull().Execute(chooseFolder.CommandParameter);
+                    Dispatcher.UIThread.RunJobs();
+                    return window.FindControl<StackPanel>("GameFolderPanel")?.IsVisible;
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+
+        panelVisible.ShouldBe(false);
+        builder.Store.Current.GameFolder.ShouldBe(pickedFolder);
+    }
+
+    [Fact]
+    public async Task Show_WithNoGameFound_ShowsSzukajPonownieBesideTheFolderButton()
+    {
+        (object? Content, bool InsidePanel, bool OnTheFolderButtonsRow, bool Visible, bool Enabled) button =
+            await _fixture.Session.Dispatch(
+                async () =>
+                {
+                    MainWindowViewModel viewModel = new ViewModelBuilder().MainWindow();
+                    MainWindow window = ShowWith(viewModel);
+                    try
+                    {
+                        await Settle(viewModel);
+                        StackPanel panel = window.FindControl<StackPanel>("GameFolderPanel").ShouldNotBeNull();
+                        Button chooseFolder = window.FindControl<Button>("ChooseGameFolderButton").ShouldNotBeNull();
+                        Button found = window.FindControl<Button>("SearchAgainButton").ShouldNotBeNull();
+                        Point at = found.TranslatePoint(new Point(0, 0), window)!.Value;
+                        Point chooseFolderAt = chooseFolder.TranslatePoint(new Point(0, 0), window)!.Value;
+                        return (
+                            found.Content,
+                            panel.IsVisualAncestorOf(found),
+                            at.Y == chooseFolderAt.Y && at.X > chooseFolderAt.X,
+                            found.IsEffectivelyVisible,
+                            found.IsEffectivelyEnabled);
+                    }
+                    finally
+                    {
+                        window.Close();
+                    }
+                },
+                CancellationToken.None);
+
+        button.Content.ShouldBe("Szukaj ponownie");
+        button.InsidePanel.ShouldBeTrue();
+        button.OnTheFolderButtonsRow.ShouldBeTrue();
+        button.Visible.ShouldBeTrue();
+        button.Enabled.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Show_WithASavedGame_HidesSzukajPonownie()
+    {
+        bool? visible = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                MainWindowViewModel viewModel = CreateViewModel();
+                MainWindow window = ShowWith(viewModel);
+                try
+                {
+                    await Settle(viewModel);
+                    return window.FindControl<Button>("SearchAgainButton")?.IsEffectivelyVisible;
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+
+        visible.ShouldBe(false);
+    }
+
+    [Fact]
+    public async Task OpenSettings_WhileTheSearchRuns_TurnsSzukajPonownieBackOn()
+    {
+        // Arrange: the settings window drops the search, and the button must hear that it may search again.
+        using ManualResetEventSlim searchEnds = new();
+        ViewModelBuilder builder = new();
+        builder.Locator.LocateAll(Arg.Any<Action<string>?>()).Returns(_ =>
+        {
+            searchEnds.Wait(TimeSpan.FromSeconds(10));
+            return Result.Success<IReadOnlyList<DatFileLocation>>([]);
+        });
+
+        // Act
+        (bool DuringTheSearch, bool AfterTheSettingsOpened) enabled = await _fixture.Session.Dispatch(
+            () =>
+            {
+                MainWindowViewModel viewModel = builder.MainWindow();
+                MainWindow window = ShowWith(viewModel);
+                try
+                {
+                    Button button = window.FindControl<Button>("SearchAgainButton").ShouldNotBeNull();
+                    bool duringTheSearch = button.IsEffectivelyEnabled;
+                    viewModel.OpenSettings();
+                    Dispatcher.UIThread.RunJobs();
+                    return (duringTheSearch, button.IsEffectivelyEnabled);
+                }
+                finally
+                {
+                    searchEnds.Set();
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Assert
+        enabled.DuringTheSearch.ShouldBeFalse();
+        enabled.AfterTheSettingsOpened.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task Show_WithSeveralInstalls_ShowsOneButtonPerInstall()
     {
         List<string?> folders = await _fixture.Session.Dispatch(
@@ -579,6 +709,7 @@ public sealed class MainWindowTests
 
     [Theory]
     [InlineData("ChooseGameFolderButton")]
+    [InlineData("SearchAgainButton")]
     [InlineData("PlayButton")]
     [InlineData("SettingsButton")]
     public async Task Scroll_WithEightInstallsAndAnUpdateLineOnALaptopScreen_BringsTheButtonOnScreen(string buttonName)

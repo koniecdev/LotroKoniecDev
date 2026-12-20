@@ -39,8 +39,10 @@ messaging interfaces, in the SharedKernel); consolidating that is an opt-in clea
 ## The desktop app (M4, ADR-0033)
 
 - The first run finds the game and asks before it uses a folder from outside the allow-list
-  (#43, ADR-0069 amendment). The settings window saves `config.json`, and the main window always
-  shows the risk note and the launcher notice.
+  (#43, ADR-0069 amendment). „Szukaj ponownie” runs the same search again, and a search started
+  while a dropped scan still runs waits for that scan, because a scan cannot be cancelled (#1729).
+  The settings window saves `config.json`, and the main window always shows the risk note and the
+  launcher notice.
 - The app runs without admin rights and is installed per player, in `%LOCALAPPDATA%\Programs`
   (#1707, ADR-0069 amendment of 2026-12-13). It keeps everything it writes under its own folder
   (`data\`, `updates\`), and one copy runs per PC. Started as administrator, it shows a message and

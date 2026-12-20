@@ -13,9 +13,11 @@ run-name: ${{ github.event_name == 'workflow_dispatch' && format('Desktop releas
 #    takes it, checks that it was signed for this run with the certificate pinned in the environment
 #    variable DESKTOP_SIGNER_THUMBPRINT, and deletes the draft.
 # 3. install-test: on a clean runner, check the signatures, move an installed 0.2.2 out of Program Files
-#    (#1707), then install it, install it again over the running app, make a third install fail and check
-#    that the installer put the app back and started it, make a fourth fail at its backup and check that
-#    nothing changed, uninstall it.
+#    (#1707), make an install fail on an empty folder with an old backup in it, then install it, install it
+#    again over the running app, make a third install fail and check that the installer put the app back and
+#    started it, make a fourth fail at its backup and check that nothing changed, make installs fail with the
+#    backup's exe held, with a marker of an unfinished install already there and before the exe's copy, and
+#    check what the restore, the marker and the restarted app do (#1710), uninstall it.
 # 4. release (second approval): create the tag desktop-vX.Y.Z on this commit and publish the release
 #    with the installer and its .sha256.
 # A run that fails or is rejected before the last job leaves no tag and no release. So does an
@@ -314,7 +316,7 @@ jobs:
 
           # For the player alone, in their own profile (#1707). The runner is an administrator with UAC off and
           # a desktop shell, so Explorer starts the app after each install, as after a player's move from 0.2.x,
-          # and the installer's restart after install 3 runs as with UAC off. An install without admin rights,
+          # and the installer's restart after each failed install runs as with UAC off. An install without admin rights,
           # and a Setup that UAC raised, are checked by hand on a Windows PC.
           $appDir = Join-Path $env:LOCALAPPDATA 'Programs\LotroPoPolsku'
           $appExe = Join-Path $appDir 'LotroPoPolsku.exe'
@@ -337,8 +339,8 @@ jobs:
           $refusalCaption = "LOTRO po Polsku ju`u{017C} dzia`u{0142}a"
           # A startup hook in the environment must load nothing into the app (StartupHookSupport=false in
           # Release). A build that honours the hook ends at start on a file that does not exist. An app that
-          # Explorer starts does not get this step's environment, so only two starts below check the switch:
-          # the installer's own restart after install 3, and the second copy.
+          # Explorer starts does not get this step's environment, so only these starts below check the switch:
+          # the installer's own restarts after the failed installs, and the second copy.
           $env:DOTNET_STARTUP_HOOKS = Join-Path $env:RUNNER_TEMP 'no-such-startup-hook.dll'
 
           # Start-Process -Wait would also wait for the app the installer starts. Reading Handle right
@@ -512,6 +514,28 @@ jobs:
           Assert-FakeGameKept 'the moved app'
           Remove-Item -LiteralPath $appDir, $oldDir -Recurse -Force
 
+          # Install 0, on the empty folder (#1710, case f): an old backup with its marker sits in updates\, the exe is
+          # missing, and the install fails at a held LICENSE. Setup deletes the old backup first and makes none, so
+          # nothing of it may come back. Inno Setup's rollback removes every file this install added, the exe too.
+          $staleBackup = Join-Path $appDir 'updates\install-backup'
+          New-Item -ItemType Directory -Force -Path $staleBackup | Out-Null
+          Set-Content -Path (Join-Path $staleBackup 'backup-complete.marker') -Value 'complete'
+          Set-Content -Path (Join-Path $staleBackup 'stale.txt') -Value 'an old backup must never come back'
+          Set-Content -Path (Join-Path $appDir 'LICENSE') -Value 'held by install 0'
+          $heldLicense = [System.IO.File]::Open((Join-Path $appDir 'LICENSE'), 'Open', 'Read', 'Read')
+          try {
+            $exitCode = Invoke-AndWait $installer (Get-InstallArguments 'install-0.log')
+          }
+          finally {
+            $heldLicense.Dispose()
+          }
+          if ($exitCode -ne 5) { throw "Install 0 exited with $exitCode, not 5 for a copy that failed; see install-0.log." }
+          if (Test-Path (Join-Path $appDir 'stale.txt')) { throw 'Install 0 put back an old backup.' }
+          if (Test-Path $staleBackup) { throw 'Install 0 left the old backup.' }
+          if (Test-Path (Join-Path $appDir 'updates\install-unfinished.marker')) { throw 'Install 0 had nothing to put back but left a marker.' }
+          if (@(Get-App).Count -gt 0) { throw 'Install 0 started an app although it installed none.' }
+          Remove-Item -LiteralPath $appDir -Recurse -Force
+
           Install 'install-1.log'
           foreach ($file in @($appExe, (Join-Path $appDir 'NOTICE'), (Join-Path $appDir 'LICENSE'), (Join-Path $appDir 'THIRD-PARTY-NOTICES.md'), $desktopLink, $startMenuLink, $uninstallKey)) {
             if (-not (Test-Path $file)) { throw "Install 1 did not create $file." }
@@ -638,12 +662,31 @@ jobs:
           if ((Get-Content -Path $notice -Raw) -ne 'install 3 must restore this') { throw 'Install 4 changed NOTICE although its backup failed.' }
           if (Test-Path (Join-Path $updatesDir 'install-backup')) { throw 'Install 4 left its half backup behind.' }
 
-          # Installs 5 and 6 fail like install 3, and the backup's exe is held with no sharing once the backup is
-          # complete (#1710). The restore cannot read it, so it counts the exe as changed and tries to put it back
-          # before anything else; the hold ends at the restore's first failed try (5) or when Setup ends (6). The
-          # Restart Manager looks only at the files Setup installs, so it leaves this shell alone.
+          # Install 4b: an old backup that Setup cannot delete stops it with exit code 7 before it changes any file
+          # (#1710), so a file of an older backup can never mix into this run's backup.
           $backupFolder = Join-Path $updatesDir 'install-backup'
-          function Invoke-WithHeldBackupExe([string] $logName, [bool] $releaseAtFirstTry) {
+          $stuckFile = Join-Path $backupFolder 'stuck.txt'
+          New-Item -ItemType Directory -Force -Path $backupFolder | Out-Null
+          Set-Content -Path $stuckFile -Value 'held so that Setup cannot delete it'
+          $beforeIds = (Get-App).Id
+          $heldStuck = [System.IO.File]::Open($stuckFile, 'Open', 'Read', 'None')
+          try {
+            $exitCode = Invoke-AndWait $installer (Get-InstallArguments 'install-4b.log')
+          }
+          finally {
+            $heldStuck.Dispose()
+          }
+          if ($exitCode -ne 7) { throw "Install 4b exited with $exitCode, not 7 for an old backup it cannot delete; see install-4b.log." }
+          if (@(Get-Process -Id $beforeIds -ErrorAction SilentlyContinue).Count -ne $beforeIds.Count) { throw 'Install 4b closed the app although it stopped at its backup.' }
+          if ((Get-Content -Path $notice -Raw) -ne 'install 3 must restore this') { throw 'Install 4b changed NOTICE although it stopped at its backup.' }
+          Remove-Item -LiteralPath $backupFolder -Recurse -Force
+
+          # Installs 5 to 9 fail like install 3 (#1710). In some, the backup's exe is held with no sharing once the
+          # backup is complete: the restore cannot read it, so a copy that had installed the new exe tries to put the
+          # old one back before anything else. The hold ends at the restore's first failed try or when Setup ends. The
+          # Restart Manager looks only at the files Setup installs, so it leaves this shell alone.
+          function Invoke-WithHeldBackupExe([string] $logName, [string] $backupExeHold) {
+            if ($backupExeHold -eq 'None') { return Invoke-AndWait $installer (Get-InstallArguments $logName) }
             $setupLog = Join-Path $logs $logName
             $process = Start-Process -FilePath $installer -ArgumentList (Get-InstallArguments $logName) -PassThru
             $null = $process.Handle
@@ -652,7 +695,7 @@ jobs:
               Wait-Until { (Test-Path (Join-Path $backupFolder 'backup-complete.marker')) -or $process.HasExited } 120 "the backup of $logName"
               if ($process.HasExited) { throw "Setup ended before its backup was complete; see $logName." }
               $heldExe = [System.IO.File]::Open((Join-Path $backupFolder 'LotroPoPolsku.exe'), 'Open', 'Read', 'None')
-              if ($releaseAtFirstTry) {
+              if ($backupExeHold -eq 'UntilFirstTry') {
                 Wait-Until { ((Get-LineCount 'LotroPoPolsku.exe (try 1 of' $setupLog) -gt 0) -or $process.HasExited } 120 "the first failed copy back of the exe in $logName"
                 $heldExe.Dispose()
                 $heldExe = $null
@@ -664,17 +707,18 @@ jobs:
             }
             return $process.ExitCode
           }
-          function Invoke-FailedInstall([string] $logName, [string] $noticeText, [bool] $releaseAtFirstTry) {
-            Set-Content -Path $notice -Value $noticeText -NoNewline
+          # $heldName: the file of the app held with read sharing, which the copy cannot replace. LICENSE comes after
+          # the exe in [Files], NOTICE (from the publish folder) before it.
+          function Invoke-FailedInstall([string] $logName, [string] $heldName, [string] $backupExeHold) {
             $idsBefore = (Get-App).Id
             $handOversBeforeThis = Get-LineCount $handOverLine
             $skipsBeforeThis = Get-LineCount $skipLine
-            $heldLicense = [System.IO.File]::Open($license, 'Open', 'Read', 'Read')
+            $heldFile = [System.IO.File]::Open((Join-Path $appDir $heldName), 'Open', 'Read', 'Read')
             try {
-              $exitCode = Invoke-WithHeldBackupExe $logName $releaseAtFirstTry
+              $exitCode = Invoke-WithHeldBackupExe $logName $backupExeHold
             }
             finally {
-              $heldLicense.Dispose()
+              $heldFile.Dispose()
             }
             if ($exitCode -ne 5) { throw "$logName exited with $exitCode, not 5 for a copy that failed." }
             Wait-Until { @(Get-App | Where-Object { $idsBefore -notcontains $_.Id }).Count -gt 0 } 60 "the installer to start the app again after $logName"
@@ -686,7 +730,8 @@ jobs:
 
           # Install 5: the exe comes back on a later try, then the rest, and the install counts as put back.
           Write-Record '9.9.9'
-          Invoke-FailedInstall 'install-5.log' 'install 5 must restore this' $true
+          Set-Content -Path $notice -Value 'install 5 must restore this' -NoNewline
+          Invoke-FailedInstall 'install-5.log' 'LICENSE' 'UntilFirstTry'
           if ((Get-LineCount 'LotroPoPolsku.exe on try' (Join-Path $logs 'install-5.log')) -eq 0) { throw 'Install 5 did not log the exe it put back on a later try.' }
           if ((Get-Content -Path $notice -Raw) -ne 'install 5 must restore this') { throw 'Install 5 did not restore the NOTICE it had replaced.' }
           if (Test-Path $unfinishedMarker) { throw 'Install 5 put every file back but left the marker of an unfinished install.' }
@@ -697,15 +742,49 @@ jobs:
           Write-Record $env:APP_VERSION
           $updatesBefore = Get-LineCount $updatedLine
           $unfinishedBefore = Get-LineCount $unfinishedLine
-          Invoke-FailedInstall 'install-6.log' 'install 6 must not restore this' $false
-          if ((Get-LineCount 'LotroPoPolsku.exe as the failed install wrote it' (Join-Path $logs 'install-6.log')) -eq 0) { throw 'Install 6 did not log the exe it could not put back.' }
+          Set-Content -Path $notice -Value 'install 6 must not restore this' -NoNewline
+          Invoke-FailedInstall 'install-6.log' 'LICENSE' 'UntilEnd'
+          if ((Get-LineCount 'LotroPoPolsku.exe as it is' (Join-Path $logs 'install-6.log')) -eq 0) { throw 'Install 6 did not log the exe it could not put back.' }
           if ((Get-Content -Path $notice -Raw) -eq 'install 6 must not restore this') { throw 'Install 6 put NOTICE back although the exe stayed new.' }
           if (-not (Test-Path $unfinishedMarker)) { throw 'Install 6 could not put the exe back but left no marker of an unfinished install.' }
           if ((Get-LineCount $unfinishedLine) -le $unfinishedBefore) { throw 'The app the installer started after install 6 did not log the unfinished install.' }
           if ((Get-LineCount $updatedLine) -ne $updatesBefore) { throw 'The app the installer started after install 6 logged an update that did not finish.' }
           # A player's start would install this version again now; a pull request's 0.0.0 build never checks, so the
-          # unit tests prove that part. The marker goes, so the steps below start from a finished install.
-          Remove-Item -LiteralPath $unfinishedMarker
+          # unit tests prove that part.
+
+          # Install 7: a failed install that puts every file back, while install 6's marker is still there. The marker
+          # stays: that earlier install never finished. With its record for this version, the restart skips with the
+          # Warning again.
+          Write-Record $env:APP_VERSION
+          $unfinishedBefore = Get-LineCount $unfinishedLine
+          Set-Content -Path $notice -Value 'install 7 must restore this' -NoNewline
+          Invoke-FailedInstall 'install-7.log' 'LICENSE' 'None'
+          if ((Get-Content -Path $notice -Raw) -ne 'install 7 must restore this') { throw 'Install 7 did not restore the NOTICE it had replaced.' }
+          if (-not (Test-Path $unfinishedMarker)) { throw 'Install 7 put every file back but deleted the marker an earlier failed install left.' }
+          if ((Get-LineCount $unfinishedLine) -le $unfinishedBefore) { throw 'The app the installer started after install 7 did not log the unfinished install.' }
+
+          # Install 8: an install that works deletes the marker before it starts the new version, which then logs its
+          # update and no unfinished install.
+          Write-Record $env:APP_VERSION
+          $idsBefore = (Get-App).Id
+          $handOversBefore = Get-LineCount $handOverLine
+          $updatesBefore = Get-LineCount $updatedLine
+          $unfinishedBefore = Get-LineCount $unfinishedLine
+          Install 'install-8.log'
+          Wait-Until { @(Get-App | Where-Object { $idsBefore -notcontains $_.Id }).Count -gt 0 } 60 'the app to start after install 8'
+          Wait-ForHandOver $handOversBefore 'after install 8'
+          Assert-NoRefusedCopy 'after install 8'
+          if (Test-Path $unfinishedMarker) { throw 'Install 8 worked but left the marker of an unfinished install.' }
+          if ((Get-LineCount $updatedLine) -le $updatesBefore) { throw 'The app did not log its update after install 8.' }
+          if ((Get-LineCount $unfinishedLine) -ne $unfinishedBefore) { throw 'The app Setup started after install 8 found the marker the install should have deleted first.' }
+
+          # Install 9: the copy stops at NOTICE, before the exe, so the new exe was never installed. The exe the copy
+          # never replaced is still the old one: the restore leaves it alone, so the held backup copy of it stops
+          # nothing, every file counts as back, and no marker stays.
+          Write-Record '9.9.9'
+          Invoke-FailedInstall 'install-9.log' 'NOTICE' 'UntilEnd'
+          if ((Get-LineCount 'LotroPoPolsku.exe (try' (Join-Path $logs 'install-9.log')) -gt 0) { throw 'Install 9 tried to put back an exe its copy never replaced.' }
+          if (Test-Path $unfinishedMarker) { throw 'Install 9 changed no file for good but left the marker of an unfinished install.' }
           $runningIds = (Get-App).Id
 
           # A second start shows the message and ends; the first copy keeps running. It starts in a

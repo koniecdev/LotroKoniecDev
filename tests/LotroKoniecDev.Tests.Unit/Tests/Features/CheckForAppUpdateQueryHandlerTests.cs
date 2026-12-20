@@ -423,6 +423,23 @@ public sealed class CheckForAppUpdateQueryHandlerTests
         await _releaseClient.DidNotReceive().ListReleasesAsync(Arg.Any<CancellationToken>());
     }
 
+    [Theory]
+    [InlineData(AppUpdateRecordKind.InstallStarted, "0.3.0", "0.3.0")]
+    [InlineData(AppUpdateRecordKind.Unreadable, "", null)]
+    public async Task Handle_TheInstallersRestartAfterAFailedInstall_NamesTheVersionThatFailed(
+        AppUpdateRecordKind kind, string recordVersion, string? expectedVersion)
+    {
+        // Arrange: the report of the failed update names that version (#1723), unless its record could not be read.
+        HasRecord(kind, recordVersion, TimeSpan.Zero);
+
+        // Act
+        Result<AppUpdateCheckResponse> result = await _sut.Handle(
+            new CheckForAppUpdateQuery(Installed, StartedAfterFailedInstall: true), CancellationToken.None);
+
+        // Assert
+        result.Value.SkippedVersion.ShouldBe(expectedVersion);
+    }
+
     [Fact]
     public async Task Handle_ARecordThatCouldNotBeDeleted_LogsAWarning()
     {

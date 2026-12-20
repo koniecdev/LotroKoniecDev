@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using LotroKoniecDev.Application.Abstractions;
+using LotroKoniecDev.Application.Features.AppUpdating;
 using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
 
@@ -21,7 +22,10 @@ public sealed class AppUpdateWorkspace : IAppUpdateWorkspace
     /// <summary>The installer writes and deletes it under the same name (<c>installer/LotroPoPolsku.iss</c>).</summary>
     public const string UnfinishedInstallMarkerName = "install-unfinished.marker";
 
-    private const string InstallerLogFileName = "update-install.log";
+    /// <summary>With <see cref="OldLogRetryPause"/>, about as long as the installer waits for a file an antivirus holds.</summary>
+    private const int OldLogTries = 10;
+
+    private static readonly TimeSpan OldLogRetryPause = TimeSpan.FromMilliseconds(500);
 
     private static readonly JsonSerializerOptions RecordJsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -30,6 +34,7 @@ public sealed class AppUpdateWorkspace : IAppUpdateWorkspace
     private readonly string _recordPath;
     private readonly string _unfinishedInstallMarkerPath;
     private readonly TimeProvider _timeProvider;
+    private readonly TimeSpan _oldLogRetryPause;
 
     public void CleanUpOldDownloads()
     {
@@ -77,11 +82,27 @@ public sealed class AppUpdateWorkspace : IAppUpdateWorkspace
         try
         {
             Directory.CreateDirectory(_logFolder);
-            return Result.Success(Path.Combine(_logFolder, InstallerLogFileName));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return Result.Failure<string>(DomainErrors.AppUpdate.FileSystemError(_logFolder, ex.Message));
+        }
+
+        string logPath = Path.Combine(_logFolder, DesktopReleasePolicy.InstallerLogFileName);
+        for (int attempt = 1; ; attempt++)
+        {
+            string? problem = TryRemoveOldLog(logPath);
+            if (problem is null)
+            {
+                return Result.Success(logPath);
+            }
+
+            if (attempt == OldLogTries)
+            {
+                return Result.Failure<string>(DomainErrors.AppUpdate.FileSystemError(logPath, problem));
+            }
+
+            Thread.Sleep(_oldLogRetryPause);
         }
     }
 
@@ -140,6 +161,12 @@ public sealed class AppUpdateWorkspace : IAppUpdateWorkspace
 
     /// <summary>Tests pass a clock, so a record's age is known.</summary>
     internal AppUpdateWorkspace(string downloadsRoot, string logFolder, TimeProvider timeProvider)
+        : this(downloadsRoot, logFolder, timeProvider, OldLogRetryPause)
+    {
+    }
+
+    /// <summary>Tests also pass no pause, so a held log fails at once.</summary>
+    internal AppUpdateWorkspace(string downloadsRoot, string logFolder, TimeProvider timeProvider, TimeSpan oldLogRetryPause)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(downloadsRoot);
         ArgumentException.ThrowIfNullOrWhiteSpace(logFolder);
@@ -150,6 +177,43 @@ public sealed class AppUpdateWorkspace : IAppUpdateWorkspace
         _recordPath = Path.Combine(_downloadsRoot, RecordFileName);
         _unfinishedInstallMarkerPath = Path.Combine(_downloadsRoot, UnfinishedInstallMarkerName);
         _timeProvider = timeProvider;
+        _oldLogRetryPause = oldLogRetryPause;
+    }
+
+    /// <summary>
+    /// A log of an earlier attempt must never pass as this attempt's log in a report (#1723). Inno Setup overwrites it,
+    /// but a Setup that fails before it opens its log would leave it. A log another program holds open can still be
+    /// emptied when that program shares it for writing.
+    /// </summary>
+    /// <returns><c>null</c> when no old log is left, or why it is still there.</returns>
+    private static string? TryRemoveOldLog(string logPath)
+    {
+        try
+        {
+            File.Delete(logPath);
+            if (!File.Exists(logPath))
+            {
+                return null;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // It may still be emptied below.
+        }
+
+        try
+        {
+            using FileStream log = new(logPath, FileMode.Truncate, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+            return null;
+        }
+        catch (FileNotFoundException)
+        {
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return ex.Message;
+        }
     }
 
     /// <summary>

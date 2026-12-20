@@ -7,6 +7,11 @@ namespace LotroKoniecDev.Application.Features.ErrorReporting;
 /// <param name="LogText">Empty when the log could not be read. The report then has no attachment.</param>
 public sealed record ErrorReportPayload(Guid EventId, string EventJson, string LogText)
 {
+    public const string AppLogFileName = "LotroPoPolsku.log";
+
     /// <summary>The number as Sentry shows it: 32 hex characters with no dashes.</summary>
     public string ReportNumber => EventId.ToString("N");
+
+    /// <summary>The name of the log's attachment in Sentry.</summary>
+    public string AttachmentFileName { get; init; } = AppLogFileName;
 }

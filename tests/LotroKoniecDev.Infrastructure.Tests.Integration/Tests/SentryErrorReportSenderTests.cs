@@ -68,6 +68,21 @@ public sealed class SentryErrorReportSenderTests
     }
 
     [Fact]
+    public async Task SendAsync_AReportOfAFailedUpdate_NamesTheAttachmentAfterTheInstallersLog()
+    {
+        // Arrange
+        using HttpResponseMessage response = new(HttpStatusCode.OK);
+        using StubHttpMessageHandler handler = new(response);
+
+        // Act
+        await Sut(handler).SendAsync(Payload with { AttachmentFileName = "update-install.log" }, CancellationToken.None);
+
+        // Assert: Sentry shows which log a report carries (#1723).
+        (_, List<(JsonElement Header, string Text, char After)> items) = ReadEnvelope(handler.LastRequestBody!);
+        items[1].Header.GetProperty("filename").GetString().ShouldBe("update-install.log");
+    }
+
+    [Fact]
     public async Task SendAsync_AReportWithNoLog_HasNoAttachment()
     {
         // Arrange

@@ -46,7 +46,10 @@ public sealed class ErrorReportBuilder
             draft.EventId,
             JsonSerializer.Serialize(ToEvent(draft, trimmedComment), JsonOptions),
             // A placeholder can be longer than the name it replaces.
-            DesktopLogTail.Fit(_scrubber.Scrub(draft.LogText))));
+            DesktopLogTail.Fit(_scrubber.Scrub(draft.LogText), draft.MaxLogLines))
+        {
+            AttachmentFileName = draft.AttachmentFileName
+        });
     }
 
     public ErrorReportBuilder(ErrorReportScrubber scrubber)

@@ -40,11 +40,13 @@ public enum AppUpdateCheckOutcome
 public sealed record AvailableAppUpdate(DesktopVersion Version, Uri InstallerUri, Uri ChecksumUri);
 
 /// <param name="SkippedAfter">What failed last time, for <see cref="AppUpdateCheckOutcome.Skipped"/>.</param>
+/// <param name="SkippedVersion">The version that failed last time, or <c>null</c> when its record could not be read.</param>
 public sealed record AppUpdateCheckResponse(
     AppUpdateCheckOutcome Outcome,
     AvailableAppUpdate? Update,
     Error? Failure,
-    AppUpdateRecordKind? SkippedAfter = null)
+    AppUpdateRecordKind? SkippedAfter = null,
+    string? SkippedVersion = null)
 {
     public static AppUpdateCheckResponse DevelopmentBuild() => new(AppUpdateCheckOutcome.DevelopmentBuild, null, null);
 
@@ -56,6 +58,6 @@ public sealed record AppUpdateCheckResponse(
     public static AppUpdateCheckResponse CheckFailed(Error failure) =>
         new(AppUpdateCheckOutcome.CheckFailed, null, failure);
 
-    public static AppUpdateCheckResponse Skipped(AppUpdateRecordKind failedAttempt) =>
-        new(AppUpdateCheckOutcome.Skipped, null, null, failedAttempt);
+    public static AppUpdateCheckResponse Skipped(AppUpdateRecordKind failedAttempt, string? failedVersion = null) =>
+        new(AppUpdateCheckOutcome.Skipped, null, null, failedAttempt, failedVersion);
 }

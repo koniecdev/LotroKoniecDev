@@ -32,7 +32,8 @@ internal sealed partial class CheckForAppUpdateQueryHandler
         if (TakeFailedAttempt(query, unfinishedInstall, out bool repairWaits) is { } failedAttempt)
         {
             LogSkipped(_logger, failedAttempt.Kind.ToString(), failedAttempt.Version);
-            return Result.Success(AppUpdateCheckResponse.Skipped(failedAttempt.Kind));
+            return Result.Success(AppUpdateCheckResponse.Skipped(
+                failedAttempt.Kind, failedAttempt.Version.Length > 0 ? failedAttempt.Version : null));
         }
 
         if (!DesktopVersion.TryParse(query.InstalledVersion, out DesktopVersion? installed) || installed.IsDevelopmentBuild)

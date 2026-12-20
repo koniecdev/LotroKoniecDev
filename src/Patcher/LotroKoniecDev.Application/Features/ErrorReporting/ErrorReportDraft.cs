@@ -11,4 +11,11 @@ public sealed record ErrorReportDraft(
     bool IsCrash,
     ErrorReportVersions Versions,
     string LogText,
-    bool IsSentAutomatically = false);
+    bool IsSentAutomatically = false)
+{
+    /// <summary>The name Sentry shows for the log: a failed update sends the installer's log (#1723).</summary>
+    public string AttachmentFileName { get; init; } = ErrorReportPayload.AppLogFileName;
+
+    /// <summary>How many of the log's last lines the report keeps once the names are gone.</summary>
+    public int MaxLogLines { get; init; } = DesktopLogTail.MaxLines;
+}

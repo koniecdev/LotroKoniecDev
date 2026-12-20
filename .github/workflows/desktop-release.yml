@@ -679,9 +679,30 @@ jobs:
           if ($exitCode -ne 7) { throw "Install 4b exited with $exitCode, not 7 for an old backup it cannot delete; see install-4b.log." }
           if (@(Get-Process -Id $beforeIds -ErrorAction SilentlyContinue).Count -ne $beforeIds.Count) { throw 'Install 4b closed the app although it stopped at its backup.' }
           if ((Get-Content -Path $notice -Raw) -ne 'install 3 must restore this') { throw 'Install 4b changed NOTICE although it stopped at its backup.' }
-          Remove-Item -LiteralPath $backupFolder -Recurse -Force
 
-          # Installs 5 to 16 test the restore (#1710), and all but install 8 fail like install 3. $backupExeHold says
+          # Install 4c: the old backup lets go while Setup still tries to delete it, as when a scanner holds a folder
+          # deleted a moment ago. Setup deletes it on a later try and the install works.
+          $setupLog4c = Join-Path $logs 'install-4c.log'
+          $idsBefore = (Get-App).Id
+          $handOversBefore = Get-LineCount $handOverLine
+          $heldStuck = [System.IO.File]::Open($stuckFile, 'Open', 'Read', 'None')
+          try {
+            $process = Start-Process -FilePath $installer -ArgumentList (Get-InstallArguments 'install-4c.log') -PassThru
+            $null = $process.Handle
+            Wait-Until { ((Get-LineCount 'The old backup could not be deleted yet' $setupLog4c) -gt 0) -or $process.HasExited } 120 'Setup to try the old backup again in install 4c'
+            $heldStuck.Dispose()
+            if (-not $process.WaitForExit(300000)) { throw 'Install 4c did not finish within 5 minutes; see install-4c.log.' }
+          }
+          finally {
+            $heldStuck.Dispose()
+          }
+          if ($process.ExitCode -ne 0) { throw "Install 4c exited with $($process.ExitCode), not 0 for an old backup that let go; see install-4c.log." }
+          Wait-Until { @(Get-App | Where-Object { $idsBefore -notcontains $_.Id }).Count -gt 0 } 60 'the app to start after install 4c'
+          Wait-ForHandOver $handOversBefore 'after install 4c'
+          if (Test-Path $stuckFile) { throw 'Install 4c worked but left the old backup.' }
+          if (Test-Path $unfinishedMarker) { throw 'Install 4c worked but left the marker of an unfinished install.' }
+
+          # Installs 5 to 17 test the restore (#1710), and all but install 8 fail like install 3. $backupExeHold says
           # what this shell does once the backup is complete. 'UntilFirstTry' and 'UntilEnd' hold the backup's exe
           # with no sharing: the restore cannot read it, so a copy that had installed the new exe tries to put the old
           # one back first; the hold ends at the first failed try or when Setup ends, and by that first try the marker
@@ -691,7 +712,8 @@ jobs:
           # start of the app does during the copy. 'DeleteBackupExe' removes only the backup's exe, as an antivirus
           # might. 'HoldNewNotice' makes the backup's exe differ and holds the new NOTICE with no sharing once the copy
           # reached LICENSE. 'WaitForNotice' changes the installed exe, deletes a library and holds the new NOTICE
-          # only until the restore logs that it waits. 'SecondWrite' holds the backup's exe to the end and removes the
+          # only until the restore logs that it waits. 'OneGoneOneHeld' deletes one planted file and changes and holds
+          # the other to the end. 'SecondWrite' holds the backup's exe to the end and removes the
           # folder that blocked the first marker write once Setup logged that. The Restart Manager looks only at the
           # files Setup installs, so it leaves the backup's holder alone.
           $extraFolder = Join-Path $appDir 'extra'
@@ -721,6 +743,11 @@ jobs:
                 # LICENSE comes after NOTICE and the exe, so once Setup starts on it, both are the new ones.
                 Wait-Until { ((Get-LineCount "Dest filename: $license" $setupLog) -gt 0) -or $process.HasExited } 120 "the copy to reach LICENSE in $logName"
                 $heldExe = [System.IO.File]::Open($notice, 'Open', 'Read', 'None')
+              }
+              elseif ($backupExeHold -eq 'OneGoneOneHeld') {
+                Remove-Item -LiteralPath (Join-Path $extraFolder 'gone.txt')
+                [System.IO.File]::AppendAllText((Join-Path $extraFolder 'held.txt'), ' changed')
+                $heldExe = [System.IO.File]::Open((Join-Path $extraFolder 'held.txt'), 'Open', 'Read', 'None')
               }
               elseif ($backupExeHold -eq 'WaitForNotice') {
                 Wait-Until { ((Get-LineCount "Dest filename: $license" $setupLog) -gt 0) -or $process.HasExited } 120 "the copy to reach LICENSE in $logName"
@@ -922,6 +949,24 @@ jobs:
           if (-not (Test-Path (Join-Path $appDir 'zlib1T.dll')) -or (Get-FileHash -LiteralPath (Join-Path $appDir 'zlib1T.dll')).Hash -ne $libraryHashBefore) { throw 'Install 16 did not put back the library that went missing.' }
           if ((Get-Content -Path $notice -Raw) -ne 'install 16 must restore this') { throw 'Install 16 did not restore NOTICE after it was let go.' }
           if (Test-Path $unfinishedMarker) { throw 'Install 16 put every file back but left the marker of an unfinished install.' }
+
+          # Install 17: the copy stops at a held NOTICE, before the exe, so the old exe stays. Of two planted files,
+          # one goes missing and comes back; the other is changed and held to the end, so it stays as it is. The
+          # restore toward the old version waits for nothing, puts back what it can, and the marker stays.
+          Write-Record '9.9.9'
+          New-Item -ItemType Directory -Force -Path $extraFolder | Out-Null
+          Set-Content -Path (Join-Path $extraFolder 'gone.txt') -Value 'a missing file must come back' -NoNewline
+          Set-Content -Path (Join-Path $extraFolder 'held.txt') -Value 'a held file cannot come back' -NoNewline
+          Invoke-FailedInstall 'install-17.log' 'NOTICE' 'OneGoneOneHeld'
+          $install17Log = Join-Path $logs 'install-17.log'
+          if (-not (Test-Path (Join-Path $extraFolder 'gone.txt')) -or (Get-Content -Path (Join-Path $extraFolder 'gone.txt') -Raw) -ne 'a missing file must come back') { throw 'Install 17 did not put back the file that went missing.' }
+          if ((Get-Content -Path (Join-Path $extraFolder 'held.txt') -Raw) -eq 'a held file cannot come back') { throw 'Install 17 put back a file another program held to the end.' }
+          if ((Get-LineCount 'held.txt as it is: it could not be put back' $install17Log) -eq 0) { throw 'Install 17 did not log the held file it could not put back.' }
+          if ((Get-LineCount 'so the restore waits' $install17Log) -gt 0) { throw 'Install 17 waited although its copy never installed the exe.' }
+          if (-not (Test-Path -LiteralPath $unfinishedMarker -PathType Leaf)) { throw 'Install 17 left a held file new but no marker of an unfinished install.' }
+          Remove-Item -LiteralPath $unfinishedMarker
+          # Setup never installed that folder, so the uninstall below would leave it behind.
+          Remove-Item -LiteralPath $extraFolder -Recurse
           $runningIds = (Get-App).Id
 
           # A second start shows the message and ends; the first copy keeps running. It starts in a

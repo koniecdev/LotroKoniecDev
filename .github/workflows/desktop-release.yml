@@ -835,11 +835,13 @@ jobs:
           Wait-Until { (Get-App).Count -eq 0 } 60 'the app to end before install 11'
           Write-Record '9.9.9'
           $exeHashBefore = (Get-FileHash -LiteralPath $appExe).Hash
-          New-Item -ItemType Directory -Force -Path $extraFolder | Out-Null
-          Set-Content -Path (Join-Path $extraFolder 'sub.txt') -Value 'a file in a sub-folder must come back' -NoNewline
+          # Two folders deep, so the restore's walk must keep the path of every folder level.
+          $deepFile = Join-Path $extraFolder 'deep\sub.txt'
+          New-Item -ItemType Directory -Force -Path (Split-Path $deepFile) | Out-Null
+          Set-Content -Path $deepFile -Value 'a file in a sub-folder must come back' -NoNewline
           Invoke-FailedInstall 'install-11.log' 'NOTICE' 'DeleteAppExe'
           if (-not (Test-Path -LiteralPath $appExe) -or (Get-FileHash -LiteralPath $appExe).Hash -ne $exeHashBefore) { throw 'Install 11 did not put back the exe the failed copy left none of.' }
-          if (-not (Test-Path (Join-Path $extraFolder 'sub.txt')) -or (Get-Content -Path (Join-Path $extraFolder 'sub.txt') -Raw) -ne 'a file in a sub-folder must come back') { throw 'Install 11 did not put back a file in a sub-folder.' }
+          if (-not (Test-Path -LiteralPath $deepFile) -or (Get-Content -Path $deepFile -Raw) -ne 'a file in a sub-folder must come back') { throw 'Install 11 did not put back a file two folders deep.' }
           if (Test-Path $unfinishedMarker) { throw 'Install 11 put every file back but left the marker of an unfinished install.' }
           # Setup never installed that folder, so the uninstall below would leave it behind.
           Remove-Item -LiteralPath $extraFolder -Recurse
@@ -859,6 +861,7 @@ jobs:
           Write-Record '9.9.9'
           Invoke-FailedInstall 'install-13.log' 'LICENSE' 'DeleteBackup'
           if (-not (Test-Path -LiteralPath $unfinishedMarker -PathType Leaf)) { throw 'Install 13 had no backup to put back but left no marker of an unfinished install.' }
+          if ((Get-LineCount '(try' (Join-Path $logs 'install-13.log')) -gt 0) { throw 'Install 13 tried to put back a file although its backup was gone.' }
           Remove-Item -LiteralPath $unfinishedMarker
           $runningIds = (Get-App).Id
 

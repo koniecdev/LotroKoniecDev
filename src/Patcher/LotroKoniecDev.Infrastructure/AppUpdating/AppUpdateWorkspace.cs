@@ -191,10 +191,6 @@ public sealed class AppUpdateWorkspace : IAppUpdateWorkspace
         try
         {
             File.Delete(logPath);
-            if (!File.Exists(logPath))
-            {
-                return null;
-            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -208,6 +204,7 @@ public sealed class AppUpdateWorkspace : IAppUpdateWorkspace
         }
         catch (FileNotFoundException)
         {
+            // Deleted, or there was none.
             return null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

@@ -417,6 +417,36 @@ public sealed class MainWindowTests
     }
 
     [Fact]
+    public async Task ClickWybierzFolderGry_OnAFolderThatHoldsTheGame_SavesItAndHidesThePanel()
+    {
+        string pickedFolder = ViewModelBuilder.Rooted("Moje gry", "LOTRO");
+        ViewModelBuilder builder = new ViewModelBuilder().PickingFolder(pickedFolder);
+        builder.Files.AddGame(pickedFolder);
+        bool? panelVisible = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                MainWindowViewModel viewModel = builder.MainWindow();
+                MainWindow window = ShowWith(viewModel);
+                try
+                {
+                    await Settle(viewModel);
+                    Button chooseFolder = window.FindControl<Button>("ChooseGameFolderButton").ShouldNotBeNull();
+                    chooseFolder.Command.ShouldNotBeNull().Execute(chooseFolder.CommandParameter);
+                    Dispatcher.UIThread.RunJobs();
+                    return window.FindControl<StackPanel>("GameFolderPanel")?.IsVisible;
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+
+        panelVisible.ShouldBe(false);
+        builder.Store.Current.GameFolder.ShouldBe(pickedFolder);
+    }
+
+    [Fact]
     public async Task Show_WithNoGameFound_ShowsSzukajPonownieBesideTheFolderButton()
     {
         (object? Content, bool InsidePanel, bool OnTheFolderButtonsRow, bool Visible, bool Enabled) button =

@@ -1168,6 +1168,51 @@ public sealed class GameFolderViewModelTests
         loggerFactory.Entries.Where(entry => entry.Exception == thrown[^1]).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Error);
     }
 
+    [Fact]
+    public async Task StartAsync_WhenTheSearchFaultsBeforeItsScan_AsksForTheFolderAndLeavesSearchAgainOn()
+    {
+        // Arrange: a bug in a binding throws once, when the start's search turns the button off.
+        GameFolderViewModel viewModel = _builder.GameFolder();
+        bool hasThrown = false;
+        viewModel.SearchAgainCommand.CanExecuteChanged += (_, _) =>
+        {
+            if (!hasThrown)
+            {
+                hasThrown = true;
+                throw new InvalidOperationException("a bug in a binding");
+            }
+        };
+
+        // Act
+        await viewModel.StartAsync();
+
+        // Assert: no scan runs, so the button must not stay off.
+        viewModel.PromptText.ShouldBe(GameFolderTexts.NotFound);
+        viewModel.SearchAgainCommand.CanExecute(null).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task StartAsync_WhenTheSearchFaultsAfterItsScan_AsksForTheFolder()
+    {
+        // Arrange: a bug in a binding throws once, when the end of the scan turns the button back on.
+        GameFolderViewModel viewModel = _builder.GameFolder();
+        int raised = 0;
+        viewModel.SearchAgainCommand.CanExecuteChanged += (_, _) =>
+        {
+            raised++;
+            if (raised == 2)
+            {
+                throw new InvalidOperationException("a bug in a binding");
+            }
+        };
+
+        // Act
+        await viewModel.StartAsync();
+
+        // Assert: the panel must not keep the search text when nothing is left to end it.
+        viewModel.PromptText.ShouldBe(GameFolderTexts.NotFound);
+    }
+
     private void StallSearch(ManualResetEventSlim release, params DatFileLocation[] locations)
     {
         foreach (DatFileLocation location in locations)

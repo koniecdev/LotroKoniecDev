@@ -73,8 +73,9 @@ Name: "polish"; MessagesFile: "compiler:Languages\Polish.isl"
 Source: "{#PublishDir}\*"; DestDir: "{app}"; Excludes: "*.pdb,\data,\updates,\LotroPoPolsku.exe"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; The one file of ours in that folder. "sign" signs it in the publish folder before it is packed, and
 ; does nothing without a SignTool. Never put the flag on the line above: datexport.dll and the other
-; DLLs are not ours to sign.
-Source: "{#PublishDir}\LotroPoPolsku.exe"; DestDir: "{app}"; Flags: ignoreversion sign
+; DLLs are not ours to sign. It comes after every file of the line above, and the restore after a failed
+; install relies on that order.
+Source: "{#PublishDir}\LotroPoPolsku.exe"; DestDir: "{app}"; Flags: ignoreversion sign; AfterInstall: NoteExeInstalled
 Source: "{#RepoRoot}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RepoRoot}\THIRD-PARTY-NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 
@@ -95,7 +96,7 @@ Filename: "{app}\LotroPoPolsku.exe"; Description: "Uruchom LOTRO po Polsku"; Fla
 ; log, and from #42 the downloaded translation file and its ledger) and {app}\updates stay. The game
 ; folder changes only through the app's own question at uninstall (spec 0022). Nothing here may delete
 ; {app}\updates itself during an install: the running installer of an update sits in it. Only the
-; backup below, a folder inside it, is deleted.
+; backup below, a folder inside it, and the marker of an unfinished install are deleted.
 
 [Code]
 const
@@ -109,9 +110,18 @@ const
   AfterFailedUpdateArgument = '/after-failed-update';
   { The app's copy is EnglishRestoreQuestion.Argument; DesktopAppUninstallArgumentTests keeps the two equal. }
   RestoreEnglishArgument = '/restore-english';
+  { The app's copy is AppUpdateWorkspace.FolderName; UnfinishedInstallMarkerNameTests keeps the two equal. }
+  UpdatesFolderName = 'updates';
   BackupFolderName = 'install-backup';
   { Written last, so a backup that a full disk cut short is never restored over good files. }
   BackupCompleteName = 'backup-complete.marker';
+  { The app's copy is AppUpdateWorkspace.UnfinishedInstallMarkerName; UnfinishedInstallMarkerNameTests keeps the
+    two equal. A failed install writes it before its restore and keeps it when not every file came back, so a
+    player's start installs that version again (spec 0016, "An install that fails"). Only a success deletes it. }
+  UnfinishedInstallName = 'install-unfinished.marker';
+  { An antivirus often holds a file it has just seen for a moment, so a copy back is tried for about ten seconds. }
+  RestoreTries = 20;
+  RestorePause = 500;
 
   { The installs up to 0.2.x: for all users, under Program Files. }
   OldUninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{53881929-2972-43D8-ACE2-1AED0D822D9F}_is1';
@@ -122,6 +132,7 @@ const
   WtsUserName = 5;
   MaxUserNameLength = 256;
   DeleteAccess = $00010000;
+  GenericWrite = $40000000;
   ShareAll = $00000007;
   OpenExisting = 3;
   InvalidHandle = $FFFFFFFF;
@@ -132,6 +143,8 @@ const
 var
   ReachedInstall: Boolean;
   FinishedInstall: Boolean;
+  BackupMade: Boolean;
+  ExeInstalled: Boolean;
 
 function WTSQuerySessionInformation(Server, SessionId: Cardinal; InfoClass: Integer;
   var Buffer: Cardinal; var BytesReturned: Cardinal): Boolean;
@@ -162,6 +175,12 @@ function GetTokenInformation(Token: Cardinal; InfoClass: Integer; var Info: Inte
 function AppExePath(): String;
 begin
   Result := ExpandConstant('{app}\') + AppExeName;
+end;
+
+{ Only after the exe's own copy finished: a copy that stopped before the exe, or at it, left the old exe in place. }
+procedure NoteExeInstalled();
+begin
+  ExeInstalled := True;
 end;
 
 { True only for a start that UAC raised: the same rule as the app's own AdminRightsCheck. With UAC off, and for
@@ -253,47 +272,51 @@ end;
 
 function BackupFolderPath(): String;
 begin
-  Result := ExpandConstant('{app}\updates\') + BackupFolderName;
+  Result := ExpandConstant('{app}\') + UpdatesFolderName + '\' + BackupFolderName;
+end;
+
+function UnfinishedInstallPath(): String;
+begin
+  Result := ExpandConstant('{app}\') + UpdatesFolderName + '\' + UnfinishedInstallName;
 end;
 
 { At the root of the app's folder, its own folders and the uninstaller are not part of the backup: data\ and
   updates\ are never shipped, and the uninstaller is Setup's own. }
 function IsLeftOut(const Name: String; AtRoot: Boolean): Boolean;
 begin
-  Result := AtRoot and ((CompareText(Name, 'data') = 0) or (CompareText(Name, 'updates') = 0) or
+  Result := AtRoot and ((CompareText(Name, 'data') = 0) or (CompareText(Name, UpdatesFolderName) = 0) or
     (CompareText(Copy(Name, 1, 5), 'unins') = 0));
 end;
 
-{ Copies a folder's files into another one, sub-folders included. Stops at the first file it cannot
-  copy when StopOnError is set, and goes on otherwise. }
-function CopyTree(const Source, Dest: String; AtRoot, StopOnError: Boolean): Boolean;
+{ Copies a folder's files into another one, sub-folders included, and stops at the first file it cannot copy. }
+function CopyTree(const Source, Dest: String; AtRoot: Boolean): Boolean;
 var
   FindRec: TFindRec;
   SourcePath, DestPath: String;
 begin
-  Result := True;
-  if not ForceDirectories(Dest) then
+  Result := ForceDirectories(Dest);
+  if not Result then
   begin
-    Result := False;
+    Log('Could not make ' + Dest + ' for the backup.');
     Exit;
   end;
   if FindFirst(Source + '\*', FindRec) then
   begin
     try
       repeat
-        if (FindRec.Name <> '.') and (FindRec.Name <> '..') and not IsLeftOut(FindRec.Name, AtRoot) and
-           not (AtRoot and (CompareText(FindRec.Name, BackupCompleteName) = 0)) then
+        if (FindRec.Name <> '.') and (FindRec.Name <> '..') and not IsLeftOut(FindRec.Name, AtRoot) then
         begin
           SourcePath := Source + '\' + FindRec.Name;
           DestPath := Dest + '\' + FindRec.Name;
           if FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY <> 0 then
+            Result := CopyTree(SourcePath, DestPath, False)
+          else
           begin
-            if not CopyTree(SourcePath, DestPath, False, StopOnError) then
-              Result := False;
-          end
-          else if not FileCopy(SourcePath, DestPath, False) then
-            Result := False;
-          if StopOnError and not Result then
+            Result := FileCopy(SourcePath, DestPath, False);
+            if not Result then
+              Log('Could not copy ' + SourcePath + ' into the backup.');
+          end;
+          if not Result then
             Exit;
         end;
       until not FindNext(FindRec);
@@ -304,22 +327,45 @@ begin
 end;
 
 { Inno Setup never puts back a file it already replaced when an install fails, so a failed update could
-  leave a new exe next to old libraries (spec 0016, #1679). Before a silent update, every file of the
-  app is copied into a backup. The app still runs here: the Restart Manager closes it later, inside the
-  install step, and an error here stops Setup with exit code 7 before any file changes. }
+  leave a new exe next to old libraries (spec 0016, #1679). Before every install over an earlier one, silent or
+  in the wizard (#1710), every file of the app is copied into a backup. The app still runs here: the Restart
+  Manager closes it later, inside the install step, and an error here stops Setup with exit code 7 before any
+  file changes. The script stays ASCII, so each Polish letter is written as its code. }
 function BackUpBeforeUpdate(): String;
+var
+  Attempt: Integer;
 begin
   Result := '';
-  if not (WizardSilent() and FileExists(AppExePath())) then
+  { Whatever the exe: only this run's own backup may ever be restored. With no exe there is nothing to back up,
+    so the old backup is deleted once and Setup goes on. }
+  if not FileExists(AppExePath()) then
+  begin
+    DelTree(BackupFolderPath(), True, True, True);
     Exit;
+  end;
 
-  DelTree(BackupFolderPath(), True, True, True);
-  if not CopyTree(ExpandConstant('{app}'), BackupFolderPath(), True, True) or
+  { The old backup can stay while another program holds one of its files, so the delete is tried as long as one
+    copy back may try. }
+  for Attempt := 1 to RestoreTries do
+  begin
+    DelTree(BackupFolderPath(), True, True, True);
+    if not DirExists(BackupFolderPath()) then
+      Break;
+    if Attempt = 1 then
+      Log('The old backup could not be deleted yet, so Setup tries again (try 1 of ' + IntToStr(RestoreTries) + ').');
+    if Attempt < RestoreTries then
+      Sleep(RestorePause);
+  end;
+
+  if DirExists(BackupFolderPath()) or not CopyTree(ExpandConstant('{app}'), BackupFolderPath(), True) or
      not SaveStringToFile(BackupFolderPath() + '\' + BackupCompleteName, 'complete', False) then
   begin
     DelTree(BackupFolderPath(), True, True, True);
-    Result := 'The app could not be backed up before the update, so nothing was changed.';
+    Result := 'Nie mo' + #$017C + 'na zrobi' + #$0107 + ' kopii zapasowej programu przed aktualizacj' + #$0105 +
+      ', wi' + #$0119 + 'c nic nie zosta' + #$0142 + 'o zmienione. Uruchom instalator ponownie za chwil' + #$0119 + '.';
+    Exit;
   end;
+  BackupMade := True;
 end;
 
 { The last moment to stop with nothing changed (exit code 7): an installed 0.2.x that started this Setup
@@ -370,6 +416,181 @@ begin
   Log('Could not delete ' + Path + '.');
 end;
 
+procedure AddFile(var Files: TArrayOfString; const Name: String);
+begin
+  SetArrayLength(Files, GetArrayLength(Files) + 1);
+  Files[GetArrayLength(Files) - 1] := Name;
+end;
+
+{ Adds the backup's files to Files, as paths below Root. The backup's own marker is not a file of the app. }
+procedure CollectFiles(const Root, Relative: String; var Files: TArrayOfString);
+var
+  FindRec: TFindRec;
+begin
+  if not FindFirst(Root + '\' + Relative + '*', FindRec) then
+    Exit;
+  try
+    repeat
+      if (FindRec.Name <> '.') and (FindRec.Name <> '..') and
+         not ((Relative = '') and (CompareText(FindRec.Name, BackupCompleteName) = 0)) then
+      begin
+        if FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY <> 0 then
+          CollectFiles(Root, Relative + FindRec.Name + '\', Files)
+        else
+          AddFile(Files, Relative + FindRec.Name);
+      end;
+    until not FindNext(FindRec);
+  finally
+    FindClose(FindRec);
+  end;
+end;
+
+{ A file that is missing, or that cannot be read now, counts as changed, so the restore tries to put it back. }
+function SameContent(const BackupPath, AppPath: String): Boolean;
+begin
+  Result := False;
+  if not (FileExists(BackupPath) and FileExists(AppPath)) then
+    Exit;
+  try
+    Result := GetSHA256OfFile(BackupPath) = GetSHA256OfFile(AppPath);
+  except
+    Log('Could not compare ' + AppPath + ' with its backup: ' + GetExceptionMessage() + '.');
+  end;
+end;
+
+procedure LogLeft(const Files: TArrayOfString; const Reason: String);
+var
+  Index: Integer;
+begin
+  for Index := 0 to GetArrayLength(Files) - 1 do
+    if Files[Index] <> '' then
+      Log('Left ' + ExpandConstant('{app}\') + Files[Index] + ' as it is: ' + Reason + '.');
+end;
+
+{ Copies the files back, every file once per try, and tries again the ones that failed. True when all are back. }
+function PutBack(var Files: TArrayOfString): Boolean;
+var
+  Attempt, Index, Failed: Integer;
+  Dest: String;
+begin
+  for Attempt := 1 to RestoreTries do
+  begin
+    Failed := 0;
+    for Index := 0 to GetArrayLength(Files) - 1 do
+      if Files[Index] <> '' then
+      begin
+        Dest := ExpandConstant('{app}\') + Files[Index];
+        if ForceDirectories(ExtractFileDir(Dest)) and FileCopy(BackupFolderPath() + '\' + Files[Index], Dest, False) then
+        begin
+          if Attempt > 1 then
+            Log('Put back ' + Dest + ' on try ' + IntToStr(Attempt) + '.');
+          Files[Index] := '';
+        end
+        else
+        begin
+          Log('Could not put back ' + Dest + ' (try ' + IntToStr(Attempt) + ' of ' + IntToStr(RestoreTries) + ').');
+          Failed := Failed + 1;
+        end;
+      end;
+    Result := Failed = 0;
+    if Result then
+      Exit;
+    if Attempt < RestoreTries then
+      Sleep(RestorePause);
+  end;
+  LogLeft(Files, 'it could not be put back');
+end;
+
+{ Opens the file for writing with no sharing and closes it again, which changes nothing. True when it is not
+  there, or when no other program has it open now. }
+function NobodyHolds(const Path: String): Boolean;
+var
+  Handle: Cardinal;
+begin
+  Result := not FileExists(Path);
+  if Result then
+    Exit;
+  Handle := OpenFile(Path, GenericWrite, 0, 0, OpenExisting, 0, 0);
+  Result := Handle <> InvalidHandle;
+  if Result then
+    CloseOpenFile(Handle);
+end;
+
+{ Waits, as long as one copy back may try, until no other program holds any of the app's files in the list. }
+function WaitUntilFree(const Files: TArrayOfString): Boolean;
+var
+  Attempt, Index: Integer;
+begin
+  for Attempt := 1 to RestoreTries do
+  begin
+    Result := True;
+    for Index := 0 to GetArrayLength(Files) - 1 do
+      if not NobodyHolds(ExpandConstant('{app}\') + Files[Index]) then
+      begin
+        Result := False;
+        if Attempt = 1 then
+          Log('Another program holds ' + ExpandConstant('{app}\') + Files[Index] + ', so the restore waits (try 1 of ' +
+            IntToStr(RestoreTries) + ').');
+        if Attempt = RestoreTries then
+          Log('Another program still holds ' + ExpandConstant('{app}\') + Files[Index] + '.');
+      end;
+    if Result then
+      Exit;
+    if Attempt < RestoreTries then
+      Sleep(RestorePause);
+  end;
+end;
+
+{ Puts back the files the failed install changed, and is true when all are back (spec 0016, "An install that
+  fails"). Once the copy installed the new exe, every library is new too ([Files] order), so the restore is all
+  or nothing then: it waits for every changed file and puts the exe back first. An exe the copy never replaced is
+  still the old one, so the restore puts back what it can toward the old version, with no wait. }
+function RestoreBackup(): Boolean;
+var
+  Files, Changed, Exe, Targets: TArrayOfString;
+  Index: Integer;
+  ExeChanged: Boolean;
+begin
+  CollectFiles(BackupFolderPath(), '', Files);
+  for Index := 0 to GetArrayLength(Files) - 1 do
+    if (CompareText(Files[Index], AppExeName) <> 0) and
+       not SameContent(BackupFolderPath() + '\' + Files[Index], ExpandConstant('{app}\') + Files[Index]) then
+      AddFile(Changed, Files[Index]);
+  { Decided from the files themselves, not from the backup's list: a backup that lost its exe counts as changed. }
+  ExeChanged := ExeInstalled and not SameContent(BackupFolderPath() + '\' + AppExeName, AppExePath());
+  if not ExeInstalled and not FileExists(AppExePath()) then
+    AddFile(Changed, AppExeName);
+
+  if ExeChanged then
+  begin
+    Exe := [AppExeName];
+    for Index := 0 to GetArrayLength(Changed) - 1 do
+      AddFile(Targets, Changed[Index]);
+    AddFile(Targets, AppExeName);
+    if not WaitUntilFree(Targets) then
+    begin
+      LogLeft(Targets, 'another program held a changed file, so the restore copied nothing and the new exe stays with the new libraries');
+      Result := False;
+      Exit;
+    end;
+    if not PutBack(Exe) then
+    begin
+      LogLeft(Changed, 'the exe could not go back first');
+      Result := False;
+      Exit;
+    end;
+  end;
+  Result := PutBack(Changed);
+end;
+
+{ Logged and left to the second try after the backup is gone, which frees its space on a full disk. }
+function WriteUnfinishedInstallMarker(): Boolean;
+begin
+  Result := SaveStringToFile(UnfinishedInstallPath(), 'unfinished', False);
+  if not Result then
+    Log('Could not write ' + UnfinishedInstallPath() + '.');
+end;
+
 { Removes an install under Program Files after the new one is complete. Not with the old uninstaller: it
   refuses while the app runs, and it starts a copy of itself from the player's %TEMP% with admin rights. The
   list holds the files every version up to 0.2.2 installed, so nothing else in that folder is touched. data\
@@ -418,6 +639,8 @@ begin
   if CurStep = ssPostInstall then
   begin
     FinishedInstall := True;
+    { Before the [Run] entries start the new version, which would otherwise install itself again. }
+    DeleteWithRetries(UnfinishedInstallPath());
     DelTree(BackupFolderPath(), True, True, True);
     OldFolder := OldInstallFolder();
     if OldFolder <> '' then
@@ -425,25 +648,34 @@ begin
   end;
 end;
 
-{ After a silent install that failed during the copy: the backup goes back, file by file, and the old
-  version starts again with the flag, so that one start skips the update and opens the main window
-  with the reason (owner decisions of 2026-11-16 on #45 and 2026-12-08 on #1679). No restart while the
-  app still runs, and none without its exe. A crash or a power cut during the copy runs none of this. }
+{ After an install over an earlier one that failed during the copy, silent or in the wizard: the changed files
+  go back from the backup (#1710). The marker is written first, so a crash during the restore keeps it too, and
+  it stays when not every file came back or when an earlier failed install left it. After a silent install the
+  app then starts again with the flag, so that one start skips the update and opens the main window with the
+  reason (owner decisions of 2026-11-16 on #45 and 2026-12-08 on #1679). No restart while the app still runs,
+  and none without its exe. A crash or a power cut during the copy runs none of this. }
 procedure DeinitializeSetup();
 var
   ResultCode: Integer;
+  HadMarker, Restored: Boolean;
 begin
-  if not (WizardSilent() and ReachedInstall and not FinishedInstall) then
+  if not (ReachedInstall and not FinishedInstall) then
     Exit;
 
-  if FileExists(BackupFolderPath() + '\' + BackupCompleteName) then
+  if BackupMade then
   begin
-    CopyTree(BackupFolderPath(), ExpandConstant('{app}'), True, False);
+    HadMarker := FileExists(UnfinishedInstallPath());
+    WriteUnfinishedInstallMarker();
+    Restored := FileExists(BackupFolderPath() + '\' + BackupCompleteName) and RestoreBackup();
+    if Restored and not HadMarker then
+      DeleteWithRetries(UnfinishedInstallPath());
     DelTree(BackupFolderPath(), True, True, True);
+    if not Restored and not FileExists(UnfinishedInstallPath()) then
+      WriteUnfinishedInstallMarker();
   end;
 
   { Never from a Setup that UAC raised: the app would only show its message, with that token. }
-  if not RunsRaisedByUac() and not CheckForMutexes(AppRunningMutex) and FileExists(AppExePath()) then
+  if WizardSilent() and not RunsRaisedByUac() and not CheckForMutexes(AppRunningMutex) and FileExists(AppExePath()) then
     Exec(AppExePath(), AfterFailedUpdateArgument, ExpandConstant('{app}'), SW_SHOWNORMAL, ewNoWait, ResultCode);
 end;
 

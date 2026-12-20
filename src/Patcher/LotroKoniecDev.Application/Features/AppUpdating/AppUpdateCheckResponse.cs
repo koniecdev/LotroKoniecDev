@@ -14,7 +14,10 @@ public enum AppUpdateCheckOutcome
     /// </summary>
     UpToDate,
 
-    /// <summary>A newer desktop release with all three files exists.</summary>
+    /// <summary>
+    /// A newer desktop release with all three files exists, or the installed version's own release when
+    /// its last install did not finish (spec 0016, "An install that fails").
+    /// </summary>
     UpdateAvailable,
 
     /// <summary>

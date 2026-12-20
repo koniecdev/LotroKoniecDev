@@ -8,8 +8,8 @@ namespace LotroKoniecDev.Infrastructure.AppUpdating;
 
 /// <summary>
 /// The update's download folders, the installer's log and the update record (spec 0016). The desktop
-/// app keeps them all in <see cref="FolderName"/> next to its exe: the log and the record in the folder
-/// itself, so the clean-up of old download folders never removes them.
+/// app keeps them all in <see cref="FolderName"/> next to its exe: the log, the record and the
+/// installer's marker in the folder itself, so the clean-up of old download folders never removes them.
 /// </summary>
 public sealed class AppUpdateWorkspace : IAppUpdateWorkspace
 {
@@ -18,6 +18,9 @@ public sealed class AppUpdateWorkspace : IAppUpdateWorkspace
     /// <summary>The release smoke test writes a record under this name too.</summary>
     public const string RecordFileName = "update-record.json";
 
+    /// <summary>The installer writes and deletes it under the same name (<c>installer/LotroPoPolsku.iss</c>).</summary>
+    public const string UnfinishedInstallMarkerName = "install-unfinished.marker";
+
     private const string InstallerLogFileName = "update-install.log";
 
     private static readonly JsonSerializerOptions RecordJsonOptions = new(JsonSerializerDefaults.Web);
@@ -25,6 +28,7 @@ public sealed class AppUpdateWorkspace : IAppUpdateWorkspace
     private readonly string _downloadsRoot;
     private readonly string _logFolder;
     private readonly string _recordPath;
+    private readonly string _unfinishedInstallMarkerPath;
     private readonly TimeProvider _timeProvider;
 
     public void CleanUpOldDownloads()
@@ -123,6 +127,10 @@ public sealed class AppUpdateWorkspace : IAppUpdateWorkspace
             : new TakenUpdateRecord(AppUpdateRecordKind.Unreadable, string.Empty, TimeSpan.Zero, deleted);
     }
 
+    public void DeleteUpdateRecord() => TryDeleteRecord();
+
+    public bool HasUnfinishedInstall() => File.Exists(_unfinishedInstallMarkerPath);
+
     /// <param name="downloadsRoot">The folder that holds one sub-folder per update, and the update record.</param>
     /// <param name="logFolder">The folder the installer writes its log to.</param>
     public AppUpdateWorkspace(string downloadsRoot, string logFolder)
@@ -140,6 +148,7 @@ public sealed class AppUpdateWorkspace : IAppUpdateWorkspace
         _downloadsRoot = Path.GetFullPath(downloadsRoot);
         _logFolder = Path.GetFullPath(logFolder);
         _recordPath = Path.Combine(_downloadsRoot, RecordFileName);
+        _unfinishedInstallMarkerPath = Path.Combine(_downloadsRoot, UnfinishedInstallMarkerName);
         _timeProvider = timeProvider;
     }
 

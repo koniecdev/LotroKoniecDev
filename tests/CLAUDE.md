@@ -265,7 +265,8 @@ Tests of the patcher's cross-platform adapters (`LotroKoniecDev.Infrastructure`,
 2026-11-18 amendment): the sidecar stores (ledger, file cache, iteration snapshot), the check of why
 the game file refuses a write (Read-only flag, a missing file), the network adapters (downloader,
 discovery client, forum fetcher, the desktop app's GitHub release client), the desktop update's
-download folders (#45), its update record (#1679) and the copies of the translation file „Graj” uses
+download folders (#45), its update record (#1679), the installer's marker of an unfinished install and
+its name in the installer script (#1710), and the copies of the translation file „Graj” uses
 (#42). The GitHub client
 must hand back the signed `.sha256` text byte for byte, served as `application/octet-stream` or with
 no content type (#1598).

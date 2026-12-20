@@ -101,9 +101,12 @@ messaging interfaces, in the SharedKernel); consolidating that is an opt-in clea
   question, before anything of the main window is built (#1679, spec 0016 "Start window"). No type
   in `Presentation.Start` may depend on a main-window type (`DesktopAppStartTests`), and the update
   takes no busy gate. The app waits for the installer's exit code and never closes itself for an
-  update. After a failed silent install the installer puts the app's files back and starts it with
+  update. After a failed install over an earlier one, silent or in the wizard, the installer puts back the
+  files it changed (the exe first, with retries), and after a silent one it starts the app with
   `/after-failed-update` (never from a Setup that UAC raised, #1707), and that one start skips the update;
-  the update record in `{app}\updates` drives the skips.
+  the update record in `{app}\updates` drives the skips. A failed install that could not put every file
+  back keeps `install-unfinished.marker` there, which only a successful install deletes, and a player's
+  start then installs that version again (#1710; spec 0016, "An install that fails").
 - The privacy policy's desktop app section (`PrivacyPolicy.cshtml`, `#desktop-app`) says what the app
   sends and to whom. A change that makes the app call a new address or send something new also
   rewrites every sentence there that it makes false, and moves the page's date, in the same PR. Its

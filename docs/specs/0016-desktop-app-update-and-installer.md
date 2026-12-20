@@ -539,8 +539,11 @@ installer then moves the install:
     that it cannot read, counts as changed.
   - When the copy installed the new exe, the exe goes first: a hook that runs after the exe's own copy
     finished (`AfterInstall` on its line in `[Files]`) notes that. The exe's line comes after every file
-    of the publish folder, so by then every library is new. When the exe cannot go back, nothing else
-    does: a new exe next to new libraries is never worse than an old one next to new libraries.
+    of the publish folder, so by then every library is new. The restore is then all or nothing: it starts
+    only when no other program holds a changed file (it waits as long as one copy back may try), and
+    otherwise it copies nothing, so the new version stays whole and the marker stays. When the exe cannot
+    go back, nothing else does: a new exe next to new libraries is never worse than an old one next to a
+    new library. A backup that lost its copy of the exe counts as a changed exe that cannot go back.
   - When the copy stopped before the exe, or at it, the exe is still the old one. It goes back only when
     the failed copy left none, and it never stops the rest, so the libraries always go back then.
   - A copy that fails is tried again, up to 20 tries 500 ms apart, because an antivirus often holds a
@@ -573,7 +576,9 @@ installer then moves the install:
   old exe gets the next start's normal retry. A marker that Setup cannot delete after a success costs
   one reinstall at each player start until it can be deleted. A `/SILENT` run by hand, with no record,
   can install once again at its restart. The retries may not outlast a long antivirus hold (unproven);
-  then the marker and the repair take over. A program that holds `LICENSE`,
+  then the marker and the repair take over. A program that takes hold of a changed file after the
+  restore found every one free, and before its copy, can still leave the old exe next to a new library;
+  the marker stays, and the repair needs an app that starts. A program that holds `LICENSE`,
   `NOTICE` or `THIRD-PARTY-NOTICES.md` open without delete sharing makes every update fail during
   the copy: the Restart Manager closes only programs that hold an `.exe`, `.dll` or `.chm` of the
   app (Inno Setup's default `CloseApplicationsFilter`). A wider filter is not used: with
@@ -736,7 +741,10 @@ cross-platform Infrastructure, copies the old install's files. The check of a st
       install 11 stops before the exe with the exe and a planted file two folders deep deleted, puts both
       back and leaves no marker; install 12, like install 6 with a folder under the marker's name until
       Setup logs the failed first write, makes the marker in the second write; install 13, whose backup is
-      deleted before the restore, tries no copy and keeps the marker; the uninstall removes what Setup installed,
+      deleted before the restore, tries no copy and keeps the marker; install 14, whose backup lost its
+      exe after the copy installed the new one, puts nothing back and keeps the marker; install 15, with a
+      backup exe that differs and the new `NOTICE` held when the restore starts, copies nothing, keeps the
+      installed exe and the marker, and logs why; the uninstall removes what Setup installed,
       both shortcuts and the key, and leaves only `data\` (and `updates\`) in the install folder,
       with a marker file in `{app}\data`.
 - [ ] After install 1 (#1464, #1707): the installed exe and the installer ask for `asInvoker`; the app the
@@ -822,7 +830,9 @@ cross-platform Infrastructure, copies the old install's files. The check of a st
       installed version never skip; a record that cannot be deleted never skips twice (#1679).
 - [ ] Every install over an earlier one backs up and restores, silent or in the wizard, and first deletes
       any old backup. The restore puts back only changed files, the exe first when the copy installed it,
-      and nothing else when the exe cannot go back; it tries a failed copy again and logs each try (#1710).
+      and then all or nothing: it waits until no other program holds a changed file, copies nothing when one
+      stays held, and puts nothing else back when the exe cannot go back; it tries a failed copy again and
+      logs each try (#1710).
 - [ ] A failed install that could not put every file back keeps the marker of an unfinished install, and
       only a success deletes it. With the marker, the installer's restart skips with a Warning and logs no
       update; a player's start installs the installed version again, or a newer one; Setup's own start after

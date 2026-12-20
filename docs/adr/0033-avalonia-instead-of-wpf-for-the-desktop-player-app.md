@@ -397,7 +397,7 @@ its own ticket.
 
 The owner decision of 2026-12-08 on #1679 replaces point 4 of the owner decision of 2026-11-16 on
 #45: the app updates itself at start, with no question, the way Discord does. Spec 0016 ("Start
-window", "Update", "A silent install that fails") holds the flow; this amendment changes what the
+window", "Update", "An install that fails") holds the flow; this amendment changes what the
 earlier amendments say about the app's windows.
 
 - **A start window comes first.** The splash of #41 becomes the start window

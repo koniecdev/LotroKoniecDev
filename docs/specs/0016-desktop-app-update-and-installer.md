@@ -16,7 +16,7 @@
   certificate, and the owner approves a release twice. See "Release workflow", "Installer" and
   ADR-0082. The owner
   decision of 2026-12-08 on #1679 replaces point 4 of the owner decision of 2026-11-16 on #45 ("it
-  asks"). See "Start window", "Update check", "Update", "The update record", "A silent install that
+  asks"). See "Start window", "Update check", "Update", "The update record", "An install that
   fails" and "Signing". 2026-12-13 by #1674 (M4-21): after a crash, the start window asks about an
   error report once the update is done, and closing that question opens the main window (spec 0020).
   2026-12-13 by #1707 (M4-25): the app runs without admin rights and is installed for each player in
@@ -30,7 +30,11 @@
   #45 ("the game folder is never touched"), and a clean start asks only for the whole game folder. See
   "Uninstall", "Admin rights for a protected game folder" and spec 0022. 2026-12-15 by #1650 (M4-18): the
   website's install page offers the newest signed installer through its own download address. See "The
-  website's download button".
+  website's download button". 2026-12-20 by #1710: every install over an earlier one backs up and
+  restores, silent or in the wizard; the restore tries a failed copy again and puts the exe first; a
+  failed install that could not put every file back leaves a marker, and a player's start then installs
+  that version again. See "Update check", "The update record", "An install that fails" and "Alternatives
+  considered" (version folders).
 - **Related:** ADR-0080 (the signature on updates), ADR-0082 (the code signature), ADR-0070 (amended
   2026-11-16 for desktop releases, 2026-12-07 and 2026-12-13 for their approvals), ADR-0033 (the two desktop projects), ADR-0067 §7 (GitHub is
   outside our trust boundary), ADR-0069 (amended 2026-12-13 for an app without admin rights), wiki
@@ -387,8 +391,9 @@ installer then moves the install:
 
 ### Update check (in the start window)
 
-- Old update folders under `{app}\updates` are deleted first; the installer log and the update record
-  in that folder stay. A failure there is ignored.
+- Old update folders under `{app}\updates` are deleted first; the installer log, the update record and
+  the installer's marker of an unfinished install in that folder stay. A failure there is ignored.
+- Then the app looks for that marker (see "An install that fails") and logs a Warning when it is there.
 - Then the app reads and deletes the update record (see "The update record"), before the version
   check, so a 0.0.0 build reads it too. It may skip the update for this one start.
 - A 0.0.0 build stops here, with nothing shown.
@@ -403,7 +408,9 @@ installer then moves the install:
   download URLs equal to
   `https://github.com/koniecdev/LotroKoniecDev/releases/download/desktop-vX.Y.Z/<asset name>`.
 - Newer than the app → the update starts at once, with no question. The same or older → the main
-  window opens with nothing to say. No desktop release among the 100 → the check failed (never "up
+  window opens with nothing to say, except one case: the same version with the marker installs that
+  version again, unless the update record holds the repair for a later start (#1710, see "The update
+  record"). No desktop release among the 100 → the check failed (never "up
   to date"). A release that has its installer and its `.sha256` but no signature yet is not
   installed and is no failure either: nothing is shown until the maintainer signs it (#1598).
 - The whole check has 10 seconds. A failure (offline, a timeout, GitHub's limit of 60 anonymous
@@ -452,7 +459,7 @@ installer then moves the install:
   app (its loader fails, `PrepareToInstall` refuses, the Restart Manager cannot close the app) comes
   back to the running app as a non-zero exit code. The app then opens the main window with the
   reason. A Setup that closed the app restarts it itself, after success through `[Run]` and after a
-  failure through `[Code]` (see "A silent install that fails").
+  failure through `[Code]` (see "An install that fails").
 - **No `runas` and no shell start** (#1707): the installer writes only into the player's profile, so it
   needs no admin rights and Windows shows no prompt. The shell would read how to start an `.exe` from the
   player's own registry too (ADR-0069, 2026-11-18 amendment, item 6), and a plain start does not.
@@ -480,7 +487,9 @@ installer then moves the install:
   disk during the installer's download included, and when the downloaded installer does not match
   its hash: the whole installer came down for nothing. A refused signature, a broken `.sha256`, a disk
   error outside the downloads (the download folder, the installer's log, the open of the installer)
-  and a failed start write none: they cost no big download.
+  and a failed start write none: they cost no big download. When the installer does not start, or
+  Setup ends with an error while the app still runs, the app deletes the `InstallStarted` record it
+  wrote: no install ran that the next start could take for a finished one (#1710).
 - At each start the check reads the record and deletes it, so it acts at most once (owner decision
   of 2026-12-08 on #1679):
   - `DownloadFailed`: this start skips the update and opens the main window at once, with the
@@ -492,37 +501,77 @@ installer then moves the install:
     at the PC. A start the player makes always tries again, and so does a start with an older
     record. Anyone can put the argument on a shortcut, but it skips only with a fresh record the
     app wrote, once.
-  - `InstallStarted` for the installed version: the install worked. The app logs "updated to X".
+  - `InstallStarted` for the installed version, with no marker of an unfinished install: the install
+    worked. The app logs "updated to X".
+  - `InstallStarted` for the installed version, with the marker (#1710): the record no longer proves
+    the install worked. On the installer's restart, and at most one hour old, it skips that start as
+    for another version. With no flag and at most one hour old, it is Setup's own start after a
+    success whose marker Setup could not delete: the app logs "updated to X" and holds the repair for
+    a later start, so a marker that stays costs one reinstall at each player start, never a loop of
+    installs with nobody at the PC. An older record holds nothing back.
   - A file the app cannot read is deleted and logged as a Warning. On the installer's restart it
     still skips that start, like `InstallStarted`, so a record an antivirus holds cannot start a loop
     of installs; at a player's start it skips nothing.
-- The release smoke test writes such a record by hand for its third install, so it repeats the file
-  name. The installer script repeats the argument. That run fails when either copy differs.
+- The release smoke test writes such a record by hand for its installs 2, 3, 5 and 6, so it repeats
+  the file name, and it looks for the installer's marker under its name. The installer script repeats
+  the argument. That run fails when either copy differs. `UnfinishedInstallMarkerNameTests` keeps the
+  marker's name and the `updates` folder equal in the app and the installer script.
 
-### A silent install that fails (#1679)
+### An install that fails (#1679, #1710)
 
 - Inno Setup deletes an old file before it puts the new one in place, and its rollback after a
   failure only removes files that did not exist before the install. It never puts back a file it
   already replaced (Inno Setup 6.7.1 source: `Setup.Install.pas`, `Setup.UninstallLog.pas`). A copy
   that fails partway could leave a new exe next to old libraries, and that app may not start.
-- So in a silent update, `PrepareToInstall` first copies every file of `{app}` (all but `data\`,
-  `updates\` and the uninstaller) into `{app}\updates\install-backup\`, and writes a marker file
-  last. A backup that cannot finish (a full disk) stops Setup there with exit code 7, before any file
-  changes, and the app, which still runs, shows the reason. The backup sits under `{app}`, next to the
-  files it protects and on the same drive, never in `%TEMP%`, which Windows and clean-up tools empty.
-- When a silent install reached the copy (`ssInstall`) but not its end (`ssPostInstall`), Setup's
-  `DeinitializeSetup` puts back every file of a backup that has its marker, best effort per file,
-  whether the app runs or not. The restore deletes nothing; Inno Setup's rollback has already removed
-  the files that only the newer version added. Then it starts
-  `{app}\LotroPoPolsku.exe /after-failed-update`, but only when the
-  app's mutex is gone and the exe exists. With no backup marker nothing is put back, and with no exe
-  nothing starts.
+- So every install over an earlier one (`{app}\LotroPoPolsku.exe` exists), silent or in the wizard
+  (#1710), makes a backup in `PrepareToInstall`. Every install first deletes an old backup, whatever
+  the exe, so only this run's own backup is ever put back. Then it copies every file of `{app}` (all but
+  `data\`, `updates\` and the uninstaller) into `{app}\updates\install-backup\`, and writes a marker
+  file last. An old backup that cannot be deleted, or a backup that cannot finish (a full disk), stops
+  Setup there with exit code 7, before any file changes. The app, which still runs, shows the reason;
+  the wizard shows "Nie można zrobić kopii zapasowej programu przed aktualizacją, więc nic nie zostało
+  zmienione. Uruchom instalator ponownie za chwilę." The backup sits under `{app}`, next to the files
+  it protects and on the same drive, never in `%TEMP%`, which Windows and clean-up tools empty.
+- When an install reached the copy (`ssInstall`) but not its end (`ssPostInstall`) and made its backup,
+  Setup's `DeinitializeSetup` first writes the marker of an unfinished install,
+  `{app}\updates\install-unfinished.marker`. Then it puts back the files the failed install changed:
+  - It compares each file with its backup once (SHA-256), before any copy. A file that is missing, or
+    that it cannot read, counts as changed.
+  - The exe goes first, and only when the copy reached it: a hook on the exe's line in `[Files]` notes
+    that. The exe's line comes after every file of the publish folder, so once the copy reached the
+    exe, every library is new. When the exe cannot go back, nothing else does: a new exe next to new
+    libraries is never worse than one next to old libraries.
+  - A copy that fails is tried again, up to 20 tries 500 ms apart, because an antivirus often holds a
+    file it has just seen for a moment. Setup's log names each failed try, each file that came back
+    on a later try, and each file left as the failed install wrote it.
+  - The restore deletes nothing; Inno Setup's rollback has already removed the files that only the
+    newer version added.
+- When every changed file is back and no earlier failed install left the marker, Setup deletes the
+  marker; otherwise it stays, and a later start installs that version again. Then the backup goes. A
+  marker that could not be written is tried again once the backup is gone, which frees its space on a
+  full disk.
+- After a silent install, it then starts `{app}\LotroPoPolsku.exe /after-failed-update`, but only when
+  the app's mutex is gone and the exe exists. With no exe nothing starts. After the wizard nothing
+  starts: the player sees Inno's error.
 - That start skips the update once, opens the main window with the reason, and „Graj” works. The
-  player's next start tries the update again (owner decision of 2026-12-08 on #1679).
-- A successful install deletes the backup at `ssPostInstall`; the next start's clean-up deletes any
-  backup left behind.
-- **Not covered:** a crash, a power cut or a Windows shutdown during the copy skips
-  `DeinitializeSetup`, so nothing is put back and nothing starts. A program that holds `LICENSE`,
+  player's next start tries the update again (owner decision of 2026-12-08 on #1679). With the marker,
+  that start installs the installed version again when the newest signed release is that version, or
+  the newer release when there is one (#1710, see "Update check"). The repair goes through the same
+  install with every check of "Update" and "Signing". It survives a failed download (that start skips
+  once, and the marker stays), a refused signature, an installer that does not start, a Setup that
+  fails while the app runs, and a repair that fails again, until an install succeeds.
+- A successful install deletes the marker first, before the `[Run]` entries start the new version,
+  and then the backup, at `ssPostInstall`. The next start's clean-up deletes any backup left behind,
+  never the marker.
+- **Not covered:** an app that cannot start cannot repair itself; the player runs the installer again.
+  In the wizard, Inno's Ignore button keeps the old file next to new ones and the install counts as a
+  success, so nothing is put back and no marker stays. A crash, a power cut or a Windows shutdown during
+  the copy skips `DeinitializeSetup`, so nothing is put back and nothing starts; by the `[Files]` order a
+  new exe then has new libraries, and only `LICENSE` and `THIRD-PARTY-NOTICES.md` can be old, while an
+  old exe gets the next start's normal retry. A marker that Setup cannot delete after a success costs
+  one reinstall at each player start until it can be deleted. A `/SILENT` run by hand, with no record,
+  can install once again at its restart. The retries may not outlast a long antivirus hold (unproven);
+  then the marker and the repair take over. A program that holds `LICENSE`,
   `NOTICE` or `THIRD-PARTY-NOTICES.md` open without delete sharing makes every update fail during
   the copy: the Restart Manager closes only programs that hold an `.exe`, `.dll` or `.chm` of the
   app (Inno Setup's default `CloseApplicationsFilter`). A wider filter is not used: with
@@ -530,9 +579,10 @@ installer then moves the install:
   that has a text file of the app open. When another program holds the mutex name as another kind
   of object, the app runs with no mutex, and the restart after a failed install may start a second
   copy next to it; that second copy ends with its "already running" message. A player who starts the
-  app by hand while Setup copies (the app is closed then) breaks the update: that start's clean-up
-  deletes the backup, and the started app holds files Setup must replace, so the copy fails and
-  nothing is put back. That was so before #1679 too, with no backup at all.
+  app by hand while Setup copies or restores (the app is closed then) breaks the update: that start's
+  clean-up deletes the backup, and the started app holds files Setup must replace, so the copy fails
+  and nothing is put back. That was so before #1679 too, with no backup at all. A marker written by
+  then makes a later start install that version again.
 
 ### Signing (#1598, ADR-0080)
 
@@ -601,7 +651,9 @@ a SHA-256 file that does not hold one hash for the installer, and a refused host
 should never happen and may be an attack. A file over its size limit stays Information: the limits
 protect the app, and a bigger installer can be a real release. A Setup that ends with an error while
 the app runs, and an update record that cannot be written, read or deleted, are Warning: they should
-never happen (#1679). A skipped update and "updated to X" are Information. The hand-over to the main
+never happen (#1679). The installer's marker of an unfinished install is a Warning at every start that
+finds it, because our own install failed, and the offer of the same version again is Information
+(#1710). A skipped update and "updated to X" are Information. The hand-over to the main
 window writes one Information line, "The desktop app opened its main window", which the release
 smoke test waits for.
 
@@ -640,8 +692,9 @@ cross-platform Infrastructure, copies the old install's files. The check of a st
 - **Errors:** `DomainErrors.AppUpdate.*`, each mapped to a Polish reason the main window shows.
 - **Files touched:** `{app}\updates\<guid>\` (the downloaded installer),
   `{app}\updates\update-install.log` (the installer's log), `{app}\updates\update-record.json` (the
-  update record), `{app}\updates\install-backup\` (the installer's backup during an update). Never
-  the game folder.
+  update record), `{app}\updates\install-backup\` (the installer's backup during an update),
+  `{app}\updates\install-unfinished.marker` (the installer's marker of an install that did not finish;
+  the app only reads it). Never the game folder.
 
 ## Acceptance criteria
 
@@ -657,12 +710,18 @@ cross-platform Infrastructure, copies the old install's files. The check of a st
       a clean PC again, install 1 exits 0 and leaves the exe with `NOTICE`, `LICENSE` and
       `THIRD-PARTY-NOTICES.md` and no `*.pdb`, both shortcuts, the uninstall key, and an app
       process that opened its main window and is still alive 10 s later; install 2 over the running
-      app exits 0 and leaves a new app process that opened its main window; install 3, with an
+      app, with an install-started record for its own version, exits 0 and leaves a new app process
+      that opened its main window, logged its update, logged no unfinished install and left no marker
+      (#1710); install 3, with an
       install-started record for another version, a changed `NOTICE` and a held `LICENSE`, exits 5,
-      puts the old `NOTICE` back, starts the app, which skips its update, takes the record and stays
+      puts the old `NOTICE` back, leaves no marker, starts the app, which skips its update, takes the record and stays
       alive, and no other account has rights to `{app}\updates`; install 4, with `LICENSE` held so that the backup
       cannot read it, exits 7, leaves the app running and `NOTICE` as it was, and leaves no backup
-      (#1679); the uninstall removes what Setup installed,
+      (#1679); installs 5 and 6 fail like install 3 with the backup's exe held with no sharing (#1710):
+      install 5 lets it go at the restore's first failed try, logs the exe put back on a later try,
+      puts the old `NOTICE` back and leaves no marker; install 6 holds it to the end, logs the exe as
+      left, puts no other file back, keeps the marker, and its restarted app, with a record for this
+      very version, skips its update, logs the unfinished install and logs no update; the uninstall removes what Setup installed,
       both shortcuts and the key, and leaves only `data\` (and `updates\`) in the install folder,
       with a marker file in `{app}\data`.
 - [ ] After install 1 (#1464, #1707): the installed exe and the installer ask for `asInvoker`; the app the
@@ -746,6 +805,15 @@ cross-platform Infrastructure, copies the old install's files. The check of a st
 - [ ] The update record: a failed download skips the next start once; the installer's restart after
       a failed install skips once; a player's start, an old record and a record that names the
       installed version never skip; a record that cannot be deleted never skips twice (#1679).
+- [ ] Every install over an earlier one backs up and restores, silent or in the wizard, and first deletes
+      any old backup. The restore puts back only changed files, the exe first when the copy reached it,
+      and nothing else when the exe cannot go back; it tries a failed copy again and logs each try (#1710).
+- [ ] A failed install that could not put every file back keeps the marker of an unfinished install, and
+      only a success deletes it. With the marker, the installer's restart skips with a Warning and logs no
+      update; a player's start installs the installed version again, or a newer one; Setup's own start after
+      a success whose marker stayed holds the repair for a later start; a failed download of the repair
+      skips once and keeps the marker. An installer that does not start, or a Setup that fails while the
+      app runs, leaves no `InstallStarted` record (#1710).
 - [ ] No main window has an update question, a "Tak" or a "Nie" for an update (#1679).
 - [ ] A silent uninstall while the app runs refuses and removes nothing; an interactive one asks to
       close the app first.
@@ -817,11 +885,20 @@ None. The owner answered the business questions on #45 (2026-11-16).
   administrator again, at every patch.
 - **A build started by a tag push, a draft release, a separate repo or the server as the update
   source:** ruled out by the owner decisions and the ADR-0070 amendment.
-- **Side-by-side version folders** (a small stable launcher starts the newest complete
-  `{app}\app-X.Y.Z\`, as Discord and Squirrel do): a half-replaced install could not happen, even
-  after a crash or a power cut. Not taken for 0.x (#1679): it needs a launcher project, a new
-  layout, a clean-up of old folders and a one-time move from today's one folder, which carries the
-  same in-place risk; the backup and restore covers every failure that ends Setup in order.
+- **Designs that make a mixed folder impossible** (owner decision of 2026-12-20 on #1710, which keeps one
+  install folder): a half-replaced install could not happen, even after a crash or a power cut. #1679
+  said the backup and restore covered every failure that ends Setup in order; #1710 showed it does not
+  (a file the restore cannot copy back), and the retries, the marker and the repair now close that gap.
+  Each design was weighed and not taken:
+  - A small stable launcher that starts the newest complete `{app}\app-X.Y.Z\`, as Discord and Squirrel
+    do: a second signed exe, which must update itself, a launcher project, a new layout, a clean-up of
+    old folders and a one-time move from today's one folder, which carries the same in-place risk.
+  - One folder per version with no launcher, the shortcuts switched only at the end of the install: a
+    taskbar icon the player pinned keeps the old path and breaks once the old folder goes, the update
+    flow of "Update" changes, and `data\` moves out of the exe's folder (#1464).
+  - One exe with the native libraries inside, so the install replaces one file: .NET would unpack the
+    libraries into `%TEMP%` at the first start, which reverses #1464 and can set off antivirus warnings,
+    and every version would leave its unpacked folder behind.
 - **A separate updater exe:** it would also cover a fault in `Main`, Avalonia and the start window.
   Not taken (#1679): a second self-contained x86 runtime, a second manifest, mutex and
   shortcut target, and it is itself a single point of failure that must update itself.

@@ -764,6 +764,7 @@ jobs:
           Set-Content -Path $notice -Value 'install 6 must not restore this' -NoNewline
           Invoke-FailedInstall 'install-6.log' 'LICENSE' 'UntilEnd'
           if ((Get-LineCount 'LotroPoPolsku.exe as it is' (Join-Path $logs 'install-6.log')) -eq 0) { throw 'Install 6 did not log the exe it could not put back.' }
+          if ((Get-LineCount 'NOTICE as it is: the exe could not go back first' (Join-Path $logs 'install-6.log')) -eq 0) { throw 'Install 6 did not log why it left NOTICE as it was.' }
           if ((Get-Content -Path $notice -Raw) -eq 'install 6 must not restore this') { throw 'Install 6 put NOTICE back although the exe stayed new.' }
           if (-not (Test-Path $unfinishedMarker)) { throw 'Install 6 could not put the exe back but left no marker of an unfinished install.' }
           if ((Get-LineCount $unfinishedLine) -le $unfinishedBefore) { throw 'The app the installer started after install 6 did not log the unfinished install.' }

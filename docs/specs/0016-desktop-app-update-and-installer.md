@@ -527,7 +527,8 @@ installer then moves the install:
   (#1710), makes a backup in `PrepareToInstall`. Every install first deletes an old backup, whatever
   the exe, so only this run's own backup is ever put back. Then it copies every file of `{app}` (all but
   `data\`, `updates\` and the uninstaller) into `{app}\updates\install-backup\`, and writes a marker
-  file last. An old backup that cannot be deleted, or a backup that cannot finish (a full disk), stops
+  file last. An old backup that cannot be deleted within the same 20 tries as a copy back, or a backup
+  that cannot finish (a full disk), stops
   Setup there with exit code 7, before any file changes. The app, which still runs, shows the reason;
   the wizard shows "Nie można zrobić kopii zapasowej programu przed aktualizacją, więc nic nie zostało
   zmienione. Uruchom instalator ponownie za chwilę." The backup sits under `{app}`, next to the files
@@ -541,9 +542,11 @@ installer then moves the install:
     finished (`AfterInstall` on its line in `[Files]`) notes that. The exe's line comes after every file
     of the publish folder, so by then every library is new. The restore is then all or nothing: it starts
     only when no other program holds a changed file (it waits as long as one copy back may try), and
-    otherwise it copies nothing, so the new version stays whole and the marker stays. When the exe cannot
-    go back, nothing else does: a new exe next to new libraries is never worse than an old one next to a
-    new library. A backup that lost its copy of the exe counts as a changed exe that cannot go back.
+    otherwise it copies nothing, so the new exe stays with the new libraries and the marker stays. When
+    the exe cannot go back, nothing else does: a new exe next to new libraries is never worse than an old
+    one next to a new library. A backup that lost its copy of the exe counts as a changed exe that cannot
+    go back. A file that only the new version ships is gone in both cases: Inno Setup's rollback removed it
+    before the restore (see "Not covered").
   - When the copy stopped before the exe, or at it, the exe is still the old one. It goes back only when
     the failed copy left none, and it never stops the rest, so the libraries always go back then.
   - A copy that fails is tried again, up to 20 tries 500 ms apart, because an antivirus often holds a
@@ -578,7 +581,10 @@ installer then moves the install:
   can install once again at its restart. The retries may not outlast a long antivirus hold (unproven);
   then the marker and the repair take over. A program that takes hold of a changed file after the
   restore found every one free, and before its copy, can still leave the old exe next to a new library;
-  the marker stays, and the repair needs an app that starts. A program that holds `LICENSE`,
+  the marker stays, and the repair needs an app that starts. When the restore keeps the new exe, a file
+  that only the new version ships is missing (Inno Setup's rollback removed it), so a release that adds a
+  file the app needs at start leaves an app that may not start and cannot repair itself; today's releases
+  ship the same files. A program that holds `LICENSE`,
   `NOTICE` or `THIRD-PARTY-NOTICES.md` open without delete sharing makes every update fail during
   the copy: the Restart Manager closes only programs that hold an `.exe`, `.dll` or `.chm` of the
   app (Inno Setup's default `CloseApplicationsFilter`). A wider filter is not used: with
@@ -727,7 +733,8 @@ cross-platform Infrastructure, copies the old install's files. The check of a st
       alive, and no other account has rights to `{app}\updates`; install 4, with `LICENSE` held so that the backup
       cannot read it, exits 7, leaves the app running and `NOTICE` as it was, and leaves no backup
       (#1679); install 4b, with an old backup it cannot delete, exits 7, leaves the app running and
-      `NOTICE` as it was (#1710); installs 5 and 6 fail like install 3 with the backup's exe held with no
+      `NOTICE` as it was, and install 4c, whose old backup lets go while Setup tries again, works (#1710);
+      installs 5 and 6 fail like install 3 with the backup's exe held with no
       sharing (#1710), and both have the marker by the restore's first failed try: install 5 lets it go at
       that try, logs the exe put back on a later try,
       puts the old `NOTICE` back and leaves no marker; install 6 holds it to the end, logs the
@@ -746,7 +753,9 @@ cross-platform Infrastructure, copies the old install's files. The check of a st
       backup exe that differs and the new `NOTICE` held when the restore starts, copies nothing, keeps the
       installed exe and the marker, and logs why; install 16, like install 15 with `NOTICE` let go once the
       restore logs that it waits and a library gone missing, puts the exe, the library and `NOTICE` back and
-      leaves no marker; the uninstall removes what Setup installed,
+      leaves no marker; install 17, which stops before the exe with one planted file gone and another
+      changed and held to the end, puts back the missing one, waits for nothing, leaves the held one and keeps
+      the marker; the uninstall removes what Setup installed,
       both shortcuts and the key, and leaves only `data\` (and `updates\`) in the install folder,
       with a marker file in `{app}\data`.
 - [ ] After install 1 (#1464, #1707): the installed exe and the installer ask for `asInvoker`; the app the

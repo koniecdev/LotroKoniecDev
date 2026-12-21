@@ -123,8 +123,9 @@ does (#1679). A failed update never blocks the game.
   certificate, each with a timestamp. The installer's product version text is the stamp
   `X.Y.Z+<12 digits of the commit>.<run id>`. The script writes the SHA-256 file and uploads both files to a
   draft release tagged `signed-installer-run-<run id>`, then the owner approves. It refuses a re-run, and a
-  run whose build or take job ran, in any attempt, outside GitHub's hosted runner group, before it signs and
-  again before `MATCH` (#1709). Next to `MATCH` it prints the `Get-FileHash` line that the owner runs on the
+  run in which a job ran, in any attempt, outside GitHub's hosted runner group, before it signs and again
+  before `MATCH` (a later job whose runner has no group yet is left to the hardware-key script; #1709). Next
+  to `MATCH` it prints the `Get-FileHash` line that the owner runs on the
   downloaded installer before his test install (ADR-0080 §6, amendment of 2026-12-21).
 - **Take the owner's installer** on a second `windows-2025` runner, in the `desktop-release` environment,
   after the first approval (`signed-installer`): refuse a re-run (#1709), take both files from exactly one draft of this run, and

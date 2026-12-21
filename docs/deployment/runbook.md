@@ -1552,8 +1552,8 @@ update comes from the owner.
      short run number the Actions list shows.
 
      The script checks the run and your checkout, downloads the run's exe, and asks you to start SimplySign
-     Desktop and log in with the code from your phone. It refuses a re-run, and a run whose build or take
-     job ran on a machine that is not one of GitHub's own (#1709). Run nothing else from the repository while you are
+     Desktop and log in with the code from your phone. It refuses a re-run, and a run in which a job ran on
+     a machine that is not one of GitHub's own (#1709). Run nothing else from the repository while you are
      logged in. Then it builds and signs the installer, closes SimplySign Desktop, uploads the installer to
      the draft release `signed-installer-run-<run id>`, and asks for the **first approval**. After it,
      the run takes the file, and the script checks the run again and compares what the run took with its
@@ -1777,6 +1777,7 @@ is stored anywhere, and no workflow logs in to Certum.
 | your script: gh is signed in with a token that has the scopes … | sign `gh` in with the token of step 3 above |
 | ISCC: `signtool` failed, or gave up after its retries | the SimplySign login (a login or PIN window may wait behind other windows), then Certum's timestamp server; run the script again |
 | your script: the run is attempt 2 or later | a re-run is never signed: start a new run with "Run workflow" and sign that one |
+| `signed-installer`: this is attempt 2 or later of the run | a re-run never takes a signed installer: start a new run with "Run workflow" and sign that one |
 | your script: a job ran on a runner that is not one of GitHub's own machines | do not sign. Reject the run, and find out who added a runner (Settings → Actions → Runners) |
 | `signed-installer`: `DESKTOP_SIGNER_THUMBPRINT` is empty or not a thumbprint | set the variable (step 4 above); the run has ended, so start a new run with "Run workflow" and sign it while it waits |
 | `signed-installer`: it found 0 or 2 draft releases of the run | the run has ended, so your script refuses it now: start a new run with "Run workflow", sign it while it waits at its first approval, then approve; delete an extra draft of the old run first |

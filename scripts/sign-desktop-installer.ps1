@@ -77,11 +77,9 @@ function Test-HostedRecord($Job) {
 }
 
 # Refuses a run in which a job ran anywhere but on GitHub's own machines (#1709): the exe is signed here in
-# your name. "Re-run failed jobs" lists a copy of each job it did not run again, with the same runner and no
-# runner group, so such a copy passes only through its record in an earlier attempt. With $Names, a record of
-# another job that has no runner group yet is skipped: the main flow names the two jobs that made and took the
-# files, and a later job may only now be getting its runner. A record of any job in another group is refused.
-# The hardware-key script checks every job once the run has ended.
+# your name. A copy that "Re-run failed jobs" lists (same runner, no group) passes only through its record in
+# an earlier attempt. With $Names, a record of another job with no group yet is skipped, because a later job
+# may only now be getting its runner; the hardware-key script checks every job once the run has ended.
 function Assert-GitHubRunners($Answer, [string[]] $Names = @()) {
     $jobs = @(@($Answer.jobs) | Where-Object { $null -ne $_ })
     $total = $Answer.PSObject.Properties['total_count']

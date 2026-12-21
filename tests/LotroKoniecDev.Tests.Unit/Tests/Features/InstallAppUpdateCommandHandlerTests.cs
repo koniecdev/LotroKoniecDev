@@ -179,7 +179,7 @@ public sealed class InstallAppUpdateCommandHandlerTests : IDisposable
                     .Returns(Result.Failure(error));
                 break;
             case "log":
-                _workspace.PrepareInstallerLogPath().Returns(Result.Failure<string>(error));
+                _workspace.PrepareInstallerLogPathAsync(Arg.Any<CancellationToken>()).Returns(Result.Failure<string>(error));
                 break;
             default:
                 _opener.Open(Arg.Any<string>()).Returns(Result.Failure<IOpenedInstaller>(error));
@@ -682,7 +682,7 @@ public sealed class InstallAppUpdateCommandHandlerTests : IDisposable
     public InstallAppUpdateCommandHandlerTests()
     {
         _workspace.CreateDownloadFolder().Returns(Result.Success(DownloadFolder));
-        _workspace.PrepareInstallerLogPath().Returns(Result.Success(LogPath));
+        _workspace.PrepareInstallerLogPathAsync(Arg.Any<CancellationToken>()).Returns(Result.Success(LogPath));
         ReleaseHasChecksumFile($"{Hash}  {InstallerName}\n");
         _releaseClient.DownloadFileAsync(
                 Arg.Any<Uri>(), Arg.Any<string>(), Arg.Any<long>(), Arg.Any<IProgress<OperationProgress>>(), Arg.Any<CancellationToken>())

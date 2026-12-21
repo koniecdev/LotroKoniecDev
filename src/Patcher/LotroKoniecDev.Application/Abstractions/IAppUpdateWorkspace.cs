@@ -23,7 +23,7 @@ public interface IAppUpdateWorkspace
     /// cannot create the log) and the log of an earlier attempt deleted or emptied, so a report of a failed
     /// update never sends it (#1723). A log that stays held fails with a disk error.
     /// </summary>
-    Result<string> PrepareInstallerLogPath();
+    Task<Result<string>> PrepareInstallerLogPathAsync(CancellationToken cancellationToken);
 
     /// <summary>
     /// Writes the one record the next start reads (spec 0016, "The update record"): what the app tried,

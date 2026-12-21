@@ -2,6 +2,7 @@ using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
 using LotroKoniecDev.Infrastructure.AppUpdating;
+using LotroKoniecDev.Tests.Shared;
 
 namespace LotroKoniecDev.Tests.Infrastructure.Tests;
 
@@ -13,6 +14,11 @@ namespace LotroKoniecDev.Tests.Infrastructure.Tests;
 /// </summary>
 public sealed class AppUpdateWorkspaceTests : IDisposable
 {
+    private static readonly TimeSpan RetryPause = TimeSpan.FromMilliseconds(200);
+
+    /// <summary>Real time. It only turns a pause that never ends on the fake clock into a failure.</summary>
+    private static readonly TimeSpan WaitLimit = TimeSpan.FromSeconds(10);
+
     private readonly string _root = Path.Combine(Path.GetTempPath(), $"lotro-update-workspace-tests-{Guid.NewGuid():N}");
 
     private string DownloadsRoot => Path.Combine(_root, "updates");
@@ -79,7 +85,7 @@ public sealed class AppUpdateWorkspaceTests : IDisposable
     }
 
     [Fact]
-    public void PrepareInstallerLogPath_AnOldLogAnotherProgramHoldsSharedForWriting_IsEmptied()
+    public async Task PrepareInstallerLogPathAsync_AnOldLogAnotherProgramHoldsSharedForWriting_IsEmptied()
     {
         // Arrange: a log viewer holds it open, so it cannot be deleted, but it can be emptied.
         string oldLog = WriteOldLog();
@@ -87,7 +93,7 @@ public sealed class AppUpdateWorkspaceTests : IDisposable
         using FileStream held = new(oldLog, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
 
         // Act
-        Result<string> logPath = sut.PrepareInstallerLogPath();
+        Result<string> logPath = await sut.PrepareInstallerLogPathAsync(CancellationToken.None);
 
         // Assert
         logPath.Value.ShouldBe(oldLog);
@@ -95,7 +101,7 @@ public sealed class AppUpdateWorkspaceTests : IDisposable
     }
 
     [Fact]
-    public void PrepareInstallerLogPath_AnOldLogAnotherProgramHoldsWithNoSharing_IsAFileSystemError()
+    public async Task PrepareInstallerLogPathAsync_AnOldLogAnotherProgramHoldsWithNoSharing_IsAFileSystemError()
     {
         // Arrange: Setup could not create its log over it either, and a report must never send it (#1723).
         string oldLog = WriteOldLog();
@@ -103,30 +109,31 @@ public sealed class AppUpdateWorkspaceTests : IDisposable
         using FileStream held = new(oldLog, FileMode.Open, FileAccess.Read, FileShare.None);
 
         // Act
-        Result<string> logPath = sut.PrepareInstallerLogPath();
+        Result<string> logPath = await sut.PrepareInstallerLogPathAsync(CancellationToken.None);
 
         // Assert
         logPath.Error.Code.ShouldBe(DomainErrors.AppUpdate.FileSystemErrorCode);
     }
 
     [Fact]
-    public async Task PrepareInstallerLogPath_AnOldLogHeldForAMoment_IsDeletedOnALaterTry()
+    public async Task PrepareInstallerLogPathAsync_AnOldLogHeldForAMoment_IsDeletedOnALaterTry()
     {
         // Arrange: an antivirus holds a file for a moment, and the installer waits for it the same way.
         string oldLog = WriteOldLog();
-        AppUpdateWorkspace sut = new(DownloadsRoot, LogFolder, TimeProvider.System, TimeSpan.FromMilliseconds(200));
-        FileStream held = new(oldLog, FileMode.Open, FileAccess.Read, FileShare.None);
-        Task release = Task.Run(async () =>
-        {
-            await Task.Delay(TimeSpan.FromMilliseconds(300));
-            await held.DisposeAsync();
-        });
+        TimerWatchingTimeProvider clock = new();
+        AppUpdateWorkspace sut = new(DownloadsRoot, LogFolder, clock, RetryPause);
+        using FileStream held = new(oldLog, FileMode.Open, FileAccess.Read, FileShare.None);
 
-        // Act
-        Result<string> logPath = sut.PrepareInstallerLogPath();
-        await release;
+        // Act: the pause runs on the fake clock, so the file is free before the next try on any machine (#1780).
+        Task<Result<string>> preparing = sut.PrepareInstallerLogPathAsync(CancellationToken.None);
+        bool finishedWhileTheFileWasHeld = preparing.IsCompleted;
+        held.Dispose();
+        clock.Advance(RetryPause);
+        Result<string> logPath = await preparing.WaitAsync(WaitLimit);
 
         // Assert
+        finishedWhileTheFileWasHeld.ShouldBeFalse();
+        clock.WakeUps.ShouldBe(1);
         logPath.IsSuccess.ShouldBeTrue();
         File.Exists(oldLog).ShouldBeFalse();
     }

@@ -12,6 +12,8 @@ namespace LotroKoniecDev.Infrastructure.Tests.Integration.Tests;
 /// </summary>
 public sealed class AppUpdateWorkspaceTests : IDisposable
 {
+    private static readonly TimeSpan RetryPause = TimeSpan.FromMilliseconds(200);
+
     private readonly string _root = Path.Combine(Path.GetTempPath(), $"lotro-update-workspace-tests-{Guid.NewGuid():N}");
 
     private string DownloadsRoot => Path.Combine(_root, "updates");
@@ -116,27 +118,27 @@ public sealed class AppUpdateWorkspaceTests : IDisposable
     }
 
     [Fact]
-    public void PrepareInstallerLogPath_AFolderThatCannotBeMade_IsAFileSystemError()
+    public async Task PrepareInstallerLogPathAsync_AFolderThatCannotBeMade_IsAFileSystemError()
     {
         // Arrange
         string blocker = CreateBlockingFile();
         AppUpdateWorkspace sut = new(DownloadsRoot, Path.Combine(blocker, "LotroPoPolsku"));
 
         // Act
-        Result<string> logPath = sut.PrepareInstallerLogPath();
+        Result<string> logPath = await sut.PrepareInstallerLogPathAsync(CancellationToken.None);
 
         // Assert
         logPath.Error.Code.ShouldBe(DomainErrors.AppUpdate.FileSystemErrorCode);
     }
 
     [Fact]
-    public void PrepareInstallerLogPath_NoFolderYet_CreatesItAndReturnsAnAbsolutePath()
+    public async Task PrepareInstallerLogPathAsync_NoFolderYet_CreatesItAndReturnsAnAbsolutePath()
     {
         // Arrange
         AppUpdateWorkspace sut = new(DownloadsRoot, LogFolder);
 
         // Act
-        Result<string> logPath = sut.PrepareInstallerLogPath();
+        Result<string> logPath = await sut.PrepareInstallerLogPathAsync(CancellationToken.None);
 
         // Assert: Inno Setup stops when it cannot create its log, so the folder must exist first.
         logPath.Value.ShouldBe(Path.Combine(Path.GetFullPath(LogFolder), "update-install.log"));
@@ -145,7 +147,7 @@ public sealed class AppUpdateWorkspaceTests : IDisposable
     }
 
     [Fact]
-    public void PrepareInstallerLogPath_TheLogOfAnEarlierAttempt_IsDeleted()
+    public async Task PrepareInstallerLogPathAsync_TheLogOfAnEarlierAttempt_IsDeleted()
     {
         // Arrange: a Setup that fails before it opens its log would leave it, and a report would send it as this attempt's (#1723).
         Directory.CreateDirectory(LogFolder);
@@ -154,7 +156,7 @@ public sealed class AppUpdateWorkspaceTests : IDisposable
         AppUpdateWorkspace sut = new(DownloadsRoot, LogFolder);
 
         // Act
-        Result<string> logPath = sut.PrepareInstallerLogPath();
+        Result<string> logPath = await sut.PrepareInstallerLogPathAsync(CancellationToken.None);
 
         // Assert
         logPath.Value.ShouldBe(Path.GetFullPath(oldLog));
@@ -162,26 +164,46 @@ public sealed class AppUpdateWorkspaceTests : IDisposable
     }
 
     [Fact]
-    public void PrepareInstallerLogPath_AFolderWhereTheLogShouldBe_IsAFileSystemError()
+    public async Task PrepareInstallerLogPathAsync_AFolderWhereTheLogShouldBe_IsAFileSystemError()
     {
         // Arrange: nothing can delete or empty it, and Setup could not create its log there either.
         Directory.CreateDirectory(Path.Combine(LogFolder, "update-install.log"));
         AppUpdateWorkspace sut = new(DownloadsRoot, LogFolder, TimeProvider.System, TimeSpan.Zero);
 
         // Act
-        Result<string> logPath = sut.PrepareInstallerLogPath();
+        Result<string> logPath = await sut.PrepareInstallerLogPathAsync(CancellationToken.None);
 
         // Assert
         logPath.Error.Code.ShouldBe(DomainErrors.AppUpdate.FileSystemErrorCode);
     }
 
     [Fact]
-    public void CleanUpOldDownloads_TheInstallerLogInTheDownloadsFolder_KeepsTheLog()
+    public async Task PrepareInstallerLogPathAsync_CancelledWhileItWaitsToTryAgain_ThrowsAndTriesNoMore()
+    {
+        // Arrange: a folder where the log should be fails the first try on every OS.
+        string blocker = Path.Combine(LogFolder, "update-install.log");
+        Directory.CreateDirectory(blocker);
+        FakeTimeProvider clock = new();
+        AppUpdateWorkspace sut = new(DownloadsRoot, LogFolder, clock, RetryPause);
+        using CancellationTokenSource cancellation = new();
+
+        // Act
+        Task<Result<string>> preparing = sut.PrepareInstallerLogPathAsync(cancellation.Token);
+        await cancellation.CancelAsync();
+        Directory.Delete(blocker);
+        clock.Advance(RetryPause);
+
+        // Assert: with the folder gone, one more try would succeed.
+        await Should.ThrowAsync<OperationCanceledException>(async () => await preparing);
+    }
+
+    [Fact]
+    public async Task CleanUpOldDownloads_TheInstallerLogInTheDownloadsFolder_KeepsTheLog()
     {
         // Arrange: the desktop app keeps the installer's log in the downloads folder itself.
         AppUpdateWorkspace sut = new(DownloadsRoot, DownloadsRoot);
         string old = sut.CreateDownloadFolder().Value;
-        string installerLog = sut.PrepareInstallerLogPath().Value;
+        string installerLog = (await sut.PrepareInstallerLogPathAsync(CancellationToken.None)).Value;
         File.WriteAllText(installerLog, "the last update's log");
 
         // Act

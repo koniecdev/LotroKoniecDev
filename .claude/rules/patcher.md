@@ -29,7 +29,7 @@ work goes through the `dat-format-expert` agent.
 | `LotroKoniecDev.Application` | feature slices (`Features/<Area>/`): command/query records + slim handlers + services; `Abstractions/` ports incl. in-house `Messaging/` interfaces |
 | `LotroKoniecDev.Domain` | `Result`/`Maybe` monads, `Error` + `DomainErrors`, DAT models (`SubFile`, `Fragment`, `Translation`), `VarLenEncoder` |
 | `LotroKoniecDev.Infrastructure` | cross-platform adapters (`net10.0`): forum fetcher, TMS download and discovery, local stores, write and game-process checks, app-update download, Steam's library list and the drive scan's walk (#1682) |
-| `LotroKoniecDev.Infrastructure.Windows` | native interop (`datexport.dll`, x86 Windows), DAT handler, the game locator (registry, Steam libraries, drive scan), game launcher, installer start, write rights to a game folder (ADR-0033, 2026-11-18 amendment); it references `Infrastructure`, never the other way |
+| `LotroKoniecDev.Infrastructure.Windows` | native interop (`datexport.dll`, x86 Windows), DAT handler, the game locator (registry, Steam libraries, drive scan), game launcher, installer start, write rights to a game folder, the check that the app runs from its install folder (#1712) (ADR-0033, 2026-11-18 amendment); it references `Infrastructure`, never the other way |
 | `LotroKoniecDev.Primitives` | constants + enums, zero dependencies |
 | `tests/LotroKoniecDev.Tests.{Unit,Infrastructure,E2E}`, `tests/LotroKoniecDev.Infrastructure.Tests.Integration` | patcher tests (`Tests.Infrastructure` and `Tests.E2E` run on Windows only; the cross-platform adapters' tests run everywhere) |
 

@@ -417,9 +417,10 @@ begin
   Log('Could not delete ' + Path + '.');
 end;
 
-{ Only for the move from Program Files: only an administrator can change that folder, and only an elevated Setup
-  runs the move, which Windows needs to write the delete for its next restart. A refusal is logged, and the move
-  goes on. }
+{ Only for the move from Program Files, which only an elevated Setup runs: Windows needs that to write the delete
+  for its next restart. Only an administrator can change the default folder. An administrator's /DIR= install
+  elsewhere may not be so protected, but there the old app, which runs as administrator, was replaceable all
+  along (ADR-0069, 2026-11-18 item 3). A refusal is logged, and the move goes on. }
 procedure DeleteAtRestart(const Path: String);
 begin
   try

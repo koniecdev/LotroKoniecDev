@@ -255,7 +255,9 @@ installer then moves the install:
    against that (the exe when it can be neither deleted nor renamed, or a file of the list that stays) is
    deleted by Windows at its next restart (Inno Setup's `RestartReplace` with no target, owner decision of
    2026-12-21 on #1712). Only an elevated Setup runs the move, which Windows needs for that, and only an
-   administrator can change the old folder. Windows refusing the delete is only logged too.
+   administrator can change the default old folder. An administrator's `/DIR=` install elsewhere may not be
+   so protected, but there the old app, which runs as administrator, was replaceable all along (ADR-0069,
+   2026-11-18 item 3), so the delete adds nothing to it. Windows refusing the delete is only logged too.
 4. **It starts the new app through Explorer**, so the app runs without admin rights. With no desktop shell a
    Setup that UAC raised starts nothing, and the player starts the app; with UAC off it starts the exe itself.
 
@@ -468,10 +470,14 @@ installed it into the real install again and ended: it never opened its main win
 - The answer is logged for every build, a 0.0.0 build too, so the release workflow proves it on a pull
   request. The line carries no path: the path comes from a value any program of the player can write.
 - **Not covered.**
-  - Copies of the versions already out (0.1.0 to 0.5.0) have no such check, and no installer can stop
-    them: their own code downloads the installer again at each start, whatever it answers. Such a copy
-    keeps installing into the real install at each of its starts until the player deletes it (owner
-    decision of 2026-12-21 on #1712: no backstop in the installer).
+  - Copies of the versions already out (0.2.0 to 0.5.0, and 0.1.x each time the player says yes to its
+    question) have no such check, and no installer can stop them: their own code downloads the installer
+    again at each start, whatever it answers. Such a copy keeps installing into the real install at each of
+    its starts until the player deletes it (owner decision of 2026-12-21 on #1712: no backstop in the
+    installer).
+  - The real install started by another name than the one on record (for example by a network name while
+    the record holds a drive path) counts as a copy, so it does not update until it is started by its
+    shortcut again.
   - On a PC with no install, a copy's first update makes a new install in the player's profile, with its
     shortcuts. The copy stays on its version and is refused from its next start.
   - A recorded folder that cannot be written makes a copy's update fail at each start, as before this

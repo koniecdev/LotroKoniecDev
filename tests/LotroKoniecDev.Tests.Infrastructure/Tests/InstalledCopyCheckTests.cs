@@ -13,6 +13,7 @@ namespace LotroKoniecDev.Tests.Infrastructure.Tests;
 public sealed partial class InstalledCopyCheckTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), $"lotro-copy-check-tests-{Guid.NewGuid():N}");
+    private readonly string _relativeRoot = $"lotro-copy-check-relative-{Guid.NewGuid():N}";
 
     private string InstallFolder => Path.Combine(_root, "Programs", "LotroPoPolsku");
 
@@ -29,6 +30,11 @@ public sealed partial class InstalledCopyCheckTests : IDisposable
         if (Directory.Exists(Junction))
         {
             Directory.Delete(Junction);
+        }
+
+        if (Directory.Exists(_relativeRoot))
+        {
+            Directory.Delete(_relativeRoot, recursive: true);
         }
 
         Directory.Delete(_root, recursive: true);
@@ -156,6 +162,22 @@ public sealed partial class InstalledCopyCheckTests : IDisposable
     }
 
     [Fact]
+    public void Check_ARelativeFolderThatNamesAProgramFromTheCurrentFolder_IsNoInstalledApp()
+    {
+        // Arrange: Setup never reads its folder against the current folder, so a program found that way is no install.
+        string relativeFolder = Path.Combine(_relativeRoot, "LotroPoPolsku");
+        string programFromCurrentFolder = Path.GetFullPath(Path.Combine(relativeFolder, InstalledCopyCheck.AppExeName));
+        Directory.CreateDirectory(Path.GetDirectoryName(programFromCurrentFolder)!);
+        File.WriteAllText(programFromCurrentFolder, "a program in the current folder");
+
+        // Act
+        RunningCopy answer = Check(relativeFolder, programFromCurrentFolder);
+
+        // Assert
+        answer.ShouldBe(RunningCopy.NoInstalledApp);
+    }
+
+    [Fact]
     public void Check_NoProgramInTheRecordedFolder_IsNoInstalledApp()
     {
         // Arrange
@@ -214,6 +236,16 @@ public sealed partial class InstalledCopyCheckTests : IDisposable
     {
         // Act
         RunningCopy answer = Check(InstallFolder, Path.Combine(CopyFolder, "gone.exe"));
+
+        // Assert
+        answer.ShouldBe(RunningCopy.Unknown);
+    }
+
+    [Fact]
+    public void Check_ARunningProgramWithNoPathOnADrive_IsUnknown()
+    {
+        // Act: the null device opens like a file, but Windows has no drive path for it.
+        RunningCopy answer = Check(InstallFolder, "NUL");
 
         // Assert
         answer.ShouldBe(RunningCopy.Unknown);

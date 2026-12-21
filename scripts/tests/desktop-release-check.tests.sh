@@ -275,4 +275,26 @@ for rule in sometimes Never 'main-head ' always; do
     pass 'a re-run rule other than never or main-head is a usage error'
 done
 
+# --- the workflow -------------------------------------------------------------------------------
+# Each of the two steps that run this check sets its own rule, and nothing else would show the two
+# swapped: the build job must never build a re-run, and the release job keeps "Re-run failed jobs".
+WORKFLOW="$SCRIPTS_DIR/../.github/workflows/desktop-release.yml"
+step_of() {
+    awk -v name="      - name: $1" '
+        $0 == name { inside = 1; print; next }
+        inside && /^      - name: / { exit }
+        inside && /^  [a-z-]+:$/ { exit }
+        inside { print }' "$WORKFLOW"
+}
+: > "$OUT"; : > "$ERR"; : > "$CALLS"
+CASE='the workflow sets each rule'
+[ -r "$WORKFLOW" ] || fail "cannot read ${WORKFLOW}"
+build_step="$(step_of 'Check the version before any build')"
+release_step="$(step_of 'Check the version again before the tag')"
+grep -qxF -- '        run: ./scripts/ci/desktop-release-check.sh' <<< "$build_step" || fail 'the build step no longer runs the check'
+grep -qxF -- '        run: ./scripts/ci/desktop-release-check.sh' <<< "$release_step" || fail 'the release step no longer runs the check'
+grep -qxF -- '          RERUN_RULE: never' <<< "$build_step" || fail 'the build step must set RERUN_RULE: never'
+grep -qxF -- '          RERUN_RULE: main-head' <<< "$release_step" || fail 'the release step must set RERUN_RULE: main-head'
+pass 'the build step refuses every re-run, and the release step takes one only at the head of main'
+
 printf '\nAll %d desktop-release-check case(s) passed.\n' "$cases"

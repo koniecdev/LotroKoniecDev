@@ -440,6 +440,9 @@ public static class Program { public static void Main() { } }
         @('a copy with no earlier record', @($takeRecord, (New-JobRecord 'Build the app' 2 17 $null 'GitHub Actions' 10)), "The job 'Build the app' of attempt 2 ran on"),
         @('a copy whose earlier record had another runner', @($buildRecord, (New-JobRecord 'Build the app' 2 17 $null 'GitHub Actions' 10)), "The job 'Build the app' of attempt 2 ran on"),
         @('a copy of a self-hosted record', @($selfHosted, (New-JobRecord 'Build the app' 2 17 $null 'Default' 10 -runnerName 'build-box')), "The job 'Build the app' of attempt 1 ran on"),
+        @('a copy whose earlier record is another job''s', @($takeRecord, (New-JobRecord 'Build the app' 2 1000015960 $null 'GitHub Actions' 10)), "The job 'Build the app' of attempt 2 ran on"),
+        @('a runner in group 0 under another name', @((New-JobRecord 'Build the app' 1 17 0 'Default' 10 -runnerName 'build-box')), "ran on the runner 'build-box' in the group 'Default'"),
+        @('a runner with no step', @((New-JobRecord 'Build the app' 1 17 1 'Default' 0 -runnerName 'build-box')), "ran on the runner 'build-box' in the group 'Default'"),
         @('a runner name with control characters', @((New-JobRecord 'Build the app' 1 17 1 'Default' 10 -runnerName "box`e[2K")), "the runner 'box?[2K'")
     )
     foreach ($case in $runnerRefusals) {

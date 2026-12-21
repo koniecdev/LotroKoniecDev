@@ -154,6 +154,7 @@ printf '%s\n' "$GOOD_PUB" > "$KEY.pub"
 # STUB_UNAPPROVED_RUNS — run ids whose approvals query prints only another login
 # STUB_PREVIOUS_UNVERIFIED — versions whose earlier signature does not verify with the key
 # STUB_PREVIOUS_OTHER_KEY  — versions whose earlier signature another key made (check-novalidate passes)
+# STUB_PREVIOUS_UNNAMED_KEY — versions whose check-novalidate passes but names no fingerprint
 # STUB_TAGS           — what the desktop-v tag list prints ("<ref> <type> <sha>" a line)
 # STUB_SIGNED         — what the release list prints: "<tag> <signature asset>" a line
 # STUB_ARTIFACT_DIR   — the folder `gh run download` copies from
@@ -313,6 +314,10 @@ case "$2" in
         fi
         ;;
     check-novalidate)
+        if listed "$previous_version" "${STUB_PREVIOUS_UNNAMED_KEY:-}"; then
+            echo 'Good "lotro-desktop-release" signature with an ECDSA-SK key'
+            exit 0
+        fi
         listed "$previous_version" "${STUB_PREVIOUS_OTHER_KEY:-}" || { echo 'Could not verify signature.'; exit 255; }
         echo 'Good "lotro-desktop-release" signature with ECDSA-SK key SHA256:fp+other/key'
         ;;
@@ -352,6 +357,7 @@ run_sign() {
         STUB_UNAPPROVED_RUNS='' \
         STUB_PREVIOUS_UNVERIFIED='' \
         STUB_PREVIOUS_OTHER_KEY='' \
+        STUB_PREVIOUS_UNNAMED_KEY='' \
         STUB_TAGS="refs/tags/desktop-v0.1.0 commit ${OLDER}\nrefs/tags/desktop-v0.2.0 commit ${COMMIT}" \
         STUB_ARTIFACT_DIR="$FIX/artifact" \
         STUB_RELEASE_DIR="$FIX/release" \
@@ -498,6 +504,7 @@ grep -qF -- 'GitHub shows no earlier release that this key signed.' "$OUT" || fa
 grep -qF -- 'There is no earlier signed release to compare' "$OUT" || fail 'expected the notice that nothing was compared'
 grep -qF -- 'Commits since' "$OUT" && fail 'with no earlier release, there is no commit list'
 grep -qF -- '<- NEW' "$OUT" && fail 'with no earlier release, no key is marked new'
+grep -qF -- 'Passed over' "$OUT" && fail 'with no earlier release, nothing is passed over'
 pass 'the first release has no earlier one to compare with and still signs'
 
 CASE='the previous release is the highest one below'
@@ -527,6 +534,7 @@ run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 commit ${OLDEST}\nrefs/tags/desktop
     STUB_SIGNERS="${COMMIT}=spare-swapped ${OLDER}=spare-swapped ${OLDEST}=trusts-key"
 expect_status 0
 grep -qxF -- '  desktop-v0.1.1: never signed.' "$OUT" || fail 'expected the unsigned release named'
+grep -qx -- '  ' "$OUT" && fail 'the passed-over list has no empty line'
 grep -qF -- "Previous release: desktop-v0.1.0 (${OLDEST}" "$OUT" || fail 'expected the lists to start at the last signed release'
 grep -qxF -- "  256 SHA256:fp-swapped-test-signer spare (ECDSA-SK)   <- NEW" "$OUT" \
     || fail 'an unsigned release in between must not hide a swapped key'
@@ -636,6 +644,16 @@ run_sign STUB_JOBS="total 1"$'\n'$'1\t17\t3\t10\tGitHub Actions\tGitHub Actions 
 expect_not_signed 'ran on the runner "GitHub Actions 17" in the group "GitHub Actions"'
 pass 'the group name alone does not pass: the group must be 0 too'
 
+CASE='a self-hosted runner that recorded no step'
+run_sign STUB_JOBS="total 2"$'\n'"${JOB_TAKE}"$'\n'$'1\t17\t1\t0\tDefault\tbuild-box\tBuild the app'
+expect_not_signed 'the job "Build the app" of attempt 1 of run 47 ran on the runner "build-box" in the group "Default", not on GitHub'"'"'s own machines.'
+pass 'a job that got a runner ran, even when it recorded no step'
+
+CASE='a runner in group 0 under another name'
+run_sign STUB_JOBS="total 1"$'\n'$'1\t17\t0\t10\tDefault\tbuild-box\tBuild the app'
+expect_not_signed 'ran on the runner "build-box" in the group "Default"'
+pass 'group 0 alone does not pass: its name must be GitHub Actions too'
+
 CASE='a copied job with no earlier record'
 run_sign STUB_JOBS="total 2"$'\n'"${JOB_TAKE}"$'\n'$'2\t17\tnull\t10\tGitHub Actions\tGitHub Actions 17\tBuild the app'
 expect_not_signed 'the job "Build the app" of attempt 2 of run 47 ran on the runner "GitHub Actions 17" in the group "GitHub Actions"'
@@ -651,6 +669,11 @@ run_sign STUB_JOBS="total 2"$'\n'$'1\t17\t1\t10\tDefault\tbuild-box\tBuild the a
 expect_not_signed 'the job "Build the app" of attempt 1 of run 47 ran on the runner "build-box" in the group "Default"'
 pass 'a copy of a self-hosted record does not pass'
 
+CASE="a copied job whose earlier record is another job's"
+run_sign STUB_JOBS="total 2"$'\n'"${JOB_TAKE}"$'\n'$'2\t1000015960\tnull\t10\tGitHub Actions\tGitHub Actions 1000015960\tBuild the app'
+expect_not_signed 'the job "Build the app" of attempt 2 of run 47'
+pass 'the earlier record must be of the same job'
+
 CASE='more job records than were read'
 run_sign STUB_JOBS="total 101"$'\n'"${JOB_BUILD}"
 expect_not_signed 'run 47 has 101 job records, and only 1 could be read.'
@@ -661,6 +684,13 @@ for jobs in '' 'total x' "total 1"$'\n'$'one\t17\t0\t10\tGitHub Actions\tr\tBuil
     run_sign STUB_JOBS="$jobs"
     expect_not_signed 'the jobs of run 47 could not be read.'
     pass 'job records the script cannot read stop the signing'
+done
+
+for jobs in "total 1"$'\n'$'1\t17\t0\tx\tGitHub Actions\tr\tBuild the app' "total 1"$'\n'$'1\t17\tx\t10\tGitHub Actions\tr\tBuild the app'; do
+    CASE="job records '${jobs//$'\n'/|}'"
+    run_sign STUB_JOBS="$jobs"
+    expect_not_signed 'the jobs of run 47 could not be read.'
+    pass 'a step count or a runner group that is not a number stops the signing'
 done
 
 CASE='a job record with control bytes'
@@ -678,6 +708,17 @@ expect_status 0
 grep -qxF -- '  desktop-v0.1.1: signed by another key, SHA256:fp+other/key.' "$OUT" || fail 'expected the other key by its fingerprint'
 grep -qF -- "Previous release: desktop-v0.1.0 (${OLDEST}" "$OUT" || fail 'expected the next release this key signed'
 pass 'a release another key signed is named with that key and never starts the lists'
+
+CASE='another key, and ssh-keygen names no fingerprint'
+run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 commit ${OLDEST}\nrefs/tags/desktop-v0.1.1 commit ${OLDER}\nrefs/tags/desktop-v0.2.0 commit ${COMMIT}" \
+    STUB_SIGNERS="${COMMIT}=trusts-key ${OLDER}=trusts-key ${OLDEST}=trusts-key" \
+    STUB_SIGNED="desktop-v0.1.0 LotroPoPolsku-Setup-0.1.0.exe.sha256.sig\ndesktop-v0.1.1 LotroPoPolsku-Setup-0.1.1.exe.sha256.sig" \
+    STUB_PREVIOUS_UNVERIFIED=0.1.1 STUB_PREVIOUS_UNNAMED_KEY=0.1.1
+expect_status 0
+grep -qxF -- '  desktop-v0.1.1: signed by another key, that ssh-keygen did not name.' "$OUT" \
+    || fail 'expected the fixed text, not what ssh-keygen printed'
+grep -qF -- "Previous release: desktop-v0.1.0 (${OLDEST}" "$OUT" || fail 'expected the next release this key signed'
+pass 'when ssh-keygen names no fingerprint, the script says so instead of printing its line'
 
 CASE='the previous signature does not verify'
 run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 commit ${OLDEST}\nrefs/tags/desktop-v0.1.1 commit ${OLDER}\nrefs/tags/desktop-v0.2.0 commit ${COMMIT}" \
@@ -698,6 +739,19 @@ grep -qxF -- '  desktop-v0.1.5: its .sha256 does not name LotroPoPolsku-Setup-0.
     || fail 'expected the release whose .sha256 names another installer'
 grep -qF -- "Previous release: desktop-v0.1.0 (${OLDEST}" "$OUT" || fail 'expected the next release this key signed'
 pass 'a genuine signature over another version'"'"'s .sha256 does not make a tag the previous release'
+
+CASE='an earlier .sha256 whose hash is not lowercase hex'
+previous_sha256="$FIX/previous/desktop-v0.1.1/LotroPoPolsku-Setup-0.1.1.exe.sha256"
+printf '%064X  LotroPoPolsku-Setup-0.1.1.exe\n' 2748 > "$previous_sha256"
+run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 commit ${OLDEST}\nrefs/tags/desktop-v0.1.1 commit ${OLDER}\nrefs/tags/desktop-v0.2.0 commit ${COMMIT}" \
+    STUB_SIGNERS="${COMMIT}=trusts-key ${OLDER}=trusts-key ${OLDEST}=trusts-key" \
+    STUB_SIGNED="desktop-v0.1.0 LotroPoPolsku-Setup-0.1.0.exe.sha256.sig\ndesktop-v0.1.1 LotroPoPolsku-Setup-0.1.1.exe.sha256.sig"
+printf '%064d  LotroPoPolsku-Setup-0.1.1.exe\n' 7 > "$previous_sha256"
+expect_status 0
+grep -qxF -- '  desktop-v0.1.1: its .sha256 does not name LotroPoPolsku-Setup-0.1.1.exe alone.' "$OUT" \
+    || fail 'expected the release whose .sha256 hash is not lowercase hex'
+grep -qF -- "Previous release: desktop-v0.1.0 (${OLDEST}" "$OUT" || fail 'expected the next release this key signed'
+pass 'a .sha256 whose hash is not 64 lowercase hex characters does not start the lists'
 
 CASE='a moved tag: no approved run at its commit'
 run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 commit ${OLDEST}\nrefs/tags/desktop-v0.1.1 commit ${OLDER}\nrefs/tags/desktop-v0.2.0 commit ${COMMIT}" \
@@ -720,6 +774,20 @@ grep -qF -- 'GitHub shows no earlier release that this key signed.' "$OUT" || fa
 grep -qF -- 'There is no earlier signed release to compare' "$OUT" || fail 'expected the notice that nothing was compared'
 grep -qF -- 'Commits since' "$OUT" && fail 'with no previous release, there is no commit list'
 pass 'with no release that passes, the script compares nothing and says so'
+
+CASE='an earlier release run named by something other than a number'
+run_sign STUB_PREVIOUS_RUNS="${OLDER}=x71"
+expect_not_signed 'the release runs of desktop-v0.1.0 could not be read.'
+grep -qF -- '/approvals' "$CALLS" && fail 'a run id that is not a number must stop the script before it asks for approvals'
+pass 'a run id that is not a number stops the signing before any approval is read'
+
+CASE="an approver whose login only contains the owner's"
+run_sign STUB_APPROVERS='koniecdev-bot'
+expect_status 0
+grep -qxF -- "  desktop-v0.1.0: no release run you approved built ${OLDER}. Its tag was moved, or the run record is gone." "$OUT" \
+    || fail "an approval counts only under the owner's whole login"
+grep -qF -- 'GitHub shows no earlier release that this key signed.' "$OUT" || fail 'expected no previous release'
+pass "an approval by a login that only contains the owner's does not count"
 
 CASE='a run approved only in its second run record'
 run_sign STUB_PREVIOUS_RUNS="${OLDER}=69 ${OLDER}=71" STUB_UNAPPROVED_RUNS=69

@@ -266,6 +266,46 @@ under "Remaining risks".
 GitHub does not keep run records for good, so a long gap between two releases would leave nothing to
 check against, and a deleted and re-created release would pass anyway.
 
+## Amendment (2026-12-21): the checks around the test install and the previous release
+
+**Ticket:** #1709. **Owner decision:** the "Owner decision" comment on #1709 of 2026-12-21 (points 1
+and 3), which answers point 3 of the "Owner decision" on #1456 of 2026-12-13.
+
+### What changes
+
+- **§6, the test install.** Before the owner installs the release for his test, he checks that the
+  downloaded installer is the file he signed. His Certum script prints, next to `MATCH`, a `Get-FileHash`
+  line with its hash, and the runbook names two fallbacks. Without that, the test install could run a
+  file that a write credential swapped on the release before any check ran: code of the attacker's
+  choice, which can ask for admin rights itself. Check 4 still catches a swap made after the test. This
+  fixes the #1709 finding named under "No player can decline a signed release".
+- **§6, check 3** also refuses a run in which a job that ran, in any attempt, was not in GitHub's hosted
+  runner group, and the script prints the run's attempt and its start. The owner's Certum script makes
+  the same check before it signs (ADR-0082, "Remaining risks, as they stand now").
+- **§6, the previous release** is now the highest earlier release whose `.sig` verifies with the key in
+  use alone, whose `.sha256` names its own installer, and whose tag points at the commit of a "Desktop
+  release X.Y.Z" run on `main` that the owner approved (the approvals that runbook step 4 also reads).
+  Every release it passes over is named, with the reason. A release from before signing, or one never
+  signed, no longer starts the lists. So an added tag needs a signature that only the owner's key makes,
+  and a moved tag needs an approved run of that version at its new commit. The ticket's first plan
+  checked the signature against that release's own signers file instead; that passes once an attacker
+  has put his key into `main`'s signers file, which is the attack the lists are there to show.
+- **"A changed `main`"** no longer says that both lists start at a tag anyone with write access can move
+  or add: they start at a release this key signed at a commit the owner approved. The rest of that risk
+  stays as it is: once the signing computer runs code from a changed `main`, the script included, the
+  lists can lie. **"The signing computer"** stays as it is.
+- **§5:** a deleted tag still hides a release from the key check, but since the `desktop-v` tag ruleset
+  (ADR-0070, amendment of 2026-12-21) only the repository admin can delete one.
+
+### Alternative K, in part
+
+K rejected a check of each earlier tag against the run that built it: run records are not kept for
+good, and a deleted and re-created release would pass. This amendment checks only the previous release,
+and answers both. A release whose run record is gone is passed over and named, never a refusal, so the
+lists only get longer; a refusal would let any write credential that deletes a run record block every
+signing. A re-created release would also need the owner's signature over a `.sha256` that names its own
+installer, which the signature check asks for.
+
 ## Implementation Notes
 
 - `ReleaseSignatureVerifier` and `SshWireReader` in

@@ -111,9 +111,10 @@ does (#1679). A failed update never blocks the game.
   or a created ref (ADR-0070; `scripts/tests/commit-image.tests.sh` enforces it).
 - **Refusals before any build** (dispatch only): the ref is not exactly `refs/heads/main`; the
   version does not match the grammar; the version is 0.0.0; the tag `desktop-vX.Y.Z` exists; the
-  version is not higher than the highest existing `desktop-v` tag. `scripts/ci/desktop-release-check.sh`
-  makes these checks, and `scripts/tests/desktop-release-check.tests.sh` tests each one in
-  `pr-verify` and `ci`. Inputs reach scripts only through `env:`.
+  version is not higher than the highest existing `desktop-v` tag; the run is a re-run (attempt 2 or
+  later, #1709). `scripts/ci/desktop-release-check.sh` makes these checks, and
+  `scripts/tests/desktop-release-check.tests.sh` tests each one in `pr-verify` and `ci`. Inputs reach
+  scripts only through `env:`.
 - **Build** on `windows-2025`: publish the exe with `-p:Version=X.Y.Z -p:DebugType=embedded`.
 - **The owner signs, on his own computer** (#1731, ADR-0082 amendment of 2026-12-14): while the run waits
   for its first approval, `scripts/sign-desktop-installer.ps1 <run id>` checks the run, downloads its exe,
@@ -121,7 +122,10 @@ does (#1679). A failed update never blocks the game.
   (called by its real path) and signs the exe, the uninstaller and the installer with his Certum
   certificate, each with a timestamp. The installer's product version text is the stamp
   `X.Y.Z+<12 digits of the commit>.<run id>`. The script writes the SHA-256 file and uploads both files to a
-  draft release tagged `signed-installer-run-<run id>`, then the owner approves.
+  draft release tagged `signed-installer-run-<run id>`, then the owner approves. It refuses a re-run, and a
+  run in which a job that ran, in any attempt, was not in GitHub's hosted runner group, before it signs and
+  again before `MATCH` (#1709). Next to `MATCH` it prints the `Get-FileHash` line that the owner runs on the
+  downloaded installer before his test install (ADR-0080 §6, amendment of 2026-12-21).
 - **Take the owner's installer** on a second `windows-2025` runner, in the `desktop-release` environment,
   after the first approval (`signed-installer`): take both files from exactly one draft of this run, and
   refuse them unless the SHA-256 file matches, the stamp names this run, and the installer's signature is
@@ -140,8 +144,9 @@ does (#1679). A failed update never blocks the game.
 - **Publish:** only after the install test, a job with `contents: write` waits for the owner's second approval
   in the `desktop-release` environment (#1637: the owner is its only reviewer, only `main` may use
   it, and administrators cannot skip it). A rejected run creates nothing. After the approval the job
-  runs the version check again (so a re-run of that job alone refuses a version that is no longer
-  the next one), checks that both files are the ones the `signed-installer` job took, then creates the ref `refs/tags/desktop-vX.Y.Z` on the dispatched commit through
+  runs the version check again (so a re-run of that job refuses a version that is no longer the next
+  one, and refuses any re-run once its commit is no longer the head of `main`, #1709), checks that both
+  files are the ones the `signed-installer` job took, then creates the ref `refs/tags/desktop-vX.Y.Z` on the dispatched commit through
   the git refs API (GitHub refuses an existing ref, so two runs cannot both win), then
   `gh release create --verify-tag --latest=false` with both files. The release is published at
   once, with no draft (owner decisions on #45 and #1637). The draft that carries the owner's installer to
@@ -150,9 +155,11 @@ does (#1679). A failed update never blocks the game.
   this workflow's path, not a lock: a write credential can still publish a release without this
   workflow. The app refuses such a release, because only the
   maintainer's hardware key can make its signature (ADR-0080).
-  If the release step fails or is cancelled after the tag was made, the job deletes the tag it made,
-  and a draft release with it (`scripts/ci/desktop-release-cleanup.sh`, with a stub-`gh` self-test
-  that pr-verify and CI run). A release that already went public stays, with its tag: apps may
+  If the release step fails or is cancelled after the tag was made, the job deletes a draft release
+  under the tag and tries to delete the tag (`scripts/ci/desktop-release-cleanup.sh`, with a stub-`gh`
+  self-test that pr-verify and CI run). The `desktop-v` tag ruleset lets only the repository admin
+  delete a tag (#1709, ADR-0070 amendment of 2026-12-21), so that delete fails with a message that tells
+  the owner to delete the tag by hand. A release that already went public stays, with its tag: apps may
   already have taken its file. When the job cannot ask GitHub about the release, or gets an answer
   it does not expect, it keeps the tag and warns; the runbook says how to check it by hand.
 - **Not Latest:** a desktop release is never marked Latest. GitHub's "Latest" stays on the server's
@@ -808,10 +815,13 @@ cross-platform Infrastructure, copies the old install's files. The check of a st
       a file or is signed already, a release tag (its own or another `desktop-v` one) that is not a
       commit on `main`, its own tag where GitHub's tag list does not show it, a release no single
       successful run built, a `.sha256` or installer that differs from that run's build, a failed
-      read, and a key a `desktop-v` release on `main` does not trust; after the touch, a signature
+      read, a key a `desktop-v` release on `main` does not trust, and a run in which a job that ran,
+      in any attempt, was not in GitHub's hosted runner group (#1709); after the touch, a signature
       that does not verify, cannot be read, is over sha512 or lacks a flag, and a failed upload.
-      Before the touch it names the previous release (the last signed one, or one from before
-      signing; it skips and names unsigned ones), prints the keys in the release's signers file by
+      Before the touch it prints the run's attempt and its start, and names the previous release:
+      the highest earlier one whose `.sig` verifies with this key, whose `.sha256` names its own
+      installer, and whose tag points at the commit of a release run the owner approved; it names
+      every release it passed over, with the reason (#1709). It prints the keys in the release's signers file by
       fingerprint with each key that release did not trust marked NEW and each key it trusted that
       this release dropped marked DROPPED (or says it had nothing to compare them with), and lists
       the commits since then, all as plain text and as a reading aid (ADR-0080). Its self-test

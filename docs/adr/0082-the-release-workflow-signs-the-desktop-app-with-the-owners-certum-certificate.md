@@ -169,12 +169,13 @@ The first release after a change to the login is the proof of those.
 - **A machine that is not GitHub's.** Someone with admin rights on the repository could register a
   machine under the name `windows-2025`, and it might then be given the `sign` job and read the login.
   Nobody has tested this (#1709, case F5.5). The check planned there runs after the release, so it
-  cannot protect the login.
+  cannot protect the login. (The login is gone since the amendment of 2026-12-14, and #1709 added the
+  check to the owner's Certum script too: see "Remaining risks, as they stand now".)
 - **The account and the code are on the client's command line** for as long as it runs. The machine
   belongs to one job and is thrown away after it.
 - **An old run started again.** For 30 days GitHub can re-run a release run from before this change,
   with the old workflow, and it would publish an unsigned installer. It still needs the owner's
-  approval (#1709, case F5.4).
+  approval (#1709, case F5.4; see "Remaining risks, as they stand now").
 
 ## Alternatives Considered
 
@@ -336,9 +337,15 @@ proof of those.
   still waiting, deletes it when the run does not take it, and the drafts of ended runs at its next start; the
   runbook says to delete it by hand when neither happens.
 - **A machine that is not GitHub's** (above) could now be given `signed-installer` and its write token. It
-  still needs admin rights on the repository (#1709, case F5.5).
-- **A run started again.** A re-run of a release run from before this change runs the old workflow and fails
-  at the missing login. A re-run of `signed-installer` after it deleted its draft needs a new signing.
+  still needs admin rights on the repository: any credential with them, such as a classic token with the
+  `repo` scope (#1709, case F5.5). Since #1709 both of the owner's scripts read every job record of every
+  attempt and refuse a run in which a job that ran was not in GitHub's hosted runner group: the Certum
+  script before it signs the exe and again before `MATCH`, the hardware-key script before the touch. Such
+  a machine can still change what its job builds; the scripts stop the run before the owner signs it.
+- **A run started again.** Since #1709 a re-run never builds and is never signed: the build job refuses
+  every re-run, the owner's Certum script refuses to sign one, and the release job takes one only while its
+  commit is still the head of `main` (ADR-0070, amendment of 2026-12-21). A re-run of a release run from
+  before #1709 runs its own older checks, so the runbook says never to re-run one.
 - Gone with the stored login: a stolen login, the account and the code on the client's command line, and a
   client window that nobody can answer.
 

@@ -15,16 +15,16 @@ seams between them. #1674 reviewed its own part of flow 6, the error reports, on
 
 | Flow | Ticket | Date | Outcome | Findings |
 |---|---|---|---|---|
-| 1. The installer | #1456 | 2026-12-13 | findings | #1709, #1710, #1711, #1719; two cases added to #1443; one case closed by #1707 |
-| 2. The app's self-update | #1456 | 2026-12-13 | findings | #1709, #1711, #1718; three cases closed by #1707 |
+| 1. The installer | #1456 | 2026-12-13 | findings | #1709 (fixed), #1710, #1711, #1719; two cases added to #1443; one case closed by #1707 |
+| 2. The app's self-update | #1456 | 2026-12-13 | findings | #1709 (fixed), #1711, #1718; three cases closed by #1707 |
 | 3. The translation download | #1456 | 2026-12-13 | findings | #1720; cases added to #1380 and #1381; one case closed by #1707; CLI-only items handed to #699 |
 | 4. Patch and Play | #1456 | 2026-12-13 | findings | #1711, #1714, #1715, #1716, #1717, #1719, #1721; a case added to #1656; three cases closed by #1707 |
-| 5. The desktop release workflow | #1456 | 2026-12-13 | findings | #1709 |
+| 5. The desktop release workflow | #1456 | 2026-12-13 | findings | #1709 (fixed) |
 | Seams between flows | #1456 | 2026-12-13 | findings | #1710, #1712, #1716, #1720; three cases closed by #1707 |
 | 6. Error reports | #1674 | 2026-12-13 | findings | four, all fixed in #1674 |
 | 6. Usage statistics and automatic crash reports | #1675 | 2026-12-14 | findings | two, both fixed in #1675 |
 | 6. The report of a failed update | #1723 | 2026-12-20 | findings | two, both fixed in #1723 before its merge |
-| Signing step of the release workflow | #1443 | 2026-12-13 | findings | four: three fixed in #1443, one closed by #1707; a case added to #1709 |
+| Signing step of the release workflow | #1443 | 2026-12-13 | findings | four: three fixed in #1443, one closed by #1707; a case added to #1709 and fixed there |
 | The app without admin rights | #1707 | 2026-12-14 | findings | three, all fixed in #1707 before its merge |
 
 Two more findings were reported privately. They are not listed by flow until they are fixed.
@@ -110,7 +110,7 @@ notes.
 | Id | Outcome | What | Where it went |
 |---|---|---|---|
 | F1.1 | unproven (Windows behaviour) | An update runs Inno Setup's own program from the player's temp folder, which a program running as the player can redirect | closed by #1707 |
-| F1.2 | confirmed | The owner's test install before signing runs an installer that nothing has checked yet | #1709 |
+| F1.2 | confirmed | The owner's test install before signing runs an installer that nothing has checked yet: code of the attacker's choice, which can ask for admin rights itself | fixed in #1709: the owner checks the downloaded file against the `MATCH` hash before the install (ADR-0080, amendment of 2026-12-21) |
 | F1.3 | confirmed | First installs and installs by hand check nothing about where the installer came from | #1443 (case added; what stays after it is in "The signing step of the release workflow") |
 | F1.4 | not a finding | A policy that makes the creator, not Administrators, the owner: Windows Vista and later ignore it (Microsoft KB 947721), and the installer needs Windows 10 | – |
 | F1.5 | not a finding for UAC; unproven under Administrator Protection | Who owns `{app}` on a client PC | recorded here; moot since #1707 (no elevated app). UAC: the read-only check found owner Administrators |
@@ -192,7 +192,8 @@ it starts. What stays open is the elevated process's own boundary.
   the signature (§6) is the check": two parts. **The decision stays as decided** (owner decision of
   2026-12-08 on #1679): a decline gave no security, because a player cannot judge a release. **The
   check it relies on has findings**: F1.2 (the test install runs before anything checks the file),
-  F5.4 and F5.5 → #1709. The one case #1679 did not weigh is F2.5 (availability only) → #1718.
+  F5.4 and F5.5 → #1709, which fixed all three. The one case #1679 did not weigh is F2.5 (availability
+  only) → #1718.
 
 ## Flow 3 — The translation download
 
@@ -371,7 +372,8 @@ the approval.
 - `contents: write` only in the release job, and both checkouts set `persist-credentials: false`
   (`desktop-release.yml:64-65,80,431-432,443`). One gap: the release job puts its write token in job-level `env:`
   (`desktop-release.yml:433-435`), so two pinned official actions also receive it; step-level `env:` removes that (a
-  case added to #1709).
+  case added to #1709, and fixed there: the token now reaches only the four steps that call `gh`; checkout still
+  gets it through its own `token` input, and `persist-credentials: false` keeps it out of `.git/config`).
 - Pull request runs get a read-only token and no secrets, the release job is skipped for them, no
   Actions cache is used, and artifacts belong to their own run (`desktop-release.yml:61-62,91-94,427,450-454`). The
   signing script's run filter leaves pull request runs out (`sign-desktop-release.sh:167-172`). The
@@ -394,16 +396,17 @@ the approval.
 | Id | Outcome | What | Where it went |
 |---|---|---|---|
 | F5.1 | known | A workflow on any branch, or any write credential, can publish a desktop release or change its files without this workflow; no installed app installs it | ADR-0070, 2026-12-07 amendment ("What it does not do"); ADR-0080 Context |
-| F5.2 | known, with two options not weighed | `desktop-v` tags are not protected, so the signing script's "previous release" can be moved or added | ADR-0080 "A changed main"; the two options → #1709 |
+| F5.2 | known, with two options not weighed | `desktop-v` tags are not protected, so the signing script's "previous release" can be moved or added | fixed in #1709: the previous release must carry this key's signature and point at a run the owner approved, and a tag ruleset blocks moves and deletes (ADR-0070 and ADR-0080, amendments of 2026-12-21) |
 | F5.3 | known | A write credential can stop a release from being cut or signed (availability only) | ADR-0080 "A freeze" |
-| F5.4 | confirmed (low) | A rejected or failed release run can be revived for 30 days, and it publishes its old commit under a free version | #1709 |
-| F5.5 | unproven (GitHub behaviour) | The signing script proves which run built the files, not which machine ran it | #1709 |
+| F5.4 | confirmed (low) | A rejected or failed release run can be revived for 30 days, and it publishes its old commit under a free version | fixed in #1709: a re-run never builds and is never signed, and the release job takes one only at the head of `main` (ADR-0070, amendment of 2026-12-21) |
+| F5.5 | unproven (GitHub behaviour) | The signing script proves which run built the files, not which machine ran it | fixed in #1709: both owner scripts refuse a run with a job outside GitHub's hosted runner group, the Certum one before it signs; the GitHub behaviour itself stays unproven |
 | F5.6 | not a finding | The signature vouches for what the GitHub-hosted build produced, and some build inputs float (the SDK patch, the image's Inno Setup 6; since #1731 the installer is compiled with the owner's Inno Setup 6 on his computer) | trust in the build platform; an optional one-line note in ADR-0080 |
 
 No ADR hand-off belongs to this flow. The release job publishes at once, so F1.2's swap window opens
 at the publish. The signing script keeps no copy of what it checked, so it cannot tell the owner whether the
 file of the test install is the one it checked (#1709). Since #1731 it prints the installer's SHA-256, which
-the owner compares with the `MATCH` line of his own signing script.
+the owner compares with the `MATCH` line of his own signing script. Since #1709 the owner also checks the
+downloaded file against the `MATCH` hash before the test install, so the window no longer reaches it.
 
 ## The signing step of the release workflow
 
@@ -454,8 +457,8 @@ may use the environment, so the change must be merged first, and it shows in the
 - ADR-0080, "A changed main": a build from a `main` that someone else changed gets our signature too.
 - The stolen signing login, a risk the owner accepted on #1443 on 2026-12-11. It can sign any file in the
   owner's name, but no installed app takes an update from it (ADR-0080).
-- A machine that is not GitHub's (F5.5, #1709). The check planned there runs after the release, so it does
-  not protect the login.
+- A machine that is not GitHub's (F5.5). The login is gone since #1731, and since #1709 both of the owner's
+  scripts refuse a run with a job outside GitHub's hosted runner group, the Certum one before it signs.
 - First installs and installs by hand: Windows shows the publisher and does not stop a file that names
   another one or none. The player has to read it.
 
@@ -645,7 +648,7 @@ in #1707, and the next section lists what stays elevated after it.
 | Item 6, bullet 3: a non-default owner policy, Administrator Protection | not a finding for the policy (KB 947721) and for UAC (access list checked); Administrator Protection untested | 2 | recorded here (F1.5); moot since #1707 |
 | Item 6, bullet 4: a game folder the player can write | confirmed | 4 | closed by #1707, then #1711 |
 | Item 6, bullet 5: the player's own translation file | confirmed | 4 | #1714, #1715, #1716, #1711, #1656; the admin read (F4.2) was closed by #1707 |
-| ADR-0080 `:188-191`: no player can decline a signed release; the test install before the signature is the check | the decision stays as decided (owner decision of 2026-12-08 on #1679); the check has findings F1.2, F5.4, F5.5; the case #1679 did not weigh is F2.5 (availability only) | 1, 2, 5 | #1709, #1718 |
+| ADR-0080 `:188-191`: no player can decline a signed release; the test install before the signature is the check | the decision stays as decided (owner decision of 2026-12-08 on #1679); the check has findings F1.2, F5.4, F5.5, all fixed in #1709; the case #1679 did not weigh is F2.5 (availability only) | 1, 2, 5 | #1709, #1718 |
 | ADR-0080 `:197`: first installs and installs by hand | confirmed | 1 | #1443 (cases added) |
 | ADR-0033, amendment of 2026-12-06 (`:324`): hostile text in the own `polish.txt` | confirmed | 4 | #1714, #1715, #1716, #1711, #1656 |
 | Spec 0016 `:575`: ADR-0069's item 6 handed to #1456 | covered by the bullet verdicts above | 2 | – |

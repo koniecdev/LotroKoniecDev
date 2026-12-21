@@ -372,6 +372,53 @@ and 2026-12-13. **The signing itself:** ADR-0082.
   the run may take it. Like the second, it is a check on this workflow's path, not a lock: the pinned
   thumbprint guards the signature, and the hardware-key signature guards every update (ADR-0080).
 
+## Amendment (2026-12-21): a re-run never builds, and `desktop-v` tags are kept
+
+**Ticket:** #1709. **Owner decision:** the "Owner decision" comment on #1709 of 2026-12-21 (points 2
+and 3), which answers point 3 of the "Owner decision" on #1456 of 2026-12-13.
+
+### What changes
+
+- **A re-run never builds and is never signed.** A re-run builds or publishes the commit of its first
+  attempt, with that attempt's workflow. GitHub allows one for 30 days, and it comes back with the old
+  run number and title. So a rejected or failed release run could publish old code under a version that
+  is still free. `scripts/ci/desktop-release-check.sh` now reads the run attempt: the build job refuses
+  every attempt above 1, and the release job refuses one whose commit is no longer the head of `main`.
+  The owner's Certum script refuses to sign an attempt above 1, at its start and again before `MATCH`.
+  The paths this closes: a copy of the owner-signed installer, from a draft or from the public
+  `desktop-installer` artifact, put into a re-run's draft (the take job accepts any file stamped for that
+  run and signed with the pinned certificate); and the owner's own re-run by mistake. The one re-run left
+  is "Re-run failed jobs" after an install test that failed for a passing reason, while nothing has
+  merged to `main` since: it builds nothing and signs nothing. A run started before this amendment runs
+  its own older checks, so the runbook says never to re-run one.
+- **`desktop-v` tags cannot be moved or deleted without the admin bypass.** A tag ruleset on
+  `refs/tags/desktop-v*` blocks updates and deletions, not creation, and the repository admin role is its
+  only bypass. The release job still creates its tag with the job's own token, which is never a bypass,
+  because any branch's workflow can get one. So no deploy key is needed, unlike the rule the 2026-12-07
+  amendment rejected. The job's clean-up can no longer delete the tag of a failed release: the owner
+  deletes it by hand. The owner sets the ruleset in the browser after the merge (runbook, "One-time setup
+  per environment"), because no stored token may write rules.
+- **Which part closes which path**, together with ADR-0080's amendment of 2026-12-21. The hardware-key
+  script takes as the previous release only one that its key signed, so an **added** tag cannot start its
+  lists. It also checks that the previous release's tag points at the commit of a release run the owner
+  approved, so a **moved** tag cannot start them either, also one moved before the ruleset existed or
+  through the admin bypass. The ruleset stops a writer from moving or deleting a tag at all, from the day
+  it is set. A deleted tag would also hide a release from the script's key check (ADR-0080 §5) and free
+  its version number, which the checks alone do not stop.
+
+### Alternatives considered for this amendment
+
+- **Refuse every re-run in both jobs.** Not adopted: it also refuses "Re-run failed jobs" after an
+  install test that failed for a passing reason, which builds and signs nothing.
+- **The head of `main` in both jobs.** As safe, but it keeps a build path for a re-run that no runbook
+  text uses any more, and the build job's own check needs no API call.
+- **Refuse only a re-run that someone else started**, as the owner's Certum script already does. Not
+  adopted: it misses the owner's own re-run by mistake.
+- **The head of `main` on the first attempt too.** Not adopted: it refuses a good release whenever
+  anything merges during the wait for approval, which can last up to 14 days.
+- **The ruleset alone, or the signature and approval checks alone.** Not adopted: the ruleset does not
+  catch a move made before it existed or through the bypass, and the checks do not stop a delete.
+
 ## References
 
 - #1344 (the bug and both owner decisions), epic #1346, wiki page `Wersje-systemu`
@@ -380,6 +427,7 @@ and 2026-12-13. **The signing itself:** ADR-0082.
 - #1637 (the owner approves each desktop release, the 2026-12-07 amendment)
 - #1443 and ADR-0082 (the code signing and the two approvals, the 2026-12-13 amendment)
 - #1731 and ADR-0082 (signing on the owner's computer, the 2026-12-14 amendment)
+- #1709 and ADR-0080 (re-runs and the `desktop-v` tag ruleset, the 2026-12-21 amendment)
 - ADR-0012 §1, ADR-0008 §6, ADR-0024 Decision 1, ADR-0023, ADR-0071 (the backup)
 - #1336 (which refs may deploy, and the rollout's provenance check), #1424 (a hand run with
   `image_tag` still builds first)

@@ -86,8 +86,8 @@ function Assert-GitHubRunners($Answer) {
             $earlier = @($jobs | Where-Object { [int64] $_.run_attempt -lt [int64] $job.run_attempt -and "$($_.name)" -ceq "$($job.name)" -and "$($_.runner_id)" -ceq "$($job.runner_id)" -and (Test-HostedRecord $_) })
             if ($earlier.Count -gt 0) { continue }
         }
-        $where = "the runner '$($job.runner_name)' in the group '$($job.runner_group_name)'" -replace '[^ -~]', '?'
-        throw "The job '$($job.name)' of attempt $($job.run_attempt) ran on $where, not on GitHub's own machines. Find out who added that machine before you sign anything."
+        $what = "The job '$($job.name)' of attempt $($job.run_attempt) ran on the runner '$($job.runner_name)' in the group '$($job.runner_group_name)'" -replace '[^ -~]', '?'
+        throw "$what, not on GitHub's own machines. Find out who added that machine before you sign anything."
     }
 }
 
@@ -338,12 +338,14 @@ try {
     while ($true) {
         Start-Sleep -Seconds $PollSeconds
         # The upload is done, so a moment without an answer from GitHub must not end the wait.
-        try { $jobs = Get-RunJobs $RunId }
+        try {
+            $jobs = Get-RunJobs $RunId
+            $take = @(Select-FirstAttempt $jobs | Where-Object { "$($_.name)" -ceq $TakeJob }) | Select-Object -First 1
+        }
         catch {
             Write-Host "GitHub did not answer about run $RunId. Asking again."
             continue
         }
-        $take = @(Select-FirstAttempt $jobs | Where-Object { "$($_.name)" -ceq $TakeJob }) | Select-Object -First 1
         if ($null -eq $take -or "$($take.status)" -cne 'completed') { continue }
         if ("$($take.conclusion)" -cne 'success') {
             # No run takes this signed installer now, so it leaves the draft at once.

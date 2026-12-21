@@ -446,7 +446,8 @@ public static class Program { public static void Main() { } }
         @('a copy whose earlier record is another job''s', @($takeRecord, (New-JobRecord 'Build the app' 2 1000015960 $null 'GitHub Actions' 10)), "The job 'Build the app' of attempt 2 ran on"),
         @('a runner in group 0 under another name', @((New-JobRecord 'Build the app' 1 17 0 'Default' 10 -runnerName 'build-box')), "ran on the runner 'build-box' in the group 'Default'"),
         @('a runner with no step', @((New-JobRecord 'Build the app' 1 17 1 'Default' 0 -runnerName 'build-box')), "ran on the runner 'build-box' in the group 'Default'"),
-        @('a runner name with control characters', @((New-JobRecord 'Build the app' 1 17 1 'Default' 10 -runnerName "box`e[2K")), "the runner 'box?[2K'")
+        @('a runner name with control characters', @((New-JobRecord 'Build the app' 1 17 1 'Default' 10 -runnerName "box`e[2K")), "the runner 'box?[2K'"),
+        @('a job name with control characters', @((New-JobRecord "Build`e[2K" 1 17 1 'Default' 10 -runnerName 'build-box')), "The job 'Build?[2K' of attempt 1")
     )
     foreach ($case in $runnerRefusals) {
         $name, $jobs, $expected = $case
@@ -933,6 +934,24 @@ public static class Client
         if ($result.ExitCode -ne 0) { "it exited with $($result.ExitCode): $($result.Plain)" }
         if (-not $result.Plain.Contains("MATCH: run $testRunId took exactly the installer signed here")) { "it does not say MATCH: $($result.Plain)" }
         if (@($result.Calls | Where-Object { $_ -ceq "api repos/$repoName/actions/runs/$testRunId" }).Count -lt 3) { 'it did not read the run again' }
+    )
+
+    # Someone cancelled the run and re-ran it while the script signed: the gate before the upload reads only the
+    # first attempt's records, so the re-run's waiting take job does not count.
+    $rerunBeforeUpload = @((New-Job 'Build the app' 'completed' 'success'), (New-Job 'Take the installer the owner signed' 'completed' 'cancelled'), (New-Job 'Take the installer the owner signed' 'waiting' '' 2))
+    $result = Invoke-Owner (Get-RunRules "$workFolder\installer" $rerunBeforeUpload)
+    Complete-Case 'owner run refuses: a run cancelled and re-run while it signed, before the upload' @(
+        if ($result.ExitCode -eq 0) { 'it exited with 0' }
+        if (-not $result.Plain.Contains('does not wait for its approval')) { "it does not say so: $($result.Plain)" }
+        if (@(Get-DraftCalls $result).Count -gt 0) { 'it made or filled a draft' }
+    )
+
+    # An answer about the jobs with no list of them, while the script waits: it asks again.
+    $result = Invoke-Owner (Get-RunRules "$workFolder\installer" $firstGate @(@('{"total_count":0}', 0, 1), @((ConvertTo-Jobs $taken), 0, '')))
+    Complete-Case 'owner run: an answer with no list of jobs while it waits, and it asks again' @(
+        if ($result.ExitCode -ne 0) { "it exited with $($result.ExitCode): $($result.Plain)" }
+        if (-not $result.Plain.Contains('Asking again')) { 'it did not ask again' }
+        if (-not $result.Plain.Contains("MATCH: run $testRunId took exactly the installer signed here")) { "it does not say MATCH: $($result.Plain)" }
     )
 
     # The run failed at the take job and someone re-ran it: the waiting loop reads the first attempt's record.

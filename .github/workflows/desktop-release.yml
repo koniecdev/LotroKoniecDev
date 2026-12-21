@@ -109,6 +109,8 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
           GH_TOKEN: ${{ github.token }}
+          # A re-run builds the commit of its first attempt, so it never builds (#1709).
+          RERUN_RULE: never
         run: ./scripts/ci/desktop-release-check.sh
 
       - name: Setup .NET
@@ -1084,11 +1086,12 @@ jobs:
         with:
           persist-credentials: false
 
-      # Again here, so a "Re-run jobs" of this job alone cannot publish a version that another run
-      # released since the build job checked it.
+      # Again here, so a re-run of this job cannot publish a version that another run released since
+      # the build job checked it, or old code after main moved on (#1709).
       - name: Check the version again before the tag
         env:
           GH_TOKEN: ${{ github.token }}
+          RERUN_RULE: main-head
         run: ./scripts/ci/desktop-release-check.sh
 
       - name: Download the installer

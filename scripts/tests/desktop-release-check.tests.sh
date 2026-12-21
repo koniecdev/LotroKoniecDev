@@ -3,8 +3,11 @@
 # passes before anything is built.
 #
 # The GitHub API exists nowhere in CI, so each case runs the check with a STUB `gh` first on PATH that
-# prints the tag list a case sets. Every refusal gets its own case, because three of them never run on
-# a normal release: they run on the day someone makes a mistake.
+# prints the tag list and main's head a case sets. Every refusal gets its own case, because most of
+# them never run on a normal release: they run on the day someone makes a mistake.
+#
+# CI sets GITHUB_RUN_ATTEMPT and GITHUB_SHA itself, and this suite may run in a re-run, so every case
+# sets them (or removes them with `env -u`), never taking the runner's own values.
 #
 # pr-verify and CI run this with the other self-tests, all at the same time (#1622).
 
@@ -36,8 +39,10 @@ pass() {
 }
 
 # --- Stub ---------------------------------------------------------------------------------------
-# STUB_REFS     — the refs the matching-refs call prints, one per line (default: none)
-# STUB_GH_FAIL  — every gh call exits 1
+# STUB_REFS       — the refs the matching-refs call prints, one per line (default: none)
+# STUB_MAIN_HEAD  — the commit the call for main's head prints (default: none)
+# STUB_MAIN_FAIL  — only the call for main's head exits 1
+# STUB_GH_FAIL    — every gh call exits 1
 BIN="$TMP_ROOT/bin"
 mkdir -p "$BIN"
 cat > "$BIN/gh" <<'STUB'
@@ -46,23 +51,54 @@ printf 'gh %s\n' "$*" >> "$STUB_CALLS"
 [ -z "${STUB_GH_FAIL:-}" ] || { echo 'stub: gh api failed' >&2; exit 1; }
 case "$2" in
     repos/koniecdev/LotroKoniecDev/git/matching-refs/tags/desktop-v) printf '%s' "${STUB_REFS:-}" ;;
+    repos/koniecdev/LotroKoniecDev/git/ref/heads/main)
+        [ -z "${STUB_MAIN_FAIL:-}" ] || { echo 'stub: main could not be read' >&2; exit 1; }
+        printf '%s\n' "${STUB_MAIN_HEAD:-}" ;;
     *) echo "stub gh: unexpected call '$*'" >&2; exit 1 ;;
 esac
 STUB
 chmod +x "$BIN/gh"
 
-# Runs the check for version 0.2.0 from main with two earlier desktop tags; `VAR=value` arguments win.
+RUN_SHA='1111111111111111111111111111111111111111'
+OTHER_SHA='2222222222222222222222222222222222222222'
+# Names run_check removes from the environment for one case (`env -u`); reset after every call.
+UNSET=()
+
+# Runs the check for version 0.2.0 from main, attempt 1 of the build job's rule, with two earlier
+# desktop tags; `VAR=value` arguments win.
 run_check() {
     : > "$CALLS"
     LAST_STATUS=0
-    env PATH="$BIN:$PATH" \
-        STUB_CALLS="$CALLS" \
-        GITHUB_REPOSITORY='koniecdev/LotroKoniecDev' \
-        GITHUB_REF='refs/heads/main' \
-        VERSION='0.2.0' \
-        STUB_REFS=$'refs/tags/desktop-v0.1.0\nrefs/tags/desktop-v0.1.1\n' \
-        "$@" \
+    local defaults=(
+        GITHUB_REPOSITORY='koniecdev/LotroKoniecDev'
+        GITHUB_REF='refs/heads/main'
+        GITHUB_RUN_ATTEMPT=1
+        GITHUB_SHA="$RUN_SHA"
+        RERUN_RULE=never
+        VERSION='0.2.0'
+        STUB_REFS=$'refs/tags/desktop-v0.1.0\nrefs/tags/desktop-v0.1.1\n'
+        STUB_MAIN_HEAD="$RUN_SHA"
+    )
+    local unset_args=() kept=() assignment name
+    for name in "${UNSET[@]}"; do
+        unset_args+=(-u "$name")
+    done
+    for assignment in "${defaults[@]}"; do
+        name="${assignment%%=*}"
+        [[ " ${UNSET[*]} " == *" ${name} "* ]] || kept+=("$assignment")
+    done
+    env "${unset_args[@]}" PATH="$BIN:$PATH" STUB_CALLS="$CALLS" "${kept[@]}" "$@" \
         bash "$SCRIPT" > "$OUT" 2> "$ERR" || LAST_STATUS=$?
+    UNSET=()
+}
+
+expect_usage_error() {
+    [ "$LAST_STATUS" -eq 2 ] || fail "expected exit 2, got $LAST_STATUS"
+    grep -qF -- "$1" "$ERR" || fail "expected the reason: $1"
+}
+
+expect_no_main_call() {
+    ! grep -qF -- 'git/ref/heads/main' "$CALLS" || fail 'expected no call for the head of main'
 }
 
 expect_accepted() {
@@ -101,6 +137,25 @@ CASE='largest parts'
 run_check VERSION=999999999.999999999.999999999
 expect_accepted 'Releasing desktop-v999999999.999999999.999999999'
 pass 'nine digits a part are allowed'
+
+CASE='first attempt, build rule'
+run_check
+expect_accepted 'Releasing desktop-v0.2.0'
+expect_no_main_call
+pass 'the first attempt goes on under the build rule, with no call for the head of main'
+
+CASE='first attempt, release rule'
+run_check RERUN_RULE=main-head STUB_MAIN_HEAD="$OTHER_SHA"
+expect_accepted 'Releasing desktop-v0.2.0'
+expect_no_main_call
+pass 'the first attempt goes on under the release rule even when main moved since'
+
+CASE='re-run at the head of main'
+run_check RERUN_RULE=main-head GITHUB_RUN_ATTEMPT=2
+expect_accepted 'Releasing desktop-v0.2.0'
+grep -qF -- 'gh api repos/koniecdev/LotroKoniecDev/git/ref/heads/main' "$CALLS" \
+    || fail 'expected the call for the head of main'
+pass 'the release rule lets a re-run go on while its commit is the head of main'
 
 # --- refused ------------------------------------------------------------------------------------
 
@@ -152,6 +207,21 @@ run_check VERSION=0.9.0 STUB_REFS=$'refs/tags/desktop-v0.10.0\n'
 expect_refused '0.9.0 is not above the highest desktop release, 0.10.0.'
 pass '0.9.0 is below 0.10.0'
 
+for attempt in 2 17; do
+    CASE="build re-run, attempt ${attempt}"
+    run_check GITHUB_RUN_ATTEMPT="$attempt"
+    expect_refused "This is attempt ${attempt} of the run. A re-run never builds: start a new run with Run workflow, and sign that one."
+    [ ! -s "$CALLS" ] || fail 'the build rule must refuse a re-run before any API call'
+    pass 'the build rule refuses every re-run, before any API call'
+done
+
+CASE='release re-run after main moved'
+run_check RERUN_RULE=main-head GITHUB_RUN_ATTEMPT=3 STUB_MAIN_HEAD="$OTHER_SHA"
+expect_refused "This is attempt 3 of a run of ${RUN_SHA}, but main is at ${OTHER_SHA} now."
+grep -qF -- 'start a new run with Run workflow, and sign that one.' "$ERR" || fail 'expected the way out'
+! grep -qF -- 'matching-refs' "$CALLS" || fail 'a refused re-run must not read the tag list'
+pass 'the release rule refuses a re-run whose commit is no longer the head of main'
+
 # --- errors -------------------------------------------------------------------------------------
 
 CASE='API failure'
@@ -160,11 +230,49 @@ run_check STUB_GH_FAIL=1
 grep -qF -- 'the list of desktop-v tags could not be read' "$ERR" || fail 'expected the API failure reason'
 pass 'a tag list that cannot be read stops the release (exit 2)'
 
-for name in GITHUB_REF GITHUB_REPOSITORY; do
-    CASE="no ${name}"
+CASE='main cannot be read'
+run_check RERUN_RULE=main-head GITHUB_RUN_ATTEMPT=2 STUB_MAIN_FAIL=1
+expect_usage_error 'the head of main could not be read.'
+pass 'a head of main that cannot be read stops a re-run (exit 2)'
+
+CASE='main answer not a commit'
+run_check RERUN_RULE=main-head GITHUB_RUN_ATTEMPT=2 STUB_MAIN_HEAD=
+expect_usage_error 'the head of main could not be read.'
+pass 'an empty answer for the head of main stops a re-run (exit 2)'
+
+for name in GITHUB_REF GITHUB_REPOSITORY GITHUB_RUN_ATTEMPT GITHUB_SHA RERUN_RULE; do
+    CASE="empty ${name}"
     run_check "${name}="
-    [ "$LAST_STATUS" -eq 2 ] || fail "expected exit 2, got $LAST_STATUS"
+    expect_usage_error "${name} is not set."
+    [ ! -s "$CALLS" ] || fail 'a usage error must not call the API'
     pass "an empty ${name} is a usage error (exit 2)"
+
+    CASE="no ${name}"
+    UNSET=("$name")
+    run_check
+    expect_usage_error "${name} is not set."
+    pass "a missing ${name} is a usage error (exit 2)"
+done
+
+for attempt in 0 01 x -1 ' 2' '2 ' 1234567890; do
+    CASE="attempt '${attempt}'"
+    run_check GITHUB_RUN_ATTEMPT="$attempt"
+    expect_usage_error 'GITHUB_RUN_ATTEMPT is not a run attempt'
+    pass 'a run attempt that is not a plain number from 1 is a usage error'
+done
+
+for sha in abc "${RUN_SHA}1" 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' 'g111111111111111111111111111111111111111'; do
+    CASE="commit '${sha}'"
+    run_check GITHUB_SHA="$sha"
+    expect_usage_error 'GITHUB_SHA is not a commit'
+    pass 'a commit that is not 40 lowercase hex characters is a usage error'
+done
+
+for rule in sometimes Never 'main-head ' always; do
+    CASE="rule '${rule}'"
+    run_check RERUN_RULE="$rule"
+    expect_usage_error 'RERUN_RULE must be never or main-head'
+    pass 'a re-run rule other than never or main-head is a usage error'
 done
 
 printf '\nAll %d desktop-release-check case(s) passed.\n' "$cases"

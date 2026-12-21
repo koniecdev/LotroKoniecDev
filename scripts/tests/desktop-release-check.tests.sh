@@ -313,4 +313,12 @@ for step in 'Check the version again before the tag' 'Create the tag on this com
 done
 pass 'GH_TOKEN reaches the four steps that call gh, and no other step of the release job'
 
+CASE='no other step of the release job gets the write token'
+release_job="$(awk '
+    /^  release:$/ { job = 1; next }
+    job && /^  [a-z-]+:$/ { exit }
+    job { print }' "$WORKFLOW")"
+[ "$(grep -cE '^ +GH_TOKEN: ' <<< "$release_job")" -eq 4 ] || fail 'only the four gh steps may set GH_TOKEN'
+pass 'the release job sets GH_TOKEN exactly four times, on the four gh steps'
+
 printf '\nAll %d desktop-release-check case(s) passed.\n' "$cases"

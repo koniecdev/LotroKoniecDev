@@ -685,6 +685,23 @@ run_sign STUB_JOBS="total 101"$'\n'"${JOB_BUILD}"
 expect_not_signed 'run 47 has 101 job records, and only 1 could be read.'
 pass 'a list longer than one page stops the signing'
 
+for runner in null 0; do
+    CASE="a job with steps and no runner (${runner})"
+    run_sign STUB_JOBS="total 2"$'\n'"${JOB_TAKE}"$'\n'"1"$'\t'"${runner}"$'\t1\t5\tDefault\t-\tBuild the app'
+    expect_not_signed 'the job "Build the app" of attempt 1 of run 47 ran on the runner "-" in the group "Default"'
+    pass 'a job that recorded steps ran, even with no runner'
+done
+
+CASE='a copied job whose hosted record is in a later attempt'
+run_sign STUB_JOBS="total 2"$'\n'$'1\t1000015958\tnull\t10\tGitHub Actions\tGitHub Actions 1000015958\tBuild the app'$'\n'$'2\t1000015958\t0\t10\tGitHub Actions\tGitHub Actions 1000015958\tBuild the app'
+expect_not_signed 'the job "Build the app" of attempt 1 of run 47'
+pass 'a record with no group passes only through a record of an earlier attempt'
+
+CASE='a job record with no name'
+run_sign STUB_JOBS="total 1"$'\n'$'1\t1000015958\t0\t10\tGitHub Actions\tGitHub Actions 1000015958'
+expect_not_signed 'the jobs of run 47 could not be read.'
+pass 'a job record with no name stops the signing'
+
 CASE='one job record more than were read'
 run_sign STUB_JOBS="total 2"$'\n'"${JOB_BUILD}"
 expect_not_signed 'run 47 has 2 job records, and only 1 could be read.'

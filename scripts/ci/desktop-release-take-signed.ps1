@@ -52,7 +52,7 @@ Write-Host "The installer must be signed with the certificate $pin (DESKTOP_SIGN
 $tag = Get-TransportTag $runId
 $drafts = @(Get-AllReleases $repo $Gh | Where-Object { $_.draft -eq $true -and $_.tag_name -ceq $tag })
 if ($drafts.Count -ne 1) {
-    throw "Found $($drafts.Count) draft releases tagged $tag, not one. Re-run all jobs of this run, sign it with scripts/sign-desktop-installer.ps1 $runId while it waits at its first approval, then approve."
+    throw "Found $($drafts.Count) draft releases tagged $tag, not one. This run has ended: start a new run with Run workflow, sign that one with scripts/sign-desktop-installer.ps1 while it waits at its first approval, then approve. A re-run is never signed (#1709)."
 }
 $draft = $drafts[0]
 if ("$($draft.id)" -notmatch '^[0-9]+$') { throw "The draft $tag has no numeric id." }

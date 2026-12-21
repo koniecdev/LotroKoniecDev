@@ -1302,8 +1302,10 @@ done
 # all three: [{"name":"main","type":"branch"}]
 ```
 
-- **No tag rule.** Nothing deploys from a tag, and no rule limits who may push one, so a tag rule
-  would let anyone with write access deploy any commit by tagging it.
+- **No tag rule in the environments' deployment rules.** Nothing deploys from a tag, and no rule
+  limits who may push one, so a tag rule there would let anyone with write access deploy any commit by
+  tagging it. (The `desktop-v` tag ruleset below is another GitHub feature: it limits who may move or
+  delete a tag, and gives no tag the right to deploy.)
 - **Not "Protected branches only".** `main` is guarded by a ruleset, not by a classic branch
   protection rule. GitHub documents that option only for branch protection rules, and says that with
   none of them every branch may deploy.
@@ -1322,6 +1324,41 @@ The `signed-installer` and release jobs of `desktop-release.yml` are proven only
 run from `main`, sign it on your computer, approve the first gate, see the install test pass, and Reject the
 second approval ([Cutting a desktop release](#cutting-a-desktop-release)). A temporary rule does not help
 there, because the workflow itself refuses every ref but `main`.
+
+**The `desktop-v` tag rule** (#1709; ADR-0070, amendment of 2026-12-21). Anyone with write access can move
+or delete a tag. A moved `desktop-v` tag would hide commits from the list you read before the hardware-key
+signing, and a deleted one hides a release from that script's key check (ADR-0080 §5) and frees its version
+number. The signing script already passes over a tag that no run you approved built; this rule stops the
+move and the delete themselves. Set it once, in the browser, for the same reason as the environments above:
+no stored token may have **Administration** write. Settings → Rules → Rulesets → New ruleset → **New tag
+ruleset**: name `desktop-v tags`, Enforcement status **Active**, Bypass list **Repository admin** (always),
+Target tags → Add target → **Include by pattern** `desktop-v*`, and of the rules tick only **Restrict
+updates** and **Restrict deletions**. Creation stays open, because the release job makes the tag with its own
+token, and that token is never a bypass: any branch's workflow could get one. Check it:
+
+```bash
+id=$(gh api repos/koniecdev/LotroKoniecDev/rulesets --jq '.[] | select(.target == "tag") | .id')
+gh api "repos/koniecdev/LotroKoniecDev/rulesets/$id" \
+  --jq '{target, enforcement, include: .conditions.ref_name.include, rules: [.rules[].type], bypass: .bypass_actors, current_user_can_bypass}'
+# {"target":"tag","enforcement":"active","include":["refs/tags/desktop-v*"],"rules":["update","deletion"],
+#  "bypass":[{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"always"}],"current_user_can_bypass":"always"}
+```
+
+Then prove that `gh`, as you use it for a take-down, can still delete a tag. Make a tag that matches the
+rule but is no version, and delete it. Nothing reads `desktop-vproof`: the app and the website read
+releases, not tags, both release scripts skip a tag that is no version, and no workflow starts on a tag.
+
+```bash
+gh api -X POST repos/koniecdev/LotroKoniecDev/git/refs -f ref=refs/tags/desktop-vproof \
+  -f sha="$(gh api repos/koniecdev/LotroKoniecDev/git/ref/heads/main --jq .object.sha)"
+gh api -X DELETE repos/koniecdev/LotroKoniecDev/git/refs/tags/desktop-vproof
+```
+
+If the delete is refused, your token does not get the admin bypass. Then every hand delete of a `desktop-v`
+tag (step 6 of [Cutting a desktop release](#cutting-a-desktop-release), and a take-down) goes: Settings →
+Rules → Rulesets → `desktop-v tags` → Enforcement **Disabled**, the delete, then **Active** again at once.
+The release job's own token can no longer delete a tag: after a release job that failed after it made its
+tag, you delete that tag by hand (step 6).
 
 **Mint a CD deploy key per box**: one key per environment, so a staging compromise cannot touch prod.
 It is the `deploy` user's key, never `root`'s:
@@ -1462,9 +1499,9 @@ update comes from the owner.
    ```
 
    Before it builds anything, it refuses a branch other than `main`, a version that is not three
-   plain numbers, 0.0.0, a version whose tag exists, and a version not above the highest
-   `desktop-v` tag. Note your run's number in the Actions list, where the run is titled
-   `Desktop release X.Y.Z`.
+   plain numbers, 0.0.0, a version whose tag exists, a version not above the highest
+   `desktop-v` tag, and every re-run (step 7). Note your run's number in the Actions list, where the
+   run is titled `Desktop release X.Y.Z`.
 3. **What it does**, in four jobs:
    - *Build the app*: the exe stamped with the version, with a .NET 10 SDK.
    - *Take the installer the owner signed*: waits for your **first approval**. Before it, you build and
@@ -1515,17 +1552,19 @@ update comes from the owner.
      short run number the Actions list shows.
 
      The script checks the run and your checkout, downloads the run's exe, and asks you to start SimplySign
-     Desktop and log in with the code from your phone. Run nothing else from the repository while you are
+     Desktop and log in with the code from your phone. It refuses a re-run, and a run in which a job ran on
+     a machine that is not one of GitHub's own (#1709). Run nothing else from the repository while you are
      logged in. Then it builds and signs the installer, closes SimplySign Desktop, uploads the installer to
      the draft release `signed-installer-run-<run id>`, and asks for the **first approval**. After it,
-     the run takes the file, and the script compares what the run took with its own files: it must print
-     `MATCH`.
+     the run takes the file, and the script checks the run again and compares what the run took with its
+     own files: it must print `MATCH`. Next to `MATCH` it prints a `Get-FileHash` line with the installer's
+     hash: keep it for the test install in step 5.
    - **Before the second approval**, some minutes later, check that the install test is green, that its
      log says "The installer is signed by:" with your name, and that your script printed `MATCH`.
    - Approve only your own run, and Reject every other run that waits for an approval. If your run
      shows as pending, an older run is ahead of it: Reject that run when it reaches an approval, and
      yours goes on. If your run shows as cancelled, a newer dispatch replaced it while it was pending:
-     Reject the other runs as they reach an approval, then start yours again. Approve within 14 days:
+     Reject the other runs as they reach an approval, then start a new run with "Run workflow". Approve within 14 days:
      after that the files of the run are gone, so Reject the run, then start a new one.
    - **To drop a waiting run, Reject it** in the same dialog. A rejected run creates no tag and no
      release, and the version number stays free. A run rejected at its first approval after you signed
@@ -1543,10 +1582,17 @@ update comes from the owner.
 5. **Sign it, after you installed and started it.** Every installed app installs a signed release at
    its next start, with no question, so your signature is the last check before every player gets
    it (owner decision of 2026-12-08 on #1679, ADR-0080 §6). First download `LotroPoPolsku-Setup-X.Y.Z.exe`
-   from the release and install it on your PC over the app you have. It shows no admin prompt (#1707). The
-   file's Properties → Digital Signatures, and SmartScreen's warning when Windows shows one, must name the
-   certificate's holder and not an unknown publisher. The first release after #1707 needs one more check,
-   the move of 0.2.2: see the end of this section.
+   from the release. **Before you start it**, check that it is the file you signed (#1709): anyone with
+   write access can swap a file on a release, and the hardware-key script checks the release only later.
+   In a PowerShell in the download folder, run the `Get-FileHash` line your signing script printed next to
+   `MATCH` in step 4. Install only if it prints `True`. If that output is gone, compare the hash with the
+   `SHA-256 …` line in the log of the run's "Take the installer the owner signed" job, or check the file's
+   Properties → Details → Product version: it must be `X.Y.Z+<the first 12 characters of the run's
+   commit>.<run id>`. Then check the file's Properties → Digital Signatures: it must name the certificate's
+   holder. Now install it on your PC over the app you have. It shows no admin prompt (#1707), and
+   SmartScreen's warning, when Windows shows one, must name the certificate's holder and not an unknown
+   publisher. The first release after #1707 needs one more check, the move of 0.2.2: see the end of this
+   section.
    Start the app: it must open its main window, and „Graj” must work. Do not sign a release that fails
    here; take it down instead
    (below). Then sign it on your Linux computer, from a checkout of this repo, with the hardware key plugged
@@ -1560,16 +1606,19 @@ update comes from the owner.
 
    `gh` must be able to read workflow runs and their artifacts and to upload release files. Before
    the key asks for anything, the script checks that the release, its tag, its run and its files are
-   the ones one successful run built from `main`, and that every `desktop-v` release trusts this key.
-   It does not check who started or approved that run: compare the run it prints under "Built by"
-   with the one you approved in step 4, and its "Installer SHA-256" with the hash on the `MATCH` line of
-   your signing script.
-   Then it names the previous desktop release (the last one with a signature, or from before signing
-   existed; it names any it skipped as never signed) and prints the keys in this release's signers
-   file, by fingerprint, each one the previous release did not trust marked NEW (and each one it
-   trusted that this release dropped marked DROPPED), and the commits since that release. **Read
-   both lists.** First check that the previous release it names is the last one you signed: both
-   lists start there, and anyone with write access can move or add a tag. The checks prove the files
+   the ones one successful run built from `main`, that every job of that run ran on GitHub's own
+   machines, and that every `desktop-v` release trusts this key. It does not check who started or
+   approved that run: compare the run it prints under "Built by", with its attempt and start, with the
+   one you approved in step 4, and its "Installer SHA-256" with the hash on the `MATCH` line of your
+   signing script.
+   Then it names the previous desktop release: the newest earlier one that this key signed, whose
+   `.sha256` names its own installer, and whose tag points at the commit of a release run you approved
+   (#1709). It names every release it passed over, with the reason. Then it prints the keys in this
+   release's signers file, by fingerprint, each one the previous release did not trust marked NEW
+   (and each one it trusted that this release dropped marked DROPPED), and the commits since that
+   release. **Read both lists.** First check that the previous release it names is the last one you
+   signed: both lists start there. A release it passed over because no approved run built it means
+   someone moved its tag: stop and find out who. The checks prove the files
    come from `main`, not that `main` holds only your changes. A key marked NEW that you did not add
    yourself, any key whose fingerprint you do not know when it says it compared nothing, or a commit
    that is not yours, means: press Ctrl-C and do not touch the key. A key someone else added would
@@ -1584,6 +1633,8 @@ update comes from the owner.
      update check installs it, but anyone can download it by hand, and every later signing still
      needs it to trust your key. Once you know why it is wrong, take it down with its tag:
      `gh release delete desktop-vX.Y.Z --cleanup-tag --yes`.
+   - A message that a job ran on a machine that is not one of GitHub's own means: do not sign, take the
+     release down, and find out who added a runner (Settings → Actions → Runners).
    - A message that starts with "Not signed" means the key signed nothing and nothing was uploaded.
      One that starts with "Not uploaded" came after the touch: that signature was thrown away, and
      after a failed upload, check on GitHub whether the release got its `.sig` anyway. A message
@@ -1594,30 +1645,38 @@ update comes from the owner.
    [The signing computer](#the-signing-computer). A failed
    install test keeps the Inno logs and the app's log as an artifact. The installer is signed by then, so
    delete the run's `desktop-installer` artifact unless you run the failed job again. A
-   release job that fails or is cancelled after it made the tag deletes that tag itself, unless the
-   release already went public: then the release and its tag stay, because apps may already have
-   taken the file, and the fix is the next version. When the job could not ask GitHub about the
-   release, it keeps the tag and says so in a warning. If that happened, if the step that makes the
-   tag failed after GitHub had already made it (the clean-up runs only for a tag the job knows it
-   made), or a run was killed so hard that it could not clean up (a force-cancel does that), check
-   by hand. Only when `gh release view desktop-vX.Y.Z` finds no release and
-   `git ls-remote --tags origin desktop-vX.Y.Z` still lists the tag, delete the tag
-   before you run the version again: `git push origin --delete refs/tags/desktop-vX.Y.Z`. A draft
+   release job that fails or is cancelled after it made the tag deletes a draft release under that tag
+   and tries to delete the tag, unless the release already went public: then the release and its tag
+   stay, because apps may already have taken the file, and the fix is the next version. The `desktop-v`
+   tag rule lets only the repository admin delete a tag
+   ([One-time setup per environment](#one-time-setup-per-environment)), so the job's own delete fails,
+   and its error names the tag: delete the tag by hand as below, or release the next version. When the
+   job could not ask GitHub about the release, it keeps the tag and says so in a warning. If that
+   happened, if the step that makes the tag failed after GitHub had already made it (the clean-up runs
+   only for a tag the job knows it made), or a run was killed so hard that it could not clean up (a
+   force-cancel does that), check by hand. Only when `gh release view desktop-vX.Y.Z` finds no release
+   and `git ls-remote --tags origin desktop-vX.Y.Z` still lists the tag, delete the tag
+   before you run the version again:
+   `gh api -X DELETE repos/koniecdev/LotroKoniecDev/git/refs/tags/desktop-vX.Y.Z` (if the tag rule
+   refuses it, turn the rule off for the delete, as its setup says). A draft
    that a killed run left behind counts as no release: `gh release view` shows it with
    `isDraft: true`. Delete it first with `gh release delete desktop-vX.Y.Z --yes`, then the tag.
-7. **Prefer "Run workflow" to "Re-run jobs".** The release job checks the version again before it
-   makes the tag, so a re-run of an old release run refuses a version that is no longer the next
-   one. A re-run still publishes the installer of that old run, so run the workflow again when `main`
-   has changed since. A re-run waits for your approvals again, and "Re-run all jobs", or a re-run of
-   `signed-installer` after it deleted its draft, needs a new signing: run your script again for that
-   run before the first approval. A run from before #1731 still has the Certum login, and it fails there.
-   The exception is an install test that failed for a passing reason: "Re-run failed jobs" runs it again
-   on the same signed installer, with no new signing.
+7. **To try again, start a new run with "Run workflow"; never "Re-run all jobs".** A re-run builds and
+   publishes the commit of its first attempt, so a revived old run could publish old code under a
+   version number that is still free (#1709). So the build job refuses every re-run, your signing
+   script refuses to sign one, and the release job takes a re-run only while its commit is still the
+   head of `main`. Anyone with write access can re-run a run for 30 days, and it comes back with its
+   old number and title: approve only the run you started and noted in step 2. The one re-run that
+   works is for an install test that failed for a passing reason, while nothing has merged to `main`
+   since the run started: "Re-run failed jobs" runs it and the release job again on the same signed
+   installer, with no new signing. Once `main` has moved, start a new run instead. A run started
+   before #1709 merged runs its own old checks, which let a re-run through: never re-run one.
 
 A published release that turns out broken: once signed, installed apps install it at their next start,
 so the fix is the next version. To take a release down (a legal request, LEGAL-09), delete it with its tag:
-`gh release delete desktop-vX.Y.Z --cleanup-tag --yes`. Releases in this repo are not immutable, so
-this works. Keep them that way: the signature is uploaded after the release is published (step 5),
+`gh release delete desktop-vX.Y.Z --cleanup-tag --yes`. The `desktop-v` tag rule lets this delete the tag
+only through the admin bypass, which its setup proves once; if it keeps the tag, delete the tag as step 6
+says. Releases in this repo are not immutable, so this works. Keep them that way: the signature is uploaded after the release is published (step 5),
 and an immutable release would refuse it (ADR-0080). A signature cannot be taken back: anyone with
 write access who kept a deleted signed release's files can publish it again.
 
@@ -1712,14 +1771,16 @@ is stored anywhere, and no workflow logs in to Certum.
 | your script: SimplySign Desktop offers 2 valid Certum code signing certificates | a renewal: run it again with `-Thumbprint` and the one `DESKTOP_SIGNER_THUMBPRINT` names |
 | your script: gh is signed in with a token that has the scopes … | sign `gh` in with the token of step 3 above |
 | ISCC: `signtool` failed, or gave up after its retries | the SimplySign login (a login or PIN window may wait behind other windows), then Certum's timestamp server; run the script again |
-| `signed-installer`: `DESKTOP_SIGNER_THUMBPRINT` is empty or not a thumbprint | set the variable (step 4 above); the run has ended, so "Re-run all jobs" and sign it again while it waits |
-| `signed-installer`: it found 0 or 2 draft releases of the run | the run has ended, so your script refuses it now: "Re-run all jobs" of the run, sign it while it waits at its first approval, then approve; delete an extra draft of this run first |
-| `signed-installer`: signed with another certificate | the run has ended. After a renewal, update the variable, then "Re-run all jobs" and sign it again. Otherwise someone changed the draft: find out who before you sign anything again |
-| `signed-installer`: made for another run, or the `.sha256` does not match | the run has ended. Someone changed the draft, or you signed another run: find out which, then "Re-run all jobs" and sign this run while it waits |
+| your script: the run is attempt 2 or later | a re-run is never signed: start a new run with "Run workflow" and sign that one |
+| your script: a job ran on a runner that is not one of GitHub's own machines | do not sign. Reject the run, and find out who added a runner (Settings → Actions → Runners) |
+| `signed-installer`: `DESKTOP_SIGNER_THUMBPRINT` is empty or not a thumbprint | set the variable (step 4 above); the run has ended, so start a new run with "Run workflow" and sign it while it waits |
+| `signed-installer`: it found 0 or 2 draft releases of the run | the run has ended, so your script refuses it now: start a new run with "Run workflow", sign it while it waits at its first approval, then approve; delete an extra draft of the old run first |
+| `signed-installer`: signed with another certificate | the run has ended. After a renewal, update the variable, then start a new run and sign it. Otherwise someone changed the draft: find out who before you sign anything again |
+| `signed-installer`: made for another run, or the `.sha256` does not match | the run has ended. Someone changed the draft, or you signed another run: find out which, then start a new run and sign it while it waits |
 | your script: `MISMATCH` | the run took a file you did not sign: Reject it at its second approval, which comes after the install test, and find out who changed the draft |
 | your script: it could not download the installer that the run took | no `MATCH` yet: compare the SHA-256 that the `signed-installer` job printed in its log with the one your script printed after the upload. Approve the second gate only when they are equal; otherwise Reject it |
 | install test: a signature is not `Valid`, or does not hold the certificate of its issuer | Windows on a clean machine does not trust the file. Do not release it. Look at the file's signature on your PC, and for the missing issuer add Certum's intermediate to the sign command (`/ac`) in a pull request |
-| install test: a signature has no timestamp | Certum's timestamp server; the run has ended, so "Re-run all jobs" later and sign it again |
+| install test: a signature has no timestamp | Certum's timestamp server; the run has ended, so start a new run later and sign it |
 
 There is no switch that publishes an unsigned release.
 

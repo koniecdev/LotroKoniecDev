@@ -209,7 +209,8 @@ public static class Program { public static void Main() { } }
         $outputFile = Join-Path $work "github-output-$([Guid]::NewGuid().ToString('N')).txt"
         New-Item -ItemType File -Path $outputFile | Out-Null
         $outDir = Join-Path $work "taken-$([Guid]::NewGuid().ToString('N'))"
-        $environment = @{ GITHUB_REPOSITORY = $repoName; GITHUB_RUN_ID = $runId; GITHUB_SHA = $commit; APP_VERSION = $version
+        # Every value is set here, so the CI job's own run attempt never reaches the script.
+        $environment = @{ GITHUB_REPOSITORY = $repoName; GITHUB_RUN_ID = $runId; GITHUB_RUN_ATTEMPT = '1'; GITHUB_SHA = $commit; APP_VERSION = $version
             INSTALLER_NAME = $installerName; SIGNER_THUMBPRINT = $pin; GITHUB_OUTPUT = $outputFile }
         foreach ($change in $override.GetEnumerator()) { $environment[$change.Name] = $change.Value }
         # A self-signed chain reads UnknownError on Windows; only the release default case keeps Valid.
@@ -288,12 +289,15 @@ public static class Program { public static void Main() { } }
     )
     $null = Invoke-Take '' @($draft) $good
     Complete-Case 'take: a missing pin stops it before it asks GitHub anything' @(if (@(Get-GhCalls).Count -gt 0) { "it called gh: $(@(Get-GhCalls) -join '; ')" })
-    # The workflow's own values, broken as only a wrong edit of the workflow could break them.
+    # The workflow's own values, broken as only a wrong edit of the workflow could break them, and the attempt
+    # number a plain re-run gives.
     $environmentRefusals = @(
         @('a commit that is not one', @{ GITHUB_SHA = 'abc' }, 'is not a commit'),
         @('a version that is not X.Y.Z', @{ APP_VERSION = '0.3' }, 'is not X.Y.Z'),
         @('an installer name for another version', @{ INSTALLER_NAME = 'LotroPoPolsku-Setup-0.2.9.exe' }, 'does not name version'),
-        @('a run id that is not a number', @{ GITHUB_RUN_ID = 'x' }, 'is not a number')
+        @('a run id that is not a number', @{ GITHUB_RUN_ID = 'x' }, 'is not a number'),
+        @('a re-run', @{ GITHUB_RUN_ATTEMPT = '2' }, 'This is attempt 2 of the run. A re-run never takes a signed installer'),
+        @('a run attempt that is not one', @{ GITHUB_RUN_ATTEMPT = '01' }, 'is not a run attempt')
     )
     foreach ($case in $environmentRefusals) {
         $name, $override, $expected = $case
@@ -365,7 +369,7 @@ public static class Program { public static void Main() { } }
 
     function New-Run([hashtable] $changes = @{}) {
         $run = [ordered]@{ id = 4242; path = '.github/workflows/desktop-release.yml'; event = 'workflow_dispatch'; head_branch = 'main'; status = 'waiting'
-            head_sha = $commit; display_title = "Desktop release $version"; actor = [ordered]@{ login = 'owner' }; triggering_actor = [ordered]@{ login = 'owner' } }
+            head_sha = $commit; display_title = "Desktop release $version"; actor = [ordered]@{ login = 'owner' }; triggering_actor = [ordered]@{ login = 'owner' }; run_attempt = 1 }
         foreach ($change in $changes.GetEnumerator()) { $run[$change.Name] = $change.Value }
         return $run
     }
@@ -380,18 +384,40 @@ public static class Program { public static void Main() { } }
         @('a run someone else started first and you re-ran', @{ actor = [ordered]@{ login = 'someone' } }, 'was first started by someone'),
         @('a title with no full version', @{ display_title = 'Desktop release 0.3' }, "not 'Desktop release X.Y.Z'"),
         @('version 0.0.0', @{ display_title = 'Desktop release 0.0.0' }, 'never released'),
-        @('no commit', @{ head_sha = 'abc' }, 'names no commit')
+        @('no commit', @{ head_sha = 'abc' }, 'names no commit'),
+        @('a re-run', @{ run_attempt = 2 }, 'is attempt 2. A re-run is never signed'),
+        @('no run attempt', @{ run_attempt = $null }, 'names no run attempt')
     )
     foreach ($case in $runRefusals) {
         $name, $changes, $expected = $case
         Complete-Case "owner refuses: $name" @(Get-RefusalProblems { Assert-Run ((ConvertTo-Line (New-Run $changes)) | ConvertFrom-Json) 'owner' } $expected)
     }
+    $noAttemptField = New-Run
+    $noAttemptField.Remove('run_attempt')
+    Complete-Case 'owner refuses: a run answer with no run_attempt field' @(Get-RefusalProblems { Assert-Run ((ConvertTo-Line $noAttemptField) | ConvertFrom-Json) 'owner' } 'names no run attempt')
 
-    function New-Job([string] $name, [string] $status, [string] $conclusion = '') { return [ordered]@{ name = $name; status = $status; conclusion = $conclusion } }
+    # A job record as the jobs API gives it, with the runner fields the runner check reads. The shapes are copied
+    # from real runs: a job that ran has a runner and steps, one that never got a runner has neither.
+    function New-JobRecord([string] $name, [int] $attempt, $runnerId, $groupId, [string] $groupName, [int] $steps, [string] $status = 'completed', [string] $conclusion = 'success', [string] $runnerName = '') {
+        if (-not $runnerName -and $null -ne $runnerId -and $runnerId -gt 0) { $runnerName = "GitHub Actions $runnerId" }
+        return [ordered]@{ name = $name; status = $status; conclusion = $conclusion; run_attempt = $attempt; runner_id = $runnerId
+            runner_name = $(if ($runnerName) { $runnerName } else { $null }); runner_group_id = $groupId
+            runner_group_name = $(if ($groupName) { $groupName } else { $null }); steps = @(for ($i = 1; $i -le $steps; $i++) { [ordered]@{ number = $i } }) }
+    }
+    $runnerIds = @{ next = 1000015958 }
+    function New-Job([string] $name, [string] $status, [string] $conclusion = '', [int] $attempt = 1) {
+        if (($status -ceq 'completed' -and $conclusion -cne 'skipped') -or $status -ceq 'in_progress') {
+            $runnerIds.next++
+            return New-JobRecord $name $attempt $runnerIds.next 0 'GitHub Actions' 1 $status $conclusion
+        }
+        return New-JobRecord $name $attempt $null $null '' 0 $status $conclusion
+    }
     $firstGate = @((New-Job 'Build the app' 'completed' 'success'), (New-Job 'Build and sign the installer' 'completed' 'skipped'), (New-Job 'Take the installer the owner signed' 'waiting'))
     $secondGate = @((New-Job 'Build the app' 'completed' 'success'), (New-Job 'Take the installer the owner signed' 'completed' 'success'), (New-Job 'Check the signatures, install and uninstall' 'completed' 'success'), (New-Job 'Tag and publish the release' 'waiting'))
     $taken = @((New-Job 'Build the app' 'completed' 'success'), (New-Job 'Take the installer the owner signed' 'completed' 'success'), (New-Job 'Check the signatures, install and uninstall' 'queued'))
-    function ConvertTo-Jobs([object[]] $jobs) { return (ConvertTo-Line @{ jobs = @($jobs) }) }
+    function ConvertTo-Jobs([object[]] $jobs, [int] $total = -1) {
+        return (ConvertTo-Line ([ordered]@{ total_count = $(if ($total -ge 0) { $total } else { @($jobs).Count }); jobs = @($jobs) }))
+    }
     function Get-Jobs([object[]] $jobs) { return (ConvertTo-Jobs $jobs | ConvertFrom-Json).jobs }
     Complete-Case 'owner: the first gate, with no record of the later jobs yet' @(Get-PassProblems { Assert-FirstGate (Get-Jobs $firstGate) })
     Complete-Case 'owner: the first gate, with the later jobs pending' @(Get-PassProblems { Assert-FirstGate (Get-Jobs ($firstGate + (New-Job 'Check the signatures, install and uninstall' 'pending'))) })
@@ -403,6 +429,56 @@ public static class Program { public static void Main() { } }
     foreach ($case in $gateRefusals) {
         $name, $jobs, $expected = $case
         Complete-Case "owner refuses: $name" @(Get-RefusalProblems { Assert-FirstGate (Get-Jobs $jobs) } $expected)
+    }
+
+    # The runner check (#1709), with the record shapes of real runs.
+    function Get-Answer([object[]] $jobs, [int] $total = -1) { return (ConvertTo-Jobs $jobs $total | ConvertFrom-Json) }
+    $buildRecord = New-JobRecord 'Build the app' 1 1000015958 0 'GitHub Actions' 10
+    $takeRecord = New-JobRecord 'Take the installer the owner signed' 1 1000015960 0 'GitHub Actions' 7
+    $selfHosted = New-JobRecord 'Build the app' 1 17 1 'Default' 10 -runnerName 'build-box'
+    Complete-Case 'owner: the runners of the first gate' @(Get-PassProblems { Assert-GitHubRunners (Get-Answer $firstGate) })
+    Complete-Case 'owner: a job that never got a runner' @(Get-PassProblems { Assert-GitHubRunners (Get-Answer @($buildRecord, (New-JobRecord 'Build and sign the installer' 1 0 0 '' 0 'completed' 'skipped'))) })
+    Complete-Case 'owner: the copies that "Re-run failed jobs" lists of the jobs it did not run again' @(Get-PassProblems {
+            Assert-GitHubRunners (Get-Answer @($buildRecord, $takeRecord, (New-JobRecord 'Build the app' 2 1000015958 $null 'GitHub Actions' 10),
+                (New-JobRecord 'Take the installer the owner signed' 2 1000015960 $null 'GitHub Actions' 7), (New-JobRecord 'Tag and publish the release' 2 1000016101 0 'GitHub Actions' 10)))
+        })
+    $runnerRefusals = @(
+        @('a self-hosted runner', @($selfHosted), "ran on the runner 'build-box' in the group 'Default', not on GitHub's own machines"),
+        @('a runner group named like GitHub''s', @((New-JobRecord 'Build the app' 1 17 3 'GitHub Actions' 10)), "ran on the runner 'GitHub Actions 17' in the group 'GitHub Actions'"),
+        @('a copy with no earlier record', @($takeRecord, (New-JobRecord 'Build the app' 2 17 $null 'GitHub Actions' 10)), "The job 'Build the app' of attempt 2 ran on"),
+        @('a copy whose earlier record had another runner', @($buildRecord, (New-JobRecord 'Build the app' 2 17 $null 'GitHub Actions' 10)), "The job 'Build the app' of attempt 2 ran on"),
+        @('a copy of a self-hosted record', @($selfHosted, (New-JobRecord 'Build the app' 2 17 $null 'Default' 10 -runnerName 'build-box')), "The job 'Build the app' of attempt 1 ran on"),
+        @('a record in another runner group with the runner id of an earlier hosted record', @($buildRecord, (New-JobRecord 'Build the app' 2 1000015958 1 'Default' 10 -runnerName 'build-box')), "The job 'Build the app' of attempt 2 ran on the runner 'build-box' in the group 'Default'"),
+        @('a copy with steps and no runner id', @((New-JobRecord 'Build the app' 1 $null 0 'GitHub Actions' 10), (New-JobRecord 'Build the app' 2 $null $null 'GitHub Actions' 10)), "The job 'Build the app' of attempt 2 ran on"),
+        @('a copy whose earlier record never ran', @((New-JobRecord 'Build the app' 1 0 0 '' 0 'completed' 'skipped'), (New-JobRecord 'Build the app' 2 0 $null '' 5)), "The job 'Build the app' of attempt 2 ran on"),
+        @('a job with steps and no runner', @($takeRecord, (New-JobRecord 'Build the app' 1 $null 1 'Default' 5)), "The job 'Build the app' of attempt 1 ran on the runner '' in the group 'Default'"),
+        @('a job with steps and runner 0', @($takeRecord, (New-JobRecord 'Build the app' 1 0 1 'Default' 5)), "The job 'Build the app' of attempt 1 ran on the runner '' in the group 'Default'"),
+        @('a copy whose hosted record is in a later attempt', @((New-JobRecord 'Build the app' 1 1000015958 $null 'GitHub Actions' 10), (New-JobRecord 'Build the app' 2 1000015958 0 'GitHub Actions' 10)), "The job 'Build the app' of attempt 1 ran on"),
+        @('a copy whose earlier record is another job''s', @($takeRecord, (New-JobRecord 'Build the app' 2 1000015960 $null 'GitHub Actions' 10)), "The job 'Build the app' of attempt 2 ran on"),
+        @('a runner in group 0 under another name', @((New-JobRecord 'Build the app' 1 17 0 'Default' 10 -runnerName 'build-box')), "ran on the runner 'build-box' in the group 'Default'"),
+        @('a runner with no step', @((New-JobRecord 'Build the app' 1 17 1 'Default' 0 -runnerName 'build-box')), "ran on the runner 'build-box' in the group 'Default'"),
+        @('a runner name with control characters', @((New-JobRecord 'Build the app' 1 17 1 'Default' 10 -runnerName "box`e[2K")), "the runner 'box?[2K'"),
+        @('a job name with control characters', @((New-JobRecord "Build`e[2K" 1 17 1 'Default' 10 -runnerName 'build-box')), "The job 'Build?[2K' of attempt 1")
+    )
+    foreach ($case in $runnerRefusals) {
+        $name, $jobs, $expected = $case
+        Complete-Case "owner refuses: $name" @(Get-RefusalProblems { Assert-GitHubRunners (Get-Answer $jobs) } $expected)
+    }
+    Complete-Case 'owner refuses: more job records than were read' @(Get-RefusalProblems { Assert-GitHubRunners (Get-Answer @($buildRecord) 101) } 'The run has 101 job records, and only 1 could be read.')
+    $laterJob = New-JobRecord 'Check the signatures, install and uninstall' 1 1000015961 $null 'GitHub Actions' 0 'in_progress' ''
+    Complete-Case 'owner: with names, a job outside them with no runner group yet is not checked' @(Get-PassProblems { Assert-GitHubRunners (Get-Answer @($buildRecord, $takeRecord, $laterJob)) @('Build the app', 'Take the installer the owner signed') })
+    $foreignLaterJob = New-JobRecord 'Check the signatures, install and uninstall' 1 17 1 'Default' 3 'in_progress' '' -runnerName 'build-box'
+    Complete-Case 'owner refuses: with names, a job outside them in another runner group' @(Get-RefusalProblems { Assert-GitHubRunners (Get-Answer @($buildRecord, $takeRecord, $foreignLaterJob)) @('Build the app', 'Take the installer the owner signed') } "The job 'Check the signatures, install and uninstall' of attempt 1 ran on the runner 'build-box' in the group 'Default'")
+    Complete-Case 'owner refuses: with names, a named job with a runner and no runner group' @(Get-RefusalProblems { Assert-GitHubRunners (Get-Answer @($takeRecord, (New-JobRecord 'Build the app' 2 17 $null 'GitHub Actions' 10))) @('Build the app', 'Take the installer the owner signed') } "The job 'Build the app' of attempt 2 ran on")
+    $groupZeroLaterJob = New-JobRecord 'Check the signatures, install and uninstall' 1 17 0 'Default' 3 'in_progress' '' -runnerName 'build-box'
+    Complete-Case 'owner refuses: with names, a job outside them in group 0 under another name' @(Get-RefusalProblems { Assert-GitHubRunners (Get-Answer @($buildRecord, $takeRecord, $groupZeroLaterJob)) @('Build the app', 'Take the installer the owner signed') } "ran on the runner 'build-box' in the group 'Default'")
+    Complete-Case 'owner refuses: with names, a named job on a machine that is not GitHub''s' @(Get-RefusalProblems { Assert-GitHubRunners (Get-Answer @($selfHosted, $laterJob)) @('Build the app', 'Take the installer the owner signed') } "The job 'Build the app' of attempt 1 ran on the runner 'build-box'")
+    Complete-Case 'owner refuses: with names, the count check still covers every record' @(Get-RefusalProblems { Assert-GitHubRunners (Get-Answer @($buildRecord, $laterJob) 3) @('Build the app') } 'The run has 3 job records, and only 2 could be read.')
+    Complete-Case 'owner refuses: one job record more than were read' @(Get-RefusalProblems { Assert-GitHubRunners (Get-Answer @($buildRecord) 2) } 'The run has 2 job records, and only 1 could be read.')
+    Complete-Case 'owner refuses: an answer with no total count' @(Get-RefusalProblems { Assert-GitHubRunners ((ConvertTo-Line ([ordered]@{ jobs = @($buildRecord) })) | ConvertFrom-Json) } 'no total count')
+    foreach ($case in @(@('null', $null), @('below zero', -1), @('a word', 'many'))) {
+        $name, $total = $case
+        Complete-Case "owner refuses: a total count that is $name" @(Get-RefusalProblems { Assert-GitHubRunners ((ConvertTo-Line ([ordered]@{ total_count = $total; jobs = @($buildRecord) })) | ConvertFrom-Json) } 'no total count')
     }
 
     # A git repository with a remote, holding the files the owner's script runs, so the checkout checks and the
@@ -614,7 +690,7 @@ public static class Client
         return @{ ExitCode = $exitCode; Plain = (ConvertTo-Plain $output); Calls = @(Get-GhCalls) }
     }
     function Get-DraftCalls([hashtable] $result) { return @($result.Calls | Where-Object { $_.StartsWith('api -X POST') -or $_.StartsWith('release upload') }) }
-    $jobsCall = "api repos/$repoName/actions/runs/$testRunId/jobs?filter=latest&per_page=100"
+    $jobsCall = "api repos/$repoName/actions/runs/$testRunId/jobs?filter=all&per_page=100"
     $upload = "release upload $tag $workFolder\installer\$installerName $workFolder\installer\$installerName.sha256 --repo $repoName"
     $appDownload = "run download $testRunId --repo $repoName --name desktop-app --dir $workFolder\publish"
     # The run's answers in order: the first gate, the gate again before the upload, then what the waiting loop
@@ -650,6 +726,9 @@ public static class Client
     Complete-Case 'owner run: checks, builds, signs, closes SimplySign, uploads, waits out a moment with no answer, and the run took exactly its file' @(
         if ($result.ExitCode -ne 0) { "it exited with $($result.ExitCode): $($result.Plain)" }
         if (-not $result.Plain.Contains("MATCH: run $testRunId took exactly the installer signed here")) { "it does not say MATCH: $($result.Plain)" }
+        $matchHash = [regex]::Match($result.Plain, 'signed here \(SHA-256 ([0-9a-f]{64})\)').Groups[1].Value
+        $compareHash = [regex]::Match($result.Plain, "\(Get-FileHash -Algorithm SHA256 -LiteralPath \.\\$([regex]::Escape($installerName))\)\.Hash -eq '([0-9a-f]{64})'").Groups[1].Value
+        if (-not $matchHash -or $compareHash -cne $matchHash) { "it does not print the compare line with the MATCH hash: $($result.Plain)" }
         if (-not $result.Plain.Contains('Asking again')) { 'it did not wait out the moment with no answer' }
         if ($result.Calls.Count -eq 0 -or $result.Calls[0] -cne 'api -i user') { "its first call was '$(if ($result.Calls.Count) { $result.Calls[0] })'" }
         if (@($result.Calls | Where-Object { $_ -ceq $upload }).Count -ne 1) { 'it did not upload exactly once' }
@@ -690,7 +769,8 @@ public static class Client
         if (@($result.Calls | Where-Object { $_.Contains('/jobs') }).Count -gt 2) { 'it waited for the run anyway' }
     )
 
-    # A second signing for the same run, as after "Re-run all jobs": the earlier draft goes before the new one.
+    # A second signing for the same run, as after a first try that failed before the run took the installer: the
+    # earlier draft goes before the new one.
     # Also a draft of a run that has ended, which the run deletes before it downloads anything.
     # Two pages of releases: this run's earlier draft on the first, the ended run's on the second.
     $earlier = ConvertTo-PageList @(, @((New-Release 777 $tag $true 'Signed installer for run 4242' $goodAssets)) + , @((New-Release 501 'signed-installer-run-111' $true 'x' @())))
@@ -836,6 +916,83 @@ public static class Client
         if (-not $result.Plain.Contains('MATCH:')) { 'it did not end with MATCH' }
     )
     Remove-Item -Path "$store\$($renewedSigner.Thumbprint)" -DeleteKey
+
+    # The runner check, in the run (#1709): before anything is downloaded or signed, and again before MATCH.
+    $selfHostedGate = @((New-JobRecord 'Build the app' 1 17 1 'Default' 10 -runnerName 'build-box'), (New-Job 'Take the installer the owner signed' 'waiting'))
+    $result = Invoke-Owner (Get-RunRules "$workFolder\installer" -first @(, @($jobsCall, 'text', (ConvertTo-Jobs $selfHostedGate), 0, 1)))
+    Complete-Case 'owner run refuses: a build on a machine that is not GitHub''s, before it downloads or signs anything' @(
+        if ($result.ExitCode -eq 0) { 'it exited with 0' }
+        if (-not $result.Plain.Contains("ran on the runner 'build-box' in the group 'Default'")) { "it does not say so: $($result.Plain)" }
+        if (@($result.Calls | Where-Object { $_.StartsWith('run download') }).Count -gt 0) { 'it downloaded the app anyway' }
+        if (@(Get-DraftCalls $result).Count -gt 0) { 'it made or filled a draft' }
+    )
+
+    $selfHostedTake = @((New-Job 'Build the app' 'completed' 'success'), (New-JobRecord 'Take the installer the owner signed' 1 17 1 'Default' 7 -runnerName 'build-box'))
+    $result = Invoke-Owner (Get-RunRules "$workFolder\installer" $firstGate @(, @((ConvertTo-Jobs $selfHostedTake), 0, '')))
+    Complete-Case 'owner run refuses: a take job on a machine that is not GitHub''s, before MATCH' @(
+        if ($result.ExitCode -eq 0) { 'it exited with 0' }
+        if (-not $result.Plain.Contains("The job 'Take the installer the owner signed' of attempt 1 ran on the runner 'build-box'")) { "it does not say so: $($result.Plain)" }
+        if (@($result.Calls | Where-Object { $_.Contains('desktop-installer') }).Count -gt 0) { 'it downloaded the installer anyway' }
+        if ($result.Plain.Contains('MATCH:')) { 'it said MATCH' }
+    )
+
+    # Should the read that sees the take job done list the install test with its runner and no runner group yet
+    # (not seen on real runs), the check before MATCH must not refuse a good release for it.
+    $takenWithInstallTest = @((New-Job 'Build the app' 'completed' 'success'), (New-Job 'Take the installer the owner signed' 'completed' 'success'),
+        (New-JobRecord 'Check the signatures, install and uninstall' 1 1000016050 $null 'GitHub Actions' 0 'in_progress' ''))
+    $result = Invoke-Owner (Get-RunRules "$workFolder\installer" $firstGate @(, @((ConvertTo-Jobs $takenWithInstallTest), 0, '')))
+    Complete-Case 'owner run: the install test has a runner and no group yet when the take job is done, and it says MATCH' @(
+        if ($result.ExitCode -ne 0) { "it exited with $($result.ExitCode): $($result.Plain)" }
+        if (-not $result.Plain.Contains("MATCH: run $testRunId took exactly the installer signed here")) { "it does not say MATCH: $($result.Plain)" }
+    )
+
+    $result = Invoke-Owner (Get-RunRules "$workFolder\installer" -first @(
+            @("api repos/$repoName/actions/runs/$testRunId", 'text', $runJson, 0, 1),
+            @("api repos/$repoName/actions/runs/$testRunId", 'text', (ConvertTo-Line (New-Run @{ head_sha = $cloneCommit; status = 'in_progress'; run_attempt = 2 })), 0)))
+    Complete-Case 'owner run refuses: a re-run that started before MATCH' @(
+        if ($result.ExitCode -eq 0) { 'it exited with 0' }
+        if (-not $result.Plain.Contains("Run $testRunId is attempt 2. A re-run is never signed")) { "it does not say so: $($result.Plain)" }
+        if (@($result.Calls | Where-Object { $_.Contains('desktop-installer') }).Count -gt 0) { 'it downloaded the installer anyway' }
+        if ($result.Plain.Contains('MATCH:')) { 'it said MATCH' }
+    )
+
+    # The read of the run before MATCH fails once: the script asks again, as the waiting loop does.
+    $result = Invoke-Owner (Get-RunRules "$workFolder\installer" -first @(
+            @("api repos/$repoName/actions/runs/$testRunId", 'text', $runJson, 0, 1),
+            @("api repos/$repoName/actions/runs/$testRunId", 'text', '', 1, 1)))
+    Complete-Case 'owner run: the read of the run before MATCH fails once, and it asks again' @(
+        if ($result.ExitCode -ne 0) { "it exited with $($result.ExitCode): $($result.Plain)" }
+        if (-not $result.Plain.Contains("MATCH: run $testRunId took exactly the installer signed here")) { "it does not say MATCH: $($result.Plain)" }
+        if (@($result.Calls | Where-Object { $_ -ceq "api repos/$repoName/actions/runs/$testRunId" }).Count -lt 3) { 'it did not read the run again' }
+    )
+
+    # Someone cancelled the run and re-ran it while the script signed: the gate before the upload reads only the
+    # first attempt's records, so the re-run's waiting take job does not count.
+    $rerunBeforeUpload = @((New-Job 'Build the app' 'completed' 'success'), (New-Job 'Take the installer the owner signed' 'completed' 'cancelled'), (New-Job 'Take the installer the owner signed' 'waiting' '' 2))
+    $result = Invoke-Owner (Get-RunRules "$workFolder\installer" $rerunBeforeUpload)
+    Complete-Case 'owner run refuses: a run cancelled and re-run while it signed, before the upload' @(
+        if ($result.ExitCode -eq 0) { 'it exited with 0' }
+        if (-not $result.Plain.Contains('does not wait for its approval')) { "it does not say so: $($result.Plain)" }
+        if (@(Get-DraftCalls $result).Count -gt 0) { 'it made or filled a draft' }
+    )
+
+    # An answer about the jobs with no list of them, while the script waits: it asks again.
+    $result = Invoke-Owner (Get-RunRules "$workFolder\installer" $firstGate @(@('{"total_count":0}', 0, 1), @((ConvertTo-Jobs $taken), 0, '')))
+    Complete-Case 'owner run: an answer with no list of jobs while it waits, and it asks again' @(
+        if ($result.ExitCode -ne 0) { "it exited with $($result.ExitCode): $($result.Plain)" }
+        if (-not $result.Plain.Contains('Asking again')) { 'it did not ask again' }
+        if (-not $result.Plain.Contains("MATCH: run $testRunId took exactly the installer signed here")) { "it does not say MATCH: $($result.Plain)" }
+    )
+
+    # The run failed at the take job and someone re-ran it: the waiting loop reads the first attempt's record.
+    $rerunWaiting = @((New-Job 'Take the installer the owner signed' 'waiting' '' 2), (New-Job 'Build the app' 'completed' 'success'), (New-Job 'Take the installer the owner signed' 'completed' 'failure'))
+    $result = Invoke-Owner (Get-RunRules "$workFolder\installer" $firstGate @(, @((ConvertTo-Jobs $rerunWaiting), 0, '')) `
+        -first @(, @("api -X DELETE repos/$repoName/releases/9", 'text', '', 0)))
+    Complete-Case 'owner run refuses: the first attempt''s take job failed, whatever a re-run lists first' @(
+        if ($result.ExitCode -eq 0) { 'it exited with 0' }
+        if (-not $result.Plain.Contains('ended with failure: the run did not take the installer. Its draft signed-installer-run-4242 is deleted.')) { "it does not say so: $($result.Plain)" }
+        if (@($result.Calls | Where-Object { $_.Contains('desktop-installer') }).Count -gt 0) { 'it downloaded an installer anyway' }
+    )
 
     # The run id is the script's one input: anything else ends with the usage line before any gh call.
     $usageCases = @(

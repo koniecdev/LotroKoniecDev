@@ -243,7 +243,7 @@ expect 'code=false guards=true images=false' 'a self-test no workflow names'    
 expect 'code=false guards=true images=false' 'a helper beside the self-tests'             'scripts/tests/helper.sh'
 expect 'code=false guards=true images=false' 'a helper in a subfolder of the self-tests'  'scripts/tests/lib/helpers.sh'
 expect 'code=true guards=true images=false'   'the desktop installer script (unknown path)' 'installer/LotroPoPolsku.iss'
-expect 'code=false guards=false images=false' 'the desktop release workflow'               '.github/workflows/desktop-release.yml'
+expect 'code=false guards=true images=false' 'the desktop release workflow'               '.github/workflows/desktop-release.yml'
 
 echo
 echo '── read by an integration test: the .NET gate runs too (#1163) ──────────────────────────────'

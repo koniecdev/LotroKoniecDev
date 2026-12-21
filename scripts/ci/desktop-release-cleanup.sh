@@ -1,17 +1,21 @@
 #!/usr/bin/env bash
 #
 # The clean-up after a desktop release job that failed or was cancelled after it made its tag (spec
-# 0016). desktop-release.yml runs it in the release job when TAG_CREATED is true, so a stopped run
-# never leaves a tag with no release. It deletes a draft release under the tag, then the tag.
+# 0016). desktop-release.yml runs it in the release job when TAG_CREATED is true. It deletes a draft
+# release under the tag, then tries to delete the tag, so that the version number is free again.
 #   * A release that went public before the stop stays, with its tag: apps may already have taken
 #     its file, so the fix is the next version.
 #   * Only gh's "release not found" means there is no release. Any other failure to ask keeps the
 #     tag, because a public release may stand behind it.
 #   * An answer that is neither true nor false keeps the tag too.
+#   * The desktop-v tag rule lets only the repository admin delete a tag (#1709; runbook, "One-time
+#     setup per environment"), so the job's token cannot delete it. The step then fails and says how
+#     to delete it by hand.
 #
 # Env:     VERSION, GH_REPO (both required); `gh` needs a token that can write the repository
 #          (GH_TOKEN in CI).
-# Output:  a GitHub ::warning:: line on stdout for every case that keeps the tag.
+# Output:  a GitHub ::warning:: line on stdout for every case that keeps the tag on purpose, and an
+#          ::error:: line there when the tag cannot be deleted.
 # Exit:    0 = the tag is gone, or kept on purpose; not 0 = a delete failed (the tag may stay);
 #          2 = usage error.
 #
@@ -56,5 +60,8 @@ case "$is_draft" in
         ;;
 esac
 
-gh api -X DELETE "repos/$GH_REPO/git/refs/tags/$tag"
+if ! gh api -X DELETE "repos/$GH_REPO/git/refs/tags/$tag"; then
+    echo "::error::Could not delete the tag $tag, which now has no release. The desktop-v tag rule lets only the repository admin delete it: delete it by hand (runbook, 'Cutting a desktop release', step 6), or release the next version."
+    exit 1
+fi
 echo "Removed the tag $tag."

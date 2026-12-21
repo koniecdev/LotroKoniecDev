@@ -5,7 +5,10 @@
 #
 # Run it from a clean checkout of the run's commit, after you read what changed in the files that run here
 # since the last release you signed: the code of that commit runs next to your open SimplySign session. It
-# never approves anything: you give both approvals in the browser.
+# never approves anything: you give both approvals in the browser. It never signs a re-run, and it refuses a
+# run in which a job ran on a runner outside GitHub's own group, before the signing and again before MATCH;
+# only a later job whose runner has no group yet is left to the hardware-key script (#1709). Next to MATCH
+# it prints the line that checks the installer you download for the test install.
 #
 # Usage:   pwsh scripts/sign-desktop-installer.ps1 <run id> [-Thumbprint <the pinned one, while two are valid>]
 # Needs:   gh, signed in with a token that has Actions read and Contents write and no right to approve a
@@ -46,8 +49,52 @@ function Invoke-GhJson([string[]] $Arguments) {
     return $json | ConvertFrom-Json
 }
 
+# Every job record of every attempt, with total_count: Assert-GitHubRunners needs the earlier attempts.
 function Get-RunJobs([string] $Id) {
-    return @((Invoke-GhJson @('api', "repos/$Repo/actions/runs/$Id/jobs?filter=latest&per_page=100")).jobs)
+    return Invoke-GhJson @('api', "repos/$Repo/actions/runs/$Id/jobs?filter=all&per_page=100")
+}
+
+# The records of the first attempt: the only one this script signs for.
+function Select-FirstAttempt($Answer) {
+    return @(@($Answer.jobs) | Where-Object { $null -ne $_ -and "$($_.run_attempt)" -ceq '1' })
+}
+
+# A re-run builds or takes the commit of its first attempt, so it is never signed (#1709).
+function Assert-FirstAttempt($Run) {
+    $property = $Run.PSObject.Properties['run_attempt']
+    $attempt = if ($null -eq $property) { '' } else { "$($property.Value)" }
+    if ($attempt -cnotmatch '^[0-9]+$') { throw "Run $($Run.id) names no run attempt." }
+    if ($attempt -cne '1') { throw "Run $($Run.id) is attempt $attempt. A re-run is never signed: start a new run with Run workflow and sign that one." }
+}
+
+# A job that never got a runner has no runner and no step.
+function Test-JobRan($Job) {
+    return ($null -ne $Job.runner_id -and [int64] $Job.runner_id -gt 0) -or ($null -ne $Job.steps -and @($Job.steps).Count -gt 0)
+}
+
+function Test-HostedRecord($Job) {
+    return $null -ne $Job.runner_group_id -and [int64] $Job.runner_group_id -eq 0 -and "$($Job.runner_group_name)" -ceq 'GitHub Actions'
+}
+
+# Refuses a run in which a job ran anywhere but on GitHub's own machines (#1709): the exe is signed here in
+# your name. A copy that "Re-run failed jobs" lists (same runner, no group) passes only through its record in
+# an earlier attempt. With $Names, a record of another job with no group yet is skipped, because a later job
+# may only now be getting its runner; the hardware-key script checks every job once the run has ended.
+function Assert-GitHubRunners($Answer, [string[]] $Names = @()) {
+    $jobs = @(@($Answer.jobs) | Where-Object { $null -ne $_ })
+    $total = $Answer.PSObject.Properties['total_count']
+    if ($null -eq $total -or "$($total.Value)" -cnotmatch '^[0-9]+$') { throw 'The jobs of the run could not be read: no total count.' }
+    if ([int64] "$($total.Value)" -gt $jobs.Count) { throw "The run has $($total.Value) job records, and only $($jobs.Count) could be read. Check its jobs by hand." }
+    foreach ($job in $jobs) {
+        if ($Names.Count -gt 0 -and "$($job.name)" -cnotin $Names -and $null -eq $job.runner_group_id) { continue }
+        if (-not (Test-JobRan $job) -or (Test-HostedRecord $job)) { continue }
+        if ($null -eq $job.runner_group_id -and $null -ne $job.runner_id) {
+            $earlier = @($jobs | Where-Object { [int64] $_.run_attempt -lt [int64] $job.run_attempt -and "$($_.name)" -ceq "$($job.name)" -and "$($_.runner_id)" -ceq "$($job.runner_id)" -and (Test-HostedRecord $_) })
+            if ($earlier.Count -gt 0) { continue }
+        }
+        $what = "The job '$($job.name)' of attempt $($job.run_attempt) ran on the runner '$($job.runner_name)' in the group '$($job.runner_group_name)'" -replace '[^ -~]', '?'
+        throw "$what, not on GitHub's own machines. Find out who added that machine before you sign anything."
+    }
 }
 
 # With no PIN window, any program of yours can sign through an open session. So the session opens only
@@ -80,6 +127,7 @@ function Assert-Run($Run, [string] $Me) {
     if ("$($Run.triggering_actor.login)" -cne $Me) { throw "Run $($Run.id) was started by $($Run.triggering_actor.login), not by you ($Me)." }
     # A re-run keeps the inputs of the first run, so the one who started that counts too.
     if ("$($Run.actor.login)" -cne $Me) { throw "Run $($Run.id) was first started by $($Run.actor.login), not by you ($Me)." }
+    Assert-FirstAttempt $Run
     if ("$($Run.head_sha)" -cnotmatch '^[0-9a-f]{40}$') { throw "Run $($Run.id) names no commit." }
     if ("$($Run.display_title)" -cnotmatch '^Desktop release ((0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$') {
         throw "Run $($Run.id) is titled '$($Run.display_title)', not 'Desktop release X.Y.Z'."
@@ -243,7 +291,9 @@ try {
     $run = Invoke-GhJson @('api', "repos/$Repo/actions/runs/$RunId")
     $version = Assert-Run $run $me
     $commit = "$($run.head_sha)"
-    Assert-FirstGate (Get-RunJobs $RunId)
+    $jobs = Get-RunJobs $RunId
+    Assert-GitHubRunners $jobs @($BuildJob, $TakeJob)
+    Assert-FirstGate (Select-FirstAttempt $jobs)
     $checkout = Split-Path -Path $PSScriptRoot -Parent
     Assert-Checkout $commit $checkout
     $tag = Get-TransportTag $RunId
@@ -285,7 +335,7 @@ try {
     $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $installer).Hash.ToLowerInvariant()
 
     # You may have approved in the meantime: then the run would not take this file.
-    Assert-FirstGate (Get-RunJobs $RunId)
+    Assert-FirstGate (Select-FirstAttempt (Get-RunJobs $RunId))
     foreach ($old in @(Get-AllReleases $Repo $Gh | Where-Object { $_.draft -eq $true -and "$($_.tag_name)" -ceq $tag })) { Remove-Draft $old 'an earlier try for this run' }
     $draftId = Publish-TransportDraft $tag $RunId $installer
     Write-Host "Uploaded. SHA-256 $hash, signed with $($certificate.Thumbprint)."
@@ -294,12 +344,14 @@ try {
     while ($true) {
         Start-Sleep -Seconds $PollSeconds
         # The upload is done, so a moment without an answer from GitHub must not end the wait.
-        try { $jobs = Get-RunJobs $RunId }
+        try {
+            $jobs = Get-RunJobs $RunId
+            $take = @(Select-FirstAttempt $jobs | Where-Object { "$($_.name)" -ceq $TakeJob }) | Select-Object -First 1
+        }
         catch {
             Write-Host "GitHub did not answer about run $RunId. Asking again."
             continue
         }
-        $take = @($jobs | Where-Object { "$($_.name)" -ceq $TakeJob }) | Select-Object -First 1
         if ($null -eq $take -or "$($take.status)" -cne 'completed') { continue }
         if ("$($take.conclusion)" -cne 'success') {
             # No run takes this signed installer now, so it leaves the draft at once.
@@ -307,14 +359,26 @@ try {
             $draftNote = if ($LASTEXITCODE -eq 0) { "Its draft $tag is deleted." } else { "Delete its draft $tag on the Releases page." }
             throw "The job '$TakeJob' ended with $($take.conclusion): the run did not take the installer. $draftNote"
         }
+        # The run has gone on since the first checks: a re-run may have started.
+        try { $runNow = Invoke-GhJson @('api', "repos/$Repo/actions/runs/$RunId") }
+        catch {
+            Write-Host "GitHub did not answer about run $RunId. Asking again."
+            continue
+        }
         break
     }
+    Assert-FirstAttempt $runNow
+    # The records of the read that saw the take job done: they hold its runner too.
+    Assert-GitHubRunners $jobs @($BuildJob, $TakeJob)
     $taken = Join-Path $work 'taken'
     & $Gh run download $RunId --repo $Repo --name desktop-installer --dir $taken
     if ($LASTEXITCODE -ne 0) { throw "Could not download the installer that run $RunId took." }
     Assert-SameBytes $installer (Join-Path $taken $name)
     Assert-SameBytes "$installer.sha256" (Join-Path $taken "$name.sha256")
     Write-Host "MATCH: run $RunId took exactly the installer signed here (SHA-256 $hash), signed by $($certificate.GetNameInfo('SimpleName', $false))."
+    # The release publishes this file. Before the test install, the owner checks the copy he downloads (#1709).
+    Write-Host "Before the test install, run this in the folder you downloaded $name to. Install only if it prints True:"
+    Write-Host "  (Get-FileHash -Algorithm SHA256 -LiteralPath .\$name).Hash -eq '$hash'"
     Write-Host 'Give the second approval once the install test is green.'
 }
 finally {

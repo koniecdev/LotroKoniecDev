@@ -16,7 +16,8 @@
 #   1. the release exists, is published, has the installer and its .sha256, and has no signature;
 #   2. its tag points straight at a commit, that commit is on main, and GitHub's tag list agrees;
 #      every other desktop-v release tag must point straight at a commit on main too;
-#   3. exactly one successful "Desktop release X.Y.Z" run built that commit from main;
+#   3. exactly one successful "Desktop release X.Y.Z" run built that commit from main, and every job
+#      that ran in it, in any attempt, ran on GitHub's own machines (#1709);
 #   4. the release's .sha256 is byte for byte the one in that run's desktop-installer artifact, and the
 #      release's installer matches it;
 #   5. every desktop release on main that carries the signers file trusts this key, so no
@@ -24,11 +25,11 @@
 # Then it prints the keys in the release's signers file, by fingerprint, each one the previous
 # desktop release did not trust marked NEW and each one this release dropped marked DROPPED, and the
 # commits since that previous release, for you to read before the touch. The previous release is the
-# highest earlier one that has a signature, or that came before signing existed; an unsigned one is
-# skipped and named. Both lists start at its tag, which anyone with write access can move, so check
-# that it is the last release you signed. They are a reading aid, not a lock: once this computer
-# runs code from a changed main, this script included, the lists can lie (ADR-0080, "Remaining
-# risks").
+# highest earlier one whose signature verifies with this key, whose .sha256 names its own installer,
+# and whose tag points at the commit of a release run you approved (#1709). Every release it passes
+# over is named, with the reason, so a tag that someone added or moved cannot start the lists. They
+# are a reading aid, not a lock: once this computer runs code from a changed main, this script
+# included, the lists can lie (ADR-0080, "Remaining risks").
 # After the touch it checks the signature against the release's own signers file (SHA-256, touch and
 # PIN) and uploads it; a failure there stops it with nothing uploaded.
 #
@@ -45,6 +46,10 @@ NAMESPACE='lotro-desktop-release'
 KEY_TYPE='sk-ecdsa-sha2-nistp256@openssh.com'
 PRINCIPAL='desktop-release-signer'
 VERSION_PATTERN='^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$'
+# One line a job record of any attempt, fields split by tabs: attempt, runner id, runner group id,
+# number of steps, runner group name, runner name, job name. "-" stands for an empty name, so no
+# field is empty.
+JOB_RECORDS='"total \(.total_count)", (.jobs[] | [.run_attempt, (.runner_id // "null"), (.runner_group_id // "null"), ((.steps // []) | length), (.runner_group_name // "" | if . == "" then "-" else . end), (.runner_name // "" | if . == "" then "-" else . end), .name] | @tsv)'
 
 usage() {
     echo "sign-desktop-release.sh: $1" >&2
@@ -92,6 +97,56 @@ trusts_key() {
     local keys
     keys="$(signer_lines "$1" | cut -d ' ' -f 2)"
     grep -qxF -- "$2" <<< "$keys"
+}
+
+# Refuses a run in which a job ran anywhere but on GitHub's own machines (#1709). $1 is the answer of
+# the JOB_RECORDS query. A record ran when it has a runner or a step; a job that never got a runner
+# has neither. "Re-run failed jobs" lists a copy of each job it did not run again, with the same
+# runner and no runner group, so such a copy passes only through its record in an earlier attempt.
+check_runners() {
+    local total="" line attempt runner group steps group_name runner_name name index other
+    local -a attempts=() runners=() groups=() step_counts=() group_names=() runner_names=() names=()
+    while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        if [ -z "$total" ]; then
+            [[ "$line" =~ ^total\ ([0-9]+)$ ]] || refuse "the jobs of run ${run_id} could not be read."
+            total="${BASH_REMATCH[1]}"
+            continue
+        fi
+        IFS=$'\t' read -r attempt runner group steps group_name runner_name name <<< "$line"
+        [[ "$attempt" =~ ^[0-9]+$ && "$steps" =~ ^[0-9]+$ && "$runner" =~ ^([0-9]+|null)$ && "$group" =~ ^([0-9]+|null)$ ]] \
+            && [ -n "${name:-}" ] \
+            || refuse "the jobs of run ${run_id} could not be read."
+        attempts+=("$attempt")
+        runners+=("$runner")
+        groups+=("$group")
+        step_counts+=("$steps")
+        group_names+=("$group_name")
+        runner_names+=("$runner_name")
+        names+=("$name")
+    done <<< "$1"
+    [ -n "$total" ] || refuse "the jobs of run ${run_id} could not be read."
+    [ "${#attempts[@]}" -ge "$total" ] \
+        || refuse "run ${run_id} has ${total} job records, and only ${#attempts[@]} could be read. Check its jobs by hand."
+    for index in "${!attempts[@]}"; do
+        # A job that never ran: no runner and no step.
+        if [ "${step_counts[$index]}" -eq 0 ] && { [ "${runners[$index]}" = null ] || [ "${runners[$index]}" -eq 0 ]; }; then
+            continue
+        fi
+        [ "${groups[$index]}" = 0 ] && [ "${group_names[$index]}" = "GitHub Actions" ] && continue
+        if [ "${groups[$index]}" = null ] && [ "${runners[$index]}" != null ]; then
+            for other in "${!attempts[@]}"; do
+                [ "${attempts[$other]}" -lt "${attempts[$index]}" ] \
+                    && [ "${names[$other]}" = "${names[$index]}" ] \
+                    && [ "${runners[$other]}" = "${runners[$index]}" ] \
+                    && [ "${groups[$other]}" = 0 ] \
+                    && [ "${group_names[$other]}" = "GitHub Actions" ] \
+                    && continue 2
+            done
+        fi
+        refuse "$(printf 'the job "%s" of attempt %s of run %s ran on the runner "%s" in the group "%s", not on GitHub'"'"'s own machines. Find out who added that machine before you sign anything.' \
+            "${names[$index]}" "${attempts[$index]}" "$run_id" "${runner_names[$index]}" "${group_names[$index]}" | plain)"
+    done
 }
 
 # The big-endian uint32 at a byte offset of a file.
@@ -165,12 +220,15 @@ git merge-base --is-ancestor "$commit" "$main_head" 2>/dev/null \
 
 # 3. The run that built it.
 runs="$(gh run list --repo "$REPO" --workflow desktop-release.yml --event workflow_dispatch --branch main \
-    --commit "$commit" --status success --limit 1000 --json databaseId,displayTitle,url,createdAt \
-    --jq ".[] | select(.displayTitle == \"Desktop release ${VERSION}\") | \"\(.databaseId) \(.url) \(.createdAt)\"")" \
+    --commit "$commit" --status success --limit 1000 --json databaseId,displayTitle,url,createdAt,attempt,startedAt \
+    --jq ".[] | select(.displayTitle == \"Desktop release ${VERSION}\") | \"\(.databaseId) \(.url) \(.createdAt) \(.attempt) \(.startedAt)\"")" \
     || refuse "the release runs could not be read."
 [ -n "$runs" ] || refuse "no successful \"Desktop release ${VERSION}\" run built ${commit} from main."
 [ "$(wc -l <<< "$runs")" -eq 1 ] || refuse "more than one successful \"Desktop release ${VERSION}\" run built ${commit}."
-read -r run_id run_url run_created <<< "$runs"
+read -r run_id run_url run_created run_attempt run_started <<< "$runs"
+job_records="$(gh api "repos/${REPO}/actions/runs/${run_id}/jobs?filter=all&per_page=100" --jq "$JOB_RECORDS")" \
+    || refuse "the jobs of run ${run_id} could not be read."
+check_runners "$job_records"
 
 # 4. The files against that run's build.
 gh run download "$run_id" --repo "$REPO" --name desktop-installer --dir "$WORK/artifact" \
@@ -191,9 +249,7 @@ grep -qxF -- "refs/tags/${TAG} commit ${commit}" <<< "$tags" \
 # "<tag> <asset>" for every signature asset, to tell a signed release from one that was not signed.
 signatures="$(gh api "repos/${REPO}/releases" --paginate --jq '.[] | .tag_name as $tag | .assets[] | select(.name | endswith(".sig")) | "\($tag) \(.name)"')" \
     || refuse "the list of releases could not be read."
-previous_version=""
-previous_commit=""
-unsigned=""
+earlier=""
 while read -r ref ref_type sha; do
     [ -n "$ref" ] || continue
     other="${ref#refs/tags/desktop-v}"
@@ -212,18 +268,81 @@ while read -r ref ref_type sha; do
             || refuse "desktop-v${other} does not trust this key. Sign with a key every release trusts (ADR-0080)."
     fi
     [ "$other" != "$VERSION" ] && [ "$(higher_of "$other" "$VERSION")" = "$VERSION" ] || continue
-    # A release that could carry a signature but has none was never offered by an app's update check,
-    # so the lists must not start there. One from before signing existed keeps its place.
-    if [ "$has_signers" = true ] \
-        && ! grep -qxF -- "desktop-v${other} LotroPoPolsku-Setup-${other}.exe.sha256.sig" <<< "$signatures"; then
-        unsigned+=" desktop-v${other}"
+    earlier+="${other} ${sha} ${has_signers}"$'\n'
+done <<< "$tags"
+
+# The previous release, which both lists below start at (#1709): the highest earlier release that this
+# key signed, whose .sha256 names its own installer, and whose tag points at the commit of a release
+# run the owner approved. A tag someone added needs a signature only this key makes, and a moved tag
+# needs an approved run of that version at its new commit. A release that fails is passed over and
+# named, never a refusal: run records can expire, and a write credential can delete one.
+owner="${REPO%%/*}"
+printf '%s namespaces="%s" %s %s\n' "$PRINCIPAL" "$NAMESPACE" "$key_type" "$key_blob" > "$WORK/key_allowed_signers"
+previous_version=""
+previous_commit=""
+previous_run=""
+passed_over=""
+while read -r other sha has_signers <&3; do
+    [ -n "$other" ] || continue
+    other_installer="LotroPoPolsku-Setup-${other}.exe"
+    if ! grep -qxF -- "desktop-v${other} ${other_installer}.sha256.sig" <<< "$signatures"; then
+        if [ "$has_signers" = true ]; then
+            passed_over+="desktop-v${other}: never signed."$'\n'
+        else
+            passed_over+="desktop-v${other}: never signed, from before signing existed."$'\n'
+        fi
         continue
     fi
-    if [ -z "$previous_version" ] || [ "$(higher_of "$other" "$previous_version")" = "$other" ]; then
-        previous_version="$other"
-        previous_commit="$sha"
+    dir="$WORK/previous/${other}"
+    gh release download "desktop-v${other}" --repo "$REPO" --pattern "${other_installer}.sha256" \
+        --pattern "${other_installer}.sha256.sig" --dir "$dir" \
+        || refuse "the signature of desktop-v${other} could not be downloaded."
+    # gh succeeds when only one of the two names matches, so check that both files came.
+    if [ ! -f "$dir/${other_installer}.sha256" ] || [ ! -f "$dir/${other_installer}.sha256.sig" ]; then
+        passed_over+="desktop-v${other}: its release lacks ${other_installer}.sha256 or its .sig."$'\n'
+        continue
     fi
-done <<< "$tags"
+    other_hash="$(head -c 64 "$dir/${other_installer}.sha256")"
+    if ! [[ "$other_hash" =~ ^[0-9a-f]{64}$ ]] \
+        || ! cmp -s - "$dir/${other_installer}.sha256" <<< "${other_hash}  ${other_installer}"; then
+        passed_over+="desktop-v${other}: its .sha256 does not name ${other_installer} alone."$'\n'
+        continue
+    fi
+    if ! ssh-keygen -Y verify -f "$WORK/key_allowed_signers" -I "$PRINCIPAL" -n "$NAMESPACE" \
+        -s "$dir/${other_installer}.sha256.sig" < "$dir/${other_installer}.sha256" > /dev/null 2>&1; then
+        if other_key="$(ssh-keygen -Y check-novalidate -n "$NAMESPACE" -s "$dir/${other_installer}.sha256.sig" \
+            < "$dir/${other_installer}.sha256" 2>/dev/null)"; then
+            [[ "$other_key" =~ (SHA256:[A-Za-z0-9+/]+) ]] && other_key="${BASH_REMATCH[1]}" || other_key="that ssh-keygen did not name"
+            passed_over+="desktop-v${other}: signed by another key, ${other_key}."$'\n'
+        else
+            passed_over+="desktop-v${other}: its signature does not verify."$'\n'
+        fi
+        continue
+    fi
+    run_ids="$(gh run list --repo "$REPO" --workflow desktop-release.yml --event workflow_dispatch --branch main \
+        --commit "$sha" --limit 1000 --json databaseId,displayTitle \
+        --jq ".[] | select(.displayTitle == \"Desktop release ${other}\") | .databaseId")" \
+        || refuse "the release runs of desktop-v${other} could not be read."
+    approved_run=""
+    while read -r id; do
+        [ -n "$id" ] || continue
+        [[ "$id" =~ ^[0-9]+$ ]] || refuse "the release runs of desktop-v${other} could not be read."
+        approvers="$(gh api "repos/${REPO}/actions/runs/${id}/approvals" --jq '.[] | select(.state == "approved") | .user.login')" \
+            || refuse "the approvals of run ${id} could not be read."
+        if grep -qxF -- "$owner" <<< "$approvers"; then
+            approved_run="$id"
+            break
+        fi
+    done <<< "$run_ids"
+    if [ -z "$approved_run" ]; then
+        passed_over+="desktop-v${other}: no release run you approved built ${sha}. Its tag was moved, or the run record is gone."$'\n'
+        continue
+    fi
+    previous_version="$other"
+    previous_commit="$sha"
+    previous_run="$approved_run"
+    break
+done 3<<< "$(sort -t . -k 1,1nr -k 2,2nr -k 3,3nr <<< "$earlier")"
 
 git cat-file -e "${commit}:${SIGNERS_PATH}" 2>/dev/null \
     || refuse "${TAG} was built from a commit with no signers file, so no app could check its signature."
@@ -237,7 +356,7 @@ done <<< "$release_signers" > "$WORK/allowed_signers"
 echo
 echo "Release:  ${TAG}"
 echo "Commit:   ${commit}"
-echo "Built by: ${run_url} (started ${run_created})"
+echo "Built by: ${run_url} (created ${run_created}; attempt ${run_attempt}, started ${run_started})"
 # The owner signs the installer on his own computer (ADR-0082, amendment of 2026-12-14): this is the hash his
 # scripts/sign-desktop-installer.ps1 printed with its MATCH line.
 echo "Installer SHA-256: $(cut -d ' ' -f 1 "$WORK/release/$CHECKSUM")"
@@ -245,22 +364,24 @@ echo "Installer SHA-256: $(cut -d ' ' -f 1 "$WORK/release/$CHECKSUM")"
 # the previous release counts, the same one the commit list starts at: a key any other tag holds
 # proves nothing, because anyone with write access can add a tag.
 previous_keys=""
-if [ -n "$unsigned" ]; then
-    echo "Skipped as never signed:${unsigned}."
+if [ -n "$passed_over" ]; then
+    echo "Passed over as the previous release:"
+    while IFS= read -r line; do
+        [ -z "$line" ] || echo "  ${line}"
+    done <<< "$passed_over" | plain
 fi
 if [ -n "$previous_commit" ]; then
     previous_date="$(git show -s --no-show-signature --format=%cs "${previous_commit}^{commit}" | plain)" || refuse "the commit ${previous_commit} could not be read."
     echo "Previous release: desktop-v${previous_version} (${previous_commit}, committed ${previous_date})."
-    echo "Both lists below start there. A tag on GitHub can be moved by anyone with write access: check"
+    echo "This key signed it, and the run ${previous_run} that you approved built that commit. Both lists"
+    echo "below start there: check that this is the last release you signed."
     if git cat-file -e "${previous_commit}:${SIGNERS_PATH}" 2>/dev/null; then
-        echo "that this is the last release you signed."
         previous_signers="$(signer_lines "$(git show "${previous_commit}:${SIGNERS_PATH}")")"
         previous_keys="$(cut -d ' ' -f 2 <<< "$previous_signers")"
-    else
-        echo "that this is the last release you published before signing started."
     fi
 else
-    echo "GitHub shows no earlier signed desktop release."
+    echo "No earlier release has all three: a signature by this key, a .sha256 that names its own"
+    echo "installer, and a release run you approved at its commit."
 fi
 key_count="$(wc -l <<< "$release_signers")"
 if [ -n "$previous_keys" ]; then
@@ -269,8 +390,8 @@ elif [ -n "$previous_commit" ]; then
     echo "Keys in the signers file of ${TAG} (${key_count}). desktop-v${previous_version} has no signers file to"
     echo "compare them with, so check every fingerprint yourself:"
 else
-    echo "Keys in the signers file of ${TAG} (${key_count}). There is no earlier signed release to compare"
-    echo "them with, so check every fingerprint yourself:"
+    echo "Keys in the signers file of ${TAG} (${key_count}). There is no earlier release to compare them"
+    echo "with, so check every fingerprint yourself:"
 fi
 while read -r line_type line_blob line_name; do
     printf '%s %s %s\n' "$line_type" "$line_blob" "$line_name" > "$WORK/key.pub"
@@ -297,7 +418,7 @@ if [ -n "$previous_commit" ]; then
     changes="$(git log --no-show-signature --format='  %h %cs %s' "${previous_commit}..${commit}")" \
         || refuse "the commits since desktop-v${previous_version} could not be read."
     echo "Commits since desktop-v${previous_version}:"
-    echo "${changes:-  (none: both releases were built from the same commit, or the previous tag was moved)}" | plain
+    echo "${changes:-  (none: both releases were built from the same commit)}" | plain
 fi
 echo
 echo "Read the lists above. If a key or a commit in them is not yours, stop now (Ctrl-C) and do not"

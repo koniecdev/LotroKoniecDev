@@ -107,7 +107,9 @@ INERT='^[^/]*\.md$|(^|/)(README|CLAUDE)\.md$|^scripts/.*\.(md|sh|ps1)$|^scripts/
 # scripts/tests/ is here by one rule: the self-test step runs every scripts/tests/*.tests.sh, so a new
 # self-test runs on its own PR without an entry of its own, and so does anything a self-test reads
 # from that folder (#1622). The script a self-test checks still needs an entry of its own.
-GUARD_INPUTS='^scripts/tests/|^scripts/run-script-checks\.sh$|^scripts/check-ssr-purity\.(sh|ps1)$|^scripts/smoke\.(sh|ps1)$|^scripts/check-client-hypermedia\.(sh|ps1)$|^scripts/check-migration-safety\.(sh|ps1)$|^scripts/check-dockerfile-restore-graph\.(sh|ps1)$|^scripts/hetzner/(deploy|bootstrap|backup)\.sh$|^compose\.backup\.yaml$|^scripts/ci/(resolve-prod-baseline|n1-promotion-gate|resolve-verified-digests|rollback-to-previous-tag|cd-gate|desktop-release-check|desktop-release-cleanup|delete-merged-dependabot-branches|list-third-party-images)\.sh$|^scripts/sign-desktop-release\.sh$|^scripts/n1-compat\.sh$|(^|/)Dockerfile[^/]*$|^\.github/workflows/(pr-verify|ci)\.yml$'
+# .github/workflows/desktop-release.yml is here because desktop-release-check.tests.sh reads its re-run
+# rules and where its write token goes, and the release job that uses them runs only on release day (#1709).
+GUARD_INPUTS='^scripts/tests/|^scripts/run-script-checks\.sh$|^scripts/check-ssr-purity\.(sh|ps1)$|^scripts/smoke\.(sh|ps1)$|^scripts/check-client-hypermedia\.(sh|ps1)$|^scripts/check-migration-safety\.(sh|ps1)$|^scripts/check-dockerfile-restore-graph\.(sh|ps1)$|^scripts/hetzner/(deploy|bootstrap|backup)\.sh$|^compose\.backup\.yaml$|^scripts/ci/(resolve-prod-baseline|n1-promotion-gate|resolve-verified-digests|rollback-to-previous-tag|cd-gate|desktop-release-check|desktop-release-cleanup|delete-merged-dependabot-branches|list-third-party-images)\.sh$|^scripts/sign-desktop-release\.sh$|^scripts/n1-compat\.sh$|(^|/)Dockerfile[^/]*$|^\.github/workflows/(pr-verify|ci|desktop-release)\.yml$'
 
 # Build-relevant despite matching INERT:
 #   * the two workflows that DEFINE the .NET gate;

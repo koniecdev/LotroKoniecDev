@@ -76,7 +76,10 @@ messaging interfaces, in the SharedKernel); consolidating that is an opt-in clea
   creates the `desktop-vX.Y.Z` tag only after its Windows install test passes and
   the owner approves the run in the `desktop-release` environment (#1637). Every job that creates a
   `desktop-v` tag or its release runs under that environment (ADR-0070, 2026-12-07 amendment;
-  `scripts/tests/commit-image.tests.sh` checks it).
+  `scripts/tests/commit-image.tests.sh` checks it). A re-run of a release run never builds and is never
+  signed: the build and take jobs refuse every re-run, the owner's Certum script refuses to sign one, and
+  the release job takes one only while its commit is the head of `main` (#1709; ADR-0070, 2026-12-21
+  amendment). The owner sets the `desktop-v*` tag ruleset in the browser; no session writes it.
 - The owner signs the exe, the uninstaller and the installer with his Certum certificate on his own
   computer, with `scripts/sign-desktop-installer.ps1`, and no workflow logs in to Certum (#1731; ADR-0082,
   amendment of 2026-12-14). The release run's `signed-installer` job takes that installer from the run's

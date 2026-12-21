@@ -2,7 +2,7 @@ name: Desktop release
 run-name: ${{ github.event_name == 'workflow_dispatch' && format('Desktop release {0}', inputs.version) || github.event.pull_request.title }}
 
 # The desktop app's installer and its GitHub Release (spec 0016; ADR-0070, amendments of 2026-11-16,
-# 2026-12-07 and 2026-12-13; ADR-0082 for the code signing, amendment of 2026-12-14).
+# 2026-12-07, 2026-12-13 and 2026-12-21; ADR-0082 for the code signing, amendment of 2026-12-14).
 #
 # "Run workflow" on main with a version X.Y.Z runs four jobs. The owner approves two of them in the
 # desktop-release environment:
@@ -109,6 +109,8 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
           GH_TOKEN: ${{ github.token }}
+          # A re-run builds the commit of its first attempt, so it never builds (#1709).
+          RERUN_RULE: never
         run: ./scripts/ci/desktop-release-check.sh
 
       - name: Setup .NET
@@ -1071,9 +1073,10 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+    # GH_TOKEN goes only to the steps that call gh, so the actions in this job do not get the write
+    # token in their environment (#1709). Checkout still gets it through its own token input.
     env:
       GH_REPO: ${{ github.repository }}
-      GH_TOKEN: ${{ github.token }}
       VERSION: ${{ inputs.version }}
       NOTES: ${{ inputs.notes }}
 
@@ -1083,9 +1086,12 @@ jobs:
         with:
           persist-credentials: false
 
-      # Again here, so a "Re-run jobs" of this job alone cannot publish a version that another run
-      # released since the build job checked it.
+      # Again here, so a re-run of this job cannot publish a version that another run released since
+      # the build job checked it, or old code after main moved on (#1709).
       - name: Check the version again before the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RERUN_RULE: main-head
         run: ./scripts/ci/desktop-release-check.sh
 
       - name: Download the installer
@@ -1105,6 +1111,8 @@ jobs:
           sha256sum -c "$installer.sha256"
 
       - name: Create the tag on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           # The refs API refuses a ref that exists, so two runs cannot both publish. gh release create
@@ -1113,6 +1121,8 @@ jobs:
           echo "TAG_CREATED=true" >> "$GITHUB_ENV"
 
       - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           notes_file="$RUNNER_TEMP/notes.md"
@@ -1130,7 +1140,10 @@ jobs:
             "installer/LotroPoPolsku-Setup-$VERSION.exe" \
             "installer/LotroPoPolsku-Setup-$VERSION.exe.sha256"
 
-      # Also on a cancel or the job's time limit, so a stopped run never leaves a tag with no release.
+      # Also on a cancel or the job's time limit. The desktop-v tag rule keeps the tag from this job's
+      # token, so the step then fails and names the tag for a hand delete (runbook, step 6).
       - name: Remove the tag of a failed release
         if: (failure() || cancelled()) && env.TAG_CREATED == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: ./scripts/ci/desktop-release-cleanup.sh

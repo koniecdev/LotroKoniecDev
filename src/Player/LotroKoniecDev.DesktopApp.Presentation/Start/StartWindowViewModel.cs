@@ -66,6 +66,9 @@ public sealed partial class StartWindowViewModel : INotifyPropertyChanged
                     ErrorReportLog.Installer),
             { Outcome: AppUpdateCheckOutcome.Skipped, SkippedAfter: { } failedAttempt } =>
                 Finish(StartTexts.Skipped(failedAttempt, _installedVersion.Value)),
+            // Running a copy is the player's own choice, not an error of the app, so there is nothing to report.
+            { Outcome: AppUpdateCheckOutcome.NotTheInstalledCopy } =>
+                Finish(StartTexts.NotTheInstalledCopy(_installedVersion.Value)),
             _ => Finish(null)
         };
     }

@@ -257,6 +257,21 @@ public sealed class StartWindowViewModelTests
             "Tym razem program nie szukał aktualizacji, bo ostatnie pobieranie się nie udało. Działa w wersji 0.2.0 i spróbuje ponownie przy następnym uruchomieniu."));
     }
 
+    [Fact]
+    public async Task RunAsync_ACopyOutsideTheInstallFolder_HandsOverWithWhyInPolishAndNoReport()
+    {
+        // Arrange
+        StartWindowViewModel viewModel = ViewModelBuilder.StartWindow(
+            ViewModelBuilder.CheckAnswering(AppUpdateCheckResponse.NotTheInstalledCopy()));
+
+        // Act
+        StartOutcome outcome = await Run(viewModel);
+
+        // Assert
+        outcome.ShouldBe(StartOutcome.HandOver(
+            "Ta kopia programu nie aktualizuje się sama, bo nie działa z folderu instalacji. Zainstalowany program aktualizuje się sam: uruchom go ze skrótu „LOTRO po Polsku” w menu Start lub na pulpicie. Ta kopia działa w wersji 0.2.0."));
+    }
+
     [Theory]
     [InlineData("0.3.0", "The installer could not install version 0.3.0 and started the app again.")]
     [InlineData(null, "The installer could not install version unknown and started the app again.")]

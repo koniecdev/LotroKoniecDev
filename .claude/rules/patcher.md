@@ -29,7 +29,7 @@ work goes through the `dat-format-expert` agent.
 | `LotroKoniecDev.Application` | feature slices (`Features/<Area>/`): command/query records + slim handlers + services; `Abstractions/` ports incl. in-house `Messaging/` interfaces |
 | `LotroKoniecDev.Domain` | `Result`/`Maybe` monads, `Error` + `DomainErrors`, DAT models (`SubFile`, `Fragment`, `Translation`), `VarLenEncoder` |
 | `LotroKoniecDev.Infrastructure` | cross-platform adapters (`net10.0`): forum fetcher, TMS download and discovery, local stores, write and game-process checks, app-update download, Steam's library list and the drive scan's walk (#1682) |
-| `LotroKoniecDev.Infrastructure.Windows` | native interop (`datexport.dll`, x86 Windows), DAT handler, the game locator (registry, Steam libraries, drive scan), game launcher, installer start, write rights to a game folder (ADR-0033, 2026-11-18 amendment); it references `Infrastructure`, never the other way |
+| `LotroKoniecDev.Infrastructure.Windows` | native interop (`datexport.dll`, x86 Windows), DAT handler, the game locator (registry, Steam libraries, drive scan), game launcher, installer start, write rights to a game folder, the check that the app runs from its install folder (#1712) (ADR-0033, 2026-11-18 amendment); it references `Infrastructure`, never the other way |
 | `LotroKoniecDev.Primitives` | constants + enums, zero dependencies |
 | `tests/LotroKoniecDev.Tests.{Unit,Infrastructure,E2E}`, `tests/LotroKoniecDev.Infrastructure.Tests.Integration` | patcher tests (`Tests.Infrastructure` and `Tests.E2E` run on Windows only; the cross-platform adapters' tests run everywhere) |
 
@@ -162,7 +162,7 @@ The desktop app (#41) is the same case: `DesktopAppDependencyInjection` validate
 resolves its view models from one app-wide scope. `DesktopAppDependencyInjectionTests` checks that
 graph, but only in the Windows-only `Tests.Infrastructure` suite, which only the non-required
 `windows-tests` workflow runs in CI (#1450). The cross-platform part of both graphs (Application
-plus `AddInfrastructureServices`, with stand-ins for the six Windows ports) is checked on Linux by
+plus `AddInfrastructureServices`, with stand-ins for the seven Windows ports) is checked on Linux by
 `InfrastructureDependencyInjectionTests`.
 
 ## The download URL comes from discovery (#611)

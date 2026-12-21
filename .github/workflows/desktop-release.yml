@@ -13,11 +13,14 @@ run-name: ${{ github.event_name == 'workflow_dispatch' && format('Desktop releas
 #    takes it, checks that it was signed for this run with the certificate pinned in the environment
 #    variable DESKTOP_SIGNER_THUMBPRINT, and deletes the draft.
 # 3. install-test: on a clean runner, check the signatures, move an installed 0.2.2 out of Program Files
-#    (#1707), make an install fail on an empty folder with an old backup in it, then install it, install it
+#    (#1707), move it again with its exe and a library held so that Windows must delete them at its next
+#    restart (#1712), make an install fail on an empty folder with an old backup in it, then install it, install it
 #    again over the running app, make a third install fail and check that the installer put the app back and
 #    started it, make a fourth fail at its backup and check that nothing changed, make installs fail with the
 #    backup's exe held, with a marker of an unfinished install already there and before the exe's copy, and
-#    check what the restore, the marker and the restarted app do (#1710), uninstall it.
+#    check what the restore, the marker and the restarted app do (#1710), check that the installed app, a
+#    start through a link and a copy of its folder each know whether they are the installed app (#1712),
+#    uninstall it.
 # 4. release (second approval): create the tag desktop-vX.Y.Z on this commit and publish the release
 #    with the installer and its .sha256.
 # A run that fails or is rejected before the last job leaves no tag and no release. So does an
@@ -307,7 +310,7 @@ jobs:
           name: desktop-installer
           path: ${{ runner.temp }}/installer
 
-      - name: Move 0.2.2 out of Program Files, install, install again over the running app, fail installs in every way the restore handles, refuse a second copy, uninstall (refused while it runs, then for real)
+      - name: Move 0.2.2 out of Program Files (also with old files held), install, install again over the running app, fail installs in every way the restore handles, refuse a second copy, tell a copy from the installed app, uninstall (refused while it runs, then for real)
         env:
           EVENT_NAME: ${{ github.event_name }}
           SIGNED_SHA256: ${{ needs.sign.outputs.installer-sha256 || needs.signed-installer.outputs.installer-sha256 }}
@@ -370,8 +373,8 @@ jobs:
           }
           # The start window opens the main window only after its update check, so a fixed wait could
           # end before a broken main window ever ran. A broken DI graph or main window ends the app.
-          function Wait-ForHandOver([int] $countBefore, [string] $when) {
-            Wait-Until { (Get-LineCount $handOverLine) -gt $countBefore } 120 "the main window to open $when"
+          function Wait-ForHandOver([int] $countBefore, [string] $when, [string] $log = $appLog) {
+            Wait-Until { (Get-LineCount $handOverLine $log) -gt $countBefore } 120 "the main window to open $when"
             Start-Sleep -Seconds 10
             if (@(Get-App).Count -eq 0) { throw "The app ended within 10 s of opening its main window $when; see its log in the artifact." }
           }
@@ -514,6 +517,60 @@ jobs:
           if ($exitCode -ne 0) { throw "The uninstaller of the moved app exited with $exitCode." }
           Wait-Until { -not ((Test-Path $uninstallKey) -or (Test-Path (Join-Path $appDir 'unins000.exe'))) } 120 'the moved app to be uninstalled'
           Assert-FakeGameKept 'the moved app'
+          Remove-Item -LiteralPath $appDir, $oldDir -Recurse -Force
+
+          # The move again, with the old exe and a library held by another program through the whole removal, so
+          # neither can be deleted or renamed: Setup asks Windows to delete them at its next restart (#1712). The
+          # runner never restarts, so the test reads the deletes on Windows' list. This shell holds the app's own
+          # mutex, so the move waits for the old app to end (up to 15 s) until both files are held, which takes a
+          # moment, not a race with Setup's log.
+          New-Item -ItemType Directory -Force -Path (Join-Path $oldDir 'updates') | Out-Null
+          [ordered]@{ kind = 'DownloadFailed'; version = '0.2.3'; writtenAt = (Get-Date).ToUniversalTime().ToString('o') } |
+            ConvertTo-Json | Set-Content -Path (Join-Path $oldDir 'updates\update-record.json') -Encoding utf8NoBOM
+          $exitCode = Invoke-AndWait $oldInstaller (Get-InstallArguments 'move-3-old-install.log')
+          if ($exitCode -ne 0) { throw "The 0.2.2 installer exited with $exitCode before the held move." }
+          Wait-Until { (Get-LineCount $handOverLine $oldLog) -gt 0 } 120 '0.2.2 to open its main window before the held move'
+          $oldSkia = Join-Path $oldDir 'libSkiaSharp.dll'
+          $heldMoveLog = Join-Path $logs 'move-4-held.log'
+          $moveGate = [System.Threading.Mutex]::new($false, 'Global\LotroPoPolsku_Running')
+          $heldOldFiles = @()
+          try {
+            $process = Start-Process -FilePath $installer -ArgumentList (Get-InstallArguments 'move-4-held.log') -PassThru
+            $null = $process.Handle
+            Wait-Until { ((Get-LineCount 'Removing the old install in' $heldMoveLog) -gt 0) -or $process.HasExited } 120 'the held move to reach the old install'
+            if ($process.HasExited) { throw 'The held move ended before it removed the old install; see move-4-held.log.' }
+            $heldOldFiles = @($oldExe, $oldSkia | ForEach-Object { [System.IO.File]::Open($_, 'Open', 'Read', 'Read') })
+            $moveGate.Dispose()
+            if (-not $process.WaitForExit(300000)) { throw 'The held move did not finish within 5 minutes; see move-4-held.log.' }
+          }
+          finally {
+            $moveGate.Dispose()
+            $heldOldFiles | ForEach-Object { $_.Dispose() }
+          }
+          if ($process.ExitCode -ne 0) { throw "The held move exited with $($process.ExitCode), not 0; see move-4-held.log." }
+          foreach ($line in @("Could not delete $oldExe.", 'Could not rename the old exe either.', "Windows will delete $oldExe at its next restart.", "Could not delete $oldSkia.", "Windows will delete $oldSkia at its next restart.")) {
+            if ((Get-LineCount $line $heldMoveLog) -eq 0) { throw "The held move did not log: $line" }
+          }
+          # MoveFileEx writes each delete as the file's NT path followed by an empty target. Windows 11 puts "*1" or
+          # "*2" in front of the path, older Windows nothing.
+          $pending = @((Get-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager').PendingFileRenameOperations)
+          foreach ($path in @($oldExe, $oldSkia)) {
+            $index = -1
+            for ($i = 0; $i -lt $pending.Count; $i++) { if ($pending[$i] -match ('^(\*[0-9])?' + [regex]::Escape("\??\$path") + '$')) { $index = $i } }
+            if ($index -lt 0 -or $index + 1 -ge $pending.Count -or $pending[$index + 1] -ne '') { throw "Windows has no delete of $path on its list for the next restart." }
+          }
+          $heldLeftovers = @(Get-ChildItem -Path $oldDir -Force | Where-Object { @('data', 'updates', 'LotroPoPolsku.exe', 'libSkiaSharp.dll') -notcontains $_.Name })
+          if ($heldLeftovers.Count -gt 0) { throw "The held move left old files nobody held: $($heldLeftovers.Name -join ', ')." }
+          foreach ($path in @($oldKey) + $oldLinks) { if (Test-Path $path) { throw "The held move left $path." } }
+          if (-not (Test-Path $oldLog)) { throw 'The held move removed the old data folder.' }
+          Wait-ForHandOver 0 'after the held move'
+
+          # Back to a clean PC again.
+          Get-App | Stop-Process -Force
+          Wait-Until { (Get-App).Count -eq 0 } 60 'the app of the held move to end'
+          $exitCode = Invoke-AndWait (Join-Path $appDir 'unins000.exe') @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
+          if ($exitCode -ne 0) { throw "The uninstaller after the held move exited with $exitCode." }
+          Wait-Until { -not ((Test-Path $uninstallKey) -or (Test-Path (Join-Path $appDir 'unins000.exe'))) } 120 'the app of the held move to be uninstalled'
           Remove-Item -LiteralPath $appDir, $oldDir -Recurse -Force
 
           # Install 0, on the empty folder (#1710, case f): an old backup with its marker sits in updates\, the exe is
@@ -1021,6 +1078,37 @@ jobs:
 
           Get-App | Stop-Process -Force
           Wait-Until { (Get-App).Count -eq 0 } 60 'the app to end before the uninstall'
+
+          # The installed app knows it is the installed one, also when it starts through a link, and a copy of its
+          # folder elsewhere asks for no update and opens its main window (#1712). CheckForAppUpdateQueryHandler logs
+          # its answer for a pull request's 0.0.0 build too; the unit tests prove what the copy then skips.
+          $thisCopyLine = 'The desktop app checked where it runs from: ThisCopy'
+          $anotherCopyLine = 'The desktop app checked where it runs from: AnotherCopy'
+          if ((Get-LineCount $thisCopyLine) -eq 0) { throw 'The installed app never found that it is the installed one.' }
+          if ((Get-LineCount $anotherCopyLine) -gt 0) { throw 'The installed app took itself for a copy.' }
+          $linkToApp = Join-Path $env:RUNNER_TEMP 'link-to-app'
+          & cmd.exe /c mklink /J "$linkToApp" "$appDir" | Write-Host
+          if ($LASTEXITCODE -ne 0) { throw "mklink exited with $LASTEXITCODE." }
+          $handOversBefore = Get-LineCount $handOverLine
+          $thisCopyBefore = Get-LineCount $thisCopyLine
+          $null = Start-Process -FilePath (Join-Path $linkToApp 'LotroPoPolsku.exe') -PassThru
+          Wait-ForHandOver $handOversBefore 'after a start through a link'
+          if ((Get-LineCount $thisCopyLine) -le $thisCopyBefore -or (Get-LineCount $anotherCopyLine) -gt 0) { throw 'The installed app started through a link took itself for a copy.' }
+          Get-App | Stop-Process -Force
+          Wait-Until { (Get-App).Count -eq 0 } 60 'the app started through a link to end'
+          [System.IO.Directory]::Delete($linkToApp)
+          # The copy brings the installed app's log along, so its lines are counted from here on.
+          $copyDir = Join-Path $env:RUNNER_TEMP 'app-copy'
+          Copy-Item -LiteralPath $appDir -Destination $copyDir -Recurse
+          $copyLog = Join-Path $copyDir 'data\LotroPoPolsku.log'
+          $handOversBefore = Get-LineCount $handOverLine $copyLog
+          $null = Start-Process -FilePath (Join-Path $copyDir 'LotroPoPolsku.exe') -PassThru
+          Wait-ForHandOver $handOversBefore 'when a copy starts' $copyLog
+          if ((Get-LineCount $anotherCopyLine $copyLog) -ne 1) { throw 'The copy did not find that the install on record holds another program.' }
+          if ((Get-LineCount $anotherCopyLine) -gt 0) { throw 'The copy wrote into the log of the installed app.' }
+          Get-App | Stop-Process -Force
+          Wait-Until { (Get-App).Count -eq 0 } 60 'the copy to end'
+          Remove-Item -LiteralPath $copyDir -Recurse -Force
           # The start the uninstaller makes (spec 0022). With settings that name no game it asks nothing and ends at
           # once; an app that did not know the flag would open its window instead and never end.
           [IO.File]::WriteAllText((Join-Path $dataDir 'config.json'), '{}')
@@ -1036,7 +1124,7 @@ jobs:
           Wait-Until { -not ((Get-InstalledLeftovers).Count -gt 0 -or (Test-Path $desktopLink) -or (Test-Path $startMenuLink) -or (Test-Path $uninstallKey)) } 120 'the uninstall to remove what Setup installed, both shortcuts and the uninstall entry'
           if (-not (Test-Path $marker)) { throw "The uninstall removed the app's data folder." }
           Assert-FakeGameKept 'the install'
-          Write-Host 'The signatures, the move from 0.2.2, the install, the re-install over the running app, the failed installs, the refused uninstall and the uninstall all passed.'
+          Write-Host 'The signatures, the moves from 0.2.2, the install, the re-install over the running app, the failed installs, the copy check, the refused uninstall and the uninstall all passed.'
 
       - name: Collect the logs of a failed run
         if: failure()
@@ -1046,8 +1134,9 @@ jobs:
           # A running app holds its log open, so it is stopped first.
           Get-Process -Name 'LotroPoPolsku' -ErrorAction SilentlyContinue | Stop-Process -Force
           Start-Sleep -Seconds 2
-          # The second folder holds the old 0.2.2 of the move test, when the test stopped before it was removed.
-          $folders = @{ 'app' = Join-Path $env:LOCALAPPDATA 'Programs\LotroPoPolsku'; 'old-app' = Join-Path ${env:ProgramFiles(x86)} 'LotroPoPolsku' }
+          # The second folder holds the old 0.2.2 of the move tests, and the third the copy of the copy check (#1712),
+          # when the test stopped before it was removed.
+          $folders = @{ 'app' = Join-Path $env:LOCALAPPDATA 'Programs\LotroPoPolsku'; 'old-app' = Join-Path ${env:ProgramFiles(x86)} 'LotroPoPolsku'; 'app-copy' = Join-Path $env:RUNNER_TEMP 'app-copy' }
           foreach ($name in $folders.Keys) {
             foreach ($log in @((Join-Path $folders[$name] 'data\LotroPoPolsku.log'), (Join-Path $folders[$name] 'updates\update-install.log'))) {
               if (Test-Path $log) { Copy-Item $log (Join-Path $logs "$name-$(Split-Path $log -Leaf)") }

@@ -41,6 +41,10 @@ internal static class StartTexts
             ? $"Tym razem program nie szukał aktualizacji, bo ostatnie pobieranie się nie udało. Działa w wersji {installedVersion} i spróbuje ponownie przy następnym uruchomieniu."
             : $"Aktualizacja się nie udała. {AntivirusHint} Program działa w wersji {installedVersion} i spróbuje ponownie przy następnym uruchomieniu.";
 
+    /// <summary>The install on record holds another program, so the shortcuts the installer made start that one (#1712).</summary>
+    public static string NotTheInstalledCopy(string installedVersion) =>
+        $"Ta kopia programu nie aktualizuje się sama, bo nie działa z folderu instalacji. Zainstalowany program aktualizuje się sam: uruchom go ze skrótu „LOTRO po Polsku” w menu Start lub na pulpicie. Ta kopia działa w wersji {installedVersion}.";
+
     /// <summary>
     /// Whether the player can report the error with the app's log (spec 0020). A network that fails and a release
     /// the app refuses are not errors of this app. A failed installer has its cause in a log of its own, so the start

@@ -20,7 +20,7 @@ seams between them. #1674 reviewed its own part of flow 6, the error reports, on
 | 3. The translation download | #1456 | 2026-12-13 | findings | #1720; cases added to #1380 and #1381; one case closed by #1707; CLI-only items handed to #699 |
 | 4. Patch and Play | #1456 | 2026-12-13 | findings | #1711, #1714, #1715, #1716, #1717, #1719, #1721; a case added to #1656; three cases closed by #1707 |
 | 5. The desktop release workflow | #1456 | 2026-12-13 | findings | #1709 (fixed) |
-| Seams between flows | #1456 | 2026-12-13 | findings | #1710, #1712, #1716, #1720; three cases closed by #1707 |
+| Seams between flows | #1456 | 2026-12-13 | findings | #1710, #1712 (fixed), #1716, #1720; three cases closed by #1707 |
 | 6. Error reports | #1674 | 2026-12-13 | findings | four, all fixed in #1674 |
 | 6. Usage statistics and automatic crash reports | #1675 | 2026-12-14 | findings | two, both fixed in #1675 |
 | 6. The report of a failed update | #1723 | 2026-12-20 | findings | two, both fixed in #1723 before its merge |
@@ -616,7 +616,7 @@ the game launcher.
 | S.3 | confirmed (low) | Our own file reaches F4.8's unbounded warnings when the game and the file belong to different game versions | #1716 |
 | S.4 | unproven (Windows behaviour) | The patch step also holds every row of a full-size file (about 200–300 MB, estimated), which F3.2 did not count | #1720 |
 | S.5 | confirmed (low) | After a partial restore, the app that Setup restarts believes it was updated and never tries again | #1710 |
-| S.6 | confirmed (low) | A copy of the app outside the install folder updates the installed copy instead of itself, and installs again at every start | #1712 |
+| S.6 | confirmed (low) | A copy of the app outside the install folder updates the installed copy instead of itself, and installs again at every start | closed by #1712 |
 | S.7 | unproven (Windows behaviour) | The shell starts may read the player's own classes (`HKCU\Software\Classes`) | closed by #1707 |
 | S.8 | confirmed (low) | A saved game folder that runs through a link the player made gives F4.1's result on an admin-only install | closed by #1707 |
 | – | not a finding | The update record forged by a non-admin: only administrators can write `{app}\updates`, and under F2.3 it adds nothing that F2.3 does not already give | – |

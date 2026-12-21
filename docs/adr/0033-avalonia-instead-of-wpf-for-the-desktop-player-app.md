@@ -495,6 +495,16 @@ reads the registry, and it uses that code. So `Infrastructure.Windows` now refer
 - No host gains an assembly: the CLI, the desktop exe and `Tests.Infrastructure` already referenced both
   projects.
 
+## Amendment (2026-12-21) — a seventh Windows port (#1712)
+
+**Ticket:** #1712; owner decision of 2026-12-21 there.
+
+The update check asks whether the running program is the installed app, so a copy of it in another folder
+stops updating the real install at every start. The check reads the player's registry and resolves paths with
+a Windows call, so it is a seventh Windows port, `IInstalledCopyCheck`, with its adapter in
+`LotroKoniecDev.Infrastructure.Windows`. The CLI registers it too and never calls it, and the Linux DI test
+gets a stand-in for it. Spec 0016, "A copy of the app", holds the rule.
+
 ## References
 
 - `docs/knowledge-base/russian-project.md` + `docs/RUSSIAN_PROJECT_RESEARCH.md` §3, §9.1 —

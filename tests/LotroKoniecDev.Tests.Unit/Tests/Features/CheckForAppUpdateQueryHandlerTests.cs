@@ -737,6 +737,41 @@ public sealed class CheckForAppUpdateQueryHandlerTests
         result.Value.Outcome.ShouldBe(AppUpdateCheckOutcome.NotTheInstalledCopy);
     }
 
+    [Theory]
+    [InlineData(RunningCopy.NoInstalledApp)]
+    [InlineData(RunningCopy.Unknown)]
+    public async Task Handle_NoInstallOnRecordOrNoAnswerAfterAFailedDownload_StillSkipsOnce(RunningCopy runningCopy)
+    {
+        // Arrange
+        HasRecord(AppUpdateRecordKind.DownloadFailed, "0.3.0", TimeSpan.FromMinutes(1));
+        RunsAs(runningCopy);
+
+        // Act
+        Result<AppUpdateCheckResponse> result = await Check();
+
+        // Assert
+        result.Value.Outcome.ShouldBe(AppUpdateCheckOutcome.Skipped);
+        result.Value.SkippedAfter.ShouldBe(AppUpdateRecordKind.DownloadFailed);
+    }
+
+    [Theory]
+    [InlineData(RunningCopy.NoInstalledApp)]
+    [InlineData(RunningCopy.Unknown)]
+    public async Task Handle_NoInstallOnRecordOrNoAnswerAtTheInstallersRestartAfterAFailedInstall_StillSkips(RunningCopy runningCopy)
+    {
+        // Arrange: without the skip, the installer's own restart would install again with nobody at the PC.
+        HasRecord(AppUpdateRecordKind.InstallStarted, "0.3.0", TimeSpan.FromMinutes(1));
+        RunsAs(runningCopy);
+
+        // Act
+        Result<AppUpdateCheckResponse> result = await _sut.Handle(
+            new CheckForAppUpdateQuery(Installed, StartedAfterFailedInstall: true), CancellationToken.None);
+
+        // Assert
+        result.Value.Outcome.ShouldBe(AppUpdateCheckOutcome.Skipped);
+        result.Value.SkippedAfter.ShouldBe(AppUpdateRecordKind.InstallStarted);
+    }
+
     [Fact]
     public async Task Handle_ACopyWithARecord_StillTakesTheRecord()
     {

@@ -77,7 +77,7 @@ public sealed class AppUpdateWorkspace : IAppUpdateWorkspace
         TryDelete(folder);
     }
 
-    public Result<string> PrepareInstallerLogPath()
+    public async Task<Result<string>> PrepareInstallerLogPathAsync(CancellationToken cancellationToken)
     {
         try
         {
@@ -102,7 +102,7 @@ public sealed class AppUpdateWorkspace : IAppUpdateWorkspace
                 return Result.Failure<string>(DomainErrors.AppUpdate.FileSystemError(logPath, problem));
             }
 
-            Thread.Sleep(_oldLogRetryPause);
+            await Task.Delay(_oldLogRetryPause, _timeProvider, cancellationToken);
         }
     }
 
@@ -159,13 +159,19 @@ public sealed class AppUpdateWorkspace : IAppUpdateWorkspace
     {
     }
 
-    /// <summary>Tests pass a clock, so a record's age is known.</summary>
+    /// <summary>
+    /// Tests pass a clock, so a record's age is known, and the pause between the tries to delete an old log
+    /// runs on it.
+    /// </summary>
     internal AppUpdateWorkspace(string downloadsRoot, string logFolder, TimeProvider timeProvider)
         : this(downloadsRoot, logFolder, timeProvider, OldLogRetryPause)
     {
     }
 
-    /// <summary>Tests also pass no pause, so a held log fails at once.</summary>
+    /// <summary>
+    /// Tests also pass their own pause: none, so a held log fails at once, or a short one that their fake clock
+    /// ends.
+    /// </summary>
     internal AppUpdateWorkspace(string downloadsRoot, string logFolder, TimeProvider timeProvider, TimeSpan oldLogRetryPause)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(downloadsRoot);

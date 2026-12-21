@@ -29,6 +29,7 @@
 
     <ItemGroup>
         <Compile Include="..\Shared\DesktopReleaseSignatureGoldenCases.cs" Link="Shared\DesktopReleaseSignatureGoldenCases.cs"/>
+        <Compile Include="..\Shared\TimerWatchingTimeProvider.cs" Link="Shared\TimerWatchingTimeProvider.cs"/>
     </ItemGroup>
 
     <ItemGroup>

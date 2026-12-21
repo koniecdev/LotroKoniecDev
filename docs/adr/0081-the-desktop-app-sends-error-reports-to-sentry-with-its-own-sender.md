@@ -262,7 +262,7 @@ with the app's log would carry nothing useful, so spec 0020 left it out. We neve
 - The log source: `ErrorReportLog`, `ErrorReportLogSource` and `ErrorReportLogSources` in
   `src/Player/LotroKoniecDev.DesktopApp.Presentation/ErrorReporting/`. The exe builds them from the reader
   of its log and the keyed reader `InfrastructureDependencyInjection.InstallerLogReaderKey`.
-- The file name: `DesktopReleasePolicy.InstallerLogFileName`. The delete: `AppUpdateWorkspace.PrepareInstallerLogPath`.
+- The file name: `DesktopReleasePolicy.InstallerLogFileName`. The delete: `AppUpdateWorkspace.PrepareInstallerLogPathAsync`.
 
 ## Implementation Notes
 

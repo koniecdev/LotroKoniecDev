@@ -113,7 +113,7 @@ internal sealed partial class InstallAppUpdateCommandHandler : ICommandHandler<I
         }
 
         command.Stage?.Report(AppUpdateStage.StartingInstaller);
-        Result<string> logPath = _workspace.PrepareInstallerLogPath();
+        Result<string> logPath = await _workspace.PrepareInstallerLogPathAsync(cancellationToken);
         if (logPath.IsFailure)
         {
             return Result.Failure(NotInstalled(logPath.Error));

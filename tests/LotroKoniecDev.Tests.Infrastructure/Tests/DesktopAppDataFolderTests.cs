@@ -63,7 +63,7 @@ public sealed class DesktopAppDataFolderTests : IDisposable
     }
 
     [Fact]
-    public void BuildServiceProvider_TheUpdateWorkspace_KeepsDownloadsAndTheInstallerLogInTheUpdatesFolderNextToTheExe()
+    public async Task BuildServiceProvider_TheUpdateWorkspace_KeepsDownloadsAndTheInstallerLogInTheUpdatesFolderNextToTheExe()
     {
         // Arrange
         using ServiceProvider serviceProvider = DesktopAppDependencyInjection.BuildServiceProvider();
@@ -72,7 +72,7 @@ public sealed class DesktopAppDataFolderTests : IDisposable
         // Act
         Result<string> downloadFolder = sut.CreateDownloadFolder();
         _downloadFolder = downloadFolder.IsSuccess ? downloadFolder.Value : null;
-        Result<string> installerLog = sut.PrepareInstallerLogPath();
+        Result<string> installerLog = await sut.PrepareInstallerLogPathAsync(CancellationToken.None);
 
         // Assert
         downloadFolder.IsSuccess.ShouldBeTrue();
@@ -82,12 +82,12 @@ public sealed class DesktopAppDataFolderTests : IDisposable
     }
 
     [Fact]
-    public void BuildServiceProvider_TheInstallersLogInAReport_IsTheWholeFileTheUpdateHasTheInstallerWrite()
+    public async Task BuildServiceProvider_TheInstallersLogInAReport_IsTheWholeFileTheUpdateHasTheInstallerWrite()
     {
         // Arrange: a report of a failed update reads the file Setup wrote, with its UTF-8 mark, and keeps every line,
         // because a failed restore writes a line per file per try (owner decision on #1723).
         using ServiceProvider serviceProvider = DesktopAppDependencyInjection.BuildServiceProvider();
-        string installerLog = serviceProvider.GetRequiredService<IAppUpdateWorkspace>().PrepareInstallerLogPath().Value;
+        string installerLog = (await serviceProvider.GetRequiredService<IAppUpdateWorkspace>().PrepareInstallerLogPathAsync(CancellationToken.None)).Value;
         string log = string.Concat(Enumerable.Range(1, 300).Select(line => $"line {line} that Setup wrote\r\n"));
         File.WriteAllText(installerLog, log, new UTF8Encoding(true));
 

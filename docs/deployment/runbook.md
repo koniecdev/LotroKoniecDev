@@ -1585,11 +1585,15 @@ update comes from the owner.
    from the release. **Before you start it**, check that it is the file you signed (#1709): anyone with
    write access can swap a file on a release, and the hardware-key script checks the release only later.
    In a PowerShell in the download folder, run the `Get-FileHash` line your signing script printed next to
-   `MATCH` in step 4. Install only if it prints `True`. If that output is gone, compare the hash with the
-   `SHA-256 …` line in the log of the run's "Take the installer the owner signed" job, or check the file's
-   Properties → Details → Product version: it must be `X.Y.Z+<the first 12 characters of the run's
-   commit>.<run id>`. Then check the file's Properties → Digital Signatures: it must name the certificate's
-   holder. Now install it on your PC over the app you have. It shows no admin prompt (#1707), and
+   `MATCH` in step 4. Install only if it prints `True`. If that output is gone, use one of these two
+   instead. Compare `(Get-FileHash -Algorithm SHA256 -LiteralPath .\LotroPoPolsku-Setup-X.Y.Z.exe).Hash`
+   with the `SHA-256 …` line in the log of the run's "Take the installer the owner signed" job (the case
+   of the letters does not matter). Or run
+   `$s = Get-AuthenticodeSignature -LiteralPath .\LotroPoPolsku-Setup-X.Y.Z.exe; $s.Status; $s.SignerCertificate.Thumbprint; (Get-Item -LiteralPath .\LotroPoPolsku-Setup-X.Y.Z.exe).VersionInfo.ProductVersion`:
+   it must print `Valid`, the value of `DESKTOP_SIGNER_THUMBPRINT`, and `X.Y.Z+<the first 12 characters
+   of the run's commit>.<run id>`. The product version alone proves nothing: anyone can write it into a
+   file. Then check the file's Properties → Digital Signatures: it must name the certificate's holder.
+   Now install it on your PC over the app you have. It shows no admin prompt (#1707), and
    SmartScreen's warning, when Windows shows one, must name the certificate's holder and not an unknown
    publisher. The first release after #1707 needs one more check, the move of 0.2.2: see the end of this
    section.

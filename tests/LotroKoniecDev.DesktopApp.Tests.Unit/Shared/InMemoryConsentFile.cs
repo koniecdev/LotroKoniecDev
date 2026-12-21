@@ -2,7 +2,7 @@ using LotroKoniecDev.DesktopApp.Presentation.Consent;
 
 namespace LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
 
-/// <summary><c>consent.json</c> in memory. Set a failure to make the next read or write throw like the disk would.</summary>
+/// <summary><c>consent.json</c> in memory. Set a failure to make the next read, write or delete throw like the disk would.</summary>
 internal sealed class InMemoryConsentFile : IConsentFile
 {
     public string? Contents { get; set; }
@@ -10,6 +10,8 @@ internal sealed class InMemoryConsentFile : IConsentFile
     public Exception? ReadFailure { get; set; }
 
     public Exception? WriteFailure { get; set; }
+
+    public Exception? DeleteFailure { get; set; }
 
     public int WriteCount { get; private set; }
 
@@ -34,5 +36,15 @@ internal sealed class InMemoryConsentFile : IConsentFile
 
         Contents = contents;
         WriteCount++;
+    }
+
+    public void Delete()
+    {
+        if (DeleteFailure is not null)
+        {
+            throw DeleteFailure;
+        }
+
+        Contents = null;
     }
 }

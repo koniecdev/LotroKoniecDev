@@ -56,6 +56,16 @@ internal sealed class SettingsFile : ISettingsFile, IConsentFile
         }
     }
 
+    /// <summary>A failure reaches the caller, which tells the player what comes back at the next start (#1737).</summary>
+    public void Delete()
+    {
+        // A folder that is not there makes File.Delete throw, and then there is nothing to delete.
+        if (File.Exists(_path))
+        {
+            File.Delete(_path);
+        }
+    }
+
     public SettingsFile(string path)
     {
         _path = path;

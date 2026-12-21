@@ -1622,7 +1622,8 @@ update comes from the owner.
    (and each one it trusted that this release dropped marked DROPPED), and the commits since that
    release. **Read both lists.** First check that the previous release it names is the last one you
    signed: both lists start there. A release it passed over because no approved run built it means
-   someone moved its tag: stop and find out who. The checks prove the files
+   that someone moved its tag, or that GitHub no longer keeps that run: find out which before you go
+   on. The checks prove the files
    come from `main`, not that `main` holds only your changes. A key marked NEW that you did not add
    yourself, any key whose fingerprint you do not know when it says it compared nothing, or a commit
    that is not yours, means: press Ctrl-C and do not touch the key. A key someone else added would

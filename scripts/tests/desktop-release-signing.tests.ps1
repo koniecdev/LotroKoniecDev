@@ -391,6 +391,9 @@ public static class Program { public static void Main() { } }
         $name, $changes, $expected = $case
         Complete-Case "owner refuses: $name" @(Get-RefusalProblems { Assert-Run ((ConvertTo-Line (New-Run $changes)) | ConvertFrom-Json) 'owner' } $expected)
     }
+    $noAttemptField = New-Run
+    $noAttemptField.Remove('run_attempt')
+    Complete-Case 'owner refuses: a run answer with no run_attempt field' @(Get-RefusalProblems { Assert-Run ((ConvertTo-Line $noAttemptField) | ConvertFrom-Json) 'owner' } 'names no run attempt')
 
     # A job record as the jobs API gives it, with the runner fields the runner check reads. The shapes are copied
     # from real runs: a job that ran has a runner and steps, one that never got a runner has neither.
@@ -922,6 +925,15 @@ public static class Client
         if (-not $result.Plain.Contains("The job 'Take the installer the owner signed' of attempt 1 ran on the runner 'build-box'")) { "it does not say so: $($result.Plain)" }
         if (@($result.Calls | Where-Object { $_.Contains('desktop-installer') }).Count -gt 0) { 'it downloaded the installer anyway' }
         if ($result.Plain.Contains('MATCH:')) { 'it said MATCH' }
+    )
+
+    # The read that sees the take job done can list the install test with its runner and no runner group yet.
+    $takenWithInstallTest = @((New-Job 'Build the app' 'completed' 'success'), (New-Job 'Take the installer the owner signed' 'completed' 'success'),
+        (New-JobRecord 'Check the signatures, install and uninstall' 1 1000016050 $null 'GitHub Actions' 0 'in_progress' ''))
+    $result = Invoke-Owner (Get-RunRules "$workFolder\installer" $firstGate @(, @((ConvertTo-Jobs $takenWithInstallTest), 0, '')))
+    Complete-Case 'owner run: the install test has a runner and no group yet when the take job is done, and it says MATCH' @(
+        if ($result.ExitCode -ne 0) { "it exited with $($result.ExitCode): $($result.Plain)" }
+        if (-not $result.Plain.Contains("MATCH: run $testRunId took exactly the installer signed here")) { "it does not say MATCH: $($result.Plain)" }
     )
 
     $result = Invoke-Owner (Get-RunRules "$workFolder\installer" -first @(

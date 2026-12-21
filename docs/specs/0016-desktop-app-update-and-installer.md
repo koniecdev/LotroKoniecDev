@@ -34,7 +34,10 @@
   restores, silent or in the wizard; the restore tries a failed copy again and puts the exe first; a
   failed install that could not put every file back leaves a marker, and a player's start then installs
   that version again. See "Update check", "The update record", "An install that fails" and "Alternatives
-  considered" (version folders).
+  considered" (version folders). 2026-12-21 by #1712: a copy of the app outside the folder the installer
+  updates asks for no update and says why, and an old file that the move from Program Files can neither
+  delete nor rename is deleted at the next Windows restart. See "Update check", "Start window", "The move
+  from Program Files", "A copy of the app" and "Alternatives considered".
 - **Related:** ADR-0080 (the signature on updates), ADR-0082 (the code signature), ADR-0070 (amended
   2026-11-16 for desktop releases, 2026-12-07 and 2026-12-13 for their approvals), ADR-0033 (the two desktop projects), ADR-0067 §7 (GitHub is
   outside our trust boundary), ADR-0069 (amended 2026-12-13 for an app without admin rights), wiki
@@ -248,7 +251,11 @@ installer then moves the install:
 3. **After the copy** (`ssPostInstall`) it ends the old app, deletes the old exe and the 12 other files
    that every version up to 0.2.2 installed, the old uninstaller, the old uninstall entry and both shared
    shortcuts. The install is done by then, so a step that fails is only logged. An old exe that cannot be
-   deleted is renamed, so it can never start this move again.
+   deleted is renamed, so it can never start this move again. An old file that another program holds even
+   against that (the exe when it can be neither deleted nor renamed, or a file of the list that stays) is
+   deleted by Windows at its next restart (Inno Setup's `RestartReplace` with no target, owner decision of
+   2026-12-21 on #1712). Only an elevated Setup runs the move, which Windows needs for that, and only an
+   administrator can change the old folder. Windows refusing the delete is only logged too.
 4. **It starts the new app through Explorer**, so the app runs without admin rights. With no desktop shell a
    Setup that UAC raised starts nothing, and the player starts the app; with UAC off it starts the exe itself.
 
@@ -268,7 +275,12 @@ installer then moves the install:
   that an administrator put elsewhere with `/DIR=` is moved too, but the app copies settings and ledgers only
   from `Program Files (x86)\LotroPoPolsku\data`. An app of
   0.2.x that runs under another administrator's password cannot move: it stays on its version and tries
-  again at each start. Windows' Administrator Protection is not tested.
+  again at each start. Windows' Administrator Protection is not tested. An old file deleted at the restart
+  stays until then. The old exe and its graphics libraries (`libSkiaSharp.dll` at least) all held that long
+  would let a shortcut the player made, or a start by hand, run the old app as administrator and start this
+  move again, until the restart. A file Windows refused to delete at the restart stays for good. The `.old`
+  exe, the old shortcuts and the old uninstall entry are not deleted at the restart: none of them can start
+  an update.
 
 ### Where the app keeps its files (#1464, #1707)
 
@@ -369,8 +381,9 @@ installer then moves the install:
 - The app's first window is a small start window (`Presentation/Start/`, wired by `AppStart`). It
   checks for an update, and when a newer signed release exists it downloads it with a progress bar
   and starts the installer. The main window is built only when the start window hands over: when
-  there is nothing to install, when the check or the update failed, or after any exception. It then
-  shows the start window's reason in one line (`UpdateStatusText`), and „Graj” works there.
+  there is nothing to install, when the check or the update failed, when the app is a copy outside the
+  install folder (#1712), or after any exception. It then shows the start window's reason in one line
+  (`UpdateStatusText`), and „Graj” works there.
 - **The emergency path:** nothing of the main window (its view models, its window, its settings,
   the game folder search) is built before the update. So a release with a bug in the main window
   can still update itself to the next, fixed release. An architecture test keeps the start window's
@@ -401,10 +414,15 @@ installer then moves the install:
 
 - Old update folders under `{app}\updates` are deleted first; the installer log, the update record and
   the installer's marker of an unfinished install in that folder stay. A failure there is ignored.
+- Then the app checks whether it is the installed app (see "A copy of the app") and logs the answer.
 - Then the app looks for that marker (see "An install that fails") and logs a Warning when it is there.
 - Then the app reads and deletes the update record (see "The update record"), before the version
   check, so a 0.0.0 build reads it too. It may skip the update for this one start.
 - A 0.0.0 build stops here, with nothing shown.
+- A copy of the app whose install on record holds another program stops here too (#1712). It asks GitHub
+  nothing, downloads nothing and opens the main window with "Ta kopia programu nie aktualizuje się sama, bo
+  nie działa z folderu instalacji. Zainstalowany program aktualizuje się sam: uruchom go ze skrótu „LOTRO po
+  Polsku” w menu Start lub na pulpicie. Ta kopia działa w wersji X.Y.Z.", with no report button.
 - It calls `GET https://api.github.com/repos/koniecdev/LotroKoniecDev/releases?per_page=100`, with
   the GitHub JSON `Accept` header and no pinned `X-GitHub-Api-Version`: GitHub answers `410 Gone` to
   a retired version, which would end updates for good in every app that still sends it. A request
@@ -424,6 +442,42 @@ installer then moves the install:
 - The whole check has 10 seconds. A failure (offline, a timeout, GitHub's limit of 60 anonymous
   requests an hour, an error status such as a 404 or a 5xx, an answer too large or not readable)
   opens the main window with a short Polish reason, and the app runs on its version.
+
+### A copy of the app (#1712)
+
+The installer always updates the folder on record and starts the exe there. A copy of that folder
+elsewhere that ran it stayed on its own version, so at each of its starts it found the same update,
+installed it into the real install again and ended: it never opened its main window.
+
+- **The rule.** The app updates only when it is the installed app, or when no install is on record. It
+  reads Inno Setup's own `Inno Setup: App Path` value from
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\{53881929-2972-43D8-ACE2-1AED0D822D9F}_is1`,
+  which is the folder Setup updates (the per-player install, #1707), not `InstallLocation`, which Setup
+  never reads. It opens the running exe and `LotroPoPolsku.exe` in that folder by path and compares their
+  real paths, letter case ignored. Links on both sides are resolved, so a start through a junction to the
+  install, or a recorded path through one, is still the install. A hard link elsewhere keeps its own name
+  and so counts as a copy: its `updates\` would sit next to it.
+- **No install on record updates** (owner decision of 2026-12-21 on #1712): no value, a value that is not a
+  full path, or no exe in that folder. A real install that lost its record (a registry cleaner, a profile
+  restored from a backup) must keep updating, and the app may not tell the player to install by hand
+  (ADR-0080 §7). Setup then makes a new install, and the copy is refused from its next start.
+- **A read or a path that fails updates too**, with a Warning: a check that cannot answer must never stop a
+  real install's updates.
+- The value sits in the player's own registry, which any program of the player can change. The check only
+  stops a loop: it guards nothing.
+- The answer is logged for every build, a 0.0.0 build too, so the release workflow proves it on a pull
+  request. The line carries no path: the path comes from a value any program of the player can write.
+- **Not covered.**
+  - Copies of the versions already out (0.1.0 to 0.5.0) have no such check, and no installer can stop
+    them: their own code downloads the installer again at each start, whatever it answers. Such a copy
+    keeps installing into the real install at each of its starts until the player deletes it (owner
+    decision of 2026-12-21 on #1712: no backstop in the installer).
+  - On a PC with no install, a copy's first update makes a new install in the player's profile, with its
+    shortcuts. The copy stays on its version and is refused from its next start.
+  - A recorded folder that cannot be written makes a copy's update fail at each start, as before this
+    change.
+  - When the installer starts the installed app while the copy still waits for it, that app may meet the
+    copy's running mutex and show "LOTRO po Polsku już działa". It depends on timing.
 
 ### Update (no question)
 
@@ -677,7 +731,8 @@ protect the app, and a bigger installer can be a real release. A Setup that ends
 the app runs, and an update record that cannot be written, read or deleted, are Warning: they should
 never happen (#1679). The installer's marker of an unfinished install is a Warning at every start that
 finds it, because our own install failed, and the offer of the same version again is Information
-(#1710). A skipped update and "updated to X" are Information. The hand-over to the main
+(#1710). A skipped update and "updated to X" are Information. Whether the app runs from its install
+folder is Information at every start, and a check that could not answer is a Warning (#1712). The hand-over to the main
 window writes one Information line, "The desktop app opened its main window", which the release
 smoke test waits for.
 
@@ -700,6 +755,11 @@ is the port `IGameFolderGrantor` in `LotroKoniecDev.Infrastructure.Windows`. `Ol
 cross-platform Infrastructure, copies the old install's files. The check of a start as administrator
 (`AdminRightsCheck`) sits in the exe.
 
+Whether the app runs from its install folder (#1712) is the port `IInstalledCopyCheck`, the seventh Windows
+port, with its adapter `InstalledCopyCheck` in `AppUpdating/` of `LotroKoniecDev.Infrastructure.Windows`: it
+reads the registry and resolves paths with `GetFinalPathNameByHandleW`, shared with `GameFolderGrantor`
+through `FinalPath`.
+
 ## Contract
 
 - **Trigger:** the desktop app starts; its start window runs the check, and the update when the
@@ -708,8 +768,8 @@ cross-platform Infrastructure, copies the old install's files. The check of a st
   `InstallAppUpdateCommand(DesktopVersion Version, Uri InstallerUri, Uri ChecksumUri,
   IProgress<AppUpdateStage> Stage)`.
 - **Output:** `AppUpdateCheckResponse` (outcome `DevelopmentBuild`, `UpToDate`, `UpdateAvailable` with the
-  version and the installer and `.sha256` URLs, `CheckFailed` with the error, or `Skipped` with the
-  failed attempt); `Result` for the install, which comes back only when Setup ends while the app
+  version and the installer and `.sha256` URLs, `CheckFailed` with the error, `Skipped` with the
+  failed attempt, or `NotTheInstalledCopy` for a copy outside the install folder, #1712); `Result` for the install, which comes back only when Setup ends while the app
   runs. The install reports `Downloading`, `StartingInstaller` and `WaitingForInstaller`. It builds
   the signature's URL from the version, the one address the validator would accept for it (ADR-0080
   §4).
@@ -866,6 +926,14 @@ cross-platform Infrastructure, copies the old install's files. The check of a st
       skips once and keeps the marker. An installer that does not start, or a Setup that fails while the
       app runs, leaves no `InstallStarted` record (#1710).
 - [ ] No main window has an update question, a "Tak" or a "Nie" for an update (#1679).
+- [ ] A copy of the app whose install on record holds another program asks GitHub nothing, also with a
+      copied marker of an unfinished install, and opens the main window with its Polish reason and no
+      report button. The installed app updates, also when it starts through a junction. No install on
+      record, or a check that cannot answer, lets the update go on. The release workflow proves the answer
+      for the installed app, a start through a junction and a copied folder (#1712).
+- [ ] The move from 0.2.2 with the old exe and a library held through the removal ends with exit code 0,
+      deletes every other old file, the old uninstall entry and both shared shortcuts, and leaves a delete
+      at the next restart on Windows' list for each held file (#1712).
 - [ ] A silent uninstall while the app runs refuses and removes nothing; an interactive one asks to
       close the app first.
 
@@ -963,3 +1031,21 @@ None. The owner answered the business questions on #45 (2026-11-16).
   `RegisterApplicationRestart`, and only after a completed install, so it never serves a failure.
 - **The restart signal as a command-line flag alone:** anyone could put it on a shortcut and skip
   every update. The flag skips only with a fresh record the app wrote, once.
+- **For a copy outside the install folder** (#1712), each weighed and not taken:
+  - Comparing the text of the exe's folder with the recorded one: a start through a link to the real
+    install would look like a copy, and that install would never update.
+  - Comparing file ids instead of real paths: a hard link elsewhere has the same id but its own
+    `updates\`, so it would still go round.
+  - Setup updating the copy itself (`/DIR=` with the copy's folder): the uninstall entry and the shortcuts
+    would move to the copy, and a copy in a folder every user can write would become the install (ADR-0069).
+  - One update folder or record for every copy: the copy's version stays old, so it would still find the
+    update at each start, and each copy's clean-up would delete the others' downloads.
+  - A check at the top of `Main` that ends a start through a link: the app's folder is the player's own
+    (#1707), so it would only stop players who use a link of their own.
+  - The installer refusing to run when the app that started it is not in `{app}`: the only design that
+    reaches copies of the versions already out, but their own code downloads the installer again at each
+    start whatever it answers, so a refusal only swaps one wasted run for another and adds a path check to
+    every real update (owner decision of 2026-12-21 on #1712).
+  - Keeping the old install whole when the move cannot remove its exe: the old app would try again only
+    when the player starts it, it would run as administrator until then, and two entries would stay in
+    the app list, maybe for good (owner decision of 2026-12-21 on #1712: delete at the restart).

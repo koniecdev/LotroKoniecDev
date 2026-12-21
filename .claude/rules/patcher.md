@@ -162,7 +162,7 @@ The desktop app (#41) is the same case: `DesktopAppDependencyInjection` validate
 resolves its view models from one app-wide scope. `DesktopAppDependencyInjectionTests` checks that
 graph, but only in the Windows-only `Tests.Infrastructure` suite, which only the non-required
 `windows-tests` workflow runs in CI (#1450). The cross-platform part of both graphs (Application
-plus `AddInfrastructureServices`, with stand-ins for the six Windows ports) is checked on Linux by
+plus `AddInfrastructureServices`, with stand-ins for the seven Windows ports) is checked on Linux by
 `InfrastructureDependencyInjectionTests`.
 
 ## The download URL comes from discovery (#611)

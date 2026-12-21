@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Security;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text.RegularExpressions;
 using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Infrastructure.Windows.AppUpdating;
@@ -12,6 +14,9 @@ namespace LotroKoniecDev.Tests.Infrastructure.Tests;
 /// </summary>
 public sealed partial class InstalledCopyCheckTests : IDisposable
 {
+    private static readonly FileSystemAccessRule NobodyReads = new(
+        WindowsIdentity.GetCurrent().User!, FileSystemRights.ReadData, AccessControlType.Deny);
+
     private readonly string _root = Path.Combine(Path.GetTempPath(), $"lotro-copy-check-tests-{Guid.NewGuid():N}");
     private readonly string _relativeRoot = $"lotro-copy-check-relative-{Guid.NewGuid():N}";
 
@@ -252,10 +257,36 @@ public sealed partial class InstalledCopyCheckTests : IDisposable
     }
 
     [Fact]
-    public void Check_WhileAnotherProgramHoldsTheInstalledProgramForReadWriteAndDelete_StillAnswers()
+    public void Check_AnInstalledProgramItsRightsDoNotLetTheCheckRead_IsUnknown()
     {
-        // Arrange: Setup may be replacing the installed program; the check must neither block it nor fail.
-        using FileStream held = new(InstalledExe, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);
+        // Arrange
+        FileInfo installed = new(InstalledExe);
+        FileSecurity security = installed.GetAccessControl();
+        security.AddAccessRule(NobodyReads);
+        installed.SetAccessControl(security);
+
+        try
+        {
+            // Act
+            RunningCopy answer = Check(InstallFolder, CopiedExe);
+
+            // Assert
+            answer.ShouldBe(RunningCopy.Unknown);
+        }
+        finally
+        {
+            security.RemoveAccessRule(NobodyReads);
+            installed.SetAccessControl(security);
+        }
+    }
+
+    [Fact]
+    public void Check_WhileAnotherProgramHasTheInstalledProgramOpenToWriteAndDelete_StillAnswers()
+    {
+        // Arrange: Setup may be replacing the installed program; the check must neither block it nor fail. Delete on
+        // close asks for the right to delete, which only an open that shares delete lets through.
+        using FileStream held = new(
+            InstalledExe, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete, 4096, FileOptions.DeleteOnClose);
 
         // Act
         RunningCopy answer = Check(InstallFolder, InstalledExe);

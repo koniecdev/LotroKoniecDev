@@ -1140,7 +1140,8 @@ jobs:
             "installer/LotroPoPolsku-Setup-$VERSION.exe" \
             "installer/LotroPoPolsku-Setup-$VERSION.exe.sha256"
 
-      # Also on a cancel or the job's time limit, so a stopped run never leaves a tag with no release.
+      # Also on a cancel or the job's time limit. The desktop-v tag rule keeps the tag from this job's
+      # token, so the step then fails and names the tag for a hand delete (runbook, step 6).
       - name: Remove the tag of a failed release
         if: (failure() || cancelled()) && env.TAG_CREATED == 'true'
         env:

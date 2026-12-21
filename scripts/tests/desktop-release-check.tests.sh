@@ -297,4 +297,20 @@ grep -qxF -- '          RERUN_RULE: never' <<< "$build_step" || fail 'the build 
 grep -qxF -- '          RERUN_RULE: main-head' <<< "$release_step" || fail 'the release step must set RERUN_RULE: main-head'
 pass 'the build step refuses every re-run, and the release step takes one only at the head of main'
 
+# The release job runs only on release day, after the owner signed, so a gh step that lost its token
+# would show only then. The token sits on the steps that call gh and nowhere else in the job (#1709).
+CASE='the release job hands its write token only to the gh steps'
+release_env="$(awk '
+    /^  release:$/ { job = 1; next }
+    job && /^  [a-z-]+:$/ { exit }
+    job && /^    env:$/ { inside = 1; next }
+    job && /^    steps:$/ { exit }
+    inside { print }' "$WORKFLOW")"
+grep -qF -- 'GH_REPO: ${{ github.repository }}' <<< "$release_env" || fail 'expected the release job to keep GH_REPO'
+! grep -qF -- 'GH_TOKEN' <<< "$release_env" || fail 'the release job must not set GH_TOKEN for all its steps'
+for step in 'Check the version again before the tag' 'Create the tag on this commit' 'Publish the release' 'Remove the tag of a failed release'; do
+    grep -qxF -- '          GH_TOKEN: ${{ github.token }}' <<< "$(step_of "$step")" || fail "the step '${step}' must set GH_TOKEN"
+done
+pass 'GH_TOKEN reaches the four steps that call gh, and no other step of the release job'
+
 printf '\nAll %d desktop-release-check case(s) passed.\n' "$cases"

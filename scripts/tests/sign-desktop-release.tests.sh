@@ -702,6 +702,21 @@ run_sign STUB_JOBS="total 1"$'\n'$'1\t1000015958\t0\t10\tGitHub Actions\tGitHub 
 expect_not_signed 'the jobs of run 47 could not be read.'
 pass 'a job record with no name stops the signing'
 
+CASE='a self-hosted record with the runner id of an earlier hosted record'
+run_sign STUB_JOBS="total 2"$'\n'"${JOB_BUILD}"$'\n'$'2\t1000015958\t1\t10\tDefault\tbuild-box\tBuild the app'
+expect_not_signed 'the job "Build the app" of attempt 2 of run 47 ran on the runner "build-box" in the group "Default"'
+pass 'only a record with no group may pass through an earlier record'
+
+CASE='a copied job with steps and no runner'
+run_sign STUB_JOBS="total 2"$'\n'$'1\tnull\t0\t10\tGitHub Actions\t-\tBuild the app'$'\n'$'2\tnull\tnull\t10\tGitHub Actions\t-\tBuild the app'
+expect_not_signed 'the job "Build the app" of attempt 2 of run 47 ran on the runner "-" in the group "GitHub Actions"'
+pass 'a record with no runner cannot pass through an earlier record'
+
+CASE='a record with steps and runner 0 after a record of the same job that never ran'
+run_sign STUB_JOBS="total 2"$'\n'$'1\t0\t0\t0\t-\t-\tBuild the app'$'\n'$'2\t0\tnull\t5\t-\t-\tBuild the app'
+expect_not_signed 'the job "Build the app" of attempt 2 of run 47 ran on the runner "-" in the group "-"'
+pass 'the earlier record must itself be a hosted record'
+
 CASE='one job record more than were read'
 run_sign STUB_JOBS="total 2"$'\n'"${JOB_BUILD}"
 expect_not_signed 'run 47 has 2 job records, and only 1 could be read.'

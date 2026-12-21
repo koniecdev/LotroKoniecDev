@@ -26,6 +26,7 @@ ERR="$TMP_ROOT/stderr"
 CALLS="$TMP_ROOT/calls"
 UPLOADED="$TMP_ROOT/uploaded"
 ALLOWED="$TMP_ROOT/allowed_signers"
+PREVIOUS_ALLOWED="$TMP_ROOT/previous_allowed_signers"
 
 COMMIT='1111111111111111111111111111111111111111'
 OLDER='2222222222222222222222222222222222222222'
@@ -108,6 +109,32 @@ patched_signature no-touch $((blob_size - 5)) '\x04'
 hash_matches="$(grep -abo 'sha256' "$TMP_ROOT/good.bin")"
 patched_signature sha512 "${hash_matches%%:*}" 'sha512'
 
+# The .sha256 and .sig of each earlier release the stub `gh release download` can hand out, under
+# previous/desktop-v<version>. Only the stub ssh-keygen reads the .sig, so its bytes do not matter.
+for version in 0.0.5 0.1.0 0.1.1 0.1.5 0.1.9 0.1.10 0.3.0; do
+    mkdir -p "$FIX/previous/desktop-v${version}"
+    printf '%064d  LotroPoPolsku-Setup-%s.exe\n' 7 "$version" \
+        > "$FIX/previous/desktop-v${version}/LotroPoPolsku-Setup-${version}.exe.sha256"
+    printf 'signature of %s\n' "$version" > "$FIX/previous/desktop-v${version}/LotroPoPolsku-Setup-${version}.exe.sha256.sig"
+done
+# A .sha256 on the tag desktop-v0.1.5 that names the installer of 0.1.0: a signed file moved to a tag
+# it was not made for.
+printf '%064d  LotroPoPolsku-Setup-0.1.0.exe\n' 7 > "$FIX/previous/desktop-v0.1.5/LotroPoPolsku-Setup-0.1.5.exe.sha256"
+
+# The jobs of release run 47 as `gh api …/jobs --jq JOB_RECORDS` prints them, copied from the shapes
+# of real runs: every job that ran has a runner in GitHub's group 0, the skipped sign job has none.
+JOB_HEADER=$'total 5'
+JOB_BUILD=$'1\t1000015958\t0\t10\tGitHub Actions\tGitHub Actions 1000015958\tBuild the app'
+JOB_TAKE=$'1\t1000015960\t0\t7\tGitHub Actions\tGitHub Actions 1000015960\tTake the installer the owner signed'
+JOB_SKIPPED=$'1\tnull\tnull\t0\t-\t-\tBuild and sign the installer'
+JOB_TEST=$'1\t1000015961\t0\t7\tGitHub Actions\tGitHub Actions 1000015961\tCheck the signatures, install and uninstall'
+JOB_RELEASE=$'1\t1000015963\t0\t10\tGitHub Actions\tGitHub Actions 1000015963\tTag and publish the release'
+GOOD_JOBS="${JOB_HEADER}"$'\n'"${JOB_BUILD}"$'\n'"${JOB_TAKE}"$'\n'"${JOB_SKIPPED}"$'\n'"${JOB_TEST}"$'\n'"${JOB_RELEASE}"
+# "Re-run failed jobs" after a failed install test: attempt 1's install test and release failed or
+# were skipped, attempt 2 lists a copy of each job it did not run again (same runner, no group) and
+# new runners for the two it ran.
+RERUN_JOBS=$'total 10\n'"${JOB_BUILD}"$'\n'"${JOB_TAKE}"$'\n'"${JOB_SKIPPED}"$'\n'"${JOB_TEST}"$'\n'$'1\tnull\tnull\t0\t-\t-\tTag and publish the release\n'$'2\t1000015958\tnull\t10\tGitHub Actions\tGitHub Actions 1000015958\tBuild the app\n'$'2\t1000015960\tnull\t7\tGitHub Actions\tGitHub Actions 1000015960\tTake the installer the owner signed\n'$'2\tnull\tnull\t0\t-\t-\tBuild and sign the installer\n'$'2\t1000016100\t0\t7\tGitHub Actions\tGitHub Actions 1000016100\tCheck the signatures, install and uninstall\n'$'2\t1000016101\t0\t10\tGitHub Actions\tGitHub Actions 1000016101\tTag and publish the release'
+
 KEY="$TMP_ROOT/key/lotro-desktop-release-main"
 mkdir -p "$(dirname "$KEY")"
 printf 'stub private key\n' > "$KEY"
@@ -115,12 +142,18 @@ GOOD_PUB="sk-ecdsa-sha2-nistp256@openssh.com ${SIGNER_BLOB} lotro-desktop-releas
 printf '%s\n' "$GOOD_PUB" > "$KEY.pub"
 
 # --- Stubs --------------------------------------------------------------------------------------
-# STUB_FAIL           — the one call that fails: release-view, tag-ref, run-list, tag-list,
-#                       release-list, run-download, release-download, release-upload, fetch,
-#                       rev-parse, show-date or log
+# STUB_FAIL           — the one call that fails: release-view, tag-ref, run-list, job-list, tag-list,
+#                       release-list, run-download, release-download, previous-download,
+#                       previous-runs, approvals, release-upload, fetch, rev-parse, show-date or log
 # STUB_RELEASE        — what `gh release view` prints (draft=… then the asset names)
 # STUB_TAG_REF        — what the tag ref prints ("<type> <sha>")
-# STUB_RUNS           — what `gh run list` prints, one run a line
+# STUB_RUNS           — what `gh run list` for the release's own commit prints, one run a line
+# STUB_JOBS           — what the jobs query of run 47 prints (printf %b)
+# STUB_PREVIOUS_RUNS  — "<sha>=<run id>" pairs: what `gh run list` for an earlier release's commit prints
+# STUB_APPROVERS      — what the approvals query of any run prints (printf %b; default: the owner)
+# STUB_UNAPPROVED_RUNS — run ids whose approvals query prints only another login
+# STUB_PREVIOUS_UNVERIFIED — versions whose earlier signature does not verify with the key
+# STUB_PREVIOUS_OTHER_KEY  — versions whose earlier signature another key made (check-novalidate passes)
 # STUB_TAGS           — what the desktop-v tag list prints ("<ref> <type> <sha>" a line)
 # STUB_SIGNED         — what the release list prints: "<tag> <signature asset>" a line
 # STUB_ARTIFACT_DIR   — the folder `gh run download` copies from
@@ -152,16 +185,41 @@ case "$1 $2" in
     'api repos/koniecdev/LotroKoniecDev/git/ref/tags/desktop-v0.2.0') failing tag-ref; printf '%s\n' "$STUB_TAG_REF" ;;
     'api repos/koniecdev/LotroKoniecDev/git/matching-refs/tags/desktop-v') failing tag-list; printf '%b\n' "$STUB_TAGS" ;;
     'api repos/koniecdev/LotroKoniecDev/releases') failing release-list; [ -z "$STUB_SIGNED" ] || printf '%b\n' "$STUB_SIGNED" ;;
-    'run list') failing run-list; [ -z "$STUB_RUNS" ] || printf '%b\n' "$STUB_RUNS" ;;
+    'run list')
+        if [ "$(last_value_of --commit "$@")" = "$STUB_COMMIT" ]; then
+            failing run-list
+            [ -z "$STUB_RUNS" ] || printf '%b\n' "$STUB_RUNS"
+        else
+            failing previous-runs
+            for pair in $STUB_PREVIOUS_RUNS; do
+                [ "${pair%%=*}" != "$(last_value_of --commit "$@")" ] || printf '%s\n' "${pair#*=}"
+            done
+        fi
+        ;;
+    'api repos/koniecdev/LotroKoniecDev/actions/runs/47/jobs?filter=all&per_page=100') failing job-list; printf '%b\n' "$STUB_JOBS" ;;
+    'api repos/koniecdev/LotroKoniecDev/actions/runs/'*'/approvals')
+        failing approvals
+        run="${2#repos/koniecdev/LotroKoniecDev/actions/runs/}"
+        if [[ " ${STUB_UNAPPROVED_RUNS:-} " == *" ${run%/approvals} "* ]]; then
+            echo 'someone-else'
+        elif [ -n "$STUB_APPROVERS" ]; then
+            printf '%b\n' "$STUB_APPROVERS"
+        fi
+        ;;
     'run download')
         failing run-download
         dir="$(last_value_of --dir "$@")"
         mkdir -p "$dir" && cp "$STUB_ARTIFACT_DIR"/* "$dir"/
         ;;
     'release download')
-        failing release-download
         dir="$(last_value_of --dir "$@")"
-        mkdir -p "$dir" && cp "$STUB_RELEASE_DIR"/* "$dir"/
+        if [ "$3" = desktop-v0.2.0 ]; then
+            failing release-download
+            mkdir -p "$dir" && cp "$STUB_RELEASE_DIR"/* "$dir"/
+        else
+            failing previous-download
+            mkdir -p "$dir" && cp "$STUB_FIXTURES/previous/$3"/* "$dir"/
+        fi
         ;;
     'release upload') failing release-upload; cp "$4" "$STUB_UPLOADED" ;;
     *) echo "stub gh: unexpected call '$*'" >&2; exit 1 ;;
@@ -232,14 +290,31 @@ if [ "$1" = "-l" ]; then
     echo "256 SHA256:fp-${blob} ${name} (ECDSA-SK)"
     exit 0
 fi
+# The version of an earlier release's signature, from its path …/previous/<version>/…; empty for the
+# new signature.
+signature="$(for argument in "$@"; do printf '%s\n' "$argument"; done | grep -F -- '.sig' || true)"
+previous_version=""
+case "$signature" in
+    */previous/*) previous_version="${signature#*/previous/}"; previous_version="${previous_version%%/*}" ;;
+esac
+listed() { [[ " $2 " == *" $1 "* ]]; }
 case "$2" in
     sign)
         [ -f "$STUB_SIGNATURE" ] || { echo 'stub: the key did not sign' >&2; exit 1; }
         cp "$STUB_SIGNATURE" "${*: -1}.sig"
         ;;
     verify)
-        cp "$4" "$STUB_ALLOWED"
-        [ -z "${STUB_VERIFY_FAIL:-}" ]
+        if [ -n "$previous_version" ]; then
+            cp "$4" "$STUB_PREVIOUS_ALLOWED"
+            ! listed "$previous_version" "${STUB_PREVIOUS_UNVERIFIED:-} ${STUB_PREVIOUS_OTHER_KEY:-}"
+        else
+            cp "$4" "$STUB_ALLOWED"
+            [ -z "${STUB_VERIFY_FAIL:-}" ]
+        fi
+        ;;
+    check-novalidate)
+        listed "$previous_version" "${STUB_PREVIOUS_OTHER_KEY:-}" || { echo 'Could not verify signature.'; exit 255; }
+        echo 'Good "lotro-desktop-release" signature with ECDSA-SK key SHA256:fp+other/key'
         ;;
     *) echo "stub ssh-keygen: unexpected call '$*'" >&2; exit 1 ;;
 esac
@@ -256,19 +331,27 @@ run_sign() {
         [ "${1:-}" != "--" ] || shift
     fi
     : > "$CALLS"
-    rm -f "$UPLOADED" "$ALLOWED"
+    rm -f "$UPLOADED" "$ALLOWED" "$PREVIOUS_ALLOWED"
     LAST_STATUS=0
     env PATH="$BIN:$PATH" \
         STUB_CALLS="$CALLS" \
         STUB_UPLOADED="$UPLOADED" \
         STUB_ALLOWED="$ALLOWED" \
+        STUB_PREVIOUS_ALLOWED="$PREVIOUS_ALLOWED" \
         STUB_FIXTURES="$FIX" \
+        STUB_COMMIT="$COMMIT" \
         GH_REPO='koniecdev/LotroKoniecDev' \
         STUB_FAIL='' \
         STUB_SIGNED="desktop-v0.1.0 LotroPoPolsku-Setup-0.1.0.exe.sha256.sig" \
         STUB_RELEASE="draft=false\n${INSTALLER}\n${CHECKSUM}" \
         STUB_TAG_REF="commit ${COMMIT}" \
-        STUB_RUNS="47 https://github.com/koniecdev/LotroKoniecDev/actions/runs/47 2026-12-07T10:00:00Z" \
+        STUB_RUNS="47 https://github.com/koniecdev/LotroKoniecDev/actions/runs/47 2026-12-07T10:00:00Z 1 2026-12-07T10:00:05Z" \
+        STUB_JOBS="$GOOD_JOBS" \
+        STUB_PREVIOUS_RUNS="${OLDER}=71 ${OLDEST}=70" \
+        STUB_APPROVERS='koniecdev' \
+        STUB_UNAPPROVED_RUNS='' \
+        STUB_PREVIOUS_UNVERIFIED='' \
+        STUB_PREVIOUS_OTHER_KEY='' \
         STUB_TAGS="refs/tags/desktop-v0.1.0 commit ${OLDER}\nrefs/tags/desktop-v0.2.0 commit ${COMMIT}" \
         STUB_ARTIFACT_DIR="$FIX/artifact" \
         STUB_RELEASE_DIR="$FIX/release" \
@@ -314,8 +397,19 @@ grep -qE -- "^ssh-keygen -Y sign .*/release/${CHECKSUM}\$" "$CALLS" \
     || fail 'expected the compared copy of the .sha256 to be signed'
 grep -qE -- "^gh release upload desktop-v0\.2\.0 .*/release/${CHECKSUM}\.sig --repo koniecdev/LotroKoniecDev\$" "$CALLS" \
     || fail 'expected one upload of the .sig, without --clobber'
-grep -qxF -- "gh run list --repo koniecdev/LotroKoniecDev --workflow desktop-release.yml --event workflow_dispatch --branch main --commit ${COMMIT} --status success --limit 1000 --json databaseId,displayTitle,url,createdAt --jq .[] | select(.displayTitle == \"Desktop release 0.2.0\") | \"\\(.databaseId) \\(.url) \\(.createdAt)\"" "$CALLS" \
+grep -qxF -- "gh run list --repo koniecdev/LotroKoniecDev --workflow desktop-release.yml --event workflow_dispatch --branch main --commit ${COMMIT} --status success --limit 1000 --json databaseId,displayTitle,url,createdAt,attempt,startedAt --jq .[] | select(.displayTitle == \"Desktop release 0.2.0\") | \"\\(.databaseId) \\(.url) \\(.createdAt) \\(.attempt) \\(.startedAt)\"" "$CALLS" \
     || fail 'expected the run query to ask for one successful dispatch of this workflow on main, for this commit and title'
+grep -qxF -- 'gh api repos/koniecdev/LotroKoniecDev/actions/runs/47/jobs?filter=all&per_page=100 --jq "total \(.total_count)", (.jobs[] | [.run_attempt, (.runner_id // "null"), (.runner_group_id // "null"), ((.steps // []) | length), (.runner_group_name // "" | if . == "" then "-" else . end), (.runner_name // "" | if . == "" then "-" else . end), .name] | @tsv)' "$CALLS" \
+    || fail 'expected the jobs of every attempt of the run, one record a line'
+grep -qxF -- "Built by: https://github.com/koniecdev/LotroKoniecDev/actions/runs/47 (created 2026-12-07T10:00:00Z; attempt 1, started 2026-12-07T10:00:05Z)" "$OUT" \
+    || fail 'expected the run, its attempt and the start of that attempt'
+grep -qxF -- "gh run list --repo koniecdev/LotroKoniecDev --workflow desktop-release.yml --event workflow_dispatch --branch main --commit ${OLDER} --limit 1000 --json databaseId,displayTitle --jq .[] | select(.displayTitle == \"Desktop release 0.1.0\") | .databaseId" "$CALLS" \
+    || fail 'expected the release runs of the previous release at its tag commit'
+grep -qxF -- 'gh api repos/koniecdev/LotroKoniecDev/actions/runs/71/approvals --jq .[] | select(.state == "approved") | .user.login' "$CALLS" \
+    || fail 'expected the approvals of that run'
+[ "$(cat "$PREVIOUS_ALLOWED")" = "desktop-release-signer namespaces=\"lotro-desktop-release\" sk-ecdsa-sha2-nistp256@openssh.com ${SIGNER_BLOB}" ] \
+    || fail 'expected the previous signature checked against this key alone'
+grep -qF -- 'Passed over' "$OUT" && fail 'nothing is passed over when the highest earlier release qualifies'
 grep -qE -- "^gh run download 47 --repo koniecdev/LotroKoniecDev --name desktop-installer --dir " "$CALLS" \
     || fail 'expected the build artifact of that run'
 grep -qxF -- 'git fetch --quiet origin refs/heads/main' "$CALLS" || fail 'expected the fetch of main by its full name'
@@ -327,7 +421,8 @@ grep -qxF -- "Installer SHA-256: $(cut -d ' ' -f 1 "$FIX/release/$CHECKSUM")" "$
     || fail 'expected the installer hash, to compare with the MATCH line of the owner'"'"'s signing script'
 grep -qF -- 'Commits since desktop-v0.1.0:' "$OUT" || fail 'expected the commit list'
 grep -qF -- 'A change on main' "$OUT" || fail 'expected the commits'
-grep -qF -- 'can be moved by anyone with write access' "$OUT" || fail 'expected the warning that a tag can move'
+grep -qF -- 'This key signed it, and the run 71 that you approved built that commit.' "$OUT" \
+    || fail 'expected the proof behind the start of the lists'
 grep -qF -- 'that this is the last release you signed.' "$OUT" || fail 'expected the ask to check the start'
 grep -qF -- 'stop now (Ctrl-C) and do not' "$OUT" || fail 'expected the ask to stop on a key or commit that is not yours'
 grep -qF -- "git log --no-show-signature --format=  %h %cs %s ${OLDER}..${COMMIT}" "$CALLS" || fail 'expected the range from the previous release'
@@ -388,6 +483,8 @@ grep -qxF -- "  256 SHA256:fp-${OTHER_SIGNER_BLOB} spare (ECDSA-SK)   <- NEW" "$
 pass 'the NEW mark compares whole keys, not parts of longer ones'
 
 CASE='a swapped key, previous release without signers'
+# A signed release at a commit with no signers file cannot be made by this script; the text stays honest
+# if one shows up anyway.
 run_sign STUB_SIGNERS="${COMMIT}=spare-swapped"
 expect_status 0
 grep -qF -- 'desktop-v0.1.0 has no signers file to' "$OUT" || fail 'expected the notice that nothing was compared'
@@ -397,7 +494,7 @@ pass 'with no signers file in the previous release, the script says it compared 
 CASE='first release'
 run_sign STUB_TAGS="refs/tags/desktop-v0.2.0 commit ${COMMIT}"
 expect_status 0
-grep -qF -- 'GitHub shows no earlier signed desktop release' "$OUT" || fail 'expected the first-release line'
+grep -qF -- 'GitHub shows no earlier release that this key signed.' "$OUT" || fail 'expected the first-release line'
 grep -qF -- 'There is no earlier signed release to compare' "$OUT" || fail 'expected the notice that nothing was compared'
 grep -qF -- 'Commits since' "$OUT" && fail 'with no earlier release, there is no commit list'
 grep -qF -- '<- NEW' "$OUT" && fail 'with no earlier release, no key is marked new'
@@ -405,7 +502,8 @@ pass 'the first release has no earlier one to compare with and still signs'
 
 CASE='the previous release is the highest one below'
 run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 commit ${OLDEST}\nrefs/tags/desktop-v0.1.10 commit ${OLDER}\nrefs/tags/desktop-v0.1.9 commit ${OLDEST}\nrefs/tags/desktop-v0.2.0 commit ${COMMIT}" \
-    STUB_SIGNERS="${COMMIT}=trusts-key"
+    STUB_SIGNERS="${COMMIT}=trusts-key" \
+    STUB_SIGNED="desktop-v0.1.0 LotroPoPolsku-Setup-0.1.0.exe.sha256.sig\ndesktop-v0.1.9 LotroPoPolsku-Setup-0.1.9.exe.sha256.sig\ndesktop-v0.1.10 LotroPoPolsku-Setup-0.1.10.exe.sha256.sig"
 expect_status 0
 grep -qF -- 'Commits since desktop-v0.1.10' "$OUT" || fail 'expected version order, 0.1.10 above 0.1.9'
 pass 'the commit list starts at the highest earlier version, in version order'
@@ -413,7 +511,7 @@ pass 'the commit list starts at the highest earlier version, in version order'
 CASE='an empty commit list'
 run_sign STUB_LOG=''
 expect_status 0
-grep -qF -- '  (none: both releases were built from the same commit, or the previous tag was moved)' "$OUT" \
+grep -qF -- '  (none: both releases were built from the same commit)' "$OUT" \
     || fail 'expected the empty list to say why it can be empty'
 pass 'an empty commit list says why it can be empty'
 
@@ -428,7 +526,7 @@ CASE='the previous release was never signed'
 run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 commit ${OLDEST}\nrefs/tags/desktop-v0.1.1 commit ${OLDER}\nrefs/tags/desktop-v0.2.0 commit ${COMMIT}" \
     STUB_SIGNERS="${COMMIT}=spare-swapped ${OLDER}=spare-swapped ${OLDEST}=trusts-key"
 expect_status 0
-grep -qF -- 'Skipped as never signed: desktop-v0.1.1.' "$OUT" || fail 'expected the unsigned release named'
+grep -qxF -- '  desktop-v0.1.1: never signed.' "$OUT" || fail 'expected the unsigned release named'
 grep -qF -- "Previous release: desktop-v0.1.0 (${OLDEST}" "$OUT" || fail 'expected the lists to start at the last signed release'
 grep -qxF -- "  256 SHA256:fp-swapped-test-signer spare (ECDSA-SK)   <- NEW" "$OUT" \
     || fail 'an unsigned release in between must not hide a swapped key'
@@ -468,7 +566,7 @@ run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 commit ${OLDEST}\nrefs/tags/desktop
     STUB_SIGNERS="${COMMIT}=trusts-key ${OLDER}=trusts-key ${OLDEST}=trusts-key" \
     STUB_SIGNED="desktop-v0.1.0 LotroPoPolsku-Setup-0.1.0.exe.sha256.sig\ndesktop-v0.1.1 LotroPoPolsku-Setup-0.1.0.exe.sha256.sig"
 expect_status 0
-grep -qF -- 'Skipped as never signed: desktop-v0.1.1.' "$OUT" || fail 'only the exact signature name counts'
+grep -qxF -- '  desktop-v0.1.1: never signed.' "$OUT" || fail 'only the exact signature name counts'
 pass "a .sig under another version's name does not make a release signed"
 
 CASE='tags that are not desktop versions'
@@ -483,13 +581,13 @@ run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 commit ${OLDEST}\nrefs/tags/desktop
 expect_not_signed "desktop-v0.1.1 does not trust this key"
 pass "a release that was never signed must trust the key too: it was published, so someone may have installed it by hand"
 
-CASE='a release from before signing is still the previous one'
+CASE='a release from before signing is not a previous release'
 run_sign STUB_SIGNED='' STUB_SIGNERS="${COMMIT}=trusts-key"
 expect_status 0
-grep -qF -- 'the last release you published before signing started.' "$OUT" || fail 'expected the ask that fits a release from before signing'
-grep -qF -- "Previous release: desktop-v0.1.0 (${OLDER}" "$OUT" || fail 'expected a release with no signers file to count'
-grep -qF -- 'Skipped' "$OUT" && fail 'a release from before signing is not unsigned'
-pass 'a release from before signing keeps its place as the previous one'
+grep -qF -- 'GitHub shows no earlier release that this key signed.' "$OUT" || fail 'expected no previous release'
+grep -qF -- 'Previous release:' "$OUT" && fail 'a release this key never signed cannot start the lists'
+grep -qF -- 'Passed over' "$OUT" && fail 'a release from before signing is passed over without a word'
+pass 'a release from before signing no longer starts the lists, and is passed over silently'
 
 CASE='a key name with control bytes'
 run_sign STUB_SIGNERS="${COMMIT}=control-byte-name ${OLDER}=trusts-key"
@@ -510,6 +608,125 @@ CASE='an older release without signers'
 run_sign STUB_SIGNERS="${COMMIT}=trusts-key"
 expect_status 0
 pass 'a release from before signing existed checks nothing, so it does not block the key'
+
+CASE='a re-run after a failed install test'
+run_sign STUB_JOBS="$RERUN_JOBS" \
+    STUB_RUNS="47 https://github.com/koniecdev/LotroKoniecDev/actions/runs/47 2026-12-07T10:00:00Z 2 2026-12-07T12:30:00Z"
+expect_status 0
+grep -qF -- '(created 2026-12-07T10:00:00Z; attempt 2, started 2026-12-07T12:30:00Z)' "$OUT" \
+    || fail 'expected the attempt and its start'
+pass 'the copies a re-run lists of the jobs it did not run again pass through their first records'
+
+for jobs in "total 2"$'\n'"${JOB_BUILD}"$'\n'$'1\t0\t0\t0\t-\t-\tBuild and sign the installer' \
+            "total 2"$'\n'"${JOB_BUILD}"$'\n'$'1\tnull\tnull\t0\t-\t-\tTag and publish the release'; do
+    CASE="a job that never ran: ${jobs##*$'\t'}"
+    run_sign STUB_JOBS="$jobs"
+    expect_status 0
+    pass 'a job with no runner and no step never ran, so its empty group is not checked'
+done
+
+CASE='a self-hosted runner'
+run_sign STUB_JOBS="total 2"$'\n'"${JOB_TAKE}"$'\n'$'1\t17\t1\t10\tDefault\tbuild-box\tBuild the app'
+expect_not_signed 'the job "Build the app" of attempt 1 of run 47 ran on the runner "build-box" in the group "Default", not on GitHub'"'"'s own machines.'
+grep -qF -- 'gh run download' "$CALLS" && fail 'the runner check comes before the artifact download'
+pass 'a job that ran outside GitHub'"'"'s hosted runner group stops the signing'
+
+CASE='a self-hosted runner named like GitHub'"'"'s group'
+run_sign STUB_JOBS="total 1"$'\n'$'1\t17\t3\t10\tGitHub Actions\tGitHub Actions 17\tBuild the app'
+expect_not_signed 'ran on the runner "GitHub Actions 17" in the group "GitHub Actions"'
+pass 'the group name alone does not pass: the group must be 0 too'
+
+CASE='a copied job with no earlier record'
+run_sign STUB_JOBS="total 2"$'\n'"${JOB_TAKE}"$'\n'$'2\t17\tnull\t10\tGitHub Actions\tGitHub Actions 17\tBuild the app'
+expect_not_signed 'the job "Build the app" of attempt 2 of run 47 ran on the runner "GitHub Actions 17" in the group "GitHub Actions"'
+pass 'a record with no group passes only through an earlier record of the same job and runner'
+
+CASE='a copied job whose earlier record had another runner'
+run_sign STUB_JOBS="total 2"$'\n'"${JOB_BUILD}"$'\n'$'2\t17\tnull\t10\tGitHub Actions\tGitHub Actions 17\tBuild the app'
+expect_not_signed 'the job "Build the app" of attempt 2 of run 47'
+pass 'the earlier record must have the same runner'
+
+CASE='a copied job whose earlier record was self-hosted'
+run_sign STUB_JOBS="total 2"$'\n'$'1\t17\t1\t10\tDefault\tbuild-box\tBuild the app'$'\n'$'2\t17\tnull\t10\tDefault\tbuild-box\tBuild the app'
+expect_not_signed 'the job "Build the app" of attempt 1 of run 47 ran on the runner "build-box" in the group "Default"'
+pass 'a copy of a self-hosted record does not pass'
+
+CASE='more job records than were read'
+run_sign STUB_JOBS="total 101"$'\n'"${JOB_BUILD}"
+expect_not_signed 'run 47 has 101 job records, and only 1 could be read.'
+pass 'a list longer than one page stops the signing'
+
+for jobs in '' 'total x' "total 1"$'\n'$'one\t17\t0\t10\tGitHub Actions\tr\tBuild the app' "total 1"$'\n'$'1\tabc\t0\t10\tGitHub Actions\tr\tBuild the app'; do
+    CASE="job records '${jobs//$'\n'/|}'"
+    run_sign STUB_JOBS="$jobs"
+    expect_not_signed 'the jobs of run 47 could not be read.'
+    pass 'job records the script cannot read stop the signing'
+done
+
+CASE='a job record with control bytes'
+run_sign STUB_JOBS="total 1"$'\n'$'1\t17\t1\t10\tDefault\tbox\033[2K\tBuild the app'
+expect_not_signed 'ran on the runner "box?[2K"'
+LC_ALL=C grep -q $'\033' "$ERR" && fail 'no escape byte may reach the screen'
+pass 'a runner name cannot move the cursor'
+
+CASE='the previous release was signed by another key'
+run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 commit ${OLDEST}\nrefs/tags/desktop-v0.1.1 commit ${OLDER}\nrefs/tags/desktop-v0.2.0 commit ${COMMIT}" \
+    STUB_SIGNERS="${COMMIT}=trusts-key ${OLDER}=trusts-key ${OLDEST}=trusts-key" \
+    STUB_SIGNED="desktop-v0.1.0 LotroPoPolsku-Setup-0.1.0.exe.sha256.sig\ndesktop-v0.1.1 LotroPoPolsku-Setup-0.1.1.exe.sha256.sig" \
+    STUB_PREVIOUS_OTHER_KEY=0.1.1
+expect_status 0
+grep -qxF -- '  desktop-v0.1.1: signed by another key, SHA256:fp+other/key.' "$OUT" || fail 'expected the other key by its fingerprint'
+grep -qF -- "Previous release: desktop-v0.1.0 (${OLDEST}" "$OUT" || fail 'expected the next release this key signed'
+pass 'a release another key signed is named with that key and never starts the lists'
+
+CASE='the previous signature does not verify'
+run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 commit ${OLDEST}\nrefs/tags/desktop-v0.1.1 commit ${OLDER}\nrefs/tags/desktop-v0.2.0 commit ${COMMIT}" \
+    STUB_SIGNERS="${COMMIT}=trusts-key ${OLDER}=trusts-key ${OLDEST}=trusts-key" \
+    STUB_SIGNED="desktop-v0.1.0 LotroPoPolsku-Setup-0.1.0.exe.sha256.sig\ndesktop-v0.1.1 LotroPoPolsku-Setup-0.1.1.exe.sha256.sig" \
+    STUB_PREVIOUS_UNVERIFIED=0.1.1
+expect_status 0
+grep -qxF -- '  desktop-v0.1.1: its signature does not verify.' "$OUT" || fail 'expected the broken signature named'
+grep -qF -- "Previous release: desktop-v0.1.0 (${OLDEST}" "$OUT" || fail 'expected the next release this key signed'
+pass 'a signature that verifies with no key is named and passed over'
+
+CASE='a signed .sha256 moved to another tag'
+run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 commit ${OLDEST}\nrefs/tags/desktop-v0.1.5 commit ${OLDER}\nrefs/tags/desktop-v0.2.0 commit ${COMMIT}" \
+    STUB_SIGNERS="${COMMIT}=trusts-key ${OLDER}=trusts-key ${OLDEST}=trusts-key" \
+    STUB_SIGNED="desktop-v0.1.0 LotroPoPolsku-Setup-0.1.0.exe.sha256.sig\ndesktop-v0.1.5 LotroPoPolsku-Setup-0.1.5.exe.sha256.sig"
+expect_status 0
+grep -qxF -- '  desktop-v0.1.5: its .sha256 does not name LotroPoPolsku-Setup-0.1.5.exe alone.' "$OUT" \
+    || fail 'expected the release whose .sha256 names another installer'
+grep -qF -- "Previous release: desktop-v0.1.0 (${OLDEST}" "$OUT" || fail 'expected the next release this key signed'
+pass 'a genuine signature over another version'"'"'s .sha256 does not make a tag the previous release'
+
+CASE='a moved tag: no approved run at its commit'
+run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 commit ${OLDEST}\nrefs/tags/desktop-v0.1.1 commit ${OLDER}\nrefs/tags/desktop-v0.2.0 commit ${COMMIT}" \
+    STUB_SIGNERS="${COMMIT}=trusts-key ${OLDER}=trusts-key ${OLDEST}=trusts-key" \
+    STUB_SIGNED="desktop-v0.1.0 LotroPoPolsku-Setup-0.1.0.exe.sha256.sig\ndesktop-v0.1.1 LotroPoPolsku-Setup-0.1.1.exe.sha256.sig" \
+    STUB_PREVIOUS_RUNS="${OLDEST}=70"
+expect_status 0
+grep -qxF -- "  desktop-v0.1.1: no release run you approved built ${OLDER}. Its tag was moved, or the run record is gone." "$OUT" \
+    || fail 'expected the release with no approved run named'
+grep -qF -- "Previous release: desktop-v0.1.0 (${OLDEST}" "$OUT" || fail 'expected the next release with an approved run'
+grep -qF -- 'the run 70 that you approved' "$OUT" || fail 'expected the approved run of the previous release'
+pass 'a tag that no approved run of its version built does not start the lists'
+
+CASE='no run anyone approved'
+run_sign STUB_APPROVERS='someone-else'
+expect_status 0
+grep -qxF -- "  desktop-v0.1.0: no release run you approved built ${OLDER}. Its tag was moved, or the run record is gone." "$OUT" \
+    || fail 'an approval by anyone but the owner does not count'
+grep -qF -- 'GitHub shows no earlier release that this key signed.' "$OUT" || fail 'expected no previous release'
+grep -qF -- 'There is no earlier signed release to compare' "$OUT" || fail 'expected the notice that nothing was compared'
+grep -qF -- 'Commits since' "$OUT" && fail 'with no previous release, there is no commit list'
+pass 'with no release that passes, the script compares nothing and says so'
+
+CASE='a run approved only in its second run record'
+run_sign STUB_PREVIOUS_RUNS="${OLDER}=69 ${OLDER}=71" STUB_UNAPPROVED_RUNS=69
+expect_status 0
+grep -qF -- 'the run 71 that you approved' "$OUT" || fail 'expected the run the owner approved'
+grep -qF -- 'gh api repos/koniecdev/LotroKoniecDev/actions/runs/69/approvals' "$CALLS" || fail 'expected the first run asked first'
+pass 'any run of that version at that commit that the owner approved counts'
 
 # --- usage --------------------------------------------------------------------------------------
 
@@ -672,6 +889,10 @@ for failing in release-view:'the release desktop-v0.2.0 could not be read.' \
                tag-ref:'the tag desktop-v0.2.0 could not be read.' \
                fetch:'main could not be fetched.' \
                run-list:'the release runs could not be read.' \
+               job-list:'the jobs of run 47 could not be read.' \
+               previous-download:'the signature of desktop-v0.1.0 could not be downloaded.' \
+               previous-runs:'the release runs of desktop-v0.1.0 could not be read.' \
+               approvals:'the approvals of run 71 could not be read.' \
                release-download:'the files of desktop-v0.2.0 could not be downloaded.' \
                tag-list:'the list of desktop-v tags could not be read.' \
                release-list:'the list of releases could not be read.' \

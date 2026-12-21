@@ -8,6 +8,9 @@
 #   * Only gh's "release not found" means there is no release. Any other failure to ask keeps the
 #     tag, because a public release may stand behind it.
 #   * An answer that is neither true nor false keeps the tag too.
+#   * The desktop-v tag rule lets only the repository admin delete a tag (#1709; runbook, "The tag
+#     rule"), so the job's token cannot delete it. The step then fails and says how to delete it by
+#     hand.
 #
 # Env:     VERSION, GH_REPO (both required); `gh` needs a token that can write the repository
 #          (GH_TOKEN in CI).
@@ -56,5 +59,8 @@ case "$is_draft" in
         ;;
 esac
 
-gh api -X DELETE "repos/$GH_REPO/git/refs/tags/$tag"
+if ! gh api -X DELETE "repos/$GH_REPO/git/refs/tags/$tag"; then
+    echo "::error::Could not delete the tag $tag, which now has no release. The desktop-v tag rule lets only the repository admin delete it: delete it by hand (runbook, 'Cutting a desktop release', step 6), or release the next version."
+    exit 1
+fi
 echo "Removed the tag $tag."

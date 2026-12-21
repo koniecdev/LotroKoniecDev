@@ -156,7 +156,9 @@ run_cleanup STUB_VIEW_OUT=true STUB_REF_DELETE_FAIL=1
 [ "$LAST_STATUS" -ne 0 ] || fail 'expected a failing exit'
 expect_calls "$VIEW_CALL" "$RELEASE_DELETE_CALL" "$TAG_DELETE_CALL"
 grep -qF -- 'Removed the tag' "$OUT" && fail 'a failed tag delete must not report a removal'
-pass 'a tag that cannot be deleted fails the step'
+grep -qF -- "::error::Could not delete the tag desktop-v0.2.0, which now has no release. The desktop-v tag rule lets only the repository admin delete it: delete it by hand (runbook, 'Cutting a desktop release', step 6)" "$OUT" \
+    || fail 'expected the way to delete the tag by hand'
+pass 'a tag that cannot be deleted fails the step and says how to delete it by hand'
 
 # --- usage --------------------------------------------------------------------------------------
 

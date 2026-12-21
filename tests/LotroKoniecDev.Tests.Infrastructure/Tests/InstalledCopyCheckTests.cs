@@ -182,6 +182,31 @@ public sealed partial class InstalledCopyCheckTests : IDisposable
         answer.ShouldBe(RunningCopy.NoInstalledApp);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Check_ARootedFolderThatIsNotAFullPathAndNamesAProgram_IsNoInstalledApp(bool startsAtTheDriveRoot)
+    {
+        // Arrange: Windows reads "C:folder" against the current folder of drive C, and "\folder" against the current
+        // drive. Setup reads neither that way, so a program found like this is no install.
+        string folder = Path.GetFullPath(Path.Combine(_relativeRoot, "LotroPoPolsku"));
+        string program = Path.Combine(folder, InstalledCopyCheck.AppExeName);
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(program, "a program on the current drive");
+        string driveRoot = Path.GetPathRoot(folder)!;
+        string recorded = startsAtTheDriveRoot
+            ? @"\" + folder[driveRoot.Length..]
+            : driveRoot[..2] + Path.Combine(_relativeRoot, "LotroPoPolsku");
+        // Without a real program behind the recorded folder the answer would be the same, and the test would prove nothing.
+        File.Exists(Path.Combine(recorded, InstalledCopyCheck.AppExeName)).ShouldBeTrue();
+
+        // Act
+        RunningCopy answer = Check(recorded, program);
+
+        // Assert
+        answer.ShouldBe(RunningCopy.NoInstalledApp);
+    }
+
     [Fact]
     public void Check_NoProgramInTheRecordedFolder_IsNoInstalledApp()
     {

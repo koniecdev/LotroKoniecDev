@@ -339,11 +339,12 @@ proof of those.
 - **A machine that is not GitHub's** (above) could now be given `signed-installer` and its write token. It
   still needs admin rights on the repository: any credential with them, such as a classic token with the
   `repo` scope (#1709, case F5.5). Since #1709 both of the owner's scripts read every job record of every
-  attempt and refuse a run in which a job that ran was not in GitHub's hosted runner group: the Certum
-  script before it signs the exe and again before `MATCH`, the hardware-key script before the touch. Such
-  a machine can still change what its job builds; the scripts stop the run before the owner signs it.
-- **A run started again.** Since #1709 a re-run never builds and is never signed: the build job refuses
-  every re-run, the owner's Certum script refuses to sign one, and the release job takes one only while its
+  attempt and refuse a run in which a job ran outside GitHub's hosted runner group: the Certum script
+  checks the build and take jobs before it signs the exe and again before `MATCH`, and the hardware-key
+  script checks every job before the touch. Such a machine can still change what its job builds; the
+  scripts stop the run before the owner signs it.
+- **A run started again.** Since #1709 a re-run never builds and is never signed: the build job and the
+  take job refuse every re-run, the owner's Certum script refuses to sign one, and the release job takes one only while its
   commit is still the head of `main` (ADR-0070, amendment of 2026-12-21). A re-run of a release run from
   before #1709 runs its own older checks, so the runbook says never to re-run one.
 - Gone with the stored login: a stolen login, the account and the code on the client's command line, and a

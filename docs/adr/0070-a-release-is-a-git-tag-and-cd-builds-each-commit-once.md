@@ -384,10 +384,12 @@ and 3), which answers point 3 of the "Owner decision" on #1456 of 2026-12-13.
   run number and title. So a rejected or failed release run could publish old code under a version that
   is still free. `scripts/ci/desktop-release-check.sh` now reads the run attempt: the build job refuses
   every attempt above 1, and the release job refuses one whose commit is no longer the head of `main`.
-  The owner's Certum script refuses to sign an attempt above 1, at its start and again before `MATCH`.
-  The paths this closes: a copy of the owner-signed installer, from a draft or from the public
-  `desktop-installer` artifact, put into a re-run's draft (the take job accepts any file stamped for that
-  run and signed with the pinned certificate); and the owner's own re-run by mistake. The one re-run left
+  The take job (`signed-installer`) refuses an attempt above 1 too, because "Re-run failed jobs" can
+  start there without the build job. The owner's Certum script refuses to sign an attempt above 1, at
+  its start and again before `MATCH`. The paths this closes: a copy of the owner-signed installer, from a
+  draft or from the public `desktop-installer` artifact, put into a re-run's draft (the take job accepts
+  any file stamped for that run and signed with the pinned certificate); and the owner's own re-run by
+  mistake. The one re-run left
   is "Re-run failed jobs" after an install test that failed for a passing reason, while nothing has
   merged to `main` since: it builds nothing and signs nothing. A run started before this amendment runs
   its own older checks, so the runbook says never to re-run one.

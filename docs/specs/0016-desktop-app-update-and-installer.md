@@ -123,11 +123,11 @@ does (#1679). A failed update never blocks the game.
   certificate, each with a timestamp. The installer's product version text is the stamp
   `X.Y.Z+<12 digits of the commit>.<run id>`. The script writes the SHA-256 file and uploads both files to a
   draft release tagged `signed-installer-run-<run id>`, then the owner approves. It refuses a re-run, and a
-  run in which a job that ran, in any attempt, was not in GitHub's hosted runner group, before it signs and
+  run whose build or take job ran, in any attempt, outside GitHub's hosted runner group, before it signs and
   again before `MATCH` (#1709). Next to `MATCH` it prints the `Get-FileHash` line that the owner runs on the
   downloaded installer before his test install (ADR-0080 §6, amendment of 2026-12-21).
 - **Take the owner's installer** on a second `windows-2025` runner, in the `desktop-release` environment,
-  after the first approval (`signed-installer`): take both files from exactly one draft of this run, and
+  after the first approval (`signed-installer`): refuse a re-run (#1709), take both files from exactly one draft of this run, and
   refuse them unless the SHA-256 file matches, the stamp names this run, and the installer's signature is
   valid, timestamped, from Certum, holds its issuer's certificate and was made with the certificate whose
   thumbprint is the environment variable `DESKTOP_SIGNER_THUMBPRINT`. Then hand both files on as the

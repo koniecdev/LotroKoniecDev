@@ -1552,8 +1552,8 @@ update comes from the owner.
      short run number the Actions list shows.
 
      The script checks the run and your checkout, downloads the run's exe, and asks you to start SimplySign
-     Desktop and log in with the code from your phone. It refuses a re-run, and a run in which a job ran on
-     a machine that is not one of GitHub's own (#1709). Run nothing else from the repository while you are
+     Desktop and log in with the code from your phone. It refuses a re-run, and a run whose build or take
+     job ran on a machine that is not one of GitHub's own (#1709). Run nothing else from the repository while you are
      logged in. Then it builds and signs the installer, closes SimplySign Desktop, uploads the installer to
      the draft release `signed-installer-run-<run id>`, and asks for the **first approval**. After it,
      the run takes the file, and the script checks the run again and compares what the run took with its
@@ -1668,8 +1668,8 @@ update comes from the owner.
    `isDraft: true`. Delete it first with `gh release delete desktop-vX.Y.Z --yes`, then the tag.
 7. **To try again, start a new run with "Run workflow"; never "Re-run all jobs".** A re-run builds and
    publishes the commit of its first attempt, so a revived old run could publish old code under a
-   version number that is still free (#1709). So the build job refuses every re-run, your signing
-   script refuses to sign one, and the release job takes a re-run only while its commit is still the
+   version number that is still free (#1709). So the build job and the job that takes your installer
+   refuse every re-run, your signing script refuses to sign one, and the release job takes a re-run only while its commit is still the
    head of `main`. Anyone with write access can re-run a run for 30 days, and it comes back with its
    old number and title: approve only the run you started and noted in step 2. The one re-run that
    works is for an install test that failed for a passing reason, while nothing has merged to `main`

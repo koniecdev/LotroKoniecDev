@@ -9,9 +9,12 @@
 # environment. GitHub's docs give only the owner the right to set an environment's variables in a
 # personal account repository (its REST reference reads looser).
 #
+# A re-run is refused: "Re-run failed jobs" can start at this job without the build job, and the file in
+# a re-run's draft could be a copy of one the owner signed for an earlier attempt (#1709).
+#
 # Env:     GH_TOKEN (contents: write: GitHub lists draft releases only to a token that may push),
-#          GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_SHA, APP_VERSION, INSTALLER_NAME, GITHUB_OUTPUT,
-#          SIGNER_THUMBPRINT (the environment variable DESKTOP_SIGNER_THUMBPRINT)
+#          GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT, GITHUB_SHA, APP_VERSION, INSTALLER_NAME,
+#          GITHUB_OUTPUT, SIGNER_THUMBPRINT (the environment variable DESKTOP_SIGNER_THUMBPRINT)
 # Output:  the installer and its .sha256 in -OutputDir; installer=<SHA-256> and draft=<release id> in
 #          GITHUB_OUTPUT.
 # Exit:    0 = taken and checked, 1 = anything else.
@@ -39,7 +42,10 @@ function Get-SignerPin([string] $Value) {
 
 $repo = "$env:GITHUB_REPOSITORY"
 $runId = "$env:GITHUB_RUN_ID"
+$attempt = "$env:GITHUB_RUN_ATTEMPT"
 $commit = "$env:GITHUB_SHA"
+if ($attempt -cnotmatch '^[1-9][0-9]*$') { throw "GITHUB_RUN_ATTEMPT '$attempt' is not a run attempt." }
+if ($attempt -cne '1') { throw "This is attempt $attempt of the run. A re-run never takes a signed installer: start a new run with Run workflow and sign that one." }
 $version = "$env:APP_VERSION"
 $name = "$env:INSTALLER_NAME"
 if ($commit -cnotmatch '^[0-9a-f]{40}$') { throw "GITHUB_SHA '$commit' is not a commit." }

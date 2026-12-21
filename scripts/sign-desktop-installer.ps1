@@ -77,13 +77,16 @@ function Test-HostedRecord($Job) {
 
 # Refuses a run in which a job ran anywhere but on GitHub's own machines (#1709): the exe is signed here in
 # your name. "Re-run failed jobs" lists a copy of each job it did not run again, with the same runner and no
-# runner group, so such a copy passes only through its record in an earlier attempt.
-function Assert-GitHubRunners($Answer) {
+# runner group, so such a copy passes only through its record in an earlier attempt. With $Names, only those
+# jobs are checked: the main flow checks the two that made and took the files, not a job that only now gets
+# its runner. The hardware-key script checks every job once the run has ended.
+function Assert-GitHubRunners($Answer, [string[]] $Names = @()) {
     $jobs = @(@($Answer.jobs) | Where-Object { $null -ne $_ })
     $total = $Answer.PSObject.Properties['total_count']
     if ($null -eq $total -or "$($total.Value)" -cnotmatch '^[0-9]+$') { throw 'The jobs of the run could not be read: no total count.' }
     if ([int64] "$($total.Value)" -gt $jobs.Count) { throw "The run has $($total.Value) job records, and only $($jobs.Count) could be read. Check its jobs by hand." }
     foreach ($job in $jobs) {
+        if ($Names.Count -gt 0 -and "$($job.name)" -cnotin $Names) { continue }
         if (-not (Test-JobRan $job) -or (Test-HostedRecord $job)) { continue }
         if ($null -eq $job.runner_group_id -and $null -ne $job.runner_id) {
             $earlier = @($jobs | Where-Object { [int64] $_.run_attempt -lt [int64] $job.run_attempt -and "$($_.name)" -ceq "$($job.name)" -and "$($_.runner_id)" -ceq "$($job.runner_id)" -and (Test-HostedRecord $_) })
@@ -289,7 +292,7 @@ try {
     $version = Assert-Run $run $me
     $commit = "$($run.head_sha)"
     $jobs = Get-RunJobs $RunId
-    Assert-GitHubRunners $jobs
+    Assert-GitHubRunners $jobs @($BuildJob, $TakeJob)
     Assert-FirstGate (Select-FirstAttempt $jobs)
     $checkout = Split-Path -Path $PSScriptRoot -Parent
     Assert-Checkout $commit $checkout
@@ -366,7 +369,7 @@ try {
     }
     Assert-FirstAttempt $runNow
     # The records of the read that saw the take job done: they hold its runner too.
-    Assert-GitHubRunners $jobs
+    Assert-GitHubRunners $jobs @($BuildJob, $TakeJob)
     $taken = Join-Path $work 'taken'
     & $Gh run download $RunId --repo $Repo --name desktop-installer --dir $taken
     if ($LASTEXITCODE -ne 0) { throw "Could not download the installer that run $RunId took." }

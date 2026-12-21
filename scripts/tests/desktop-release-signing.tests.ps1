@@ -209,7 +209,8 @@ public static class Program { public static void Main() { } }
         $outputFile = Join-Path $work "github-output-$([Guid]::NewGuid().ToString('N')).txt"
         New-Item -ItemType File -Path $outputFile | Out-Null
         $outDir = Join-Path $work "taken-$([Guid]::NewGuid().ToString('N'))"
-        $environment = @{ GITHUB_REPOSITORY = $repoName; GITHUB_RUN_ID = $runId; GITHUB_SHA = $commit; APP_VERSION = $version
+        # Every value is set here, so the CI job's own run attempt never reaches the script.
+        $environment = @{ GITHUB_REPOSITORY = $repoName; GITHUB_RUN_ID = $runId; GITHUB_RUN_ATTEMPT = '1'; GITHUB_SHA = $commit; APP_VERSION = $version
             INSTALLER_NAME = $installerName; SIGNER_THUMBPRINT = $pin; GITHUB_OUTPUT = $outputFile }
         foreach ($change in $override.GetEnumerator()) { $environment[$change.Name] = $change.Value }
         # A self-signed chain reads UnknownError on Windows; only the release default case keeps Valid.
@@ -293,7 +294,9 @@ public static class Program { public static void Main() { } }
         @('a commit that is not one', @{ GITHUB_SHA = 'abc' }, 'is not a commit'),
         @('a version that is not X.Y.Z', @{ APP_VERSION = '0.3' }, 'is not X.Y.Z'),
         @('an installer name for another version', @{ INSTALLER_NAME = 'LotroPoPolsku-Setup-0.2.9.exe' }, 'does not name version'),
-        @('a run id that is not a number', @{ GITHUB_RUN_ID = 'x' }, 'is not a number')
+        @('a run id that is not a number', @{ GITHUB_RUN_ID = 'x' }, 'is not a number'),
+        @('a re-run', @{ GITHUB_RUN_ATTEMPT = '2' }, 'This is attempt 2 of the run. A re-run never takes a signed installer'),
+        @('a run attempt that is not one', @{ GITHUB_RUN_ATTEMPT = '01' }, 'is not a run attempt')
     )
     foreach ($case in $environmentRefusals) {
         $name, $override, $expected = $case
@@ -455,6 +458,10 @@ public static class Program { public static void Main() { } }
         Complete-Case "owner refuses: $name" @(Get-RefusalProblems { Assert-GitHubRunners (Get-Answer $jobs) } $expected)
     }
     Complete-Case 'owner refuses: more job records than were read' @(Get-RefusalProblems { Assert-GitHubRunners (Get-Answer @($buildRecord) 101) } 'The run has 101 job records, and only 1 could be read.')
+    $laterJob = New-JobRecord 'Check the signatures, install and uninstall' 1 1000015961 $null 'GitHub Actions' 0 'in_progress' ''
+    Complete-Case 'owner: with names, a job outside them is not checked' @(Get-PassProblems { Assert-GitHubRunners (Get-Answer @($buildRecord, $takeRecord, $laterJob)) @('Build the app', 'Take the installer the owner signed') })
+    Complete-Case 'owner refuses: with names, a named job on a machine that is not GitHub''s' @(Get-RefusalProblems { Assert-GitHubRunners (Get-Answer @($selfHosted, $laterJob)) @('Build the app', 'Take the installer the owner signed') } "The job 'Build the app' of attempt 1 ran on the runner 'build-box'")
+    Complete-Case 'owner refuses: with names, the count check still covers every record' @(Get-RefusalProblems { Assert-GitHubRunners (Get-Answer @($buildRecord, $laterJob) 3) @('Build the app') } 'The run has 3 job records, and only 2 could be read.')
     Complete-Case 'owner refuses: one job record more than were read' @(Get-RefusalProblems { Assert-GitHubRunners (Get-Answer @($buildRecord) 2) } 'The run has 2 job records, and only 1 could be read.')
     Complete-Case 'owner refuses: an answer with no total count' @(Get-RefusalProblems { Assert-GitHubRunners ((ConvertTo-Line ([ordered]@{ jobs = @($buildRecord) })) | ConvertFrom-Json) } 'no total count')
     foreach ($case in @(@('null', $null), @('below zero', -1), @('a word', 'many'))) {

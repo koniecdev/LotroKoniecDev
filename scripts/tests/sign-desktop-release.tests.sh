@@ -685,6 +685,11 @@ run_sign STUB_JOBS="total 101"$'\n'"${JOB_BUILD}"
 expect_not_signed 'run 47 has 101 job records, and only 1 could be read.'
 pass 'a list longer than one page stops the signing'
 
+CASE='one job record more than were read'
+run_sign STUB_JOBS="total 2"$'\n'"${JOB_BUILD}"
+expect_not_signed 'run 47 has 2 job records, and only 1 could be read.'
+pass 'one record missing from the list already stops the signing'
+
 for jobs in '' 'total x' "total 1"$'\n'$'one\t17\t0\t10\tGitHub Actions\tr\tBuild the app' "total 1"$'\n'$'1\tabc\t0\t10\tGitHub Actions\tr\tBuild the app'; do
     CASE="job records '${jobs//$'\n'/|}'"
     run_sign STUB_JOBS="$jobs"

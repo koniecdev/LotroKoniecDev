@@ -450,7 +450,12 @@ public static class Program { public static void Main() { } }
         Complete-Case "owner refuses: $name" @(Get-RefusalProblems { Assert-GitHubRunners (Get-Answer $jobs) } $expected)
     }
     Complete-Case 'owner refuses: more job records than were read' @(Get-RefusalProblems { Assert-GitHubRunners (Get-Answer @($buildRecord) 101) } 'The run has 101 job records, and only 1 could be read.')
+    Complete-Case 'owner refuses: one job record more than were read' @(Get-RefusalProblems { Assert-GitHubRunners (Get-Answer @($buildRecord) 2) } 'The run has 2 job records, and only 1 could be read.')
     Complete-Case 'owner refuses: an answer with no total count' @(Get-RefusalProblems { Assert-GitHubRunners ((ConvertTo-Line ([ordered]@{ jobs = @($buildRecord) })) | ConvertFrom-Json) } 'no total count')
+    foreach ($case in @(@('null', $null), @('below zero', -1), @('a word', 'many'))) {
+        $name, $total = $case
+        Complete-Case "owner refuses: a total count that is $name" @(Get-RefusalProblems { Assert-GitHubRunners ((ConvertTo-Line ([ordered]@{ total_count = $total; jobs = @($buildRecord) })) | ConvertFrom-Json) } 'no total count')
+    }
 
     # A git repository with a remote, holding the files the owner's script runs, so the checkout checks and the
     # whole run below work as on the owner's computer, where the script checks its own checkout.

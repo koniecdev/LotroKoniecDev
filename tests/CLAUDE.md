@@ -86,8 +86,8 @@ mutation score drops below it. It is a calibrated starting point; adjust it in t
   `Frontend.Tests.Unit` (#1650); for the age of the desktop app's update record in
   `Infrastructure.Tests.Integration` (#1679); for the desktop app's usage sessions in `Tests.Unit` and the
   times of its consent file in `DesktopApp.Tests.Unit` (#1675); and for the pause between the tries to
-  delete the installer's old log in `Infrastructure.Tests.Integration` and in `Tests.Infrastructure`, there
-  through the linked `tests/Shared/TimerWatchingTimeProvider` (#1780).
+  delete the installer's old log in `Infrastructure.Tests.Integration` and `Tests.Infrastructure` (#1780,
+  through the linked `tests/Shared/TimerWatchingTimeProvider` where a test counts the clock's wake-ups).
 - **Xunit.SkippableFact**: E2E tests that need Windows and a real DAT.
 - **Bogus**: generated user data in `AuthSystem.API.Tests.Integration` and `TranslationSystem.E2E.Tests`.
 - **coverlet.collector**: code coverage.

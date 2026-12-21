@@ -2,6 +2,7 @@ using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
 using LotroKoniecDev.Infrastructure.AppUpdating;
+using LotroKoniecDev.Tests.Shared;
 using Microsoft.Extensions.Time.Testing;
 
 namespace LotroKoniecDev.Infrastructure.Tests.Integration.Tests;
@@ -13,6 +14,14 @@ namespace LotroKoniecDev.Infrastructure.Tests.Integration.Tests;
 public sealed class AppUpdateWorkspaceTests : IDisposable
 {
     private static readonly TimeSpan RetryPause = TimeSpan.FromMilliseconds(200);
+
+    /// <summary>The pause the app ships with: 10 tries, about five seconds in all (ADR-0081).</summary>
+    private static readonly TimeSpan AppRetryPause = TimeSpan.FromMilliseconds(500);
+
+    private static readonly TimeSpan OneMillisecond = TimeSpan.FromMilliseconds(1);
+
+    /// <summary>Real time. It only turns a pause that never ends on the fake clock into a failure.</summary>
+    private static readonly TimeSpan WaitLimit = TimeSpan.FromSeconds(10);
 
     private readonly string _root = Path.Combine(Path.GetTempPath(), $"lotro-update-workspace-tests-{Guid.NewGuid():N}");
 
@@ -194,7 +203,35 @@ public sealed class AppUpdateWorkspaceTests : IDisposable
         clock.Advance(RetryPause);
 
         // Assert: with the folder gone, one more try would succeed.
-        await Should.ThrowAsync<OperationCanceledException>(async () => await preparing);
+        await Should.ThrowAsync<OperationCanceledException>(async () => await preparing.WaitAsync(WaitLimit));
+    }
+
+    [Fact]
+    public async Task PrepareInstallerLogPathAsync_ALogThatStaysInTheWay_FailsAfterNinePausesOfHalfASecond()
+    {
+        // Arrange: a folder where the log should be fails every try on every OS, and the app's own pause runs.
+        Directory.CreateDirectory(Path.Combine(LogFolder, "update-install.log"));
+        TimerWatchingTimeProvider clock = new();
+        AppUpdateWorkspace sut = new(DownloadsRoot, LogFolder, clock);
+
+        // Act
+        Task<Result<string>> preparing = sut.PrepareInstallerLogPathAsync(CancellationToken.None);
+        await clock.WaitForNextTimerAsync();
+        clock.Advance(AppRetryPause - OneMillisecond);
+        int wakeUpsBeforeTheFirstPauseEnds = clock.WakeUps;
+        clock.Advance(OneMillisecond);
+        for (int pause = 2; pause <= 9; pause++)
+        {
+            await clock.WaitForNextTimerAsync();
+            clock.Advance(AppRetryPause);
+        }
+
+        Result<string> logPath = await preparing.WaitAsync(WaitLimit);
+
+        // Assert
+        wakeUpsBeforeTheFirstPauseEnds.ShouldBe(0);
+        clock.WakeUps.ShouldBe(9);
+        logPath.Error.Code.ShouldBe(DomainErrors.AppUpdate.FileSystemErrorCode);
     }
 
     [Fact]

@@ -3,8 +3,9 @@ using LotroKoniecDev.DesktopApp;
 namespace LotroKoniecDev.Tests.Infrastructure.Tests;
 
 /// <summary>
-/// The desktop app's <c>config.json</c> and file check against the real filesystem (#43). The first
-/// save has no file to replace, which is why the save moves a new file into place.
+/// The desktop app's <c>config.json</c>, the delete of its <c>consent.json</c> (#1737) and the file check
+/// against the real filesystem (#43). The first save has no file to replace, which is why the save moves a
+/// new file into place.
 /// </summary>
 public sealed class DesktopSettingsFileTests : IDisposable
 {

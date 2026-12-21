@@ -299,7 +299,8 @@ player's translation file that fails after the open (a range another program loc
 Desktop app suites sit here too, because only this Windows suite can load the x86 exe:
 `DesktopAppDependencyInjectionTests` builds its composition root with the real adapters,
 `DesktopAppManifestTests` reads the built `LotroPoPolsku.exe`, `DesktopSettingsFileTests`
-saves and reads `config.json` and checks files on the real disk, `DesktopAppDataFolderTests`
+saves and reads `config.json`, deletes `consent.json` (a missing file or folder counts as deleted, a
+held or read-only one throws and stays, #1737) and checks files on the real disk, `DesktopAppDataFolderTests`
 checks that the app keeps its files under the exe's folder (#1464), `DesktopAppLogTemplateTests`
 that every log line carries its date (#42), `WindowsSessionEndHoldTests` what a real, hidden
 Avalonia window answers to Windows' end-of-session question and which reason it carries, during a

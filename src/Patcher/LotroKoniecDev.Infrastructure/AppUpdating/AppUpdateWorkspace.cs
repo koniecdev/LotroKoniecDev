@@ -168,7 +168,10 @@ public sealed class AppUpdateWorkspace : IAppUpdateWorkspace
     {
     }
 
-    /// <summary>Tests also pass no pause, so a held log fails at once, or a short one that their clock ends.</summary>
+    /// <summary>
+    /// Tests also pass their own pause: none, so a held log fails at once, or a short one that their fake clock
+    /// ends.
+    /// </summary>
     internal AppUpdateWorkspace(string downloadsRoot, string logFolder, TimeProvider timeProvider, TimeSpan oldLogRetryPause)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(downloadsRoot);

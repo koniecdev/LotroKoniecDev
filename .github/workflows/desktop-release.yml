@@ -2,7 +2,7 @@ name: Desktop release
 run-name: ${{ github.event_name == 'workflow_dispatch' && format('Desktop release {0}', inputs.version) || github.event.pull_request.title }}
 
 # The desktop app's installer and its GitHub Release (spec 0016; ADR-0070, amendments of 2026-11-16,
-# 2026-12-07 and 2026-12-13; ADR-0082 for the code signing, amendment of 2026-12-14).
+# 2026-12-07, 2026-12-13 and 2026-12-21; ADR-0082 for the code signing, amendment of 2026-12-14).
 #
 # "Run workflow" on main with a version X.Y.Z runs four jobs. The owner approves two of them in the
 # desktop-release environment:

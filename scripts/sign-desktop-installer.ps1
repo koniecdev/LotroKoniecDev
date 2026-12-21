@@ -60,7 +60,10 @@ function Select-FirstAttempt($Answer) {
 
 # A re-run builds or takes the commit of its first attempt, so it is never signed (#1709).
 function Assert-FirstAttempt($Run) {
-    if ("$($Run.run_attempt)" -cne '1') { throw "Run $($Run.id) is attempt $($Run.run_attempt). A re-run is never signed: start a new run with Run workflow and sign that one." }
+    $property = $Run.PSObject.Properties['run_attempt']
+    $attempt = if ($null -eq $property) { '' } else { "$($property.Value)" }
+    if ($attempt -cnotmatch '^[0-9]+$') { throw "Run $($Run.id) names no run attempt." }
+    if ($attempt -cne '1') { throw "Run $($Run.id) is attempt $attempt. A re-run is never signed: start a new run with Run workflow and sign that one." }
 }
 
 # A job that never got a runner has no runner and no step.

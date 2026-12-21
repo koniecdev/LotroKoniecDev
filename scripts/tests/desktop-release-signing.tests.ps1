@@ -381,7 +381,8 @@ public static class Program { public static void Main() { } }
         @('a title with no full version', @{ display_title = 'Desktop release 0.3' }, "not 'Desktop release X.Y.Z'"),
         @('version 0.0.0', @{ display_title = 'Desktop release 0.0.0' }, 'never released'),
         @('no commit', @{ head_sha = 'abc' }, 'names no commit'),
-        @('a re-run', @{ run_attempt = 2 }, 'is attempt 2. A re-run is never signed')
+        @('a re-run', @{ run_attempt = 2 }, 'is attempt 2. A re-run is never signed'),
+        @('no run attempt', @{ run_attempt = $null }, 'names no run attempt')
     )
     foreach ($case in $runRefusals) {
         $name, $changes, $expected = $case

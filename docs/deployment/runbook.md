@@ -1340,8 +1340,8 @@ token, and that token is never a bypass: any branch's workflow could get one. Ch
 id=$(gh api repos/koniecdev/LotroKoniecDev/rulesets --jq '.[] | select(.target == "tag") | .id')
 gh api "repos/koniecdev/LotroKoniecDev/rulesets/$id" \
   --jq '{target, enforcement, include: .conditions.ref_name.include, rules: [.rules[].type], bypass: .bypass_actors, current_user_can_bypass}'
-# {"target":"tag","enforcement":"active","include":["refs/tags/desktop-v*"],"rules":["update","deletion"],
-#  "bypass":[{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"always"}],"current_user_can_bypass":"always"}
+# {"bypass":[{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"always"}],"current_user_can_bypass":"always",
+#  "enforcement":"active","include":["refs/tags/desktop-v*"],"rules":["update","deletion"],"target":"tag"}
 ```
 
 Then prove that `gh`, as you use it for a take-down, can still delete a tag. Make a tag that matches the

@@ -289,7 +289,8 @@ public static class Program { public static void Main() { } }
     )
     $null = Invoke-Take '' @($draft) $good
     Complete-Case 'take: a missing pin stops it before it asks GitHub anything' @(if (@(Get-GhCalls).Count -gt 0) { "it called gh: $(@(Get-GhCalls) -join '; ')" })
-    # The workflow's own values, broken as only a wrong edit of the workflow could break them.
+    # The workflow's own values, broken as only a wrong edit of the workflow could break them, and the attempt
+    # number a plain re-run gives.
     $environmentRefusals = @(
         @('a commit that is not one', @{ GITHUB_SHA = 'abc' }, 'is not a commit'),
         @('a version that is not X.Y.Z', @{ APP_VERSION = '0.3' }, 'is not X.Y.Z'),
@@ -462,7 +463,9 @@ public static class Program { public static void Main() { } }
     }
     Complete-Case 'owner refuses: more job records than were read' @(Get-RefusalProblems { Assert-GitHubRunners (Get-Answer @($buildRecord) 101) } 'The run has 101 job records, and only 1 could be read.')
     $laterJob = New-JobRecord 'Check the signatures, install and uninstall' 1 1000015961 $null 'GitHub Actions' 0 'in_progress' ''
-    Complete-Case 'owner: with names, a job outside them is not checked' @(Get-PassProblems { Assert-GitHubRunners (Get-Answer @($buildRecord, $takeRecord, $laterJob)) @('Build the app', 'Take the installer the owner signed') })
+    Complete-Case 'owner: with names, a job outside them with no runner group yet is not checked' @(Get-PassProblems { Assert-GitHubRunners (Get-Answer @($buildRecord, $takeRecord, $laterJob)) @('Build the app', 'Take the installer the owner signed') })
+    $foreignLaterJob = New-JobRecord 'Check the signatures, install and uninstall' 1 17 1 'Default' 3 'in_progress' '' -runnerName 'build-box'
+    Complete-Case 'owner refuses: with names, a job outside them in another runner group' @(Get-RefusalProblems { Assert-GitHubRunners (Get-Answer @($buildRecord, $takeRecord, $foreignLaterJob)) @('Build the app', 'Take the installer the owner signed') } "The job 'Check the signatures, install and uninstall' of attempt 1 ran on the runner 'build-box' in the group 'Default'")
     Complete-Case 'owner refuses: with names, a named job on a machine that is not GitHub''s' @(Get-RefusalProblems { Assert-GitHubRunners (Get-Answer @($selfHosted, $laterJob)) @('Build the app', 'Take the installer the owner signed') } "The job 'Build the app' of attempt 1 ran on the runner 'build-box'")
     Complete-Case 'owner refuses: with names, the count check still covers every record' @(Get-RefusalProblems { Assert-GitHubRunners (Get-Answer @($buildRecord, $laterJob) 3) @('Build the app') } 'The run has 3 job records, and only 2 could be read.')
     Complete-Case 'owner refuses: one job record more than were read' @(Get-RefusalProblems { Assert-GitHubRunners (Get-Answer @($buildRecord) 2) } 'The run has 2 job records, and only 1 could be read.')
@@ -927,7 +930,8 @@ public static class Client
         if ($result.Plain.Contains('MATCH:')) { 'it said MATCH' }
     )
 
-    # The read that sees the take job done can list the install test with its runner and no runner group yet.
+    # Should the read that sees the take job done list the install test with its runner and no runner group yet
+    # (not seen on real runs), the check before MATCH must not refuse a good release for it.
     $takenWithInstallTest = @((New-Job 'Build the app' 'completed' 'success'), (New-Job 'Take the installer the owner signed' 'completed' 'success'),
         (New-JobRecord 'Check the signatures, install and uninstall' 1 1000016050 $null 'GitHub Actions' 0 'in_progress' ''))
     $result = Invoke-Owner (Get-RunRules "$workFolder\installer" $firstGate @(, @((ConvertTo-Jobs $takenWithInstallTest), 0, '')))

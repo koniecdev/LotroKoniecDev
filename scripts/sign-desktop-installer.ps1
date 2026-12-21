@@ -6,8 +6,9 @@
 # Run it from a clean checkout of the run's commit, after you read what changed in the files that run here
 # since the last release you signed: the code of that commit runs next to your open SimplySign session. It
 # never approves anything: you give both approvals in the browser. It never signs a re-run, and it refuses a
-# run in which a job ran anywhere but on GitHub's own machines, before the signing and again before MATCH
-# (#1709). Next to MATCH it prints the line that checks the installer you download for the test install.
+# run in which a job ran on a runner outside GitHub's own group, before the signing and again before MATCH;
+# only a later job whose runner has no group yet is left to the hardware-key script (#1709). Next to MATCH
+# it prints the line that checks the installer you download for the test install.
 #
 # Usage:   pwsh scripts/sign-desktop-installer.ps1 <run id> [-Thumbprint <the pinned one, while two are valid>]
 # Needs:   gh, signed in with a token that has Actions read and Contents write and no right to approve a
@@ -77,16 +78,17 @@ function Test-HostedRecord($Job) {
 
 # Refuses a run in which a job ran anywhere but on GitHub's own machines (#1709): the exe is signed here in
 # your name. "Re-run failed jobs" lists a copy of each job it did not run again, with the same runner and no
-# runner group, so such a copy passes only through its record in an earlier attempt. With $Names, only those
-# jobs are checked: the main flow checks the two that made and took the files, not a job that only now gets
-# its runner. The hardware-key script checks every job once the run has ended.
+# runner group, so such a copy passes only through its record in an earlier attempt. With $Names, a record of
+# another job that has no runner group yet is skipped: the main flow names the two jobs that made and took the
+# files, and a later job may only now be getting its runner. A record of any job in another group is refused.
+# The hardware-key script checks every job once the run has ended.
 function Assert-GitHubRunners($Answer, [string[]] $Names = @()) {
     $jobs = @(@($Answer.jobs) | Where-Object { $null -ne $_ })
     $total = $Answer.PSObject.Properties['total_count']
     if ($null -eq $total -or "$($total.Value)" -cnotmatch '^[0-9]+$') { throw 'The jobs of the run could not be read: no total count.' }
     if ([int64] "$($total.Value)" -gt $jobs.Count) { throw "The run has $($total.Value) job records, and only $($jobs.Count) could be read. Check its jobs by hand." }
     foreach ($job in $jobs) {
-        if ($Names.Count -gt 0 -and "$($job.name)" -cnotin $Names) { continue }
+        if ($Names.Count -gt 0 -and "$($job.name)" -cnotin $Names -and $null -eq $job.runner_group_id) { continue }
         if (-not (Test-JobRan $job) -or (Test-HostedRecord $job)) { continue }
         if ($null -eq $job.runner_group_id -and $null -ne $job.runner_id) {
             $earlier = @($jobs | Where-Object { [int64] $_.run_attempt -lt [int64] $job.run_attempt -and "$($_.name)" -ceq "$($job.name)" -and "$($_.runner_id)" -ceq "$($job.runner_id)" -and (Test-HostedRecord $_) })

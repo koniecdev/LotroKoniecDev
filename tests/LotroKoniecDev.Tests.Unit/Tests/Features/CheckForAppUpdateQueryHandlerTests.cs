@@ -708,6 +708,49 @@ public sealed class CheckForAppUpdateQueryHandlerTests
         result.Value.Outcome.ShouldBe(AppUpdateCheckOutcome.NotTheInstalledCopy);
     }
 
+    [Fact]
+    public async Task Handle_ACopyAfterAFailedDownload_SaysItIsACopyInsteadOfThatItTriesAgain()
+    {
+        // Arrange: the skip's text promises a try at the next start, which a copy never makes.
+        HasRecord(AppUpdateRecordKind.DownloadFailed, "0.3.0", TimeSpan.FromMinutes(1));
+        RunsAs(RunningCopy.AnotherCopy);
+
+        // Act
+        Result<AppUpdateCheckResponse> result = await Check();
+
+        // Assert
+        result.Value.Outcome.ShouldBe(AppUpdateCheckOutcome.NotTheInstalledCopy);
+    }
+
+    [Fact]
+    public async Task Handle_ACopyStartedWithTheFailedInstallFlag_SaysItIsACopy()
+    {
+        // Arrange
+        HasRecord(AppUpdateRecordKind.InstallStarted, "0.3.0", TimeSpan.FromMinutes(1));
+        RunsAs(RunningCopy.AnotherCopy);
+
+        // Act
+        Result<AppUpdateCheckResponse> result = await _sut.Handle(
+            new CheckForAppUpdateQuery(Installed, StartedAfterFailedInstall: true), CancellationToken.None);
+
+        // Assert
+        result.Value.Outcome.ShouldBe(AppUpdateCheckOutcome.NotTheInstalledCopy);
+    }
+
+    [Fact]
+    public async Task Handle_ACopyWithARecord_StillTakesTheRecord()
+    {
+        // Arrange: the record acts once, whoever reads it.
+        HasRecord(AppUpdateRecordKind.DownloadFailed, "0.3.0", TimeSpan.FromMinutes(1));
+        RunsAs(RunningCopy.AnotherCopy);
+
+        // Act
+        await Check();
+
+        // Assert: taking the record deletes it, which the answer does not show.
+        _workspace.Received(1).TakeUpdateRecord();
+    }
+
     [Theory]
     [InlineData(RunningCopy.ThisCopy)]
     [InlineData(RunningCopy.NoInstalledApp)]

@@ -32,8 +32,10 @@ internal sealed partial class CheckForAppUpdateQueryHandler
         }
 
         // Also before the version check: the record acts once, and the release smoke test runs a
-        // developer build (spec 0016, "The update record").
-        if (TakeFailedAttempt(query, unfinishedInstall, out bool repairWaits) is { } failedAttempt)
+        // developer build (spec 0016, "The update record"). A copy takes its record too, but it never tries
+        // again, so it does not skip: it says why it never updates (#1712).
+        if (TakeFailedAttempt(query, unfinishedInstall, out bool repairWaits) is { } failedAttempt
+            && runningCopy is not RunningCopy.AnotherCopy)
         {
             LogSkipped(_logger, failedAttempt.Kind.ToString(), failedAttempt.Version);
 

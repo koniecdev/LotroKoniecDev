@@ -417,6 +417,26 @@ begin
   Log('Could not delete ' + Path + '.');
 end;
 
+{ Only for the move from Program Files: only an administrator can change that folder, and only an elevated Setup
+  runs the move, which Windows needs to write the delete for its next restart. A refusal is logged, and the move
+  goes on. }
+procedure DeleteAtRestart(const Path: String);
+begin
+  try
+    RestartReplace(Path, '');
+    Log('Windows will delete ' + Path + ' at its next restart.');
+  except
+    Log('Could not schedule ' + Path + ' for deletion at the next restart: ' + GetExceptionMessage());
+  end;
+end;
+
+procedure DeleteOldFile(const Path: String);
+begin
+  DeleteWithRetries(Path);
+  if FileExists(Path) then
+    DeleteAtRestart(Path);
+end;
+
 procedure AddFile(var Files: TArrayOfString; const Name: String);
 begin
   SetArrayLength(Files, GetArrayLength(Files) + 1);
@@ -613,17 +633,21 @@ begin
     Sleep(500);
   end;
 
-  { An old exe that stays would start, update itself and run this move again, so it loses at least its name. }
+  { An old exe that stays would start, update itself and run this move again, so it loses at least its name, and
+    when another program holds it even against that, Windows deletes it at its next restart (#1712). }
   DeleteWithRetries(OldFolder + '\' + AppExeName);
   if FileExists(OldFolder + '\' + AppExeName) and
      not RenameFile(OldFolder + '\' + AppExeName, OldFolder + '\' + AppExeName + '.old') then
+  begin
     Log('Could not rename the old exe either.');
+    DeleteAtRestart(OldFolder + '\' + AppExeName);
+  end;
 
   Files := ['LICENSE', 'NOTICE', 'THIRD-PARTY-NOTICES.md', 'av_libglesv2.dll', 'datexport.dll',
     'libHarfBuzzSharp.dll', 'libSkiaSharp.dll', 'msvcp71.dll', 'msvcp90.dll', 'msvcr71.dll', 'msvcr80.dll',
     'zlib1T.dll', 'unins000.exe', 'unins000.dat', 'unins000.msg'];
   for Index := 0 to GetArrayLength(Files) - 1 do
-    DeleteWithRetries(OldFolder + '\' + Files[Index]);
+    DeleteOldFile(OldFolder + '\' + Files[Index]);
 
   DeleteFile(ExpandConstant('{commondesktop}\') + ShortcutName);
   DeleteFile(ExpandConstant('{commonprograms}\') + ShortcutName);

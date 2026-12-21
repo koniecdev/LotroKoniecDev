@@ -14,7 +14,7 @@ namespace LotroKoniecDev.Infrastructure;
 
 /// <summary>
 /// Registers the adapters that run on any OS. A host on Windows also calls
-/// <c>AddWindowsInfrastructureServices()</c> for the six Windows ports (ADR-0033).
+/// <c>AddWindowsInfrastructureServices()</c> for the seven Windows ports (ADR-0033).
 /// </summary>
 public static class InfrastructureDependencyInjection
 {

@@ -82,6 +82,8 @@ internal static class EventIds
     public const int AppUpdateRecordNotWritten = 5313;
     public const int AppUpdateUnfinishedInstall = 5314;
     public const int AppUpdateReinstalling = 5315;
+    public const int AppUpdateRunningCopy = 5316;
+    public const int AppUpdateRunningCopyUnknown = 5317;
 
     // Error Reporting (5400–5449)
     public const int ErrorReportSent = 5400;

@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using LotroKoniecDev.Application.Abstractions;
@@ -8,7 +7,6 @@ using LotroKoniecDev.Application.Features.GameFolderAccess;
 using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
 using LotroKoniecDev.Infrastructure.Windows.GameLaunching;
-using Microsoft.Win32.SafeHandles;
 
 namespace LotroKoniecDev.Infrastructure.Windows.GameFolderAccess;
 
@@ -17,16 +15,12 @@ namespace LotroKoniecDev.Infrastructure.Windows.GameFolderAccess;
 /// with admin rights (#1707). The path comes from the open file's handle, not from the settings, so a link
 /// in the saved path cannot point the grant at another folder.
 /// </summary>
-public sealed partial class GameFolderGrantor : IGameFolderGrantor
+public sealed class GameFolderGrantor : IGameFolderGrantor
 {
     /// <summary>The built-in Users group by its SID, because its name differs between Windows languages.</summary>
     private const string UsersGroup = "*S-1-5-32-545";
 
     private const string TrustedInstallerSid = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464";
-
-    private const string LongPathPrefix = @"\\?\";
-
-    private const string LongNetworkPathPrefix = @"\\?\UNC\";
 
     private static readonly SecurityIdentifier[] AdministratorOwners =
     [
@@ -69,7 +63,7 @@ public sealed partial class GameFolderGrantor : IGameFolderGrantor
         {
             // Not shared for delete: that is what stops a rename of the file and of every folder above it.
             stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            string realPath = RealPathOf(stream.SafeFileHandle);
+            string realPath = FinalPath.Of(stream.SafeFileHandle);
             string folder = Path.GetDirectoryName(realPath) ?? realPath;
             GameFolderFacts facts = new(
                 realPath,
@@ -105,25 +99,6 @@ public sealed partial class GameFolderGrantor : IGameFolderGrantor
         _readOwner = readOwner ?? ReadOwner;
     }
 
-    /// <summary>The path Windows itself knows the file by. The prefix goes, because the player reads the path.</summary>
-    private static string RealPathOf(SafeFileHandle file)
-    {
-        char[] buffer = new char[short.MaxValue];
-        uint length = GetFinalPathNameByHandleW(file, buffer, (uint)buffer.Length, 0);
-        if (length == 0 || length >= buffer.Length)
-        {
-            throw new Win32Exception(Marshal.GetLastPInvokeError());
-        }
-
-        string path = new(buffer, 0, (int)length);
-        return path switch
-        {
-            _ when path.StartsWith(LongNetworkPathPrefix, StringComparison.Ordinal) => $@"\\{path[LongNetworkPathPrefix.Length..]}",
-            _ when path.StartsWith(LongPathPrefix, StringComparison.Ordinal) => path[LongPathPrefix.Length..],
-            _ => path
-        };
-    }
-
     /// <summary>
     /// Walked by hand, because .NET's own walk follows a junction, and one that points up would never end. A link
     /// is listed but not entered. A folder that cannot be listed fails the hold, so nothing unseen gets the grant.
@@ -151,10 +126,6 @@ public sealed partial class GameFolderGrantor : IGameFolderGrantor
     private static SecurityIdentifier? ReadOwner(string folder) =>
         new DirectoryInfo(folder).GetAccessControl(AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier))
             as SecurityIdentifier;
-
-    [LibraryImport("kernel32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
-    private static partial uint GetFinalPathNameByHandleW(
-        SafeFileHandle file, [Out] char[] path, uint pathLength, uint flags);
 
     private sealed class HeldGameFile : IHeldGameFile
     {

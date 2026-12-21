@@ -30,7 +30,13 @@ public enum AppUpdateCheckOutcome
     /// This one start asked nothing, because the last attempt failed (owner decision of 2026-12-08 on
     /// #1679). The next start checks again.
     /// </summary>
-    Skipped
+    Skipped,
+
+    /// <summary>
+    /// The running program is a copy, and the install on record holds another one. The installer would update
+    /// that one, so this copy asked nothing and stays on its version (#1712).
+    /// </summary>
+    NotTheInstalledCopy
 }
 
 /// <summary>
@@ -60,4 +66,6 @@ public sealed record AppUpdateCheckResponse(
 
     public static AppUpdateCheckResponse Skipped(AppUpdateRecordKind failedAttempt, string? failedVersion = null) =>
         new(AppUpdateCheckOutcome.Skipped, null, null, failedAttempt, failedVersion);
+
+    public static AppUpdateCheckResponse NotTheInstalledCopy() => new(AppUpdateCheckOutcome.NotTheInstalledCopy, null, null);
 }

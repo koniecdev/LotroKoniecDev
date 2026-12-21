@@ -14,6 +14,7 @@ public sealed class CheckForAppUpdateQueryHandlerTests
 
     private readonly IGitHubReleaseClient _releaseClient = Substitute.For<IGitHubReleaseClient>();
     private readonly IAppUpdateWorkspace _workspace = Substitute.For<IAppUpdateWorkspace>();
+    private readonly IInstalledCopyCheck _installedCopy = Substitute.For<IInstalledCopyCheck>();
     private readonly CheckForAppUpdateQueryHandler _sut;
 
     [Fact]
@@ -378,7 +379,7 @@ public sealed class CheckForAppUpdateQueryHandlerTests
         HasRecord(AppUpdateRecordKind.InstallStarted, Installed, TimeSpan.FromMinutes(1));
         ReturnsReleases(Release("desktop-v0.3.0"));
         using CapturingLoggerFactory logs = new();
-        CheckForAppUpdateQueryHandler sut = new(_releaseClient, _workspace, logs.CreateLogger<CheckForAppUpdateQueryHandler>());
+        CheckForAppUpdateQueryHandler sut = new(_releaseClient, _workspace, _installedCopy, logs.CreateLogger<CheckForAppUpdateQueryHandler>());
 
         // Act
         Result<AppUpdateCheckResponse> result = await sut.Handle(
@@ -396,7 +397,7 @@ public sealed class CheckForAppUpdateQueryHandlerTests
         HasRecord(AppUpdateRecordKind.Unreadable, string.Empty, TimeSpan.Zero);
         ReturnsReleases(Release("desktop-v0.3.0"));
         using CapturingLoggerFactory logs = new();
-        CheckForAppUpdateQueryHandler sut = new(_releaseClient, _workspace, logs.CreateLogger<CheckForAppUpdateQueryHandler>());
+        CheckForAppUpdateQueryHandler sut = new(_releaseClient, _workspace, _installedCopy, logs.CreateLogger<CheckForAppUpdateQueryHandler>());
 
         // Act
         Result<AppUpdateCheckResponse> result = await sut.Handle(new CheckForAppUpdateQuery(Installed), CancellationToken.None);
@@ -448,7 +449,7 @@ public sealed class CheckForAppUpdateQueryHandlerTests
         HasRecord(AppUpdateRecordKind.InstallStarted, "0.3.0", TimeSpan.FromMinutes(1), deleted: false);
         ReturnsReleases();
         using CapturingLoggerFactory logs = new();
-        CheckForAppUpdateQueryHandler sut = new(_releaseClient, _workspace, logs.CreateLogger<CheckForAppUpdateQueryHandler>());
+        CheckForAppUpdateQueryHandler sut = new(_releaseClient, _workspace, _installedCopy, logs.CreateLogger<CheckForAppUpdateQueryHandler>());
 
         // Act
         await sut.Handle(new CheckForAppUpdateQuery(Installed), CancellationToken.None);
@@ -478,7 +479,7 @@ public sealed class CheckForAppUpdateQueryHandlerTests
         InstallerLeftItsMarker();
         HasRecord(AppUpdateRecordKind.InstallStarted, Installed, TimeSpan.FromMinutes(1));
         using CapturingLoggerFactory logs = new();
-        CheckForAppUpdateQueryHandler sut = new(_releaseClient, _workspace, logs.CreateLogger<CheckForAppUpdateQueryHandler>());
+        CheckForAppUpdateQueryHandler sut = new(_releaseClient, _workspace, _installedCopy, logs.CreateLogger<CheckForAppUpdateQueryHandler>());
 
         // Act
         Result<AppUpdateCheckResponse> result = await sut.Handle(
@@ -497,7 +498,7 @@ public sealed class CheckForAppUpdateQueryHandlerTests
         InstallerLeftItsMarker();
         ReturnsReleases(Release("desktop-v0.2.0"));
         using CapturingLoggerFactory logs = new();
-        CheckForAppUpdateQueryHandler sut = new(_releaseClient, _workspace, logs.CreateLogger<CheckForAppUpdateQueryHandler>());
+        CheckForAppUpdateQueryHandler sut = new(_releaseClient, _workspace, _installedCopy, logs.CreateLogger<CheckForAppUpdateQueryHandler>());
 
         // Act
         Result<AppUpdateCheckResponse> result = await sut.Handle(new CheckForAppUpdateQuery(Installed), CancellationToken.None);
@@ -569,7 +570,7 @@ public sealed class CheckForAppUpdateQueryHandlerTests
         HasRecord(AppUpdateRecordKind.InstallStarted, Installed, TimeSpan.FromMinutes(1));
         ReturnsReleases(Release("desktop-v0.2.0"));
         using CapturingLoggerFactory logs = new();
-        CheckForAppUpdateQueryHandler sut = new(_releaseClient, _workspace, logs.CreateLogger<CheckForAppUpdateQueryHandler>());
+        CheckForAppUpdateQueryHandler sut = new(_releaseClient, _workspace, _installedCopy, logs.CreateLogger<CheckForAppUpdateQueryHandler>());
 
         // Act
         await sut.Handle(new CheckForAppUpdateQuery(Installed), CancellationToken.None);
@@ -586,7 +587,7 @@ public sealed class CheckForAppUpdateQueryHandlerTests
         InstallerLeftItsMarker();
         ReturnsReleases(Release("desktop-v0.2.0"), Release("desktop-v0.3.0"));
         using CapturingLoggerFactory logs = new();
-        CheckForAppUpdateQueryHandler sut = new(_releaseClient, _workspace, logs.CreateLogger<CheckForAppUpdateQueryHandler>());
+        CheckForAppUpdateQueryHandler sut = new(_releaseClient, _workspace, _installedCopy, logs.CreateLogger<CheckForAppUpdateQueryHandler>());
 
         // Act
         Result<AppUpdateCheckResponse> result = await sut.Handle(new CheckForAppUpdateQuery(Installed), CancellationToken.None);
@@ -605,7 +606,7 @@ public sealed class CheckForAppUpdateQueryHandlerTests
         InstallerLeftItsMarker();
         ReturnsReleases(Release(tag), Release("desktop-v0.1.0"));
         using CapturingLoggerFactory logs = new();
-        CheckForAppUpdateQueryHandler sut = new(_releaseClient, _workspace, logs.CreateLogger<CheckForAppUpdateQueryHandler>());
+        CheckForAppUpdateQueryHandler sut = new(_releaseClient, _workspace, _installedCopy, logs.CreateLogger<CheckForAppUpdateQueryHandler>());
 
         // Act
         Result<AppUpdateCheckResponse> result = await sut.Handle(new CheckForAppUpdateQuery(Installed), CancellationToken.None);
@@ -660,10 +661,128 @@ public sealed class CheckForAppUpdateQueryHandlerTests
         result.Value.Outcome.ShouldBe(AppUpdateCheckOutcome.Skipped);
     }
 
+    [Fact]
+    public async Task Handle_ACopyWhileTheInstallOnRecordHoldsAnotherProgram_AsksNothingAndSaysSo()
+    {
+        // Arrange
+        RunsAs(RunningCopy.AnotherCopy);
+        ReturnsReleases(Release("desktop-v0.3.0"));
+
+        // Act
+        Result<AppUpdateCheckResponse> result = await Check();
+
+        // Assert
+        result.Value.Outcome.ShouldBe(AppUpdateCheckOutcome.NotTheInstalledCopy);
+        result.Value.Update.ShouldBeNull();
+        await _releaseClient.DidNotReceive().ListReleasesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_ACopyThatCarriesTheInstallersMarker_DoesNotReinstallItsOwnVersion()
+    {
+        // Arrange: the marker came with a copy of the installed folder (#1712).
+        InstallerLeftItsMarker();
+        RunsAs(RunningCopy.AnotherCopy);
+        ReturnsReleases(Release("desktop-v0.2.0"));
+
+        // Act
+        Result<AppUpdateCheckResponse> result = await Check();
+
+        // Assert
+        result.Value.Outcome.ShouldBe(AppUpdateCheckOutcome.NotTheInstalledCopy);
+        await _releaseClient.DidNotReceive().ListReleasesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_ACopyWithTheRecordOfItsLastInstall_DoesNotInstallAgain()
+    {
+        // Arrange: the copy ran Setup at its last start, and Setup updated the installed app instead.
+        HasRecord(AppUpdateRecordKind.InstallStarted, "0.3.0", TimeSpan.FromMinutes(1));
+        RunsAs(RunningCopy.AnotherCopy);
+        ReturnsReleases(Release("desktop-v0.3.0"));
+
+        // Act
+        Result<AppUpdateCheckResponse> result = await Check();
+
+        // Assert
+        result.Value.Outcome.ShouldBe(AppUpdateCheckOutcome.NotTheInstalledCopy);
+    }
+
+    [Theory]
+    [InlineData(RunningCopy.ThisCopy)]
+    [InlineData(RunningCopy.NoInstalledApp)]
+    [InlineData(RunningCopy.Unknown)]
+    public async Task Handle_TheInstalledAppNoInstallOnRecordOrNoAnswer_StillOffersTheUpdate(RunningCopy runningCopy)
+    {
+        // Arrange: with no install on record the installer makes one (owner decision of 2026-12-21 on #1712).
+        RunsAs(runningCopy);
+        ReturnsReleases(Release("desktop-v0.3.0"));
+
+        // Act
+        Result<AppUpdateCheckResponse> result = await Check();
+
+        // Assert
+        result.Value.Outcome.ShouldBe(AppUpdateCheckOutcome.UpdateAvailable);
+    }
+
+    [Theory]
+    [InlineData("0.0.0", RunningCopy.ThisCopy)]
+    [InlineData("0.0.0", RunningCopy.AnotherCopy)]
+    [InlineData(Installed, RunningCopy.NoInstalledApp)]
+    [InlineData(Installed, RunningCopy.AnotherCopy)]
+    public async Task Handle_AnyBuild_LogsWhereItRunsFromWithNoPath(string installed, RunningCopy runningCopy)
+    {
+        // Arrange
+        RunsAs(runningCopy);
+        ReturnsReleases(Release("desktop-v0.3.0"));
+        using CapturingLoggerFactory logs = new();
+        CheckForAppUpdateQueryHandler sut = new(_releaseClient, _workspace, _installedCopy, logs.CreateLogger<CheckForAppUpdateQueryHandler>());
+
+        // Act
+        await sut.Handle(new CheckForAppUpdateQuery(installed), CancellationToken.None);
+
+        // Assert
+        CapturingLoggerFactory.LogEntry logged = logs.Entries.Where(entry => entry.EventId.Id == 5316).ShouldHaveSingleItem();
+        logged.Level.ShouldBe(LogLevel.Information);
+        logged.Message.ShouldBe($"The desktop app checked where it runs from: {runningCopy}");
+        logs.Entries.ShouldNotContain(entry => entry.EventId.Id == 5317);
+    }
+
+    [Fact]
+    public async Task Handle_NoAnswerWhereItRunsFrom_LogsAWarningInstead()
+    {
+        // Arrange
+        RunsAs(RunningCopy.Unknown);
+        ReturnsReleases(Release("desktop-v0.3.0"));
+        using CapturingLoggerFactory logs = new();
+        CheckForAppUpdateQueryHandler sut = new(_releaseClient, _workspace, _installedCopy, logs.CreateLogger<CheckForAppUpdateQueryHandler>());
+
+        // Act
+        await sut.Handle(new CheckForAppUpdateQuery(Installed), CancellationToken.None);
+
+        // Assert
+        logs.Entries.Where(entry => entry.EventId.Id == 5317).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Warning);
+        logs.Entries.ShouldNotContain(entry => entry.EventId.Id == 5316);
+    }
+
+    [Fact]
+    public async Task Handle_ADevelopmentBuildCopy_IsStillADevelopmentBuild()
+    {
+        // Arrange: a pull request's build is 0.0.0, and it must never update, copy or not.
+        RunsAs(RunningCopy.AnotherCopy);
+
+        // Act
+        Result<AppUpdateCheckResponse> result = await _sut.Handle(new CheckForAppUpdateQuery("0.0.0"), CancellationToken.None);
+
+        // Assert
+        result.Value.Outcome.ShouldBe(AppUpdateCheckOutcome.DevelopmentBuild);
+    }
+
     public CheckForAppUpdateQueryHandlerTests()
     {
+        _installedCopy.Check().Returns(RunningCopy.ThisCopy);
         _sut = new CheckForAppUpdateQueryHandler(
-            _releaseClient, _workspace, NullLogger<CheckForAppUpdateQueryHandler>.Instance);
+            _releaseClient, _workspace, _installedCopy, NullLogger<CheckForAppUpdateQueryHandler>.Instance);
     }
 
     private static GitHubRelease Release(string tag)
@@ -687,6 +806,8 @@ public sealed class CheckForAppUpdateQueryHandlerTests
         _workspace.TakeUpdateRecord().Returns(new TakenUpdateRecord(kind, version, age, deleted));
 
     private void InstallerLeftItsMarker() => _workspace.HasUnfinishedInstall().Returns(true);
+
+    private void RunsAs(RunningCopy runningCopy) => _installedCopy.Check().Returns(runningCopy);
 
     private void ReturnsReleases(params GitHubRelease[] releases) =>
         _releaseClient.ListReleasesAsync(Arg.Any<CancellationToken>())

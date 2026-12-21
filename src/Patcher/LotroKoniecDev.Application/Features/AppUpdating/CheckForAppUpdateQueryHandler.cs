@@ -11,6 +11,7 @@ internal sealed partial class CheckForAppUpdateQueryHandler
 {
     private readonly IGitHubReleaseClient _releaseClient;
     private readonly IAppUpdateWorkspace _workspace;
+    private readonly IInstalledCopyCheck _installedCopyCheck;
     private readonly ILogger<CheckForAppUpdateQueryHandler> _logger;
 
     public async ValueTask<Result<AppUpdateCheckResponse>> Handle(
@@ -20,6 +21,9 @@ internal sealed partial class CheckForAppUpdateQueryHandler
 
         // Runs before the version check, so a developer build cleans up too.
         _workspace.CleanUpOldDownloads();
+
+        // Logged for a developer build too, so the release workflow proves the answer on a pull request.
+        RunningCopy runningCopy = CheckRunningCopy();
 
         bool unfinishedInstall = _workspace.HasUnfinishedInstall();
         if (unfinishedInstall)
@@ -41,6 +45,11 @@ internal sealed partial class CheckForAppUpdateQueryHandler
         if (!DesktopVersion.TryParse(query.InstalledVersion, out DesktopVersion? installed) || installed.IsDevelopmentBuild)
         {
             return Result.Success(AppUpdateCheckResponse.DevelopmentBuild());
+        }
+
+        if (runningCopy is RunningCopy.AnotherCopy)
+        {
+            return Result.Success(AppUpdateCheckResponse.NotTheInstalledCopy());
         }
 
         Result<IReadOnlyList<GitHubRelease>> releases = await _releaseClient.ListReleasesAsync(cancellationToken);
@@ -79,11 +88,28 @@ internal sealed partial class CheckForAppUpdateQueryHandler
     public CheckForAppUpdateQueryHandler(
         IGitHubReleaseClient releaseClient,
         IAppUpdateWorkspace workspace,
+        IInstalledCopyCheck installedCopyCheck,
         ILogger<CheckForAppUpdateQueryHandler> logger)
     {
         _releaseClient = releaseClient;
         _workspace = workspace;
+        _installedCopyCheck = installedCopyCheck;
         _logger = logger;
+    }
+
+    private RunningCopy CheckRunningCopy()
+    {
+        RunningCopy runningCopy = _installedCopyCheck.Check();
+        if (runningCopy is RunningCopy.Unknown)
+        {
+            LogRunningCopyUnknown(_logger);
+        }
+        else
+        {
+            LogRunningCopy(_logger, runningCopy.ToString());
+        }
+
+        return runningCopy;
     }
 
     /// <summary>
@@ -241,6 +267,20 @@ internal sealed partial class CheckForAppUpdateQueryHandler
         Level = LogLevel.Warning,
         Message = "The desktop app's update record was ignored: {Problem}")]
     private static partial void LogRecordProblem(ILogger logger, string problem);
+
+    /// <summary>No path goes into the line: the install's path is a value any program of the player can write (#1760).</summary>
+    [LoggerMessage(
+        EventId = EventIds.AppUpdateRunningCopy,
+        Level = LogLevel.Information,
+        Message = "The desktop app checked where it runs from: {RunningCopy}")]
+    private static partial void LogRunningCopy(ILogger logger, string runningCopy);
+
+    /// <summary>A read of the player's own registry or program file should never fail (#977).</summary>
+    [LoggerMessage(
+        EventId = EventIds.AppUpdateRunningCopyUnknown,
+        Level = LogLevel.Warning,
+        Message = "The desktop app could not tell whether it runs from its install folder, so its update check goes on")]
+    private static partial void LogRunningCopyUnknown(ILogger logger);
 
     [LoggerMessage(
         EventId = EventIds.AppUpdateCheckFailed,

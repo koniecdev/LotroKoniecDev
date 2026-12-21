@@ -9,7 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace LotroKoniecDev.Infrastructure.Windows;
 
 /// <summary>
-/// Registers the six ports only Windows can serve. A host on Windows also calls
+/// Registers the seven ports only Windows can serve. A host on Windows also calls
 /// <c>AddInfrastructureServices()</c>; a Linux host puts stand-ins in their place (ADR-0033).
 /// </summary>
 public static class WindowsInfrastructureDependencyInjection
@@ -23,6 +23,7 @@ public static class WindowsInfrastructureDependencyInjection
         services.AddSingleton<IDatFileLocator, DatFileLocator>();
         services.AddSingleton<IInstallerFileOpener, InstallerFileOpener>();
         services.AddSingleton<IGameFolderGrantor, GameFolderGrantor>();
+        services.AddSingleton<IInstalledCopyCheck, InstalledCopyCheck>();
 
         return services;
     }

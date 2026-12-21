@@ -3,7 +3,8 @@
 - **Status:** Implemented
 - **Date:** 2026-12-14
 - **Author:** koniecdev
-- **Ticket:** #1675 (M4-22)
+- **Ticket:** #1675 (M4-22); #1737 (M4-31) added the delete after a failed write, with the owner's text
+  for the question window in its `Owner decision` comment of 2026-12-21.
 - **Related:** ADR-0081 (the sender of our own, the legal reasoning; amended for this spec), spec 0020
   (the report, the crash marker and the question), spec 0016 (the start of the app and its files),
   ADR-0033 (Polish texts), ADR-0069 (the app writes only under its own folder), ADR-0067 §7 (files and
@@ -64,6 +65,14 @@ version and how many runs end in a crash. Both can be changed in the settings at
 - `textVersion` goes up only when what a box covers changes. Then the old consents have ended, both boxes
   start unticked, and the app asks again.
 - A write that fails keeps the new answer for this run. The player sees an error with a report offer.
+- After a failed write the app deletes the file instead (#1737). No file means no answer, so the next start
+  asks again with both boxes unticked and sends nothing before the answer: a consent the player took back
+  stays off although its write failed. A delete needs no free space, so it works on a full disk. A delete
+  that fails too is a Warning, and the old answer comes back at the next start. The error says which of
+  the two happened.
+- This holds for every failed write, the "asked" write included. The app writes "asked" only when the
+  question is due, so that file already reads as no answer. A delete also ends the consent of the box the
+  player did not touch.
 - `config.json`, its save and the game-folder flow do not change (owner decision 1).
 - A hand edit can turn a consent on. That is accepted: a program that can write this file already runs as
   the player (ADR-0067 §7). The read checks only the file's shape.
@@ -76,8 +85,10 @@ version and how many runs end in a crash. Both can be changed in the settings at
   only when that write succeeded, so a window that breaks can never come back at every start.
 - Both boxes start unticked, and "Dalej" works with none ticked. "Dalej" saves the ticks.
 - Any other close (the window's X, a Windows log-off) keeps both off, with no new question until
-  `textVersion` goes up. The switches in the settings stay available. After a "Dalej" whose write failed, a
-  close keeps the boxes as the player last saw them, for this run.
+  `textVersion` goes up or a failed write deletes the file. The switches in the settings stay available.
+  After a "Dalej" whose write failed, a close keeps the boxes as the player last saw them, for this run, and
+  saves them again: when that write works, those ticks come back at the next start, whatever the error
+  said.
 - A fault while opening the window is logged and means no consent.
 - A move from 0.2.x and an update from a version without the question both ask once: those versions never
   wrote `consent.json`.
@@ -164,6 +175,14 @@ version and how many runs end in a crash. Both can be changed in the settings at
 - A first update whose answer was lost (the app ended during the send) is counted again by the closing update.
 - Sentry answers 200 and later drops an update from a computer whose clock runs a few minutes ahead, so such a
   player is not counted.
+- A write and a delete of `consent.json` that both fail (a file another program holds, a read-only file)
+  leave the old answer on disk. At the next start it comes back: a crash from that run goes out with no
+  question when the old answer allowed reports, and the statistics start again. The error said so.
+- A failed write whose delete worked ends both consents. A run with statistics on is then never closed,
+  because the next start forgets its session before the question: its waiting updates are dropped, and a
+  player who ticks the statistics again gets a new installation id, so counts as a new player in that version.
+- When the next start cannot write "asked" either (a disk that is still full), the question does not show,
+  and both consents stay off until a start can write it.
 
 ### Logging
 
@@ -186,7 +205,9 @@ crash report is Information, as a failed click report is (spec 0020).
 | Button | Dalej |
 | Settings heading | Zgody |
 | Under the settings boxes | Zmiana działa od razu i zostaje zapisana. „Anuluj” jej nie cofa. (then the link "Polityka prywatności") |
-| A consent that could not be saved | Nie udało się zapisać zgody. Twój wybór działa do zamknięcia programu. |
+| A consent that could not be saved, file deleted (question and settings) | Nie udało się zapisać zgody. Twój wybór działa do zamknięcia programu, a przy następnym uruchomieniu program zapyta o zgody od nowa. |
+| A consent that could not be saved, file kept (settings) | Nie udało się zapisać zgody. Twój wybór działa do zamknięcia programu, a przy następnym uruchomieniu wróci poprzedni wybór. |
+| A consent that could not be saved, file kept (question; owner decision on #1737) | Nie udało się zapisać zgody. Twój wybór działa do zamknięcia programu, a przy następnym uruchomieniu obie zgody będą wyłączone. Możesz je włączyć w ustawieniach programu. |
 | Start window during the automatic report | Wysyłam raport o ostatnim błędzie… |
 | Main window above the automatic report | Ostatnio aplikacja zamknęła się z błędem. |
 
@@ -208,14 +229,19 @@ crash report is Information, as a failed click report is (spec 0020).
   only `sent_at`, and its one item is `{"type":"session"}` with `sid`, `did`, `init`, `started`,
   `timestamp`, `status`, `errors` and `attrs` (`release`, `environment`). The same client as the reports:
   no cookies, no redirects, half a minute.
-- **Files touched:** `data\consent.json` (written at the question and at a switch), `data\session.json`
+- **Files touched:** `data\consent.json` (written at the question and at a switch, deleted when such a
+  write fails), `data\session.json`
   (only while statistics are on; deleted when they go off).
 
 ## Acceptance criteria
 
 - [ ] A fresh install shows the question once, after the main window opened, with both boxes unticked.
-      "Dalej" works with none ticked. It never shows again until `textVersion` goes up.
+      "Dalej" works with none ticked. It never shows again until `textVersion` goes up or a failed write
+      deleted `consent.json`.
 - [ ] The question shows only when the "asked" write succeeded.
+- [ ] A failed write deletes `consent.json`, so the next start that can write "asked" shows the question
+      with both boxes unticked and sends nothing before the answer. A failed delete keeps the old file, and
+      the error says which of the two happened (#1737, tested).
 - [ ] With no consent, the app sends nothing without a click and writes no `data\session.json` (tested).
 - [ ] Each box turns on only its own purpose (tested). The installation id never appears in a report.
 - [ ] A switch saves the moment it is toggled, also during a run and with no game folder. Off stops the

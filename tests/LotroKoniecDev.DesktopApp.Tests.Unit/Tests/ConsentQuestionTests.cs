@@ -7,6 +7,7 @@ using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation.Consent;
 using LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
 using LotroKoniecDev.Domain.Core.Monads;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LotroKoniecDev.DesktopApp.Tests.Unit.Tests;
 
@@ -96,7 +97,7 @@ public sealed class ConsentQuestionTests
         // Assert: the answer still holds until the app closes.
         saved.ShouldBeFalse();
         closeRequested.ShouldBeFalse();
-        viewModel.ErrorText.ShouldBe("Nie udało się zapisać zgody. Twój wybór działa do zamknięcia programu.");
+        viewModel.ErrorText.ShouldBe("Nie udało się zapisać zgody. Twój wybór działa do zamknięcia programu, a przy następnym uruchomieniu program zapyta o zgody od nowa.");
         viewModel.Report.EventText.ShouldContain("Consent.SaveFailed");
         _builder.Consent.AllowsUsageStatistics.ShouldBeTrue();
     }
@@ -355,7 +356,7 @@ public sealed class ConsentQuestionTests
         viewModel.OpenPrivacyPolicyCommand.Execute(null);
 
         // Assert
-        viewModel.ErrorText.ShouldBe("Nie udało się zapisać zgody. Twój wybór działa do zamknięcia programu.");
+        viewModel.ErrorText.ShouldBe("Nie udało się zapisać zgody. Twój wybór działa do zamknięcia programu, a przy następnym uruchomieniu program zapyta o zgody od nowa.");
         viewModel.Report.IsVisible.ShouldBeTrue();
     }
 
@@ -390,6 +391,130 @@ public sealed class ConsentQuestionTests
         viewModel.ErrorText.ShouldBe("Nie udało się otworzyć: https://auth.lotro-translator.pl/Account/PrivacyPolicy#desktop-app");
     }
 
+    [Fact]
+    public void Continue_AWriteAndADeleteThatFail_SaysBothConsentsWillBeOffAsTheFileOnDiskHasThem()
+    {
+        // Arrange: the app writes "asked, both off" before the window shows (#1737, owner decision on the text).
+        _builder.Consent.MarkAsked();
+        _builder.ConsentFile.WriteFailure = new IOException("held by another program");
+        _builder.ConsentFile.DeleteFailure = new IOException("held by another program");
+        ConsentViewModel viewModel = _builder.ConsentQuestion();
+        viewModel.AllowsCrashReports = true;
+
+        // Act
+        viewModel.Continue();
+
+        // Assert
+        viewModel.ErrorText.ShouldBe(
+            "Nie udało się zapisać zgody. Twój wybór działa do zamknięcia programu, a przy następnym uruchomieniu obie zgody będą wyłączone. Możesz je włączyć w ustawieniach programu.");
+        ConsentStore nextStart = NextStart();
+        nextStart.IsQuestionDue.ShouldBeFalse();
+        nextStart.AllowsCrashReports.ShouldBeFalse();
+        nextStart.AllowsUsageStatistics.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Continue_AWriteThatFailsAfterTheAskedRecord_DeletesItSoTheNextStartAsksAgain()
+    {
+        // Arrange
+        _builder.Consent.MarkAsked();
+        _builder.ConsentFile.WriteFailure = new IOException("the disk is full");
+        ConsentViewModel viewModel = _builder.ConsentQuestion();
+        viewModel.AllowsUsageStatistics = true;
+
+        // Act
+        viewModel.Continue();
+
+        // Assert
+        viewModel.ErrorText.ShouldBe(
+            "Nie udało się zapisać zgody. Twój wybór działa do zamknięcia programu, a przy następnym uruchomieniu program zapyta o zgody od nowa.");
+        NextStart().IsQuestionDue.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void OpenPrivacyPolicy_AClickThatWorksAfterASaveWhoseDeleteFailed_GoesBackToThatSavesText()
+    {
+        // Arrange
+        _builder.Consent.MarkAsked();
+        _builder.ConsentFile.WriteFailure = new IOException("held by another program");
+        _builder.ConsentFile.DeleteFailure = new IOException("held by another program");
+        ConsentViewModel viewModel = _builder.ConsentQuestion();
+        viewModel.Continue();
+        _builder.Explorer.Open(Arg.Any<string>()).Returns(false);
+        viewModel.OpenPrivacyPolicyCommand.Execute(null);
+        _builder.Explorer.Open(Arg.Any<string>()).Returns(true);
+
+        // Act
+        viewModel.OpenPrivacyPolicyCommand.Execute(null);
+
+        // Assert
+        viewModel.ErrorText.ShouldBe(
+            "Nie udało się zapisać zgody. Twój wybór działa do zamknięcia programu, a przy następnym uruchomieniu obie zgody będą wyłączone. Możesz je włączyć w ustawieniach programu.");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Closed_AfterAFailedDalejWhenTheWriteNowWorks_SavesTheTicksForTheNextStart(bool deleteWorked)
+    {
+        // Arrange: the X counts as an answer, so the text about the next start no longer holds (spec 0021).
+        _builder.Consent.MarkAsked();
+        _builder.ConsentFile.WriteFailure = new IOException("held by another program");
+        _builder.ConsentFile.DeleteFailure = deleteWorked ? null : new IOException("held by another program");
+        ConsentViewModel viewModel = _builder.ConsentQuestion();
+        viewModel.AllowsUsageStatistics = true;
+        viewModel.Continue();
+        _builder.ConsentFile.WriteFailure = null;
+
+        // Act
+        viewModel.Closed();
+
+        // Assert
+        ConsentStore nextStart = NextStart();
+        nextStart.IsQuestionDue.ShouldBeFalse();
+        nextStart.AllowsUsageStatistics.ShouldBeTrue();
+        nextStart.AllowsCrashReports.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Closed_AfterAFailedDalejWhoseDeleteWorked_LeavesNoFileWhenTheWriteStillFails()
+    {
+        // Arrange
+        _builder.Consent.MarkAsked();
+        _builder.ConsentFile.WriteFailure = new IOException("the disk is full");
+        ConsentViewModel viewModel = _builder.ConsentQuestion();
+        viewModel.AllowsCrashReports = true;
+        viewModel.Continue();
+
+        // Act
+        viewModel.Closed();
+
+        // Assert
+        _builder.ConsentFile.Contents.ShouldBeNull();
+        NextStart().IsQuestionDue.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Closed_AfterAFailedDalejWhoseDeleteFailed_KeepsAskedBothOffWhenTheWriteStillFails()
+    {
+        // Arrange
+        _builder.Consent.MarkAsked();
+        _builder.ConsentFile.WriteFailure = new IOException("held by another program");
+        _builder.ConsentFile.DeleteFailure = new IOException("held by another program");
+        ConsentViewModel viewModel = _builder.ConsentQuestion();
+        viewModel.AllowsCrashReports = true;
+        viewModel.Continue();
+
+        // Act
+        viewModel.Closed();
+
+        // Assert
+        ConsentStore nextStart = NextStart();
+        nextStart.IsQuestionDue.ShouldBeFalse();
+        nextStart.AllowsCrashReports.ShouldBeFalse();
+        nextStart.AllowsUsageStatistics.ShouldBeFalse();
+    }
+
     internal static CheckBox BoxLabelled(Window window, string label) =>
         window.GetVisualDescendants().OfType<CheckBox>()
             .Single(box => box.GetLogicalDescendants().OfType<TextBlock>().Any(text => text.Text == label));
@@ -420,4 +545,7 @@ public sealed class ConsentQuestionTests
         button.Command!.Execute(button.CommandParameter);
         Dispatcher.UIThread.RunJobs();
     }
+
+    /// <summary>A store nothing has loaded, over the same file, as the next start reads it.</summary>
+    private ConsentStore NextStart() => new(_builder.ConsentFile, TimeProvider.System, NullLogger<ConsentStore>.Instance);
 }

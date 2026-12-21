@@ -3,8 +3,9 @@ using LotroKoniecDev.DesktopApp;
 namespace LotroKoniecDev.Tests.Infrastructure.Tests;
 
 /// <summary>
-/// The desktop app's <c>config.json</c> and file check against the real filesystem (#43). The first
-/// save has no file to replace, which is why the save moves a new file into place.
+/// The desktop app's <c>config.json</c>, the delete of its <c>consent.json</c> (#1737) and the file check
+/// against the real filesystem (#43). The first save has no file to replace, which is why the save moves a
+/// new file into place.
 /// </summary>
 public sealed class DesktopSettingsFileTests : IDisposable
 {
@@ -14,6 +15,8 @@ public sealed class DesktopSettingsFileTests : IDisposable
         Path.Combine(Path.GetTempPath(), $"lotro-desktop-settings-tests-{Guid.NewGuid():N}");
 
     private string SettingsPath => Path.Combine(_directory, "LotroPoPolsku", "config.json");
+
+    private string ConsentPath => Path.Combine(_directory, "LotroPoPolsku", "consent.json");
 
     public void Dispose()
     {
@@ -171,6 +174,92 @@ public sealed class DesktopSettingsFileTests : IDisposable
 
         // Assert: not even the settings folder appears.
         Directory.Exists(Path.GetDirectoryName(SettingsPath)!).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Delete_AFileOnDisk_RemovesIt()
+    {
+        // Arrange
+        SettingsFile sut = new(ConsentPath);
+        sut.Write(Json);
+
+        // Act
+        sut.Delete();
+
+        // Assert
+        sut.Exists().ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Delete_WithNoFileInTheFolder_DoesNothing()
+    {
+        // Arrange
+        Directory.CreateDirectory(Path.GetDirectoryName(ConsentPath)!);
+        SettingsFile sut = new(ConsentPath);
+
+        // Act
+        Exception? thrown = Record.Exception(sut.Delete);
+
+        // Assert
+        thrown.ShouldBeNull();
+        sut.Exists().ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Delete_WithNoFolder_CountsAsDeleted()
+    {
+        // Arrange: File.Delete alone throws for a folder that is not there.
+        SettingsFile sut = new(ConsentPath);
+
+        // Act
+        Exception? thrown = Record.Exception(sut.Delete);
+
+        // Assert
+        thrown.ShouldBeNull();
+        sut.Exists().ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Delete_AFileAnotherProgramHolds_ThrowsAndKeepsIt()
+    {
+        // Arrange: the caller must learn the delete failed, so the player is never told the app asks again (#1737).
+        SettingsFile sut = new(ConsentPath);
+        sut.Write(Json);
+
+        // Act
+        Exception? thrown;
+        using (new FileStream(ConsentPath, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            thrown = Record.Exception(sut.Delete);
+        }
+
+        // Assert
+        thrown.ShouldBeOfType<IOException>();
+        sut.Read().ShouldBe(Json);
+    }
+
+    [Fact]
+    public void Delete_AReadOnlyFile_ThrowsAndKeepsIt()
+    {
+        // Arrange
+        SettingsFile sut = new(ConsentPath);
+        sut.Write(Json);
+        File.SetAttributes(ConsentPath, FileAttributes.ReadOnly);
+
+        try
+        {
+            // Act
+            Exception? thrown = Record.Exception(sut.Delete);
+
+            // Assert
+            thrown.ShouldBeOfType<UnauthorizedAccessException>();
+            sut.Read().ShouldBe(Json);
+        }
+        finally
+        {
+            // Dispose cannot delete a read-only file.
+            File.SetAttributes(ConsentPath, FileAttributes.Normal);
+        }
     }
 
     [Fact]

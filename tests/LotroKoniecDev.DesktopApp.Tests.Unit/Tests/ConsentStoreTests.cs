@@ -239,6 +239,123 @@ public sealed class ConsentStoreTests
         changes.ShouldBe(1);
     }
 
+    [Fact]
+    public void Answer_AWriteThatFailsAndADeleteThatWorks_LeavesNoFileSoTheNextStartAsksWithBothOff()
+    {
+        // Arrange: the player takes a consent back on a full disk (#1737).
+        _file.Contents = ViewModelBuilder.ConsentJson(crashReports: true, usageStatistics: true);
+        ConsentStore sut = Loaded();
+        _file.WriteFailure = new IOException("the disk is full");
+
+        // Act
+        bool written = sut.SetUsageStatistics(false);
+
+        // Assert
+        written.ShouldBeFalse();
+        sut.IsDeletedAfterFailedSave.ShouldBeTrue();
+        _file.Contents.ShouldBeNull();
+        ConsentStore nextStart = Loaded();
+        nextStart.IsQuestionDue.ShouldBeTrue();
+        nextStart.AllowsCrashReports.ShouldBeFalse();
+        nextStart.AllowsUsageStatistics.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Answer_AWriteAndADeleteThatFail_KeepsTheOldFileAndLogsTheDeleteAsAWarning()
+    {
+        // Arrange
+        string onDisk = ViewModelBuilder.ConsentJson(crashReports: true, usageStatistics: true);
+        _file.Contents = onDisk;
+        using CapturingLoggerFactory loggerFactory = new();
+        ConsentStore sut = Loaded(loggerFactory.CreateLogger<ConsentStore>());
+        _file.WriteFailure = new IOException("the disk is full");
+        UnauthorizedAccessException deleteFailure = new("read-only");
+        _file.DeleteFailure = deleteFailure;
+
+        // Act
+        bool written = sut.SetCrashReports(false);
+
+        // Assert: the old answer comes back at the next start, and the screen must say so.
+        written.ShouldBeFalse();
+        sut.IsDeletedAfterFailedSave.ShouldBeFalse();
+        _file.Contents.ShouldBe(onDisk);
+        loggerFactory.Entries.ShouldContain(entry => entry.Exception == deleteFailure && entry.Level == LogLevel.Warning);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Answer_AWithdrawalWhoseWriteFails_HoldsForThisRunWhateverTheDelete(bool deleteWorks)
+    {
+        // Arrange: every automatic send asks the answer in memory, so nothing goes out after the "off" in this run.
+        _file.Contents = ViewModelBuilder.ConsentJson(crashReports: true, usageStatistics: true);
+        ConsentStore sut = Loaded();
+        _file.WriteFailure = new IOException("the disk is full");
+        _file.DeleteFailure = deleteWorks ? null : new IOException("held by another program");
+        int changes = 0;
+        sut.Changed += (_, _) => changes++;
+
+        // Act
+        sut.Answer(allowsCrashReports: false, allowsUsageStatistics: false);
+
+        // Assert
+        sut.AllowsCrashReports.ShouldBeFalse();
+        sut.AllowsUsageStatistics.ShouldBeFalse();
+        sut.IsQuestionDue.ShouldBeFalse();
+        sut.LastSaveFailure.ShouldNotBeNull().Code.ShouldBe("Consent.SaveFailed");
+        changes.ShouldBe(1);
+    }
+
+    [Fact]
+    public void Answer_AWriteThatWorks_KeepsTheFileForTheNextStart()
+    {
+        // Arrange
+        ConsentStore sut = Loaded();
+
+        // Act
+        bool written = sut.Answer(allowsCrashReports: true, allowsUsageStatistics: false);
+
+        // Assert
+        written.ShouldBeTrue();
+        sut.IsDeletedAfterFailedSave.ShouldBeFalse();
+        ConsentStore nextStart = Loaded();
+        nextStart.IsQuestionDue.ShouldBeFalse();
+        nextStart.AllowsCrashReports.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Answer_AWriteThatWorksAfterADeletedOne_NoLongerClaimsTheDelete()
+    {
+        // Arrange
+        ConsentStore sut = Loaded();
+        _file.WriteFailure = new IOException("the disk is full");
+        sut.SetCrashReports(true);
+        _file.WriteFailure = null;
+
+        // Act
+        sut.SetUsageStatistics(true);
+
+        // Assert
+        sut.IsDeletedAfterFailedSave.ShouldBeFalse();
+        sut.LastSaveFailure.ShouldBeNull();
+    }
+
+    [Fact]
+    public void MarkAsked_AWriteThatFails_DeletesTheFileItCouldNotReplace()
+    {
+        // Arrange: the app asks only when the file reads as no answer, here an answer to other texts.
+        _file.Contents = ViewModelBuilder.ConsentJson(true, true, textVersion: ConsentTexts.Version + 1);
+        ConsentStore sut = Loaded();
+        _file.WriteFailure = new IOException("the disk is full");
+
+        // Act
+        sut.MarkAsked();
+
+        // Assert
+        sut.IsDeletedAfterFailedSave.ShouldBeTrue();
+        _file.Contents.ShouldBeNull();
+    }
+
     private ConsentStore Loaded(ILogger<ConsentStore>? logger = null)
     {
         ConsentStore store = new(_file, _time, logger ?? NullLogger<ConsentStore>.Instance);

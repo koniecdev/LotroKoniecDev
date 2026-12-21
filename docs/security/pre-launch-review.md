@@ -557,9 +557,11 @@ last commit) and by the code review rounds of the same ticket.
 
 - An automatic report has no preview, so a name the scrubber misses can stay in it. The consent
   text and the privacy policy both say so.
-- A withdrawal whose write fails holds only until the app closes; at the next start the old answer is
-  read from disk. The screen says so (spec 0021). Deleting `consent.json` when an "off" cannot be
-  written would close this, and is a possible follow-up.
+- A withdrawal whose write fails makes the app delete `consent.json`, so the next start asks again
+  (#1737). Only when the delete fails too (a file another program holds, a read-only file) does the
+  withdrawal hold just until the app closes: at the next start the old answer is read from disk, a
+  crash from that run goes out with no question when that answer allowed reports, and the statistics
+  start again. The screen says so (spec 0021).
 - A send already on its way finishes after the switch goes off, within 30 seconds (spec 0021).
 - At the first start of a new version, the closing update with the old id and the first update with
   the new id leave one after the other from the same address. Release Health shows only totals, and

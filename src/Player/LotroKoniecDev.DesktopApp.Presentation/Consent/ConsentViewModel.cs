@@ -62,7 +62,7 @@ public sealed class ConsentViewModel : INotifyPropertyChanged
         }
 
         _hasUnsavedAnswer = true;
-        ShowError(ConsentTexts.SaveFailed);
+        ShowError(SaveFailedText());
         if (_store.LastSaveFailure is { } failure)
         {
             Report.Offer(failure);
@@ -112,9 +112,13 @@ public sealed class ConsentViewModel : INotifyPropertyChanged
         else if (ErrorText == notOpened)
         {
             // Back to the error about a failed "Dalej", with its report, when there is one.
-            ShowError(_hasUnsavedAnswer ? ConsentTexts.SaveFailed : null);
+            ShowError(_hasUnsavedAnswer ? SaveFailedText() : null);
         }
     }
+
+    /// <summary>Nothing else saves while this modal window is open, so the store still holds the failed "Dalej".</summary>
+    private string SaveFailedText() =>
+        _store.IsDeletedAfterFailedSave ? ConsentTexts.SaveFailedAsksAgain : ConsentTexts.QuestionSaveFailedBothOff;
 
     private void ShowError(string? text)
     {

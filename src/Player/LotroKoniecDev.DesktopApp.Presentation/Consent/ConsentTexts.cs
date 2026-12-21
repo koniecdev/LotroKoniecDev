@@ -34,7 +34,23 @@ internal static class ConsentTexts
 
     public const string SettingsNote = "Zmiana działa od razu i zostaje zapisana. „Anuluj” jej nie cofa.";
 
-    public const string SaveFailed = "Nie udało się zapisać zgody. Twój wybór działa do zamknięcia programu.";
+    /// <summary>The write failed and the file was deleted instead, so the next start asks again (#1737).</summary>
+    public const string SaveFailedAsksAgain =
+        "Nie udało się zapisać zgody. Twój wybór działa do zamknięcia programu, a przy następnym uruchomieniu program " +
+        "zapyta o zgody od nowa.";
+
+    /// <summary>The settings: the write and the delete both failed, so the answer on disk comes back.</summary>
+    public const string SaveFailedOldChoiceReturns =
+        "Nie udało się zapisać zgody. Twój wybór działa do zamknięcia programu, a przy następnym uruchomieniu wróci " +
+        "poprzedni wybór.";
+
+    /// <summary>
+    /// The question: the write and the delete both failed. The "asked, both off" written before the window showed
+    /// stays on disk, so the player never made the choice that comes back (owner decision on #1737).
+    /// </summary>
+    public const string QuestionSaveFailedBothOff =
+        "Nie udało się zapisać zgody. Twój wybór działa do zamknięcia programu, a przy następnym uruchomieniu obie " +
+        "zgody będą wyłączone. Możesz je włączyć w ustawieniach programu.";
 
     public const string LastRunCrashed = "Ostatnio aplikacja zamknęła się z błędem.";
 }

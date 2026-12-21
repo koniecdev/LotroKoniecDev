@@ -1178,6 +1178,53 @@ public sealed class AppStartTests
     }
 
     [Fact]
+    public async Task Wire_AfterAWithdrawalTheLastRunCouldNotWrite_AsksAboutTheCrashAndForTheConsentsAgain()
+    {
+        // Arrange: the last run took the crash reports back on a full disk and deleted the answer instead (#1737).
+        ViewModelBuilder consent = WithConsent(crashReports: true, usageStatistics: true);
+        ConsentStore lastRun = new(consent.ConsentFile, TimeProvider.System, NullLogger<ConsentStore>.Instance);
+        consent.ConsentFile.WriteFailure = new IOException("the disk is full");
+        lastRun.SetCrashReports(false);
+        consent.ConsentFile.WriteFailure = null;
+        InMemoryCrashReportStore store = new() { Marker = InMemoryCrashReportStore.Crash() };
+        FakeServiceProvider services = WithConsentServices(
+            Services(ViewModelBuilder.DevelopmentBuildCheck(), () => ViewModelBuilder.WithASavedGame().MainWindow()), consent);
+
+        // Act
+        (bool AskedAboutTheCrash, bool AskedForConsents) state = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                IClassicDesktopStyleApplicationLifetime desktop = Substitute.For<IClassicDesktopStyleApplicationLifetime>();
+                AppStart.Wire(desktop, services, store.Recorder(), startedAfterFailedInstall: false, TimeSpan.Zero);
+                Window start = desktop.MainWindow.ShouldNotBeNull();
+                start.Show();
+                try
+                {
+                    await WaitUntil(() => start.OwnedWindows.Count > 0);
+                    bool askedAboutTheCrash = start.OwnedWindows[0] is ErrorReportWindow;
+                    start.OwnedWindows[0].Close();
+                    await WaitUntil(() => desktop.MainWindow is MainWindow { OwnedWindows.Count: > 0 });
+                    Window question = desktop.MainWindow!.OwnedWindows[0];
+                    bool askedForConsents = question is ConsentWindow;
+                    question.Close();
+                    return (askedAboutTheCrash, askedForConsents);
+                }
+                finally
+                {
+                    desktop.MainWindow?.Close();
+                    start.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Assert: nothing went out before the player answered.
+        state.AskedAboutTheCrash.ShouldBeTrue();
+        state.AskedForConsents.ShouldBeTrue();
+        consent.SentReports.ShouldBeEmpty();
+        consent.SentSessions.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Wire_AnAnswerInUse_ShowsNoQuestionAndStartsTheStatisticsItAllows()
     {
         // Arrange

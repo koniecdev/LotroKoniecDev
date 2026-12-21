@@ -36,6 +36,12 @@ public sealed partial class ConsentStore
     /// <summary>Why the last write failed, or <c>null</c> when it worked.</summary>
     public ErrorReportFailure? LastSaveFailure { get; private set; }
 
+    /// <summary>
+    /// The last write failed and the file was deleted instead, so the next start reads no answer and asks again. When
+    /// the delete failed too, the old answer comes back at the next start (#1737).
+    /// </summary>
+    public bool IsDeletedAfterFailedSave { get; private set; }
+
     private ConsentDocument? Current
     {
         get
@@ -142,6 +148,7 @@ public sealed partial class ConsentStore
         _isLoaded = true;
         Current = answer;
         LastSaveFailure = null;
+        IsDeletedAfterFailedSave = false;
         bool written;
         try
         {
@@ -152,11 +159,30 @@ public sealed partial class ConsentStore
         {
             LogSaveFailed(_logger, ex);
             LastSaveFailure = ErrorReportFailures.From(ErrorReportFailures.SaveConsentStep, ErrorReportFailures.SaveConsentFailedCode, ex);
+            IsDeletedAfterFailedSave = TryDelete();
             written = false;
         }
 
         Changed?.Invoke(this, EventArgs.Empty);
         return written;
+    }
+
+    /// <summary>
+    /// No file means no answer, so a consent the player took back stays off at the next start although the write
+    /// failed. Deleting needs no free space, so it works on a full disk (#1737).
+    /// </summary>
+    private bool TryDelete()
+    {
+        try
+        {
+            _file.Delete();
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            LogDeleteFailed(_logger, ex);
+            return false;
+        }
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The consent file could not be read, so both consents are off and the app asks again")]
@@ -171,4 +197,7 @@ public sealed partial class ConsentStore
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The consent file could not be written; the answer holds until the app closes")]
     private static partial void LogSaveFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The consent file could not be deleted after a failed write, so the old answer comes back at the next start")]
+    private static partial void LogDeleteFailed(ILogger logger, Exception exception);
 }

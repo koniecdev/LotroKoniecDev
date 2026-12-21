@@ -142,9 +142,11 @@ public sealed class DesktopReleaseRuleParityTests
         DesktopReleaseRule.MaxReleaseListBytes.ShouldBe(DesktopReleasePolicy.MaxReleaseListBytes);
     }
 
-    /// <summary>The app's own registration, over a stub GitHub client.</summary>
+    /// <summary>The app's own registration, over a stub GitHub client, as the installed app sees it.</summary>
     private static ServiceProvider AppOver(IEnumerable<PublishedRelease> releases)
     {
+        IInstalledCopyCheck installedCopyCheck = Substitute.For<IInstalledCopyCheck>();
+        installedCopyCheck.Check().Returns(RunningCopy.ThisCopy);
         IGitHubReleaseClient releaseClient = Substitute.For<IGitHubReleaseClient>();
         IReadOnlyList<GitHubRelease> appReleases = releases
             .Select(release => new GitHubRelease(
@@ -161,6 +163,7 @@ public sealed class DesktopReleaseRuleParityTests
             .AddApplicationServices()
             .AddSingleton(releaseClient)
             .AddSingleton(Substitute.For<IAppUpdateWorkspace>())
+            .AddSingleton(installedCopyCheck)
             .BuildServiceProvider();
     }
 }

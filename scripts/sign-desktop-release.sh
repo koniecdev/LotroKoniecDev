@@ -286,17 +286,25 @@ while read -r other sha has_signers <&3; do
     [ -n "$other" ] || continue
     other_installer="LotroPoPolsku-Setup-${other}.exe"
     if ! grep -qxF -- "desktop-v${other} ${other_installer}.sha256.sig" <<< "$signatures"; then
-        # One from before signing existed was never meant to carry a signature.
-        [ "$has_signers" = false ] || passed_over+="desktop-v${other}: never signed."$'\n'
+        if [ "$has_signers" = true ]; then
+            passed_over+="desktop-v${other}: never signed."$'\n'
+        else
+            passed_over+="desktop-v${other}: never signed, from before signing existed."$'\n'
+        fi
         continue
     fi
     dir="$WORK/previous/${other}"
     gh release download "desktop-v${other}" --repo "$REPO" --pattern "${other_installer}.sha256" \
         --pattern "${other_installer}.sha256.sig" --dir "$dir" \
         || refuse "the signature of desktop-v${other} could not be downloaded."
+    # gh succeeds when only one of the two names matches, so check that both files came.
+    if [ ! -f "$dir/${other_installer}.sha256" ] || [ ! -f "$dir/${other_installer}.sha256.sig" ]; then
+        passed_over+="desktop-v${other}: its release lacks ${other_installer}.sha256 or its .sig."$'\n'
+        continue
+    fi
     other_hash="$(head -c 64 "$dir/${other_installer}.sha256")"
     if ! [[ "$other_hash" =~ ^[0-9a-f]{64}$ ]] \
-        || ! printf '%s  %s\n' "$other_hash" "$other_installer" | cmp -s - "$dir/${other_installer}.sha256"; then
+        || ! cmp -s - "$dir/${other_installer}.sha256" <<< "${other_hash}  ${other_installer}"; then
         passed_over+="desktop-v${other}: its .sha256 does not name ${other_installer} alone."$'\n'
         continue
     fi
@@ -372,7 +380,8 @@ if [ -n "$previous_commit" ]; then
         previous_keys="$(cut -d ' ' -f 2 <<< "$previous_signers")"
     fi
 else
-    echo "GitHub shows no earlier release that this key signed."
+    echo "No earlier release has all three: a signature by this key, a .sha256 that names its own"
+    echo "installer, and a release run you approved at its commit."
 fi
 key_count="$(wc -l <<< "$release_signers")"
 if [ -n "$previous_keys" ]; then
@@ -381,8 +390,8 @@ elif [ -n "$previous_commit" ]; then
     echo "Keys in the signers file of ${TAG} (${key_count}). desktop-v${previous_version} has no signers file to"
     echo "compare them with, so check every fingerprint yourself:"
 else
-    echo "Keys in the signers file of ${TAG} (${key_count}). There is no earlier signed release to compare"
-    echo "them with, so check every fingerprint yourself:"
+    echo "Keys in the signers file of ${TAG} (${key_count}). There is no earlier release to compare them"
+    echo "with, so check every fingerprint yourself:"
 fi
 while read -r line_type line_blob line_name; do
     printf '%s %s %s\n' "$line_type" "$line_blob" "$line_name" > "$WORK/key.pub"

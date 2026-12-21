@@ -117,6 +117,10 @@ for version in 0.0.5 0.1.0 0.1.1 0.1.5 0.1.9 0.1.10 0.3.0; do
         > "$FIX/previous/desktop-v${version}/LotroPoPolsku-Setup-${version}.exe.sha256"
     printf 'signature of %s\n' "$version" > "$FIX/previous/desktop-v${version}/LotroPoPolsku-Setup-${version}.exe.sha256.sig"
 done
+# Two earlier releases that miss one of the two files: only a .sig on 0.1.2, only a .sha256 on 0.1.3.
+mkdir -p "$FIX/previous/desktop-v0.1.2" "$FIX/previous/desktop-v0.1.3"
+printf 'signature of 0.1.2\n' > "$FIX/previous/desktop-v0.1.2/LotroPoPolsku-Setup-0.1.2.exe.sha256.sig"
+printf '%064d  LotroPoPolsku-Setup-0.1.3.exe\n' 7 > "$FIX/previous/desktop-v0.1.3/LotroPoPolsku-Setup-0.1.3.exe.sha256"
 # A .sha256 on the tag desktop-v0.1.5 that names the installer of 0.1.0: a signed file moved to a tag
 # it was not made for.
 printf '%064d  LotroPoPolsku-Setup-0.1.0.exe\n' 7 > "$FIX/previous/desktop-v0.1.5/LotroPoPolsku-Setup-0.1.5.exe.sha256"
@@ -500,8 +504,9 @@ pass 'with no signers file in the previous release, the script says it compared 
 CASE='first release'
 run_sign STUB_TAGS="refs/tags/desktop-v0.2.0 commit ${COMMIT}"
 expect_status 0
-grep -qF -- 'GitHub shows no earlier release that this key signed.' "$OUT" || fail 'expected the first-release line'
-grep -qF -- 'There is no earlier signed release to compare' "$OUT" || fail 'expected the notice that nothing was compared'
+grep -qF -- 'No earlier release has all three: a signature by this key, a .sha256 that names its own' "$OUT" \
+    || fail 'expected the first-release line'
+grep -qF -- 'There is no earlier release to compare them' "$OUT" || fail 'expected the notice that nothing was compared'
 grep -qF -- 'Commits since' "$OUT" && fail 'with no earlier release, there is no commit list'
 grep -qF -- '<- NEW' "$OUT" && fail 'with no earlier release, no key is marked new'
 grep -qF -- 'Passed over' "$OUT" && fail 'with no earlier release, nothing is passed over'
@@ -592,10 +597,11 @@ pass "a release that was never signed must trust the key too: it was published, 
 CASE='a release from before signing is not a previous release'
 run_sign STUB_SIGNED='' STUB_SIGNERS="${COMMIT}=trusts-key"
 expect_status 0
-grep -qF -- 'GitHub shows no earlier release that this key signed.' "$OUT" || fail 'expected no previous release'
+grep -qF -- 'No earlier release has all three' "$OUT" || fail 'expected no previous release'
 grep -qF -- 'Previous release:' "$OUT" && fail 'a release this key never signed cannot start the lists'
-grep -qF -- 'Passed over' "$OUT" && fail 'a release from before signing is passed over without a word'
-pass 'a release from before signing no longer starts the lists, and is passed over silently'
+grep -qxF -- '  desktop-v0.1.0: never signed, from before signing existed.' "$OUT" \
+    || fail 'expected the release from before signing named'
+pass 'a release from before signing no longer starts the lists, and is named'
 
 CASE='a key name with control bytes'
 run_sign STUB_SIGNERS="${COMMIT}=control-byte-name ${OLDER}=trusts-key"
@@ -753,6 +759,19 @@ grep -qxF -- '  desktop-v0.1.1: its .sha256 does not name LotroPoPolsku-Setup-0.
 grep -qF -- "Previous release: desktop-v0.1.0 (${OLDEST}" "$OUT" || fail 'expected the next release this key signed'
 pass 'a .sha256 whose hash is not 64 lowercase hex characters does not start the lists'
 
+for missing in 0.1.2:'only a .sig' 0.1.3:'only a .sha256'; do
+    version="${missing%%:*}"
+    CASE="an earlier release with ${missing#*:}"
+    run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 commit ${OLDEST}\nrefs/tags/desktop-v${version} commit ${OLDER}\nrefs/tags/desktop-v0.2.0 commit ${COMMIT}" \
+        STUB_SIGNERS="${COMMIT}=trusts-key ${OLDER}=trusts-key ${OLDEST}=trusts-key" \
+        STUB_SIGNED="desktop-v0.1.0 LotroPoPolsku-Setup-0.1.0.exe.sha256.sig\ndesktop-v${version} LotroPoPolsku-Setup-${version}.exe.sha256.sig"
+    expect_status 0
+    grep -qxF -- "  desktop-v${version}: its release lacks LotroPoPolsku-Setup-${version}.exe.sha256 or its .sig." "$OUT" \
+        || fail 'expected the release with a missing file named'
+    grep -qF -- "Previous release: desktop-v0.1.0 (${OLDEST}" "$OUT" || fail 'expected the next release this key signed'
+    pass 'an earlier release that misses its .sha256 or its .sig is named and passed over, not a crash'
+done
+
 CASE='a moved tag: no approved run at its commit'
 run_sign STUB_TAGS="refs/tags/desktop-v0.1.0 commit ${OLDEST}\nrefs/tags/desktop-v0.1.1 commit ${OLDER}\nrefs/tags/desktop-v0.2.0 commit ${COMMIT}" \
     STUB_SIGNERS="${COMMIT}=trusts-key ${OLDER}=trusts-key ${OLDEST}=trusts-key" \
@@ -770,8 +789,8 @@ run_sign STUB_APPROVERS='someone-else'
 expect_status 0
 grep -qxF -- "  desktop-v0.1.0: no release run you approved built ${OLDER}. Its tag was moved, or the run record is gone." "$OUT" \
     || fail 'an approval by anyone but the owner does not count'
-grep -qF -- 'GitHub shows no earlier release that this key signed.' "$OUT" || fail 'expected no previous release'
-grep -qF -- 'There is no earlier signed release to compare' "$OUT" || fail 'expected the notice that nothing was compared'
+grep -qF -- 'No earlier release has all three' "$OUT" || fail 'expected no previous release'
+grep -qF -- 'There is no earlier release to compare them' "$OUT" || fail 'expected the notice that nothing was compared'
 grep -qF -- 'Commits since' "$OUT" && fail 'with no previous release, there is no commit list'
 pass 'with no release that passes, the script compares nothing and says so'
 
@@ -786,7 +805,7 @@ run_sign STUB_APPROVERS='koniecdev-bot'
 expect_status 0
 grep -qxF -- "  desktop-v0.1.0: no release run you approved built ${OLDER}. Its tag was moved, or the run record is gone." "$OUT" \
     || fail "an approval counts only under the owner's whole login"
-grep -qF -- 'GitHub shows no earlier release that this key signed.' "$OUT" || fail 'expected no previous release'
+grep -qF -- 'No earlier release has all three' "$OUT" || fail 'expected no previous release'
 pass "an approval by a login that only contains the owner's does not count"
 
 CASE='a run approved only in its second run record'

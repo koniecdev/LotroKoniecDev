@@ -450,6 +450,7 @@ public static class Program { public static void Main() { } }
         Complete-Case "owner refuses: $name" @(Get-RefusalProblems { Assert-GitHubRunners (Get-Answer $jobs) } $expected)
     }
     Complete-Case 'owner refuses: more job records than were read' @(Get-RefusalProblems { Assert-GitHubRunners (Get-Answer @($buildRecord) 101) } 'The run has 101 job records, and only 1 could be read.')
+    Complete-Case 'owner refuses: an answer with no total count' @(Get-RefusalProblems { Assert-GitHubRunners ((ConvertTo-Line ([ordered]@{ jobs = @($buildRecord) })) | ConvertFrom-Json) } 'no total count')
 
     # A git repository with a remote, holding the files the owner's script runs, so the checkout checks and the
     # whole run below work as on the owner's computer, where the script checks its own checkout.
@@ -914,6 +915,16 @@ public static class Client
         if (-not $result.Plain.Contains("Run $testRunId is attempt 2. A re-run is never signed")) { "it does not say so: $($result.Plain)" }
         if (@($result.Calls | Where-Object { $_.Contains('desktop-installer') }).Count -gt 0) { 'it downloaded the installer anyway' }
         if ($result.Plain.Contains('MATCH:')) { 'it said MATCH' }
+    )
+
+    # The read of the run before MATCH fails once: the script asks again, as the waiting loop does.
+    $result = Invoke-Owner (Get-RunRules "$workFolder\installer" -first @(
+            @("api repos/$repoName/actions/runs/$testRunId", 'text', $runJson, 0, 1),
+            @("api repos/$repoName/actions/runs/$testRunId", 'text', '', 1, 1)))
+    Complete-Case 'owner run: the read of the run before MATCH fails once, and it asks again' @(
+        if ($result.ExitCode -ne 0) { "it exited with $($result.ExitCode): $($result.Plain)" }
+        if (-not $result.Plain.Contains("MATCH: run $testRunId took exactly the installer signed here")) { "it does not say MATCH: $($result.Plain)" }
+        if (@($result.Calls | Where-Object { $_ -ceq "api repos/$repoName/actions/runs/$testRunId" }).Count -lt 3) { 'it did not read the run again' }
     )
 
     # The run failed at the take job and someone re-ran it: the waiting loop reads the first attempt's record.

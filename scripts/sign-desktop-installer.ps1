@@ -77,7 +77,9 @@ function Test-HostedRecord($Job) {
 # runner group, so such a copy passes only through its record in an earlier attempt.
 function Assert-GitHubRunners($Answer) {
     $jobs = @(@($Answer.jobs) | Where-Object { $null -ne $_ })
-    if ([int64] "$($Answer.total_count)" -gt $jobs.Count) { throw "The run has $($Answer.total_count) job records, and only $($jobs.Count) could be read. Check its jobs by hand." }
+    $total = $Answer.PSObject.Properties['total_count']
+    if ($null -eq $total -or "$($total.Value)" -cnotmatch '^[0-9]+$') { throw 'The jobs of the run could not be read: no total count.' }
+    if ([int64] "$($total.Value)" -gt $jobs.Count) { throw "The run has $($total.Value) job records, and only $($jobs.Count) could be read. Check its jobs by hand." }
     foreach ($job in $jobs) {
         if (-not (Test-JobRan $job) -or (Test-HostedRecord $job)) { continue }
         if ($null -eq $job.runner_group_id -and $null -ne $job.runner_id) {
@@ -349,11 +351,17 @@ try {
             $draftNote = if ($LASTEXITCODE -eq 0) { "Its draft $tag is deleted." } else { "Delete its draft $tag on the Releases page." }
             throw "The job '$TakeJob' ended with $($take.conclusion): the run did not take the installer. $draftNote"
         }
+        # The run has gone on since the first checks: a re-run may have started.
+        try { $runNow = Invoke-GhJson @('api', "repos/$Repo/actions/runs/$RunId") }
+        catch {
+            Write-Host "GitHub did not answer about run $RunId. Asking again."
+            continue
+        }
         break
     }
-    # The run has gone on since the first checks: a re-run may have started, and the take job ran.
-    Assert-FirstAttempt (Invoke-GhJson @('api', "repos/$Repo/actions/runs/$RunId"))
-    Assert-GitHubRunners (Get-RunJobs $RunId)
+    Assert-FirstAttempt $runNow
+    # The records of the read that saw the take job done: they hold its runner too.
+    Assert-GitHubRunners $jobs
     $taken = Join-Path $work 'taken'
     & $Gh run download $RunId --repo $Repo --name desktop-installer --dir $taken
     if ($LASTEXITCODE -ne 0) { throw "Could not download the installer that run $RunId took." }

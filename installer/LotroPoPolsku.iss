@@ -634,8 +634,8 @@ begin
     Sleep(500);
   end;
 
-  { An old exe that stays would start, update itself and run this move again, so it loses at least its name, and
-    when another program holds it even against that, Windows deletes it at its next restart (#1712). }
+  { An old exe that stays would start and run the installer again at each of its starts, so it loses at least its
+    name, and when another program holds it even against that, Windows deletes it at its next restart (#1712). }
   DeleteWithRetries(OldFolder + '\' + AppExeName);
   if FileExists(OldFolder + '\' + AppExeName) and
      not RenameFile(OldFolder + '\' + AppExeName, OldFolder + '\' + AppExeName + '.old') then

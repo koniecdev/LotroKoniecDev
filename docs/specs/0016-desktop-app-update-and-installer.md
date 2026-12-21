@@ -279,8 +279,8 @@ installer then moves the install:
   0.2.x that runs under another administrator's password cannot move: it stays on its version and tries
   again at each start. Windows' Administrator Protection is not tested. An old file deleted at the restart
   stays until then. The old exe and its graphics libraries (`libSkiaSharp.dll` at least) all held that long
-  would let a shortcut the player made, or a start by hand, run the old app as administrator and start this
-  move again, until the restart. A file Windows refused to delete at the restart stays for good. The `.old`
+  would let a shortcut the player made, or a start by hand, run the old app as administrator, which then
+  starts the installer again at each of its starts, until the restart. A file Windows refused to delete at the restart stays for good. The `.old`
   exe, the old shortcuts and the old uninstall entry are not deleted at the restart: none of them can start
   an update.
 
@@ -467,6 +467,8 @@ installed it into the real install again and ended: it never opened its main win
   real install's updates.
 - The value sits in the player's own registry, which any program of the player can change. The check only
   stops a loop: it guards nothing.
+- A copy still takes its update record, so the record acts once, but a failed attempt in it never makes a
+  copy skip: the skip's text promises a try at the next start, which a copy never makes.
 - The answer is logged for every build, a 0.0.0 build too, so the release workflow proves it on a pull
   request. The line carries no path: the path comes from a value any program of the player can write.
 - **Not covered.**

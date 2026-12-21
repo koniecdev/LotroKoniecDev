@@ -13,11 +13,14 @@ run-name: ${{ github.event_name == 'workflow_dispatch' && format('Desktop releas
 #    takes it, checks that it was signed for this run with the certificate pinned in the environment
 #    variable DESKTOP_SIGNER_THUMBPRINT, and deletes the draft.
 # 3. install-test: on a clean runner, check the signatures, move an installed 0.2.2 out of Program Files
-#    (#1707), make an install fail on an empty folder with an old backup in it, then install it, install it
+#    (#1707), move it again with its exe and a library held so that Windows must delete them at its next
+#    restart (#1712), make an install fail on an empty folder with an old backup in it, then install it, install it
 #    again over the running app, make a third install fail and check that the installer put the app back and
 #    started it, make a fourth fail at its backup and check that nothing changed, make installs fail with the
 #    backup's exe held, with a marker of an unfinished install already there and before the exe's copy, and
-#    check what the restore, the marker and the restarted app do (#1710), uninstall it.
+#    check what the restore, the marker and the restarted app do (#1710), check that the installed app, a
+#    start through a link and a copy of its folder each know whether they are the installed app (#1712),
+#    uninstall it.
 # 4. release (second approval): create the tag desktop-vX.Y.Z on this commit and publish the release
 #    with the installer and its .sha256.
 # A run that fails or is rejected before the last job leaves no tag and no release. So does an
@@ -548,11 +551,12 @@ jobs:
           foreach ($line in @("Could not delete $oldExe.", 'Could not rename the old exe either.', "Windows will delete $oldExe at its next restart.", "Could not delete $oldSkia.", "Windows will delete $oldSkia at its next restart.")) {
             if ((Get-LineCount $line $heldMoveLog) -eq 0) { throw "The held move did not log: $line" }
           }
-          # MoveFileEx writes each delete as the file's NT path followed by an empty target.
+          # MoveFileEx writes each delete as the file's NT path followed by an empty target. Windows 11 puts "*1" or
+          # "*2" in front of the path, older Windows nothing.
           $pending = @((Get-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager').PendingFileRenameOperations)
           foreach ($path in @($oldExe, $oldSkia)) {
             $index = -1
-            for ($i = 0; $i -lt $pending.Count; $i++) { if ($pending[$i] -eq "\??\$path") { $index = $i } }
+            for ($i = 0; $i -lt $pending.Count; $i++) { if ($pending[$i] -match ('^(\*[0-9])?' + [regex]::Escape("\??\$path") + '$')) { $index = $i } }
             if ($index -lt 0 -or $index + 1 -ge $pending.Count -or $pending[$index + 1] -ne '') { throw "Windows has no delete of $path on its list for the next restart." }
           }
           $heldLeftovers = @(Get-ChildItem -Path $oldDir -Force | Where-Object { @('data', 'updates', 'LotroPoPolsku.exe', 'libSkiaSharp.dll') -notcontains $_.Name })

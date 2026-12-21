@@ -428,9 +428,50 @@ public sealed class SettingsViewModelTests
         viewModel.AllowsCrashReports = true;
 
         // Assert
-        viewModel.ErrorText.ShouldBe("Nie udało się zapisać zgody. Twój wybór działa do zamknięcia programu.");
+        viewModel.ErrorText.ShouldBe("Nie udało się zapisać zgody. Twój wybór działa do zamknięcia programu, a przy następnym uruchomieniu program zapyta o zgody od nowa.");
         viewModel.Report.EventText.ShouldContain("Consent.SaveFailed");
         viewModel.AllowsCrashReports.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void AllowsUsageStatistics_AWithdrawalWhoseWriteFails_DeletesTheAnswerAndSaysTheAppAsksAgain()
+    {
+        // Arrange: the player turns statistics off on a full disk (#1737).
+        _builder.ConsentFile.Contents = ViewModelBuilder.ConsentJson(crashReports: false, usageStatistics: true);
+        SettingsViewModel viewModel = _builder.Settings();
+        viewModel.BeginEdit();
+        _builder.ConsentFile.WriteFailure = new IOException("the disk is full");
+
+        // Act
+        viewModel.AllowsUsageStatistics = false;
+
+        // Assert
+        viewModel.ErrorText.ShouldBe(
+            "Nie udało się zapisać zgody. Twój wybór działa do zamknięcia programu, a przy następnym uruchomieniu program zapyta o zgody od nowa.");
+        _builder.ConsentFile.Contents.ShouldBeNull();
+        _builder.Consent.AllowsUsageStatistics.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void AllowsUsageStatistics_AWithdrawalWhoseWriteAndDeleteFail_SaysTheOldChoiceComesBack()
+    {
+        // Arrange
+        string onDisk = ViewModelBuilder.ConsentJson(crashReports: false, usageStatistics: true);
+        _builder.ConsentFile.Contents = onDisk;
+        SettingsViewModel viewModel = _builder.Settings();
+        viewModel.BeginEdit();
+        _builder.ConsentFile.WriteFailure = new IOException("held by another program");
+        _builder.ConsentFile.DeleteFailure = new IOException("held by another program");
+
+        // Act
+        viewModel.AllowsUsageStatistics = false;
+
+        // Assert: the answer on disk is what the next start reads.
+        viewModel.ErrorText.ShouldBe(
+            "Nie udało się zapisać zgody. Twój wybór działa do zamknięcia programu, a przy następnym uruchomieniu wróci poprzedni wybór.");
+        viewModel.Report.EventText.ShouldContain("Consent.SaveFailed");
+        _builder.ConsentFile.Contents.ShouldBe(onDisk);
+        _builder.Consent.AllowsUsageStatistics.ShouldBeFalse();
     }
 
     [Fact]
@@ -530,7 +571,7 @@ public sealed class SettingsViewModelTests
         viewModel.OpenPrivacyPolicyCommand.Execute(null);
 
         // Assert
-        viewModel.ErrorText.ShouldBe("Nie udało się zapisać zgody. Twój wybór działa do zamknięcia programu.");
+        viewModel.ErrorText.ShouldBe("Nie udało się zapisać zgody. Twój wybór działa do zamknięcia programu, a przy następnym uruchomieniu program zapyta o zgody od nowa.");
     }
 
     [Fact]
@@ -546,7 +587,7 @@ public sealed class SettingsViewModelTests
         viewModel.OpenPrivacyPolicyCommand.Execute(null);
 
         // Assert
-        viewModel.ErrorText.ShouldBe("Nie udało się zapisać zgody. Twój wybór działa do zamknięcia programu.");
+        viewModel.ErrorText.ShouldBe("Nie udało się zapisać zgody. Twój wybór działa do zamknięcia programu, a przy następnym uruchomieniu program zapyta o zgody od nowa.");
         viewModel.Report.IsVisible.ShouldBeTrue();
     }
 
@@ -568,7 +609,7 @@ public sealed class SettingsViewModelTests
 
         // Assert
         reportKeptMeanwhile.ShouldBeTrue();
-        viewModel.ErrorText.ShouldBe("Nie udało się zapisać zgody. Twój wybór działa do zamknięcia programu.");
+        viewModel.ErrorText.ShouldBe("Nie udało się zapisać zgody. Twój wybór działa do zamknięcia programu, a przy następnym uruchomieniu program zapyta o zgody od nowa.");
         viewModel.Report.IsVisible.ShouldBeTrue();
     }
 

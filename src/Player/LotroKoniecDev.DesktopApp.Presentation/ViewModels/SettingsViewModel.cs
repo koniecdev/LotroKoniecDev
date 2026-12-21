@@ -393,7 +393,9 @@ public sealed partial class SettingsViewModel : INotifyPropertyChanged
         }
         else if (_consent.LastSaveFailure is { } failure)
         {
-            ShowFailure(ConsentTexts.SaveFailed, failure);
+            ShowFailure(
+                _consent.IsDeletedAfterFailedSave ? ConsentTexts.SaveFailedAsksAgain : ConsentTexts.SaveFailedOldChoiceReturns,
+                failure);
             _isConsentErrorShown = true;
         }
 

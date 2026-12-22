@@ -185,12 +185,12 @@ everything that matters must be committed and pushed.
    7). That is: commit and sync with `origin/main` before any gate, the quick checks between
    rounds (the zero-warning build, the test projects the diff touches, the guard scripts, the
    self-tests the diff reaches), the regression-test proof and its mutant version, the
-   `test-gap-hunter` before each round (with its one retry and its fallback), the
-   `code-reviewer` rounds (on every diff, with their fallback), each
-   with a `gate-runner` beside it that runs the whole suite with its counts, the limits under
-   which a Minor test gap needs no new round, the second pass with its four buckets (whose job
-   the check is comes first: ADR-0067), and `/security-review` when the diff touches native
-   interop, file protection, auth, or the player path (the folders `/ticket` step 7 lists). Every
+   `test-gap-hunter` before each round with an Opus reviewer (with its one retry and its
+   fallback), the review rounds on every diff, as "Who reviews each round" there says, each
+   with a `gate-runner` run of the whole suite on the same commit, the limits under
+   which a Minor test gap needs no new round, both security passes when the diff touches native
+   interop, file protection, auth, or the player path (the folders `/ticket` step 7 lists), and
+   the second pass with its four buckets (whose job the check is comes first: ADR-0067). Every
    commit message references the ticket and ends with the
    `Co-Authored-By:` footer. Loop-mode differences:
    - **Every test run is in the foreground** with the longest Bash `timeout` the loop allows
@@ -199,30 +199,23 @@ everything that matters must be committed and pushed.
      runs under the same settings. A call with no timeout gets ten minutes; name a longer one for
      anything slower (a CodeQL wait).
    - **Every agent runs in the foreground, and none gets a `name`:** a background or named agent
-     never hands its report back. A round's `gate-runner` and `code-reviewer` go in one message;
-     one that still goes to the background is spawned again alone, and after that the pair runs
-     one after the other, as `/ticket` step 7 says ("An agent that went to the background"). A
+     never hands its report back. A round's `gate-runner` and its reviewers go in one
+     message; one that still goes to the background is spawned again alone, and after that a
+     round's agents run one after another, as `/ticket` step 7 says ("An agent that went to the
+     background"). A
      `test-gap-hunter` that goes to the background is spawned again alone, with a new file name
      and probe folder. A second-pass `/code-review` that still ends up in the background
      → run it as a foreground `general-purpose` agent instead, on the model a plain subagent gets, with only the
      order to find correctness bugs in `git diff origin/main...HEAD` and the code around it: no
-     plan, no ticket and no earlier review, so it stays blind. Never a `code-reviewer`, which runs
-     on Fable with the full brief (#1318).
-   - **A reviewer that ends with no verdict file has stalled:** its replacement is `/ticket` step
-     7's fallback (a `general-purpose` agent told to follow `.claude/agents/code-reviewer.md`),
-     with the full brief, told to write the file before it ends its turn. Never
-     message the stalled one: its answer would arrive after your turn has ended. The replacement
-     is that round's reviewer and writes `<n>-review-r<round>-fallback.md` (with `-2`, `-3` when
-     an earlier run left that file, `/ticket` step 7). A stale file (it names
-     a commit other than the one its brief named), and a reviewer that changed the worktree
-     (`/ticket` step 7's tree check), get the same replacement. A reviewer that ended
-     on an error before its file (`/ticket` step 7) never reviewed: the same fallback is that
-     round's reviewer. A fallback that ends on an error, stalls, writes a stale file or changes the
-     worktree too →
-     `STATUS: BLOCKED` (category: review-unclean), push nothing. So does a change in the worktree
-     that is not clearly an agent's, or one the put-back does not clear (`/ticket` step 7's tree
-     check). A stalled `gate-runner` is not a
-     reviewer failure: beside a round it follows `/ticket` step 7's gate stall rule, and before a
+     plan, no ticket and no earlier review, so it stays blind. Never a `code-reviewer`, which works
+     from the full brief (#1318).
+   - **A reviewer that ends with no verdict file has stalled:** never message it, because its
+     answer would arrive after your turn has ended. Spawn the fallback at once ("Who reviews each
+     round" in `/ticket` step 7). When the fallback fails too → `STATUS: BLOCKED` (category:
+     review-unclean), push nothing. The same goes for two security passes that both could not run,
+     and for a change in the worktree that is not clearly an agent's, or one the put-back does not
+     clear (`/ticket` step 7's tree check). A stalled `gate-runner` is not a reviewer failure:
+     beside a round it follows `/ticket` step 7's gate stall rule, and before a
      push step 8's. A failed `test-gap-hunter` is not one either: it gets one fresh run, and after
      a second failure the round goes on without the hunt (`/ticket` step 7). A change in the
      worktree that is not clearly the hunter's stops the run as above.
@@ -318,7 +311,7 @@ everything that matters must be committed and pushed.
   change: it is made in the engine and arrives here in a sync PR. Never edit the stamp to make the check pass. `scripts/claude-loop.conf` is this repo's
   own and changes like any other file.
 - **The loop sets no time limit: never end a run early because it has run long** (#1503).
-- **The review has no round limit: it runs until the reviewer approves** (owner decision
+- **The review has no round limit: it runs until it ends as `/ticket` step 7 says** (owner decision
   2026-11-24, #1556). Never end a run because the review took many rounds, the context grew large
   or the run cost a lot.
 - Reusable lesson learned the hard way this run → put it in the `LESSONS:` line of your final

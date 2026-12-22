@@ -499,9 +499,9 @@ rebase brings them.
       that one fails too, or an error says that the model cannot run (a usage limit, credits, no
       access), the reviewer on the other model takes the place, once, and counts as the one it
       replaces. When it fails as well, the round has no verdict: stop as step 8 says for an
-      unproven gate. Only for an account with access to neither model, a `general-purpose` agent on
-      the session's model, told to follow `.claude/agents/code-reviewer.md`, takes the place
-      instead.
+      unproven gate. Only for an account with access to neither model, a `general-purpose` agent
+      told to follow `.claude/agents/code-reviewer.md` takes the place instead, on the model a plain
+      subagent gets.
   - **Before each round with an Opus reviewer, the hunt for missing tests**
     (`.claude/agents/test-gap-hunter.md`, #1747). The `code-reviewer` used to spend whole rounds
     asking for one more test, because each fresh reviewer tries other mutants. A `test-gap-hunter`
@@ -699,9 +699,7 @@ rebase brings them.
     which a headless session never gets (`/work-ticket` spawns the replacement at once). A file
     that names a commit other than the one its brief named is stale. A stall that one message does
     not fix, a stale file, a missing or different model in the `Model:` line and a changed tree
-    (below) are
-    reviewer failures: the fallback above
-    replaces that reviewer for the same round.
+    (below) are reviewer failures: the fallback above replaces that reviewer for the same round.
   - **The tree right after each reviewer ends, a fallback included, and right after each
     `test-gap-hunter` ends** (not at a later check of a verdict, when your own commits have moved
     `HEAD`): check it the same way as before the round
@@ -751,10 +749,7 @@ rebase brings them.
     for both and join their findings. They run once per review, like the second pass. Sort each
     finding into the second pass's four buckets (below). In bucket 1, a vulnerability is fixed like
     a Major, so its fix goes back to the rounds, and a hardening note that is not a vulnerability is
-    a Minor fix. In bucket 2, a vulnerability that a stranger can use remotely gets no public ticket
-    (owner decision on #1456): put it in a draft security advisory, or, when GitHub refuses that, in
-    `/tmp/claude-ticket-<n>/private-security.md`. The report's **Doubts** says only "one security
-    finding is reported privately", with no detail and no path.
+    a Minor fix.
 
     When one of them cannot run, retry it once. Then the other one's report is enough, and the PR's
     report says in plain words which one did not run. When neither can run, the gate is unproven
@@ -799,6 +794,10 @@ rebase brings them.
      real finding: this bucket is where a blind reviewer earns its cost, because it reads the code
      around the diff that the ticket never looked at. "Another part's job" does end it: a real path
      that makes our own part break its contract is filed against **that** part, with the path.
+     A hole that a stranger can use remotely today, without a stolen password, gets no public ticket
+     (owner decision on #1456): it goes into a draft security advisory, or, when GitHub refuses that,
+     its details go into your final reply. Public text says only "one security finding is reported
+     privately".
   3. **Already decided.** The ticket asks for it by name, an ADR lists it as an accepted
      trade-off (ADR-0067 §8 and ADR-0008 §3 list whole kinds of finding), an open ticket already
      names this case, or a ticket closed it as not planned with a reason. Search the closed ones on
@@ -970,7 +969,8 @@ whole ticket. Before the final reply, run `git worktree remove --force` on every
 `test-gap-hunter` left, and on every mutant proof folder (`.claude/worktrees/m*`), then remove
 their E2E images as step 7 says. Your final reply to the user, once CodeQL is clear: the verdicts in one line each,
 the PR link, the worktree's full path (step 0; open it in Rider to see the change), the line step
-0 asks for when it could not fast-forward the main checkout, and
+0 asks for when it could not fast-forward the main checkout, the details of a security finding that
+stays private and has no advisory (step 7, bucket 2), and
 "session done — `/clear` before the next ticket". If at any point
 the ticket turned out mis-scoped (wrong layer, contradicts the wiki, an ADR or the knowledge base),
 that is a late BOUNCE: stop, report, and propose the correction as a comment draft for the issue.

@@ -483,8 +483,8 @@ rebase brings them.
     - **The Opus reviewer is `code-reviewer`, the Fable reviewer is `code-reviewer-fable`:** the
       same instructions on two models, because each model misses defects the other finds. Their
       files pin the model and the effort, so pass neither. A session whose agent list has no
-      `code-reviewer-fable` holds older agent files: there `code-reviewer` is the Fable reviewer,
-      and `code-reviewer` with `model: "opus"` is the Opus one.
+      `code-reviewer-fable` holds older agent files: there `code-reviewer` with `model: "fable"` is
+      the Fable reviewer, and with `model: "opus"` the Opus one.
     - **Round 1 has both**, in one message and with the same brief, each with its own report path.
       Join their findings into one list.
     - **Every later round has one:** the Fable reviewer when the round before it had only the Opus
@@ -492,13 +492,16 @@ rebase brings them.
     - **The review ends with an APPROVE of round 1 or of a Fable round.**
     - **Between an Opus APPROVE and its Fable round, commit nothing and run no hunt.** Fable
       reviews the same commit, and its brief carries the hunt lines of the Opus round. The Minor
-      findings of both rounds, Minor test gaps too, wait until the Fable round is over.
+      findings of both rounds, Minor test gaps too, wait until the Fable round is over. When the
+      review has ended, commit their fixes before the security passes and the second pass.
     - **Fallback for a reviewer that failed** (an error before its file, or a reviewer failure as
       the checks below define it): a fresh one of the same kind, once, with the same brief. When
       that one fails too, or an error says that the model cannot run (a usage limit, credits, no
       access), the reviewer on the other model takes the place, once, and counts as the one it
       replaces. When it fails as well, the round has no verdict: stop as step 8 says for an
-      unproven gate.
+      unproven gate. Only for an account with access to neither model, a `general-purpose` agent on
+      the session's model, told to follow `.claude/agents/code-reviewer.md`, takes the place
+      instead.
   - **Before each round with an Opus reviewer, the hunt for missing tests**
     (`.claude/agents/test-gap-hunter.md`, #1747). The `code-reviewer` used to spend whole rounds
     asking for one more test, because each fresh reviewer tries other mutants. A `test-gap-hunter`
@@ -685,7 +688,8 @@ rebase brings them.
   - **Trust a verdict only after you check its file** (the `-<k>` file the reviewer's final
     message names, when it names one; that file wins over the path its brief named, which then
     holds an earlier reviewer's report): it exists, it is newer than
-    the commit it names, and that commit is `HEAD` or differs from it only by Minor fixes (a
+    the commit it names, its `Model:` line names the model of the reviewer you spawned, and that
+    commit is `HEAD` or differs from it only by Minor fixes (a
     Minor test gap's commit only within its limits, above), the second pass's
     bucket-1 fixes (below) or a rebase with no conflict (step 8), with the gates green again (step
     8's `gate-runner` run proves them on the commit you push). A
@@ -694,7 +698,8 @@ rebase brings them.
     message asking it to write the file now is the fix; its answer comes back as a notification,
     which a headless session never gets (`/work-ticket` spawns the replacement at once). A file
     that names a commit other than the one its brief named is stale. A stall that one message does
-    not fix, a stale file and a changed tree (below) are reviewer failures: the fallback above
+    not fix, a stale file, another model in the `Model:` line and a changed tree (below) are
+    reviewer failures: the fallback above
     replaces that reviewer for the same round.
   - **The tree right after each reviewer ends, a fallback included, and right after each
     `test-gap-hunter` ends** (not at a later check of a verdict, when your own commits have moved
@@ -741,11 +746,13 @@ rebase brings them.
     and `/work-ticket` point here. `docs/security/pre-launch-review.md` records the review of the
     player path as it stood before 1.0.
 
-    When the review has ended, commit the Minor fixes that waited. Then run both passes in one
-    message, before the second pass. Wait for both and join their findings. They run once per
-    review, like the second pass. Each finding that
-    holds when you read the code is fixed like a Major, so its fix goes back to the rounds; a
-    hardening note that is not a vulnerability is a Minor fix.
+    Run both passes in one message, after the review has ended and before the second pass. Wait
+    for both and join their findings. They run once per review, like the second pass. Sort each
+    finding into the second pass's four buckets (below). A vulnerability in bucket 1 is fixed like
+    a Major, so its fix goes back to the rounds; a hardening note that is not a vulnerability is a
+    Minor fix. A vulnerability in bucket 2 that a stranger can use remotely never goes into a
+    ticket, a comment or a PR: write it to a file outside the repo, and name only that file in the
+    final reply (owner decision on #1456, `docs/security/pre-launch-review.md`).
 
     When one of them cannot run, retry it once. Then the other one's report is enough, and the PR's
     report says in plain words which one did not run. When neither can run, the gate is unproven
@@ -942,7 +949,7 @@ The PR body (or the issue comment, when there is no PR) ends with:
 ```markdown
 ## Ticket report
 **Shipped:** <what changed, behaviorally, 1-3 lines>
-**Proof:** <each gate with its actual result: build, the suite counts (from the last `gate-runner` run on the pushed commit, step 8), guards, the model the triage ran on, every review report with its round, its verdict and the model it ran on ("not named" when a report has no `Model:` line; for a fallback, why it ran in plain words, never the raw error), each security pass by its command and result, or that it did not run, each hunt (its round and model, the branches caught / survived / equivalent / no mutant / not probed here / suspected defect, or why it did not run), each test added for a survivor or a Minor test gap with its mutant and its green and red results, the second-pass `/code-review` split (fixed / filed / already decided / opinion, each rejection with its reason), CodeQL (see below)>
+**Proof:** <each gate with its actual result: build, the suite counts (from the last `gate-runner` run on the pushed commit, step 8), guards, the model the triage ran on, every review report with its round, its verdict and the model it ran on (for a fallback, why it ran in plain words, never the raw error), each security pass by its command and result, or that it did not run, each hunt (its round and model, the branches caught / survived / equivalent / no mutant / not probed here / suspected defect, or why it did not run), each test added for a survivor or a Minor test gap with its mutant and its green and red results, the second-pass `/code-review` split (fixed / filed / already decided / opinion, each rejection with its reason), CodeQL (see below)>
 **Assumptions:** <every judgment call made without the user, each with why + risk — "none" is a valid entry, silence is not; the second `/buddy` run's corrections applied without a revision, and each dropped one with its reason (step 2), or none when the gate's revision replaced them>
 **Doubts:** <anything not fully verified or that smells — same rule>
 **Follow-ups:** <tickets filed, or bullets worth one>

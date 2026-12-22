@@ -526,8 +526,8 @@ the other half of this flow, are #1675.
 ## Flow 6 — Usage statistics and automatic crash reports
 
 Reviewed in #1675 on 2026-12-14, with the code that adds the two consents (spec 0021, ADR-0081
-amendment of 2026-12-14): by the method above (one read-only agent on Claude Opus 5.5, at the branch's
-last commit) and by the code review rounds of the same ticket.
+amendment of 2026-12-14): by the method above (one read-only agent, at the branch's last
+commit) and by the code review rounds of the same ticket.
 
 ### Checked
 
@@ -656,7 +656,7 @@ in #1707, and the next section lists what stays elevated after it.
 ## Flow 6 — The report of a failed update
 
 Reviewed in #1723 on 2026-12-20, with the code that adds it (spec 0020, "A failed update"; ADR-0081 amendment
-of 2026-12-20): by `/security-review` (one read-only agent on Claude Mythos 5.2, at the branch's last commit),
+of 2026-12-20): by `/security-review` (one read-only agent, at the branch's last commit),
 by the code review rounds of the same ticket and by two forced failures on the owner's PC.
 
 ### Checked

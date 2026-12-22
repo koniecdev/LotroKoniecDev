@@ -530,9 +530,9 @@ rebase brings them.
       tree as after a reviewer (below). A hunter that ended on an error, wrote no good file, wrote
       `HUNT: NOT RUN` or changed the tree has failed, and its report never becomes a base. It gets
       one fresh run (as `general-purpose`, like "Spawn" says, when its type is unknown). A second
-      failure: the round
-      goes on without the hunt, the report's Proof says so, and the base stays, so the next hunt
-      covers this delta too. A hunt is not a gate, and its failure is not a reviewer failure.
+      failure: the round goes on without the hunt, the report's Proof says so, and the base stays,
+      so the next hunt covers this delta too. A hunt is not a gate, and its failure is not a
+      reviewer failure.
     - **Each survivor and each suspected defect is a claim:** read the mutant and the code. A
       suspected defect that holds is a defect of this diff: fix it with a regression test before
       the round. For a survivor, check the hunter's draft against `code-reviewer.md` Phase 7 and
@@ -698,7 +698,8 @@ rebase brings them.
     message asking it to write the file now is the fix; its answer comes back as a notification,
     which a headless session never gets (`/work-ticket` spawns the replacement at once). A file
     that names a commit other than the one its brief named is stale. A stall that one message does
-    not fix, a stale file, another model in the `Model:` line and a changed tree (below) are
+    not fix, a stale file, a missing or different model in the `Model:` line and a changed tree
+    (below) are
     reviewer failures: the fallback above
     replaces that reviewer for the same round.
   - **The tree right after each reviewer ends, a fallback included, and right after each
@@ -748,11 +749,12 @@ rebase brings them.
 
     Run both passes in one message, after the review has ended and before the second pass. Wait
     for both and join their findings. They run once per review, like the second pass. Sort each
-    finding into the second pass's four buckets (below). A vulnerability in bucket 1 is fixed like
-    a Major, so its fix goes back to the rounds; a hardening note that is not a vulnerability is a
-    Minor fix. A vulnerability in bucket 2 that a stranger can use remotely never goes into a
-    ticket, a comment or a PR: write it to a file outside the repo, and name only that file in the
-    final reply (owner decision on #1456, `docs/security/pre-launch-review.md`).
+    finding into the second pass's four buckets (below). In bucket 1, a vulnerability is fixed like
+    a Major, so its fix goes back to the rounds, and a hardening note that is not a vulnerability is
+    a Minor fix. In bucket 2, a vulnerability that a stranger can use remotely gets no public ticket
+    (owner decision on #1456): put it in a draft security advisory, or, when GitHub refuses that, in
+    `/tmp/claude-ticket-<n>/private-security.md`. The report's **Doubts** says only "one security
+    finding is reported privately", with no detail and no path.
 
     When one of them cannot run, retry it once. Then the other one's report is enough, and the PR's
     report says in plain words which one did not run. When neither can run, the gate is unproven

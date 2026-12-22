@@ -222,6 +222,9 @@ everything that matters must be committed and pushed.
    - **A ticket you file from bucket 2** (a new one, or an open ticket that gets a case added) gets
      the `audit` label as well: nobody checked the case live, and the owner triages it before the
      loop may pick it up.
+   - **A security finding that stays private** (`/ticket` step 7): the loop posts a `BLOCKED` block
+     in public and shows nobody your final message after a `DONE`. So your final message, like the
+     PR's Doubts, says only "one security finding is reported privately".
    - **A review skill's closing order** ("reply with the report and nothing else") covers only its
      own output: save the report and go on to step 7. A headless session that ends its turn on a
      review report dies with no PR and no `STATUS` block.

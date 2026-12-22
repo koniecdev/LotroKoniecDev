@@ -333,7 +333,7 @@ Then exactly one of three verdicts:
   before the branch. A real architecture decision gets an `/adr` before the code.
 
 The triage names the lane, and the READY comment carries it. The lane is a forecast and picks no
-reviewer: every diff goes to `code-reviewer` (step 7). An S that grew past the threshold is worth
+reviewer: every diff goes to step 7's review rounds. An S that grew past the threshold is worth
 one line in the report.
 
 **A design bet gets `/buddy` before code, in any lane.** A design bet is one of: an ADR written for
@@ -485,20 +485,20 @@ rebase brings them.
       files pin the model and the effort, so pass neither. A session whose agent list has no
       `code-reviewer-fable` holds older agent files: there `code-reviewer` is the Fable reviewer,
       and `code-reviewer` with `model: "opus"` is the Opus one.
-    - **Round 1 has both**, in one message and with the same brief. Join their findings into one
-      list.
+    - **Round 1 has both**, in one message and with the same brief, each with its own report path.
+      Join their findings into one list.
     - **Every later round has one:** the Fable reviewer when the round before it had only the Opus
       reviewer and was an APPROVE, otherwise the Opus reviewer.
     - **The review ends with an APPROVE of round 1 or of a Fable round.**
     - **Between an Opus APPROVE and its Fable round, commit nothing and run no hunt.** Fable
       reviews the same commit, and its brief carries the hunt lines of the Opus round. The Minor
       findings of both rounds, Minor test gaps too, wait until the Fable round is over.
-    - **Fallback, once for each reviewer that failed** (an error before its file, or a reviewer
-      failure as the checks below define it): a fresh one of the same kind, with the same brief.
-      When a Fable reviewer, this replacement included, ends on an error that says Fable cannot
-      run (a usage limit, credits, no access to the model), the Opus reviewer takes its place and
-      counts as the Fable reviewer. When the fallback fails too, the round has no verdict: stop as
-      step 8 says for an unproven gate.
+    - **Fallback for a reviewer that failed** (an error before its file, or a reviewer failure as
+      the checks below define it): a fresh one of the same kind, once, with the same brief. When
+      that one fails too, or an error says that the model cannot run (a usage limit, credits, no
+      access), the reviewer on the other model takes the place, once, and counts as the one it
+      replaces. When it fails as well, the round has no verdict: stop as step 8 says for an
+      unproven gate.
   - **Before each round with an Opus reviewer, the hunt for missing tests**
     (`.claude/agents/test-gap-hunter.md`, #1747). The `code-reviewer` used to spend whole rounds
     asking for one more test, because each fresh reviewer tries other mutants. A `test-gap-hunter`
@@ -581,8 +581,7 @@ rebase brings them.
     a `gate-runner` only when every reviewer approved (otherwise the next round's gate covers the
     fix commit). The other agents' reports stand when they name the same commit. When an agent
     goes to the background again, spawn the next round's agents one after another. A run that went
-    to
-    the background is not a stall and does not count toward the second stall below. A
+    to the background is not a stall and does not count toward the second stall below. A
     `test-gap-hunter` that went to the background follows the same rule, alone: in a headless
     session spawn it again in the foreground, with a new file name and probe folder.
 
@@ -601,6 +600,8 @@ rebase brings them.
     - the round number, and from round 2 the line "the commit the previous round reviewed:
       `<SHA>`" (the SHA in that round's report). No such line means round 1. A fallback keeps its
       round's number, and a new review (the second pass bullet names them) starts again at round 1;
+    - from round 2, the earlier findings of this review, the fix commits, and each finding you left
+      alone, with the reason (such as another part's job: ADR-0067, below);
     - whether a `test-gap-hunter` ran before this round, the commit it hunted, and the branches it
       left without a test, each with its reason. Never its report or its list of caught mutants: a fresh reviewer
       would trust them and probe elsewhere;
@@ -631,9 +632,8 @@ rebase brings them.
 
     A Major for a false assumption that decided the design takes step 8's design route instead. Fix
     every Critical/Major (a red gate's included), commit, run the quick checks, then start the next
-    round as above, with a **fresh `code-reviewer`** and the earlier findings, the fix commits and the findings you left alone because
-    the check is another part's job (ADR-0067, below) with the reason, writing the next `-r<round>`
-    file. Never ask the old reviewer to re-verify: it has already formed its view and can send its
+    round as above, with a **fresh `code-reviewer`**, writing the next `-r<round>` file. Never ask
+    the old reviewer to re-verify: it has already formed its view and can send its
     old verdict back as if it were new. Minor-only fixes need no new round. NEEDS DISCUSSION counts
     as REQUEST CHANGES: answer each question from the wiki, the knowledge base, a spec, an ADR or
     the code, cite the source, and fix.
@@ -677,8 +677,8 @@ rebase brings them.
     of rounds, the size
     of the context or the cost. It stops only where this step or step 8 names a stop: a business
     rule or a design choice only the maintainer can make (above), a gate that cannot get green, an
-    unproven gate (above), a rebase conflict you cannot settle, or a reviewer whose fallback fails
-    too (above). A finding or
+    unproven gate (above), a rebase conflict you cannot settle, or a round with no
+    verdict (above). A finding or
     a plan that adds a limit on rounds, findings, time, context or cost is already decided (bucket 3
     below).
   - **Trust a verdict only after you check its file** (the `-<k>` file the reviewer's final
@@ -740,8 +740,9 @@ rebase brings them.
     and `/work-ticket` point here. `docs/security/pre-launch-review.md` records the review of the
     player path as it stood before 1.0.
 
-    Run both in one message, after the review has ended and before the second pass. Wait for both
-    and join their findings. They run once per review, like the second pass. Each finding that
+    When the review has ended, commit the Minor fixes that waited. Then run both passes in one
+    message, before the second pass. Wait for both and join their findings. They run once per
+    review, like the second pass. Each finding that
     holds when you read the code is fixed like a Major, so its fix goes back to the rounds; a
     hardening note that is not a vulnerability is a Minor fix.
 
@@ -755,13 +756,13 @@ rebase brings them.
     the review was done".
 - **Second pass — after the review has ended, on every diff: run
   `/code-review xhigh origin/main...HEAD`.** It runs once per review: after it has run, a later
-  APPROVE after a fix that went back to the `code-reviewer` rounds (bucket 1 below, step 8's
+  APPROVE after a fix that went back to the review rounds (bucket 1 below, step 8's
   `GATES: RED` or a resolved rebase conflict) does not run it again. A redesign under step 8's
   route, a follow-up PR's diff (step 8) and a later session for the same ticket are new reviews,
   and each runs it. It forks into a fresh
   context, so it has never seen your plan, your ADR or the first reviewer's framing, and it reads
   the code around the diff instead of
-  the diff's own story. That independence is the point: the `code-reviewer` rounds converge on what
+  the diff's own story. That independence is the point: the review rounds converge on what
   the author and the reviewer already talk about. It runs on this session's model (#1318).
   Precedent: #690 — three `code-reviewer` rounds and 20 findings ended in APPROVE, and one fresh
   `/code-review` then found four more, among them a password POST that the shared HTTP retry
@@ -777,7 +778,7 @@ rebase brings them.
      this ticket names belongs here too (for an older ticket that names one case: the class of
      that case). Finding those cases is this ticket's own task, so fix it in this diff with its
      own test. In the second pass, a case with a cause the diff has not fixed yet goes back to the
-     `code-reviewer` rounds, until the review ends again, and the second pass does not run
+     review rounds, until the review ends again, and the second pass does not run
      again. Any other fix there keeps the APPROVE.
   2. **Real, older than this diff, and no ticket.** The same code or behavior is on `main`, and
      `gh issue list --state all --search "<key words>"` finds no open ticket that names this case

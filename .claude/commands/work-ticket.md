@@ -211,7 +211,7 @@ everything that matters must be committed and pushed.
      from the full brief (#1318).
    - **A reviewer that ends with no verdict file has stalled:** never message it, because its
      answer would arrive after your turn has ended. Spawn the fallback at once ("Who reviews each
-     round" in `/ticket` step 7). When the fallback fails too → `STATUS: BLOCKED` (category:
+     round" in `/ticket` step 7). A round with no verdict → `STATUS: BLOCKED` (category:
      review-unclean), push nothing. The same goes for two security passes that both could not run,
      and for a change in the worktree that is not clearly an agent's, or one the put-back does not
      clear (`/ticket` step 7's tree check). A stalled `gate-runner` is not a reviewer failure:

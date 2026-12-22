@@ -126,7 +126,7 @@ The order is fixed (precedent #726 → #728):
 | Touch the game-content catalog (CatalogEntry/TextSlot, Companion zip import, catalog browser, memberships) | `docs/specs/0008-game-content-catalog-layer.md` + `docs/knowledge-base/lotro-companion-data-model.md` (the verified `key:<FileId>:<GossipId>` join; never join on text). Naming rule: **never "entity"** in this layer |
 | Implement a feature whose business rules are fuzzy | **`/spec`** first (seed → questions → agreed spec in `docs/specs/`) |
 | Plan any ticket's fix, or act on a negative claim, a cause outside the repo, or a ticket's own conclusion | the **`ticket-triage`** agent writes the verdict and the plan, then **`/buddy`** with its design challenge, before the verdict is posted, on every ticket (no `/buddy` → its fallback agent): `/ticket` step 2 |
-| Review a finished change | the reviewers that `/ticket` step 7 names ("Who reviews each round") on every diff, small ones too, fresh ones per round until the review ends as that block says (no round limit, #1556), then `/code-review` as the second pass; before each round with an Opus reviewer a **`test-gap-hunter`** on the session's model tries one mutant on every changed branch and drafts the missing tests (#1747); the whole suite runs once per commit in a **`gate-runner`** run in its own throwaway worktree, beside every round and before a push no green gate report covers (`/ticket` steps 7 and 8) |
+| Review a finished change | the reviewers that `/ticket` step 7 names ("Who reviews each round") on every diff, small ones too, fresh ones per round until the review ends as that block says (no round limit, #1556), then `/code-review` as the second pass; before each round with an Opus reviewer a **`test-gap-hunter`** on the session's model tries one mutant on every changed branch and drafts the missing tests (#1747); the whole suite runs once per commit in a **`gate-runner`** run in its own throwaway worktree, for every round and before a push no green gate report covers (`/ticket` steps 7 and 8) |
 | Sort review findings, file one, or triage an `audit` ticket | **ADR-0067 §8** (what is not a finding) + ADR-0008 §3 (the bar for a startup check) + ADR-0069 (the game launcher is not checked) + `docs/labels.md` → "One bug class per ticket" |
 | Understand the backlog / milestones | `gh issue list` + Roadmap below |
 | Compare with the Russian sister project | `docs/RUSSIAN_PROJECT_RESEARCH.md` + `docs/knowledge-base/russian-project.md` |
@@ -408,7 +408,7 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   each checked against its source, and sends them to a triage revision when one needs judgment
   (`/ticket` step 2, #1641). Every ticket's plan also gets the `/buddy` challenge (#1306),
   `/code-review` stays the second pass, and the whole suite runs once per commit, in a
-  `gate-runner` run in its own throwaway worktree: beside every review round, and before a push
+  `gate-runner` run in its own throwaway worktree: for every review round, and before a push
   when no green gate report names that commit yet (`/ticket` steps 7 and 8, #1319, #1594). The
   reviewers run no gate. Nor do they run the full hunt for missing tests: a `test-gap-hunter` does
   that before each round with an Opus reviewer, and from round 2 a missing test for unchanged code

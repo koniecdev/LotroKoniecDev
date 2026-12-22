@@ -65,9 +65,11 @@ it goes; nobody works around it with a budget.
   every question and fitting the cut. If GitHub refuses the comment, the issue gets a short note
   instead, and the questions stay in the run's `ticket-<n>.json` (`scripts/claude/LOOP.md`). If
   GitHub refuses the note too, nothing is posted, and the worker's line says so.
-- **No review round limit.** The review runs until the reviewer approves: no round count, no last
-  round and no confirmation round (#1556). #1493 ended without a PR after three review rounds, with
-  the build, the whole suite and every guard green on its last commit, and the gate audit (#1501)
+- **No review round limit.** The review runs until it ends as `/ticket` step 7 says: no round count,
+  and no round that ends it whatever it finds (#1556). The Fable round after an Opus APPROVE (#1786)
+  is no limit, because its findings send the review back to the rounds. #1493 ended without a PR
+  after three review rounds, with the build, the whole suite and every guard green on its last
+  commit, and the gate audit (#1501)
   found that every review round still finds a real Critical or Major in about half its runs. A run
   that stops on a finding only the maintainer can settle (`design-choice` or `business-questions`)
   first fixes the round's other findings and leaves its branch pushed; the next run goes on from

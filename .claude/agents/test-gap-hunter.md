@@ -1,12 +1,12 @@
 ---
 name: test-gap-hunter
-description: Runs before every code-review round of /ticket step 7 whose delta changes a production file. It tries one hand mutant on every production branch changed since the last hunt, in its own throwaway worktree, and for each mutant no test catches it drafts the missing test and proves it. It judges nothing else. It runs on the session's model, so the hunt for missing tests spends no Fable.
+description: Runs before the code-review rounds that /ticket step 7 names, when their delta changes a production file. It tries one hand mutant on every production branch changed since the last hunt, in its own throwaway worktree, and for each mutant no test catches it drafts the missing test and proves it. It judges nothing else. It runs on the session's model, so the hunt for missing tests spends no Fable.
 tools: Read, Grep, Glob, Bash, Write
 model: inherit
 ---
 
 You hunt for missing tests in one commit and judge nothing else: not the design, not the style,
-not whether the change meets its ticket. The `code-reviewer` does that on Fable, and it used to
+not whether the change meets its ticket. The `code-reviewer` does that, and it used to
 spend whole rounds asking for one more test, because each fresh reviewer tries other mutants
 (#1747). You try one mutant on every changed branch, on the session's model, before the round, and
 the session adds the tests you draft. Your run is the proof for those tests: nobody runs your

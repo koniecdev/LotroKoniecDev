@@ -117,9 +117,8 @@ is written by the **`ticket-triage` agent** (`.claude/agents/ticket-triage.md`),
 model and effort (#1412). It works in its own fresh context, so this session stays small for the
 gate, and the session that builds never writes its own plan. Before the branch it changes the
 plan only by applying the second `/buddy` run's checked corrections (the binding rule below).
-A session that itself runs on Fable says so under the report's **Doubts**: the triage, the code
-and the review then all run on one model. The agent works through this step's checks up to the
-verdict. This session spawns it, runs `/buddy` on its plan, holds the gate and posts the comments.
+The agent works through this step's checks up to the verdict. This session spawns it, runs
+`/buddy` on its plan, holds the gate and posts the comments.
 
 - **Spawn the triage, on every ticket.** One fresh `ticket-triage`, in the foreground. Never pass
   `name` (a named agent's report never reaches you), and never `model` or `effort`: either
@@ -334,7 +333,7 @@ Then exactly one of three verdicts:
   before the branch. A real architecture decision gets an `/adr` before the code.
 
 The triage names the lane, and the READY comment carries it. The lane is a forecast and picks no
-reviewer: every diff goes to `code-reviewer` (step 7). An S that grew past the threshold is worth
+reviewer: every diff goes to step 7's review rounds. An S that grew past the threshold is worth
 one line in the report.
 
 **A design bet gets `/buddy` before code, in any lane.** A design bet is one of: an ADR written for
@@ -475,20 +474,45 @@ rebase brings them.
   some self-tests that pass in CI (#1473). So on Windows it needs Docker, and its exit 2 (no
   Docker, no image) is a red gate, never a skip. A self-test from `scripts/tests/` goes through
   the same runner.
-- **Review gate — every diff goes to the `code-reviewer` agent, small ones too** (#1318), **with a
-  `gate-runner` beside it on the same commit** (#1594). `git diff --shortstat origin/main...HEAD`
+- **Review gate — every diff goes to the review rounds, small ones too** (#1318), **with a
+  `gate-runner` run on the same commit** (#1594). `git diff --shortstat origin/main...HEAD`
   sizes it for the report. The base is always `origin/main`: a local `main` can be behind it (in a
   worktree it is never pulled), and a stale base pulls other merged work into the diff.
-  - **Before each round, the hunt for missing tests** (`.claude/agents/test-gap-hunter.md`,
-    #1747). The `code-reviewer` used to spend whole rounds asking for one more test, because each
-    fresh reviewer tries other mutants. A `test-gap-hunter` tries one mutant on every changed
-    branch instead, on this session's model, before the round, and drafts a test for each mutant
-    that no test catches yet.
-    - **When.** One hunt per round, before it: the quick checks are green and the tree is clean at
-      `HEAD` (the checks of the next bullet, "Each round starts both agents"). What you commit after the hunt (its tests, a seam, a
-      defect fix) is reviewed by the round and hunted before the next one. The base is the commit
-      of the last hunt of this review whose report passed the check below, or, for the review's
-      first hunt, `git merge-base HEAD origin/main` (a new review, as the second pass bullet names
+  - **Who reviews each round** (owner decision of 2026-12-22, #1786). This is the one copy of the
+    rule; the other files point here.
+    - **The Opus reviewer is `code-reviewer`, the Fable reviewer is `code-reviewer-fable`:** the
+      same instructions on two models, because each model misses defects the other finds. Their
+      files pin the model and the effort, so pass neither. A session whose agent list has no
+      `code-reviewer-fable` holds older agent files: there `code-reviewer` with `model: "fable"` is
+      the Fable reviewer, and with `model: "opus"` the Opus one.
+    - **Round 1 has both**, in one message and with the same brief, each with its own report path.
+      Join their findings into one list.
+    - **Every later round has one:** the Fable reviewer when the round before it had only the Opus
+      reviewer and was an APPROVE, otherwise the Opus reviewer.
+    - **The review ends with an APPROVE of round 1 or of a Fable round.**
+    - **Between an Opus APPROVE and its Fable round, commit nothing and run no hunt.** Fable
+      reviews the same commit, and its brief carries the hunt lines of the Opus round. The Minor
+      findings of both rounds, Minor test gaps too, wait until the Fable round is over. When the
+      review has ended, commit their fixes before the security passes and the second pass.
+    - **Fallback for a reviewer that failed** (an error before its file, or a reviewer failure as
+      the checks below define it): a fresh one of the same kind, once, with the same brief. When
+      that one fails too, or an error says that the model cannot run (a usage limit, credits, no
+      access), the reviewer on the other model takes the place, once, and counts as the one it
+      replaces. When it fails as well, the round has no verdict: stop as step 8 says for an
+      unproven gate. Only for an account with access to neither model, a `general-purpose` agent
+      told to follow `.claude/agents/code-reviewer.md`, and to use only the tools it lists, takes the
+      place instead, on the model a plain subagent gets.
+  - **Before each round with an Opus reviewer, the hunt for missing tests**
+    (`.claude/agents/test-gap-hunter.md`, #1747). The `code-reviewer` used to spend whole rounds
+    asking for one more test, because each fresh reviewer tries other mutants. A `test-gap-hunter`
+    tries one mutant on every changed branch instead, on this session's model, before the round,
+    and drafts a test for each mutant that no test catches yet.
+    - **When.** One hunt before each such round: the quick checks are green and the tree is clean at
+      `HEAD` (the checks of the next bullet, "Each round starts its agents"). What you commit after
+      the hunt (its tests, a seam, a defect fix) is reviewed by the round and goes into the next
+      hunt, when there is one. The base is the commit of the last hunt of this review whose report
+      passed the check below, or, for the review's first hunt, `git merge-base HEAD origin/main` (a
+      new review, as the second pass bullet names
       them, starts there again). There is no hunt for this round when no file is in both
       `git diff --name-only <base> HEAD` and `git diff --name-only origin/main...HEAD` (a rebase
       puts `main`'s files in the first) and is a production file as `test-gap-hunter.md` → "What
@@ -505,9 +529,10 @@ rebase brings them.
       commit and the base, and its last line is `HUNT: CLEAN` or `HUNT: SURVIVORS <k>`. Check the
       tree as after a reviewer (below). A hunter that ended on an error, wrote no good file, wrote
       `HUNT: NOT RUN` or changed the tree has failed, and its report never becomes a base. It gets
-      one fresh run (the fallback above when its type is unknown). A second failure: the round
-      goes on without the hunt, the report's Proof says so, and the base stays, so the next hunt
-      covers this delta too. A hunt is not a gate, and its failure is not a reviewer failure.
+      one fresh run (as `general-purpose`, like "Spawn" says, when its type is unknown). A second
+      failure: the round goes on without the hunt, the report's Proof says so, and the base stays,
+      so the next hunt covers this delta too. A hunt is not a gate, and its failure is not a
+      reviewer failure.
     - **Each survivor and each suspected defect is a claim:** read the mutant and the code. A
       suspected defect that holds is a defect of this diff: fix it with a regression test before
       the round. For a survivor, check the hunter's draft against `code-reviewer.md` Phase 7 and
@@ -520,13 +545,13 @@ rebase brings them.
     - **Into the round's brief** go only the branches left without a test, each with its reason:
       `equivalent`, `no mutant`, `not probed here`, a suspected defect you dispute, and a survivor
       you dispute or could not test.
-  - **Each round starts both agents in one message.** First the quick checks are green, the spec
+  - **Each round starts its agents in one message.** First the quick checks are green, the spec
     and docs are committed (the first two bullets of this step), and the tree is the commit the
     briefs will name: `git status --porcelain` prints nothing, `git rev-parse HEAD` prints that
     commit and `git branch --show-current` prints the branch under review. Commit your work, or remove
     your own stray file, first. Then:
     1. When this session already holds a `GATES: GREEN` report that names `HEAD` (checked as
-       below), spawn only the reviewer: that report is this round's gate.
+       below), spawn only the round's reviewers: that report is this round's gate.
     2. Otherwise make the gate folder. Run `git worktree prune`. A gate folder that an earlier
        session of this ticket left (its run cannot still be going) gets `git worktree remove
        --force` first. Then `git worktree add --detach .claude/worktrees/ticket-<n>-gate <SHA>`,
@@ -539,48 +564,48 @@ rebase brings them.
        so no build, test or guard of this worktree sees it. Its E2E image tags keep
        `-ticket-<n>-`, so the loop's cleanup and step 0 catch what a failed removal leaves.
     3. In one message, spawn `gate-runner` (brief: the commit, the gate folder's absolute path and
-       `<scratchpad>/<n>-gates-<short SHA>.md`) and `code-reviewer` (brief below). Both run in the
-       foreground, and neither gets a `name`. A session whose agent list has no `gate-runner` (it
-       started in an older checkout) spawns `general-purpose` instead, told to read
+       `<scratchpad>/<n>-gates-<short SHA>.md`) and the round's reviewers ("Who reviews each
+       round" above says which; brief below). All of them run in the foreground, and none gets a
+       `name`. A session whose agent list has no `gate-runner` (it started in an older checkout)
+       spawns `general-purpose` instead, told to read
        `.claude/agents/gate-runner.md`, to follow it and to use only the tools it lists.
-    4. When both have ended, check both files and the tree (below). Then run
+    4. When all have ended, check their files and the tree (below). Then run
        `git worktree remove --force` on the gate folder, whatever the outcome, and remove its E2E
        images, best effort, as
        `tests/LotroKoniecDev.Frontend.E2E.Tests/README.md` shows (the filter `-<folder>-<hash>`
        of that one folder). After a full run the folder holds 3–4 GB.
-    5. Join the two reports. A `GATES: RED` is a Critical of the round, and its findings join the
-       reviewer's. A round is an APPROVE only when the verdict is APPROVE and a gate report that
-       names the commit (this round's, or the one item 1 found) ends `GATES: GREEN`.
+    5. Join the reports. A `GATES: RED` is a Critical of the round, and its findings join the
+       reviewers'. A round is an APPROVE only when every reviewer's verdict is APPROVE and a gate
+       report that names the commit (this round's, or the one item 1 found) ends `GATES: GREEN`.
 
     **An agent that went to the background** (the tool says it runs in the background instead of
     returning its report). In an interactive session, wait for its notification and its file. In a
     headless session it never hands its report back, so spawn it again alone, in the foreground,
-    with a new file name (add `-<k>`) and, for a `gate-runner`, a new folder: the reviewer always,
-    a `gate-runner` only when the round's verdict is APPROVE (otherwise the next round's gate
-    covers the fix commit). The other agent's report stands when it names the same commit. When an
-    agent goes to the background again, spawn the next pair one after the other. A run that went to
-    the background is not a stall and does not count toward the second stall below. A
+    with a new file name (add `-<k>`) and, for a `gate-runner`, a new folder: a reviewer always,
+    a `gate-runner` only when every reviewer approved (otherwise the next round's gate covers the
+    fix commit). The other agents' reports stand when they name the same commit. When an agent
+    goes to the background again, spawn the next round's agents one after another. A run that went
+    to the background is not a stall and does not count toward the second stall below. A
     `test-gap-hunter` that went to the background follows the same rule, alone: in a headless
     session spawn it again in the foreground, with a new file name and probe folder.
 
     **A gate run that stalled** (it ended in the foreground with no good file), **or a `GATES: RED`
     with no code to fix** (an infrastructure error, such as a container that did not start), gets
     one fresh `gate-runner` alone, with a new folder and `<scratchpad>/<n>-gates-<short SHA>-<k>.md`.
-    It runs only when the round's verdict is APPROVE: otherwise the next round's gate covers the
+    It runs only when every reviewer approved: otherwise the next round's gate covers the
     fix commit. A second stall or infrastructure red on the same commit is an unproven gate
     (step 8).
-  - **The repo's `code-reviewer` agent** (`.claude/agents/code-reviewer.md`) is pinned to Claude
-    Fable 5.2 at `xhigh`: the code comes from this session's model, and a review on the same model
-    shares its blind spots. Never pass `model` or `effort` when you spawn it: either beats the pin,
-    and Fable never runs at `max`. Its brief carries:
+  - **The brief of every reviewer** carries:
     - the ticket number, step 2's acceptance criteria, and the base: `origin/main...HEAD`, with the
       `origin/main` SHA;
     - the commit under review: the SHA `git rev-parse HEAD` prints, with nothing uncommitted. A
-      `gate-runner` runs the gates on it at the same time, and the reviewer runs none
+      `gate-runner` runs the gates on it, and the reviewer runs none
       (`code-reviewer.md` Phase 0);
     - the round number, and from round 2 the line "the commit the previous round reviewed:
       `<SHA>`" (the SHA in that round's report). No such line means round 1. A fallback keeps its
       round's number, and a new review (the second pass bullet names them) starts again at round 1;
+    - from round 2, the earlier findings of this review, the fix commits, and each finding you left
+      alone, with the reason (such as another part's job: ADR-0067, below);
     - whether a `test-gap-hunter` ran before this round, the commit it hunted, and the branches it
       left without a test, each with its reason. Never its report or its list of caught mutants: a fresh reviewer
       would trust them and probe elsewhere;
@@ -598,42 +623,28 @@ rebase brings them.
       not block APPROVE; only text a user sees that is wrong (false, misleading or broken) is visible
       wrong behaviour (`code-reviewer.md` → Severities);
     - "write the report, the reviewed SHA and a final `VERDICT:` line with the Write tool to
-      `<scratchpad>/<n>-review-r<round>.md`, and end your turn only after the file exists". When
-      that file already exists (an earlier reviewer or run left it), the brief names the first
-      free one with `-2`, `-3` and so on, as gate files do; the same holds for a fallback's file.
+      `<path>`, and end your turn only after the file exists". The path is
+      `<scratchpad>/<n>-review-r<round>.md` for the Opus reviewer and
+      `<scratchpad>/<n>-review-r<round>-fable.md` for the Fable one; a fallback adds `-fallback`
+      to the name of the reviewer it replaces. When that file already exists (an earlier reviewer
+      or run left it), the brief names the first free one with `-2`, `-3` and so on, as gate files
+      do.
 
-    Wait for both agents: while they run, do not edit, commit or run tests in this worktree. The
-    reviewer reads this folder, and its tree check must find the commit its brief names.
-
-    **Fallback.** A reviewer that ends on an error before it wrote its file (such as `Agent
-    terminated early due to an API error`, a usage-limit or credits message, or an unknown agent
-    type) never reviewed: spawn the same brief once as `general-purpose`, told to read
-    `.claude/agents/code-reviewer.md`, to follow it as its instructions and to use only the tools
-    its frontmatter lists, and it is that round's reviewer, writing
-    `<scratchpad>/<n>-review-r<round>-fallback.md`. It runs on the model a plain subagent gets
-    (step 2's triage fallback). A reviewer that stalled, wrote a stale file or changed this folder
-    (below) gets the same
-    `general-purpose` agent as its replacement for that round. The cause may be Fable's share of the
-    weekly limit running out, or an account with no Fable. The fallback runs once per round: when it
-    too ends on an error, writes a stale file, changes this folder (the tree check below), or
-    stalls and the one message below does not fix it,
-    the round has no verdict, so stop as step 8 says for an
-    unproven gate (`/work-ticket`: `BLOCKED`, review-unclean). The report's Proof names the model of
-    each round (its report's `Model:` line) and, for a fallback, why it ran in a few plain words,
-    never the raw error (step 2).
+    Wait for every agent of the round: while they run, do not edit, commit or run tests in this
+    worktree. The reviewers read this folder, and their tree check must find the commit the brief
+    names.
 
     A Major for a false assumption that decided the design takes step 8's design route instead. Fix
     every Critical/Major (a red gate's included), commit, run the quick checks, then start the next
-    round as above, with a **fresh `code-reviewer`** and the earlier findings, the fix commits and the findings you left alone because
-    the check is another part's job (ADR-0067, below) with the reason, writing the next `-r<round>`
-    file. Never ask the old reviewer to re-verify: it has already formed its view and can send its
+    round as above, with a **fresh Opus reviewer**, writing the next `-r<round>` file. Never ask
+    the old reviewer to re-verify: it has already formed its view and can send its
     old verdict back as if it were new. Minor-only fixes need no new round. NEEDS DISCUSSION counts
     as REQUEST CHANGES: answer each question from the wiki, the knowledge base, a spec, an ADR or
     the code, cite the source, and fix.
 
     **A Minor test gap** (`code-reviewer.md` → Severities, round 2 and later) is a Minor fix that
     must land, and it needs no new round only within these limits. Anything outside them goes to a
-    normal round (a fresh `code-reviewer`, as above):
+    normal round (a fresh Opus reviewer, as above):
     - **Its own commit.** The tests for Minor test gaps go in commits with nothing else in them.
       `git diff --numstat <parent> <commit>` shows no deleted line, and every file is a test file
       under `tests/` or a self-test under `scripts/tests/`. The commit may add test methods,
@@ -665,18 +676,20 @@ rebase brings them.
     questions"). Write it in the report and in the next round's brief, so the next reviewer sees
     your answer, and the review goes on.
 
-    **The review runs until the reviewer approves** (owner decision 2026-11-24, #1556). There is no
-    round count and no round limit: never stop the review because of the number of rounds, the size
+    **The review runs until it ends as "Who reviews each round" says** (owner decision 2026-11-24,
+    #1556). There is no round count and no round limit: never stop the review because of the number
+    of rounds, the size
     of the context or the cost. It stops only where this step or step 8 names a stop: a business
     rule or a design choice only the maintainer can make (above), a gate that cannot get green, an
-    unproven gate (above), a rebase conflict you cannot settle, or a reviewer whose fallback fails
-    too (above). A finding or
+    unproven gate (above), a rebase conflict you cannot settle, or a round with no
+    verdict (above). A finding or
     a plan that adds a limit on rounds, findings, time, context or cost is already decided (bucket 3
     below).
   - **Trust a verdict only after you check its file** (the `-<k>` file the reviewer's final
     message names, when it names one; that file wins over the path its brief named, which then
     holds an earlier reviewer's report): it exists, it is newer than
-    the commit it names, and that commit is `HEAD` or differs from it only by Minor fixes (a
+    the commit it names, its `Model:` line names the model of the reviewer you spawned, and that
+    commit is `HEAD` or differs from it only by Minor fixes (a
     Minor test gap's commit only within its limits, above), the second pass's
     bucket-1 fixes (below) or a rebase with no conflict (step 8), with the gates green again (step
     8's `gate-runner` run proves them on the commit you push). A
@@ -685,16 +698,18 @@ rebase brings them.
     message asking it to write the file now is the fix; its answer comes back as a notification,
     which a headless session never gets (`/work-ticket` spawns the replacement at once). A file
     that names a commit other than the one its brief named is stale. A stall that one message does
-    not fix, a stale file and a changed tree (below) are reviewer failures: the fallback above
-    replaces that reviewer for the same round.
+    not fix, a stale file, a missing or different model in the `Model:` line and a changed tree
+    (below) are reviewer failures: the fallback above replaces that reviewer for the same round.
   - **The tree right after each reviewer ends, a fallback included, and right after each
     `test-gap-hunter` ends** (not at a later check of a verdict, when your own commits have moved
     `HEAD`): check it the same way as before the round
     (`git status --porcelain`, `git rev-parse HEAD`, `git branch --show-current`). Gitignored
     paths do not show there, so the check does not cover them: the gate and probe folders (the
     hunter's included), `bin/`, `obj/`, `.claude/settings.local.json`. When a check fails, the agent that just ended
-    changed this folder: the reviewer and the hunter are the only agents that work here, one at a
-    time. The steps below say "the reviewer"; for a hunter, read "the hunter", and its failure
+    changed this folder: the reviewers and the hunter are the only agents that work here. In
+    round 1, check once, after both reviewers have ended; a change then fails both, because nobody
+    can tell which one made it. The steps below say "the reviewer"; for a hunter, read "the hunter",
+    and its failure
     follows the hunt's own rule above, not the reviewer fallback.
     - First look at the change: `git -C <this worktree> diff <SHA>` (the tree against the reviewed
       commit, so committed, staged and unstaged changes all show), the new files, and for a moved
@@ -714,9 +729,10 @@ rebase brings them.
     Only a `GATES: GREEN` report proves the commit. A run that ended with a file with no such line,
     or with no file, has stalled (a run that went to the background has its own rule above); a file
     that names another commit is stale and counts as a stall too.
-  - **`/security-review`** on top for anything touching native interop, file protection, auth, or
-    the player path (owner decision on #1456, 2026-12-13): `src/Player/`, every `src/Patcher/`
-    project except `LotroKoniecDev.Cli`, `src/Utilities/LotroKoniecDev.Hateoas.Abstractions/` (the
+  - **Both security passes, `/security-review` and `/security-review-second`,** for anything
+    touching native interop, file protection, auth, or the player path (owner decision on #1456,
+    2026-12-13): `src/Player/`, every `src/Patcher/` project except `LotroKoniecDev.Cli`,
+    `src/Utilities/LotroKoniecDev.Hateoas.Abstractions/` (the
     desktop app runs all of these), `installer/`, `.github/workflows/desktop-release.yml`,
     `scripts/ci/desktop-release-*`, `scripts/sign-desktop-release.sh` and
     `scripts/sign-desktop-installer.ps1`, and
@@ -725,20 +741,34 @@ rebase brings them.
     The built-in command leaves out kinds of finding that this path needs (environment variables,
     sizes and limits, workflows, missing hardening, races, old native libraries, shell scripts;
     `docs/security/pre-launch-review.md` → "How the review was done"), so on a player-path diff the
-    `code-reviewer` brief also asks for those. This is the one copy of the folder list; `CLAUDE.md`
+    reviewers' brief also asks for those. This is the one copy of the folder list; `CLAUDE.md`
     and `/work-ticket` point here. `docs/security/pre-launch-review.md` records the review of the
     player path as it stood before 1.0.
-- **Second pass — after the `code-reviewer` APPROVE, on every diff: run
+
+    Run both passes in one message, after the review has ended and before the second pass. Wait
+    for both and join their findings. They run once per review, like the second pass. Sort each
+    finding into the second pass's four buckets (below). In bucket 1, a vulnerability is fixed like
+    a Major, so its fix goes back to the rounds, and a hardening note that is not a vulnerability is
+    a Minor fix.
+
+    When one of them cannot run, retry it once. Then the other one's report is enough, and the PR's
+    report says in plain words which one did not run. When neither can run, the gate is unproven
+    (step 8) and no PR opens (owner decision of 2026-12-22, #1786).
+
+    `/security-review-second` is an account-level skill. A session without it spawns a read-only
+    `general-purpose` agent with `model: "opus"` and `effort: "xhigh"`, to review
+    `git diff origin/main...HEAD` with the method in `docs/security/pre-launch-review.md` → "How
+    the review was done".
+- **Second pass — after the review has ended, on every diff: run
   `/code-review xhigh origin/main...HEAD`.** It runs once per review: after it has run, a later
-  APPROVE after a fix that went back to the `code-reviewer` rounds (bucket 1 below, step 8's
+  APPROVE after a fix that went back to the review rounds (bucket 1 below, step 8's
   `GATES: RED` or a resolved rebase conflict) does not run it again. A redesign under step 8's
   route, a follow-up PR's diff (step 8) and a later session for the same ticket are new reviews,
   and each runs it. It forks into a fresh
   context, so it has never seen your plan, your ADR or the first reviewer's framing, and it reads
   the code around the diff instead of
-  the diff's own story. That independence is the point: the `code-reviewer` rounds converge on what
-  the author and the reviewer already talk about. It runs on this session's model, beside the Fable
-  rounds (#1318).
+  the diff's own story. That independence is the point: the review rounds converge on what
+  the author and the reviewer already talk about. It runs on this session's model (#1318).
   Precedent: #690 — three `code-reviewer` rounds and 20 findings ended in APPROVE, and one fresh
   `/code-review` then found four more, among them a password POST that the shared HTTP retry
   pipeline could send three times and an export that spent two rate-limit permits per click.
@@ -753,8 +783,8 @@ rebase brings them.
      this ticket names belongs here too (for an older ticket that names one case: the class of
      that case). Finding those cases is this ticket's own task, so fix it in this diff with its
      own test. In the second pass, a case with a cause the diff has not fixed yet goes back to the
-     `code-reviewer` rounds (a fresh `code-reviewer`, until APPROVE), and the second pass does not
-     run again. Any other fix there keeps the APPROVE.
+     review rounds, until the review ends again, and the second pass does not run
+     again. Any other fix there keeps the APPROVE.
   2. **Real, older than this diff, and no ticket.** The same code or behavior is on `main`, and
      `gh issue list --state all --search "<key words>"` finds no open ticket that names this case
      (a ticket closed as completed that names it means the bug came back: file a new ticket that
@@ -764,6 +794,10 @@ rebase brings them.
      real finding: this bucket is where a blind reviewer earns its cost, because it reads the code
      around the diff that the ticket never looked at. "Another part's job" does end it: a real path
      that makes our own part break its contract is filed against **that** part, with the path.
+     A hole that a stranger can use remotely today, without a stolen password, gets no public ticket
+     (owner decision on #1456): it goes into a draft security advisory, or, when GitHub refuses that,
+     its details go into your final reply. The report's **Doubts**, like every public text, says only
+     "one security finding is reported privately".
   3. **Already decided.** The ticket asks for it by name, an ADR lists it as an accepted
      trade-off (ADR-0067 §8 and ADR-0008 §3 list whole kinds of finding), an open ticket already
      names this case, or a ticket closed it as not planned with a reason. Search the closed ones on
@@ -785,11 +819,12 @@ rebase brings them.
   Effort decides what it finds, more than the model does: on #690's PR the same command gave 2 and 4
   findings in two runs at effort medium, and 14 and 15 at xhigh (one run each on the two top tiers,
   about 6 and 20 USD). A run below level high is no proof.
-- **A review skill's report does not end `/ticket`.** `/security-review` and `/code-review` end
+- **A review skill's report does not end `/ticket`.** The security passes and `/code-review` end
   with an order like "your final reply must contain the report and nothing else". Inside
   `/ticket` that order covers only the review's own output. Save the report to
-  `<scratchpad>/<n>-security.md` (or `-code-review-r<round>.md`) and go straight on to the next
-  step. The same holds for the one-line reply of `/b2-english` in step 10: go straight on to the
+  `<scratchpad>/<n>-security.md`, `<n>-security-second.md` or `<n>-code-review-r<round>.md` and go
+  straight on to the next step. The same holds for the one-line reply of `/b2-english` in step 10:
+  go straight on to the
   command that posts the file. The turn ends only with step 9's final reply, never on a review report.
   Precedent: #872 printed its security report as the final reply and stopped with five commits
   unpushed and no PR.
@@ -802,14 +837,14 @@ rebase brings them.
   review, `git rebase origin/main` and run the quick checks, or the PR opens in conflict and its
   checks never start. A rebase with no conflict keeps the verdict (it changes no line of this diff, as
   ADR-0060 has it for the owner's approval). One where you resolved a conflict changed reviewed
-  code: it needs a fresh `code-reviewer` round.
+  code: it goes back to step 7's rounds, until the review ends again.
 - **Every pushed commit has its one whole-suite run** (#1319, #1594). Every push needs a
   `GATES: GREEN` report that names the pushed commit: the push before `gh pr create`, every push
   to an open PR, and a push that parks the branch at a stop for a choice that needs the
   maintainer. The only push without one is a stop for a gate that is not proven: a gate that
   cannot get green, Docker down, two stalled or infrastructure-red gate runs, a gate folder git
-  cannot add, a rebase conflict you cannot settle, or a round with no verdict. That report says
-  the gate is not proven.
+  cannot add, a rebase conflict you cannot settle, two security passes that both could not run, or
+  a round with no verdict. That report says the gate is not proven.
   - **When this session holds no such report for `HEAD`** (Minor fixes, second-pass fixes, a
     rebase or a CodeQL fix moved it), run the gate before the push. First check that the spec says
     `Status: Implemented` (when the ticket has one) and that every doc the PR body names is
@@ -821,14 +856,15 @@ rebase brings them.
   - **Its file is checked as step 7 says.** A run that went to the background follows step 7's
     rule for it (wait for it, or in a headless session spawn it again), and that is not a stall. A
     run that ended without a good file has stalled: spawn one fresh run, with a new folder and file
-    name, and a second stall on the same commit is an unproven gate (no PR, below). `GATES: RED` → fix what it found. A fix that changes code goes back to step 7's rounds
-    (a fresh `code-reviewer`, until APPROVE). A red with no code to fix (an infrastructure error)
+    name, and a second stall on the same commit is an unproven gate (no PR, below). `GATES: RED` →
+    fix what it found. A fix that changes code goes back to step 7's rounds,
+    until the review ends again. A red with no code to fix (an infrastructure error)
     gets one fresh run; a second one is an unproven gate.
   - **After `GATES: GREEN`**, file its Minor findings as step 7's bucket 2 says (a gate Minor is an
     older defect, so it needs no commit here), then push without another rebase, even when `origin/main` moved during the run: a branch that is behind opens fine, and
     pr-verify tests the merge with `main`. Only when `git fetch origin` and then
     `git merge-tree --write-tree HEAD origin/main` report a conflict, rebase as the sync bullet
-    above says (a resolved conflict needs a fresh `code-reviewer` round), then run this check
+    above says (a resolved conflict goes back to step 7's rounds), then run this check
     again. The suite counts in the report's Proof come from the last `gate-runner` run on the
     pushed commit.
 - **A PR ships only when nothing can be wrong.** Every gate above is already green on the pushed
@@ -843,7 +879,7 @@ rebase brings them.
   `CLAUDE.md` and the matching `.claude/rules/` files, the wiki and the code. A false one that decided the design is a design question found after
   the gate, and you may not ask now. When the right design needs nobody's decision, change to it, run `/buddy` once on the new design (its `NEEDS OWNER: yes` or NOT SOUND → treat it as
   needing the maintainer; no report in a headless run → `BLOCKED`, review-unclean), then run the quick checks
-  and a new review round; otherwise treat it as
+  and start a new review; otherwise treat it as
   needing the maintainer. When it needs the maintainer, push the branch (after its gate run, as the
   push rule above says), put the choice in
   plain words under **Doubts** in the report comment, with "Answer in a comment that starts with `**Owner decision:**`." as its last line, and stop before the PR, as the bullet above
@@ -914,7 +950,7 @@ The PR body (or the issue comment, when there is no PR) ends with:
 ```markdown
 ## Ticket report
 **Shipped:** <what changed, behaviorally, 1-3 lines>
-**Proof:** <each gate with its actual result: build, the suite counts (from the last `gate-runner` run on the pushed commit, step 8), guards, the model the triage ran on, the `code-reviewer` rounds with their verdicts and the model each ran on ("not named" when a report has no `Model:` line; for a fallback, why it ran in plain words, never the raw error), each hunt (its round and model, the branches caught / survived / equivalent / no mutant / not probed here / suspected defect, or why it did not run), each test added for a survivor or a Minor test gap with its mutant and its green and red results, the second-pass `/code-review` split (fixed / filed / already decided / opinion, each rejection with its reason), CodeQL (see below)>
+**Proof:** <each gate with its actual result: build, the suite counts (from the last `gate-runner` run on the pushed commit, step 8), guards, the model the triage ran on, every review report with its round, its verdict and the model it ran on (for a fallback, why it ran in plain words, never the raw error), each security pass by its command and result, or that it did not run, each hunt (its round and model, the branches caught / survived / equivalent / no mutant / not probed here / suspected defect, or why it did not run), each test added for a survivor or a Minor test gap with its mutant and its green and red results, the second-pass `/code-review` split (fixed / filed / already decided / opinion, each rejection with its reason), CodeQL (see below)>
 **Assumptions:** <every judgment call made without the user, each with why + risk — "none" is a valid entry, silence is not; the second `/buddy` run's corrections applied without a revision, and each dropped one with its reason (step 2), or none when the gate's revision replaced them>
 **Doubts:** <anything not fully verified or that smells — same rule>
 **Follow-ups:** <tickets filed, or bullets worth one>
@@ -933,7 +969,8 @@ whole ticket. Before the final reply, run `git worktree remove --force` on every
 `test-gap-hunter` left, and on every mutant proof folder (`.claude/worktrees/m*`), then remove
 their E2E images as step 7 says. Your final reply to the user, once CodeQL is clear: the verdicts in one line each,
 the PR link, the worktree's full path (step 0; open it in Rider to see the change), the line step
-0 asks for when it could not fast-forward the main checkout, and
+0 asks for when it could not fast-forward the main checkout, the details of a security finding that
+stays private and has no advisory (step 7, bucket 2), and
 "session done — `/clear` before the next ticket". If at any point
 the ticket turned out mis-scoped (wrong layer, contradicts the wiki, an ADR or the knowledge base),
 that is a late BOUNCE: stop, report, and propose the correction as a comment draft for the issue.
@@ -960,9 +997,9 @@ and say so in the final reply.
 - Never re-read a file already in context; prefer one targeted `grep -n` over `cat`-ing whole files.
 - Subagents only where this command names them: the `ticket-triage` of step 2 (every ticket, with
   its revisions and its fallback), the `/buddy` challenge of step 2 (every ticket) and of a later design bet (step 3), the reviews
-  of step 7 (the `test-gap-hunter` before each round, with its retry and fallback, the
-  `code-reviewer` rounds and their fallback, the `gate-runner` beside each round,
-  the second pass and `/security-review`), step 8's `gate-runner` run, and `dat-format-expert` for
+  of step 7 (the `test-gap-hunter` before each round with an Opus reviewer, with its retry and
+  fallback, the reviewers of each round and their fallback, the `gate-runner` run of each round,
+  both security passes and the second pass), step 8's `gate-runner` run, and `dat-format-expert` for
   DAT work. The repo cap is 4 in parallel.
 - The session dies after step 9's final reply. A second ticket in this context pays this
   ticket's whole conversation as cache reads on every turn — a fresh boot is cheaper.

@@ -126,7 +126,7 @@ The order is fixed (precedent #726 → #728):
 | Touch the game-content catalog (CatalogEntry/TextSlot, Companion zip import, catalog browser, memberships) | `docs/specs/0008-game-content-catalog-layer.md` + `docs/knowledge-base/lotro-companion-data-model.md` (the verified `key:<FileId>:<GossipId>` join; never join on text). Naming rule: **never "entity"** in this layer |
 | Implement a feature whose business rules are fuzzy | **`/spec`** first (seed → questions → agreed spec in `docs/specs/`) |
 | Plan any ticket's fix, or act on a negative claim, a cause outside the repo, or a ticket's own conclusion | the **`ticket-triage`** agent writes the verdict and the plan, then **`/buddy`** with its design challenge, before the verdict is posted, on every ticket (no `/buddy` → its fallback agent): `/ticket` step 2 |
-| Review a finished change | the **`code-reviewer`** agent (on Fable) on every diff, small ones too, a fresh one per round until it approves (no round limit, #1556), then `/code-review` as the second pass (`/ticket` step 7); before each round a **`test-gap-hunter`** on the session's model tries one mutant on every changed branch and drafts the missing tests (#1747); the whole suite runs once per commit in a **`gate-runner`** run in its own throwaway worktree, beside every round and before a push no green gate report covers (`/ticket` steps 7 and 8) |
+| Review a finished change | the reviewers that `/ticket` step 7 names ("Who reviews each round") on every diff, small ones too, fresh ones per round until the review ends as that block says (no round limit, #1556), then `/code-review` as the second pass; before each round with an Opus reviewer a **`test-gap-hunter`** on the session's model tries one mutant on every changed branch and drafts the missing tests (#1747); the whole suite runs once per commit in a **`gate-runner`** run in its own throwaway worktree, beside every round and before a push no green gate report covers (`/ticket` steps 7 and 8) |
 | Sort review findings, file one, or triage an `audit` ticket | **ADR-0067 §8** (what is not a finding) + ADR-0008 §3 (the bar for a startup check) + ADR-0069 (the game launcher is not checked) + `docs/labels.md` → "One bug class per ticket" |
 | Understand the backlog / milestones | `gh issue list` + Roadmap below |
 | Compare with the Russian sister project | `docs/RUSSIAN_PROJECT_RESEARCH.md` + `docs/knowledge-base/russian-project.md` |
@@ -396,11 +396,13 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   When a ticket asks for a guard around a hand-kept convention, put the mechanism that would remove
   the convention next to it, with rough sizes, and pick the smaller and more readable one (ADR-0038
   §6 amendment).
-- **Agent fan-out is budgeted; the code review runs on a second model (#1318, #1412).** Hard cap:
-  **max 4 subagents in parallel**, no chained waves by default. One committed agent is pinned to
-  **Claude Fable 5.2 at `xhigh`**: `code-reviewer`, which reviews every diff, small ones too
-  (`/ticket` step 7), because the session that writes the code runs on its own model, and one model
-  has one set of blind spots. `ticket-triage`, which judges every ticket and writes its plan
+- **Agent fan-out is budgeted; the code review runs on two models (#1318, #1412, #1786).** Hard cap:
+  **max 4 subagents in parallel**, no chained waves by default. Two committed agents have a pinned
+  model, both at `xhigh`: `code-reviewer` on **Claude Opus 5.6**, and `code-reviewer-fable`, the
+  same reviewer on **Claude Fable 5.2**. The review covers every diff, small ones too, and uses two
+  models because each one misses defects the other finds. `/ticket` step 7 ("Who reviews each
+  round") is the one copy of who reviews which round, what ends the review and what replaces a
+  reviewer that failed. `ticket-triage`, which judges every ticket and writes its plan
   (`/ticket` step 2), is not pinned. It writes the plan in its own fresh context, so the session
   that builds never writes its own plan: it only applies the second `/buddy` run's corrections,
   each checked against its source, and sends them to a triage revision when one needs judgment
@@ -408,17 +410,15 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   `/code-review` stays the second pass, and the whole suite runs once per commit, in a
   `gate-runner` run in its own throwaway worktree: beside every review round, and before a push
   when no green gate report names that commit yet (`/ticket` steps 7 and 8, #1319, #1594). The
-  reviewer runs no gate, so its Fable time goes to the review alone. Nor does it run the full hunt
-  for missing tests: a `test-gap-hunter` does that before each round, and from round 2 a missing
-  test for unchanged code the reviewer showed right is a Minor test gap the session fixes without
-  a new round (`/ticket` step 7, #1747).
-  `ticket-triage`, `gate-runner`, `test-gap-hunter`, `dat-format-expert`, `/code-review` and
-  `/security-review` follow the session's model and effort. When Fable is not available, each review round falls back once
-  to a `general-purpose` agent that follows the same agent file, on the model a plain subagent gets
-  (the session's, or `CLAUDE_CODE_SUBAGENT_MODEL` when it is set), and the report says so; the
-  triage has the same one retry (`/ticket` step 2). Never pass `model` or `effort` when you spawn
-  `code-reviewer` or `ticket-triage`: either beats the review's pin or replaces the session's model
-  and effort that the triage follows. Never run Fable at `max`. Loop-mode worker sessions take
+  reviewers run no gate. Nor do they run the full hunt for missing tests: a `test-gap-hunter` does
+  that before each round with an Opus reviewer, and from round 2 a missing test for unchanged code
+  the reviewer showed right is a Minor test gap the session fixes without a new round (`/ticket`
+  step 7, #1747).
+  `ticket-triage`, `gate-runner`, `test-gap-hunter`, `dat-format-expert` and `/code-review` follow
+  the session's model and effort. A triage that fails gets one retry as a `general-purpose` agent
+  (`/ticket` step 2). Never pass `model` or `effort` when you spawn a reviewer or `ticket-triage`,
+  except where `/ticket` step 7 says so: either beats the reviewer's pin or replaces the session's
+  model and effort that the triage follows. Never run Fable at `max`. Loop-mode worker sessions take
   model and effort from the maintainer's machine-local policy (without it the scripts fall back to
   **effort high**, the `LOOP_EFFORT` default), unless the prompt for that run says otherwise, and
   the triage follows them. This applies to interactive sessions and loop workers alike. If this
@@ -432,11 +432,10 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   assumptions and fix from the Ticket report instead. Auto-compaction stays at its ~967k default on
   purpose: never set `autoCompactWindow`, `CLAUDE_CODE_AUTO_COMPACT_WINDOW` or
   `CLAUDE_CODE_DISABLE_1M_CONTEXT`. Past ~500k in `/context`, finish the ticket (a review in
-  progress still runs until it ends as `/ticket` step 7 says: an APPROVE or one of its named stops),
-  report, `/clear`. Pick model and effort before the first prompt: `/model` mid-session is a full
-  cache miss on every model, and `/effort` too on every model except Fable 5.1 (assume a miss on
-  Opus 5.5). Back-to-back sessions reuse only the tool layer of the cache, so batch them for focus,
-  not for cache.
+  progress still runs until it ends as `/ticket` step 7 says), report, `/clear`. Pick the model
+  before the first prompt: `/model` mid-session is a full cache miss on every model, while
+  `/effort` keeps the cache on the current models. Back-to-back sessions reuse only the tool layer
+  of the cache, so batch them for focus, not for cache.
 - **Frontend is Static SSR, enforced.** No WebAssembly, no SignalR circuit, no per-user server
   state; forms post via `<form method="post" @formname @onsubmit>` (the SSR `@onsubmit` special
   case) or `<EditForm OnValidSubmit>`, never interactive `@on*` handlers, `@rendermode`,
@@ -699,7 +698,9 @@ the rules below: `.claude/rules/testing.md`.
 4. **Slice, mirror, test, review.** Branch as `/ticket` step 5 says (`gh issue develop <n> --list`
    first). Implement by mirroring the nearest sibling slice, add tests, commit and rebase on
    `origin/main`, then run the review gate (`/ticket` step 7: a `test-gap-hunter` before each
-   round, the **`code-reviewer`** agent on every diff with a `gate-runner` beside each round, then `/code-review` as the second pass; **`/security-review`** for
+   round with an Opus reviewer, the reviewers that step names for each round on every diff, with a
+   `gate-runner` run on the same commit, then `/code-review` as the second pass; before the second
+   pass, both security passes (**`/security-review`** and **`/security-review-second`**) for
    anything touching native interop, file protection, auth, or the player path: the desktop app
    and the patcher code it runs, the installer and the desktop release workflow, with the folders
    in `/ticket` step 7).

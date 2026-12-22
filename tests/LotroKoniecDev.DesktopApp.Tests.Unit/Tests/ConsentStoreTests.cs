@@ -341,6 +341,27 @@ public sealed class ConsentStoreTests
     }
 
     [Fact]
+    public void HoldForThisRun_BeforeAnyLoad_ChangesTheAnswerInUseAndLeavesTheFile()
+    {
+        // Arrange: a later read of the file must not bring back the answer on disk in this run.
+        string onDisk = ViewModelBuilder.ConsentJson(crashReports: false, usageStatistics: true);
+        _file.Contents = onDisk;
+        ConsentStore sut = new(_file, _time, NullLogger<ConsentStore>.Instance);
+        int changes = 0;
+        sut.Changed += (_, _) => changes++;
+
+        // Act
+        sut.HoldForThisRun(allowsCrashReports: true, allowsUsageStatistics: false);
+
+        // Assert
+        sut.AllowsCrashReports.ShouldBeTrue();
+        sut.AllowsUsageStatistics.ShouldBeFalse();
+        changes.ShouldBe(1);
+        _file.Contents.ShouldBe(onDisk);
+        _file.WriteCount.ShouldBe(0);
+    }
+
+    [Fact]
     public void MarkAsked_AWriteThatFails_DeletesTheFileItCouldNotReplace()
     {
         // Arrange: the app asks only when the file reads as no answer, here an answer to other texts.

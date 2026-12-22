@@ -7,7 +7,8 @@ namespace LotroKoniecDev.DesktopApp.Presentation.Consent;
 
 /// <summary>
 /// The question after the main window opens (spec 0021). Both boxes start unticked, and "Dalej" works with none
-/// ticked. The window's own close saves nothing, so the "asked, both off" written before it stands.
+/// ticked. The window's own close touches no file, so the "asked, both off" written before it stands, unless a
+/// failed "Dalej" deleted it.
 /// </summary>
 public sealed class ConsentViewModel : INotifyPropertyChanged
 {
@@ -73,13 +74,14 @@ public sealed class ConsentViewModel : INotifyPropertyChanged
 
     /// <summary>
     /// The window closed some other way than "Dalej". After a "Dalej" whose write failed, the answer held for the run
-    /// becomes the boxes as the player last saw them, so the app never sends against what the window showed.
+    /// becomes the boxes as the player last saw them, so the app never sends against what the window showed. The disk
+    /// stays as that "Dalej" left it, so the error about the next start holds (#1791).
     /// </summary>
     public void Closed()
     {
         if (_hasUnsavedAnswer)
         {
-            _store.Answer(AllowsCrashReports, AllowsUsageStatistics);
+            _store.HoldForThisRun(AllowsCrashReports, AllowsUsageStatistics);
         }
     }
 

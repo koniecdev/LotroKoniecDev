@@ -452,28 +452,87 @@ public sealed class ConsentQuestionTests
             "Nie udało się zapisać zgody. Twój wybór działa do zamknięcia programu, a przy następnym uruchomieniu obie zgody będą wyłączone. Możesz je włączyć w ustawieniach programu.");
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void Closed_AfterAFailedDalejWhenTheWriteNowWorks_SavesTheTicksForTheNextStart(bool deleteWorked)
+    [Fact]
+    public void Continue_AgainWhenTheWriteNowWorks_SavesTheTicksAndClosesTheWindow()
     {
-        // Arrange: the X counts as an answer, so the text about the next start no longer holds (spec 0021).
+        // Arrange
         _builder.Consent.MarkAsked();
         _builder.ConsentFile.WriteFailure = new IOException("held by another program");
-        _builder.ConsentFile.DeleteFailure = deleteWorked ? null : new IOException("held by another program");
         ConsentViewModel viewModel = _builder.ConsentQuestion();
         viewModel.AllowsUsageStatistics = true;
         viewModel.Continue();
         _builder.ConsentFile.WriteFailure = null;
+        int closeRequests = 0;
+        viewModel.CloseRequested += (_, _) => closeRequests++;
+
+        // Act
+        bool saved = viewModel.Continue();
+
+        // Assert
+        saved.ShouldBeTrue();
+        closeRequests.ShouldBe(1);
+        viewModel.ErrorText.ShouldBeNull();
+        ConsentStore nextStart = NextStart();
+        nextStart.IsQuestionDue.ShouldBeFalse();
+        nextStart.AllowsUsageStatistics.ShouldBeTrue();
+        nextStart.AllowsCrashReports.ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void Closed_AfterAFailedDalej_LeavesTheDiskSoTheNextStartDoesWhatTheErrorSaid(
+        bool deleteWorkedAtDalej, bool writeWorksAtTheClose)
+    {
+        // Arrange: the error said "asks again" after a delete that worked, and "both off" after one that failed.
+        _builder.Consent.MarkAsked();
+        _builder.ConsentFile.WriteFailure = new IOException("held by another program");
+        _builder.ConsentFile.DeleteFailure = deleteWorkedAtDalej ? null : new IOException("held by another program");
+        ConsentViewModel viewModel = _builder.ConsentQuestion();
+        viewModel.AllowsCrashReports = true;
+        viewModel.AllowsUsageStatistics = true;
+        viewModel.Continue();
+        string? onDisk = _builder.ConsentFile.Contents;
+        int writes = _builder.ConsentFile.WriteCount;
+        _builder.ConsentFile.WriteFailure = writeWorksAtTheClose ? null : new IOException("the disk is full");
+        _builder.ConsentFile.DeleteFailure = null;
 
         // Act
         viewModel.Closed();
 
         // Assert
+        _builder.ConsentFile.Contents.ShouldBe(onDisk);
+        _builder.ConsentFile.WriteCount.ShouldBe(writes);
         ConsentStore nextStart = NextStart();
-        nextStart.IsQuestionDue.ShouldBeFalse();
-        nextStart.AllowsUsageStatistics.ShouldBeTrue();
+        nextStart.IsQuestionDue.ShouldBe(deleteWorkedAtDalej);
         nextStart.AllowsCrashReports.ShouldBeFalse();
+        nextStart.AllowsUsageStatistics.ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, true)]
+    public void Closed_ABoxChangedAfterAFailedDalej_KeepsBothBoxesAsLastSeenForThisRun(
+        bool bothAtDalej, bool crashReportsAtTheClose, bool usageStatisticsAtTheClose)
+    {
+        // Arrange
+        _builder.ConsentFile.WriteFailure = new IOException("the disk is full");
+        ConsentViewModel viewModel = _builder.ConsentQuestion();
+        viewModel.AllowsCrashReports = bothAtDalej;
+        viewModel.AllowsUsageStatistics = bothAtDalej;
+        viewModel.Continue();
+        viewModel.AllowsCrashReports = crashReportsAtTheClose;
+        viewModel.AllowsUsageStatistics = usageStatisticsAtTheClose;
+
+        // Act
+        viewModel.Closed();
+
+        // Assert
+        _builder.Consent.AllowsCrashReports.ShouldBe(crashReportsAtTheClose);
+        _builder.Consent.AllowsUsageStatistics.ShouldBe(usageStatisticsAtTheClose);
     }
 
     [Fact]

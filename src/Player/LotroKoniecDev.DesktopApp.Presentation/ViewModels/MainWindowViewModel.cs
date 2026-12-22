@@ -3,18 +3,9 @@ using LotroKoniecDev.DesktopApp.Presentation.ErrorReporting;
 
 namespace LotroKoniecDev.DesktopApp.Presentation.ViewModels;
 
-/// <summary>The state the main window shows. No code reads the two versions, so both lines show „—”.</summary>
 public sealed class MainWindowViewModel
 {
-    public const string UnknownValue = "—";
-
-    public string GameVersion { get; } = UnknownValue;
-
-    public string PatchVersion { get; } = UnknownValue;
-
     public string RiskNotice { get; } = PlayerNotices.Risk;
-
-    public string LauncherNotice { get; } = PlayerNotices.Launcher;
 
     public ProgressBarViewModel Progress { get; }
 

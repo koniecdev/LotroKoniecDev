@@ -298,6 +298,22 @@ public sealed class AppStartTests
     }
 
     [Fact]
+    public async Task Wire_AStartViewModelThatCannotBeBuiltWithNoKnownVersion_ShowsADashForTheVersion()
+    {
+        // Arrange
+        MainWindowViewModel viewModel = ViewModelBuilder.WithASavedGame().MainWindow();
+        FakeServiceProvider services = new FakeServiceProvider()
+            .Add<StartWindowViewModel>(() => throw new InvalidOperationException("The start window's code is broken."))
+            .Add(() => viewModel);
+
+        // Act
+        await StartAsync(services, new InMemoryCrashReportStore(), desktop => desktop.MainWindow is MainWindow);
+
+        // Assert
+        viewModel.UpdateStatusText.ShouldBe("Nie udało się sprawdzić aktualizacji: nieoczekiwany błąd. Program działa dalej w wersji —.");
+    }
+
+    [Fact]
     public async Task Wire_AMainWindowThatCannotBeBuilt_EndsTheAppWithAnErrorCode()
     {
         // Arrange

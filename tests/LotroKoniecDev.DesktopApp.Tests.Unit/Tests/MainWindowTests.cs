@@ -23,8 +23,8 @@ using Microsoft.Extensions.Logging;
 namespace LotroKoniecDev.DesktopApp.Tests.Unit.Tests;
 
 /// <summary>
-/// The main window: a title, three status lines, the one run button „Graj” and a progress bar with its
-/// percent, the first-run panel, the two notices, the settings button and the line the start window
+/// The main window: a title, the status line, the one run button „Graj” and a progress bar with its
+/// percent, the first-run panel, the risk note, the settings button and the line the start window
 /// hands over about the update, with Polish labels (#41, #42, #43, #45, #1668, #1679).
 /// </summary>
 /// <remarks>
@@ -46,7 +46,7 @@ public sealed class MainWindowTests
     private readonly HeadlessSessionFixture _fixture;
 
     [Fact]
-    public async Task Show_WithAFreshViewModel_TitlesTheWindowAndLabelsEveryStatusLine()
+    public async Task Show_WithAFreshViewModel_TitlesTheWindowAndLabelsTheStatusLine()
     {
         (string? Title, List<string?> Texts) shown = await _fixture.Session.Dispatch(
             () =>
@@ -65,23 +65,18 @@ public sealed class MainWindowTests
 
         shown.Title.ShouldBe("LOTRO po Polsku");
         shown.Texts.ShouldContain("Status:");
-        shown.Texts.ShouldContain("Wersja gry:");
-        shown.Texts.ShouldContain("Wersja tłumaczenia:");
     }
 
     [Fact]
-    public async Task Show_WithAFreshViewModel_BindsTheStatusLinesToTheViewModel()
+    public async Task Show_WithAFreshViewModel_BindsTheStatusLineToTheViewModel()
     {
-        (string? Status, string? GameVersion, string? PatchVersion) shown = await _fixture.Session.Dispatch(
+        string? status = await _fixture.Session.Dispatch(
             () =>
             {
                 MainWindow window = ShowWith(CreateViewModel());
                 try
                 {
-                    return (
-                        window.FindControl<TextBlock>("StatusText")?.Text,
-                        window.FindControl<TextBlock>("GameVersionText")?.Text,
-                        window.FindControl<TextBlock>("PatchVersionText")?.Text);
+                    return window.FindControl<TextBlock>("StatusText")?.Text;
                 }
                 finally
                 {
@@ -90,9 +85,32 @@ public sealed class MainWindowTests
             },
             CancellationToken.None);
 
-        shown.Status.ShouldBe("Gotowe.");
-        shown.GameVersion.ShouldBe(MainWindowViewModel.UnknownValue);
-        shown.PatchVersion.ShouldBe(MainWindowViewModel.UnknownValue);
+        status.ShouldBe("Gotowe.");
+    }
+
+    [Fact]
+    public async Task Show_WithAFreshViewModel_ShowsNoVersionLineAndNoLauncherNotice()
+    {
+        List<string?> texts = await _fixture.Session.Dispatch(
+            () =>
+            {
+                MainWindow window = ShowWith(CreateViewModel());
+                try
+                {
+                    return window.GetLogicalDescendants().OfType<TextBlock>().Select(text => text.Text).ToList();
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // The app knows neither version, and the player cannot check the launcher (#1783, ADR-0069).
+        texts.ShouldNotContain("—");
+        texts.ShouldNotContain("Wersja gry:");
+        texts.ShouldNotContain("Wersja tłumaczenia:");
+        string.Join('\n', texts).ShouldNotContain("LotroLauncher.exe");
     }
 
     [Fact]
@@ -296,17 +314,17 @@ public sealed class MainWindowTests
     }
 
     [Fact]
-    public async Task Show_Always_ShowsTheRiskNoteAndTheLauncherNotice()
+    public async Task Show_Always_ShowsTheWholeRiskNoteAboveGraj()
     {
-        (string? Risk, string? Launcher, bool? BothVisible) notices = await _fixture.Session.Dispatch(
+        (string? Text, double Height, double Bottom, double PlayTop) note = await _fixture.Session.Dispatch(
             () =>
             {
                 MainWindow window = ShowWith(CreateViewModel());
                 try
                 {
-                    TextBlock? risk = window.FindControl<TextBlock>("RiskNoticeText");
-                    TextBlock? launcher = window.FindControl<TextBlock>("LauncherNoticeText");
-                    return (risk?.Text, launcher?.Text, risk?.IsEffectivelyVisible == true && launcher?.IsEffectivelyVisible == true);
+                    TextBlock risk = window.FindControl<TextBlock>("RiskNoticeText").ShouldNotBeNull();
+                    Button play = window.FindControl<Button>("PlayButton").ShouldNotBeNull();
+                    return (risk.Text, risk.Bounds.Height, ScreenEdges(window, risk).Bottom, ScreenEdges(window, play).Top);
                 }
                 finally
                 {
@@ -315,16 +333,13 @@ public sealed class MainWindowTests
             },
             CancellationToken.None);
 
-        // The CLI's LEGAL-12 sentence word for word (spec 0011), and the app's own launcher notice (ADR-0069 §3).
-        notices.Risk.ShouldBe(
+        // The CLI's LEGAL-12 sentence word for word (spec 0011).
+        note.Text.ShouldBe(
             "Spolszczenie modyfikuje pliki gry — formalnie regulamin LOTRO nie przewiduje takich modyfikacji, " +
             "choć przez ponad dekadę działania analogicznych projektów (rosyjskiego i hiszpańskiego) " +
             "nie odnotowano za nie banów. Korzystasz na własną odpowiedzialność.");
-        notices.Launcher.ShouldNotBeNull().ShouldContain("LotroLauncher.exe");
-        notices.Launcher.ShouldContain("zwykłe uprawnienia Twojego konta");
-        notices.Launcher.ShouldNotContain("lotro.bat");
-        notices.Launcher.ShouldContain("sam prosi o prawa administratora");
-        notices.BothVisible.ShouldBe(true);
+        note.Height.ShouldBeGreaterThan(0);
+        note.Bottom.ShouldBeLessThanOrEqualTo(note.PlayTop);
     }
 
     [Fact]

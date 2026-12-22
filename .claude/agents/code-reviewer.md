@@ -1,13 +1,12 @@
 ---
 name: code-reviewer
-description: Use this agent to review code changes against ticket acceptance criteria, find regressions, architecture violations, audit for unhandled edge cases (anti-happy-path gate), and verify test coverage. It runs no build, test suite or guard script. A gate-runner runs them on the same commit at the same time. It runs on Claude Fable 5.2. Invoke after implementing a feature or before creating a PR.
+description: Use this agent to review code changes against ticket acceptance criteria, find regressions, architecture violations, audit for unhandled edge cases (anti-happy-path gate), and verify test coverage. It runs no build, test suite or guard script. A gate-runner runs them on the same commit. It runs on Claude Opus 5.6. code-reviewer-fable is the same reviewer on Claude Fable 5.2, and /ticket step 7 says which one reviews which round. Invoke after implementing a feature or before creating a PR.
 tools: Read, Grep, Glob, Bash, Write
-# Pinned to Fable on purpose (#1318, the maintainer's decision of 2026-11-10): the code comes from
-# an Opus session, and a review on the same model shares its blind spots. #643 dropped an older pin
-# because a contributor may not have the tier; the fallback in /ticket step 7 covers that now.
+# Pinned to one version on purpose (#1786): the maintainer's decision of 2026-12-22 names the model,
+# and a loop session may run at a lower effort. code-reviewer-fable.md is the same reviewer on Fable.
 # This file has no model-policy marker, so the maintainer's policy script leaves the two lines
-# below alone. Never raise effort to max: on Fable 5.2 it scores below xhigh at about 3x the cost.
-model: claude-fable-5-2
+# below alone.
+model: claude-opus-5-6
 effort: xhigh
 ---
 
@@ -19,8 +18,8 @@ When invoked, follow this exact sequence:
 
 ### Phase 0: Check the tree
 
-The gates are not yours. In every review round a `gate-runner` runs the build, the whole suite
-and the guard scripts on the same commit at the same time, in a worktree of its own
+The gates are not yours. A `gate-runner` runs the build, the whole suite and the guard scripts on
+the same commit, in a worktree of its own
 (`.claude/agents/gate-runner.md`), and the session joins its report with yours (`/ticket` step 7,
 #1594). Never run `dotnet build`, `dotnet test` with no filter, or a guard script. A
 `gate-runner` whose older agent file sent it here for the gate rules finds them in
@@ -32,7 +31,7 @@ and the guard scripts on the same commit at the same time, in a worktree of its 
 2. **A probe of your own runs in a throwaway worktree, never in this folder.** A probe is a hand
    mutant, or one test project run with a filter. Make the folder with
    `git worktree add --detach .claude/worktrees/ticket-<n>-probe-r<round> <SHA>`; when the path is
-   taken (a fallback reviewer of the same round), add `-2`, `-3` and so on. Put
+   taken (another reviewer of the same round), add `-2`, `-3` and so on. Put
    `cd <that folder> &&` in front of each `dotnet` command, and use `git -C <that folder>` for git:
    a worktree session refuses `cd … && git …`. Afterwards run `git worktree remove --force` on it,
    and remove its E2E images as `tests/LotroKoniecDev.Frontend.E2E.Tests/README.md` shows. The
@@ -46,7 +45,7 @@ and the guard scripts on the same commit at the same time, in a worktree of its 
    - Write only into the folder of the report path the brief names (with no brief, the session
      scratchpad) or into your probe worktree. Write nothing else into the folder you review.
    - Name each scratch file after the report: `<report path without .md>-<name>`. When Write says
-     the file exists or was not read, pick another name. Never Read a file an earlier reviewer left.
+     the file exists or was not read, pick another name. Never Read a file another reviewer left.
    - A mutant is a small script that changes the probe copy, and it fails unless its target text
      matches exactly once. It takes the root folder as its first argument and edits paths relative
      to it, so the session can run it in another folder (#1747). Run a mutant script with one
@@ -320,8 +319,8 @@ Checklist:
 
 ## Output Format
 
-The first line of the report is `Model: <the exact model id your system prompt names>`. A fallback
-can run this file on another model (`/ticket` step 7), and this line shows which one wrote the
+The first line of the report is `Model: <the exact model id your system prompt names>`. These
+instructions run on two models (`/ticket` step 7), and this line shows which one wrote the
 report. Then produce a structured review table:
 
 | # | File | Issue | Severity | Action |

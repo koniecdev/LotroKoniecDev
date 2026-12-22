@@ -316,7 +316,7 @@ public sealed class MainWindowTests
     [Fact]
     public async Task Show_Always_ShowsTheWholeRiskNoteAboveGraj()
     {
-        (string? Text, double Height, double Bottom, double PlayTop) note = await _fixture.Session.Dispatch(
+        (string? Text, double TextWidth, double Width, double Height, double Bottom, double PlayTop) note = await _fixture.Session.Dispatch(
             () =>
             {
                 MainWindow window = ShowWith(CreateViewModel());
@@ -324,7 +324,13 @@ public sealed class MainWindowTests
                 {
                     TextBlock risk = window.FindControl<TextBlock>("RiskNoticeText").ShouldNotBeNull();
                     Button play = window.FindControl<Button>("PlayButton").ShouldNotBeNull();
-                    return (risk.Text, risk.Bounds.Height, ScreenEdges(window, risk).Bottom, ScreenEdges(window, play).Top);
+                    return (
+                        risk.Text,
+                        risk.TextLayout.Width,
+                        risk.Bounds.Width,
+                        risk.Bounds.Height,
+                        ScreenEdges(window, risk).Bottom,
+                        ScreenEdges(window, play).Top);
                 }
                 finally
                 {
@@ -338,6 +344,8 @@ public sealed class MainWindowTests
             "Spolszczenie modyfikuje pliki gry — formalnie regulamin LOTRO nie przewiduje takich modyfikacji, " +
             "choć przez ponad dekadę działania analogicznych projektów (rosyjskiego i hiszpańskiego) " +
             "nie odnotowano za nie banów. Korzystasz na własną odpowiedzialność.");
+        // A line wider than the note's own space is cut at the window's edge.
+        note.TextWidth.ShouldBeLessThanOrEqualTo(note.Width);
         note.Height.ShouldBeGreaterThan(0);
         note.Bottom.ShouldBeLessThanOrEqualTo(note.PlayTop);
     }

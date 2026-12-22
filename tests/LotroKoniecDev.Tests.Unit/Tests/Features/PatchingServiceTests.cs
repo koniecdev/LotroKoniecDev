@@ -1048,6 +1048,255 @@ public sealed class PatchingServiceTests
     }
 
     [Fact]
+    public void ApplyTranslations_ManyFilesNotInDat_ShouldListEachFileOnceAndCountTheRest()
+    {
+        // Arrange: our own file does this too, when it belongs to another game version (#1716).
+        SetupAllPassingDefaults();
+        SetupTranslations(TwoRowsPerFile(firstFileId: 0x25100000));
+
+        // Act
+        Result<PatchSummaryResponse> result = _sut.ApplyTranslations("/translations/polish.txt", "/game/client_local_English.dat");
+
+        // Assert
+        result.Value.SkippedTranslations.ShouldBe(240);
+        result.Value.Warnings.Count.ShouldBe(102);
+        result.Value.Warnings[0].ShouldBe("240 row(s) name 120 file(s) the DAT does not hold, so they were not written.");
+        result.Value.Warnings[1..101].ShouldBe(
+            Enumerable.Range(0x25100000, 100).Select(fileId => $"File {fileId} not found in DAT archive"));
+        result.Value.Warnings[101].ShouldBe("... and 20 more (only the first 100 are listed).");
+    }
+
+    [Fact]
+    public void ApplyTranslations_ManyRowsOfOneFileNotInDat_ShouldListTheFileOnce()
+    {
+        // Arrange
+        SetupAllPassingDefaults();
+        SetupTranslations(
+        [
+            .. Enumerable.Range(0, 120).Select(index =>
+                CreateTranslation(fileId: 0x25999999, gossipId: FragmentId1 + (ulong)index))
+        ]);
+
+        // Act
+        Result<PatchSummaryResponse> result = _sut.ApplyTranslations("/translations/polish.txt", "/game/client_local_English.dat");
+
+        // Assert
+        result.Value.Warnings.ShouldBe(
+        [
+            "120 row(s) name 1 file(s) the DAT does not hold, so they were not written.",
+            $"File {0x25999999} not found in DAT archive"
+        ]);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(0)]
+    public void ApplyTranslations_RowWithAFileIdNoDatUses_ShouldStillListItsFile(int fileId)
+    {
+        // Arrange: the parser accepts any integer as a file id.
+        SetupAllPassingDefaults();
+        SetupTranslations(CreateTranslation(fileId: fileId));
+
+        // Act
+        Result<PatchSummaryResponse> result = _sut.ApplyTranslations("/translations/polish.txt", "/game/client_local_English.dat");
+
+        // Assert
+        result.Value.Warnings.ShouldBe(
+        [
+            "1 row(s) name 1 file(s) the DAT does not hold, so they were not written.",
+            $"File {fileId} not found in DAT archive"
+        ]);
+    }
+
+    [Fact]
+    public void ApplyTranslations_ManyNonTextFiles_ShouldListEachFileOnceAndCountTheRest()
+    {
+        // Arrange
+        SetupAllPassingDefaults();
+        SetupSubFiles(firstFileId: 0x10000001);
+        SetupTranslations(TwoRowsPerFile(firstFileId: 0x10000001));
+
+        // Act
+        Result<PatchSummaryResponse> result = _sut.ApplyTranslations("/translations/polish.txt", "/game/client_local_English.dat");
+
+        // Assert
+        result.Value.SkippedTranslations.ShouldBe(240);
+        result.Value.Warnings.Count.ShouldBe(102);
+        result.Value.Warnings[0].ShouldBe("240 row(s) name 120 file(s) that hold no game text, so they were not written.");
+        result.Value.Warnings[1..101].ShouldBe(
+            Enumerable.Range(0x10000001, 100).Select(fileId => $"File {fileId} is not a text file"));
+        result.Value.Warnings[101].ShouldBe("... and 20 more (only the first 100 are listed).");
+    }
+
+    [Fact]
+    public void ApplyTranslations_ManyPiecesLongerThanTheDatAllows_ShouldReportACountAndABoundedSample()
+    {
+        // Arrange
+        SetupAllPassingDefaults();
+        string tooLong = new('a', DatFileConstants.MaxTextPieceLength + 1);
+        SetupTranslations(
+        [
+            .. Enumerable.Range(0, 120).Select(index =>
+                CreateTranslation(gossipId: FragmentId1 + (ulong)index, content: tooLong))
+        ]);
+
+        // Act
+        Result<PatchSummaryResponse> result = _sut.ApplyTranslations("/translations/polish.txt", "/game/client_local_English.dat");
+
+        // Assert
+        result.Value.SkippedTranslations.ShouldBe(120);
+        result.Value.Warnings.Count.ShouldBe(102);
+        result.Value.Warnings[0].ShouldBe(
+            "120 row(s) hold a text piece longer than the DAT format allows, so they were not written (ADR-0043).");
+        result.Value.Warnings[1..101].ShouldAllBe(warning => warning.Contains("has a text piece of 32768 characters"));
+        result.Value.Warnings[101].ShouldBe("... and 20 more (only the first 100 are listed).");
+    }
+
+    [Fact]
+    public void ApplyTranslations_ManySubFilesFailToLoad_ShouldListEachFileOnceAndCountTheRest()
+    {
+        // Arrange
+        SetupAllPassingDefaults();
+        SetupSubFiles(firstFileId: TextFileId);
+        _datFileHandler.GetSubfileData(DatHandle, Arg.Any<int>(), 100).Returns(call =>
+            Result.Failure<byte[]>(new Error("SubFile.ParseError", $"Subfile {call.ArgAt<int>(1)} is corrupted", ErrorType.IoError)));
+        SetupTranslations(TwoRowsPerFile(firstFileId: TextFileId));
+
+        // Act
+        Result<PatchSummaryResponse> result = _sut.ApplyTranslations("/translations/polish.txt", "/game/client_local_English.dat");
+
+        // Assert
+        result.Value.SkippedTranslations.ShouldBe(240);
+        result.Value.Warnings.Count.ShouldBe(102);
+        result.Value.Warnings[0].ShouldBe(
+            "240 row(s) in 120 file(s) were not written, because the patcher could not load those files.");
+        result.Value.Warnings[1..101].ShouldBe(
+            Enumerable.Range(TextFileId, 100).Select(fileId => $"Subfile {fileId} is corrupted"));
+        result.Value.Warnings[101].ShouldBe("... and 20 more (only the first 100 are listed).");
+    }
+
+    [Theory]
+    [InlineData(100, 100)]
+    [InlineData(101, 101)]
+    [InlineData(120, 101)]
+    public void ApplyTranslations_ManyFragmentsNotFound_ShouldReportACountAndABoundedSample(int rowCount, int expectedLinesAfterTheTotal)
+    {
+        // Arrange: the fixture holds one fragment, and none of these rows names it.
+        SetupAllPassingDefaults();
+        SetupTranslations(
+        [
+            .. Enumerable.Range(1, rowCount).Select(index => CreateTranslation(gossipId: FragmentId1 + (ulong)index))
+        ]);
+
+        // Act
+        Result<PatchSummaryResponse> result = _sut.ApplyTranslations("/translations/polish.txt", "/game/client_local_English.dat");
+
+        // Assert
+        result.Value.SkippedTranslations.ShouldBe(rowCount);
+        result.Value.Warnings.Count.ShouldBe(1 + expectedLinesAfterTheTotal);
+        result.Value.Warnings[0].ShouldBe(
+            $"{rowCount} row(s) name a fragment that their file in the DAT does not hold, so they were not written.");
+        result.Value.Warnings[1..101].ShouldBe(
+            Enumerable.Range(1, 100).Select(index => $"Fragment {FragmentId1 + (ulong)index} not found in file {TextFileId}"));
+        result.Value.Warnings.Count(warning => warning == $"... and {rowCount - 100} more (only the first 100 are listed).")
+            .ShouldBe(expectedLinesAfterTheTotal - 100);
+    }
+
+    [Fact]
+    public void ApplyTranslations_ManyRowsWhosePieceCountDoesNotFit_ShouldReportACountAndABoundedSample()
+    {
+        // Arrange: 120 fragments with no argument, and rows with one marker too many.
+        SetupAllPassingDefaults();
+        _datFileHandler.GetSubfileData(DatHandle, TextFileId, 100)
+            .Returns(Result.Success(TestDataFactory.CreateTextSubFileData(TextFileId, FragmentId1, 120)));
+        SetupTranslations(
+        [
+            .. Enumerable.Range(0, 120).Select(index =>
+                CreateTranslation(gossipId: FragmentId1 + (ulong)index, content: PolishWithPieces(2)))
+        ]);
+
+        // Act
+        Result<PatchSummaryResponse> result = _sut.ApplyTranslations("/translations/polish.txt", "/game/client_local_English.dat");
+
+        // Assert
+        result.Value.SkippedTranslations.ShouldBe(120);
+        result.Value.Warnings.Count.ShouldBe(102);
+        result.Value.Warnings[0].ShouldBe(
+            "120 row(s) were not written, because their <--DO_NOT_TOUCH!--> markers do not match the English in the DAT.");
+        result.Value.Warnings[1..101].ShouldAllBe(warning => warning.Contains("has 2 text piece(s)"));
+        result.Value.Warnings[101].ShouldBe("... and 20 more (only the first 100 are listed).");
+    }
+
+    [Fact]
+    public void ApplyTranslations_ManyRowsWhoseArgumentOrderDoesNotFit_ShouldReportACountAndABoundedSample()
+    {
+        // Arrange: one row listed 120 times. The ledger entry of the first write lets the others through.
+        SetupAllPassingDefaults();
+        string englishDigest = SetupFragmentWithArguments(argumentCount: 2);
+        SetupTranslations(
+        [
+            .. Enumerable.Repeat(
+                CreateTranslation(content: PolishWithPieces(3), argsOrder: [0], sourceDigest: englishDigest), 120)
+        ]);
+
+        // Act
+        Result<PatchSummaryResponse> result = _sut.ApplyTranslations("/translations/polish.txt", "/game/client_local_English.dat");
+
+        // Assert
+        result.Value.Warnings.Count.ShouldBe(102);
+        result.Value.Warnings[0].ShouldBe("120 row(s) have an argument order that does not fit the text in the DAT.");
+        result.Value.Warnings[1..101].ShouldAllBe(
+            warning => warning == $"ArgRefs reorder failed for fragment {FragmentId1} in file {TextFileId}");
+        result.Value.Warnings[101].ShouldBe("... and 20 more (only the first 100 are listed).");
+    }
+
+    [Fact]
+    public void ApplyTranslations_ManySubFilesFailToWrite_ShouldReportACountOfFilesAndABoundedSample()
+    {
+        // Arrange
+        SetupAllPassingDefaults();
+        SetupSubFiles(firstFileId: TextFileId);
+        _datFileHandler.GetSubfileData(DatHandle, Arg.Any<int>(), 100).Returns(call =>
+            Result.Success(TestDataFactory.CreateTextSubFileData(call.ArgAt<int>(1), FragmentId1, 2)));
+        _datFileHandler.PutSubfileData(DatHandle, Arg.Any<int>(), Arg.Any<byte[]>(), Arg.Any<int>(), Arg.Any<int>())
+            .Returns(call => Result.Failure(new Error("DatFile.WriteError", $"Subfile {call.ArgAt<int>(1)}: disk full", ErrorType.IoError)));
+        SetupTranslations(TwoRowsPerFile(firstFileId: TextFileId));
+
+        // Act
+        Result<PatchSummaryResponse> result = _sut.ApplyTranslations("/translations/polish.txt", "/game/client_local_English.dat");
+
+        // Assert
+        result.Value.Warnings.Count.ShouldBe(102);
+        result.Value.Warnings[0].ShouldBe("120 file(s) could not be written to the DAT.");
+        result.Value.Warnings[1..101].ShouldBe(
+            Enumerable.Range(TextFileId, 100).Select(fileId => $"Subfile {fileId}: disk full"));
+        result.Value.Warnings[101].ShouldBe("... and 20 more (only the first 100 are listed).");
+    }
+
+    [Fact]
+    public void ApplyTranslations_WarningsOfTwoKindsNextToARejectedLine_ShouldGiveEachKindItsOwnTotal()
+    {
+        // Arrange: the rejected line comes first, because a run that patches nothing reports it as the reason.
+        SetupAllPassingDefaults();
+        SetupParsedFile(
+            [CreateTranslation(fileId: 0x24000001), CreateTranslation(gossipId: FragmentId2)],
+            ["Error parsing line 'x'"]);
+
+        // Act
+        Result<PatchSummaryResponse> result = _sut.ApplyTranslations("/translations/polish.txt", "/game/client_local_English.dat");
+
+        // Assert
+        result.Value.Warnings.ShouldBe(
+        [
+            "Error parsing line 'x'",
+            "1 row(s) name 1 file(s) the DAT does not hold, so they were not written.",
+            $"File {0x24000001} not found in DAT archive",
+            "1 row(s) name a fragment that their file in the DAT does not hold, so they were not written.",
+            $"Fragment {FragmentId2} not found in file {TextFileId}"
+        ]);
+    }
+
+    [Fact]
     public void ApplyTranslations_RowWrittenIntoASubFileThatFailedToCommit_ShouldNotBeRecordedInTheLedger()
     {
         // Arrange: the ledger says what the DAT holds. Recording a row whose subfile never reached
@@ -1648,6 +1897,15 @@ public sealed class PatchingServiceTests
             .Returns(Result.Success());
     }
 
+    /// <summary>The DAT lists 120 subfiles from <paramref name="firstFileId"/> on, next to the fixture's own one.</summary>
+    private void SetupSubFiles(int firstFileId)
+    {
+        Dictionary<int, (int, int)> sizes = Enumerable.Range(firstFileId, 120).ToDictionary(fileId => fileId, _ => (100, 1));
+        sizes[TextFileId] = (100, 1);
+        _datFileHandler.GetAllSubfileSizes(DatHandle).Returns(sizes);
+        _datFileHandler.GetSubfileVersion(DatHandle, Arg.Any<int>()).Returns(1);
+    }
+
     private void SetupTranslations(params Translation[] translations)
     {
         SetupParsedFile(translations, []);
@@ -1692,6 +1950,16 @@ public sealed class PatchingServiceTests
             SourceDigest = sourceDigest ?? PristineSourceDigest,
             OlderDigests = (olderDigests ?? []).ToHashSet()
         };
+
+    /// <summary>120 files with two rows each, in the order the parser gives them.</summary>
+    private static Translation[] TwoRowsPerFile(int firstFileId) =>
+    [
+        .. Enumerable.Range(firstFileId, 120).SelectMany(fileId => new[]
+        {
+            CreateTranslation(fileId: fileId, gossipId: FragmentId1),
+            CreateTranslation(fileId: fileId, gossipId: FragmentId2)
+        })
+    ];
 
     /// <summary>A row from a six-column translation file, hand-made or older than ADR-0047.</summary>
     private static Translation CreateSixColumnTranslation() =>

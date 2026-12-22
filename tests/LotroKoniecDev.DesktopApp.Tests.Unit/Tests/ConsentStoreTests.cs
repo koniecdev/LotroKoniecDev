@@ -191,7 +191,7 @@ public sealed class ConsentStoreTests
     public void Answer_OneBoxChanged_KeepsWhenTheQuestionWasAskedAndTheOtherBoxsTime()
     {
         // Arrange
-        _file.Contents = ViewModelBuilder.ConsentJson(false, false);
+        _file.Contents = ViewModelBuilder.ConsentJson(crashReports: true, usageStatistics: false);
         ConsentStore sut = Loaded();
 
         // Act
@@ -203,6 +203,20 @@ public sealed class ConsentStoreTests
         saved.GetProperty("crashReports").GetProperty("changedAt").GetDateTimeOffset().ShouldBe(AnsweredAt);
         saved.GetProperty("usageStatistics").GetProperty("allowed").GetBoolean().ShouldBeTrue();
         saved.GetProperty("usageStatistics").GetProperty("changedAt").GetDateTimeOffset().ShouldBe(Now);
+    }
+
+    [Fact]
+    public void Answer_WithNoAnswerBeforeIt_RecordsNowAsWhenTheQuestionWasAsked()
+    {
+        // Arrange
+        ConsentStore sut = Loaded();
+
+        // Act
+        sut.Answer(allowsCrashReports: true, allowsUsageStatistics: false);
+
+        // Assert
+        JsonElement saved = JsonDocument.Parse(_file.Contents.ShouldNotBeNull()).RootElement;
+        saved.GetProperty("askedAt").GetDateTimeOffset().ShouldBe(Now);
     }
 
     [Fact]

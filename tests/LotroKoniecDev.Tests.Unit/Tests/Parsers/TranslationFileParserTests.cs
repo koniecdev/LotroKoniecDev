@@ -774,4 +774,104 @@ public sealed class TranslationFileParserTests : IDisposable
             }
         }
     }
+
+    [Theory]
+    [InlineData("{0}||200||Content||NULL||NULL||1", "is not a valid integer.")]
+    [InlineData("100||{0}||Content||NULL||NULL||1", "is not a valid integer.")]
+    [InlineData("100||200||Content||{0}||NULL||1", "is neither NULL nor a '-' separated list of integers.")]
+    [InlineData("100||200||Content||NULL||{0}||1", "is neither NULL nor a '-' separated list of integers.")]
+    [InlineData("#older||{0}||200||00112233445566ff", "is not a valid integer.")]
+    [InlineData("#older||100||{0}||00112233445566ff", "is not a valid integer.")]
+    [InlineData("#older||100||200||{0}", "is not a digest of 16 hex characters.")]
+    public void ParseFile_LongBrokenValue_ShouldCutTheLineAndTheValueButKeepTheExplanation(string lineFormat, string explanation)
+    {
+        // Arrange: both quotes end up in the player's log, so neither may be as long as the line (#1716).
+        string line = lineFormat.Replace("{0}", new string('x', 10_000), StringComparison.Ordinal);
+        string filePath = Path.Combine(_tempDirectory, "long-value.txt");
+        File.WriteAllText(filePath, line);
+
+        // Act
+        Result<TranslationParseResult> result = _parser.ParseFile(filePath);
+
+        // Assert
+        string warning = result.Value.Warnings.Concat(result.Value.OlderDigestWarnings).ShouldHaveSingleItem();
+        warning.ShouldStartWith($"Error parsing line '{line[..200]}… (characters cut: {line.Length - 200})': ");
+        warning.ShouldEndWith($"'{new string('x', 200)}… (characters cut: 9800)' {explanation}");
+        warning.Length.ShouldBeLessThan(600);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("#older||")]
+    public void ParseFile_LongLineWithTooFewFields_ShouldCutTheLine(string prefix)
+    {
+        // Arrange
+        string line = prefix + new string('x', 10_000);
+        string filePath = Path.Combine(_tempDirectory, "long-line.txt");
+        File.WriteAllText(filePath, line);
+
+        // Act
+        Result<TranslationParseResult> result = _parser.ParseFile(filePath);
+
+        // Assert
+        string warning = result.Value.Warnings.Concat(result.Value.OlderDigestWarnings).ShouldHaveSingleItem();
+        warning.ShouldContain($"line '{line[..200]}… (characters cut: {line.Length - 200})'");
+        warning.Length.ShouldBeLessThan(400);
+    }
+
+    [Theory]
+    [InlineData('\t', "[U+0009]")]
+    [InlineData('\u0007', "[U+0007]")]
+    [InlineData('\u001B', "[U+001B]")]
+    [InlineData('\u0085', "[U+0085]")]
+    [InlineData('\u2028', "[U+2028]")]
+    [InlineData('\u2029', "[U+2029]")]
+    public void ParseLine_BrokenLineWithAHiddenCharacter_ShouldShowItsCodeInBothQuotes(char hidden, string shown)
+    {
+        // Act
+        Result<Translation> result = _parser.ParseLine($"100||200||Content||1{hidden}2||NULL||1");
+
+        // Assert
+        result.Error.Message.ShouldBe(
+            $"Error parsing line '100||200||Content||1{shown}2||NULL||1': "
+            + $"The args_order column '1{shown}2' is neither NULL nor a '-' separated list of integers.");
+    }
+
+    [Theory]
+    [InlineData(200, "")]
+    [InlineData(201, "… (characters cut: 1)")]
+    public void ParseLine_BrokenLineAroundTheQuoteLimit_ShouldCutOnlyWhatIsOverIt(int length, string expectedEnd)
+    {
+        // Act
+        Result<Translation> result = _parser.ParseLine(new string('x', length));
+
+        // Assert
+        result.Error.Message.ShouldContain($"in line '{new string('x', 200)}{expectedEnd}'");
+    }
+
+    [Theory]
+    [InlineData(199, 199)]
+    [InlineData(198, 200)]
+    public void ParseLine_BrokenLineWithAnEmojiAtTheCut_ShouldNeverKeepHalfOfIt(int charactersBefore, int expectedKept)
+    {
+        // Arrange: an emoji is two characters in memory.
+        string line = new string('x', charactersBefore) + "\U0001F600" + new string('x', 50);
+
+        // Act
+        Result<Translation> result = _parser.ParseLine(line);
+
+        // Assert
+        result.Error.Message.ShouldContain($"in line '{line[..expectedKept]}… (characters cut: {line.Length - expectedKept})'");
+    }
+
+    [Fact]
+    public void ParseLine_LongBrokenLineOfHiddenCharacters_ShouldCountTheCharactersOfTheFileAndNotOfTheirCodes()
+    {
+        // Act
+        Result<Translation> result = _parser.ParseLine(new string('\u0007', 250));
+
+        // Assert
+        string codes = string.Concat(Enumerable.Repeat("[U+0007]", 200));
+        result.Error.Message.ShouldContain($"in line '{codes}… (characters cut: 50)'");
+    }
 }

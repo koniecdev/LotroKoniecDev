@@ -500,8 +500,8 @@ rebase brings them.
       access), the reviewer on the other model takes the place, once, and counts as the one it
       replaces. When it fails as well, the round has no verdict: stop as step 8 says for an
       unproven gate. Only for an account with access to neither model, a `general-purpose` agent
-      told to follow `.claude/agents/code-reviewer.md` takes the place instead, on the model a plain
-      subagent gets.
+      told to follow `.claude/agents/code-reviewer.md`, and to use only the tools it lists, takes the
+      place instead, on the model a plain subagent gets.
   - **Before each round with an Opus reviewer, the hunt for missing tests**
     (`.claude/agents/test-gap-hunter.md`, #1747). The `code-reviewer` used to spend whole rounds
     asking for one more test, because each fresh reviewer tries other mutants. A `test-gap-hunter`
@@ -796,8 +796,8 @@ rebase brings them.
      that makes our own part break its contract is filed against **that** part, with the path.
      A hole that a stranger can use remotely today, without a stolen password, gets no public ticket
      (owner decision on #1456): it goes into a draft security advisory, or, when GitHub refuses that,
-     its details go into your final reply. Public text says only "one security finding is reported
-     privately".
+     its details go into your final reply. The report's **Doubts**, like every public text, says only
+     "one security finding is reported privately".
   3. **Already decided.** The ticket asks for it by name, an ADR lists it as an accepted
      trade-off (ADR-0067 §8 and ADR-0008 §3 list whole kinds of finding), an open ticket already
      names this case, or a ticket closed it as not planned with a reason. Search the closed ones on

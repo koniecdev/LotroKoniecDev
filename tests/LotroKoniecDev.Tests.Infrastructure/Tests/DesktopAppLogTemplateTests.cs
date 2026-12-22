@@ -6,7 +6,7 @@ using Serilog.Parsing;
 
 namespace LotroKoniecDev.Tests.Infrastructure.Tests;
 
-/// <summary>The app's log keeps one file, so every line says on which day it was written (owner decision 4 on #42).</summary>
+/// <summary>The app's log holds many days, so every line says on which day it was written (owner decision 4 on #42).</summary>
 public sealed class DesktopAppLogTemplateTests
 {
     [Fact]

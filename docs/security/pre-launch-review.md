@@ -18,9 +18,9 @@ seams between them. #1674 reviewed its own part of flow 6, the error reports, on
 | 1. The installer | #1456 | 2026-12-13 | findings | #1709 (fixed), #1710, #1711, #1719; two cases added to #1443; one case closed by #1707 |
 | 2. The app's self-update | #1456 | 2026-12-13 | findings | #1709 (fixed), #1711, #1718; three cases closed by #1707 |
 | 3. The translation download | #1456 | 2026-12-13 | findings | #1720; cases added to #1380 and #1381; one case closed by #1707; CLI-only items handed to #699 |
-| 4. Patch and Play | #1456 | 2026-12-13 | findings | #1711, #1714, #1715, #1716, #1717, #1719, #1721; a case added to #1656; three cases closed by #1707 |
+| 4. Patch and Play | #1456 | 2026-12-13 | findings | #1711, #1714, #1715, #1716 (fixed), #1717, #1719, #1721; a case added to #1656; three cases closed by #1707 |
 | 5. The desktop release workflow | #1456 | 2026-12-13 | findings | #1709 (fixed) |
-| Seams between flows | #1456 | 2026-12-13 | findings | #1710, #1712 (fixed), #1716, #1720; three cases closed by #1707 |
+| Seams between flows | #1456 | 2026-12-13 | findings | #1710, #1712 (fixed), #1716 (fixed), #1720; three cases closed by #1707 |
 | 6. Error reports | #1674 | 2026-12-13 | findings | four, all fixed in #1674 |
 | 6. Usage statistics and automatic crash reports | #1675 | 2026-12-14 | findings | two, both fixed in #1675 |
 | 6. The report of a failed update | #1723 | 2026-12-20 | findings | two, both fixed in #1723 before its merge |
@@ -318,7 +318,7 @@ access lists come from the read-only check on a Windows 11 PC with the app insta
 | F4.5 | unproven (Qt and launcher behaviour) | The elevated launcher inherits the player's environment, and Qt 4 loads plugins from `QT_PLUGIN_PATH` | closed by #1707 |
 | F4.6 | unproven (native behaviour) | DAT bytes reach `datexport.dll` with no length bound on the read | #1711 |
 | F4.7 | missing bound confirmed; native effect unproven | No bound on the text per row, subfile or run; a failed write after the purge may empty the subfile | #1711 |
-| F4.8 | confirmed | Per-row warnings have no limit, and the log stops for good at 1 GB | #1716 |
+| F4.8 | confirmed | Per-row warnings have no limit, and the log stops for good at 1 GB | closed by #1716 |
 | F4.9 | confirmed | The copy of the own file has no time limit and no cancel, while the window refuses to close | #1656 (case added) |
 | F4.11 | unproven (Windows behaviour) | In the first session after an install or update (RedirectionGuard, see F1.6), Patch and Play fail closed with confusing texts | #1719 |
 | F4.12 | not a finding (security); functional half unproven | The DAT path goes to `datexport.dll` as ANSI with no best-fit mapping, so no path confusion; a folder name with letters outside the code page may not open | #1717 |
@@ -613,7 +613,7 @@ the game launcher.
 | Id | Outcome | What | Where it went |
 |---|---|---|---|
 | S.2 | confirmed | The leaked own file (F4.2) also lands in the log, which every account can read and which outlives the uninstall | closed by #1707 |
-| S.3 | confirmed (low) | Our own file reaches F4.8's unbounded warnings when the game and the file belong to different game versions | #1716 |
+| S.3 | confirmed (low) | Our own file reaches F4.8's unbounded warnings when the game and the file belong to different game versions | closed by #1716 |
 | S.4 | unproven (Windows behaviour) | The patch step also holds every row of a full-size file (about 200–300 MB, estimated), which F3.2 did not count | #1720 |
 | S.5 | confirmed (low) | After a partial restore, the app that Setup restarts believes it was updated and never tries again | #1710 |
 | S.6 | confirmed (low) | A copy of the app outside the install folder updates the installed copy instead of itself, and installs again at every start | closed by #1712 |

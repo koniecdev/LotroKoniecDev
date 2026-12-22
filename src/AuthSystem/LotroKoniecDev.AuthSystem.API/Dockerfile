@@ -25,7 +25,7 @@ COPY ["src/Utilities/LotroKoniecDev.Options/LotroKoniecDev.Options.csproj", "src
 
 RUN dotnet restore "src/AuthSystem/LotroKoniecDev.AuthSystem.API/LotroKoniecDev.AuthSystem.API.csproj"
 ARG CACHEBUST=0
-COPY . .
+COPY ["src/", "src/"]
 WORKDIR "/src/src/AuthSystem/LotroKoniecDev.AuthSystem.API"
 RUN dotnet build "./LotroKoniecDev.AuthSystem.API.csproj" -c $BUILD_CONFIGURATION -o /app/build --no-restore
 

@@ -31,6 +31,11 @@ project-graph changes that stale a COPY list, so the guard is the one that catch
 `.razor` files, never in the `.csproj`-only restore; with the flag every `_framework/*` asset 404s
 at runtime. `publish` keeps the flag.
 
+**The app images copy only `src/`, never `COPY . .` (#1793):** a copy of the repo root sends every
+local file to Docker, the 2 GB game file too. A new root file that the build reads, such as
+`Directory.Build.targets` or `nuget.config`, joins the root `COPY` lines of every Dockerfile,
+because the build ignores a missing one with no message.
+
 ## The .NET major (#1444)
 
 The repo stays on .NET 10, an LTS release. .NET 11 is a short-term release whose support ends in

@@ -28,7 +28,7 @@ COPY ["src/Utilities/LotroKoniecDev.Options/LotroKoniecDev.Options.csproj", "src
 
 RUN dotnet restore "src/TranslationSystem/LotroKoniecDev.TranslationSystem.API/LotroKoniecDev.TranslationSystem.API.csproj"
 ARG CACHEBUST=0
-COPY . .
+COPY ["src/", "src/"]
 WORKDIR "/src/src/TranslationSystem/LotroKoniecDev.TranslationSystem.API"
 RUN dotnet build "./LotroKoniecDev.TranslationSystem.API.csproj" -c $BUILD_CONFIGURATION -o /app/build --no-restore
 

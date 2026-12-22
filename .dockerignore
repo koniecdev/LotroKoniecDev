@@ -1,9 +1,12 @@
-﻿# Generated / agent-local trees. No image build reads them, but the app Dockerfiles end their build
-# stage with `COPY . .`, so anything left here is both shipped to the daemon and hashed into that
-# layer's cache key — an agent worktree or a DAT export would silently invalidate every compile.
+﻿# Local files that no image needs. The app images and the migrators copy only the folders they name,
+# so `.claude`, `data` and `logs` matter only for a later `COPY . .`, which would send them to Docker
+# and put them into that layer's cache key.
 .claude
 data
 logs
+# The game's text file, about 2 GB, wherever a developer keeps it. `Dockerfile.tests` copies
+# `tests/`, where the E2E suite needs it (#1793).
+**/*.dat
 
 **/.dockerignore
 **/.env

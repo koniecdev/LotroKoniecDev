@@ -526,7 +526,8 @@ rebase brings them.
       commit and the base, and its last line is `HUNT: CLEAN` or `HUNT: SURVIVORS <k>`. Check the
       tree as after a reviewer (below). A hunter that ended on an error, wrote no good file, wrote
       `HUNT: NOT RUN` or changed the tree has failed, and its report never becomes a base. It gets
-      one fresh run (the fallback above when its type is unknown). A second failure: the round
+      one fresh run (as `general-purpose`, like "Spawn" says, when its type is unknown). A second
+      failure: the round
       goes on without the hunt, the report's Proof says so, and the base stays, so the next hunt
       covers this delta too. A hunt is not a gate, and its failure is not a reviewer failure.
     - **Each survivor and each suspected defect is a claim:** read the mutant and the code. A
@@ -632,7 +633,7 @@ rebase brings them.
 
     A Major for a false assumption that decided the design takes step 8's design route instead. Fix
     every Critical/Major (a red gate's included), commit, run the quick checks, then start the next
-    round as above, with a **fresh `code-reviewer`**, writing the next `-r<round>` file. Never ask
+    round as above, with a **fresh Opus reviewer**, writing the next `-r<round>` file. Never ask
     the old reviewer to re-verify: it has already formed its view and can send its
     old verdict back as if it were new. Minor-only fixes need no new round. NEEDS DISCUSSION counts
     as REQUEST CHANGES: answer each question from the wiki, the knowledge base, a spec, an ADR or
@@ -640,7 +641,7 @@ rebase brings them.
 
     **A Minor test gap** (`code-reviewer.md` → Severities, round 2 and later) is a Minor fix that
     must land, and it needs no new round only within these limits. Anything outside them goes to a
-    normal round (a fresh `code-reviewer`, as above):
+    normal round (a fresh Opus reviewer, as above):
     - **Its own commit.** The tests for Minor test gaps go in commits with nothing else in them.
       `git diff --numstat <parent> <commit>` shows no deleted line, and every file is a test file
       under `tests/` or a self-test under `scripts/tests/`. The commit may add test methods,

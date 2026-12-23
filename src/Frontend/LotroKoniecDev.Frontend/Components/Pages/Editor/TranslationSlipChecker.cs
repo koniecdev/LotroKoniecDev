@@ -20,7 +20,7 @@ internal static partial class TranslationSlipChecker
     /// <summary>The game writes this quote as two characters, as it does its line break, so it counts as a closing quote.</summary>
     private const string GameQuote = @"\q";
 
-    /// <summary>In Polish the full stop stands after the closing quote, so this end counts as a closing quote too (#1755).</summary>
+    /// <summary>In Polish the full stop stands after the closing quote, so the quote is not the last character (#1755).</summary>
     private const string PolishQuoteWithFullStop = "”.";
 
     private const string DoubleSpace = "  ";
@@ -149,7 +149,7 @@ internal static partial class TranslationSlipChecker
 
         string englishTail = TrimTail(english);
         string polishTail = TrimTail(visiblePolish);
-        if (englishTail.EndsWith('\'') && !EndsWithClosingQuote(polishTail))
+        if (LosesClosingQuote(englishTail, polishTail))
         {
             slips.Add(new TranslationSlip(
                 TranslationSlipKind.ClosingQuote,
@@ -495,11 +495,23 @@ internal static partial class TranslationSlipChecker
     private static bool LosesOpeningApostrophe(string english, string polish) =>
         english.TrimStart(EdgeBlanks).StartsWith('\'') && !polish.TrimStart(EdgeBlanks).StartsWith('\'');
 
+    /// <summary>
+    /// A ”. closes only the title before it. So it is not enough when the English closes a title and then the
+    /// speech, as in 'Boy.'' or 'Boy'.' (#1755).
+    /// </summary>
+    private static bool LosesClosingQuote(string englishTail, string polishTail)
+    {
+        if (!englishTail.EndsWith('\'') || EndsWithClosingQuote(polishTail))
+        {
+            return false;
+        }
+
+        bool closesTitleAndSpeech = englishTail.AsSpan(0, englishTail.Length - 1).TrimEnd(FinalSigns).EndsWith('\'');
+        return closesTitleAndSpeech || !polishTail.EndsWith(PolishQuoteWithFullStop, StringComparison.Ordinal);
+    }
+
     private static bool EndsWithClosingQuote(string tail) =>
-        tail.EndsWith('\'')
-        || tail.EndsWith('”')
-        || tail.EndsWith(GameQuote, StringComparison.Ordinal)
-        || tail.EndsWith(PolishQuoteWithFullStop, StringComparison.Ordinal);
+        tail.EndsWith('\'') || tail.EndsWith('”') || tail.EndsWith(GameQuote, StringComparison.Ordinal);
 
     private static string WithoutClosingQuote(string tail)
     {
@@ -650,7 +662,7 @@ internal static partial class TranslationSlipChecker
                     extraClosings.Add(index);
                 }
 
-                if (englishEnd.EndsWith('\'') && !EndsWithClosingQuote(polishEnd))
+                if (LosesClosingQuote(englishEnd, polishEnd))
                 {
                     lostClosings.Add(index);
                 }

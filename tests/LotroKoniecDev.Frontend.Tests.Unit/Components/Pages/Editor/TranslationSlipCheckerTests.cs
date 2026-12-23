@@ -784,6 +784,16 @@ public sealed class TranslationSlipCheckerTests
         slip.Message.ShouldBe(@"Tekst angielski kończy się apostrofem ', a tłumaczenie nie kończy się ani ', ani ”, ani \q.");
     }
 
+    [Theory]
+    [InlineData("'It means 'blight'.'", "'To znaczy „zaraza”.")]
+    [InlineData("'They call me 'Boy.''", "'Mówią na mnie „Chłopiec”.")]
+    public void Check_WhenASpeechThatEndsWithATitleLosesItsApostrophe_FindsAClosingSlip(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.Select(slip => slip.Kind).ShouldContain(TranslationSlipKind.ClosingQuote);
+    }
+
     [Fact]
     public void Check_WhenThePolishClosesWithACurlyApostrophe_FindsTheClosingSlipAndATrueFinalSignLine()
     {
@@ -832,7 +842,6 @@ public sealed class TranslationSlipCheckerTests
     }
 
     [Theory]
-    [InlineData("'They call me 'Boy.''", "'Mówią na mnie „Chłopiec”.")]
     [InlineData("'They call me 'Boy.''", "'Mówią na mnie „Chłopiec.'")]
     [InlineData("'They call me 'Boy.''", "'Mówią na mnie 'Chłopiec'.'")]
     [InlineData("'They call me 'Boy.''", "'Mówią na mnie " + GameQuote + "Chłopiec" + GameQuote + ".'")]
@@ -1034,6 +1043,18 @@ public sealed class TranslationSlipCheckerTests
         slips.ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData("'It means 'blight'.'" + ParagraphBr + "'Come.'", "'To znaczy „zaraza”." + ParagraphBr + "'Chodź.'")]
+    [InlineData("'They call me 'Boy.''" + ParagraphBr + "'Come.'", "'Mówią na mnie „Chłopiec”." + ParagraphBr + "'Chodź.'")]
+    public void Check_WhenASpeechThatEndsWithATitleLosesItsApostropheInAMiddleParagraph_FindsAParagraphClosingSlip(
+        string sourceText,
+        string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.Select(slip => slip.Kind).ShouldContain(TranslationSlipKind.ParagraphClosingApostrophe);
+    }
+
     [Fact]
     public void Check_WhenOneParagraphClosesTooMuchAndAnotherTooLittle_GivesOneLineForEach()
     {
@@ -1070,7 +1091,6 @@ public sealed class TranslationSlipCheckerTests
     }
 
     [Theory]
-    [InlineData("'They call me 'Boy.''" + ParagraphBr + "'Come.'", "'Mówią na mnie „Chłopiec”." + ParagraphBr + "'Chodź.'")]
     [InlineData("'They call me 'Boy.''" + ParagraphBr + "'Come.'", "'Mówią na mnie „Chłopiec.'" + ParagraphBr + "'Chodź.'")]
     [InlineData("'They call me 'Boy.''" + ParagraphBr + "'Come.'", "'Mówią na mnie 'Chłopiec'.'" + ParagraphBr + "'Chodź.'")]
     public void Check_WhenATitleThatEndsASpeechLosesOrChangesAQuoteInAMiddleParagraph_FindsAParagraphFinalSign(

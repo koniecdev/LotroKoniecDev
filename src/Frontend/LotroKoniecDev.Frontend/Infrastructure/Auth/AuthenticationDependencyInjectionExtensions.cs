@@ -214,9 +214,9 @@ internal static partial class AuthenticationDependencyInjectionExtensions
     /// query), or the sign-in server no longer accepts the code.
     /// </para>
     /// <para>
-    /// A failure of the sign-in server: any other error answer, a return with no code, a form that cannot
-    /// be read, a failed token, ID token or userinfo step, and a token answer that
-    /// <see cref="OnTokenResponseReceivedAsync"/> refuses.
+    /// A real failure, which ends on the error page: any other error answer of the sign-in server, a return
+    /// with no code, a failed token, ID token or userinfo step, a token answer that
+    /// <see cref="OnTokenResponseReceivedAsync"/> refuses, and a form that cannot be read.
     /// </para>
     /// </summary>
     private static async Task OnRemoteFailureAsync(RemoteFailureContext context)

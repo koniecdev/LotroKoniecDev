@@ -56,6 +56,8 @@ public sealed class LostSignInReturnTests : IClassFixture<ProductionFrontendFact
         using HttpResponseMessage response = await browser.GetAsync(ReturnAddress(start.State));
 
         // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        LocationOf(response).ShouldStartWith($"{AuthorizationEndpoint}?");
         SignInStart restart = ReadSignInStart(response);
         restart.State.ShouldNotBe(start.State);
         PropertiesIn(host, restart.State).RedirectUri.ShouldBe(WantedPage);
@@ -122,6 +124,45 @@ public sealed class LostSignInReturnTests : IClassFixture<ProductionFrontendFact
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.Redirect);
         LocationOf(response).ShouldBe(WantedPage);
+    }
+
+    /// <summary>A visitor who comes back the next day sends such a cookie. It does not make them signed in.</summary>
+    [Fact]
+    public async Task Get_ReturnWithNoCorrelationCookieAndASessionThatRanOut_StartsTheSignInAgainForTheSamePage()
+    {
+        // Arrange
+        using WebApplicationFactory<Program> host = CreateHost(new StubSignInServer());
+        SignInStart start = await StartSignInAsync(host, LoginPath);
+        using CookieJarBrowser browser = new(host);
+        browser.SetCookie(SignedInSession.CookieName, SignedInSession.RunOutTicket(host));
+
+        // Act
+        using HttpResponseMessage response = await browser.GetAsync(ReturnAddress(start.State));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        LocationOf(response).ShouldStartWith($"{AuthorizationEndpoint}?");
+        PropertiesIn(host, ReadSignInStart(response).State).RedirectUri.ShouldBe(WantedPage);
+    }
+
+    [Fact]
+    public async Task Get_ReturnWithNoCorrelationCookieAndASessionTheCookieCheckEnds_StartsTheSignInAgainAndDropsTheCookie()
+    {
+        // Arrange
+        using WebApplicationFactory<Program> host = CreateHost(new StubSignInServer());
+        SignInStart start = await StartSignInAsync(host, LoginPath);
+        using CookieJarBrowser browser = new(host);
+        browser.SetCookie(SignedInSession.CookieName, SignedInSession.TicketWithNoTokens(host));
+
+        // Act
+        using HttpResponseMessage response = await browser.GetAsync(ReturnAddress(start.State));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        LocationOf(response).ShouldStartWith($"{AuthorizationEndpoint}?");
+        PropertiesIn(host, ReadSignInStart(response).State).RedirectUri.ShouldBe(WantedPage);
+        CookieJarBrowser.SetCookiesOf(response)
+            .ShouldContain(cookie => cookie.StartsWith($"{SignedInSession.CookieName}=;", StringComparison.Ordinal));
     }
 
     /// <summary>Scanners send the bare address. A sign-in answer never carries a token in the query.</summary>
@@ -192,6 +233,8 @@ public sealed class LostSignInReturnTests : IClassFixture<ProductionFrontendFact
         using HttpResponseMessage response = await browser.GetAsync(ReturnAddress(start.State));
 
         // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        LocationOf(response).ShouldStartWith($"{AuthorizationEndpoint}?");
         PropertiesIn(host, ReadSignInStart(response).State).RedirectUri.ShouldBe(WantedPage);
     }
 
@@ -212,6 +255,8 @@ public sealed class LostSignInReturnTests : IClassFixture<ProductionFrontendFact
         using HttpResponseMessage response = await browser.GetAsync(ReturnAddress(start.State));
 
         // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        LocationOf(response).ShouldStartWith($"{AuthorizationEndpoint}?");
         PropertiesIn(host, ReadSignInStart(response).State).RedirectUri.ShouldBe(WantedPage);
     }
 
@@ -232,6 +277,8 @@ public sealed class LostSignInReturnTests : IClassFixture<ProductionFrontendFact
 
         // Assert
         start.Prompt.ShouldBe("create");
+        response.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        LocationOf(response).ShouldStartWith($"{AuthorizationEndpoint}?");
         SignInStart restart = ReadSignInStart(response);
         restart.Prompt.ShouldBeNull();
         PropertiesIn(host, restart.State).RedirectUri.ShouldBe(WantedPage);
@@ -267,6 +314,8 @@ public sealed class LostSignInReturnTests : IClassFixture<ProductionFrontendFact
             ReturnAddress(StateFor(host, "https://evil.example/")));
 
         // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        LocationOf(response).ShouldStartWith($"{AuthorizationEndpoint}?");
         PropertiesIn(host, ReadSignInStart(response).State).RedirectUri.ShouldBe("/");
     }
 
@@ -335,6 +384,62 @@ public sealed class LostSignInReturnTests : IClassFixture<ProductionFrontendFact
 
         // Act
         using HttpResponseMessage response = await browser.GetAsync(ReturnAddress(start.State));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        LocationOf(response).ShouldBe(ErrorPath);
+    }
+
+    [Fact]
+    public async Task Get_ReturnWithAnIdTokenSignedWithAnotherKey_ShowsTheErrorPage()
+    {
+        // Arrange
+        using RSA otherRsa = RSA.Create(2048);
+        StubSignInServer signInServer = new();
+        using WebApplicationFactory<Program> host = CreateHost(signInServer);
+        SignInStart start = await StartSignInAsync(host, LoginPath);
+        signInServer.IdToken = MintIdToken(start.Nonce, new RsaSecurityKey(otherRsa) { KeyId = _signingKey.KeyId });
+        using CookieJarBrowser browser = OpenBrowser(host, start.Cookies, CorrelationCookiePrefix, NonceCookiePrefix);
+
+        // Act
+        using HttpResponseMessage response = await browser.GetAsync(ReturnAddress(start.State));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        LocationOf(response).ShouldBe(ErrorPath);
+    }
+
+    [Fact]
+    public async Task Get_ReturnWhoseTokenAnswerHasNoIdToken_ShowsTheErrorPage()
+    {
+        // Arrange
+        using WebApplicationFactory<Program> host = CreateHost(new StubSignInServer());
+        SignInStart start = await StartSignInAsync(host, LoginPath);
+        using CookieJarBrowser browser = OpenBrowser(host, start.Cookies, CorrelationCookiePrefix, NonceCookiePrefix);
+
+        // Act
+        using HttpResponseMessage response = await browser.GetAsync(ReturnAddress(start.State));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        LocationOf(response).ShouldBe(ErrorPath);
+    }
+
+    /// <summary>ASP.NET Core reads at most 1,024 form fields, so this form cannot be read.</summary>
+    [Fact]
+    public async Task Post_AFormTheWebsiteCannotReadToTheReturnAddress_ShowsTheErrorPage()
+    {
+        // Arrange
+        using WebApplicationFactory<Program> host = CreateHost(new StubSignInServer());
+        using CookieJarBrowser browser = new(host);
+        HttpRequestMessage request = new(HttpMethod.Post, CallbackPath)
+        {
+            Content = new FormUrlEncodedContent(
+                Enumerable.Range(0, 1100).Select(index => KeyValuePair.Create($"field{index}", "value")))
+        };
+
+        // Act
+        using HttpResponseMessage response = await browser.SendAsync(request);
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.Redirect);
@@ -452,10 +557,7 @@ public sealed class LostSignInReturnTests : IClassFixture<ProductionFrontendFact
 
     private static SignInStart ReadSignInStart(HttpResponseMessage response)
     {
-        response.StatusCode.ShouldBe(HttpStatusCode.Redirect);
-        Uri authorizeAddress = response.Headers.Location.ShouldNotBeNull();
-        authorizeAddress.GetLeftPart(UriPartial.Path).ShouldBe(AuthorizationEndpoint);
-        Dictionary<string, StringValues> query = QueryHelpers.ParseQuery(authorizeAddress.Query);
+        Dictionary<string, StringValues> query = QueryHelpers.ParseQuery(new Uri(LocationOf(response)).Query);
 
         return new SignInStart(
             query["state"].ToString(),
@@ -484,10 +586,12 @@ public sealed class LostSignInReturnTests : IClassFixture<ProductionFrontendFact
         $"{CallbackPath}?code=the-code&state={Uri.EscapeDataString(state)}";
 
     private static string LocationOf(HttpResponseMessage response) =>
-        response.Headers.Location.ShouldNotBeNull().OriginalString;
+        response.Headers.Location?.OriginalString
+        ?? throw new InvalidOperationException($"The website answered {response.StatusCode} with no redirect.");
 
     private static AuthenticationProperties PropertiesIn(WebApplicationFactory<Program> host, string state) =>
-        OpenIdConnectOptionsOf(host).StateDataFormat.Unprotect(state).ShouldNotBeNull();
+        OpenIdConnectOptionsOf(host).StateDataFormat.Unprotect(state)
+        ?? throw new InvalidOperationException("The website cannot read its own state.");
 
     private static string StateFor(WebApplicationFactory<Program> host, string redirectUri) =>
         OpenIdConnectOptionsOf(host).StateDataFormat.Protect(new AuthenticationProperties { RedirectUri = redirectUri });
@@ -500,7 +604,7 @@ public sealed class LostSignInReturnTests : IClassFixture<ProductionFrontendFact
     private static IEnumerable<CapturingLoggerFactory.LogEntry> RemoteFailureLinesOf(CapturingLoggerFactory log) =>
         log.Entries.Where(entry => entry.Message.StartsWith("OIDC remote failure:", StringComparison.Ordinal));
 
-    private string MintIdToken(string nonce)
+    private string MintIdToken(string nonce, RsaSecurityKey? signingKey = null)
     {
         SecurityTokenDescriptor descriptor = new()
         {
@@ -509,7 +613,7 @@ public sealed class LostSignInReturnTests : IClassFixture<ProductionFrontendFact
             Subject = new ClaimsIdentity([new Claim("sub", SignedInSession.Subject), new Claim("nonce", nonce)]),
             IssuedAt = DateTime.UtcNow,
             Expires = DateTime.UtcNow.AddMinutes(5),
-            SigningCredentials = new SigningCredentials(_signingKey, SecurityAlgorithms.RsaSha256)
+            SigningCredentials = new SigningCredentials(signingKey ?? _signingKey, SecurityAlgorithms.RsaSha256)
         };
 
         return new JsonWebTokenHandler().CreateToken(descriptor);

@@ -136,8 +136,9 @@ data before you trust a `MemberData` theory to cover it.
 A test that pins **known-lossy** behaviour says so in place and names its defect ticket. Do not
 "fix" such a test: fix the defect, then change the assertion on purpose.
 `Write_PieceLongerThanTheVarLenCeiling_ShouldThrow` is not such a pin: it tests the last resort
-behind `Fragment.IsWritablePiece` (ADR-0043). **No known pin is open today.** The next one added
-should name its ticket here.
+behind `Fragment.IsWritablePiece` (ADR-0043). **One pin is open today:**
+`ApplyTranslations_FewerThanAThousandAcceptedRowsNextToSkippedOnes_ShouldReportNoProgress` pins that
+skipped rows do not move the patch's progress (#1670). The next one added should name its ticket here.
 
 The `||` rule lives in **two types per context, duplicated by design**: `TranslationLineEscaper`
 (the content escape) and `TranslationLineCarver` (the field boundaries). Each has its own unit

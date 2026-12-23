@@ -3,6 +3,11 @@
 /// <summary>
 /// What a patch run did, in numbers.
 /// </summary>
+/// <param name="AppliedTranslations">Rows whose subfile was written into the DAT.</param>
+/// <param name="SkippedTranslations">
+/// Every other row, for example each row of a subfile whose write failed. Applied and skipped rows
+/// together are <see cref="TotalTranslations"/>.
+/// </param>
 /// <param name="SourceMovedTranslations">
 /// Rows the write guard refused because the DAT no longer holds the English they were translated from
 /// (ADR-0047 §3). On update day a number above zero means the guard is working, not that something

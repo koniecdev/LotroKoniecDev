@@ -89,7 +89,7 @@ internal sealed partial class PatchIfNeededService : IPatchIfNeededService
                 return Result.Failure<PatchIfNeededResponse>(cleared.Error);
             }
 
-            // The patcher reports only every 1000 applied rows, so the caller hears 0 before the write starts.
+            // The patcher reports only every 1000 accepted rows, so the caller hears 0 before the write starts.
             progress?.Report(new OperationProgress(0, 1));
             Result<PatchSummaryResponse> patchResult =
                 _patchingService.ApplyTranslations(translationFilePath, datFilePath, progress);

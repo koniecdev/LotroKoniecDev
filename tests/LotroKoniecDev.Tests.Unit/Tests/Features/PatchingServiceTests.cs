@@ -1,3 +1,4 @@
+using LotroKoniecDev.Application;
 using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Application.Abstractions.DatFilesServices;
 using LotroKoniecDev.Application.Features.Patching;
@@ -16,8 +17,10 @@ public sealed class PatchingServiceTests
     private const int DatHandle = 42;
     private const int TextFileId = 0x25000001;
     private const int TextFileId2 = 0x25000002;
+    private const int TextFileId3 = 0x25000003;
     private const ulong FragmentId1 = 1001;
     private const ulong FragmentId2 = 1002;
+    private const ulong FragmentId3 = 1003;
 
     /// <summary>The text every fixture fragment holds, so the guard's "pristine English" clause is the default.</summary>
     private const string FixtureFragmentText = "Test";
@@ -545,8 +548,175 @@ public sealed class PatchingServiceTests
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
-        result.Value.AppliedTranslations.ShouldBe(2);
+        result.Value.AppliedTranslations.ShouldBe(1);
         result.Value.Warnings.ShouldContain(w => w.Contains("Disk full"));
+    }
+
+    [Fact]
+    public void ApplyTranslations_EveryWriteFails_ShouldSucceedWithEveryRowSkipped()
+    {
+        // Arrange
+        SetupAllPassingDefaults();
+        SetupThreeFragmentSubFiles(TextFileId, TextFileId2);
+        SetupFailingWrite(TextFileId);
+        SetupFailingWrite(TextFileId2);
+        SetupTranslations(
+            CreateTranslation(fileId: TextFileId, gossipId: FragmentId1),
+            CreateTranslation(fileId: TextFileId, gossipId: FragmentId2),
+            CreateTranslation(fileId: TextFileId2, gossipId: FragmentId1));
+
+        // Act
+        Result<PatchSummaryResponse> result = _sut.ApplyTranslations("/translations/polish.txt", "/game/client_local_English.dat");
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.TotalTranslations.ShouldBe(3);
+        result.Value.AppliedTranslations.ShouldBe(0);
+        result.Value.SkippedTranslations.ShouldBe(3);
+    }
+
+    [Theory]
+    [InlineData(TextFileId, 5, 1)]
+    [InlineData(TextFileId2, 4, 2)]
+    [InlineData(TextFileId3, 3, 3)]
+    public void ApplyTranslations_OneOfThreeWritesFails_ShouldCountOnlyTheRowsOfTheWrittenSubFilesAsApplied(
+        int failingFileId,
+        int expectedApplied,
+        int expectedSkipped)
+    {
+        // Arrange: one row in the first subfile, two in the second and three in the third, so each
+        // failing subfile gives other numbers.
+        SetupAllPassingDefaults();
+        SetupThreeFragmentSubFiles(TextFileId, TextFileId2, TextFileId3);
+        SetupFailingWrite(failingFileId);
+        SetupTranslations(
+            CreateTranslation(fileId: TextFileId, gossipId: FragmentId1),
+            CreateTranslation(fileId: TextFileId2, gossipId: FragmentId1),
+            CreateTranslation(fileId: TextFileId2, gossipId: FragmentId2),
+            CreateTranslation(fileId: TextFileId3, gossipId: FragmentId1),
+            CreateTranslation(fileId: TextFileId3, gossipId: FragmentId2),
+            CreateTranslation(fileId: TextFileId3, gossipId: FragmentId3));
+
+        // Act
+        Result<PatchSummaryResponse> result = _sut.ApplyTranslations("/translations/polish.txt", "/game/client_local_English.dat");
+
+        // Assert
+        result.Value.AppliedTranslations.ShouldBe(expectedApplied);
+        result.Value.SkippedTranslations.ShouldBe(expectedSkipped);
+    }
+
+    [Fact]
+    public void ApplyTranslations_FailedWriteOfASubFileThatAlsoHoldsASkippedRow_ShouldCountEachRowOnce()
+    {
+        // Arrange
+        SetupAllPassingDefaults();
+        SetupFailingWrite(TextFileId);
+        SetupTranslations(
+            CreateTranslation(gossipId: FragmentId1),
+            CreateTranslation(gossipId: 7777));
+
+        // Act
+        Result<PatchSummaryResponse> result = _sut.ApplyTranslations("/translations/polish.txt", "/game/client_local_English.dat");
+
+        // Assert
+        result.Value.AppliedTranslations.ShouldBe(0);
+        result.Value.SkippedTranslations.ShouldBe(2);
+    }
+
+    [Fact]
+    public void ApplyTranslations_SameRowListedTwiceInASubFileThatFailsToWrite_ShouldSkipBothRows()
+    {
+        // Arrange
+        SetupAllPassingDefaults();
+        SetupFailingWrite(TextFileId);
+        SetupTranslations(
+            CreateTranslation(content: "Pierwsza wersja"),
+            CreateTranslation(content: "Druga wersja"));
+
+        // Act
+        Result<PatchSummaryResponse> result = _sut.ApplyTranslations("/translations/polish.txt", "/game/client_local_English.dat");
+
+        // Assert
+        result.Value.AppliedTranslations.ShouldBe(0);
+        result.Value.SkippedTranslations.ShouldBe(2);
+    }
+
+    [Fact]
+    public void ApplyTranslations_SubFileThatCannotBeLoadedAfterAFailedWrite_ShouldCountEachRowOnce()
+    {
+        // Arrange: the first subfile fails to write, the second fails to load, the third works.
+        SetupAllPassingDefaults();
+        SetupThreeFragmentSubFiles(TextFileId, TextFileId2, TextFileId3);
+        SetupFailingWrite(TextFileId);
+        _datFileHandler.GetSubfileData(DatHandle, TextFileId2, 100)
+            .Returns(Result.Failure<byte[]>(new Error("DatFile.ReadError", "Cannot read", ErrorType.IoError)));
+        SetupTranslations(
+            CreateTranslation(fileId: TextFileId),
+            CreateTranslation(fileId: TextFileId2),
+            CreateTranslation(fileId: TextFileId3));
+
+        // Act
+        Result<PatchSummaryResponse> result = _sut.ApplyTranslations("/translations/polish.txt", "/game/client_local_English.dat");
+
+        // Assert
+        result.Value.AppliedTranslations.ShouldBe(1);
+        result.Value.SkippedTranslations.ShouldBe(2);
+    }
+
+    [Fact]
+    public void ApplyTranslations_MoreThanAThousandRowsInOneSubFile_ShouldReportProgressOnce()
+    {
+        // Arrange
+        SetupAllPassingDefaults();
+        SetupTranslations([.. Enumerable.Repeat(CreateTranslation(), 1500)]);
+        ProgressLog progress = new();
+
+        // Act
+        _sut.ApplyTranslations("/translations/polish.txt", "/game/client_local_English.dat", progress);
+
+        // Assert
+        progress.Reported.ShouldBe([new OperationProgress(1000, 1500)]);
+    }
+
+    [Fact]
+    public void ApplyTranslations_ThousandthRowComesAfterAFailedWrite_ShouldStillReportProgress()
+    {
+        // Arrange
+        SetupAllPassingDefaults();
+        SetupThreeFragmentSubFiles(TextFileId, TextFileId2);
+        SetupFailingWrite(TextFileId);
+        SetupTranslations(
+        [
+            .. Enumerable.Repeat(CreateTranslation(fileId: TextFileId), 600),
+            .. Enumerable.Repeat(CreateTranslation(fileId: TextFileId2), 600)
+        ]);
+        ProgressLog progress = new();
+
+        // Act
+        _sut.ApplyTranslations("/translations/polish.txt", "/game/client_local_English.dat", progress);
+
+        // Assert
+        progress.Reported.ShouldBe([new OperationProgress(1000, 1200)]);
+    }
+
+    [Fact]
+    public void ApplyTranslations_FewerThanAThousandAcceptedRowsNextToSkippedOnes_ShouldReportNoProgress()
+    {
+        // Arrange: this pins a known defect, #1670: skipped rows do not move the progress. The fix of
+        // #1670 changes the assertion on purpose.
+        SetupAllPassingDefaults();
+        SetupTranslations(
+        [
+            .. Enumerable.Repeat(CreateTranslation(isApproved: false), 500),
+            .. Enumerable.Repeat(CreateTranslation(), 600)
+        ]);
+        ProgressLog progress = new();
+
+        // Act
+        _sut.ApplyTranslations("/translations/polish.txt", "/game/client_local_English.dat", progress);
+
+        // Assert
+        progress.Reported.ShouldBeEmpty();
     }
 
     [Fact]
@@ -1907,6 +2077,22 @@ public sealed class PatchingServiceTests
         _datFileHandler.GetSubfileVersion(DatHandle, Arg.Any<int>()).Returns(1);
     }
 
+    /// <summary>
+    /// The DAT lists exactly these subfiles, each with the fragments <see cref="FragmentId1"/>,
+    /// <see cref="FragmentId2"/> and <see cref="FragmentId3"/>.
+    /// </summary>
+    private void SetupThreeFragmentSubFiles(params int[] fileIds)
+    {
+        _datFileHandler.GetAllSubfileSizes(DatHandle).Returns(fileIds.ToDictionary(fileId => fileId, _ => (100, 1)));
+        _datFileHandler.GetSubfileVersion(DatHandle, Arg.Any<int>()).Returns(1);
+        _datFileHandler.GetSubfileData(DatHandle, Arg.Any<int>(), 100).Returns(call =>
+            Result.Success(TestDataFactory.CreateTextSubFileData(call.ArgAt<int>(1), FragmentId1, 3)));
+    }
+
+    private void SetupFailingWrite(int fileId) =>
+        _datFileHandler.PutSubfileData(DatHandle, fileId, Arg.Any<byte[]>(), Arg.Any<int>(), Arg.Any<int>())
+            .Returns(Result.Failure(new Error("DatFile.WriteError", "Disk full", ErrorType.IoError)));
+
     private void SetupTranslations(params Translation[] translations)
     {
         SetupParsedFile(translations, []);
@@ -1976,4 +2162,12 @@ public sealed class PatchingServiceTests
         string.Join(
             DatFileConstants.PieceSeparator,
             Enumerable.Range(1, pieceCount).Select(index => $"Czesc{index}"));
+
+    /// <summary>Records each report on the reporting thread, unlike <see cref="Progress{T}"/>, which posts it.</summary>
+    private sealed class ProgressLog : IProgress<OperationProgress>
+    {
+        public List<OperationProgress> Reported { get; } = [];
+
+        public void Report(OperationProgress value) => Reported.Add(value);
+    }
 }

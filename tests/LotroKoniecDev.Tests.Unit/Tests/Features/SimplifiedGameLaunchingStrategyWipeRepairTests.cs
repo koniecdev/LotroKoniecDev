@@ -14,8 +14,9 @@ namespace LotroKoniecDev.Tests.Unit.Tests.Features;
 /// <summary>
 /// Spec 0012 Tier 0 end to end: the real launch strategy, wipe detector and patching service over one
 /// DAT kept in memory, through a patch, a game update and the launches after it. Only the edges are
-/// stand-ins: the DAT, the snapshot file, the hash, the version file and the launcher. Every launch
-/// here runs with an unchanged translation file and no network, so the hash alone would never patch.
+/// stand-ins: the DAT, the snapshot file, the hash, the version file and the launcher. No launch here
+/// uses the network. The translation file is unchanged unless a test says otherwise, so the hash alone
+/// would never patch.
 /// </summary>
 public sealed class SimplifiedGameLaunchingStrategyWipeRepairTests
 {
@@ -23,6 +24,7 @@ public sealed class SimplifiedGameLaunchingStrategyWipeRepairTests
     private const string VersionFilePath = "/data/last_known_game_version.txt";
     private const string TranslationFilePath = "/translations/polish.txt";
     private const string TranslationHash = "abc123def456";
+    private const string EarlierTranslationHash = "000111222333";
     private const string English = "Test";
     private const string Polish = "Polski tekst";
     private const ulong FragmentId = 1;
@@ -39,6 +41,9 @@ public sealed class SimplifiedGameLaunchingStrategyWipeRepairTests
     private readonly ITranslationParser _translationParser;
     private readonly PatchingService _patchingService;
     private readonly SimplifiedGameLaunchingStrategy _sut;
+
+    /// <summary>The version file, kept in memory across launches. It starts with the current file's hash.</summary>
+    private StoredVersionInfo _storedVersion = new(null, 100, 200, TranslationHash);
 
     [Fact]
     public async Task ExecuteAsync_AfterAnUpdateReplacedOnePatchedSubFileAndRemovedAnother_ShouldDetectBothAndRestoreTheRows()
@@ -150,6 +155,43 @@ public sealed class SimplifiedGameLaunchingStrategyWipeRepairTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_AfterAChangedFileWhoseWritesAllFailed_ShouldWriteThePolishAtTheNextLaunch()
+    {
+        // Arrange
+        _storedVersion = _storedVersion with { TranslationFileHash = EarlierTranslationHash };
+        _dat.RefuseSubFileWrites = true;
+        await Launch();
+        _dat.RefuseSubFileWrites = false;
+
+        // Act
+        Result<GameLaunchingResponse> result = await Launch();
+
+        // Assert
+        result.Value.AppliedCount.ShouldBe(3);
+        _dat.TextOf(TextFileA, FragmentId).ShouldBe(Polish);
+        _dat.TextOf(TextFileB, FragmentId).ShouldBe(Polish);
+        _dat.TextOf(TextFileC, FragmentId).ShouldBe(Polish);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_AfterARepairWhoseWritesAllFailed_ShouldWriteThePolishAtTheNextLaunch()
+    {
+        // Arrange: the failed repair saved a new snapshot, so only the cleared hash brings the rows back.
+        Patch();
+        _dat.ReplaceTextSubFile(TextFileA, English, IterationAfterUpdate);
+        _dat.RefuseSubFileWrites = true;
+        await Launch();
+        _dat.RefuseSubFileWrites = false;
+
+        // Act
+        Result<GameLaunchingResponse> result = await Launch();
+
+        // Assert
+        result.Value.TranslationsApplied.ShouldBeTrue();
+        _dat.TextOf(TextFileA, FragmentId).ShouldBe(Polish);
+    }
+
+    [Fact]
     public async Task ExecuteAsync_OnAnInstallPatchedBeforeSnapshotsExisted_ShouldBehaveAsBefore()
     {
         // Arrange: an older patcher wrote the DAT and saved no snapshot, and an update has replaced A
@@ -226,7 +268,19 @@ public sealed class SimplifiedGameLaunchingStrategyWipeRepairTests
 
         IGameVersionFileStore versionStore = Substitute.For<IGameVersionFileStore>();
         versionStore.ReadStoredVersion(VersionFilePath)
-            .Returns(Result.Success<StoredVersionInfo?>(new StoredVersionInfo(null, 100, 200, TranslationHash)));
+            .Returns(_ => Result.Success<StoredVersionInfo?>(_storedVersion));
+        versionStore
+            .SaveVersion(VersionFilePath, Arg.Any<string?>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<string?>())
+            .Returns(call =>
+            {
+                _storedVersion = new StoredVersionInfo(
+                    call.ArgAt<string?>(1), call.ArgAt<int>(2), call.ArgAt<int>(3), call.ArgAt<string?>(4));
+
+                return Result.Success();
+            });
+
+        IDatVersionReader datVersionReader = Substitute.For<IDatVersionReader>();
+        datVersionReader.ReadVersion(DatFilePath).Returns(Result.Success(new DatVersionInfo(100, 200)));
 
         IGameLauncher launcher = Substitute.For<IGameLauncher>();
         launcher.Launch(DatFilePath).Returns(Result.Success());
@@ -236,7 +290,7 @@ public sealed class SimplifiedGameLaunchingStrategyWipeRepairTests
                 Substitute.For<IGameProcessDetector>(),
                 fileHasher,
                 versionStore,
-                Substitute.For<IDatVersionReader>(),
+                datVersionReader,
                 _patchingService,
                 new SubFileWipeDetector(_dat, _snapshotStore, NullLogger<SubFileWipeDetector>.Instance),
                 NullLogger<PatchIfNeededService>.Instance),

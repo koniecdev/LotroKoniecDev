@@ -32,6 +32,7 @@
     </ItemGroup>
 
     <ItemGroup>
+        <Compile Include="..\Shared\CapturingLoggerFactory.cs" Link="Shared\CapturingLoggerFactory.cs" />
         <Compile Include="..\Shared\HostStartOrder.cs" Link="Shared\HostStartOrder.cs" />
     </ItemGroup>
 

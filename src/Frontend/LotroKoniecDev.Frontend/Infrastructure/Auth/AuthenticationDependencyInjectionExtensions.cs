@@ -2,6 +2,7 @@ using System.Globalization;
 using LotroKoniecDev.Frontend.Infrastructure.Auth.SignOut;
 using LotroKoniecDev.Frontend.Infrastructure.Auth.TokenRefresh;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients;
+using LotroKoniecDev.Frontend.Infrastructure.Security;
 using LotroKoniecDev.Frontend.Settings;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -30,6 +31,19 @@ internal static partial class AuthenticationDependencyInjectionExtensions
     /// A fixed local start with the "?" in it, so the return address can only ever land in the query.
     /// </summary>
     private const string LoginWithReturnUrl = LoginPath + "?returnUrl=";
+
+    private const string LoginExpiredWithReturnUrl = "/auth/login-expired?returnUrl=";
+
+    /// <summary>The handler gives this failure no type of its own, only this text.</summary>
+    private const string CorrelationFailedMessage = "Correlation failed.";
+
+    private const string InvalidGrantError = "invalid_grant";
+
+    /// <summary>
+    /// Marks a sign-in the website started again by itself. It travels in the encrypted <c>state</c>, so the
+    /// next failure of the same sign-in sees it and there is never a second restart.
+    /// </summary>
+    private const string RestartedSignInMark = ".restarted";
 
     /// <summary>
     /// Per call to the sign-in server: the login renewal and each back-channel call (#923). A renewal that
@@ -193,33 +207,98 @@ internal static partial class AuthenticationDependencyInjectionExtensions
     }
 
     /// <summary>
-    /// A failed sign-in while the sign-in server cannot be reached goes to the login route, which shows
-    /// the "login temporarily unavailable" page; a reload there starts the sign-in again. This happens when
-    /// the website restarted while the visitor was away and cannot load the discovery document (#1153).
-    /// Every other failed sign-in ends on the error page.
+    /// Each failure is one of two kinds (#1578).
+    /// <para>
+    /// A lost or stale sign-in: the correlation or nonce cookie is gone, the <c>state</c> is missing or
+    /// unreadable, the request is no sign-in answer at all (a HEAD, a POST with no form, a token in the
+    /// query), or the sign-in server no longer accepts the code.
+    /// </para>
+    /// <para>
+    /// A failure of the sign-in server: any other error answer, a return with no code, a form that cannot
+    /// be read, a failed token, ID token or userinfo step, and a token answer that
+    /// <see cref="OnTokenResponseReceivedAsync"/> refuses.
+    /// </para>
     /// </summary>
     private static async Task OnRemoteFailureAsync(RemoteFailureContext context)
     {
-        ILogger logger = context.HttpContext.RequestServices
-            .GetRequiredService<ILoggerFactory>()
-            .CreateLogger(typeof(AuthenticationDependencyInjectionExtensions).FullName!);
-        LogOidcRemoteFailure(logger, context.Failure?.Message, context.Failure);
-
-        SignInAvailability signInAvailability = context.HttpContext.RequestServices
-            .GetRequiredService<SignInAvailability>();
-        bool signInServerReachable = await signInAvailability.CanRedirectToSignInAsync(
-            context.HttpContext.RequestAborted);
-
-        context.Response.Redirect(signInServerReachable
-            ? ErrorPath
-            : LoginWithReturnUrl + Uri.EscapeDataString(context.Properties?.RedirectUri ?? "/"));
-        context.HandleResponse();
+        RemoteFailureOutcome outcome = RemoteFailureOutcome.None;
+        try
+        {
+            outcome = await AnswerRemoteFailureAsync(context);
+            context.HandleResponse();
+        }
+        finally
+        {
+            ILogger logger = context.HttpContext.RequestServices
+                .GetRequiredService<ILoggerFactory>()
+                .CreateLogger(typeof(AuthenticationDependencyInjectionExtensions).FullName!);
+            LogOidcRemoteFailure(logger, context.Failure?.Message, outcome, context.Failure);
+        }
     }
+
+    private static async Task<RemoteFailureOutcome> AnswerRemoteFailureAsync(RemoteFailureContext context)
+    {
+        HttpContext httpContext = context.HttpContext;
+        string returnUrl = LocalReturnUrl.Sanitize(context.Properties?.RedirectUri) ?? "/";
+        bool isLostSignIn = IsLostSignIn(context);
+
+        if (isLostSignIn)
+        {
+            AuthenticateResult session =
+                await httpContext.AuthenticateAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            if (session.Succeeded)
+            {
+                context.Response.Redirect(returnUrl);
+                return RemoteFailureOutcome.WantedPage;
+            }
+        }
+
+        // With no copy of the discovery document, the login route shows the "login temporarily unavailable"
+        // page, and a reload there starts the sign-in again (#1153). The restart below needs the copy too.
+        SignInAvailability signInAvailability = httpContext.RequestServices.GetRequiredService<SignInAvailability>();
+        if (!await signInAvailability.CanRedirectToSignInAsync(httpContext.RequestAborted))
+        {
+            context.Response.Redirect(LoginWithReturnUrl + Uri.EscapeDataString(returnUrl));
+            return RemoteFailureOutcome.LoginUnavailable;
+        }
+
+        if (!isLostSignIn)
+        {
+            context.Response.Redirect(ErrorPath);
+            return RemoteFailureOutcome.ErrorPage;
+        }
+
+        if (context.Properties is { } properties && !properties.Items.ContainsKey(RestartedSignInMark))
+        {
+            // New properties, because the old ones still hold the first sign-in's PKCE verifier. The mark is
+            // why this does not go through the login route: there it would have to be a public parameter.
+            AuthenticationProperties restart = new() { RedirectUri = returnUrl };
+            restart.Items[RestartedSignInMark] = bool.TrueString;
+            await httpContext.ChallengeAsync(OpenIdConnectDefaults.AuthenticationScheme, restart);
+            return RemoteFailureOutcome.Restarted;
+        }
+
+        context.Response.Redirect(LoginExpiredWithReturnUrl + Uri.EscapeDataString(returnUrl));
+        return RemoteFailureOutcome.LoginExpiredPage;
+    }
+
+    /// <summary>
+    /// The handler sets no <c>Properties</c> when it could not read a <c>state</c>.
+    /// </summary>
+    private static bool IsLostSignIn(RemoteFailureContext context) => context.Failure switch
+    {
+        AuthenticationFailureException failure =>
+            context.Properties is null || failure.Message == CorrelationFailedMessage,
+        OpenIdConnectProtocolInvalidNonceException => true,
+        OpenIdConnectProtocolException failure => failure.Data["error"] is InvalidGrantError,
+        _ => false
+    };
 
     /// <summary>
     /// The first sign-in holds the token answer to the rules the renewal uses (#1026). Otherwise the
     /// handler would store a blank access token, or no expiry, and the renewal would never run. A failure
-    /// here goes through <see cref="OnRemoteFailureAsync"/>, which logs the reason.
+    /// here goes through <see cref="OnRemoteFailureAsync"/>, which logs the reason. It carries the protocol
+    /// exception, because a plain text there looks the same as an unreadable <c>state</c>.
     /// </summary>
     private static Task OnTokenResponseReceivedAsync(TokenResponseReceivedContext context)
     {
@@ -227,23 +306,24 @@ internal static partial class AuthenticationDependencyInjectionExtensions
 
         if (!TokenRules.IsUsable(answer.AccessToken))
         {
-            context.Fail("The sign-in token answer has a missing, empty or blank access_token.");
+            context.Fail(new OpenIdConnectProtocolException(
+                "The sign-in token answer has a missing, empty or blank access_token."));
             return Task.CompletedTask;
         }
 
         int? expiresInSeconds = TokenRules.ParseLifetime(answer.ExpiresIn);
         if (!TokenRules.IsPositiveLifetime(expiresInSeconds))
         {
-            context.Fail(
+            context.Fail(new OpenIdConnectProtocolException(
                 "The sign-in token answer has a missing, unreadable or non-positive expires_in. expires_in: "
-                + (expiresInSeconds?.ToString(CultureInfo.InvariantCulture) ?? "missing or unreadable"));
+                + (expiresInSeconds?.ToString(CultureInfo.InvariantCulture) ?? "missing or unreadable")));
             return Task.CompletedTask;
         }
 
         // The handler would store a blank refresh token. A missing one is allowed: OAuth makes it optional.
         if (!string.IsNullOrEmpty(answer.RefreshToken) && !TokenRules.IsUsable(answer.RefreshToken))
         {
-            context.Fail("The sign-in token answer has a blank refresh_token.");
+            context.Fail(new OpenIdConnectProtocolException("The sign-in token answer has a blank refresh_token."));
         }
 
         return Task.CompletedTask;
@@ -282,12 +362,28 @@ internal static partial class AuthenticationDependencyInjectionExtensions
     [LoggerMessage(
         EventId = 1,
         Level = LogLevel.Warning,
-        Message = "OIDC remote failure: {FailureMessage}")]
-    private static partial void LogOidcRemoteFailure(ILogger logger, string? failureMessage, Exception? exception);
+        Message = "OIDC remote failure: {FailureMessage} Visitor outcome: {Outcome}")]
+    private static partial void LogOidcRemoteFailure(
+        ILogger logger,
+        string? failureMessage,
+        RemoteFailureOutcome outcome,
+        Exception? exception);
 
     [LoggerMessage(
         EventId = 2,
         Level = LogLevel.Information,
         Message = "OIDC access denied by identity provider.")]
     private static partial void LogOidcAccessDenied(ILogger logger);
+
+    /// <summary>What the visitor of a failed sign-in return got.</summary>
+    private enum RemoteFailureOutcome
+    {
+        /// <summary>Nothing yet: the browser left, or the answer itself failed.</summary>
+        None,
+        WantedPage,
+        LoginUnavailable,
+        ErrorPage,
+        Restarted,
+        LoginExpiredPage
+    }
 }

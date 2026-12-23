@@ -1,0 +1,32 @@
+@page "/auth/login-expired"
+@layout MainLayout
+@attribute [AllowAnonymous]
+@using LotroKoniecDev.Frontend.Infrastructure.Auth
+@using LotroKoniecDev.Frontend.Infrastructure.Security
+@using Microsoft.AspNetCore.Authorization
+
+<PageTitle>Logowanie trwało za długo — lotro-translator.pl</PageTitle>
+
+<div class="status-stage">
+    <div class="status-card status-warning">
+        <div class="status-glyph" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="9"/>
+                <polyline points="12 7 12 12 15 14"/>
+            </svg>
+        </div>
+        <h1>Logowanie trwało za długo</h1>
+        <p class="status-desc">Strona logowania była otwarta zbyt długo albo link do logowania jest już nieaktualny. Zaloguj się jeszcze raz.</p>
+        <div class="status-actions">
+            <a href="@LoginAddress" class="btn btn-primary">Zaloguj się jeszcze raz</a>
+            <a href="/" class="btn btn-ghost">Wróć na stronę główną</a>
+        </div>
+    </div>
+</div>
+
+@code {
+    [SupplyParameterFromQuery] private string? ReturnUrl { get; set; }
+
+    private string LoginAddress => AuthenticationDependencyInjectionExtensions.LoginPath
+        + "?returnUrl=" + Uri.EscapeDataString(LocalReturnUrl.Sanitize(ReturnUrl) ?? "/");
+}

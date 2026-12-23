@@ -268,6 +268,45 @@ public sealed class SignInServerDownTests : IClassFixture<ProductionFrontendFact
     }
 
     /// <summary>
+    /// #1578: a new sign-in needs the discovery document, which this host cannot load, so the visitor must
+    /// not be sent to one.
+    /// </summary>
+    [Fact]
+    public async Task Get_AReturnTheWebsiteCannotMatchWhileTheSignInServerIsDown_EndsOnTheLoginUnavailablePageForTheSamePage()
+    {
+        // Arrange
+        using WebApplicationFactory<Program> host = CreateHost(new StandInSignInServer(), new DashboardTranslationSystem());
+        using CookieJarBrowser browser = new(host);
+
+        // Act
+        using HttpResponseMessage redirect = await browser.GetAsync(LostReturnAddress(host, "/dashboard"));
+        using HttpResponseMessage page = await FollowAsync(browser, redirect);
+
+        // Assert
+        redirect.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        redirect.Headers.Location.ShouldNotBeNull().OriginalString.ShouldBe($"{LoginPath}?returnUrl=%2Fdashboard");
+        page.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+        string markup = await page.Content.ReadAsStringAsync();
+        markup.ShouldContain(LoginUnavailableTitle);
+    }
+
+    /// <summary>#1578: the session is alive, so an outage of the sign-in server is no news to this user.</summary>
+    [Fact]
+    public async Task Get_AReturnTheWebsiteCannotMatchForASignedInUserWhileTheSignInServerIsDown_GoesToTheWantedPage()
+    {
+        // Arrange
+        using WebApplicationFactory<Program> host = CreateHost(new StandInSignInServer(), new DashboardTranslationSystem());
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+
+        // Act
+        using HttpResponseMessage redirect = await browser.GetAsync(LostReturnAddress(host, "/dashboard"));
+
+        // Assert
+        redirect.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        redirect.Headers.Location.ShouldNotBeNull().OriginalString.ShouldBe("/dashboard");
+    }
+
+    /// <summary>
     /// A signed-in user's session needs no call to the sign-in server (#1058).
     /// </summary>
     [Fact]
@@ -421,6 +460,14 @@ public sealed class SignInServerDownTests : IClassFixture<ProductionFrontendFact
         host.Services
             .GetRequiredService<IOptionsMonitor<OpenIdConnectOptions>>()
             .Get(OpenIdConnectDefaults.AuthenticationScheme);
+
+    /// <summary>A return with a good <c>state</c>, for a browser that does not have its correlation cookie.</summary>
+    private static string LostReturnAddress(WebApplicationFactory<Program> host, string wantedPage)
+    {
+        OpenIdConnectOptions options = OpenIdConnectOptionsOf(host);
+        string state = options.StateDataFormat.Protect(new AuthenticationProperties { RedirectUri = wantedPage });
+        return $"{options.CallbackPath}?code=the-code&state={Uri.EscapeDataString(state)}";
+    }
 
     /// <summary>Follows a redirect the way a browser does: with a GET, whatever the method before it.</summary>
     private static Task<HttpResponseMessage> FollowAsync(CookieJarBrowser browser, HttpResponseMessage redirect)

@@ -6,6 +6,7 @@ using LotroKoniecDev.Frontend.Infrastructure.Auth.TokenRefresh;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients;
 using LotroKoniecDev.Frontend.Settings;
 using LotroKoniecDev.Frontend.Tests.Unit.Infrastructure.HttpClients;
+using LotroKoniecDev.Frontend.Tests.Unit.Shared;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
@@ -13,6 +14,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Microsoft.IdentityModel.Protocols;
@@ -313,6 +315,40 @@ public sealed class AuthenticationDependencyInjectionExtensionsTests
         await options.Events.TokenResponseReceived(context);
 
         context.Result.ShouldBeNull();
+    }
+
+    /// <summary>
+    /// #1578: a browser that left gets no answer, but the log must still say why the sign-in failed.
+    /// </summary>
+    [Fact]
+    public async Task AddFrontendAuthentication_RemoteFailureAfterTheBrowserLeft_StillLogsTheFailure()
+    {
+        using CapturingLoggerProvider log = new();
+        ServiceCollection services = CreateFrontendAuthenticationServices(new UnavailableSignInServer());
+        services.AddLogging(logging => logging.AddProvider(log));
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        OpenIdConnectOptions options = provider
+            .GetRequiredService<IOptionsMonitor<OpenIdConnectOptions>>()
+            .Get(OpenIdConnectDefaults.AuthenticationScheme);
+        AuthenticationScheme scheme = new(
+            OpenIdConnectDefaults.AuthenticationScheme,
+            displayName: null,
+            handlerType: typeof(OpenIdConnectHandler));
+        RemoteFailureContext context = new(
+            new DefaultHttpContext
+            {
+                RequestServices = provider,
+                RequestAborted = new CancellationToken(canceled: true)
+            },
+            scheme,
+            options,
+            new OpenIdConnectProtocolException("The sign-in server failed."));
+
+        await Should.ThrowAsync<OperationCanceledException>(() => options.Events.RemoteFailure(context));
+
+        CapturingLoggerProvider.LogEntry entry = log.Entries.ShouldHaveSingleItem();
+        entry.Level.ShouldBe(LogLevel.Warning);
+        entry.Message.ShouldBe("OIDC remote failure: The sign-in server failed. Visitor outcome: None");
     }
 
     [Theory]

@@ -363,10 +363,12 @@ EOF
     rm -f "$log_dir"/syslog* "$log_dir"/auth.log* "$log_dir"/kern.log* "$log_dir"/ufw.log* \
         "$log_dir"/fail2ban.log* "$log_dir"/dmesg*
 
-    # This part comes last, and a failed step in it takes the file away again: CD reads the file as the
-    # proof that the whole leg is done. With rsyslog still there, a deploy would send the containers'
-    # logs into its text files too.
+    # This part comes last, and the trap takes the file away when a step in it fails or the run is cut
+    # off: CD reads the file as the proof that the whole leg is done. With rsyslog still there, a deploy
+    # would send the containers' logs into its text files too.
     install -d -m 0755 "$(dirname "$journald_conf")"
+    # shellcheck disable=SC2064 # The path goes in now: the locals are gone when the trap runs.
+    trap "rm -f '$journald_conf'; echo 'FATAL: the 14-day limit of the journal is not on. Removed $journald_conf; run this leg again.' >&2" EXIT
     if write_file "$journald_conf" 0644 << 'EOF'
 # Written by LotroKoniecDev scripts/hetzner/bootstrap.sh (#1072, ADR-0084); edits here are overwritten.
 # The privacy policy promises at most 30 days for logs that hold visitors' addresses.
@@ -377,14 +379,12 @@ SystemMaxUse=1G
 SplitMode=none
 EOF
     then
+        systemctl restart systemd-journald
         # Only the rotate archives the users' files from before SplitMode=none. It also deletes every
         # archived file that is past the limit.
-        if ! { systemctl restart systemd-journald && journalctl --rotate; }; then
-            rm -f "$journald_conf"
-            echo "FATAL: systemd-journald did not restart, or did not rotate its files. Removed $journald_conf; run this leg again." >&2
-            exit 1
-        fi
+        journalctl --rotate
     fi
+    trap - EXIT
 
     echo "The system journal of this box keeps at most 14 days and 1 GB. fail2ban logs there, and rsyslog is gone."
     echo "The containers of compose.hetzner.yaml follow with the next deploy."

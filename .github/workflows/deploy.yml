@@ -376,7 +376,7 @@ jobs:
           # shellcheck disable=SC2029
           ssh box "
             set -e
-            if [ ! -f /etc/systemd/journald.conf.d/50-log-retention.conf ]; then
+            if ! grep -qx 'MaxRetentionSec=14day' /etc/systemd/journald.conf.d/50-log-retention.conf 2> /dev/null; then
               echo '::error::This box has no 14-day limit on its logs, so nothing was deployed. Run the ensure_log_retention leg of scripts/hetzner/bootstrap.sh on it first (runbook, Gotchas: every log on a box is deleted after 14 days).' >&2
               exit 1
             fi

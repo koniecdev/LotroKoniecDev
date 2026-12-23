@@ -55,8 +55,8 @@ cost is that only root can read the journal, `deploy`'s own lines included.
 
 `bootstrap.sh` sets the limit, and a person runs it. Without it, the containers' logs would go into a
 journal with no age limit, and nothing would show it. So before its first change on the server,
-`deploy.yml` checks for the file `bootstrap.sh` writes and stops when it is missing. A refused deploy
-leaves the server as it was and adds no new case of #1205.
+`deploy.yml` looks for the 14-day limit in the file `bootstrap.sh` writes, and stops when it is not
+there. A refused deploy leaves the server as it was and adds no new case of #1205.
 
 The step in `bootstrap.sh` writes that file last, so it proves the whole step. With rsyslog still on the
 server, the containers' lines would also go into its text files, which it keeps for weeks.
@@ -128,8 +128,8 @@ More history, but one missed backup rotation would break the 30 days. Rejected.
 
 - `ensure_log_retention` can run alone on a live server and changes nothing on a second run. The
   runbook (Gotchas) has the commands, the checks and how to undo it.
-- When journald does not restart or rotate, the leg removes its file again, because CD takes the file
-  as the proof that the whole leg is done.
+- When journald does not restart or rotate, or the run is cut off, the leg removes its file again,
+  because CD takes the file as the proof that the whole leg is done.
 - A new service in `compose.hetzner.yaml` needs the line `logging: *journald-logging`.
   `hetzner-deploy.tests.sh` fails without it.
 - `compose.prod.yaml` stays on Docker's default driver. It runs on developers' computers, and Docker

@@ -44,7 +44,8 @@ pass() {
 
 # One throwaway box as the live ones are today: rsyslog with its text files, and no drop-in folder. The
 # stubs read the box state from files: `rsyslog-status` is what dpkg-query prints, `fail2ban-target`
-# what fail2ban answers, and `<tool>-fails` makes that tool fail once.
+# what fail2ban answers, `<tool>-fails` makes that tool fail once, and `leg-is-cut-off` stops the leg
+# while journald restarts, as a lost ssh session can.
 new_box() {
     # Exported: the stubs are child processes and read $BOX to find their state and call log.
     export BOX="$TMP_ROOT/box-$((++box_seq))"
@@ -65,6 +66,10 @@ echo "systemctl $*" >> "$BOX/calls.log"
 if [ "$*" = 'restart systemd-journald' ] && [ -f "$BOX/journald-fails" ]; then
     rm -f "$BOX/journald-fails"
     exit 1
+fi
+if [ "$*" = 'restart systemd-journald' ] && [ -f "$BOX/leg-is-cut-off" ]; then
+    rm -f "$BOX/leg-is-cut-off"
+    kill -TERM "$PPID"
 fi
 if [ "$*" = 'restart fail2ban' ] && [ ! -f "$BOX/fail2ban-stays-down" ]; then
     sed -n 's/^logtarget = //p' "$BOX/etc/fail2ban/fail2ban.local" > "$BOX/fail2ban-target"
@@ -209,10 +214,24 @@ new_box
 run_leg
 [ "$LAST_STATUS" -ne 0 ] || fail 'the leg reported success, but the old files of the users stay for good'
 [ ! -e "$CONF" ] || fail 'the drop-in stays, so the next pass does not rotate and the old files of the users stay for good'
+grep -qF "Removed $CONF; run this leg again." <<< "$LAST_OUTPUT" || fail 'the error does not say what to do'
 run_leg
 expect_success
 called 'journalctl --rotate' || fail 'the next pass did not rotate, so the old files of the users stay for good'
 pass 'stops with an error and no drop-in, and the next pass rotates again'
+
+# ---------------------------------------------------------------------------------------------
+CASE='the leg is cut off while journald restarts'
+new_box
+: > "$BOX/leg-is-cut-off"
+run_leg
+[ "$LAST_STATUS" -ne 0 ] || fail 'the leg went on, so this case proves nothing'
+! called 'journalctl --rotate' || fail 'the leg was cut off too late, so this case proves nothing'
+[ ! -e "$CONF" ] || fail 'the drop-in stays, so the next pass skips the rotate and CD takes the box for a finished one'
+run_leg
+expect_success
+called 'journalctl --rotate' || fail 'the next pass did not rotate, so the old files of the users stay for good'
+pass 'leaves no drop-in, and the next pass finishes the box'
 
 # ---------------------------------------------------------------------------------------------
 CASE='fail2ban starts slowly'
@@ -352,7 +371,6 @@ grep -qF "$RETENTION_CONF" <<< "$sync_step" \
 grep -qF "\${JOURNALD_RETENTION_CONF:-$RETENTION_CONF}" "$BOOTSTRAP_SH" \
     || fail "bootstrap.sh does not write $RETENTION_CONF, the file CD checks"
 
-# $1 = the box root.
 run_sync_step() {
     LAST_STATUS=0
     LAST_OUTPUT="$(PATH="$BOX/bin:$PATH" STACK_DIR="$BOX/opt/lotro" \
@@ -383,6 +401,16 @@ run_sync_step
 grep -qF '::error::' <<< "$LAST_OUTPUT" || fail 'the refusal is not a GitHub error line'
 grep -qF 'ensure_log_retention' <<< "$LAST_OUTPUT" || fail 'the refusal does not name the leg to run'
 pass 'stops before it changes any file and names the leg to run'
+
+CASE='CD and a box whose drop-in is empty'
+# The file alone proves nothing: a full disk or an edit by hand can leave it with no limit in it.
+mkdir -p "$(dirname "$CONF")"
+: > "$CONF"
+: > "$BOX/calls.log"
+run_sync_step
+[ "$LAST_STATUS" -ne 0 ] || fail 'CD deployed to a box whose drop-in holds no limit'
+! grep -q '^scp' "$BOX/calls.log" || fail 'CD copied files to a box it then refused'
+pass 'stops before it changes any file'
 
 CASE='CD and a box with the leg'
 run_leg

@@ -89,7 +89,7 @@ public sealed class MainWindowTests
     }
 
     [Fact]
-    public async Task Show_WithAFreshViewModel_ShowsNoVersionLineAndNoLauncherNotice()
+    public async Task Show_WithAFreshViewModel_ShowsNoVersionLine()
     {
         List<string?> texts = await _fixture.Session.Dispatch(
             () =>
@@ -106,10 +106,31 @@ public sealed class MainWindowTests
             },
             CancellationToken.None);
 
-        // The app knows neither version, and the player cannot check the launcher (#1783, ADR-0069).
+        // The app knows neither version (#1783).
         texts.ShouldNotContain("—");
         texts.ShouldNotContain("Wersja gry:");
         texts.ShouldNotContain("Wersja tłumaczenia:");
+    }
+
+    [Fact]
+    public async Task Show_WithAFreshViewModel_ShowsNoLauncherNotice()
+    {
+        List<string?> texts = await _fixture.Session.Dispatch(
+            () =>
+            {
+                MainWindow window = ShowWith(CreateViewModel());
+                try
+                {
+                    return window.GetLogicalDescendants().OfType<TextBlock>().Select(text => text.Text).ToList();
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // The player cannot check the launcher, so a notice would give them nothing to do (#1783, ADR-0069).
         string.Join('\n', texts).ShouldNotContain("LotroLauncher.exe");
     }
 
@@ -316,7 +337,7 @@ public sealed class MainWindowTests
     [Fact]
     public async Task Show_Always_ShowsTheWholeRiskNoteAboveGraj()
     {
-        (string? Text, double TextWidth, double Width, double Height, double Bottom, double PlayTop) note = await _fixture.Session.Dispatch(
+        (string Text, int DrawnLength, bool IsTrimmed, double TextWidth, double Width, double Height, double Bottom, double PlayTop) note = await _fixture.Session.Dispatch(
             () =>
             {
                 MainWindow window = ShowWith(CreateViewModel());
@@ -325,7 +346,9 @@ public sealed class MainWindowTests
                     TextBlock risk = window.FindControl<TextBlock>("RiskNoticeText").ShouldNotBeNull();
                     Button play = window.FindControl<Button>("PlayButton").ShouldNotBeNull();
                     return (
-                        risk.Text,
+                        risk.Text.ShouldNotBeNull(),
+                        risk.TextLayout.TextLines.Sum(line => line.Length),
+                        risk.TextLayout.TextLines.Any(line => line.HasCollapsed),
                         risk.TextLayout.Width,
                         risk.Bounds.Width,
                         risk.Bounds.Height,
@@ -344,7 +367,10 @@ public sealed class MainWindowTests
             "Spolszczenie modyfikuje pliki gry — formalnie regulamin LOTRO nie przewiduje takich modyfikacji, " +
             "choć przez ponad dekadę działania analogicznych projektów (rosyjskiego i hiszpańskiego) " +
             "nie odnotowano za nie banów. Korzystasz na własną odpowiedzialność.");
-        // A line wider than the note's own space is cut at the window's edge.
+        // Whole: no line or height limit drops a line, no "…" ends one, and none runs past the window's edge.
+        // The layout counts the end of the paragraph as one more character.
+        note.DrawnLength.ShouldBeGreaterThanOrEqualTo(note.Text.Length);
+        note.IsTrimmed.ShouldBeFalse();
         note.TextWidth.ShouldBeLessThanOrEqualTo(note.Width);
         note.Height.ShouldBeGreaterThan(0);
         note.Bottom.ShouldBeLessThanOrEqualTo(note.PlayTop);

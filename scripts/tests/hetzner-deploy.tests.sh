@@ -570,6 +570,7 @@ run_deploy "$stack" IMAGE_TAG=sha-abc1234 STUB_DIGEST="$GOOD_DIGEST" "${as_root[
 [ "$(env_tag "$stack")" = 'sha-0000000' ] || fail '.env changed although the last step failed' "$(env_tag "$stack")"
 leftover="$(find "$stack" -name '.env.*')"
 [ -z "$leftover" ] || fail 'the temp copy of .env was left in the stack dir' "$leftover"
+[ -z "$(logs_calls)" ] || fail 'a run that stops after the roll printed a container log' "$(logs_calls)"
 pass 'a run that stops in the last step leaves no temp copy of .env behind'
 
 CASE='env_tmp from the caller'
@@ -668,6 +669,7 @@ called 'up -d --remove-orphans' \
 grep -q 'PREVIOUS_IMAGE_TAG=sha-0000000' <<<"$LAST_OUTPUT" || fail 'CD was not told what to roll back to'
 # The failure report does not repeat the migrator's log, so its own output must reach the operator.
 grep -qF 'stub: migration failed' <<<"$LAST_OUTPUT" || fail "the migrator's own output was not printed"
+[ -z "$(logs_calls)" ] || fail 'a failed migration printed a container log' "$(logs_calls)"
 pass 'a failed migration never reaches up -d: the previous release keeps serving and .env still names it'
 
 # --- The supply-chain assertion: attested digests are the ones that actually run -------------------

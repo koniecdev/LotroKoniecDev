@@ -376,6 +376,21 @@ public sealed class ConsentStoreTests
     }
 
     [Fact]
+    public void HoldForThisRun_AListenerOfChanged_ReadsTheNewAnswer()
+    {
+        // Arrange
+        ConsentStore sut = Loaded();
+        bool? allowedWhenTold = null;
+        sut.Changed += (_, _) => allowedWhenTold = sut.AllowsUsageStatistics;
+
+        // Act
+        sut.HoldForThisRun(allowsCrashReports: false, allowsUsageStatistics: true);
+
+        // Assert
+        allowedWhenTold.ShouldBe(true);
+    }
+
+    [Fact]
     public void MarkAsked_AWriteThatFails_DeletesTheFileItCouldNotReplace()
     {
         // Arrange: the app asks only when the file reads as no answer, here an answer to other texts.

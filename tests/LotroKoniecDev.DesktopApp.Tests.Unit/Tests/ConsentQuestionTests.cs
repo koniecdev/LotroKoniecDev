@@ -273,6 +273,42 @@ public sealed class ConsentQuestionTests
         _builder.Consent.AllowsUsageStatistics.ShouldBeFalse();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Close_AfterADalejWhoseWriteFailed_HoldsTheBoxesBeforeTheWindowSaysItClosed(bool isTickedAtTheClose)
+    {
+        // Arrange: the end of the dialog starts the statistics, so the boxes must be in use by then.
+        _builder.ConsentFile.WriteFailure = new IOException("the disk is full");
+        bool? allowedAtClosed = null;
+
+        // Act
+        await _fixture.Session.Dispatch(
+            () =>
+            {
+                ConsentWindow window = new() { DataContext = _builder.ConsentQuestion() };
+                window.Closed += (_, _) => allowedAtClosed = _builder.Consent.AllowsUsageStatistics;
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                try
+                {
+                    window.FindControl<CheckBox>("UsageStatisticsBox")!.IsChecked = !isTickedAtTheClose;
+                    Click(window, "ConsentContinueButton");
+                    window.FindControl<CheckBox>("UsageStatisticsBox")!.IsChecked = isTickedAtTheClose;
+                    PlayersClose.Request(window);
+                    return true;
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Assert
+        allowedAtClosed.ShouldBe(isTickedAtTheClose);
+    }
+
     [Fact]
     public void Texts_OfVersionOne_SayWhatEachBoxCovers()
     {

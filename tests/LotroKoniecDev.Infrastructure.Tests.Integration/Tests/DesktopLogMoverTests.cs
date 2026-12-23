@@ -106,6 +106,16 @@ public sealed class DesktopLogMoverTests : IDisposable
         new FileInfo(LogPath).Length.ShouldBe(DesktopLogMover.MaxLength + 1);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Constructor_NoLogPath_Throws(string? logFilePath)
+    {
+        // The parameter name matters: on Windows, Path.GetFullPath refuses a blank path too, under its own name.
+        Should.Throw<ArgumentException>(() => new DesktopLogMover(logFilePath!)).ParamName.ShouldBe("logFilePath");
+    }
+
     public DesktopLogMoverTests()
     {
         Directory.CreateDirectory(_folder);

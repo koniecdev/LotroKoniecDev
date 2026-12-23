@@ -15,8 +15,8 @@ namespace LotroKoniecDev.Tests.Unit.Tests.Features;
 /// Spec 0012 Tier 0 end to end: the real launch strategy, wipe detector and patching service over one
 /// DAT kept in memory, through a patch, a game update and the launches after it. Only the edges are
 /// stand-ins: the DAT, the snapshot file, the hash, the version file and the launcher. No launch here
-/// uses the network. The translation file is unchanged unless a test says otherwise, so the hash alone
-/// would never patch.
+/// uses the network. The translation file is unchanged unless a test says otherwise, so a launch patches
+/// only after a wipe or after a run that cleared the hash.
 /// </summary>
 public sealed class SimplifiedGameLaunchingStrategyWipeRepairTests
 {

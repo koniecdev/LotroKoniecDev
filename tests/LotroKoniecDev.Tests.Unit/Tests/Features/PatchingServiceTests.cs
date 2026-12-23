@@ -718,11 +718,12 @@ public sealed class PatchingServiceTests
     public void ApplyTranslations_FewerThanAThousandAcceptedRowsNextToSkippedOnes_ShouldReportNoProgress()
     {
         // Arrange: this pins a known defect, #1670: skipped rows do not move the progress. The fix of
-        // #1670 changes the assertion on purpose.
+        // #1670 changes the assertion on purpose. The skipped rows have a wrong piece count, which is
+        // the last check, so a row counted before any check fails this test.
         SetupAllPassingDefaults();
         SetupTranslations(
         [
-            .. Enumerable.Repeat(CreateTranslation(isApproved: false), 500),
+            .. Enumerable.Repeat(CreateTranslation(content: PolishWithPieces(2)), 500),
             .. Enumerable.Repeat(CreateTranslation(), 600)
         ]);
         ProgressLog progress = new();
@@ -1498,6 +1499,25 @@ public sealed class PatchingServiceTests
         // Assert
         _translationLedger.DidNotReceive().Save(
             Arg.Any<string>(), Arg.Any<IReadOnlyDictionary<LedgerKey, string>>());
+    }
+
+    [Fact]
+    public void ApplyTranslations_OneOfTwoWritesFails_ShouldRecordOnlyTheRowOfTheWrittenSubFileInTheLedger()
+    {
+        // Arrange
+        SetupAllPassingDefaults();
+        SetupThreeFragmentSubFiles(TextFileId, TextFileId2);
+        SetupFailingWrite(TextFileId);
+        SetupTranslations(CreateTranslation(fileId: TextFileId), CreateTranslation(fileId: TextFileId2));
+
+        // Act
+        _sut.ApplyTranslations("/translations/polish.txt", "/game/client_local_English.dat");
+
+        // Assert
+        _translationLedger.Received(1).Save(
+            Arg.Any<string>(),
+            Arg.Is<IReadOnlyDictionary<LedgerKey, string>>(entries =>
+                entries.Count == 1 && entries.ContainsKey(new LedgerKey(TextFileId2, FragmentId1))));
     }
 
     [Fact]

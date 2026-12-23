@@ -129,8 +129,9 @@ corrections with stale Polish — and TMS imports stay correct at any corpus sca
   which replaces the snapshot, and the new hash is saved only after a patch that applied rows. A row
   counts as applied only when the write of its subfile worked (#1651), so a run whose writes all
   failed applied no row. A repair that applies no row clears the hash too: the repair and the full
-  patch apply the same rows, so the next launch patches in full and reports the same result (owner
-  decision on #42). A failed clear there is logged and does not stop the launch, like a failed repair.
+  patch apply the same rows, so the next launch patches in full and reports the same result, unless
+  the failed writes work this time (owner decision on #42). A failed clear there is logged and does
+  not stop the launch, like a failed repair.
 
 ### Tier 1 — update-day orchestrator (atomic UX; branches A/B/C)
 

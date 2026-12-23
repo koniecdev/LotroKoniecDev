@@ -99,7 +99,8 @@ internal sealed class PatchingService : IPatchingService
             // applied or as skipped (#1651).
             int rowsAwaitingWrite = 0;
 
-            // Drives the progress reports, which must not wait for a write.
+            // Rows that passed every check, written or not yet. It drives the progress reports, which
+            // must not wait for a write.
             int acceptedCount = 0;
 
             // What this patcher wrote before, and what it writes now. The set read from disk is

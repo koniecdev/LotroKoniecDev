@@ -3,7 +3,7 @@
 /// <summary>
 /// What a patch run did, in numbers.
 /// </summary>
-/// <param name="AppliedTranslations">Rows whose subfile was written into the DAT.</param>
+/// <param name="AppliedTranslations">Rows the patcher put into a subfile that was then written into the DAT.</param>
 /// <param name="SkippedTranslations">
 /// Every other row, for example each row of a subfile whose write failed. Applied and skipped rows
 /// together are <see cref="TotalTranslations"/>.

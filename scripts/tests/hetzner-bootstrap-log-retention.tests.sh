@@ -138,8 +138,8 @@ run_leg() {
         JOURNAL_DIR="$BOX/journal" \
         FAIL2BAN_LOCAL_CONF="$FAIL2BAN_CONF" \
         HOST_LOG_DIR="$BOX/log" \
-        FAIL2BAN_TRIES=2 \
-        FAIL2BAN_RETRY_SECONDS=0 \
+        FAIL2BAN_TRIES="${FAIL2BAN_TRIES-2}" \
+        FAIL2BAN_RETRY_SECONDS="${FAIL2BAN_RETRY_SECONDS-0}" \
         bash -c '. "$0" && ensure_log_retention' "$BOOTSTRAP_SH" 2>&1
     )" || LAST_STATUS=$?
 }
@@ -196,6 +196,19 @@ called 'systemctl restart systemd-journald' || fail 'journald still runs with th
 pass 'gets the 14 days back'
 
 # ---------------------------------------------------------------------------------------------
+# On the live box above, the user's active file alone would start the rotate.
+CASE='no user has an active journal file'
+new_box
+rm -f "$BOX/journal/user-1000.journal"
+run_leg
+expect_success
+restart_line="$(call_line 'systemctl restart systemd-journald')"
+rotate_line="$(call_line 'journalctl --rotate')"
+[ -n "$rotate_line" ] && [ "$rotate_line" -gt "$restart_line" ] \
+    || fail 'no rotate after the new limits, so the leg leaves archived files that are past them'
+pass 'rotates after the new limits, so the archived files past them go at once'
+
+# ---------------------------------------------------------------------------------------------
 # CD takes the drop-in as the proof that the limit is on.
 CASE='journald does not restart'
 new_box
@@ -228,6 +241,26 @@ new_box
 run_leg
 expect_success
 pass 'waits for its answer'
+
+# ---------------------------------------------------------------------------------------------
+# The empty values give the waiting time of a real box. `sleep` only counts the seconds here, and
+# fail2ban answers once 5 of them have passed.
+CASE='fail2ban needs 5 seconds on a real box'
+new_box
+echo 0 > "$BOX/seconds"
+cat > "$BOX/bin/sleep" << 'EOF'
+#!/usr/bin/env bash
+echo "$(($(cat "$BOX/seconds") + $1))" > "$BOX/seconds"
+EOF
+cat > "$BOX/bin/fail2ban-client" << 'EOF'
+#!/usr/bin/env bash
+[ "$(cat "$BOX/seconds")" -ge 5 ] || exit 255
+printf 'Current logging target is:\n`- %s\n' "$(cat "$BOX/fail2ban-target")"
+EOF
+chmod +x "$BOX/bin/sleep"
+FAIL2BAN_TRIES='' FAIL2BAN_RETRY_SECONDS='' run_leg
+expect_success
+pass 'waits that long before it calls fail2ban broken'
 
 # ---------------------------------------------------------------------------------------------
 CASE='fail2ban does not come back'
@@ -294,6 +327,18 @@ fail2ban_line="$(grep -n '^systemctl enable --now fail2ban$' "$BOOTSTRAP_SH" | c
 [ -n "$fail2ban_line" ] && [ "$leg_line" -gt "$fail2ban_line" ] \
     || fail 'the leg runs before fail2ban is set up, so its check of fail2ban fails on a fresh box'
 pass 'bootstrap.sh calls the leg below the source seam, after the fail2ban leg'
+
+# ---------------------------------------------------------------------------------------------
+# Every case above replaces these paths, so only this one sees a wrong path of a real box. The leg
+# would still report success there, with the old logs left on the disk.
+CASE='real-box paths'
+# shellcheck disable=SC2016 # The text of bootstrap.sh, not a variable of this script.
+for default in 'JOURNAL_DIR:-/var/log/journal/$(cat /etc/machine-id)}' \
+    'FAIL2BAN_LOCAL_CONF:-/etc/fail2ban/fail2ban.local}' \
+    'HOST_LOG_DIR:-/var/log}'; do
+    grep -qF -- "$default" "$BOOTSTRAP_SH" || fail "a real box no longer uses this path: \${$default"
+done
+pass 'the leg works on the journal, the fail2ban config and the log folder of the box'
 
 # ---------------------------------------------------------------------------------------------
 # The real step of deploy.yml, run against a local folder: `ssh box <command>` runs the command here,

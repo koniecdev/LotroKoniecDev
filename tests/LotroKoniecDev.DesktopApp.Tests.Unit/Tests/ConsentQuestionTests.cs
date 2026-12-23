@@ -5,6 +5,7 @@ using Avalonia.VisualTree;
 using Avalonia.Threading;
 using LotroKoniecDev.Application.Features.ErrorReporting;
 using LotroKoniecDev.DesktopApp.Presentation.Consent;
+using LotroKoniecDev.DesktopApp.Presentation.ViewModels;
 using LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
 using LotroKoniecDev.Domain.Core.Monads;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -533,6 +534,37 @@ public sealed class ConsentQuestionTests
         // Assert
         _builder.Consent.AllowsCrashReports.ShouldBe(crashReportsAtTheClose);
         _builder.Consent.AllowsUsageStatistics.ShouldBe(usageStatisticsAtTheClose);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Closed_AfterAFailedDalejThenASwitchInTheSettings_SavesBothBoxesAsTheSettingsShowThem(bool deleteWorkedAtDalej)
+    {
+        // Arrange
+        _builder.Consent.MarkAsked();
+        _builder.ConsentFile.WriteFailure = new IOException("held by another program");
+        _builder.ConsentFile.DeleteFailure = deleteWorkedAtDalej ? null : new IOException("held by another program");
+        ConsentViewModel question = _builder.ConsentQuestion();
+        question.AllowsCrashReports = true;
+        question.AllowsUsageStatistics = true;
+        question.Continue();
+        question.Closed();
+        _builder.ConsentFile.WriteFailure = null;
+        _builder.ConsentFile.DeleteFailure = null;
+        SettingsViewModel settings = _builder.Settings();
+        settings.BeginEdit();
+
+        // Act
+        settings.AllowsCrashReports = false;
+
+        // Assert
+        settings.AllowsUsageStatistics.ShouldBeTrue();
+        settings.IsErrorVisible.ShouldBeFalse();
+        ConsentStore nextStart = NextStart();
+        nextStart.IsQuestionDue.ShouldBeFalse();
+        nextStart.AllowsCrashReports.ShouldBeFalse();
+        nextStart.AllowsUsageStatistics.ShouldBeTrue();
     }
 
     [Fact]

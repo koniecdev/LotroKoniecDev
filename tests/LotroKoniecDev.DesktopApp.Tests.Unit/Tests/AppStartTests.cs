@@ -1126,7 +1126,8 @@ public sealed class AppStartTests
                     question.FindControl<Button>("ConsentContinueButton")!.Command!.Execute(null);
                     statisticsBox.IsChecked = isTickedAtTheClose;
                     PlayersClose.Request(question);
-                    await WaitUntil(() => statisticsTaken == 2);
+                    // The send runs on a pool thread, after the statistics were taken.
+                    await WaitUntil(() => statisticsTaken == 2 && (!isTickedAtTheClose || consent.SentSessions.Count > 0));
                     return true;
                 }
                 finally

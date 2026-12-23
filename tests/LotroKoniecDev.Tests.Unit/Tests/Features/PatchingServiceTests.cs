@@ -679,6 +679,21 @@ public sealed class PatchingServiceTests
     }
 
     [Fact]
+    public void ApplyTranslations_MoreThanTwoThousandRows_ShouldReportProgressAtEveryThousand()
+    {
+        // Arrange
+        SetupAllPassingDefaults();
+        SetupTranslations([.. Enumerable.Repeat(CreateTranslation(), 2500)]);
+        ProgressLog progress = new();
+
+        // Act
+        _sut.ApplyTranslations("/translations/polish.txt", "/game/client_local_English.dat", progress);
+
+        // Assert
+        progress.Reported.ShouldBe([new OperationProgress(1000, 2500), new OperationProgress(2000, 2500)]);
+    }
+
+    [Fact]
     public void ApplyTranslations_ThousandthRowComesAfterAFailedWrite_ShouldStillReportProgress()
     {
         // Arrange

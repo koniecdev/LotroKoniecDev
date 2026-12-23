@@ -41,9 +41,10 @@ public sealed partial class MainWindow : Window
 
     /// <summary>
     /// Every close waits for a „Graj” run, whatever its reason: the end of the app disposes the
-    /// game file's handler, which closes its native handles under a write still in progress. A Windows
-    /// log-off closes windows as an application shutdown, not an OS one. The update runs in the start
-    /// window before this window exists, so it never overlaps a run (spec 0016).
+    /// game file's handler, which closes its native handles under a write still in progress. The one
+    /// exception is the run's download, which every close stops (#1381). A Windows log-off closes windows as
+    /// an application shutdown, not an OS one. The update runs in the start window before this window exists,
+    /// so it never overlaps a run (spec 0016).
     /// </summary>
     protected override void OnClosing(WindowClosingEventArgs e)
     {

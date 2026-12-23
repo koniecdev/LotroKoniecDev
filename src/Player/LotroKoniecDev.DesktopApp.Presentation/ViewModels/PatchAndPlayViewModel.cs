@@ -40,6 +40,9 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
 
     private const string DownloadStep = "download the translation file";
 
+    /// <summary>After this long the status says what the app waits for (owner decision of 2026-12-23 on #1381).</summary>
+    private static readonly TimeSpan SlowDownloadDelay = TimeSpan.FromSeconds(5);
+
     private readonly ICommandHandler<SyncTranslationFileCommand, Result<TranslationFileSyncResponse>> _syncHandler;
     private readonly ICommandHandler<GameLaunchingCommand, Result<GameLaunchingResponse>> _launchHandler;
     private readonly IQueryHandler<CheckGameFolderAccessQuery, Result<GameFolderAccessResponse>> _checkAccessHandler;
@@ -55,6 +58,7 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
     private readonly OperationGate _gate;
     private readonly ProgressBarViewModel _progress;
     private readonly ISessionEndHold _sessionEndHold;
+    private readonly TimeProvider _timeProvider;
     private readonly ILogger<PatchAndPlayViewModel> _logger;
 
     /// <summary>
@@ -64,6 +68,12 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
     private ErrorReportFailure? _lastStepFailure;
 
     private bool _isAskingForAccess;
+
+    /// <summary>
+    /// Set only while the download step goes, and only on the UI thread. A close then cancels it, and the run
+    /// itself clears it.
+    /// </summary>
+    private CancellationTokenSource? _download;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -84,8 +94,8 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
     public DelegateCommand PlayCommand { get; }
 
     /// <remarks>
-    /// The question comes between two runs, never inside one: a run refuses to close and holds a Windows
-    /// shutdown, and the player may take any time to answer (#1707).
+    /// The question comes between two runs, never inside one: outside its download a run refuses to close and
+    /// holds a Windows shutdown, and the player may take any time to answer (#1707).
     /// </remarks>
     public async Task PlayAsync()
     {
@@ -113,11 +123,21 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
     /// <summary>
     /// Closing the last window ends the app, and the end of the app's one scope disposes the game file's
     /// handler, which closes its native handles while the run may still be writing. So a close waits for
-    /// the run.
+    /// the run. Only the download lets it pass, because no game file is open then: it can take minutes, and
+    /// the close stops it (owner decision of 2026-12-23 on #1381).
     /// </summary>
     /// <returns><c>true</c> when the close must be cancelled.</returns>
     public bool RefuseClose()
     {
+        if (_download is { } download)
+        {
+            // The field stays set: the close of the last window asks HoldSessionEnd next, and a "yes" there
+            // would leave the app running with no window.
+            LogDownloadStopped(_logger);
+            download.Cancel();
+            return false;
+        }
+
         if (!IsRunning)
         {
             return false;
@@ -129,12 +149,13 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
 
     /// <summary>
     /// Windows' shutdown or log-off reaches the app's lifetime before any window closes, so the hold
-    /// starts here. The status keeps the run's text: the player sees Windows' screen, not a close.
+    /// starts here. The status keeps the run's text: the player sees Windows' screen, not a close. A
+    /// download holds nothing, as in <see cref="RefuseClose"/>.
     /// </summary>
     /// <returns><c>true</c> when the session end must be held.</returns>
     public bool HoldSessionEnd()
     {
-        if (!IsRunning)
+        if (!IsRunning || _download is not null)
         {
             return false;
         }
@@ -161,6 +182,7 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
         ProgressBarViewModel progress,
         ISessionEndHold sessionEndHold,
         ErrorReportViewModel report,
+        TimeProvider timeProvider,
         ILogger<PatchAndPlayViewModel> logger)
     {
         _syncHandler = syncHandler;
@@ -179,6 +201,7 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
         _progress = progress;
         _sessionEndHold = sessionEndHold;
         Report = report;
+        _timeProvider = timeProvider;
         _logger = logger;
 
         PlayCommand = new DelegateCommand(() => PlayAsync().Forget(_logger), CanStart);
@@ -240,7 +263,11 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
                 return;
             }
 
-            PreparedTranslationFile prepared = await PrepareTranslationFileAsync(settings, files);
+            if (await PrepareTranslationFileAsync(settings, files) is not { } prepared)
+            {
+                return;
+            }
+
             if (prepared.FailureText is { } failureText)
             {
                 EndWithFailure(Joined(failureText, notes));
@@ -525,7 +552,8 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
     /// A download that fails falls back to the last download (spec 0001 Q5), never to the working copy:
     /// that copy may hold an override the player has cleared.
     /// </summary>
-    private async Task<PreparedTranslationFile> PrepareTranslationFileAsync(DesktopSettings settings, DesktopPatchFiles files)
+    /// <returns><c>null</c> when the app is closing, so the run ends with nothing more to do or show.</returns>
+    private async Task<PreparedTranslationFile?> PrepareTranslationFileAsync(DesktopSettings settings, DesktopPatchFiles files)
     {
         bool usedEarlierDownload = false;
         if (settings.TranslationFileOverride is { } overridePath)
@@ -545,9 +573,11 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
         else
         {
             string downloadPath = _workspace.DownloadedTranslationFilePath;
-            Result<TranslationFileSyncResponse> synced = await RunAsync(
-                DownloadStep,
-                () => _syncHandler.Handle(new SyncTranslationFileCommand(TmsConstants.DefaultBaseUrl, downloadPath), CancellationToken.None));
+            if (await DownloadAsync(downloadPath) is not { } synced)
+            {
+                return null;
+            }
+
             if (synced.IsFailure)
             {
                 return PreparedTranslationFile.Failed(DescribeFailure(synced.Error));
@@ -566,16 +596,63 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
                     (_, TranslationFileSyncOutcome.IntegrityCheckFailedUsedCache) => WithReport(
                         PatchAndPlayTexts.DownloadRefused,
                         new ErrorReportFailure(DownloadStep, "PatchAndPlay.DownloadRefused", synced.Value.Detail ?? string.Empty)),
+                    (_, TranslationFileSyncOutcome.ResponseTooLargeUsedCache) => WithReport(
+                        PatchAndPlayTexts.DownloadTooLarge,
+                        new ErrorReportFailure(DownloadStep, "PatchAndPlay.DownloadTooLarge", synced.Value.Detail ?? string.Empty)),
                     _ => PatchAndPlayTexts.NoDownloadYet
                 });
             }
 
             usedEarlierDownload = synced.Value.Outcome is TranslationFileSyncOutcome.OfflineUsedCache
                 or TranslationFileSyncOutcome.IntegrityCheckFailedUsedCache
+                or TranslationFileSyncOutcome.ResponseTooLargeUsedCache
                 or TranslationFileSyncOutcome.EndpointUnresolvedUsedCache;
         }
 
         return new PreparedTranslationFile(null, usedEarlierDownload);
+    }
+
+    /// <summary>
+    /// The one step a close may end (#1381). The end checks the cancel whatever the sync answered: a close
+    /// that comes after the last byte still ends the run before it touches the game.
+    /// </summary>
+    /// <returns><c>null</c> when a close stopped the download.</returns>
+    private async Task<Result<TranslationFileSyncResponse>?> DownloadAsync(string downloadPath)
+    {
+        using CancellationTokenSource download = new();
+        _download = download;
+        _sessionEndHold.End();
+        try
+        {
+            // A close refused in an earlier step left its own text, which is not true from here on.
+            ShowStatus(PatchAndPlayTexts.Launching);
+            Task<Result<TranslationFileSyncResponse>> sync = RunAsync(
+                DownloadStep,
+                () => _syncHandler.Handle(new SyncTranslationFileCommand(TmsConstants.DefaultBaseUrl, downloadPath), download.Token),
+                download.Token);
+            if (await Task.WhenAny(sync, Task.Delay(SlowDownloadDelay, _timeProvider)) != sync)
+            {
+                ShowStatus(PatchAndPlayTexts.WaitingForDownload);
+            }
+
+            Result<TranslationFileSyncResponse> synced = await sync;
+            if (download.IsCancellationRequested)
+            {
+                return null;
+            }
+
+            _sessionEndHold.Begin(PatchAndPlayTexts.SessionEndReason);
+            ShowStatus(PatchAndPlayTexts.Launching);
+            return synced;
+        }
+        catch (OperationCanceledException) when (download.IsCancellationRequested)
+        {
+            return null;
+        }
+        finally
+        {
+            _download = null;
+        }
     }
 
     /// <summary>
@@ -597,14 +674,16 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
     /// A handler or port answers with a <see cref="Result"/>, so an exception here is a bug. It is
     /// logged for the player's bug report and shown as a failure, and the app keeps running.
     /// </summary>
-    private async Task<Result<T>> RunAsync<T>(string step, Func<ValueTask<Result<T>>> work)
+    /// <param name="cancellationToken">A cancel of this token is no bug: it leaves as it is.</param>
+    private async Task<Result<T>> RunAsync<T>(
+        string step, Func<ValueTask<Result<T>>> work, CancellationToken cancellationToken = default)
     {
         Result<T> result;
         try
         {
             result = await Task.Run(async () => await work());
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             LogUnexpectedFailure(_logger, step, ex);
             return Result.Failure<T>(Unexpected(step, ex));
@@ -786,6 +865,9 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Windows asked to end the session during a run; the app holds it until the run ends")]
     private static partial void LogSessionEndHeld(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The window closed during the download, so the app stops it and ends")]
+    private static partial void LogDownloadStopped(ILogger logger);
 
     /// <param name="Failure">The failed grant, which the player can report. A choice of theirs is not a failure.</param>
     /// <param name="IsPlayersChoice">„Nie teraz” or a "No" at the Windows prompt: a clean start then moves nothing.</param>

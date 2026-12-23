@@ -270,6 +270,8 @@ public static partial class AppStart
         /// The main window opens before the start window closes: with the default shutdown mode, closing
         /// the last open window ends the app. A Windows shutdown or log-off reaches the lifetime before any
         /// window closes, so the hold of a „Graj” run is wired here (owner decision of 2026-12-06 on #42).
+        /// Avalonia asks the same question when the last window closes, so a close the main window let pass must
+        /// not be held here: the app would go on with no window.
         /// </summary>
         /// <returns>The main window, or <c>null</c> when it could not be built and the app ends.</returns>
         private MainWindow? HandOver(StartOutcome outcome, ErrorReportViewModel? automaticCrashReport)

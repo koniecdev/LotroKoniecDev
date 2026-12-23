@@ -268,6 +268,23 @@ public sealed class ErrorReportPlacesTests
         viewModel.Report.EventText.ShouldContain("hash mismatch");
     }
 
+    [Fact]
+    public async Task PlayAsync_TheServersFileIsOverTheSizeLimit_ReportsTheLimit()
+    {
+        // Arrange
+        ViewModelBuilder builder = ViewModelBuilder.WithASavedGame();
+        builder.SyncHandler.Handle(Arg.Any<SyncTranslationFileCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success(new TranslationFileSyncResponse(TranslationFileSyncOutcome.ResponseTooLargeUsedCache, "limit 1234")));
+        NoDownloadOnDisk(builder);
+
+        // Act
+        PatchAndPlayViewModel viewModel = await PlayAsync(builder);
+
+        // Assert
+        Offered(viewModel.Report).ShouldBe(("download the translation file", "PatchAndPlay.DownloadTooLarge"));
+        viewModel.Report.EventText.ShouldContain("limit 1234");
+    }
+
     [Theory]
     [InlineData(TranslationFileSyncOutcome.Updated, true)]
     [InlineData(TranslationFileSyncOutcome.UpToDate, false)]

@@ -32,8 +32,9 @@ How sure each finding is:
 
 - Windows 11, the sandbox copy of the game ([update-50/BASELINE.md](update-50/BASELINE.md), "The sandbox
   install"), game version 50.3. The live install was not touched.
-- Reads used the read-only open flag. Every write went to a copy, through the patcher's own
-  `DatFileHandler`. The test program was a one-off and is not in the repo.
+- Reads used the read-only open flag. Every write went to a copy. The font changes went through the
+  patcher's own `DatFileHandler`. Some tests of a stopped write called the library directly: the delete
+  alone, the write alone and half of the random kills. The test program was a one-off and is not in the repo.
 - This page holds no game text, no picture of a letter and no part of the game program (spec 0011).
 
 ## The fonts (read)
@@ -109,7 +110,8 @@ No subfile of any type is compressed in this file.
 ## How a text gets its font (read)
 
 The screens are described by 303 layout subfiles of type `0x22`, all in `client_local_English.dat`.
-A font number is always stored right after the number of its property:
+In a layout, a font number always stands right after the number of its property. The default font has no
+such number before it:
 
 | Source of the font | Bytes | Names a font without Polish letters today |
 |---|---|---|
@@ -121,8 +123,9 @@ A font number is always stored right after the number of its property:
   layout `22000002`.
 - An element with no font anywhere gets the default font.
 - **Do not trust byte positions.** The two numbers in `22000045` moved by about 1,000 bytes in Update 50.
-- A search for a bare font id, without the property before it, gives false hits in other files: about 170
-  in `client_gamelogic.dat`.
+- A search for a bare font id, without the property before it, gives false hits. In the layouts the ids of
+  three good fonts turn up 570 times by chance (`42000000` 529 times, because it is also the number 32.0).
+  None of the three bad ids does today. In `client_gamelogic.dat` there are about 170 such hits.
 - `client_general.dat` also holds a list of named font slots (`2800000B`). Two of them name fonts without
   Polish letters. The program uses one for debug drawings. For the other one no use was found.
 
@@ -142,12 +145,25 @@ origin description and the naming hints are **read**: they use the same style.
 |---|---|
 | Race description | GossipId 133532190 in 620775236, 620775269, 620775298, 620775325, 620953824, 620994010, 621021244, 621078964 |
 | Class description | GossipId 209557171 in 620768662, 620768705, 620768726, 620768749, 620768766, 620768787, 620768801, 620802471, 620803743, 620948417, 621035448, 621072108 |
-| Origin description (29 rows) and naming hints (52 rows) | FileId 620757446, 81 of its 110 rows. The other 29 are the origin names, which show well |
+| Origin description (29 rows) and naming hints (52 rows) | FileId 620757446, 81 of its 110 rows. The other 29 are the origin names, which show well. The keys are listed below |
 | Race trait name | GossipId 228870261 in 620775263–620775267, 620775294–620775297, 620775321–620775324, 620775349–620775352, 620954711–620954714, 621004534–621004537, 621022685–621022688, 621080320, 621080325, 621080327, 621080329 |
 
 GossipId 228870261 is the general key of a name, with about 237,000 rows, so it says nothing without the
 FileId. The trait list comes from the race records. A picture from the game confirms it for one race. Two
 weapon traits (620768664, 620768669) may be on the screen too.
+
+The 81 GossipIds of 620757446:
+
+- Origin descriptions (29): 8432643, 13962563, 16377235, 25828435, 28202163, 36917667, 40057987, 41992371,
+  61096611, 91036979, 93024147, 99053395, 109680147, 151159187, 170492259, 171983955, 175009267, 195508531,
+  199690163, 206028819, 207473683, 209366371, 224354611, 232669539, 234086131, 239353443, 244221875,
+  261165955, 265962291
+- Naming hints (52): 1339763, 3972979, 9105843, 22260147, 26207891, 41550931, 44114963, 47889203, 62890579,
+  73575107, 76122867, 80787139, 82786051, 89232019, 95359955, 95704163, 98400851, 100924195, 102078387,
+  103743475, 111241971, 114938019, 118142723, 118621411, 123856835, 127030227, 129265459, 137557923,
+  138814947, 151958963, 154032899, 160117843, 167587923, 171341779, 178773587, 179721219, 190938035,
+  194278995, 196767795, 200346115, 205283155, 209641603, 211677235, 215879603, 236596035, 236897331,
+  245209379, 247044579, 253402099, 256963875, 257914627, 267701267
 
 **The deed log (read).** The requirements and the rewards of each deed, and four labels: 620757003 with
 GossipId 45113564, 180697260, 42451756 and 66506812.
@@ -155,15 +171,15 @@ GossipId 45113564, 180697260, 42451756 and 66506812.
 **The default font (read).** At least 84 text elements in 26 layouts, and 7 buttons of the in-game browser.
 Most of the 84 are tools of the game's staff. A player can meet these:
 
-| Place | Rows with a fixed text |
-|---|---|
-| Crafting panel and its store button | 620757465/172799572, 620842785/108950347 |
-| Profession trainer | 620757465/22596789 |
-| Auction house | the length of an auction, filled in by the game |
-| Housing: price, neighbourhood gate, house search | 620757435/217720162 |
-| Old legendary item panel | 620757423/152144290, 620757423/109399634, 620757423/159243388, 620803327/23484756 |
-| In-game browser buttons | 620996208 with GossipId 1719205, 27717525, 261102111, 1722379, 26269988, 71601480 |
-| Filter menu of the deed log, PvP rank, vendor amount | filled in by the game |
+| Place | Layout | Rows with a fixed text |
+|---|---|---|
+| Crafting panel, and its store button | `22000064`, `22000065` | 620757465/172799572, 620842785/108950347 |
+| Profession trainer | `2200090C` | 620757465/22596789 |
+| Auction house | `22000078` | the length of an auction, filled in by the game |
+| Housing: price, neighbourhood gate, house search | `220008CB`, `22000194`, `22000196` | 620757435/217720162 |
+| Old legendary item panel | `22000000`, `22000603` | 620757423/152144290, 620757423/109399634, 620757423/159243388, 620803327/23484756 |
+| In-game browser buttons | `220008CE` | 620996208 with GossipId 1719205, 27717525, 261102111, 1722379, 26269988, 71601480 |
+| Filter menu of the deed log, PvP rank, vendor amount | `22000045`, `22000893`, `22000051` | filled in by the game |
 
 **Not affected.** The headings, buttons, sliders and the names of races, classes and origins on the
 character creation screen (seen for most of them), and every label of the character selection screen
@@ -182,13 +198,21 @@ a font subfile (`42000018`), all with the old version and iteration.
 | The old bytes written back | no subfile differs from the clean file |
 | Text subfiles that still parse and build back to the same bytes | all 287,199, before and after |
 | Size of the file | the same all the time |
-| Time, on one PC with a file copied just before | listing the file 0.1–0.25 s, reading and searching all layouts 0.03–0.05 s, the writes about 1 ms |
+| Time, on one PC with a file copied just before | opening 4–7 ms to read and about 70 ms to write, listing the file 0.1–0.25 s, reading and searching all layouts 0.03–0.05 s, the writes about 1 ms, closing 3–4 ms (once 1.7 s) |
 
 Compare subfiles, never the hash of the whole file: after the undo, 568 bytes of the file's directory and
 free space differ.
 
 So types `0x22`, `0x58` and `0x42` can be written like text. The three fonts without Polish letters are in
 `client_general.dat`, and nothing was written to that file.
+
+What the library's own calls return, and what `DatFileHandler` makes of it today:
+
+| Call | Result | `DatFileHandler` |
+|---|---|---|
+| Read (`GetSubfileData`) | the number of bytes. It was the size from the list for all 318,567 subfiles. For a missing subfile it is -2, and the buffer stays as it was | does not look at it. `DatExportNative` declares the call without a result |
+| Delete (`PurgeSubfileData`) | -1 for a missing subfile | a negative number is a failure |
+| Write (`PutSubfileData`) | the number of bytes. A negative number was never seen | only 0 is a failure |
 
 ## A write that stops in the middle (measured)
 
@@ -254,3 +278,5 @@ update does to a changed font was measured only for "SSG did not touch it".
   task of the fix ticket.
 - That the deed log and the default-font places show "?" today.
 - That the change survives more than one update.
+- Where the game uses one more element of the shared styles that gets the default font (`ColorNameText` in
+  `22000002`).

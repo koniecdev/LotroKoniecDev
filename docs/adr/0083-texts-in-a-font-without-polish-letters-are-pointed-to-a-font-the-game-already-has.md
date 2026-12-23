@@ -29,8 +29,8 @@ The research is in `docs/knowledge-base/game-fonts-2026-12-23.md`. The facts tha
   game update left it alone. SSG replaces a record only when it changed that record itself.
 - Reading and searching all 303 layouts takes about 0.05 s, and listing the file up to 0.25 s.
 - The launch flow writes nothing when the translation file did not change and no text was reverted
-  (`PatchIfNeededService`, the `else` branch). A font change tied to the text patch would never reach a player
-  whose game is already patched.
+  (`PatchIfNeededService`, the `else` branch). A font change tied to the text patch would wait until some text
+  has to be written again. So would a number that a game update brings back.
 - A write that stops between its delete and its put loses the whole record. The launcher does not bring it
   back. `22000002` holds the shared styles of the whole interface.
 
@@ -42,7 +42,7 @@ The patcher changes the number that names the font. We ship no font, no layout a
 makers, only our own rule with a few numbers in our code. The way with drawn letters (way 2 of #1584) is not
 needed for any text we know of, so no legal check is due.
 
-### 2. The rule covers every place that names a font
+### 2. The rule covers every place in the English file that names a font
 
 | Font without Polish letters | Replaced with | Why this one |
 |---|---|---|
@@ -72,8 +72,9 @@ off, does not run it.
 
 The step opens the file read-only, searches, and opens it for writing only when it found a number to replace.
 Before a write it reads the record again through the write handle and changes those bytes, so it never puts
-back something older than what the file holds. It writes a layout only when the first four bytes it read are
-the layout's own id. That is true for all 303, and it catches a read that failed without saying so.
+back something older than what the file holds. It trusts a read only when the library reports as many bytes as
+the list of subfiles says. That was true for all 318,567 subfiles, and a read of a missing record reports a
+negative number. `DatFileHandler` does not look at this result today, so the step needs it added.
 
 So:
 
@@ -89,12 +90,15 @@ That guard stops old Polish from hiding changed English. A font number carries n
 to hide. The guard here is the search: the step replaces only the three numbers of §2. When SSG picks another
 font for a text, the step finds nothing and SSG's choice stays.
 
-### 5. A failed font write never stops the game, and a lost record is never silent
+### 5. A failed font write never stops the game, and the app says when an important record is gone
 
 - A font step that fails is logged, and the run goes on to the launcher. The next „Graj” tries again. This
-  includes a player who chose „Nie teraz” when the app asked for the right to change the game folder.
-- When the write of one record fails, its old bytes are still in memory and are written back once. That write
-  must leave out the delete, because the delete of a record that is already gone fails
+  includes a player who chose „Nie teraz” when the app asked for the right to change the game folder and whose
+  texts are up to date. A new translation that cannot be written still stops „Graj” before the launcher, as
+  today (spec 0016), and then the font step does not run at all.
+- When the delete of a record is refused, the record is still whole, and nothing is written back.
+- When the delete worked and the write failed, the old bytes are still in memory and are written back once.
+  That write must leave out the delete, because the delete of a record that is already gone fails
   (`DatFileHandler.PutSubfileData` always deletes first). A native result of 0 or less counts as a failure.
   When this fails too, the same run tells the player.
 - #1800 needs the same way to put old bytes back. The ticket that lands first builds it in `DatFileHandler`,
@@ -118,11 +122,22 @@ changed fonts. A game in another language uses another file, which we never touc
 
 ### 7. The look in the game comes first
 
-The first task of the fix ticket is a look at a prepared copy of the game, before any code, in two starts. In
-the first one only the shared style is changed. It shows whether the game accepts the change and draws the
-letters, and whether the deed log and the default-font places really show "?" today. In the second one all the
-numbers are changed, so the owner sees the deed log and the new default font too. If the game refuses the
-change, this ADR is amended, and alternative C is the next one to try.
+The first task of the fix ticket is a look at a prepared copy of the game, before any code, in three starts:
+
+1. Only the shared style is changed. It shows whether the game accepts the change and draws the letters, and
+   whether the deed log and the default-font places really show "?" today.
+2. All the numbers are changed. The owner sees the deed log and the new default font too.
+3. The numbers are SSG's own again, and the file holds a copy of the good font under each of the three bad
+   numbers (alternative C).
+
+What follows from it:
+
+| What the look shows | What happens |
+|---|---|
+| The letters are right in starts 1 and 2 | §2 can be built |
+| The letters are wrong there, or the game does not start | this ADR is amended before any code. Start 3 has already shown if C is the way |
+| No "?" in start 1 in the deed log or in the default-font places | our reading of the files is wrong for that place. The reason is found, or its rule leaves §2, before any code |
+| The letters are right in start 3 | the session measures if a game update leaves the added records alone. If it does, this ADR is amended to C before any code: C never writes the shared styles, and it needs almost nothing of §5 |
 
 ## Consequences
 
@@ -140,6 +155,12 @@ change, this ADR is amended, and alternative C is the next one to try.
 - The patcher writes records that are not text for the first time. Several documents say that it never does
   (Implementation Notes).
 - A plugin that picks one of the three fonts itself still shows "?".
+- The game's list of named font slots (`2800000B` in `client_general.dat`) keeps two slots with such a font. The
+  game uses one for debug drawings. For the other one no use was found.
+- The check for a lost record knows three fixed numbers. Another layout that a later update gives a bad number,
+  and that is lost inside its one write, goes unnoticed. And if SSG removes one of the three, the message is
+  wrong. No layout was removed from Update 50 to today. A small file that names each record before its write
+  would close both gaps. For about 1 ms per change it is not worth a new state file.
 - The list of three fonts is fixed. If SSG adds a new font without Polish letters, somebody has to notice the
   "?" and add it.
 - The staff tools inside the game lose their equal-width letters. Players never see them.
@@ -161,8 +182,9 @@ One write per font would then cover every place, plugins included, and no layout
 would leave only today's "?", and the next „Graj” would heal it, because the good font is in the same file. It
 works only if the game looks for a font in the English file before `client_general.dat`, where the bad fonts
 are. Nobody has shown that. No font and no layout is in both files today, only four service records
-(`FFFFxxxx`) are. It also puts a record where the launcher does not expect one. Not chosen. It is the next one
-to try if the look of §7 fails.
+(`FFFFxxxx`) are. It also puts a record where the launcher does not expect one, and nobody has measured what an
+update does to it. Not chosen without that proof. It is one more start in the same look (§7), and §7 says what
+follows from it.
 
 ### D. Overwrite the three fonts in `client_general.dat`
 
@@ -185,18 +207,27 @@ It stays only until the fix (wiki `Zasady-tłumaczenia`).
 - The step belongs to the shared run flow, in `PatchIfNeededService`, after the text patch or repair, and
   behind a port like the other DAT work. The command-line `launch` gets it through the same code. `patch` does
   not, because it calls the patching service directly. #1784 removes both, so neither gets anything of its own.
-- `DatFileHandler` and `IDatFileHandler`: a write without the delete, for a record that is missing.
+- `DatFileHandler` and `IDatFileHandler`: a write without the delete, for a record that is missing, and a result
+  that tells a refused delete from a failed write.
+- `DatExportNative.GetSubfileData` is declared without a result. The library returns the number of bytes, and
+  -2 for a missing record. A read that does not return the expected size is a failure (§3).
 - The comment on `PurgeSubfileData` in `DatExportNative.cs` says that the entry of the subfile stays. It does
   not.
-- Texts to change in the PR of the fix: spec 0012 (the note "Built 2026-10-21"), spec 0022 (rule R7, the run
-  with the translation on), the comment on `SubFileIterationSnapshot`, `.claude/agents/dat-format-expert.md`
+- Texts to change in the PR of the fix: spec 0012 (the note "Built 2026-10-21"), spec 0016 (the launcher starts
+  after „Nie teraz” "when nothing had to be written"), spec 0022 (rule R7, the run with the translation on), the
+  comments that say the patcher never writes another kind of subfile (`SubFileIterationSnapshot`, and in the
+  tests `InMemoryDatFileHandler` and `SubFileIterationSnapshotTests`), `.claude/agents/dat-format-expert.md`
   ("does not write them yet"), and the row of `CLAUDE.md` about a new DAT write path. That row says that every
   write goes through the source guard of ADR-0047. It must say every write of a text (§4).
 - Wiki texts to change when the desktop release with the fix is out, not earlier: `Zasady-tłumaczenia`
   ("Ekrany bez polskich liter") and `Wersje-systemu` (condition 5). Until then players still see "?".
-- Tests: the search over made-up records (both property ids, a bare number, no hit and two hits in `58000000`,
-  a missing record, a missing replacement font, an empty list, a layout that does not start with its own id),
-  and a Windows test on a copy of the real file.
+- Tests of the search, over made-up records: both property ids, a bare number, no hit and two hits in
+  `58000000`, a missing replacement font, an empty list, a read that brings another number of bytes than the
+  list says (for a layout and for `58000000`), and a record that changed between the two reads.
+- Tests of §5: one of the three records is missing (no write, and the message), a refused delete (nothing is
+  written back), a failed write (the old bytes are back), a write-back that fails too (the message), a native
+  result below 0, and a failed step with texts that are up to date (the launcher starts).
+- A Windows test on a copy of the real file.
 
 ## References
 

@@ -115,6 +115,8 @@ Critical format facts:
   the library also takes the entry out and adds it again, so a process killed inside a write loses the
   whole subfile, and the launcher does not bring it back. The library's put alone can write a missing subfile
   back; `DatFileHandler.PutSubfileData` cannot, because its purge fails first (measured 2026-12-23).
+- The library's `GetSubfileData` returns the number of bytes, and -2 with an untouched buffer for a missing
+  subfile. Our declaration drops that result, so `DatFileHandler` reports such a read as a success.
 - None of this runs on macOS — unit tests mock `IDatFileHandler`; real-DAT verification lives in
   `Tests.E2E` (`SkippableFact`, Windows-only). Don't write unit tests that need the real DLL.
 

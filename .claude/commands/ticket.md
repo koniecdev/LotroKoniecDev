@@ -424,11 +424,13 @@ rebase brings them.
   or in step 8. Never in this session's own folder, and never by the reviewer. New behavior
   covered (happy path + failure modes + boundary `[Theory]` cases), and report the counts from
   that run rather than "tests pass". A test project that is red only in the full run: the
-  `gate-runner` runs it again alone and sorts the failure. On Windows the gate folder is a fresh
-  checkout with no ignored `tests/LotroKoniecDev.Tests.E2E/TestData/client_local_English.dat`, so
-  `Tests.E2E` skips there: a Windows session that does the Windows check (step 8) runs that
-  project in its own folder, with the DAT, and reports those counts. Local minutes cost nothing; GitHub Actions minutes
-  are the scarce resource, so a suite skipped here and run on a runner is pure waste. Anything
+  `gate-runner` runs it again alone and sorts the failure. `Tests.E2E` needs the ignored game file
+  `tests/LotroKoniecDev.Tests.E2E/TestData/client_local_English.dat` and skips when the gate folder
+  does not have it. When the gate report shows that it skipped, a Windows session that does the
+  Windows check (step 8) puts the file into its own folder, runs that project there on the same
+  commit, and reports those counts. Never in another checkout that has the file: it holds other code.
+  Local minutes cost nothing; GitHub Actions minutes are the scarce resource, so a suite skipped
+  here and run on a runner is pure waste. Anything
   that will not run locally is unproven: say which, and do not open the PR. The one exception is
   the two Windows-only patcher suites in a session that is not on Windows: for a diff that changes
   Windows-only code, list the Windows run under `## Before merge, on Windows` (step 8) and open

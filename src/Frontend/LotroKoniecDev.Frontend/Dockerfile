@@ -23,12 +23,12 @@ COPY ["src/Utilities/LotroKoniecDev.Options/LotroKoniecDev.Options.csproj", "src
 
 RUN dotnet restore "src/Frontend/LotroKoniecDev.Frontend/LotroKoniecDev.Frontend.csproj"
 ARG CACHEBUST=0
-COPY . .
+COPY ["src/", "src/"]
 WORKDIR "/src/src/Frontend/LotroKoniecDev.Frontend"
 
 # No `--no-restore` here, unlike the API images (ADR-0028, amended). `blazor.web.js` lives in the
 # implicit `Microsoft.AspNetCore.App.Internal.Assets` package, which the SDK references only once it
-# sees `.razor` files — that is, after `COPY . .`, never during the `.csproj`-only restore above. With
+# sees `.razor` files — that is, after the `src/` copy, never during the `.csproj`-only restore above. With
 # `--no-restore` the build cannot fetch it and still exits 0, emitting a static-web-assets manifest
 # with no `_framework/*`; `MapStaticAssets()` then 404s every asset at runtime. `publish` below keeps
 # `--no-restore`: by then this build has restored the full graph.

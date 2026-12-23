@@ -1,6 +1,7 @@
 # ADR-0028: Make an incomplete Docker restore graph loud, and gate it before merge
 
-**Status:** Accepted (amended 2026-07-09 — see "Amendment: the Blazor exception")
+**Status:** Accepted (amended 2026-07-09 — see "Amendment: the Blazor exception"; amended
+2026-12-22 — see "Amendment: the app images copy `src/`, not the repo root")
 **Date:** 2026-07-09
 **Decision-makers:** Solo maintainer
 **Related:** ADR-0008 (cloud-agnostic deployment; the four images this governs), ADR-0012 (CD —
@@ -135,6 +136,16 @@ one, both run as containers.
 
 The wider lesson, now a house rule: `GET / -> 200` never proves a Blazor SSR frontend works. The
 old smoke leg passed on a completely broken deploy.
+
+## Amendment: the app images copy `src/`, not the repo root (2026-12-22, #1793)
+
+After the restore, the three app Dockerfiles now copy `src/` instead of running `COPY . .`, which
+sent every local file to Docker, the 2 GB game file too. The decision above does not change:
+`.dockerignore` still excludes `**/bin` and `**/obj`, so this copy cannot overwrite the restore
+layer either.
+
+The price: the image build ignores a new root build file that no Dockerfile copies, with no
+message. The rule for such a file is in `.claude/rules/docker-dotnet.md`.
 
 ## Alternatives Considered
 

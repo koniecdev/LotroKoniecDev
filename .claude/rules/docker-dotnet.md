@@ -3,6 +3,9 @@ paths:
   - "**/Dockerfile*"
   - "**/*.csproj"
   - "Directory.*.props"
+  - "Directory.*.targets"
+  - "nuget.config"
+  - ".globalconfig"
   - "LotroKoniecDev.slnx"
   - ".dockerignore"
   - "global.json"
@@ -30,6 +33,12 @@ project-graph changes that stale a COPY list, so the guard is the one that catch
 `--no-restore`, because `blazor.web.js` comes from a package the SDK references only once it sees
 `.razor` files, never in the `.csproj`-only restore; with the flag every `_framework/*` asset 404s
 at runtime. `publish` keeps the flag.
+
+**The app images copy only `src/`, never `COPY . .` (#1793):** a copy of the repo root sends every
+local file that `.dockerignore` does not name, such as the `intel/` folder, and every change in docs or
+tests then builds the apps again. A new root file that the build reads, such as
+`Directory.Build.targets`, `nuget.config` or `global.json`, joins the root `COPY` lines of every
+Dockerfile, because the image build ignores a missing one with no message.
 
 ## The .NET major (#1444)
 

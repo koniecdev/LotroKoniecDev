@@ -43,10 +43,30 @@ public static class SignedInSession
     public static string ProtectedTicket(WebApplicationFactory<Program> host, string subject) =>
         ProtectedTicket(host, subject, FarFromExpiry);
 
+    /// <summary>
+    /// A session that ran out a minute ago. The cookie has no end date of its own, so a browser still sends it.
+    /// </summary>
+    public static string RunOutTicket(WebApplicationFactory<Program> host)
+    {
+        AuthenticationProperties properties = PropertiesWithTokens(FarFromExpiry);
+        properties.ExpiresUtc = DateTimeOffset.UtcNow.AddMinutes(-1);
+        return ProtectedTicket(host, Subject, properties);
+    }
+
+    /// <summary>A session with no tokens. The cookie check ends it on the next request (#1026).</summary>
+    public static string TicketWithNoTokens(WebApplicationFactory<Program> host) =>
+        ProtectedTicket(host, Subject, new AuthenticationProperties());
+
     private static string ProtectedTicket(
         WebApplicationFactory<Program> host,
         string subject,
-        TimeSpan accessTokenTimeLeft)
+        TimeSpan accessTokenTimeLeft) =>
+        ProtectedTicket(host, subject, PropertiesWithTokens(accessTokenTimeLeft));
+
+    private static string ProtectedTicket(
+        WebApplicationFactory<Program> host,
+        string subject,
+        AuthenticationProperties properties)
     {
         ClaimsPrincipal user = new(new ClaimsIdentity(
             [new Claim("sub", subject), new Claim("name", UserName)],
@@ -54,6 +74,16 @@ public static class SignedInSession
             nameType: "name",
             roleType: "role"));
 
+        CookieAuthenticationOptions cookieOptions = host.Services
+            .GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
+            .Get(CookieAuthenticationDefaults.AuthenticationScheme);
+
+        return cookieOptions.TicketDataFormat.Protect(
+            new AuthenticationTicket(user, properties, CookieAuthenticationDefaults.AuthenticationScheme));
+    }
+
+    private static AuthenticationProperties PropertiesWithTokens(TimeSpan accessTokenTimeLeft)
+    {
         AuthenticationProperties properties = new();
         properties.StoreTokens(
         [
@@ -66,11 +96,6 @@ public static class SignedInSession
             }
         ]);
 
-        CookieAuthenticationOptions cookieOptions = host.Services
-            .GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
-            .Get(CookieAuthenticationDefaults.AuthenticationScheme);
-
-        return cookieOptions.TicketDataFormat.Protect(
-            new AuthenticationTicket(user, properties, CookieAuthenticationDefaults.AuthenticationScheme));
+        return properties;
     }
 }

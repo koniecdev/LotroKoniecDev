@@ -105,6 +105,10 @@ One test class per flow, in `Flows/`:
 - `SignUpFromTheTopBarTests`: the top bar's "Zarejestruj" → the sign-up form (`prompt=create`) →
   confirm the e-mail in a second tab → "Przejdź do logowania" → log in → back on the website, signed
   in (#1575).
+- `LostSignInTests`: a sign-in page left open longer than its cookie lives, and an old return address
+  opened again with and without a website session: each ends signed in on the wanted page, with one
+  password (#1578). The double return on Back has no flow here: Chromium stores no redirect from a site
+  with a self-signed certificate, so `Frontend.Tests.Integration` pins the `no-store` header instead.
 - `EditorLayoutTests`: the editor's English and Polish boxes are 24 px apart side by side and 20 px
   apart stacked on a phone (#1572); on a phone every button of the save row stays inside the form with
   its label on one line (#1585).

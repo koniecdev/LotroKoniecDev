@@ -366,7 +366,7 @@ zaszyfrowanym cookie sesji (`SaveTokens = true`).
 - `CallbackPath` / `SignedOutCallbackPath` i scope'y z konfiguracji;
 - `OnValidatePrincipal` woła `CookieTokenRefresher` — odświeża wygasający access token na każdym
   żądaniu poza `POST /auth/logout` i `POST /auth/local-signout` (§8.4);
-- `OnRemoteFailure` / `OnAccessDenied` → własne strony błędów (z trace ID).
+- `OnRemoteFailure` → nieudany powrót z logowania (§8.3), `OnAccessDenied` → strona „Brak dostępu”.
 
 ### 8.3 Login / logout flow
 `AuthEndpointsExtensions.cs`:
@@ -375,8 +375,18 @@ zaszyfrowanym cookie sesji (`SaveTokens = true`).
   Najpierw `SignInAvailability` wczytuje discovery document przez configuration manager handlera OIDC.
   Gdy `auth-api` nie odpowiada, a Frontend nie ma jeszcze kopii dokumentu, trasa zwraca 503 i strona
   mówi „Logowanie chwilowo niedostępne" (#311). Z kopią w pamięci użytkownik idzie dalej do
-  `auth-api` (#1208). Tędy przechodzi każda strona wymagająca logowania (#1153) i nieudany powrót
-  z logowania (`OnRemoteFailure`).
+  `auth-api` (#1208). Tędy przechodzi każda strona wymagająca logowania (#1153).
+- **Nieudany powrót z logowania** (`OnRemoteFailure`, #1578) dzieli się na dwa rodzaje. *Zgubione albo
+  stare logowanie* (nie ma już cookie korelacji lub nonce, nie da się odczytać `state`, `auth-api` nie
+  przyjmuje już kodu): zalogowany użytkownik trafia na stronę, którą chciał otworzyć; niezalogowanemu
+  Frontend raz sam zaczyna logowanie od nowa, a gdy i ono się zgubi, pokazuje stronę „Logowanie trwało za
+  długo” (`/auth/login-expired`). Gdy nie da się odczytać `state`, ta strona jest od razu, bo Frontend nie
+  wie, dokąd wrócić. *Awaria `auth-api`* (inna odpowiedź z błędem, nieudana wymiana kodu lub userinfo) kończy
+  się na `/Error`. Gdy Frontend nie ma kopii discovery documentu, zamiast nowego logowania i zamiast `/Error`
+  jest „Logowanie chwilowo niedostępne”. Log (`OIDC remote failure`, Warning) mówi, co użytkownik zobaczył.
+- **Przekierowania nie zostają w przeglądarce**: `RedirectNoStoreMiddleware` dodaje `Cache-Control: no-store`
+  do każdego 302, 303 i 307. Bez tego Chrome i Firefox po „Wstecz” powtarzają zapamiętane przekierowania
+  bez pytania serwera, więc to samo logowanie wraca drugi raz (#1578).
 - **Rejestracja**: `GET /auth/register` to ten sam challenge z `prompt=create` i tym samym 503, więc
   `auth-api` otwiera formularz rejestracji. Po potwierdzeniu e-maila link „Przejdź do logowania"
   wraca przez ten sam `connect/authorize` i kończy się na stronie, zalogowany (#1575).

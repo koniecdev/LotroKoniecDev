@@ -1,5 +1,6 @@
 using LotroKoniecDev.Frontend.Infrastructure.Security;
 using LotroKoniecDev.Frontend.Settings;
+using LotroKoniecDev.Frontend.Tests.Unit.Shared;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 
@@ -127,30 +128,4 @@ public sealed class SecurityHeadersMiddlewareTests
         SignedOutCallbackPath = "/signout-callback-oidc",
         Scopes = ["openid"]
     };
-
-    private sealed class RecordingResponseFeature : IHttpResponseFeature
-    {
-        private readonly List<(Func<object, Task> Callback, object State)> _onStarting = [];
-
-        public int StatusCode { get; set; } = StatusCodes.Status200OK;
-        public string? ReasonPhrase { get; set; }
-        public IHeaderDictionary Headers { get; set; } = new HeaderDictionary();
-        public Stream Body { get; set; } = Stream.Null;
-        public bool HasStarted { get; private set; }
-
-        public void OnStarting(Func<object, Task> callback, object state) => _onStarting.Add((callback, state));
-
-        public void OnCompleted(Func<object, Task> callback, object state)
-        {
-        }
-
-        public async Task FireOnStartingAsync()
-        {
-            HasStarted = true;
-            foreach ((Func<object, Task> callback, object state) in _onStarting)
-            {
-                await callback(state);
-            }
-        }
-    }
 }

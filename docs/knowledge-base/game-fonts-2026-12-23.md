@@ -200,8 +200,9 @@ one. The test stopped it at different moments.
 | After the delete, before the write; the program closes the file or is killed | **the record is gone from the file.** Everything else is whole, the file opens, and its size matches its header |
 | After the write, before the flush; the program is killed | the new record is complete |
 
-- **The delete is on disk at once**, and it removes the record from the list of subfiles. The comment on
-  `PurgeSubfileData` in `DatExportNative.cs` says that the entry stays, and that is wrong.
+- **The delete works at once**, also when the program is killed right after it, and it removes the record from
+  the list of subfiles. The comment on `PurgeSubfileData` in `DatExportNative.cs` says that the entry stays,
+  and that is wrong.
 - **The launcher does not bring the record back.** Started on a file without `22000002`, it said that no
   update was needed, and the record was still missing.
 - The only sign is the missing id in the list of subfiles. A program sees it only when it knows which id
@@ -212,8 +213,8 @@ one. The test stopped it at different moments.
   it stops there. The old bytes are needed too, and nothing keeps them once the program is gone.
 - **Leaving out the delete does not make a write safe.** The library's write takes the record out and puts it
   in again by itself. A program that did nothing but write `22000002` was killed at random moments, 110 times
-  for each way: the record was gone 73 times with the delete and 74 times without it. The content was never a mix of old and
-  new, and no other record was hurt.
+  for each way: the record was gone 73 times with the delete and 74 times without it. The content was never a
+  mix of old and new, and no other record was hurt.
 - In real use the dangerous moment is short: about 1 ms for all the font changes together. A full text patch
   writes thousands of records, so there it adds up to a few seconds (an estimate).
 - **A lost text goes unnoticed today.** Text goes through the same code. The next patch only logs "not found in

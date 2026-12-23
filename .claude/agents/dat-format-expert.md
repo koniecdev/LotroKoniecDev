@@ -111,9 +111,9 @@ Critical format facts:
   needs ⇒ extend `DatExportNative` + `DatFileHandler`, expose via the port.
 - The native DLL **closes the file on its own terms** — read the vnum BEFORE patching if you need
   it afterwards (PatchCommand already does this; preserve that ordering).
-- `PurgeSubfileData` removes the subfile from the file's list at once, on disk. `PutSubfileData` of the
-  library also takes the entry out and adds it again, so a process killed inside a write loses the whole
-  subfile, and the launcher does not bring it back. The library's put alone can write a missing subfile
+- `PurgeSubfileData` removes the subfile from the file's list at once, with no flush. `PutSubfileData` of
+  the library also takes the entry out and adds it again, so a process killed inside a write loses the
+  whole subfile, and the launcher does not bring it back. The library's put alone can write a missing subfile
   back; `DatFileHandler.PutSubfileData` cannot, because its purge fails first (measured 2026-12-23).
 - None of this runs on macOS — unit tests mock `IDatFileHandler`; real-DAT verification lives in
   `Tests.E2E` (`SkippableFact`, Windows-only). Don't write unit tests that need the real DLL.

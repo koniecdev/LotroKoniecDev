@@ -280,6 +280,20 @@ called 'apt-get purge -qy rsyslog' || fail 'the next pass did not try again'
 pass 'stops with an error and no drop-in, and the next pass finishes the box'
 
 # ---------------------------------------------------------------------------------------------
+# `rm -f` deletes no folder, so a folder with a matching name makes the delete fail.
+CASE='an old text copy cannot be deleted'
+new_box
+mkdir "$BOX/log/syslog.old"
+run_leg
+[ "$LAST_STATUS" -ne 0 ] || fail 'the leg reported success, but an old text copy stays with no age limit'
+[ ! -e "$CONF" ] || fail 'the drop-in is there, so CD takes a box with old text copies for a finished one'
+rmdir "$BOX/log/syslog.old"
+run_leg
+expect_success
+[ -f "$CONF" ] || fail 'the next pass did not write the drop-in'
+pass 'stops with an error and no drop-in, and the next pass finishes the box'
+
+# ---------------------------------------------------------------------------------------------
 CASE='a box without rsyslog'
 for status in '' 'not-installed'; do
     new_box

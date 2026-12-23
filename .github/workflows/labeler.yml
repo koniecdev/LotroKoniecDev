@@ -12,7 +12,9 @@ name: Label pull requests
 # It uses pull_request, because GitHub blocks pull_request_target in public repositories by default
 # (#1678). The action reads .github/labeler.yml from the pull request's merge commit through the
 # API, so a pull request that edits the list is judged by its own list. A pull request from a fork
-# gets no label, because its token is read-only (docs/labels.md).
+# gets no label, because its token is read-only (docs/labels.md). Any other pull request,
+# Dependabot's included, gets a token that can write. So never add a step that checks out or runs
+# its code.
 
 on:
   pull_request:

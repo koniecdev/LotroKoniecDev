@@ -31,15 +31,21 @@ internal static class TranslationFileQuote
     private static string ShowHiddenCharacters(string text)
     {
         StringBuilder shown = new(text.Length);
+        Span<char> encoded = stackalloc char[2];
 
         foreach (Rune character in text.EnumerateRunes())
         {
-            bool isHidden = Rune.GetUnicodeCategory(character) is UnicodeCategory.Control
+            if (Rune.GetUnicodeCategory(character) is UnicodeCategory.Control
                 or UnicodeCategory.Format
                 or UnicodeCategory.LineSeparator
-                or UnicodeCategory.ParagraphSeparator;
-
-            shown.Append(isHidden ? $"[U+{character.Value:X4}]" : character.ToString());
+                or UnicodeCategory.ParagraphSeparator)
+            {
+                shown.Append($"[U+{character.Value:X4}]");
+            }
+            else
+            {
+                shown.Append(encoded[..character.EncodeToUtf16(encoded)]);
+            }
         }
 
         return shown.ToString();

@@ -75,7 +75,10 @@ new_stack() {
 }
 
 # The stub `docker`. Behavior is steered by env vars the cases set:
-#   STUB_CADDY_INVALID / STUB_PULL_FAIL / STUB_MIGRATE_FAIL / STUB_UP_FAIL — make that step exit 1
+#   STUB_CADDY_INVALID / STUB_PULL_FAIL / STUB_MIGRATE_FAIL — make that step exit 1
+#   STUB_UP_FAIL=<code> — `docker compose up` exits with that code
+#   STUB_REPORT_FAIL — `docker compose ps` and `logs` exit 3, so a case can tell that code from the
+#     failed step's
 #   STUB_DIGEST — the digest `docker image inspect` reports for every image
 #   STUB_DIGEST_FILLER — after that digest, `docker image inspect` lists 1 MiB of other lines
 #   STUB_BROKER_BOOTING_TRIES=<n> — the first n `rabbitmqctl set_operator_policy` calls fail, as on a
@@ -121,8 +124,9 @@ if [ "$1" = compose ]; then
                 *migrator*) [ -z "${STUB_MIGRATE_FAIL:-}" ] || { echo 'stub: migration failed' >&2; exit 1; } ;;
             esac
             ;;
-        up)   [ -z "${STUB_UP_FAIL:-}" ] || { echo 'stub: up failed' >&2; exit 1; } ;;
-        ps)   echo 'NAME   STATUS' ;;
+        up)   [ -z "${STUB_UP_FAIL:-}" ] || { echo 'stub: up failed' >&2; exit "$STUB_UP_FAIL"; } ;;
+        ps)   [ -z "${STUB_REPORT_FAIL:-}" ] || { echo 'stub: ps failed' >&2; exit 3; }; echo 'NAME   STATUS' ;;
+        logs) [ -z "${STUB_REPORT_FAIL:-}" ] || { echo 'stub: logs failed' >&2; exit 3; }; echo "stub: the log of ${!#}" ;;
         exec)
             case "$*" in
                 *set_operator_policy*)
@@ -218,6 +222,8 @@ expected_digests() {
 env_tag() { sed -n 's/^IMAGE_TAG=//p' "$1/.env" | head -1; }
 policy_tries() { grep -c 'set_operator_policy' "$TMP_ROOT/calls.log" || true; }
 called() { grep -qF -- "$1" "$TMP_ROOT/calls.log"; }
+# Every call that prints a container log, `docker logs` too.
+logs_calls() { grep -E '(^| )logs( |$)' "$TMP_ROOT/calls.log" || true; }
 # Line number of the first docker call containing $1 (0 = never called).
 call_line() { grep -nF -- "$1" "$TMP_ROOT/calls.log" | head -1 | cut -d: -f1; }
 
@@ -480,6 +486,8 @@ called 'run --rm --no-deps migrator' || fail 'the migration gate never ran'
 called 'up -d --remove-orphans' || fail 'containers were never rolled'
 called 'caddy reload' || fail 'Caddy was never reloaded — a changed Caddyfile would sit unapplied'
 called 'image prune --all --force --filter until=' || fail 'the age-based image prune never ran'
+grep -qF 'The container logs are' <<<"$LAST_OUTPUT" && fail 'a clean roll must not say where the container logs are'
+[ -z "$(logs_calls)" ] || fail 'a clean roll must not print a container log' "$(logs_calls)"
 pass 'validates, pulls, migrates, rolls, reloads Caddy, prunes, and pins the tag'
 
 CASE='migration gate ordering'
@@ -585,6 +593,7 @@ run_deploy "$stack" IMAGE_TAG=sha-abc1234 STUB_DIGEST="$GOOD_DIGEST" "${as_root[
 [ "$(env_tag "$stack")" = 'sha-0000000' ] || fail '.env changed although the last step failed' "$(env_tag "$stack")"
 leftover="$(find "$stack" -name '.env.*')"
 [ -z "$leftover" ] || fail 'the temp copy of .env was left in the stack dir' "$leftover"
+[ -z "$(logs_calls)" ] || fail 'a run that stops after the roll printed a container log' "$(logs_calls)"
 pass 'a run that stops in the last step leaves no temp copy of .env behind'
 
 CASE='env_tmp from the caller'
@@ -681,6 +690,9 @@ called 'up -d --remove-orphans' \
 [ "$(env_tag "$stack")" = 'sha-0000000' ] \
     || fail '.env was moved to the new tag although the roll failed' "$(env_tag "$stack")"
 grep -q 'PREVIOUS_IMAGE_TAG=sha-0000000' <<<"$LAST_OUTPUT" || fail 'CD was not told what to roll back to'
+# The failure report does not repeat the migrator's log, so its own output must reach the operator.
+grep -qF 'stub: migration failed' <<<"$LAST_OUTPUT" || fail "the migrator's own output was not printed"
+[ -z "$(logs_calls)" ] || fail 'a failed migration printed a container log' "$(logs_calls)"
 pass 'a failed migration never reaches up -d: the previous release keeps serving and .env still names it'
 
 # --- The supply-chain assertion: attested digests are the ones that actually run -------------------
@@ -742,9 +754,39 @@ run_deploy "$stack" IMAGE_TAG=sha-abc1234 STUB_DIGEST="$GOOD_DIGEST" STUB_UP_FAI
 [ "$(env_tag "$stack")" = 'sha-0000000' ] \
     || fail '.env must still name the previous tag when the roll failed' "$(env_tag "$stack")"
 grep -q 'PREVIOUS_IMAGE_TAG=sha-0000000' <<<"$LAST_OUTPUT" || fail 'CD was not told what to roll back to'
-grep -q 'Deploy FAILED' <<<"$LAST_OUTPUT" || fail 'the failure banner (with container logs) was not printed'
-called 'logs' || fail 'container logs were not dumped on failure'
-pass 'a failed up -d exits non-zero, dumps logs, leaves .env on the live tag, and names the rollback target'
+grep -q 'Deploy FAILED' <<<"$LAST_OUTPUT" || fail 'the failure banner was not printed'
+called 'compose.hetzner.yaml ps --all' || fail 'the state of the containers was not printed, or without the stopped ones'
+# `up -d` runs the migrator without its output. No other container log belongs in the deploy output.
+grep -qF 'stub: the log of migrator' <<<"$LAST_OUTPUT" || fail 'the log of the migrator that up -d ran was not printed'
+[ "$(logs_calls)" = 'compose -f compose.hetzner.yaml logs --tail=80 --no-color migrator' ] \
+    || fail 'deploy.sh may print the log of the migrator and of no other container' "$(logs_calls)"
+grep -qF 'On this box they last only until the containers are replaced' <<<"$LAST_OUTPUT" \
+    || fail 'the operator was not told that a rollback takes the logs on the box away'
+grep -qF "cd $stack && docker compose -f compose.hetzner.yaml logs --tail=80 auth-api tms-api frontend caddy" <<<"$LAST_OUTPUT" \
+    || fail 'the operator was not told how to read the container logs'
+pass 'a failed up -d exits non-zero, says where the logs are, leaves .env on the live tag, and names the rollback target'
+
+CASE='up fails, and so does the report'
+# When Docker itself does not answer, `ps` and `logs` fail like the step before them. The report must
+# still say where the logs are, and the exit code stays the one of the failed step. `up` exits 18 here,
+# because a script that always exits 1 would pass with a 1.
+stack="$(new_stack reportfail)"
+run_deploy "$stack" IMAGE_TAG=sha-abc1234 STUB_DIGEST="$GOOD_DIGEST" STUB_UP_FAIL=18 STUB_REPORT_FAIL=1
+grep -qF 'stub: ps failed' <<<"$LAST_OUTPUT" || fail 'ps did not fail, so this case proves nothing'
+grep -qF 'stub: logs failed' <<<"$LAST_OUTPUT" || fail 'logs did not fail, so this case proves nothing'
+[ "$LAST_STATUS" -eq 18 ] || fail 'expected the exit code of the failed up -d (18), not of the report (3)' "got $LAST_STATUS"
+grep -qF "cd $stack && docker compose -f compose.hetzner.yaml logs --tail=80 auth-api tms-api frontend caddy" <<<"$LAST_OUTPUT" \
+    || fail 'the operator was not told how to read the container logs'
+pass 'a report that fails too does not hide where the logs are or change the exit code'
+
+CASE='up fails, another compose file name'
+stack="$(new_stack otherfile)"
+mv "$stack/compose.hetzner.yaml" "$stack/compose.other.yaml"
+run_deploy "$stack" IMAGE_TAG=sha-abc1234 STUB_DIGEST="$GOOD_DIGEST" STUB_UP_FAIL=1 COMPOSE_FILE=compose.other.yaml
+[ "$LAST_STATUS" -eq 1 ] || fail 'a failed up -d must fail the script with its exit code' "got $LAST_STATUS"
+grep -qF "cd $stack && docker compose -f compose.other.yaml logs --tail=80 auth-api tms-api frontend caddy" <<<"$LAST_OUTPUT" \
+    || fail 'the printed command does not name the compose file of this run'
+pass 'the printed command names the compose file of this run'
 
 # --- The parked e-mail expiry policy (ADR-0036 §6, #1085) ------------------------------------------
 
@@ -883,7 +925,8 @@ stack="$(new_stack nologinfail)"
 run_deploy "$stack" IMAGE_TAG=sha-abc1234 STUB_DIGEST="$GOOD_DIGEST" STUB_PULL_FAIL=1 \
     DOCKER_CONFIG="$TMP_ROOT/caller-docker-config" DOCKER_AUTH_CONFIG='marker-not-a-login'
 [ "$LAST_STATUS" -ne 0 ] || fail 'a failed pull must fail the script'
-called 'logs' || fail 'the failure trap did not dump the container logs'
+called 'compose.hetzner.yaml ps --all' || fail 'the failure trap did not ask for the state of the containers'
+[ -z "$(logs_calls)" ] || fail 'a failed pull printed a container log' "$(logs_calls)"
 [ -s "$STUB_ENV_LOG" ] || fail 'the stub recorded no docker call'
 leaks="$(grep -vxF 'config=/nonexistent auth=' "$STUB_ENV_LOG" || true)"
 [ -z "$leaks" ] || fail 'a docker call could read a stored registry login' "$leaks"

@@ -773,6 +773,8 @@ public sealed class TranslationSlipCheckerTests
     [InlineData("He said 'Hello.'", "Powiedział 'Cześć'.")]
     [InlineData("He said 'Hello.'", "Powiedział " + GameQuote + "Cześć" + GameQuote + ".")]
     [InlineData("He cries 'Flee!'", "Krzyczy „Uciekaj”!")]
+    [InlineData("Read 'Friend...'", "Czytaj „Przyjaciel”...")]
+    [InlineData("Read 'Friend...'", "Czytaj „Przyjaciel”…")]
     public void Check_WhenAnotherSignOrQuoteUsesThePolishOrder_FindsAClosingSlip(string sourceText, string translatedText)
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
@@ -835,6 +837,7 @@ public sealed class TranslationSlipCheckerTests
     [InlineData("'They call me 'Boy.''", "'Mówią na mnie 'Chłopiec'.'")]
     [InlineData("'They call me 'Boy.''", "'Mówią na mnie " + GameQuote + "Chłopiec" + GameQuote + ".'")]
     [InlineData("'They call me 'Boy.''", "'Mówią na mnie „Chłopiec”.”")]
+    [InlineData("'They call me 'Boy.''", "'Mówią na mnie „Chłopiec” .'")]
     [InlineData("'I read 'Elves' and 'Boys.''", "'Czytałem „Elfów” i „Chłopców.'")]
     public void Check_WhenATitleThatEndsASpeechLosesOrChangesAQuote_FindsAFinalSignSlip(string sourceText, string translatedText)
     {

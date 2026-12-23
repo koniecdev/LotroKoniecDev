@@ -58,6 +58,22 @@ public sealed class DesktopLogMoverTests : IDisposable
         new FileInfo(OldLogPath).Length.ShouldBe(DesktopLogMover.MaxLength + 1);
     }
 
+    [Theory]
+    [InlineData(10 * 1024 * 1024, false)]
+    [InlineData(10 * 1024 * 1024 + 1, true)]
+    public void MoveWhenFull_ALogAroundTenMegabytes_MovesOnlyALongerOne(long length, bool expected)
+    {
+        // Arrange
+        WriteFile(LogPath, length);
+
+        // Act
+        Result<bool> moved = _sut.MoveWhenFull();
+
+        // Assert
+        moved.Value.ShouldBe(expected);
+        File.Exists(OldLogPath).ShouldBe(expected);
+    }
+
     [Fact]
     public void MoveWhenFull_AnOlderLogFromBefore_IsReplaced()
     {

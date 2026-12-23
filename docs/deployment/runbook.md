@@ -49,6 +49,7 @@ staging.
 | Users | `root` (key-only) · `deploy` (docker group, key-only, locked password — CD and day-2 ops run as this user) |
 | Firewall | ufw: deny incoming except **22/80/443**, allow outgoing · **`DOCKER-USER`**: from the public interface only **80/443** reach a container, everything else published is dropped. ufw cannot filter a published port (Docker's DNAT runs first), this chain can (#808). Rules script `/usr/local/sbin/docker-user-firewall`, re-applied by `docker-user-firewall.service` whenever Docker starts, both laid down by `bootstrap.sh` |
 | Intrusion / patching | fail2ban (sshd jail, systemd backend) · unattended-upgrades, plus a reboot on the nights an update needs one: **staging 01:30 UTC, prod 02:30 UTC** (#1327, see [Gotchas](#gotchas)) |
+| Logs | in the **system journal**, for at most **14 days** and 1 GB: our containers, ssh, the firewall, fail2ban, the backup (ADR-0084). Not in it: the `obs-*` containers (a size limit in `compose.observability.yaml`) and the guest stack's. Only root can read it. No rsyslog, so no `/var/log/syslog` or `auth.log` ([Gotchas](#gotchas)) |
 | Container runtime | Docker Engine + compose plugin (the box's own — bootstrap **adopts** it, never swaps it: see [Gotchas](#gotchas)) |
 | Registry | Our four images on **ghcr.io**, Caddy and RabbitMQ on Docker Hub: all **public**, pulled without a login. `bootstrap.sh` stores no registry login, and `deploy.sh` ignores `deploy`'s Docker config (#1330, see [Gotchas](#gotchas)) |
 | DB | none on the box — **Neon** is the database for prod AND staging (ADR-0034 §2) |
@@ -963,8 +964,10 @@ against `https://auth.lotro.test` and read the reset mail in Mailpit at `http://
    login. Bootstrap never touches a login that is already there.
 
    **Bootstrap overwrites `/etc/ssh/sshd_config.d/00-hardening.conf`, `/etc/fail2ban/jail.local`,
+   `/etc/fail2ban/fail2ban.local`, `/etc/systemd/journald.conf.d/50-log-retention.conf`,
    `/usr/local/sbin/docker-user-firewall` and `/etc/systemd/system/docker-user-firewall.service`**
    (it converges them to the repo version), so fold any hand-tuned directive into the script first.
+   It also removes rsyslog and its text logs in `/var/log` ([Gotchas](#gotchas)).
 
    **The Docker leg adopts the box's engine; it does not install one**: see [Gotchas](#gotchas).
    Swap needs no separate step: bootstrap's first leg lays it down.
@@ -1139,7 +1142,8 @@ On the runner, the job then resolves the tag to **digests** and checks that each
 attested by this repository's `cd.yml` from the run's own ref, which is always `main`
 (`scripts/ci/resolve-verified-digests.sh`; fails closed). Then it cuts the Neon pre-migration snapshot branch (MIGR-04) and publishes the restore
 point. Then it ssh-es to **that environment's box** (`vars.HETZNER_HOST`: one box IS one
-environment), snapshots the live config into `/opt/lotro/.previous/`, copies `compose.hetzner.yaml`,
+environment), refuses a box whose logs have no 14-day limit ([Gotchas](#gotchas)), snapshots the live
+config into `/opt/lotro/.previous/`, copies `compose.hetzner.yaml`,
 the Caddyfile and `scripts/hetzner/deploy.sh` into `/opt/lotro`, and runs the script:
 
 1. validates the composed config **and the Caddyfile**: a typo stops here, while the running Caddy
@@ -2498,7 +2502,7 @@ the R2 steps; the second place has its own, in [B2 wiring](#b2-wiring-once-prod-
    The rule arms itself on that first value.
 8. Run the [restore drill](#restore-drill) once on a real dump.
 
-Day to day: `journalctl -t lotro-backup --since yesterday` on the box shows the last runs, and
+Day to day: `journalctl -t lotro-backup --since yesterday` on the box, as root, shows the last runs, and
 `cat /opt/lotro/backups/metrics/lotro_backup.prom` the last good one with the object sizes. The objects
 are compressed and the transfer Neon counts is not, so read the month's transfer from the Neon
 project's **Usage** page, not from these sizes.
@@ -2679,7 +2683,7 @@ run without the B2 keys.
      so a run that is going on keeps reading its own file). The old script ignores the B2 keys and keeps the nightly R2 dump. Do not take
      the B2 lines out instead: the new script then refuses to run, R2 included.
    - When the deploy is green, send the e-mail, then `rm /opt/lotro/backup.sh.before-b2`.
-   - The next morning: `journalctl -t lotro-backup --since yesterday` shows "every database landed
+   - The next morning, as root: `journalctl -t lotro-backup --since yesterday` shows "every database landed
      in R2 … and B2 …" and "the repository and the wiki landed in B2 …", and Grafana → **Explore**
      shows `lotro_repo_backup_last_success_timestamp_seconds{box="lotro-prod"}`. That rule arms
      itself on its first value.
@@ -2727,7 +2731,7 @@ When the check fails:
    the box or the main computer: a throwaway master key, then the `b2_authorize_account`,
    `b2_list_buckets` and paper-key `b2_create_key` lines of
    [B2 wiring](#b2-wiring-once-prod-owner) step 3, then a new master key. Print a new sheet.
-3. Then find the cause: `journalctl -t lotro-backup` on the box, the alert history, the box itself.
+3. Then find the cause: `journalctl -t lotro-backup` on the box (as root), the alert history, the box itself.
 
 ### Shell helpers (paste first)
 
@@ -4307,11 +4311,55 @@ works for `up` too. It does not.
 
   `scripts/tests/hetzner-bootstrap-reboot.tests.sh` drives the real `ensure_unattended_reboot` against
   a throwaway file, in `pr-verify` and `ci`.
-- **Container log rotation is unbounded by default** (json-file driver, small VPS disk).
-  `compose.observability.yaml` caps it per service; `compose.hetzner.yaml` does not yet. Cap it at the
-  compose level (`logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }` per
-  service), NOT via `/etc/docker/daemon.json` on the live boxes: a daemon-config change restarts
-  dockerd and bounces every running container.
+- **Every log on a box is deleted after 14 days** (#1072, ADR-0084). The logs hold visitors' addresses,
+  and the privacy policy promises at most 30 days. So every log goes to the system journal, which
+  deletes by age: 14 days, at most 1 GB. The `ensure_log_retention` leg of `bootstrap.sh` moves
+  fail2ban's log there, removes rsyslog with its text files, and sets the limit last. The services of
+  `compose.hetzner.yaml` log there through `logging: *journald-logging`. A size limit on Docker's
+  default driver is not a replacement: it limits size, not age. Three logs stay outside: the `obs-*`
+  containers (they hold no visitor's address), the guest stack's containers and the list of
+  administrator logins (ADR-0084 §4).
+
+  **CD refuses a box where the leg did not finish**, before it copies any file. Run the leg alone on
+  such a box. It restarts journald and fail2ban, no container, and a second run changes nothing:
+
+  ```bash
+  scp scripts/hetzner/bootstrap.sh root@<ip>:/root/
+  ssh root@<ip> "bash -c 'BOOTSTRAP_SOURCE_ONLY=1 . /root/bootstrap.sh && ensure_log_retention'"
+  ```
+
+  journald deletes whole files, and the files from before the leg hold up to a week each. So right
+  after the first run, only 8 to 14 days may be left. The files of `deploy` hold up to a month, so all
+  lines of the earlier backup runs may be gone.
+
+  Check it, as root:
+
+  ```bash
+  journalctl -n +1 -o short-iso                                # the oldest line: 14 days old, at most 15
+  journalctl --disk-usage
+  fail2ban-client get logtarget; fail2ban-client status         # SYSTEMD-JOURNAL, and the sshd jail
+  ls /var/log/syslog*                                          # nothing: rsyslog is gone
+  # After the next deploy: `lotro-*` say journald, and Docker keeps no copy of its own.
+  docker inspect --format '{{.Name}} {{.HostConfig.LogConfig.Type}}' $(docker ps -q)
+  find /var/lib/docker/containers -name 'container-cached.log*'   # nothing
+  ```
+
+  Read a log: `docker logs` and `docker compose logs` work as before, also for `deploy`. Everything
+  else needs root: `journalctl -u ssh`, `journalctl -k` (the firewall), `journalctl -u fail2ban`,
+  `journalctl CONTAINER_NAME=<name>` (it also finds a container that was replaced since). All of Caddy's
+  lines have the priority "error", because Caddy writes to stderr.
+
+  journald drops lines above its limit: about 10,000 to 35,000 per 30 seconds for all containers
+  together. Dropped lines reach neither `docker logs` nor Loki. `journalctl -t systemd-journald`
+  then says `Suppressed … messages from docker.service`.
+
+  **To undo the leg**, first move the services back to another log driver and deploy. Then, as root:
+  `rm /etc/systemd/journald.conf.d/50-log-retention.conf /etc/fail2ban/fail2ban.local`,
+  `systemctl restart systemd-journald fail2ban` and `apt-get install rsyslog`. Deleted logs do not come
+  back, and CD refuses the box while `deploy.yml` checks for the file.
+
+  `scripts/tests/hetzner-bootstrap-log-retention.tests.sh` drives the real leg against a throwaway root
+  with stubbed tools, in `pr-verify` and `ci`.
 - `.github/workflows/*` pushes need the koniecdev token.
 - **auth-api calls Have I Been Pwned when a password is set** (registration, password change, reset;
   ADR-0066). It needs outbound HTTPS to `api.pwnedpasswords.com`. When that call fails, the password is

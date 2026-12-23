@@ -18,6 +18,8 @@
 #   * fail2ban with the systemd backend (24.04 ships no /var/log/auth.log without rsyslog)
 #   * unattended-upgrades (security patches apply themselves), plus a night reboot when an update
 #     needs one, at REBOOT_TIME (UTC; required on a box's first run — #1327)
+#   * every log of the box in the system journal, which deletes what is older than 14 days
+#     (#1072, ADR-0084)
 #   * non-root `deploy` user: docker group, ssh key auth only (key copied from root), locked
 #     password; owns /opt/lotro and /opt/tks (the two compose stacks — ADR-0034 §5) and /opt/obs
 #     (the observability stack — ADR-0050)
@@ -325,11 +327,96 @@ ensure_stack_directories() {
     chown -R "$owner:$group" "${dirs[@]}"
 }
 
+# Logs hold visitors' addresses, and the privacy policy promises to keep those for at most 30 days
+# (#1072, ADR-0084). So every log of the box goes to the system journal, which deletes by age: 14
+# days, and prod's backups keep a copy for about a week more. The containers of compose.hetzner.yaml
+# write there too, so CD refuses a box without the file this leg writes (deploy.yml).
+#
+# SplitMode=none: journald rotates only the file it is writing, so with a file per user the old lines
+# of a user who went quiet would never be deleted.
+#
+# The paths are variables so scripts/tests/hetzner-bootstrap-log-retention.tests.sh can drive this
+# function against a temp root with stubbed tools.
+ensure_log_retention() {
+    local journald_conf="${JOURNALD_RETENTION_CONF:-/etc/systemd/journald.conf.d/50-log-retention.conf}"
+    local fail2ban_conf="${FAIL2BAN_LOCAL_CONF:-/etc/fail2ban/fail2ban.local}"
+    local log_dir="${HOST_LOG_DIR:-/var/log}"
+    local rsyslog_status
+
+    write_file "$fail2ban_conf" 0644 << 'EOF' || true
+# Written by LotroKoniecDev scripts/hetzner/bootstrap.sh (#1072, ADR-0084); edits here are overwritten.
+[Definition]
+logtarget = SYSTEMD-JOURNAL
+EOF
+    # Its answer decides, not a change of the file: a run that was cut off leaves the file with no restart
+    # after it.
+    if ! fail2ban_logs_to_journal; then
+        systemctl restart fail2ban
+        wait_for_fail2ban_journal "$fail2ban_conf"
+    fi
+
+    # rsyslog copies the whole journal into text files that it keeps by count, not by age. Its package
+    # also owns dmesg.service, which writes the boot log to /var/log/dmesg*.
+    rsyslog_status="$(dpkg-query -W -f='${db:Status-Status}' rsyslog 2> /dev/null || true)"
+    if [ -n "$rsyslog_status" ] && [ "$rsyslog_status" != 'not-installed' ]; then
+        apt-get purge -qy rsyslog
+    fi
+    # Nothing writes or rotates these any more, so nothing else would ever delete them.
+    rm -f "$log_dir"/syslog* "$log_dir"/auth.log* "$log_dir"/kern.log* "$log_dir"/ufw.log* \
+        "$log_dir"/fail2ban.log* "$log_dir"/dmesg*
+
+    # This part comes last, and the trap takes the file away when a step in it fails or the run is cut
+    # off: CD reads the file as the proof that the whole leg is done. With rsyslog still there, a deploy
+    # would send the containers' logs into its text files too.
+    install -d -m 0755 "$(dirname "$journald_conf")"
+    # shellcheck disable=SC2064 # The path goes in now: the locals are gone when the trap runs.
+    trap "rm -f '$journald_conf'; echo 'FATAL: the 14-day limit of the journal is not on. Removed $journald_conf; run this leg again.' >&2" EXIT
+    if write_file "$journald_conf" 0644 << 'EOF'
+# Written by LotroKoniecDev scripts/hetzner/bootstrap.sh (#1072, ADR-0084); edits here are overwritten.
+# The privacy policy promises at most 30 days for logs that hold visitors' addresses.
+[Journal]
+MaxRetentionSec=14day
+MaxFileSec=1day
+SystemMaxUse=1G
+SplitMode=none
+EOF
+    then
+        systemctl restart systemd-journald
+        # Only the rotate archives the users' files from before SplitMode=none. It also deletes every
+        # archived file that is past the limit.
+        journalctl --rotate
+    fi
+    trap - EXIT
+
+    echo "The system journal of this box keeps at most 14 days and 1 GB. fail2ban logs there, and rsyslog is gone."
+    echo "The containers of compose.hetzner.yaml follow with the next deploy."
+}
+
+fail2ban_logs_to_journal() {
+    grep -qF 'SYSTEMD-JOURNAL' <<< "$(fail2ban-client get logtarget 2>&1 || true)"
+}
+
+# `systemctl restart fail2ban` returns before the server has read its config, and it reports success
+# even when a bad config stops the server a moment later. That would leave ssh with no brute-force ban.
+wait_for_fail2ban_journal() {
+    local conf="$1" tries="${FAIL2BAN_TRIES:-10}" attempt
+    for ((attempt = 1; attempt <= tries; attempt++)); do
+        if fail2ban_logs_to_journal; then
+            return 0
+        fi
+        sleep "${FAIL2BAN_RETRY_SECONDS:-1}"
+    done
+    echo "FATAL: fail2ban does not log to the system journal, or it is not running, so ssh may have no brute-force ban." >&2
+    echo "       Its answer: $(fail2ban-client get logtarget 2>&1 || true)" >&2
+    echo "       To go back: rm $conf && systemctl restart fail2ban" >&2
+    exit 1
+}
+
 # Test seam: `BOOTSTRAP_SOURCE_ONLY=1 . bootstrap.sh` defines the helpers above and stops here,
 # before the script touches anything. It is what lets the self-tests drive ensure_swap,
-# ensure_docker_user_firewall, ensure_unattended_reboot and ensure_stack_directories against a temp
-# root, and how an already-bootstrapped box gets one leg without a full re-run (#708, #808, #1327,
-# #1623).
+# ensure_docker_user_firewall, ensure_unattended_reboot, ensure_stack_directories and
+# ensure_log_retention against a temp root, and how an already-bootstrapped box gets one leg without a
+# full re-run (#708, #808, #1327, #1623, #1072).
 if [ "${BOOTSTRAP_SOURCE_ONLY:-0}" = "1" ]; then
     # `return` is the sourced path; the fallback catches someone EXECUTING the script with the seam
     # set, where a bare `return` would be an error. SC2317: not dead code, just conditionally reached.
@@ -470,6 +557,10 @@ then
     systemctl restart fail2ban
 fi
 systemctl enable --now fail2ban
+
+# After the fail2ban leg, because it changes where fail2ban logs.
+log "log retention (every log in the system journal, at most 14 days)"
+ensure_log_retention
 
 log "unattended-upgrades (+ a night reboot when an update needs one)"
 write_file /etc/apt/apt.conf.d/20auto-upgrades 0644 <<'EOF' || true

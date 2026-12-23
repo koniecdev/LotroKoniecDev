@@ -9,10 +9,11 @@
 # the apps is plain HTTP on :8080 with X-Forwarded-Proto/Host/For set, exercising UseForwardedHeaders
 # (M6-02). Explicit `tls` files make Caddy serve our cert and skip ACME — no internet needed.
 
-# The same header limit as .docker/hetzner/Caddyfile, which says why (#989).
+# The same header limit and protocols as .docker/hetzner/Caddyfile, which says why (#989, #1801).
 {
 	servers {
 		max_header_size 32KiB
+		protocols h1 h2
 	}
 }
 

@@ -719,9 +719,12 @@ run_deploy "$stack" IMAGE_TAG=sha-abc1234 STUB_DIGEST="$GOOD_DIGEST" STUB_UP_FAI
 [ "$(env_tag "$stack")" = 'sha-0000000' ] \
     || fail '.env must still name the previous tag when the roll failed' "$(env_tag "$stack")"
 grep -q 'PREVIOUS_IMAGE_TAG=sha-0000000' <<<"$LAST_OUTPUT" || fail 'CD was not told what to roll back to'
-grep -q 'Deploy FAILED' <<<"$LAST_OUTPUT" || fail 'the failure banner (with container logs) was not printed'
-called 'logs' || fail 'container logs were not dumped on failure'
-pass 'a failed up -d exits non-zero, dumps logs, leaves .env on the live tag, and names the rollback target'
+grep -q 'Deploy FAILED' <<<"$LAST_OUTPUT" || fail 'the failure banner was not printed'
+called 'compose.hetzner.yaml ps' || fail 'the state of the containers was not printed'
+called 'compose.hetzner.yaml logs' && fail 'deploy.sh printed the container logs; it must only say where they are'
+grep -qF "cd $stack && docker compose -f compose.hetzner.yaml logs --tail=80 auth-api tms-api frontend caddy" <<<"$LAST_OUTPUT" \
+    || fail 'the operator was not told how to read the container logs'
+pass 'a failed up -d exits non-zero, says where the logs are, leaves .env on the live tag, and names the rollback target'
 
 # --- The parked e-mail expiry policy (ADR-0036 §6, #1085) ------------------------------------------
 
@@ -860,7 +863,7 @@ stack="$(new_stack nologinfail)"
 run_deploy "$stack" IMAGE_TAG=sha-abc1234 STUB_DIGEST="$GOOD_DIGEST" STUB_PULL_FAIL=1 \
     DOCKER_CONFIG="$TMP_ROOT/caller-docker-config" DOCKER_AUTH_CONFIG='marker-not-a-login'
 [ "$LAST_STATUS" -ne 0 ] || fail 'a failed pull must fail the script'
-called 'logs' || fail 'the failure trap did not dump the container logs'
+called 'compose.hetzner.yaml ps' || fail 'the failure trap did not ask for the state of the containers'
 [ -s "$STUB_ENV_LOG" ] || fail 'the stub recorded no docker call'
 leaks="$(grep -vxF 'config=/nonexistent auth=' "$STUB_ENV_LOG" || true)"
 [ -z "$leaks" ] || fail 'a docker call could read a stored registry login' "$leaks"

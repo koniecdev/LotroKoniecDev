@@ -183,23 +183,25 @@ unset DOCKER_AUTH_CONFIG
 COMPOSE=(docker compose -f "$COMPOSE_FILE")
 compose() { "${COMPOSE[@]}" "$@"; }
 
-# Any failure below leaves the box mid-roll; the logs of the migrator and the apps are what an
-# operator (or the CD log) needs to see, so print them before dying.
-dump_logs_on_failure() {
+# Any failure below leaves the box mid-roll, so print which container is in which state and where the
+# container logs are. The logs themselves stay on the box and in Grafana. A failed migration needs no
+# extra step: `compose run` below already prints the migrator's own output.
+report_failure() {
     status=$?
     # A run that stops in the last step must not leave its temp copy of .env behind: it holds every
     # secret, and in a root run it may still belong to root (#1206). After the rename it is gone.
     [ -z "$env_tmp" ] || rm -f -- "$env_tmp" || true
     if [ "$status" -ne 0 ]; then
-        log "Deploy FAILED (exit ${status}) — container state and recent logs:"
+        log "Deploy FAILED (exit ${status}) — container state:"
         compose ps || true
-        compose logs --tail=80 --no-color migrator auth-api tms-api frontend caddy || true
+        echo "The container logs are in Grafana, and on this box:"
+        echo "  cd ${STACK_DIR} && docker compose -f ${COMPOSE_FILE} logs --tail=80 auth-api tms-api frontend caddy"
     fi
     exit "$status"
 }
 # Set before the trap: a value the caller's environment gives env_tmp must never reach the rm above.
 env_tmp=''
-trap dump_logs_on_failure EXIT
+trap report_failure EXIT
 
 previous_tag="$(sed -n 's/^IMAGE_TAG=//p' .env | head -1)"
 log "Rolling ${STACK_DIR} to IMAGE_TAG=${IMAGE_TAG} (was: ${previous_tag:-<unset>})"

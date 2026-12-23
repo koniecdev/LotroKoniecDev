@@ -70,6 +70,14 @@ Detailed analysis: [launcher-clean-start-write-2026-12-15.md](launcher-clean-sta
 - Stopped while a batch of forward iterations runs, it leaves its journal `client_local_English.dat.jrnl`; its next start deletes the journal and finishes the file
 - The DAT header's file size (offset 0x148) equals the length of every whole file and is larger than a file cut while the parts are written; a whole file has zero bytes near its end, so zeros prove nothing
 
+### Which game fonts have Polish letters, and how a font can be changed (2026-12-23)
+Detailed analysis: [game-fonts-2026-12-23.md](game-fonts-2026-12-23.md) (#1584) · decision: ADR-0083
+- **45 of the 48 fonts have every Polish letter; three have only "ó"**, and the game draws "?" for a missing letter. Three layout values and the game's default font name one of those three
+- Seen in the game: race and class descriptions and trait names on character creation. Read from the files, not seen: origin descriptions, naming hints, the deed log, a few crafting, auction and housing texts. The start screen is fine
+- A layout (`0x22`), the default font (`58000000`) and a font (`0x42`) can be written like text and put back; **a real update (Update 50 to the current version) left them alone** and replaced only what SSG changed
+- **A write stopped in the middle can lose the whole subfile, text included, and the launcher does not bring it back**
+- Not proven: nobody has seen the repaired letters in the game yet
+
 ### DAT Protection: NOT NEEDED — Translations Survive Updates (incl. MAJOR), per-SubFile
 Detailed analysis: [dat-protection.md](dat-protection.md)
 - **PROVEN by 9 independent tests** including majors 47.2→48.0 (2026-04-23) and 48.8→49.1 (2026-08-02)

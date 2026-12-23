@@ -59,6 +59,22 @@ DAT superblock (start of the .dat file; all uint32 little-endian):
   (docs/knowledge-base/launcher-clean-start-write-2026-12-15.md).
 ```
 
+Records that decide which font a text gets. The patcher does not write them yet (ADR-0083, plan):
+
+```
+Font (type 0x42; 45 in client_local_English.dat, 3 in client_general.dat; all uint32 unless noted):
+  id | height | width | glyph count
+  Glyph[] (11B): width, height (1B each) | three signed offsets (1B each) | UTF-16 letter (2B) | x, y (2B each)
+  two not decoded | baseline | id of the glyph picture | id of the outline picture (type 0x41, client_surface.dat)
+Layout (type 0x22, 303, all in the English file): a font number stands right after its property id:
+  E9 06 00 00 <font id>   the font of an element or a shared style (the styles are in 22000002)
+  7A 04 00 00 <font id>   the font of a marked part of a text
+Locale (58000000): holds the default font, for a text that names none. No property id before it.
+```
+
+Fonts 42000027, 42000028 and 420000FD have no Polish letters except ó. Never use byte positions, and never
+search a layout for a bare font id. Details: docs/knowledge-base/game-fonts-2026-12-23.md.
+
 Critical format facts:
 
 - **Piece lengths are CHARACTER counts, not byte counts** — bytes on disk = `count * 2` (UTF-16LE,
@@ -95,6 +111,12 @@ Critical format facts:
   needs ⇒ extend `DatExportNative` + `DatFileHandler`, expose via the port.
 - The native DLL **closes the file on its own terms** — read the vnum BEFORE patching if you need
   it afterwards (PatchCommand already does this; preserve that ordering).
+- `PurgeSubfileData` removes the subfile from the file's list at once, with no flush. `PutSubfileData` of
+  the library also takes the entry out and adds it again, so a process killed inside a write can lose
+  the whole subfile, and the launcher does not bring it back. The library's put alone can write a missing subfile
+  back; `DatFileHandler.PutSubfileData` cannot, because its purge fails first (measured 2026-12-23).
+- The library's `GetSubfileData` returns the number of bytes, and -2 with an untouched buffer for a missing
+  subfile. Our declaration drops that result, so `DatFileHandler` reports such a read as a success.
 - None of this runs on macOS — unit tests mock `IDatFileHandler`; real-DAT verification lives in
   `Tests.E2E` (`SkippableFact`, Windows-only). Don't write unit tests that need the real DLL.
 

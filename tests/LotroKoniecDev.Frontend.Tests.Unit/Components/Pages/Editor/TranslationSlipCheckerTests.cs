@@ -738,6 +738,7 @@ public sealed class TranslationSlipCheckerTests
     [InlineData("'They call me 'Boy.''", "'Mówią na mnie „Chłopiec”.'")]
     [InlineData("'They call me 'The Bloody!''", "'Mówią na mnie „Krwawy”!'")]
     [InlineData("'Do you know 'The Legend?''", "'Czy znasz „Legendę”?'")]
+    [InlineData("'Do you know 'The Legend?!''", "'Czy znasz „Legendę”?!'")]
     [InlineData("'They call me 'friend...''", "'Mówią na mnie „przyjaciel”...'")]
     [InlineData("'They call me 'friend...''", "'Mówią na mnie „przyjaciel”…'")]
     [InlineData("'They call me 'Boy.''" + ParagraphBr + "'Come.'", "'Mówią na mnie „Chłopiec”.'" + ParagraphBr + "'Chodź.'")]
@@ -833,6 +834,8 @@ public sealed class TranslationSlipCheckerTests
     [InlineData("'They call me 'Boy.''", "'Mówią na mnie „Chłopiec.'")]
     [InlineData("'They call me 'Boy.''", "'Mówią na mnie 'Chłopiec'.'")]
     [InlineData("'They call me 'Boy.''", "'Mówią na mnie " + GameQuote + "Chłopiec" + GameQuote + ".'")]
+    [InlineData("'They call me 'Boy.''", "'Mówią na mnie „Chłopiec”.”")]
+    [InlineData("'I read 'Elves' and 'Boys.''", "'Czytałem „Elfów” i „Chłopców.'")]
     public void Check_WhenATitleThatEndsASpeechLosesOrChangesAQuote_FindsAFinalSignSlip(string sourceText, string translatedText)
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);

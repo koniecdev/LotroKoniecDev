@@ -57,6 +57,12 @@ its own. A second job with the required name, skipped, would report the check as
 `scripts/tests/pr-verify-required-check.tests.sh` pins all of this (and the `gitleaks` job's start
 checks), and runs in pr-verify, `actionlint.yml` and `ci.yml`.
 
+## A workflow that reacts to a PR runs on `pull_request` (#1678)
+
+GitHub blocks `pull_request_target` in public repositories by default. The refused run shows only
+in the Actions tab, not on the PR, so nobody notices it. Under `pull_request`, a PR from a fork gets
+a read-only token.
+
 ## Change classification (`scripts/ci/classify-changes.sh`)
 
 Every PR gets three **independent** verdicts: `code` (restore + Release build + unit + integration

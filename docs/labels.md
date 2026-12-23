@@ -189,10 +189,14 @@ when they read the PR.
 
 The workflow runs only when a PR opens, so some PRs get no label: a later push that brings in
 Windows-only code, a file moved out of the listed paths, or a workflow run that failed or never
-ran. Add the label by hand then, and also when a change reaches Windows-only behaviour from another
-folder, for example a new write path into the game file in the patcher Domain. The name lives in
-three places: the label on GitHub, `.github/labeler.yml` and the train's skip list. Rename it in all
-three at once, or the hold stops without a warning.
+ran. A run that GitHub refuses to start shows only in the Actions tab, not on the PR. A PR from a
+fork gets no label, whatever its run shows: its token is read-only. A PR that opens with a merge
+conflict gets none either: GitHub starts no run for it, and the push that fixes the conflict is not
+a trigger. When such a PR changes Windows-only code, add the label by hand. Do the same when a
+change reaches Windows-only behaviour from another folder, for example a new write path into the
+game file in the patcher Domain. The name lives in three places: the label on GitHub,
+`.github/labeler.yml` and the train's skip list. Rename it in all three at once, or the hold stops
+without a warning.
 
 `post-mvp` is this repo's release gate. This repo tracks "required for the release" through the
 `M{milestone}-{nn}` title prefix, not through `release-*` labels.

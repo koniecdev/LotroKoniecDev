@@ -112,7 +112,8 @@ One test class per flow, in `Flows/`:
   form and the search and status fields wide enough on every desktop width, shares one row on a wide
   screen, and stacks its fields on a phone.
 - `TranslationListWayBackTests`: search + status + page 2 on the list → "Edytuj" → save →
-  "Wróć do listy" shows the same list (#1452).
+  "Wróć do listy" shows the same list (#1452); a click on a FileId opens the whole file in a new tab,
+  and the first tab keeps its address and an unsent tick (#1756).
 - `TranslationListInlineSaveTests`: "Edytuj tutaj" on a row below the fold → save → the same list,
   scrolled to the saved row below the navbar; a refused save stays in its open row; a row the save
   took out of the status filter leaves a note in its place; bulk approve still works (#1493).

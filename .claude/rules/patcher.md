@@ -42,8 +42,9 @@ one endless line (#1716).
 
 ## Writing the game file (ADR-0085)
 
-- Every open of the game file goes through `DatFileHandler.Open`. It finishes a save that was stopped half way,
-  for reads too, because such a file opens without an error and lists thousands of subfiles too few.
+- Every open that reads or writes records goes through `DatFileHandler.Open` (`ReadVersion` reads only two numbers
+  of the header). It finishes a save that was stopped half way, for reads too, because such a file opens without
+  an error and lists thousands of subfiles too few.
 - The mark in the header (`DatFileHeader.HasStoppedWrite`) says if a save was stopped, never the journal file
   `<game file>.jrnl`: the launcher leaves one next to a whole file too. Never open a marked file without the journal flag.
 - Code that renames or deletes the game file calls `FinishStoppedWrite` first. A rename parts the file from its

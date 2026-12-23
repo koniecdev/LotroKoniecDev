@@ -68,7 +68,7 @@ journal of a batch it had not started to apply.
 
 | Case | First call | Second call |
 |---|---|---|
-| Nothing to save | 1 | – |
+| Nothing to save | 1 | 1 |
 | A good save | 1 | 1 |
 | The journal cannot be written (the folder refuses new files) | 0, and nothing is saved | – |
 | The journal is written, but the game file cannot be changed | **1** | 0 |

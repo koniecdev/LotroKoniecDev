@@ -119,8 +119,8 @@ Critical format facts:
 - **A number other than 0 at `0x16C` means a half-changed file.** It opens with 6 and 130 and lists thousands of
   subfiles too few. Only an open with 386 finishes it (`DatFileHandler.Open` and `FinishStoppedWrite` do). A journal
   next to a file without the mark means nothing.
-- **`Flush` returns 1 also when the change of the file failed.** Only two good results in a row prove a save. 0 means
-  that nothing was saved.
+- **`Flush` returns 1 also when the change of the file failed.** Only two good results in a row prove a save. After
+  a failed save the file can hold the old texts, the new ones or half of the change.
 - **After a failed save `CloseDatFile` leaves the file locked** until the process ends. `DatFileHandler` closes that
   handle itself (`AbandonedDatHandle`), so never call `CloseDatFile` for a written file anywhere else.
 - A test can run the real library with no game file: `Tests.Infrastructure/Shared/SmallDat.cs` makes a real DAT of 1 MB,

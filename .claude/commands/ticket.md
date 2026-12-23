@@ -827,9 +827,9 @@ rebase brings them.
      - A small finding that none of them can meet becomes a documented assumption (bucket 4).
      - Any other takes the route **A choice only the maintainer can make** (above).
   2. **Real, older than this diff, and no ticket.** The same code or behavior is on `main`, and
-     `gh issue list --state all --search "<key words>"` finds no open ticket that names this case
-     (a ticket closed as completed that names it means the bug came back: file a new ticket that
-     links it). A small finding comes here only when a player or a translator can meet the wrong
+     `gh issue list --state all --search "<key words>"` finds no other open ticket that names this
+     case (a ticket closed as completed that names it means the bug came back: file a new ticket
+     that links it). A small finding comes here only when a player or a translator can meet the wrong
      result. File it as the class of bug it belongs to, not as one case (`docs/labels.md` →
      **One bug class per ticket**; its "Never drop a finding" covers only what this sort files):
      a new ticket, or a new case added to an open ticket of the
@@ -842,14 +842,16 @@ rebase brings them.
      its details go into your final reply. The report's **Doubts**, like every public text, says only
      "one security finding is reported privately".
   3. **Already decided.** Somebody decided this case before this diff. What counts:
-     - the ticket's body asks for it by name (a plan or READY comment a session wrote does not
-       count);
+     - this ticket's body asks for this behaviour by name (a plan or READY comment a session wrote
+       does not count);
      - an `Owner decision`, in a comment that passes step 2's test or in the body of a ticket the
        owner's account wrote;
-     - a wiki page, an ADR, a spec or a rule that names the wrong result and **accepts** it (a
-       trade-off, a known gap), as it stands on `origin/main` (`git show origin/main:<path>`;
-       ADR-0067 §8 and ADR-0008 §3 list whole kinds of finding);
-     - a ticket that names this case and is open, or was closed as not planned.
+     - a wiki page, an ADR, a spec, a rule or `docs/security/pre-launch-review.md`, when it names
+       the wrong result and **accepts** it (a trade-off, a known gap), as it stands on
+       `origin/main` (`git show origin/main:<path>`; ADR-0067 §8 and ADR-0008 §3 list whole kinds
+       of finding);
+     - another ticket that names this case and is open, or was closed as not planned. Never this
+       ticket: its PR closes it.
 
      A text that only describes what the code does decides nothing. Neither does a text or a test
      this diff adds, unless it writes down an answer the owner gave in this ticket. Search the
@@ -927,7 +929,8 @@ rebase brings them.
     again. The suite counts in the report's Proof come from the last `gate-runner` run on the
     pushed commit.
 - **A PR ships only when nothing can be wrong.** Every gate above is already green on the pushed
-  commit and no open question, TODO or unverified assumption remains. Any gate unproven (Docker
+  commit and no open question, TODO or unverified assumption remains (a question that has its own
+  ticket by step 7's bucket 1 does not count). Any gate unproven (Docker
   down, a suite skipped, review verdict missing) → **push the branch, write the report (step 9) as
   an issue comment instead, and stop before `gh pr create`** — no draft PR either: a bare branch
   push is free, every later push to an open PR re-runs pr-verify on billed minutes. Write the
@@ -955,10 +958,10 @@ rebase brings them.
   opens (`docs/labels.md`). A session that runs on Windows does that check itself and puts the
   E2E counts in its report; any other session lists the manual steps under
   `## Before merge, on Windows` and passes `--label needs-windows-check` to `gh pr create`, because
-  the workflow sees only the paths in `.github/labeler.yml`. Check that the report names a ticket,
-  or the older decision that accepts it, for every known bug that stays in the code and that a
-  player or a translator can meet (step 7's sort; a security finding that stays private keeps its
-  own route). Run step 10 on that file,
+  the workflow sees only the paths in `.github/labeler.yml`. Check that the report names
+  another ticket, or the older decision that accepts it, for every known bug that stays in the
+  code and that a player or a translator can meet (step 7's sort; a security finding that stays
+  private keeps its own route). Run step 10 on that file,
   then, from the worktree root (step 0), `gh pr create` with the title mirroring the ticket and
   `--body-file <that file>`. The ticket is
   the authorization — do not stop to ask for permission to commit, push, or open the PR.

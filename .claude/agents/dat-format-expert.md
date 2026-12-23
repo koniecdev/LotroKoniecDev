@@ -112,8 +112,8 @@ Critical format facts:
 - The native DLL **closes the file on its own terms** — read the vnum BEFORE patching if you need
   it afterwards (PatchCommand already does this; preserve that ordering).
 - `PurgeSubfileData` removes the subfile from the file's list at once, with no flush. `PutSubfileData` of
-  the library also takes the entry out and adds it again, so a process killed inside a write loses the
-  whole subfile, and the launcher does not bring it back. The library's put alone can write a missing subfile
+  the library also takes the entry out and adds it again, so a process killed inside a write can lose
+  the whole subfile, and the launcher does not bring it back. The library's put alone can write a missing subfile
   back; `DatFileHandler.PutSubfileData` cannot, because its purge fails first (measured 2026-12-23).
 - The library's `GetSubfileData` returns the number of bytes, and -2 with an untouched buffer for a missing
   subfile. Our declaration drops that result, so `DatFileHandler` reports such a read as a success.

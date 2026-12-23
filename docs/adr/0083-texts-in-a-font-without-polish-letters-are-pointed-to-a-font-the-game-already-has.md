@@ -66,9 +66,10 @@ The numbers are fixed in the code. They never come from the translation file or 
 
 ### 3. The record itself says if there is work to do
 
-The font step runs in every „Graj” that reaches the text patch and does not fail there, whether or not the
-translation file changed. A „Graj” that only starts the launcher, for a clean start or with the translation
-off, does not run it.
+The font step runs in every „Graj” whose text part goes on to the launcher: after a patch that worked, after a
+repair of texts (also one that failed), and when no text had to be written. When the patch fails, „Graj” stops
+there, as today. A „Graj” that only starts the launcher, for a clean start or with the translation off, does
+not run the step.
 
 The step opens the file read-only, searches, and opens it for writing only when it found a number to replace.
 Before a write it reads the record again through the write handle and changes those bytes, so it never puts
@@ -96,9 +97,9 @@ font for a text, the step finds nothing and SSG's choice stays.
   includes a player who chose „Nie teraz” when the app asked for the right to change the game folder and whose
   texts are up to date. A new translation that cannot be written still stops „Graj” before the launcher, as
   today (spec 0016), and then the font step does not run at all.
-- When the delete of a record is refused, the record is still whole, and nothing is written back.
-- When the delete worked and the write failed, the old bytes are still in memory and are written back once.
-  That write must leave out the delete, because the delete of a record that is already gone fails
+- When the write of one record fails, the step reads the list of records again. A record that is still in the
+  list is left alone, for example after a refused delete. When it is gone, its old bytes are still in memory and
+  are written back once. That write must leave out the delete, because the delete of a missing record fails
   (`DatFileHandler.PutSubfileData` always deletes first). A native result of 0 or less counts as a failure.
   When this fails too, the same run tells the player.
 - #1800 needs the same way to put old bytes back. The ticket that lands first builds it in `DatFileHandler`,
@@ -106,10 +107,11 @@ font for a text, the step finds nothing and SSG's choice stays.
 - The step changes three records today: `22000002`, `22000045` and `58000000`. All three are in every file we
   have, from 49.8 to today. When the file lists its records and one of these is missing, the step treats the
   file as damaged, not as "nothing to do": it writes nothing, and the app tells the player to use „Napraw
-  teksty”. An empty list, or a file that does not open, is a failed step and not damage. If SSG ever removes
-  one of the three, the message is wrong until the next version of the app. We accept that.
+  teksty”. The game still starts, as #1800 has it for a lost text. An empty list, or a file that does not
+  open, is a failed step and not damage. If SSG ever removes one of the three, the message is wrong until the
+  next version of the app. We accept that.
 - That button gives the game a whole new English file (spec 0022), so it repairs this damage too.
-- A program that is killed inside the write of one record still loses it. The dangerous moment is about 1 ms,
+- A program that is killed inside the write of one record can still lose it. The dangerous moment is about 1 ms,
   once per change, so no copy of the old records is kept on disk. A power cut and a system crash were not
   tested. Windows may write to the disk later, so there the moment can be longer. The same gap in the text
   patch is longer too, and has its own ticket (#1800).
@@ -207,8 +209,7 @@ It stays only until the fix (wiki `Zasady-tłumaczenia`).
 - The step belongs to the shared run flow, in `PatchIfNeededService`, after the text patch or repair, and
   behind a port like the other DAT work. The command-line `launch` gets it through the same code. `patch` does
   not, because it calls the patching service directly. #1784 removes both, so neither gets anything of its own.
-- `DatFileHandler` and `IDatFileHandler`: a write without the delete, for a record that is missing, and a result
-  that tells a refused delete from a failed write.
+- `DatFileHandler` and `IDatFileHandler`: a write without the delete, for a record that is missing.
 - `DatExportNative.GetSubfileData` is declared without a result. The library returns the number of bytes, and
   -2 for a missing record. A read that does not return the expected size is a failure (§3).
 - The comment on `PurgeSubfileData` in `DatExportNative.cs` says that the entry of the subfile stays. It does
@@ -224,9 +225,10 @@ It stays only until the fix (wiki `Zasady-tłumaczenia`).
 - Tests of the search, over made-up records: both property ids, a bare number, no hit and two hits in
   `58000000`, a missing replacement font, an empty list, a read that brings another number of bytes than the
   list says (for a layout and for `58000000`), and a record that changed between the two reads.
-- Tests of §5: one of the three records is missing (no write, and the message), a refused delete (nothing is
-  written back), a failed write (the old bytes are back), a write-back that fails too (the message), a native
-  result below 0, and a failed step with texts that are up to date (the launcher starts).
+- Tests of §5: one of the three records is missing (no write, the message, and the launcher starts), a failed
+  write with the record still in the list (nothing is written back), a failed write with the record gone (the
+  old bytes are back), a write-back that fails too (the message), a native result below 0, and a failed step
+  with texts that are up to date (the launcher starts).
 - A Windows test on a copy of the real file.
 
 ## References

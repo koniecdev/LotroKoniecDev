@@ -278,5 +278,6 @@ update does to a changed font was measured only for "SSG did not touch it".
   task of the fix ticket.
 - That the deed log and the default-font places show "?" today.
 - That the change survives more than one update.
+- How the game behaves when `22000002` is missing.
 - Where the game uses one more element of the shared styles that gets the default font (`ColorNameText` in
   `22000002`).

@@ -377,6 +377,31 @@ public sealed class MainWindowTests
     }
 
     [Fact]
+    public async Task Show_Always_KeepsTheRiskNoteBetweenTheWindowsSides()
+    {
+        (double Left, double Right, double WindowWidth) note = await _fixture.Session.Dispatch(
+            () =>
+            {
+                MainWindow window = ShowWith(CreateViewModel());
+                try
+                {
+                    TextBlock risk = window.FindControl<TextBlock>("RiskNoticeText").ShouldNotBeNull();
+                    double left = risk.TranslatePoint(new Point(0, 0), window).ShouldNotBeNull().X;
+                    return (left, left + risk.Bounds.Width, window.ClientSize.Width);
+                }
+                finally
+                {
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // The window does not scroll sideways, so whatever is past a side cannot be read.
+        note.Left.ShouldBeGreaterThanOrEqualTo(0);
+        note.Right.ShouldBeLessThanOrEqualTo(note.WindowWidth);
+    }
+
+    [Fact]
     public async Task Show_WithASavedGame_HidesTheGameFolderPanel()
     {
         bool? panelVisible = await _fixture.Session.Dispatch(

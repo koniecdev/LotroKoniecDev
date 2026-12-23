@@ -274,6 +274,13 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
                 return;
             }
 
+            // The download can take minutes, and the launch step sees a running game only after the mark below is gone.
+            if (await GameRunningTextAsync() is { } startedDuringTheDownload)
+            {
+                EndWithFailure(Joined(startedDuringTheDownload, notes));
+                return;
+            }
+
             // Right before the patch: a run that stops half way must not leave the file marked as clean English, and a
             // run that fails before it keeps the mark, so a later switch-off needs no second download.
             Result forgotten = await RunAsync("forget the clean game file", () => _cleanStartFiles.ForgetCleanGameFile(files));
@@ -656,8 +663,8 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// Checked before the download and the copy, so a running game costs no work. The patch step checks
-    /// again, because the game may start in between.
+    /// Checked before the download and the copy, so a running game costs no work, and again after them. The
+    /// patch step checks too, because the game may start in between.
     /// </summary>
     private async Task<string?> GameRunningTextAsync()
     {

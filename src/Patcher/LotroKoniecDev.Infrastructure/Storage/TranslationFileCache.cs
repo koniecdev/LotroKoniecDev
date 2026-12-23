@@ -53,8 +53,8 @@ public sealed class TranslationFileCache : ITranslationFileCache
     }
 
     /// <summary>
-    /// On Windows this fails while another program has the file open, even only for reading. The old file then
-    /// stays whole, and the save is reported as failed.
+    /// Windows refuses the move while another program has the file open, even only for reading. A write in place
+    /// still works when that program allows it, so a backup or a virus scanner does not stop „Graj”.
     /// </summary>
     private static void Replace(string path, string content)
     {
@@ -62,12 +62,27 @@ public sealed class TranslationFileCache : ITranslationFileCache
         try
         {
             File.WriteAllText(tempPath, content);
+            if (!TryMove(tempPath, path))
+            {
+                File.WriteAllText(path, content);
+            }
+        }
+        finally
+        {
+            DeleteQuietly(tempPath);
+        }
+    }
+
+    private static bool TryMove(string tempPath, string path)
+    {
+        try
+        {
             File.Move(tempPath, path, overwrite: true);
+            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            DeleteQuietly(tempPath);
-            throw;
+            return false;
         }
     }
 

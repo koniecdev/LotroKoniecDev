@@ -5,7 +5,7 @@ namespace LotroKoniecDev.Tests.Infrastructure.Tests;
 
 /// <summary>
 /// The save of a downloaded translation file while another program, such as an editor, has the old one open
-/// (#1381, #1383). Only Windows refuses to replace a file in use, so this case lives here.
+/// (#1381, #1383). Only Windows refuses to replace a file in use, so these cases live here.
 /// </summary>
 public sealed class TranslationFileCacheTests : IDisposable
 {
@@ -22,9 +22,9 @@ public sealed class TranslationFileCacheTests : IDisposable
     [Theory]
     [InlineData(FileShare.ReadWrite)]
     [InlineData(FileShare.ReadWrite | FileShare.Delete)]
-    public void Save_WhileAnotherProgramReadsTheFile_ShouldFailAndKeepTheEarlierFileWithItsETag(FileShare share)
+    public void Save_WhileAnotherProgramReadsTheFileAndAllowsWrites_ShouldStillSaveTheNewFile(FileShare share)
     {
-        // Arrange: Windows refuses the move also when the other program allows a delete.
+        // Arrange: Windows refuses the move here, also when the other program allows a delete.
         TranslationFileCache sut = new();
         string path = Path.Combine(_folder, "polish.txt");
         sut.Save(path, "earlier", "\"earlier\"").IsSuccess.ShouldBeTrue();
@@ -32,6 +32,28 @@ public sealed class TranslationFileCacheTests : IDisposable
 
         // Act
         using (new FileStream(path, FileMode.Open, FileAccess.Read, share))
+        {
+            save = sut.Save(path, "new", "\"new\"");
+        }
+
+        // Assert
+        save.IsSuccess.ShouldBeTrue();
+        File.ReadAllText(path).ShouldBe("new");
+        sut.ReadETag(path).ShouldBe("\"new\"");
+        Directory.GetFiles(_folder).Select(Path.GetFileName).ShouldBe(["polish.txt", "polish.txt.etag"], ignoreOrder: true);
+    }
+
+    [Fact]
+    public void Save_WhileAnotherProgramAllowsNoWrites_ShouldFailAndKeepTheEarlierFileWithItsETag()
+    {
+        // Arrange
+        TranslationFileCache sut = new();
+        string path = Path.Combine(_folder, "polish.txt");
+        sut.Save(path, "earlier", "\"earlier\"").IsSuccess.ShouldBeTrue();
+        Result save;
+
+        // Act
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
             save = sut.Save(path, "new", "\"new\"");
         }

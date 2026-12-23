@@ -129,6 +129,33 @@ public sealed class PatchAndPlayDownloadTests
     }
 
     [Fact]
+    public async Task PlayAsync_TheGameStartsDuringTheDownload_EndsTheRunAndKeepsTheMarkOfACleanGameFile()
+    {
+        // Arrange: without the mark, a later switch-off would download the whole 2 GB game file again (spec 0022).
+        ViewModelBuilder builder = ViewModelBuilder.WithASavedGame();
+        TaskCompletionSource<Result<TranslationFileSyncResponse>> download = HoldTheDownload(builder);
+
+        // Act
+        string status = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                PatchAndPlayViewModel viewModel = Create(builder);
+                Task run = viewModel.PlayAsync();
+                await WaitUntil(() => builder.SyncHandler.ReceivedCalls().Any());
+                builder.ProcessDetector.IsLotroRunning().Returns(true);
+                download.SetResult(Downloaded());
+                await run;
+                return viewModel.StatusText;
+            },
+            CancellationToken.None);
+
+        // Assert
+        status.ShouldBe("Gra albo jej launcher już działa. Zamknij je i spróbuj ponownie.");
+        builder.CleanStartFiles.DidNotReceive().ForgetCleanGameFile(Arg.Any<DesktopPatchFiles>());
+        await builder.LaunchHandler.DidNotReceive().Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task PlayAsync_ADownloadThatTakesFiveSeconds_SaysWhatItWaitsForUntilTheDownloadEnds()
     {
         // Arrange

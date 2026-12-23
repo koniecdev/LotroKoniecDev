@@ -223,6 +223,44 @@ public sealed class PatchingServiceTests
     }
 
     [Fact]
+    public void ApplyTranslations_AStoppedWriteCannotBeFinishedAndTheFileNamesWhy_ShouldReturnThatReason()
+    {
+        // Arrange: a file without write rights cannot be finished, and that is what the player can change (#1248).
+        SetupAllPassingDefaults();
+        SetupTranslations(CreateTranslation());
+        const string datFilePath = "/game/client_local_English.dat";
+        _datFileHandler.Open(datFilePath, DatFileAccess.ReadWrite)
+            .Returns(Result.Failure<int>(DomainErrors.DatFile.StoppedWriteNotFinished(datFilePath)));
+        _writeAccessChecker.CheckFile(datFilePath).Returns(new DatFileWriteCheck(DatFileWriteRefusal.AccessDenied));
+
+        // Act
+        Result<PatchSummaryResponse> result = _sut.ApplyTranslations("/translations/polish.txt", datFilePath);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("DatFile.WriteAccessDenied");
+    }
+
+    [Fact]
+    public void ApplyTranslations_AStoppedWriteCannotBeFinishedButTheFileOpens_ShouldKeepThatError()
+    {
+        // Arrange
+        SetupAllPassingDefaults();
+        SetupTranslations(CreateTranslation());
+        const string datFilePath = "/game/client_local_English.dat";
+        Error openError = DomainErrors.DatFile.StoppedWriteNotFinished(datFilePath);
+        _datFileHandler.Open(datFilePath, DatFileAccess.ReadWrite).Returns(Result.Failure<int>(openError));
+        _writeAccessChecker.CheckFile(datFilePath).Returns(new DatFileWriteCheck(DatFileWriteRefusal.None));
+
+        // Act
+        Result<PatchSummaryResponse> result = _sut.ApplyTranslations("/translations/polish.txt", datFilePath);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(openError);
+    }
+
+    [Fact]
     public void ApplyTranslations_FileNotInDat_ShouldSkipAndWarn()
     {
         // Arrange
@@ -2109,9 +2147,87 @@ public sealed class PatchingServiceTests
         });
     }
 
+    [Fact]
+    public void ApplyTranslations_TheSaveFails_ShouldReturnTheSaveError()
+    {
+        // Arrange
+        SetupAllPassingDefaults();
+        SetupTranslations(CreateTranslation());
+        _datFileHandler.Flush(DatHandle).Returns(Result.Failure(DomainErrors.DatFile.SaveFailed));
+
+        // Act
+        Result<PatchSummaryResponse> result =
+            _sut.ApplyTranslations("/translations/polish.txt", "/game/client_local_English.dat");
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(DomainErrors.DatFile.SaveFailed);
+    }
+
+    [Fact]
+    public void ApplyTranslations_TheSaveFails_ShouldSaveNeitherTheLedgerNorTheSnapshot()
+    {
+        // Arrange: both would describe texts that the DAT may not hold (ADR-0085 §4).
+        SetupAllPassingDefaults();
+        SetupTranslations(CreateTranslation());
+        _datFileHandler.Flush(DatHandle).Returns(Result.Failure(DomainErrors.DatFile.SaveFailed));
+
+        // Act
+        _sut.ApplyTranslations("/translations/polish.txt", "/game/client_local_English.dat");
+
+        // Assert
+        _translationLedger.DidNotReceive().Save(
+            Arg.Any<string>(), Arg.Any<IReadOnlyDictionary<LedgerKey, string>>());
+        _snapshotStore.DidNotReceive().Save(Arg.Any<string>(), Arg.Any<SubFileIterationSnapshot>());
+    }
+
+    [Fact]
+    public void ApplyTranslations_TheSaveFails_ShouldFlushOnceAndClose()
+    {
+        // Arrange
+        SetupAllPassingDefaults();
+        SetupTranslations(CreateTranslation());
+        _datFileHandler.Flush(DatHandle).Returns(Result.Failure(DomainErrors.DatFile.SaveFailed));
+
+        // Act
+        _sut.ApplyTranslations("/translations/polish.txt", "/game/client_local_English.dat");
+
+        // Assert
+        _datFileHandler.Received(1).Flush(DatHandle);
+        _datFileHandler.Received(1).Close(DatHandle);
+    }
+
+    [Theory]
+    [InlineData(TextFileId)]
+    [InlineData(TextFileId2)]
+    public void ApplyTranslations_ASubFileIsLost_ShouldFailAndSaveNoSnapshot(int lostFileId)
+    {
+        // Arrange: the first subfile is written when the second one starts, and the last one after the
+        // loop. A new snapshot would forget the lost subfile.
+        SetupAllPassingDefaults();
+        SetupThreeFragmentSubFiles(TextFileId, TextFileId2);
+        SetupTranslations(CreateTranslation(), CreateTranslation(fileId: TextFileId2));
+        SetupFailingWrite(lostFileId);
+        _datFileHandler.PutBackSubfileData(DatHandle, lostFileId, Arg.Any<byte[]>(), Arg.Any<int>(), Arg.Any<int>())
+            .Returns(Result.Failure(DomainErrors.DatFile.WriteError(lostFileId, "Disk full")));
+
+        // Act
+        Result<PatchSummaryResponse> result =
+            _sut.ApplyTranslations("/translations/polish.txt", "/game/client_local_English.dat");
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(DomainErrors.DatFile.SubFileLost(lostFileId));
+        _snapshotStore.DidNotReceive().Save(Arg.Any<string>(), Arg.Any<SubFileIterationSnapshot>());
+    }
+
     public PatchingServiceTests()
     {
         _datFileHandler = Substitute.For<IDatFileHandler>();
+        _datFileHandler.Flush(Arg.Any<int>()).Returns(Result.Success());
+        _datFileHandler
+            .PutBackSubfileData(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<byte[]>(), Arg.Any<int>(), Arg.Any<int>())
+            .Returns(Result.Success());
         _translationParser = Substitute.For<ITranslationParser>();
         _translationLedger = Substitute.For<ITranslationLedger>();
         _translationLedger.Read(Arg.Any<string>()).Returns(new Dictionary<LedgerKey, string>());

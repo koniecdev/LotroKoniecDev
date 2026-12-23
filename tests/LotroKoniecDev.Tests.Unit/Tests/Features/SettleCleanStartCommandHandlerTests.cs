@@ -50,6 +50,38 @@ public sealed class SettleCleanStartCommandHandlerTests
     }
 
     [Fact]
+    public async Task Handle_NothingSetAside_FinishesAStoppedWriteBeforeItLooksAtTheFiles()
+    {
+        // Arrange: the clean start that follows this call renames the game file, and a renamed file has
+        // lost the journal that finishes it (ADR-0085 §3).
+        _files.Inspect(DatFilePath).Returns(NewFileNextToTheOldOne with { HasSetAside = false });
+
+        // Act
+        await Settle();
+
+        // Assert
+        Received.InOrder(() =>
+        {
+            _datFileHandler.FinishStoppedWrite(DatFilePath);
+            _files.Inspect(DatFilePath);
+        });
+    }
+
+    [Fact]
+    public async Task Handle_AStoppedWriteCannotBeFinished_StillSettles()
+    {
+        // Arrange
+        _datFileHandler.FinishStoppedWrite(DatFilePath)
+            .Returns(Result.Failure(DomainErrors.DatFile.StoppedWriteNotFinished(DatFilePath)));
+
+        // Act
+        Result<CleanStartSettlement> result = await Settle();
+
+        // Assert
+        result.Value.ShouldBe(CleanStartSettlement.Settled);
+    }
+
+    [Fact]
     public async Task Handle_TheLauncherMadeNoNewFile_PutsTheOldOneBackAndKeepsThePatchState()
     {
         // Arrange: the owner decision of 2026-12-14, after SSG's server refused the file for hours.
@@ -405,6 +437,7 @@ public sealed class SettleCleanStartCommandHandlerTests
         _files.DeleteGameFile(Arg.Any<string>()).Returns(Result.Success());
         _files.DeleteSetAside(Arg.Any<string>()).Returns(Result.Success());
         _files.ResetPatchState(Arg.Any<DesktopPatchFiles>()).Returns(Result.Success());
+        _datFileHandler.FinishStoppedWrite(DatFilePath).Returns(Result.Success());
         _datFileHandler.Open(DatFilePath, DatFileAccess.Read).Returns(Result.Success(ReadOnlyHandle));
         GivenNewFileLists(TextFileA, TextFileB);
         GivenLastPatchSnapshot(TextFileA, TextFileB);

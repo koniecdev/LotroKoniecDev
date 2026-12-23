@@ -81,7 +81,7 @@ internal sealed class PatchingService : IPatchingService
 
         int datFileHandle = datFileOpenResult.Value;
 
-        bool datFlushed = false;
+        bool flushTried = false;
 
         try
         {
@@ -153,8 +153,9 @@ internal sealed class PatchingService : IPatchingService
                 (files, _) => $"{files} file(s) could not be written to the DAT.");
 
             // A row reaches the DAT only when its whole subfile is written back, so its ledger entry
-            // waits until then and is dropped when the write fails (ADR-0047 §4).
-            void WriteCurrentSubFile()
+            // waits until then and is dropped when the write fails (ADR-0047 §4). A failed write is only a
+            // warning, because the old text stays. The result fails only when the old text is lost too.
+            Result WriteCurrentSubFile()
             {
                 // A subfile where the guard refused every row still holds what the launcher put
                 // there, so writing it back would change the archive for nothing. On update day that
@@ -162,20 +163,26 @@ internal sealed class PatchingService : IPatchingService
                 if (rowsAwaitingWrite == 0)
                 {
                     pendingLedgerEntries.Clear();
-                    return;
+                    return Result.Success();
                 }
 
-                byte[] data = currentSubFile!.Serialize();
-                Result putSubfileDataResult = _datFileHandler.PutSubfileData(
+                (int size, int iteration) = fileSizes[currentFileId];
+                Result replaceResult = _datFileHandler.ReplaceSubFile(
                     handle: datFileHandle,
                     fileId: currentFileId,
-                    data: data,
+                    size: size,
+                    data: currentSubFile!.Serialize(),
                     version: currentSubFile.Version,
-                    iteration: fileSizes[currentFileId].Iteration);
+                    iteration: iteration);
 
-                if (putSubfileDataResult.IsFailure)
+                if (replaceResult.IsFailure)
                 {
-                    fileNotWritten.Add(putSubfileDataResult.Error.Message);
+                    if (replaceResult.Error == DomainErrors.DatFile.SubFileLost(currentFileId))
+                    {
+                        return replaceResult;
+                    }
+
+                    fileNotWritten.Add(replaceResult.Error.Message);
                     skippedCount += rowsAwaitingWrite;
                 }
                 else
@@ -192,6 +199,7 @@ internal sealed class PatchingService : IPatchingService
 
                 pendingLedgerEntries.Clear();
                 rowsAwaitingWrite = 0;
+                return Result.Success();
             }
 
             foreach (Translation translation in translations)
@@ -256,7 +264,12 @@ internal sealed class PatchingService : IPatchingService
                 {
                     if (currentSubFile is not null && currentFileId != -1)
                     {
-                        WriteCurrentSubFile();
+                        Result writeResult = WriteCurrentSubFile();
+
+                        if (writeResult.IsFailure)
+                        {
+                            return Result.Failure<PatchSummaryResponse>(writeResult.Error);
+                        }
                     }
 
                     (int size, int _) = fileSizes[translation.FileId];
@@ -368,16 +381,26 @@ internal sealed class PatchingService : IPatchingService
 
             if (currentSubFile is not null && currentFileId != -1)
             {
-                WriteCurrentSubFile();
+                Result lastWriteResult = WriteCurrentSubFile();
+
+                if (lastWriteResult.IsFailure)
+                {
+                    return Result.Failure<PatchSummaryResponse>(lastWriteResult.Error);
+                }
             }
 
             rowWarnings.AddTo(warnings);
 
             // The DAT hits the disk before the ledger and the snapshot say what it holds. If the
-            // process died in between, the ledger would describe writes the DAT never got. The finally
-            // block flushes on every path that ends earlier, and skips the flush once this one ran.
-            _datFileHandler.Flush(datFileHandle);
-            datFlushed = true;
+            // process died in between, the ledger would describe writes the DAT never got. A failed save
+            // records nothing, so the next launch writes again (ADR-0085 §4).
+            Result flushResult = _datFileHandler.Flush(datFileHandle);
+            flushTried = true;
+
+            if (flushResult.IsFailure)
+            {
+                return Result.Failure<PatchSummaryResponse>(flushResult.Error);
+            }
 
             // Read again after the writes. Our patch keeps every iteration (E5, E7), but if a write
             // ever moved one, the old list would report that subfile as replaced on every launch. The
@@ -431,7 +454,9 @@ internal sealed class PatchingService : IPatchingService
         }
         finally
         {
-            if (!datFlushed)
+            // Only for a run that ended before its own flush. That run has already failed, so the result
+            // changes nothing. After a failed flush the close tries the save once more by itself.
+            if (!flushTried)
             {
                 _datFileHandler.Flush(datFileHandle);
             }
@@ -443,11 +468,13 @@ internal sealed class PatchingService : IPatchingService
     /// <summary>
     /// A native refusal comes back with no reason. This is the one read-write open, so asking the
     /// file why it refuses a write gives patch, launch's re-patch and its repair the same answer
-    /// (#1248). A missing library or an exception already carries its own reason, so it stays.
+    /// (#1248). A stopped write that could not be finished is asked too, because the same refusal can be
+    /// behind it. A missing library or an exception already carries its own reason, so it stays.
     /// </summary>
     private Error ExplainOpenFailure(Error openError, string datFilePath)
     {
-        if (openError != DomainErrors.DatFile.CannotOpen(datFilePath))
+        if (openError != DomainErrors.DatFile.CannotOpen(datFilePath)
+            && openError != DomainErrors.DatFile.StoppedWriteNotFinished(datFilePath))
         {
             return openError;
         }

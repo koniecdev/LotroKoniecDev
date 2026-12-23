@@ -192,6 +192,76 @@ public sealed class SimplifiedGameLaunchingStrategyWipeRepairTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_WhenTheWriteOfASubFileFails_ShouldLeaveItsOldText()
+    {
+        // Arrange
+        _storedVersion = _storedVersion with { TranslationFileHash = EarlierTranslationHash };
+        _dat.RefuseSubFileWrites = true;
+
+        // Act
+        await Launch();
+
+        // Assert
+        _dat.TextOf(TextFileA, FragmentId).ShouldBe(English);
+        _dat.TextOf(TextFileB, FragmentId).ShouldBe(English);
+        _dat.TextOf(TextFileC, FragmentId).ShouldBe(English);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_AfterAChangedFileWhoseSaveFailed_ShouldWriteThePolishAtTheNextLaunch()
+    {
+        // Arrange
+        _storedVersion = _storedVersion with { TranslationFileHash = EarlierTranslationHash };
+        _dat.RefuseSave = true;
+        await Launch();
+        _dat.RefuseSave = false;
+
+        // Act
+        Result<GameLaunchingResponse> result = await Launch();
+
+        // Assert
+        result.Value.AppliedCount.ShouldBe(3);
+        _dat.TextOf(TextFileA, FragmentId).ShouldBe(Polish);
+        _dat.TextOf(TextFileB, FragmentId).ShouldBe(Polish);
+        _dat.TextOf(TextFileC, FragmentId).ShouldBe(Polish);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenTheSaveOfARepairFails_ShouldStillStartTheGame()
+    {
+        // Arrange
+        Patch();
+        _dat.ReplaceTextSubFile(TextFileA, English, IterationAfterUpdate);
+        _dat.RefuseSave = true;
+
+        // Act
+        Result<GameLaunchingResponse> result = await Launch();
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.TranslationsApplied.ShouldBeFalse();
+        result.Value.RepairFailure.ShouldBe(DomainErrors.DatFile.SaveFailed.Message);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_AfterARepairWhoseSaveFailed_ShouldTryAgain()
+    {
+        // Arrange: the failed repair saved no snapshot, so the old one still shows the wiped set.
+        Patch();
+        _dat.ReplaceTextSubFile(TextFileA, English, IterationAfterUpdate);
+        _dat.RefuseSave = true;
+        await Launch();
+        _dat.RefuseSave = false;
+
+        // Act
+        Result<GameLaunchingResponse> result = await Launch();
+
+        // Assert
+        result.Value.TranslationsApplied.ShouldBeTrue();
+        _dat.TextOf(TextFileA, FragmentId).ShouldBe(Polish);
+    }
+
+    [Fact]
     public async Task ExecuteAsync_OnAnInstallPatchedBeforeSnapshotsExisted_ShouldBehaveAsBefore()
     {
         // Arrange: an older patcher wrote the DAT and saved no snapshot, and an update has replaced A

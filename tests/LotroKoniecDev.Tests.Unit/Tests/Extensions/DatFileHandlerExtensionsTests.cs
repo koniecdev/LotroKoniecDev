@@ -1,5 +1,7 @@
 using LotroKoniecDev.Application.Abstractions.DatFilesServices;
 using LotroKoniecDev.Application.Extensions;
+using LotroKoniecDev.Domain.Core.BuildingBlocks;
+using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
 using LotroKoniecDev.Domain.Models;
 using LotroKoniecDev.Primitives.Enums;
@@ -11,6 +13,8 @@ public sealed class DatFileHandlerExtensionsTests
 {
     private const int Handle = 1;
     private const int TextFileId = 0x25000001;
+    private const int Version = 3;
+    private const int Iteration = 26739;
 
     [Fact]
     public void LoadSubFile_SubFileDeclaringImpossibleFragmentCount_ShouldReturnParseFailure()
@@ -125,4 +129,91 @@ public sealed class DatFileHandlerExtensionsTests
         // Assert
         result.IsSuccess.ShouldBeTrue();
     }
+
+    [Fact]
+    public void ReplaceSubFile_TheWriteWorks_ShouldHoldTheNewContent()
+    {
+        // Arrange
+        using InMemoryDatFileHandler handler = new();
+        handler.AddTextSubFile(TextFileId, "Old", Iteration);
+
+        // Act
+        Result result = Replace(handler, "New");
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        handler.TextOf(TextFileId, 1UL).ShouldBe("New");
+    }
+
+    [Fact]
+    public void ReplaceSubFile_TheWriteFails_ShouldPutTheOldContentBack()
+    {
+        // Arrange
+        using InMemoryDatFileHandler handler = new() { RefuseSubFileWrites = true };
+        handler.AddTextSubFile(TextFileId, "Old", Iteration);
+
+        // Act
+        Replace(handler, "New");
+
+        // Assert
+        handler.TextOf(TextFileId, 1UL).ShouldBe("Old");
+        handler.GetSubfileVersion(Handle, TextFileId).ShouldBe(Version);
+        handler.GetAllSubfileSizes(Handle)[TextFileId].Iteration.ShouldBe(Iteration);
+    }
+
+    [Fact]
+    public void ReplaceSubFile_TheWriteFails_ShouldReturnTheWriteError()
+    {
+        // Arrange
+        using InMemoryDatFileHandler handler = new() { RefuseSubFileWrites = true };
+        handler.AddTextSubFile(TextFileId, "Old", Iteration);
+
+        // Act
+        Result result = Replace(handler, "New");
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("DatFile.WriteError");
+    }
+
+    [Fact]
+    public void ReplaceSubFile_TheWriteAndThePutBackFail_ShouldReturnSubFileLost()
+    {
+        // Arrange
+        using InMemoryDatFileHandler handler = new() { RefuseSubFileWrites = true, RefusePutBack = true };
+        handler.AddTextSubFile(TextFileId, "Old", Iteration);
+
+        // Act
+        Result result = Replace(handler, "New");
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(DomainErrors.DatFile.SubFileLost(TextFileId));
+    }
+
+    [Fact]
+    public void ReplaceSubFile_TheOldContentCannotBeRead_ShouldWriteNothing()
+    {
+        // Arrange: without the old bytes a failed write could not be undone.
+        IDatFileHandler handler = Substitute.For<IDatFileHandler>();
+        Error readError = DomainErrors.DatFile.ReadError(TextFileId, "Out of memory");
+        handler.GetSubfileData(Handle, TextFileId, 100).Returns(Result.Failure<byte[]>(readError));
+
+        // Act
+        Result result = handler.ReplaceSubFile(Handle, TextFileId, 100, [1, 2, 3], Version, Iteration);
+
+        // Assert
+        result.Error.ShouldBe(readError);
+        handler.DidNotReceive().PutSubfileData(
+            Arg.Any<int>(), Arg.Any<int>(), Arg.Any<byte[]>(), Arg.Any<int>(), Arg.Any<int>());
+    }
+
+    private static Result Replace(InMemoryDatFileHandler handler, string text) =>
+        handler.ReplaceSubFile(
+            Handle,
+            TextFileId,
+            handler.GetAllSubfileSizes(Handle)[TextFileId].Size,
+            TestDataFactory.CreateTextSubFileData(TextFileId, text),
+            Version,
+            Iteration);
 }

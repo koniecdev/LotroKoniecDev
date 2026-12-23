@@ -4,7 +4,8 @@
 - **Date:** 2026-12-14
 - **Author:** koniecdev
 - **Ticket:** #1675 (M4-22); #1737 (M4-31) added the delete after a failed write, with the owner's text
-  for the question window in its `Owner decision` comment of 2026-12-21.
+  for the question window in its `Owner decision` comment of 2026-12-21; #1791 made a close of the question
+  save nothing, by the owner decision of 2026-12-22 in that ticket's body.
 - **Related:** ADR-0081 (the sender of our own, the legal reasoning; amended for this spec), spec 0020
   (the report, the crash marker and the question), spec 0016 (the start of the app and its files),
   ADR-0033 (Polish texts), ADR-0069 (the app writes only under its own folder), ADR-0067 §7 (files and
@@ -84,11 +85,13 @@ version and how many runs end in a crash. Both can be changed in the settings at
 - Before the window shows, the app writes "asked, both off" for the current `textVersion`. The window shows
   only when that write succeeded, so a window that breaks can never come back at every start.
 - Both boxes start unticked, and "Dalej" works with none ticked. "Dalej" saves the ticks.
-- Any other close (the window's X, a Windows log-off) keeps both off, with no new question until
-  `textVersion` goes up or a failed write deletes the file. The switches in the settings stay available.
-  After a "Dalej" whose write failed, a close keeps the boxes as the player last saw them, for this run, and
-  saves them again: when that write works, those ticks come back at the next start, whatever the error
-  said.
+- Any other close (the window's X, a Windows log-off) writes nothing and deletes nothing. With no "Dalej"
+  before it, both consents stay off, with no new question until `textVersion` goes up or a failed write
+  deletes the file. The switches in the settings stay available.
+- After a "Dalej" whose write failed, a close keeps the boxes as the player last saw them until the app
+  closes, and the next start does what the error said (#1791). A player who wants to try the save again
+  presses "Dalej" again. A switch changed in the settings later in the same run is a new click: it saves
+  both boxes as the settings show them, so when that save works, the next start follows it and does not ask.
 - A fault while opening the window is logged and means no consent.
 - A move from 0.2.x and an update from a version without the question both ask once: those versions never
   wrote `consent.json`.
@@ -138,9 +141,10 @@ version and how many runs end in a crash. Both can be changed in the settings at
 - **The installation id** is a random GUID (version 4), made when the statistics are on and the file holds
   no id for the running app version. Each app version gets a new one, so a player cannot be linked across
   versions (owner decision 2). It goes only in session items, never in a report.
-- **A session starts** at the hand-over when the box is already ticked, at "Dalej" with the box ticked, or
-  when the switch is turned on in the settings. A run has one session while the box stays ticked; turning the
-  switch off and on again starts a new one with a new installation id. A session that starts sends its first
+- **A session starts** at the hand-over when the box is already ticked, at a "Dalej" that saved with the box
+  ticked, when the question closes with the box ticked after a "Dalej" whose write failed, or when the switch
+  is turned on in the settings. A run has one session while the box stays ticked; turning the switch off and on again
+  starts a new one with a new installation id. A session that starts sends its first
   update (`init: true`, `status: ok`).
 - **A clean end** (the app's normal exit) only writes `endedAt` into the file. It sends nothing.
 - **The next start**, right after the crash marker was taken, closes the last run's session:
@@ -181,6 +185,7 @@ version and how many runs end in a crash. Both can be changed in the settings at
 - A failed write whose delete worked ends both consents. A run with statistics on is then never closed,
   because the next start forgets its session before the question: its waiting updates are dropped, and a
   player who ticks the statistics again gets a new installation id, so counts as a new player in that version.
+  The same happens after a "Dalej" whose write and delete both failed, because "asked, both off" stays on disk.
 - When the next start cannot write "asked" either (a disk that is still full), the question does not show,
   and both consents stay off until a start can write it.
 
@@ -219,7 +224,8 @@ crash report is Information, as a failed click report is (spec 0020).
 
 ## Contract
 
-- **Trigger:** the hand-over to the main window, "Dalej", a switch in the settings, the next start.
+- **Trigger:** the hand-over to the main window, "Dalej", a close of the question after a failed "Dalej", a
+  switch in the settings, the next start.
 - **Input:** `SendUsageSessionCommand(UsageSessionUpdate Update)`; the crash report goes through
   `SendErrorReportCommand` as in spec 0020.
 - **Output:** `Result`. `DomainErrors.ErrorReport`: `NetworkError`, `LimitReached` (429), `ServerError` (any 5xx,
@@ -242,6 +248,9 @@ crash report is Information, as a failed click report is (spec 0020).
 - [ ] A failed write deletes `consent.json`, so the next start that can write "asked" shows the question
       with both boxes unticked and sends nothing before the answer. A failed delete keeps the old file, and
       the error says which of the two happened (#1737, tested).
+- [ ] After a "Dalej" whose write failed, any other close of the question writes nothing and deletes nothing.
+      The next start does what the error said, and this run follows the boxes as the player last saw them
+      (#1791, tested).
 - [ ] With no consent, the app sends nothing without a click and writes no `data\session.json` (tested).
 - [ ] Each box turns on only its own purpose (tested). The installation id never appears in a report.
 - [ ] A switch saves the moment it is toggled, also during a run and with no game folder. Off stops the

@@ -191,7 +191,7 @@ public sealed class ConsentStoreTests
     public void Answer_OneBoxChanged_KeepsWhenTheQuestionWasAskedAndTheOtherBoxsTime()
     {
         // Arrange
-        _file.Contents = ViewModelBuilder.ConsentJson(false, false);
+        _file.Contents = ViewModelBuilder.ConsentJson(crashReports: true, usageStatistics: false);
         ConsentStore sut = Loaded();
 
         // Act
@@ -203,6 +203,20 @@ public sealed class ConsentStoreTests
         saved.GetProperty("crashReports").GetProperty("changedAt").GetDateTimeOffset().ShouldBe(AnsweredAt);
         saved.GetProperty("usageStatistics").GetProperty("allowed").GetBoolean().ShouldBeTrue();
         saved.GetProperty("usageStatistics").GetProperty("changedAt").GetDateTimeOffset().ShouldBe(Now);
+    }
+
+    [Fact]
+    public void Answer_WithNoAnswerBeforeIt_RecordsNowAsWhenTheQuestionWasAsked()
+    {
+        // Arrange
+        ConsentStore sut = Loaded();
+
+        // Act
+        sut.Answer(allowsCrashReports: true, allowsUsageStatistics: false);
+
+        // Assert
+        JsonElement saved = JsonDocument.Parse(_file.Contents.ShouldNotBeNull()).RootElement;
+        saved.GetProperty("askedAt").GetDateTimeOffset().ShouldBe(Now);
     }
 
     [Fact]
@@ -338,6 +352,42 @@ public sealed class ConsentStoreTests
         // Assert
         sut.IsDeletedAfterFailedSave.ShouldBeFalse();
         sut.LastSaveFailure.ShouldBeNull();
+    }
+
+    [Fact]
+    public void HoldForThisRun_BeforeAnyLoad_ChangesTheAnswerInUseAndLeavesTheFile()
+    {
+        // Arrange: a later read of the file must not bring back the answer on disk in this run.
+        string onDisk = ViewModelBuilder.ConsentJson(crashReports: false, usageStatistics: true);
+        _file.Contents = onDisk;
+        ConsentStore sut = new(_file, _time, NullLogger<ConsentStore>.Instance);
+        int changes = 0;
+        sut.Changed += (_, _) => changes++;
+
+        // Act
+        sut.HoldForThisRun(allowsCrashReports: true, allowsUsageStatistics: false);
+
+        // Assert
+        sut.AllowsCrashReports.ShouldBeTrue();
+        sut.AllowsUsageStatistics.ShouldBeFalse();
+        changes.ShouldBe(1);
+        _file.Contents.ShouldBe(onDisk);
+        _file.WriteCount.ShouldBe(0);
+    }
+
+    [Fact]
+    public void HoldForThisRun_AListenerOfChanged_ReadsTheNewAnswer()
+    {
+        // Arrange
+        ConsentStore sut = Loaded();
+        bool? allowedWhenTold = null;
+        sut.Changed += (_, _) => allowedWhenTold = sut.AllowsUsageStatistics;
+
+        // Act
+        sut.HoldForThisRun(allowsCrashReports: false, allowsUsageStatistics: true);
+
+        // Assert
+        allowedWhenTold.ShouldBe(true);
     }
 
     [Fact]

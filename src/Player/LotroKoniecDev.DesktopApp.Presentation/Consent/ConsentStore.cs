@@ -24,7 +24,7 @@ public sealed partial class ConsentStore
     private readonly ILogger<ConsentStore> _logger;
     private bool _isLoaded;
 
-    /// <summary>Raised after every change of an answer, whether the write worked or not.</summary>
+    /// <summary>Raised after every change of the answer in use, whether the file has it or not.</summary>
     public event EventHandler? Changed;
 
     public bool AllowsCrashReports => Current is { CrashReports.Allowed: true };
@@ -55,7 +55,7 @@ public sealed partial class ConsentStore
     /// <summary>
     /// Reads the file once per run. Every member that reads the answer loads it first, so no caller can ask before the
     /// answer on disk is known. A write before any read counts as loaded, and a later call changes nothing, so the
-    /// answer in use is the one written last.
+    /// answer in use is the last one given in this run.
     /// </summary>
     public void Load()
     {
@@ -79,14 +79,17 @@ public sealed partial class ConsentStore
     }
 
     /// <returns><c>false</c> when the file could not be written; the answer still holds until the app closes.</returns>
-    public bool Answer(bool allowsCrashReports, bool allowsUsageStatistics)
+    public bool Answer(bool allowsCrashReports, bool allowsUsageStatistics) =>
+        Save(NewAnswer(allowsCrashReports, allowsUsageStatistics));
+
+    /// <summary>
+    /// Uses an answer until the app closes and never writes or deletes the file, so the next start does what the error
+    /// of the last failed save said (#1791).
+    /// </summary>
+    public void HoldForThisRun(bool allowsCrashReports, bool allowsUsageStatistics)
     {
-        DateTimeOffset now = _timeProvider.GetUtcNow();
-        return Save(new ConsentDocument(
-            ConsentTexts.Version,
-            Current?.AskedAt ?? now,
-            Choice(Current?.CrashReports, allowsCrashReports, now),
-            Choice(Current?.UsageStatistics, allowsUsageStatistics, now)));
+        Current = NewAnswer(allowsCrashReports, allowsUsageStatistics);
+        Changed?.Invoke(this, EventArgs.Empty);
     }
 
     public bool SetCrashReports(bool allowed) => Answer(allowed, AllowsUsageStatistics);
@@ -98,6 +101,16 @@ public sealed partial class ConsentStore
         _file = file;
         _timeProvider = timeProvider;
         _logger = logger;
+    }
+
+    private ConsentDocument NewAnswer(bool allowsCrashReports, bool allowsUsageStatistics)
+    {
+        DateTimeOffset now = _timeProvider.GetUtcNow();
+        return new ConsentDocument(
+            ConsentTexts.Version,
+            Current?.AskedAt ?? now,
+            Choice(Current?.CrashReports, allowsCrashReports, now),
+            Choice(Current?.UsageStatistics, allowsUsageStatistics, now));
     }
 
     /// <summary>A box the player did not change keeps the time it was last changed.</summary>

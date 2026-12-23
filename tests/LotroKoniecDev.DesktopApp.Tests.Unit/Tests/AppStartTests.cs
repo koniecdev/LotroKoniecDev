@@ -1114,6 +1114,57 @@ public sealed class AppStartTests
         consent.UsageSessions.WriteCount.ShouldBe(0);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Wire_TheStatisticsBoxChangedAfterAFailedDalejAndTheXUsed_FollowsTheBoxAsLastSeen(bool isTickedAtTheClose)
+    {
+        // Arrange: the app takes the statistics twice, to close the last run and to start this one.
+        ViewModelBuilder consent = new();
+        int statisticsTaken = 0;
+        FakeServiceProvider services = WithConsentServices(
+                Services(ViewModelBuilder.DevelopmentBuildCheck(), () => ViewModelBuilder.WithASavedGame().MainWindow()), consent)
+            .Add(() =>
+            {
+                statisticsTaken++;
+                return consent.Statistics;
+            });
+
+        // Act
+        await _fixture.Session.Dispatch(
+            async () =>
+            {
+                IClassicDesktopStyleApplicationLifetime desktop = Substitute.For<IClassicDesktopStyleApplicationLifetime>();
+                AppStart.Wire(desktop, services, new InMemoryCrashReportStore().Recorder(), startedAfterFailedInstall: false, TimeSpan.Zero);
+                Window start = desktop.MainWindow.ShouldNotBeNull();
+                start.Show();
+                try
+                {
+                    await WaitUntil(() => desktop.MainWindow is MainWindow { OwnedWindows.Count: > 0 });
+                    Window question = desktop.MainWindow!.OwnedWindows.ShouldHaveSingleItem();
+                    CheckBox statisticsBox = question.FindControl<CheckBox>("UsageStatisticsBox")!;
+                    consent.ConsentFile.WriteFailure = new IOException("the disk is full");
+                    statisticsBox.IsChecked = !isTickedAtTheClose;
+                    question.FindControl<Button>("ConsentContinueButton")!.Command!.Execute(null);
+                    statisticsBox.IsChecked = isTickedAtTheClose;
+                    PlayersClose.Request(question);
+                    // The send runs on a pool thread, after the statistics were taken.
+                    await WaitUntil(() => statisticsTaken == 2 && (!isTickedAtTheClose || consent.SentSessions.Count > 0));
+                    return true;
+                }
+                finally
+                {
+                    desktop.MainWindow?.Close();
+                    start.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Assert
+        consent.SentSessions.Count.ShouldBe(isTickedAtTheClose ? 1 : 0);
+        (consent.UsageSessions.WriteCount > 0).ShouldBe(isTickedAtTheClose);
+    }
+
     [Fact]
     public async Task Wire_AnAnswerOnDisk_IsReadAtStartSoTheCrashGoesOutWithNoQuestion()
     {

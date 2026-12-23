@@ -710,10 +710,10 @@ the rules below: `.claude/rules/testing.md`.
 5. **PR closes the ticket.** Title mirrors the ticket; body contains `Closes #<n>`. Push and open
    the PR without asking (the ticket is the authorization), as the last step, only when every gate
    is green (`/ticket` step 8); **merging is the one step that always needs a separate explicit
-   ask.** **A known bug that stays in the code has a ticket before the PR opens when a player or a
-   translator can meet it or when it is older than the change; other small findings get none, and
-   a private security finding keeps its own route** (owner decision 2026-12-23, #1824; `/ticket`
-   step 7 sorts them). **No merge with open CodeQL alerts:** the CodeQL check succeeds even when it uploads
+   ask.** **A known bug that stays in the code has a ticket before the PR opens, unless an older
+   decision accepts it. A finding that every review rated small gets one only when a player or a
+   translator can meet it, and a private security finding keeps its own route** (owner decision
+   2026-12-23, #1824; `/ticket` step 7 sorts them). **No merge with open CodeQL alerts:** the CodeQL check succeeds even when it uploads
    findings, so before any merge (interactive or loop) list
    `gh api "repos/{owner}/{repo}/code-scanning/alerts?ref=refs/pull/<n>/merge&state=open"` and fix
    every alert (dismiss only with a stated reason); `/merge-train` enforces this.

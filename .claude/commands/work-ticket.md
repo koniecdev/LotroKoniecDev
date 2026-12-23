@@ -32,8 +32,8 @@ everything that matters must be committed and pushed.
 - A question that is a **genuine business decision** (boundary behavior, UX wording, scope cut,
   contract shape not derivable from anything) — **STOP and return `STATUS: BLOCKED`** with every
   open question (in step 1: the triage's questions and one item per owner choice its challenge
-  raised). A wrong guess costs the owner a review round and a rework; a paused ticket costs
-  nothing. "The owner decides" in a ticket, unless a later owner comment answers it, is such a
+  raised). The one exception is a small finding of the review (step 6). A wrong guess costs the
+  owner a review round and a rework; a paused ticket costs nothing. "The owner decides" in a ticket, unless a later owner comment answers it, is such a
   question: never pick the strictest option as "the ticket's default" (PR #1063).
 
 ## The loop (do not skip steps)
@@ -207,9 +207,9 @@ everything that matters must be committed and pushed.
      and probe folder. A second-pass `/code-review` that still ends up in the background
      → run it as a foreground `general-purpose` agent instead, on the model a plain subagent gets, with only the
      order to find every correctness bug in `git diff origin/main...HEAD` and the code around it,
-     small ones and bugs older than the diff included, with no maximum, each marked `important`
-     (this diff adds it or makes it worse), `pre_existing` (an older bug) or `nit` (it harms
-     nobody): no plan, no ticket and no earlier review, so it stays blind. Its report arrives
+     small ones and bugs older than the diff included, with no maximum, each marked `nit` (it harms
+     nobody, whatever its age), `important` (this diff adds it or makes it worse) or `pre_existing`
+     (any other older bug): no plan, no ticket and no earlier review, so it stays blind. Its report arrives
      whole, so it needs no count check. Never a `code-reviewer`, which works from the full brief
      (#1318).
    - **A reviewer that ends with no verdict file has stalled:** never message it, because its
@@ -248,8 +248,8 @@ everything that matters must be committed and pushed.
      `QUESTIONS` in step 1's shape (ending with "Answer in a comment that starts with
      `**Owner decision:**`."). Another Critical or Major still open that you cannot fix makes it
      `review-unclean` instead (push nothing), with the questions in its `QUESTIONS` too. A small
-     finding like that gets a ticket (`/ticket` step 7, bucket 1) and does not stop the run. Any
-     other question becomes a documented assumption, in the report and in the next round's brief, and
+     finding that a player or a translator can meet and whose fix needs such a choice gets a ticket
+     (`/ticket` step 7, bucket 1) and does not stop the run. Any other question becomes a documented assumption, in the report and in the next round's brief, and
      the review goes on.
 7. **Close out — git steps BEFORE the final message.** The review gate is a gate, not the finish
    line: once it passes, commit any remaining (Minor) fixes and run the quick checks, sync with

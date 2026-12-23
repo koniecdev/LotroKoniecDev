@@ -339,36 +339,9 @@ ensure_stack_directories() {
 # function against a temp root with stubbed tools.
 ensure_log_retention() {
     local journald_conf="${JOURNALD_RETENTION_CONF:-/etc/systemd/journald.conf.d/50-log-retention.conf}"
-    local journal_dir="${JOURNAL_DIR:-/var/log/journal/$(cat /etc/machine-id)}"
     local fail2ban_conf="${FAIL2BAN_LOCAL_CONF:-/etc/fail2ban/fail2ban.local}"
     local log_dir="${HOST_LOG_DIR:-/var/log}"
-    local rotate=0 rsyslog_status
-
-    install -d -m 0755 "$(dirname "$journald_conf")"
-    if write_file "$journald_conf" 0644 << 'EOF'
-# Written by LotroKoniecDev scripts/hetzner/bootstrap.sh (#1072, ADR-0084); edits here are overwritten.
-# The privacy policy promises at most 30 days for logs that hold visitors' addresses.
-[Journal]
-MaxRetentionSec=14day
-MaxFileSec=1day
-SystemMaxUse=1G
-SplitMode=none
-EOF
-    then
-        # CD takes this file as the proof that the limit is on, so it must not outlive a failed restart.
-        if ! systemctl restart systemd-journald; then
-            rm -f "$journald_conf"
-            echo "FATAL: systemd-journald did not restart, so the 14-day limit is not on. Removed $journald_conf; run this leg again." >&2
-            exit 1
-        fi
-        rotate=1
-    fi
-
-    # A user's file from before SplitMode=none has no '@' in its name until a rotate archives it. The
-    # same rotate then deletes every archived file that is past the limit.
-    if [ "$rotate" -eq 1 ] || [ -n "$(find "$journal_dir" -maxdepth 1 -name 'user-*.journal' ! -name '*@*' 2> /dev/null)" ]; then
-        journalctl --rotate
-    fi
+    local rsyslog_status
 
     if write_file "$fail2ban_conf" 0644 << 'EOF'
 # Written by LotroKoniecDev scripts/hetzner/bootstrap.sh (#1072, ADR-0084); edits here are overwritten.
@@ -390,7 +363,31 @@ EOF
     rm -f "$log_dir"/syslog* "$log_dir"/auth.log* "$log_dir"/kern.log* "$log_dir"/ufw.log* \
         "$log_dir"/fail2ban.log* "$log_dir"/dmesg*
 
-    echo "Every log of this box is in the system journal, for at most 14 days and 1 GB."
+    # This part comes last, and a failed step in it takes the file away again: CD reads the file as the
+    # proof that the whole leg is done. With rsyslog still there, a deploy would send the containers'
+    # logs into its text files too.
+    install -d -m 0755 "$(dirname "$journald_conf")"
+    if write_file "$journald_conf" 0644 << 'EOF'
+# Written by LotroKoniecDev scripts/hetzner/bootstrap.sh (#1072, ADR-0084); edits here are overwritten.
+# The privacy policy promises at most 30 days for logs that hold visitors' addresses.
+[Journal]
+MaxRetentionSec=14day
+MaxFileSec=1day
+SystemMaxUse=1G
+SplitMode=none
+EOF
+    then
+        # Only the rotate archives the users' files from before SplitMode=none. It also deletes every
+        # archived file that is past the limit.
+        if ! { systemctl restart systemd-journald && journalctl --rotate; }; then
+            rm -f "$journald_conf"
+            echo "FATAL: systemd-journald did not restart, or did not rotate its files. Removed $journald_conf; run this leg again." >&2
+            exit 1
+        fi
+    fi
+
+    echo "The system journal of this box keeps at most 14 days and 1 GB. fail2ban logs there, and rsyslog is gone."
+    echo "The containers of compose.hetzner.yaml follow with the next deploy."
 }
 
 # `systemctl restart fail2ban` returns before the server has read its config, and it reports success

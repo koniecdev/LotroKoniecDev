@@ -42,20 +42,16 @@ pass() {
     printf '✓ [%s] %s\n' "$CASE" "$1"
 }
 
-# One throwaway box as the live ones are today: rsyslog with its text files, one active and one archived
-# journal file of a user, no drop-in folder. The stubs read the box state from files: `rsyslog-status`
-# is what dpkg-query prints, `fail2ban-target` what fail2ban answers, and `<tool>-fails` makes that tool
-# fail once.
+# One throwaway box as the live ones are today: rsyslog with its text files, and no drop-in folder. The
+# stubs read the box state from files: `rsyslog-status` is what dpkg-query prints, `fail2ban-target`
+# what fail2ban answers, and `<tool>-fails` makes that tool fail once.
 new_box() {
     # Exported: the stubs are child processes and read $BOX to find their state and call log.
     export BOX="$TMP_ROOT/box-$((++box_seq))"
-    mkdir -p "$BOX/bin" "$BOX/etc/systemd" "$BOX/etc/fail2ban" "$BOX/journal" "$BOX/log"
+    mkdir -p "$BOX/bin" "$BOX/etc/systemd" "$BOX/etc/fail2ban" "$BOX/log"
     : > "$BOX/calls.log"
     printf 'installed' > "$BOX/rsyslog-status"
     printf '/var/log/fail2ban.log' > "$BOX/fail2ban-target"
-    : > "$BOX/journal/system.journal"
-    : > "$BOX/journal/user-1000.journal"
-    : > "$BOX/journal/user-1000@0123-0001-0002.journal"
     local name
     for name in syslog syslog.1 syslog.2.gz auth.log auth.log.4.gz kern.log.1 ufw.log ufw.log.3.gz \
         fail2ban.log fail2ban.log.1 dmesg dmesg.0 dmesg.4.gz dpkg.log cloud-init.log wtmp; do
@@ -75,16 +71,12 @@ if [ "$*" = 'restart fail2ban' ] && [ ! -f "$BOX/fail2ban-stays-down" ]; then
 fi
 EOF
 
-    # A rotate archives the active file of every user, as journald does with SplitMode=none.
     cat > "$BOX/bin/journalctl" << 'EOF'
 #!/usr/bin/env bash
 echo "journalctl $*" >> "$BOX/calls.log"
 if [ -f "$BOX/journalctl-fails" ]; then
     rm -f "$BOX/journalctl-fails"
     exit 1
-fi
-if [ "$*" = '--rotate' ] && [ -f "$BOX/journal/user-1000.journal" ]; then
-    mv "$BOX/journal/user-1000.journal" "$BOX/journal/user-1000@4567-0003-0004.journal"
 fi
 EOF
 
@@ -135,7 +127,6 @@ run_leg() {
         PATH="$BOX/bin:$PATH" \
         BOOTSTRAP_SOURCE_ONLY=1 \
         JOURNALD_RETENTION_CONF="$CONF" \
-        JOURNAL_DIR="$BOX/journal" \
         FAIL2BAN_LOCAL_CONF="$FAIL2BAN_CONF" \
         HOST_LOG_DIR="$BOX/log" \
         FAIL2BAN_TRIES="${FAIL2BAN_TRIES-2}" \
@@ -159,6 +150,7 @@ run_leg
 expect_success
 [ -f "$CONF" ] || fail 'the drop-in is missing: its folder is on neither live box, so the leg must create it'
 [ "$(file_mode "$CONF")" = '644' ] || fail "the drop-in has mode $(file_mode "$CONF"), so deploy cannot check it"
+[ "$(file_mode "$(dirname "$CONF")")" = '755' ] || fail 'deploy cannot look into the folder of the drop-in, so CD refuses the box'
 [ "$(sed '/^#/d' "$CONF")" = "$(printf '[Journal]\nMaxRetentionSec=14day\nMaxFileSec=1day\nSystemMaxUse=1G\nSplitMode=none')" ] \
     || fail 'the drop-in does not hold the agreed limits' "$(cat "$CONF")"
 restart_line="$(call_line 'systemctl restart systemd-journald')"
@@ -196,20 +188,8 @@ called 'systemctl restart systemd-journald' || fail 'journald still runs with th
 pass 'gets the 14 days back'
 
 # ---------------------------------------------------------------------------------------------
-# On the live box above, the user's active file alone would start the rotate.
-CASE='no user has an active journal file'
-new_box
-rm -f "$BOX/journal/user-1000.journal"
-run_leg
-expect_success
-restart_line="$(call_line 'systemctl restart systemd-journald')"
-rotate_line="$(call_line 'journalctl --rotate')"
-[ -n "$rotate_line" ] && [ "$rotate_line" -gt "$restart_line" ] \
-    || fail 'no rotate after the new limits, so the leg leaves archived files that are past them'
-pass 'rotates after the new limits, so the archived files past them go at once'
-
-# ---------------------------------------------------------------------------------------------
-# CD takes the drop-in as the proof that the limit is on.
+# CD takes the drop-in as the proof that the whole leg is done, so every case below that stops the leg
+# also checks that a box with no drop-in did not get one.
 CASE='journald does not restart'
 new_box
 : > "$BOX/journald-fails"
@@ -228,11 +208,11 @@ new_box
 : > "$BOX/journalctl-fails"
 run_leg
 [ "$LAST_STATUS" -ne 0 ] || fail 'the leg reported success, but the old files of the users stay for good'
+[ ! -e "$CONF" ] || fail 'the drop-in stays, so the next pass does not rotate and the old files of the users stay for good'
 run_leg
 expect_success
 called 'journalctl --rotate' || fail 'the next pass did not rotate, so the old files of the users stay for good'
-[ ! -e "$BOX/journal/user-1000.journal" ] || fail 'an active file of a user is left'
-pass 'stops with an error, and the next pass rotates again'
+pass 'stops with an error and no drop-in, and the next pass rotates again'
 
 # ---------------------------------------------------------------------------------------------
 CASE='fail2ban starts slowly'
@@ -269,9 +249,10 @@ new_box
 run_leg
 [ "$LAST_STATUS" -ne 0 ] || fail 'the leg reported success on a box with no brute-force ban for ssh'
 grep -qF "rm $FAIL2BAN_CONF && systemctl restart fail2ban" <<< "$LAST_OUTPUT" || fail 'the error does not say how to go back'
+[ ! -e "$CONF" ] || fail 'the drop-in is there, so CD would deploy to a box that still has rsyslog'
 run_leg
 [ "$LAST_STATUS" -ne 0 ] || fail 'the second pass reported success, although fail2ban is still down'
-pass 'stops with an error on every pass until it runs'
+pass 'stops with an error and no drop-in on every pass until it runs'
 
 # ---------------------------------------------------------------------------------------------
 CASE='fail2ban still logs to its own file'
@@ -282,7 +263,8 @@ echo "systemctl $*" >> "$BOX/calls.log"
 EOF
 run_leg
 [ "$LAST_STATUS" -ne 0 ] || fail 'the leg reported success, but the log of fail2ban has no age limit'
-pass 'stops with an error'
+[ ! -e "$CONF" ] || fail 'the drop-in is there, so CD would deploy to a box that still has rsyslog'
+pass 'stops with an error and no drop-in'
 
 # ---------------------------------------------------------------------------------------------
 CASE='apt cannot remove rsyslog'
@@ -290,10 +272,12 @@ new_box
 : > "$BOX/apt-get-fails"
 run_leg
 [ "$LAST_STATUS" -ne 0 ] || fail 'the leg reported success, although rsyslog still writes text copies'
+[ ! -e "$CONF" ] || fail "the drop-in is there, so CD would deploy and rsyslog would copy the containers' logs too"
 run_leg
 expect_success
 called 'apt-get purge -qy rsyslog' || fail 'the next pass did not try again'
-pass 'stops with an error, and the next pass removes it'
+[ -f "$CONF" ] || fail 'the next pass did not write the drop-in'
+pass 'stops with an error and no drop-in, and the next pass finishes the box'
 
 # ---------------------------------------------------------------------------------------------
 CASE='a box without rsyslog'
@@ -332,13 +316,11 @@ pass 'bootstrap.sh calls the leg below the source seam, after the fail2ban leg'
 # Every case above replaces these paths, so only this one sees a wrong path of a real box. The leg
 # would still report success there, with the old logs left on the disk.
 CASE='real-box paths'
-# shellcheck disable=SC2016 # The text of bootstrap.sh, not a variable of this script.
-for default in 'JOURNAL_DIR:-/var/log/journal/$(cat /etc/machine-id)}' \
-    'FAIL2BAN_LOCAL_CONF:-/etc/fail2ban/fail2ban.local}' \
+for default in 'FAIL2BAN_LOCAL_CONF:-/etc/fail2ban/fail2ban.local}' \
     'HOST_LOG_DIR:-/var/log}'; do
     grep -qF -- "$default" "$BOOTSTRAP_SH" || fail "a real box no longer uses this path: \${$default"
 done
-pass 'the leg works on the journal, the fail2ban config and the log folder of the box'
+pass 'the leg works on the fail2ban config and the log folder of the box'
 
 # ---------------------------------------------------------------------------------------------
 # The real step of deploy.yml, run against a local folder: `ssh box <command>` runs the command here,

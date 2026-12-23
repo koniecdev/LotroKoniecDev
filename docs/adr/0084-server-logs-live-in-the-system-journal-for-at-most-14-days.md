@@ -54,9 +54,12 @@ cost is that only root can read the journal, `deploy`'s own lines included.
 ### 3. CD refuses a server that does not have the limit
 
 `bootstrap.sh` sets the limit, and a person runs it. Without it, the containers' logs would go into a
-journal with no age limit, and nothing would show it. So the first command of `deploy.yml` on the
-server checks for the file `bootstrap.sh` writes and stops when it is missing. It runs before CD copies
-any file, so a refused deploy leaves the server as it was and adds no new case of #1205.
+journal with no age limit, and nothing would show it. So before its first change on the server,
+`deploy.yml` checks for the file `bootstrap.sh` writes and stops when it is missing. A refused deploy
+leaves the server as it was and adds no new case of #1205.
+
+The step in `bootstrap.sh` writes that file last, so it proves the whole step. With rsyslog still on the
+server, the containers' lines would also go into its text files, which it keeps for weeks.
 
 ### 4. Two exceptions
 
@@ -65,7 +68,8 @@ any file, so a refused deploy leaves the server as it was and adds no new case o
 - **The system's list of logins** (`wtmp`, `lastlog`). Only people with an ssh key are on it, never
   visitors.
 
-The monitoring containers keep their size limits. They log no visitor's address.
+The monitoring containers keep their size limits and stay out of the journal. They log no visitor's
+address.
 
 ## Consequences
 
@@ -73,7 +77,7 @@ The monitoring containers keep their size limits. They log no visitor's address.
 
 - The promise no longer depends on how often we deploy or how much a service logs.
 - One command reads everything: `journalctl`, with `CONTAINER_NAME=…` for one container.
-- No log can fill the disk.
+- None of our logs can fill the disk.
 
 ### Negative / Accepted Trade-offs
 
@@ -82,7 +86,7 @@ The monitoring containers keep their size limits. They log no visitor's address.
 - All logs share 1 GB, so a flood of web requests can push out older ssh history.
 - journald takes about 10,000 to 35,000 lines per 30 seconds from all containers together (it depends
   on the free disk space) and drops the rest, so they reach neither `docker logs` nor Loki. The
-  busiest measured 30 seconds on prod had about 700 lines.
+  busiest measured 30 seconds on prod had about 700 lines, so the default limit stays.
 - Everything Caddy logs has the priority "error" in the journal, because Caddy writes to stderr only.
 - The first deploy with this change recreates every container, Caddy too, so all sites on the server
   are down for about 20 seconds. A rollback of that deploy does it once more and brings back
@@ -124,8 +128,8 @@ More history, but one missed backup rotation would break the 30 days. Rejected.
 
 - `ensure_log_retention` can run alone on a live server and changes nothing on a second run. The
   runbook (Gotchas) has the commands, the checks and how to undo it.
-- When journald does not restart, the leg removes its file again, because CD takes the file as the
-  proof that the limit is on.
+- When journald does not restart or rotate, the leg removes its file again, because CD takes the file
+  as the proof that the whole leg is done.
 - A new service in `compose.hetzner.yaml` needs the line `logging: *journald-logging`.
   `hetzner-deploy.tests.sh` fails without it.
 - `compose.prod.yaml` stays on Docker's default driver. It runs on developers' computers, and Docker

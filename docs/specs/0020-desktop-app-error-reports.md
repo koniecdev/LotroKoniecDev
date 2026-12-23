@@ -137,7 +137,8 @@ a replacement is never scrubbed again. In this order:
   installer's log, and the short 8.3 form of a user folder that is not under a folder named `Users`, which
   that log can hold in the path of its temp folder. So does the content of a rejected line:
   the patcher's messages quote it, and with a wrong file chosen in the settings it can be any text. A
-  message quotes at most 200 characters of the line, so half of a name can stay at the cut (#1716). The
+  message quotes at most 200 characters of the line, so half of a name can stay at the cut (#1716). It shows
+  a hidden character by its code, so a name that holds one, such as a zero-width joiner, stays too. The
   preview of a click report shows all of this, and the privacy policy says so. No text of the app promises
   more. An automatic crash report (spec 0021) has no preview, so the question window says names may stay.
 

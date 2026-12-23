@@ -82,6 +82,8 @@ public sealed class TranslationListWayBackTests : E2ETestBase
         string listUrl = Page.Url;
         ILocator fileIdLink = Page.GetByRole(
             AriaRole.Link, new() { Name = $"Pokaż wszystkie teksty pliku {fileId} w nowej karcie", Exact = true }).First;
+        // Read before the click, because the pointer then rests on the link and gives it the hover colour.
+        string fileIdColor = await fileIdLink.EvaluateAsync<string>("link => getComputedStyle(link).color");
 
         // Act
         IPage newTab = await Page.RunAndWaitForPopupAsync(() => fileIdLink.ClickAsync());
@@ -93,6 +95,7 @@ public sealed class TranslationListWayBackTests : E2ETestBase
         Page.Url.ShouldBe(listUrl);
         (await unsentTick.IsCheckedAsync()).ShouldBeTrue();
         (await fileIdLink.EvaluateAsync<string>("link => getComputedStyle(link).textDecorationLine")).ShouldBe("underline");
+        fileIdColor.ShouldBe(await Page.Locator(".guide-links a").First.EvaluateAsync<string>("link => getComputedStyle(link).color"));
     }
 
     public TranslationListWayBackTests(PlaywrightStackFixture fixture) : base(fixture)

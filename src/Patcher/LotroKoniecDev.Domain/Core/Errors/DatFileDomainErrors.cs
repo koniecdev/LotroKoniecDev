@@ -6,6 +6,10 @@ public static partial class DomainErrors
 {
     public static class DatFile
     {
+        public static Error SaveFailed =>
+            Error.IoError("DatFile.SaveFailed",
+                "The patcher could not save its changes to the game file. A full disk can cause this.");
+
         public static Error NotFound(string path) =>
             DomainErrors.NotFound("DatFile", path);
 
@@ -40,6 +44,16 @@ public static partial class DomainErrors
                 string.IsNullOrWhiteSpace(reason)
                     ? $"The patcher cannot open the game file '{path}' for writing."
                     : $"The patcher cannot open the game file '{path}' for writing: {reason}");
+
+        public static Error StoppedWriteNotFinished(string path) =>
+            Error.IoError("DatFile.StoppedWriteNotFinished",
+                $"An earlier write to the game file '{path}' was stopped in the middle, and the patcher could not finish it. " +
+                "The game's launcher finishes it at its next start.");
+
+        public static Error SubFileLost(int fileId) =>
+            Error.IoError("DatFile.SubFileLost",
+                $"The patcher could not write subfile {fileId} or put its old content back, " +
+                "so the game file no longer holds that subfile.");
     }
 
     public static class SubFile

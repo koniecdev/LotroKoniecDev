@@ -12,8 +12,18 @@ internal static partial class DatExportNative
 {
     private const string DllName = "datexport.dll";
 
-    /// <summary>Open flags for read-write access: 2 | 128.</summary>
+    /// <summary>
+    /// Open flags for read-write access: 2 | 128. Every write reaches the file at once, so a process killed
+    /// inside one can lose the subfile.
+    /// </summary>
     public const uint OpenFlagsReadWrite = 130;
+
+    /// <summary>
+    /// Open flags for read-write access with a journal: 130 | 0x100. Writes stay in memory until
+    /// <see cref="Flush"/>, which needs to create a file next to the DAT. The open also finishes a save that was
+    /// stopped while it changed the file (ADR-0085).
+    /// </summary>
+    public const uint OpenFlagsReadWriteJournaled = 386;
 
     /// <summary>Open flags for read-only access: 2 | ReadOnly (4).</summary>
     // Bit 0x4 is the only flag that changes what access the native library asks the OS for. With it,
@@ -27,7 +37,10 @@ internal static partial class DatExportNative
     /// Opens a DAT file and reads its metadata.
     /// </summary>
     /// <param name="datFileHandle">The handle we ask for. Later calls use it to name this file.</param>
-    /// <param name="flags">Read-only or read-write. See <see cref="OpenFlagsRead"/> and <see cref="OpenFlagsReadWrite"/>.</param>
+    /// <param name="flags">
+    /// Read-only or read-write. See <see cref="OpenFlagsRead"/>, <see cref="OpenFlagsReadWrite"/> and
+    /// <see cref="OpenFlagsReadWriteJournaled"/>.
+    /// </param>
     /// <param name="didMasterMap">Non-zero when the master map was set up.</param>
     /// <param name="blockSize">The block size the file stores data in.</param>
     /// <param name="vnumDatFile">The version number of the DAT file format.</param>
@@ -92,21 +105,24 @@ internal static partial class DatExportNative
         out int version);
 
     /// <summary>
-    /// Deletes the content of one subfile. The subfile's metadata entry stays.
+    /// Deletes one subfile, its content and its entry. <see cref="GetSubfileSizes"/> still lists it until the
+    /// file is opened again.
     /// </summary>
+    /// <returns>Below zero on failure, for example when the subfile is not in the DAT.</returns>
     [LibraryImport(DllName)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     public static partial int PurgeSubfileData(int datFileHandle, int fileId);
 
     /// <summary>
-    /// Replaces the content of one subfile and updates its size, version and iteration.
+    /// Replaces the content of one subfile and updates its size, version and iteration. A subfile that is not in
+    /// the DAT is added.
     /// </summary>
     /// <param name="unknown">We do not know what the native library does with this.</param>
     /// <param name="size">The size of the new data, in bytes.</param>
     /// <param name="version">The version to give the subfile after the write.</param>
     /// <param name="iteration">The iteration number to give the subfile after the write.</param>
     /// <param name="unknown2">We do not know what the native library does with this either.</param>
-    /// <returns>Non-zero on success, zero on failure.</returns>
+    /// <returns>The number of bytes written. Zero or less means failure.</returns>
     [LibraryImport(DllName)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     public static partial int PutSubfileData(
@@ -120,9 +136,13 @@ internal static partial class DatExportNative
         byte unknown2);
 
     /// <summary>Writes everything still buffered for this DAT file to disk.</summary>
+    /// <returns>
+    /// Zero when the save failed. Above zero does not prove a save: the library also returns it when it wrote the
+    /// journal but could not change the DAT. A second call then returns zero (ADR-0085).
+    /// </returns>
     [LibraryImport(DllName)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    public static partial void Flush(int datFileHandle);
+    public static partial int Flush(int datFileHandle);
 
     [LibraryImport(DllName)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]

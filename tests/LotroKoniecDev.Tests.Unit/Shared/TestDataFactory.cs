@@ -12,7 +12,13 @@ internal static class TestDataFactory
     /// <summary>The end of the recorded file size, the last superblock field the clean start reads.</summary>
     internal const int DatHeaderEnd = 0x14C;
 
-    private const int DatHeaderMagicOffset = 0x140;
+    /// <summary>The place of the mark of a stopped write (ADR-0085).</summary>
+    internal const int StoppedWriteMarkOffset = 0x16C;
+
+    /// <summary>The end of the mark of a stopped write.</summary>
+    internal const int StoppedWriteMarkEnd = 0x170;
+
+    internal const int DatHeaderMagicOffset = 0x140;
 
     /// <summary>
     /// Creates binary SubFile data matching the DAT format:
@@ -236,6 +242,24 @@ internal static class TestDataFactory
         byte[] superblockFields = new byte[12];
         BinaryPrimitives.WriteUInt32LittleEndian(superblockFields, magic);
         BinaryPrimitives.WriteUInt32LittleEndian(superblockFields.AsSpan(8), recordedFileLength);
+
+        return CreateDatFileStart(superblockFields, length);
+    }
+
+    /// <summary>
+    /// Creates the first <paramref name="length"/> bytes of a DAT file: zeros, with <paramref name="magic"/> at 0x140
+    /// and <paramref name="stoppedWriteMark"/> at 0x16C, both 32-bit little-endian, as far as they fit.
+    /// </summary>
+    internal static byte[] CreateDatFileStartWithMark(
+        uint stoppedWriteMark,
+        uint magic = DatHeaderMagic,
+        int length = StoppedWriteMarkEnd)
+    {
+        byte[] superblockFields = new byte[StoppedWriteMarkEnd - DatHeaderMagicOffset];
+        BinaryPrimitives.WriteUInt32LittleEndian(superblockFields, magic);
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            superblockFields.AsSpan(StoppedWriteMarkOffset - DatHeaderMagicOffset),
+            stoppedWriteMark);
 
         return CreateDatFileStart(superblockFields, length);
     }

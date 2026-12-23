@@ -1,5 +1,7 @@
 using System.Runtime.InteropServices;
+using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Application.Abstractions.DatFilesServices;
+using LotroKoniecDev.Domain.Core.BuildingBlocks;
 using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
 using LotroKoniecDev.Domain.Models;
@@ -12,13 +14,14 @@ namespace LotroKoniecDev.Infrastructure.Windows.DatFile;
 /// </summary>
 public sealed class DatFileHandler : IDatFileHandler, IDatVersionReader
 {
+    private readonly IWriteAccessChecker _writeAccessChecker;
     private readonly Lock _lock = new();
     private readonly HashSet<int> _openHandles = [];
     private bool _disposed;
 
     /// <param name="access">
     /// <see cref="DatFileAccess.Read"/> asks for no write permission, so it opens the Program Files
-    /// DAT without elevation (#629).
+    /// DAT without elevation (#629). Only a file with a stopped write needs that permission for a read too.
     /// </param>
     public Result<int> Open(string datFilePath, DatFileAccess access)
     {
@@ -30,18 +33,24 @@ public sealed class DatFileHandler : IDatFileHandler, IDatVersionReader
             return Result.Failure<int>(DomainErrors.DatFile.NotFound(datFilePath));
         }
 
+        Result stoppedWrite = FinishStoppedWrite(datFilePath);
+        if (stoppedWrite.IsFailure)
+        {
+            return Result.Failure<int>(stoppedWrite.Error);
+        }
+
         const int requestedHandle = 0;
         byte[] datIdStamp = new byte[64];
         byte[] firstIterGuid = new byte[64];
 
-        uint openFlags = access switch
-        {
-            DatFileAccess.ReadWrite => DatExportNative.OpenFlagsReadWrite,
-            _ => DatExportNative.OpenFlagsRead
-        };
-
         try
         {
+            uint openFlags = access switch
+            {
+                DatFileAccess.ReadWrite => WriteFlagsFor(datFilePath),
+                _ => DatExportNative.OpenFlagsRead
+            };
+
             int result = DatExportNative.OpenDatFileEx2(
                 requestedHandle,
                 datFilePath,
@@ -66,14 +75,9 @@ public sealed class DatFileHandler : IDatFileHandler, IDatVersionReader
 
             return Result.Success(result);
         }
-        catch (DllNotFoundException)
-        {
-            return Result.Failure<int>(DomainErrors.DatFile.CannotOpen(
-                $"{datFilePath}: datexport.dll not found. Ensure the DLL is in the application directory."));
-        }
         catch (Exception ex)
         {
-            return Result.Failure<int>(DomainErrors.DatFile.CannotOpen($"{datFilePath}: {ex.Message}"));
+            return Result.Failure<int>(ExplainOpenException(datFilePath, ex));
         }
     }
 
@@ -117,14 +121,9 @@ public sealed class DatFileHandler : IDatFileHandler, IDatVersionReader
 
             return Result.Success(new DatVersionInfo(vnumDatFile, vnumGameData));
         }
-        catch (DllNotFoundException)
-        {
-            return Result.Failure<DatVersionInfo>(DomainErrors.DatFile.CannotOpen(
-                $"{datFilePath}: datexport.dll not found. Ensure the DLL is in the application directory."));
-        }
         catch (Exception ex)
         {
-            return Result.Failure<DatVersionInfo>(DomainErrors.DatFile.CannotOpen($"{datFilePath}: {ex.Message}"));
+            return Result.Failure<DatVersionInfo>(ExplainOpenException(datFilePath, ex));
         }
     }
 
@@ -210,76 +209,26 @@ public sealed class DatFileHandler : IDatFileHandler, IDatVersionReader
     /// <param name="data">The new content. It must not be null or empty.</param>
     /// <param name="version">The version to give the subfile after the write.</param>
     /// <param name="iteration">The iteration number to give the subfile after the write.</param>
-    public Result PutSubfileData(
-        int handle,
-        int fileId,
-        byte[] data,
-        int version,
-        int iteration)
-    {
-        ThrowIfDisposed();
-        ValidateHandle(handle);
-        ArgumentNullException.ThrowIfNull(data);
+    public Result PutSubfileData(int handle, int fileId, byte[] data, int version, int iteration) =>
+        WriteSubfile(handle, fileId, data, version, iteration, deleteFirst: true);
 
-        if (data.Length == 0)
-        {
-            return Result.Failure(
-                DomainErrors.DatFile.WriteError(fileId, "Cannot write empty data"));
-        }
+    /// <param name="fileId">The subfile to write. It may be missing from the DAT.</param>
+    /// <param name="data">The old content. It must not be null or empty.</param>
+    /// <param name="version">The version to give the subfile after the write.</param>
+    /// <param name="iteration">The iteration number to give the subfile after the write.</param>
+    public Result PutBackSubfileData(int handle, int fileId, byte[] data, int version, int iteration) =>
+        WriteSubfile(handle, fileId, data, version, iteration, deleteFirst: false);
 
-        IntPtr buffer = IntPtr.Zero;
-
-        try
-        {
-            buffer = Marshal.AllocHGlobal(data.Length);
-            Marshal.Copy(data, 0, buffer, data.Length);
-            int purgeResult = DatExportNative.PurgeSubfileData(handle, fileId);
-            if (purgeResult < 0)
-            {
-                return Result.Failure(
-                    DomainErrors.DatFile.WriteError(fileId, $"PurgeSubfileData failed with code {purgeResult}"));
-            }
-            int result = DatExportNative.PutSubfileData(
-                handle,
-                fileId,
-                buffer,
-                0,
-                data.Length,
-                version,
-                iteration,
-                0);
-            if (result == 0)
-            {
-                return Result.Failure(
-                    DomainErrors.DatFile.WriteError(fileId, $"PutSubfileData failed with code {result}"));
-            }
-            return Result.Success();
-        }
-        catch (OutOfMemoryException)
-        {
-            return Result.Failure(
-                DomainErrors.DatFile.WriteError(fileId, $"Out of memory allocating {data.Length} bytes"));
-        }
-        catch (Exception ex)
-        {
-            return Result.Failure(
-                DomainErrors.DatFile.WriteError(fileId, ex.Message));
-        }
-        finally
-        {
-            if (buffer != IntPtr.Zero)
-            {
-                Marshal.FreeHGlobal(buffer);
-            }
-        }
-    }
-
-    public void Flush(int handle)
+    public Result Flush(int handle)
     {
         ThrowIfDisposed();
         ValidateHandle(handle);
 
-        DatExportNative.Flush(handle);
+        // The first call returns success also when the library could not change the DAT. Only a second call shows
+        // it, because it then fails (ADR-0085).
+        bool isSaved = DatExportNative.Flush(handle) > 0 && DatExportNative.Flush(handle) > 0;
+
+        return isSaved ? Result.Success() : Result.Failure(DomainErrors.DatFile.SaveFailed);
     }
 
     public void Close(int handle)
@@ -310,6 +259,49 @@ public sealed class DatFileHandler : IDatFileHandler, IDatVersionReader
         }
     }
 
+    public Result FinishStoppedWrite(string datFilePath)
+    {
+        ThrowIfDisposed();
+        ArgumentException.ThrowIfNullOrWhiteSpace(datFilePath);
+
+        if (!HasStoppedWrite(datFilePath))
+        {
+            return Result.Success();
+        }
+
+        const int requestedHandle = 1;
+
+        try
+        {
+            int result = DatExportNative.OpenDatFileEx2(
+                requestedHandle,
+                datFilePath,
+                DatExportNative.OpenFlagsReadWriteJournaled,
+                out _,
+                out _,
+                out _,
+                out _,
+                out _,
+                new byte[64],
+                new byte[64]);
+
+            if (result != requestedHandle)
+            {
+                return Result.Failure(DomainErrors.DatFile.StoppedWriteNotFinished(datFilePath));
+            }
+
+            DatExportNative.CloseDatFile(result);
+        }
+        catch (Exception ex)
+        {
+            return Result.Failure(ExplainOpenException(datFilePath, ex));
+        }
+
+        return HasStoppedWrite(datFilePath)
+            ? Result.Failure(DomainErrors.DatFile.StoppedWriteNotFinished(datFilePath))
+            : Result.Success();
+    }
+
     public void Dispose()
     {
         if (_disposed)
@@ -334,6 +326,114 @@ public sealed class DatFileHandler : IDatFileHandler, IDatVersionReader
             catch
             {
                 // A failure while disposing tells us nothing useful here, so it is ignored.
+            }
+        }
+    }
+
+    public DatFileHandler(IWriteAccessChecker writeAccessChecker)
+    {
+        ArgumentNullException.ThrowIfNull(writeAccessChecker);
+        _writeAccessChecker = writeAccessChecker;
+    }
+
+    private static Error ExplainOpenException(string datFilePath, Exception exception) =>
+        DomainErrors.DatFile.CannotOpen(exception is DllNotFoundException
+            ? $"{datFilePath}: datexport.dll not found. Ensure the DLL is in the application directory."
+            : $"{datFilePath}: {exception.Message}");
+
+    /// <summary>
+    /// Reads only the start of the file, never through <c>datexport.dll</c>. A header it cannot read counts as no
+    /// stopped write, so the open that follows gives its own answer about a file that is missing, held or refused.
+    /// The same goes for a path Windows cannot read: it can come from <c>config.json</c>, which any program can change.
+    /// </summary>
+    private static bool HasStoppedWrite(string datFilePath)
+    {
+        try
+        {
+            using FileStream stream = new(datFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            Span<byte> fileStart = stackalloc byte[DatFileHeader.StoppedWriteBytesNeeded];
+            int read = stream.ReadAtLeast(fileStart, fileStart.Length, throwOnEndOfStream: false);
+            return DatFileHeader.HasStoppedWrite(fileStart[..read]);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// The journal is a new file next to the DAT. In a folder that refuses new files a journaled save writes
+    /// nothing, so the DAT is written there without one (ADR-0085).
+    /// </summary>
+    private uint WriteFlagsFor(string datFilePath)
+    {
+        string folder = Path.GetDirectoryName(Path.GetFullPath(datFilePath)) ?? string.Empty;
+
+        return _writeAccessChecker.CanWriteTo(folder)
+            ? DatExportNative.OpenFlagsReadWriteJournaled
+            : DatExportNative.OpenFlagsReadWrite;
+    }
+
+    private Result WriteSubfile(int handle, int fileId, byte[] data, int version, int iteration, bool deleteFirst)
+    {
+        ThrowIfDisposed();
+        ValidateHandle(handle);
+        ArgumentNullException.ThrowIfNull(data);
+
+        if (data.Length == 0)
+        {
+            return Result.Failure(
+                DomainErrors.DatFile.WriteError(fileId, "Cannot write empty data"));
+        }
+
+        IntPtr buffer = IntPtr.Zero;
+
+        try
+        {
+            buffer = Marshal.AllocHGlobal(data.Length);
+            Marshal.Copy(data, 0, buffer, data.Length);
+
+            if (deleteFirst)
+            {
+                int purgeResult = DatExportNative.PurgeSubfileData(handle, fileId);
+                if (purgeResult < 0)
+                {
+                    return Result.Failure(
+                        DomainErrors.DatFile.WriteError(fileId, $"PurgeSubfileData failed with code {purgeResult}"));
+                }
+            }
+
+            int result = DatExportNative.PutSubfileData(
+                handle,
+                fileId,
+                buffer,
+                0,
+                data.Length,
+                version,
+                iteration,
+                0);
+            if (result <= 0)
+            {
+                return Result.Failure(
+                    DomainErrors.DatFile.WriteError(fileId, $"PutSubfileData failed with code {result}"));
+            }
+            return Result.Success();
+        }
+        catch (OutOfMemoryException)
+        {
+            return Result.Failure(
+                DomainErrors.DatFile.WriteError(fileId, $"Out of memory allocating {data.Length} bytes"));
+        }
+        catch (Exception ex)
+        {
+            return Result.Failure(
+                DomainErrors.DatFile.WriteError(fileId, ex.Message));
+        }
+        finally
+        {
+            if (buffer != IntPtr.Zero)
+            {
+                Marshal.FreeHGlobal(buffer);
             }
         }
     }

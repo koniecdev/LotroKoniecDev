@@ -111,8 +111,8 @@ STACK_DIR="$PWD"
 
 # A root session can leave a stack file, or the stack dir itself, owned by root (#806). The site keeps
 # running, but this script then fails late, with a bare "Permission denied":
-#   - An .env it cannot read fails on the first `sed`. The trap is set by then, so it also prints
-#     container logs that have nothing to do with the problem.
+#   - An .env it cannot read fails on the first `sed`. The trap is set by then, so it also prints a
+#     failure report that has nothing to do with the problem.
 #   - A stack dir it cannot write to fails on the last step, after `up -d` has replaced the
 #     containers. CD's rollback then fails the same way.
 # So refuse it here, before the trap and before any docker call: no container and no .env has
@@ -184,8 +184,7 @@ COMPOSE=(docker compose -f "$COMPOSE_FILE")
 compose() { "${COMPOSE[@]}" "$@"; }
 
 # Any failure below leaves the box mid-roll, so print which container is in which state and where the
-# container logs are. The logs themselves stay on the box and in Grafana. A failed migration needs no
-# extra step: `compose run` below already prints the migrator's own output.
+# container logs are. The logs themselves stay in Grafana and on the box.
 report_failure() {
     status=$?
     # A run that stops in the last step must not leave its temp copy of .env behind: it holds every
@@ -193,8 +192,8 @@ report_failure() {
     [ -z "$env_tmp" ] || rm -f -- "$env_tmp" || true
     if [ "$status" -ne 0 ]; then
         log "Deploy FAILED (exit ${status}) — container state:"
-        compose ps || true
-        echo "The container logs are in Grafana, and on this box:"
+        compose ps --all || true
+        echo "The container logs are in Grafana. On this box they last only until the containers are replaced (CD's rollback does that):"
         echo "  cd ${STACK_DIR} && docker compose -f ${COMPOSE_FILE} logs --tail=80 auth-api tms-api frontend caddy"
     fi
     exit "$status"
@@ -263,7 +262,12 @@ compose run --rm --no-deps migrator
 # the migrator service once more as the apps' declared dependency; the second run is a no-op that
 # exits 0 immediately (EF applies nothing when there is nothing pending).
 log "Rolling containers"
-compose up -d --remove-orphans
+# `up -d` does not show the output of that second migrator run, so print it when `up -d` fails.
+compose up -d --remove-orphans || {
+    up_status=$?
+    compose logs --tail=80 --no-color migrator || true
+    exit "$up_status"
+}
 
 # compose recreates a container on an image or service-config change, but it does not look INSIDE a
 # mounted file — so the Caddyfile this deploy just synced does not reach a Caddy that was already

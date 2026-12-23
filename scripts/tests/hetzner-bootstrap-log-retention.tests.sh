@@ -44,8 +44,8 @@ pass() {
 
 # One throwaway box as the live ones are today: rsyslog with its text files, and no drop-in folder. The
 # stubs read the box state from files: `rsyslog-status` is what dpkg-query prints, `fail2ban-target`
-# what fail2ban answers, `<tool>-fails` makes that tool fail once, and `leg-is-cut-off` stops the leg
-# while journald restarts, as a lost ssh session can.
+# what fail2ban answers, `<tool>-fails` makes that tool fail once, and `cut-off-at` holds the systemctl
+# call that stops the leg, as a lost ssh session can.
 new_box() {
     # Exported: the stubs are child processes and read $BOX to find their state and call log.
     export BOX="$TMP_ROOT/box-$((++box_seq))"
@@ -67,9 +67,10 @@ if [ "$*" = 'restart systemd-journald' ] && [ -f "$BOX/journald-fails" ]; then
     rm -f "$BOX/journald-fails"
     exit 1
 fi
-if [ "$*" = 'restart systemd-journald' ] && [ -f "$BOX/leg-is-cut-off" ]; then
-    rm -f "$BOX/leg-is-cut-off"
+if [ -f "$BOX/cut-off-at" ] && [ "$*" = "$(cat "$BOX/cut-off-at")" ]; then
+    rm -f "$BOX/cut-off-at"
     kill -TERM "$PPID"
+    exit 0
 fi
 if [ "$*" = 'restart fail2ban' ] && [ ! -f "$BOX/fail2ban-stays-down" ]; then
     sed -n 's/^logtarget = //p' "$BOX/etc/fail2ban/fail2ban.local" > "$BOX/fail2ban-target"
@@ -91,10 +92,6 @@ echo "fail2ban-client $*" >> "$BOX/calls.log"
 [ "$*" = 'get logtarget' ] || exit 1
 if [ -f "$BOX/fail2ban-stays-down" ]; then
     echo 'ERROR Failed to access socket path: /var/run/fail2ban/fail2ban.sock. Is fail2ban running?' >&2
-    exit 255
-fi
-if [ -f "$BOX/fail2ban-starts-slowly" ]; then
-    rm -f "$BOX/fail2ban-starts-slowly"
     exit 255
 fi
 printf 'Current logging target is:\n`- %s\n' "$(cat "$BOX/fail2ban-target")"
@@ -223,7 +220,7 @@ pass 'stops with an error and no drop-in, and the next pass rotates again'
 # ---------------------------------------------------------------------------------------------
 CASE='the leg is cut off while journald restarts'
 new_box
-: > "$BOX/leg-is-cut-off"
+printf 'restart systemd-journald' > "$BOX/cut-off-at"
 run_leg
 [ "$LAST_STATUS" -ne 0 ] || fail 'the leg went on, so this case proves nothing'
 ! called 'journalctl --rotate' || fail 'the leg was cut off too late, so this case proves nothing'
@@ -234,12 +231,18 @@ called 'journalctl --rotate' || fail 'the next pass did not rotate, so the old f
 pass 'leaves no drop-in, and the next pass finishes the box'
 
 # ---------------------------------------------------------------------------------------------
-CASE='fail2ban starts slowly'
+# The stub stops the leg before it restarts fail2ban, so fail2ban still logs to its own file.
+CASE='the leg is cut off before fail2ban restarts'
 new_box
-: > "$BOX/fail2ban-starts-slowly"
+printf 'restart fail2ban' > "$BOX/cut-off-at"
+run_leg
+[ "$LAST_STATUS" -ne 0 ] || fail 'the leg went on, so this case proves nothing'
+[ -f "$FAIL2BAN_CONF" ] || fail 'fail2ban.local is not there, so this case proves nothing'
+[ ! -e "$CONF" ] || fail 'the drop-in is there, so CD would deploy to a box that still has rsyslog'
 run_leg
 expect_success
-pass 'waits for its answer'
+[ "$(cat "$BOX/fail2ban-target")" = 'SYSTEMD-JOURNAL' ] || fail 'fail2ban still logs to its own file'
+pass 'the next pass restarts fail2ban, although its config file did not change'
 
 # ---------------------------------------------------------------------------------------------
 # The empty values give the waiting time of a real box. `sleep` only counts the seconds here, and

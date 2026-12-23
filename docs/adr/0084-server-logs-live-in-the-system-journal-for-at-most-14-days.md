@@ -66,7 +66,8 @@ server, the containers' lines would also go into its text files, which it keeps 
 - **The guest stack's containers** on the same servers. Their logs are set up in that stack's own
   repo.
 - **The system's list of logins** (`wtmp`, `lastlog`). Only people with an ssh key are on it, never
-  visitors.
+  visitors. The list of failed logins (`btmp`) is empty on both servers: this version of sshd does not
+  write it.
 
 The monitoring containers keep their size limits and stay out of the journal. They log no visitor's
 address.
@@ -85,8 +86,9 @@ address.
   journal is not sent to Loki, so there is no other copy.
 - All logs share 1 GB, so a flood of web requests can push out older ssh history.
 - journald takes about 10,000 to 35,000 lines per 30 seconds from all containers together (it depends
-  on the free disk space) and drops the rest, so they reach neither `docker logs` nor Loki. The
-  busiest measured 30 seconds on prod had about 700 lines, so the default limit stays.
+  on the free disk space) and drops the rest, so they reach neither `docker logs` nor Loki, and an
+  alert that counts them can miss them. The busiest measured 30 seconds on prod had about 700 lines, so
+  the default limit stays.
 - Everything Caddy logs has the priority "error" in the journal, because Caddy writes to stderr only.
 - The first deploy with this change recreates every container, Caddy too, so all sites on the server
   are down for about 20 seconds. A rollback of that deploy does it once more and brings back

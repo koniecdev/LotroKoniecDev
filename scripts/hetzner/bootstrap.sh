@@ -343,15 +343,17 @@ ensure_log_retention() {
     local log_dir="${HOST_LOG_DIR:-/var/log}"
     local rsyslog_status
 
-    if write_file "$fail2ban_conf" 0644 << 'EOF'
+    write_file "$fail2ban_conf" 0644 << 'EOF' || true
 # Written by LotroKoniecDev scripts/hetzner/bootstrap.sh (#1072, ADR-0084); edits here are overwritten.
 [Definition]
 logtarget = SYSTEMD-JOURNAL
 EOF
-    then
+    # Its answer decides, not a change of the file: a run that was cut off leaves the file with no restart
+    # after it.
+    if ! fail2ban_logs_to_journal; then
         systemctl restart fail2ban
+        wait_for_fail2ban_journal "$fail2ban_conf"
     fi
-    wait_for_fail2ban_journal "$fail2ban_conf"
 
     # rsyslog copies the whole journal into text files that it keeps by count, not by age. Its package
     # also owns dmesg.service, which writes the boot log to /var/log/dmesg*.
@@ -390,19 +392,22 @@ EOF
     echo "The containers of compose.hetzner.yaml follow with the next deploy."
 }
 
+fail2ban_logs_to_journal() {
+    grep -qF 'SYSTEMD-JOURNAL' <<< "$(fail2ban-client get logtarget 2>&1 || true)"
+}
+
 # `systemctl restart fail2ban` returns before the server has read its config, and it reports success
 # even when a bad config stops the server a moment later. That would leave ssh with no brute-force ban.
 wait_for_fail2ban_journal() {
-    local conf="$1" tries="${FAIL2BAN_TRIES:-10}" attempt target=''
+    local conf="$1" tries="${FAIL2BAN_TRIES:-10}" attempt
     for ((attempt = 1; attempt <= tries; attempt++)); do
-        target="$(fail2ban-client get logtarget 2>&1 || true)"
-        if grep -qF 'SYSTEMD-JOURNAL' <<< "$target"; then
+        if fail2ban_logs_to_journal; then
             return 0
         fi
         sleep "${FAIL2BAN_RETRY_SECONDS:-1}"
     done
     echo "FATAL: fail2ban does not log to the system journal, or it is not running, so ssh may have no brute-force ban." >&2
-    echo "       Its answer: ${target}" >&2
+    echo "       Its answer: $(fail2ban-client get logtarget 2>&1 || true)" >&2
     echo "       To go back: rm $conf && systemctl restart fail2ban" >&2
     exit 1
 }

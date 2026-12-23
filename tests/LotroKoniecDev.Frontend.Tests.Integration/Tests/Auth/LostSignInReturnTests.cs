@@ -165,6 +165,27 @@ public sealed class LostSignInReturnTests : IClassFixture<ProductionFrontendFact
             .ShouldContain(cookie => cookie.StartsWith($"{SignedInSession.CookieName}=;", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task Get_SecondReturnOfTheRestartedSignInThatFinished_GoesToTheWantedPage()
+    {
+        // Arrange
+        StubSignInServer signInServer = new();
+        using WebApplicationFactory<Program> host = CreateHost(signInServer);
+        SignInStart start = await StartSignInAsync(host, LoginPath);
+        using CookieJarBrowser browser = new(host);
+        using HttpResponseMessage lostReturn = await browser.GetAsync(ReturnAddress(start.State));
+        SignInStart restart = ReadSignInStart(lostReturn);
+        signInServer.IdToken = MintIdToken(restart.Nonce);
+        using HttpResponseMessage firstReturn = await browser.GetAsync(ReturnAddress(restart.State));
+
+        // Act
+        using HttpResponseMessage response = await browser.GetAsync(ReturnAddress(restart.State));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        LocationOf(response).ShouldBe(WantedPage);
+    }
+
     /// <summary>Scanners send the bare address. A sign-in answer never carries a token in the query.</summary>
     [Theory]
     [InlineData("")]
@@ -390,6 +411,26 @@ public sealed class LostSignInReturnTests : IClassFixture<ProductionFrontendFact
         LocationOf(response).ShouldBe(ErrorPath);
     }
 
+    /// <summary>The restart mark only stops a second restart. It does not hide a real failure.</summary>
+    [Fact]
+    public async Task Get_ReturnOfTheRestartedSignInWithAnErrorAnswer_ShowsTheErrorPage()
+    {
+        // Arrange
+        using WebApplicationFactory<Program> host = CreateHost(new StubSignInServer());
+        SignInStart start = await StartSignInAsync(host, LoginPath);
+        using CookieJarBrowser browser = new(host);
+        using HttpResponseMessage lostReturn = await browser.GetAsync(ReturnAddress(start.State));
+        SignInStart restart = ReadSignInStart(lostReturn);
+
+        // Act
+        using HttpResponseMessage response = await browser.GetAsync(
+            $"{CallbackPath}?error=server_error&state={Uri.EscapeDataString(restart.State)}");
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        LocationOf(response).ShouldBe(ErrorPath);
+    }
+
     [Fact]
     public async Task Get_ReturnWithAnIdTokenSignedWithAnotherKey_ShowsTheErrorPage()
     {
@@ -482,6 +523,32 @@ public sealed class LostSignInReturnTests : IClassFixture<ProductionFrontendFact
         entry.Level.ShouldBe(LogLevel.Warning);
         entry.Message.ShouldEndWith($"Visitor outcome: {expectedOutcome}");
         entry.Exception.ShouldNotBeNull();
+    }
+
+    /// <summary>The second host cannot load the discovery document, so the "took too long" page would be wrong.</summary>
+    [Fact]
+    public async Task Get_SecondReturnWithNoCorrelationCookieWhileTheSignInServerIsDown_ShowsTheLoginUnavailablePage()
+    {
+        // Arrange
+        using WebApplicationFactory<Program> firstHost = CreateHost(new StubSignInServer());
+        SignInStart start = await StartSignInAsync(firstHost, LoginPath);
+        using CookieJarBrowser firstReturn = new(firstHost);
+        using HttpResponseMessage lostReturn = await firstReturn.GetAsync(ReturnAddress(start.State));
+        SignInStart restart = ReadSignInStart(lostReturn);
+        using WebApplicationFactory<Program> host = _factory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services => services.Configure<OpenIdConnectOptions>(
+                OpenIdConnectDefaults.AuthenticationScheme,
+                options => options.BackchannelHttpHandler = new UnreachableServer())));
+        using CookieJarBrowser browser = new(host);
+
+        // Act
+        using HttpResponseMessage response = await browser.GetAsync(ReturnAddress(restart.State));
+        using HttpResponseMessage page = await browser.GetAsync(LocationOf(response));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        LocationOf(response).ShouldBe($"{LoginPath}?returnUrl={Uri.EscapeDataString(WantedPage)}");
+        page.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
     }
 
     [Fact]

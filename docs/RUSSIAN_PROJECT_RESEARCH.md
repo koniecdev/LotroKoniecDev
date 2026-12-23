@@ -483,7 +483,7 @@ Ale rosyjskie podejscie DZIALA (bo jest prostsze), a nasze ma known bug
 
 8. **Font Restorator** — osobne narzedzie do podmiany czcionek. LOTRO nie obsluguje
    natywnie Cyrylicy. Dla polskich diakrytykow NIE jest potrzebny — Latin Extended
-   dziala natywnie.
+   dziala natywnie. *(Korekta 2026-12-23, #1584: w 45 z 48 czcionek gry. Patrz §9.3.)*
 
 ### 9.2 Co zrobili zle (z czego mozemy sie nauczyc)
 
@@ -524,6 +524,12 @@ Problem FontRestorator dotyczy wylacznie Cyrylicy i innych nie-lacinskich alfabe
 
 **Wniosek:** Nie potrzebujemy odpowiednika FontRestorator. To upraszcza nasz pipeline
 — wystarczy patchowac tylko tekst, bez modyfikacji czcionek.
+
+**Korekta (2026-12-23, #1584):** powyzsze jest prawda dla 45 z 48 czcionek gry. Trzy czcionki
+maja z polskich liter tylko "ó" i gra pokazuje w nich "?", na przyklad w opisach na ekranie
+tworzenia postaci. Dalej nie potrzebujemy odpowiednika FontRestorator ani wlasnych czcionek:
+wystarczy wskazac w pliku gracza inna czcionke z gry. Pomiary:
+`docs/knowledge-base/game-fonts-2026-12-23.md`, decyzja: ADR-0083.
 
 #### API design (M3)
 
@@ -596,6 +602,8 @@ WAZNY WNIOSEK:
   Rosjanie musieli stworzyc FontRestorator dla Cyrylicy.
   Polskie diakrytyki (Latin Extended) dzialaja natywnie w LOTRO.
   Nie potrzebujemy odpowiednika FontRestorator — upraszcza to nasz pipeline.
+  Korekta 2026-12-23 (#1584): w 45 z 48 czcionek gry. Trzy pozostale naprawia
+  wskazanie innej czcionki z gry (ADR-0083), bez wlasnych czcionek.
 ```
 
 ---

@@ -143,8 +143,8 @@ Two consequences of that channel, both deliberate:
   list would bury the console. `TranslationParseResult.RejectedLineCount` stays uncapped, so the
   reported scale is always the true one and the list ends with an explicit "… and N more".
   *Note of 2026-12-23 (#1716):* a warning no longer quotes the whole line. It quotes the first 200
-  characters of the line and of the broken value, with a control character shown as its code, such as
-  `[U+0007]`. The cap of 100 stays.
+  characters of the line and of the broken value, with a hidden character shown as its code, such as
+  `[U+FEFF]`. The cap of 100 stays.
 
 ## Consequences
 

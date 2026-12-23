@@ -1,15 +1,16 @@
+using System.Globalization;
 using System.Text;
 
 namespace LotroKoniecDev.Application.Parsers;
 
 /// <summary>
-/// Text from the translation file as a warning quotes it. The file can be any text, so a quote is cut to
-/// <see cref="MaxLength"/> characters, and a character that has no visible form or can break a line shows its
-/// code (#1716).
+/// Text from the translation file as a warning quotes it (#1716). The file can be any text, so a quote is cut to
+/// <see cref="MaxLength"/> characters. These show their code: control characters, Unicode line breaks, and
+/// invisible format characters, such as the byte order mark that joining two files leaves in the middle.
 /// </summary>
 internal static class TranslationFileQuote
 {
-    internal const int MaxLength = 200;
+    private const int MaxLength = 200;
 
     public static string Of(string text)
     {
@@ -31,16 +32,14 @@ internal static class TranslationFileQuote
     {
         StringBuilder shown = new(text.Length);
 
-        foreach (char character in text)
+        foreach (Rune character in text.EnumerateRunes())
         {
-            if (char.IsControl(character) || character is '\u2028' or '\u2029')
-            {
-                shown.Append($"[U+{(int)character:X4}]");
-            }
-            else
-            {
-                shown.Append(character);
-            }
+            bool isHidden = Rune.GetUnicodeCategory(character) is UnicodeCategory.Control
+                or UnicodeCategory.Format
+                or UnicodeCategory.LineSeparator
+                or UnicodeCategory.ParagraphSeparator;
+
+            shown.Append(isHidden ? $"[U+{character.Value:X4}]" : character.ToString());
         }
 
         return shown.ToString();

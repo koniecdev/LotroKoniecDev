@@ -820,13 +820,18 @@ public sealed class TranslationFileParserTests : IDisposable
     }
 
     [Theory]
-    [InlineData('\t', "[U+0009]")]
-    [InlineData('\u0007', "[U+0007]")]
-    [InlineData('\u001B', "[U+001B]")]
-    [InlineData('\u0085', "[U+0085]")]
-    [InlineData('\u2028', "[U+2028]")]
-    [InlineData('\u2029', "[U+2029]")]
-    public void ParseLine_BrokenLineWithAHiddenCharacter_ShouldShowItsCodeInBothQuotes(char hidden, string shown)
+    [InlineData("\t", "[U+0009]")]
+    [InlineData("\u0007", "[U+0007]")]
+    [InlineData("\u001B", "[U+001B]")]
+    [InlineData("\u0085", "[U+0085]")]
+    [InlineData("\u00AD", "[U+00AD]")]
+    [InlineData("\u200B", "[U+200B]")]
+    [InlineData("\u2028", "[U+2028]")]
+    [InlineData("\u2029", "[U+2029]")]
+    [InlineData("\u202E", "[U+202E]")]
+    [InlineData("\uFEFF", "[U+FEFF]")]
+    [InlineData("\U000E0001", "[U+E0001]")]
+    public void ParseLine_BrokenLineWithAHiddenCharacter_ShouldShowItsCodeInBothQuotes(string hidden, string shown)
     {
         // Act
         Result<Translation> result = _parser.ParseLine($"100||200||Content||1{hidden}2||NULL||1");

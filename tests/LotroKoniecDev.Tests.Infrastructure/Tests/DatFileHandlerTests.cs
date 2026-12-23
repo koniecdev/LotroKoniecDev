@@ -35,6 +35,9 @@ public sealed class DatFileHandlerTests : IDisposable
 
     private const int Iteration = 26739;
 
+    /// <summary>The length of the first entry of a journal. The new file length stands before it.</summary>
+    private const int JournalFirstLengthOffset = 8;
+
     /// <summary>More than the small DAT has room for, so the file has to grow.</summary>
     private const int LargeSize = 4 * 1024 * 1024;
 
@@ -223,6 +226,24 @@ public sealed class DatFileHandlerTests : IDisposable
     [Theory]
     [InlineData(DatFileAccess.Read)]
     [InlineData(DatFileAccess.ReadWrite)]
+    public void Open_AHeaderThatCannotBeRead_ShouldNotAskTheLibrary(DatFileAccess access)
+    {
+        // Arrange: the other program can let go of a half-changed file a moment later, and the library would open it.
+        // A library that is asked here says that it is missing.
+        WriteDatFile(stoppedWriteMark: 1);
+        using FileStream holder = new(DatFilePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        using SecondDatFileHandler second = new() { LoadFailure = new DllNotFoundException() };
+
+        // Act
+        Result<int> result = second.Handler.Open(DatFilePath, access);
+
+        // Assert
+        result.Error.ShouldBe(DomainErrors.DatFile.CannotOpen(DatFilePath));
+    }
+
+    [Theory]
+    [InlineData(DatFileAccess.Read)]
+    [InlineData(DatFileAccess.ReadWrite)]
     public void Open_NoLibrary_ShouldSayThatTheLibraryIsMissing(DatFileAccess access)
     {
         // Arrange: an antivirus program can take the library away.
@@ -250,6 +271,39 @@ public sealed class DatFileHandlerTests : IDisposable
         // Assert
         result.IsFailure.ShouldBeTrue();
         result.Error.Message.ShouldContain("datexport.dll not found");
+    }
+
+    [Fact]
+    public void GetSubfileData_ASubfileThatIsThere_ShouldReturnItsBytes()
+    {
+        // Arrange
+        int handle = OpenSmallDat(DatFileAccess.ReadWrite);
+        _sut.PutBackSubfileData(handle, TextFileId, [1, 2, 3], Version, Iteration);
+
+        // Act
+        Result<byte[]> result = _sut.GetSubfileData(handle, TextFileId, 3);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.ShouldBe([1, 2, 3]);
+    }
+
+    [Theory]
+    [InlineData(0x25000002, 3)]
+    [InlineData(TextFileId, 4)]
+    public void GetSubfileData_TheLibraryReadsAnotherNumberOfBytes_ShouldFail(int fileId, int size)
+    {
+        // Arrange: a missing subfile, and a size the subfile does not have. The bytes would be leftovers of our own
+        // memory, and a put back would write them into the game.
+        int handle = OpenSmallDat(DatFileAccess.ReadWrite);
+        _sut.PutBackSubfileData(handle, TextFileId, [1, 2, 3], Version, Iteration);
+
+        // Act
+        Result<byte[]> result = _sut.GetSubfileData(handle, fileId, size);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("DatFile.ReadError");
     }
 
     [Fact]
@@ -552,6 +606,26 @@ public sealed class DatFileHandlerTests : IDisposable
     }
 
     [Fact]
+    public void FinishStoppedWrite_TheLibraryThrows_ShouldLetGoOfTheFileAndFinishItLater()
+    {
+        // Arrange: the library asks for as much memory as the journal says, and gives up with an exception.
+        SaveOnAFullDisk();
+        byte[] goodJournal = File.ReadAllBytes(JournalPath);
+        byte[] forgedJournal = [.. goodJournal];
+        BinaryPrimitives.WriteUInt32LittleEndian(forgedJournal.AsSpan(JournalFirstLengthOffset), 0xFFFB_FFFF);
+        File.WriteAllBytes(JournalPath, forgedJournal);
+
+        // Act
+        Result result = _sut.FinishStoppedWrite(DatFilePath);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        Should.NotThrow(() => File.Open(DatFilePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None).Dispose());
+        File.WriteAllBytes(JournalPath, goodJournal);
+        _sut.FinishStoppedWrite(DatFilePath).IsSuccess.ShouldBeTrue();
+    }
+
+    [Fact]
     public void FinishStoppedWrite_TheDiskIsStillFull_ShouldFailAndLetGoOfTheFile()
     {
         // Arrange
@@ -626,7 +700,7 @@ public sealed class DatFileHandlerTests : IDisposable
     }
 
     [Fact]
-    public void Close_TheLibraryThrows_ShouldNotThrow()
+    public void Close_TheLibraryThrows_ShouldNotThrowAndLetGoOfTheFile()
     {
         // Arrange
         CreateSmallDat();
@@ -636,10 +710,10 @@ public sealed class DatFileHandlerTests : IDisposable
 
         // Act
         Exception? exception = Record.Exception(() => second.Handler.Close(handle));
-        SmallDat.CloseDatFile(handle); // The handler's own close never reached the library, so the file is still open.
 
         // Assert
         exception.ShouldBeNull();
+        Should.NotThrow(() => File.Open(DatFilePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None).Dispose());
     }
 
     [Fact]

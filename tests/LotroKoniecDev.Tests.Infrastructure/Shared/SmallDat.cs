@@ -36,7 +36,7 @@ internal static partial class SmallDat
 
     [LibraryImport(DllName)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    public static partial void CloseDatFile(int datFileHandle);
+    private static partial void CloseDatFile(int datFileHandle);
 
     /// <summary>Only the tests call this function. The names are our reading of what an open of the new file gives back.</summary>
     [LibraryImport(DllName, StringMarshalling = StringMarshalling.Custom, StringMarshallingCustomType = typeof(AnsiStringMarshaller))]

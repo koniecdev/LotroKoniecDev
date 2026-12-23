@@ -75,7 +75,7 @@ The step opens the file read-only, searches, and opens it for writing only when 
 Before a write it reads the record again through the write handle and changes those bytes, so it never puts
 back something older than what the file holds. It trusts a read only when the library reports as many bytes as
 the list of subfiles says. That was true for all 318,567 subfiles, and a read of a missing record reports a
-negative number. `DatFileHandler` does not look at this result today, so the step needs it added.
+negative number. `DatFileHandler.GetSubfileData` fails when the numbers differ (#1800).
 
 So:
 
@@ -210,8 +210,8 @@ It stays only until the fix (wiki `Zasady-tłumaczenia`).
   behind a port like the other DAT work. The command-line `launch` gets it through the same code. `patch` does
   not, because it calls the patching service directly. #1784 removes both, so neither gets anything of its own.
 - The write goes through `ReplaceSubFile`, which has the put back (built in #1800).
-- `DatExportNative.GetSubfileData` is declared without a result. The library returns the number of bytes, and
-  -2 for a missing record. A read that does not return the expected size is a failure (§3).
+- A read that does not return the expected size is a failure (§3). `DatFileHandler.GetSubfileData` has this since
+  #1800. The library returns the number of bytes, and -2 for a missing record.
 - Texts to change in the PR of the fix: spec 0012 (the note "Built 2026-10-21"), spec 0016 (the launcher starts
   after „Nie teraz” "when nothing had to be written"), spec 0022 (rule R7, the run with the translation on), the
   comments that say the patcher never writes another kind of subfile (`SubFileIterationSnapshot`, and in the

@@ -1,12 +1,13 @@
 using System.Runtime.InteropServices;
+using LotroKoniecDev.Primitives.Constants;
 using Microsoft.Win32.SafeHandles;
 
 namespace LotroKoniecDev.Infrastructure.Windows.DatFile;
 
 /// <summary>
-/// The Windows handle that <c>datexport.dll</c> leaves open when it closes a DAT whose save failed. The library
-/// forgets it, so the file would stay locked for the game's launcher and for our next patch until our process
-/// ends (ADR-0085 §4).
+/// The Windows handles that <c>datexport.dll</c> leaves open when it closes a DAT whose save failed, and when an open
+/// throws. The library forgets them, so the files would stay locked for the game's launcher and for our next patch
+/// until our process ends (ADR-0085 §4).
 /// </summary>
 internal static partial class AbandonedDatHandle
 {
@@ -24,12 +25,24 @@ internal static partial class AbandonedDatHandle
     private const int LastHandle = 0x40000;
 
     /// <summary>
-    /// Closes every handle of this process to the file, but only when the file is locked. Call it after the library
-    /// closed the file, when no code of ours has it open.
+    /// Closes every handle of this process to a locked DAT. Call it after the library closed the DAT, or after its open
+    /// threw, when no code of ours locks the file: a handle that .NET owns must never be closed here, because .NET
+    /// closes its number again later, and that number can then belong to another file.
     /// </summary>
-    internal static void Close(string datFilePath)
+    internal static void Close(string datFilePath) =>
+        CloseWhenRefused(datFilePath, FileShare.ReadWrite | FileShare.Delete);
+
+    /// <summary>
+    /// Closes every handle of this process to the journal of a DAT. The library reads it with a share that lets others
+    /// read, so any open handle counts. Only an open that threw leaves one.
+    /// </summary>
+    internal static void CloseJournal(string datFilePath) =>
+        CloseWhenRefused(datFilePath + DatFileConstants.JournalSuffix, FileShare.None);
+
+    /// <summary>Closes every handle of this process to the file, but only when an open that shares this much is refused.</summary>
+    private static void CloseWhenRefused(string filePath, FileShare share)
     {
-        if (!IsLocked(datFilePath) || !TryIdentify(datFilePath, out FileInformation dat))
+        if (!IsRefused(filePath, share) || !TryIdentify(filePath, out FileInformation file))
         {
             return;
         }
@@ -39,18 +52,18 @@ internal static partial class AbandonedDatHandle
             // Only a disk file is asked for its number: the same question to a pipe waits for the read that uses it.
             if (GetFileType(handle) == DiskFile
                 && GetFileInformationByHandle(handle, out FileInformation other)
-                && other.IsSameFileAs(dat))
+                && other.IsSameFileAs(file))
             {
                 _ = CloseHandle(handle);
             }
         }
     }
 
-    private static bool IsLocked(string datFilePath)
+    private static bool IsRefused(string filePath, FileShare share)
     {
         try
         {
-            using (new FileStream(datFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (new FileStream(filePath, FileMode.Open, FileAccess.Read, share))
             {
             }
 
@@ -70,17 +83,17 @@ internal static partial class AbandonedDatHandle
     /// Asks Windows which file it is. A handle that asks for no access opens a locked file too. It is closed before the
     /// search starts, so the search cannot find it.
     /// </summary>
-    private static bool TryIdentify(string datFilePath, out FileInformation information)
+    private static bool TryIdentify(string filePath, out FileInformation information)
     {
-        using SafeFileHandle datFile = CreateFileW(
-            datFilePath, 0, FileShare.ReadWrite | FileShare.Delete, 0, OpenExisting, 0, 0);
-        if (datFile.IsInvalid)
+        using SafeFileHandle file = CreateFileW(
+            filePath, 0, FileShare.ReadWrite | FileShare.Delete, 0, OpenExisting, 0, 0);
+        if (file.IsInvalid)
         {
             information = default;
             return false;
         }
 
-        return GetFileInformationByHandle(datFile.DangerousGetHandle(), out information);
+        return GetFileInformationByHandle(file.DangerousGetHandle(), out information);
     }
 
     [LibraryImport("kernel32.dll", StringMarshalling = StringMarshalling.Utf16)]

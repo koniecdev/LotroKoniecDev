@@ -11,6 +11,12 @@ public static class DatFileConstants
     /// </summary>
     public const string SetAsideDatFileName = DatFileName + ".lotropopolsku-odlozony";
 
+    /// <summary>
+    /// The end of the name of the journal, the file next to the DAT that <c>datexport.dll</c> and the game's launcher
+    /// save through (ADR-0085).
+    /// </summary>
+    public const string JournalSuffix = ".jrnl";
+
     public const string LauncherFileName = "LotroLauncher.exe";
 
     /// <summary>A text file in the DAT archive has 0x25 as the high byte of its file id.</summary>

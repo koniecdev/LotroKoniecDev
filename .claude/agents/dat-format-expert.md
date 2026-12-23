@@ -129,7 +129,7 @@ Critical format facts:
   `ReplaceSubFile`, which uses it. The library lists the subfiles it read first for as long as the file is open, so
   never look there for a subfile that a write lost.
 - The library's `GetSubfileData` returns the number of bytes, and -2 with an untouched buffer for a missing
-  subfile. Our declaration drops that result, so `DatFileHandler` reports such a read as a success.
+  subfile. `DatFileHandler.GetSubfileData` fails when the number is not the size it asked for.
 - None of this runs on macOS — unit tests mock `IDatFileHandler`; real-DAT verification lives in
   `Tests.E2E` (`SkippableFact`, Windows-only). Don't write unit tests that need the real DLL: those go to `Tests.Infrastructure`.
 

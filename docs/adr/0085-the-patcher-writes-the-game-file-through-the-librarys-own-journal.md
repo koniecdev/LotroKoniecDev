@@ -52,14 +52,15 @@ too. The number at `0x16C` of the header says if there is one: it is 0 in a whol
 
 - A journal next to a file without the mark means nothing. The library ignores it and deletes it at the next
   open with 386. A check for the journal file would block a player whose launcher left one (#1733).
-- A marked file that cannot be finished is refused. It is never read as it is, and it is never opened with 130.
+- A marked file that cannot be finished is refused. It is never read as it is, and it is never opened with 130. A file
+  whose header cannot be read is refused too, because the mark could be there.
 - `ReadVersion` does not finish the file. It reads two numbers that do not depend on the records.
 
 ### 3. A clean start finishes the save before it moves the file
 
 A rename parts the file from its journal, and then nothing can finish it. So `SettleCleanStartCommandHandler`,
 which runs before every rename and delete of the game file, calls `FinishStoppedWrite` first. When that fails, it
-logs a warning and goes on: the clean start replaces the file anyway.
+logs a warning and goes on. A file that no journal can finish has only one repair, and that is the clean start.
 
 ### 4. A failed save records nothing
 
@@ -75,7 +76,9 @@ writes again.
 - **After a failed save the library does not close the file.** Its own close stops at the failed save and forgets
   the Windows handle. Our process would then keep the file locked until it ends, so the launcher could not open it
   and the next „Graj” would fail too. So `DatFileHandler` looks after every close if the file is still locked, and
-  closes the handle that our process has to it (`AbandonedDatHandle`). The library has no call for this.
+  closes the handle that our process has to it (`AbandonedDatHandle`). The library has no call for this. It is the
+  same after an open that throws, for example when there is no memory for the journal. The journal itself then stays
+  open too, and every later save would fail, so both files are released.
 
 ### 5. A failed write of one record puts the old bytes back
 
@@ -121,6 +124,10 @@ they do anything else.
   Today's translation needs far less.
 - A full disk makes the patch fail until there is space. The file can keep its mark until then, and no program can
   open it for writing. What the launcher does with it then was not measured.
+- „Napraw teksty” on a file that cannot be finished, for example on a full disk, parts it from its journal. When the
+  launcher then cannot make a new file either, the old one comes back and nobody can finish it. Every patch fails until
+  the player clicks „Napraw teksty” again with free space. The journal could move together with the file
+  (alternative G), but three failures in a row are too rare for that code.
 - A player who deletes the journal right after a kill has a file that nobody can finish. Every patch then fails,
   and „Napraw teksty” repairs it.
 - The player with „Tylko plik z tekstami gry” keeps the old risk (§6).

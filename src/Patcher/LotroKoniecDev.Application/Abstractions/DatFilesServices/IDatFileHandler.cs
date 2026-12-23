@@ -49,6 +49,6 @@ public interface IDatFileHandler : IDisposable
     /// file is renamed or deleted: the save can be finished only while the file has its name and its journal is
     /// next to it. The file must not be open.
     /// </summary>
-    /// <returns>Success also when there is nothing to finish, or no file.</returns>
+    /// <returns>Success also when there is nothing to finish, no file, or a file whose header cannot be read now.</returns>
     Result FinishStoppedWrite(string datFilePath);
 }

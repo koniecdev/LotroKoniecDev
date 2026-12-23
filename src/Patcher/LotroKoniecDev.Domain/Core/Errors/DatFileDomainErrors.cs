@@ -1,4 +1,5 @@
 using LotroKoniecDev.Domain.Core.BuildingBlocks;
+using LotroKoniecDev.Primitives.Constants;
 
 namespace LotroKoniecDev.Domain.Core.Errors;
 
@@ -52,7 +53,7 @@ public static partial class DomainErrors
         public static Error StoppedWriteNotFinished(string path) =>
             Error.IoError("DatFile.StoppedWriteNotFinished",
                 $"An earlier write to the game file '{path}' was stopped in the middle, and the patcher could not finish it. " +
-                $"A full disk, missing rights to change the file or a missing file '{path}.jrnl' can cause this.");
+                $"A full disk, missing rights to change the file or a missing file '{path}{DatFileConstants.JournalSuffix}' can cause this.");
 
         public static Error SubFileLost(int fileId) =>
             Error.IoError("DatFile.SubFileLost",

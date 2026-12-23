@@ -33,15 +33,23 @@ public sealed class DatFileHandler : IDatFileHandler, IDatVersionReader
             return Result.Failure<int>(DomainErrors.DatFile.NotFound(datFilePath));
         }
 
-        Result stoppedWrite = FinishStoppedWrite(datFilePath);
-        if (stoppedWrite.IsFailure)
+        // A header that cannot be read can hide the mark. The library cannot open such a file either, so nothing is
+        // lost, and a file that gets free a moment later is never read half-changed.
+        if (HasStoppedWrite(datFilePath) is not { } hasStoppedWrite)
         {
-            return Result.Failure<int>(stoppedWrite.Error);
+            return Result.Failure<int>(DomainErrors.DatFile.CannotOpen(datFilePath));
+        }
+
+        if (hasStoppedWrite)
+        {
+            Result finished = FinishMarkedFile(datFilePath);
+            if (finished.IsFailure)
+            {
+                return Result.Failure<int>(finished.Error);
+            }
         }
 
         const int requestedHandle = 0;
-        byte[] datIdStamp = new byte[64];
-        byte[] firstIterGuid = new byte[64];
 
         try
         {
@@ -51,17 +59,7 @@ public sealed class DatFileHandler : IDatFileHandler, IDatVersionReader
                 _ => DatExportNative.OpenFlagsRead
             };
 
-            int result = DatExportNative.OpenDatFileEx2(
-                requestedHandle,
-                datFilePath,
-                openFlags,
-                out _,
-                out _,
-                out _,
-                out _,
-                out _,
-                datIdStamp,
-                firstIterGuid);
+            int result = OpenNative(requestedHandle, datFilePath, openFlags, out _);
 
             if (result != requestedHandle)
             {
@@ -95,22 +93,10 @@ public sealed class DatFileHandler : IDatFileHandler, IDatVersionReader
         }
 
         const int requestedHandle = 1;
-        byte[] datIdStamp = new byte[64];
-        byte[] firstIterGuid = new byte[64];
 
         try
         {
-            int result = DatExportNative.OpenDatFileEx2(
-                requestedHandle,
-                datFilePath,
-                DatExportNative.OpenFlagsRead,
-                out _,
-                out _,
-                out int vnumDatFile,
-                out int vnumGameData,
-                out _,
-                datIdStamp,
-                firstIterGuid);
+            int result = OpenNative(requestedHandle, datFilePath, DatExportNative.OpenFlagsRead, out DatVersionInfo version);
 
             if (result != requestedHandle)
             {
@@ -119,7 +105,7 @@ public sealed class DatFileHandler : IDatFileHandler, IDatVersionReader
 
             DatExportNative.CloseDatFile(result);
 
-            return Result.Success(new DatVersionInfo(vnumDatFile, vnumGameData));
+            return Result.Success(version);
         }
         catch (Exception ex)
         {
@@ -179,7 +165,12 @@ public sealed class DatFileHandler : IDatFileHandler, IDatVersionReader
         try
         {
             buffer = Marshal.AllocHGlobal(size);
-            DatExportNative.GetSubfileData(handle, fileId, buffer, 0, out _);
+            int read = DatExportNative.GetSubfileData(handle, fileId, buffer, 0, out _);
+            if (read != size)
+            {
+                return Result.Failure<byte[]>(
+                    DomainErrors.DatFile.ReadError(fileId, $"GetSubfileData returned {read} instead of {size}"));
+            }
 
             byte[] data = new byte[size];
             Marshal.Copy(buffer, data, 0, size);
@@ -255,42 +246,7 @@ public sealed class DatFileHandler : IDatFileHandler, IDatVersionReader
         ThrowIfDisposed();
         ArgumentException.ThrowIfNullOrWhiteSpace(datFilePath);
 
-        if (!HasStoppedWrite(datFilePath))
-        {
-            return Result.Success();
-        }
-
-        const int requestedHandle = 1;
-
-        try
-        {
-            int result = DatExportNative.OpenDatFileEx2(
-                requestedHandle,
-                datFilePath,
-                DatExportNative.OpenFlagsReadWriteJournaled,
-                out _,
-                out _,
-                out _,
-                out _,
-                out _,
-                new byte[64],
-                new byte[64]);
-
-            if (result != requestedHandle)
-            {
-                return Result.Failure(DomainErrors.DatFile.StoppedWriteNotFinished(datFilePath));
-            }
-
-            CloseNative(result, datFilePath);
-        }
-        catch (Exception ex)
-        {
-            return Result.Failure(ExplainOpenException(datFilePath, ex));
-        }
-
-        return HasStoppedWrite(datFilePath)
-            ? Result.Failure(DomainErrors.DatFile.StoppedWriteNotFinished(datFilePath))
-            : Result.Success();
+        return HasStoppedWrite(datFilePath) is true ? FinishMarkedFile(datFilePath) : Result.Success();
     }
 
     public void Dispose()
@@ -320,6 +276,34 @@ public sealed class DatFileHandler : IDatFileHandler, IDatVersionReader
         _writeAccessChecker = writeAccessChecker;
     }
 
+    /// <summary>Opens the file. An open that throws leaves the file and its journal open, so both are closed first.</summary>
+    private static int OpenNative(int handle, string datFilePath, uint flags, out DatVersionInfo version)
+    {
+        try
+        {
+            int result = DatExportNative.OpenDatFileEx2(
+                handle,
+                datFilePath,
+                flags,
+                out _,
+                out _,
+                out int vnumDatFile,
+                out int vnumGameData,
+                out _,
+                new byte[64],
+                new byte[64]);
+            version = new DatVersionInfo(vnumDatFile, vnumGameData);
+
+            return result;
+        }
+        catch
+        {
+            AbandonedDatHandle.Close(datFilePath);
+            AbandonedDatHandle.CloseJournal(datFilePath);
+            throw;
+        }
+    }
+
     /// <summary>
     /// Closes the file, also when the library cannot save it: its own close then stops before it closes the file.
     /// </summary>
@@ -328,12 +312,39 @@ public sealed class DatFileHandler : IDatFileHandler, IDatVersionReader
         try
         {
             DatExportNative.CloseDatFile(handle);
-            AbandonedDatHandle.Close(datFilePath);
         }
         catch
         {
             // A failure to close tells us nothing useful here, so it is ignored.
         }
+
+        AbandonedDatHandle.Close(datFilePath);
+    }
+
+    /// <summary>Finishes the save of a file that has the mark. The open does the work.</summary>
+    private static Result FinishMarkedFile(string datFilePath)
+    {
+        const int requestedHandle = 1;
+
+        try
+        {
+            int result = OpenNative(requestedHandle, datFilePath, DatExportNative.OpenFlagsReadWriteJournaled, out _);
+
+            if (result != requestedHandle)
+            {
+                return Result.Failure(DomainErrors.DatFile.StoppedWriteNotFinished(datFilePath));
+            }
+
+            CloseNative(result, datFilePath);
+        }
+        catch (Exception ex)
+        {
+            return Result.Failure(ExplainOpenException(datFilePath, ex));
+        }
+
+        return HasStoppedWrite(datFilePath) is false
+            ? Result.Success()
+            : Result.Failure(DomainErrors.DatFile.StoppedWriteNotFinished(datFilePath));
     }
 
     private static Error ExplainOpenException(string datFilePath, Exception exception) =>
@@ -342,11 +353,11 @@ public sealed class DatFileHandler : IDatFileHandler, IDatVersionReader
             : $"{datFilePath}: {exception.Message}");
 
     /// <summary>
-    /// Reads only the start of the file, never through <c>datexport.dll</c>. A header it cannot read counts as no
-    /// stopped write, so the open that follows gives its own answer about a file that is missing, held or refused.
-    /// The same goes for a path Windows cannot read: it can come from <c>config.json</c>, which any program can change.
+    /// Reads only the start of the file, never through <c>datexport.dll</c>. The path can come from <c>config.json</c>,
+    /// which any program can change, so a path Windows cannot read is no exception here.
     /// </summary>
-    private static bool HasStoppedWrite(string datFilePath)
+    /// <returns><c>null</c> when the header cannot be read: the file is missing, held or refused.</returns>
+    private static bool? HasStoppedWrite(string datFilePath)
     {
         try
         {
@@ -357,7 +368,7 @@ public sealed class DatFileHandler : IDatFileHandler, IDatVersionReader
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
-            return false;
+            return null;
         }
     }
 

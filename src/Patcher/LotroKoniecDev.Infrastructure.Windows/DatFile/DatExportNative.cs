@@ -95,9 +95,10 @@ internal static partial class DatExportNative
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     public static partial int GetSubfileVersion(int datFileHandle, int fileId);
 
+    /// <returns>The number of bytes read. A negative number when the subfile is not in the DAT; the buffer then stays as it was.</returns>
     [LibraryImport(DllName)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    public static partial void GetSubfileData(
+    public static partial int GetSubfileData(
         int datFileHandle,
         int fileId,
         IntPtr buffer,

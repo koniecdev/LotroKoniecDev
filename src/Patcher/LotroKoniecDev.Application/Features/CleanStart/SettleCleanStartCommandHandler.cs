@@ -70,8 +70,8 @@ internal sealed partial class SettleCleanStartCommandHandler
     private Result<CleanStartSettlement> Settle(SettleCleanStartCommand command)
     {
         // Every rename and delete of the game file comes after this call, and a rename parts the file from the
-        // journal that finishes it (ADR-0085 §3). A failure stops nothing here: a clean start replaces the file anyway,
-        // and a patch refuses a file that is not finished.
+        // journal that finishes it. A failure stops nothing here: when no journal can finish the file, a clean start is
+        // the only repair, and a patch refuses a file that is not finished (ADR-0085 §3).
         Result finished = _datFileHandler.FinishStoppedWrite(command.DatFilePath);
         if (finished.IsFailure)
         {

@@ -68,8 +68,8 @@ journal of a batch it had not started to apply.
 
 Only a file with the mark makes the library read a journal. It compares the journal with the mark before it changes
 the file. It makes room for each entry before it reads it, so a wrong length does no harm: six forged lengths on a
-small DAT, from 4 KB too long up to `0xFFFFFFFF`, ended in a refused open or in an exception that `DatFileHandler`
-catches. The game file did not change. Whoever can plant a journal can also change the game file itself.
+small DAT, from 16 MB with 4 KB behind it up to `0xFFFFFFFF`, ended in a refused open or in an exception that
+`DatFileHandler` catches. The game file did not change. After such an exception the library leaves the file locked. Whoever can plant a journal can also change the game file itself.
 
 ### What `Flush` returns
 

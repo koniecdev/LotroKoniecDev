@@ -13,6 +13,8 @@ namespace LotroKoniecDev.Tests.Infrastructure.Shared;
 /// </summary>
 internal sealed class SecondDatFileHandler : IDisposable
 {
+    private const string DllName = "datexport.dll";
+
     private readonly object _handler;
 
     public IDatFileHandler Handler => (IDatFileHandler)_handler;
@@ -34,7 +36,7 @@ internal sealed class SecondDatFileHandler : IDisposable
         Assembly second = new AssemblyLoadContext(nameof(SecondDatFileHandler)).LoadFromAssemblyPath(first.Location);
         NativeLibrary.SetDllImportResolver(
             second,
-            (name, _, searchPath) => LoadFailure is null ? NativeLibrary.Load(name, first, searchPath) : throw LoadFailure);
+            (name, _, searchPath) => LoadFailure is null || name != DllName ? NativeLibrary.Load(name, first, searchPath) : throw LoadFailure);
 
         _handler = Activator.CreateInstance(second.GetType(typeof(DatFileHandler).FullName!)!, new WriteAccessChecker())!;
     }

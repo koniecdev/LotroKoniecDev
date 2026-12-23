@@ -83,9 +83,9 @@ internal static partial class AuthenticationDependencyInjectionExtensions
             services.AddAuthentication(options =>
                 {
                     options.DefaultScheme = CookieAuthenticationDefaults.AuthenticationScheme;
-                    // A challenge goes to the login route, never straight to the sign-in server. Only the
-                    // login route checks first that the discovery document loads, so an outage shows the
-                    // "login temporarily unavailable" page and not the error page (#1153).
+                    // A challenge goes to the login route, never straight to the sign-in server. The login
+                    // route checks first that the discovery document loads, so an outage shows the "login
+                    // temporarily unavailable" page and not the error page (#1153).
                     options.DefaultChallengeScheme = CookieAuthenticationDefaults.AuthenticationScheme;
                     options.DefaultSignOutScheme = OpenIdConnectDefaults.AuthenticationScheme;
                 })

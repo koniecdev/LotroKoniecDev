@@ -380,10 +380,10 @@ zaszyfrowanym cookie sesji (`SaveTokens = true`).
   stare logowanie* (nie ma już cookie korelacji lub nonce, nie da się odczytać `state`, `auth-api` nie
   przyjmuje już kodu): zalogowany użytkownik trafia na stronę, którą chciał otworzyć; niezalogowanemu
   Frontend raz sam zaczyna logowanie od nowa, a gdy i ono się zgubi, pokazuje stronę „Logowanie trwało za
-  długo” (`/auth/login-expired`). *Awaria `auth-api`* (inna odpowiedź z błędem, nieudana wymiana kodu lub
-  userinfo) kończy się na `/Error`. Gdy Frontend nie ma kopii discovery documentu, zamiast nowego logowania
-  i zamiast `/Error` jest „Logowanie chwilowo niedostępne”. Log (`OIDC remote failure`, Warning) mówi, co
-  użytkownik zobaczył.
+  długo” (`/auth/login-expired`). Gdy nie da się odczytać `state`, ta strona jest od razu, bo Frontend nie
+  wie, dokąd wrócić. *Awaria `auth-api`* (inna odpowiedź z błędem, nieudana wymiana kodu lub userinfo) kończy
+  się na `/Error`. Gdy Frontend nie ma kopii discovery documentu, zamiast nowego logowania i zamiast `/Error`
+  jest „Logowanie chwilowo niedostępne”. Log (`OIDC remote failure`, Warning) mówi, co użytkownik zobaczył.
 - **Przekierowania nie zostają w przeglądarce**: `RedirectNoStoreMiddleware` dodaje `Cache-Control: no-store`
   do każdego 302, 303 i 307. Bez tego Chrome i Firefox po „Wstecz” powtarzają zapamiętane przekierowania
   bez pytania serwera, więc to samo logowanie wraca drugi raz (#1578).

@@ -88,11 +88,13 @@ libraries there instead, and a signed launcher would load it with the same right
   gives `Users` full control, and that location is used with no question. Such an account can also
   create a game folder there for a player whose game is elsewhere (#1298). A game on a second drive
   may be the same. In the SSG default folder under Program Files, only an administrator can write.
-  The notice tells the player this; nothing in the code prevents it.
+  The notice tells the player this; nothing in the code prevents it. *2026-12-23 (#1783): only the
+  command-line tool shows the notice.*
 - The only automated test of the AUDIT-SEC-02 attack went with the check. The confirmation that
   stays had no test before this change either (#1292).
 - The desktop app (M4) calls the locator directly, so it must ask the same question for a scanned
-  folder and show the same notice (tasks added to #43).
+  folder and show the same notice (tasks added to #43). *2026-12-23 (#1783): the app no longer shows
+  the notice.*
 
 ## Alternatives Considered
 
@@ -193,7 +195,9 @@ planted launcher or library.
    **Before Patch or Play uses the saved folder, #42 closes this read path (for example, settings
    that an elevated app reads from a folder only administrators can write), or the owner accepts it
    in an amendment to this ADR.** Closed by #1464: see the amendment of 2026-11-18.
-5. **The notice.** The main window always shows the LEGAL-12 risk note and the app's own launcher
+5. *Replaced on 2026-12-23 (#1783): the app shows only the risk note, and the launcher section of
+   `NOTICE` describes only the command-line tool.*
+   **The notice.** The main window always shows the LEGAL-12 risk note and the app's own launcher
    notice, in the CLI's order. From #1464 on, the app runs as administrator (owner decision 4
    on #43), so the launcher it starts already has those rights. Its text therefore leaves out the
    CLI's clause that the launcher asks for admin rights itself. `NOTICE` now describes both
@@ -350,6 +354,7 @@ none. So every player got the Windows prompt at each start for the one case of a
    refuses every folder that is not an administrator's game folder. Spec 0016 lists the rules.
 5. **The launcher gets the player's rights** (§3 above for the app). In a protected folder it asks for
    admin rights itself, as when the player starts it by hand. The app's launcher notice says so.
+   *2026-12-23 (#1783): the app no longer shows that notice.*
 6. **The ledger stays in each account's `data\games\<key>\`** (item 2 of the amendment of 2026-11-18).
    Two accounts with one shared game keep two ledgers. A row that the other account patched, and whose
    Polish changed since, is skipped until that account runs the app again or a game update brings the
@@ -493,6 +498,38 @@ folder dialog, could only point the app to the folder by hand or start the app a
 - *Search again on its own when the dialog closes with no choice:* it does not help a player who installs
   the game later, and the owner chose a button.
 
+## Amendment (2026-12-23) — the app shows no launcher notice (#1783)
+
+**Ticket:** #1783. Owner decisions of 2026-12-21, in the ticket's body. They replace task 6 of #43 and
+its acceptance criterion "The launcher notice is shown before the game starts".
+
+1. **§3 now covers only the command-line tool.** The app's main window shows only the risk note (spec
+   0011 LEGAL-12), and the launcher section of `NOTICE` is about the command-line tool alone. The
+   sentences above that give the app a launcher notice no longer hold.
+2. **Why.** The app runs without admin rights (amendment of 2026-12-13). Whoever can change the game
+   folder gets no more from „Graj” than from the player's own start of the game, for example from the
+   game's shortcut. This also holds with UAC turned off and on the built-in Administrator account: there
+   every start of the game has admin rights. The notice asked nothing and stopped nothing, and the
+   player cannot check the files, so it gave the player nothing to do.
+3. **Three known ways in stay as they were.** The notice closed none of them:
+   - A game folder that another account made in the Steam folder, which the app uses with no question.
+     The owner accepted it in #1298 (amendment of 2026-12-19, item 3).
+   - The grant of the whole game folder, after which every program and account on the PC can change the
+     launcher. The owner accepted it (amendment of 2026-12-13, item 3), and the app says so when it asks.
+   - A changed `config.json`, which points the app at another folder. Only a program of the player can
+     change it, and that program already has the app's rights (amendment of 2026-12-13, item 2).
+4. **What stays:** the question for a folder outside the known places and the warning in the list
+   (§2), the whole-folder note, and the rule that nobody checks the launcher (§1, §4).
+
+**Alternatives weighed** (the ticket's triage and its challenge):
+
+- *Move the notice to the settings window, or behind a "show more" link:* the player still has nothing
+  to do about it.
+- *Check the launcher, so that no notice is needed:* SSG signs neither the launcher nor the libraries
+  it loads (§1, alternatives A to D).
+- *Remove the command-line tool's notice too:* `lotro.bat` still gives the launcher administrator
+  rights, so the text is true and useful there. #1784 removes it together with the command.
+
 ## References
 
 - #392: AUDIT-SEC-02, the attack and the two guards
@@ -502,6 +539,7 @@ folder dialog, could only point the app to the folder by hand or start the app a
 - #1682: Steam's other libraries and the search's log
 - #1719: Windows' link guard in the first session after an install
 - #1729: the button to search again
+- #1783: no launcher notice in the app
 - #43: the desktop app's auto-detection
 - spec 0011, LEGAL-12: the risk notice the launcher notice follows
 - `docs/knowledge-base/update-50/RESULTS.md` (PR #1291): the measurement that found it

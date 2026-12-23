@@ -9,15 +9,13 @@ namespace LotroKoniecDev.DesktopApp.Tests.Unit.Tests;
 public sealed class MainWindowViewModelTests
 {
     [Fact]
-    public void Constructor_BeforeAnythingRuns_ShowsThePolishReadyStatusAndUnknownVersions()
+    public void Constructor_BeforeAnythingRuns_ShowsThePolishReadyStatus()
     {
         // Act
         MainWindowViewModel viewModel = ViewModelBuilder.WithASavedGame().MainWindow();
 
-        // Assert: nothing reads the two versions yet, so they stay unknown.
+        // Assert
         viewModel.PatchAndPlay.StatusText.ShouldBe("Gotowe.");
-        viewModel.GameVersion.ShouldBe(MainWindowViewModel.UnknownValue);
-        viewModel.PatchVersion.ShouldBe(MainWindowViewModel.UnknownValue);
     }
 
     [Fact]

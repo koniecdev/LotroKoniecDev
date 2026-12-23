@@ -95,6 +95,8 @@ public static partial class AppStart
 
     private sealed class StartRun
     {
+        private const string UnknownVersion = "—";
+
         private readonly IClassicDesktopStyleApplicationLifetime _desktop;
         private readonly StartWindow _startWindow;
         private readonly IServiceProvider _appScope;
@@ -308,7 +310,7 @@ public static partial class AppStart
 
         private StartOutcome StartFailed(Exception exception)
         {
-            string installed = _appScope.GetService<InstalledAppVersion>()?.Value ?? MainWindowViewModel.UnknownValue;
+            string installed = _appScope.GetService<InstalledAppVersion>()?.Value ?? UnknownVersion;
             string reason = StartTexts.CheckFailed(
                 Error.Failure(StartWindowViewModel.UnexpectedErrorCode, "The start window failed."), installed);
             return StartOutcome.HandOver(reason, ErrorReportFailures.Update(StartWindowViewModel.UnexpectedErrorCode, exception));

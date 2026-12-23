@@ -309,7 +309,7 @@
                                         }
                                     </td>
                                 }
-                                <td class="col-num mono">@item.FileId</td>
+                                <td class="col-num mono"><FileIdLink FileId="item.FileId"/></td>
                                 <td class="col-num mono">@item.GossipId</td>
                                 <td class="col-text">@item.SourceText</td>
                                 <td class="col-text" id="@(saved ? TranslationListQuery.SavedNoteElementId(item.Id) : null)">

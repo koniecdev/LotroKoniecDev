@@ -1,0 +1,15 @@
+@using System.Globalization
+@* A new tab, so the page it is on keeps its place, its ticks and the typed text (#1756). *@
+<a class="file-id-link" href="@ListUri" target="_blank" rel="noopener" title="@Description" aria-label="@Description">@FileId</a>
+
+@code {
+    [Parameter]
+    [EditorRequired]
+    public int FileId { get; set; }
+
+    private string Description => $"Pokaż wszystkie teksty pliku {FileId} w nowej karcie";
+
+    // Only the file number: a filter of the current page would hide a part of the file.
+    private string ListUri =>
+        TranslationListQuery.From(FileId.ToString(CultureInfo.InvariantCulture), status: null, page: 1).ToListRelativeUri();
+}

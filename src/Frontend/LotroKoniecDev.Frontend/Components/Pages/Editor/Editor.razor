@@ -133,7 +133,7 @@
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(detail.SourceText, checkedText);
 
         <div class="results-meta">
-            <span class="count">FileId <strong class="mono">@detail.FileId</strong></span>
+            <span class="count">FileId <strong class="mono"><FileIdLink FileId="detail.FileId"/></strong></span>
             <span class="count">GossipId <strong class="mono">@detail.GossipId</strong></span>
             <span class="badge @TranslationStatusDisplay.BadgeClass(detail.Status)">
                 <span class="dot"></span>@TranslationStatusDisplay.Label(detail.Status)
@@ -401,7 +401,7 @@
                                 @foreach (SameSourceTextItemResponse other in sameSourceText.Items)
                                 {
                                     <tr>
-                                        <td class="col-num mono">@other.FileId</td>
+                                        <td class="col-num mono"><FileIdLink FileId="other.FileId"/></td>
                                         <td class="col-num mono">@other.GossipId</td>
                                         <td class="col-text">
                                             @if (string.IsNullOrEmpty(other.TranslatedText))

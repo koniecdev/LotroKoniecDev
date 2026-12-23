@@ -381,7 +381,8 @@ visitor's top bar on a phone (#1575), the top bar's Discord pill and its rows: n
 row on a phone too narrow for it, and the links on a second row only when they do not fit (#1590), the
 footer's columns and risk note (#1575) and the partner logo (#1681), the page width up to
 1920 px and the gap between boxes on the home page and in the editor (#1572), the translation list's
-filter row layout, the editor's way back to the same list after a save (#1452), the list's save
+filter row layout, the editor's way back to the same list after a save (#1452), a FileId that opens its
+file in a new tab and leaves the list as it was (#1756), the list's save
 in place (#1493): the page scrolls back to the saved row below the navbar, the note sits in that
 row's Polish cell and the row is marked, also after the next page and Back, and on a phone the
 table scrolls sideways to the note (#1570), a refused save

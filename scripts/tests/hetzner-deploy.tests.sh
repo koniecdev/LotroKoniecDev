@@ -222,6 +222,8 @@ expected_digests() {
 env_tag() { sed -n 's/^IMAGE_TAG=//p' "$1/.env" | head -1; }
 policy_tries() { grep -c 'set_operator_policy' "$TMP_ROOT/calls.log" || true; }
 called() { grep -qF -- "$1" "$TMP_ROOT/calls.log"; }
+# Every call that prints a container log, `docker logs` too.
+logs_calls() { grep -E '(^| )logs( |$)' "$TMP_ROOT/calls.log" || true; }
 # Line number of the first docker call containing $1 (0 = never called).
 call_line() { grep -nF -- "$1" "$TMP_ROOT/calls.log" | head -1 | cut -d: -f1; }
 
@@ -474,7 +476,7 @@ called 'up -d --remove-orphans' || fail 'containers were never rolled'
 called 'caddy reload' || fail 'Caddy was never reloaded — a changed Caddyfile would sit unapplied'
 called 'image prune --all --force --filter until=' || fail 'the age-based image prune never ran'
 grep -qF 'The container logs are' <<<"$LAST_OUTPUT" && fail 'a clean roll must not say where the container logs are'
-called ' logs ' && fail 'a clean roll must not print a container log'
+[ -z "$(logs_calls)" ] || fail 'a clean roll must not print a container log' "$(logs_calls)"
 pass 'validates, pulls, migrates, rolls, reloads Caddy, prunes, and pins the tag'
 
 CASE='migration gate ordering'
@@ -731,8 +733,8 @@ grep -q 'Deploy FAILED' <<<"$LAST_OUTPUT" || fail 'the failure banner was not pr
 called 'compose.hetzner.yaml ps --all' || fail 'the state of the containers was not printed, or without the stopped ones'
 # `up -d` runs the migrator without its output. No other container log belongs in the deploy output.
 grep -qF 'stub: the log of migrator' <<<"$LAST_OUTPUT" || fail 'the log of the migrator that up -d ran was not printed'
-[ "$(grep -cF ' logs ' "$TMP_ROOT/calls.log")" -eq 1 ] \
-    || fail 'deploy.sh printed the log of another container; it must only say where they are' "$(cat "$TMP_ROOT/calls.log")"
+[ "$(logs_calls)" = 'compose -f compose.hetzner.yaml logs --tail=80 --no-color migrator' ] \
+    || fail 'deploy.sh may print the log of the migrator and of no other container' "$(logs_calls)"
 grep -qF 'On this box they last only until the containers are replaced' <<<"$LAST_OUTPUT" \
     || fail 'the operator was not told that a rollback takes the logs on the box away'
 grep -qF "cd $stack && docker compose -f compose.hetzner.yaml logs --tail=80 auth-api tms-api frontend caddy" <<<"$LAST_OUTPUT" \
@@ -899,7 +901,7 @@ run_deploy "$stack" IMAGE_TAG=sha-abc1234 STUB_DIGEST="$GOOD_DIGEST" STUB_PULL_F
     DOCKER_CONFIG="$TMP_ROOT/caller-docker-config" DOCKER_AUTH_CONFIG='marker-not-a-login'
 [ "$LAST_STATUS" -ne 0 ] || fail 'a failed pull must fail the script'
 called 'compose.hetzner.yaml ps --all' || fail 'the failure trap did not ask for the state of the containers'
-called ' logs ' && fail 'a failed pull printed a container log'
+[ -z "$(logs_calls)" ] || fail 'a failed pull printed a container log' "$(logs_calls)"
 [ -s "$STUB_ENV_LOG" ] || fail 'the stub recorded no docker call'
 leaks="$(grep -vxF 'config=/nonexistent auth=' "$STUB_ENV_LOG" || true)"
 [ -z "$leaks" ] || fail 'a docker call could read a stored registry login' "$leaks"

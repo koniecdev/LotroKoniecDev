@@ -39,6 +39,12 @@ public interface IWriteAccessChecker
     bool CanWriteTo(string directoryPath);
 
     /// <summary>
+    /// Whether Windows refuses a new file in the folder for missing rights. A full disk or another I/O error is not
+    /// such a refusal, although <see cref="CanWriteTo"/> says no then too.
+    /// </summary>
+    bool RefusesNewFiles(string directoryPath);
+
+    /// <summary>
     /// Whether this process can add anything to the folder: a file, or a folder of its own to fill later. Tries
     /// a file first and then a folder, and deletes what it made.
     /// </summary>

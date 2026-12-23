@@ -89,7 +89,7 @@ once and records nothing. #1810 uses the same method.
 ### 6. A folder that refuses new files is written as before
 
 The journal is a new file in the game folder. When the folder refuses new files, the library reports each write
-as good and saves nothing. So the handler tries the folder first (`IWriteAccessChecker.CanWriteTo`) and opens
+as good and saves nothing. So the handler tries the folder first (`IWriteAccessChecker.RefusesNewFiles`) and opens
 with 130 there. This is the player who chose „Tylko plik z tekstami gry” for a protected folder (spec 0016). For
 them a kill in the middle of a write can still lose one group of texts. The owner accepts this as a known limit,
 with no message and no warning (2026-12-23). „Napraw teksty” repairs such a loss after the player allows „Cały
@@ -98,7 +98,8 @@ folder gry”.
 A full disk is a danger there too, as it was before. The write fails, and the old bytes may not go back either. The
 run then ends at the first such record, so a few groups of texts can be lost, not all the rest.
 
-The test of the folder also says yes on a full disk (measured), so a full disk never leads to 130 in a normal folder.
+Only missing rights lead to 130. When the test of the folder fails for another reason, such as a full disk, the
+handler keeps the journal: the worst case is then a failed save, while 130 on a full disk breaks the file.
 
 ### 7. Finishing a save keeps the rule of ADR-0047
 

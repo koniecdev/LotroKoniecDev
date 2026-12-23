@@ -122,6 +122,31 @@ public sealed class WriteAccessCheckerTests : IDisposable
     }
 
     [Fact]
+    public void RefusesNewFiles_AFolderThisProcessMayWrite_SaysNoAndLeavesNothingBehind()
+    {
+        // Arrange
+        Directory.CreateDirectory(_directory);
+
+        // Act
+        bool refuses = _sut.RefusesNewFiles(_directory);
+
+        // Assert
+        refuses.ShouldBeFalse();
+        Directory.GetFileSystemEntries(_directory).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void RefusesNewFiles_AFolderThatFailsForAnotherReason_SaysNo()
+    {
+        // Act: a missing folder gives an I/O error that is not about rights, as a full disk does. The patch then keeps
+        // the safe way to write (ADR-0085 §6).
+        bool refuses = _sut.RefusesNewFiles(_directory);
+
+        // Assert
+        refuses.ShouldBeFalse();
+    }
+
+    [Fact]
     public void CanAddTo_AFolderThisProcessMayWrite_SaysYesAndLeavesNothingBehind()
     {
         // Arrange

@@ -363,15 +363,16 @@ public sealed class DatFileHandler : IDatFileHandler, IDatVersionReader
 
     /// <summary>
     /// The journal is a new file next to the DAT. In a folder that refuses new files a journaled save writes
-    /// nothing, so the DAT is written there without one (ADR-0085).
+    /// nothing, so the DAT is written there without one. Any other problem, such as a full disk, keeps the journal,
+    /// because a write without one can then break the file (ADR-0085 §6).
     /// </summary>
     private uint WriteFlagsFor(string datFilePath)
     {
         string folder = Path.GetDirectoryName(Path.GetFullPath(datFilePath)) ?? string.Empty;
 
-        return _writeAccessChecker.CanWriteTo(folder)
-            ? DatExportNative.OpenFlagsReadWriteJournaled
-            : DatExportNative.OpenFlagsReadWrite;
+        return _writeAccessChecker.RefusesNewFiles(folder)
+            ? DatExportNative.OpenFlagsReadWrite
+            : DatExportNative.OpenFlagsReadWriteJournaled;
     }
 
     private Result WriteSubfile(int handle, int fileId, byte[] data, int version, int iteration, bool deleteFirst)

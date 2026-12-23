@@ -17,7 +17,10 @@ internal static partial class AbandonedDatHandle
     /// <summary>Windows numbers the handles of a process in steps of four.</summary>
     private const int HandleStep = 4;
 
-    /// <summary>Far above what our programs use. The search runs only after a failed save, and takes milliseconds.</summary>
+    /// <summary>
+    /// Far above what our programs use. The search takes milliseconds, and runs only when the file is still locked
+    /// after its close.
+    /// </summary>
     private const int LastHandle = 0x40000;
 
     /// <summary>

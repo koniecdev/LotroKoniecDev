@@ -402,8 +402,7 @@ internal sealed class PatchingService : IPatchingService
                 return Result.Failure<PatchSummaryResponse>(flushResult.Error);
             }
 
-            // Read again after the writes. Our patch keeps every iteration (E5, E7), but if a write
-            // ever moved one, the old list would report that subfile as replaced on every launch. The
+            // Our patch keeps every iteration (E5, E7), so this list is right after the writes too. The
             // read comes before the ledger save: if it threw, `patch` would restore its backup under a
             // ledger that describes the writes it undid. A subfile that failed to load or write above
             // does not stop the save (spec 0012 Tier 0).

@@ -97,6 +97,31 @@ public sealed class WriteAccessCheckerTests : IDisposable
         check.OsReason.ShouldNotBeNullOrWhiteSpace();
     }
 
+    [Theory]
+    [InlineData("(RX)", true)]
+    [InlineData("(RX,WD)", false)]
+    public async Task RefusesNewFiles_AFolderWhoseAclGivesTheseRights_SaysWhetherRightsAreMissing(string rights, bool expected)
+    {
+        // Arrange: as in the file test above, /reset first, so only this account's entry stays.
+        Directory.CreateDirectory(_directory);
+        string account = $"{Environment.UserDomainName}\\{Environment.UserName}";
+        (await RunIcaclsAsync($"\"{_directory}\" /reset")).ShouldBe(0, "the test could not reset its own ACL");
+        (await RunIcaclsAsync($"\"{_directory}\" /inheritance:r /grant:r \"{account}:{rights}\"")).ShouldBe(0, "the test could not set the ACL");
+
+        try
+        {
+            // Act
+            bool refuses = _sut.RefusesNewFiles(_directory);
+
+            // Assert
+            refuses.ShouldBe(expected);
+        }
+        finally
+        {
+            await RunIcaclsAsync($"\"{_directory}\" /reset /T");
+        }
+    }
+
     /// <summary>
     /// The right to make a folder without the right to make a file still lets a program fill the new folder,
     /// which it owns, later (#1707). (AD) is that right, without (WD).

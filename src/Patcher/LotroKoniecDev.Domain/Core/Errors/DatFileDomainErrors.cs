@@ -52,7 +52,7 @@ public static partial class DomainErrors
         public static Error StoppedWriteNotFinished(string path) =>
             Error.IoError("DatFile.StoppedWriteNotFinished",
                 $"An earlier write to the game file '{path}' was stopped in the middle, and the patcher could not finish it. " +
-                "The game's launcher finishes it at its next start.");
+                $"A full disk or a missing file '{path}.jrnl' can cause this.");
 
         public static Error SubFileLost(int fileId) =>
             Error.IoError("DatFile.SubFileLost",

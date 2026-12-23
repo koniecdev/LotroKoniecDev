@@ -418,7 +418,7 @@ public sealed class DatFileHandlerTests : IDisposable
     {
         // Arrange: the journal cannot be made, as in the folder of a player who allowed only the text file (spec 0016).
         IWriteAccessChecker refusingFolder = Substitute.For<IWriteAccessChecker>();
-        refusingFolder.CanWriteTo(_directory).Returns(false);
+        refusingFolder.RefusesNewFiles(_directory).Returns(true);
         using DatFileHandler sut = new(refusingFolder);
         CreateSmallDat();
         int handle = sut.Open(DatFilePath, DatFileAccess.ReadWrite).Value;
@@ -451,6 +451,41 @@ public sealed class DatFileHandlerTests : IDisposable
     }
 
     [Fact]
+    public void Close_AfterAFailedSave_ShouldKeepTheOtherFilesOfTheProcessOpen()
+    {
+        // Arrange: the app's log is such a file.
+        int handle = OpenSmallDat(DatFileAccess.ReadWrite);
+        using FileStream log = new(
+            Path.Combine(_directory, "app.log"), FileMode.Create, FileAccess.Write, FileShare.Read, bufferSize: 0);
+        _sut.PutBackSubfileData(handle, TextFileId, [1, 2, 3], Version, Iteration);
+        using FileStream holder = new(JournalPath, FileMode.Create, FileAccess.ReadWrite, FileShare.None);
+        Result flushResult = _sut.Flush(handle);
+
+        // Act
+        _sut.Close(handle);
+
+        // Assert
+        flushResult.IsFailure.ShouldBeTrue("precondition: the save must fail, or this proves nothing");
+        Should.NotThrow(() => log.Write([1, 2, 3]));
+    }
+
+    [Fact]
+    public void Close_OfAFileThatIsNotLocked_ShouldKeepOurOtherHandleToIt()
+    {
+        // Arrange
+        CreateSmallDat();
+        using FileStream ours = new(
+            DatFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, bufferSize: 0);
+        int handle = _sut.Open(DatFilePath, DatFileAccess.Read).Value;
+
+        // Act
+        _sut.Close(handle);
+
+        // Assert
+        Should.NotThrow(() => ours.ReadByte());
+    }
+
+    [Fact]
     public void Close_AfterASaveThatStoppedHalfWay_ShouldLetGoOfTheFile()
     {
         // Act
@@ -475,6 +510,27 @@ public sealed class DatFileHandlerTests : IDisposable
         result.IsSuccess.ShouldBeTrue();
         _sut.GetAllSubfileSizes(result.Value).ShouldContainKeyAndValue(TextFileId, (LargeSize, Iteration));
         File.Exists(JournalPath).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(DatFileAccess.Read)]
+    [InlineData(DatFileAccess.ReadWrite)]
+    public void Open_ASaveThatStoppedHalfWayInAFolderThatRefusesNewFiles_ShouldFinishItFirst(DatFileAccess access)
+    {
+        // Arrange: the journal is there, but nobody may write or delete it, as in the folder of a player who allowed
+        // only the text file (spec 0016). The library then cannot save its own small batch when it closes the file.
+        SaveOnAFullDisk();
+        IWriteAccessChecker refusingFolder = Substitute.For<IWriteAccessChecker>();
+        refusingFolder.RefusesNewFiles(_directory).Returns(true);
+        using DatFileHandler sut = new(refusingFolder);
+        using FileStream journal = new(JournalPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+
+        // Act
+        Result<int> result = sut.Open(DatFilePath, access);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        sut.GetAllSubfileSizes(result.Value).ShouldContainKeyAndValue(TextFileId, (LargeSize, Iteration));
     }
 
     [Fact]
@@ -538,6 +594,9 @@ public sealed class DatFileHandlerTests : IDisposable
             _sut.Flush(handle);
             _sut.Close(handle);
         }
+
+        BinaryPrimitives.ReadUInt32LittleEndian(File.ReadAllBytes(DatFilePath).AsSpan(StoppedWriteMarkOffset))
+            .ShouldNotBe(0u, "precondition: the save must stop half way, or this proves nothing");
     }
 
     /// <summary>What a program that opens the file after the save finds. The list of an open file does not show its changes.</summary>

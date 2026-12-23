@@ -60,7 +60,8 @@ public static class DatFileHandlerExtensions
     /// <param name="version">The subfile's version. The write does not change it.</param>
     /// <param name="iteration">The subfile's iteration number. The write does not change it.</param>
     /// <returns>
-    /// The error of the write, or <c>SubFileLost</c> when the old bytes could not be put back either.
+    /// The error of the read of the old bytes or of the write, or <c>SubFileLost</c> when the old bytes could not be
+    /// put back either.
     /// </returns>
     public static Result ReplaceSubFile(
         this IDatFileHandler handler,

@@ -24,6 +24,12 @@ internal sealed class InMemoryDatFileHandler : IDatFileHandler
     /// <summary>Makes every read-write open fail, as it does for a launch without elevation.</summary>
     public bool RefuseWriteAccess { get; set; }
 
+    /// <summary>
+    /// Makes every subfile write fail and keeps the old subfile. The real library can also lose the
+    /// subfile in such a write (#1800), and this switch does not model that.
+    /// </summary>
+    public bool RefuseSubFileWrites { get; set; }
+
     /// <summary>Adds a text subfile with one fragment, id 1, that holds <paramref name="text"/>.</summary>
     public void AddTextSubFile(int fileId, string text, int iteration)
         => _subFiles[fileId] = (TestDataFactory.CreateTextSubFileData(fileId, text), SubFileVersion, iteration);
@@ -60,6 +66,11 @@ internal sealed class InMemoryDatFileHandler : IDatFileHandler
 
     public Result PutSubfileData(int handle, int fileId, byte[] data, int version, int iteration)
     {
+        if (RefuseSubFileWrites)
+        {
+            return Result.Failure(DomainErrors.DatFile.WriteError(fileId, "PutSubfileData failed with code 0"));
+        }
+
         _subFiles[fileId] = (data.ToArray(), version, iteration);
         WriteCount++;
 

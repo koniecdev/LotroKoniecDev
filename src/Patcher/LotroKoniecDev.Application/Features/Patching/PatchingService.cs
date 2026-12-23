@@ -94,7 +94,14 @@ internal sealed class PatchingService : IPatchingService
 
             int currentFileId = -1;
             SubFile? currentSubFile = null;
-            bool currentSubFileModified = false;
+
+            // Rows placed in the subfile in memory. The write of that subfile decides if they count as
+            // applied or as skipped (#1651).
+            int rowsAwaitingWrite = 0;
+
+            // Rows that passed every check, written or not yet. It drives the progress reports, which
+            // must not wait for a write.
+            int acceptedCount = 0;
 
             // What this patcher wrote before, and what it writes now. The set read from disk is
             // updated, never rebuilt (ITranslationLedger, ADR-0047 §4).
@@ -152,7 +159,7 @@ internal sealed class PatchingService : IPatchingService
                 // A subfile where the guard refused every row still holds what the launcher put
                 // there, so writing it back would change the archive for nothing. On update day that
                 // is most of them, and "skipped" must mean "wrote nothing".
-                if (!currentSubFileModified)
+                if (rowsAwaitingWrite == 0)
                 {
                     pendingLedgerEntries.Clear();
                     return;
@@ -169,9 +176,12 @@ internal sealed class PatchingService : IPatchingService
                 if (putSubfileDataResult.IsFailure)
                 {
                     fileNotWritten.Add(putSubfileDataResult.Error.Message);
+                    skippedCount += rowsAwaitingWrite;
                 }
                 else
                 {
+                    appliedCount += rowsAwaitingWrite;
+
                     foreach ((LedgerKey key, string digest) in pendingLedgerEntries)
                     {
                         ledgerChanged |= !ledgerEntries.TryGetValue(key, out string? recorded)
@@ -181,6 +191,7 @@ internal sealed class PatchingService : IPatchingService
                 }
 
                 pendingLedgerEntries.Clear();
+                rowsAwaitingWrite = 0;
             }
 
             foreach (Translation translation in translations)
@@ -266,7 +277,6 @@ internal sealed class PatchingService : IPatchingService
 
                     currentSubFile = loadResult.Value;
                     currentFileId = translation.FileId;
-                    currentSubFileModified = false;
                 }
 
                 if (currentSubFile is null)
@@ -330,7 +340,7 @@ internal sealed class PatchingService : IPatchingService
                     }
 
                     fragment.Pieces = [.. pieces];
-                    currentSubFileModified = true;
+                    rowsAwaitingWrite++;
                     pendingLedgerEntries[ledgerKey] = writtenDigest;
 
                     if (translation.ArgsOrder is not null && fragment.HasArguments)
@@ -342,11 +352,11 @@ internal sealed class PatchingService : IPatchingService
                         }
                     }
 
-                    appliedCount++;
+                    acceptedCount++;
 
-                    if (appliedCount % ProgressReportInterval == 0)
+                    if (acceptedCount % ProgressReportInterval == 0)
                     {
-                        progress?.Report(new OperationProgress(appliedCount, translations.Count));
+                        progress?.Report(new OperationProgress(acceptedCount, translations.Count));
                     }
                 }
                 else

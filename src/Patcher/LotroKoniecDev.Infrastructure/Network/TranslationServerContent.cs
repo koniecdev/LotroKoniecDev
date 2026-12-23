@@ -30,7 +30,7 @@ internal sealed class TranslationServerContent : HttpContent
         byte[] buffer = ArrayPool<byte>.Shared.Rent(CopyBufferBytes);
         try
         {
-            while (await ReadAsync(body, buffer, limits.Token) is var read and > 0)
+            while (await ReadAsync(body, buffer, limits.Token) is int read and > 0)
             {
                 silence.CancelAfter(_silenceLimit);
                 await stream.WriteAsync(buffer.AsMemory(0, read), limits.Token);

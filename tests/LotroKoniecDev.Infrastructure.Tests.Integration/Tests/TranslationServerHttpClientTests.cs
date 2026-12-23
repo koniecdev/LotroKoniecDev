@@ -65,6 +65,51 @@ public sealed class TranslationServerHttpClientTests : IAsyncLifetime
         result.Value.ETag.ShouldBe(ETagOf(text));
     }
 
+    [Fact]
+    public async Task FetchAsync_AnUnchangedFile_ShouldSendTheETagWithTheEncodingsAndTakeThe304()
+    {
+        // Arrange
+        string eTag = ETagOf(Encoding.UTF8.GetBytes(PolishContent));
+        Task<(string? ETag, string? Encodings)> asked = AnswerNotModifiedAsync(eTag);
+
+        // Act
+        Result<TranslationFileFetchResult> result = await Downloader.FetchAsync(_address, eTag, CancellationToken.None);
+
+        // Assert
+        (await asked).ShouldBe((eTag, "gzip, br"));
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.IsModified.ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData("br")]
+    [InlineData("gzip")]
+    public async Task FetchAsync_TheConnectionDropsInTheMiddleOfTheBody_ShouldFailLikeABrokenAnswer(string encoding)
+    {
+        // Arrange
+        byte[] text = Encoding.UTF8.GetBytes(PolishContent);
+        byte[] compressed = Compress(text, encoding);
+        Task dropped = AnswerAndDropAsync(compressed[..(compressed.Length / 2)], encoding, ETagOf(text));
+
+        // Act
+        Result<TranslationFileFetchResult> result = await Downloader.FetchAsync(_address, null, CancellationToken.None);
+
+        // Assert
+        await dropped;
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe(NetworkErrorCode);
+    }
+
+    [Fact]
+    public void Timeout_TheRegisteredClient_EndsAConnectionOrASilenceAfterTenSeconds()
+    {
+        // Act: nothing else limits a server that takes the request and never answers (spec 0001).
+        HttpClient client = _services.GetRequiredKeyedService<HttpClient>(InfrastructureDependencyInjection.TranslationSystemHttpClientKey);
+
+        // Assert
+        client.Timeout.ShouldBe(TimeSpan.FromSeconds(10));
+    }
+
     [Theory]
     [InlineData("br")]
     [InlineData("gzip")]
@@ -188,6 +233,29 @@ public sealed class TranslationServerHttpClientTests : IAsyncLifetime
         await context.Response.OutputStream.WriteAsync(body);
         context.Response.Close();
         return acceptEncoding;
+    }
+
+    private async Task<(string? ETag, string? Encodings)> AnswerNotModifiedAsync(string eTag)
+    {
+        HttpListenerContext context = await _server.GetContextAsync();
+        (string? ETag, string? Encodings) asked = (context.Request.Headers["If-None-Match"], context.Request.Headers["Accept-Encoding"]);
+        context.Response.StatusCode = (int)HttpStatusCode.NotModified;
+        context.Response.Headers["ETag"] = eTag;
+        context.Response.Close();
+        return asked;
+    }
+
+    /// <summary>Breaks the connection before the end of the body, as a lost line does.</summary>
+    private async Task AnswerAndDropAsync(byte[] start, string encoding, string eTag)
+    {
+        HttpListenerContext context = await _server.GetContextAsync();
+        context.Response.ContentType = "text/plain; charset=utf-8";
+        context.Response.Headers["Content-Encoding"] = encoding;
+        context.Response.Headers["ETag"] = eTag;
+        context.Response.SendChunked = true;
+        await context.Response.OutputStream.WriteAsync(start);
+        await context.Response.OutputStream.FlushAsync();
+        context.Response.Abort();
     }
 
     private static byte[] Damaged(string encoding) => encoding == "br" ? DamagedBrotli : DamagedGzip;

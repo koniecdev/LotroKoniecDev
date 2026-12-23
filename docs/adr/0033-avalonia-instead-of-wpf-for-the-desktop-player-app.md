@@ -522,7 +522,9 @@ a run too", with their later edits:
   moment the app starts to write to the game". The app reads them as "the download has ended", because only
   short steps on this computer lie between the two. The steps before the download refuse a close too: they
   give the rights to the game folder and set the game file aside.
-- **A run that downloads takes its `ISessionEndHold` twice**, before the download and after it.
+- **A run that downloads takes its `ISessionEndHold` twice**, before the download and after it. A shutdown
+  that Windows asked for before the download is held, as before. The hold ends when the download starts; what
+  Windows' "this app is preventing shutdown" screen shows from then on is not checked.
 - **A cancelled download never counts as a failed one.** The caller's cancel leaves both HTTP adapters as an
   `OperationCanceledException`; only a timeout is a network error that goes on with the earlier file.
 - **After 5 seconds the status says what the app waits for.** The bar stays without a percent: the server

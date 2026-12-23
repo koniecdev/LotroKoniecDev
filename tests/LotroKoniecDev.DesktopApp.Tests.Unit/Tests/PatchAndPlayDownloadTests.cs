@@ -95,6 +95,9 @@ public sealed class PatchAndPlayDownloadTests
 
         // Assert
         close.ShouldBe((false, false, false));
+        builder.SessionEndHold.ReceivedCalls().Select(call => call.GetMethodInfo().Name).ShouldBe(
+            [nameof(ISessionEndHold.Begin), nameof(ISessionEndHold.End), nameof(ISessionEndHold.End)],
+            "a stopped run must not hold a shutdown again");
         builder.Workspace.DidNotReceive().UseTranslationFile(Arg.Any<string>(), Arg.Any<DesktopPatchFiles>());
         builder.CleanStartFiles.DidNotReceive().ForgetCleanGameFile(Arg.Any<DesktopPatchFiles>());
         await builder.LaunchHandler.DidNotReceive().Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>());

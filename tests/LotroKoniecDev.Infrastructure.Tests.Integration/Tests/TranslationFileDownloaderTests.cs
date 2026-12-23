@@ -157,6 +157,22 @@ public sealed class TranslationFileDownloaderTests
     }
 
     [Fact]
+    public async Task FetchAsync_AServerThatNeverAnswers_ShouldFailAsTimedOutAfterTheClientTimeout()
+    {
+        // Arrange
+        using SilentHttpMessageHandler handler = new();
+        using HttpClient httpClient = new(handler) { Timeout = TimeSpan.FromMilliseconds(250) };
+        TranslationFileDownloader sut = new(httpClient);
+
+        // Act
+        Result<TranslationFileFetchResult> result = await sut.FetchAsync(Endpoint, null, CancellationToken.None);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("TranslationFileSync.NetworkError");
+    }
+
+    [Fact]
     public async Task FetchAsync_ASlowBodyThatKeepsComing_ShouldDownloadItPastTheClientTimeout()
     {
         // Arrange: a part every 9 seconds, so the whole body takes over two minutes.

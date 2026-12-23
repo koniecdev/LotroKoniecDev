@@ -53,8 +53,8 @@ public sealed class TranslationFileCache : ITranslationFileCache
     }
 
     /// <summary>
-    /// On Windows this fails while another program has the file open, even only for reading. The old file then
-    /// stays whole, and the save is reported as failed.
+    /// On Windows this fails while another program has the file open and did not allow its delete, even when it only
+    /// reads. The old file then stays whole, and the save is reported as failed.
     /// </summary>
     private static void Replace(string path, string content)
     {

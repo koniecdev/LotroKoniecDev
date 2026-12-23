@@ -50,6 +50,7 @@ public sealed class TranslationSlipCheckerTests
     [InlineData("'First we rest." + Br + Br + "'Then we ride to Bree.'", "'Najpierw odpoczniemy." + Br + Br + "'Potem ruszymy do Bree.'")]
     [InlineData("Strider says, 'Get set...'", "Obieżyświat mówi: 'Uwaga...'")]
     [InlineData("Find the book 'Tales of the North'", "Znajdź książkę „Opowieści z Północy”")]
+    [InlineData("...the missing page of 'The Watch Against the Night.'", "...brakującą stronę „Straży Przeciw Nocy”.")]
     [InlineData("Hello, " + Token + ". You have come a long way.", "Witaj, #2:" + Token + ". #2:{Przebyłeś[m]|Przebyłaś[f]} długą drogę.")]
     [InlineData(
         "#-1:{Speak with Mundo Sackville-Baggins[O]|Speak with Jon Brackenbrook in Archet[U,D,L]}",
@@ -717,11 +718,56 @@ public sealed class TranslationSlipCheckerTests
     }
 
     [Theory]
+    [InlineData("Read 'Part 1.'", "Czytaj „Część 1”.")]
+    [InlineData("Read 'Part 1.'" + ParagraphBr + "Buy it.", "Czytaj „Część 1”." + ParagraphBr + "Kup to.")]
+    [InlineData(
+        "'They named themselves 'Corsairs of Umbar.'" + ParagraphBr + "'Come.'",
+        "'Nazwali się „Korsarzami z Umbaru”." + ParagraphBr + "'Chodź.'")]
+    [InlineData("Read 'Part 1.' [m]", "Czytaj „Część 1”. [m]")]
+    [InlineData("Read 'Part 1.'" + Br, "Czytaj „Część 1”." + Br)]
+    [InlineData("Read 'Part 1.'" + ParagraphBr, "Czytaj „Część 1”." + ParagraphBr)]
+    [InlineData("Read 'Part 1.'", "Czytaj „Część 1”.'")]
+    public void Check_WhenTheFullStopStandsAfterThePolishClosingQuote_FindsNoSlip(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("'They call me 'Boy.''", "'Mówią na mnie „Chłopiec”.'")]
+    [InlineData("'They call me 'The Bloody!''", "'Mówią na mnie „Krwawy”!'")]
+    [InlineData("'Do you know 'The Legend?''", "'Czy znasz „Legendę”?'")]
+    [InlineData("'They call me 'Boy.''" + ParagraphBr + "'Come.'", "'Mówią na mnie „Chłopiec”.'" + ParagraphBr + "'Chodź.'")]
+    [InlineData("'They call me 'Boy.''", "'Mówią na mnie „Chłopiec.”'")]
+    [InlineData("'It means 'blight'.'", "'To znaczy „zaraza”.'")]
+    public void Check_WhenATitleEndsASpeech_FindsNoSlip(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.ShouldBeEmpty();
+    }
+
+    [Theory]
     [InlineData("'Hello.'", "'Cześć.")]
+    [InlineData("Read 'Part 1.'", "Czytaj „Część 1.")]
     [InlineData("Strider says, 'Get set...'", "Obieżyświat mówi: 'Uwaga...")]
     [InlineData("'Hello.' [m]", "'Cześć. [m]")]
     [InlineData("'Hello.'" + Br + Br, "'Cześć." + Br + Br)]
     public void Check_WhenTheEnglishEndsWithAnApostropheAndThePolishHasNoClosingQuote_FindsAClosingSlip(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        TranslationSlip slip = slips.ShouldHaveSingleItem();
+        slip.Kind.ShouldBe(TranslationSlipKind.ClosingQuote);
+        slip.Message.ShouldBe(@"Tekst angielski kończy się apostrofem ', a tłumaczenie nie kończy się ani ', ani ”, ani \q.");
+    }
+
+    [Theory]
+    [InlineData("He said 'Hello.'", "Powiedział 'Cześć'.")]
+    [InlineData("He said 'Hello.'", "Powiedział " + GameQuote + "Cześć" + GameQuote + ".")]
+    [InlineData("He cries 'Flee!'", "Krzyczy „Uciekaj”!")]
+    public void Check_WhenAnotherSignOrQuoteUsesThePolishOrder_FindsAClosingSlip(string sourceText, string translatedText)
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
 
@@ -764,7 +810,23 @@ public sealed class TranslationSlipCheckerTests
     [InlineData("'Hello.'", "'Cześć'")]
     [InlineData("Hello. [D]", "Cześć [D]")]
     [InlineData("Hello." + Br, "Cześć" + Br)]
+    [InlineData("Read 'Part 1.'", "Czytaj „Część 1”")]
+    [InlineData("Read 'Part 1'", "Czytaj „Część 1”.")]
+    [InlineData("He cries 'Flee!'", "Krzyczy „Uciekaj!”.")]
+    [InlineData("'They call me 'Boy''", "'Mówią na mnie „Chłopiec”.'")]
+    [InlineData("'They call me 'friend...''", "'Mówią na mnie „przyjaciel”.'")]
+    [InlineData("Read 'Vol.1'", "Czytaj „Tom 1”.'")]
     public void Check_WhenTheLastSignBeforeTheMarkDiffers_FindsAFinalSignSlip(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.Select(slip => slip.Kind).ShouldBe([TranslationSlipKind.FinalSign]);
+    }
+
+    [Theory]
+    [InlineData("'They call me 'Boy.''", "'Mówią na mnie „Chłopiec”.")]
+    [InlineData("'They call me 'Boy.''", "'Mówią na mnie „Chłopiec.'")]
+    public void Check_WhenATitleThatEndsASpeechLosesAQuote_FindsAFinalSignSlip(string sourceText, string translatedText)
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
 
@@ -923,7 +985,21 @@ public sealed class TranslationSlipCheckerTests
     [InlineData("'A." + ParagraphBr + "'B.'", "'A.'" + ParagraphBr + "'B.'")]
     [InlineData("'A.'" + ParagraphBr + "'B.'", "'A." + ParagraphBr + "'B.'")]
     [InlineData("A." + GameQuote + ParagraphBr + "B.", "A.'" + ParagraphBr + "B.")]
+    [InlineData("Read 'Part 1.'" + ParagraphBr + "Buy it.", "Czytaj Część 1." + ParagraphBr + "Kup to.")]
     public void Check_WhenOnlyOneSideClosesAMiddleParagraph_FindsAParagraphClosingSlip(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.Select(slip => slip.Kind).ShouldBe([TranslationSlipKind.ParagraphClosingApostrophe]);
+    }
+
+    [Theory]
+    [InlineData("Read 'Part 1.'" + ParagraphBr + "Buy it.", "Czytaj 'Część 1'." + ParagraphBr + "Kup to.")]
+    [InlineData("Read 'Part 1.'" + ParagraphBr + "Buy it.", "Czytaj " + GameQuote + "Część 1" + GameQuote + "." + ParagraphBr + "Kup to.")]
+    [InlineData("He cries 'Flee!'" + ParagraphBr + "Buy it.", "Krzyczy „Uciekaj”!" + ParagraphBr + "Kup to.")]
+    public void Check_WhenAnotherSignOrQuoteUsesThePolishOrderInAMiddleParagraph_FindsAParagraphClosingSlip(
+        string sourceText,
+        string translatedText)
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
 
@@ -971,7 +1047,21 @@ public sealed class TranslationSlipCheckerTests
     [InlineData("<rgb=#FF0000>A.</rgb>" + ParagraphBr + "B.", "<rgb=#FF0000>A." + ParagraphBr + "B.")]
     [InlineData("<li>A." + ParagraphBr + "B.", "<li>A" + ParagraphBr + "B.")]
     [InlineData("A." + ParagraphBr + "B." + ParagraphBr, "A!" + ParagraphBr + "B." + ParagraphBr)]
+    [InlineData("Read 'Part 1.'" + ParagraphBr + "Buy it.", "Czytaj „Część 1”" + ParagraphBr + "Kup to.")]
+    [InlineData("Read 'Part 1'" + ParagraphBr + "Buy it.", "Czytaj „Część 1”." + ParagraphBr + "Kup to.")]
     public void Check_WhenAMiddleParagraphEndsWithAnotherSign_FindsAParagraphFinalSign(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.Select(slip => slip.Kind).ShouldBe([TranslationSlipKind.ParagraphFinalSign]);
+    }
+
+    [Theory]
+    [InlineData("'They call me 'Boy.''" + ParagraphBr + "'Come.'", "'Mówią na mnie „Chłopiec”." + ParagraphBr + "'Chodź.'")]
+    [InlineData("'They call me 'Boy.''" + ParagraphBr + "'Come.'", "'Mówią na mnie „Chłopiec.'" + ParagraphBr + "'Chodź.'")]
+    public void Check_WhenATitleThatEndsASpeechLosesAQuoteInAMiddleParagraph_FindsAParagraphFinalSign(
+        string sourceText,
+        string translatedText)
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
 

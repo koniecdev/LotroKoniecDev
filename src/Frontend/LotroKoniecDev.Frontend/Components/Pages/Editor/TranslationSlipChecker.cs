@@ -20,6 +20,9 @@ internal static partial class TranslationSlipChecker
     /// <summary>The game writes this quote as two characters, as it does its line break, so it counts as a closing quote.</summary>
     private const string GameQuote = @"\q";
 
+    /// <summary>In Polish the full stop stands after the closing quote, so this end counts as a closing quote too (#1755).</summary>
+    private const string PolishQuoteWithFullStop = "”.";
+
     private const string DoubleSpace = "  ";
     private const string ThreeDots = "...";
     private const char Ellipsis = '…';
@@ -152,13 +155,11 @@ internal static partial class TranslationSlipChecker
                 @"Tekst angielski kończy się apostrofem ', a tłumaczenie nie kończy się ani ', ani ”, ani \q."));
         }
 
-        string englishBody = WithoutClosingQuote(englishTail);
-        string polishBody = WithoutClosingQuote(polishTail);
-        if (FinalSignOf(polishBody) != FinalSignOf(englishBody))
+        if (!HasSameFinalSign(englishTail, polishTail))
         {
             slips.Add(new TranslationSlip(
                 TranslationSlipKind.FinalSign,
-                $"Inny znak na końcu niż w angielskim: {DescribeEnds(englishBody, polishBody)}."));
+                $"Inny znak na końcu niż w angielskim: {DescribeEnds(WithoutClosingQuote(englishTail), WithoutClosingQuote(polishTail))}."));
         }
 
         slips.AddRange(ParagraphSlips(englishTail, polishTail, reportsDoubleSpace));
@@ -494,7 +495,10 @@ internal static partial class TranslationSlipChecker
         english.TrimStart(EdgeBlanks).StartsWith('\'') && !polish.TrimStart(EdgeBlanks).StartsWith('\'');
 
     private static bool EndsWithClosingQuote(string tail) =>
-        tail.EndsWith('\'') || tail.EndsWith('”') || tail.EndsWith(GameQuote, StringComparison.Ordinal);
+        tail.EndsWith('\'')
+        || tail.EndsWith('”')
+        || tail.EndsWith(GameQuote, StringComparison.Ordinal)
+        || tail.EndsWith(PolishQuoteWithFullStop, StringComparison.Ordinal);
 
     private static string WithoutClosingQuote(string tail)
     {
@@ -515,6 +519,21 @@ internal static partial class TranslationSlipChecker
         }
 
         return text.Length > 0 && text[^1] is '.' or '!' or '?' or ':' ? text[^1] : null;
+    }
+
+    private static bool HasSameFinalSign(string englishTail, string polishTail)
+    {
+        char? polishSign = FinalSignOf(WithoutClosingQuote(polishTail));
+        if (polishSign == FinalSignOf(WithoutClosingQuote(englishTail)))
+        {
+            return true;
+        }
+
+        // A title that ends a speech: 'Boy.'' in English is „Chłopiec”.' in Polish (#1755). Both Polish quotes must
+        // be there, so a lost one still gives a line.
+        return englishTail is [.., '\'', '\'']
+            && polishTail is [.., '”', _, '\'']
+            && polishSign == FinalSignOf(englishTail[..^2]);
     }
 
     private static string DescribeEnds(string englishBody, string polishBody) =>
@@ -634,7 +653,7 @@ internal static partial class TranslationSlipChecker
                     lostClosings.Add(index);
                 }
 
-                if (FinalSignOf(WithoutClosingQuote(polishEnd)) != FinalSignOf(WithoutClosingQuote(englishEnd)))
+                if (!HasSameFinalSign(englishEnd, polishEnd))
                 {
                     otherSigns.Add(index);
                 }

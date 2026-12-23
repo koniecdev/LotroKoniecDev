@@ -795,6 +795,14 @@ public sealed class TranslationSlipCheckerTests
     }
 
     [Fact]
+    public void Check_WhenATitleThatEndsASpeechLosesTheOuterApostrophe_FindsTheClosingSlipAndTheFinalSign()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("'They call me 'Boy.''", "'Mówią na mnie „Chłopiec”.");
+
+        slips.Select(slip => slip.Kind).ShouldBe([TranslationSlipKind.ClosingQuote, TranslationSlipKind.FinalSign]);
+    }
+
+    [Fact]
     public void Check_WhenThePolishClosesWithACurlyApostrophe_FindsTheClosingSlipAndATrueFinalSignLine()
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check("'Hello.'", "'Cześć.’");
@@ -1053,6 +1061,20 @@ public sealed class TranslationSlipCheckerTests
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
 
         slips.Select(slip => slip.Kind).ShouldContain(TranslationSlipKind.ParagraphClosingApostrophe);
+    }
+
+    [Fact]
+    public void Check_WhenATitleThatEndsASpeechLosesTheOuterApostropheInAMiddleParagraph_FindsTheParagraphClosingSlipAndFinalSign()
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(
+            "'They call me 'Boy.''" + ParagraphBr + "'Come.'",
+            "'Mówią na mnie „Chłopiec”." + ParagraphBr + "'Chodź.'");
+
+        slips.Select(slip => slip.Kind).ShouldBe(
+        [
+            TranslationSlipKind.ParagraphClosingApostrophe,
+            TranslationSlipKind.ParagraphFinalSign
+        ]);
     }
 
     [Fact]

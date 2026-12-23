@@ -19,17 +19,19 @@ public sealed class TranslationFileCacheTests : IDisposable
         }
     }
 
-    [Fact]
-    public void Save_WhileAnotherProgramReadsTheFile_ShouldFailAndKeepTheEarlierFileWithItsETag()
+    [Theory]
+    [InlineData(FileShare.ReadWrite)]
+    [InlineData(FileShare.ReadWrite | FileShare.Delete)]
+    public void Save_WhileAnotherProgramReadsTheFile_ShouldFailAndKeepTheEarlierFileWithItsETag(FileShare share)
     {
-        // Arrange
+        // Arrange: Windows refuses the move also when the other program allows a delete.
         TranslationFileCache sut = new();
         string path = Path.Combine(_folder, "polish.txt");
         sut.Save(path, "earlier", "\"earlier\"").IsSuccess.ShouldBeTrue();
         Result save;
 
         // Act
-        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, share))
         {
             save = sut.Save(path, "new", "\"new\"");
         }

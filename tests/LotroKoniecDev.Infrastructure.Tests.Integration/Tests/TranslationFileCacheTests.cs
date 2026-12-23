@@ -64,6 +64,22 @@ public sealed class TranslationFileCacheTests : IDisposable
     }
 
     [Fact]
+    public void Save_ThatCannotWriteTheETag_ShouldFailAndKeepTheEarlierETag()
+    {
+        // Arrange: a folder in the place of the ETag's temporary file, so only the second step fails.
+        _sut.Save(TranslationFilePath, Content, ETag);
+        Directory.CreateDirectory(TranslationFilePath + ".etag.tmp");
+
+        // Act
+        Result save = _sut.Save(TranslationFilePath, "a new polish content", "\"new\"");
+
+        // Assert: the old ETag next to the new file only makes the next run download it again.
+        save.IsFailure.ShouldBeTrue();
+        File.ReadAllText(TranslationFilePath).ShouldBe("a new polish content");
+        _sut.ReadETag(TranslationFilePath).ShouldBe(ETag);
+    }
+
+    [Fact]
     public void Save_ThatCannotReplaceTheFile_ShouldFailAndLeaveNoTemporaryFile()
     {
         // Arrange: the new text is written, but a folder sits where the file must go.

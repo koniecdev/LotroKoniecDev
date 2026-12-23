@@ -64,6 +64,13 @@ file. An open and close with 386 deletes it and changes no record. This is the c
 [launcher-clean-start-write-2026-12-15.md](launcher-clean-start-write-2026-12-15.md): the launcher deleted the
 journal of a batch it had not started to apply.
 
+### A broken or forged journal
+
+Only a file with the mark makes the library read a journal. It compares the journal with the mark before it changes
+the file. It makes room for each entry before it reads it, so a wrong length does no harm: six forged lengths on a
+small DAT, from 4 KB too long up to `0xFFFFFFFF`, ended in a refused open or in an exception that `DatFileHandler`
+catches. The game file did not change. Whoever can plant a journal can also change the game file itself.
+
 ### What `Flush` returns
 
 | Case | First call | Second call |

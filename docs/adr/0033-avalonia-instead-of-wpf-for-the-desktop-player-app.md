@@ -353,7 +353,7 @@ This amendment replaces these parts of the 2026-11-18 "Patch and Play" amendment
   its validator had no caller left, so they are gone. This replaces the second bullet.
 - **What the bar shows.** The bar moves with no percent while „Graj” checks the game, downloads and
   copies the file. `IPatchIfNeededService` reports 0% right before each write (a patch of a changed
-  file, or a repair), the patcher then reports every 1000 applied rows, and the run ends at 100. A
+  file, or a repair), the patcher then reports every 1000 accepted rows, and the run ends at 100. A
   write under 1000 rows goes from 0% to 100. A run that writes nothing keeps the moving bar until
   it ends at 100. The 0% report reaches only a caller that passes a progress, and the CLI's `patch`
   never calls that service, so no CLI output changes.

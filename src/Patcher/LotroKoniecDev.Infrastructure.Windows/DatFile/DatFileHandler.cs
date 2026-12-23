@@ -398,8 +398,7 @@ public sealed class DatFileHandler : IDatFileHandler, IDatVersionReader
                 int purgeResult = DatExportNative.PurgeSubfileData(handle, fileId);
                 if (purgeResult < 0)
                 {
-                    return Result.Failure(
-                        DomainErrors.DatFile.WriteError(fileId, $"PurgeSubfileData failed with code {purgeResult}"));
+                    return Result.Failure(DomainErrors.DatFile.DeleteRefused(fileId));
                 }
             }
 

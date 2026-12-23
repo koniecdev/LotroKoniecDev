@@ -80,7 +80,8 @@ public static class DatFileHandlerExtensions
 
         Result writeResult = handler.PutSubfileData(handle, fileId, data, version, iteration);
 
-        if (writeResult.IsSuccess)
+        // After a refused delete the old content is still there, and a write that fails now could do harm of its own.
+        if (writeResult.IsSuccess || writeResult.Error == DomainErrors.DatFile.DeleteRefused(fileId))
         {
             return writeResult;
         }

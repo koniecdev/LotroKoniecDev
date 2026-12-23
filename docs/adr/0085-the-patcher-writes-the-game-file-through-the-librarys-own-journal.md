@@ -31,6 +31,8 @@ library has a safe way to save, and that the game's launcher uses it. The measur
 - LOTRO's launcher finishes a save that our patch started, and the library finishes one that the launcher started.
 - A file with the mark is half changed. An open without the journal flag works, but it lists thousands of records
   too few and says nothing.
+- On a disk that is really full, flag 130 broke the game file: it did not open again, also when there was space.
+  With 386 the file stayed the old one, or was finished when there was space.
 
 ## Decision
 
@@ -66,7 +68,7 @@ writes again.
 
 - **`Flush` calls the library twice.** The library drops the result of its second half: when the change of the
   file fails, it still returns 1. A second call then returns 0, and after a good save it returns 1. No automated
-  test covers this, because a test cannot make that half fail.
+  test covers this, because it needs a full disk. It was measured on a small disk that was really full.
 - After a failed save the file can be old, half changed with the mark, or completely new, because closing the
   file tries the save once more. §2 handles all three.
 - After a failed save the run closes the file and does not call `Flush` again. Closing repeats the save by
@@ -75,9 +77,11 @@ writes again.
 ### 5. A failed write of one record puts the old bytes back
 
 `ReplaceSubFile` reads the old bytes, writes the new ones, and puts the old ones back when the write fails. The
-journal does not make this needless: closing the file saves a delete that has no put after it. The old bytes are
-always put back, with no look at the list of records first, because the library keeps an old list for as long as
-the file is open. When the put back fails too, the run fails and records nothing. #1810 uses the same method.
+journal does not make this needless: closing the file saves a delete that has no put after it. There is one
+exception. After a refused delete (`DeleteRefused`) the old record is still there and nothing is put back, because on
+a full disk a put back with 130 can break a file that was whole. The code never looks for the record in the list,
+because the library keeps an old list for as long as the file is open. When the put back fails too, the run ends at
+once and records nothing. #1810 uses the same method.
 
 ### 6. A folder that refuses new files is written as before
 
@@ -87,6 +91,11 @@ with 130 there. This is the player who chose „Tylko plik z tekstami gry” for
 them a kill in the middle of a write can still lose one group of texts. The owner accepts this as a known limit,
 with no message and no warning (2026-12-23). „Napraw teksty” repairs such a loss after the player allows „Cały
 folder gry”.
+
+A full disk is a danger there too, as it was before. The write fails, and the old bytes may not go back either. The
+run then ends at the first such record, so a few groups of texts can be lost, not all the rest.
+
+The test of the folder also says yes on a full disk (measured), so a full disk never leads to 130 in a normal folder.
 
 ### 7. Finishing a save keeps the rule of ADR-0047
 
@@ -106,8 +115,8 @@ they do anything else.
 
 - A patch of every text in the game needs about 190 MB more memory and, for a moment, 160 MB more disk space.
   Today's translation needs far less.
-- A full disk makes the patch fail until there is space. The file can keep its mark until then. What the launcher
-  does with a marked file on a full disk was not measured.
+- A full disk makes the patch fail until there is space. The file can keep its mark until then, and no program can
+  open it for writing. What the launcher does with it then was not measured.
 - A player who deletes the journal right after a kill has a file that nobody can finish. Every patch then fails,
   and „Napraw teksty” repairs it.
 - The player with „Tylko plik z tekstami gry” keeps the old risk (§6).
@@ -153,7 +162,7 @@ More code than finishing the save first, and every place that moves the file wou
 
 ### H. Write with 130 when a save fails
 
-On a full disk this would be the unsafe way at the worst moment. Rejected.
+On a full disk this breaks the game file (measured). Rejected.
 
 ## Implementation Notes
 

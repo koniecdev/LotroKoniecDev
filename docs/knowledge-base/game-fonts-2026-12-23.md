@@ -206,13 +206,13 @@ free space differ.
 So types `0x22`, `0x58` and `0x42` can be written like text. The three fonts without Polish letters are in
 `client_general.dat`, and nothing was written to that file.
 
-What the library's own calls return, and what `DatFileHandler` makes of it today:
+What the library's own calls return, and what `DatFileHandler` made of it before #1800:
 
 | Call | Result | `DatFileHandler` |
 |---|---|---|
 | Read (`GetSubfileData`) | the number of bytes. It was the size from the list for all 318,567 subfiles. For a missing subfile it is -2, and the buffer stays as it was | does not look at it. `DatExportNative` declares the call without a result |
 | Delete (`PurgeSubfileData`) | -1 for a missing subfile | a negative number is a failure |
-| Write (`PutSubfileData`) | the number of bytes. A negative number was never seen | only 0 is a failure |
+| Write (`PutSubfileData`) | the number of bytes. On a full disk it is -1 ([dat-library-journal-2026-12-23.md](dat-library-journal-2026-12-23.md)) | only 0 is a failure |
 
 ## A write that stops in the middle (measured)
 
@@ -225,8 +225,7 @@ one. The test stopped it at different moments.
 | After the write, before the flush; the program is killed | the new record is complete |
 
 - **The delete works at once**, also when the program is killed right after it, and it removes the record from
-  the list of subfiles. The comment on `PurgeSubfileData` in `DatExportNative.cs` says that the entry stays,
-  and that is wrong.
+  the list of subfiles.
 - **The launcher does not bring the record back.** Started on a file without `22000002`, it said that no
   update was needed, and the record was still missing.
 - The only sign is the missing id in the list of subfiles. A program sees it only when it knows which id

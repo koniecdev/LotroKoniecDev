@@ -22,8 +22,8 @@ public interface IDatFileHandler : IDisposable
     Result<byte[]> GetSubfileData(int handle, int fileId, int size);
 
     /// <summary>
-    /// Replaces a subfile that is in the file. A failure can leave the file without it, so write the old content
-    /// back with <see cref="PutBackSubfileData"/> then.
+    /// Replaces a subfile that is in the file. A failure other than <c>DeleteRefused</c> can leave the file without
+    /// it, so write the old content back with <see cref="PutBackSubfileData"/> then.
     /// </summary>
     /// <param name="version">The version to give the subfile after the write.</param>
     /// <param name="iteration">The iteration number to give the subfile after the write.</param>

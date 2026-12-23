@@ -84,6 +84,7 @@ Detailed analysis: [dat-library-journal-2026-12-23.md](dat-library-journal-2026-
 - **A number at `0x16C` of the header marks a half-changed file.** It is not 0 only then. Such a file opens without an error and lists thousands of records too few; the next open with 386 finishes it, and so does the launcher
 - A journal next to a file without the mark means nothing
 - **`Flush` can say 1 after a failed save.** Only two good answers in a row prove it. In a folder that refuses new files 386 saves nothing and 130 works
+- **A full disk breaks the game file with 130** (it does not open again, also when there is space). With 386 it stays whole or is finished later
 
 ### DAT Protection: NOT NEEDED — Translations Survive Updates (incl. MAJOR), per-SubFile
 Detailed analysis: [dat-protection.md](dat-protection.md)

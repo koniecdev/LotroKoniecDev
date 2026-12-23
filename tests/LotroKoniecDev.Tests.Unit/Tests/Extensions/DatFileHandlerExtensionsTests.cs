@@ -192,6 +192,24 @@ public sealed class DatFileHandlerExtensionsTests
     }
 
     [Fact]
+    public void ReplaceSubFile_TheDeleteIsRefused_ShouldPutNothingBack()
+    {
+        // Arrange: on a full disk a put back can break a file that a refused delete left whole (ADR-0085 §5).
+        IDatFileHandler handler = Substitute.For<IDatFileHandler>();
+        Error deleteError = DomainErrors.DatFile.DeleteRefused(TextFileId);
+        handler.GetSubfileData(Handle, TextFileId, 3).Returns(Result.Success<byte[]>([4, 5, 6]));
+        handler.PutSubfileData(Handle, TextFileId, Arg.Any<byte[]>(), Version, Iteration).Returns(Result.Failure(deleteError));
+
+        // Act
+        Result result = handler.ReplaceSubFile(Handle, TextFileId, 3, [1, 2, 3], Version, Iteration);
+
+        // Assert
+        result.Error.ShouldBe(deleteError);
+        handler.DidNotReceive().PutBackSubfileData(
+            Arg.Any<int>(), Arg.Any<int>(), Arg.Any<byte[]>(), Arg.Any<int>(), Arg.Any<int>());
+    }
+
+    [Fact]
     public void ReplaceSubFile_TheOldContentCannotBeRead_ShouldWriteNothing()
     {
         // Arrange: without the old bytes a failed write could not be undone.

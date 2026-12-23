@@ -74,11 +74,24 @@ journal of a batch it had not started to apply.
 | The journal is written, but the game file cannot be changed | **1** | 0 |
 
 In the last case the library drops the result of its own second half. So only two good answers in a row prove a
-save. The failed changes were made by letting the file calls fail with "disk full". A disk that is really full was
-not tested.
+save.
 
 After a failed save the file can be old, half changed with the mark, or completely new: closing it tries the save
 once more.
+
+### A disk that is really full
+
+A small DAT (`client_map_14.dat`, 23 MB, 65,028 records) on a virtual disk of 80 MB, filled to the last byte or
+almost. Every record got more bytes, so the file had to grow.
+
+| Free space | Flag | Result |
+|---|---|---|
+| Too little for the journal | 386 | `Flush` returns 0. The file is the old one and opens. A part of the journal stays until the next open with 386 |
+| Enough for the journal, too little for the file to grow | 386 | `Flush` returns 1, then 0. The file has the mark. 386 cannot open it until there is space. Then the next open finishes it: all new records, nothing missing |
+| 2 MB | 130 | The puts return -1 after 18,233 records. The library leaves five extra files (`t_aux_1.datx` and more). **The file does not open again, also when there is space** |
+| 2 MB, in a folder that refuses new files | 130 | The puts return -1 from the same place. No extra file. The file opens, but every record that was deleted and could not be written is lost (23,319 in this test, which went on after the first failure) |
+
+An empty file can still be made on the full disk, so a test that adds a file does not notice it.
 
 ### The folder refuses new files
 
@@ -105,5 +118,5 @@ Opening the file takes the same time with both flags.
 
 ## What was not tested
 
-A power cut, a disk that is really full, and what the launcher does with a half-changed file when the disk is
-full. One PC, one version of the game.
+A power cut, and what the launcher does with a half-changed file while the disk is full. One PC, one version of the
+game.

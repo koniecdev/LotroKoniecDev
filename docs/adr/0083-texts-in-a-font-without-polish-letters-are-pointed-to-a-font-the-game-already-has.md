@@ -98,8 +98,9 @@ font for a text, the step finds nothing and SSG's choice stays.
   texts are up to date. A new translation that cannot be written still stops „Graj” before the launcher, as
   today (spec 0016), and then the font step does not run at all.
 - When the write of one record fails, its old bytes are put back once, with
-  `DatFileHandlerExtensions.ReplaceSubFile` (ADR-0085 §5). It does not look at the list of records first: the
-  library shows the old list for as long as the file is open. When this fails too, the same run tells the player.
+  `DatFileHandlerExtensions.ReplaceSubFile` (ADR-0085 §5). Only after a refused delete is the record left alone,
+  because it is still there. The step does not look for it in the list of records: the library shows the old list
+  for as long as the file is open. When the put back fails too, the same run tells the player.
 - The step changes three records today: `22000002`, `22000045` and `58000000`. All three are in every file we
   have, from 49.8 to today. When the file lists its records and one of these is missing, the step treats the
   file as damaged, not as "nothing to do": it writes nothing, and the app tells the player to use „Napraw
@@ -223,7 +224,7 @@ It stays only until the fix (wiki `Zasady-tłumaczenia`).
   `58000000`, a missing replacement font, an empty list, a read that brings another number of bytes than the
   list says (for a layout and for `58000000`), and a record that changed between the two reads.
 - Tests of §5: one of the three records is missing (no write, the message, and the launcher starts), a failed
-  write (the old bytes are back), a put back that fails too (the message), and a failed step with texts that are
+  write (the old bytes are back), a refused delete (nothing is put back), a put back that fails too (the message), and a failed step with texts that are
   up to date (the launcher starts).
 - A Windows test on a copy of the real file.
 

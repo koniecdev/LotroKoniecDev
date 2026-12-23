@@ -22,6 +22,10 @@ public static partial class DomainErrors
         public static Error WriteError(int fileId, string message) =>
             IoError("DatFile", "WriteError", $"file {fileId}: {message}");
 
+        /// <summary>The library refused to take the old content out, so the write changed nothing.</summary>
+        public static Error DeleteRefused(int fileId) =>
+            IoError("DatFile", "DeleteRefused", $"file {fileId}: the old content could not be removed, so nothing was written");
+
         public static Error ReadOnly(string path) =>
             Error.IoError("DatFile.ReadOnly",
                 $"The game file '{path}' is marked read-only, so the patcher cannot write to it. " +

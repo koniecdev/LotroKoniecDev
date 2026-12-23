@@ -15,6 +15,9 @@
 	# cookie would fail here, before it reaches an app that could log it.
 	servers {
 		max_header_size 32KiB
+		# HTTP/3 stays off (#1801). By default Caddy turns it on and announces it in every answer, but
+		# it needs UDP 443, and compose and the firewall open only TCP. #1802 is about opening it.
+		protocols h1 h2
 	}
 }
 

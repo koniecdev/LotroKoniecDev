@@ -224,8 +224,15 @@ For every row of the uploaded export, compared against the stored source state b
   `If-None-Match` of the cached artifact's ETag — 304 → proceed with the cached file (the proven
   255 ms skip path), 200 → save the new file, then the existing hash flow patches only on change
   (`update-detection-strategy.md` — the hash flow "naturally evolves into the API model").
-  API unreachable/offline degrades gracefully to the cached file; launch never blocks on the
-  network.
+  API unreachable/offline degrades gracefully to the cached file.
+  *Amendment (#1381, owner decision of 2026-12-23):* the first version of this rule said that the launch
+  never blocks on the network. A server that does not answer still never holds the launch: the connection
+  with the first answer has 10 s, and so has each silence inside the body, and then the launch goes on with
+  the cached file. A file that keeps coming on a slow line is waited for, **10 minutes at most**, for every
+  player, also for one with a cached file. The patcher asks for a compressed file. In the desktop app the
+  status says after 5 s what it waits for, and closing the window during the download stops it and ends the
+  app; the player's own close is not a failed download, so nothing is launched (ADR-0033, 2026-12-23
+  amendment).
 
 ### Bootstrap (first run)
 
@@ -260,11 +267,13 @@ For every row of the uploaded export, compared against the stored source state b
   configured root) before use. A last-known-good href is cached next to the ETag sidecar as the
   **outage** fallback; a server that answers without the rel is a refusal, not an outage, so it
   gets no fallback and no composed path. "Unreachable → keep the cached file and proceed" now also
-  covers an unresolvable endpoint — the launch is still never blocked on the network.
+  covers an unresolvable endpoint.
   *Amendment (AUDIT-SEC-01 / #391, 2026-07-09):* the base URL must be `https` (plain `http` only
   for localhost), and a 200 body is saved only if it hash-matches the ETag — which **is** the hex
   SHA-256 of the file's UTF-8 bytes (cross-context contract, guarded by tests on both sides). A
-  failed check is treated like unreachable: keep the cached file and proceed, launch never blocks.
+  failed check is treated like unreachable: keep the cached file and proceed. So is a file over the
+  patcher's size limit of 128 MiB, counted after decompression (#1381), with its own outcome and a warning
+  in the log.
 - **Files:** the `||` format is consumed/produced unchanged — this spec triggers **no** ADR-gated
   format change. Golden fixtures + round-trip tests on both sides stay the drift guard.
 - **Editor loop:** #98–#101 (list/get/upsert/approve) operate on the same Translation rows;

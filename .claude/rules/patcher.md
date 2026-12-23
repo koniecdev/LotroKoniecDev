@@ -69,8 +69,10 @@ one endless line (#1716).
   translation file, one per game file under `data\games\`, and runs the settled launch flow. It passes
   the main window's progress bar in `GameLaunchingCommand.Progress`, because the CLI's progress port in
   DI prints a line per report.
-  A run holds a Windows shutdown or log-off, and every label is Polish (#42; ADR-0033 amendments of
-  2026-11-18, "Patch and Play", and 2026-12-07, "one button").
+  A run refuses a close and holds a Windows shutdown or log-off, except during its download, which a
+  close stops (#1381, ADR-0033 amendment of 2026-12-23). Never open the game file in that step. Every
+  label is Polish (#42; ADR-0033 amendments of 2026-11-18, "Patch and Play", and 2026-12-07, "one
+  button").
 - No setting chooses the translation server: „Graj” always downloads from
   `TmsConstants.DefaultBaseUrl`, and a hidden setting for testing is ruled out too (#1481, ADR-0033
   amendment of 2026-12-06). Adding one back needs a new owner decision.
@@ -183,7 +185,13 @@ plus `AddInfrastructureServices`, with stand-ins for the seven Windows ports) is
   advertises an href off the configured origin, is a refusal, not an outage (no fallback, no
   composed path). A resolved href is re-validated (absolute, https except loopback, same origin as
   the base URL) whether it came from the wire or from disk.
-- The launch must never block on the network (spec 0001 Q5), so an unresolvable endpoint reports
+- **Time limits (#1381, spec 0001).** `HttpClient.Timeout` (10 s) covers the connection with the first
+  answer, and `TranslationServerContent` applies the same 10 s to each silence inside the body. The file
+  has 10 minutes in all, the service document 10 s. A timeout is a network error and the launch goes on
+  with the local file; the caller's own cancel leaves both adapters as an `OperationCanceledException`, so
+  nobody mistakes it for one. This client alone asks for gzip and brotli, and the size cap counts decoded
+  bytes.
+- A server that is down must never stop the launch (spec 0001 Q5), so an unresolvable endpoint reports
   `EndpointUnresolvedUsedCache` and the launch continues on the local file; with no local file the
   launch path reports it and exits 2. A failed `.endpoint` write is a logged warning (the next run
   re-resolves it); a failed `Save` of the downloaded file stays fatal.

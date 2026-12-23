@@ -173,6 +173,85 @@ public sealed class TranslationSystemDiscoveryClientTests
         result.Error.Code.ShouldBe(DomainErrors.TranslationFileSync.ResponseTooLargeCode);
     }
 
+    [Fact]
+    public async Task FetchLinksAsync_BodyThatStallsPastTheClientTimeout_ShouldFailAsTimedOutInsteadOfHanging()
+    {
+        // Arrange
+        using HttpResponseMessage response = new(HttpStatusCode.OK) { Content = new StallingContent() };
+        using HttpClient httpClient = new(new StubHttpMessageHandler(response)) { Timeout = TimeSpan.FromMilliseconds(250) };
+        TranslationSystemDiscoveryClient sut = new(httpClient);
+
+        // Act
+        Result<IReadOnlyList<DiscoveredLink>> result = await sut.FetchLinksAsync(BaseUrl, CancellationToken.None);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("TranslationFileSync.NetworkError");
+    }
+
+    [Fact]
+    public async Task FetchLinksAsync_ADocumentThatKeepsComingPastTheClientTimeout_ShouldFailAsTimedOut()
+    {
+        // Arrange: a part every 50 ms is no silence, so only the limit on the whole document can end it. The
+        // whole document would take over ten seconds and then parse.
+        SteppedBodyContent body = new();
+        using HttpResponseMessage response = new(HttpStatusCode.OK) { Content = body };
+        using HttpClient httpClient = new(new StubHttpMessageHandler(response)) { Timeout = TimeSpan.FromMilliseconds(500) };
+        TranslationSystemDiscoveryClient sut = new(httpClient);
+
+        // Act
+        Task<Result<IReadOnlyList<DiscoveredLink>>> fetch = sut.FetchLinksAsync(BaseUrl, CancellationToken.None);
+        foreach (byte part in Encoding.UTF8.GetBytes(ServiceDocument))
+        {
+            body.Send(part);
+            await Task.Delay(TimeSpan.FromMilliseconds(50));
+            if (fetch.IsCompleted)
+            {
+                break;
+            }
+        }
+
+        body.End();
+        Result<IReadOnlyList<DiscoveredLink>> result = await fetch;
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("TranslationFileSync.NetworkError");
+    }
+
+    [Fact]
+    public async Task FetchLinksAsync_AServerThatNeverAnswers_ShouldFailAsTimedOutAfterTheClientTimeout()
+    {
+        // Arrange
+        using SilentHttpMessageHandler handler = new();
+        using HttpClient httpClient = new(handler) { Timeout = TimeSpan.FromMilliseconds(250) };
+        TranslationSystemDiscoveryClient sut = new(httpClient);
+
+        // Act
+        Result<IReadOnlyList<DiscoveredLink>> result = await sut.FetchLinksAsync(BaseUrl, CancellationToken.None);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("TranslationFileSync.NetworkError");
+    }
+
+    [Fact]
+    public async Task FetchLinksAsync_TheCallerCancels_ShouldThrowTheCancelInsteadOfReportingATimeout()
+    {
+        // Arrange
+        using CancellationTokenSource caller = new();
+        using SilentHttpMessageHandler handler = new();
+        using HttpClient httpClient = new(handler);
+        TranslationSystemDiscoveryClient sut = new(httpClient);
+
+        // Act
+        Task<Result<IReadOnlyList<DiscoveredLink>>> fetch = sut.FetchLinksAsync(BaseUrl, caller.Token);
+        await caller.CancelAsync();
+
+        // Assert: a "timeout" would send the caller on to the saved address.
+        await Should.ThrowAsync<OperationCanceledException>(() => fetch);
+    }
+
     [Theory]
     [InlineData("utf8")]
     [InlineData("bogus")]

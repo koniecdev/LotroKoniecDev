@@ -1458,6 +1458,45 @@ public sealed class MainWindowTests
         close.ClosedAfterTheRun.ShouldBeTrue();
     }
 
+    [Theory]
+    [InlineData(WindowCloseReason.WindowClosing)]
+    [InlineData(WindowCloseReason.ApplicationShutdown)]
+    [InlineData(WindowCloseReason.OSShutdown)]
+    public async Task Close_DuringTheDownload_ClosesTheWindowAtOnceWhateverTheReason(WindowCloseReason reason)
+    {
+        // Arrange: a log-off and the Restart Manager close as an application shutdown (#1381).
+        ViewModelBuilder builder = ViewModelBuilder.WithASavedGame().DownloadingUntilCancelled();
+
+        // Act
+        bool closedAtOnce = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                MainWindowViewModel viewModel = builder.MainWindow();
+                MainWindow window = ShowWith(viewModel);
+                bool closed = false;
+                window.Closed += (_, _) => closed = true;
+                try
+                {
+                    await viewModel.GameFolder.StartAsync();
+                    Dispatcher.UIThread.RunJobs();
+                    _ = viewModel.PatchAndPlay.PlayAsync();
+                    await WaitUntil(() => builder.SyncHandler.ReceivedCalls().Any());
+
+                    PlayersClose.Request(window, reason);
+                    return closed;
+                }
+                finally
+                {
+                    await WaitUntil(() => !builder.Gate.IsBusy);
+                    window.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Assert
+        closedAtOnce.ShouldBeTrue();
+    }
+
     [Fact]
     public async Task Show_TheFolderSearchFaultsOutsideItsCatch_WritesTheExceptionToTheLog()
     {

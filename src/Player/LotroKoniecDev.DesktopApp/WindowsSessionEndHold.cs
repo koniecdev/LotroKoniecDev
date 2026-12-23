@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging;
 namespace LotroKoniecDev.DesktopApp;
 
 /// <summary>
-/// The main window says no to Windows' end-of-session question during a run, and carries the reason.
+/// The main window says no to Windows' end-of-session question while a run holds it, and carries the reason.
 /// The calls come on the UI thread, which created the window, as Microsoft's documentation of the
 /// reason asks. Whether Windows also lists Avalonia's hidden window, which says no with no reason, is
 /// checked by hand on Windows (#42).

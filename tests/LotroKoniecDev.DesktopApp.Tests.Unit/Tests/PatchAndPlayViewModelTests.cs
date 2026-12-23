@@ -249,6 +249,27 @@ public sealed class PatchAndPlayViewModelTests
     }
 
     [Fact]
+    public async Task PlayAsync_TheServersFileIsOverTheSizeLimitAndNoEarlierDownload_SaysSoAndLaunchesNothing()
+    {
+        // Arrange: the connection works, and a retry cannot help, so the text advises neither (#1381).
+        ViewModelBuilder builder = SavedGameUsingTheDownload();
+        builder.SyncHandler.Handle(Arg.Any<SyncTranslationFileCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success(new TranslationFileSyncResponse(TranslationFileSyncOutcome.ResponseTooLargeUsedCache, "over the limit")));
+        builder.Workspace.UseTranslationFile(ViewModelBuilder.DownloadedTranslationFilePath, ViewModelBuilder.GameFiles)
+            .Returns(Result.Failure(DomainErrors.DesktopPatchWorkspace.SourceNotFound(ViewModelBuilder.DownloadedTranslationFilePath)));
+
+        // Act
+        RunResult run = await PlayAsync(builder);
+
+        // Assert
+        run.Status.ShouldBe(
+            "Plik spolszczenia na serwerze jest za duży dla tej wersji programu, a na tym komputerze nie ma jeszcze " +
+            "pobranego pliku. Szczegóły są w pliku data\\LotroPoPolsku.log w folderze programu.");
+        run.Percent.ShouldBe(0);
+        await builder.LaunchHandler.DidNotReceive().Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task PlayAsync_TheDownloadCannotBeSaved_SaysTheProgramFolderFailedAndLaunchesNothing()
     {
         // Arrange: a full disk or a locked file in the data folder.
@@ -410,8 +431,8 @@ public sealed class PatchAndPlayViewModelTests
     [Fact]
     public async Task PlayAsync_WhileItGoes_HoldsTheSessionEndWithTheReasonAndReleasesItAtTheEnd()
     {
-        // Arrange
-        ViewModelBuilder builder = SavedGameUsingTheDownload();
+        // Arrange: the player's own file, because a download ends the hold for its own time (#1381).
+        ViewModelBuilder builder = SavedGameWithTheOverride();
         TaskCompletionSource<Result<GameLaunchingResponse>> launch = new(TaskCreationOptions.RunContinuationsAsynchronously);
         builder.LaunchHandler.Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>())
             .Returns(_ => new ValueTask<Result<GameLaunchingResponse>>(launch.Task));
@@ -444,8 +465,8 @@ public sealed class PatchAndPlayViewModelTests
     [Fact]
     public async Task PlayAsync_AFailedRun_StillReleasesTheSessionEndHold()
     {
-        // Arrange
-        ViewModelBuilder builder = SavedGameUsingTheDownload();
+        // Arrange: the player's own file, so the one release is the end of the run.
+        ViewModelBuilder builder = SavedGameWithTheOverride();
         builder.LaunchHandler.Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>())
             .Returns<ValueTask<Result<GameLaunchingResponse>>>(_ => throw new InvalidOperationException("a bug"));
 
@@ -731,6 +752,7 @@ public sealed class PatchAndPlayViewModelTests
     [Theory]
     [InlineData(TranslationFileSyncOutcome.OfflineUsedCache)]
     [InlineData(TranslationFileSyncOutcome.IntegrityCheckFailedUsedCache)]
+    [InlineData(TranslationFileSyncOutcome.ResponseTooLargeUsedCache)]
     [InlineData(TranslationFileSyncOutcome.EndpointUnresolvedUsedCache)]
     public async Task PlayAsync_DownloadFailedButAnEarlierOneExists_LaunchesWithItAndSaysSo(TranslationFileSyncOutcome outcome)
     {

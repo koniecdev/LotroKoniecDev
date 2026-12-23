@@ -79,6 +79,7 @@ It is in scope now, with that log: see "A failed update" below.
 | „Graj”: nothing was applied | `launch` | `PatchAndPlay.NothingApplied`, with the numbers as the message |
 | „Graj”: the repair failed | `launch` | `PatchAndPlay.RepairFailed`, with the patcher's message |
 | „Graj”: the downloaded file was refused and there is no earlier one | `download the translation file` | `PatchAndPlay.DownloadRefused`, with the sync's detail |
+| „Graj”: the file on the server is over the app's size limit and there is no earlier one (#1381) | `download the translation file` | `PatchAndPlay.DownloadTooLarge`, with the sync's detail |
 | The folder picker of the first run | `choose the game folder` | `GameFolder.ChooseFailed` |
 | The pickers of the settings window | `choose a path in the settings` | `Settings.PickerFailed` |
 | Saving the settings, in both windows | `save the settings` | `Settings.SaveFailed` |

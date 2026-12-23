@@ -13,6 +13,10 @@ internal static class PatchAndPlayTexts
 
     public const string Launching = "Sprawdzam spolszczenie i uruchamiam grę…";
 
+    /// <summary>Also true while the app only waits for the server's answer (owner decision of 2026-12-23 on #1381).</summary>
+    public const string WaitingForDownload =
+        "Czekam na plik spolszczenia z serwera. Na wolnym łączu może to trochę potrwać.";
+
     /// <summary>The launch does not wait for the game, so the app never knows when it closes.</summary>
     public const string LauncherStarted = "Uruchomiono launcher gry.";
 
@@ -34,6 +38,11 @@ internal static class PatchAndPlayTexts
     public const string DownloadRefused =
         "Serwer przysłał plik spolszczenia, który nie przeszedł sprawdzenia, a na tym komputerze nie ma jeszcze " +
         "pobranego pliku. Spróbuj ponownie później.";
+
+    /// <summary>The file is over the size limit of this version, and no earlier download exists. The connection is not the cause.</summary>
+    public const string DownloadTooLarge =
+        "Plik spolszczenia na serwerze jest za duży dla tej wersji programu, a na tym komputerze nie ma jeszcze " +
+        "pobranego pliku.";
 
     public const string GameFileMissing = "Nie znaleziono pliku gry w wybranym folderze. Sprawdź folder gry w „Ustawieniach”.";
 

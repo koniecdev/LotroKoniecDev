@@ -1,6 +1,7 @@
 # ADR-0064: The Translation File Is Served from a Disk Copy, Written Once per Content Hash
 
-**Status:** Accepted (amended 2026-11-14 — see "Amendment: the download has its own rate limit")
+**Status:** Accepted (amended 2026-11-14 — see "Amendment: the download has its own rate limit"; amended
+2026-12-23 — see "Amendment: the patcher asks for a compressed file and waits longer")
 **Date:** 2026-10-07
 **Decision-makers:** Solo maintainer (ticket #715)
 **Related:** TranslationSystem.API (`Features/TranslationFiles/GetTranslationFile.cs`,
@@ -250,3 +251,27 @@ another visitor behind the frontend keep their own budget) and two `GetTranslati
 counter; `Tests.Infrastructure` — a 429 ends as `NetworkError` in `TranslationFileDownloaderTests` and
 `TranslationSystemDiscoveryClientTests`; `Frontend.Tests.Unit` — the landing-page download answers a
 TMS 429 with the Polish status text (`ImportExportEndpointsExtensionsTests`).
+
+## Amendment: the patcher asks for a compressed file and waits longer (2026-12-23, #1381)
+
+The patcher gave the whole request 10 seconds and asked for no compression. On 2026-12-23 the file on prod
+was 3,810,790 bytes, so a line under about 3 Mbit/s never got it. Two statements above change:
+
+- **§2, "The CLI gives up after 10 seconds".** The 10 seconds now cover the connection with the first answer,
+  and then each silence inside the body. The whole download may take 10 minutes (spec 0001, "Distribution —
+  the cacheable translation file"). The reason for §2 stays: a caller still leaves before a suspended database wakes up,
+  because no byte of the answer comes until then, so the write still runs on the host's lifetime.
+- **§6, "The CLI sends no `Accept-Encoding`, so the update-day crowd does not pay it".** The patcher (the CLI
+  and the desktop app) now asks for gzip and brotli, so that crowd does pay the CPU of the compression. It is
+  small next to what it saves: the same file goes out as 1,047,506 bytes with brotli, about a quarter, and
+  the bytes that leave the box are its scarce part. Compressing 3.8 MB at the fastest brotli level took about
+  8 ms on a desktop PC, so about 0.25 seconds for a full file. The server is slower, and nobody measured it
+  there: #716's clients must ask for compression too, or the test measures the wrong thing.
+
+The contract does not change. The ETag stays strong and stays the hash of the decoded text, and a 304 works
+as before. A test on each side pins it (`GetTranslationFileTests`, `TranslationServerHttpClientTests`).
+
+**Not chosen: a ready-compressed copy on the disk, next to the plain one.** It would take the CPU cost away
+and make the answer smaller: 756,644 bytes at brotli's optimal level (69 ms once) or 611,946 at its smallest
+(5.3 seconds once). It would also need a second file per hash and a choice of file by header. At milliseconds
+per download that is not worth it today. #716 can reopen it.

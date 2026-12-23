@@ -968,7 +968,8 @@ API instance** (written down as a blocker to revisit before scaling out).
 **The player's `launch` flow** ties it together: find the download URL in the TMS discovery
 document by its rel name, never by a hard-coded path (#611); sync the file (**304 → use the
 cache; 200 → save the new file and ETag; network down → use the cached file and continue** — a
-launch is never blocked by the server); refuse to run if the game is already open; hash the local
+server that does not answer never holds the launch, and a slow file is waited for, 10 minutes at
+most, #1381); refuse to run if the game is already open; hash the local
 file and compare with the last patched hash; **re-patch only if it changed**; start the game's
 official launcher and exit. Two hardening rules on the sync (AUDIT-SEC-01): the TMS URL must be
 **HTTPS** (plain HTTP only for loopback), and the downloaded content's SHA-256 must **match the
@@ -1473,8 +1474,8 @@ revisit triggers. *(ADR-0021)*
 **9. Why ETag + a pre-built file for distribution?**
 Patch-day traffic is many clients asking "anything new?". The answer must cost nothing: the file
 is built once per change, served from a disk copy, and `If-None-Match` turns the common case into
-a 304 with no body. The CLI keeps a cached copy and works offline — a launch never blocks on the
-server. *(spec 0001, ADR-0064)*
+a 304 with no body. The CLI keeps a cached copy and works offline — a server that does not answer
+never holds a launch. *(spec 0001, ADR-0064)*
 
 **10. Why self-hosted OpenIddict rather than Auth0/Entra?**
 Control (custom Polish UX, custom rules like ADR-0022), no per-user cost, no external dependency

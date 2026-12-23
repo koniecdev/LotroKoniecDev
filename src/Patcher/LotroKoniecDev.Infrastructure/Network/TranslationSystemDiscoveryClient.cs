@@ -64,8 +64,9 @@ public sealed class TranslationSystemDiscoveryClient : ITranslationSystemDiscove
 
             response.EnsureSuccessStatusCode();
 
+            using TranslationServerContent serverContent = new(response.Content, _httpClient.Timeout, TimeProvider.System);
             Maybe<string> body = await BoundedResponseReader.TryReadAsStringAsync(
-                response.Content, MaxResponseContentBytes, timeoutCts.Token);
+                serverContent, MaxResponseContentBytes, timeoutCts.Token);
             if (body.HasNoValue)
             {
                 return Result.Failure<IReadOnlyList<DiscoveredLink>>(
@@ -79,7 +80,7 @@ public sealed class TranslationSystemDiscoveryClient : ITranslationSystemDiscove
             return Result.Failure<IReadOnlyList<DiscoveredLink>>(
                 DomainErrors.TranslationFileSync.NetworkError(ex.Message));
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             return Result.Failure<IReadOnlyList<DiscoveredLink>>(
                 DomainErrors.TranslationFileSync.NetworkError("The request timed out."));

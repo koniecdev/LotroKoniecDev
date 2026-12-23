@@ -505,6 +505,49 @@ a Windows call, so it is a seventh Windows port, `IInstalledCopyCheck`, with its
 `LotroKoniecDev.Infrastructure.Windows`. The CLI registers it too and never calls it, and the Linux DI test
 gets a stand-in for it. Spec 0016, "A copy of the app", holds the rule.
 
+## Amendment (2026-12-23) — a close stops the download (#1381)
+
+**Ticket:** #1381; owner decision of 2026-12-23 there.
+
+„Graj” now waits up to 10 minutes for a slow translation file (spec 0001, "Distribution — the cacheable
+translation file"). A window that refuses to close for that long would be wrong, and during the download the
+reason for the refusal does not hold: no game file is open, so no native handle can close under a write.
+This changes two bullets of 2026-11-18, "A close waits for a run" and "Windows' shutdown or log-off waits for
+a run too", with their later edits:
+
+- **During the download every close works at once.** It cancels the download, the window closes and the app
+  ends, whatever the reason of the close. Nothing after the download runs: no copy, no patch, no launcher.
+  A Windows shutdown, a log-off and the Restart Manager's close are not held then.
+- **The rest of the run refuses a close and holds a shutdown, as before.** The owner's words are "from the
+  moment the app starts to write to the game". The app reads them as "the download has ended", because only
+  short steps on this computer lie between the two. The steps before the download refuse a close too: they
+  give the rights to the game folder and set the game file aside.
+- **A run that downloads takes its `ISessionEndHold` twice**, before the download and after it. A shutdown
+  that Windows asked for before the download is held, as before. The hold ends when the download starts; what
+  Windows' "this app is preventing shutdown" screen shows from then on is not checked.
+- **A cancelled download never counts as a failed one.** The caller's cancel leaves both HTTP adapters as an
+  `OperationCanceledException`; only a timeout is a network error that goes on with the earlier file.
+- **After 5 seconds the status says what the app waits for.** The bar stays without a percent: the server
+  sends no length with a compressed file.
+- **The game can start during a long download**, so the run checks again after the download and the copy into
+  the app's own working file, before it removes the mark of a clean game file.
+- **The close can end the process in the middle of the save**, so `TranslationFileCache.Save` replaces the
+  file and its `.etag` each in one step. Only while another program holds the file open, which stops that
+  step on Windows, it writes in place, as before.
+
+**Alternatives that were not chosen.**
+
+- *The same wait with no way to close the window*, *a button that skips the download*, and *a limit of about
+  30 seconds for a player with an earlier file.* The owner did not choose them. The button can come later.
+- *Refuse the first close, cancel, and close the window when the run has ended.* It needs an event, a flag
+  and a text, a stuck step would keep the window open, and it does not protect the save from a Windows
+  shutdown.
+- *Launch with the earlier file and finish the download in the background.* A player who closes the app after
+  „Graj” would lose the download every time, and a first run has no file to launch with.
+- *Download before the run's first change in the game folder*, so one hold would be enough. A clean start
+  starts only the launcher, with no download (spec 0022, R5), so „Napraw teksty” would wait for a file it
+  does not use.
+
 ## References
 
 - `docs/knowledge-base/russian-project.md` + `docs/RUSSIAN_PROJECT_RESEARCH.md` §3, §9.1 —

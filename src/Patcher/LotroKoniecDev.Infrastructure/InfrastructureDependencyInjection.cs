@@ -1,3 +1,4 @@
+using System.Net;
 using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Application.Abstractions.DatFilesServices;
 using LotroKoniecDev.Application.Features.AppUpdating;
@@ -50,8 +51,11 @@ public static class InfrastructureDependencyInjection
         // the redirect target would serve both the body and the ETag that hashes it, so the integrity
         // check (#391) would confirm the wrong file. The forum fetcher keeps redirects: it calls a
         // third-party site.
+        // This client alone asks for a compressed answer (#1381): the translation file shrinks to about a
+        // quarter. Decompression drops the declared length, which the installer download needs for its percent.
         services.AddKeyedSingleton<HttpClient>(
-            TranslationSystemHttpClientKey, (_, _) => CreateHttpClient(followRedirects: false));
+            TranslationSystemHttpClientKey,
+            (_, _) => CreateHttpClient(followRedirects: false, decompression: DecompressionMethods.GZip | DecompressionMethods.Brotli));
 
         services.AddSingleton<IForumPageFetcher, ForumPageFetcher>();
         services.AddSingleton<ITranslationSystemDiscoveryClient>(serviceProvider =>
@@ -102,9 +106,15 @@ public static class InfrastructureDependencyInjection
         return services;
     }
 
-    private static HttpClient CreateHttpClient(bool followRedirects, bool useCookies = true)
+    private static HttpClient CreateHttpClient(
+        bool followRedirects, bool useCookies = true, DecompressionMethods decompression = DecompressionMethods.None)
     {
-        HttpClient client = new(new HttpClientHandler { AllowAutoRedirect = followRedirects, UseCookies = useCookies });
+        HttpClient client = new(new HttpClientHandler
+        {
+            AllowAutoRedirect = followRedirects,
+            UseCookies = useCookies,
+            AutomaticDecompression = decompression
+        });
         client.DefaultRequestHeaders.UserAgent.ParseAdd("LotroKoniecDev/1.0");
         client.Timeout = TimeSpan.FromSeconds(10);
         // A second line of defence (#394): a caller that buffers a response the default way is still

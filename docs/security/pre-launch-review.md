@@ -251,16 +251,17 @@ Live check, 2026-12-13, three anonymous GETs: the file is 2,557,693 bytes, sent 
 | F3.4 | unproven (Windows behaviour) | CLI only: the elevated CLI writes the download and its sidecars into a folder the player can write | #699 (CLI only) |
 | F3.5 | not a finding | A break-in at the translation server puts any text into every player's game; the client checks only that the body matches the ETag | ADR-0067 §7: no least-privilege gap on this flow. Damage bound: text only, the patcher's per-row guards hold, and app updates are signed separately (ADR-0080) |
 | F3.6 | unproven (Windows behaviour) | A root certificate in the player's own store plus `HTTPS_PROXY` would let a program running as the player change the elevated app's download | closed by #1707 |
-| F3.7 | known, plus a new case | 10 seconds for the whole request; a first run in the app has no old file, so a slow connection means no game through the app | #1381 (case added) |
+| F3.7 | known, plus a new case | 10 seconds for the whole request; a first run in the app has no old file, so a slow connection means no game through the app | fixed in #1381 |
 | F3.8 | known | A deleted or changed download with its `.etag` left is trusted | #1380 |
-| F3.9 | known | The download is written in place, so a killed write leaves a cut file | #1383 |
+| F3.9 | known | The download is written in place, so a killed write leaves a cut file | the file and its `.etag`: fixed in #1381, except while another program holds the file open on Windows (then it is written in place); the other small files: #1383 |
 | F3.10 | known | Every download, a 304 included, reads the hash from the database and keeps it awake | ADR-0025 (amended by ADR-0058) |
 | F3.11 | known | Compression per download, the per-address limit, and no cap on downloads at the same time | ADR-0064 §6, #716 |
 | F3.12 | known | An approve does not check the placeholder count against changed English | #1524 |
 | – | not a finding | A check of the discovered link's path, of a 304's ETag, or of the server file's row count, shape or size at download time; a missing `nosniff` on the anonymous `text/plain` answer | ADR-0067 §8; for `text/plain` the WHATWG MIME Sniffing standard never sniffs HTML |
 
 Size margin: 2.56 MB today against a 128 MiB cap, and about 15% headroom at the estimated full size.
-A too-large answer shows as `OfflineUsedCache`, and nothing tells the owner: a case added to #1381.
+A too-large answer showed as `OfflineUsedCache`, and nothing told the owner. Fixed in #1381: it has its own
+outcome and a warning, and a first run offers a report.
 
 ## Flow 4 — Patch and Play
 
@@ -304,7 +305,8 @@ access lists come from the read-only check on a Windows 11 PC with the app insta
   (`VarLenEncoder.cs:34-49`). The put buffer is exactly `data.Length` bytes, and that length is passed
   (`DatFileHandler.cs:234-250`).
 - The window refuses to close and the run holds Windows' shutdown, so native handles are never closed
-  under a write (`PatchAndPlayViewModel.cs:115-140`). Our server ships the stored source argument
+  under a write (`PatchAndPlayViewModel.cs:115-140`). Since #1381 the download alone lets both pass: no
+  game file is open then. Our server ships the stored source argument
   order, which the export writes as the identity order (`ExportTextsQueryHandler.cs:85`).
 
 ### Findings

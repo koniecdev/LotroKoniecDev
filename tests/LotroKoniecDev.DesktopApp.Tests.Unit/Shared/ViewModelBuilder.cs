@@ -23,6 +23,7 @@ using LotroKoniecDev.Primitives.Constants;
 using LotroKoniecDev.Primitives.Enums;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 
 namespace LotroKoniecDev.DesktopApp.Tests.Unit.Shared;
 
@@ -125,6 +126,9 @@ internal sealed class ViewModelBuilder
 
     public ITextClipboard Clipboard { get; } = Substitute.For<ITextClipboard>();
 
+    /// <summary>„Graj” alone reads it. It stands still, so a slow computer never shows the text of a slow download (#1381).</summary>
+    public FakeTimeProvider Clock { get; } = new();
+
     /// <summary>Every session update that went out.</summary>
     public IReadOnlyList<UsageSessionUpdate> SentSessions => SendSessionHandler.ReceivedCalls()
         .Select(call => call.GetArguments()[0])
@@ -217,6 +221,20 @@ internal sealed class ViewModelBuilder
         return this;
     }
 
+    /// <summary>The download goes on until the app cancels it. The wait has a maximum length, so a cancel that never comes fails the test.</summary>
+    public ViewModelBuilder DownloadingUntilCancelled()
+    {
+        SyncHandler.Handle(Arg.Any<SyncTranslationFileCommand>(), Arg.Any<CancellationToken>())
+            .Returns(call => new ValueTask<Result<TranslationFileSyncResponse>>(DownloadAsync(call.Arg<CancellationToken>())));
+        return this;
+
+        static async Task<Result<TranslationFileSyncResponse>> DownloadAsync(CancellationToken cancellationToken)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(30), cancellationToken);
+            throw new InvalidOperationException("The download was never cancelled.");
+        }
+    }
+
     public ViewModelBuilder PickingFolder(string? folder)
     {
         Picker.PickGameFolderAsync().Returns(folder);
@@ -261,6 +279,7 @@ internal sealed class ViewModelBuilder
             Progress,
             SessionEndHold,
             ErrorReport(),
+            Clock,
             PatchAndPlayLogger);
 
     public MainWindowViewModel MainWindow()

@@ -655,6 +655,53 @@ public sealed class AppStartTests
     }
 
     [Fact]
+    public async Task Wire_TheMainWindowClosedDuringTheDownload_LetsTheAppEnd()
+    {
+        // Arrange: Avalonia raises the shutdown question again when the last window closes. A "hold" there
+        // would leave the app running with no window (#1381).
+        ViewModelBuilder builder = ViewModelBuilder.WithASavedGame().DownloadingUntilCancelled();
+        MainWindowViewModel viewModel = builder.MainWindow();
+        FakeServiceProvider services = Services(ViewModelBuilder.DevelopmentBuildCheck(), () => viewModel);
+
+        (bool HeldDuring, bool Closed, bool HeldAfterTheClose) state = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                IClassicDesktopStyleApplicationLifetime desktop = Substitute.For<IClassicDesktopStyleApplicationLifetime>();
+                AppStart.Wire(desktop, services, new InMemoryCrashReportStore().Recorder(), startedAfterFailedInstall: false, TimeSpan.Zero);
+                Window start = desktop.MainWindow.ShouldNotBeNull();
+                start.Show();
+
+                try
+                {
+                    await WaitUntil(() => desktop.MainWindow is MainWindow && viewModel.PatchAndPlay.PlayCommand.CanExecute(null));
+                    Task run = viewModel.PatchAndPlay.PlayAsync();
+                    await WaitUntil(() => builder.SyncHandler.ReceivedCalls().Any());
+                    bool heldDuring = RequestShutdown(desktop);
+                    bool closed = false;
+                    desktop.MainWindow!.Closed += (_, _) => closed = true;
+
+                    // Act: both in one turn of the UI thread, as in the app.
+                    desktop.MainWindow.Close();
+                    bool heldAfterTheClose = RequestShutdown(desktop);
+
+                    await run;
+                    return (heldDuring, closed, heldAfterTheClose);
+                }
+                finally
+                {
+                    desktop.MainWindow?.Close();
+                    start.Close();
+                }
+            },
+            CancellationToken.None);
+
+        // Assert
+        state.HeldDuring.ShouldBeFalse();
+        state.Closed.ShouldBeTrue();
+        state.HeldAfterTheClose.ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task Wire_TheInstallersRestart_PassesTheFlagToTheCheck()
     {
         // Arrange

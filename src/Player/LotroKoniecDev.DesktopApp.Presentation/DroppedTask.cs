@@ -5,8 +5,8 @@ namespace LotroKoniecDev.DesktopApp.Presentation;
 /// <summary>
 /// For a task that nothing awaits, such as one a button starts (#1672). Its fault is written to the log
 /// when it happens. Without this, .NET reports it only when the garbage collector finds the task, and
-/// never when the app ends first. A cancelled task is written too: nothing in the app cancels one, and
-/// .NET never reports a cancelled task at all.
+/// never when the app ends first. A cancelled task is written too: the one cancel in the app, a stopped
+/// download (#1381), never leaves its run, and .NET never reports a cancelled task at all.
 /// </summary>
 internal static partial class DroppedTask
 {

@@ -144,6 +144,9 @@ sent every local file to Docker, the 2 GB game file too. The decision above does
 `.dockerignore` still excludes `**/bin` and `**/obj`, so this copy cannot overwrite the restore
 layer either.
 
+The price: the image build ignores a new root build file that no Dockerfile copies, with no
+message. The rule for such a file is in `.claude/rules/docker-dotnet.md`.
+
 ## Alternatives Considered
 
 **Restore after `COPY . .`, keeping `--no-restore` — rejected.** It also produces a correct image

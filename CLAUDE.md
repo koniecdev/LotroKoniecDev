@@ -148,7 +148,7 @@ agent or a brief that checks a change reads the rule files below for the folders
 | `.claude/rules/rate-limit-keys.md` | the three web apps, `src/Utilities/`, the env examples, the compose files, the scripts that set the frontend key, the rate-limit and HTTP-client tests |
 | `.claude/rules/hybridcache.md` | the website and the translation system, and the discovery tests |
 | `.claude/rules/migrations.md` | every `*.Persistence` project (its EF configuration and its migrations), the persistence tests, the migration-safety guard and the N-1 proof |
-| `.claude/rules/docker-dotnet.md` | every Dockerfile, project and props file, the solution file, `.dockerignore`, `global.json`, the local tool manifest, Dependabot and the workflows, the restore-graph guard |
+| `.claude/rules/docker-dotnet.md` | every Dockerfile, project, props and targets file, the solution file, `.dockerignore`, `global.json`, `nuget.config`, `.globalconfig`, the local tool manifest, Dependabot and the workflows, the restore-graph guard |
 | `.claude/rules/scripts-ci.md` | `scripts/` and `.github/` |
 | `.claude/rules/testing.md` and `tests/CLAUDE.md` | `tests/` |
 
@@ -513,9 +513,10 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
 - **Docker restore layers are loud and gated (ADR-0028, amended).** Every Dockerfile that lists
   `.csproj` files must COPY the **full transitive closure** of the projects it restores, and image
   builds run `dotnet build`/`publish` with **`--no-restore`**. A new project must join every
-  Dockerfile whose restore graph reaches it. **The Blazor exception (#414):** never add the flag
-  back to the frontend image's `dotnet build`; `publish` keeps it. Detail:
-  `.claude/rules/docker-dotnet.md`.
+  Dockerfile whose restore graph reaches it. The app images copy only `src/` and the root files
+  they name, never `COPY . .`, so a new root file that the build reads joins every Dockerfile too
+  (#1793). **The Blazor exception (#414):** never add the flag back to the frontend image's
+  `dotnet build`; `publish` keeps it. Detail: `.claude/rules/docker-dotnet.md`.
 - **Guard scripts and self-tests.** Every `scripts/check-*` guard exits 2, never passes, on a
   missing folder, a folder with nothing to scan, or a file it cannot read (#1079), and its self-test
   runs first in both workflows; a new guard copies that. The one deliberate pass on an empty input

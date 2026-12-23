@@ -10,7 +10,8 @@ namespace LotroKoniecDev.Infrastructure.Storage;
 /// </summary>
 /// <remarks>
 /// A crash marker holds the length of the log at the crash (spec 0020), so the log stays while a marker waits. A
-/// marker that nobody can delete therefore keeps the log from ever being moved on that PC.
+/// marker that nobody can delete therefore keeps the log from ever being moved on that PC. Serilog stops writing at
+/// 1 GB, so a log of that size that stays takes no line, not even the one that says why it stayed.
 /// </remarks>
 public sealed class DesktopLogMover
 {

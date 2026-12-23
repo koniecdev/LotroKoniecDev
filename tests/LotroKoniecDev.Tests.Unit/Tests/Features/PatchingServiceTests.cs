@@ -1169,7 +1169,8 @@ public sealed class PatchingServiceTests
         result.Value.SkippedTranslations.ShouldBe(240);
         result.Value.Warnings.Count.ShouldBe(102);
         result.Value.Warnings[0].ShouldBe(
-            "240 row(s) in 120 file(s) were not written, because the patcher could not load those files.");
+            "240 row(s) in 120 file(s) were not written, because the patcher could not load those files, or could not "
+            + "have written them back unchanged.");
         result.Value.Warnings[1..101].ShouldBe(
             Enumerable.Range(TextFileId, 100).Select(fileId => $"Subfile {fileId} is corrupted"));
         result.Value.Warnings[101].ShouldBe("... and 20 more (only the first 100 are listed).");

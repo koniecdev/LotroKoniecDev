@@ -124,7 +124,7 @@ internal sealed class PatchingService : IPatchingService
             PatchWarnings.Category fileNotLoaded = new(
                 rowWarnings,
                 (rows, files) => $"{rows} row(s) in {files} file(s) were not written, because the patcher could not load "
-                    + "those files.");
+                    + "those files, or could not have written them back unchanged.");
             PatchWarnings.Category fragmentNotFound = new(
                 rowWarnings,
                 (rows, _) => $"{rows} row(s) name a fragment that their file in the DAT does not hold, so they were not "

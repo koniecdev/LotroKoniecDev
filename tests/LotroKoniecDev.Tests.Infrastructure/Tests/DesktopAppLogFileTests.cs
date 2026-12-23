@@ -4,7 +4,7 @@ using Serilog.Core;
 
 namespace LotroKoniecDev.Tests.Infrastructure.Tests;
 
-/// <summary>The app's log as a start of the app opens it: it never stops, and its name never changes (#1716).</summary>
+/// <summary>The app's log as a start of the app opens it: a full one gets a new file under the same name (#1716).</summary>
 public sealed class DesktopAppLogFileTests : IDisposable
 {
     private readonly string _folder = Path.Combine(Path.GetTempPath(), $"lotro-app-log-tests-{Guid.NewGuid():N}");
@@ -14,6 +14,20 @@ public sealed class DesktopAppLogFileTests : IDisposable
     private string OldLogPath => Path.Combine(_folder, "LotroPoPolsku.old.log");
 
     public void Dispose() => Directory.Delete(_folder, recursive: true);
+
+    [Fact]
+    public void OpenLog_NoLogYet_WritesDebugLinesWithTheirDate()
+    {
+        // Act
+        using (Logger logger = Program.OpenLog(LogPath))
+        {
+            logger.Debug("a detail for a bug report");
+        }
+
+        // Assert
+        File.ReadAllLines(LogPath).ShouldHaveSingleItem()
+            .ShouldMatch(@"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} \[DBG\] a detail for a bug report$");
+    }
 
     [Fact]
     public void OpenLog_AShortLog_GoesOnInTheSameFile()

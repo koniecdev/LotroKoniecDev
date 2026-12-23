@@ -40,6 +40,18 @@ A warning that a row of the translation file can cause goes through a `PatchWarn
 message quotes from that file goes through `TranslationFileQuote`: one file can hold a million bad rows, or
 one endless line (#1716).
 
+## Writing the game file (ADR-0085)
+
+- Every open of the game file goes through `DatFileHandler.Open`. It finishes a save that was stopped half way,
+  for reads too, because such a file opens without an error and lists thousands of subfiles too few.
+- The mark in the header (`DatFileHeader.HasStoppedWrite`) says if a save was stopped, never the journal file
+  `<game file>.jrnl`: the launcher leaves one next to a whole file too. Never open a marked file without the journal flag.
+- Code that renames or deletes the game file calls `FinishStoppedWrite` first. A rename parts the file from its
+  journal, and then nothing can finish it.
+- A `Flush` that fails means the patch failed: save no ledger, snapshot or hash.
+- Replace a subfile with `ReplaceSubFile`, which puts the old bytes back when the write fails.
+- A folder that refuses new files is written without the journal, as a known limit (spec 0016).
+
 ## The desktop app (M4, ADR-0033)
 
 - The first run finds the game and asks before it uses a folder from outside the allow-list

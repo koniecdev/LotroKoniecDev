@@ -244,6 +244,8 @@ one. The test stopped it at different moments.
 - **A lost text goes unnoticed today.** Text goes through the same code. The next patch only logs "not found in
   DAT archive" for each of its rows, and later starts see nothing wrong (#1800).
 - A power cut and a full disk were not tested.
+- All of this is about the open flag 130. The library also has a safe way to save, where a killed program loses
+  nothing: [dat-library-journal-2026-12-23.md](dat-library-journal-2026-12-23.md) (ADR-0085).
 
 ## What a game update does to the change (measured, one update)
 

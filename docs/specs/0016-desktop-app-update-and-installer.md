@@ -340,6 +340,11 @@ installer then moves the install:
 - A clean start (spec 0022) renames the game file, which adds a file to the folder. Only the whole folder
   allows that, so its question offers „Cały folder gry” and „Nie teraz” only, and its grant counts only when
   the folder takes a new file too (owner decision of 2026-12-15 on #1733).
+- **Known limit of „Tylko plik z tekstami gry”** (owner decision of 2026-12-23 on #1800). The patch writes the
+  game file through a small journal file next to it, so that a killed app loses no text (ADR-0085). This folder
+  refuses that file, so the texts are written without it. If the app is killed in the middle of a write, one
+  group of texts can be lost. The app shows no warning and no message about it. „Napraw teksty” repairs it after
+  the player allows „Cały folder gry”.
 - No run is going while the panel is open, so the player can close the app and Windows can shut down. A
   save of the settings closes the panel, because it may name another folder.
 - After „Nie teraz”, a "No" at the Windows prompt, a refused folder or a failed grant, the run goes on

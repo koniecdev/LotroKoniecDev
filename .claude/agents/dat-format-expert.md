@@ -104,17 +104,26 @@ Critical format facts:
 - `DatExportNative` uses `[LibraryImport]` source-gen P/Invoke, `CallConvCdecl`,
   `[MarshalAs(UnmanagedType.LPStr)]` for paths. **32-bit DLL** → CLI pins `win-x86`,
   `net10.0-windows`. Never suggest AnyCPU for the executable.
-- `OpenDatFileEx2(handle, fileName, flags=130 /*Read|Write*/, out didMasterMap, out blockSize,
+- `OpenDatFileEx2(handle, fileName, flags=386 /*read-write through the journal*/, out didMasterMap, out blockSize,
   out vnumDatFile, out vnumGameData, out datFileId, out datIdStamp, out firstIterGuid)` —
   returned handle ≠ requested handle ⇒ failure.
 - Go through `IDatFileHandler` (the port) — never P/Invoke from Application/Domain. New native
   needs ⇒ extend `DatExportNative` + `DatFileHandler`, expose via the port.
 - The native DLL **closes the file on its own terms** — read the vnum BEFORE patching if you need
   it afterwards (PatchCommand already does this; preserve that ordering).
-- `PurgeSubfileData` removes the subfile from the file's list at once, with no flush. `PutSubfileData` of
-  the library also takes the entry out and adds it again, so a process killed inside a write can lose
-  the whole subfile, and the launcher does not bring it back. The library's put alone can write a missing subfile
-  back; `DatFileHandler.PutSubfileData` cannot, because its purge fails first (measured 2026-12-23).
+- **Writes go through the library's journal (ADR-0085).** With 386 (130 | 0x100) `PurgeSubfileData` and
+  `PutSubfileData` change only the memory. `Flush` writes `<dat>.jrnl`, sets a mark at `0x16C` of the header,
+  changes the file, clears the mark and deletes the journal. With 130 both calls change the file at once, so a
+  process killed inside a write loses the whole subfile, and the launcher does not bring it back. 130 is only for
+  a folder that refuses new files.
+- **A number other than 0 at `0x16C` means a half-changed file.** It opens with 6 and 130 and lists thousands of
+  subfiles too few. Only an open with 386 finishes it (`DatFileHandler.Open` and `FinishStoppedWrite` do). A journal
+  next to a file without the mark means nothing.
+- **`Flush` returns 1 also when the change of the file failed.** Only two good results in a row prove a save. 0 means
+  that nothing was saved.
+- `PutBackSubfileData` is the put without the purge, for a subfile that a failed write took out. Replace a subfile with
+  `ReplaceSubFile`, which uses it. The library lists the subfiles it read first for as long as the file is open, so
+  never look there for a subfile that a write lost.
 - The library's `GetSubfileData` returns the number of bytes, and -2 with an untouched buffer for a missing
   subfile. Our declaration drops that result, so `DatFileHandler` reports such a read as a success.
 - None of this runs on macOS — unit tests mock `IDatFileHandler`; real-DAT verification lives in

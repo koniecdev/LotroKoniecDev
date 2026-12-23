@@ -132,6 +132,12 @@ corrections with stale Polish — and TMS imports stay correct at any corpus sca
   patch apply the same rows, so the next launch patches in full and reports the same result, unless
   the failed writes work this time (owner decision on #42). A failed clear there is logged and does
   not stop the launch, like a failed repair.
+- *Built 2026-12-23 (#1800, ADR-0085).* The patch saves the DAT once, at its end, through the library's own
+  journal, so a killed patch leaves all the old texts or all the new ones. A save that was stopped while it
+  changed the DAT is finished before the DAT is read again, so the diff never takes a half-changed file for a
+  game update. When it cannot be finished, there is no detection, as for a DAT that cannot be opened. A failed
+  save is a failed patch: no ledger, snapshot or hash is saved. In a repair the old snapshot stays, the
+  launch goes on, and the next launch tries again.
 
 ### Tier 1 — update-day orchestrator (atomic UX; branches A/B/C)
 

@@ -1,6 +1,6 @@
 # ADR-0043: Over-long content is refused at both boundaries, never caught mid-write
 
-**Status:** Accepted (amended 2026-11-22: #1437 adds the placeholder count to both boundaries; amended 2026-12-13: a character no text of the game uses; see the amendments at the end)
+**Status:** Accepted (amended 2026-11-22: #1437 adds the placeholder count to both boundaries; amended 2026-12-13: a character no text of the game uses; amended 2026-12-23: ADR-0085 replaces the reasons of §4 against staging; see the amendments at the end)
 **Date:** 2026-08-06
 **Decision-makers:** Solo maintainer
 **Related:** #598 (the defect), #569 (the hostile-string coverage that found it), ADR-0023 (forward-only, N-1-compatible migrations), ADR-0042 (the sibling parser defect), CLAUDE.md "Translation file format — THE inter-context contract", `PatchingService`, `Fragment`, `UpsertTranslation`
@@ -121,7 +121,7 @@ real, while converting genuine programmer errors into user-facing failures and h
 tests. Errors are values here, not exceptions (CLAUDE.md); the invariant is enforced at the one
 mutation point rather than mopped up afterwards.
 
-**No staging.** Buffering every modified subfile to commit at the end would hold a large fraction of
+**No staging.** *(Replaced by ADR-0085, see the amendment of 2026-12-23.)* Buffering every modified subfile to commit at the end would hold a large fraction of
 the game's text corpus in memory to protect against a failure mode §3 removes, and the native DAT
 API offers no transaction to commit into anyway — `PutSubfileData` is the commit. It also would not
 achieve atomicity, only move the partial-write window from "some subfiles" to "the flush".
@@ -240,3 +240,18 @@ Such a row fails safe: the patcher skips it, and the next save of the row cleans
 
 **Limit.** If a later game version uses such a character in its English, the Polish cannot copy it
 until this rule changes.
+
+## Amendment 2026-12-23: the library can save the whole patch at once (ADR-0085)
+
+§4 rejected staging for three reasons, and two of them are false:
+
+- "The native DAT API offers no transaction to commit into." It does. With one more open flag the library
+  keeps all writes in memory and saves them through a journal.
+- "It also would not achieve atomicity." It does for a killed program: the file then has all the old texts or
+  all the new ones.
+
+The end of §4 is wrong too. It says that a re-patch applies the rest of a partly patched file. A text that was
+lost in the middle of its write did not come back (#1800).
+
+The third reason, the memory, was measured: about 190 MB more when every text of the game changes. ADR-0085
+accepts that. "No catch" stays as it is.

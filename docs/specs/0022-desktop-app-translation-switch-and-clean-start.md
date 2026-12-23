@@ -89,7 +89,8 @@ From the ticket body (2026-12-14) and the two `**Owner decision:**` comments on 
   missing, or the switch is on and `clean-start-requested` exists. Then the check asks for the right to
   add a file in the game folder.
 - **P2.** Otherwise, with the switch on, the check of #1707 runs as before.
-- **P3.** Otherwise there is no check: the run writes nothing into the game folder.
+- **P3.** Otherwise there is no check: the run writes nothing into the game folder. The one exception is a
+  write that was stopped while it changed the game file: every „Graj” finishes it first (ADR-0085).
 - The whole-folder check holds the game file, applies the path rules, then tries to add a file in the
   folder (a pass means nothing to ask), then the guard's tree rules and tries. A whole-folder grant
   counts only when the file check and the folder check both pass.
@@ -103,18 +104,20 @@ From the ticket body (2026-12-14) and the two `**Owner decision:**` comments on 
     when a set-aside is still due, that the next „Graj” tries again. The run then goes on (R6 or R7)
     and moves nothing again.
   - (b) A program still holds the new file open for writing: no file changes, the launcher starts,
-    and the status asks the player to close it at its login screen and click „Graj” again. A launcher's
-    journal next to the game file is not read: „Graj” and the uninstall settle only while no launcher
-    runs, so a journal there is left from a write that stopped. The checks of (c) judge the file
-    instead (see "Assumptions" for what a stopped launcher leaves).
+    and the status asks the player to close it at its login screen and click „Graj” again. A journal
+    next to the game file decides nothing: „Graj” and the uninstall settle only while no launcher
+    runs, so a journal there is left from a write that stopped. A mark in the header of the game file
+    says if that write had already changed the file. The settle finishes such a write first, before
+    (a) (ADR-0085). Then the checks of (c) judge the file.
   - (c) The new file is broken (its length is under half the length of the file set aside, it has no
     DAT header, it is shorter than the file size its DAT header records, it cannot be opened read-only,
     it lists no text subfile, or it lists under 90 % of the text subfiles of the last patch's
     snapshot): the new file is deleted and the old one goes back, as in (a). The launcher writes the
     file in place, and a launcher stopped while it writes leaves a short file that it never repairs;
     the header check catches that file (`docs/knowledge-base/launcher-clean-start-write-2026-12-15.md`).
-    A launcher stopped while it applies updates leaves a whole file, which its next start finishes. The
-    length limit is loose on purpose: each patch run can grow our file by 1 MiB
+    A launcher stopped while it applies updates leaves a whole file, which its next start finishes, or a
+    half-changed file, which the settle finishes. A half-changed file that cannot be finished cannot be
+    opened, so it counts as broken. The length limit is loose on purpose: each patch run can grow our file by 1 MiB
     (`docs/knowledge-base/update-50/RESULTS.md`), so the old file can be far larger than a clean one.
   - (d) The new file is good: the game's patch state is cleared (the ledger, the iteration snapshot
     and the game version file with the stored hash), `clean-start-requested` goes, `clean-game-file`
@@ -195,8 +198,8 @@ version file would make the next „Graj” skip the patch.
 - **Output:** `CleanStartSettlement`, the Polish status of „Graj”, the uninstaller's message boxes.
 - **Errors:** every file step answers with a `Result`; a failure is shown in Polish, with a report
   only where the player cannot fix the cause.
-- **Files touched:** `client_local_English.dat` and `client_local_English.dat.lotropopolsku-odlozony`
-  in the game folder; under `data\games\<key>\`: `polish.txt.ledger`, `polish.txt.iterations`,
+- **Files touched:** `client_local_English.dat`, its journal `client_local_English.dat.jrnl` (ADR-0085) and
+  `client_local_English.dat.lotropopolsku-odlozony` in the game folder; under `data\games\<key>\`: `polish.txt.ledger`, `polish.txt.iterations`,
   `last_known_game_version.txt`, `clean-start-requested`, `clean-game-file`; `config.json`.
 
 ## Acceptance criteria
@@ -258,6 +261,9 @@ tries again.
   also for the growth of many patch runs. If the new file falls below them anyway, the old file goes
   back and the next „Graj” tries again.
 - A launcher stopped while it applies updates leaves its journal (`client_local_English.dat.jrnl`) next to
-  the game file only when a batch was running. Either way the file's length equals the size in its header,
-  so R4(c) keeps it, and the launcher's next start deletes the journal and finishes the file (measured on
-  2026-12-15, `docs/knowledge-base/launcher-clean-start-write-2026-12-15.md`).
+  the game file only when a batch was running. Either way the file's length equals the size in its header.
+  When the batch had not started to change the file, R4(c) keeps it, and the launcher's next start deletes the
+  journal and applies the rest (measured on 2026-12-15,
+  `docs/knowledge-base/launcher-clean-start-write-2026-12-15.md`). When it had, the file has the mark, and the
+  settle finishes the batch first (measured on 2026-12-23,
+  `docs/knowledge-base/dat-library-journal-2026-12-23.md`).

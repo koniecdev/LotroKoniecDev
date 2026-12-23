@@ -370,9 +370,16 @@ jobs:
           # take the proxy down at the next reload or reboot. The rollback step restores from here.
           # SC2029 (every ssh line here): the RUNNER must expand ${STACK_DIR} into the remote command
           # — the box has no such variable. Intentional.
+          # The log check comes before the first change on the box, so a refused deploy leaves its files
+          # alone (#1205). On a box without the 14-day limit, the containers' logs, with visitors'
+          # addresses in them, would be kept with no time limit at all (#1072, ADR-0083).
           # shellcheck disable=SC2029
           ssh box "
             set -e
+            if [ ! -f /etc/systemd/journald.conf.d/50-log-retention.conf ]; then
+              echo '::error::This box has no 14-day limit on its logs, so nothing was deployed. Run the ensure_log_retention leg of scripts/hetzner/bootstrap.sh on it first (runbook, Gotchas: every log on a box is deleted after 14 days).' >&2
+              exit 1
+            fi
             mkdir -p ${STACK_DIR}/.docker/hetzner ${STACK_DIR}/.previous/.docker/hetzner ${STACK_DIR}/backups/metrics
             cd ${STACK_DIR}
             for f in compose.hetzner.yaml .docker/hetzner/Caddyfile deploy.sh; do

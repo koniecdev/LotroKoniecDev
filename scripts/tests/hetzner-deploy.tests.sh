@@ -75,7 +75,8 @@ new_stack() {
 }
 
 # The stub `docker`. Behavior is steered by env vars the cases set:
-#   STUB_CADDY_INVALID / STUB_PULL_FAIL / STUB_MIGRATE_FAIL / STUB_UP_FAIL — make that step exit 1
+#   STUB_CADDY_INVALID / STUB_PULL_FAIL / STUB_MIGRATE_FAIL — make that step exit 1
+#   STUB_UP_FAIL=<code> — `docker compose up` exits with that code
 #   STUB_REPORT_FAIL — `docker compose ps` and `logs` exit 3, so a case can tell that code from the
 #     failed step's
 #   STUB_DIGEST — the digest `docker image inspect` reports for every image
@@ -123,7 +124,7 @@ if [ "$1" = compose ]; then
                 *migrator*) [ -z "${STUB_MIGRATE_FAIL:-}" ] || { echo 'stub: migration failed' >&2; exit 1; } ;;
             esac
             ;;
-        up)   [ -z "${STUB_UP_FAIL:-}" ] || { echo 'stub: up failed' >&2; exit 1; } ;;
+        up)   [ -z "${STUB_UP_FAIL:-}" ] || { echo 'stub: up failed' >&2; exit "$STUB_UP_FAIL"; } ;;
         ps)   [ -z "${STUB_REPORT_FAIL:-}" ] || { echo 'stub: ps failed' >&2; exit 3; }; echo 'NAME   STATUS' ;;
         logs) [ -z "${STUB_REPORT_FAIL:-}" ] || { echo 'stub: logs failed' >&2; exit 3; }; echo "stub: the log of ${!#}" ;;
         exec)
@@ -740,12 +741,13 @@ pass 'a failed up -d exits non-zero, says where the logs are, leaves .env on the
 
 CASE='up fails, and so does the report'
 # When Docker itself does not answer, `ps` and `logs` fail like the step before them. The report must
-# still say where the logs are, and the exit code stays the one of the failed step.
+# still say where the logs are, and the exit code stays the one of the failed step. `up` exits 18 here,
+# because a script that always exits 1 would pass with a 1.
 stack="$(new_stack reportfail)"
-run_deploy "$stack" IMAGE_TAG=sha-abc1234 STUB_DIGEST="$GOOD_DIGEST" STUB_UP_FAIL=1 STUB_REPORT_FAIL=1
+run_deploy "$stack" IMAGE_TAG=sha-abc1234 STUB_DIGEST="$GOOD_DIGEST" STUB_UP_FAIL=18 STUB_REPORT_FAIL=1
 grep -qF 'stub: ps failed' <<<"$LAST_OUTPUT" || fail 'ps did not fail, so this case proves nothing'
 grep -qF 'stub: logs failed' <<<"$LAST_OUTPUT" || fail 'logs did not fail, so this case proves nothing'
-[ "$LAST_STATUS" -eq 1 ] || fail 'expected the exit code of the failed up -d (1), not of the report (3)' "got $LAST_STATUS"
+[ "$LAST_STATUS" -eq 18 ] || fail 'expected the exit code of the failed up -d (18), not of the report (3)' "got $LAST_STATUS"
 grep -qF "cd $stack && docker compose -f compose.hetzner.yaml logs --tail=80 auth-api tms-api frontend caddy" <<<"$LAST_OUTPUT" \
     || fail 'the operator was not told how to read the container logs'
 pass 'a report that fails too does not hide where the logs are or change the exit code'

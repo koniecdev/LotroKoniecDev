@@ -19,25 +19,29 @@ internal static partial class AbandonedDatHandle
     private const int HandleStep = 4;
 
     /// <summary>
-    /// Far above what our programs use. The search takes milliseconds, and runs only when the file is still locked
-    /// after its close.
+    /// Far above what our programs use. The search takes milliseconds, and runs only when a file is still open after a
+    /// close or a failed open.
     /// </summary>
     private const int LastHandle = 0x40000;
 
     /// <summary>
-    /// Closes every handle of this process to a locked DAT. Call it after the library closed the DAT, or after its open
-    /// threw, when no code of ours locks the file: a handle that .NET owns must never be closed here, because .NET
-    /// closes its number again later, and that number can then belong to another file.
+    /// Closes every handle of this process to a locked DAT. Call it after the library closed the DAT, when no code of
+    /// ours locks the file: a handle that .NET owns must never be closed here, because .NET closes its number again
+    /// later, and that number can then belong to another file.
     /// </summary>
     internal static void Close(string datFilePath) =>
         CloseWhenRefused(datFilePath, FileShare.ReadWrite | FileShare.Delete);
 
     /// <summary>
-    /// Closes every handle of this process to the journal of a DAT. The library reads it with a share that lets others
-    /// read, so any open handle counts. Only an open that threw leaves one.
+    /// Closes every handle of this process to a DAT and to its journal. Call it after an open of the library threw, when
+    /// no code of ours has either file open. The library reads both with a share that lets others read, so any open
+    /// handle counts here, not only one that locks the file.
     /// </summary>
-    internal static void CloseJournal(string datFilePath) =>
+    internal static void CloseAfterFailedOpen(string datFilePath)
+    {
+        CloseWhenRefused(datFilePath, FileShare.None);
         CloseWhenRefused(datFilePath + DatFileConstants.JournalSuffix, FileShare.None);
+    }
 
     /// <summary>Closes every handle of this process to the file, but only when an open that shares this much is refused.</summary>
     private static void CloseWhenRefused(string filePath, FileShare share)

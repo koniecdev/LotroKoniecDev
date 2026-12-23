@@ -298,8 +298,7 @@ public sealed class DatFileHandler : IDatFileHandler, IDatVersionReader
         }
         catch
         {
-            AbandonedDatHandle.Close(datFilePath);
-            AbandonedDatHandle.CloseJournal(datFilePath);
+            AbandonedDatHandle.CloseAfterFailedOpen(datFilePath);
             throw;
         }
     }

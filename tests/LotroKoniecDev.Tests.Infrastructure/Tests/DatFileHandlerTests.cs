@@ -35,6 +35,9 @@ public sealed class DatFileHandlerTests : IDisposable
 
     private const int Iteration = 26739;
 
+    /// <summary>The length of one of the library's own records in an empty DAT. Every open reads that record.</summary>
+    private const int LibraryRecordLengthOffset = 0x628;
+
     /// <summary>The length of the first entry of a journal. The new file length stands before it.</summary>
     private const int JournalFirstLengthOffset = 8;
 
@@ -256,6 +259,36 @@ public sealed class DatFileHandlerTests : IDisposable
         // Assert
         result.IsFailure.ShouldBeTrue();
         result.Error.Message.ShouldContain("datexport.dll not found");
+    }
+
+    [Theory]
+    [InlineData(DatFileAccess.Read)]
+    [InlineData(DatFileAccess.ReadWrite)]
+    public void Open_TheLibraryThrows_ShouldLetGoOfTheFile(DatFileAccess access)
+    {
+        // Arrange
+        CreateDatThatMakesTheLibraryThrow();
+
+        // Act
+        Result<int> result = _sut.Open(DatFilePath, access);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        Should.NotThrow(() => File.Open(DatFilePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None).Dispose());
+    }
+
+    [Fact]
+    public void ReadVersion_TheLibraryThrows_ShouldLetGoOfTheFile()
+    {
+        // Arrange
+        CreateDatThatMakesTheLibraryThrow();
+
+        // Act
+        Result<DatVersionInfo> result = _sut.ReadVersion(DatFilePath);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        Should.NotThrow(() => File.Open(DatFilePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None).Dispose());
     }
 
     [Fact]
@@ -826,6 +859,15 @@ public sealed class DatFileHandlerTests : IDisposable
         File.WriteAllBytes(DatFilePath, content);
 
         return content;
+    }
+
+    /// <summary>The library asks for as much memory as one of its records says, and gives up with an exception.</summary>
+    private void CreateDatThatMakesTheLibraryThrow()
+    {
+        CreateSmallDat();
+        byte[] content = File.ReadAllBytes(DatFilePath);
+        BinaryPrimitives.WriteUInt32LittleEndian(content.AsSpan(LibraryRecordLengthOffset), 0xFFFB_FFFF);
+        File.WriteAllBytes(DatFilePath, content);
     }
 
     private void CreateSmallDat()

@@ -77,8 +77,8 @@ writes again.
   the Windows handle. Our process would then keep the file locked until it ends, so the launcher could not open it
   and the next „Graj” would fail too. So `DatFileHandler` looks after every close if the file is still locked, and
   closes the handle that our process has to it (`AbandonedDatHandle`). The library has no call for this. It is the
-  same after an open that throws, for example when there is no memory for the journal. The journal itself then stays
-  open too, and every later save would fail, so both files are released.
+  same after an open that throws, also a read-only one, for example on a damaged file or when there is no memory for
+  the journal. The journal itself then stays open too, and every later save would fail, so both files are released.
 
 ### 5. A failed write of one record puts the old bytes back
 

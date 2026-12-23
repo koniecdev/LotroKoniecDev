@@ -141,9 +141,9 @@ version and how many runs end in a crash. Both can be changed in the settings at
 - **The installation id** is a random GUID (version 4), made when the statistics are on and the file holds
   no id for the running app version. Each app version gets a new one, so a player cannot be linked across
   versions (owner decision 2). It goes only in session items, never in a report.
-- **A session starts** at the hand-over when the box is already ticked, at "Dalej" with the box ticked, when
-  the question closes with the box ticked after a "Dalej" whose write failed, or when the switch is turned on
-  in the settings. A run has one session while the box stays ticked; turning the switch off and on again
+- **A session starts** at the hand-over when the box is already ticked, at a "Dalej" that saved with the box
+  ticked, when the question closes with the box ticked after a "Dalej" whose write failed, or when the switch
+  is turned on in the settings. A run has one session while the box stays ticked; turning the switch off and on again
   starts a new one with a new installation id. A session that starts sends its first
   update (`init: true`, `status: ok`).
 - **A clean end** (the app's normal exit) only writes `endedAt` into the file. It sends nothing.
@@ -224,7 +224,8 @@ crash report is Information, as a failed click report is (spec 0020).
 
 ## Contract
 
-- **Trigger:** the hand-over to the main window, "Dalej", a switch in the settings, the next start.
+- **Trigger:** the hand-over to the main window, "Dalej", a close of the question after a failed "Dalej", a
+  switch in the settings, the next start.
 - **Input:** `SendUsageSessionCommand(UsageSessionUpdate Update)`; the crash report goes through
   `SendErrorReportCommand` as in spec 0020.
 - **Output:** `Result`. `DomainErrors.ErrorReport`: `NetworkError`, `LimitReached` (429), `ServerError` (any 5xx,

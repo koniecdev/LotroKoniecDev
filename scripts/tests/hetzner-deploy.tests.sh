@@ -232,6 +232,17 @@ pinned_ip_services() {
     ' "$REPO_ROOT/compose.hetzner.yaml" | sort -u
 }
 
+# Service keys of the REAL compose.hetzner.yaml. With an argument, only the services that hold exactly
+# that line.
+compose_services() {
+    awk -v line="${1:-}" '
+        /^services:/ { in_services = 1; next }
+        /^[^[:space:]#]/ { in_services = 0 }
+        in_services && /^  [A-Za-z0-9_.-]+:[[:space:]]*$/ { svc = $1; sub(/:$/, "", svc); if (line == "") print svc; next }
+        in_services && line != "" && $0 == line && svc != "" { print svc }
+    ' "$REPO_ROOT/compose.hetzner.yaml" | sort -u
+}
+
 # The service every recorded `compose … run …` call targets (the first non-flag word after `run`).
 run_targets() {
     awk '{
@@ -496,6 +507,18 @@ for svc in $pinned; do
         "the running container already holds that address — every deploy after the first would die with 'Address already in use'"
 done
 pass "no one-off container is built from a static-IP service ($(echo "$pinned" | tr '\n' ' '))"
+
+CASE='every service logs to the journal'
+# Docker's default log driver has no age limit, and these logs hold visitors' addresses (#1072,
+# ADR-0083). A new service without the line would break the privacy policy's 30 days without a sign.
+services="$(compose_services)"
+grep -qx 'caddy' <<< "$services" || fail 'found no caddy service, so this case reads the file wrong' "$services"
+missing="$(comm -23 <(printf '%s\n' "$services") <(compose_services '    logging: *journald-logging'))"
+[ -z "$missing" ] || fail "no 'logging: *journald-logging' line in these services of compose.hetzner.yaml" "$missing"
+block="$(grep -A1 -x 'x-journald-logging: &journald-logging' "$REPO_ROOT/compose.hetzner.yaml" || true)"
+[ "$block" = "$(printf 'x-journald-logging: &journald-logging\n  driver: journald')" ] \
+    || fail 'the shared logging block does not use the journald driver' "$block"
+pass "all of them do ($(tr '\n' ' ' <<< "$services"))"
 
 CASE='.env mode'
 # SC2012: the path is ours and has no exotic characters; `ls -l` is the one mode probe whose output

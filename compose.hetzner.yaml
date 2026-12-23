@@ -101,6 +101,15 @@ x-caddy-environment: &caddy-environment
 x-app-stop-grace-period: &app-stop-grace-period
   stop_grace_period: 35s
 
+# Every container writes its log to the box's system journal, which deletes what is older than 14 days
+# (#1072, ADR-0083). The logs hold visitors' addresses, and the privacy policy promises at most 30 days.
+# Docker's default driver has no age limit, and a deploy does not replace Caddy's container.
+# bootstrap.sh sets the limit, and CD refuses to deploy to a box without it. Every service takes this
+# block, and scripts/tests/hetzner-deploy.tests.sh checks that none forgets it. `docker logs` and Alloy
+# read these logs as with any other driver.
+x-journald-logging: &journald-logging
+  driver: journald
+
 # Who the kernel kills when the BOX runs out of memory (#786). A box-level OOM picks its victim by
 # size and nothing else, and on these boxes size barely speaks: the whole RSS spread across a box is
 # worth ~45 points of oom_score, while ONE unit of oom_score_adj is worth 0.66 of a point. The
@@ -137,6 +146,7 @@ services:
     # steady-state memory, so the knob would buy nothing and would make the migration the staging
     # box's FIRST victim during a rollout — turning a memory spike into a failed deploy for free.
     oom_score_adj: 0
+    logging: *journald-logging
 
   rabbitmq:
     # The one RabbitMQ pin (#1739). Every test broker reads this line (tests/Shared/RabbitMqImage.cs),
@@ -150,6 +160,7 @@ services:
     # Application tier — see the header. Staging: expendable. Prod: the outbox relay and the e-mail
     # consumer both hang off this broker, so it ranks with the apps it serves, not below them.
     oom_score_adj: ${OOM_SCORE_ADJ_APP:?OOM_SCORE_ADJ_APP must be set in the box .env — 500 on the staging box, 0 on the prod box (see the header of this file and .env.hetzner.example)}
+    logging: *journald-logging
     # RabbitMQ keys its on-disk state (users, quorum-queue membership, parked dead letters) by node
     # name, which defaults to rabbit@<hostname> — and compose hostnames are random per container.
     # Without this pin every recreation would boot a FRESH node next to the old data and silently
@@ -181,6 +192,7 @@ services:
     # Application tier — see the header. Staging: expendable, it serves one developer.
     # Prod: it is the product, and it ranks above every observability container on that box.
     oom_score_adj: ${OOM_SCORE_ADJ_APP:?OOM_SCORE_ADJ_APP must be set in the box .env — 500 on the staging box, 0 on the prod box (see the header of this file and .env.hetzner.example)}
+    logging: *journald-logging
     expose:
       - "8080"
     environment:
@@ -251,6 +263,7 @@ services:
     restart: unless-stopped
     # Application tier — see the header (same reasoning as auth-api).
     oom_score_adj: ${OOM_SCORE_ADJ_APP:?OOM_SCORE_ADJ_APP must be set in the box .env — 500 on the staging box, 0 on the prod box (see the header of this file and .env.hetzner.example)}
+    logging: *journald-logging
     expose:
       - "8080"
     environment:
@@ -312,6 +325,7 @@ services:
     restart: unless-stopped
     # Application tier — see the header (same reasoning as auth-api).
     oom_score_adj: ${OOM_SCORE_ADJ_APP:?OOM_SCORE_ADJ_APP must be set in the box .env — 500 on the staging box, 0 on the prod box (see the header of this file and .env.hetzner.example)}
+    logging: *journald-logging
     expose:
       - "8080"
     environment:
@@ -359,6 +373,7 @@ services:
     # it restarts in seconds and the prod agent retries what it could not push, so the worst case
     # is a bounded ingest gap rather than lost data.
     oom_score_adj: -100
+    logging: *journald-logging
     ports:
       - "80:80"
       - "443:443"
@@ -419,6 +434,7 @@ services:
     # Same value as the proxy it stands in for, so the gate cannot be ranked differently from the
     # thing it validates. It is a one-shot with no network that exits in about a second.
     oom_score_adj: -100
+    logging: *journald-logging
     network_mode: none
     environment: *caddy-environment
     volumes:

@@ -193,6 +193,9 @@ try
             diagnosticContext.Set("RequestQuery", SensitiveDataRedactor.RedactQueryString(httpContext.Request.QueryString.Value));
     });
 
+    // Before every middleware that can answer with a redirect, and in every environment.
+    app.UseNoStoreOnRedirects();
+
     if (!app.Environment.IsDevelopment())
     {
         app.UseSecurityHeaders();

@@ -110,7 +110,7 @@ corrections with stale Polish — and TMS imports stay correct at any corpus sca
   local artifact whatever the verdict says.
 - ~~Offline ⇒ never force-patch; proceed to launch (degrade to English for wiped rows).~~
   *Amended 2026-08-17 (ADR-0047):* offline ⇒ repair from the local artifact is **allowed** — the
-  guard makes it safe row by row; the launch still never blocks on the network (spec 0001 Q5).
+  guard makes it safe row by row; a server that does not answer still never holds the launch (spec 0001 Q5).
 - *Built 2026-10-21 (#565).* `PatchingService` saves the snapshot at the end of every successful
   patch. Every write path goes through it (`patch`, the patch after a changed file, the repair, and
   Tier 1 later), so none of them has to remember the refresh. The snapshot is a file next to the

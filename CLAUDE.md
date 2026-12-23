@@ -496,9 +496,10 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   handler switches redirects and cookies off. The website reads the sign-in server's addresses from
   its OIDC discovery document (`SignInServerDiscovery`), never from a `connect/…` path.
   `scripts/check-client-hypermedia.sh` gates it in both `pr-verify` and `ci`. The CLI's download
-  resolves from discovery too: the `.endpoint` sidecar is an outage fallback only, the launch never
-  blocks on the network (spec 0001 Q5), its TMS clients never follow a redirect, and the patcher's
-  one allowed shared reference is `Utilities/LotroKoniecDev.Hateoas.Abstractions`. Detail:
+  resolves from discovery too: the `.endpoint` sidecar is an outage fallback only, a server that does
+  not answer never holds the launch (spec 0001 Q5; a file that keeps coming is waited for, 10 minutes
+  at most, #1381), its TMS clients never follow a redirect, and the patcher's one allowed shared
+  reference is `Utilities/LotroKoniecDev.Hateoas.Abstractions`. Detail:
   `.claude/rules/hypermedia.md` and `.claude/rules/patcher.md`.
 - **A client's query options live in one Contracts record (#1478).** Every option a client sends to
   the translation API in the query string is a property of an `<Action>Request` record in

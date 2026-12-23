@@ -26,6 +26,7 @@ internal static partial class TranslationSlipChecker
     private const string DoubleSpace = "  ";
     private const string ThreeDots = "...";
     private const char Ellipsis = '…';
+    private const string FinalSigns = ".!?:…";
     private const char NoBreakSpace = '\u00A0';
     private const int MaxNamedPlaces = 5;
     private const int MaxQuotedVisibleCharacters = 20;
@@ -518,7 +519,7 @@ internal static partial class TranslationSlipChecker
             return Ellipsis;
         }
 
-        return text.Length > 0 && text[^1] is '.' or '!' or '?' or ':' ? text[^1] : null;
+        return text.Length > 0 && FinalSigns.Contains(text[^1]) ? text[^1] : null;
     }
 
     private static bool HasSameFinalSign(string englishTail, string polishTail)
@@ -532,7 +533,8 @@ internal static partial class TranslationSlipChecker
         // A title that ends a speech: 'Boy.'' in English is „Chłopiec”.' in Polish (#1755). Both Polish quotes must
         // be there, so a lost one still gives a line.
         return englishTail is [.., '\'', '\'']
-            && polishTail is [.., '”', _, '\'']
+            && polishTail.EndsWith('\'')
+            && polishTail.AsSpan(0, polishTail.Length - 1).TrimEnd(FinalSigns).EndsWith('”')
             && polishSign == FinalSignOf(englishTail[..^2]);
     }
 

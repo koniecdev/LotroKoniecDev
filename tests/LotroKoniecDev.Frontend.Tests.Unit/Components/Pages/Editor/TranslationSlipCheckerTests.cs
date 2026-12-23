@@ -738,7 +738,11 @@ public sealed class TranslationSlipCheckerTests
     [InlineData("'They call me 'Boy.''", "'Mówią na mnie „Chłopiec”.'")]
     [InlineData("'They call me 'The Bloody!''", "'Mówią na mnie „Krwawy”!'")]
     [InlineData("'Do you know 'The Legend?''", "'Czy znasz „Legendę”?'")]
+    [InlineData("'They call me 'friend...''", "'Mówią na mnie „przyjaciel”...'")]
+    [InlineData("'They call me 'friend...''", "'Mówią na mnie „przyjaciel”…'")]
     [InlineData("'They call me 'Boy.''" + ParagraphBr + "'Come.'", "'Mówią na mnie „Chłopiec”.'" + ParagraphBr + "'Chodź.'")]
+    [InlineData("'They call me 'friend...''" + ParagraphBr + "'Come.'", "'Mówią na mnie „przyjaciel”...'" + ParagraphBr + "'Chodź.'")]
+    [InlineData("'They call me 'friend...''" + ParagraphBr + "'Come.'", "'Mówią na mnie „przyjaciel”…'" + ParagraphBr + "'Chodź.'")]
     [InlineData("'They call me 'Boy.''", "'Mówią na mnie „Chłopiec.”'")]
     [InlineData("'It means 'blight'.'", "'To znaczy „zaraza”.'")]
     public void Check_WhenATitleEndsASpeech_FindsNoSlip(string sourceText, string translatedText)
@@ -751,6 +755,7 @@ public sealed class TranslationSlipCheckerTests
     [Theory]
     [InlineData("'Hello.'", "'Cześć.")]
     [InlineData("Read 'Part 1.'", "Czytaj „Część 1.")]
+    [InlineData("'I read 'Part 1.' Now we go.'", "'Czytałem „Część 1”. Teraz idziemy.")]
     [InlineData("Strider says, 'Get set...'", "Obieżyświat mówi: 'Uwaga...")]
     [InlineData("'Hello.' [m]", "'Cześć. [m]")]
     [InlineData("'Hello.'" + Br + Br, "'Cześć." + Br + Br)]
@@ -826,7 +831,9 @@ public sealed class TranslationSlipCheckerTests
     [Theory]
     [InlineData("'They call me 'Boy.''", "'Mówią na mnie „Chłopiec”.")]
     [InlineData("'They call me 'Boy.''", "'Mówią na mnie „Chłopiec.'")]
-    public void Check_WhenATitleThatEndsASpeechLosesAQuote_FindsAFinalSignSlip(string sourceText, string translatedText)
+    [InlineData("'They call me 'Boy.''", "'Mówią na mnie 'Chłopiec'.'")]
+    [InlineData("'They call me 'Boy.''", "'Mówią na mnie " + GameQuote + "Chłopiec" + GameQuote + ".'")]
+    public void Check_WhenATitleThatEndsASpeechLosesOrChangesAQuote_FindsAFinalSignSlip(string sourceText, string translatedText)
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
 
@@ -1059,7 +1066,8 @@ public sealed class TranslationSlipCheckerTests
     [Theory]
     [InlineData("'They call me 'Boy.''" + ParagraphBr + "'Come.'", "'Mówią na mnie „Chłopiec”." + ParagraphBr + "'Chodź.'")]
     [InlineData("'They call me 'Boy.''" + ParagraphBr + "'Come.'", "'Mówią na mnie „Chłopiec.'" + ParagraphBr + "'Chodź.'")]
-    public void Check_WhenATitleThatEndsASpeechLosesAQuoteInAMiddleParagraph_FindsAParagraphFinalSign(
+    [InlineData("'They call me 'Boy.''" + ParagraphBr + "'Come.'", "'Mówią na mnie 'Chłopiec'.'" + ParagraphBr + "'Chodź.'")]
+    public void Check_WhenATitleThatEndsASpeechLosesOrChangesAQuoteInAMiddleParagraph_FindsAParagraphFinalSign(
         string sourceText,
         string translatedText)
     {

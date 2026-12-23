@@ -86,13 +86,16 @@ public sealed class TranslationServerHttpClientTests : IAsyncLifetime
     [InlineData("gzip")]
     public async Task FetchAsync_TheConnectionDropsInTheMiddleOfTheBody_ShouldFailLikeABrokenAnswer(string encoding)
     {
-        // Arrange
+        // Arrange: a plain socket, because on Linux HttpListener ends the body properly even when it aborts.
+        using TcpListener server = new(IPAddress.Loopback, 0);
+        server.Start();
+        Uri address = new($"http://127.0.0.1:{((IPEndPoint)server.LocalEndpoint).Port}/");
         byte[] text = Encoding.UTF8.GetBytes(PolishContent);
         byte[] compressed = Compress(text, encoding);
-        Task dropped = AnswerAndDropAsync(compressed[..(compressed.Length / 2)], encoding, ETagOf(text));
+        Task dropped = AnswerAndDropAsync(server, compressed[..(compressed.Length / 2)], encoding, ETagOf(text));
 
         // Act
-        Result<TranslationFileFetchResult> result = await Downloader.FetchAsync(_address, null, CancellationToken.None);
+        Result<TranslationFileFetchResult> result = await Downloader.FetchAsync(address, null, CancellationToken.None);
 
         // Assert
         await dropped;
@@ -245,17 +248,15 @@ public sealed class TranslationServerHttpClientTests : IAsyncLifetime
         return asked;
     }
 
-    /// <summary>Breaks the connection before the end of the body, as a lost line does.</summary>
-    private async Task AnswerAndDropAsync(byte[] start, string encoding, string eTag)
+    /// <summary>Breaks the connection inside a chunk, as a lost line does: the chunk announces more bytes than it sends.</summary>
+    private static async Task AnswerAndDropAsync(TcpListener server, byte[] start, string encoding, string eTag)
     {
-        HttpListenerContext context = await _server.GetContextAsync();
-        context.Response.ContentType = "text/plain; charset=utf-8";
-        context.Response.Headers["Content-Encoding"] = encoding;
-        context.Response.Headers["ETag"] = eTag;
-        context.Response.SendChunked = true;
-        await context.Response.OutputStream.WriteAsync(start);
-        await context.Response.OutputStream.FlushAsync();
-        context.Response.Abort();
+        using Socket connection = await server.AcceptSocketAsync();
+        await connection.ReceiveAsync(new byte[8192]);
+        string head = "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\n"
+                      + $"Content-Encoding: {encoding}\r\nETag: {eTag}\r\nTransfer-Encoding: chunked\r\n\r\n{start.Length + 100:X}\r\n";
+        await connection.SendAsync(Encoding.ASCII.GetBytes(head));
+        await connection.SendAsync(start);
     }
 
     private static byte[] Damaged(string encoding) => encoding == "br" ? DamagedBrotli : DamagedGzip;

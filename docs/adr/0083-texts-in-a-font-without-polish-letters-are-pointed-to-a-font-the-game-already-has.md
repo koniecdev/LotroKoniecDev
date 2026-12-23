@@ -124,13 +124,17 @@ changed fonts. A game in another language uses another file, which we never touc
 
 ### 7. The look in the game comes first
 
-The first task of the fix ticket is a look at a prepared copy of the game, before any code, in three starts:
+The first task of the fix ticket is a look at a prepared copy of the game, before any code. In every place that
+is judged, the copy holds a test text with all 18 Polish letters: the texts of character creation, the deed log
+rows and the default-font rows. A word without Polish letters looks right in every font, so it would prove
+nothing. There are three starts:
 
 1. Only the shared style is changed. It shows whether the game accepts the change and draws the letters, and
    whether the deed log and the default-font places really show "?" today.
 2. All the numbers are changed. The owner sees the deed log and the new default font too.
 3. The numbers are SSG's own again, and the file holds a copy of the good font under each of the three bad
-   numbers (alternative C).
+   numbers (alternative C). A font record starts with its own number, so the first four bytes of each copy are
+   changed to the number it is stored under. Otherwise a wrong copy could rule C out.
 
 What follows from it:
 

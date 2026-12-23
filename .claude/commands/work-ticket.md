@@ -206,9 +206,12 @@ everything that matters must be committed and pushed.
      `test-gap-hunter` that goes to the background is spawned again alone, with a new file name
      and probe folder. A second-pass `/code-review` that still ends up in the background
      → run it as a foreground `general-purpose` agent instead, on the model a plain subagent gets, with only the
-     order to find correctness bugs in `git diff origin/main...HEAD` and the code around it: no
-     plan, no ticket and no earlier review, so it stays blind. Never a `code-reviewer`, which works
-     from the full brief (#1318).
+     order to find every correctness bug in `git diff origin/main...HEAD` and the code around it,
+     small ones and bugs older than the diff included, with no maximum, each marked `important`
+     (this diff adds it or makes it worse), `pre_existing` (an older bug) or `nit` (it harms
+     nobody): no plan, no ticket and no earlier review, so it stays blind. Its report arrives
+     whole, so it needs no count check. Never a `code-reviewer`, which works from the full brief
+     (#1318).
    - **A reviewer that ends with no verdict file has stalled:** never message it, because its
      answer would arrive after your turn has ended. Spawn the fallback at once ("Who reviews each
      round" in `/ticket` step 7). A round with no verdict → `STATUS: BLOCKED` (category:
@@ -219,9 +222,9 @@ everything that matters must be committed and pushed.
      push step 8's. A failed `test-gap-hunter` is not one either: it gets one fresh run, and after
      a second failure the round goes on without the hunt (`/ticket` step 7). A change in the
      worktree that is not clearly the hunter's stops the run as above.
-   - **A ticket you file from bucket 2** (a new one, or an open ticket that gets a case added) gets
-     the `audit` label as well: nobody checked the case live, and the owner triages it before the
-     loop may pick it up.
+   - **A ticket you file for a finding** (`/ticket` step 7's sort, or step 8's gate Minor; a new
+     one, or an open ticket that gets a case added) gets the `audit` label as well:
+     nobody checked the case live, and the owner triages it before the loop may pick it up.
    - **A security finding that stays private** (`/ticket` step 7, bucket 2): the loop posts a
      `BLOCKED` block in public and shows nobody your final message after a `DONE`. So when GitHub
      refuses the advisory, the details go into `/tmp/claude-ticket-$ARGUMENTS/private-security.md`,
@@ -244,8 +247,9 @@ everything that matters must be committed and pushed.
      business-questions for a business rule), each question with your recommended answer under
      `QUESTIONS` in step 1's shape (ending with "Answer in a comment that starts with
      `**Owner decision:**`."). Another Critical or Major still open that you cannot fix makes it
-     `review-unclean` instead (push nothing), with the questions in its `QUESTIONS` too. Any other
-     question becomes a documented assumption, in the report and in the next round's brief, and
+     `review-unclean` instead (push nothing), with the questions in its `QUESTIONS` too. A small
+     finding like that gets a ticket (`/ticket` step 7, bucket 1) and does not stop the run. Any
+     other question becomes a documented assumption, in the report and in the next round's brief, and
      the review goes on.
 7. **Close out — git steps BEFORE the final message.** The review gate is a gate, not the finish
    line: once it passes, commit any remaining (Minor) fixes and run the quick checks, sync with
@@ -267,7 +271,8 @@ everything that matters must be committed and pushed.
    `**Assumptions:**` / `**Doubts:**` / `**Follow-ups:**`, where "none" is a valid entry and
    silence is not: the run is unattended, so every judgment call and every unverified
    area must land where the user reads it (same contract as `/ticket` step 9, CodeQL entry
-   included). Run step 9 on the file, then `gh pr create --fill --body-file <body file>`, plus
+   included). Check the file's ticket numbers as `/ticket` step 8 says, run step 9 on it, then
+   `gh pr create --fill --body-file <body file>`, plus
    `--label needs-windows-check` when `/ticket` step 8's Windows rule asks for it. Never report
    DONE while work is only staged. Do NOT merge.
 8. **CodeQL — clear every finding before you finish.** Wait for the PR's `CodeQL` check to

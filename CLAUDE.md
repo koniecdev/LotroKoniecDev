@@ -127,7 +127,7 @@ The order is fixed (precedent #726 → #728):
 | Implement a feature whose business rules are fuzzy | **`/spec`** first (seed → questions → agreed spec in `docs/specs/`) |
 | Plan any ticket's fix, or act on a negative claim, a cause outside the repo, or a ticket's own conclusion | the **`ticket-triage`** agent writes the verdict and the plan, then **`/buddy`** with its design challenge, before the verdict is posted, on every ticket (no `/buddy` → its fallback agent): `/ticket` step 2 |
 | Review a finished change | the reviewers that `/ticket` step 7 names ("Who reviews each round") on every diff, small ones too, fresh ones per round until the review ends as that block says (no round limit, #1556), then `/code-review` as the second pass; before each round with an Opus reviewer a **`test-gap-hunter`** on the session's model tries one mutant on every changed branch and drafts the missing tests (#1747); the whole suite runs once per commit in a **`gate-runner`** run in its own throwaway worktree, for every round and before a push no green gate report covers (`/ticket` steps 7 and 8) |
-| Sort review findings, file one, or triage an `audit` ticket | **ADR-0067 §8** (what is not a finding) + ADR-0008 §3 (the bar for a startup check) + ADR-0069 (the game launcher is not checked) + `docs/labels.md` → "One bug class per ticket" |
+| Sort review findings, file one, or triage an `audit` ticket | **`/ticket` step 7, the four buckets** (which finding gets a ticket) + **ADR-0067 §8** (what is not a finding) + ADR-0008 §3 (the bar for a startup check) + ADR-0069 (the game launcher is not checked) + `docs/labels.md` → "One bug class per ticket" |
 | Understand the backlog / milestones | `gh issue list` + Roadmap below |
 | Compare with the Russian sister project | `docs/RUSSIAN_PROJECT_RESEARCH.md` + `docs/knowledge-base/russian-project.md` |
 
@@ -710,7 +710,10 @@ the rules below: `.claude/rules/testing.md`.
 5. **PR closes the ticket.** Title mirrors the ticket; body contains `Closes #<n>`. Push and open
    the PR without asking (the ticket is the authorization), as the last step, only when every gate
    is green (`/ticket` step 8); **merging is the one step that always needs a separate explicit
-   ask.** **No merge with open CodeQL alerts:** the CodeQL check succeeds even when it uploads
+   ask.** **A known bug that stays in the code has a ticket before the PR opens when a player or a
+   translator can meet it or when it is older than the change; other small findings get none, and
+   a private security finding keeps its own route** (owner decision 2026-12-23, #1824; `/ticket`
+   step 7 sorts them). **No merge with open CodeQL alerts:** the CodeQL check succeeds even when it uploads
    findings, so before any merge (interactive or loop) list
    `gh api "repos/{owner}/{repo}/code-scanning/alerts?ref=refs/pull/<n>/merge&state=open"` and fix
    every alert (dismiss only with a stated reason); `/merge-train` enforces this.

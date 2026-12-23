@@ -150,6 +150,20 @@ public sealed class TranslationServerHttpClientTests : IAsyncLifetime
         result.Error.Code.ShouldBe(NetworkErrorCode);
     }
 
+    [Fact]
+    public async Task GetAsync_TheClientOfTheInstallerDownload_ShouldNotAskForACompressedAnswer()
+    {
+        // Arrange: decompression drops the declared length, and the installer download counts its percent from it.
+        HttpClient client = _services.GetRequiredService<HttpClient>();
+        Task<string?> asked = AnswerAsync(Encoding.UTF8.GetBytes(PolishContent), "identity", eTag: null);
+
+        // Act
+        using HttpResponseMessage response = await client.GetAsync(_address);
+
+        // Assert
+        (await asked).ShouldBeNull();
+    }
+
     public TranslationServerHttpClientTests()
     {
         _address = new Uri($"http://127.0.0.1:{FreePort()}/");

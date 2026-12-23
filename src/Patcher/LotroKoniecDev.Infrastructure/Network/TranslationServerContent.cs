@@ -63,7 +63,7 @@ internal sealed class TranslationServerContent : HttpContent
 
     /// <summary>
     /// Damaged gzip throws <see cref="InvalidDataException"/> and damaged brotli a plain
-    /// <see cref="InvalidOperationException"/>. A disposed stream is a bug of ours, so it stays as it is.
+    /// <see cref="InvalidOperationException"/>. A disposed stream is a bug of ours, so it is not called damaged.
     /// </summary>
     private static async ValueTask<int> ReadAsync(Stream body, byte[] buffer, CancellationToken cancellationToken)
     {

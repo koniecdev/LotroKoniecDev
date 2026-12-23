@@ -226,6 +226,29 @@ public sealed class PatchAndPlayDownloadTests
         refused.ShouldBeTrue();
     }
 
+    [Fact]
+    public async Task RefuseClose_DuringTheDownload_TheRunEndsWithNoFailureText()
+    {
+        // Arrange: the player stopped the download by closing the window, so nothing failed.
+        ViewModelBuilder builder = ViewModelBuilder.WithASavedGame().DownloadingUntilCancelled();
+
+        // Act
+        string status = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                PatchAndPlayViewModel viewModel = Create(builder);
+                Task run = viewModel.PlayAsync();
+                await WaitUntil(() => builder.SyncHandler.ReceivedCalls().Any());
+                viewModel.RefuseClose();
+                await run;
+                return viewModel.StatusText;
+            },
+            CancellationToken.None);
+
+        // Assert
+        status.ShouldBe(NormalLine);
+    }
+
     public PatchAndPlayDownloadTests(HeadlessSessionFixture fixture)
     {
         _fixture = fixture;

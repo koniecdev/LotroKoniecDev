@@ -436,6 +436,85 @@ public sealed class TranslationFileDownloaderTests
         result.Error.Code.ShouldBe(DomainErrors.TranslationFileSync.IntegrityCheckFailedCode);
     }
 
+    [Fact]
+    public void Constructor_NullHttpClient_ShouldThrow()
+    {
+        // Act
+        Action act = () => _ = new TranslationFileDownloader(null!);
+
+        // Assert
+        act.ShouldThrow<ArgumentNullException>().ParamName.ShouldBe("httpClient");
+    }
+
+    [Fact]
+    public void Constructor_NullTimeProvider_ShouldThrow()
+    {
+        // Arrange
+        using HttpClient httpClient = new();
+
+        // Act
+        Action act = () => _ = new TranslationFileDownloader(httpClient, null!);
+
+        // Assert
+        act.ShouldThrow<ArgumentNullException>().ParamName.ShouldBe("timeProvider");
+    }
+
+    [Fact]
+    public async Task FetchAsync_ABodyDisposedBeforeTheRead_ShouldNotBlameADamagedAnswer()
+    {
+        // Arrange: a disposed stream is a bug of ours, so the text for the log must not say the server sent bad bytes.
+        MemoryStream body = new(Encoding.UTF8.GetBytes(Content));
+        using HttpResponseMessage response = new(HttpStatusCode.OK) { Content = new StreamContent(body) };
+        response.Headers.ETag = new EntityTagHeaderValue($"\"{ContentHash}\"");
+        await body.DisposeAsync();
+        using HttpClient httpClient = new(new StubHttpMessageHandler(response));
+        TranslationFileDownloader sut = new(httpClient);
+
+        // Act
+        Result<TranslationFileFetchResult> result = await sut.FetchAsync(Endpoint, null, CancellationToken.None);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("TranslationFileSync.NetworkError");
+        result.Error.Message.ShouldNotContain("damaged");
+    }
+
+    [Fact]
+    public async Task FetchAsync_ABodyThatNeverOpens_ShouldFailAsTimedOutAfterTheClientTimeout()
+    {
+        // Arrange: the stub answers at once, so the fetch already waits for the body when the clock moves.
+        FakeTimeProvider clock = new();
+        using HttpResponseMessage response = new(HttpStatusCode.OK) { Content = new StallingContent() };
+        using HttpClient httpClient = new(new StubHttpMessageHandler(response)) { Timeout = ClientTimeout };
+        TranslationFileDownloader sut = new(httpClient, clock);
+
+        // Act: the real wait is shorter than the ten seconds after which the stalling body gives up by itself.
+        Task<Result<TranslationFileFetchResult>> fetch = sut.FetchAsync(Endpoint, null, CancellationToken.None);
+        clock.Advance(ClientTimeout);
+        Result<TranslationFileFetchResult> result = await fetch.WaitAsync(TimeSpan.FromSeconds(5));
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("TranslationFileSync.NetworkError");
+    }
+
+    [Fact]
+    public async Task FetchAsync_BodyInAnotherCharsetThatItNames_ShouldDecodeItByThatCharset()
+    {
+        // Arrange: the ETag is the hash of the text in UTF-8, so only the right decoding gives a file that matches it.
+        using HttpResponseMessage response = BytesResponse(
+            Encoding.Unicode.GetBytes(PolishContent), "utf-16", $"\"{PolishContentHash}\"");
+        using HttpClient httpClient = new(new StubHttpMessageHandler(response));
+        TranslationFileDownloader sut = new(httpClient);
+
+        // Act
+        Result<TranslationFileFetchResult> result = await sut.FetchAsync(Endpoint, null, CancellationToken.None);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.Content.ShouldBe(PolishContent);
+    }
+
     private static HttpResponseMessage SteppedResponse(SteppedBodyContent body)
     {
         HttpResponseMessage response = new(HttpStatusCode.OK) { Content = body };

@@ -462,6 +462,21 @@ public sealed class ErrorReportPlacesTests
         builder.Store.LastSaveFailure.ShouldBeNull();
     }
 
+    [Fact]
+    public async Task PlayAsync_TheDownloadEndsWithACancelNobodyAskedFor_ReportsTheDownloadStep()
+    {
+        // Arrange: only a close may cancel the download, so any other cancel is a bug of that step (#1381).
+        ViewModelBuilder builder = ViewModelBuilder.WithASavedGame();
+        builder.SyncHandler.Handle(Arg.Any<SyncTranslationFileCommand>(), Arg.Any<CancellationToken>())
+            .Returns<ValueTask<Result<TranslationFileSyncResponse>>>(_ => throw new OperationCanceledException("a bug"));
+
+        // Act
+        PatchAndPlayViewModel viewModel = await PlayAsync(builder);
+
+        // Assert
+        Offered(viewModel.Report).ShouldBe(("download the translation file", "PatchAndPlay.Unexpected"));
+    }
+
     public ErrorReportPlacesTests(HeadlessSessionFixture fixture)
     {
         _fixture = fixture;

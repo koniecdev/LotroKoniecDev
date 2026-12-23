@@ -83,8 +83,8 @@ public sealed partial class ConsentStore
         Save(NewAnswer(allowsCrashReports, allowsUsageStatistics));
 
     /// <summary>
-    /// Uses an answer until the app closes and never touches the file, so the next start does what the error of the
-    /// last failed save said (#1791).
+    /// Uses an answer until the app closes and never writes or deletes the file, so the next start does what the error
+    /// of the last failed save said (#1791).
     /// </summary>
     public void HoldForThisRun(bool allowsCrashReports, bool allowsUsageStatistics)
     {

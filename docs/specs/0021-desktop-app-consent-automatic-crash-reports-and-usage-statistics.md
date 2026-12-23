@@ -185,6 +185,7 @@ version and how many runs end in a crash. Both can be changed in the settings at
 - A failed write whose delete worked ends both consents. A run with statistics on is then never closed,
   because the next start forgets its session before the question: its waiting updates are dropped, and a
   player who ticks the statistics again gets a new installation id, so counts as a new player in that version.
+  The same happens after a "Dalej" whose write and delete both failed, because "asked, both off" stays on disk.
 - When the next start cannot write "asked" either (a disk that is still full), the question does not show,
   and both consents stay off until a start can write it.
 

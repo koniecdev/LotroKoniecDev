@@ -4,9 +4,9 @@ using LotroKoniecDev.Infrastructure.Storage;
 namespace LotroKoniecDev.Infrastructure.Tests.Integration.Tests;
 
 /// <summary>
-/// The two small files next to the translation file, against the real filesystem: the ETag the
+/// The translation file and the two small files next to it, against the real filesystem: the ETag the
 /// conditional request needs, and the endpoint the sync falls back to when the server is down (#611).
-/// Both are read back the way the launch reads them: the fallback rests on the value surviving a round
+/// The two are read back the way the launch reads them: the fallback rests on the value surviving a round
 /// trip and still parsing as a URI.
 /// </summary>
 public sealed class TranslationFileCacheTests : IDisposable
@@ -28,6 +28,53 @@ public sealed class TranslationFileCacheTests : IDisposable
         {
             Directory.Delete(_directory, recursive: true);
         }
+    }
+
+    [Fact]
+    public void Save_OverAnEarlierFile_ShouldReplaceTheFileAndItsETagAndLeaveNothingElse()
+    {
+        // Arrange
+        _sut.Save(TranslationFilePath, "an earlier, longer polish content", "\"earlier\"");
+
+        // Act
+        Result save = _sut.Save(TranslationFilePath, Content, ETag);
+
+        // Assert
+        save.IsSuccess.ShouldBeTrue();
+        File.ReadAllText(TranslationFilePath).ShouldBe(Content);
+        _sut.ReadETag(TranslationFilePath).ShouldBe(ETag);
+        FilesInTheFolder().ShouldBe(["polish.txt", "polish.txt.etag"]);
+    }
+
+    [Fact]
+    public void Save_ThatCannotWriteTheNewFile_ShouldFailAndKeepTheEarlierFileWithItsETag()
+    {
+        // Arrange: a folder in the place of the temporary file makes the write fail on every OS (#1383).
+        _sut.Save(TranslationFilePath, Content, ETag);
+        Directory.CreateDirectory(TranslationFilePath + ".tmp");
+
+        // Act
+        Result save = _sut.Save(TranslationFilePath, "a new polish content", "\"new\"");
+
+        // Assert
+        save.IsFailure.ShouldBeTrue();
+        save.Error.Code.ShouldBe("TranslationFileSync.CacheWriteError");
+        File.ReadAllText(TranslationFilePath).ShouldBe(Content);
+        _sut.ReadETag(TranslationFilePath).ShouldBe(ETag);
+    }
+
+    [Fact]
+    public void Save_ThatCannotReplaceTheFile_ShouldFailAndLeaveNoTemporaryFile()
+    {
+        // Arrange: the new text is written, but a folder sits where the file must go.
+        Directory.CreateDirectory(TranslationFilePath);
+
+        // Act
+        Result save = _sut.Save(TranslationFilePath, Content, ETag);
+
+        // Assert: no ETag either, or the server would answer that the missing file is current.
+        save.IsFailure.ShouldBeTrue();
+        FilesInTheFolder().ShouldBeEmpty();
     }
 
     [Fact]
@@ -117,4 +164,7 @@ public sealed class TranslationFileCacheTests : IDisposable
         // Assert
         href.ShouldBeNull();
     }
+
+    private string?[] FilesInTheFolder() =>
+        [.. Directory.GetFiles(Path.GetDirectoryName(TranslationFilePath)!).Select(Path.GetFileName).Order(StringComparer.Ordinal)];
 }

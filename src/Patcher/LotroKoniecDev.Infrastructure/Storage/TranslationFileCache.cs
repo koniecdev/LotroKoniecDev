@@ -9,8 +9,15 @@ namespace LotroKoniecDev.Infrastructure.Storage;
 /// conditional request and <c>.endpoint</c> for the last download URL that worked (#611). The launch
 /// sync can then check for changes cheaply, and still find the file when discovery is unreachable.
 /// </summary>
+/// <remarks>
+/// The player can close the desktop app during a download, so the app may end in the middle of a save. The
+/// file and its <c>.etag</c> are therefore each replaced in one step (#1381, #1383). The <c>.etag</c> goes last:
+/// a new file with the old one next to it is only downloaded again.
+/// </remarks>
 public sealed class TranslationFileCache : ITranslationFileCache
 {
+    private const string TempSuffix = ".tmp";
+
     public string? ReadETag(string translationFilePath) => ReadSidecar(ETagPath(translationFilePath));
 
     public string? ReadEndpointHref(string translationFilePath) => ReadSidecar(EndpointPath(translationFilePath));
@@ -21,8 +28,8 @@ public sealed class TranslationFileCache : ITranslationFileCache
         {
             EnsureDirectoryExists(translationFilePath);
 
-            File.WriteAllText(translationFilePath, content);
-            File.WriteAllText(ETagPath(translationFilePath), eTag);
+            Replace(translationFilePath, content);
+            Replace(ETagPath(translationFilePath), eTag);
             return Result.Success();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -42,6 +49,37 @@ public sealed class TranslationFileCache : ITranslationFileCache
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return Result.Failure(DomainErrors.TranslationFileSync.CacheWriteError(translationFilePath, ex.Message));
+        }
+    }
+
+    /// <summary>
+    /// On Windows this fails while another program has the file open, even only for reading. The old file then
+    /// stays whole, and the save is reported as failed.
+    /// </summary>
+    private static void Replace(string path, string content)
+    {
+        string tempPath = path + TempSuffix;
+        try
+        {
+            File.WriteAllText(tempPath, content);
+            File.Move(tempPath, path, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            DeleteQuietly(tempPath);
+            throw;
+        }
+    }
+
+    private static void DeleteQuietly(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The next save writes over a temp file that stays.
         }
     }
 

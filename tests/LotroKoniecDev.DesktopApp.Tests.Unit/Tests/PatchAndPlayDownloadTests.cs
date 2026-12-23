@@ -156,6 +156,33 @@ public sealed class PatchAndPlayDownloadTests
     }
 
     [Fact]
+    public async Task PlayAsync_TheGameStartsDuringTheDownloadAfterACleanStartThatFailed_StillSaysThatItFailed()
+    {
+        // Arrange: this run put the old game file back, and no later run says so again.
+        ViewModelBuilder builder = ViewModelBuilder.WithASavedGame();
+        builder.SettleHandler.Handle(Arg.Any<SettleCleanStartCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success(CleanStartSettlement.PutBack));
+        TaskCompletionSource<Result<TranslationFileSyncResponse>> download = HoldTheDownload(builder);
+
+        // Act
+        string status = await _fixture.Session.Dispatch(
+            async () =>
+            {
+                PatchAndPlayViewModel viewModel = Create(builder);
+                Task run = viewModel.PlayAsync();
+                await WaitUntil(() => builder.SyncHandler.ReceivedCalls().Any());
+                builder.ProcessDetector.IsLotroRunning().Returns(true);
+                download.SetResult(Downloaded());
+                await run;
+                return viewModel.StatusText;
+            },
+            CancellationToken.None);
+
+        // Assert
+        status.ShouldBe($"{PatchAndPlayTexts.GameRunning} {PatchAndPlayTexts.CleanStartFailed(willRetry: false)}");
+    }
+
+    [Fact]
     public async Task PlayAsync_ADownloadThatTakesFiveSeconds_SaysWhatItWaitsForUntilTheDownloadEnds()
     {
         // Arrange

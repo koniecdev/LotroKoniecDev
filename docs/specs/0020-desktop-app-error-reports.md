@@ -56,7 +56,7 @@ It is in scope now, with that log: see "A failed update" below.
 | Versions | Windows and .NET |
 | Error | The exception with its inner exceptions and stack frames (type, method, file name with no folder, line). With no exception: the error's message |
 | Comment | The player's own text, up to 1,000 characters, optional |
-| Log | The last 200 lines of `data\LotroPoPolsku.log` up to the moment of the error, at most 256 KB, as the attachment `LotroPoPolsku.log`. A line is kept whole or left out, because a path cut in the middle would hide a name from the scrubber. A failed update carries the installer's log instead (below) |
+| Log | The last 200 lines of `data\LotroPoPolsku.log` up to the moment of the error, at most 256 KB, as the attachment `LotroPoPolsku.log`. A line is kept whole or left out, because a path cut in the middle would hide a name from the scrubber. The log always has this one name, so the report finds it (#1716). A failed update carries the installer's log instead (below) |
 | Sent automatically | The tag `send=auto`, only on a crash report the app sent with the player's consent (spec 0021). A report with no `send` tag was sent by a click |
 
 - Nothing else is sent: no user, no installation id, no computer name, no list of loaded libraries. The
@@ -136,7 +136,9 @@ a replacement is never scrubbed again. In this order:
   such as a OneDrive folder named after a company or a school in the path of a desktop shortcut in the
   installer's log, and the short 8.3 form of a user folder that is not under a folder named `Users`, which
   that log can hold in the path of its temp folder. So does the content of a rejected line:
-  the patcher's messages quote it, and with a wrong file chosen in the settings it can be any text. The
+  the patcher's messages quote it, and with a wrong file chosen in the settings it can be any text. A
+  message quotes at most 200 characters of the line, so half of a name can stay at the cut (#1716). It shows
+  a hidden character by its code, so a name that holds one, such as a zero-width joiner, stays too. The
   preview of a click report shows all of this, and the privacy policy says so. No text of the app promises
   more. An automatic crash report (spec 0021) has no preview, so the question window says names may stay.
 
@@ -187,6 +189,9 @@ a replacement is never scrubbed again. In this order:
 - Every path that ends the app on an error writes `data\crash-report.json`: the error, the time, the three
   versions and the length of the log at that moment. The last write wins. It holds raw values, and the
   scrubber runs when the report is built. A marker that cannot be written is logged and never throws.
+- A start of the app moves a log over 10 MB to `data\LotroPoPolsku.old.log` and begins a new one (#1716). It
+  does not while a marker waits: the marker holds the length of that log, so the report would find no line.
+  The move happens only at a start, before the log opens, so a run never loses the lines it wrote.
 - **The next start:**
   1. The update runs first (spec 0016). When the app ends for it, the marker waits for the start after it.
   2. The app reads the marker and deletes it.
@@ -244,8 +249,8 @@ cannot be written, read or deleted is a Warning. A log line never holds the repo
 - **On the wire:** one `POST https://{host}/api/{project}/envelope/`, in Sentry's envelope format, with the
   error as one `event` item and the log as one `attachment` item. The lengths count UTF-8 bytes. No redirect
   is followed, and only the status of the answer is read.
-- **Files touched:** `data\crash-report.json` (written at a crash, deleted at the next start). The log is only
-  read, shared with the writer that holds it open.
+- **Files touched:** `data\crash-report.json` (written at a crash, deleted at the next start). A report
+  only reads the log, shared with the writer that holds it open.
 
 ## Acceptance criteria
 
@@ -270,5 +275,5 @@ None. The owner answered the gate on 2026-12-13 (#1674, "Owner decision").
 ## Assumptions
 
 - A main window that cannot be built counts as a crash: the player sees the app vanish.
-- The 200 lines may reach back into an earlier run. The log is one file that never rotates (#42).
+- The 200 lines may reach back into an earlier run, but not past the last move of the log (#1716).
 - Deleting one report in Sentry deletes its whole issue, with the same error of other players.

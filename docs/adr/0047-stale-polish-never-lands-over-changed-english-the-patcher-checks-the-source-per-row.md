@@ -342,6 +342,8 @@ can and does rewrite. Rejected; the sidecar is keyed to the translation file nex
   `PatchCommand` prints and `SimplifiedGameLaunchingStrategy` logs one by one, so the count + bounded
   sample must be produced where both paths meet (precedent: the parser's 100-warning cap +
   "…and N more").
+  *Note of 2026-12-23 (#1716):* every kind of per-row warning is reported this way now, not only the
+  guard's. `PatchWarnings` holds the limit.
 - **Tickets:** #659 (UR-27) implements this ADR and blocks #565 and #566; #564 (UR-21) precedes the
   first guarded artifact in production (ordering, not a code dependency); #660 (UR-28 / E6) is the
   separate branch-B quiesce question and is unaffected by this decision.

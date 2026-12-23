@@ -21,14 +21,6 @@ internal sealed class PatchingService : IPatchingService
 {
     private const int ProgressReportInterval = 1000;
 
-    /// <summary>
-    /// The same limit the parser uses. <c>source moved</c> can hit thousands of rows after a big
-    /// update (U49 changed 1,644 sources), <c>no source digest</c> hits every row of a six-column file,
-    /// and a hand-made file can hold an unsupported character in every row. So each is reported as a count
-    /// plus a few examples instead of one line each.
-    /// </summary>
-    private const int MaxCollectedGuardWarnings = 100;
-
     private readonly IDatFileHandler _datFileHandler;
     private readonly ITranslationParser _translationParser;
     private readonly ITranslationLedger _translationLedger;
@@ -110,9 +102,48 @@ internal sealed class PatchingService : IPatchingService
             Dictionary<LedgerKey, string> pendingLedgerEntries = [];
             bool ledgerChanged = false;
 
-            BoundedGuardWarnings sourceMoved = new();
-            BoundedGuardWarnings missingSourceDigest = new();
-            BoundedGuardWarnings unsupportedCharacters = new();
+            PatchWarnings rowWarnings = new();
+            PatchWarnings.Category fileNotInDat = new(
+                rowWarnings,
+                (rows, files) => $"{rows} row(s) name {files} file(s) the DAT does not hold, so they were not written.");
+            PatchWarnings.Category notATextFile = new(
+                rowWarnings,
+                (rows, files) => $"{rows} row(s) name {files} file(s) that hold no game text, so they were not written.");
+            PatchWarnings.Category pieceTooLong = new(
+                rowWarnings,
+                (rows, _) => $"{rows} row(s) hold a text piece longer than the DAT format allows, so they were not "
+                    + "written (ADR-0043).");
+            PatchWarnings.Category unsupportedCharacters = new(
+                rowWarnings,
+                (rows, _) => $"{rows} row(s) were left untouched because their text holds a character that no text of "
+                    + "the game uses (ADR-0043).");
+            PatchWarnings.Category missingSourceDigest = new(
+                rowWarnings,
+                (rows, _) => $"{rows} row(s) carry no source_digest column, so nothing could be verified against the DAT "
+                    + "and none of them was written. Re-download the translation file (ADR-0047).");
+            PatchWarnings.Category fileNotLoaded = new(
+                rowWarnings,
+                (rows, files) => $"{rows} row(s) in {files} file(s) were not written, because the patcher could not load "
+                    + "those files, or could not have written them back unchanged.");
+            PatchWarnings.Category fragmentNotFound = new(
+                rowWarnings,
+                (rows, _) => $"{rows} row(s) name a fragment that their file in the DAT does not hold, so they were not "
+                    + "written.");
+            PatchWarnings.Category sourceMoved = new(
+                rowWarnings,
+                (rows, _) => $"{rows} row(s) were left untouched because the DAT no longer holds the English they were "
+                    + "translated from (source moved). The game shows its own text for them until the "
+                    + "translation is updated.");
+            PatchWarnings.Category wrongPieceCount = new(
+                rowWarnings,
+                (rows, _) => $"{rows} row(s) were not written, because their {DatFileConstants.PieceSeparator} markers do "
+                    + "not match the English in the DAT.");
+            PatchWarnings.Category argsOrderNotFitting = new(
+                rowWarnings,
+                (rows, _) => $"{rows} row(s) have an argument order that does not fit the text in the DAT.");
+            PatchWarnings.Category fileNotWritten = new(
+                rowWarnings,
+                (files, _) => $"{files} file(s) could not be written to the DAT.");
 
             // A row reaches the DAT only when its whole subfile is written back, so its ledger entry
             // waits until then and is dropped when the write fails (ADR-0047 §4).
@@ -137,7 +168,7 @@ internal sealed class PatchingService : IPatchingService
 
                 if (putSubfileDataResult.IsFailure)
                 {
-                    warnings.Add(putSubfileDataResult.Error.Message);
+                    fileNotWritten.Add(putSubfileDataResult.Error.Message);
                 }
                 else
                 {
@@ -162,14 +193,14 @@ internal sealed class PatchingService : IPatchingService
 
                 if (!fileSizes.ContainsKey(translation.FileId))
                 {
-                    warnings.Add($"File {translation.FileId} not found in DAT archive");
+                    fileNotInDat.AddForFile(translation.FileId, $"File {translation.FileId} not found in DAT archive");
                     skippedCount++;
                     continue;
                 }
 
                 if (!SubFile.IsTextFile(translation.FileId))
                 {
-                    warnings.Add($"File {translation.FileId} is not a text file");
+                    notATextFile.AddForFile(translation.FileId, $"File {translation.FileId} is not a text file");
                     skippedCount++;
                     continue;
                 }
@@ -181,7 +212,7 @@ internal sealed class PatchingService : IPatchingService
 
                 if (!pieces.All(Fragment.IsWritablePiece))
                 {
-                    warnings.Add(
+                    pieceTooLong.Add(
                         $"Fragment {translation.GossipId} in file {translation.FileId} has a text piece of "
                         + $"{pieces.Max(piece => piece.Length)} characters, above the "
                         + $"{DatFileConstants.MaxTextPieceLength} the DAT format allows");
@@ -226,7 +257,7 @@ internal sealed class PatchingService : IPatchingService
 
                     if (loadResult.IsFailure)
                     {
-                        warnings.Add(loadResult.Error.Message);
+                        fileNotLoaded.AddForFile(translation.FileId, loadResult.Error.Message);
                         currentSubFile = null;
                         currentFileId = -1;
                         skippedCount++;
@@ -289,7 +320,7 @@ internal sealed class PatchingService : IPatchingService
                     // with it, and "source moved" is then the real reason.
                     if (!fragment.FitsPieceCount(pieces.Length))
                     {
-                        warnings.Add(
+                        wrongPieceCount.Add(
                             $"Fragment {translation.GossipId} in file {translation.FileId} has {pieces.Length} text "
                             + $"piece(s), but the fragment has {fragment.ArgRefs.Count} argument(s) and needs "
                             + $"{fragment.ArgRefs.Count + 1}: the {DatFileConstants.PieceSeparator} markers in the "
@@ -306,7 +337,7 @@ internal sealed class PatchingService : IPatchingService
                     {
                         if (!fragment.TryReorderArgRefs(translation.ArgsOrder))
                         {
-                            warnings.Add(
+                            argsOrderNotFitting.Add(
                                 $"ArgRefs reorder failed for fragment {translation.GossipId} in file {translation.FileId}");
                         }
                     }
@@ -320,7 +351,7 @@ internal sealed class PatchingService : IPatchingService
                 }
                 else
                 {
-                    warnings.Add($"Fragment {translation.GossipId} not found in file {translation.FileId}");
+                    fragmentNotFound.Add($"Fragment {translation.GossipId} not found in file {translation.FileId}");
                     skippedCount++;
                 }
             }
@@ -330,21 +361,7 @@ internal sealed class PatchingService : IPatchingService
                 WriteCurrentSubFile();
             }
 
-            sourceMoved.Drain(
-                warnings,
-                count => $"{count} row(s) were left untouched because the DAT no longer holds the English they were "
-                    + "translated from (source moved). The game shows its own text for them until the "
-                    + "translation is updated.");
-
-            missingSourceDigest.Drain(
-                warnings,
-                count => $"{count} row(s) carry no source_digest column, so nothing could be verified against the DAT "
-                    + "and none of them was written. Re-download the translation file (ADR-0047).");
-
-            unsupportedCharacters.Drain(
-                warnings,
-                count => $"{count} row(s) were left untouched because their text holds a character that no text of "
-                    + "the game uses (ADR-0043).");
+            rowWarnings.AddTo(warnings);
 
             // The DAT hits the disk before the ledger and the snapshot say what it holds. If the
             // process died in between, the ledger would describe writes the DAT never got. The finally
@@ -428,44 +445,5 @@ internal sealed class PatchingService : IPatchingService
         Result fileRefusal = _writeAccessChecker.CheckFile(datFilePath).ToResult(datFilePath);
 
         return fileRefusal.IsFailure ? fileRefusal.Error : openError;
-    }
-
-    /// <summary>
-    /// The warnings of one guard category, as a count plus a few examples. Both users of
-    /// <see cref="PatchSummaryResponse.Warnings"/> handle the list one entry at a time (<c>patch</c>
-    /// prints it, <see cref="PatchIfNeededService"/> logs it), so the limit belongs here and not in
-    /// either of them.
-    /// </summary>
-    private sealed class BoundedGuardWarnings
-    {
-        private readonly List<string> _samples = [];
-
-        public int Count { get; private set; }
-
-        public void Add(string warning)
-        {
-            Count++;
-
-            if (_samples.Count < MaxCollectedGuardWarnings)
-            {
-                _samples.Add(warning);
-            }
-        }
-
-        public void Drain(List<string> warnings, Func<int, string> describeTotal)
-        {
-            if (Count == 0)
-            {
-                return;
-            }
-
-            warnings.Add(describeTotal(Count));
-            warnings.AddRange(_samples);
-
-            if (Count > _samples.Count)
-            {
-                warnings.Add($"... and {Count - _samples.Count} more (only the first {MaxCollectedGuardWarnings} are listed).");
-            }
-        }
     }
 }

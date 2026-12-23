@@ -2,7 +2,7 @@ using System.Text;
 
 namespace LotroKoniecDev.Application.Features.ErrorReporting;
 
-/// <summary>How much of a log a report holds (spec 0020). The app's own log never rotates, so it can be large.</summary>
+/// <summary>How much of a log a report holds (spec 0020). The app's own log holds many starts of the app, so it can be large.</summary>
 public static class DesktopLogTail
 {
     public const int MaxLines = 200;

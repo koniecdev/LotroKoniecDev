@@ -1,5 +1,6 @@
 using System.Globalization;
 using LotroKoniecDev.Application.Abstractions;
+using LotroKoniecDev.Domain.Core.BuildingBlocks;
 using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Models;
 
@@ -33,7 +34,8 @@ public sealed class TranslationFileParser : ITranslationParser
 
     /// <summary>
     /// The same limit the TMS import uses (spec 0006). It only limits how many rejected lines are
-    /// quoted back, so a 790k-row file gone bad does not print one full-line warning per row.
+    /// quoted back, so a 790k-row file gone bad does not print one warning per row.
+    /// <see cref="TranslationFileQuote"/> limits the length of each quote.
     /// </summary>
     private const int MaxCollectedWarnings = 100;
 
@@ -126,31 +128,31 @@ public sealed class TranslationFileParser : ITranslationParser
         {
             return Result.Failure<Translation>(
                 DomainErrors.Translation.InvalidFormat(
-                    $"expected at least {MinSeparatorCount} '{FieldSeparator}' separators outside the content, in line '{line}'"));
+                    $"expected at least {MinSeparatorCount} '{FieldSeparator}' separators outside the content, in line '{TranslationFileQuote.Of(line)}'"));
         }
 
         if (!int.TryParse(carved.FileId, NumberStyles.Integer, CultureInfo.InvariantCulture, out int fileId))
         {
             return Result.Failure<Translation>(
-                DomainErrors.Translation.ParseError(line, $"File id '{carved.FileId}' is not a valid integer."));
+                LineError(line, $"File id '{TranslationFileQuote.Of(carved.FileId)}' is not a valid integer."));
         }
 
         if (!ulong.TryParse(carved.GossipId, NumberStyles.Integer, CultureInfo.InvariantCulture, out ulong gossipId))
         {
             return Result.Failure<Translation>(
-                DomainErrors.Translation.ParseError(line, $"Gossip id '{carved.GossipId}' is not a valid integer."));
+                LineError(line, $"Gossip id '{TranslationFileQuote.Of(carved.GossipId)}' is not a valid integer."));
         }
 
         if (!TryParseArgsArray(carved.ArgsOrder, out int[]? argsOrder))
         {
             return Result.Failure<Translation>(
-                DomainErrors.Translation.ParseError(line, DescribeMalformedArgs("args_order", carved.ArgsOrder)));
+                LineError(line, DescribeMalformedArgs("args_order", carved.ArgsOrder)));
         }
 
         if (!TryParseArgsArray(carved.ArgsId, out int[]? argsId))
         {
             return Result.Failure<Translation>(
-                DomainErrors.Translation.ParseError(line, DescribeMalformedArgs("args_id", carved.ArgsId)));
+                LineError(line, DescribeMalformedArgs("args_id", carved.ArgsId)));
         }
 
         Translation translation = new()
@@ -185,19 +187,19 @@ public sealed class TranslationFileParser : ITranslationParser
         if (fields.Length < MinOlderDigestLineFieldCount)
         {
             return Result.Failure<OlderDigestLine>(
-                DomainErrors.Translation.ParseError(line, "A #older line needs a file id, a gossip id and at least one digest."));
+                LineError(line, "A #older line needs a file id, a gossip id and at least one digest."));
         }
 
         if (!int.TryParse(fields[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int fileId))
         {
             return Result.Failure<OlderDigestLine>(
-                DomainErrors.Translation.ParseError(line, $"File id '{fields[1]}' is not a valid integer."));
+                LineError(line, $"File id '{TranslationFileQuote.Of(fields[1])}' is not a valid integer."));
         }
 
         if (!ulong.TryParse(fields[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out ulong gossipId))
         {
             return Result.Failure<OlderDigestLine>(
-                DomainErrors.Translation.ParseError(line, $"Gossip id '{fields[2]}' is not a valid integer."));
+                LineError(line, $"Gossip id '{TranslationFileQuote.Of(fields[2])}' is not a valid integer."));
         }
 
         string[] digests = fields[3..];
@@ -206,7 +208,9 @@ public sealed class TranslationFileParser : ITranslationParser
         if (notADigest is not null)
         {
             return Result.Failure<OlderDigestLine>(
-                DomainErrors.Translation.ParseError(line, $"'{notADigest}' is not a digest of {SourceDigest.WireLength} hex characters."));
+                LineError(
+                    line,
+                    $"'{TranslationFileQuote.Of(notADigest)}' is not a digest of {SourceDigest.WireLength} hex characters."));
         }
 
         return Result.Success(new OlderDigestLine(fileId, gossipId, digests));
@@ -296,8 +300,15 @@ public sealed class TranslationFileParser : ITranslationParser
         return true;
     }
 
+    /// <summary>
+    /// Only the line is quoted here. A reason that holds a value of the line quotes it itself, so a long value
+    /// never cuts off the explanation behind it.
+    /// </summary>
+    private static Error LineError(string line, string reason) =>
+        DomainErrors.Translation.ParseError(TranslationFileQuote.Of(line), reason);
+
     private static string DescribeMalformedArgs(string column, string value)
-        => $"The {column} column '{value}' is neither NULL nor a '-' separated list of integers.";
+        => $"The {column} column '{TranslationFileQuote.Of(value)}' is neither NULL nor a '-' separated list of integers.";
 
     private sealed record OlderDigestLine(int FileId, ulong GossipId, IReadOnlyList<string> Digests);
 }

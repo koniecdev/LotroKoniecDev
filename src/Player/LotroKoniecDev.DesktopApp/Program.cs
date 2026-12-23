@@ -10,13 +10,14 @@ using LotroKoniecDev.Infrastructure.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Serilog;
+using Serilog.Core;
 using Serilog.Extensions.Logging;
 
 namespace LotroKoniecDev.DesktopApp;
 
 public sealed class Program
 {
-    /// <summary>One file with no rotation keeps every line of a bug report in one place, so each line carries its date (#42).</summary>
+    /// <summary>The log keeps many starts of the app in one file, so each line carries its date (#42).</summary>
     internal const string LogOutputTemplate = "{Timestamp:yyyy-MM-dd HH:mm:ss.fff} [{Level:u3}] {Message:lj}{NewLine}{Exception}";
 
     /// <summary>
@@ -34,6 +35,30 @@ public sealed class Program
             .UsePlatformDetect()
             .WithInterFont()
             .LogToTrace();
+
+    internal static Logger OpenLog(string logFilePath)
+    {
+        DesktopLogMover mover = new(logFilePath);
+        Result<bool> moved = mover.MoveWhenFull();
+
+        Logger logger = new LoggerConfiguration()
+            .MinimumLevel.Debug()
+            .WriteTo.File(
+                logFilePath,
+                outputTemplate: LogOutputTemplate)
+            .CreateLogger();
+
+        if (moved.IsFailure)
+        {
+            logger.Warning("{Error}", moved.Error.Message);
+        }
+        else if (moved.Value)
+        {
+            logger.Information("The log was full, so its older lines are in {OldLogName}", Path.GetFileName(mover.OldLogPath));
+        }
+
+        return logger;
+    }
 
     [STAThread]
     private static int Main(string[] args)
@@ -69,12 +94,7 @@ public sealed class Program
             return 0;
         }
 
-        Log.Logger = new LoggerConfiguration()
-            .MinimumLevel.Debug()
-            .WriteTo.File(
-                LogFilePath,
-                outputTemplate: LogOutputTemplate)
-            .CreateLogger();
+        Log.Logger = OpenLog(LogFilePath);
 
         // Right after the logger, so an exception that no code catches from here on leaves a line (#1672).
         using SerilogLoggerFactory loggerFactory = new();

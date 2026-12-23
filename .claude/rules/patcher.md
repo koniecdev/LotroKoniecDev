@@ -36,6 +36,10 @@ work goes through the `dat-format-expert` agent.
 The TMS deliberately duplicates the few tiny building blocks it needs (Result/Maybe/Error shapes,
 messaging interfaces, in the SharedKernel); consolidating that is an opt-in cleanup, not a mandate.
 
+A warning that a row of the translation file can cause goes through a `PatchWarnings.Category`, and text a
+message quotes from that file goes through `TranslationFileQuote`: one file can hold a million bad rows, or
+one endless line (#1716).
+
 ## The desktop app (M4, ADR-0033)
 
 - The first run finds the game and asks before it uses a folder from outside the allow-list
@@ -114,6 +118,10 @@ messaging interfaces, in the SharedKernel); consolidating that is an opt-in clea
   sends and to whom. A change that makes the app call a new address or send something new also
   rewrites every sentence there that it makes false, and moves the page's date, in the same PR. Its
   desktop release is published only after prod serves the new text (#1673).
+- The app's log keeps one name, `data\LotroPoPolsku.log`: the error report, the player texts, the privacy
+  policy and the release test use it. Never turn on Serilog's rolling, which writes new lines to another
+  name. `DesktopLogMover` moves a log over 10 MB aside at a start, and waits while a crash marker holds the
+  log's length (#1716).
 - An error the player cannot fix offers a report to Sentry next to it (spec 0020, ADR-0081). The app
   builds and posts it itself, without the Sentry SDK. Only the player's click sends one, except a crash
   report the player agreed to send automatically. That consent and the one for usage statistics are asked

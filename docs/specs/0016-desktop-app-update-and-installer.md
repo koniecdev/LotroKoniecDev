@@ -296,7 +296,8 @@ installer then moves the install:
   has admin rights, so the app runs. Nothing restarts the app by itself, so nothing can loop.
 - Everything the app keeps for itself sits under the exe's folder (`AppContext.BaseDirectory`), in the
   player's own profile (ADR-0069, amendment of 2026-12-13):
-  - `data\config.json` and `data\LotroPoPolsku.log`;
+  - `data\config.json` and `data\LotroPoPolsku.log`, and `data\LotroPoPolsku.old.log` after a start that
+    found the log over 10 MB (#1716);
   - `data\crash-report.json`, from a crash until the next start (spec 0020);
   - `data\consent.json`, the player's answer to the two consents, and `data\session.json`, only while
     the usage statistics are on (spec 0021);

@@ -1,4 +1,5 @@
 using LotroKoniecDev.Application.Features.ErrorReporting;
+using LotroKoniecDev.Application.Parsers;
 
 namespace LotroKoniecDev.Tests.Unit.Tests.Features;
 
@@ -179,5 +180,20 @@ public sealed class ErrorReportScrubberTests
 
         // Assert
         scrubbed.ShouldBe(@"A line from C:\Users\<user>\Games with spaces");
+    }
+
+    [Fact]
+    public void Scrub_TheWarningAboutARejectedLineWithTabs_RemovesTheNamesBetweenThem()
+    {
+        // Arrange: with a wrong file chosen in the settings, a rejected line can be any text. The code that
+        // shows a tab must not touch the name, or the name would no longer be a word of its own.
+        ErrorReportScrubber sut = new(Janek);
+        string warning = new TranslationFileParser().ParseLine("1\tJanek\tJANEK-PC\t2").Error.Message;
+
+        // Act
+        string scrubbed = sut.Scrub(warning);
+
+        // Assert
+        scrubbed.ShouldEndWith("in line '1[U+0009]<user>[U+0009]<machine>[U+0009]2'");
     }
 }

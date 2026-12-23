@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
+using System.IO.Compression;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
@@ -239,6 +240,27 @@ public sealed class GetTranslationFileTests : IAsyncLifetime
         response.Headers.ETag!.IsWeak.ShouldBeFalse();
         response.Headers.ETag.Tag.ShouldBe($"\"{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(body)))}\"");
         TranslationFileContentIntegrity.Matches(body, response.Headers.ETag.ToString()).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Get_ACompressedDownload_ShouldKeepTheStrongETagOfTheDecodedBody()
+    {
+        // Arrange: the desktop app asks for brotli, and it hashes the text it gets after decoding (#1381).
+        await SeedAsync(gossipId: 1, polish: "Zażółć gęślą jaźń", status: SeedStatus.Approved);
+        await RebuildAsync();
+        using HttpRequestMessage request = new(HttpMethod.Get, Route);
+        request.Headers.AcceptEncoding.Add(new StringWithQualityHeaderValue("br"));
+
+        // Act
+        HttpResponseMessage response = await _factory.CreateClient().SendAsync(request);
+        await using BrotliStream decoded = new(await response.Content.ReadAsStreamAsync(), CompressionMode.Decompress);
+        using StreamReader reader = new(decoded, Encoding.UTF8);
+        string body = await reader.ReadToEndAsync();
+
+        // Assert
+        response.Content.Headers.ContentEncoding.ShouldBe(["br"]);
+        body.ShouldContain("Zażółć gęślą jaźń");
+        TranslationFileContentIntegrity.Matches(body, response.Headers.ETag?.ToString()).ShouldBeTrue();
     }
 
     [Fact]

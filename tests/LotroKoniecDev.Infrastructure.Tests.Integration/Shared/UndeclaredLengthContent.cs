@@ -16,21 +16,35 @@ internal sealed class UndeclaredLengthContent : HttpContent
         _sizeInBytes = sizeInBytes;
     }
 
-    protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context)
-    {
-        byte[] chunk = new byte[81920];
-        long remaining = _sizeInBytes;
-        while (remaining > 0)
-        {
-            int take = (int)Math.Min(chunk.Length, remaining);
-            await stream.WriteAsync(chunk.AsMemory(0, take));
-            remaining -= take;
-        }
-    }
+    protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
+        new ZeroStream(_sizeInBytes).CopyToAsync(stream);
+
+    /// <summary>A reader that streams the body gets it without a second copy of the whole body in memory.</summary>
+    protected override Task<Stream> CreateContentReadStreamAsync() =>
+        Task.FromResult<Stream>(new ZeroStream(_sizeInBytes));
 
     protected override bool TryComputeLength(out long length)
     {
         length = 0;
         return false;
+    }
+
+    private sealed class ZeroStream : ForwardOnlyStream
+    {
+        private long _remaining;
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            int take = (int)Math.Min(buffer.Length, _remaining);
+            buffer.Span[..take].Clear();
+            _remaining -= take;
+            return ValueTask.FromResult(take);
+        }
+
+        public ZeroStream(long sizeInBytes)
+        {
+            _remaining = sizeInBytes;
+        }
     }
 }

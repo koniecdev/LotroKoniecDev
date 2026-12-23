@@ -6,13 +6,14 @@ using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
 using LotroKoniecDev.Infrastructure.Network;
 using LotroKoniecDev.Infrastructure.Tests.Integration.Shared;
+using Microsoft.Extensions.Time.Testing;
 
 namespace LotroKoniecDev.Infrastructure.Tests.Integration.Tests;
 
 /// <summary>
 /// The downloader over an in-memory stub handler, with no network. The hash comparison itself is
 /// covered in <c>Tests.Unit/TranslationFileContentIntegrityTests</c>; these tests prove the
-/// downloader applies it (#391), caps the body (#394) and keeps its timeout.
+/// downloader applies it (#391), caps the body (#394) and keeps its time limits (#1381).
 /// </summary>
 public sealed class TranslationFileDownloaderTests
 {
@@ -29,6 +30,8 @@ public sealed class TranslationFileDownloaderTests
 
     /// <summary>Independently computed (shell <c>shasum -a 256</c>) over "polish content " plus the byte 0xE9.</summary>
     private const string InvalidUtf8ContentHash = "E140F7C67333A1A33122DC54346B931C5230220A033461264E9BCC514DA1CE12";
+
+    private static readonly TimeSpan ClientTimeout = TimeSpan.FromSeconds(10);
 
     [Fact]
     public async Task FetchAsync_BodyMatchingTheETagHash_ShouldReturnModifiedContent()
@@ -151,6 +154,125 @@ public sealed class TranslationFileDownloaderTests
         // Assert
         result.IsFailure.ShouldBeTrue();
         result.Error.Code.ShouldBe("TranslationFileSync.NetworkError");
+    }
+
+    [Fact]
+    public async Task FetchAsync_ASlowBodyThatKeepsComing_ShouldDownloadItPastTheClientTimeout()
+    {
+        // Arrange: a part every 9 seconds, so the whole body takes over two minutes.
+        FakeTimeProvider clock = new();
+        SteppedBodyContent body = new();
+        using HttpResponseMessage response = SteppedResponse(body);
+        using HttpClient httpClient = new(new StubHttpMessageHandler(response)) { Timeout = ClientTimeout };
+        TranslationFileDownloader sut = new(httpClient, clock);
+
+        // Act
+        Task<Result<TranslationFileFetchResult>> fetch = sut.FetchAsync(Endpoint, null, CancellationToken.None);
+        foreach (byte part in Encoding.UTF8.GetBytes(Content))
+        {
+            await body.WaitForReadAsync();
+            clock.Advance(TimeSpan.FromSeconds(9));
+            body.Send(part);
+        }
+
+        await body.WaitForReadAsync();
+        body.End();
+        Result<TranslationFileFetchResult> result = await fetch;
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.Content.ShouldBe(Content);
+    }
+
+    [Fact]
+    public async Task FetchAsync_ABodyThatGoesSilentInTheMiddle_ShouldFailAsTimedOutAfterTheClientTimeout()
+    {
+        // Arrange
+        FakeTimeProvider clock = new();
+        SteppedBodyContent body = new();
+        using HttpResponseMessage response = SteppedResponse(body);
+        using HttpClient httpClient = new(new StubHttpMessageHandler(response)) { Timeout = ClientTimeout };
+        TranslationFileDownloader sut = new(httpClient, clock);
+
+        // Act
+        Task<Result<TranslationFileFetchResult>> fetch = sut.FetchAsync(Endpoint, null, CancellationToken.None);
+        await body.WaitForReadAsync();
+        body.Send((byte)'p');
+        await body.WaitForReadAsync();
+        clock.Advance(ClientTimeout);
+        Result<TranslationFileFetchResult> result = await fetch.WaitAsync(TimeSpan.FromSeconds(30));
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("TranslationFileSync.NetworkError");
+    }
+
+    [Fact]
+    public async Task FetchAsync_ABodyThatKeepsComingForTenMinutes_ShouldFailAsTimedOutThenAndNotBefore()
+    {
+        // Arrange
+        FakeTimeProvider clock = new();
+        SteppedBodyContent body = new();
+        using HttpResponseMessage response = SteppedResponse(body);
+        using HttpClient httpClient = new(new StubHttpMessageHandler(response)) { Timeout = ClientTimeout };
+        TranslationFileDownloader sut = new(httpClient, clock);
+
+        // Act: 66 parts of 9 seconds are 9 minutes 54 seconds.
+        Task<Result<TranslationFileFetchResult>> fetch = sut.FetchAsync(Endpoint, null, CancellationToken.None);
+        for (int part = 0; part < 66; part++)
+        {
+            await body.WaitForReadAsync();
+            clock.Advance(TimeSpan.FromSeconds(9));
+            body.Send((byte)'p');
+        }
+
+        await body.WaitForReadAsync();
+        bool endedBefore = fetch.IsCompleted;
+        clock.Advance(TimeSpan.FromSeconds(6));
+        Result<TranslationFileFetchResult> result = await fetch.WaitAsync(TimeSpan.FromSeconds(30));
+
+        // Assert
+        endedBefore.ShouldBeFalse();
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("TranslationFileSync.NetworkError");
+    }
+
+    [Fact]
+    public async Task FetchAsync_TheCallerCancelsBeforeTheAnswer_ShouldThrowTheCancelInsteadOfReportingATimeout()
+    {
+        // Arrange
+        using CancellationTokenSource caller = new();
+        using SilentHttpMessageHandler handler = new();
+        using HttpClient httpClient = new(handler);
+        TranslationFileDownloader sut = new(httpClient);
+
+        // Act
+        Task<Result<TranslationFileFetchResult>> fetch = sut.FetchAsync(Endpoint, null, caller.Token);
+        await caller.CancelAsync();
+
+        // Assert: a "timeout" would make the caller go on with the earlier file.
+        await Should.ThrowAsync<OperationCanceledException>(() => fetch);
+    }
+
+    [Fact]
+    public async Task FetchAsync_TheCallerCancelsInTheMiddleOfTheBody_ShouldThrowTheCancelInsteadOfReportingATimeout()
+    {
+        // Arrange
+        using CancellationTokenSource caller = new();
+        SteppedBodyContent body = new();
+        using HttpResponseMessage response = SteppedResponse(body);
+        using HttpClient httpClient = new(new StubHttpMessageHandler(response));
+        TranslationFileDownloader sut = new(httpClient);
+
+        // Act
+        Task<Result<TranslationFileFetchResult>> fetch = sut.FetchAsync(Endpoint, null, caller.Token);
+        await body.WaitForReadAsync();
+        body.Send((byte)'p');
+        await body.WaitForReadAsync();
+        await caller.CancelAsync();
+
+        // Assert
+        await Should.ThrowAsync<OperationCanceledException>(() => fetch);
     }
 
     [Fact]
@@ -312,6 +434,13 @@ public sealed class TranslationFileDownloaderTests
         // Assert
         result.IsFailure.ShouldBeTrue();
         result.Error.Code.ShouldBe(DomainErrors.TranslationFileSync.IntegrityCheckFailedCode);
+    }
+
+    private static HttpResponseMessage SteppedResponse(SteppedBodyContent body)
+    {
+        HttpResponseMessage response = new(HttpStatusCode.OK) { Content = body };
+        response.Headers.ETag = new EntityTagHeaderValue($"\"{ContentHash}\"");
+        return response;
     }
 
     private static HttpResponseMessage BytesResponse(byte[] body, string charset, string eTag)

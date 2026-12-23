@@ -15,21 +15,25 @@ namespace LotroKoniecDev.Infrastructure.Network;
 /// (<see cref="TranslationFileContentIntegrity"/>). A damaged or altered file is refused here and the
 /// sync falls back to the cached copy (#391).
 /// </summary>
+/// <remarks>
+/// <see cref="HttpClient.Timeout"/> limits the connection with the first answer, and then every silence
+/// inside the body, so a dead server never holds the launch. A body that keeps coming on a slow line may
+/// take up to <see cref="DownloadTimeLimit"/> (#1381).
+/// </remarks>
 public sealed class TranslationFileDownloader : ITranslationFileDownloader
 {
     /// <summary>
-    /// The largest body we download (#394). The full English export is about 82 MB in the same
-    /// <c>||</c> format, and a complete Polish file is about the same size, so 128 MiB leaves room to
-    /// spare while a hostile or broken server cannot use up our memory.
+    /// The largest body we download (#394), counted after decompression, so a hostile or broken server
+    /// cannot use up our memory. A complete Polish file is estimated at 91 to 110 MiB. A higher cap waits
+    /// for #1720: today the whole body is held in memory, and the desktop app is a 32-bit process.
     /// </summary>
     public const long MaxResponseContentBytes = 128 * 1024 * 1024;
 
-    private readonly HttpClient _httpClient;
+    /// <summary>Owner decision of 2026-12-23 on #1381: „Graj” waits for a slow file for up to 10 minutes.</summary>
+    internal static readonly TimeSpan DownloadTimeLimit = TimeSpan.FromMinutes(10);
 
-    public TranslationFileDownloader(HttpClient httpClient)
-    {
-        _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
-    }
+    private readonly HttpClient _httpClient;
+    private readonly TimeProvider _timeProvider;
 
     public async Task<Result<TranslationFileFetchResult>> FetchAsync(
         Uri endpoint, string? currentETag, CancellationToken cancellationToken)
@@ -48,14 +52,13 @@ public sealed class TranslationFileDownloader : ITranslationFileDownloader
                 request.Headers.IfNoneMatch.Add(cachedETag);
             }
 
-            // ResponseHeadersRead lets the size limit run before HttpClient buffers the body. It also
-            // takes the body read out of HttpClient.Timeout, so a linked token applies that timeout
-            // to the whole fetch.
-            using CancellationTokenSource timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeoutCts.CancelAfter(_httpClient.Timeout);
+            using CancellationTokenSource timeLimit = new(DownloadTimeLimit, _timeProvider);
+            using CancellationTokenSource limits = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeLimit.Token);
 
+            // ResponseHeadersRead lets the size limit run before HttpClient buffers the body. It also
+            // takes the body read out of HttpClient.Timeout, so the content applies that timeout itself.
             using HttpResponseMessage response = await _httpClient.SendAsync(
-                request, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token);
+                request, HttpCompletionOption.ResponseHeadersRead, limits.Token);
 
             if (response.StatusCode == HttpStatusCode.NotModified)
             {
@@ -64,8 +67,9 @@ public sealed class TranslationFileDownloader : ITranslationFileDownloader
 
             response.EnsureSuccessStatusCode();
 
+            using TranslationServerContent serverContent = new(response.Content, _httpClient.Timeout, _timeProvider);
             Maybe<string> body = await BoundedResponseReader.TryReadAsStringAsync(
-                response.Content, MaxResponseContentBytes, timeoutCts.Token);
+                serverContent, MaxResponseContentBytes, limits.Token);
             if (body.HasNoValue)
             {
                 return Result.Failure<TranslationFileFetchResult>(
@@ -87,9 +91,23 @@ public sealed class TranslationFileDownloader : ITranslationFileDownloader
         {
             return Result.Failure<TranslationFileFetchResult>(DomainErrors.TranslationFileSync.NetworkError(ex.Message));
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             return Result.Failure<TranslationFileFetchResult>(DomainErrors.TranslationFileSync.NetworkError("The request timed out."));
         }
+    }
+
+    public TranslationFileDownloader(HttpClient httpClient)
+        : this(httpClient, TimeProvider.System)
+    {
+    }
+
+    internal TranslationFileDownloader(HttpClient httpClient, TimeProvider timeProvider)
+    {
+        ArgumentNullException.ThrowIfNull(httpClient);
+        ArgumentNullException.ThrowIfNull(timeProvider);
+
+        _httpClient = httpClient;
+        _timeProvider = timeProvider;
     }
 }

@@ -290,6 +290,25 @@ public sealed class LostSignInReturnTests : IClassFixture<ProductionFrontendFact
         LocationOf(response).ShouldBe(ErrorPath);
     }
 
+    /// <summary>A failure of the sign-in server is not a lost sign-in, so a live session does not hide it.</summary>
+    [Fact]
+    public async Task Get_ReturnWithAnErrorAnswerForASignedInUser_ShowsTheErrorPage()
+    {
+        // Arrange
+        using WebApplicationFactory<Program> host = CreateHost(new StubSignInServer());
+        SignInStart start = await StartSignInAsync(host, LoginPath);
+        using CookieJarBrowser browser = OpenBrowser(host, start.Cookies, CorrelationCookiePrefix, NonceCookiePrefix);
+        browser.SetCookie(SignedInSession.CookieName, SignedInSession.ProtectedTicket(host));
+
+        // Act
+        using HttpResponseMessage response = await browser.GetAsync(
+            $"{CallbackPath}?error=server_error&state={Uri.EscapeDataString(start.State)}");
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        LocationOf(response).ShouldBe(ErrorPath);
+    }
+
     [Theory]
     [InlineData(HttpStatusCode.InternalServerError, "server_error", HttpStatusCode.OK, MediaTypeNames.Application.Json)]
     [InlineData(HttpStatusCode.BadRequest, "invalid_request", HttpStatusCode.OK, MediaTypeNames.Application.Json)]

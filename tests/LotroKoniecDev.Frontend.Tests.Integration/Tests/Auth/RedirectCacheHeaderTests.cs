@@ -41,6 +41,23 @@ public sealed class RedirectCacheHeaderTests : IClassFixture<ProductionFrontendF
         response.Headers.CacheControl.ShouldNotBeNull().NoStore.ShouldBeTrue();
     }
 
+    /// <summary>The in-memory host has no https address, so the setting names the port the redirect goes to.</summary>
+    [Fact]
+    public async Task Get_APageOverPlainHttp_TellsTheBrowserNotToStoreTheRedirectToHttps()
+    {
+        // Arrange
+        using WebApplicationFactory<Program> host = _factory.WithWebHostBuilder(
+            builder => builder.UseSetting("https_port", "443"));
+        using CookieJarBrowser browser = new(host);
+
+        // Act
+        using HttpResponseMessage response = await browser.GetAsync("http://localhost/dashboard");
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.TemporaryRedirect);
+        response.Headers.CacheControl.ShouldNotBeNull().NoStore.ShouldBeTrue();
+    }
+
     public RedirectCacheHeaderTests(ProductionFrontendFactory factory)
     {
         _factory = factory;

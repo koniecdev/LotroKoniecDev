@@ -694,6 +694,26 @@ public sealed class PatchingServiceTests
     }
 
     [Fact]
+    public void ApplyTranslations_ThousandthRowComesAfterAWorkingWrite_ShouldReportProgress()
+    {
+        // Arrange
+        SetupAllPassingDefaults();
+        SetupThreeFragmentSubFiles(TextFileId, TextFileId2);
+        SetupTranslations(
+        [
+            .. Enumerable.Repeat(CreateTranslation(fileId: TextFileId), 600),
+            .. Enumerable.Repeat(CreateTranslation(fileId: TextFileId2), 600)
+        ]);
+        ProgressLog progress = new();
+
+        // Act
+        _sut.ApplyTranslations("/translations/polish.txt", "/game/client_local_English.dat", progress);
+
+        // Assert
+        progress.Reported.ShouldBe([new OperationProgress(1000, 1200)]);
+    }
+
+    [Fact]
     public void ApplyTranslations_ThousandthRowComesAfterAFailedWrite_ShouldStillReportProgress()
     {
         // Arrange
@@ -961,6 +981,24 @@ public sealed class PatchingServiceTests
         // Assert
         _datFileHandler.DidNotReceive().PutSubfileData(
             Arg.Any<int>(), TextFileId, Arg.Any<byte[]>(), Arg.Any<int>(), Arg.Any<int>());
+    }
+
+    [Fact]
+    public void ApplyTranslations_SubFileWhoseRowsAreAllRefusedAfterAWrittenOne_ShouldNotWriteTheSubFileAtAll()
+    {
+        // Arrange
+        SetupAllPassingDefaults();
+        SetupThreeFragmentSubFiles(TextFileId, TextFileId2);
+        SetupTranslations(
+            CreateTranslation(fileId: TextFileId),
+            CreateTranslation(fileId: TextFileId2, sourceDigest: SourceDigest.ForExportForm("Some other English", 0)));
+
+        // Act
+        _sut.ApplyTranslations("/translations/polish.txt", "/game/client_local_English.dat");
+
+        // Assert
+        _datFileHandler.DidNotReceive().PutSubfileData(
+            Arg.Any<int>(), TextFileId2, Arg.Any<byte[]>(), Arg.Any<int>(), Arg.Any<int>());
     }
 
     [Fact]

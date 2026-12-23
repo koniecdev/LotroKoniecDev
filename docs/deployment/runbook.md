@@ -49,7 +49,7 @@ staging.
 | Users | `root` (key-only) · `deploy` (docker group, key-only, locked password — CD and day-2 ops run as this user) |
 | Firewall | ufw: deny incoming except **22/80/443**, allow outgoing · **`DOCKER-USER`**: from the public interface only **80/443** reach a container, everything else published is dropped. ufw cannot filter a published port (Docker's DNAT runs first), this chain can (#808). Rules script `/usr/local/sbin/docker-user-firewall`, re-applied by `docker-user-firewall.service` whenever Docker starts, both laid down by `bootstrap.sh` |
 | Intrusion / patching | fail2ban (sshd jail, systemd backend) · unattended-upgrades, plus a reboot on the nights an update needs one: **staging 01:30 UTC, prod 02:30 UTC** (#1327, see [Gotchas](#gotchas)) |
-| Logs | every log is in the **system journal**, for at most **14 days** and 1 GB: the containers, ssh, the firewall, fail2ban, the backup (ADR-0084). Only root can read it. No rsyslog, so no `/var/log/syslog` or `auth.log` ([Gotchas](#gotchas)) |
+| Logs | in the **system journal**, for at most **14 days** and 1 GB: our containers, ssh, the firewall, fail2ban, the backup (ADR-0084). Not in it: the `obs-*` containers (a size limit in `compose.observability.yaml`) and the guest stack's. Only root can read it. No rsyslog, so no `/var/log/syslog` or `auth.log` ([Gotchas](#gotchas)) |
 | Container runtime | Docker Engine + compose plugin (the box's own — bootstrap **adopts** it, never swaps it: see [Gotchas](#gotchas)) |
 | Registry | Our four images on **ghcr.io**, Caddy and RabbitMQ on Docker Hub: all **public**, pulled without a login. `bootstrap.sh` stores no registry login, and `deploy.sh` ignores `deploy`'s Docker config (#1330, see [Gotchas](#gotchas)) |
 | DB | none on the box — **Neon** is the database for prod AND staging (ADR-0034 §2) |
@@ -1142,7 +1142,8 @@ On the runner, the job then resolves the tag to **digests** and checks that each
 attested by this repository's `cd.yml` from the run's own ref, which is always `main`
 (`scripts/ci/resolve-verified-digests.sh`; fails closed). Then it cuts the Neon pre-migration snapshot branch (MIGR-04) and publishes the restore
 point. Then it ssh-es to **that environment's box** (`vars.HETZNER_HOST`: one box IS one
-environment), snapshots the live config into `/opt/lotro/.previous/`, copies `compose.hetzner.yaml`,
+environment), refuses a box whose logs have no 14-day limit ([Gotchas](#gotchas)), snapshots the live
+config into `/opt/lotro/.previous/`, copies `compose.hetzner.yaml`,
 the Caddyfile and `scripts/hetzner/deploy.sh` into `/opt/lotro`, and runs the script:
 
 1. validates the composed config **and the Caddyfile**: a typo stops here, while the running Caddy
@@ -4312,13 +4313,15 @@ works for `up` too. It does not.
   a throwaway file, in `pr-verify` and `ci`.
 - **Every log on a box is deleted after 14 days** (#1072, ADR-0084). The logs hold visitors' addresses,
   and the privacy policy promises at most 30 days. So every log goes to the system journal, which
-  deletes by age: 14 days, at most 1 GB. The `ensure_log_retention` leg of `bootstrap.sh` sets the
-  limit, moves fail2ban's log there and removes rsyslog with its text files. The services of
+  deletes by age: 14 days, at most 1 GB. The `ensure_log_retention` leg of `bootstrap.sh` moves
+  fail2ban's log there, removes rsyslog with its text files, and sets the limit last. The services of
   `compose.hetzner.yaml` log there through `logging: *journald-logging`. A size limit on Docker's
-  default driver is not a replacement: it limits size, not age.
+  default driver is not a replacement: it limits size, not age. Three logs stay outside: the `obs-*`
+  containers (they hold no visitor's address), the guest stack's containers and the list of
+  administrator logins (ADR-0084 §4).
 
-  **CD refuses a box without the leg**, before it copies any file. Run the leg alone on such a box. It
-  restarts journald and fail2ban, no container, and a second run changes nothing:
+  **CD refuses a box where the leg did not finish**, before it copies any file. Run the leg alone on
+  such a box. It restarts journald and fail2ban, no container, and a second run changes nothing:
 
   ```bash
   scp scripts/hetzner/bootstrap.sh root@<ip>:/root/
@@ -4326,15 +4329,19 @@ works for `up` too. It does not.
   ```
 
   journald deletes whole files, and the files from before the leg hold up to a week each. So right
-  after the first run, only 8 to 14 days may be left.
+  after the first run, only 8 to 14 days may be left. The files of `deploy` hold up to a month, so all
+  lines of the earlier backup runs may be gone.
 
   Check it, as root:
 
   ```bash
-  journalctl -n +1 -o short-iso                                # the oldest line: at most 14 days old
+  journalctl -n +1 -o short-iso                                # the oldest line: 14 days old, at most 15
   journalctl --disk-usage
   fail2ban-client get logtarget; fail2ban-client status         # SYSTEMD-JOURNAL, and the sshd jail
-  docker inspect --format '{{.Name}} {{.HostConfig.LogConfig.Type}}' $(docker ps -q)   # ours: journald
+  ls /var/log/syslog*                                          # nothing: rsyslog is gone
+  # After the next deploy: `lotro-*` say journald, and Docker keeps no copy of its own.
+  docker inspect --format '{{.Name}} {{.HostConfig.LogConfig.Type}}' $(docker ps -q)
+  find /var/lib/docker/containers -name 'container-cached.log*'   # nothing
   ```
 
   Read a log: `docker logs` and `docker compose logs` work as before, also for `deploy`. Everything

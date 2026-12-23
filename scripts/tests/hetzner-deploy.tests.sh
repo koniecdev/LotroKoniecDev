@@ -233,12 +233,12 @@ pinned_ip_services() {
 }
 
 # Service keys of the REAL compose.hetzner.yaml. With an argument, only the services that hold exactly
-# that line.
+# that line. Every line at two spaces is a key, whatever follows its colon (a comment, a value).
 compose_services() {
     awk -v line="${1:-}" '
         /^services:/ { in_services = 1; next }
         /^[^[:space:]#]/ { in_services = 0 }
-        in_services && /^  [A-Za-z0-9_.-]+:[[:space:]]*$/ { svc = $1; sub(/:$/, "", svc); if (line == "") print svc; next }
+        in_services && /^  [^[:space:]#]/ { svc = $1; sub(/:.*/, "", svc); if (line == "") print svc; next }
         in_services && line != "" && $0 == line && svc != "" { print svc }
     ' "$REPO_ROOT/compose.hetzner.yaml" | sort -u
 }

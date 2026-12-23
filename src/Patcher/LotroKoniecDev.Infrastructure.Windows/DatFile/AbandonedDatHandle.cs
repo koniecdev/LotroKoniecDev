@@ -29,23 +29,15 @@ internal static partial class AbandonedDatHandle
     /// </summary>
     internal static void Close(string datFilePath)
     {
-        if (!IsLocked(datFilePath))
-        {
-            return;
-        }
-
-        // A handle that asks for no access opens a locked file too, and it is enough to know the file by its number.
-        using SafeFileHandle datFile = CreateFileW(
-            datFilePath, 0, FileShare.ReadWrite | FileShare.Delete, 0, OpenExisting, 0, 0);
-        if (datFile.IsInvalid || !GetFileInformationByHandle(datFile.DangerousGetHandle(), out FileInformation dat))
+        if (!IsLocked(datFilePath) || !TryIdentify(datFilePath, out FileInformation dat))
         {
             return;
         }
 
         for (nint handle = HandleStep; handle <= LastHandle; handle += HandleStep)
         {
-            if (handle != datFile.DangerousGetHandle()
-                && GetFileType(handle) == DiskFile
+            // Only a disk file is asked for its number: the same question to a pipe waits for the read that uses it.
+            if (GetFileType(handle) == DiskFile
                 && GetFileInformationByHandle(handle, out FileInformation other)
                 && other.IsSameFileAs(dat))
             {
@@ -72,6 +64,23 @@ internal static partial class AbandonedDatHandle
         {
             return true;
         }
+    }
+
+    /// <summary>
+    /// Asks Windows which file it is. A handle that asks for no access opens a locked file too. It is closed before the
+    /// search starts, so the search cannot find it.
+    /// </summary>
+    private static bool TryIdentify(string datFilePath, out FileInformation information)
+    {
+        using SafeFileHandle datFile = CreateFileW(
+            datFilePath, 0, FileShare.ReadWrite | FileShare.Delete, 0, OpenExisting, 0, 0);
+        if (datFile.IsInvalid)
+        {
+            information = default;
+            return false;
+        }
+
+        return GetFileInformationByHandle(datFile.DangerousGetHandle(), out information);
     }
 
     [LibraryImport("kernel32.dll", StringMarshalling = StringMarshalling.Utf16)]

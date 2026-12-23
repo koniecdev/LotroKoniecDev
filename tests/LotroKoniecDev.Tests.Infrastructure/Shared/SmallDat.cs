@@ -34,6 +34,10 @@ internal static partial class SmallDat
         CloseDatFile(result);
     }
 
+    [LibraryImport(DllName)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial void CloseDatFile(int datFileHandle);
+
     /// <summary>Only the tests call this function. The names are our reading of what an open of the new file gives back.</summary>
     [LibraryImport(DllName, StringMarshalling = StringMarshalling.Custom, StringMarshallingCustomType = typeof(AnsiStringMarshaller))]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
@@ -48,8 +52,4 @@ internal static partial class SmallDat
         byte vnumGameDataMinor,
         string datIdStamp,
         string firstIterGuid);
-
-    [LibraryImport(DllName)]
-    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    private static partial void CloseDatFile(int datFileHandle);
 }

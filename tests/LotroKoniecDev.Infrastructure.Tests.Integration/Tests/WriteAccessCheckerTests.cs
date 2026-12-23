@@ -122,6 +122,16 @@ public sealed class WriteAccessCheckerTests : IDisposable
     }
 
     [Fact]
+    public void CanWriteTo_AFolderThatFailsForAnotherReason_SaysNo()
+    {
+        // Act: a missing folder gives an I/O error that is not about rights, as a full disk does.
+        bool canWrite = _sut.CanWriteTo(_directory);
+
+        // Assert
+        canWrite.ShouldBeFalse();
+    }
+
+    [Fact]
     public void RefusesNewFiles_AFolderThisProcessMayWrite_SaysNoAndLeavesNothingBehind()
     {
         // Arrange

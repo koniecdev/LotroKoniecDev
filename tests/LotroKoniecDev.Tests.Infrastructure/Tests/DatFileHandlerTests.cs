@@ -1,4 +1,7 @@
 using System.Buffers.Binary;
+using System.IO.Pipes;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
@@ -546,6 +549,113 @@ public sealed class DatFileHandlerTests : IDisposable
         // Assert
         result.Error.ShouldBe(DomainErrors.DatFile.StoppedWriteNotFinished(DatFilePath));
         Should.NotThrow(() => File.Open(DatFilePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None).Dispose());
+    }
+
+    [Fact]
+    public void Open_AfterASaveOnADiskTooFullForANewFile_ShouldFinishIt()
+    {
+        // Arrange: the folder check could make no file, but no rights are missing. A write with no journal would break
+        // the game file now (ADR-0085 §6).
+        IWriteAccessChecker fullFolder = Substitute.For<IWriteAccessChecker>();
+        fullFolder.CanWriteTo(_directory).Returns(false);
+        fullFolder.RefusesNewFiles(_directory).Returns(false);
+        using DatFileHandler sut = new(fullFolder);
+        CreateSmallDat();
+        int handle = sut.Open(DatFilePath, DatFileAccess.ReadWrite).Value;
+        using (new FullDisk())
+        {
+            sut.PutBackSubfileData(handle, TextFileId, new byte[LargeSize], Version, Iteration);
+            sut.Flush(handle);
+            sut.Close(handle);
+        }
+
+        // Act
+        Result<int> result = sut.Open(DatFilePath, DatFileAccess.Read);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        sut.GetAllSubfileSizes(result.Value).ShouldContainKeyAndValue(TextFileId, (LargeSize, Iteration));
+    }
+
+    [Fact]
+    public void Close_AHandleItDidNotOpen_ShouldNotCloseTheFile()
+    {
+        // Arrange: the library keeps one list of handles for the whole process.
+        CreateSmallDat();
+        using DatFileHandler other = new(new WriteAccessChecker());
+        int handle = other.Open(DatFilePath, DatFileAccess.ReadWrite).Value;
+
+        // Act
+        _sut.Close(handle);
+
+        // Assert
+        Should.Throw<IOException>(() => File.Open(DatFilePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None).Dispose());
+    }
+
+    [Fact]
+    public void Close_TheLibraryThrows_ShouldNotThrow()
+    {
+        // Arrange
+        CreateSmallDat();
+        using SecondDatFileHandler second = new();
+        int handle = second.Handler.Open(DatFilePath, DatFileAccess.ReadWrite).Value;
+        second.LoadFailure = new DllNotFoundException();
+
+        // Act
+        Exception? exception = Record.Exception(() => second.Handler.Close(handle));
+        SmallDat.CloseDatFile(handle); // The handler's own close never reached the library, so the file is still open.
+
+        // Assert
+        exception.ShouldBeNull();
+    }
+
+    [Fact]
+    public void Close_OfAFileWeMayNoLongerRead_ShouldKeepOurOtherHandleToIt()
+    {
+        // Arrange: Windows says "access denied" here, which is not a lock.
+        CreateSmallDat();
+        using FileStream ours = new(
+            DatFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, bufferSize: 0);
+        int handle = _sut.Open(DatFilePath, DatFileAccess.Read).Value;
+        FileInfo dat = new(DatFilePath);
+        FileSecurity rights = dat.GetAccessControl();
+        rights.AddAccessRule(new FileSystemAccessRule(
+            WindowsIdentity.GetCurrent().User!, FileSystemRights.ReadData, AccessControlType.Deny));
+        dat.SetAccessControl(rights);
+
+        // Act
+        _sut.Close(handle);
+
+        // Assert
+        Should.Throw<UnauthorizedAccessException>(() => File.OpenRead(DatFilePath).Dispose());
+        Should.NotThrow(() => ours.ReadByte());
+    }
+
+    [Fact]
+    public async Task Close_AfterAFailedSaveWhileAThreadWaitsForAPipe_ShouldNotWaitForIt()
+    {
+        // Arrange: Windows answers a question about such a pipe only after the read ends.
+        using AnonymousPipeServerStream pipe = new(PipeDirection.In);
+        using AnonymousPipeClientStream writer = new(PipeDirection.Out, pipe.ClientSafePipeHandle);
+        Task<int> reading = Task.Factory.StartNew(pipe.ReadByte, TaskCreationOptions.LongRunning);
+        await Task.Delay(TimeSpan.FromMilliseconds(200));
+        int handle = OpenSmallDat(DatFileAccess.ReadWrite);
+        _sut.PutBackSubfileData(handle, TextFileId, [1, 2, 3], Version, Iteration);
+        using FileStream holder = new(JournalPath, FileMode.Create, FileAccess.ReadWrite, FileShare.None);
+        Result flushResult = _sut.Flush(handle);
+
+        // Act
+        Task closing = Task.Run(() => _sut.Close(handle));
+        bool isClosedFirst = await Task.WhenAny(closing, Task.Delay(TimeSpan.FromSeconds(10))) == closing;
+        bool isStillReading = !reading.IsCompleted;
+        writer.WriteByte(1);
+        await reading;
+        await closing;
+
+        // Assert
+        flushResult.IsFailure.ShouldBeTrue("precondition: the save must fail, or this proves nothing");
+        isStillReading.ShouldBeTrue("precondition: the read must still wait, or this proves nothing");
+        isClosedFirst.ShouldBeTrue();
     }
 
     [Fact]

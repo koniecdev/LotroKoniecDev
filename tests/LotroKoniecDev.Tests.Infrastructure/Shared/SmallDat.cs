@@ -18,6 +18,7 @@ internal static partial class SmallDat
     // The values the game's own DAT has. The library refuses to create a file with another game-data version.
     private const int BlockSize = 256;
     private const int VnumDatFile = 112;
+    private const int VnumGameData = 3;
     private const int VnumGameDataMajor = 3;
     private const byte VnumGameDataMinor = 3;
 
@@ -25,7 +26,7 @@ internal static partial class SmallDat
     {
         string emptyGuid = Guid.Empty.ToString();
         int result = CreateDatFile(
-            Handle, datFilePath, 0, BlockSize, VnumDatFile, 0, VnumGameDataMajor, VnumGameDataMinor, emptyGuid, emptyGuid);
+            Handle, datFilePath, 0, BlockSize, VnumDatFile, VnumGameData, VnumGameDataMajor, VnumGameDataMinor, emptyGuid, emptyGuid);
         if (result != Handle)
         {
             throw new InvalidOperationException($"datexport.dll could not create {datFilePath}: {result}");
@@ -47,7 +48,7 @@ internal static partial class SmallDat
         int unknown,
         int blockSize,
         int vnumDatFile,
-        int unknown2,
+        int vnumGameData,
         int vnumGameDataMajor,
         byte vnumGameDataMinor,
         string datIdStamp,

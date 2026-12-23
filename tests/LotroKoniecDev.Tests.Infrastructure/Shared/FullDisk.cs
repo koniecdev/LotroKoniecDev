@@ -20,6 +20,7 @@ internal sealed unsafe partial class FullDisk : IDisposable
 
     private static nint _setEndOfFile;
     private static int _changesLeft;
+    private static Action? _beforeChange;
 
     private readonly nint* _link;
     private readonly nint _original;
@@ -27,12 +28,14 @@ internal sealed unsafe partial class FullDisk : IDisposable
     public void Dispose() => Write(_original);
 
     /// <param name="changesBeforeFull">How many changes of a file's length still work before the disk is full.</param>
-    public FullDisk(int changesBeforeFull = 0)
+    /// <param name="beforeChange">Runs before each change that still works. The library calls it, so it must not throw.</param>
+    public FullDisk(int changesBeforeFull = 0, Action? beforeChange = null)
     {
         _link = FindLink((byte*)NativeLibrary.Load(DllName, typeof(DatFileHandler).Assembly, DllImportSearchPath.AssemblyDirectory));
         _original = *_link;
         _setEndOfFile = _original;
         _changesLeft = changesBeforeFull;
+        _beforeChange = beforeChange;
         Write((nint)(delegate* unmanaged[Stdcall]<nint, int>)&RefuseToGrow);
     }
 
@@ -42,6 +45,7 @@ internal sealed unsafe partial class FullDisk : IDisposable
         if (_changesLeft > 0)
         {
             _changesLeft--;
+            _beforeChange?.Invoke();
             return ((delegate* unmanaged[Stdcall]<nint, int>)_setEndOfFile)(file);
         }
 

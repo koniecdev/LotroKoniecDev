@@ -274,6 +274,34 @@ public sealed class DatFileHandlerTests : IDisposable
     }
 
     [Fact]
+    public void ReadVersion_ADatTheLibraryOpens_ShouldReturnItsNumbers()
+    {
+        // Arrange
+        CreateSmallDat();
+
+        // Act
+        Result<DatVersionInfo> result = _sut.ReadVersion(DatFilePath);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.ShouldBe(new DatVersionInfo(VnumDatFile: 112, VnumGameData: 3));
+    }
+
+    [Fact]
+    public void ReadVersion_AFileTheLibraryRefuses_ShouldFail()
+    {
+        // Arrange
+        WriteDatFile(stoppedWriteMark: 0);
+
+        // Act
+        Result<DatVersionInfo> result = _sut.ReadVersion(DatFilePath);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(DomainErrors.DatFile.CannotOpen(DatFilePath));
+    }
+
+    [Fact]
     public void GetSubfileData_ASubfileThatIsThere_ShouldReturnItsBytes()
     {
         // Arrange
@@ -626,6 +654,23 @@ public sealed class DatFileHandlerTests : IDisposable
     }
 
     [Fact]
+    public void FinishStoppedWrite_AHeaderThatCannotBeReadAfterIt_ShouldFail()
+    {
+        // Arrange: the library finishes the save, but Windows refuses our look at the mark after it. Then nobody knows
+        // that the file is whole.
+        SaveOnAFullDisk();
+        using FullDisk disk = new(changesBeforeFull: int.MaxValue, beforeChange: DenyReading);
+
+        // Act
+        Result result = _sut.FinishStoppedWrite(DatFilePath);
+
+        // Assert
+        File.Exists(JournalPath).ShouldBeFalse("precondition: the library must finish the save, or this proves nothing");
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(DomainErrors.DatFile.StoppedWriteNotFinished(DatFilePath));
+    }
+
+    [Fact]
     public void FinishStoppedWrite_TheDiskIsStillFull_ShouldFailAndLetGoOfTheFile()
     {
         // Arrange
@@ -724,11 +769,7 @@ public sealed class DatFileHandlerTests : IDisposable
         using FileStream ours = new(
             DatFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, bufferSize: 0);
         int handle = _sut.Open(DatFilePath, DatFileAccess.Read).Value;
-        FileInfo dat = new(DatFilePath);
-        FileSecurity rights = dat.GetAccessControl();
-        rights.AddAccessRule(new FileSystemAccessRule(
-            WindowsIdentity.GetCurrent().User!, FileSystemRights.ReadData, AccessControlType.Deny));
-        dat.SetAccessControl(rights);
+        DenyReading();
 
         // Act
         _sut.Close(handle);
@@ -798,6 +839,15 @@ public sealed class DatFileHandlerTests : IDisposable
         CreateSmallDat();
 
         return _sut.Open(DatFilePath, access).Value;
+    }
+
+    private void DenyReading()
+    {
+        FileInfo dat = new(DatFilePath);
+        FileSecurity rights = dat.GetAccessControl();
+        rights.AddAccessRule(new FileSystemAccessRule(
+            WindowsIdentity.GetCurrent().User!, FileSystemRights.ReadData, AccessControlType.Deny));
+        dat.SetAccessControl(rights);
     }
 
     /// <summary>Leaves a DAT whose save stopped after its mark was set, with the journal that can finish it.</summary>

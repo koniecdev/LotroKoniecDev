@@ -191,8 +191,9 @@ internal sealed record TranslationListQuery
     }
 
     /// <summary>
-    /// The editor's way back to the list (#1452). The path is always the list page, and every value is
-    /// encoded into the query string, so no value can make the link leave the site.
+    /// The list page with this search and these filters: the editor's way back (#1452) and the link on a
+    /// FileId (#1756). The path is always the list page, and every value is encoded into the query string,
+    /// so no value can make the link leave the site.
     /// </summary>
     public string ToListRelativeUri() =>
         QueryHelpers.AddQueryString(PagePath, PageQueryParameters(PageUnlessFirst()));

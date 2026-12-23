@@ -349,14 +349,16 @@ code {
     color: var(--text-mute);
 }
 
-.guide-links a {
+.guide-links a,
+.file-id-link {
     color: var(--accent-hi);
     text-decoration: underline;
     text-underline-offset: 2px;
     white-space: nowrap;
 }
 
-.guide-links a:hover {
+.guide-links a:hover,
+.file-id-link:hover {
     color: var(--accent);
 }
 

@@ -776,7 +776,7 @@ public sealed class EditorTests : BunitContext
         rows[0].TextContent.ShouldContain("Krzepki Topornik");
         rows[0].TextContent.ShouldContain("Wersja robocza");
         rows[0].TextContent.ShouldContain("Gimli");
-        rows[0].QuerySelector("a")!.GetAttribute("href").ShouldBe($"/editor/{draftId.Value}");
+        rows[0].QuerySelector("td.col-actions a")!.GetAttribute("href").ShouldBe($"/editor/{draftId.Value}");
         rows[1].TextContent.ShouldContain("Wytrzymały topór");
         rows[1].TextContent.ShouldContain("Elrohir");
         panel.QuerySelectorAll(".same-source-capped").Length.ShouldBe(0);
@@ -1293,7 +1293,7 @@ public sealed class EditorTests : BunitContext
 
         IRenderedComponent<EditorComponent> component = RenderEditor(id);
 
-        component.Find("section.same-source tbody tr a").GetAttribute("href")
+        component.Find("section.same-source tbody td.col-actions a").GetAttribute("href")
             .ShouldBe($"/editor/{otherId.Value}?{ListState}");
     }
 
@@ -1312,8 +1312,44 @@ public sealed class EditorTests : BunitContext
 
         IRenderedComponent<EditorComponent> component = RenderEditor(id);
 
-        component.Find("section.same-source tbody tr a").GetAttribute("href")
+        component.Find("section.same-source tbody td.col-actions a").GetAttribute("href")
             .ShouldBe($"/editor/{otherId.Value}?{ListState}");
+    }
+
+    [Fact]
+    public void Render_FileIdInTheHeader_OpensTheTextsOfItsFileInANewTabWithoutTheListState()
+    {
+        Guid id = Guid.NewGuid();
+        StubLoad(BuildDetail(sourceText: "Hello.", translatedText: "Cześć."));
+        Navigation().NavigateTo($"/editor/{id}?{ListState}");
+
+        IRenderedComponent<EditorComponent> component = RenderEditor(id);
+
+        IElement link = component.FindAll(".results-meta a").ShouldHaveSingleItem();
+        link.TextContent.ShouldBe("620756992");
+        link.GetAttribute("href").ShouldBe("/translations?search=620756992");
+        link.GetAttribute("target").ShouldBe("_blank");
+        link.GetAttribute("rel").ShouldBe("noopener");
+    }
+
+    [Fact]
+    public void Render_FileIdOfAnotherRow_OpensTheTextsOfItsFileInANewTabWithoutTheListState()
+    {
+        Guid id = Guid.NewGuid();
+        StubLoad(BuildDetail(sourceText: "Stout-axe[D]", translatedText: "Topór wojenny", hasSameSourceText: true));
+        StubSameSourceText(new SameSourceTextTranslationsResponse(
+            [Other(TranslationId.Create(Guid.NewGuid()), 127768437, "Krzepki Topornik", TranslationStatus.Draft, "Gimli")],
+            TotalCount: 1,
+            HasConflictingTranslations: true));
+        Navigation().NavigateTo($"/editor/{id}?{ListState}");
+
+        IRenderedComponent<EditorComponent> component = RenderEditor(id);
+
+        IElement link = component.FindAll("section.same-source tbody td.col-num a").ShouldHaveSingleItem();
+        link.TextContent.ShouldBe("620756996");
+        link.GetAttribute("href").ShouldBe("/translations?search=620756996");
+        link.GetAttribute("target").ShouldBe("_blank");
+        link.GetAttribute("rel").ShouldBe("noopener");
     }
 
     [Fact]

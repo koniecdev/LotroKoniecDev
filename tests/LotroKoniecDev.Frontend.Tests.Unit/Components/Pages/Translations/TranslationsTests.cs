@@ -480,6 +480,63 @@ public sealed class TranslationsTests : BunitContext
             .ShouldBe($"/editor/{row.Id.Value}?page=2&search=Frodo&match=WholeWord&status=Draft&conflictsOnly=true&mine=true&pageSize=25");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Render_FileId_OpensTheTextsOfItsFileInANewTab(bool signedIn)
+    {
+        if (!signedIn)
+        {
+            AddAuthorization().SetNotAuthorized();
+        }
+
+        StubPage(PageOf(Row(canEdit: signedIn), Row(canEdit: signedIn) with { FileId = 620756993 }));
+
+        IRenderedComponent<TranslationsComponent> component = RenderPage();
+
+        IReadOnlyList<IElement> links = component.FindAll("tbody td.col-num a");
+        links.Select(link => link.TextContent).ShouldBe(["620756992", "620756993"]);
+        links.Select(link => link.GetAttribute("href"))
+            .ShouldBe(["/translations?search=620756992", "/translations?search=620756993"]);
+        links.ShouldAllBe(link => link.GetAttribute("target") == "_blank" && link.GetAttribute("rel") == "noopener");
+    }
+
+    [Fact]
+    public void Render_FileId_SaysWhatTheLinkDoesInItsNameAndItsTooltip()
+    {
+        StubPage(SinglePageOf(Row(canEdit: true)));
+
+        IRenderedComponent<TranslationsComponent> component = RenderPage();
+
+        IElement link = component.Find("tbody td.col-num a");
+        link.GetAttribute("aria-label").ShouldBe("Pokaż wszystkie teksty pliku 620756992 w nowej karcie");
+        link.GetAttribute("title").ShouldBe("Pokaż wszystkie teksty pliku 620756992 w nowej karcie");
+    }
+
+    [Fact]
+    public void Render_FileIdOnAFilteredList_LinksWithTheFileIdOnly()
+    {
+        // A filter of this page would hide a part of the file in the new tab (owner decision on #1756).
+        StubPage(SinglePageOf(Row(canEdit: true)));
+        Navigation().NavigateTo(
+            "/translations?search=Frodo&status=Draft&page=2&pageSize=25&conflictsOnly=true&match=WholeWord&mine=true");
+
+        IRenderedComponent<TranslationsComponent> component = RenderPage();
+
+        component.Find("tbody td.col-num a").GetAttribute("href").ShouldBe("/translations?search=620756992");
+    }
+
+    [Fact]
+    public void Render_GossipId_StaysPlainText()
+    {
+        StubPage(SinglePageOf(Row(canEdit: true)));
+
+        IRenderedComponent<TranslationsComponent> component = RenderPage();
+
+        IElement gossipId = component.FindAll("tbody td.col-num").Single(cell => cell.TextContent == "1001");
+        gossipId.QuerySelectorAll("a").ShouldBeEmpty();
+    }
+
     [Fact]
     public void Render_EditLinkOnTheDefaultList_IsTheBareEditorAddress()
     {

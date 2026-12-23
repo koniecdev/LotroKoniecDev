@@ -529,8 +529,8 @@ a run too", with their later edits:
   `OperationCanceledException`; only a timeout is a network error that goes on with the earlier file.
 - **After 5 seconds the status says what the app waits for.** The bar stays without a percent: the server
   sends no length with a compressed file.
-- **The game can start during a long download**, so the run checks again right after it, before it changes
-  anything that belongs to the game file.
+- **The game can start during a long download**, so the run checks again after the download and the copy into
+  the app's own working file, before it removes the mark of a clean game file.
 - **The close can end the process in the middle of the save**, so `TranslationFileCache.Save` replaces the
   file and its `.etag` each in one step. Only while another program holds the file open, which stops that
   step on Windows, it writes in place, as before.

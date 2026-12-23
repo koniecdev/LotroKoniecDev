@@ -10,8 +10,8 @@ public enum TranslationFileSyncOutcome
     UpToDate,
 
     /// <summary>
-    /// The server could not be reached. The launch goes on with the local translation file, so it is
-    /// never held up by the network.
+    /// The server could not be reached, went silent, or took longer than the download may (#1381). The
+    /// launch goes on with the local translation file.
     /// </summary>
     OfflineUsedCache,
 
@@ -20,6 +20,12 @@ public enum TranslationFileSyncOutcome
     /// on with the local translation file.
     /// </summary>
     IntegrityCheckFailedUsedCache,
+
+    /// <summary>
+    /// The file on the server is over this version's size limit, so it was not read to its end. The launch
+    /// goes on with the local translation file (#1381).
+    /// </summary>
+    ResponseTooLargeUsedCache,
 
     /// <summary>
     /// The download endpoint could not be resolved: the service document did not offer it, its href
@@ -41,6 +47,8 @@ public sealed record TranslationFileSyncResponse(TranslationFileSyncOutcome Outc
             $"Could not reach the translation server; continuing with the local translation file. {Detail}".TrimEnd(),
         TranslationFileSyncOutcome.IntegrityCheckFailedUsedCache =>
             $"The downloaded translation file failed the integrity check and was rejected; continuing with the local translation file. {Detail}".TrimEnd(),
+        TranslationFileSyncOutcome.ResponseTooLargeUsedCache =>
+            $"The translation file on the server is too large for this version; continuing with the local translation file. {Detail}".TrimEnd(),
         TranslationFileSyncOutcome.EndpointUnresolvedUsedCache =>
             $"Could not work out where to download the translation file from; continuing with the local translation file. {Detail}".TrimEnd(),
         _ => Outcome.ToString()

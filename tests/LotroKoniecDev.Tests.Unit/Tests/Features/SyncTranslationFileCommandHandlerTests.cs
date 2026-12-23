@@ -4,6 +4,8 @@ using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
 using LotroKoniecDev.Primitives.Constants;
 using LotroKoniecDev.Primitives.Enums;
+using LotroKoniecDev.Tests.Shared;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LotroKoniecDev.Tests.Unit.Tests.Features;
@@ -154,7 +156,7 @@ public sealed class SyncTranslationFileCommandHandlerTests
     [Fact]
     public async Task Handle_WhenServerUnreachable_ShouldNotBlockLaunchAndContinueWithLocalFile()
     {
-        // Arrange: the launch must never wait on the network (spec 0001 Q5). Whether a local file
+        // Arrange: a server that is down must not stop the launch (spec 0001 Q5). Whether a local file
         // exists is the launch path's concern, so the sync only warns here.
         _downloader.FetchAsync(Endpoint, Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(Result.Failure<TranslationFileFetchResult>(DomainErrors.TranslationFileSync.NetworkError("offline")));
@@ -165,6 +167,70 @@ public sealed class SyncTranslationFileCommandHandlerTests
         // Assert
         result.IsSuccess.ShouldBeTrue();
         result.Value.Outcome.ShouldBe(TranslationFileSyncOutcome.OfflineUsedCache);
+        _cache.DidNotReceive().Save(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task Handle_WhenTheFileIsOverTheSizeCap_ShouldSayItIsTooLargeAndWarnInTheLog()
+    {
+        // Arrange: only this warning tells anyone that the file outgrew the cap (#1381).
+        using CapturingLoggerFactory loggerFactory = new();
+        SyncTranslationFileCommandHandler sut = new(
+            _endpointResolver,
+            _downloader,
+            _cache,
+            new SyncTranslationFileCommandValidator(),
+            new Logger<SyncTranslationFileCommandHandler>(loggerFactory));
+        _downloader.FetchAsync(Endpoint, Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Failure<TranslationFileFetchResult>(DomainErrors.TranslationFileSync.ResponseTooLarge(1234)));
+
+        // Act
+        Result<TranslationFileSyncResponse> result = await sut.Handle(Command(), CancellationToken.None);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.Outcome.ShouldBe(TranslationFileSyncOutcome.ResponseTooLargeUsedCache);
+        CapturingLoggerFactory.LogEntry warning = loggerFactory.Entries.ShouldHaveSingleItem();
+        warning.Level.ShouldBe(LogLevel.Warning);
+        warning.EventId.Id.ShouldBe(5202);
+        warning.Message.ShouldContain("1234");
+    }
+
+    [Fact]
+    public async Task Handle_WhenTheServerIsUnreachable_ShouldNotWarnAboutTheSize()
+    {
+        // Arrange
+        using CapturingLoggerFactory loggerFactory = new();
+        SyncTranslationFileCommandHandler sut = new(
+            _endpointResolver,
+            _downloader,
+            _cache,
+            new SyncTranslationFileCommandValidator(),
+            new Logger<SyncTranslationFileCommandHandler>(loggerFactory));
+        _downloader.FetchAsync(Endpoint, Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Failure<TranslationFileFetchResult>(DomainErrors.TranslationFileSync.NetworkError("offline")));
+
+        // Act
+        await sut.Handle(Command(), CancellationToken.None);
+
+        // Assert
+        loggerFactory.Entries.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Handle_WhenTheCallerCancelsTheDownload_ShouldThrowTheCancelAndSaveNothing()
+    {
+        // Arrange
+        using CancellationTokenSource caller = new();
+        await caller.CancelAsync();
+        _downloader.FetchAsync(Endpoint, Arg.Any<string?>(), caller.Token)
+            .Returns(Task.FromCanceled<Result<TranslationFileFetchResult>>(caller.Token));
+
+        // Act
+        Task<Result<TranslationFileSyncResponse>> sync = _sut.Handle(Command(), caller.Token).AsTask();
+
+        // Assert
+        await Should.ThrowAsync<OperationCanceledException>(() => sync);
         _cache.DidNotReceive().Save(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>());
     }
 
@@ -221,8 +287,8 @@ public sealed class SyncTranslationFileCommandHandlerTests
     [Fact]
     public async Task Handle_WhenTheEndpointCannotBeResolved_ShouldNotDownloadAndContinueWithLocalFile()
     {
-        // Arrange: no path is ever guessed (#611), and the launch must not wait on the network, so
-        // this reports instead of failing.
+        // Arrange: no path is ever guessed (#611), and a server that is down must not stop the launch,
+        // so this reports instead of failing.
         _endpointResolver.ResolveAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(Result.Failure<Uri>(
                 DomainErrors.TranslationFileSync.EndpointDiscoveryUnavailable("the server is unreachable.")));

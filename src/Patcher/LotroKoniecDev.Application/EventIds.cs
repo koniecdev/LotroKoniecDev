@@ -64,6 +64,7 @@ internal static class EventIds
     // Translation File Syncing (5200–5299)
     public const int TranslationFileEndpointFallbackToCache = 5200;
     public const int TranslationFileEndpointHintNotPersisted = 5201;
+    public const int TranslationFileOverSizeLimit = 5202;
 
     // App Updating (5300–5399)
     public const int AppUpdateAvailable = 5300;

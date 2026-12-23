@@ -46,8 +46,8 @@ internal sealed partial class SyncTranslationFileCommandHandler
         string? cachedEndpointHref = _cache.ReadEndpointHref(command.TranslationFilePath);
 
         // Every entry point comes from the service document, by rel (ADR-0041, #611). A failed lookup
-        // is treated like an unreachable server: reported, and the launch goes on, because it must not
-        // wait on the network (spec 0001 Q5) and nothing here may guess a path.
+        // is treated like an unreachable server: reported, and the launch goes on, because a server that
+        // is down must not stop it (spec 0001 Q5) and nothing here may guess a path.
         Result<Uri> endpointResult =
             await _endpointResolver.ResolveAsync(command.TmsBaseUrl, cachedEndpointHref, cancellationToken);
 
@@ -65,14 +65,20 @@ internal sealed partial class SyncTranslationFileCommandHandler
 
         if (fetchResult.IsFailure)
         {
-            // The launch must never wait on the network (spec 0001 Q5), so a failed fetch falls back
-            // to the local file; the launch path reports it when it is missing. A download refused by
-            // the integrity check (#391) gets its own outcome, so the report says the file was
-            // refused, not that the server was down.
-            TranslationFileSyncOutcome outcome =
-                fetchResult.Error.Code == DomainErrors.TranslationFileSync.IntegrityCheckFailedCode
-                    ? TranslationFileSyncOutcome.IntegrityCheckFailedUsedCache
-                    : TranslationFileSyncOutcome.OfflineUsedCache;
+            // A failed fetch never stops the launch (spec 0001 Q5): it falls back to the local file, and
+            // the launch path reports it when it is missing. A file the client refused gets its own
+            // outcome, so the report does not say that the server was down (#391, #1381).
+            TranslationFileSyncOutcome outcome = fetchResult.Error.Code switch
+            {
+                DomainErrors.TranslationFileSync.IntegrityCheckFailedCode => TranslationFileSyncOutcome.IntegrityCheckFailedUsedCache,
+                DomainErrors.TranslationFileSync.ResponseTooLargeCode => TranslationFileSyncOutcome.ResponseTooLargeUsedCache,
+                _ => TranslationFileSyncOutcome.OfflineUsedCache
+            };
+
+            if (outcome is TranslationFileSyncOutcome.ResponseTooLargeUsedCache)
+            {
+                LogFileOverSizeLimit(_logger, fetchResult.Error.Message);
+            }
 
             return Result.Success(new TranslationFileSyncResponse(outcome, fetchResult.Error.Message));
         }
@@ -125,4 +131,11 @@ internal sealed partial class SyncTranslationFileCommandHandler
         Message = "Could not persist the translation-file endpoint hint {Endpoint} ({Error}); "
                   + "the sync continues and re-resolves it from discovery next run")]
     private static partial void LogEndpointHintNotPersisted(ILogger logger, string endpoint, string error);
+
+    [LoggerMessage(
+        EventId = EventIds.TranslationFileOverSizeLimit,
+        Level = LogLevel.Warning,
+        Message = "The translation file on the server is over this version's size limit ({Error}); "
+                  + "the sync keeps the earlier file, and no retry can help")]
+    private static partial void LogFileOverSizeLimit(ILogger logger, string error);
 }

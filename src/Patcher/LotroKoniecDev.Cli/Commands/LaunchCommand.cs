@@ -63,9 +63,9 @@ internal sealed class LaunchCommand : AsyncCommand<LaunchCommand.Settings>
         ConsoleWriter.WriteNotice(LauncherNotice.Text);
 
         // Download the current translation file before launching (spec 0001 Q5). Only --skip-sync or a
-        // blank --tms-url turns it off. The launch never waits on the network: a sync that cannot
-        // reach the server falls back to the local file, and a missing local file stops the launch
-        // below. The sync itself stops it only on an invalid URL or a failed save.
+        // blank --tms-url turns it off. A sync that cannot reach the server, or whose download goes silent
+        // or takes over 10 minutes, falls back to the local file, and a missing local file stops the
+        // launch below. The sync itself stops it only on an invalid URL, a failed save or Ctrl-C.
         if (!settings.SkipSync && !string.IsNullOrWhiteSpace(settings.TmsBaseUrl))
         {
             int? syncFailureExitCode = await SyncTranslationFileAsync(settings, cancellationToken);

@@ -332,6 +332,9 @@ public sealed class AppStartTests
                 try
                 {
                     await WaitUntil(() => desktop.ReceivedCalls().Any(call => call.GetMethodInfo().Name == nameof(desktop.Shutdown)));
+
+                    // A value, so the session awaits the whole action (#1689).
+                    return true;
                 }
                 finally
                 {
@@ -670,6 +673,9 @@ public sealed class AppStartTests
                 try
                 {
                     await WaitUntil(() => desktop.MainWindow is MainWindow);
+
+                    // A value, so the session awaits the whole action (#1689).
+                    return true;
                 }
                 finally
                 {

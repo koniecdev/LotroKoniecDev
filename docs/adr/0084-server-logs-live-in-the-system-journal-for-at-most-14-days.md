@@ -1,4 +1,4 @@
-# ADR-0083: Server Logs Live in the System Journal for at Most 14 Days
+# ADR-0084: Server Logs Live in the System Journal for at Most 14 Days
 
 **Status:** Accepted
 **Date:** 2026-12-23
@@ -20,7 +20,7 @@ On 2026-12-22 both servers broke that promise:
 - **The server itself.** The firewall writes every blocked packet to the system journal, and ssh
   writes every login attempt. Prod's journal went back to July. `rsyslog` copied the journal into
   text files under `/var/log`, which it keeps by count, not by age. Some of the blocked packets come
-  from real visitors: the site offers HTTP/3, and its port is closed.
+  from real visitors: until #1801 the site offered HTTP/3, whose port is closed.
 
 `json-file` and Docker's `local` driver limit size, never age. Caddy writes about 43 KB a day, so the
 usual limit of 3 files of 10 MB would hold almost two years.

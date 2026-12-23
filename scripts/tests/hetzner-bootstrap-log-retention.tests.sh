@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Test suite for the log retention leg of the Hetzner bootstrap (scripts/hetzner/bootstrap.sh, #1072,
-# ADR-0083), and for the check in deploy.yml that refuses a box without it.
+# ADR-0084), and for the check in deploy.yml that refuses a box without it.
 #
 # The leg keeps the privacy policy's promise about visitors' addresses: every log of the box goes to
 # the system journal, which deletes by age. The tools it calls (systemctl, journalctl, fail2ban-client,

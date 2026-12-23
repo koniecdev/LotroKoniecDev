@@ -49,7 +49,7 @@ staging.
 | Users | `root` (key-only) · `deploy` (docker group, key-only, locked password — CD and day-2 ops run as this user) |
 | Firewall | ufw: deny incoming except **22/80/443**, allow outgoing · **`DOCKER-USER`**: from the public interface only **80/443** reach a container, everything else published is dropped. ufw cannot filter a published port (Docker's DNAT runs first), this chain can (#808). Rules script `/usr/local/sbin/docker-user-firewall`, re-applied by `docker-user-firewall.service` whenever Docker starts, both laid down by `bootstrap.sh` |
 | Intrusion / patching | fail2ban (sshd jail, systemd backend) · unattended-upgrades, plus a reboot on the nights an update needs one: **staging 01:30 UTC, prod 02:30 UTC** (#1327, see [Gotchas](#gotchas)) |
-| Logs | every log is in the **system journal**, for at most **14 days** and 1 GB: the containers, ssh, the firewall, fail2ban, the backup (ADR-0083). Only root can read it. No rsyslog, so no `/var/log/syslog` or `auth.log` ([Gotchas](#gotchas)) |
+| Logs | every log is in the **system journal**, for at most **14 days** and 1 GB: the containers, ssh, the firewall, fail2ban, the backup (ADR-0084). Only root can read it. No rsyslog, so no `/var/log/syslog` or `auth.log` ([Gotchas](#gotchas)) |
 | Container runtime | Docker Engine + compose plugin (the box's own — bootstrap **adopts** it, never swaps it: see [Gotchas](#gotchas)) |
 | Registry | Our four images on **ghcr.io**, Caddy and RabbitMQ on Docker Hub: all **public**, pulled without a login. `bootstrap.sh` stores no registry login, and `deploy.sh` ignores `deploy`'s Docker config (#1330, see [Gotchas](#gotchas)) |
 | DB | none on the box — **Neon** is the database for prod AND staging (ADR-0034 §2) |
@@ -4310,7 +4310,7 @@ works for `up` too. It does not.
 
   `scripts/tests/hetzner-bootstrap-reboot.tests.sh` drives the real `ensure_unattended_reboot` against
   a throwaway file, in `pr-verify` and `ci`.
-- **Every log on a box is deleted after 14 days** (#1072, ADR-0083). The logs hold visitors' addresses,
+- **Every log on a box is deleted after 14 days** (#1072, ADR-0084). The logs hold visitors' addresses,
   and the privacy policy promises at most 30 days. So every log goes to the system journal, which
   deletes by age: 14 days, at most 1 GB. The `ensure_log_retention` leg of `bootstrap.sh` sets the
   limit, moves fail2ban's log there and removes rsyslog with its text files. The services of

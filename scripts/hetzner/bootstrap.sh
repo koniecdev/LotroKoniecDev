@@ -19,7 +19,7 @@
 #   * unattended-upgrades (security patches apply themselves), plus a night reboot when an update
 #     needs one, at REBOOT_TIME (UTC; required on a box's first run — #1327)
 #   * every log of the box in the system journal, which deletes what is older than 14 days
-#     (#1072, ADR-0083)
+#     (#1072, ADR-0084)
 #   * non-root `deploy` user: docker group, ssh key auth only (key copied from root), locked
 #     password; owns /opt/lotro and /opt/tks (the two compose stacks — ADR-0034 §5) and /opt/obs
 #     (the observability stack — ADR-0050)
@@ -328,7 +328,7 @@ ensure_stack_directories() {
 }
 
 # Logs hold visitors' addresses, and the privacy policy promises to keep those for at most 30 days
-# (#1072, ADR-0083). So every log of the box goes to the system journal, which deletes by age: 14
+# (#1072, ADR-0084). So every log of the box goes to the system journal, which deletes by age: 14
 # days, and prod's backups keep a copy for about a week more. The containers of compose.hetzner.yaml
 # write there too, so CD refuses a box without the file this leg writes (deploy.yml).
 #
@@ -346,7 +346,7 @@ ensure_log_retention() {
 
     install -d -m 0755 "$(dirname "$journald_conf")"
     if write_file "$journald_conf" 0644 << 'EOF'
-# Written by LotroKoniecDev scripts/hetzner/bootstrap.sh (#1072, ADR-0083); edits here are overwritten.
+# Written by LotroKoniecDev scripts/hetzner/bootstrap.sh (#1072, ADR-0084); edits here are overwritten.
 # The privacy policy promises at most 30 days for logs that hold visitors' addresses.
 [Journal]
 MaxRetentionSec=14day
@@ -371,7 +371,7 @@ EOF
     fi
 
     if write_file "$fail2ban_conf" 0644 << 'EOF'
-# Written by LotroKoniecDev scripts/hetzner/bootstrap.sh (#1072, ADR-0083); edits here are overwritten.
+# Written by LotroKoniecDev scripts/hetzner/bootstrap.sh (#1072, ADR-0084); edits here are overwritten.
 [Definition]
 logtarget = SYSTEMD-JOURNAL
 EOF

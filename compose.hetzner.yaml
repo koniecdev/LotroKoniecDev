@@ -102,7 +102,7 @@ x-app-stop-grace-period: &app-stop-grace-period
   stop_grace_period: 35s
 
 # Every container writes its log to the box's system journal, which deletes what is older than 14 days
-# (#1072, ADR-0083). The logs hold visitors' addresses, and the privacy policy promises at most 30 days.
+# (#1072, ADR-0084). The logs hold visitors' addresses, and the privacy policy promises at most 30 days.
 # Docker's default driver has no age limit, and a deploy does not replace Caddy's container.
 # bootstrap.sh sets the limit, and CD refuses to deploy to a box without it. Every service takes this
 # block, and scripts/tests/hetzner-deploy.tests.sh checks that none forgets it. `docker logs` and Alloy

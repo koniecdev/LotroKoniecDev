@@ -510,7 +510,7 @@ pass "no one-off container is built from a static-IP service ($(echo "$pinned" |
 
 CASE='every service logs to the journal'
 # Docker's default log driver has no age limit, and these logs hold visitors' addresses (#1072,
-# ADR-0083). A new service without the line would break the privacy policy's 30 days without a sign.
+# ADR-0084). A new service without the line would break the privacy policy's 30 days without a sign.
 services="$(compose_services)"
 grep -qx 'caddy' <<< "$services" || fail 'found no caddy service, so this case reads the file wrong' "$services"
 missing="$(comm -23 <(printf '%s\n' "$services") <(compose_services '    logging: *journald-logging'))"

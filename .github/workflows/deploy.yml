@@ -372,7 +372,7 @@ jobs:
           # — the box has no such variable. Intentional.
           # The log check comes before the first change on the box, so a refused deploy leaves its files
           # alone (#1205). On a box without the 14-day limit, the containers' logs, with visitors'
-          # addresses in them, would be kept with no time limit at all (#1072, ADR-0083).
+          # addresses in them, would be kept with no time limit at all (#1072, ADR-0084).
           # shellcheck disable=SC2029
           ssh box "
             set -e

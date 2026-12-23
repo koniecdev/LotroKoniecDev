@@ -427,7 +427,8 @@ rebase brings them.
   `gate-runner` runs it again alone and sorts the failure. `Tests.E2E` needs the ignored game file
   `tests/LotroKoniecDev.Tests.E2E/TestData/client_local_English.dat` and skips when the gate folder
   does not have it. When the gate report shows that it skipped, a Windows session that does the
-  Windows check (step 8) runs that project in a folder that has the file, and reports those counts.
+  Windows check (step 8) puts the file into its own folder, runs that project there on the same
+  commit, and reports those counts. Never in another checkout that has the file: it holds other code.
   Local minutes cost nothing; GitHub Actions minutes are the scarce resource, so a suite skipped
   here and run on a runner is pure waste. Anything
   that will not run locally is unproven: say which, and do not open the PR. The one exception is

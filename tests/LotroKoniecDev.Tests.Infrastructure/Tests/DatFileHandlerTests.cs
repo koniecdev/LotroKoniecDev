@@ -1,15 +1,20 @@
 using System.Buffers.Binary;
+using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
+using LotroKoniecDev.Domain.Models;
 using LotroKoniecDev.Infrastructure.Diagnostics;
 using LotroKoniecDev.Infrastructure.Windows.DatFile;
 using LotroKoniecDev.Primitives.Enums;
+using LotroKoniecDev.Tests.Infrastructure.Shared;
+using NSubstitute;
 
 namespace LotroKoniecDev.Tests.Infrastructure.Tests;
 
 /// <summary>
 /// The rule of the mark that a stopped write leaves in the header of a DAT (ADR-0085), on small stand-in files that
-/// <c>datexport.dll</c> refuses to open. What the library does with a real DAT is in <c>Tests.E2E</c>.
+/// <c>datexport.dll</c> refuses to open, and the answers of the real library on a small DAT that it makes itself.
+/// What the library does with the game's own DAT is in <c>Tests.E2E</c>.
 /// </summary>
 public sealed class DatFileHandlerTests : IDisposable
 {
@@ -21,11 +26,22 @@ public sealed class DatFileHandlerTests : IDisposable
 
     private const int FileLength = 4096;
 
+    private const int TextFileId = 0x25000001;
+
+    private const int Version = 3;
+
+    private const int Iteration = 26739;
+
+    /// <summary>More than the small DAT has room for, so the file has to grow.</summary>
+    private const int LargeSize = 4 * 1024 * 1024;
+
     private readonly string _directory = Path.Combine(Path.GetTempPath(), $"lotro-dat-handler-tests-{Guid.NewGuid():N}");
 
     private readonly DatFileHandler _sut = new(new WriteAccessChecker());
 
     private string DatFilePath => Path.Combine(_directory, "client_local_English.dat");
+
+    private string JournalPath => DatFilePath + ".jrnl";
 
     public void Dispose()
     {
@@ -74,6 +90,45 @@ public sealed class DatFileHandlerTests : IDisposable
     }
 
     [Fact]
+    public void FinishStoppedWrite_AFolderInPlaceOfTheFile_ShouldSucceed()
+    {
+        // Arrange: Windows answers a read of a folder with "access denied", as for a file the player may not read.
+        Directory.CreateDirectory(DatFilePath);
+
+        // Act
+        Result result = _sut.FinishStoppedWrite(DatFilePath);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" ")]
+    public void FinishStoppedWrite_ABlankPath_ShouldThrow(string? datFilePath)
+    {
+        // Act
+        Action action = () => _sut.FinishStoppedWrite(datFilePath!);
+
+        // Assert
+        action.ShouldThrow<ArgumentException>();
+    }
+
+    [Fact]
+    public void FinishStoppedWrite_AfterDispose_ShouldThrow()
+    {
+        // Arrange
+        _sut.Dispose();
+
+        // Act
+        Action action = () => _sut.FinishStoppedWrite(DatFilePath);
+
+        // Assert
+        action.ShouldThrow<ObjectDisposedException>();
+    }
+
+    [Fact]
     public void FinishStoppedWrite_AHeaderAnotherProgramHolds_ShouldSucceed()
     {
         // Arrange: the launcher in the middle of its own save. The open that follows then says that the file is in use.
@@ -98,6 +153,21 @@ public sealed class DatFileHandlerTests : IDisposable
 
         // Assert
         result.Error.ShouldBe(DomainErrors.DatFile.StoppedWriteNotFinished(DatFilePath));
+    }
+
+    [Fact]
+    public void FinishStoppedWrite_AMarkedFileAndNoLibrary_ShouldSayThatTheLibraryIsMissing()
+    {
+        // Arrange
+        WriteDatFile(stoppedWriteMark: 1);
+        using SecondDatFileHandler second = new() { LoadFailure = new DllNotFoundException() };
+
+        // Act
+        Result result = second.Handler.FinishStoppedWrite(DatFilePath);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Message.ShouldContain("datexport.dll not found");
     }
 
     [Theory]
@@ -147,6 +217,291 @@ public sealed class DatFileHandlerTests : IDisposable
         result.Error.ShouldBe(DomainErrors.DatFile.CannotOpen(DatFilePath));
     }
 
+    [Theory]
+    [InlineData(DatFileAccess.Read)]
+    [InlineData(DatFileAccess.ReadWrite)]
+    public void Open_NoLibrary_ShouldSayThatTheLibraryIsMissing(DatFileAccess access)
+    {
+        // Arrange: an antivirus program can take the library away.
+        WriteDatFile(stoppedWriteMark: 0);
+        using SecondDatFileHandler second = new() { LoadFailure = new DllNotFoundException() };
+
+        // Act
+        Result<int> result = second.Handler.Open(DatFilePath, access);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Message.ShouldContain("datexport.dll not found");
+    }
+
+    [Fact]
+    public void ReadVersion_NoLibrary_ShouldSayThatTheLibraryIsMissing()
+    {
+        // Arrange
+        WriteDatFile(stoppedWriteMark: 0);
+        using SecondDatFileHandler second = new() { LoadFailure = new DllNotFoundException() };
+
+        // Act
+        Result<DatVersionInfo> result = second.VersionReader.ReadVersion(DatFilePath);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Message.ShouldContain("datexport.dll not found");
+    }
+
+    [Fact]
+    public void PutSubfileData_ASubfileThatIsNotThere_ShouldRefuseAndAddNothing()
+    {
+        // Arrange
+        int handle = OpenSmallDat(DatFileAccess.ReadWrite);
+
+        // Act
+        Result result = _sut.PutSubfileData(handle, TextFileId, [1, 2, 3], Version, Iteration);
+
+        // Assert
+        result.Error.ShouldBe(DomainErrors.DatFile.DeleteRefused(TextFileId));
+        SaveAndListSubfiles(handle).ShouldNotContainKey(TextFileId);
+    }
+
+    [Fact]
+    public void PutSubfileData_EmptyData_ShouldFailAndKeepTheSubfile()
+    {
+        // Arrange
+        int handle = OpenSmallDat(DatFileAccess.ReadWrite);
+        _sut.PutBackSubfileData(handle, TextFileId, [1, 2, 3], Version, Iteration);
+
+        // Act
+        Result result = _sut.PutSubfileData(handle, TextFileId, [], Version, Iteration);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        SaveAndListSubfiles(handle).ShouldContainKeyAndValue(TextFileId, (3, Iteration));
+    }
+
+    [Fact]
+    public void PutSubfileData_NoData_ShouldThrow()
+    {
+        // Arrange
+        int handle = OpenSmallDat(DatFileAccess.ReadWrite);
+
+        // Act
+        Action action = () => _sut.PutSubfileData(handle, TextFileId, null!, Version, Iteration);
+
+        // Assert
+        action.ShouldThrow<ArgumentNullException>();
+    }
+
+    [Fact]
+    public void PutSubfileData_AHandleItDidNotOpen_ShouldThrow()
+    {
+        // Arrange: the library keeps one list of handles for the whole process, and a handle that is not on it ends
+        // the process.
+        CreateSmallDat();
+        using DatFileHandler other = new(new WriteAccessChecker());
+        int handle = other.Open(DatFilePath, DatFileAccess.ReadWrite).Value;
+
+        // Act
+        Action action = () => _sut.PutSubfileData(handle, TextFileId, [1, 2, 3], Version, Iteration);
+
+        // Assert
+        action.ShouldThrow<ArgumentException>();
+    }
+
+    [Fact]
+    public void PutSubfileData_AfterDispose_ShouldThrow()
+    {
+        // Arrange
+        int handle = OpenSmallDat(DatFileAccess.ReadWrite);
+        _sut.Dispose();
+
+        // Act
+        Action action = () => _sut.PutSubfileData(handle, TextFileId, [1, 2, 3], Version, Iteration);
+
+        // Assert
+        action.ShouldThrow<ObjectDisposedException>();
+    }
+
+    [Fact]
+    public void PutSubfileData_TheLibraryThrows_ShouldReturnAWriteError()
+    {
+        // Arrange
+        CreateSmallDat();
+        using SecondDatFileHandler second = new();
+        int handle = second.Handler.Open(DatFilePath, DatFileAccess.ReadWrite).Value;
+        second.LoadFailure = new DllNotFoundException("broken");
+
+        // Act
+        Result result = second.Handler.PutSubfileData(handle, TextFileId, [1, 2, 3], Version, Iteration);
+
+        // Assert
+        result.Error.ShouldBe(DomainErrors.DatFile.WriteError(TextFileId, "broken"));
+    }
+
+    [Fact]
+    public void PutSubfileData_NoMemory_ShouldNameTheSize()
+    {
+        // Arrange
+        CreateSmallDat();
+        using SecondDatFileHandler second = new();
+        int handle = second.Handler.Open(DatFilePath, DatFileAccess.ReadWrite).Value;
+        second.LoadFailure = new OutOfMemoryException();
+
+        // Act
+        Result result = second.Handler.PutSubfileData(handle, TextFileId, [1, 2, 3], Version, Iteration);
+
+        // Assert
+        result.Error.ShouldBe(DomainErrors.DatFile.WriteError(TextFileId, "Out of memory allocating 3 bytes"));
+    }
+
+    [Fact]
+    public void PutBackSubfileData_ASubfileThatIsGone_ShouldWriteIt()
+    {
+        // Arrange
+        int handle = OpenSmallDat(DatFileAccess.ReadWrite);
+
+        // Act
+        Result result = _sut.PutBackSubfileData(handle, TextFileId, [1, 2, 3], Version, Iteration);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        SaveAndListSubfiles(handle).ShouldContainKeyAndValue(TextFileId, (3, Iteration));
+    }
+
+    [Fact]
+    public void PutBackSubfileData_TheLibraryRefusesTheWrite_ShouldFail()
+    {
+        // Arrange: the library answers -1, as it does on a full disk.
+        int handle = OpenSmallDat(DatFileAccess.Read);
+
+        // Act
+        Result result = _sut.PutBackSubfileData(handle, TextFileId, [1, 2, 3], Version, Iteration);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("DatFile.WriteError");
+    }
+
+    [Fact]
+    public void Flush_TheJournalCannotBeWritten_ShouldFail()
+    {
+        // Arrange
+        int handle = OpenSmallDat(DatFileAccess.ReadWrite);
+        _sut.PutBackSubfileData(handle, TextFileId, [1, 2, 3], Version, Iteration);
+        using FileStream holder = new(JournalPath, FileMode.Create, FileAccess.ReadWrite, FileShare.None);
+
+        // Act
+        Result result = _sut.Flush(handle);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(DomainErrors.DatFile.SaveFailed);
+    }
+
+    [Fact]
+    public void Flush_TheGameFileCannotGrow_ShouldFail()
+    {
+        // Arrange: the library answers the first call with success here. Only the second call fails (ADR-0085 §4).
+        int handle = OpenSmallDat(DatFileAccess.ReadWrite);
+        _sut.PutBackSubfileData(handle, TextFileId, new byte[LargeSize], Version, Iteration);
+        using FullDisk fullDisk = new();
+
+        // Act
+        Result result = _sut.Flush(handle);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(DomainErrors.DatFile.SaveFailed);
+    }
+
+    [Fact]
+    public void Flush_AFolderThatRefusesNewFiles_ShouldSaveWithNoJournal()
+    {
+        // Arrange: the journal cannot be made, as in the folder of a player who allowed only the text file (spec 0016).
+        IWriteAccessChecker refusingFolder = Substitute.For<IWriteAccessChecker>();
+        refusingFolder.CanWriteTo(_directory).Returns(false);
+        using DatFileHandler sut = new(refusingFolder);
+        CreateSmallDat();
+        int handle = sut.Open(DatFilePath, DatFileAccess.ReadWrite).Value;
+        sut.PutBackSubfileData(handle, TextFileId, [1, 2, 3], Version, Iteration);
+        using FileStream holder = new(JournalPath, FileMode.Create, FileAccess.ReadWrite, FileShare.None);
+
+        // Act
+        Result result = sut.Flush(handle);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Close_AfterASaveWithNoJournal_ShouldLetGoOfTheFile()
+    {
+        // Arrange: „Graj” starts the game also after a failed save, and our window stays open next to it. A file we
+        // still hold is a file the launcher cannot open.
+        int handle = OpenSmallDat(DatFileAccess.ReadWrite);
+        _sut.PutBackSubfileData(handle, TextFileId, [1, 2, 3], Version, Iteration);
+        using FileStream holder = new(JournalPath, FileMode.Create, FileAccess.ReadWrite, FileShare.None);
+        Result flushResult = _sut.Flush(handle);
+
+        // Act
+        _sut.Close(handle);
+
+        // Assert
+        flushResult.IsFailure.ShouldBeTrue("precondition: the save must fail, or this proves nothing");
+        Should.NotThrow(() => File.Open(DatFilePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None).Dispose());
+    }
+
+    [Fact]
+    public void Close_AfterASaveThatStoppedHalfWay_ShouldLetGoOfTheFile()
+    {
+        // Act
+        SaveOnAFullDisk();
+
+        // Assert
+        Should.NotThrow(() => File.Open(DatFilePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None).Dispose());
+    }
+
+    [Theory]
+    [InlineData(DatFileAccess.Read)]
+    [InlineData(DatFileAccess.ReadWrite)]
+    public void Open_ASaveThatStoppedHalfWay_ShouldFinishItFirst(DatFileAccess access)
+    {
+        // Arrange
+        SaveOnAFullDisk();
+
+        // Act
+        Result<int> result = _sut.Open(DatFilePath, access);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        _sut.GetAllSubfileSizes(result.Value).ShouldContainKeyAndValue(TextFileId, (LargeSize, Iteration));
+        File.Exists(JournalPath).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void FinishStoppedWrite_TheDiskIsStillFull_ShouldFailAndLetGoOfTheFile()
+    {
+        // Arrange
+        SaveOnAFullDisk();
+        using FullDisk fullDisk = new();
+
+        // Act
+        Result result = _sut.FinishStoppedWrite(DatFilePath);
+
+        // Assert
+        result.Error.ShouldBe(DomainErrors.DatFile.StoppedWriteNotFinished(DatFilePath));
+        Should.NotThrow(() => File.Open(DatFilePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None).Dispose());
+    }
+
+    [Fact]
+    public void Constructor_NoWriteAccessChecker_ShouldThrow()
+    {
+        // Act
+        Action action = () => _ = new DatFileHandler(null!);
+
+        // Assert
+        action.ShouldThrow<ArgumentNullException>();
+    }
+
     private byte[] WriteDatFile(uint stoppedWriteMark)
     {
         byte[] content = new byte[FileLength];
@@ -157,5 +512,40 @@ public sealed class DatFileHandlerTests : IDisposable
         File.WriteAllBytes(DatFilePath, content);
 
         return content;
+    }
+
+    private void CreateSmallDat()
+    {
+        Directory.CreateDirectory(_directory);
+        SmallDat.Create(DatFilePath);
+    }
+
+    private int OpenSmallDat(DatFileAccess access)
+    {
+        CreateSmallDat();
+
+        return _sut.Open(DatFilePath, access).Value;
+    }
+
+    /// <summary>Leaves a DAT whose save stopped after its mark was set, with the journal that can finish it.</summary>
+    private void SaveOnAFullDisk()
+    {
+        int handle = OpenSmallDat(DatFileAccess.ReadWrite);
+        _sut.PutBackSubfileData(handle, TextFileId, new byte[LargeSize], Version, Iteration);
+
+        using (new FullDisk())
+        {
+            _sut.Flush(handle);
+            _sut.Close(handle);
+        }
+    }
+
+    /// <summary>What a program that opens the file after the save finds. The list of an open file does not show its changes.</summary>
+    private Dictionary<int, (int Size, int Iteration)> SaveAndListSubfiles(int handle)
+    {
+        _sut.Flush(handle);
+        _sut.Close(handle);
+
+        return _sut.GetAllSubfileSizes(_sut.Open(DatFilePath, DatFileAccess.Read).Value);
     }
 }

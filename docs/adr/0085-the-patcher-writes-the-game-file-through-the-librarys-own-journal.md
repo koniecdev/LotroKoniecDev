@@ -67,12 +67,15 @@ logs a warning and goes on: the clean start replaces the file anyway.
 writes again.
 
 - **`Flush` calls the library twice.** The library drops the result of its second half: when the change of the
-  file fails, it still returns 1. A second call then returns 0, and after a good save it returns 1. No automated
-  test covers this, because it needs a full disk. It was measured on a small disk that was really full.
+  file fails, it still returns 1. A second call then returns 0, and after a good save it returns 1.
 - After a failed save the file can be old, half changed with the mark, or completely new, because closing the
   file tries the save once more. §2 handles all three.
 - After a failed save the run closes the file and does not call `Flush` again. Closing repeats the save by
   itself, and nobody could use another result.
+- **After a failed save the library does not close the file.** Its own close stops at the failed save and forgets
+  the Windows handle. Our process would then keep the file locked until it ends, so the launcher could not open it
+  and the next „Graj” would fail too. So `DatFileHandler` looks after every close if the file is still locked, and
+  closes the handle that our process has to it (`AbandonedDatHandle`). The library has no call for this.
 
 ### 5. A failed write of one record puts the old bytes back
 
@@ -171,10 +174,12 @@ On a full disk this breaks the game file (measured). Rejected.
 - `IDatFileHandler`: `Flush` returns a `Result`; `PutBackSubfileData` is a put without the delete;
   `FinishStoppedWrite`.
 - `DatFileHandlerExtensions.ReplaceSubFile`: §5.
+- `AbandonedDatHandle`: the last point of §4.
 - `PatchingService`: the order is save, then ledger, then snapshot.
-- Tests: the kill tests and the test of the refusing folder are in `Tests.E2E` (`StoppedPatchE2ETests`). They need
-  the game file, so CI skips them. #1784 removes the command-line `patch` that they start, so it has to give them
-  another program to kill.
+- Tests: `DatFileHandlerTests` runs the real library on a small DAT that the library makes itself, so CI runs it on
+  Windows with no game file. It covers a stopped save, a full disk and a folder that refuses new files. The kill of
+  a real patch on the game's own file is in `Tests.E2E` (`StoppedPatchE2ETests`), which CI skips. #1784 removes the
+  command-line `patch` that it starts, so it has to give it another program to kill.
 
 ## References
 

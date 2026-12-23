@@ -323,6 +323,11 @@ over, through stand-in commands (`Shared/CliStandInCommands.cs`), `CliProgramTes
 `Main` builds it, and `CliCommandCatchTests`, `ConsoleStatusReporterTests` and
 `BackupManagerTests` that the commands' own catches and a failed restore reach `patcher.log`.
 
+`DatFileHandlerTests` (#1800, ADR-0085) runs the real `datexport.dll` with no game file: `Shared/SmallDat.cs` lets the
+library make a DAT of 1 MB, `Shared/FullDisk.cs` stops every file the library writes from growing, and
+`Shared/SecondDatFileHandler.cs` makes the load of the library fail. The library keeps one list of open DATs for the
+whole process, so tests that open a DAT stay in this one class: xUnit runs the tests of a class one after another.
+
 The project targets `net10.0-windows` with an x86 `PlatformTarget`. It builds everywhere and
 **runs on Windows only**, where it needs the x86 .NET runtime (without it the run aborts and
 `dotnet test` exits 1). Off Windows, `dotnet test` compiles it, runs none of its tests, prints one

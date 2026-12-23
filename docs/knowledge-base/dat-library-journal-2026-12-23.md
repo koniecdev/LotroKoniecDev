@@ -79,6 +79,10 @@ save.
 After a failed save the file can be old, half changed with the mark, or completely new: closing it tries the save
 once more.
 
+**After a failed save the library does not close the file.** Its close function tries the save again, stops when that
+fails, and forgets the Windows handle. The file then stays locked until the program ends. It is the same after a
+save that stopped half way. With 130 the file is closed (read from the code of the library, and tested).
+
 ### A disk that is really full
 
 A small DAT (`client_map_14.dat`, 23 MB, 65,028 records) on a virtual disk of 80 MB, filled to the last byte or
@@ -115,6 +119,11 @@ Opening the file takes the same time with both flags.
 - The library keeps the list of records it read first, for as long as the file is open. A list read before a
   change does not show the change.
 - Putting the same bytes into a record that is still there changes nothing, with or without the delete.
+
+### A DAT for tests
+
+The library can make an empty DAT of 1 MB itself (`CreateDatFile`), and the same journal rules hold for it. So the
+tests of `DatFileHandler` need no game file (`Tests.Infrastructure/Shared/SmallDat.cs`).
 
 ## What was not tested
 

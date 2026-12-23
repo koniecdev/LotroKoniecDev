@@ -16,7 +16,7 @@ public sealed class DatFileHandler : IDatFileHandler, IDatVersionReader
 {
     private readonly IWriteAccessChecker _writeAccessChecker;
     private readonly Lock _lock = new();
-    private readonly HashSet<int> _openHandles = [];
+    private readonly Dictionary<int, string> _openFilePaths = [];
     private bool _disposed;
 
     /// <param name="access">
@@ -70,7 +70,7 @@ public sealed class DatFileHandler : IDatFileHandler, IDatVersionReader
 
             lock (_lock)
             {
-                _openHandles.Add(result);
+                _openFilePaths[result] = datFilePath;
             }
 
             return Result.Success(result);
@@ -238,25 +238,16 @@ public sealed class DatFileHandler : IDatFileHandler, IDatVersionReader
             return;
         }
 
-        bool shouldClose;
+        string? datFilePath;
         lock (_lock)
         {
-            shouldClose = _openHandles.Remove(handle);
+            if (!_openFilePaths.Remove(handle, out datFilePath))
+            {
+                return;
+            }
         }
 
-        if (!shouldClose)
-        {
-            return;
-        }
-
-        try
-        {
-            DatExportNative.CloseDatFile(handle);
-        }
-        catch
-        {
-            // A failure to close tells us nothing useful here, so it is ignored.
-        }
+        CloseNative(handle, datFilePath);
     }
 
     public Result FinishStoppedWrite(string datFilePath)
@@ -290,7 +281,7 @@ public sealed class DatFileHandler : IDatFileHandler, IDatVersionReader
                 return Result.Failure(DomainErrors.DatFile.StoppedWriteNotFinished(datFilePath));
             }
 
-            DatExportNative.CloseDatFile(result);
+            CloseNative(result, datFilePath);
         }
         catch (Exception ex)
         {
@@ -309,24 +300,17 @@ public sealed class DatFileHandler : IDatFileHandler, IDatVersionReader
             return;
         }
 
-        int[] handlesToClose;
+        KeyValuePair<int, string>[] filesToClose;
         lock (_lock)
         {
-            handlesToClose = [.. _openHandles];
-            _openHandles.Clear();
+            filesToClose = [.. _openFilePaths];
+            _openFilePaths.Clear();
             _disposed = true;
         }
 
-        foreach (int handle in handlesToClose)
+        foreach ((int handle, string datFilePath) in filesToClose)
         {
-            try
-            {
-                DatExportNative.CloseDatFile(handle);
-            }
-            catch
-            {
-                // A failure while disposing tells us nothing useful here, so it is ignored.
-            }
+            CloseNative(handle, datFilePath);
         }
     }
 
@@ -334,6 +318,22 @@ public sealed class DatFileHandler : IDatFileHandler, IDatVersionReader
     {
         ArgumentNullException.ThrowIfNull(writeAccessChecker);
         _writeAccessChecker = writeAccessChecker;
+    }
+
+    /// <summary>
+    /// Closes the file, also when the library cannot save it: its own close then stops before it closes the file.
+    /// </summary>
+    private static void CloseNative(int handle, string datFilePath)
+    {
+        try
+        {
+            DatExportNative.CloseDatFile(handle);
+            AbandonedDatHandle.Close(datFilePath);
+        }
+        catch
+        {
+            // A failure to close tells us nothing useful here, so it is ignored.
+        }
     }
 
     private static Error ExplainOpenException(string datFilePath, Exception exception) =>
@@ -447,7 +447,7 @@ public sealed class DatFileHandler : IDatFileHandler, IDatVersionReader
         bool isValid;
         lock (_lock)
         {
-            isValid = _openHandles.Contains(handle);
+            isValid = _openFilePaths.ContainsKey(handle);
         }
 
         if (!isValid)

@@ -6,6 +6,8 @@ using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
 using LotroKoniecDev.Domain.Models;
 using LotroKoniecDev.Primitives.Enums;
+using LotroKoniecDev.Tests.Shared;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LotroKoniecDev.Tests.Unit.Tests.Features;
@@ -79,6 +81,27 @@ public sealed class SettleCleanStartCommandHandlerTests
 
         // Assert
         result.Value.ShouldBe(CleanStartSettlement.Settled);
+    }
+
+    [Fact]
+    public async Task Handle_AStoppedWriteCannotBeFinished_LogsAWarning()
+    {
+        // Arrange: the settle goes on without it, so only the log says that it happened.
+        _datFileHandler.FinishStoppedWrite(DatFilePath)
+            .Returns(Result.Failure(DomainErrors.DatFile.StoppedWriteNotFinished(DatFilePath)));
+        using CapturingLoggerFactory logs = new();
+        SettleCleanStartCommandHandler sut = new(
+            _files,
+            _datFileHandler,
+            _snapshotStore,
+            new SettleCleanStartCommandValidator(),
+            logs.CreateLogger<SettleCleanStartCommandHandler>());
+
+        // Act
+        await sut.Handle(new SettleCleanStartCommand(DatFilePath, Files), CancellationToken.None);
+
+        // Assert
+        logs.Entries.Where(logged => logged.EventId.Id == 5158).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Warning);
     }
 
     [Fact]

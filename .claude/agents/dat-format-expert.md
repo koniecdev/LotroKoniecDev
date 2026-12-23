@@ -121,13 +121,17 @@ Critical format facts:
   next to a file without the mark means nothing.
 - **`Flush` returns 1 also when the change of the file failed.** Only two good results in a row prove a save. 0 means
   that nothing was saved.
+- **After a failed save `CloseDatFile` leaves the file locked** until the process ends. `DatFileHandler` closes that
+  handle itself (`AbandonedDatHandle`), so never call `CloseDatFile` for a written file anywhere else.
+- A test can run the real library with no game file: `Tests.Infrastructure/Shared/SmallDat.cs` makes a real DAT of 1 MB,
+  and `FullDisk.cs` stops it from growing.
 - `PutBackSubfileData` is the put without the purge, for a subfile that a failed write took out. Replace a subfile with
   `ReplaceSubFile`, which uses it. The library lists the subfiles it read first for as long as the file is open, so
   never look there for a subfile that a write lost.
 - The library's `GetSubfileData` returns the number of bytes, and -2 with an untouched buffer for a missing
   subfile. Our declaration drops that result, so `DatFileHandler` reports such a read as a success.
 - None of this runs on macOS — unit tests mock `IDatFileHandler`; real-DAT verification lives in
-  `Tests.E2E` (`SkippableFact`, Windows-only). Don't write unit tests that need the real DLL.
+  `Tests.E2E` (`SkippableFact`, Windows-only). Don't write unit tests that need the real DLL: those go to `Tests.Infrastructure`.
 
 # Knowledge base — settled questions (do NOT re-investigate)
 

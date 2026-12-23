@@ -253,6 +253,21 @@ public sealed class DatFileHandlerTests : IDisposable
     }
 
     [Fact]
+    public void PutSubfileData_ASubfileThatIsThere_ShouldReplaceIt()
+    {
+        // Arrange
+        int handle = OpenSmallDat(DatFileAccess.ReadWrite);
+        _sut.PutBackSubfileData(handle, TextFileId, [1, 2, 3], Version, Iteration);
+
+        // Act
+        Result result = _sut.PutSubfileData(handle, TextFileId, [4, 5, 6, 7], Version, Iteration);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        SaveAndListSubfiles(handle).ShouldContainKeyAndValue(TextFileId, (4, Iteration));
+    }
+
+    [Fact]
     public void PutSubfileData_ASubfileThatIsNotThere_ShouldRefuseAndAddNothing()
     {
         // Arrange
@@ -436,7 +451,7 @@ public sealed class DatFileHandlerTests : IDisposable
     }
 
     [Fact]
-    public void Close_AfterASaveWithNoJournal_ShouldLetGoOfTheFile()
+    public void Close_AfterASaveWhoseJournalCannotBeWritten_ShouldLetGoOfTheFile()
     {
         // Arrange: „Graj” starts the game also after a failed save, and our window stays open next to it. A file we
         // still hold is a file the launcher cannot open.
@@ -549,6 +564,24 @@ public sealed class DatFileHandlerTests : IDisposable
         // Assert
         result.Error.ShouldBe(DomainErrors.DatFile.StoppedWriteNotFinished(DatFilePath));
         Should.NotThrow(() => File.Open(DatFilePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None).Dispose());
+    }
+
+    [Theory]
+    [InlineData(DatFileAccess.Read)]
+    [InlineData(DatFileAccess.ReadWrite)]
+    public void Open_TheDiskIsFullAgainRightAfterTheSaveIsFinished_ShouldRefuseTheFile(DatFileAccess access)
+    {
+        // Arrange: the library finishes the save, then writes a small batch of its own when it closes the file. That
+        // batch sets the mark too, and here it stops half way.
+        SaveOnAFullDisk();
+        using FullDisk fullDisk = new(changesBeforeFull: 1);
+
+        // Act
+        Result<int> result = _sut.Open(DatFilePath, access);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(DomainErrors.DatFile.StoppedWriteNotFinished(DatFilePath));
     }
 
     [Fact]

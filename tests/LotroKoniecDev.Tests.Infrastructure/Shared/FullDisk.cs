@@ -18,21 +18,33 @@ internal sealed unsafe partial class FullDisk : IDisposable
 
     private const uint PageReadWrite = 0x04;
 
+    private static nint _setEndOfFile;
+    private static int _changesLeft;
+
     private readonly nint* _link;
     private readonly nint _original;
 
     public void Dispose() => Write(_original);
 
-    public FullDisk()
+    /// <param name="changesBeforeFull">How many changes of a file's length still work before the disk is full.</param>
+    public FullDisk(int changesBeforeFull = 0)
     {
         _link = FindLink((byte*)NativeLibrary.Load(DllName, typeof(DatFileHandler).Assembly, DllImportSearchPath.AssemblyDirectory));
         _original = *_link;
+        _setEndOfFile = _original;
+        _changesLeft = changesBeforeFull;
         Write((nint)(delegate* unmanaged[Stdcall]<nint, int>)&RefuseToGrow);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static int RefuseToGrow(nint file)
     {
+        if (_changesLeft > 0)
+        {
+            _changesLeft--;
+            return ((delegate* unmanaged[Stdcall]<nint, int>)_setEndOfFile)(file);
+        }
+
         Marshal.SetLastSystemError(DiskFullError);
         return 0;
     }

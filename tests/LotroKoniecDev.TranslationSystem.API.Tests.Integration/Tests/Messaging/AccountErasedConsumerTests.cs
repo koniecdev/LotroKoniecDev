@@ -187,12 +187,15 @@ public sealed class AccountErasedConsumerTests : IClassFixture<BrokeredTranslati
             DeliveryMode = DeliveryModes.Persistent
         };
 
+        // The client waits for the broker's confirmation with no limit of its own.
         await Channel.BasicPublishAsync(
-            exchange: AccountEvents.Exchange,
-            routingKey: AccountEvents.ErasedRoutingKey,
-            mandatory: true,
-            basicProperties: properties,
-            body: Encoding.UTF8.GetBytes(payload));
+                exchange: AccountEvents.Exchange,
+                routingKey: AccountEvents.ErasedRoutingKey,
+                mandatory: true,
+                basicProperties: properties,
+                body: Encoding.UTF8.GetBytes(payload))
+            .AsTask()
+            .WaitAsync(WaitLimit);
     }
 
     private async Task PublishOnceTheQueueIsBackAsync(string payload)

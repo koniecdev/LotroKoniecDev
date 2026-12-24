@@ -15,7 +15,7 @@ namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration.Tests.Messaging
 /// </summary>
 public sealed class AccountEventsTopologyTests : IAsyncLifetime
 {
-    private static readonly TimeSpan DeliveryTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan DeliveryTimeout = BrokeredTranslationSystemApiFactory.WaitLimit;
     private static readonly TimeSpan EmptyQueueGrace = TimeSpan.FromSeconds(2);
 
     private readonly RabbitMqContainer _broker = new RabbitMqBuilder(RabbitMqImage.Name).Build();
@@ -26,23 +26,18 @@ public sealed class AccountEventsTopologyTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        await _broker.StartAsync();
-
-        // The client's own limits, 10 seconds for a connect and 20 for a call, are shorter than the waits
-        // below (#1471).
-        ConnectionFactory connectionFactory = new()
+        try
         {
-            Uri = new Uri(_broker.GetConnectionString()),
-            HandshakeContinuationTimeout = DeliveryTimeout,
-            ContinuationTimeout = DeliveryTimeout
-        };
-        _connection = await connectionFactory.CreateConnectionAsync();
-        _channel = await _connection.CreateChannelAsync(
-            new CreateChannelOptions(publisherConfirmationsEnabled: true, publisherConfirmationTrackingEnabled: true));
-
-        // Stands in for the AuthSystem's exchange, then the TMS's own part.
-        await Channel.ExchangeDeclareAsync(AccountEvents.Exchange, ExchangeType.Topic, durable: true, autoDelete: false);
-        await AccountEventsTopology.DeclareAsync(Channel, CancellationToken.None);
+            await _broker.StartAsync();
+            await OpenChannelAsync();
+        }
+        catch
+        {
+            // xUnit skips DisposeAsync when InitializeAsync throws, and the broker would then run until the
+            // process ends.
+            await DisposeAsync();
+            throw;
+        }
     }
 
     public async Task DisposeAsync()
@@ -121,6 +116,25 @@ public sealed class AccountEventsTopologyTests : IAsyncLifetime
         dead.Body.ToArray().ShouldBe(body);
     }
 
+    private async Task OpenChannelAsync()
+    {
+        // The client's own limits, 10 seconds for a connect and 20 for a call, are shorter than the waits
+        // below (#1471).
+        ConnectionFactory connectionFactory = new()
+        {
+            Uri = new Uri(_broker.GetConnectionString()),
+            HandshakeContinuationTimeout = DeliveryTimeout,
+            ContinuationTimeout = DeliveryTimeout
+        };
+        _connection = await connectionFactory.CreateConnectionAsync();
+        _channel = await _connection.CreateChannelAsync(
+            new CreateChannelOptions(publisherConfirmationsEnabled: true, publisherConfirmationTrackingEnabled: true));
+
+        // Stands in for the AuthSystem's exchange, then the TMS's own part.
+        await Channel.ExchangeDeclareAsync(AccountEvents.Exchange, ExchangeType.Topic, durable: true, autoDelete: false);
+        await AccountEventsTopology.DeclareAsync(Channel, CancellationToken.None);
+    }
+
     private async Task PublishAsync(byte[] body)
     {
         BasicProperties properties = new()
@@ -130,12 +144,15 @@ public sealed class AccountEventsTopologyTests : IAsyncLifetime
             DeliveryMode = DeliveryModes.Persistent
         };
 
+        // The client waits for the broker's confirmation with no limit of its own.
         await Channel.BasicPublishAsync(
-            exchange: AccountEvents.Exchange,
-            routingKey: AccountEvents.ErasedRoutingKey,
-            mandatory: true,
-            basicProperties: properties,
-            body: body);
+                exchange: AccountEvents.Exchange,
+                routingKey: AccountEvents.ErasedRoutingKey,
+                mandatory: true,
+                basicProperties: properties,
+                body: body)
+            .AsTask()
+            .WaitAsync(DeliveryTimeout);
     }
 
     /// <summary>

@@ -33,10 +33,11 @@ public sealed class BrokeredTranslationSystemApiFactory : TranslationSystemApiFa
     private static readonly TimeSpan ShortRecoveryInterval = TimeSpan.FromMilliseconds(100);
 
     /// <summary>
-    /// How long a test waits for the broker. The client's own limits, 10 seconds for a connect and 20 for a
-    /// call, would end a test sooner on a busy machine, so its calls get this one too (#1471).
+    /// How long a test waits for the broker. On a busy machine 30 seconds were not enough in the auth suite
+    /// (#1471). The client's own limits, 10 seconds for a connect and 20 for a call, would end a test sooner,
+    /// so its calls get this one too.
     /// </summary>
-    public static readonly TimeSpan WaitLimit = TimeSpan.FromSeconds(30);
+    public static readonly TimeSpan WaitLimit = TimeSpan.FromSeconds(60);
 
     private readonly RabbitMqContainer _broker = new RabbitMqBuilder(RabbitMqImage.Name).Build();
 

@@ -560,7 +560,9 @@ turn it on on staging first, and on prod only after the staging check passes.
    Answer the mail from that mailbox and see the answer arrive at the reply address.
 
 To undo it, empty the value and recreate auth-api. Do that when a provider refuses the mail or files it
-as spam: a lost sign-up mail is worse than a bounced reply.
+as spam: a lost sign-up mail is worse than a bounced reply. Then empty it in `.env.hetzner.example` too,
+or a rebuilt box turns it on again, and open a ticket for the privacy policy: without the value, replies
+bounce and its text is wrong.
 
 ### Reseed traps — the auth seeder is create-if-missing
 

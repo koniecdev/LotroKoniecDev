@@ -7,6 +7,20 @@ namespace LotroKoniecDev.Frontend.Components.Pages.Dashboard;
 /// </summary>
 internal sealed record DashboardView
 {
+    public int Total { get; }
+
+    public int Translated { get; }
+
+    public int Approved { get; }
+
+    public int Remaining { get; }
+
+    /// <summary>The rows every other number leaves out (#1421).</summary>
+    public int NothingToTranslate { get; }
+
+    /// <summary><c>0</c> when the catalog is empty.</summary>
+    public int ApprovedPercent { get; }
+
     private DashboardView(
         int total,
         int translated,
@@ -22,20 +36,6 @@ internal sealed record DashboardView
         NothingToTranslate = nothingToTranslate;
         ApprovedPercent = approvedPercent;
     }
-
-    public int Total { get; }
-
-    public int Translated { get; }
-
-    public int Approved { get; }
-
-    public int Remaining { get; }
-
-    /// <summary>The rows every other number leaves out (#1421).</summary>
-    public int NothingToTranslate { get; }
-
-    /// <summary><c>0</c> when the catalog is empty.</summary>
-    public int ApprovedPercent { get; }
 
     public static DashboardView From(TranslationStatsResponse stats)
     {

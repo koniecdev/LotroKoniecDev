@@ -409,7 +409,7 @@ internal static partial class AuthenticationDependencyInjectionExtensions
     /// <summary>The cookie follows the last sign-in, so one with "Zapamiętaj mnie" unticked removes it.</summary>
     private static void RememberTheSignIn(TicketReceivedContext context)
     {
-        if (context.Principal is { } user && user.HasClaim(claim => claim.Type == IdTokenClaimTypes.RememberedSignIn))
+        if (context.Principal is { } user && user.HasClaim(claim => claim.Type == RememberedSignIn.ClaimType))
         {
             RememberedSignInCookie.Write(context.HttpContext);
             return;

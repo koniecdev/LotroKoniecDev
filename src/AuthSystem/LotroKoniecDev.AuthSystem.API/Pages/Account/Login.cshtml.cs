@@ -10,6 +10,7 @@ using LotroKoniecDev.AuthSystem.API.Services.Gdpr;
 using LotroKoniecDev.AuthSystem.API.Services.RateLimiting;
 using LotroKoniecDev.AuthSystem.API.Services.ResponseTiming;
 using LotroKoniecDev.AuthSystem.API.Settings;
+using LotroKoniecDev.AuthSystem.Contracts.Features.Auth;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 
 namespace LotroKoniecDev.AuthSystem.API.Pages.Account;
@@ -189,7 +190,7 @@ internal sealed partial class LoginModel : PageModel
             {
                 IsPersistent = RememberMe,
                 IssuedUtc = now,
-                ExpiresUtc = RememberMe ? now.AddDays(30) : null
+                ExpiresUtc = RememberMe ? now.Add(RememberedSignIn.Lifetime) : null
             });
 
         LogUserLoggedIn(_logger, user.Id);

@@ -81,7 +81,8 @@ mutation score drops below it. It is a calibrated starting point; adjust it in t
   and the timed jobs (#948) in `AuthSystem.API.Tests.Unit`; for the broker consumers' pauses in both
   API unit suites (#1223, through the linked `tests/Shared/TimerWatchingTimeProvider`); as
   OpenIddict's stopped clock in `AuthSystem.API.Tests.Integration` (#1014); for the sign-out
-  revoke's time limit in `Frontend.Tests.Unit` (#964); for the access token's refresh time in
+  revoke's time limit (#964) and the silent sign-in's wait for the discovery document (#1099) in
+  `Frontend.Tests.Unit`; for the access token's refresh time in
   both Frontend suites (#1025); for the download button's lookup of the desktop installer in
   `Frontend.Tests.Unit` (#1650); for the age of the desktop app's update record in
   `Infrastructure.Tests.Integration` (#1679); for the desktop app's usage sessions in `Tests.Unit` and the

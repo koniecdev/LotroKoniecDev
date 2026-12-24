@@ -8,8 +8,8 @@ using Microsoft.Extensions.Options;
 namespace LotroKoniecDev.AuthSystem.API.Services.Sessions;
 
 /// <summary>
-/// The sign-in server's cookie handler (ADR-0062). Every sign-in gets a new session key, and a sign-out
-/// always clears the browser's cookie.
+/// The sign-in server's cookie handler (ADR-0062). Every sign-in gets a new session key, a sign-out always
+/// clears the browser's cookie, and a failed renewal never stops an answer.
 /// </summary>
 internal sealed partial class SignInSessionCookieHandler : CookieAuthenticationHandler
 {
@@ -64,6 +64,27 @@ internal sealed partial class SignInSessionCookieHandler : CookieAuthenticationH
     }
 
     /// <summary>
+    /// The framework renews the session while the answer starts. An error there would replace a finished
+    /// sign-in with an empty 500, and every use renews the session (ADR-0087). Only the new end date is lost
+    /// without it, so the answer goes out anyway.
+    /// </summary>
+    protected override async Task FinishResponseAsync()
+    {
+        try
+        {
+            await base.FinishResponseAsync();
+        }
+        catch (OperationCanceledException) when (Context.RequestAborted.IsCancellationRequested)
+        {
+            // The browser left, which is no failure (#977), and nobody waits for the answer.
+        }
+        catch (Exception exception)
+        {
+            LogStoredSessionNotRenewed(Logger, exception);
+        }
+    }
+
+    /// <summary>
     /// Opens the cookie the way the framework does, TLS token binding included, so the two always agree on
     /// which session it names.
     /// </summary>
@@ -83,4 +104,7 @@ internal sealed partial class SignInSessionCookieHandler : CookieAuthenticationH
 
     [LoggerMessage(EventId = EventIds.SignInSessionNotEndedAtSignOut, Level = LogLevel.Error, Message = "Signing out failed, so the stored sign-in session may still exist. The browser's cookie was cleared, but a copy of it can keep working until the session expires.")]
     private static partial void LogStoredSessionNotEnded(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = EventIds.SignInSessionNotRenewed, Level = LogLevel.Warning, Message = "Renewing a stored sign-in session failed, so it keeps its old end date. The answer to the browser went out anyway.")]
+    private static partial void LogStoredSessionNotRenewed(ILogger logger, Exception exception);
 }

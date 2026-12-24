@@ -119,7 +119,7 @@ internal sealed class AuthorizeEndpoint : IEndpoint
 
         if (cookieResult.Properties is { IsPersistent: true })
         {
-            identity.SetClaim(IdTokenClaimTypes.RememberedSignIn, true);
+            identity.SetClaim(RememberedSignIn.ClaimType, true);
         }
 
         identity.SetScopes(request.GetScopes());

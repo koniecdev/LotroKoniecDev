@@ -1,4 +1,5 @@
 using System.Collections.Specialized;
+using System.Data.Common;
 using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Security.Cryptography;
@@ -7,10 +8,12 @@ using System.Text.RegularExpressions;
 using System.Web;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
@@ -30,6 +33,7 @@ using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
 using LotroKoniecDev.AuthSystem.Persistence.Sessions;
 using LotroKoniecDev.SharedKernel.Authorization;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
+using LotroKoniecDev.Tests.Shared;
 
 namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Tests.Auth;
 
@@ -399,6 +403,71 @@ public sealed partial class SignInSessionTests : EndpointsTestBase
         ExpiresOf(RenewedCookieIn(response)).ShouldBeNull();
     }
 
+    /// <summary>
+    /// The code is issued by then, so an error page would throw away a finished sign-in. Only the new end
+    /// date is lost.
+    /// </summary>
+    [Fact]
+    public async Task Authorize_ShouldStillSendTheCodeAndLogAWarning_WhenTheSessionCannotBeRenewed()
+    {
+        // Arrange
+        (string email, _) = await RegisterUserAsync();
+        using CapturingLoggerFactory log = new();
+        await using WebApplicationFactory<Program> host = CreateHostWithLog(log);
+        string authCookie = await SignInAsync(email, rememberMe: true, host: host);
+        Factory.DbCommandFailures.FailNext(
+            IsSessionRenewal,
+            () => new PostgresException(
+                "simulated permanent failure", "ERROR", "ERROR", PostgresErrorCodes.DataCorrupted));
+
+        // Act
+        (HttpStatusCode status, string location) = await AuthorizeAsync(authCookie, host);
+
+        // Assert
+        Factory.DbCommandFailures.FailuresInjected.ShouldBe(1);
+        status.ShouldBe(HttpStatusCode.Redirect);
+        location.ShouldContain("code=");
+        CapturingLoggerFactory.LogEntry entry = log.Entries
+            .Where(line => line.EventId.Id == EventIds.SignInSessionNotRenewed)
+            .ShouldHaveSingleItem();
+        entry.Level.ShouldBe(LogLevel.Warning);
+        entry.Exception.ShouldNotBeNull();
+    }
+
+    /// <summary>A closed tab is a normal event, so nobody has to look at the log (#977).</summary>
+    [Fact]
+    public async Task Authorize_ShouldLogNoFailedRenewal_WhenTheBrowserLeavesDuringIt()
+    {
+        // Arrange
+        (string email, _) = await RegisterUserAsync();
+        using CapturingLoggerFactory log = new();
+        await using WebApplicationFactory<Program> host = CreateHostWithLog(log);
+        string authCookie = await SignInAsync(email, rememberMe: true, host: host);
+        using CancellationTokenSource browser = new();
+        Factory.DbCommandFailures.FailNext(IsSessionRenewal, () =>
+        {
+            browser.Cancel();
+            return new OperationCanceledException(browser.Token);
+        });
+        (_, string codeChallenge) = GeneratePkce();
+
+        // Act
+        await host.Server.SendAsync(context =>
+        {
+            context.Request.Method = HttpMethods.Get;
+            context.Request.Scheme = "https";
+            context.Request.Host = new HostString("localhost");
+            context.Request.Path = "/connect/authorize";
+            context.Request.QueryString = new QueryString(BuildAuthorizeUrl(codeChallenge)["connect/authorize".Length..]);
+            context.Request.Headers.Cookie = authCookie;
+            context.RequestAborted = browser.Token;
+        });
+
+        // Assert
+        Factory.DbCommandFailures.FailuresInjected.ShouldBe(1);
+        log.Entries.Where(line => line.EventId.Id == EventIds.SignInSessionNotRenewed).ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task Authorize_WithPromptNone_ShouldReturnLoginRequired_AfterAPasswordChange()
     {
@@ -665,7 +734,7 @@ public sealed partial class SignInSessionTests : EndpointsTestBase
     }
 
     private static bool HasTheRememberedClaim(string token) =>
-        new JsonWebToken(token).Claims.Any(claim => claim.Type == IdTokenClaimTypes.RememberedSignIn);
+        new JsonWebToken(token).Claims.Any(claim => claim.Type == RememberedSignIn.ClaimType);
 
     private async Task<(HttpStatusCode Status, string Location)> AuthorizeAsync(
         string authCookie,
@@ -831,6 +900,19 @@ public sealed partial class SignInSessionTests : EndpointsTestBase
                     options => options.TimeProvider = clock);
             }));
     }
+
+    private WebApplicationFactory<Program> CreateHostWithLog(CapturingLoggerFactory log) =>
+        Factory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services =>
+            {
+                // A second relay on this database could take a row another test waits for.
+                AuthSystemApiFactory.RemoveHostedService<OutboxRelay>(services);
+                services.AddSingleton<ILoggerFactory>(log);
+            }));
+
+    private static bool IsSessionRenewal(DbCommand command) =>
+        command.CommandText.StartsWith("UPDATE", StringComparison.Ordinal)
+        && command.CommandText.Contains("\"SignInSessions\"", StringComparison.Ordinal);
 
     private static AuthenticationTicket TicketFor(Guid userId, DateTimeOffset issuedUtc, DateTimeOffset expiresUtc) =>
         new(

@@ -17,7 +17,7 @@ internal static class UserClaimDestinations
         Claims.Email => [Destinations.AccessToken, Destinations.IdentityToken],
         Claims.Name => [Destinations.AccessToken, Destinations.IdentityToken],
         Claims.Role => [Destinations.AccessToken, Destinations.IdentityToken],
-        IdTokenClaimTypes.RememberedSignIn => [Destinations.IdentityToken],
+        RememberedSignIn.ClaimType => [Destinations.IdentityToken],
         SessionSecurityStamp.ClaimType => [],
         _ => [Destinations.AccessToken]
     };

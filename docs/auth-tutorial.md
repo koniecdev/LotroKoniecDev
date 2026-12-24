@@ -382,8 +382,8 @@ zaszyfrowanym cookie sesji (`SaveTokens = true`).
   Frontendzie cookie `.lotrokoniecdev.remembered-sign-in` (30 dni, bez danych osobowych). `auth-api` mówi
   o tym claimem `remembered_sign_in`, który trafia tylko do ID tokenu. Gdy sesji strony już nie ma,
   otwarcie dowolnej strony robi challenge z `prompt=none`: użytkownik wraca zalogowany. Na
-  `login_required` (obsługuje je `OnMessageReceived`) i po każdej awarii (`OnRemoteFailure`) dostaje swoją
-  stronę jako niezalogowany, bez błędu. Cookie działa raz: ciche logowanie je kasuje, a zapisuje je dopiero udane
+  `login_required` (obsługuje je `OnMessageReceived`) i po każdej awarii, której `state` da się odczytać
+  (`OnRemoteFailure`), dostaje swoją stronę jako niezalogowany, bez błędu. Cookie działa raz: ciche logowanie je kasuje, a zapisuje je dopiero udane
   logowanie. Kasują je też oba wylogowania. Link kliknięty w otwartej karcie (fetch skryptu Blazora)
   dostaje 204 i najpierw ładuje całą stronę.
 - **Nieudany powrót z logowania** (`OnRemoteFailure`, #1578) dzieli się na dwa rodzaje. *Zgubione albo

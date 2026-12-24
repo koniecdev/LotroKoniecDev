@@ -5,7 +5,8 @@
 **Decision-makers:** Solo maintainer (ticket #1099, owner decisions of 2026-10-11 and 2026-11-16)
 **Related:** Frontend (`Infrastructure/Auth/SilentSignIn/`, `AuthenticationDependencyInjectionExtensions.cs`,
 `AuthEndpointsExtensions.cs`); AuthSystem.API (`Program.cs` cookie setup, `AuthorizeEndpoint.cs`,
-`UserClaimDestinations.cs`); AuthSystem.Contracts (`IdTokenClaimTypes.cs`); ADR-0049, ADR-0062 (amended
+`UserClaimDestinations.cs`, `SignInSessionCookieHandler.cs`); AuthSystem.Contracts
+(`RememberedSignIn.cs`); ADR-0049, ADR-0062 (amended
 by this one), ADR-0067; tickets #1014, #1099, #1208, #1814
 
 ## Context
@@ -40,8 +41,10 @@ When a remembered visitor with no website session opens a page, the website send
 sign-in server with the standard `prompt=none` (OpenID Connect Core 1.0, section 3.1.2.1). The visitor
 comes back signed in, or the server answers `login_required` and the visitor sees the page signed out.
 When the return fails in another way, they also get the page they asked for: never the error page, never
-a login form they did not ask for. One answer keeps its own page, `access_denied`, because our server
-never sends it here (ADR-0067 §8).
+a login form they did not ask for. Two returns keep the pages of an ordinary sign-in. `access_denied` is
+one, because our server never sends it here (ADR-0067 §8). The other is a return whose `state` cannot be
+read, for example after the key ring changed in the middle of the trip: nothing in it says that the
+sign-in was silent, so it ends on "Logowanie trwało za długo".
 
 A middleware after the authorization does this for every page, so a new public page needs no attribute
 and no memory. It leaves out the pages that report on a sign-in or an error: `/auth`, `/Error`,
@@ -76,7 +79,9 @@ with Strict it cleared the browser's cookie, and with Lax it also deletes the se
 another site still does not carry the cookie.
 
 Every use starts the cookie's own lifetime again: 30 days for a remembered sign-in, 30 minutes for the
-others. "Zapamiętaj mnie" stays unticked by default, so the privacy policy's sentence about necessary
+others. The framework writes the new end date while the answer starts, where an error would turn a
+finished sign-in into an empty 500. `SignInSessionCookieHandler` catches it: the answer goes out, and the
+session keeps its old end date. "Zapamiętaj mnie" stays unticked by default, so the privacy policy's sentence about necessary
 cookies stays true.
 
 ### 5. A link in an open tab becomes a full page load first
@@ -90,7 +95,9 @@ that load does nothing, and it asks again: about 100 requests, and then a page t
 ### 6. A page never waits long for this, and nothing checks if the sign-in server is up
 
 The trip needs the address in the discovery document. Without a copy, the page waits at most 2 seconds
-for it, then shows signed out and keeps the cookie. With a copy, the browser goes, whether the server is
+for it, then shows signed out and keeps the cookie. While that lasts (the website restarted, and the
+sign-in server hangs), each public page of a remembered visitor waits again and logs a Warning. A server
+that refuses the connection answers at once. With a copy, the browser goes, whether the server is
 up or not: the owner ruled out a check before each sign-in (#1208).
 
 ### 7. A return costs one call to the sign-in server, not two
@@ -127,7 +134,12 @@ the things the handler checks: with no call there is nothing to check.
   dużo prób", and "Zaloguj" works again after a minute.
 - When the translation API refuses fresh tokens (for example for some minutes after a hard change of the
   signing key), each page view ends the session and makes one more trip, because each trip itself ends
-  well. There is no endless redirect.
+  well. There is no endless redirect, but each view costs three calls: the revoke of the old session's
+  token, authorize and token. So about the fourth view in one minute ends on "Za dużo prób" instead of a
+  public page.
+- A short lock after five wrong passwords ends the long session too: `connect/authorize` ends the session
+  of a locked account (ADR-0031), and a silent trip can now reach it from a public page. The user types
+  the password once more when the lock is over.
 - **An address longer than about 5,400 characters cannot make the trip.** It travels inside `state`, and
   Kestrel reads at most 8,192 characters of a request line. The normal login has the same limit.
 - One more database update per sign-in, because every use renews the session.

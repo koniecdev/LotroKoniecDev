@@ -249,7 +249,8 @@ signs nobody out.
 The stamp is not rotated on a role change. A new stamp would break the links already mailed to the
 account (the cancel-deletion and e-mail-change links) and end the sign-in server's cookie, which this
 change does not need. So signing in again is one click while that cookie lives (30 minutes, sliding),
-and needs the password after it.
+and needs the password after it. (Since 2026-12-24, ADR-0087: with "Zapamiętaj mnie" the cookie lives 30
+days, and the website signs the user in again by itself.)
 
 Tests: `TokenEndpointTests` (a refresh after a role change in the database is refused; signing in again
 issues every role), `TokenRefreshRefusalLoggingTests` and `TokenCodeExchangeRefusalLoggingTests` (the

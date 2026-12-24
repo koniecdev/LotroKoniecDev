@@ -1,3 +1,5 @@
+using LotroKoniecDev.AuthSystem.Contracts.Features.Auth;
+
 namespace LotroKoniecDev.Frontend.Infrastructure.Auth.SilentSignIn;
 
 /// <summary>
@@ -11,14 +13,11 @@ internal static class RememberedSignInCookie
     internal const string Name = ".lotrokoniecdev.remembered-sign-in";
     private const string Value = "1";
 
-    /// <summary>As long as the sign-in server's own cookie, and both start again at each sign-in.</summary>
-    private static readonly TimeSpan Lifetime = TimeSpan.FromDays(30);
-
     internal static bool IsSet(HttpContext httpContext) =>
         httpContext.Request.Cookies.TryGetValue(Name, out string? value) && value == Value;
 
     internal static void Write(HttpContext httpContext) =>
-        httpContext.Response.Cookies.Append(Name, Value, BuildOptions(httpContext.Request.IsHttps, Lifetime));
+        httpContext.Response.Cookies.Append(Name, Value, BuildOptions(httpContext.Request.IsHttps, RememberedSignIn.Lifetime));
 
     internal static void Delete(HttpContext httpContext)
     {
@@ -28,8 +27,10 @@ internal static class RememberedSignInCookie
         }
     }
 
-    // Secure follows the request scheme, so the cookie still works on the plain-http dev profile. It
-    // carries nothing sensitive.
+    /// <summary>
+    /// Secure follows the request scheme, so the cookie still works on the plain-http dev profile. It
+    /// carries nothing sensitive.
+    /// </summary>
     private static CookieOptions BuildOptions(bool isHttps, TimeSpan? lifetime) => new()
     {
         Path = "/",

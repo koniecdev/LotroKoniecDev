@@ -57,8 +57,7 @@ internal sealed partial class SilentSignInMiddleware
             return;
         }
 
-        // The browser may drop the answer of a page it loads ahead of time, so there the cookie goes only
-        // when the visitor comes back with no sign-in.
+        // A page loaded ahead of time keeps the cookie until the trip fails (ADR-0087 decision 3).
         if (!SpeculativeLoad.Is(context.Request))
         {
             RememberedSignInCookie.Delete(context);

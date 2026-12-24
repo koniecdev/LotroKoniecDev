@@ -225,6 +225,8 @@ expect 'cuts each path inside Loki' test "$(grep -c '^lines .* | line_format `{{
 expect 'drops a line that is not whole before it can fail a count' test "$(grep -cE '^(lines|auth|saves|alerts) .* \| (json|logfmt) [^|]*\| __error__="" ' "$ANSWERS/calls.log")" -eq 48
 expect 'asks only for containers with a memory limit' grep -qF '/ (container_spec_memory_limit_bytes > 0))' "$ANSWERS/calls.log"
 expect 'gives a disk that is not filling 999 days' grep -qE '^days-left .* \| clamp_max\(.*, 999\)$' "$ANSWERS/calls.log"
+expect 'gives the time until the disk is full in days, as its fixed line needs it' grep -qF ', 1) / 86400, 999)' "$ANSWERS/calls.log"
+expect 'gives the memory of the monitoring in percent, as its fixed line needs it' grep -qF '(100 * (container_memory_usage_bytes{' "$ANSWERS/calls.log"
 expect 'asks for the restarts of every container, so that 0 restarts is no silent server' grep -qE '^restarts .* \| max by \(box, name\) \(resets\(.*\[86400s\]\)\)$' "$ANSWERS/calls.log"
 
 new_answers 'the day the clocks go forward'
@@ -282,8 +284,9 @@ answer alerts.2 "$(series '{"rule_uid":"lotro-5xx-rate"}' 60)"
 answer alert-mails.3 "$(series '{}' 2)"
 run_script "$DAY"
 expect 'is complete' is_complete
-expect 'adds the codes of a class and rounds them' eval 'has_row requests-2xx frontend 302 && has_row requests-3xx frontend 94 && has_row requests-4xx frontend 595 && has_row requests-5xx auth-api 1'
-expect 'keeps 401 and 404 apart from the other 4xx' eval 'has_row requests-401-404 tms-api 11 && ! grep -q "^requests-4xx.tms-api" <<< "$OUTPUT"'
+expect 'adds the good codes of a class and rounds them' eval 'has_row requests-2xx frontend 302 && has_row requests-3xx frontend 94'
+expect 'counts the errors of an app from the log lines, over the slices, and 401 and 404 apart' test "$(grep -E '^requests-(4|5)' <<< "$OUTPUT" | sort)" = "$(printf '%s\n' \
+    $'requests-401-404\tfrontend\t1' $'requests-401-404\ttms-api\t1' $'requests-4xx\tfrontend\t3' $'requests-4xx\ttms-api\t2' $'requests-5xx\tfrontend\t1')"
 expect 'counts no other app' eval '! grep -qi "another" <<< "$OUTPUT"'
 expect 'adds up a path over the slices' has_row path-4xx 'frontend 400 /_framework/opaque-redirect' 3
 expect 'sorts the other answers by path' eval 'has_row path-401-404 "frontend 404 /a" 1 && has_row path-401-404 "tms-api 401 /.env" 1 && has_row path-5xx "frontend 500 /slower" 1 && has_row path-499 "tms-api /api/v1/translations" 1 && has_row path-4xx "tms-api 409 /x y" 1'
@@ -304,11 +307,12 @@ expect 'shows a copy that did not arrive as 0' eval 'has_row backup database 1 &
 
 new_answers 'answers that belong in no row'
 answer requests "$(series '{"service_name":"LotroKoniecDev.Frontend"}' 4)" \
-    "$(series '{"service_name":"LotroKoniecDev.TranslationSystem.API","http_response_status_code":"500"}' 0.2)" \
-    "$(series '{"service_name":"Another.App","http_response_status_code":"500"}' 7)"
+    "$(series '{"service_name":"LotroKoniecDev.TranslationSystem.API","http_response_status_code":"200"}' 0.2)" \
+    "$(series '{"service_name":"LotroKoniecDev.TranslationSystem.API","http_response_status_code":"500"}' 9)" \
+    "$(series '{"service_name":"Another.App","http_response_status_code":"200"}' 7)"
 run_script "$DAY"
 expect 'is complete' is_complete
-expect 'no status code, a count that rounds to 0 and another app give no line' eval '! grep -q "^requests-" <<< "$OUTPUT"'
+expect 'no status code, a count that rounds to 0, an error and another app give no line' eval '! grep -q "^requests-" <<< "$OUTPUT"'
 
 new_answers 'the last copy is older than the day'
 answer backup-database "$(series '{"box":"lotro-prod"}' 0)"
@@ -382,7 +386,7 @@ run_script "$DAY"
 expect 'is complete' is_complete
 expect 'every count from their logs is ?, also one that has a 0 or a number' test "$(grep $'\t?$' <<< "$OUTPUT" | sort)" = "$({
     for group in sign-in token-refused account-new mail-sent mail-retried mail-failed saves overwrites alert alert-mail-failed; do printf '%s\t-\t?\n' "$group"; done
-    for group in path-4xx path-401-404 path-5xx path-499 path-slow-3s path-slow-10s; do printf '%s\t%s\t?\n' "$group" tms-api "$group" auth-api; done
+    for group in requests-4xx requests-401-404 requests-5xx path-4xx path-401-404 path-5xx path-499 path-slow-3s path-slow-10s; do printf '%s\t%s\t?\n' "$group" tms-api "$group" auth-api; done
 } | sort)"
 expect 'and their gaps are counted' eval 'has_row log-gap tms-api 12 && has_row log-gap auth-api 12 && has_row log-gap grafana 12 && has_row log-gap frontend 0'
 
@@ -395,7 +399,7 @@ expect 'has counts that are only too low' eval 'has_row log-gap grafana 11 && ha
 new_answers 'the website wrote nothing on a day of 25 hours'
 answer presence "$(series '{"container":"lotro-prod-tms-api-1"}' 250)" "$(series '{"container":"lotro-prod-auth-api-1"}' 250)" "$(series '{"container":"obs-grafana"}' 900)"
 NOW="$("$REAL_DATE" -u -d '2026-10-26 06:10' +%s)" run_script 2026-10-25
-expect 'its paths are ?, and nothing else is' test "$(grep $'\t?$' <<< "$OUTPUT" | sort)" = "$(for group in path-4xx path-401-404 path-5xx path-499 path-slow-3s path-slow-10s; do printf '%s\tfrontend\t?\n' "$group"; done | sort)"
+expect 'its errors and paths are ?, and nothing else is' test "$(grep $'\t?$' <<< "$OUTPUT" | sort)" = "$(for group in requests-4xx requests-401-404 requests-5xx path-4xx path-401-404 path-5xx path-499 path-slow-3s path-slow-10s; do printf '%s\tfrontend\t?\n' "$group"; done | sort)"
 
 new_answers 'Prometheus answers with no series'
 for name in services memory swap cpu oom disk days-left backup-database; do answer "$name"; done
@@ -404,7 +408,7 @@ answer monitoring "$(series '{"box":"lotro-staging","name":"obs-loki"}' 71.6)"
 answer memory "$(series '{"box":"lotro-staging"}' 1000)"
 run_script "$DAY"
 expect 'is complete' is_complete
-expect 'gives ? for every class of answers of an app' test "$(grep -c $'^requests-[0-9x-]*\tfrontend\t?$' <<< "$OUTPUT")" -eq 5
+expect 'gives ? for both classes that come from Prometheus' test "$(grep $'^requests-[0-9x-]*\tfrontend\t?$' <<< "$OUTPUT")" = $'requests-2xx\tfrontend\t?\nrequests-3xx\tfrontend\t?'
 expect 'gives ? for a copy nobody knows about, and for the restarts of a silent server' eval 'has_row backup database "?" && has_row backup repository 1 && has_row restarts lotro-prod "?" && ! grep -q "^restarts.lotro-staging" <<< "$OUTPUT"'
 expect 'gives ? for each app and each server' eval 'has_row requests-2xx frontend "?" && has_row requests-2xx tms-api "?" && has_row requests-2xx auth-api "?" && has_row memory-free-min lotro-prod "?" && has_row memory-free-min lotro-staging 1000 && has_row swap-out-peak lotro-prod "?" && has_row cpu-peak lotro-staging "?" && has_row oom-kills lotro-prod "?" && has_row disk-free lotro-prod "?" && has_row disk-days-left lotro-prod "?" && has_row monitoring-memory lotro-prod "?" && ! has_row monitoring-memory lotro-staging "?"'
 

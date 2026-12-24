@@ -104,13 +104,14 @@ with a `?` or a `log-gap` is left out of the usual value of the next 7 days.
 `daily-report.conf` gives every group a rule: `jump <factor> <floor>`, `above <n>`, `below <n>` or
 `off`. The start values are the ticket's: more than 3 times the 7-day mean and at least 10 more, or one
 of the fixed lines. They were replayed on the real days 2026-12-14 to 2026-12-23, each against the days
-before it. They flag the wave of 400 answers on 14, 17, 18 and 19 December and stay quiet on the other
-six days. These differ from the ticket's rule, because it would ping on a normal day:
+before it. They flag the wave of 400 answers on 14, 17 and 19 December and stay quiet on the other seven
+days. On 18 December the wave was still there, with 310 answers after a mean of 109, just under three
+times that mean. These differ from the ticket's rule, because it would ping on a normal day:
 
 | Group | Rule | Why |
 |---|---|---|
 | Good answers and redirects for each app | `jump 3 10000`, `jump 3 2000` | on 15 December the translators worked a lot: 8,919 good answers after a mean of 1,868. A crawler that reads the whole site would still show |
-| Refused requests (other 4xx), for each app and path | `jump 3 20` | the same busy day had 18 on the sign-in server after a mean of 1 |
+| Refused requests (other 4xx), for each app and path | `jump 3 20` | the same busy day had 18 on the sign-in server after a mean of 4.5 |
 | 401 and 404 for each app | `off` | scanners tripled them on 5 of the 10 replayed days |
 | 401 and 404 for each path | `jump 3 200` | a scanner asked for one path up to 150 times in a day |
 | Saves and overwrites for each translator | `off` | a busy day is good news, and #1693 deletes the alert about it |
@@ -121,8 +122,11 @@ Memory of a monitoring container means its use without the file cache
 crossed 90 % on 4 of 14 days with nothing wrong, because the kernel gives that cache back when it needs
 to. The resident set (RSS) would miss memory that the kernel holds for the container.
 
-Answers per app leave out the health checks. They are about nine of ten good answers and would hide a
-real change.
+Good answers and redirects come from Prometheus, without the health checks, which are about nine of ten
+good answers and would hide a real change. Error answers are counted from the log lines that the command
+reads anyway. Prometheus counts them too low: its `increase()` leaves out the first value of a new
+series, and every path with a new error is one. On 14 December it gave 36 for an app where one path
+alone had 65.
 
 ### 7. The computer: an hourly start, and a file as the sign that a day is done
 
@@ -180,8 +184,7 @@ server one for each mail that the mail server took (event 3104, with the subject
 - Each computer system keeps its own files, so a computer that starts both Linux and Windows can send the
   same flagged day twice. A system that was not started for two weeks sends up to 13 old days.
 - On a quiet day a missing stylesheet can stay under the 200 answers of the 401/404 line.
-- Counts per status class come from metrics, and a rare status code can be a few too low there. The
-  counts by path come from the logs and are exact.
+- Good answers and redirects come from metrics and can be a few too low.
 - An alert that ends shortly after midnight can also show for the new day.
 - The usual value is a plain mean, so a big day makes the next 7 days a little less sensitive.
 

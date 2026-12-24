@@ -229,6 +229,7 @@ expect 'asks only for containers with a memory limit' grep -qF '/ (container_spe
 expect 'gives a disk that is not filling 999 days' grep -qE '^days-left .* \| clamp_max\(.*, 999\)$' "$ANSWERS/calls.log"
 expect 'gives the time until the disk is full in days, as its fixed line needs it' grep -qF ', 1) / 86400, 999)' "$ANSWERS/calls.log"
 expect 'gives the memory of the monitoring in percent, as its fixed line needs it' grep -qF '(100 * (container_memory_usage_bytes{' "$ANSWERS/calls.log"
+expect 'gives the free memory in MiB, the free disk in GiB and the CPU in percent, as their titles say' eval 'grep -qE "^memory .* / 1048576$" "$ANSWERS/calls.log" && grep -qE "^disk .* / 1073741824$" "$ANSWERS/calls.log" && grep -qE "^cpu .* \| 100 \* max by \(box\) \(max_over_time\(\(1 - avg by" "$ANSWERS/calls.log"'
 expect 'counts the killed programs of the whole day' grep -qF 'increase(node_vmstat_oom_kill[86400s])' "$ANSWERS/calls.log"
 expect 'takes the highest memory of the whole day, without the file cache' grep -qF 'max_over_time((100 * (container_memory_usage_bytes{project="observability"} - container_memory_total_active_file_bytes - container_memory_total_inactive_file_bytes) / (container_spec_memory_limit_bytes > 0))[86400s:1m])' "$ANSWERS/calls.log"
 expect 'measures how fast a disk fills over 7 days' grep -qF 'clamp_min(-max by (box) (deriv(node_filesystem_avail_bytes{mountpoint="/"}[7d])), 1)' "$ANSWERS/calls.log"
@@ -330,6 +331,20 @@ run_script "$DAY"
 expect 'is complete' is_complete
 expect 'no status code, a count that rounds to 0, an error and another app give no line' eval '! grep -q "^requests-" <<< "$OUTPUT"'
 
+new_answers 'a count of one'
+answer requests "$(series '{"service_name":"LotroKoniecDev.TranslationSystem.API","http_response_status_code":"302"}' 1)"
+answer restarts "$(series '{"box":"lotro-prod","name":"lotro-prod-tms-api-1"}' 1)" "$(series '{"box":"lotro-staging","name":"obs-loki"}' 0)"
+run_script "$DAY"
+expect 'is shown' eval 'has_row requests-3xx tms-api 1 && has_row restarts "lotro-prod lotro-prod-tms-api-1" 1'
+
+new_answers 'the temporary folder'
+mkdir "$ANSWERS/tmp"
+TMPDIR="$ANSWERS/tmp" run_script "$DAY"
+expect 'is gone after a whole day' eval 'is_complete && [ -z "$(ls -A "$ANSWERS/tmp")" ]'
+: > "$ANSWERS/disk.fails"
+TMPDIR="$ANSWERS/tmp" run_script "$DAY"
+expect 'and after a failed one' eval '[ "$STATUS" -eq 3 ] && [ -z "$(ls -A "$ANSWERS/tmp")" ]'
+
 new_answers 'the last copy is older than the day'
 answer backup-database "$(series '{"box":"lotro-prod"}' 0)"
 run_script "$DAY"
@@ -356,13 +371,15 @@ long="$(printf 'z%.0s' {1..300})"
     printf '{"status":"success","data":{"result":[{"stream":{"container":"lotro-prod-frontend-1"},"values":['
     printf '["1","404 1 /t/0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b/1234/deadbeefdeadbeef01"],["2","404 1 /10.20.30.40/x"],'
     printf '["3","404 1 /::ffff:10.20.30.40/x"],["4","404 1 /2001:db8:0:1:2:3:4:5"],["5","404 1 /a\\tb\\nc\\u001b[31m"],'
-    printf '["6","404 1 /za\\u017c\\u00f3"],["7","404 1 /%s"],["8","404 1 /v1.2.3/chunk.1.2.3.js"]' "$long"
+    printf '["6","404 1 /za\\u017c\\u00f3"],["7","404 1 /%s"],["8","404 1 /v1.2.3/chunk.1.2.3.js"],' "$long"
+    printf '["9","404 1 /1.2.3.4/one-digit"],["10","404 1 /fe80::1/short"]'
     printf ']}]}}'
 } > "$ANSWERS/lines.1.json"
 run_script "$DAY"
 expect 'is complete' is_complete
 expect 'turns ids into {id}' has_row path-401-404 'frontend 404 /t/{id}/{id}/{id}' 1
 expect 'turns IPv4 and IPv6 addresses into {ip}' eval 'has_row path-401-404 "frontend 404 /{ip}/x" 1 && has_row path-401-404 "frontend 404 /{ip}" 1 && ! grep -qE "10\.20|2001" <<< "$OUTPUT"'
+expect 'also the short ones' eval 'has_row path-401-404 "frontend 404 /{ip}/one-digit" 1 && has_row path-401-404 "frontend 404 /{ip}/short" 1'
 expect 'keeps version numbers' has_row path-401-404 'frontend 404 /v1.2.3/chunk.1.2.3.js' 1
 expect 'replaces tabs, line breaks, terminal codes and other bytes' eval 'has_row path-401-404 "frontend 404 /a?b?c?[31m" 1 && has_row path-401-404 "frontend 404 /za??" 1'
 expect 'cuts a long path' has_row path-401-404 "frontend 404 /${long:0:119}" 1

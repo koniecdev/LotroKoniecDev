@@ -385,6 +385,13 @@ expect 'the day still counts for the log that was whole, and the one that knew n
 expect 'its missing lines do not lower the usual value' eval 'is_quiet 2026-12-17 && report_has 2026-12-17 "| \`frontend 400 /x\` | 115 | 40 |"'
 expect 'the report says how many days are left out' report_has 2026-12-17 'Compared with the mean of 7 earlier days. 2 of the days had a gap, and the numbers it touched are left out.'
 
+new_case 'a gap in the oldest of the 7 days'
+quiet_week
+sed -i 's/^\(log-gap\tfrontend\t\)0$/\11/' "$DATA/days/2026-12-10.tsv"
+on_server 2026-12-17
+run_command run
+expect 'is counted' report_has 2026-12-17 'Compared with the mean of 7 earlier days. 1 of the days had a gap, and the numbers it touched are left out.'
+
 new_case 'an earlier day that counted a part before its gap'
 quiet_week 'path-4xx|frontend 400 /x|40'
 sed -i 's/^\(log-gap\tfrontend\t\)0$/\14/; s/^\(path-4xx\t.*\t\)40$/\14/' "$DATA/days/2026-12-11.tsv"
@@ -909,6 +916,23 @@ FAKE_UNAME=Linux run_command install
 expect 'is good and starts the timer' eval 'exits 0 && grep -qx "systemctl --user enable --now lotro-daily-report.timer" "$BOX/calls.log"'
 expect 'every hour from 07:10, and a missed start runs later' eval 'grep -qx "OnCalendar=\*-\*-\* 07..23:10:00" "$BOX/$UNITS/lotro-daily-report.timer" && grep -qx "Persistent=true" "$BOX/$UNITS/lotro-daily-report.timer"'
 expect 'the service starts the installed copy' grep -qxF "ExecStart=/usr/bin/env bash \"$DATA/program/daily-report.sh\" run" "$BOX/$UNITS/lotro-daily-report.service"
+expect 'the two units are these files' test "$(cat "$BOX/$UNITS/lotro-daily-report.service" "$BOX/$UNITS/lotro-daily-report.timer")" = "[Unit]
+Description=LOTRO daily report
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/env bash \"$DATA/program/daily-report.sh\" run
+[Unit]
+Description=LOTRO daily report, every hour from 07:10
+
+[Timer]
+OnCalendar=*-*-* 07..23:10:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target"
+expect 'systemd reads them before it starts the timer' test "$(grep '^systemctl' "$BOX/calls.log")" = 'systemctl --user daemon-reload
+systemctl --user enable --now lotro-daily-report.timer'
 expect 'the copy and its rules are the ones of the checkout' eval 'cmp -s "$START" "$DATA/program/daily-report.sh" && cmp -s "$SHIPPED_CONFIG" "$DATA/program/daily-report.conf"'
 expect 'the first report is the one of yesterday' test "$(cat "$DATA/since")" = 2026-12-17
 expect 'the phone gets a first message' message_has 'installed on this computer'
@@ -933,6 +957,7 @@ cp "$SHIPPED_CONFIG" "$MAIN_CHECKOUT/scripts/watch/daily-report.conf"
 new_case 'install on Windows'
 FAKE_UNAME=MINGW64_NT-10.0-26200 run_command install
 expect 'registers one hidden task that runs missed starts' eval 'exits 0 && grep -qF "conhost.exe" "$BOX/calls.log" && grep -qF -- "--headless" "$BOX/calls.log" && grep -qF -- "-StartWhenAvailable" "$BOX/calls.log" && grep -qF -- "-MultipleInstances IgnoreNew" "$BOX/calls.log"'
+expect 'under its name, and an error stops the install' eval 'grep -qF "Register-ScheduledTask -TaskName \$env:REPORT_TASK -Action \$action -Trigger \$trigger -Settings \$settings -Force" "$BOX/calls.log" && grep -qF "\$ErrorActionPreference = \"Stop\"" "$BOX/calls.log" && grep -qF "\$quote = [char]34" "$BOX/calls.log"'
 expect 'with Windows paths' grep -qxF "bash=C:/Program Files/Git/bin/bash.exe script=C:$DATA/program/daily-report.sh task=lotro-daily-report" "$BOX/calls.log"
 expect 'and touches no systemd' eval 'calls systemctl 0 && [ ! -e "$BOX/$UNITS" ]'
 

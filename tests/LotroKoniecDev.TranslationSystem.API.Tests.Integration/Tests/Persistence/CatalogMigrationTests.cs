@@ -42,6 +42,43 @@ public sealed class CatalogMigrationTests
     }
 
     [Fact]
+    public void AddGameContentCatalog_ShouldCreateExactlyThePlannedColumns()
+    {
+        // Arrange
+        using IServiceScope scope = _factory.Services.CreateScope();
+        ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
+        AddGameContentCatalog migration = new() { ActiveProvider = dbContext.Database.ProviderName! };
+
+        // Act
+        string[] columns = [.. migration.UpOperations.OfType<CreateTableOperation>()
+            .SelectMany(table => table.Columns.Select(column =>
+                $"{table.Name}.{column.Name} {column.ColumnType}{(column.IsNullable ? " null" : string.Empty)}"))];
+
+        // Assert: the value objects check a text before the database does, so no other test sees a lost length.
+        columns.ShouldBe(
+        [
+            "CatalogEntries.Id uuid",
+            "CatalogEntries.Did integer",
+            "CatalogEntries.Kind character varying(50)",
+            "CatalogEntries.Name character varying(256)",
+            "CatalogEntries.Category character varying(100) null",
+            "CatalogEntries.Level integer null",
+            "CatalogTextSlots.Id uuid",
+            "CatalogTextSlots.EntryId uuid",
+            "CatalogTextSlots.Role character varying(50)",
+            "CatalogTextSlots.ObjectiveIndex integer null",
+            "CatalogTextSlots.SortOrder integer",
+            "CatalogTextSlots.FileId integer",
+            "CatalogTextSlots.GossipId bigint",
+            "CompanionDatasets.Id uuid",
+            "CompanionDatasets.Label character varying(100)",
+            "CompanionDatasets.ImportedAt timestamp with time zone",
+            "CompanionDatasets.ImportedById uuid",
+            "CompanionDatasets.PerKind jsonb",
+        ], ignoreOrder: true);
+    }
+
+    [Fact]
     public void Migrations_CatalogTables_ShouldHaveExactlyThePlannedIndexes()
     {
         // Act

@@ -286,6 +286,12 @@ on_server 2026-12-17
 run_command run
 expect 'pings, as its row in the report says 0' message_has '2026-12-17: Account mails sent: 0, less than 1'
 
+new_case 'mails that were given up'
+quiet_week
+on_server 2026-12-17 'mail-failed|-|12'
+run_command run
+expect 'ping with the words that the runbook explains' message_has '2026-12-17: Account mails given up: 12, usually 0'
+
 new_case 'a server that sent nothing'
 quiet_week
 on_server 2026-12-17 'swap-out-peak|lotro-prod|?' 'cpu-peak|lotro-prod|?' 'path-5xx|frontend 500 /|50'

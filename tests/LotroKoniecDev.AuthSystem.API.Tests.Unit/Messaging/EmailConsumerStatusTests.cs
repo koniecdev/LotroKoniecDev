@@ -72,6 +72,7 @@ public sealed class EmailConsumerStatusTests
         GaugeReader.Read(_meterFactory, EmailConsumerStatus.ParkedMessagesGaugeName)
             .ShouldBe([new GaugeValue("emails.send.dlq", count)]);
     }
+
     /// <summary>
     /// Prometheus adds a unit to the name it stores a metric under, except a note in braces. With another
     /// unit the alert rules would look for a name that does not exist.

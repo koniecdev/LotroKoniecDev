@@ -368,7 +368,7 @@ volumes and not bind mounts.
 | `Email__Username` | auth-api | **Brevo** dashboard → SMTP & API → SMTP keys | The SMTP **login**, shaped `<id>@smtp-brevo.com`, **not** the Brevo account e-mail, which fails the handshake with `535`. |
 | `Email__Password` | auth-api | **Brevo** (the owner pastes it) | Generate a new SMTP key in Brevo. Brevo shows it **once**, so a lost key is generated again, never recovered. |
 | The admin password | the admin `Users` row | **the admin's own password manager**, never a file on the box | Not a `.env` value (ADR-0056): the seeder creates the admin without one. The first password and every rotation go through the reset mail ([Admin account](#admin-account--first-sign-in-and-rotation)). A box `.env` that still has an `AUTH_ADMIN_PASSWORD` line predates #696: follow the migration steps there. |
-| `RABBITMQ_PASSWORD` (→ auth-api and tms-api `RabbitMq__Password` **and** the broker's `RABBITMQ_DEFAULT_PASS`) | rabbitmq, auth-api, tms-api | **box-local**: `openssl rand -base64 24` | ⚠️ The broker applies `RABBITMQ_DEFAULT_PASS` on **first boot only** (empty data volume), so editing `.env` later changes what the apps send but **not** what the broker expects. Rotate in lockstep: `docker compose -f compose.hetzner.yaml exec --user rabbitmq rabbitmq rabbitmqctl change_password rabbitmq '<new>'` → update `.env` → `docker compose -f compose.hetzner.yaml up -d auth-api tms-api`. Leave tms-api out and it keeps working until its next reconnect, then is refused for good while erasures wait unseen in its queue (ADR-0065). |
+| `RABBITMQ_PASSWORD` (→ auth-api and tms-api `RabbitMq__Password` **and** the broker's `RABBITMQ_DEFAULT_PASS`) | rabbitmq, auth-api, tms-api | **box-local**: `openssl rand -base64 24` | ⚠️ The broker applies `RABBITMQ_DEFAULT_PASS` on **first boot only** (empty data volume), so editing `.env` later changes what the apps send but **not** what the broker expects. Rotate in lockstep: `docker compose -f compose.hetzner.yaml exec --user rabbitmq rabbitmq rabbitmqctl change_password rabbitmq '<new>'` → update `.env` → `docker compose -f compose.hetzner.yaml up -d auth-api tms-api`. Leave tms-api out and it keeps working until its next reconnect, then is refused for good while erasures wait in its queue (ADR-0065), until the alert `lotro-broker-consumer-detached` mails (#1087). |
 | `FRONTEND_CALLER_KEY` (→ auth-api and tms-api `FrontendCaller__Key`, frontend `AuthSystem__CallerKey` **and** `TranslationSystem__CallerKey`) | auth-api, tms-api, frontend | **box-local**: `openssl rand -base64 32`, one per environment (not one per API) | Lets both APIs rate-limit a frontend call on the visitor's forwarded address instead of on the frontend container (ADR-0054). Put a new value into the box `.env` and redeploy: all three services read the same line, so they disagree only during the restart, and a call in that window only counts against the frontend's own bucket. **Required**: compose refuses to render without it, and all three apps refuse to boot outside Development/Testing. Write it **unquoted**. A key with whitespace at either end, a line break or a non-ASCII character (a pasted non-breaking space) stops all three apps at boot, because such a key cannot match the header the APIs compare it with; a tab is refused too, to keep one simple rule (#857, #877). A leaked key lets its holder dodge the three auth back-channel limits and the TMS API's one limit by inventing addresses, and nothing more: rotate it. |
 | `HEALTH_CHECK_KEY` (→ auth-api and tms-api `HealthCheck__Key`) | auth-api, tms-api, **and on the prod box the daily health ping** | **box-local**: `openssl rand -base64 32`, one per environment (not one per API) | Opens the full `/health` (ADR-0058); without it both APIs answer 404 there and run no check. **Required**, with the same format rules as `FRONTEND_CALLER_KEY`. **Prod only: the same value is the `PROD_HEALTH_CHECK_KEY` repository secret** the daily health ping sends. Set or rotate it without the value reaching argv or the screen: `ssh deploy@<prod-box> "grep '^HEALTH_CHECK_KEY=' /opt/lotro/.env \| cut -d= -f2-" \| tr -d '"\r\n' \| gh secret set PROD_HEALTH_CHECK_KEY` (gh reads stdin when there is no `--body`; **never `--body -`**). The command copies the raw `.env` line, so write the value **unquoted**: `tr` drops double quotes, but single quotes would reach the secret and turn the ping red. Rotate: new value into the prod `.env` → redeploy → that command. Between the two steps the ping gets 404 and goes red, so rotate outside its 06:40 UTC slot. A leaked key lets its holder run the database, SMTP and broker checks at will, and nothing more: rotate it. |
 | `OBS_PUSH_PASSWORD` (prod `/opt/obs/.env`) ↔ `OBS_PUSH_PASSWORD_HASH` (staging `/opt/lotro/.env`) | the prod agent (Alloy, `ship.agent.alloy`) ↔ the staging Caddy's ingest vhost | **box-local**: `openssl rand -base64 24`; hash it with `docker run --rm -it caddy:2-alpine caddy hash-password` (it prompts, never on argv) | One password in two forms; the plaintext exists on the prod box only. Rotate hash first: new hash into the staging `.env` → `deploy.sh` (reloads Caddy) → new password into the prod `.env` → `docker compose -f compose.observability.yaml up -d` in `/opt/obs`. **Telemetry sent in between is lost, not delayed**: all three writers treat a 401 as permanent and drop the batch. So pick a window you accept a hole in, or give the vhost a second `basic_auth` account first so the two credentials overlap. **Single-quote the hash in `.env`**: see [Bringing up the prod agent](#bringing-up-the-prod-agent-the-agent-only-role) step 3, which also has the probe that proves it landed. |
@@ -3458,7 +3458,8 @@ Nothing is lost: the row goes out once a release that routes it runs again. Two 
 first run of the deletion finalizer after ADR-0065 writes one such row for every account erased before
 it, and a run of 100 or more failing rows at the head of the outbox holds newer e-mail back on the old
 release. So roll forward rather than back once those rows exist, or roll back only long enough to fix
-forward. Each such try also fires the alert `lotro-account-event-stuck` (#1087).
+forward. Each such try also fires the alert `lotro-account-event-stuck` (#1087), and a release that old
+sends no broker metrics, so `lotro-broker-consumer-detached` fires too.
 
 ### Rolling back past #860
 
@@ -3466,8 +3467,9 @@ The same holds for `RegistrationAttemptedOnExistingAccount`, the notice to the o
 someone tried to register with. A release from before #860 cannot route it: its relay marks the row
 failed with an Error line and keeps it, and its consumer sends a message already on the queue to the
 dead-letter queue as an unknown type. Nothing else breaks. The notices go out late, or from the
-dead-letter queue by hand, once a release that routes them runs again. The alerts
-`lotro-account-event-stuck` (the row) and `lotro-parked-message` (the parked message) mail then.
+dead-letter queue by hand, once a release that routes them runs again. Each try of such a row fires the
+alert `lotro-account-event-stuck` (#1087). A release that old sends no broker metrics, so
+`lotro-broker-consumer-detached` fires too, and a parked message sends no mail while it runs.
 
 ### Traps
 
@@ -3608,9 +3610,9 @@ names an environment"). To drop a waiting run, choose *Reject* in the same dialo
   `docker compose -f compose.hetzner.yaml logs -f <service>`.
 - **Health endpoints**: deep `/health` (DB, plus SMTP and the broker on auth, plus the account event
   consumer on tms-api; only with the health check key, else 404 — ADR-0058), `/health/live`,
-  `/health/ready`. The probes run no DB check (ADR-0025), so container probes cannot keep the scale-to-zero Neon compute awake: **Neon still
-  suspends**. The deep answer names each check and its status only; the reason a check failed is in
-  the app's log at Error level.
+  `/health/ready`. The probes run no DB check (ADR-0025), so container probes cannot keep the
+  scale-to-zero Neon compute awake: **Neon still suspends**. The deep answer names each check and its
+  status only; the reason a check failed is in the app's log at Error level.
 - **The daily health ping**: [`.github/workflows/health-ping.yml`](../../.github/workflows/health-ping.yml)
   probes the prod origins once a day (06:40 UTC) on the **deep** `/health`, so it is the one check
   that proves the database is reachable. It runs on GitHub, so it is also the off-box backstop for
@@ -3957,7 +3959,7 @@ tests tie the names and the log texts in the rule file to the code (`AccountCons
      message again, or it is parked again.
   - Another message parked in the same queue meanwhile sends no mail of its own. The next repeat counts
     them all: it is the number after `A=` in the mail. So empty the queue, or look into it again yourself.
-  - "Resolved" comes about 5 minutes after the queue is empty. For `emails.send.dlq` it can also mean
+  - "Resolved" comes about 6 to 12 minutes after the queue is empty. For `emails.send.dlq` it can also mean
     that the message expired after 7 days and the e-mail was never sent.
   - The alert ends within about 10 minutes when the API that reads the queue stops, although the message
     still waits. The next rule takes over then.

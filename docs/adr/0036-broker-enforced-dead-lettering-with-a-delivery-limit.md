@@ -3,7 +3,8 @@
 **Status:** Accepted (amended 2026-10-11 by #1085 — a parked e-mail message expires after 7 days;
 see §6 in the amendment below; amended 2026-12-24 by #1087 — both parking queues are watched; see §7)
 **Date:** 2026-08-03
-**Decision-makers:** Solo maintainer (amendment #1085: owner decision 2026-10-11)
+**Decision-makers:** Solo maintainer (owner decisions: amendment #1085 on 2026-10-11, amendment #1087 on
+2026-12-23)
 **Related:** ADR-0035 (signal-driven outbox relay), ADR-0034 (Hetzner one-box compose deploy),
 `RabbitMqTopology`, `EmailConfirmationConsumer`, `docs/adr/0035` §6 (at-least-once semantics),
 ADR-0031 (the 14-day deletion grace period), ADR-0065 (what an account erasure reaches),

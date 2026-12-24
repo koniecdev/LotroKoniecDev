@@ -944,6 +944,15 @@ rebase brings them.
   code: it goes back to step 7's rounds, until the review ends again. A commit made
   after this sync, or once the PR is open, needs no new sync when a green gate report covers it
   (step 7), because a rebase would end the cover. The conflict check below still runs.
+- **How every push goes.** `git push -u origin HEAD`. When git refuses it because this run, or an
+  earlier one here, rewrote commits GitHub already has (a rebase, a dropped commit), use
+  `git push --force-with-lease=<branch>:<SHA> origin HEAD`. `<SHA>` is the branch's last head on
+  GitHub that this run took in: the one step 0 listed, a newer one step 5 fetched, or this session's
+  own last push. Never leave it out or read it from `origin/<branch>`: every `git fetch origin`, this
+  step's too, moves that ref to commits this run never saw. `stale info` with the right SHA, or a
+  refusal when nobody here rewrote anything, means somebody else pushed: overwrite nothing, say so
+  and stop. While a PR is open, a stop pushes nothing, also where step 7 or 8 says to push the
+  branch: the final reply names the commits that wait.
 - **Every pushed commit has a whole-suite run behind it** (#1319, #1594, #1748). Every push needs a
   `GATES: GREEN` report that covers the pushed commit (step 7): the push before
   `gh pr create`, every push to an open PR, and a push that parks the branch at a stop for a choice that needs the
@@ -996,7 +1005,7 @@ rebase brings them.
   you read it (`docs/labels.md` → **One bug class per ticket**) is not in this diff. Move it to a
   new ticket with the same labels, link the two both ways, and list it under Follow-ups, so
   `Closes #<n>` never closes a case nobody fixed.
-- **The PR opens with its final text.** `git push -u origin HEAD`. Write the body to
+- **The PR opens with its final text.** Push (above). Write the body to
   `/tmp/claude-ticket-<n>/pr-body.md`: outside the repo, so no commit picks it up, and one folder
   per ticket, so two sessions never share a file. The body is `Closes #<n>`, then the problem in
   plain words (`## Problem`, `## Why`, `## Fix`), then what changed and how it was tested, then

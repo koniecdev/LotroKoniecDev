@@ -254,8 +254,9 @@ everything that matters must be committed and pushed.
    line: once it passes, commit any remaining (Minor) fixes and run the quick checks, sync with
    `origin/main` again, run `gate-runner` on the commit you push unless a `GATES: GREEN` report
    already covers it, push, and re-read the issue, all as `/ticket` step 8 says (a case added
-   after you started moves to a new ticket). A report on commit X covers the commit you push when X
-   is that commit, or when `git merge-base --is-ancestor <X> HEAD` exits 0 and every path that
+   after you started moves to a new ticket). A push that step 8 stops because somebody else pushed →
+   `STATUS: BLOCKED` (category: pr-state-unknown). A report on commit X covers the commit you push
+   when X is that commit, or when `git merge-base --is-ancestor <X> HEAD` exits 0 and every path that
    `git diff --name-only --no-renames <X> HEAD` prints is under the root folder `docs/` or
    `.claude/`, or is a `*.md` file outside `src/` and `tests/` (#1748). That is about the
    gates only: a changed rule, requirement, decision or step may still need a review round (the full

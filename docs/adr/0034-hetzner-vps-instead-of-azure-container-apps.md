@@ -235,7 +235,8 @@ of the translation API (5.5 s).
 - **Failed calls stay in the log.** One `handle_errors` moves the "app did not answer" lines of every
   site on that Caddy to a level its default log drops, so the Caddyfile adds a second, named log. It
   keeps every error Caddy raises itself, so a refused telemetry push (401) now leaves a line too. A
-  line holds the site and the path, without the query and the headers.
+  line holds the site, the path and the visitor's address, without the query and the headers. The
+  journal deletes it after 14 days like every other line (ADR-0084).
 
 ### Limits
 

@@ -78,16 +78,26 @@ internal static partial class MigrationSafety
 
     private static string Describe(MigrationOperation operation)
     {
-        string name = operation.GetType().Name.Replace("Operation", string.Empty, StringComparison.Ordinal);
-
-        return operation switch
+        string kind = operation.GetType().Name.Replace("Operation", string.Empty, StringComparison.Ordinal);
+        (string? schema, string? table) = operation switch
         {
-            ITableMigrationOperation onTable => $"{name} on {Qualify(onTable.Schema, onTable.Table)}",
-            DropIndexOperation { Table: { } table } dropIndex => $"{name} on {Qualify(dropIndex.Schema, table)}",
-            RenameIndexOperation { Table: { } table } renameIndex => $"{name} on {Qualify(renameIndex.Schema, table)}",
-            _ => $"{name} (no table)",
+            ITableMigrationOperation onTable => (onTable.Schema, onTable.Table),
+            DropIndexOperation dropIndex => (dropIndex.Schema, dropIndex.Table),
+            RenameIndexOperation renameIndex => (renameIndex.Schema, renameIndex.Table),
+            _ => (null, null),
         };
+
+        string? name = NameOf(operation);
+        string subject = name is null || name == table ? kind : $"{kind} {name}";
+
+        return table is null ? $"{subject} (no table)" : $"{subject} on {Qualify(schema, table)}";
     }
+
+    /// <summary>
+    /// The column, index or constraint. EF has no interface for this name, so it is read by reflection.
+    /// </summary>
+    private static string? NameOf(MigrationOperation operation) =>
+        operation.GetType().GetProperty("Name")?.GetValue(operation) as string;
 
     private static string Qualify(string? schema, string table) => schema is null ? table : $"{schema}.{table}";
 

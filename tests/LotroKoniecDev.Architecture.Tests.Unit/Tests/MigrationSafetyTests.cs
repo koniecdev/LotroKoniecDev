@@ -35,13 +35,13 @@ public sealed class MigrationSafetyTests
 
     public static TheoryData<string, Action<MigrationBuilder>> SafeOnlyOnANewTable => new()
     {
-        { "AddColumn", up => up.AddColumn<string>("Note", NewTable, "text", schema: Schema, nullable: false) },
-        { "CreateIndex", up => up.CreateIndex("IX_Note", NewTable, "Note", Schema, unique: true) },
-        { "AddUniqueConstraint", up => up.AddUniqueConstraint("AK_Note", NewTable, "Note", Schema) },
-        { "AddCheckConstraint", up => up.AddCheckConstraint("CK_Note", NewTable, "\"Note\" <> ''", Schema) },
-        { "AddPrimaryKey", up => up.AddPrimaryKey("PK_Note", NewTable, "Note", Schema) },
+        { "AddColumn Note", up => up.AddColumn<string>("Note", NewTable, "text", schema: Schema, nullable: false) },
+        { "CreateIndex IX_Note", up => up.CreateIndex("IX_Note", NewTable, "Note", Schema, unique: true) },
+        { "AddUniqueConstraint AK_Note", up => up.AddUniqueConstraint("AK_Note", NewTable, "Note", Schema) },
+        { "AddCheckConstraint CK_Note", up => up.AddCheckConstraint("CK_Note", NewTable, "\"Note\" <> ''", Schema) },
+        { "AddPrimaryKey PK_Note", up => up.AddPrimaryKey("PK_Note", NewTable, "Note", Schema) },
         {
-            "AddForeignKey",
+            "AddForeignKey FK_Note",
             up => up.AddForeignKey("FK_Note", NewTable, "Note", ExistingTable, Schema, Schema, "Id")
         },
     };
@@ -49,35 +49,35 @@ public sealed class MigrationSafetyTests
     public static TheoryData<string, Action<MigrationBuilder>> RiskyOnAnExistingTable => new()
     {
         {
-            "AddColumn on translation.Translations",
+            "AddColumn Note on translation.Translations",
             up => up.AddColumn<string>("Note", ExistingTable, "text", schema: Schema, nullable: false)
         },
         {
-            "AddColumn on translation.Translations",
+            "AddColumn Lower on translation.Translations",
             up => up.AddColumn<string>(
                 "Lower", ExistingTable, "text", schema: Schema, nullable: true, computedColumnSql: "lower(\"Note\")", stored: true)
         },
         {
-            "AddColumn on translation.Translations",
+            "AddColumn Search on translation.Translations",
             up => up.AddColumn<string>("Search", ExistingTable, "tsvector", schema: Schema, nullable: true)
                 .Annotation("Npgsql:TsVectorConfig", "simple")
         },
         {
-            "AddColumn on translation.Translations",
+            "AddColumn Number on translation.Translations",
             up => up.AddColumn<int>("Number", ExistingTable, "integer", schema: Schema, nullable: false, defaultValue: 0)
                 .Annotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.IdentityByDefaultColumn)
         },
-        { "AlterColumn on translation.Translations", up => up.AlterColumn<string>("Note", ExistingTable, "text", schema: Schema) },
-        { "DropColumn on translation.Translations", up => up.DropColumn("Note", ExistingTable, Schema) },
-        { "DropColumn on Translations", up => up.DropColumn("Note", ExistingTable) },
-        { "RenameColumn on translation.Translations", up => up.RenameColumn("Note", ExistingTable, "Remark", Schema) },
+        { "AlterColumn Note on translation.Translations", up => up.AlterColumn<string>("Note", ExistingTable, "text", schema: Schema) },
+        { "DropColumn Note on translation.Translations", up => up.DropColumn("Note", ExistingTable, Schema) },
+        { "DropColumn Note on Translations", up => up.DropColumn("Note", ExistingTable) },
+        { "RenameColumn Note on translation.Translations", up => up.RenameColumn("Note", ExistingTable, "Remark", Schema) },
         { "DropTable on translation.Translations", up => up.DropTable(ExistingTable, Schema) },
         { "RenameTable on translation.Translations", up => up.RenameTable(ExistingTable, Schema, "Rows", Schema) },
-        { "DropPrimaryKey on translation.Translations", up => up.DropPrimaryKey("PK_Translations", ExistingTable, Schema) },
-        { "DropIndex on translation.Translations", up => up.DropIndex("IX_Note", ExistingTable, Schema) },
-        { "RenameIndex on translation.Translations", up => up.RenameIndex("IX_Note", "IX_Remark", ExistingTable, Schema) },
-        { "DropIndex (no table)", up => up.DropIndex("IX_Note") },
-        { "RenameIndex (no table)", up => up.RenameIndex("IX_Note", "IX_Remark") },
+        { "DropPrimaryKey PK_Translations on translation.Translations", up => up.DropPrimaryKey("PK_Translations", ExistingTable, Schema) },
+        { "DropIndex IX_Note on translation.Translations", up => up.DropIndex("IX_Note", ExistingTable, Schema) },
+        { "RenameIndex IX_Note on translation.Translations", up => up.RenameIndex("IX_Note", "IX_Remark", ExistingTable, Schema) },
+        { "DropIndex IX_Note (no table)", up => up.DropIndex("IX_Note") },
+        { "RenameIndex IX_Note (no table)", up => up.RenameIndex("IX_Note", "IX_Remark") },
         { "AlterDatabase (no table)", up => up.AlterDatabase().Annotation("Npgsql:PostgresExtension:pg_trgm", ",,") },
         { "Sql (no table)", up => up.Sql("SELECT 1") },
     };
@@ -190,7 +190,7 @@ public sealed class MigrationSafetyTests
             up => up.CreateTable(ExistingTable, NewTableColumns, schema: "catalog"),
             up => up.CreateIndex("IX_Note", ExistingTable, "Note", Schema, unique: true)));
 
-        risky.ShouldBe(["CreateIndex on translation.Translations"]);
+        risky.ShouldBe(["CreateIndex IX_Note on translation.Translations"]);
     }
 
     [Fact]
@@ -200,7 +200,17 @@ public sealed class MigrationSafetyTests
             CreateNewTable,
             up => up.CreateIndex("IX_Note", ExistingTable, "Note", Schema, unique: true)));
 
-        risky.ShouldBe(["CreateIndex on translation.Translations"]);
+        risky.ShouldBe(["CreateIndex IX_Note on translation.Translations"]);
+    }
+
+    [Fact]
+    public void RiskyOperationsOf_ForeignKeyFromAnOldTableToANewOne_FindsIt()
+    {
+        IReadOnlyList<string> risky = MigrationSafety.RiskyOperationsOf(Build(
+            CreateNewTable,
+            up => up.AddForeignKey("FK_Glossary", ExistingTable, "GlossaryId", NewTable, Schema, Schema, "Id")));
+
+        risky.ShouldBe(["AddForeignKey FK_Glossary on translation.Translations"]);
     }
 
     [Fact]
@@ -221,7 +231,7 @@ public sealed class MigrationSafetyTests
             up => up.RenameTable(NewTable, Schema, "OldGlossaries", Schema),
             CreateNewTable));
 
-        risky.ShouldBe(["CreateIndex on translation.Glossaries", "RenameTable on translation.Glossaries"]);
+        risky.ShouldBe(["CreateIndex IX_Note on translation.Glossaries", "RenameTable on translation.Glossaries"]);
     }
 
     [Fact]
@@ -288,16 +298,16 @@ public sealed class MigrationSafetyTests
 
         IReadOnlyList<string> violations = MigrationSafety.ViolationsOf(migration);
 
-        violations.ShouldBe(["Some.Persistence, 20270101000000_DropNote: DropColumn on translation.Translations"]);
+        violations.ShouldBe(["Some.Persistence, 20270101000000_DropNote: DropColumn Note on translation.Translations"]);
     }
 
     [Fact]
     public void Report_AnyViolation_ShowsItAndTheLineToAdd()
     {
-        string report = MigrationSafety.Report(["Some.Persistence, 20270101000000_DropNote: DropColumn on translation.Translations"]);
+        string report = MigrationSafety.Report(["Some.Persistence, 20270101000000_DropNote: DropColumn Note on translation.Translations"]);
 
         report.ShouldSatisfyAllConditions(
-            () => report.ShouldContain("Some.Persistence, 20270101000000_DropNote: DropColumn on translation.Translations"),
+            () => report.ShouldContain("Some.Persistence, 20270101000000_DropNote: DropColumn Note on translation.Translations"),
             () => report.ShouldContain("// MIGRATION-SAFETY: acknowledged — <reason>"));
     }
 

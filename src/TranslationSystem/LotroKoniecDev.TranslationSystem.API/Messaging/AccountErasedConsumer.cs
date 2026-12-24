@@ -66,6 +66,7 @@ internal sealed partial class AccountErasedConsumer : BackgroundService
 
     private readonly IConnectionFactory _connectionFactory;
     private readonly IServiceScopeFactory _scopeFactory;
+    private readonly AccountConsumerStatus _status;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<AccountErasedConsumer> _logger;
     private readonly TimeSpan[] _connectBackoffs;
@@ -141,7 +142,9 @@ internal sealed partial class AccountErasedConsumer : BackgroundService
             while (true)
             {
                 AsyncEventingBasicConsumer consumer = await AttachConsumerWithRetryAsync(stoppingToken);
+                _status.ReportAttached(true);
                 LogStarted(_logger, AccountEventsTopology.ErasedQueue);
+                await CountParkedMessagesAsync(stoppingToken);
 
                 // The work happens in OnDeliveredAsync on the client library's loop; this only watches.
                 await WaitWhileAttachedAsync(consumer, stoppingToken);
@@ -227,11 +230,13 @@ internal sealed partial class AccountErasedConsumer : BackgroundService
     public AccountErasedConsumer(
         IOptions<RabbitMqSettings> options,
         IServiceScopeFactory scopeFactory,
+        AccountConsumerStatus status,
         TimeProvider timeProvider,
         ILogger<AccountErasedConsumer> logger)
         : this(
             BuildConnectionFactory(options.Value),
             scopeFactory,
+            status,
             timeProvider,
             logger,
             ConnectBackoffs,
@@ -247,6 +252,7 @@ internal sealed partial class AccountErasedConsumer : BackgroundService
     internal AccountErasedConsumer(
         IConnectionFactory connectionFactory,
         IServiceScopeFactory scopeFactory,
+        AccountConsumerStatus status,
         TimeProvider timeProvider,
         ILogger<AccountErasedConsumer> logger,
         TimeSpan[] connectBackoffs,
@@ -261,6 +267,7 @@ internal sealed partial class AccountErasedConsumer : BackgroundService
 
         _connectionFactory = connectionFactory;
         _scopeFactory = scopeFactory;
+        _status = status;
         _timeProvider = timeProvider;
         _logger = logger;
         _connectBackoffs = connectBackoffs;
@@ -315,7 +322,8 @@ internal sealed partial class AccountErasedConsumer : BackgroundService
     }
 
     /// <summary>
-    /// Returns after two detached looks in a row: the first gives automatic recovery its chance.
+    /// Returns after two detached looks in a row: the first gives automatic recovery its chance. Every look
+    /// updates <see cref="AccountConsumerStatus"/>.
     /// </summary>
     private async Task WaitWhileAttachedAsync(AsyncEventingBasicConsumer consumer, CancellationToken stoppingToken)
     {
@@ -326,7 +334,34 @@ internal sealed partial class AccountErasedConsumer : BackgroundService
             await Task.Delay(_watchInterval, _timeProvider, stoppingToken);
 
             bool attached = _channel is { IsOpen: true } && consumer.IsRunning;
+            _status.ReportAttached(attached);
             detachedLooks = attached ? 0 : detachedLooks + 1;
+
+            if (attached)
+            {
+                await CountParkedMessagesAsync(stoppingToken);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Counts on a channel of its own, because the broker closes the channel that asks for a missing queue. A
+    /// failed count keeps the last number and never detaches the consumer. The client reports its own
+    /// timeout as a cancellation, so only the host's stop may leave this method. No shorter limit here:
+    /// a cancelled call leaves its channel open at the broker.
+    /// </summary>
+    private async Task CountParkedMessagesAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            // Set for as long as the consumer is attached.
+            await using IChannel channel = await _connection!.CreateChannelAsync(cancellationToken: stoppingToken);
+            uint parkedMessages = await channel.MessageCountAsync(AccountEventsTopology.ErasedDeadLetterQueue, stoppingToken);
+            _status.ReportParkedMessages(parkedMessages);
+        }
+        catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+        {
+            LogParkedCountFailed(_logger, ex, AccountEventsTopology.ErasedDeadLetterQueue);
         }
     }
 
@@ -470,6 +505,12 @@ internal sealed partial class AccountErasedConsumer : BackgroundService
         Level = LogLevel.Error,
         Message = "Unexpected error while handling account event {MessageId}; it goes back on the queue, and the broker parks it once it keeps failing")]
     private static partial void LogUnexpectedError(ILogger logger, Exception exception, string? messageId);
+
+    [LoggerMessage(
+        EventId = EventIds.AccountConsumerParkedCountFailed,
+        Level = LogLevel.Warning,
+        Message = "Counting the messages in parking queue {Queue} failed. The metric keeps the last number until a count succeeds.")]
+    private static partial void LogParkedCountFailed(ILogger logger, Exception exception, string queue);
 
     [LoggerMessage(
         EventId = EventIds.AccountConsumerTeardownWarning,

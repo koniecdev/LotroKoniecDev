@@ -3,7 +3,8 @@
 # ADR-0034 §Consequences named exactly what the Azure migration deleted: "the Azure Monitor alert
 # rules (replica restart, 5xx spike, memory/CPU saturation, log-error spike)". Three of the four are
 # project-scoped and live here; box saturation is not ours alone and lives in fleet-alerts.yaml.
-# The two translation save rules come from #687 (ADR-0072), the unconfirmed sign-in rule from #1510.
+# The two translation save rules come from #687 (ADR-0072), the unconfirmed sign-in rule from #1510, and
+# the parked message, detached consumer and stuck account event rules from #1087.
 #
 # Both projects run on the same boxes, so every rule here is scoped to `lotrokoniecdev` — by
 # `service_namespace` for app metrics and `project` for logs and container metrics. TheKittySaver
@@ -133,8 +134,9 @@ groups:
           summary: '{{ $labels.container }} is logging errors on {{ $labels.environment }}'
           description: >-
             More than one error- or fatal-level line per second over five minutes. This is the one
-            of the four restored rules that catches failures which never become a 5xx — a background
-            worker that cannot reach the broker, a retry loop, an outbox that will not drain.
+            of the four restored rules that catches failures which never become a 5xx, such as a fast
+            retry loop. A slow failure stays far below this line: a consumer that cannot reach the
+            broker, a parked message and a stuck account event have rules of their own (#1087).
         data:
           - refId: A
             relativeTimeRange: { from: 600, to: 0 }
@@ -367,6 +369,155 @@ groups:
               # comes from LoginLogText, and a unit test ties the two together.
               expr: >-
                 sum by (environment, UserId) (count_over_time({project="lotrokoniecdev", container=~".*auth-api.*"} |= `"@mt":"Failed login: email not confirmed.` | json UserId="UserId" [1h]))
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+                  operator: { type: and }
+                  query: { params: [C] }
+                  reducer: { type: last, params: [] }
+                  type: query
+        noDataState: OK
+        execErrState: Error
+
+      # The three rules of #1087. The owner's decision (2026-12-23): a parked message and a stuck account
+      # event mail at once, they never wait for a daily report. Both metrics come from the consumers
+      # themselves (AccountConsumerStatus in tms-api, EmailConsumerStatus in auth-api), which look every
+      # 30 seconds. The `lotro_` prefix scopes them to this project. Unit tests tie the names here to the code.
+      - uid: lotro-parked-message
+        title: LOTRO — a message is parked and waits for a person
+        condition: C
+        for: 0s
+        labels:
+          project: lotrokoniecdev
+          severity: page
+        annotations:
+          summary: 'A message is parked in {{ $labels.queue }} on {{ $labels.environment }}'
+          description: >-
+            The app could not handle a message, so the broker parked it, and it stays there until a
+            person looks. In tms.account-erased.dlq it is a deleted account whose name may still be on a
+            translator profile: look the same day. In emails.send.dlq somebody did not get an account
+            e-mail, and the message expires 7 days after it parks. The runbook (Message broker, one
+            section per parking lot) says how to read the message and send it again. A repeat comes every 6 hours
+            while a message is there. "Resolved" comes about 5 minutes after the queue is empty. On
+            emails.send.dlq that can also mean that the message expired and the e-mail was never sent.
+            If the API that reads the queue stops, this alert ends within about 10 minutes although the
+            message still waits, and "nothing reads a broker queue" fires instead.
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              editorMode: code
+              # The highest count of 5 minutes, not the last one: RabbitMQ answers 0 when the queue's
+              # leader is too slow to answer, and one such 0 would end the alert and mail again.
+              expr: >-
+                max by (environment, queue) (max_over_time(lotro_broker_parked_messages[5m]))
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+                  operator: { type: and }
+                  query: { params: [C] }
+                  reducer: { type: last, params: [] }
+                  type: query
+        noDataState: OK
+        execErrState: Error
+
+      - uid: lotro-broker-consumer-detached
+        title: LOTRO — nothing reads a broker queue
+        condition: C
+        for: 10m
+        labels:
+          project: lotrokoniecdev
+          severity: page
+        annotations:
+          summary: 'Nothing has read {{ $labels.queue }} on {{ $labels.environment }} for 10 minutes'
+          description: >-
+            No consumer is attached to this queue. tms-api reads tms.account-erased: until it does
+            again, the name of a person who deleted the account stays on their translations. auth-api
+            reads emails.send: no account e-mail goes out. Either the consumer cannot reach the broker or
+            its queue, or the API is down, or the whole prod box is silent. The messages wait and nothing
+            is lost. The runbook (Observability, "The broker and account deletion rules") says what to
+            check. "Resolved" does not mean that every waiting message went out: the sign-in server's
+            outbox can wait up to 6 hours more. The alert also fires for up to 7 days after a rollback
+            to a release without this metric, or after a queue or the metric was renamed; for a planned
+            one, silence the rule (matcher __alert_rule_uid__=lotro-broker-consumer-detached).
+        data:
+          - refId: A
+            relativeTimeRange: { from: 1800, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              editorMode: code
+              # Every queue that had a consumer metric in the last 7 days, except the ones attached now.
+              # So a metric that disappears with its API fires too, where a plain "== 0" would find no
+              # data and stay quiet. It arms itself: an environment that never sent the metric is quiet.
+              expr: >-
+                (
+                  max by (environment, queue) (last_over_time(lotro_broker_consumer_attached[7d]))
+                  unless (max by (environment, queue) (lotro_broker_consumer_attached) == 1)
+                ) * 0 + 1
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+                  operator: { type: and }
+                  query: { params: [C] }
+                  reducer: { type: last, params: [] }
+                  type: query
+        noDataState: OK
+        execErrState: Error
+
+      - uid: lotro-account-event-stuck
+        title: LOTRO — an account deletion or an account message is stuck
+        condition: C
+        for: 0s
+        labels:
+          project: lotrokoniecdev
+          severity: page
+        annotations:
+          summary: '{{ $labels.container }} could not finish an account deletion or send an account message, on {{ $labels.environment }}'
+          description: >-
+            The app logged an error in the last hour about work that must not be forgotten. From tms-api:
+            the translation database has been unreachable for at least 17 minutes, so the name of a person
+            who deleted the account is still on their translations; tms-api tries again every 15 minutes.
+            From auth-api: the job that deletes accounts failed, or a message in the outbox has no route,
+            which happens after a rollback to an older release. The runbook (Observability, "The broker
+            and account deletion rules") explains each line. "Resolved" comes an hour after the last
+            line. From tms-api that means the deletion went through, or tms-api stopped trying. From auth-api it
+            does not mean that the work is done: the deletion job runs once a day and at each start, and
+            the outbox tries such a message again at most every 6 hours. "GDPR deletion finalizer run
+            failed" can also come on a day with no deletion due.
+        data:
+          - refId: A
+            relativeTimeRange: { from: 3600, to: 0 }
+            datasourceUid: loki
+            model:
+              refId: A
+              instant: true
+              queryType: instant
+              editorMode: code
+              # Anchored on the template key for the same reason as the budget rule above. The level
+              # filter is needed too: tms-api logs the first attempts of a short outage as Warnings with
+              # the same text. A unit test in each API's suite lists the event ids this matches.
+              expr: >-
+                sum by (environment, container) (count_over_time({project="lotrokoniecdev", container=~".*(auth|tms)-api.*"} |= `"@l":"Error"` |~ `"@mt":"(Erasing the translator profile of user|GDPR |Outbox message \{MessageId\} carries type)` [1h]))
           - refId: C
             datasourceUid: __expr__
             model:

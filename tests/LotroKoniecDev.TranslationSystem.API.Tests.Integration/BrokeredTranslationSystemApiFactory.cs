@@ -5,6 +5,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using OpenTelemetry.Metrics;
 using RabbitMQ.Client;
 using Testcontainers.RabbitMq;
 using LotroKoniecDev.SharedKernel.Messaging;
@@ -42,6 +43,11 @@ public sealed class BrokeredTranslationSystemApiFactory : TranslationSystemApiFa
     private readonly RabbitMqContainer _broker = new RabbitMqBuilder(RabbitMqImage.Name).Build();
 
     public ErasureFailures ErasureFailures { get; } = new();
+
+    /// <summary>
+    /// Collects only when a test flushes the host's <see cref="MeterProvider"/>.
+    /// </summary>
+    internal MetricNameExporter ExportedMetrics { get; } = new();
 
     private Uri BrokerUri
     {
@@ -93,12 +99,16 @@ public sealed class BrokeredTranslationSystemApiFactory : TranslationSystemApiFa
                 return new AccountErasedConsumer(
                     connectionFactory,
                     serviceProvider.GetRequiredService<IServiceScopeFactory>(),
+                    serviceProvider.GetRequiredService<AccountConsumerStatus>(),
                     serviceProvider.GetRequiredService<TimeProvider>(),
                     serviceProvider.GetRequiredService<ILogger<AccountErasedConsumer>>(),
                     ShortConnectBackoffs,
                     ShortRetryBackoffs,
                     ShortWatchInterval);
             });
+
+            services.ConfigureOpenTelemetryMeterProvider(metrics =>
+                metrics.AddReader(new BaseExportingMetricReader(ExportedMetrics)));
 
             ServiceDescriptor handler = services.Single(descriptor =>
                 descriptor.ServiceType == typeof(ICommandHandler<EraseTranslatorProfile.Command, Result>));

@@ -64,6 +64,7 @@ internal sealed partial class EmailDispatchConsumer : BackgroundService
 
     private readonly IConnectionFactory _connectionFactory;
     private readonly IServiceScopeFactory _scopeFactory;
+    private readonly EmailConsumerStatus _status;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<EmailDispatchConsumer> _logger;
     private readonly TimeSpan[] _connectBackoffs;
@@ -87,7 +88,9 @@ internal sealed partial class EmailDispatchConsumer : BackgroundService
             while (true)
             {
                 AsyncEventingBasicConsumer consumer = await AttachConsumerWithRetryAsync(stoppingToken);
+                _status.ReportAttached(true);
                 LogStarted(_logger, RabbitMqTopology.EmailQueue);
+                await CountParkedMessagesAsync(stoppingToken);
 
                 // The work happens in OnDeliveredAsync on the client library's loop; this only watches.
                 await WaitWhileAttachedAsync(consumer, stoppingToken);
@@ -215,11 +218,13 @@ internal sealed partial class EmailDispatchConsumer : BackgroundService
     public EmailDispatchConsumer(
         IOptions<RabbitMqOptions> options,
         IServiceScopeFactory scopeFactory,
+        EmailConsumerStatus status,
         TimeProvider timeProvider,
         ILogger<EmailDispatchConsumer> logger)
         : this(
             RabbitMqConnectionFactoryBuilder.Build(options.Value, ClientProvidedName),
             scopeFactory,
+            status,
             timeProvider,
             logger,
             ConnectBackoffs,
@@ -234,6 +239,7 @@ internal sealed partial class EmailDispatchConsumer : BackgroundService
     internal EmailDispatchConsumer(
         IConnectionFactory connectionFactory,
         IServiceScopeFactory scopeFactory,
+        EmailConsumerStatus status,
         TimeProvider timeProvider,
         ILogger<EmailDispatchConsumer> logger,
         TimeSpan[] connectBackoffs,
@@ -245,6 +251,7 @@ internal sealed partial class EmailDispatchConsumer : BackgroundService
 
         _connectionFactory = connectionFactory;
         _scopeFactory = scopeFactory;
+        _status = status;
         _timeProvider = timeProvider;
         _logger = logger;
         _connectBackoffs = connectBackoffs;
@@ -301,7 +308,8 @@ internal sealed partial class EmailDispatchConsumer : BackgroundService
     }
 
     /// <summary>
-    /// Two detached looks in a row, so automatic recovery gets its chance after a lost connection.
+    /// Two detached looks in a row, so automatic recovery gets its chance after a lost connection. Every look
+    /// updates <see cref="EmailConsumerStatus"/>.
     /// </summary>
     private async Task WaitWhileAttachedAsync(AsyncEventingBasicConsumer consumer, CancellationToken stoppingToken)
     {
@@ -312,7 +320,34 @@ internal sealed partial class EmailDispatchConsumer : BackgroundService
             await Task.Delay(_watchInterval, _timeProvider, stoppingToken);
 
             bool attached = _channel is { IsOpen: true } && consumer.IsRunning;
+            _status.ReportAttached(attached);
             detachedLooks = attached ? 0 : detachedLooks + 1;
+
+            if (attached)
+            {
+                await CountParkedMessagesAsync(stoppingToken);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Counts on a channel of its own, because the broker closes the channel that asks for a missing queue. A
+    /// failed count keeps the last number and never detaches the consumer. The client reports its own
+    /// timeout as a cancellation, so only the host's stop may leave this method. No shorter limit here:
+    /// a cancelled call leaves its channel open at the broker.
+    /// </summary>
+    private async Task CountParkedMessagesAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            // Set for as long as the consumer is attached.
+            await using IChannel channel = await _connection!.CreateChannelAsync(cancellationToken: stoppingToken);
+            uint parkedMessages = await channel.MessageCountAsync(RabbitMqTopology.EmailDeadLetterQueue, stoppingToken);
+            _status.ReportParkedMessages(parkedMessages);
+        }
+        catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+        {
+            LogParkedCountFailed(_logger, ex, RabbitMqTopology.EmailDeadLetterQueue);
         }
     }
 
@@ -424,6 +459,12 @@ internal sealed partial class EmailDispatchConsumer : BackgroundService
         Level = LogLevel.Error,
         Message = "Unexpected error while handling message {MessageId}")]
     private static partial void LogUnexpectedError(ILogger logger, Exception exception, string? messageId);
+
+    [LoggerMessage(
+        EventId = EventIds.EmailConsumerParkedCountFailed,
+        Level = LogLevel.Warning,
+        Message = "Counting the messages in parking queue {Queue} failed. The metric keeps the last number until a count succeeds.")]
+    private static partial void LogParkedCountFailed(ILogger logger, Exception exception, string queue);
 
     [LoggerMessage(
         EventId = EventIds.EmailConsumerTeardownWarning,

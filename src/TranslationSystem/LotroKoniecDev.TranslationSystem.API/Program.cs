@@ -16,6 +16,7 @@ using LotroKoniecDev.TranslationSystem.API;
 using LotroKoniecDev.TranslationSystem.API.Extensions;
 using LotroKoniecDev.TranslationSystem.API.Features.TranslationFiles;
 using LotroKoniecDev.TranslationSystem.API.Health;
+using LotroKoniecDev.TranslationSystem.API.Messaging;
 using LotroKoniecDev.TranslationSystem.API.Middleware;
 using LotroKoniecDev.TranslationSystem.API.Services.RateLimiting;
 using LotroKoniecDev.TranslationSystem.API.Settings;
@@ -114,7 +115,8 @@ try
             .AddRuntimeInstrumentation()
             .AddMeter("Microsoft.EntityFrameworkCore")
             .AddMeter("Npgsql")
-            .AddMeter(TranslationFileDownloadMetrics.MeterName));
+            .AddMeter(TranslationFileDownloadMetrics.MeterName)
+            .AddMeter(AccountConsumerStatus.MeterName));
 
     // Without an endpoint the SDK keeps retrying its default localhost:4317, which no box runs.
     if (otlpExportEnabled)
@@ -208,7 +210,12 @@ try
         .AddNpgSql(
             connectionStringFactory: sp => sp.GetRequiredService<IOptions<ConnectionStringSettings>>().Value.TranslationDatabase,
             name: "translationdb",
-            tags: ["db", "postgres"]);
+            tags: ["db", "postgres"])
+        // Not "ready" either: while the broker is down, the API serves and the consumer keeps reconnecting.
+        // The daily health ping reads the full /health.
+        .AddCheck<AccountEventsHealthCheck>(
+            "account-events",
+            tags: ["broker"]);
 
     // The full /health runs only for a caller with this key (ADR-0058).
     builder.Services.AddOptions<HealthCheckSettings>()

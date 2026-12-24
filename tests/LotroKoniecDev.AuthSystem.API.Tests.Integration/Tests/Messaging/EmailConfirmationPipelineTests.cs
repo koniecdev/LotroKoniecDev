@@ -1,9 +1,11 @@
 using System.Collections;
 using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using LotroKoniecDev.AuthSystem.API.BackgroundServices;
 using LotroKoniecDev.AuthSystem.API.Outbox;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
@@ -13,6 +15,8 @@ using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
 using LotroKoniecDev.AuthSystem.Persistence.Outbox;
 using LotroKoniecDev.SharedKernel.IntegrationEvents;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
+using LotroKoniecDev.Tests.Shared;
+using OpenTelemetry.Metrics;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Exceptions;
 using Xunit.Abstractions;
@@ -313,6 +317,43 @@ public sealed class EmailConfirmationPipelineTests : IClassFixture<BrokeredAuthS
         status.ShouldBe("Healthy");
     }
 
+    /// <summary>
+    /// The number behind the parked message alert (#1087).
+    /// </summary>
+    [Fact]
+    public async Task ParkedMessagesGauge_ShouldCountAParkedMessageUntilSomebodyRemovesIt()
+    {
+        // Arrange: the class setup empties the parking queue
+        long? whileTheQueueIsEmpty = await WaitForParkedMessagesAsync(0);
+
+        // Act: a message with no id is parked on first sight
+        await PublishRawAsync("{}", messageId: null);
+        long? whileTheMessageIsParked = await WaitForParkedMessagesAsync(1);
+        await GetWithinTimeoutAsync(RabbitMqTopology.EmailDeadLetterQueue, DeliveryTimeout);
+        long? afterItWasRemoved = await WaitForParkedMessagesAsync(0);
+
+        // Assert
+        new[] { whileTheQueueIsEmpty, whileTheMessageIsParked, afterItWasRemoved }.ShouldBe([0, 1, 0]);
+    }
+
+    /// <summary>
+    /// A meter the start-up code does not add never leaves the process, and both alerts then stay quiet for
+    /// good.
+    /// </summary>
+    [Fact]
+    public async Task BrokerGauges_ShouldReachTheMetricExporter()
+    {
+        // Arrange: the parked gauge reports nothing before the first count
+        await WaitForParkedMessagesAsync(0);
+
+        // Act
+        _factory.Services.GetRequiredService<MeterProvider>().ForceFlush();
+
+        // Assert
+        _factory.ExportedMetrics.Names.ShouldContain(EmailConsumerStatus.AttachedGaugeName);
+        _factory.ExportedMetrics.Names.ShouldContain(EmailConsumerStatus.ParkedMessagesGaugeName);
+    }
+
     public EmailConfirmationPipelineTests(BrokeredAuthSystemApiFactory factory, ITestOutputHelper output)
     {
         _factory = factory;
@@ -322,6 +363,27 @@ public sealed class EmailConfirmationPipelineTests : IClassFixture<BrokeredAuthS
         JsonSerializerOptions jsonSerializerOptions =
             factory.Services.GetRequiredService<IOptions<JsonOptions>>().Value.SerializerOptions;
         _apiClient = new TestApiClient(factory.CreateClient(), jsonSerializerOptions);
+    }
+
+    /// <summary>
+    /// Returns the last number read, which is the expected one unless the time ran out. <c>null</c> means that
+    /// the gauge reported nothing.
+    /// </summary>
+    private async Task<long?> WaitForParkedMessagesAsync(long expected)
+    {
+        IMeterFactory meterFactory = _factory.Services.GetRequiredService<IMeterFactory>();
+        Stopwatch elapsed = Stopwatch.StartNew();
+
+        while (true)
+        {
+            long? value = GaugeReader.Read(meterFactory, EmailConsumerStatus.ParkedMessagesGaugeName).SingleOrDefault()?.Value;
+            if (value == expected || elapsed.Elapsed >= DeliveryTimeout)
+            {
+                return value;
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(100));
+        }
     }
 
     private async Task PublishRawAsync(string payload, string? messageId, string? messageType = null)

@@ -43,9 +43,11 @@ everything that matters must be committed and pushed.
    — one call returning title, labels, body (Context / Depends on / Tasks / Acceptance criteria)
    and the `comments` array (later comments override the body). **Never use `-c/--comments`** — it
    replaces the default view with a comments-only one, so a comment-free issue prints nothing and
-   still exits 0. For each `Depends on #X`, verify it is satisfied; an open blocking dependency →
-   `STATUS: BLOCKED` (category: dependency). Issues predating the 2026-06 pivot may describe a dead
-   world (MediatR, one shared Application, auth in M5) — **CLAUDE.md wins**; note the conflict and
+   still exits 0. Next, run `/ticket` step 0's check "Does the ticket already have a branch?"
+   (`.claude/commands/ticket.md`); a stop there → `STATUS: BLOCKED` (category: mis-scope) with the
+   PR's link or the branch names. For each `Depends on #X`, verify it is satisfied; an open blocking
+   dependency → `STATUS: BLOCKED` (category: dependency). Issues predating the 2026-06 pivot may
+   describe a dead world (MediatR, one shared Application, auth in M5) — **CLAUDE.md wins**; note the conflict and
    plan the current world. That plan still goes through the challenge below, like any other: a
    ruling wins over the ticket's text, but when the challenge names a better design that needs the
    maintainer, the result is `BLOCKED` (design-choice), not the build.
@@ -167,14 +169,9 @@ everything that matters must be committed and pushed.
    your summary and proceed. A design bet (`/ticket` step 3: an ADR written for this ticket, a
    deviation from an acceptance criterion, one load-bearing assumption) that appears only now gets
    its own run of step 1's challenge before code, in the foreground and unnamed.
-4. **Branch.** You start detached, so this is what puts you on the ticket branch.
-   `gh issue develop $ARGUMENTS --list` first. No linked branch →
-   `gh issue develop $ARGUMENTS --base main --checkout`. A linked branch → run
-   `gh pr list --head <branch> --state all --json number,state` before you touch it: a merged PR
-   means that work shipped, a push to the branch reaches no PR (#1097), and what is left belongs in
-   a new ticket → `STATUS: BLOCKED` (category: mis-scope). Otherwise `git fetch origin <branch>`,
-   `git switch <branch>` and `git merge --ff-only origin/<branch>` (a fast-forward, never a merge
-   commit); if that fails, the two have moved apart → `STATUS: BLOCKED` (category: mis-scope).
+4. **Branch.** You start detached, so this is what puts you on the ticket branch: `/ticket` step 5,
+   with the branch that step 1's check decided on. A stop there → `STATUS: BLOCKED` (category:
+   mis-scope).
 5. **Implement.** Mirror the sibling slice; honor every CLAUDE.md house rule (no mediator, slim
    SRP handlers, CQRS read/write split, ValueObjects over primitives, EF Fluent-only + `nameof()`
    columns, sealed types, explicit ctors, LINQ methods, zero warnings). A clear modeling decision

@@ -60,21 +60,39 @@ Run this before anything else, even before reading the ticket:
   `docker image ls --filter label=lotrokoniecdev.e2e` image whose tag contains `-ticket-<m>-`
   (`tests/LotroKoniecDev.Frontend.E2E.Tests/README.md`). The 24 hours protect a session still at
   work after its PR was merged (step 8 waits for CodeQL after the PR opens). A merged branch is
-  never worked again (step 5 stops on it); a closed, unmerged one may be, by a later run of its
-  ticket, so its worktree stays for the user to remove. Never
+  never worked again (the check below stops on it); a closed, unmerged one may be, by a later run
+  of its ticket, so its worktree stays for the user to remove. Never
   `--force`: git refuses a folder with changes, and that folder stays. The branch stays too. Leave
   a detached worktree alone: the loop and this step create theirs detached, so it may be a run
   that has not reached step 5 yet. One worktree takes gigabytes after a build. A refused command
   is skipped, never a stop.
+- **`<n>` is a pull request's number** (`gh pr view <n> --json headRefName` prints a branch; for an
+  issue it fails) → from here on `<n>` is the ticket number that branch starts with. It starts with
+  no number (Dependabot's, a hand-made one) → **STOP**: there is no ticket to work.
 - **The loop owns ticket `<n>` → STOP** and say so, whether `ticket-<n>` exists yet or not (a
   worker writes its `.meta` a few seconds before it creates the folder).
+- **Does the ticket already have a branch?** `git ls-remote --heads origin "refs/heads/<n>-*"` lists
+  its branches, each with its SHA. For each one,
+  `gh pr list --head "<branch>" --state all --json number,state,url,isCrossRepository` lists the PRs
+  (rows with `isCrossRepository` true do not count). `gh issue develop <n> --list` is no check:
+  GitHub drops a branch from it when a PR opens. The first case that fits, over all the branches
+  together, decides:
+  - **An open PR** → **STOP** with its link: the ticket waits for the owner's review. Only when the
+    user's words ask for work on that PR, go on: step 5 takes its branch, and step 8 treats the PR
+    as one this session opened (its text: `gh pr view <pr> --json body`).
+  - **A merged PR** → **STOP**: that work shipped, and a push to its branch never reaches `main`
+    (#1097). Say that what is left belongs in a new ticket that links back.
+  - **A branch with no PR** → step 5 goes on from it. More than one → **STOP** and ask which.
+  - **No branch, or only closed PRs** → step 5 makes a new one. It goes on from a closed PR's branch
+    only when the owner says so.
 - **Enter the ticket's worktree:**
   - `ticket-<n>` exists → `EnterWorktree(path: <main checkout>/.claude/worktrees/ticket-<n>)`.
     `git rev-parse --show-toplevel` must print that folder; anything else is a half-removed
     worktree: **STOP** and report it. When `git status --porcelain` prints anything, **STOP** and
     report it: the user decides what happens to it. No stash, no auto-commit, no salvage branch. A
-    clean one is an earlier run of this ticket: detached, `git switch --detach origin/main`, so
-    steps 1–4 read today's code; on a branch, step 5 brings it up to date.
+    clean one is an earlier run of this ticket. On the branch the check above picked, step 5 takes
+    it from there. Detached, or on any other branch (a closed PR's), `git switch --detach
+    origin/main`, so steps 1–4 read today's code.
   - No such folder → `git worktree add --detach <main checkout>/.claude/worktrees/ticket-<n>
     origin/main`, then `EnterWorktree(path: <that folder>)`. When git refuses because the folder
     appeared in the meantime, run the loop check again, then the case above.
@@ -125,9 +143,11 @@ The agent works through this step's checks up to the verdict. This session spawn
   replaces the session's model or effort that the agent follows. Its brief: the ticket number, the
   user's own words after the number in this command's arguments, quoted as theirs (a workspace
   name is not one), the main checkout's path and the wiki clone's path written out, the result of
-  step 0's wiki pull, and the worktree's state: detached at `origin/main`, or on the ticket's
-  branch from an earlier run (then the triage checks code facts against `origin/main`, not the
-  working tree). A revision (below) is a fresh agent too, with the last triage report, `/buddy`'s
+  step 0's wiki pull, the branch and the PR step 0's check found, when this run goes on from one
+  (run `git fetch origin <branch>` first, so the triage can read
+  `git diff origin/main...origin/<branch>`), and the worktree's state: detached at `origin/main`,
+  or on the ticket's branch from an earlier run (then the triage checks code facts against
+  `origin/main`, not the working tree). A revision (below) is a fresh agent too, with the last triage report, `/buddy`'s
   report and the gate's answers in its brief: a headless session never gets the answer to a
   message, so the agent is never resumed.
 - **Fallback, once.** The agent ends on an error (such as `Agent terminated early due to an API
@@ -360,24 +380,23 @@ the open GET beside it, and only review round 1 saw it, after the code and the t
   survival, update detection and the launch flow are **already empirically settled** there.
 - Skim `docs/adr/` for rulings that constrain the approach (ADR-0001: no mediator, slim handlers).
 
-## 5. Branch — always a fresh feature branch off main; never commit to main
+## 5. Branch — the ticket's own branch; never commit to main
 
 Step 0 already left you in the ticket's worktree, at a fresh `origin/main`; anything dirty now is
 this session's own work (e.g. the step-3 spec file), and an untracked file travels with the
 checkout. Before any checkout, `git rev-parse --show-toplevel` must print
 `<main checkout>/.claude/worktrees/ticket-<n>`; anything else (the main checkout) → back to step 0.
-Then `gh issue develop <n> --list`: does the ticket already have a linked branch?
+Then take the branch that step 0's check decided on:
 
-- **No** → `gh issue develop <n> --base main --checkout` creates and checks out the linked
+- **A new one** → `gh issue develop <n> --base main --checkout` creates and checks out the linked
   `{n}-{kebab-title}` branch off `main`.
-- **Yes** → check its PR before you touch it:
-  `gh pr list --head <branch> --state all --json number,state`. A merged PR means that work
-  shipped: a push to the branch reaches no PR, so it never reaches `main` (#1097). What is left of
-  the ticket goes into a new ticket that links back: say so and stop. Otherwise
-  `git fetch origin <branch>`, `git switch <branch>` and `git merge --ff-only origin/<branch>` (a
-  fast-forward, never a merge commit). If that fails, the local and the remote branch have moved
-  apart: say so and stop. When `git switch` refuses because the branch is already checked out in
-  another folder, the work lives there: say so, name the folder, and stop.
+- **An existing one** → `git fetch origin <branch>`, `git switch <branch>` and
+  `git merge --ff-only origin/<branch>` (a fast-forward, never a merge commit). If that fails, the
+  local and the remote branch have moved apart: say so and stop. The one exception:
+  `git reflog show --format=%H "refs/heads/<branch>"` lists the commit `origin/<branch>` points at.
+  Then an earlier run here rewrote its own commits and stopped before the push: stay on the local
+  branch. When `git switch` refuses because the branch is already checked out in another folder, the
+  work lives there: say so, name the folder, and stop.
 - **Never work on `main` directly.** If for any reason you find yourself past step 0 with commits
   to make and no ticket branch yet, cut the branch first — nothing is ever committed to `main`.
 
@@ -1027,8 +1046,8 @@ rebase brings them.
     names both PRs.
   - `CLOSED`, and you did not close it yourself: the owner rejected the change. Push nothing, open
     no new PR, and stop. The final reply says the PR was closed and names the commits that stay
-    unpushed on the local ticket branch. It also says that a new session for this ticket checks
-    that branch out again, rejected commits included, so the owner says where the next one starts.
+    unpushed on the local ticket branch. It also says that the next session for this ticket
+    starts a new branch from `main`, unless the owner says to go on from this one.
   - No state (an error, an empty answer): wait a minute and ask again, three times at most. Still
     none: push nothing, and stop with a final reply that names the check that failed.
 - **Merging is the one step that always needs a separate explicit ask.** Never merge, and never

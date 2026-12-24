@@ -1,0 +1,100 @@
+using System.Text.RegularExpressions;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
+
+namespace LotroKoniecDev.Architecture.Tests.Unit.Shared;
+
+/// <summary>
+/// Which migration operations need a written reason (ADR-0023 §4). It knows the safe ones, and every
+/// other operation is risky, so one that nobody thought of is stopped. The ADR lists what passes on
+/// purpose although it has a cost.
+/// </summary>
+internal static partial class MigrationSafety
+{
+    internal const string AcknowledgmentLine = "// MIGRATION-SAFETY: acknowledged — <reason>";
+
+    /// <summary>One line for each risky operation of a migration that has no written reason.</summary>
+    internal static IReadOnlyList<string> ViolationsOf(ProductionMigration migration) =>
+        IsAcknowledged(migration.Source)
+            ? []
+            : RiskyOperationsOf(migration.Operations)
+                .Select(operation => $"{migration.Project}, {migration.Id}: {operation}")
+                .ToList();
+
+    internal static IReadOnlyList<string> RiskyOperationsOf(IReadOnlyList<MigrationOperation> operations)
+    {
+        HashSet<(string? Schema, string Table)> newTables = [];
+        List<string> risky = [];
+
+        foreach (MigrationOperation operation in operations)
+        {
+            if (!IsSafe(operation, newTables))
+            {
+                risky.Add(Describe(operation));
+            }
+
+            if (operation is CreateTableOperation createTable)
+            {
+                newTables.Add((createTable.Schema, createTable.Name));
+            }
+        }
+
+        return risky;
+    }
+
+    internal static bool IsAcknowledged(string? source) =>
+        source is not null && AcknowledgmentWithReason().IsMatch(source);
+
+    internal static string Report(IEnumerable<string> violations) =>
+        $"A deploy runs these on live tables while the previous release still works on them (ADR-0023). " +
+        $"Make the change safe, or say in the migration file why it is right: {AcknowledgmentLine}" +
+        ViolationReport.Format(violations);
+
+    private static bool IsSafe(MigrationOperation operation, HashSet<(string? Schema, string Table)> newTables) =>
+        operation switch
+        {
+            CreateTableOperation or EnsureSchemaOperation => true,
+            AddColumnOperation addColumn => IsOnANewTable(addColumn, newTables) || FitsExistingRows(addColumn),
+            CreateIndexOperation createIndex => !createIndex.IsUnique || IsOnANewTable(createIndex, newTables),
+            AddUniqueConstraintOperation addUnique => IsOnANewTable(addUnique, newTables),
+            AddCheckConstraintOperation addCheck => IsOnANewTable(addCheck, newTables),
+            AddPrimaryKeyOperation addPrimaryKey => IsOnANewTable(addPrimaryKey, newTables),
+            AddForeignKeyOperation addForeignKey => IsOnANewTable(addForeignKey, newTables),
+            _ => false,
+        };
+
+    private static bool IsOnANewTable(
+        ITableMigrationOperation operation,
+        HashSet<(string? Schema, string Table)> newTables) =>
+        newTables.Contains((operation.Schema, operation.Table));
+
+    /// <summary>
+    /// An annotation can change the SQL in a way the other properties do not show: a generated
+    /// <c>tsvector</c> column looks like a plain nullable one.
+    /// </summary>
+    private static bool FitsExistingRows(AddColumnOperation addColumn) =>
+        !addColumn.GetAnnotations().Any()
+        && addColumn.ComputedColumnSql is null
+        && (addColumn.IsNullable || addColumn.DefaultValue is not null || addColumn.DefaultValueSql is not null);
+
+    private static string Describe(MigrationOperation operation)
+    {
+        string name = operation.GetType().Name.Replace("Operation", string.Empty, StringComparison.Ordinal);
+
+        return operation switch
+        {
+            ITableMigrationOperation onTable => $"{name} on {Qualify(onTable.Schema, onTable.Table)}",
+            DropIndexOperation { Table: { } table } dropIndex => $"{name} on {Qualify(dropIndex.Schema, table)}",
+            RenameIndexOperation { Table: { } table } renameIndex => $"{name} on {Qualify(renameIndex.Schema, table)}",
+            _ => $"{name} (no table)",
+        };
+    }
+
+    private static string Qualify(string? schema, string table) => schema is null ? table : $"{schema}.{table}";
+
+    /// <summary>
+    /// The reason starts on the same line. <c>&lt;</c> cannot start it, so the sample line pasted as it
+    /// is does not count.
+    /// </summary>
+    [GeneratedRegex(@"^[ \t]*///?[ \t]*MIGRATION-SAFETY:[ \t]*acknowledged[^\w\r\n<]+\w", RegexOptions.Multiline)]
+    private static partial Regex AcknowledgmentWithReason();
+}

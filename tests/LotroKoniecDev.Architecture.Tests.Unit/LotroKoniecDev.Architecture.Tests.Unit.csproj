@@ -61,4 +61,13 @@
         <ProjectReference Include="..\..\src\Utilities\LotroKoniecDev.Options\LotroKoniecDev.Options.csproj" />
     </ItemGroup>
 
+    <!-- The migration files, for their MIGRATION-SAFETY comments (ADR-0023). A resource is named by the
+         migration id. WithCulture keeps a name such as X.pl.cs out of a satellite assembly. -->
+    <ItemGroup>
+        <EmbeddedResource Include="..\..\src\**\Migrations\*.cs"
+                          Exclude="..\..\src\**\Migrations\*.Designer.cs;..\..\src\**\Migrations\*ModelSnapshot.cs"
+                          LogicalName="%(Filename)"
+                          WithCulture="false" />
+    </ItemGroup>
+
 </Project>

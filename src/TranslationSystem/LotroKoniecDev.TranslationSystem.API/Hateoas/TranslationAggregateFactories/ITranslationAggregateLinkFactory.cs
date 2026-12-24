@@ -22,7 +22,8 @@ internal interface ITranslationAggregateLinkFactory
 
     /// <summary>
     /// The links of a row's waiting or live proposal: <c>approve</c> on the waiting one, and on the live
-    /// one of a row in "Do ponownego sprawdzenia" (approve again), never on a removed row (spec 0014). The
+    /// one of a row in "Do ponownego sprawdzenia" (approve again), never on a removed row (spec 0014). The one
+    /// link the API may still refuse for the row's state: the marker count does not take it away (#1524). The
     /// request names the proposal in its body, so the href is the row's.
     /// </summary>
     /// <param name="outcome">Waiting for the waiting proposal, Approved for the live one.</param>

@@ -73,7 +73,8 @@ internal sealed class TranslationAggregateLinkFactory : ITranslationAggregateLin
             || outcome is TranslationProposalOutcome.Approved && status is TranslationStatus.NeedsReview;
 
         // ILinkFactory checks the approve policy (#608); the role check only saves work, as on the row. When
-        // #1368 lets a reviewer approve, it changes this check with the policy.
+        // #1368 lets a reviewer approve, it changes this check with the policy. A text the approve refuses for its
+        // marker count keeps the link, so bulk approve can skip and count its row (#1524, spec 0014).
         if (callerIsAdmin && approvable && !isRemoved)
         {
             links.AddIfPresent(await _linkFactory.CreateAsync(

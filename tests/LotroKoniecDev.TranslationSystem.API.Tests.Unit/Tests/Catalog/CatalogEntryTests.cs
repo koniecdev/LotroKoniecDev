@@ -1,0 +1,118 @@
+using LotroKoniecDev.SharedKernel.Monads;
+using LotroKoniecDev.TranslationSystem.Domain.Catalog.ValueObjects;
+using LotroKoniecDev.TranslationSystem.Persistence.Catalog;
+
+namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Tests.Catalog;
+
+public sealed class CatalogEntryTests
+{
+    private static readonly CatalogEntryDid Did = CatalogEntryDid.Create(1879048439).Value;
+    private static readonly CatalogKind Quest = CatalogKind.Create("Quest").Value;
+
+    [Fact]
+    public void Create_WithValidValues_ShouldKeepThemTrimmed()
+    {
+        // Act
+        Result<CatalogEntry> result = CatalogEntry.Create(Did, Quest, " The Bird and Baby ", " Shire ", -2);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.Id.Value.Version.ShouldBe(7);
+        result.Value.Did.ShouldBe(1879048439);
+        result.Value.Kind.ShouldBe("Quest");
+        result.Value.Name.ShouldBe("The Bird and Baby");
+        result.Value.Category.ShouldBe("Shire");
+        result.Value.Level.ShouldBe(-2);
+    }
+
+    [Fact]
+    public void Create_WithNoCategoryAndNoLevel_ShouldSucceed()
+    {
+        // Act
+        Result<CatalogEntry> result = CatalogEntry.Create(Did, Quest, "The Bird and Baby", null, null);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.Category.ShouldBeNull();
+        result.Value.Level.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Create_BlankName_ShouldFail(string? name)
+    {
+        // Act
+        Result<CatalogEntry> result = CatalogEntry.Create(Did, Quest, name!, null, null);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("CatalogEntry.Name.NullOrEmpty");
+    }
+
+    [Fact]
+    public void Create_NameAtMaxLength_ShouldSucceed()
+    {
+        // Arrange: the spaces around it do not count.
+        string atLimit = $" {new string('a', 256)} ";
+
+        // Act
+        Result<CatalogEntry> result = CatalogEntry.Create(Did, Quest, atLimit, null, null);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.Name.Length.ShouldBe(256);
+    }
+
+    [Fact]
+    public void Create_NameOverMaxLength_ShouldFail()
+    {
+        // Act
+        Result<CatalogEntry> result = CatalogEntry.Create(Did, Quest, new string('a', 257), null, null);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("CatalogEntry.Name.LongerThanAllowed");
+        result.Error.Message.ShouldBe("The name exceeds maximum length of 256.");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Create_BlankCategory_ShouldFail(string category)
+    {
+        // Act
+        Result<CatalogEntry> result = CatalogEntry.Create(Did, Quest, "The Bird and Baby", category, null);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("CatalogEntry.Category.Blank");
+    }
+
+    [Fact]
+    public void Create_CategoryAtMaxLength_ShouldSucceed()
+    {
+        // Arrange: the spaces around it do not count.
+        string atLimit = $" {new string('c', 100)} ";
+
+        // Act
+        Result<CatalogEntry> result = CatalogEntry.Create(Did, Quest, "The Bird and Baby", atLimit, null);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.Category.ShouldNotBeNull().Length.ShouldBe(100);
+    }
+
+    [Fact]
+    public void Create_CategoryOverMaxLength_ShouldFail()
+    {
+        // Act
+        Result<CatalogEntry> result = CatalogEntry.Create(Did, Quest, "The Bird and Baby", new string('c', 101), null);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("CatalogEntry.Category.LongerThanAllowed");
+        result.Error.Message.ShouldBe("The category exceeds maximum length of 100.");
+    }
+}

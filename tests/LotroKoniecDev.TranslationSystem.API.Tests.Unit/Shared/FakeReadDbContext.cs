@@ -4,6 +4,7 @@ using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.GameVersionAggregate;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslatorAggregate;
+using LotroKoniecDev.TranslationSystem.ReadModels.Catalog;
 using LotroKoniecDev.TranslationSystem.ReadModels.Projections;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
@@ -44,6 +45,12 @@ internal sealed class FakeReadDbContext : IApplicationReadDbContext
     public DbSet<PrecomputedTranslationFileReadModel> PrecomputedTranslationFiles => BuildSet(new List<PrecomputedTranslationFileReadModel>());
 
     public DbSet<TranslatorReadModel> Translators => BuildSet(_translators);
+
+    public DbSet<CatalogEntryReadModel> CatalogEntries => BuildSet(new List<CatalogEntryReadModel>());
+
+    public DbSet<CatalogTextSlotReadModel> CatalogTextSlots => BuildSet(new List<CatalogTextSlotReadModel>());
+
+    public DbSet<CompanionDatasetReadModel> CompanionDatasets => BuildSet(new List<CompanionDatasetReadModel>());
 
     private static DbSet<T> BuildSet<T>(List<T> source) where T : class
     {

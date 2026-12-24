@@ -4,6 +4,7 @@ using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.Va
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.ValueObjects;
+using LotroKoniecDev.TranslationSystem.Domain.Catalog.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
@@ -42,6 +43,14 @@ public sealed class NaughtyStringValueObjectTests
     {
         // Act & Assert: a regex, the classic place for hostile input to blow up.
         Should.NotThrow(() => Email.Create(naughty));
+    }
+
+    [Theory]
+    [MemberData(nameof(NaughtyStringCases.All), MemberType = typeof(NaughtyStringCases))]
+    public void CatalogKindCreate_NaughtyInput_ShouldAnswerWithAResultInsteadOfThrowing(string naughty)
+    {
+        // Act & Assert: the kind comes back in page addresses too, where anyone can type it.
+        Should.NotThrow(() => CatalogKind.Create(naughty));
     }
 
     /// <summary>

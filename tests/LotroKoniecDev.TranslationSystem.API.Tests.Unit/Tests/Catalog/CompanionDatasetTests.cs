@@ -1,0 +1,80 @@
+using LotroKoniecDev.SharedKernel.Monads;
+using LotroKoniecDev.TranslationSystem.Domain.Catalog.ValueObjects;
+using LotroKoniecDev.TranslationSystem.Persistence.Catalog;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
+
+namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Tests.Catalog;
+
+public sealed class CompanionDatasetTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 24, 12, 0, 0, TimeSpan.Zero);
+    private static readonly TranslatorId Importer = TranslatorId.Create();
+
+    private static readonly CompanionKindCounts Quests = CompanionKindCounts.Create(
+        CatalogKind.Create("Quest").Value, entries: 5, slots: 40, matchedSlots: 38, danglingSlots: 2);
+
+    [Fact]
+    public void Create_WithValidValues_ShouldKeepThem()
+    {
+        // Act
+        Result<CompanionDataset> result = CompanionDataset.Create(" Update 50.4 ", [Quests], Importer, Now);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.Id.Version.ShouldBe(7);
+        result.Value.Label.ShouldBe("Update 50.4");
+        result.Value.PerKind.ShouldBe([Quests]);
+        result.Value.ImportedById.ShouldBe(Importer);
+        result.Value.ImportedAt.ShouldBe(Now);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Create_BlankLabel_ShouldFail(string? label)
+    {
+        // Act
+        Result<CompanionDataset> result = CompanionDataset.Create(label!, [Quests], Importer, Now);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("CompanionDataset.Label.NullOrEmpty");
+    }
+
+    [Fact]
+    public void Create_LabelAtMaxLength_ShouldSucceed()
+    {
+        // Arrange: the spaces around it do not count.
+        string atLimit = $" {new string('l', 100)} ";
+
+        // Act
+        Result<CompanionDataset> result = CompanionDataset.Create(atLimit, [Quests], Importer, Now);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.Label.Length.ShouldBe(100);
+    }
+
+    [Fact]
+    public void Create_LabelOverMaxLength_ShouldFail()
+    {
+        // Act
+        Result<CompanionDataset> result = CompanionDataset.Create(new string('l', 101), [Quests], Importer, Now);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("CompanionDataset.Label.LongerThanAllowed");
+        result.Error.Message.ShouldBe("The label exceeds maximum length of 100.");
+    }
+
+    [Fact]
+    public void Create_EmptyImporterId_ShouldThrow()
+    {
+        // Act
+        Action create = () => CompanionDataset.Create("Update 50.4", [Quests], TranslatorId.Empty, Now);
+
+        // Assert
+        create.ShouldThrow<ArgumentException>();
+    }
+}

@@ -19,8 +19,9 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 /// The editor's "other rows with the same text" panel (#1347): live rows whose English is exactly the
 /// asked row's, so a translator sees how the same words were already translated. The rows with nothing to
 /// translate are left out (#1421). Text only, not the args columns: a shown match needs no argument
-/// identity. The count of empty rows for the copy into identical
-/// rows matches the args too (#1587), and the copy's link comes with it (ADR-0040 amendment).
+/// identity. The count of rows the copy into identical rows can fill matches the args too (#1587), and the
+/// copy's link comes with it (ADR-0040 amendment). It takes every draft, also one that already holds this
+/// row's text: the panel cannot know what will be typed (#1648).
 /// </summary>
 internal sealed class ListSameSourceTextTranslations : IEndpoint
 {
@@ -90,7 +91,8 @@ internal sealed class ListSameSourceTextTranslations : IEndpoint
                         .Distinct()
                         .Count(),
                     group.Count(translation => translation.Id != query.Id
-                        && translation.TranslatedText == null
+                        && (translation.Status == TranslationStatus.Untranslated
+                            || translation.Status == TranslationStatus.Draft)
                         && translation.ArgsOrder == argsOrder
                         && translation.ArgsId == argsId)))
                 .FirstOrDefaultAsync(cancellationToken);
@@ -99,7 +101,7 @@ internal sealed class ListSameSourceTextTranslations : IEndpoint
                 items,
                 summary?.OtherRows ?? 0,
                 summary?.DistinctTranslations > 1,
-                summary?.EmptyIdenticalRows ?? 0);
+                summary?.FillableIdenticalRows ?? 0);
 
             return Result.Success(response);
         }
@@ -111,7 +113,7 @@ internal sealed class ListSameSourceTextTranslations : IEndpoint
 
         private sealed record AskedSource(string SourceText, string? ArgsOrder, string? ArgsId);
 
-        private sealed record GroupSummary(int OtherRows, int DistinctTranslations, int EmptyIdenticalRows);
+        private sealed record GroupSummary(int OtherRows, int DistinctTranslations, int FillableIdenticalRows);
     }
 
     public void MapEndpoint(IEndpointRouteBuilder endpointRouteBuilder)
@@ -130,7 +132,7 @@ internal sealed class ListSameSourceTextTranslations : IEndpoint
                 return result.IsSuccess
                     ? HateoasResults.Ok(result.Value, async response =>
                         response.Links = await translationLinkFactory.CreateSameSourceTextLinksAsync(
-                            translationId, response.EmptyIdenticalCount))
+                            translationId, response.FillableIdenticalCount))
                     : Results.Problem(result.Error.ToProblemDetails());
             })
             .WithName(nameof(ListSameSourceTextTranslations))

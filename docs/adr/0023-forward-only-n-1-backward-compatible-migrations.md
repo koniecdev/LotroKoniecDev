@@ -326,8 +326,9 @@ this one.
 
 - *A text scan with a list of safe calls.* It also stops the forgotten call, but it still reads text,
   and two scripts must stay the same.
-- *Squawk over the generated SQL.* It is the only one that would judge raw SQL and the last item
-  above. It adds an outside tool and a step that generates the SQL. It stays a later option.
+- *Squawk over the generated SQL.* It is the only one that would judge raw SQL and the SQL text typed
+  inside an argument. It adds an outside tool and a step that generates the SQL. It stays a later
+  option.
 - *A fixed list of old migrations inside the test.* It works, but it is a second way through and a
   list that must never grow.
 

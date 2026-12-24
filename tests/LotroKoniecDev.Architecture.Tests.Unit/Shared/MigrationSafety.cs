@@ -45,7 +45,7 @@ internal static partial class MigrationSafety
         source is not null && AcknowledgmentWithReason().IsMatch(source);
 
     internal static string Report(IEnumerable<string> violations) =>
-        $"A deploy runs these on live tables while the previous release still works on them (ADR-0023). " +
+        "A deploy runs these on live tables while the previous release still works on them (ADR-0023). " +
         $"Make the change safe, or say why it is right on a line of its own in the migration file: {AcknowledgmentLine}" +
         ViolationReport.Format(violations);
 

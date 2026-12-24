@@ -100,7 +100,7 @@ after the same threat was found reaching the undo from a direction the token cou
    ended before it looks at the row. So the next change arms a new undo at the address the account
    leaves, also when it moves back to the first address. A row with no arming time counts as ended, as
    in rule 4. No job clears ended undos: the readers compare the time when they read. The undo endpoint
-   itself does not yet, so a link that was mailed late works a little longer (#1170).
+   itself does not yet, so a link that was mailed late can work for days longer (#1170).
    The two mails follow the same rule. The warning before a change promises a link only when no earlier
    undo works. Otherwise it points at the link sent earlier, says when it ends, and says that a move back
    to that address ends it at once. The notice to the new address mentions a link only when this change

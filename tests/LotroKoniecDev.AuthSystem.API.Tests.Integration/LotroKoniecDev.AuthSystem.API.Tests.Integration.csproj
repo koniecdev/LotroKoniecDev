@@ -7,6 +7,8 @@
         <IsPackable>false</IsPackable>
     </PropertyGroup>
 
+    <Import Project="..\Shared\ContainerSuite.targets" />
+
     <ItemGroup>
         <PackageReference Include="Bogus" />
         <PackageReference Include="coverlet.collector">

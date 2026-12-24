@@ -1,0 +1,15 @@
+<Project>
+    <!-- The limits of a suite that starts its own containers (#1471). Without them one wait that never
+         ends keeps the whole `dotnet test` silent until somebody stops it. After five minutes in which
+         no test started or ended, the test host is stopped and the run fails. A value on the command
+         line (`dotnet test` with `blame-hang-timeout`) wins. -->
+    <PropertyGroup>
+        <VSTestBlameHang>true</VSTestBlameHang>
+        <VSTestBlameHangTimeout>5m</VSTestBlameHangTimeout>
+        <VSTestBlameHangDumpType>none</VSTestBlameHangDumpType>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <Compile Include="$(MSBuildThisFileDirectory)ContainerStartLimit.cs" Link="Shared\ContainerStartLimit.cs" />
+    </ItemGroup>
+</Project>

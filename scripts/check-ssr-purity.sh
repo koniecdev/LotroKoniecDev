@@ -140,10 +140,10 @@ check '<ImportMap([^!-~]|[/>])' \
 # An inline HTML handler (#1683). The auth rule below does not fit here: a component tag has parameters
 # such as OnValidSubmit=. So the first half reads only tags with a lower-case name, and the second one a
 # lower-case handler with a quoted value, which also catches the second line of a split tag.
-# Known gaps, accepted, because the CSP blocks the handler anyway. Not seen: an upper-case tag name; a
-# handler right after a quote or a slash (href="x"onclick=); a builder call with the name on its own
-# (AddAttribute(1, "onclick", …)); and, on the second line of a split tag or after a > inside an earlier
-# attribute value, an upper-case handler, a space before = or a value with no quotes.
+# Known gaps, accepted, because the CSP blocks the handler anyway. Not seen: a handler right after a quote
+# or a slash (href="x"onclick=); a builder call with the name on its own (AddAttribute(1, "onclick", …));
+# and an upper-case handler, a space before = or a value with no quotes in three places: a tag with an
+# upper-case name, the second line of a split tag, and after a > inside an earlier attribute value.
 # Flagged although harmless: a comment with a quoted value or a whole tag (onclick="…", <button onclick=>;
 # write onclick= alone), a C# line such as once="x", and in this script only, a word such as Zasłona=
 # inside a tag, because the bytes of ł count as a space here.

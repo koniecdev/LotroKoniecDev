@@ -1307,26 +1307,20 @@ main:has(> .home-banner) {
     }
 }
 
-/* The answer to a click hangs on the cell, not on the icon: on a phone the table scrolls sideways, and next
-   to the icon the edge of the table would cut it. It takes no space, so the row keeps its height. */
-.col-text:has(> .copy-text) {
-    position: relative;
-}
-
+/* The answer to a click. It is fixed on the screen, where js/copy-text.js puts it above the icon: inside the
+   table the edge of the table would cut it on a phone, and the navbar (z-index 50) would cover it. It takes
+   no space, so the row keeps its height. */
 .copy-text-note {
-    position: absolute;
-    left: 16px;
-    align-self: flex-start;
-    max-width: calc(100% - 32px);
+    position: fixed;
+    z-index: 55;
     padding: 3px 8px;
     border: 1px solid var(--border-hi);
     border-radius: var(--radius-sm);
     background: var(--bg-2);
     color: var(--text);
     font-size: 13px;
-    text-align: left;
+    white-space: nowrap;
     pointer-events: none;
-    transform: translateY(calc(-100% - 4px));
 }
 
 /* The translation list's save in place (#1493): a small form under the row's Polish text. */

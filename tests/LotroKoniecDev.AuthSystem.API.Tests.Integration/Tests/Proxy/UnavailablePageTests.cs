@@ -43,13 +43,17 @@ public sealed class UnavailablePageTests : IClassFixture<CaddyProxyFixture>
     {
         await using IAsyncDisposable app = await _proxy.StartAppAsync(
             CaddyProxyFixture.WebsiteContainer, CaddyProxyFixture.AppPort + 1, HttpStatusCode.OK, "not the app's port");
-        using HttpRequestMessage request = BuildRequest("GET", CaddyProxyFixture.WebsiteHost, "/", BrowserAccept);
+        string path = $"/{Guid.NewGuid()}";
+        using HttpRequestMessage request = BuildRequest("GET", CaddyProxyFixture.WebsiteHost, path, BrowserAccept);
 
         using HttpResponseMessage response = await _proxy.Client.SendAsync(request);
 
         string page = await response.Content.ReadAsStringAsync();
+        IReadOnlyList<string> log = await _proxy.ReadLogUntilAsync(path);
         response.StatusCode.ShouldBe(HttpStatusCode.BadGateway);
         page.ShouldContain("<h1>Zaraz wracamy</h1>");
+        log.Single(line => line.Contains(path, StringComparison.Ordinal))
+            .ShouldContain("connection refused", Case.Sensitive, "the container was gone, so the call never reached a closed port");
     }
 
     [Theory]

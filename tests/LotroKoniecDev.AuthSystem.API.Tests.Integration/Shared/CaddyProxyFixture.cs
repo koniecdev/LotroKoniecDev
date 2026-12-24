@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net.Sockets;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -169,15 +170,26 @@ public sealed partial class CaddyProxyFixture : IAsyncLifetime
         SocketsHttpHandler handler = new()
         {
             SslOptions = { CertificateChainPolicy = chainPolicy },
-            ConnectCallback = async (_, cancellationToken) =>
-            {
-                System.Net.Sockets.TcpClient connection = new();
-                await connection.ConnectAsync(_caddy.Hostname, _caddy.GetMappedPublicPort(HttpsPort), cancellationToken);
-                return connection.GetStream();
-            }
+            ConnectCallback = async (_, cancellationToken) => await ConnectToCaddyAsync(cancellationToken)
         };
 
         return new HttpClient(handler);
+    }
+
+    private async Task<Stream> ConnectToCaddyAsync(CancellationToken cancellationToken)
+    {
+        TcpClient connection = new();
+        try
+        {
+            await connection.ConnectAsync(_caddy.Hostname, _caddy.GetMappedPublicPort(HttpsPort), cancellationToken);
+        }
+        catch
+        {
+            connection.Dispose();
+            throw;
+        }
+
+        return connection.GetStream();
     }
 
     private async Task<X509Certificate2> ReadRootCertificateAsync()

@@ -1,7 +1,8 @@
 # ADR-0065: An Account Erasure Reaches the Outbox and the Translation System
 
 **Status:** Accepted (§7 amended 2026-10-11 by #933 — the TMS allows no clock skew, so the check
-no longer adds one; see the note in §7)
+no longer adds one; see the note in §7; amended 2026-12-24 by #1087 — a stuck erasure mails, see
+Consequences)
 **Date:** 2026-10-09
 **Decision-makers:** Solo maintainer (ticket #1071)
 **Related:** AuthSystem.API (`Services/Gdpr/AccountErasureService.cs`, `ErasedAccountReconciler.cs`,
@@ -206,8 +207,11 @@ within a day. A shorter QA grace period leaves those encrypted rows until the pr
   already, so this adds little today, but both are tracked in #1086.
 - A parked e-mail change message in `emails.send.dlq` keeps both addresses until it expires, 7 days
   after it parks (ADR-0036 §6, #1085).
-- A TMS consumer that cannot erase shows only in the logs: one Error line every 15 minutes once the
-  pauses stop growing. No alert or health check watches it or the parking queues yet (#1087).
+- A TMS consumer that cannot erase logs one Error line every 15 minutes once the pauses stop growing.
+  Until 2026-12-24 nothing watched that line. Since #1087 it mails at once (owner decision of
+  2026-12-23), and so do the deletion job's Error lines on the sign-in server, a message parked in
+  either queue, and a consumer that is not attached to its queue (ADR-0036 §7). The translation API's
+  deep `/health` says whether the consumer is attached.
 - Each finalizer run reads every sent outbox row once. That is a few thousand small rows at this
   project's size, read once a day by a run that wakes the database anyway.
 - Sent payloads of erased accounts are no longer byte-for-byte what went on the wire.

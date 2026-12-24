@@ -8,6 +8,9 @@ internal interface ISessionExpiryNotice
 {
     void Raise();
 
-    /// <summary>Clears the marker, so the banner does not appear again on the next page.</summary>
+    /// <summary>
+    /// Clears the marker, so the banner does not appear again on the next page. <see langword="false"/> for
+    /// a user who is signed in, because the banner asks to sign in again.
+    /// </summary>
     bool Consume();
 }

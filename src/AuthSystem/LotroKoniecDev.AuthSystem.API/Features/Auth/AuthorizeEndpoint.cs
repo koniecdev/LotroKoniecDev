@@ -6,6 +6,7 @@ using OpenIddict.Abstractions;
 using OpenIddict.Server.AspNetCore;
 using LotroKoniecDev.AuthSystem.API.Common;
 using LotroKoniecDev.AuthSystem.API.Services.Sessions;
+using LotroKoniecDev.AuthSystem.Contracts.Features.Auth;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
@@ -115,6 +116,11 @@ internal sealed class AuthorizeEndpoint : IEndpoint
         identity.SetClaims(Claims.Role, [.. roles]);
 
         await SessionSecurityStamp.AddAsync(identity, user, userManager);
+
+        if (cookieResult.Properties is { IsPersistent: true })
+        {
+            identity.SetClaim(IdTokenClaimTypes.RememberedSignIn, true);
+        }
 
         identity.SetScopes(request.GetScopes());
         identity.SetResources(UserTokenAudiences.All);

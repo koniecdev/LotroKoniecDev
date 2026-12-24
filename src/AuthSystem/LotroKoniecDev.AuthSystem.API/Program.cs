@@ -123,12 +123,22 @@ try
             options.SlidingExpiration = true;
             options.Cookie.Name = "LotroKoniecDev.Auth";
             options.Cookie.HttpOnly = true;
-            options.Cookie.SameSite = SameSiteMode.Strict;
+            // Not Strict: a user who comes back through a link on another site must be known here too
+            // (ADR-0086). A cross-site form post still does not carry the cookie.
+            options.Cookie.SameSite = SameSiteMode.Lax;
             options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
 
             // A password reset, change or account deletion rotates the stamp, and this drops a cookie
             // that is still valid before it can get fresh tokens from /connect/authorize (#282).
             options.Events.OnValidatePrincipal = SecurityStampCookieValidator.ValidatePrincipalAsync;
+
+            // The default renews only past half of the lifetime, so a user seen on day 3 of 30 would still
+            // be signed out on day 30 (ADR-0086).
+            options.Events.OnCheckSlidingExpiration = static context =>
+            {
+                context.ShouldRenew = true;
+                return Task.CompletedTask;
+            };
         });
 
     builder.Services.TryAddEnumerable(

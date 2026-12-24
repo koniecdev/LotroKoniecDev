@@ -46,7 +46,8 @@ internal sealed class SessionExpiryNotice : ISessionExpiryNotice
             httpContext.Response.Cookies.Delete(CookieName, BuildDeleteOptions(httpContext.Request.IsHttps));
         }
 
-        return true;
+        // The website may have signed the user in again within the cookie's lifetime (ADR-0086).
+        return httpContext.User.Identity is not { IsAuthenticated: true };
     }
 
     // Secure follows the request scheme, so the cookie still works on the plain-http dev profile. It

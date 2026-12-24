@@ -13,12 +13,15 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.Net.Http.Headers;
 using Npgsql;
 using NSubstitute;
 using LotroKoniecDev.AuthSystem.API.BackgroundServices;
 using LotroKoniecDev.AuthSystem.API.Services.Sessions;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Bases;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
+using LotroKoniecDev.AuthSystem.Contracts.Features.Auth;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Password;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
@@ -55,7 +58,7 @@ public sealed partial class SignInSessionTests : EndpointsTestBase
         (string email, _) = await RegisterUserAsync();
         string originalCookie = await SignInAsync(email, rememberMe: true);
         string stolenCopy = originalCookie;
-        string idToken = await SignInToTheWebsiteAsync(originalCookie);
+        string idToken = (await SignInToTheWebsiteAsync(originalCookie)).IdToken;
 
         (HttpStatusCode copyStatusBefore, string copyLocationBefore) = await AuthorizeAsync(stolenCopy);
         copyStatusBefore.ShouldBe(HttpStatusCode.Redirect);
@@ -331,7 +334,7 @@ public sealed partial class SignInSessionTests : EndpointsTestBase
     [Fact]
     public async Task Authorize_ShouldMoveTheStoredExpiry_WhenTheCookieSlides()
     {
-        // Arrange: past half of its 30 minutes, the next request renews the session
+        // Arrange
         (string email, Guid userId) = await RegisterUserAsync();
         DateTimeOffset now = DateTimeOffset.UtcNow;
         await using WebApplicationFactory<Program> host = CreateHostWithCookieClock(() => now);
@@ -346,6 +349,109 @@ public sealed partial class SignInSessionTests : EndpointsTestBase
         location.ShouldContain("code=");
         SignInSession session = (await SessionsOfAsync(userId)).ShouldHaveSingleItem();
         session.ExpiresAt.ShouldBe(now.AddMinutes(30), ExpiryTolerance);
+    }
+
+    /// <summary>
+    /// Day 3 is far from the half of the 30 days, where the framework would renew by itself. The browser
+    /// must get the new end date too, or it drops the cookie on day 30 while the stored session lives.
+    /// </summary>
+    [Theory]
+    [InlineData(3)]
+    [InlineData(29)]
+    public async Task Authorize_WithPromptNone_ShouldStartTheThirtyDaysAgain_WhenTheUserIsRemembered(int daysAway)
+    {
+        // Arrange
+        (string email, Guid userId) = await RegisterUserAsync();
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        await using WebApplicationFactory<Program> host = CreateHostWithCookieClock(() => now);
+        string authCookie = await SignInAsync(email, rememberMe: true, host: host);
+        now = now.AddDays(daysAway);
+
+        // Act
+        using HttpResponseMessage response = await AuthorizeSilentlyAsync(authCookie, host);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        response.Headers.Location.ShouldNotBeNull().Query.ShouldContain("code=");
+        SignInSession session = (await SessionsOfAsync(userId)).ShouldHaveSingleItem();
+        session.ExpiresAt.ShouldBe(now.AddDays(30), ExpiryTolerance);
+        ExpiresOf(RenewedCookieIn(response)).ShouldNotBeNull().ShouldBe(now.AddDays(30), ExpiryTolerance);
+    }
+
+    /// <summary>With an end date the cookie would outlive the browser, and the user did not ask for that.</summary>
+    [Fact]
+    public async Task Authorize_WithPromptNone_ShouldRenewACookieThatStillEndsWithTheBrowser_WhenTheUserIsNotRemembered()
+    {
+        // Arrange
+        (string email, Guid userId) = await RegisterUserAsync();
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        await using WebApplicationFactory<Program> host = CreateHostWithCookieClock(() => now);
+        string authCookie = await SignInAsync(email, rememberMe: false, host: host);
+        now = now.AddMinutes(1);
+
+        // Act
+        using HttpResponseMessage response = await AuthorizeSilentlyAsync(authCookie, host);
+
+        // Assert
+        SignInSession session = (await SessionsOfAsync(userId)).ShouldHaveSingleItem();
+        session.ExpiresAt.ShouldBe(now.AddMinutes(30), ExpiryTolerance);
+        ExpiresOf(RenewedCookieIn(response)).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Authorize_WithPromptNone_ShouldReturnLoginRequired_AfterAPasswordChange()
+    {
+        // Arrange
+        (string email, _) = await RegisterUserAsync();
+        string otherBrowser = await SignInAsync(email, rememberMe: true);
+        await ChangePasswordAsync(email);
+
+        // Act
+        using HttpResponseMessage response = await AuthorizeSilentlyAsync(otherBrowser);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        Uri callback = response.Headers.Location.ShouldNotBeNull();
+        callback.GetLeftPart(UriPartial.Path).ShouldBe(RedirectUri);
+        HttpUtility.ParseQueryString(callback.Query)["error"].ShouldBe("login_required");
+    }
+
+    /// <summary>
+    /// A user who comes back through a link on another site, such as Discord, must be known here. With
+    /// "strict" the browser would leave the cookie out of that trip.
+    /// </summary>
+    [Fact]
+    public async Task Authorize_WithPromptNone_ShouldRenewTheCookieForLinksFromOtherSites()
+    {
+        // Arrange
+        (string email, _) = await RegisterUserAsync();
+        string authCookie = await SignInAsync(email, rememberMe: true);
+
+        // Act
+        using HttpResponseMessage response = await AuthorizeSilentlyAsync(authCookie);
+
+        // Assert
+        RenewedCookieIn(response).Split("; ").ShouldContain("samesite=lax");
+    }
+
+    /// <summary>The website reads it to know that this browser is worth asking for (ADR-0086).</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SignInToTheWebsite_ShouldTellItInTheIdTokenOnly_WhetherTheUserIsRemembered(bool rememberMe)
+    {
+        // Arrange
+        (string email, _) = await RegisterUserAsync();
+        string authCookie = await SignInAsync(email, rememberMe);
+
+        // Act
+        WebsiteTokens firstTokens = await SignInToTheWebsiteAsync(authCookie);
+        WebsiteTokens renewedTokens = await RefreshAsync(firstTokens.RefreshToken);
+
+        // Assert
+        HasTheRememberedClaim(firstTokens.IdToken).ShouldBe(rememberMe);
+        HasTheRememberedClaim(firstTokens.AccessToken).ShouldBeFalse();
+        HasTheRememberedClaim(renewedTokens.AccessToken).ShouldBeFalse();
     }
 
     [Fact]
@@ -466,10 +572,7 @@ public sealed partial class SignInSessionTests : EndpointsTestBase
             .Single(cookie => cookie.StartsWith(AuthCookieOptions.Cookie.Name + "=", StringComparison.Ordinal));
     }
 
-    /// <summary>
-    /// Returns the ID token the website later sends as its sign-out hint.
-    /// </summary>
-    private async Task<string> SignInToTheWebsiteAsync(string authCookie)
+    private async Task<WebsiteTokens> SignInToTheWebsiteAsync(string authCookie)
     {
         (string codeVerifier, string codeChallenge) = GeneratePkce();
         using HttpResponseMessage authorizeResponse =
@@ -477,7 +580,7 @@ public sealed partial class SignInSessionTests : EndpointsTestBase
         authorizeResponse.StatusCode.ShouldBe(HttpStatusCode.Redirect);
 
         NameValueCollection callbackQuery = HttpUtility.ParseQueryString(authorizeResponse.Headers.Location!.Query);
-        using FormUrlEncodedContent tokenRequest = new(new Dictionary<string, string>
+        return await RequestTokensAsync(new Dictionary<string, string>
         {
             ["grant_type"] = "authorization_code",
             ["code"] = callbackQuery["code"]!,
@@ -485,14 +588,32 @@ public sealed partial class SignInSessionTests : EndpointsTestBase
             ["client_id"] = WebClientId,
             ["code_verifier"] = codeVerifier
         });
+    }
 
+    private Task<WebsiteTokens> RefreshAsync(string refreshToken) =>
+        RequestTokensAsync(new Dictionary<string, string>
+        {
+            ["grant_type"] = "refresh_token",
+            ["refresh_token"] = refreshToken,
+            ["client_id"] = WebClientId
+        });
+
+    private async Task<WebsiteTokens> RequestTokensAsync(Dictionary<string, string> form)
+    {
+        using FormUrlEncodedContent tokenRequest = new(form);
         using HttpResponseMessage tokenResponse =
             await ApiClient.Http.PostAsync(new Uri("connect/token", UriKind.Relative), tokenRequest);
         tokenResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
 
         using JsonDocument tokens = JsonDocument.Parse(await tokenResponse.Content.ReadAsStringAsync());
-        return tokens.RootElement.GetProperty("id_token").GetString()!;
+        return new WebsiteTokens(
+            tokens.RootElement.GetProperty("id_token").GetString()!,
+            tokens.RootElement.GetProperty("access_token").GetString()!,
+            tokens.RootElement.GetProperty("refresh_token").GetString()!);
     }
+
+    private static bool HasTheRememberedClaim(string token) =>
+        new JsonWebToken(token).Claims.Any(claim => claim.Type == IdTokenClaimTypes.RememberedSignIn);
 
     private async Task<(HttpStatusCode Status, string Location)> AuthorizeAsync(
         string authCookie,
@@ -503,6 +624,23 @@ public sealed partial class SignInSessionTests : EndpointsTestBase
             await SendAsync(HttpMethod.Get, BuildAuthorizeUrl(codeChallenge), authCookie, host);
         return (response.StatusCode, response.Headers.Location?.ToString() ?? string.Empty);
     }
+
+    /// <summary>The way the website asks for a returning visitor: with no screen allowed.</summary>
+    private async Task<HttpResponseMessage> AuthorizeSilentlyAsync(
+        string authCookie,
+        WebApplicationFactory<Program>? host = null)
+    {
+        (_, string codeChallenge) = GeneratePkce();
+        return await SendAsync(HttpMethod.Get, BuildAuthorizeUrl(codeChallenge) + "&prompt=none", authCookie, host);
+    }
+
+    private string RenewedCookieIn(HttpResponseMessage response) =>
+        response.Headers.GetValues("Set-Cookie")
+            .Single(cookie => cookie.StartsWith(AuthCookieOptions.Cookie.Name + "=", StringComparison.Ordinal));
+
+    /// <summary>Null for a cookie that ends with the browser.</summary>
+    private static DateTimeOffset? ExpiresOf(string setCookie) =>
+        SetCookieHeaderValue.Parse(setCookie).Expires;
 
     private async Task<HttpResponseMessage> SignOutAsync(string? idTokenHint, string authCookie)
     {
@@ -678,6 +816,8 @@ public sealed partial class SignInSessionTests : EndpointsTestBase
 
     [GeneratedRegex("""name="__RequestVerificationToken".*?value="([^"]+)""")]
     private static partial Regex AntiForgeryTokenRegex();
+
+    private sealed record WebsiteTokens(string IdToken, string AccessToken, string RefreshToken);
 
     public enum BrowserCookieKind
     {

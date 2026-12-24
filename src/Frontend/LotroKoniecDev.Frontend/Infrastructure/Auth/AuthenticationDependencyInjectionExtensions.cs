@@ -1,5 +1,7 @@
 using System.Globalization;
+using LotroKoniecDev.AuthSystem.Contracts.Features.Auth;
 using LotroKoniecDev.Frontend.Infrastructure.Auth.SignOut;
+using LotroKoniecDev.Frontend.Infrastructure.Auth.SilentSignIn;
 using LotroKoniecDev.Frontend.Infrastructure.Auth.TokenRefresh;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients;
 using LotroKoniecDev.Frontend.Infrastructure.Security;
@@ -38,6 +40,7 @@ internal static partial class AuthenticationDependencyInjectionExtensions
     private const string CorrelationFailedMessage = "Correlation failed.";
 
     private const string InvalidGrantError = "invalid_grant";
+    private const string LoginRequiredError = "login_required";
 
     /// <summary>
     /// Marks a sign-in the website started again by itself. It travels in the encrypted <c>state</c>, so the
@@ -183,6 +186,7 @@ internal static partial class AuthenticationDependencyInjectionExtensions
 
         // Without these an OIDC failure (sign-in server down, lost correlation cookie, refused consent)
         // becomes a 500.
+        options.Events.OnMessageReceived = OnMessageReceivedAsync;
         options.Events.OnRemoteFailure = OnRemoteFailureAsync;
         options.Events.OnAccessDenied = OnAccessDeniedAsync;
         options.Events.OnTokenResponseReceived = OnTokenResponseReceivedAsync;
@@ -207,7 +211,31 @@ internal static partial class AuthenticationDependencyInjectionExtensions
     }
 
     /// <summary>
-    /// Each failure is one of two kinds (#1578).
+    /// <c>login_required</c> is the normal answer to a silent sign-in when the sign-in server no longer
+    /// knows the visitor (ADR-0086). It is answered here, before the handler checks the return, because
+    /// the handler logs every error answer as an error. The skipped checks protect a sign-in, and here
+    /// there is none: the visitor only goes to a page of this site.
+    /// </summary>
+    private static Task OnMessageReceivedAsync(MessageReceivedContext context)
+    {
+        if (!SilentSignInMark.IsOn(context.Properties) || context.ProtocolMessage.Error != LoginRequiredError)
+        {
+            return Task.CompletedTask;
+        }
+
+        ILogger logger = context.HttpContext.RequestServices
+            .GetRequiredService<ILoggerFactory>()
+            .CreateLogger(typeof(AuthenticationDependencyInjectionExtensions).FullName!);
+        LogSilentSignInRefused(logger);
+
+        ForgetARememberedSignInOfASpeculativeLoad(context.HttpContext);
+        context.Response.Redirect(WantedPageOf(context.Properties));
+        context.HandleResponse();
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Each failure is one of three kinds (#1578, ADR-0086).
     /// <para>
     /// A lost or stale sign-in: the correlation or nonce cookie is gone, the <c>state</c> is missing or
     /// unreadable, the request is no sign-in answer at all (a HEAD, a POST with no form, a token in the
@@ -217,6 +245,10 @@ internal static partial class AuthenticationDependencyInjectionExtensions
     /// A real failure, which ends on the error page: any other error answer of the sign-in server, a return
     /// with no code, a failed token, ID token or userinfo step, a token answer that
     /// <see cref="OnTokenResponseReceivedAsync"/> refuses, and a form that cannot be read.
+    /// </para>
+    /// <para>
+    /// Any failure of a silent sign-in. The visitor did not ask for it, so they get the page they wanted,
+    /// with no error and no new sign-in.
     /// </para>
     /// </summary>
     private static async Task OnRemoteFailureAsync(RemoteFailureContext context)
@@ -239,7 +271,15 @@ internal static partial class AuthenticationDependencyInjectionExtensions
     private static async Task<RemoteFailureOutcome> AnswerRemoteFailureAsync(RemoteFailureContext context)
     {
         HttpContext httpContext = context.HttpContext;
-        string returnUrl = LocalReturnUrl.Sanitize(context.Properties?.RedirectUri) ?? "/";
+        string returnUrl = WantedPageOf(context.Properties);
+
+        if (SilentSignInMark.IsOn(context.Properties))
+        {
+            ForgetARememberedSignInOfASpeculativeLoad(httpContext);
+            context.Response.Redirect(returnUrl);
+            return RemoteFailureOutcome.WantedPageAfterASilentSignIn;
+        }
+
         bool isLostSignIn = IsLostSignIn(context);
 
         if (isLostSignIn)
@@ -280,6 +320,22 @@ internal static partial class AuthenticationDependencyInjectionExtensions
 
         context.Response.Redirect(LoginExpiredWithReturnUrl + Uri.EscapeDataString(returnUrl));
         return RemoteFailureOutcome.LoginExpiredPage;
+    }
+
+    private static string WantedPageOf(AuthenticationProperties? properties) =>
+        LocalReturnUrl.Sanitize(properties?.RedirectUri) ?? "/";
+
+    /// <summary>
+    /// A page loaded ahead of time kept the cookie on its way out, so without this the wanted page would
+    /// start the next silent sign-in, and so on. In every other case the cookie is gone already, and one
+    /// that is here belongs to a sign-in another tab has just finished.
+    /// </summary>
+    private static void ForgetARememberedSignInOfASpeculativeLoad(HttpContext httpContext)
+    {
+        if (SpeculativeLoad.Is(httpContext.Request))
+        {
+            RememberedSignInCookie.Delete(httpContext);
+        }
     }
 
     /// <summary>
@@ -344,7 +400,20 @@ internal static partial class AuthenticationDependencyInjectionExtensions
             AccessTokenRefreshSchedule.Schedule(properties, timeProvider.GetUtcNow(), expiresAt);
         }
 
+        RememberTheSignIn(context);
         return Task.CompletedTask;
+    }
+
+    /// <summary>The cookie follows the last sign-in, so one with "Zapamiętaj mnie" unticked removes it.</summary>
+    private static void RememberTheSignIn(TicketReceivedContext context)
+    {
+        if (context.Principal is { } user && user.HasClaim(claim => claim.Type == IdTokenClaimTypes.RememberedSignIn))
+        {
+            RememberedSignInCookie.Write(context.HttpContext);
+            return;
+        }
+
+        RememberedSignInCookie.Delete(context.HttpContext);
     }
 
     private static Task OnAccessDeniedAsync(AccessDeniedContext context)
@@ -375,6 +444,12 @@ internal static partial class AuthenticationDependencyInjectionExtensions
         Message = "OIDC access denied by identity provider.")]
     private static partial void LogOidcAccessDenied(ILogger logger);
 
+    [LoggerMessage(
+        EventId = 3,
+        Level = LogLevel.Information,
+        Message = "The sign-in server no longer knows a returning visitor, so the wanted page is shown signed out.")]
+    private static partial void LogSilentSignInRefused(ILogger logger);
+
     /// <summary>What the visitor of a failed sign-in return got.</summary>
     private enum RemoteFailureOutcome
     {
@@ -384,6 +459,7 @@ internal static partial class AuthenticationDependencyInjectionExtensions
         LoginUnavailable,
         ErrorPage,
         Restarted,
-        LoginExpiredPage
+        LoginExpiredPage,
+        WantedPageAfterASilentSignIn
     }
 }

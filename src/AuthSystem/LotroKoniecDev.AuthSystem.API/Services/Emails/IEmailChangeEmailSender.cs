@@ -30,7 +30,7 @@ internal interface IEmailChangeEmailSender
     /// <remarks>
     /// While the undo of an earlier change works, this change sends no link of its own. Then
     /// <paramref name="earlierUndoEndsAt"/> says when that undo ends, and the mail points at the earlier
-    /// link. With null the mail promises a link.
+    /// link and says that a move back to that address ends it at once. With null the mail promises a link.
     /// </remarks>
     Task<Result> SendChangeRequestedWarningAsync(
         Guid userId,

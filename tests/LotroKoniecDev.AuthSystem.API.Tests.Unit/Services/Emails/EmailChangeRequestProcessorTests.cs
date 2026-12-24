@@ -253,6 +253,25 @@ public sealed class EmailChangeRequestProcessorTests
             user.Id, CurrentEmail, NewEmail, undoEndsAt, Arg.Any<CancellationToken>());
     }
 
+    /// <summary>
+    /// A warning of its own for the move back would let the reader of this inbox test which address the
+    /// account came from.
+    /// </summary>
+    [Fact]
+    public async Task ProcessAsync_MoveBackWhileTheEarlierUndoWorks_WarnsAsForAnyOtherTarget()
+    {
+        ApplicationUser user = CreateUser();
+        user.ArmEmailChangeRevert(NewEmail, NewEmail.ToUpperInvariant(), ArmedAt);
+        _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
+        StubSuccessfulSends();
+        EmailChangeRequestProcessor sut = CreateSut();
+
+        await sut.ProcessAsync(new EmailChangeRequested(user.Id, CurrentEmail, NewEmail), CancellationToken.None);
+
+        await _emailSender.Received(1).SendChangeRequestedWarningAsync(
+            user.Id, CurrentEmail, NewEmail, ArmedAt + _revertWindow.Lifespan, Arg.Any<CancellationToken>());
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(1)]

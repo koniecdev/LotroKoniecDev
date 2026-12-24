@@ -84,12 +84,15 @@ public sealed class EmailChangeEmailSenderTests
             "Jeśli to nie Ty — natychmiast zmień hasło. Ktoś inny je zna. Gdy zmiana adresu jednak dojdzie do "
             + "skutku, cofniesz ją linkiem, który wysłaliśmy już na wcześniejszy adres konta. Przywróci on konto "
             + "na tamten adres i unieważni to hasło. Link wygaśnie dnia 2026-12-30 o 14:05 czasu polskiego. "
-            + "Do tego czasu nie wyślemy nowego.");
+            + "Do tego czasu nie wyślemy nowego. Wyjątek: gdy ta zmiana przenosi konto z powrotem na tamten "
+            + "adres, link przestanie działać razem z nią i jej nie cofnie.");
         body.PlainText.ShouldNotContain("wyślemy tu link");
 
-        // The renderer encodes "ó" in HTML, so the check takes the two sentences without one.
+        // The renderer encodes "ó" in HTML, so the check takes the sentences without one.
         body.Html.ShouldContain(
-            "Link wygaśnie dnia 2026-12-30 o 14:05 czasu polskiego. Do tego czasu nie wyślemy nowego.");
+            "Link wygaśnie dnia 2026-12-30 o 14:05 czasu polskiego. Do tego czasu nie wyślemy nowego. "
+            + "Wyjątek: gdy ta zmiana przenosi konto z powrotem na tamten adres, link przestanie działać razem "
+            + "z nią i jej nie cofnie.");
         body.Html.ShouldNotContain("wyślemy tu link");
     }
 

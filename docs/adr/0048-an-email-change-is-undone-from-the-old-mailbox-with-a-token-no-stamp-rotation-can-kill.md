@@ -99,10 +99,12 @@ after the same threat was found reaching the undo from a direction the token cou
    again. `ConfirmEmailChange` now asks `IEmailChangeRevertWindow` first, and disarms an undo that has
    ended before it looks at the row. So the next change arms a new undo at the address the account
    leaves, also when it moves back to the first address. A row with no arming time counts as ended, as
-   in rule 4. No job clears ended undos: every reader compares the time when it reads.
+   in rule 4. No job clears ended undos: the readers compare the time when they read. The undo endpoint
+   itself does not yet, so a link that was mailed late works a little longer (#1170).
    The two mails follow the same rule. The warning before a change promises a link only when no earlier
-   undo works. Otherwise it points at the link sent earlier and says when it ends. The notice to the
-   new address mentions a link only when this change sent one.
+   undo works. Otherwise it points at the link sent earlier, says when it ends, and says that a move back
+   to that address ends it at once. The notice to the new address mentions a link only when this change
+   sent one.
 2. *The row decides the destination, never the link.* A revert restores `EmailChangeRevertTo`, not
    the address the presented token names. Even a leaked token can only put the account back where
    the current chain started.

@@ -17,9 +17,10 @@ public sealed class ApplicationUser : IdentityUser<Guid>
     public DateTimeOffset? DeletionScheduledAt { get; set; }
 
     /// <summary>
-    /// Ties every revert link to one armed undo (ADR-0048): it changes when an undo is armed and when one
-    /// is used, and every older link dies. It cannot be the security stamp: a password change rotates
-    /// that, and surviving a password change is the one thing a revert token has to do.
+    /// Ties every revert link to one armed undo (ADR-0048): it changes when an undo is armed, when it is
+    /// used and when the account moves back while it works, and every older link dies. It cannot be the
+    /// security stamp: a password change rotates that, and surviving a password change is the one thing a
+    /// revert token has to do.
     /// </summary>
     public Guid? EmailChangeRevertStamp { get; set; }
 

@@ -302,8 +302,10 @@ outlier and explicitly **not** the pattern here.
   send a link here" only when no earlier undo works. Otherwise it says that the link sent to the earlier
   address undoes the change, and when that link ends, in Poland time. It depends only on the requester's
   own account, so it is the same for a free, a taken and a reserved address. The notice to the new
-  address mentions the undo link only when this change sent one. One limit: when the account moves back
-  to the armed address, the earlier link ends at that moment, before the date the warning named.
+  address mentions the undo link only when this change sent one. A move back to the armed address ends
+  the earlier link at once, and nothing undoes that move. The warning says so in every mail that points
+  at an earlier link, whatever the target is. A text only for that case would tell the reader whether the
+  typed address is the armed one.
 - **The revert cancels a scheduled deletion too.** Rotating the security stamp kills ADR-0031's
   cancel token, and after an address change that cancel link went to the address the account was
   moved to. Refusing instead would leave the account locked, unable to log in or reset, and erased

@@ -82,10 +82,13 @@ internal sealed class EmailChangeEmailSender : IEmailChangeEmailSender
         DateTimeOffset? earlierUndoEndsAt,
         CancellationToken cancellationToken)
     {
+        // The exception for a move back stands in every such mail. A mail that names it only when it applies
+        // would tell its reader whether they typed the earlier address (#860).
         string undoNote = earlierUndoEndsAt is { } endsAt
             ? "Gdy zmiana adresu jednak dojdzie do skutku, cofniesz ją linkiem, który wysłaliśmy już na wcześniejszy "
               + "adres konta. Przywróci on konto na tamten adres i unieważni to hasło. "
-              + $"Link wygaśnie dnia {endsAt.ToPolandDateTimeText()}. Do tego czasu nie wyślemy nowego."
+              + $"Link wygaśnie dnia {endsAt.ToPolandDateTimeText()}. Do tego czasu nie wyślemy nowego. "
+              + "Wyjątek: gdy ta zmiana przenosi konto z powrotem na tamten adres, link przestanie działać razem z nią i jej nie cofnie."
             : "Gdy zmiana adresu jednak dojdzie do skutku, wyślemy tu link, którym cofniesz ją i unieważnisz to hasło.";
 
         EmailTemplateModel template = new()

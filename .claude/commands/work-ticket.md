@@ -260,11 +260,11 @@ everything that matters must be committed and pushed.
    after you started moves to a new ticket). A report on commit X covers the commit you push when X
    is that commit, or when `git merge-base --is-ancestor <X> HEAD` exits 0 and every path that
    `git diff --name-only --no-renames <X> HEAD` prints is under the root folder `docs/` or
-   `.claude/`, or is a `*.md` file outside `src/` and `tests/` (#1748; the full rule is in `/ticket`
-   step 7). Check the report's assumptions as `/ticket` step 8
-   says. A false one that decided the design, or a reviewer's Major for one, whose fix needs the
-   maintainer → push the branch when a green gate report covers it (the work is green;
-   only its design waits), then `STATUS: BLOCKED` (category: design-choice) with the choice under `QUESTIONS` in step 1's shape (no comment of your own,
+   `.claude/`, or is a `*.md` file outside `src/` and `tests/` (#1748). That is about the
+   gates only: a changed rule, requirement, decision or step may still need a review round (the full
+   rule is in `/ticket` step 7). Check the report's assumptions as `/ticket` step 8 says. A false one
+   that decided the design, or a reviewer's Major for one, whose fix needs the maintainer → push the
+   branch when a green gate report covers it (the work is green; only its design waits), then `STATUS: BLOCKED` (category: design-choice) with the choice under `QUESTIONS` in step 1's shape (no comment of your own,
    ending with "Answer in a comment that starts with `**Owner decision:**`."), instead of a redesign inside the review rounds. Fix the
    round's other Critical or Major findings first, with a `GATES: GREEN` report that covers the commit; if one is still open that
    you cannot fix, the block is `review-unclean` instead (push nothing), with the design question

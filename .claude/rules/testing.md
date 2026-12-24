@@ -22,9 +22,11 @@ how to run it, its libraries, the snapshot tools and the architecture tests) are
     are; the patcher's cross-platform adapters are tested in `Infrastructure.Tests.Integration`
     (real files, no Docker; ADR-0033).
 - **Why a green whole-suite run also covers a later commit that changes only documentation** (owner
-  decision of 2026-12-15, #1748; the check is in `/ticket` step 7): no test reads a file under
-  `docs/` or `.claude/`, or a `*.md` file outside `src/` and `tests/`, so a second run shows
-  nothing that the quick checks (the build and the guards) do not show. The list is not the inert
-  list of `scripts/ci/classify-changes.sh`: that one also holds scripts and Dockerfiles, and the E2E
-  suites use some of them (`scripts/init-postgres.sh`). Never widen it to scripts, workflows,
-  Dockerfiles or compose files, and never use the classifier for this check.
+  decision of 2026-12-15, #1748; the check is in `/ticket` step 7): no `dotnet test` project
+  reads a file under `docs/` or `.claude/`, or a `*.md` file outside `src/` and `tests/`, so a
+  second run shows nothing that the quick checks (the build and the guards) do not show. (The
+  signing self-test copies `THIRD-PARTY-NOTICES.md`, but it runs only in the desktop release
+  workflow, never in a gate run.) The list is not the inert list of
+  `scripts/ci/classify-changes.sh`: that one also holds scripts and Dockerfiles, and the E2E suites
+  use some of them (`scripts/init-postgres.sh`). Never widen it to scripts, workflows, Dockerfiles
+  or compose files, and never use the classifier for this check.

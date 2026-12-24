@@ -410,9 +410,9 @@ rebase brings them.
   project takes minutes (the auth integration suite about five); you may limit it with `--filter`
   to the test classes the diff touches. Run them before each review round and after every later
   commit (a review fix, another rebase). Before a round, the spec and every doc the PR body will
-  name are committed too, because the round's gate run is the commit's one whole-suite run. A
-  test that fails only in the whole suite then shows up in the round's gate run and costs one
-  more round: the owner accepted that trade for a shorter round and a Fable share that lasts
+  name are committed too, so the reviewers read them and the round's gate run is the commit's one
+  whole-suite run. A test that fails only in the whole suite then shows up in the round's gate run
+  and costs one more round: the owner accepted that trade for a shorter round and a Fable share that lasts
   longer (#1594).
 - `dotnet build LotroKoniecDev.slnx` — green with **zero warnings** (TreatWarningsAsErrors).
 - **The whole suite, locally, on every ticket — unconditional.** `dotnet test` (no filter) runs
@@ -748,9 +748,9 @@ rebase brings them.
 
     The cover is about the gates only. Such a commit needs no new round when all it does is record a
     result or a status (a measurement, a spec's `Status:` line), with its claims backed as step 2
-    asks (evidence, or written as unproven). Any other one, and always one that adds or changes a
-    rule, a requirement, a decision or a step, goes back to the rounds, unless it is a Minor fix or
-    a bucket-1 fix that keeps the APPROVE (below).
+    asks (evidence, or written as unproven). A Minor fix, and a bucket-1 fix that keeps the APPROVE
+    (below), need none either, as for any other file. Any other documentation commit goes back to
+    the rounds: one that adds or changes a rule, a requirement, a decision or a step above all.
   - **Both security passes, `/security-review` and `/security-review-second`,** for anything
     touching native interop, file protection, auth, or the player path (owner decision on #1456,
     2026-12-13): `src/Player/`, every `src/Patcher/` project except `LotroKoniecDev.Cli`,
@@ -969,9 +969,9 @@ rebase brings them.
   the gate, and you may not ask now. When the right design needs nobody's decision, change to it, run `/buddy` once on the new design (its `NEEDS OWNER: yes` or NOT SOUND → treat it as
   needing the maintainer; no report in a headless run → `BLOCKED`, review-unclean), then run the quick checks
   and start a new review; otherwise treat it as
-  needing the maintainer. When it needs the maintainer, push the branch (after its gate run, as the
-  push rule above says), put the choice in
-  plain words under **Doubts** in the report comment, with "Answer in a comment that starts with `**Owner decision:**`." as its last line, and stop before the PR, as the bullet above
+  needing the maintainer. When it needs the maintainer, push the branch (when a green gate
+  report covers it, as the push rule above says), put the choice in plain words under **Doubts** in
+  the report comment, with "Answer in a comment that starts with `**Owner decision:**`." as its last line, and stop before the PR, as the bullet above
   says for anything unproven. A reviewer's Major for such an assumption takes the same route.
 - **Re-read the issue (body and comments) right before `gh pr create`.** A case added to it after
   you read it (`docs/labels.md` → **One bug class per ticket**) is not in this diff. Move it to a
@@ -1042,7 +1042,7 @@ The PR body (or the issue comment, when there is no PR) ends with:
 ```markdown
 ## Ticket report
 **Shipped:** <what changed, behaviorally, 1-3 lines>
-**Proof:** <each gate with its actual result: build, the suite counts (from the gate report that covers the pushed commit, step 8; when it names an earlier commit, name both commits and say that only documentation changed between them), guards, the model the triage ran on, every review report with its round, its verdict and the model it ran on (for a fallback, why it ran in plain words, never the raw error), each security pass by its command and result, or that it did not run, each hunt (its round and model, the branches caught / survived / equivalent / no mutant / not probed here / suspected defect, or why it did not run), each test added for a survivor or a Minor test gap with its mutant and its green and red results, the second-pass `/code-review` counts (written / received) and split (fixed / filed / already decided, each with its link / opinion, small or false, each with its reason), the same split for what the other checks found and this diff leaves in the code, CodeQL (see below)>
+**Proof:** <each gate with its actual result: build, the suite counts (from the gate report that covers the pushed commit, step 8; when it names an earlier commit, name both commits, say that only documentation changed between them, and list the paths step 7's check printed), guards, the model the triage ran on, every review report with its round, its verdict and the model it ran on (for a fallback, why it ran in plain words, never the raw error), each security pass by its command and result, or that it did not run, each hunt (its round and model, the branches caught / survived / equivalent / no mutant / not probed here / suspected defect, or why it did not run), each test added for a survivor or a Minor test gap with its mutant and its green and red results, the second-pass `/code-review` counts (written / received) and split (fixed / filed / already decided, each with its link / opinion, small or false, each with its reason), the same split for what the other checks found and this diff leaves in the code, CodeQL (see below)>
 **Assumptions:** <every judgment call made without the user, each with why + risk — "none" is a valid entry, silence is not; the second `/buddy` run's corrections applied without a revision, and each dropped one with its reason (step 2), or none when the gate's revision replaced them>
 **Doubts:** <anything not fully verified or that smells — same rule>
 **Follow-ups:** <tickets filed, by number; a bullet with no ticket never names a known bug, except a small one that no player or translator can meet>

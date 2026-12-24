@@ -654,15 +654,15 @@ the rules below: `.claude/rules/testing.md`.
   `.Received()` is forbidden: a behaviour-preserving refactor must never break a test.
 - **Unit tests are pure:** no filesystem, no network, no DB, no order dependence. Real-resource
   verification belongs to integration projects.
-- **The whole suite green locally before every push, unconditionally.** `dotnet test`, no filter:
-  everything runnable on this OS, and it exits 0 when all of that passes. Off Windows the two
-  Windows-only patcher suites (`.Tests.Infrastructure`, `.Tests.E2E`) are compiled but not run, and
-  each prints one "not run" line (#816). Never narrow it to the touched area, and never run
-  integration only "when the slice ships an endpoint": deciding from the diff which suites a change
-  can reach is the mistake, not the shortcut. **One narrow exception** (owner decision of
-  2026-12-15, #1748): a green run also covers a later commit on top of it that changes only
-  documentation, by the fixed path list in `/ticket` step 7. A list, not a judgement. `pr-verify`
-  runs unit **and** integration on every PR, so a leg you skip locally fails on a runner minutes
+- **The whole suite green locally before every push, unconditionally (one narrow exception,
+  below).** `dotnet test`, no filter: everything runnable on this OS, and it exits 0 when all of
+  that passes. Off Windows the two Windows-only patcher suites (`.Tests.Infrastructure`,
+  `.Tests.E2E`) are compiled but not run, and each prints one "not run" line (#816). Never narrow it
+  to the touched area, and never run integration only "when the slice ships an endpoint": deciding
+  from the diff which suites a change can reach is the mistake, not the shortcut. **One narrow
+  exception** (owner decision of 2026-12-15, #1748): a green run also covers a later commit on
+  top of it that changes only documentation, by the fixed path list in `/ticket` step 7. A list, not
+  a judgement. `pr-verify` runs unit **and** integration on every PR, so a leg you skip locally fails on a runner minutes
   later. A suite that cannot run here is unproven: say which, and do not open the PR. In a ticket
   run a `gate-runner` makes this run (`/ticket` steps 7 and 8, #1594). Between review rounds the
   session runs only quick checks (the build, the test projects the diff touches, the guards and

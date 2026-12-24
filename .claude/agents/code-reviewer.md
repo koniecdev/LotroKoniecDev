@@ -1,6 +1,6 @@
 ---
 name: code-reviewer
-description: Use this agent to review code changes against ticket acceptance criteria, find regressions, architecture violations, audit for unhandled edge cases (anti-happy-path gate), and verify test coverage. It runs no build, test suite or guard script. A gate-runner runs them on the same commit. It runs on Claude Opus 5.6. code-reviewer-fable is the same reviewer on Claude Fable 5.2, and /ticket step 7 says which one reviews which round. Invoke after implementing a feature or before creating a PR.
+description: Use this agent to review code changes against ticket acceptance criteria, find regressions, architecture violations, audit for unhandled edge cases (anti-happy-path gate), and verify test coverage. It runs no build, test suite or guard script. A gate-runner report covers them for the commit. It runs on Claude Opus 5.6. code-reviewer-fable is the same reviewer on Claude Fable 5.2, and /ticket step 7 says which one reviews which round. Invoke after implementing a feature or before creating a PR.
 tools: Read, Grep, Glob, Bash, Write
 # Pinned to one version on purpose (#1786): the maintainer's decision of 2026-12-22 names the model,
 # and a loop session may run at a lower effort. code-reviewer-fable.md is the same reviewer on Fable.
@@ -18,11 +18,10 @@ When invoked, follow this exact sequence:
 
 ### Phase 0: Check the tree
 
-The gates are not yours. A `gate-runner` runs the build, the whole suite and the guard scripts on
-the same commit, in a worktree of its own
-(`.claude/agents/gate-runner.md`), and the session joins its report with yours (`/ticket` step 7,
-#1594). Never run `dotnet build`, `dotnet test` with no filter, or a guard script. A
-`gate-runner` whose older agent file sent it here for the gate rules finds them in
+The gates are not yours. A `gate-runner` runs the build, the whole suite and the guard scripts in a
+worktree of its own (`.claude/agents/gate-runner.md`), on this commit or on an earlier one whose
+report covers it, and the session joins that report with yours (`/ticket` step 7, #1594, #1748).
+Never run `dotnet build`, `dotnet test` with no filter, or a guard script. A `gate-runner` whose older agent file sent it here for the gate rules finds them in
 `.claude/agents/gate-runner.md`, and follows that file instead of this one.
 
 1. **The tree must be the commit.** `git rev-parse HEAD` prints the SHA the brief names (with no

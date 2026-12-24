@@ -1240,7 +1240,7 @@ The full rules are in `CLAUDE.md` → "Testing philosophy" and `tests/CLAUDE.md`
   Shouldly, NSubstitute. Naming: `Method_Scenario_ExpectedResult`.
 - **Unit tests are pure** — no filesystem, no network, no database.
 - **The whole suite runs locally before every push**, not just the part you think the change
-  touches.
+  touches. One narrow exception: a later commit that changes only documentation.
 
 ### 9.2 The test pyramid (17 projects)
 

@@ -106,7 +106,7 @@ public sealed class MigrationSafetyTests
     public void ProductionMigrations_EveryLoadedMigration_HasItsFile()
     {
         List<string> withoutAFile = ProductionMigrations.All
-            .Where(migration => migration.Source is null)
+            .Where(migration => !ProductionMigrations.FileIds.Contains(migration.Id))
             .Select(migration => $"{migration.Project}, {migration.Id}")
             .ToList();
 

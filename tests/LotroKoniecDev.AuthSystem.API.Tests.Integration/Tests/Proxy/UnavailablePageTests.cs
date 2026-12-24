@@ -67,6 +67,20 @@ public sealed class UnavailablePageTests : IClassFixture<CaddyProxyFixture>
     }
 
     [Theory]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    public async Task Page_WhenCaddyFailsTheCallForAnotherReason_ShouldNotBeShown(HttpStatusCode status)
+    {
+        using HttpRequestMessage request = BuildRequest("GET", CaddyProxyFixture.FailingHost, $"/{(int)status}", BrowserAccept);
+
+        using HttpResponseMessage response = await _proxy.Client.SendAsync(request);
+
+        string body = await response.Content.ReadAsStringAsync();
+        response.StatusCode.ShouldBe(status);
+        body.ShouldBeEmpty();
+    }
+
+    [Theory]
     [InlineData("GET")]
     [InlineData("POST")]
     public async Task SignInServer_WhenItsContainerIsGone_ShouldShowItsOwnPageWithALinkToTheWebsite(string method)
@@ -99,9 +113,6 @@ public sealed class UnavailablePageTests : IClassFixture<CaddyProxyFixture>
         response.Headers.GetValues("X-Content-Type-Options").ShouldBe(["nosniff"]);
     }
 
-    /// <summary>
-    /// A refresh by the page itself is a GET, so after a failed save the typed text would be gone.
-    /// </summary>
     [Fact]
     public async Task WebsitePage_ShouldOfferNoRefreshOfItsOwn()
     {
@@ -185,6 +196,23 @@ public sealed class UnavailablePageTests : IClassFixture<CaddyProxyFixture>
         log.Single(line => line.Contains(path, StringComparison.Ordinal)).ShouldContain(ErrorLogger);
     }
 
+    [Fact]
+    public async Task FailedCall_ShouldLeaveItsPathInTheLogWithoutTheQueryAndTheHeaders()
+    {
+        string path = $"/{Guid.NewGuid()}";
+        using HttpRequestMessage request = BuildRequest(
+            "GET", CaddyProxyFixture.SignInHost, $"{path}?email=marker-email&code=marker-code", BrowserAccept);
+        request.Headers.Add("X-Marker", "marker-header");
+
+        using HttpResponseMessage response = await _proxy.Client.SendAsync(request);
+
+        IReadOnlyList<string> log = await _proxy.ReadLogUntilAsync(path);
+        string line = log.Single(line => line.Contains(path, StringComparison.Ordinal));
+        line.ShouldContain($"\"host\":\"{CaddyProxyFixture.SignInHost}\"");
+        line.ShouldContain($"\"uri\":\"{path}\"");
+        line.ShouldNotContain("marker");
+    }
+
     /// <summary>
     /// A <c>log</c> block with no name would replace Caddy's default log and drop these lines.
     /// </summary>
@@ -246,7 +274,7 @@ public sealed class UnavailablePageTests : IClassFixture<CaddyProxyFixture>
     }
 
     /// <summary>
-    /// The block of the page and the lines that import it, in the order of the file.
+    /// The block of the page, then each import with the line after it, which names the app of that site.
     /// </summary>
     private static List<string> ReadPageLines(string caddyfile)
     {
@@ -257,7 +285,8 @@ public sealed class UnavailablePageTests : IClassFixture<CaddyProxyFixture>
         return
         [
             .. lines[start..(end + 1)],
-            .. lines.Select(line => line.Trim()).Where(line => line.StartsWith(PageImport, StringComparison.Ordinal))
+            .. lines.Zip(lines.Skip(1), (line, next) => $"{line.Trim()} | {next.Trim()}")
+                .Where(pair => pair.StartsWith(PageImport, StringComparison.Ordinal))
         ];
     }
 }

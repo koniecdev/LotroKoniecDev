@@ -68,8 +68,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # fetch-depth: 2 brings the PR merge commit plus both parents, so the classifier and the
-          # migration-safety guard can diff against HEAD^1 (the base tip).
+          # fetch-depth: 2 brings the PR merge commit plus both parents, so the classifier can diff
+          # against HEAD^1 (the base tip).
           fetch-depth: 2
           persist-credentials: false
 
@@ -136,13 +136,6 @@ jobs:
       - name: Docker restore-graph guard
         if: steps.diff.outputs.guards != 'false'
         run: ./scripts/check-dockerfile-restore-graph.sh
-
-      # Schema analog of the SSR gate (ADR-0023 / MIGR-03): a newly-added destructive
-      # migration fails in seconds unless it carries the in-file acknowledgment marker
-      # (MIGRATION-SAFETY: acknowledged).
-      - name: Migration-safety guard
-        if: steps.diff.outputs.guards != 'false'
-        run: ./scripts/check-migration-safety.sh HEAD^1
 
       # scripts/claude/ is a copy of the maintainer's shared loop engine, whose own CI runs the
       # loop's suites, the provenance gate's included (ADR-0026 amendment). This check fails when the

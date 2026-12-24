@@ -19,6 +19,7 @@ internal static class FieldLabels
     public const string Email = "Adres e-mail";
     public const string Password = "Hasło";
     public const string ConfirmPassword = "Powtórz hasło";
+    public const string RememberMe = "Zapamiętaj mnie na tym urządzeniu";
 }
 
 /// <summary>Accessible names of the action buttons, for <c>GetByRole(AriaRole.Button)</c>.</summary>

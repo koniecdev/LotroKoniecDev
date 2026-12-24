@@ -53,7 +53,12 @@ internal static class AuthActions
         await page.GetByTestId(TestIds.ConfirmEmailSuccess).WaitForAsync(LongWait);
     }
 
-    public static async Task LoginAsync(IPage page, PlaywrightStackFixture fixture, TestUser user)
+    /// <param name="rememberMe">Ticks "Zapamiętaj mnie", so the sign-in server knows the browser for 30 days.</param>
+    public static async Task LoginAsync(
+        IPage page,
+        PlaywrightStackFixture fixture,
+        TestUser user,
+        bool rememberMe = false)
     {
         // Enter through the frontend, so it ends up signed in too, not only the auth server.
         await page.GotoAsync($"{fixture.FrontendBaseUrl}/");
@@ -61,6 +66,11 @@ internal static class AuthActions
 
         await page.GetByLabel(FieldLabels.Email).FillAsync(user.Email);
         await page.GetByLabel(FieldLabels.Password, new() { Exact = true }).FillAsync(user.Password);
+        if (rememberMe)
+        {
+            await page.GetByLabel(FieldLabels.RememberMe).CheckViaLabelAsync();
+        }
+
         await page.GetByRole(AriaRole.Button, new() { Name = Buttons.Login, Exact = true }).ClickAsync();
 
         await page.GetByRole(AriaRole.Button, new() { Name = Buttons.Logout, Exact = true }).WaitForAsync(LongWait);

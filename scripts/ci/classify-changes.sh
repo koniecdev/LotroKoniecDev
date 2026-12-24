@@ -24,8 +24,9 @@
 #     README.md and CLAUDE.md; *.sh / *.ps1 under scripts/; the loop engine copy scripts/claude/
 #     (every file in it) with scripts/claude-loop.conf and .engine beside it; the rules of the daily
 #     report (scripts/watch/daily-report.conf); the root LICENSE, .gitignore, compose files,
-#     .dockerignore and env examples; the Dockerfiles where they sit today. Each rule names the places, so the same kind of file somewhere else (a fixture in tests/, a template in src/)
-#     counts as code.
+#     .dockerignore and env examples; the Dockerfiles where they sit today. Each rule names the
+#     places, so the same kind of file somewhere else (a fixture in tests/, a template in src/) counts
+#     as code.
 #   * code    = any NON-inert file (fail-safe default: an unrecognized path IS a build input).
 #               CODE_INPUTS adds files that match INERT but still feed the .NET gate: pr-verify.yml,
 #               ci.yml, and the files it lists that a unit or integration test reads.

@@ -149,6 +149,7 @@ new_answers() {
     answer monitoring "$(series '{"box":"lotro-prod","name":"obs-alloy"}' 81.93)" "$(series '{"box":"lotro-staging","name":"obs-loki"}' 71.6)"
     answer backup-database "$(series '{"box":"lotro-prod"}' 1)"
     answer backup-repository "$(series '{"box":"lotro-prod"}' 1)"
+    answer restarts "$(series '{"box":"lotro-prod","name":"lotro-prod-caddy-1"}' 0)" "$(series '{"box":"lotro-staging","name":"obs-loki"}' 0)"
 }
 
 # run_script <command text>: as sshd does, with the client's words in one variable.
@@ -185,8 +186,8 @@ NOW="$("$REAL_DATE" -u -d '2026-12-23 22:59:59' +%s)" run_script 2026-12-23
 expect 'refuses a day one second before it ends' is_refused
 NOW="$("$REAL_DATE" -u -d '2026-12-23 23:00:00' +%s)" run_script 2026-12-23
 expect 'takes it when it has ended in Poland' is_complete
-NOW="$("$REAL_DATE" -u -d '2026-12-23 22:59:59' +%s)" run_script 2026-12-11
-expect 'takes the oldest day the logs still hold completely' is_complete
+NOW="$("$REAL_DATE" -u -d '2026-12-23 22:59:59' +%s)" run_script 2026-12-10
+expect 'takes the 13th day back, the oldest one the computer asks for' is_complete
 
 # ---- 2. Slices and days of 23, 24 and 25 hours ---------------------------------------------------------
 
@@ -210,7 +211,7 @@ new_answers 'a day of 24 hours'
 run_script "$DAY"
 expect 'is complete' is_complete
 expect 'reads 12 slices of two hours, with a pause after each' check_slices "$DAY" 24 '2026-12-16 23:00'
-expect 'names the day first' test "$(sed -n 1p <<< "$OUTPUT")" = $'day\t-\t'"$DAY"
+expect 'names the day first and last' test "$(sed -n '1p;$p' <<< "$OUTPUT")" = $'day\t-\t'"$DAY"$'\nend\t-\t'"$DAY"
 expect 'has three fields in every line' test -z "$(awk -F '\t' 'NF != 3' <<< "$OUTPUT")"
 expect 'has no ? when every app and server answered' test -z "$(awk -F '\t' '$3 == "?"' <<< "$OUTPUT")"
 expect 'prints 0 for the counts that are worth a 0' eval 'has_row log-gap frontend 0 && has_row log-gap grafana 0 && has_row request-lines-cut - 0 && has_row alert-mail-failed - 0 && has_row oom-kills lotro-prod 0'
@@ -220,7 +221,8 @@ expect 'asks only Loki and Prometheus, on the loopback address' test -z "$(grep 
 # The stub answers by name and filters nothing, so what a query leaves out is checked in its text.
 expect 'reads only refused, failed and slow requests' test "$(grep -c '^lines .* | code >= 400 or ms > 3000 | ' "$ANSWERS/calls.log")" -eq 12
 expect 'leaves the health checks out of the answers' grep -qF 'http_route!~"/health/.*"}' "$ANSWERS/calls.log"
-expect 'asks only for containers that restarted' grep -qE '^restarts .* > 0$' "$ANSWERS/calls.log"
+expect 'cuts each path inside Loki' test "$(grep -c '^lines .* | line_format `{{.code}} {{.ms}} {{.path | trunc 200}}` | keep container$' "$ANSWERS/calls.log")" -eq 12
+expect 'drops a line that is not whole before it can fail a count' test "$(grep -cE '^(lines|auth|saves|alerts) .* \| (json|logfmt) [^|]*\| __error__="" ' "$ANSWERS/calls.log")" -eq 48
 expect 'asks only for containers with a memory limit' grep -qF '/ (container_spec_memory_limit_bytes > 0))' "$ANSWERS/calls.log"
 expect 'gives a disk that is not filling 999 days' grep -qE '^days-left .* \| clamp_max\(.*, 999\)$' "$ANSWERS/calls.log"
 
@@ -244,8 +246,8 @@ answer requests "$(series '{"service_name":"LotroKoniecDev.Frontend","http_respo
     "$(series '{"service_name":"LotroKoniecDev.AuthSystem.API","http_response_status_code":"503"}' 1)" \
     "$(series '{"service_name":"LotroKoniecDev.AuthSystem.API","http_response_status_code":"500"}' 0)" \
     "$(series '{"service_name":"Another.App","http_response_status_code":"500"}' 7)"
-answer restarts "$(series '{"box":"lotro-prod","name":"lotro-prod-tms-api-1"}' 3)"
-answer backup-repository
+answer restarts "$(series '{"box":"lotro-prod","name":"lotro-prod-tms-api-1"}' 3)" "$(series '{"box":"lotro-staging","name":"obs-loki"}' 0)"
+answer backup-repository "$(series '{"box":"lotro-prod"}' 0)"
 answer versions "$(series '{"name":"lotro-prod-frontend-1","image":"ghcr.io/x/frontend:sha-8a79cb2"}' "$("$REAL_DATE" -u -d '2026-12-17 14:05' +%s)")" \
     "$(series '{"name":"lotro-prod-tms-api-1","image":"ghcr.io/x/tms-api:sha-1111111"}' "$("$REAL_DATE" -u -d '2026-12-16 22:59' +%s)")"
 printf '{"status":"success","data":{"result":[{"stream":{"container":"lotro-prod-frontend-1"},"values":[%s]},{"stream":{"container":"lotro-prod-tms-api-1"},"values":[%s]}]}}' \
@@ -346,12 +348,25 @@ run_script "$DAY"
 expect 'counts the empty slices of each app and of Grafana' eval 'has_row log-gap tms-api 2 && has_row log-gap grafana 2 && has_row log-gap frontend 1 && has_row log-gap auth-api 1'
 
 new_answers 'Prometheus answers with no series'
-for name in services memory swap cpu oom disk days-left; do answer "$name"; done
+for name in services memory swap cpu oom disk days-left backup-database; do answer "$name"; done
+answer restarts "$(series '{"box":"lotro-staging","name":"obs-loki"}' 0)"
 answer monitoring "$(series '{"box":"lotro-staging","name":"obs-loki"}' 71.6)"
 answer memory "$(series '{"box":"lotro-staging"}' 1000)"
 run_script "$DAY"
 expect 'is complete' is_complete
+expect 'gives ? for every class of answers of an app' test "$(grep -c $'^requests-[0-9x-]*\tfrontend\t?$' <<< "$OUTPUT")" -eq 5
+expect 'gives ? for a copy nobody knows about, and for the restarts of a silent server' eval 'has_row backup database "?" && has_row backup repository 1 && has_row restarts lotro-prod "?" && ! grep -q "^restarts.lotro-staging" <<< "$OUTPUT"'
 expect 'gives ? for each app and each server' eval 'has_row requests-2xx frontend "?" && has_row requests-2xx tms-api "?" && has_row requests-2xx auth-api "?" && has_row memory-free-min lotro-prod "?" && has_row memory-free-min lotro-staging 1000 && has_row swap-out-peak lotro-prod "?" && has_row cpu-peak lotro-staging "?" && has_row oom-kills lotro-prod "?" && has_row disk-free lotro-prod "?" && has_row disk-days-left lotro-prod "?" && has_row monitoring-memory lotro-prod "?" && ! has_row monitoring-memory lotro-staging "?"'
+
+new_answers 'a server without jq'
+mkdir -p "$ANSWERS/bin"
+for tool in bash date mktemp cat rm; do ln -s "$(command -v "$tool")" "$ANSWERS/bin/$tool"; done
+ln -sf "$BIN/date" "$ANSWERS/bin/date"
+cp "$BIN/curl" "$ANSWERS/bin/curl"
+STATUS=0
+OUTPUT="$(env ANSWERS="$ANSWERS" FAKE_NOW="$MORNING" SSH_ORIGINAL_COMMAND="$DAY" PATH="$ANSWERS/bin" "$(command -v bash)" "$SCRIPT" 2> "$ANSWERS/stderr")" || STATUS=$?
+ERRORS="$(cat "$ANSWERS/stderr")"
+expect 'says so, and asks nothing' eval '[ "$STATUS" -eq 1 ] && [ -z "$OUTPUT" ] && grep -qF "jq is not installed" <<< "$ERRORS" && [ ! -s "$ANSWERS/calls.log" ]'
 
 new_answers 'Prometheus does not answer'
 : > "$ANSWERS/disk.fails"

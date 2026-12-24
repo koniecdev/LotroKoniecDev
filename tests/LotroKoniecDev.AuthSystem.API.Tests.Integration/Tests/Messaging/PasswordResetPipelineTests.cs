@@ -55,6 +55,10 @@ public sealed class PasswordResetPipelineTests : IClassFixture<BrokeredAuthSyste
         CleanerService cleaner = scope.ServiceProvider.GetRequiredService<CleanerService>();
         await cleaner.CleanAsync();
 
+        // A test that ended with failed publishes leaves the relay in a long pause. With no row left, this pass
+        // is clean, and the pauses start again from the shortest.
+        _factory.Services.GetRequiredService<OutboxSignal>().Notify();
+
         // The consumer declares the topology on startup, but the first test may get here first, and a
         // purge of a missing queue fails. Declaring it again is safe (DeadLetterTopologyTests).
         await using IConnection connection = await _factory.Broker.ConnectAsync(CancellationToken.None);

@@ -11,7 +11,7 @@ a clean scan; see the amendments below)
 `compose.hetzner.yaml`, `compose.prod.yaml`, `compose.observability.yaml`, `compose.backup.yaml`,
 `scripts/hetzner/backup.sh`, `tests/Shared/RabbitMqImage.cs`; ADR-0012 (H1), ADR-0015 §3–4,
 ADR-0050 §2, ADR-0060 §4, ADR-0067 §7, ADR-0070, ADR-0071; tickets #1325, #1326, #1001, #1521, #1739,
-#1557, #1863
+#1742, #1557, #1863
 
 ## Context
 
@@ -328,10 +328,31 @@ The fix is never a pin moved by hand.
 
 **RabbitMQ minors.** The first one, 4.3 to 4.4, is safe: the broker on the servers was created on
 4.3.4 (#575), and a new node turns on every stable feature flag. After an update the new version's
-flags stay off, and RabbitMQ asks for every stable flag to be on before the next minor. Until #1742
-makes the deploy turn them on before it swaps the broker image, Dependabot ignores RabbitMQ 4.5 and
-later. Without that, a 4.4 pull request left on hold would turn into a 4.5 one, because Dependabot
-proposes only the newest version. #1742 removes the ignore.
+flags stay off, and RabbitMQ asks for every stable flag to be on before the next minor. Nothing
+turned them on yet, so Dependabot ignored RabbitMQ 4.5 and later. Without that, a 4.4 pull request
+left on hold would have turned into a 4.5 one, because Dependabot proposes only the newest version.
+
+**The deploy turns the flags on** (2026-12-24, #1742). `deploy.sh` runs `rabbitmqctl
+enable_feature_flag all` twice: before `up -d`, when a broker is running, and after it. Both calls
+follow the policy step's rules (ADR-0036 §6): the same user, time limit and retries, and a broker that
+does not answer only causes a warning. The call before `up -d` is the one that protects the update,
+because one prod deploy can carry several of them. The call after it turns on the new version's flags
+at once instead of at the next deploy.
+
+- **The ignore of 4.5 and later is gone.** Majors stay ignored, by the owner's decision on #1739
+  (point 1). The reason given above, "its feature flags move first", is now the deploy's job.
+- **One check stays by hand.** A deploy that jumps over a whole minor never turns on that minor's
+  flags. So a new minor, or our own pull request for a major, is merged only when both boxes run the
+  last minor before it with its flags on. The runbook has the list ("New broker versions and their
+  feature flags"), and what a rollback past a minor does.
+- **Rejected: let the broker do it.** RabbitMQ has no setting for it. `RABBITMQ_FEATURE_FLAGS` and
+  `forced_feature_flags_on_init` count only at the first start of a new node.
+- **Rejected: a compose `post_start` hook on the broker.** Its output is not in the output of `up -d`,
+  and it does not run again on a container that did not change. So the deploy log would say nothing,
+  and no later deploy would try again. A hook that fails also makes `up -d` exit 1, which fails the
+  deploy over a broker problem (seen on Compose 2.40.3).
+- **Rejected: fail the deploy, or keep the broker on its old version, when the flags do not land.** A
+  broker problem would then block an app deploy, against ADR-0036 §6.
 
 ## Amendment (2026-12-24, #1557): a new Grafana minor needs more than a clean scan
 
@@ -409,7 +430,8 @@ those pages.
 
 - #1325 (this decision and the owner's answers), #1326 (the daily scan of our own images), #1001
   (Dependabot for Caddy), #1521 (the deployed-commit gap), #1739 (Dependabot for every server pin,
-  and the owner's answers), #1557 (Grafana 13.1), #1863 (the move after it)
+  and the owner's answers), #1742 (the deploy turns on RabbitMQ's feature flags), #1557 (Grafana
+  13.1), #1863 (the move after it)
 - Grafana docs, "When to upgrade" and "Configure a Grafana Docker image" (the image variants);
   grafana/grafana v13.1.13 `pkg/setting/setting_plugins.go` (the plugins it installs at start)
 - GitHub Docs, "Dependabot options reference" (`cooldown`, `schedule.interval: cron`); dependabot-core

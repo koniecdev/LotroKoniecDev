@@ -153,8 +153,8 @@ services:
     # so the suites prove the dead-letter topology on the broker this stack runs. Keep it a plain
     # `image: rabbitmq:<tag>@sha256:<digest>` line. Pinned by digest, so the daily scan checks the
     # bytes the box pulled (ADR-0076). Dependabot proposes each new build, patch and minor version,
-    # with its copies in compose.yaml and compose.prod.yaml. A major comes in a PR of our own,
-    # because its feature flags must be moved first.
+    # with its copies in compose.yaml and compose.prod.yaml. A major comes in a PR of our own, by the
+    # owner's decision on #1739.
     image: rabbitmq:4.4.2-management-alpine@sha256:edcee80e7b2a6c010fcd8b243e3b70b92fa1f2785abcaac73d54cee3f2028d3b
     restart: unless-stopped
     # Application tier — see the header. Staging: expendable. Prod: the outbox relay and the e-mail

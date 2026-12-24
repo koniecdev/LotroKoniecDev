@@ -429,7 +429,7 @@ number (#624). Otherwise **422** (`GameVersionEntity.ProcessedCannotBeDeleted` /
 | `PUT` | `/api/v1/translations/{id:guid}/translated-text` | `RequireTranslatorRole` | **200** `TranslationDetailResponse` · **400** · **403** · **404** · **409** · **422** · **429** |
 | `POST` | `/api/v1/translations/{id:guid}/fill-identical` | `RequireTranslatorRole` | **200** `FillIdenticalTranslationsResponse` · **400** · **403** · **404** · **409** · **422** · **429** — see below |
 | `POST` | `/api/v1/translations/{id:guid}/approve` | `RequireAdminRole` | **204** · **400** · **403** · **404** · **409** · **422** |
-| `POST` | `/api/v1/translations/approve` | `RequireAdminRole` | **200** `BulkApproveTranslationsResponse` · **400** · **403** — see below |
+| `POST` | `/api/v1/translations/approve` | `RequireAdminRole` | **200** `BulkApproveTranslationsResponse` · **400** · **403** · **409** — see below |
 
 **`GET /translations`** query parameters. They are the properties of `ListTranslationsRequest` in
 `TranslationSystem.Contracts`: the endpoint binds that record and the website builds its address from

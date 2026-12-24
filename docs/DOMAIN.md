@@ -294,8 +294,9 @@ taki znak został: to guard programisty. Patcher ma własną kopię reguły i po
 `TranslationEntity.TranslatedText.PlaceholderCountMismatch`, gdy polski ma inną liczbę znaczników
 `<--DO_NOT_TOUCH!-->` niż ten angielski. Patcher tnie tekst na znaczniku, a gra wstawia argument
 w każde cięcie, więc inna liczba nie zadziała w grze. Liczy się obecny angielski, nigdy
-`PreviousSourceText`. Dziś woła ją `SaveTranslatedText` przed limitem zapisów, a `Propose` pilnuje
-tego samego jako guard programisty. Każda nowa ścieżka, w której człowiek albo plik wysyła polski,
+`PreviousSourceText`. Dziś wołają ją `SaveTranslatedText` i `FillIdenticalTranslations` przed limitem
+zapisów (`TranslationSaveBudgetGate.CheckWritable`), a `Propose` pilnuje tego samego jako guard
+programisty. Każda nowa ścieżka, w której człowiek albo plik wysyła polski,
 woła ją na `Translation.Source`, zanim cokolwiek zapisze. `Approve` sprawdza
 nią tekst wskazanej propozycji, zanim cokolwiek zmieni, i zwraca błąd, a nie rzuca: po imporcie wiersz
 może słusznie mieć polski z inną liczbą (#1524).

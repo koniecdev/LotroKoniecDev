@@ -91,9 +91,10 @@ single action, instead of opening each row in the editor.
 - **Batch cap = 100**, matching the list's max `pageSize` (a single page is the most a checkbox
   selection can carry). Over the cap ⇒ validation failure (400). Empty ids ⇒ validation failure (400).
 - **PRG after submit (#321):** on success the page redirects to the list with the current filters
-  preserved plus `?approved=<count>`, so a browser reload is a safe GET and the list re-derives fresh
-  links (just-approved rows lose their checkbox). `approved=0` (everything was skipped) shows a
-  "nothing approved" note rather than a success flash.
+  preserved plus `?approved=<count>&skipped=<count>`, so a browser reload is a safe GET and the list
+  re-derives fresh links (just-approved rows lose their checkbox). `approved=0` (everything was
+  skipped) shows a "nothing approved" note rather than a success flash. Both show the skipped count
+  and one sentence with every reason a row is skipped for (#1524, spec 0014).
 - **Failed POST** (transport / 4xx) → no redirect; surface the `ProblemDetails` on the list, keep it
   intact (mirrors GameVersions' action-error banner).
 
@@ -147,7 +148,7 @@ conventions**, not a fresh business decision, so the worker resolved them inline
    all-or-nothing: one stale row blocking a 50-row batch is bad UX and inconsistent with those
    patterns.
 2. **Response shape** → counts only (`requested/approved/skipped`). Rejected a per-id skip-reason
-   breakdown as YAGNI — the flash only needs the approved count; a breakdown is an additive change
+   breakdown as YAGNI — the flash only needs the two counts (#1524); a breakdown is an additive change
    if ever wanted.
 3. **Where the FE reads the POST url** → a collection `bulk-approve` rel (like GameVersions'
    `register`), not a hardcoded path. Rejected hardcoding as inconsistent with #158.

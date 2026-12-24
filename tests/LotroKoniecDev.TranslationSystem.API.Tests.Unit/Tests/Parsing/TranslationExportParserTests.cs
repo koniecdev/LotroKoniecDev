@@ -247,6 +247,31 @@ public sealed class TranslationExportParserTests
     }
 
     [Theory]
+    [InlineData("")]
+    [InlineData("\r\n620756992||1002||Witaj w Srodziemiu!||NULL||NULL||1||a37cc1683216cd32\r\n")]
+    public async Task ParseLinesAsync_WithALineThatEndsInsideAMultiByteCharacter_ShouldRejectTheUpload(
+        string afterTheByte)
+    {
+        // Arrange: 0xC5 is the first half of a two-byte character, and the line ends before the other half.
+        byte[] content =
+        [
+            0xEF, 0xBB, 0xBF,
+            .. Encoding.UTF8.GetBytes("620756992||1001||Witaj w Srodziemiu!||NULL||NULL||1||a37cc1683216cd3"),
+            0xC5,
+            .. Encoding.UTF8.GetBytes(afterTheByte),
+        ];
+
+        // Act
+        CollectedLines result = await ParseBytesAsync(content);
+
+        // Assert
+        result.Rows.ShouldBeEmpty();
+        ExportParseError error = result.Errors.ShouldHaveSingleItem();
+        error.LineNumber.ShouldBe(1);
+        error.Message.ShouldContain("not valid UTF-8");
+    }
+
+    [Theory]
     [InlineData("utf-16")]
     [InlineData("utf-16BE")]
     [InlineData("utf-32")]

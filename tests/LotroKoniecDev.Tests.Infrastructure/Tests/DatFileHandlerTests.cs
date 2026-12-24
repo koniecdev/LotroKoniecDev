@@ -274,6 +274,8 @@ public sealed class DatFileHandlerTests : IDisposable
 
         // Assert
         result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldNotBe(
+            DomainErrors.DatFile.CannotOpen(DatFilePath), "precondition: the library must throw, not only refuse the file");
         Should.NotThrow(() => File.Open(DatFilePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None).Dispose());
     }
 
@@ -288,6 +290,8 @@ public sealed class DatFileHandlerTests : IDisposable
 
         // Assert
         result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldNotBe(
+            DomainErrors.DatFile.CannotOpen(DatFilePath), "precondition: the library must throw, not only refuse the file");
         Should.NotThrow(() => File.Open(DatFilePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None).Dispose());
     }
 

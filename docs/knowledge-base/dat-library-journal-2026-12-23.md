@@ -88,7 +88,11 @@ once more.
 
 **After a failed save the library does not close the file.** Its close function tries the save again, stops when that
 fails, and forgets the Windows handle. The file then stays locked until the program ends. It is the same after a
-save that stopped half way. With 130 the file is closed (read from the code of the library, and tested).
+save that stopped half way. With 130 the file is closed (read from the code of the library, and tested). An open that
+throws, for example on a damaged file, leaves the file open as well.
+
+A program can close such a forgotten handle itself. The library does not use its number again: in seven cases another
+file got the freed number, and the library's next calls did not touch that file.
 
 ### A disk that is really full
 

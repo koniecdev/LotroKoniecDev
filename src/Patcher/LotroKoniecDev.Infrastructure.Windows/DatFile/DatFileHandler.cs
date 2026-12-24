@@ -276,7 +276,7 @@ public sealed class DatFileHandler : IDatFileHandler, IDatVersionReader
         _writeAccessChecker = writeAccessChecker;
     }
 
-    /// <summary>Opens the file. An open that throws leaves the file and its journal open, so both are closed first.</summary>
+    /// <summary>Opens the file. An open that throws leaves the file open, and sometimes its journal, so both are closed.</summary>
     private static int OpenNative(int handle, string datFilePath, uint flags, out DatVersionInfo version)
     {
         try

@@ -1208,10 +1208,28 @@ back**, and the box keeps the release that just failed: roll back by hand
 > created but never started, and the site **down** behind the surviving Caddy (verified on Docker
 > 29.6.1, #490). Running the migrator as its own container first is what keeps the old release serving.
 
-**There is no blue/green.** A 4 GB box cannot hold a second live set of three apps, so containers are
-recreated in place: a deploy costs a few seconds of downtime per app, and the smoke can only run after
-the new containers are live. The migration gate and the automatic rollback take its place.
-Recreating Caddy also blips TheKittySaver, which it proxies.
+**There is no blue/green.** Containers are recreated in place, so the smoke can only run after the new
+containers are live. The migration gate and the automatic rollback take its place. Each deploy takes
+the website away for about 20 seconds: in three prod deploys of December 2026 it had no container for
+16 to 17 seconds, and the first good answer came after 21 to 26. An app that is still busy can add up
+to 35 seconds (`stop_grace_period`).
+
+While the website or the sign-in server does not answer, Caddy shows a browser a short page that says
+so and asks for a refresh in a moment (#1349; why a page and not blue/green: ADR-0034, amendment of
+2026-12-24). It keeps the 502 status, so the health ping and the smoke see what they saw before. The
+page also shows when an app is down for another reason. There is no page when:
+
+- Caddy itself is recreated (its image or its part of `compose.hetzner.yaml` changed): every site on the
+  box is then unreachable for a while, TheKittySaver too, which it proxies.
+- An app accepts the connection and never answers: the browser keeps loading.
+- The call is to the translation API, or the client does not ask for HTML: the 502 is empty.
+
+A changed page reaches visitors with the deploy **after** the one that brings it, because `deploy.sh`
+reloads Caddy after the apps have restarted. Every call that ends in Caddy's own 502 leaves one line in
+Caddy's log: `docker compose -f compose.hetzner.yaml logs caddy | grep http.log.error`. The line's
+level is `debug`, and it holds the visitor's address, but no query and no headers (the Caddyfile says
+why). A refused telemetry push (401) leaves such a line too. A call that an app accepted and never
+answered leaves none.
 
 **A rollback reverts code, never schema** (ADR-0023). Re-deploying the previous tag re-runs the
 *older* migrator, which only applies pending migrations and never reverts one, so the old app comes
@@ -3639,7 +3657,8 @@ names an environment"). To drop a waiting run, choose *Reject* in the same dialo
   Caddy, RabbitMQ, the backup's `postgres` and `alpine/git`, and one for the observability group.
   Each carries `on-hold`. The same pull request runs the image scan on the refs it adds: its legs
   are named `Scan third-party / <ref> (proposed)`. A RabbitMQ one also runs the integration suites
-  and the browser E2E suite on the new broker. `/merge-train` skips a pull request with a failed
+  and the browser E2E suite on the new broker. A Caddy one runs the integration suites too, and
+  `UnavailablePageTests` starts the new Caddy with the servers' Caddyfile (#1349). `/merge-train` skips a pull request with a failed
   check, required or not, so a red leg stops the merge. Read it, then:
   - every check green → remove `on-hold` and run `/merge-train` (no self-assign for Dependabot).
     CD deploys staging; prod gets it with the next promotion, and the daily scan turns green the
@@ -4127,11 +4146,11 @@ step 4 interrupts anything (telemetry, for about a minute).
    minutes.
 
    **`{box="lotro-prod"}` lists the containers that WRITE, which is not all of them.** Caddy and
-   RabbitMQ write nothing to stdout in a quiet half-hour (Caddy has no `log` directive, and RabbitMQ
-   is silent after boot), and `obs-alloy` drops its own log on purpose (shipping it through itself is
-   a feedback loop). So the expected list is the five **application** containers, the same as on the
-   staging box: check against that before you believe discovery is broken. Nothing filters discovery:
-   `discovery.docker` takes every container on the socket.
+   RabbitMQ write nothing to stdout in a quiet half-hour (Caddy logs no request that an app answered,
+   and RabbitMQ is silent after boot), and `obs-alloy` drops its own log on purpose (shipping it
+   through itself is a feedback loop). So the expected list is the five **application** containers,
+   the same as on the staging box: check against that before you believe discovery is broken. Nothing
+   filters discovery: `discovery.docker` takes every container on the socket.
 
 ### Error reports from the desktop app (Sentry)
 

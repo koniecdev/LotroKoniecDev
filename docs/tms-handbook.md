@@ -1400,9 +1400,10 @@ away in real production too.
    **Any failure → automatic rollback** of the images *and* the config to the previous deploy.
    Rollback moves *code only* — never the schema (that is why N-1 compatibility exists).
 
-There is no blue/green: a 4 GB box cannot hold a second live set of apps, so `up -d` recreates
-the containers in place, with a few seconds of downtime per app, and the smoke runs after the new
-containers are live. The migration gate and the automatic rollback make up for it (ADR-0034).
+There is no blue/green: `up -d` recreates the containers in place, so the website is away for about
+20 seconds per deploy, and the smoke runs after the new containers are live. Meanwhile Caddy shows a
+browser a short "we are back in a moment" page. The migration gate and the automatic rollback make
+up for the rest (ADR-0034, amendment of 2026-12-24).
 
 ### 11.3 The production platform
 
@@ -1564,10 +1565,11 @@ measure before building.)*
 
 **18. What are the known limits, and when do they bite?**
 Accepted on purpose, each with a written trigger: a single API instance (in-process rebuild queue)
-— bites at horizontal scale; no blue/green, so a deploy costs seconds of downtime — fine with no
-users (ADR-0034); a restore from the nightly dump loses up to a day of work, and a dump older than
-30 days is gone (ADR-0071); Neon scales to zero, so the first request after a quiet period waits for
-the database to wake up; version registration and the export upload stay manual (ADR-0030).
+— bites at horizontal scale; no blue/green, so a deploy takes the website away for about 20 seconds
+behind a short page (ADR-0034); a restore from the nightly dump loses up to a day of work, and a
+dump older than 30 days is gone (ADR-0071); Neon scales to zero, so the first request after a quiet
+period waits for the database to wake up; version registration and the export upload stay manual
+(ADR-0030).
 Knowing *where the cliff is* is part of the design.
 
 ---

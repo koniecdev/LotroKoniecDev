@@ -282,8 +282,9 @@ bumps that CI proves, and the owner never reviewed them one by one.
 bot PR whose files no check tests is not proven by CI, so its Dependabot entry adds the `on-hold`
 label, which the train skips. The owner reads the PR and removes the label, and the next train
 merges it. Today this is the Caddy entry for the compose files: no check tests a compose file before
-the merge, so a new Caddy first runs on staging, after it. An unread Caddy release took the staging
-box down once (#988). (Workflow files are parsed by actionlint before the merge, #404, so the
+the merge, so a new Caddy first runs on staging, after it. (Since #1349 a CI test starts the new Caddy
+with the servers' Caddyfile. The hold stays: the test sends only a few small calls, and the crash of
+#988 came under real traffic.) An unread Caddy release took the staging box down once (#988). (Workflow files are parsed by actionlint before the merge, #404, so the
 github-actions entry stays without a hold.) The train itself is unchanged. It cannot know which
 files this repo's CI tests, so the entry that opens such a PR carries the hold.
 

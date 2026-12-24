@@ -120,7 +120,11 @@ GUARD_INPUTS='^scripts/tests/|^scripts/run-script-checks\.sh$|^scripts/check-ssr
 #     self-test pins the policy call only as text, so it cannot tell whether a broker accepts it;
 #   * compose.hetzner.yaml, because every test broker runs the RabbitMQ image it pins
 #     (tests/Shared/RabbitMqImage.cs, #1739). A Dependabot pull request that moves only that pin
-#     must run the integration suites on the new broker before the merge;
+#     must run the integration suites on the new broker before the merge. UnavailablePageTests
+#     (AuthSystem.API.Tests.Integration) runs the Caddy image it pins (#1349);
+#   * the two Caddyfiles, because UnavailablePageTests starts Caddy with the servers' file, checks the
+#     page a browser gets while an app is away, and compares that page with the parity stack's copy
+#     (#1349). The deploy's own check reads only the syntax;
 #   * the LotroKoniecDev Grafana alert rules, because TranslationSystem.API.Tests.Unit and
 #     AuthSystem.API.Tests.Unit copy them into their output, and TranslationSaveBudgetLogRuleTests and
 #     UnconfirmedSignInLogRuleTests check that they still match the log text tms-api and auth-api
@@ -129,7 +133,7 @@ GUARD_INPUTS='^scripts/tests/|^scripts/run-script-checks\.sh$|^scripts/check-ssr
 # say), that file goes here. The E2E suites read Dockerfiles and scripts too, but they are not on
 # the PR gate, so their reads need no entry. windows-tests.yml reads the code verdict too, so a file
 # a Tests.Infrastructure test reads goes here as well.
-CODE_INPUTS='^\.github/workflows/(pr-verify|ci)\.yml$|^scripts/hetzner/deploy\.sh$|^compose\.hetzner\.yaml$|^\.docker/observability/grafana/provisioning/alerting/lotrokoniecdev-alerts\.yaml$'
+CODE_INPUTS='^\.github/workflows/(pr-verify|ci)\.yml$|^scripts/hetzner/deploy\.sh$|^compose\.hetzner\.yaml$|^\.docker/(caddy|hetzner)/Caddyfile$|^\.docker/observability/grafana/provisioning/alerting/lotrokoniecdev-alerts\.yaml$'
 
 # Image-build inputs: ANY Dockerfile flavor (a dev-only flavor costs a redundant image build, never
 # a false skip), the build-context filter, and pr-verify.yml — the image job must validate its own

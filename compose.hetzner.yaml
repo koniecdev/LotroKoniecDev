@@ -43,6 +43,9 @@
 # and removed the label. Keep the pin on an `image:` line that the
 # services merge in with `<<:`. Dependabot rewrites only text that reads `image: <ref>`. With the
 # image as the anchor's direct value, its update fails and no pull request opens at all.
+#
+# A test starts this image with the Caddyfile (CaddyProxyFixture, #1349). It needs exactly one plain
+# `image: caddy:<tag>@sha256:<digest>` line here, with nothing after it.
 x-caddy-image: &caddy-image
   image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
 
@@ -50,7 +53,8 @@ x-caddy-image: &caddy-image
 # anchor and not two copies on purpose: the gate's whole job is to render the SAME Caddyfile the
 # proxy will run, so an env var added to one and forgotten in the other would leave a placeholder
 # empty in the gate only — and an empty site key makes Caddy read the block as a misplaced global
-# options block, i.e. the gate would pass a file that then fails to start.
+# options block, i.e. the gate would pass a file that then fails to start. CaddyProxyFixture has its
+# own list of these names, for the same reason: add a new one there too (#1349).
 x-caddy-environment: &caddy-environment
   DOMAIN_APP: ${DOMAIN_APP}
   DOMAIN_AUTH: ${DOMAIN_AUTH}

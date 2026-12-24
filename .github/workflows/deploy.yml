@@ -35,13 +35,15 @@ name: Deploy (reusable rollout)
 #      check (#1336).
 #
 # What is deliberately GONE versus the ACA rollout: the 0%-traffic candidate revision, its label FQDN
-# smoke and the one-active-revision sweep. A 4 GB box cannot hold a second live set of three apps, so
-# `up -d` recreates containers in place — a few seconds of downtime per app, and the smoke necessarily
-# runs AFTER traffic is already on the new containers. The compensating controls are the migration
-# gate (deploy.sh runs the migrator as its own one-off container BEFORE any app container is
+# smoke and the one-active-revision sweep. `up -d` recreates containers in place, so the website is
+# away for about 20 seconds in every deploy (measured in December 2026), and the smoke necessarily
+# runs AFTER traffic is already on the new containers. People work on the site, so Caddy shows a
+# browser a short "we are back in a moment" page while an app is away (#1349). The owner chose that
+# page over a second live set of the apps (blue/green), which needs a new rollout that switches all
+# three at the same moment (ADR-0034, amendment of 2026-12-24). The compensating controls are the
+# migration gate (deploy.sh runs the migrator as its own one-off container BEFORE any app container is
 # recreated, so a bad migration leaves the previous release serving and is a no-op for the site) and
-# the automatic rollback below. Pre-launch, with no users, that trade is the right one; a real
-# blue/green would need a second box or a bigger one.
+# the automatic rollback below.
 on:
   workflow_call:
     inputs:

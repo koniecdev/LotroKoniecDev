@@ -743,12 +743,14 @@ rebase brings them.
       without it, a file moved from `src/` to `docs/` shows only its new path (#1041).
 
     One other path, or a command that fails, and the full run is due. The list is fixed: never judge
-    what else the tests cannot reach.
+    what else the tests cannot reach. The quick checks still run on such a commit, because a guard
+    reads some of these files (`scripts/claude/*.md`).
 
     The cover is about the gates only. Such a commit needs no new round when all it does is record a
     result or a status (a measurement, a spec's `Status:` line), with its claims backed as step 2
-    asks (evidence, or written as unproven). One that adds or changes a rule, a requirement, a
-    decision or a step, in any file, goes back to the rounds, unless it is a Minor or a bucket-1 fix.
+    asks (evidence, or written as unproven). Any other one, and always one that adds or changes a
+    rule, a requirement, a decision or a step, goes back to the rounds, unless it is a Minor fix or
+    a bucket-1 fix that keeps the APPROVE (below).
   - **Both security passes, `/security-review` and `/security-review-second`,** for anything
     touching native interop, file protection, auth, or the player path (owner decision on #1456,
     2026-12-13): `src/Player/`, every `src/Patcher/` project except `LotroKoniecDev.Cli`,
@@ -920,9 +922,9 @@ rebase brings them.
   review, `git rebase origin/main` and run the quick checks, or the PR opens in conflict and its
   checks never start. A rebase with no conflict keeps the verdict (it changes no line of this diff, as
   ADR-0060 has it for the owner's approval). One where you resolved a conflict changed reviewed
-  code: it goes back to step 7's rounds, until the review ends again. Once the PR is open, a commit
-  that a green gate report covers (step 7) skips this sync, because a rebase would end the cover.
-  The conflict check below still runs.
+  code: it goes back to step 7's rounds, until the review ends again. A commit made
+  after this sync, or once the PR is open, needs no new sync when a green gate report covers it
+  (step 7), because a rebase would end the cover. The conflict check below still runs.
 - **Every pushed commit has a whole-suite run behind it** (#1319, #1594, #1748). Every push needs a
   `GATES: GREEN` report that covers the pushed commit (step 7): the push before
   `gh pr create`, every push to an open PR, and a push that parks the branch at a stop for a choice that needs the
@@ -953,7 +955,7 @@ rebase brings them.
     above says (a resolved conflict goes back to step 7's rounds), then run this check
     again. The suite counts in the report's Proof come from the gate report that covers the
     pushed commit.
-- **A PR ships only when nothing can be wrong.** Every gate above is already green on the pushed
+- **A PR ships only when nothing can be wrong.** Every gate above is already green for the pushed
   commit and no open question, TODO or unverified assumption remains (a question that goes
   into its own ticket by step 7's bucket 1 or 2 does not count). Any gate unproven (Docker
   down, a suite skipped, review verdict missing) → **push the branch, write the report (step 9) as
@@ -1015,8 +1017,8 @@ rebase brings them.
     the session's own. Run `git switch --no-track -c <branch>-follow-up origin/main` and
     cherry-pick the `+` commits, oldest first. Skip a pick that comes out empty, or that conflicts
     only because `main` already has that change (`git cherry-pick --skip`). Then the gate of every
-    PR: the quick checks, step 7's review gate on the follow-up diff (each round with its
-    `gate-runner`), and the push rule above. Then `git push -u origin HEAD` and open a follow-up PR the
+    PR: the quick checks, step 7's review gate on the follow-up diff (each round with a gate
+    report that covers its commit), and the push rule above. Then `git push -u origin HEAD` and open a follow-up PR the
     way "The PR opens with its final text" says, from its own body file
     `/tmp/claude-ticket-<n>/follow-up-body.md`. Its body starts with `Follow-up to #<pr> (ticket
     #<n>), which was merged before this fix was pushed.` instead of `Closes #<n>` (the merge

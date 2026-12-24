@@ -65,8 +65,10 @@ public sealed class EmailChangeEmailSenderTests
             "Jeśli to nie Ty — natychmiast zmień hasło. Ktoś inny je zna. Gdy zmiana adresu jednak dojdzie do "
             + "skutku, wyślemy tu link, którym cofniesz ją i unieważnisz to hasło.");
         body.PlainText.ShouldNotContain("wcześniejszy adres konta");
+        body.PlainText.ShouldNotContain("tamten adres");
         body.Html.ShouldContain("wyślemy tu link");
         body.Html.ShouldNotContain("wcześniejszy adres konta");
+        body.Html.ShouldNotContain("tamten adres");
     }
 
     [Fact]

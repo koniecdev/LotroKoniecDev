@@ -1,9 +1,11 @@
 using LotroKoniecDev.Frontend.Components.Pages.Terms;
 using LotroKoniecDev.Frontend.Infrastructure.Auth;
 using LotroKoniecDev.Frontend.Infrastructure.Auth.SilentSignIn;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Components.Endpoints;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -71,20 +73,29 @@ public sealed class SilentSignInMiddlewareTests
         isPageShown.ShouldBeTrue();
     }
 
-    /// <summary>A form post must never turn into a redirect that loses the form.</summary>
+    /// <summary>
+    /// A form post must never turn into a redirect that loses the form. The sign-in server answers here, so
+    /// only the method keeps the post on this site.
+    /// </summary>
     [Fact]
     public async Task InvokeAsync_FormPostToAPublicPage_PassesItOn()
     {
         bool isPassedOn = false;
         DefaultHttpContext context = CreatePageRequest("/regulamin");
         context.Request.Method = HttpMethods.Post;
+        context.RequestServices = new ServiceCollection()
+            .AddSingleton(Substitute.For<IAuthenticationService>())
+            .BuildServiceProvider();
+        IConfigurationManager<OpenIdConnectConfiguration> workingServer =
+            Substitute.For<IConfigurationManager<OpenIdConnectConfiguration>>();
+        workingServer.GetConfigurationAsync(Arg.Any<CancellationToken>()).Returns(new OpenIdConnectConfiguration());
         SilentSignInMiddleware middleware = CreateMiddleware(
             _ =>
             {
                 isPassedOn = true;
                 return Task.CompletedTask;
             },
-            Substitute.For<IConfigurationManager<OpenIdConnectConfiguration>>(),
+            workingServer,
             TimeProvider.System);
 
         await middleware.InvokeAsync(context);

@@ -201,6 +201,27 @@ public sealed class SilentSignInTests : IClassFixture<ProductionFrontendFactory>
         RememberedCookieIn(response).ShouldBeEmpty();
     }
 
+    /// <summary>
+    /// The framework takes only the exact header for its script. Another caller does not read the address in
+    /// the header, so the empty answer would leave it with a blank page.
+    /// </summary>
+    [Theory]
+    [InlineData("text/html; blazor-enhanced-nav=on, text/html")]
+    [InlineData("text/html; blazor-enhanced-nav=on; q=0.9")]
+    public async Task Get_PublicPageWithAnAcceptHeaderThatIsNotExactlyTheScripts_AsksTheSignInServer(string accept)
+    {
+        // Arrange
+        using WebApplicationFactory<Program> host = CreateHost(new StubSignInServer());
+        using CookieJarBrowser browser = OpenRememberedBrowser(host);
+
+        // Act
+        using HttpResponseMessage response = await browser.SendAsync(PageRequest(WantedPage, "Accept", accept));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        LocationOf(response).ShouldStartWith($"{AuthorizationEndpoint}?");
+    }
+
     /// <summary>The browser may drop the answer of a page it loads ahead of time.</summary>
     [Theory]
     [InlineData("prefetch")]

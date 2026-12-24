@@ -116,8 +116,9 @@ GUARD_INPUTS='^scripts/tests/|^scripts/run-script-checks\.sh$|^scripts/check-ssr
 # Build-relevant despite matching INERT:
 #   * the two workflows that DEFINE the .NET gate;
 #   * scripts/hetzner/deploy.sh, because DeadLetterExpiryTests (AuthSystem.API.Tests.Integration)
-#     reads its dead-letter expiry policy and sets it on a real RabbitMQ broker (#1163). Its bash
-#     self-test pins the policy call only as text, so it cannot tell whether a broker accepts it;
+#     reads its dead-letter expiry policy and sets it on a real RabbitMQ broker (#1163), and
+#     StableFeatureFlagsTests there runs its feature flag command (#1742). Its bash self-test pins
+#     both calls only as text, so it cannot tell whether a broker accepts them;
 #   * compose.hetzner.yaml, because every test broker runs the RabbitMQ image it pins
 #     (tests/Shared/RabbitMqImage.cs, #1739). A Dependabot pull request that moves only that pin
 #     must run the integration suites on the new broker before the merge;

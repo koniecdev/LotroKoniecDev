@@ -37,6 +37,11 @@ public sealed class CompanionDataset : AggregateRoot<CompanionDatasetId>
             throw new ArgumentException("An import has at least one kind.", nameof(perKind));
         }
 
+        if (perKind.Contains(null!))
+        {
+            throw new ArgumentException("The counts of a kind must not be null.", nameof(perKind));
+        }
+
         if (perKind.DistinctBy(counts => counts.Kind).Count() != perKind.Count)
         {
             throw new ArgumentException("A kind can have only one set of counts.", nameof(perKind));

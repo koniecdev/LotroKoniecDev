@@ -91,6 +91,16 @@ public sealed class CompanionDatasetTests
     }
 
     [Fact]
+    public void Create_NullCounts_ShouldThrow()
+    {
+        // Act
+        Action create = () => CompanionDataset.Create(Label, [Quests, null!], Importer, Now);
+
+        // Assert
+        create.ShouldThrow<ArgumentException>().ParamName.ShouldBe("perKind");
+    }
+
+    [Fact]
     public void Create_NoKinds_ShouldThrow()
     {
         // Act

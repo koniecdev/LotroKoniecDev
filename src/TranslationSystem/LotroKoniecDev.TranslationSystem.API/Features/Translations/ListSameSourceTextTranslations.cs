@@ -20,7 +20,8 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 /// asked row's, so a translator sees how the same words were already translated. Text only, not the args
 /// columns: a shown match needs no argument identity. The count of rows the copy into identical rows can
 /// fill matches the args too (#1587), and the copy's link comes with it (ADR-0040 amendment). It takes every
-/// draft, also one that already holds this row's text: the panel cannot know what will be typed (#1648).
+/// draft, also one that already holds this row's text: the panel cannot know what will be typed (#1648). How
+/// many of them hold another text is a count of its own.
 /// </summary>
 internal sealed class ListSameSourceTextTranslations : IEndpoint
 {
@@ -43,12 +44,13 @@ internal sealed class ListSameSourceTextTranslations : IEndpoint
             }
 
             // A removed row is out of translation work, and it never carries the rel to this endpoint.
-            AskedSource? asked = await _readDbContext.Translations
+            AskedRow? asked = await _readDbContext.Translations
                 .Where(translation => translation.Id == query.Id && translation.RemovedInVersion == null)
-                .Select(translation => new AskedSource(
+                .Select(translation => new AskedRow(
                     translation.SourceText,
                     translation.ArgsOrder,
-                    translation.ArgsId))
+                    translation.ArgsId,
+                    translation.WaitingProposal != null ? translation.WaitingProposal.Text : translation.TranslatedText))
                 .FirstOrDefaultAsync(cancellationToken);
 
             if (asked is null)
@@ -59,6 +61,7 @@ internal sealed class ListSameSourceTextTranslations : IEndpoint
             string sourceText = asked.SourceText;
             string? argsOrder = asked.ArgsOrder;
             string? argsId = asked.ArgsId;
+            string? shownText = asked.ShownText;
 
             IQueryable<TranslationReadModel> liveGroup = _readDbContext.Translations
                 .Where(translation => translation.RemovedInVersion == null && translation.SourceText == sourceText);
@@ -88,14 +91,21 @@ internal sealed class ListSameSourceTextTranslations : IEndpoint
                         && (translation.Status == TranslationStatus.Untranslated
                             || translation.Status == TranslationStatus.Draft)
                         && translation.ArgsOrder == argsOrder
-                        && translation.ArgsId == argsId)))
+                        && translation.ArgsId == argsId),
+                    group.Count(translation => translation.Id != query.Id
+                        && (translation.Status == TranslationStatus.Untranslated
+                            || translation.Status == TranslationStatus.Draft)
+                        && translation.ArgsOrder == argsOrder
+                        && translation.ArgsId == argsId
+                        && translation.TranslatedText != shownText)))
                 .FirstOrDefaultAsync(cancellationToken);
 
             SameSourceTextTranslationsResponse response = new(
                 items,
                 summary?.OtherRows ?? 0,
                 summary?.DistinctTranslations > 1,
-                summary?.FillableIdenticalRows ?? 0);
+                summary?.FillableIdenticalRows ?? 0,
+                summary?.FillableRowsWithOtherText ?? 0);
 
             return Result.Success(response);
         }
@@ -105,9 +115,14 @@ internal sealed class ListSameSourceTextTranslations : IEndpoint
             _readDbContext = readDbContext;
         }
 
-        private sealed record AskedSource(string SourceText, string? ArgsOrder, string? ArgsId);
+        /// <param name="ShownText">The text the row's form starts from: the waiting one, else the live one.</param>
+        private sealed record AskedRow(string SourceText, string? ArgsOrder, string? ArgsId, string? ShownText);
 
-        private sealed record GroupSummary(int OtherRows, int DistinctTranslations, int FillableIdenticalRows);
+        private sealed record GroupSummary(
+            int OtherRows,
+            int DistinctTranslations,
+            int FillableIdenticalRows,
+            int FillableRowsWithOtherText);
     }
 
     public void MapEndpoint(IEndpointRouteBuilder endpointRouteBuilder)

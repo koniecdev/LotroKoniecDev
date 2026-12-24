@@ -157,7 +157,7 @@ public static class HttpClientsDependencyInjectionExtensions
     /// on a second try. A password confirmation spends one permit of the account's budget per attempt
     /// (ADR-0053), and a timed-out attempt may still be served, so one click would spend several. A copy
     /// into identical rows spends one save permit per row it writes, and a retry after a fill that landed
-    /// would report no row to fill left (ADR-0072 amendment of 2026-11-27). The circuit breaker uses the same
+    /// would report that it wrote nothing (ADR-0072 amendment of 2026-11-27). The circuit breaker uses the same
     /// answer, so these failures never count toward opening it.
     /// </summary>
     internal static bool MayRetry(HttpRequestMessage? request) =>

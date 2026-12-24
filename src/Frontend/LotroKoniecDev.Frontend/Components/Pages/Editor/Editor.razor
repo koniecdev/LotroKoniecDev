@@ -818,11 +818,10 @@
 
         if (checkSlips && StopsOnSlips(_draftText))
         {
-            // With no fill link the stored text has nothing to stop: nothing would be written at all. The link
-            // counts every draft, so a stored text can stop here although every draft holds it already.
+            // The stored text has nothing to stop when no other row would change: nothing would be written at all.
             await LoadSameSourceTextAsync(_detail);
             bool storedText = IsStoredText(_detail, _draftText);
-            if (_sameSourceText is not null && FillLink is null && storedText)
+            if (storedText && _sameSourceText is { FillableWithOtherTextCount: 0 })
             {
                 Navigation.NavigateTo(FilledUri(saved: false, filled: 0));
                 return true;

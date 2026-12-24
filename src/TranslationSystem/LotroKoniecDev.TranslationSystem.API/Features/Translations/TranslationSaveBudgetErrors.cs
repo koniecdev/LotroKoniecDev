@@ -25,7 +25,7 @@ internal static class TranslationSaveBudgetErrors
 
     public static Error OverwriteBudgetExhausted(int limit, int windowHours)
         => new("Translations.OverwriteBudgetExhausted",
-            $"This account has replaced existing Polish text {limit} times in the last {windowHours} hours. "
+            $"This would replace existing Polish text more than the {limit} times this account may in {windowHours} hours. "
             + "Try again later. Rows with no translation can still be saved.",
             TypeOfError.TooManyRequests);
 }

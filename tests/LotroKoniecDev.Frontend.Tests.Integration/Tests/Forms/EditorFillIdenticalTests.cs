@@ -175,8 +175,7 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     public async Task Post_Fill_WithSlipsInTheStoredTextWhileRowsToFillExist_StopsAndOffersMimoTo()
     {
         // Arrange: the normal use, from a row that is already translated, when its text has a slip. The
-        // copy would carry the slip into every other row, so the owner's stop applies. The link counts every
-        // draft, so the stop also comes when all of them hold this text already (#1648).
+        // copy would carry the slip into every other row, so the owner's stop applies.
         StubTranslationSystem translationSystem = new() { RowsToFill = 3, StoredTranslatedText = SlipText };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
@@ -194,6 +193,47 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
         SaveAnywayButton().IsMatch(page).ShouldBeFalse();
         translationSystem.Fills.ShouldBeEmpty();
         translationSystem.Upserts.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Post_Fill_WithSlipsInTheStoredTextWhenEveryRowAlreadyHoldsIt_WritesNothingAndSaysSo()
+    {
+        // Arrange: a second press after „Zapisz we wszystkich mimo to”. The drafts keep the fill link, but
+        // nothing would change, so "not saved yet" would be false (#1648).
+        StubTranslationSystem translationSystem = new() { RowsToFill = 3, RowsWithOtherText = 0, StoredTranslatedText = SlipText };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(FillPost(antiforgeryToken, SlipText, "fill"));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        posted.Headers.Location.ShouldNotBeNull().OriginalString.ShouldEndWith($"/editor/{RowId}?{ListState}&filled=0");
+        translationSystem.Fills.ShouldBeEmpty();
+        translationSystem.Upserts.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Post_Fill_WithSlipsInAChangedTextWhenEveryRowHoldsTheStoredText_StillStops()
+    {
+        // Arrange: the other rows hold this row's stored text, not the typed one, so the fill would change them.
+        StubTranslationSystem translationSystem = new() { RowsToFill = 3, RowsWithOtherText = 0 };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(FillPost(antiforgeryToken, SlipText, "fill"));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldContain(StopLine);
+        FillAnywayButton().IsMatch(page).ShouldBeTrue();
+        SaveAnywayButton().IsMatch(page).ShouldBeTrue();
+        translationSystem.Fills.ShouldBeEmpty();
     }
 
     [Fact]
@@ -841,6 +881,9 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
         /// <summary>The panel's count: the empty rows and the drafts with the same English.</summary>
         public int RowsToFill { get; init; }
 
+        /// <summary>The rows to fill that hold another text than this row. Left out, all of them do.</summary>
+        public int? RowsWithOtherText { get; init; }
+
         public bool PanelFails { get; init; }
 
         public bool PanelFailsAfterTheFirstRead { get; init; }
@@ -953,7 +996,7 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
             SameSourceTextItemResponse twin = new(
                 TranslationId.Create(Guid.NewGuid()), FileId, GossipId + 1, null, TranslationStatus.Untranslated, null);
 
-            return new SameSourceTextTranslationsResponse([twin], TotalCount: 1, HasConflictingTranslations: false, RowsToFill)
+            return new SameSourceTextTranslationsResponse([twin], TotalCount: 1, HasConflictingTranslations: false, RowsToFill, RowsWithOtherText ?? RowsToFill)
             {
                 Links = RowsToFill > 0 ? [new LinkDto(FillHref.AbsoluteUri, Rels.FillIdentical, "POST")] : []
             };

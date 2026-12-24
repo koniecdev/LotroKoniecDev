@@ -242,7 +242,45 @@ public sealed class ListSameSourceTextTranslationsTests : IAsyncLifetime
         SameSourceTextTranslationsResponse body =
             (await response.Content.ReadFromJsonAsync<SameSourceTextTranslationsResponse>(JsonOptions))!;
         body.FillableIdenticalCount.ShouldBe(3);
+        body.FillableWithOtherTextCount.ShouldBe(2);
         body.TotalCount.ShouldBe(8);
+    }
+
+    [Fact]
+    public async Task Get_FromAnApprovedRowWithAWaitingCorrection_ShouldCompareTheDraftsWithTheWaitingText()
+    {
+        // Arrange: the form shows the waiting text, so only the draft with the live text holds another one.
+        Translation row = Row(1, SourceText, "Topór wojenny", approve: true);
+        await SeedAsync(
+            row,
+            Row(2, SourceText, "Krzepki Topornik"),
+            Row(3, SourceText, "Krzepki Topornik"),
+            Row(4, SourceText, "Topór wojenny"));
+        await ChangeRowAsync(row.Id, async (dbContext, stored) =>
+            await dbContext.SeedProposalAsync(stored, "Krzepki Topornik", _seederId, Now.AddMinutes(30)));
+
+        // Act
+        SameSourceTextTranslationsResponse body = await GetWithLinksAsync(row.Id);
+
+        // Assert
+        body.FillableIdenticalCount.ShouldBe(3);
+        body.FillableWithOtherTextCount.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Get_WhenEveryDraftHoldsThisRowsText_ShouldStillOfferTheFillAndCountNoOtherText()
+    {
+        // Arrange: the state right after a fill. The translator may type a new text next (#1648).
+        Translation row = Row(1, SourceText, "Topór wojenny");
+        await SeedAsync(row, Row(2, SourceText, "Topór wojenny"));
+
+        // Act
+        SameSourceTextTranslationsResponse body = await GetWithLinksAsync(row.Id);
+
+        // Assert
+        body.FillableIdenticalCount.ShouldBe(1);
+        body.FillableWithOtherTextCount.ShouldBe(0);
+        body.Links.ShouldHaveSingleItem().Rel.ShouldBe(Rels.FillIdentical);
     }
 
     [Fact]

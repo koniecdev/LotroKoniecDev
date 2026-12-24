@@ -558,7 +558,9 @@ all of them; `hasConflictingTranslations` is `true` when the live group, this ro
 or more different non-null Polish texts. `fillableIdenticalCount` counts every other live row with no
 approved translation (empty rows and drafts) whose text **and** args columns are the row's, not only the
 50 shown: the rows the fill below can write (#1587, #1648). A draft that already holds this row's text
-counts too. Nothing is written. Clients follow the `same-source-text` rel on the translation
+counts too. `fillableWithOtherTextCount` counts how many of them hold another text than this row's form
+shows (its waiting proposal, else its live text), or none: at 0 a copy of this row's own text would
+write nothing. Nothing is written. Clients follow the `same-source-text` rel on the translation
 rather than build the URL. For a caller who asks for links, the answer carries `fill-identical` while
 `fillableIdenticalCount` is at least 1.
 
@@ -571,7 +573,8 @@ rather than build the URL. For a caller who asks for links, the answer carries `
   ],
   "totalCount": 2,
   "hasConflictingTranslations": true,
-  "fillableIdenticalCount": 2
+  "fillableIdenticalCount": 2,
+  "fillableWithOtherTextCount": 1
 }
 ```
 

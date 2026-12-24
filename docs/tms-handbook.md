@@ -877,7 +877,8 @@ always the last button. It shares the
 slip stop with „Zapisz”: while the panel carries the link, every stop offers „Zapisz we wszystkich
 mimo to”, and on the fill's own stop „Zapisz mimo to”, which saves this row alone, shows only for a
 changed text: the fill never saves an unchanged text, and a save of it would only add the same text
-as a new proposal and spend an overwrite. With no slip (or after „mimo to”) it reads the panel (the
+as a new proposal and spend an overwrite. The stored text does not stop when every other row to fill already
+holds it, because nothing would be written (#1648). With no slip (or after „mimo to”) it reads the panel (the
 post's only panel read, unless the outcome is unknown) and posts to its `fill-identical` href,
 which writes the text into this row, when it changed, and into every identical row
 with no approved translation, except a draft that already holds it (`docs/API.md`). When the panel has

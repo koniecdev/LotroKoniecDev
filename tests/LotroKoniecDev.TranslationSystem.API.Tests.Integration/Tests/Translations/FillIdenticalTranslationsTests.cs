@@ -36,8 +36,8 @@ using Xunit.Abstractions;
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration.Tests.Translations;
 
 /// <summary>
-/// The copy of one text into every empty row with the same English (#1587, spec 0019) against real
-/// PostgreSQL: the row query, the one transaction, the permits and their hand-back.
+/// The copy of one text into every row with the same English and no approved translation (#1587, #1648,
+/// spec 0019) against real PostgreSQL: the row query, the one transaction, the permits and their hand-back.
 /// </summary>
 [Collection("TranslationApi")]
 public sealed class FillIdenticalTranslationsTests : IAsyncLifetime

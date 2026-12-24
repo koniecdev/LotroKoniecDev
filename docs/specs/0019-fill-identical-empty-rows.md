@@ -152,17 +152,17 @@ From the ticket body of #1648 (2026-12-05; the wiki page `Wersje-systemu` says t
   jest jeszcze zapisany.” (for the stored text: „Tekstu nie wpisano jeszcze w wiersze bez zatwierdzonego
   tłumaczenia.”) and the panel's own failure line shows. When the row itself cannot be loaded, nothing is
   saved and the recovery form says so.
-- **The slip stop reads the panel too.** With no fill link and the stored text, nothing would be written, so
-  it shows the N = 0 line instead of a stop. With no fill link and a changed text it shows the stop's line,
-  „Nie ma już wierszy bez zatwierdzonego tłumaczenia z tym samym tekstem angielskim.” and „Zapisz mimo to”
-  (#1571: „Zapisz” would stop again). While the link is there, the stored text stops too, also when every
-  draft already holds it, for example on a second press after „Zapisz we wszystkich mimo to”: the link
-  counts the drafts, not their texts. The only „mimo to” button is then „Zapisz we wszystkich mimo to”,
-  which writes nothing, spends nothing and shows the "already had this text" line below. When the panel
-  cannot be read on a slip stop, a changed text gets the stop's line and „Zapisz mimo to”, and the stored
-  text keeps „Tekstu nie wpisano jeszcze w wiersze bez zatwierdzonego tłumaczenia.” with no „mimo to”: the
-  fill never saves an unchanged text, and a save of it would only add the same text as a new proposal and
-  spend an overwrite.
+- **The slip stop reads the panel too.** The stored text stops only when the fill would write another row.
+  When every row to fill already holds it, or no such row is left, nothing would be written, so the page
+  shows the N = 0 line instead of a stop. That is the case of a second press after „Zapisz we wszystkich
+  mimo to”. The panel says how many rows to fill hold another text than this row's form shows, so the page
+  knows this for a group of any size. While at least one row holds another text, the stored text stops, and
+  the only „mimo to” button is „Zapisz we wszystkich mimo to”. With no fill link and a changed text the page
+  shows the stop's line, „Nie ma już wierszy bez zatwierdzonego tłumaczenia z tym samym tekstem angielskim.”
+  and „Zapisz mimo to” (#1571: „Zapisz” would stop again). When the panel cannot be read on a slip stop, a
+  changed text gets the stop's line and „Zapisz mimo to”, and the stored text keeps „Tekstu nie wpisano
+  jeszcze w wiersze bez zatwierdzonego tłumaczenia.” with no „mimo to”: the fill never saves an unchanged
+  text, and a save of it would only add the same text as a new proposal and spend an overwrite.
 - **Success.** The editor redirects to the same row (spec 0018's address) and shows, only on that GET:
   (N here is the number of rows the fill wrote; a skipped draft is not in it)
   - this row saved, N ≥ 1: „Tłumaczenie zapisano. Ten sam tekst wpisano też w N wierszach bez
@@ -209,7 +209,7 @@ From the ticket body of #1648 (2026-12-05; the wiki page `Wersje-systemu` says t
   409 (a parallel change), 422 (`TranslationEntity.CannotEditRemoved`), 429
   (`Translations.SaveBudgetExhausted`, `Translations.OverwriteBudgetExhausted`).
 - **Panel:** `SameSourceTextTranslationsResponse` gains `FillableIdenticalCount` (named
-  `EmptyIdenticalCount` until #1648) and `Links`.
+  `EmptyIdenticalCount` until #1648), `FillableWithOtherTextCount` (since #1648) and `Links`.
 - **Files touched:** none. No migration.
 
 ## Acceptance criteria

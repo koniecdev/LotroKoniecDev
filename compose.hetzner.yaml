@@ -228,6 +228,7 @@ services:
       Email__Mode: ${Email__Mode}
       Email__SenderEmail: ${Email__SenderEmail}
       Email__Sender: ${Email__Sender}
+      Email__ReplyTo: ${Email__ReplyTo:-}
       Email__Username: ${Email__Username:-}
       Email__Password: ${Email__Password:-}
       # The broker is the in-stack `rabbitmq` service above. Deliberately NO depends_on edge to it:

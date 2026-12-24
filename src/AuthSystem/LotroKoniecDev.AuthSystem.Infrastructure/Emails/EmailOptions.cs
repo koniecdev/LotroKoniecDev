@@ -12,4 +12,10 @@ public sealed class EmailOptions
     public int MaxSendAttempts { get; init; } = 3;
     public string? Username { get; init; }
     public string? Password { get; init; }
+
+    /// <summary>
+    /// Where a reply to an account e-mail goes, because the sender's domain takes no mail. Empty means the
+    /// mails name no reply address.
+    /// </summary>
+    public string? ReplyTo { get; init; }
 }

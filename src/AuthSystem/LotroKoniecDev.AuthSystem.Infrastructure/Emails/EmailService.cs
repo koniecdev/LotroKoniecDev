@@ -84,6 +84,12 @@ internal sealed partial class EmailService : IEmailService
         MimeMessage message = new();
         message.From.Add(new MailboxAddress(_options.Sender, _options.SenderEmail));
         message.To.Add(MailboxAddress.Parse(receiverEmail));
+
+        if (!string.IsNullOrWhiteSpace(_options.ReplyTo))
+        {
+            message.ReplyTo.Add(MailboxAddress.Parse(_options.ReplyTo));
+        }
+
         message.Subject = subject;
         message.Body = new BodyBuilder
         {

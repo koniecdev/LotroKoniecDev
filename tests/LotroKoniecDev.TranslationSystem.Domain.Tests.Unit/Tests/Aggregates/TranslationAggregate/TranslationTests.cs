@@ -49,6 +49,71 @@ public sealed class TranslationTests
     }
 
     [Fact]
+    public void Create_WithEnglishThatHasNothingToTranslate_ShouldStartAsNothingToTranslate()
+    {
+        // Act
+        Result<Translation> result = Translation.Create(Key(), Source("DNT - Blah!"), IntroducedVersion, Created);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.Status.ShouldBe(TranslationStatus.NothingToTranslate);
+        result.Value.TranslatedText.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("Old English", "...", TranslationStatus.NothingToTranslate)]
+    [InlineData("...", "New English", TranslationStatus.Untranslated)]
+    [InlineData("...", "TBD", TranslationStatus.NothingToTranslate)]
+    public void ApplySourceChange_OnARowWithNoPolish_ShouldJudgeTheNewEnglishAgain(
+        string oldEnglish, string newEnglish, TranslationStatus expected)
+    {
+        // Arrange
+        Translation translation = Translation.Create(Key(), Source(oldEnglish), IntroducedVersion, Created).Value;
+
+        // Act
+        translation.ApplySourceChange(Source(newEnglish), ChangeVersion, Changed);
+
+        // Assert
+        translation.Status.ShouldBe(expected);
+        translation.Source.Text.ShouldBe(newEnglish);
+        translation.PreviousSourceText.ShouldBeNull();
+        translation.LastSourceChangeInVersion.ShouldBe(ChangeVersion);
+        translation.UpdatedAt.ShouldBe(Changed);
+    }
+
+    [Fact]
+    public void ApplySourceChange_ToNothingToTranslateWhileAProposalWaits_ShouldInvalidateAndKeepThePolish()
+    {
+        // Arrange: nothing replaces a text a person wrote (#1421).
+        Translation translation = CreateUntranslated();
+        Propose(translation, "Stary polski", Submitter, Saved);
+
+        // Act
+        translation.ApplySourceChange(Source("..."), ChangeVersion, Changed);
+
+        // Assert
+        translation.Status.ShouldBe(TranslationStatus.NeedsReview);
+        translation.TranslatedText.ShouldBe("Stary polski");
+        translation.PreviousSourceText.ShouldBe("Old English");
+    }
+
+    [Fact]
+    public void ApplySourceChange_ToNothingToTranslateOnANeedsReviewRow_ShouldStayNeedsReview()
+    {
+        // Arrange
+        Translation translation = CreateUntranslated();
+        ApproveNew(translation, "Stary polski", Submitter, Saved, Approved);
+        translation.ApplySourceChange(Source("Reworded once"), ChangeVersion, Changed);
+
+        // Act
+        translation.ApplySourceChange(Source("..."), ChangeVersion, Later);
+
+        // Assert
+        translation.Status.ShouldBe(TranslationStatus.NeedsReview);
+        translation.TranslatedText.ShouldBe("Stary polski");
+    }
+
+    [Fact]
     public void ApplySourceChange_WhenUntranslated_ShouldUpdateSourceWithoutInvalidating()
     {
         // Arrange
@@ -192,6 +257,21 @@ public sealed class TranslationTests
         translation.TranslatedText.ShouldBe("Polski");
         translation.WaitingProposalId.ShouldBe(waiting.Id);
         translation.UpdatedAt.ShouldBe(Later);
+    }
+
+    [Fact]
+    public void Restore_OnARowWithNothingToTranslate_ShouldKeepTheStatus()
+    {
+        // Arrange
+        Translation translation = Translation.Create(Key(), Source("..."), IntroducedVersion, Created).Value;
+        translation.MarkRemoved(ChangeVersion, Changed);
+
+        // Act
+        translation.Restore(Later);
+
+        // Assert
+        translation.IsRemoved.ShouldBeFalse();
+        translation.Status.ShouldBe(TranslationStatus.NothingToTranslate);
     }
 
     [Fact]
@@ -471,6 +551,58 @@ public sealed class TranslationTests
         result.Error.ShouldBe(DomainErrors.TranslationEntity.CannotEditRemoved);
         translation.WaitingProposalId.ShouldBeNull();
         translation.UpdatedAt.ShouldBe(Changed);
+    }
+
+    [Fact]
+    public void Propose_OnARowWithNothingToTranslate_ShouldFailAndAddNothing()
+    {
+        // Arrange
+        Translation translation = Translation.Create(Key(), Source("..."), IntroducedVersion, Created).Value;
+
+        // Act
+        Result<TranslationProposal> result = translation.Propose(
+            "Witaj", Submitter, TranslationProposalOrigin.Save, null, Later);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(DomainErrors.TranslationEntity.CannotEditNothingToTranslate);
+        translation.Status.ShouldBe(TranslationStatus.NothingToTranslate);
+        translation.WaitingProposalId.ShouldBeNull();
+        translation.TranslatedText.ShouldBeNull();
+        translation.UpdatedAt.ShouldBe(Created);
+    }
+
+    [Fact]
+    public void Propose_OnARemovedRowWithNothingToTranslate_ShouldFailAsRemoved()
+    {
+        // Arrange
+        Translation translation = Translation.Create(Key(), Source("..."), IntroducedVersion, Created).Value;
+        translation.MarkRemoved(ChangeVersion, Changed);
+
+        // Act
+        Result<TranslationProposal> result = translation.Propose(
+            "Witaj", Submitter, TranslationProposalOrigin.Save, null, Later);
+
+        // Assert
+        result.Error.ShouldBe(DomainErrors.TranslationEntity.CannotEditRemoved);
+    }
+
+    [Fact]
+    public void Propose_OnARowWithPolishWhoseEnglishNowHasNothingToTranslate_ShouldAddTheProposal()
+    {
+        // Arrange: the status refuses a save, never the English, so such a row can still be corrected (#1421).
+        Translation translation = CreateUntranslated();
+        ApproveNew(translation, "Stary polski", Submitter, Saved, Approved);
+        translation.ApplySourceChange(Source("..."), ChangeVersion, Changed);
+
+        // Act
+        Result<TranslationProposal> result = translation.Propose(
+            "…", Submitter, TranslationProposalOrigin.Save, null, Later);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        translation.WaitingProposalId.ShouldBe(result.Value.Id);
+        translation.Status.ShouldBe(TranslationStatus.NeedsReview);
     }
 
     [Fact]

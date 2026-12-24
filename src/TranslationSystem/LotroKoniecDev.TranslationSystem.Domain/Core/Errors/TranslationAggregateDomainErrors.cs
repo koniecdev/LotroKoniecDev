@@ -18,6 +18,11 @@ public static partial class DomainErrors
                 "A soft-removed translation cannot be edited.",
                 "CannotEditRemoved");
 
+        public static Error CannotEditNothingToTranslate
+            => InvalidOperation(nameof(TranslationEntity),
+                "This row has nothing to translate, so it takes no Polish text.",
+                "CannotEditNothingToTranslate");
+
         public static Error CannotApproveWithoutTranslation
             => InvalidOperation(nameof(TranslationEntity),
                 "A translation cannot be approved without Polish content.",

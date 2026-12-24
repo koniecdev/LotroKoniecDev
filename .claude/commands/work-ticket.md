@@ -32,7 +32,8 @@ everything that matters must be committed and pushed.
 - A question that is a **genuine business decision** (boundary behavior, UX wording, scope cut,
   contract shape not derivable from anything) — **STOP and return `STATUS: BLOCKED`** with every
   open question (in step 1: the triage's questions and one item per owner choice its challenge
-  raised). The one exception is a small finding of the review (step 6). A wrong guess costs the
+  raised). The one exception is a finding of the review whose question goes into its own ticket
+  (step 6). A wrong guess costs the
   owner a review round and a rework; a paused ticket costs nothing. "The owner decides" in a ticket, unless a later owner comment answers it, is such a
   question: never pick the strictest option as "the ticket's default" (PR #1063).
 
@@ -248,9 +249,9 @@ everything that matters must be committed and pushed.
      business-questions for a business rule), each question with your recommended answer under
      `QUESTIONS` in step 1's shape (ending with "Answer in a comment that starts with
      `**Owner decision:**`."). Another Critical or Major still open that you cannot fix makes it
-     `review-unclean` instead (push nothing), with the questions in its `QUESTIONS` too. A small
-     finding that a player or a translator can meet and whose fix needs such a choice gets a ticket
-     (`/ticket` step 7, buckets 1 and 2) and does not stop the run. Any other question becomes a documented assumption, in the report and in the next round's brief, and
+     `review-unclean` instead (push nothing), with the questions in its `QUESTIONS` too. Such a
+     choice for an older bug, or for a small finding that a player or a translator can meet, goes
+     into a ticket (`/ticket` step 7, buckets 1 and 2) and does not stop the run. Any other question becomes a documented assumption, in the report and in the next round's brief, and
      the review goes on.
 7. **Close out — git steps BEFORE the final message.** The review gate is a gate, not the finish
    line: once it passes, commit any remaining (Minor) fixes and run the quick checks, sync with

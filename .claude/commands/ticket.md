@@ -179,8 +179,8 @@ The agent's checklist, in this order of authority:
   token it receives; input from outside our trust boundary.
 - **Search the owner's rulings on the same flow** before you follow an acceptance criterion that
   sets visible behaviour (a status code, a sign-out, a log level, a limit):
-  `gh issue list --state all --search "\"Owner decision\" <flow words> in:comments"`. A ruling in
-  another ticket that the criterion contradicts makes the verdict CLARIFY, never a silent winner
+  `gh issue list --state all --search "\"Owner decision\" <flow words>"`. A ruling in
+  another ticket, in its body or in a comment, that the criterion contradicts makes the verdict CLARIFY, never a silent winner
   (#1023 reversed #966 that way). "The owner decides" in the ticket body, unless a later owner
   comment answers it, is a question for the gate below, never a default to pick the strictest option
   from (PR #1063).
@@ -611,7 +611,7 @@ rebase brings them.
     - whether a `test-gap-hunter` ran before this round, the commit it hunted, and the branches it
       left without a test, each with its reason. Never its report or its list of caught mutants: a fresh reviewer
       would trust them and probe elsewhere;
-    - the maintainer's decisions, quoted from the gate's answers and the `Owner decision` comments on the issue that pass step 2's test, and the follow-up tickets already filed, so they are not raised again as blockers;
+    - the maintainer's decisions, quoted from the gate's answers, the ticket's body and the `Owner decision` comments on the issue that pass step 2's test, and the follow-up tickets already filed, so they are not raised again as blockers;
     - every assumption the plan made and every reason it gives for not taking an alternative the
       ticket or `/buddy` names, and the second `/buddy` run's corrections this session applied
       and dropped, with the reason, unless the gate's revision replaced them (step 2): these are
@@ -673,9 +673,9 @@ rebase brings them.
     Major whose fix depends on it). First fix the round's other Critical or Major findings, run the
     quick checks and get a `GATES: GREEN` report on that commit (step 8's push rule). Then take step
     8's route for a choice that needs the maintainer: push the branch, put the question and your recommended answer under **Doubts**, and stop before the PR
-    (`/work-ticket`: the rules for it in steps 6 and 7). A small finding that a player
-    or a translator can meet and whose fix needs such a choice gets a ticket (second pass, buckets
-    1 and 2), and the review goes on. Any other
+    (`/work-ticket`: the rules for it in steps 6 and 7). Such a choice for an
+    older bug, or for a small finding that a player or a translator can meet, goes into a ticket
+    (second pass, buckets 1 and 2), and the review goes on. Any other
     unanswered question becomes a documented assumption (step 2: "After this gate: zero
     questions"). Write it in the report and in the next round's brief, so the next reviewer sees
     your answer, and the review goes on.
@@ -801,10 +801,10 @@ rebase brings them.
   - **Small:** every review that reported it (a `code-reviewer`, a security pass, `/code-review`)
     rated it `nit`, Minor or Note, or as a security note that is not a vulnerability. Only when no
     review reported it, rate a `/buddy` defect or your own finding yourself, by
-    `code-reviewer.md` → Severities. A `pre_existing` finding, a gate run's Minor and a
-    vulnerability are never small.
-  - **A player or a translator:** a visitor of the website and a person who signs up too, but not
-    an admin.
+    `code-reviewer.md` → Severities. A `pre_existing` finding, an older test that failed on an
+    assertion (a gate run's Minor, or one you saw fail) and a vulnerability are never small.
+  - **A player or a translator:** a visitor of the website, a person who signs up and a reviewer
+    too, but not an admin.
 
   Ask first whose job the check is (ADR-0067): a finding that asks for a new check of what one of
   our own parts sends, for an answer it never sends by design, goes to bucket 3, whatever the
@@ -821,12 +821,14 @@ rebase brings them.
      A ticket never replaces this fix. The one exception is a fix that needs a choice only the
      maintainer can make (a business rule or a design choice no source answers):
      - A small finding that a player or a translator can meet gets a ticket, and the question does
-       not hold this PR. File it when you write the PR body (step 8), so that no later redesign
-       removes its bug. The ticket has the question, your recommended answer, the `question`
+       not hold this PR. File it when you write the PR body (step 8), because a later redesign can
+       still remove the bug. The ticket has the question, your recommended answer, the `question`
        label, a `Depends on #<n>` line (its bug reaches `main` only with this PR), and as its last
        line "Answer in a comment that starts with `**Owner decision:**`, then remove the
-       `question` label." The report's **Doubts** gives the question and the ticket's number, so
-       the owner sees it before the merge.
+       `question` label (and `audit`, when the ticket has it)." The report's **Doubts** gives the
+       question and the ticket's number, so the owner sees it before the merge. A run that ends
+       with no PR files no such ticket: its report gives the finding and the question under
+       **Doubts** (`/work-ticket`: under `QUESTIONS`).
      - A small finding that none of them can meet becomes a documented assumption (bucket 4).
      - Any other takes the route **A choice only the maintainer can make** (above).
   2. **Real, older than this diff, and no ticket.** The same code or behavior is on `main`, and
@@ -836,9 +838,9 @@ rebase brings them.
      result. File it as the class of bug it belongs to, not as one case (`docs/labels.md` →
      **One bug class per ticket**; its "Never drop a finding" covers only what this sort files):
      a new ticket, or a new case added to an open ticket of the
-     same class that nobody has started. When its fix needs the maintainer's choice, a new ticket
-     also has the question, the recommended answer, the label and the last line of bucket 1, and no
-     `Depends on` line. List it under Follow-ups. "Out of scope" never ends a
+     same class that nobody has started. A case whose fix needs the maintainer's
+     choice always gets a new ticket, with the question, the recommended answer, the label and the
+     last line of bucket 1, and no `Depends on` line. List it under Follow-ups. "Out of scope" never ends a
      real finding: this bucket is where a blind reviewer earns its cost, because it reads the code
      around the diff that the ticket never looked at. "Another part's job" does end it: a real path
      that makes our own part break its contract is filed against **that** part, with the path.
@@ -849,8 +851,8 @@ rebase brings them.
   3. **Already decided.** This case already has a decision or a ticket. What counts:
      - this ticket's body asks for this behaviour by name (a plan or READY comment a session wrote
        does not count);
-     - an `Owner decision`, in a comment that passes step 2's test or in the body of a ticket the
-       owner's account wrote;
+     - an `Owner decision` that rules on this wrong result, in a comment that passes step 2's test
+       or in the body of a ticket the owner's account wrote;
      - a wiki page, an ADR, a spec, a rule or `docs/security/pre-launch-review.md`, when it names
        the wrong result and **accepts** it (a trade-off, a known gap), as it stands on
        `origin/main` (`git show origin/main:<path>`; ADR-0067 §8 and ADR-0008 §3 list whole kinds
@@ -933,8 +935,8 @@ rebase brings them.
     again. The suite counts in the report's Proof come from the last `gate-runner` run on the
     pushed commit.
 - **A PR ships only when nothing can be wrong.** Every gate above is already green on the pushed
-  commit and no open question, TODO or unverified assumption remains (a question that has its own
-  ticket by step 7's bucket 1 does not count). Any gate unproven (Docker
+  commit and no open question, TODO or unverified assumption remains (a question that goes
+  into its own ticket by step 7's bucket 1 or 2 does not count). Any gate unproven (Docker
   down, a suite skipped, review verdict missing) → **push the branch, write the report (step 9) as
   an issue comment instead, and stop before `gh pr create`** — no draft PR either: a bare branch
   push is free, every later push to an open PR re-runs pr-verify on billed minutes. Write the

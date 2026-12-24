@@ -735,7 +735,7 @@ the rules below: `.claude/rules/testing.md`.
      the strictest option because "the owner ruled no path out" (PR #1063).
    - **Before you follow an acceptance criterion that sets visible behaviour** (a status code, a
      sign-out, a log level, a limit), search the owner's rulings on the same flow:
-     `gh issue list --state all --search "\"Owner decision\" <flow words> in:comments"`. A conflict
+     `gh issue list --state all --search "\"Owner decision\" <flow words>"`. A conflict
      is CLARIFY, never a silent winner.
    - A lesson too narrow for any of those goes to `.claude/agent-memory/<agent>/`, which is
      **gitignored** (this repo is public). Treat it as a scratchpad: a lesson worth keeping is worth

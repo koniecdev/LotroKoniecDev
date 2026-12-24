@@ -66,6 +66,7 @@
                 <div class="panel-body">
                     <form method="post" @formname="@SaveFormName" @onsubmit="SaveAsync">
                         <AntiforgeryToken/>
+                        <input type="hidden" name="TextTagField" value="@_postedTextTag"/>
                         <label class="visually-hidden" for="translated-recovery">Tłumaczenie polskie</label>
                         <textarea id="translated-recovery" name="DraftField" class="editor-textarea mono" rows="8"
                                   maxlength="@DatFormatConstants.MaxTranslatedTextLength"
@@ -155,6 +156,10 @@
         {
             <div class="status-message status-error" role="alert">
                 <ApiProblemAlert Problem="@_saveProblem" Fallback="Nie udało się zapisać tłumaczenia."/>
+                @if (_showsCurrentText)
+                {
+                    <CurrentRowText Text="@shownText"/>
+                }
                 @if (_fillOutcomeUnknown)
                 {
                     <p>@UnknownOutcomeLine()</p>
@@ -278,8 +283,15 @@
                     }
                     @if (upsertLink is not null)
                     {
+                        // The tag of the text the translator has seen, so nobody replaces one they have not (#1589).
+                        string seenTextTag = _postedTextTag ?? detail.TranslatedTextETag;
                         <form method="post" @formname="@SaveFormName" @onsubmit="SaveAsync">
+                            @* After Back, Chromium puts a typed text back into the field, but never a hidden field.
+                               It does so only for a form whose first two named fields have the same names, so this
+                               name brings the text back only while the row still shows the same Polish (#1589). *@
+                            <input type="hidden" name="@SeenTextMarkerName(seenTextTag)"/>
                             <AntiforgeryToken/>
+                            <input type="hidden" name="TextTagField" value="@seenTextTag"/>
                             <label class="visually-hidden" for="translated">Tłumaczenie polskie</label>
                             <textarea id="translated" name="DraftField" class="editor-textarea mono" rows="8"
                                       maxlength="@DatFormatConstants.MaxTranslatedTextLength"
@@ -520,6 +532,17 @@
     private string? _place;
 
     private string? _postedShownText;
+
+    /// <summary>
+    /// The tag of the text the translator saw, kept on the page after a stop or a failed save: the fresh row's
+    /// tag would let the next press replace a text nobody showed them. Empty when the posted form had none. It is
+    /// null on a GET, and again once the page shows the row's current text (#1589).
+    /// </summary>
+    private string? _postedTextTag;
+
+    /// <summary>The save was refused because the row's text changed, and the page shows the new one (#1589).</summary>
+    private bool _showsCurrentText;
+
     private bool _previousSaved;
     private bool _nextFailed;
 
@@ -556,6 +579,10 @@
 
     [SupplyParameterFromForm(FormName = SaveFormName)]
     private string? ShownTextField { get; set; }
+
+    /// <summary>The <c>TranslatedTextETag</c> of the row the form was drawn from (#1589).</summary>
+    [SupplyParameterFromForm(FormName = SaveFormName)]
+    private string? TextTagField { get; set; }
 
     [SupplyParameterFromForm(FormName = SaveFormName)]
     private string? SaveAction { get; set; }
@@ -608,6 +635,7 @@
         _postedFormName = PostedForm.NameOf(HttpContext);
         _place = string.IsNullOrWhiteSpace(Place) ? null : Place;
         _postedShownText = _postedFormName == SaveFormName ? ShownTextField : null;
+        _postedTextTag = _postedFormName == SaveFormName ? TextTagField ?? string.Empty : null;
 
         // A post keeps the address and so its flags, so only a GET shows them (#1122).
         _previousSaved = _postedFormName is null && IsOn(PreviousSaved);
@@ -721,7 +749,7 @@
         }
 
         ApiResult<TranslationDetailResponse> result = await Loader.SaveAsync(
-            upsertHref.Value, new SaveTranslatedTextRequest(_draftText), CancellationToken.None);
+            upsertHref.Value, new SaveTranslatedTextRequest(_draftText), _postedTextTag, CancellationToken.None);
 
         if (result.IsSuccess)
         {
@@ -740,8 +768,35 @@
             return true;
         }
 
-        _saveProblem = result.ProblemDetails;
+        await ShowFailedSaveAsync(result.ProblemDetails);
         return false;
+    }
+
+    /// <summary>
+    /// The typed text stays in the field. When the row no longer shows the text the page did, the page shows the
+    /// current one and carries its tag, so the next press saves (#1589).
+    /// </summary>
+    private async Task ShowFailedSaveAsync(ProblemDetails? problem)
+    {
+        _saveProblem = problem;
+        if (_detail is not { } readBeforeTheSave || !ApiProblemCopy.IsStaleTextRefusal(problem))
+        {
+            return;
+        }
+
+        TranslationDetailResponse? current = await StaleTextRefusal.FindRowToShowAsync(
+            readBeforeTheSave,
+            _postedTextTag,
+            () => Loader.LoadAsync(readBeforeTheSave.Id, CancellationToken.None));
+        if (current is null)
+        {
+            _saveProblem = ApiProblemCopy.StaleTextNotRead();
+            return;
+        }
+
+        _detail = current;
+        _postedTextTag = null;
+        _showsCurrentText = true;
     }
 
     /// <summary>
@@ -838,8 +893,8 @@
                 return true;
             }
 
-            // „Zapisz mimo to” saves this row alone. The fill never saves an unchanged text (spec 0019), so its
-            // stop offers no save of the stored text: that save would only add the same text as a new proposal.
+            // „Zapisz mimo to” saves this row alone. The stored text gets no such button: that save would change
+            // nothing (#1589).
             _saveStop = SaveStop.FillSlips;
             _saveAnywayAction = storedText ? null : SaveAnywaySaveAction;
             return false;
@@ -858,14 +913,14 @@
         }
 
         ApiResult<FillIdenticalTranslationsResponse> result = await Loader.FillIdenticalAsync(
-            fillLink.Href, new FillIdenticalTranslationsRequest(_draftText), CancellationToken.None);
+            fillLink.Href, new FillIdenticalTranslationsRequest(_draftText), _postedTextTag, CancellationToken.None);
         if (result.IsSuccess)
         {
             Navigation.NavigateTo(FilledUri(result.Value.TranslationSaved, result.Value.FilledCount));
             return true;
         }
 
-        _saveProblem = FillProblem(result.ProblemDetails, panel.EmptyIdenticalCount);
+        await ShowFailedSaveAsync(FillProblem(result.ProblemDetails, panel.EmptyIdenticalCount));
         if (IsOutcomeUnknown(result.ProblemDetails))
         {
             // The rows may be saved already, so the panel shows them as they are now.
@@ -890,14 +945,14 @@
         }
 
         ApiResult<TranslationDetailResponse> result = await Loader.SaveAsync(
-            upsertHref, new SaveTranslatedTextRequest(_draftText!), CancellationToken.None);
+            upsertHref, new SaveTranslatedTextRequest(_draftText!), _postedTextTag, CancellationToken.None);
         if (result.IsSuccess)
         {
             Navigation.NavigateTo(FilledUri(saved: true, filled: 0));
             return true;
         }
 
-        _saveProblem = result.ProblemDetails;
+        await ShowFailedSaveAsync(result.ProblemDetails);
         return false;
     }
 
@@ -1176,6 +1231,9 @@
     /// a text that starts with a line break keeps it and an untouched field equals the stored text (spec 0018).
     /// </summary>
     private static string TextareaContent(string? text) => "\n" + text;
+
+    /// <summary>The name of the first field in the save form. Nothing reads the field; only its name matters.</summary>
+    private static string SeenTextMarkerName(string seenTextTag) => $"seen-text-{seenTextTag.Trim('"')}";
 
     /// <summary>The lines after "Zapisz i następny" and "Następny" (spec 0018). Their flags are read only on a GET.</summary>
     private RenderFragment NextRowLines() =>

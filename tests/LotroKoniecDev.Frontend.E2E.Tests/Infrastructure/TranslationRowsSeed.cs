@@ -19,9 +19,13 @@ internal sealed class TranslationRowsSeed
     internal const int FillFlowFileId = 620_756_996;
     internal const int ApproveLayoutFileId = 620_756_997;
     internal const int AuthorColumnFileId = 620_756_998;
+    internal const int StaleSaveFileId = 620_756_999;
 
     /// <summary>One row the long-named author saves, and one that ends with a change waiting (#1544).</summary>
     internal const int AuthorColumnRows = 2;
+
+    /// <summary>One row per flow of the stale save (#1589).</summary>
+    internal const int StaleSaveRows = 2;
 
     /// <summary>
     /// Each fill group's rows share one English, so a row of the group offers to fill the other ones (#1587).
@@ -58,6 +62,8 @@ internal sealed class TranslationRowsSeed
     public string ApproveLayoutToken { get; } = NewToken("aplay");
 
     public string AuthorColumnToken { get; } = NewToken("autcl");
+
+    public string StaleSaveToken { get; } = NewToken("stlsv");
 
     /// <summary>The page must already be signed in as the admin.</summary>
     public async Task EnsureSeededAsync(IPage page, string frontendBaseUrl)
@@ -107,6 +113,8 @@ internal sealed class TranslationRowsSeed
             CultureInfo.InvariantCulture, $"{ApproveLayoutFileId}||1||Row 01 of {ApproveLayoutToken}||NULL||NULL||1");
         IEnumerable<string> authorColumnLines = Enumerable.Range(1, AuthorColumnRows).Select(gossipId =>
             string.Create(CultureInfo.InvariantCulture, $"{AuthorColumnFileId}||{gossipId}||Row {gossipId:00} of {AuthorColumnToken}||NULL||NULL||1"));
+        IEnumerable<string> staleSaveLines = Enumerable.Range(1, StaleSaveRows).Select(gossipId =>
+            string.Create(CultureInfo.InvariantCulture, $"{StaleSaveFileId}||{gossipId}||Row {gossipId:00} of {StaleSaveToken}||NULL||NULL||1"));
         string exported = string.Join(
             '\n',
             wayBackLines
@@ -114,7 +122,8 @@ internal sealed class TranslationRowsSeed
                 .Concat(saveAndNextLines)
                 .Concat(fillLines)
                 .Append(approveLayoutLine)
-                .Concat(authorColumnLines));
+                .Concat(authorColumnLines)
+                .Concat(staleSaveLines));
 
         await page.GotoAsync($"{frontendBaseUrl}/import-export");
         await page.GetByLabel("Plik exported.txt", new() { Exact = true }).SetInputFilesAsync(new FilePayload

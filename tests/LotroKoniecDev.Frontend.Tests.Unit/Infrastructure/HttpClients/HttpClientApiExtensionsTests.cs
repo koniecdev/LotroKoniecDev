@@ -27,6 +27,60 @@ public sealed class HttpClientApiExtensionsTests
         { new TaskCanceledException(), false }
     };
 
+    public static TheoryData<string?> ValuesNotInTheTagsShape =>
+    [
+        null, "", "abc", "\"\"", "\"", "\"ą\"", $"\"{new string('a', 65)}\"", "\"a b\"", "\"a\\b\"", "W/\"abc\"", "*",
+        "\"abc\", \"def\"", "\"abc\"\n"
+    ];
+
+    public static TheoryData<string> ValuesInTheTagsShape => ["\"none\"", "\"8d58291be990d0ea\"", $"\"{new string('a', 64)}\""];
+
+    [Theory]
+    [MemberData(nameof(ValuesNotInTheTagsShape))]
+    public async Task PutApiResultAsync_WhenTheTagIsNotInItsOwnShape_SendsTheRequestWithNoIfMatch(string? ifMatch)
+    {
+        StubHttpMessageHandler handler = StubHttpMessageHandler.RespondWith(HttpStatusCode.OK, "\"ok\"");
+
+        ApiResult<string> result = await CreateClient(handler).PutApiResultAsync<string>("rows/1/text", new { id = 1 }, ifMatch);
+
+        result.IsSuccess.ShouldBeTrue();
+        handler.LastRequest.ShouldNotBeNull().Headers.Contains("If-Match").ShouldBeFalse();
+    }
+
+    [Theory]
+    [MemberData(nameof(ValuesNotInTheTagsShape))]
+    public async Task PostApiResultAsync_WhenTheTagIsNotInItsOwnShape_SendsTheRequestWithNoIfMatch(string? ifMatch)
+    {
+        StubHttpMessageHandler handler = StubHttpMessageHandler.RespondWith(HttpStatusCode.OK, "\"ok\"");
+
+        ApiResult<string> result = await CreateClient(handler).PostApiResultAsync<string>("rows/1/fill", new { id = 1 }, ifMatch);
+
+        result.IsSuccess.ShouldBeTrue();
+        handler.LastRequest.ShouldNotBeNull().Headers.Contains("If-Match").ShouldBeFalse();
+    }
+
+    [Theory]
+    [MemberData(nameof(ValuesInTheTagsShape))]
+    public async Task PutApiResultAsync_WithATag_SendsItUnchanged(string ifMatch)
+    {
+        StubHttpMessageHandler handler = StubHttpMessageHandler.RespondWith(HttpStatusCode.OK, "\"ok\"");
+
+        await CreateClient(handler).PutApiResultAsync<string>("rows/1/text", new { id = 1 }, ifMatch);
+
+        handler.LastRequest.ShouldNotBeNull().Headers.GetValues("If-Match").ShouldBe([ifMatch]);
+    }
+
+    [Theory]
+    [MemberData(nameof(ValuesInTheTagsShape))]
+    public async Task PostApiResultAsync_WithATag_SendsItUnchanged(string ifMatch)
+    {
+        StubHttpMessageHandler handler = StubHttpMessageHandler.RespondWith(HttpStatusCode.OK, "\"ok\"");
+
+        await CreateClient(handler).PostApiResultAsync<string>("rows/1/fill", new { id = 1 }, ifMatch);
+
+        handler.LastRequest.ShouldNotBeNull().Headers.GetValues("If-Match").ShouldBe([ifMatch]);
+    }
+
     [Theory]
     [MemberData(nameof(TransportFailures))]
     public async Task PostApiResultAsync_ForATransportFailure_MarksOnlyARequestThatNeverLeft(Exception failure, bool neverSent)

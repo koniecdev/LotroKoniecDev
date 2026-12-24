@@ -1554,6 +1554,16 @@ main:has(> .home-banner) {
     opacity: 0.7;
 }
 
+/* The row's text now, inside the red box of a refused save (#1589). */
+.current-row-text {
+    margin-top: 10px;
+}
+
+.current-row-text .editor-source {
+    margin-top: 6px;
+    color: var(--text);
+}
+
 .editor-superseded {
     display: flex;
     flex-direction: column;

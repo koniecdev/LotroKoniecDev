@@ -18,8 +18,10 @@ internal static class ProductionMigrations
     internal static IReadOnlyList<string> FileIds { get; } =
         typeof(ProductionMigrations).Assembly.GetManifestResourceNames();
 
-    internal static IReadOnlyList<ProductionMigration> All { get; } =
-        ProductionTypes.All
+    internal static IReadOnlyList<ProductionMigration> All { get; } = Of(ProductionTypes.All);
+
+    internal static IReadOnlyList<ProductionMigration> Of(IEnumerable<Type> types) =>
+        types
             .Where(type => type.IsSubclassOf(typeof(Migration)) && !type.IsAbstract)
             .Select(type => (Type: type, type.GetCustomAttribute<MigrationAttribute>()?.Id))
             .Where(migration => migration.Id is not null)

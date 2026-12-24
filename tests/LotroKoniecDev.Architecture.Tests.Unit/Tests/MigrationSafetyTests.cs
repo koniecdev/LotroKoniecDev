@@ -63,6 +63,7 @@ public sealed class MigrationSafetyTests
         },
         { "AlterColumn on translation.Translations", up => up.AlterColumn<string>("Note", ExistingTable, "text", schema: Schema) },
         { "DropColumn on translation.Translations", up => up.DropColumn("Note", ExistingTable, Schema) },
+        { "DropColumn on Translations", up => up.DropColumn("Note", ExistingTable) },
         { "RenameColumn on translation.Translations", up => up.RenameColumn("Note", ExistingTable, "Remark", Schema) },
         { "DropTable on translation.Translations", up => up.DropTable(ExistingTable, Schema) },
         { "RenameTable on translation.Translations", up => up.RenameTable(ExistingTable, Schema, "Rows", Schema) },
@@ -111,6 +112,15 @@ public sealed class MigrationSafetyTests
             "a scan that finds no migrations would pass every rule here");
     }
 
+    [Fact]
+    public void ProductionMigrations_StepOnlyForPostgres_IsLoaded()
+    {
+        IReadOnlyList<ProductionMigration> migrations = ProductionMigrations.Of([typeof(PostgresOnlyMigration)]);
+
+        migrations.SelectMany(migration => MigrationSafety.RiskyOperationsOf(migration.Operations))
+            .ShouldBe(["DropTable on translation.Translations"]);
+    }
+
     [Theory]
     [MemberData(nameof(SafeOnAnExistingTable))]
     public void RiskyOperationsOf_SafeOperationOnAnExistingTable_FindsNothing(string operation, Action<MigrationBuilder> up)
@@ -152,6 +162,16 @@ public sealed class MigrationSafetyTests
     {
         IReadOnlyList<string> risky = MigrationSafety.RiskyOperationsOf(Build(
             up => up.CreateTable(ExistingTable, NewTableColumns, schema: "catalog"),
+            up => up.CreateIndex("IX_Note", ExistingTable, "Note", Schema, unique: true)));
+
+        risky.ShouldBe(["CreateIndex on translation.Translations"]);
+    }
+
+    [Fact]
+    public void RiskyOperationsOf_NewTableNextToAnOldOneInTheSameSchema_StillFindsTheOldOne()
+    {
+        IReadOnlyList<string> risky = MigrationSafety.RiskyOperationsOf(Build(
+            CreateNewTable,
             up => up.CreateIndex("IX_Note", ExistingTable, "Note", Schema, unique: true)));
 
         risky.ShouldBe(["CreateIndex on translation.Translations"]);
@@ -210,6 +230,11 @@ public sealed class MigrationSafetyTests
     [InlineData(MigrationSafety.AcknowledgmentLine)]
     [InlineData("// not MIGRATION-SAFETY: acknowledged — see #123")]
     [InlineData("string note = \"MIGRATION-SAFETY: acknowledged — not a comment\";")]
+    [InlineData("string note = \"// MIGRATION-SAFETY: acknowledged — not a comment\";")]
+    [InlineData("    MIGRATION-SAFETY: acknowledged — a line of a SQL text, not a comment")]
+    [InlineData("// acknowledged — see #123")]
+    [InlineData("// MIGRATION-SAFETY: not acknowledged — see #123")]
+    [InlineData("// MIGRATION-SAFETY: acknowledgedd")]
     public void IsAcknowledged_NoCommentOrNoReason_IsFalse(string? source)
     {
         bool acknowledged = MigrationSafety.IsAcknowledged(source);
@@ -275,5 +300,17 @@ public sealed class MigrationSafetyTests
         public string? Schema { get; init; }
 
         public required string Table { get; init; }
+    }
+
+    [Migration("20270101000000_PostgresOnly")]
+    private sealed class PostgresOnlyMigration : Migration
+    {
+        protected override void Up(MigrationBuilder migrationBuilder)
+        {
+            if (migrationBuilder.ActiveProvider == Provider)
+            {
+                migrationBuilder.DropTable(ExistingTable, Schema);
+            }
+        }
     }
 }

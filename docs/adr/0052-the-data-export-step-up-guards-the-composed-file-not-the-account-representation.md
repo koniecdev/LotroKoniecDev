@@ -103,7 +103,8 @@ logged-in caller.**
   answers with a file, so the browser stays on the page it posted from. A form next to a "wrong
   password" banner would hand the file over under that banner. The Frontend is Static SSR and ships
   no script of its own, so the page cannot clear itself; one more click after a typo is the price of
-  never showing both at once.
+  never showing both at once. (**Note, 2026-12-24, #1683:** the website may now ship a small script
+  for an extra a page works without. This page would depend on one, so the decision stands.)
 - **When TOTP lands (#689)**, this POST is where the second factor goes for the export. Nothing in
   the shape has to change: it already has a request body and a place to refuse.
 

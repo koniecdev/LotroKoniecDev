@@ -194,7 +194,8 @@ cofnięcia zmiany e-maila (`ApplicationUser.cs`). Reguły:
   odrzuca hasło znane z wycieków (ADR-0066);
 - `User.RequireUniqueEmail = true`;
 - `SignIn.RequireConfirmedEmail = true` — **bez potwierdzenia maila nie zalogujesz się**;
-- lockout: `MaxFailedAccessAttempts = 5`, `DefaultLockoutTimeSpan = 5 min`.
+- lockout: `MaxFailedAccessAttempts = 5`, `DefaultLockoutTimeSpan = 5 min`; udany reset hasła zdejmuje tę
+  blokadę (ADR-0053).
 
 Tokeny potwierdzenia e-maila i resetu hasła żyją 24 h (`DataProtectionTokenProviderOptions`).
 

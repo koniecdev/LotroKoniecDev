@@ -619,7 +619,10 @@ not arrive on this box, the admin mail will not arrive either, so fix that first
 A successful reset also ends a lock that wrong passwords set (#1661), so the new password works at
 once. If the sign-in right after it still shows "Nieprawidłowy e-mail lub hasło.", somebody may have
 **locked the account again**: five wrong passwords lock it for 5 minutes, and anyone who knows the
-admin address can cause that. Wait 5 minutes and try again before you start another rotation.
+admin address can cause that. Wait 5 minutes and try again before you start another rotation. A reset
+does not unlock an account that you froze by hand
+([Rows vandalised on Tuesday, now it is Friday](#rows-vandalised-on-tuesday-now-it-is-friday)): unlock
+that one yourself.
 
 Two limits apply to the reset page, and they look different:
 

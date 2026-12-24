@@ -74,10 +74,13 @@ both alone.
 ## One column, several kinds of lock (ADR-0053, #1661)
 
 `LockoutEnd` holds the five-minute lock after wrong passwords, the lock of a scheduled deletion or an
-erased account, and an operator's freeze. A password reset ends only the first (owner decision,
-2026-12-06: "on every reset path"). So every path that resets a password calls
-`ApplicationUser.EndWrongPasswordLock` right before `ResetPasswordAsync`, and never sets `LockoutEnd` to
-null itself. The reset's one save carries the change (#874).
+erased account, and an operator's freeze. A password reset ends the first one on every reset path (owner
+decision, 2026-12-06). That it keeps a freeze is derived, not ruled (the ADR's amendment names the
+sources). `EndWrongPasswordLock` tells them apart by the time the lock ends.
+
+The method changes the account in memory before the token is checked, and the reset's one save writes it
+(#874). So nothing may save the request's `AuthDbContext` after a refused reset. A path that has to
+(an audit row, for example) clears the change tracker first.
 
 ## Time floor for answers that hide an account (ADR-0059, #840)
 

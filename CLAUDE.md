@@ -466,7 +466,9 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   Mail sent to a caller-typed address gets a second budget keyed by the recipient's inbox, a
   `MailboxKey` built from Identity's normalized form, never the typed text (ADR-0055, ADR-0057); a
   confirmed account's password reset keys on the account id; the permit is the last check before
-  the send, never in the dispatch leg. Detail: `.claude/rules/auth.md`.
+  the send, never in the dispatch leg. **Every path that resets a password calls
+  `ApplicationUser.EndWrongPasswordLock` right before `ResetPasswordAsync` (#1661)**, and never
+  clears `LockoutEnd` itself. Detail: `.claude/rules/auth.md`.
 - **An anonymous answer that hides whether an address has an account waits for a time floor
   (ADR-0059, #840)**, through `IResponseTimeFloor.HoldAsync`, and every path after the address
   lookup verifies exactly one password hash (a dummy one where there is no real one). A new

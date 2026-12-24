@@ -74,13 +74,20 @@ public sealed class TranslationSystemApiClient : IDisposable
         return Deserialize<TranslationDetailResponse>(content);
     }
 
-    /// <summary>Saves the text at the row's own text address (#1588).</summary>
+    /// <summary>
+    /// Saves the text at the row's own text address (#1588), like a page that has just read the row: the save
+    /// names the text it replaces (#1589).
+    /// </summary>
     public async Task<TranslationDetailResponse> SaveTranslatedTextAsync(TranslationId id, string translatedText)
     {
-        HttpResponseMessage response = await _client.PutAsJsonAsync(
-            new Uri($"{TranslationsRoute}/{id.Value}/translated-text", UriKind.Relative),
-            new SaveTranslatedTextRequest(translatedText),
-            _jsonOptions);
+        TranslationDetailResponse shown = await GetTranslationAsync(id.Value);
+        using HttpRequestMessage request = new(
+            HttpMethod.Put, new Uri($"{TranslationsRoute}/{id.Value}/translated-text", UriKind.Relative))
+        {
+            Content = JsonContent.Create(new SaveTranslatedTextRequest(translatedText), options: _jsonOptions)
+        };
+        request.Headers.IfMatch.Add(EntityTagHeaderValue.Parse(shown.TranslatedTextETag));
+        HttpResponseMessage response = await _client.SendAsync(request);
         string content = await response.EnsureSuccessWithDetailsAsync();
         return Deserialize<TranslationDetailResponse>(content);
     }

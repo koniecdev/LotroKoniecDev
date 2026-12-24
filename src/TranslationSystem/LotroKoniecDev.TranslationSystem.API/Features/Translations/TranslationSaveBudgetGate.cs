@@ -9,14 +9,15 @@ using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregat
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Options;
+using Microsoft.Net.Http.Headers;
 
 namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 
 /// <summary>
-/// The steps every translation write shares: the checks on the typed text, the permits of the daily save
-/// budget (ADR-0072) and the overwrite log line. The save and the copy into identical rows both call it,
-/// so the two cannot drift apart (#1587). Its log lines go to the caller's logger, so each names its
-/// endpoint.
+/// The steps every translation write shares: the checks on the typed text and on the text it replaces, the
+/// permits of the daily save budget (ADR-0072) and the overwrite log line. The save and the copy into
+/// identical rows both call it, so the two cannot drift apart (#1587). Its log lines go to the caller's
+/// logger, so each names its endpoint.
 /// </summary>
 internal sealed partial class TranslationSaveBudgetGate
 {
@@ -40,6 +41,35 @@ internal sealed partial class TranslationSaveBudgetGate
         }
 
         return translation.Source.CheckPlaceholderCountOf(translatedText);
+    }
+
+    /// <summary>
+    /// The save must name the text the page showed, so nobody replaces a text they never saw (#1589). A row
+    /// that already shows the typed text passes whatever tag came with it: there is nothing to replace. It runs
+    /// before any permit, so a refused save spends nothing.
+    /// </summary>
+    public static Result CheckShownText(
+        ILogger logger,
+        TranslatorId translatorId,
+        Translation translation,
+        string typedText,
+        IReadOnlyList<EntityTagHeaderValue> seenTags)
+    {
+        if (seenTags.Count == 0)
+        {
+            LogSaveWithNoTextTagRefused(
+                logger, translatorId.Value, translation.FragmentKey.FileId, translation.FragmentKey.GossipId);
+            return Result.Failure(TranslatedTextPreconditionErrors.TextTagRequired);
+        }
+
+        if (translation.Shows(typedText) || TranslatedTextETag.IsNamedBy(seenTags, translation.ShownText))
+        {
+            return Result.Success();
+        }
+
+        LogStaleSaveRefused(
+            logger, translation.FragmentKey.FileId, translation.FragmentKey.GossipId, translatorId.Value);
+        return Result.Failure(TranslatedTextPreconditionErrors.StaleText);
     }
 
     /// <summary>
@@ -220,6 +250,14 @@ internal sealed partial class TranslationSaveBudgetGate
         Message = TranslationSaveBudgetLogText.OverwrittenTemplate)]
     private static partial void LogTranslationOverwritten(
         ILogger logger, Guid translatorId, int fileId, long gossipId, TranslationStatus previousStatus, bool budgeted);
+
+    [LoggerMessage(EventId = EventIds.TranslationSaveRefusedAsStale, Level = LogLevel.Information,
+        Message = TranslationSaveBudgetLogText.StaleSaveRefusedTemplate)]
+    private static partial void LogStaleSaveRefused(ILogger logger, int fileId, long gossipId, Guid translatorId);
+
+    [LoggerMessage(EventId = EventIds.TranslationSaveRefusedWithNoTextTag, Level = LogLevel.Information,
+        Message = TranslationSaveBudgetLogText.SaveWithNoTextTagRefusedTemplate)]
+    private static partial void LogSaveWithNoTextTagRefused(ILogger logger, Guid translatorId, int fileId, long gossipId);
 
     [LoggerMessage(EventId = EventIds.TranslationSaveBudgetWarning, Level = LogLevel.Warning,
         Message = TranslationSaveBudgetLogText.BudgetTemplate)]

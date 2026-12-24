@@ -129,6 +129,8 @@ public sealed class ApiProblemCopyTests
     [InlineData("TranslationEntity.CannotEditNothingToTranslate", 422, "Tego wiersza nie można tłumaczyć — w tekście angielskim nie ma nic do przetłumaczenia.")]
     [InlineData("TranslationEntity.StaleProposal", 409, "Tłumaczenie zmieniło się po wczytaniu strony, więc niczego nie zatwierdzono. Sprawdź aktualny tekst i zatwierdź go ponownie.")]
     [InlineData("TranslationEntity.ChangedMeanwhile", 409, "Dane zostały w międzyczasie zmienione przez kogoś innego. Odśwież stronę i spróbuj ponownie.")]
+    [InlineData("Translations.StaleText", 412, "Ktoś zapisał ten wiersz po tym, jak go otwarto. Poniżej jest tekst, który jest w nim teraz. Twój tekst został w polu: jeśli nadal chcesz go zapisać, kliknij „Zapisz” jeszcze raz.")]
+    [InlineData("Translations.TextTagRequired", 428, "Nie wiadomo, czy ktoś zapisał ten wiersz po tym, jak go otwarto. Poniżej jest tekst, który jest w nim teraz. Twój tekst został w polu: jeśli nadal chcesz go zapisać, kliknij „Zapisz” jeszcze raz.")]
     [InlineData("Translations.Validation", 400, "Tłumaczenie nie może być puste i nie może przekraczać dozwolonej długości.")]
     [InlineData("TranslationEntity.TranslatedText.PlaceholderCountMismatch", 400, "Tłumaczenie musi mieć tyle samo znaczników <--DO_NOT_TOUCH!--> co tekst angielski. Popraw liczbę znaczników i zapisz ponownie.")]
     [InlineData("Translations.SaveBudgetExhausted", 429, "Wykorzystano limit zapisów tłumaczeń. Spróbuj ponownie później.")]
@@ -277,6 +279,20 @@ public sealed class ApiProblemCopyTests
         ProblemDetails problem = new() { Status = 422, Extensions = { [ApiProblemCopy.ErrorCodeExtensionKey] = errorCode } };
 
         ApiProblemCopy.IsReadOnlyRowRefusal(problem).ShouldBe(expected);
+    }
+
+    [Theory]
+    [InlineData("Translations.StaleText", true)]
+    [InlineData("Translations.TextTagRequired", true)]
+    [InlineData("TranslationEntity.ChangedMeanwhile", false)]
+    [InlineData("Translations.SaveBudgetExhausted", false)]
+    [InlineData(null, false)]
+    public void IsStaleTextRefusal_IsTrueOnlyWhenTheSaveDidNotNameTheShownText(string? errorCode, bool expected)
+    {
+        ProblemDetails problem = new() { Extensions = { [ApiProblemCopy.ErrorCodeExtensionKey] = errorCode } };
+
+        ApiProblemCopy.IsStaleTextRefusal(problem).ShouldBe(expected);
+        ApiProblemCopy.IsStaleTextRefusal(null).ShouldBeFalse();
     }
 
     [Fact]

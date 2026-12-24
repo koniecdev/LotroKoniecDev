@@ -53,4 +53,6 @@ internal static class EventIds
     public const int IdenticalRowsFilled = 1802;
     public const int TranslationSavePermitsNotHandedBack = 1803;
     public const int IdenticalRowsFillRefused = 1804;
+    public const int TranslationSaveRefusedAsStale = 1805;
+    public const int TranslationSaveRefusedWithNoTextTag = 1806;
 }

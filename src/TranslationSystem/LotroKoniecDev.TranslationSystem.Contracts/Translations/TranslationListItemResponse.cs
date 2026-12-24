@@ -28,5 +28,8 @@ public sealed record TranslationListItemResponse(
 
     public TranslationProposalSummaryResponse? ProposalToApprove { get; init; }
 
+    /// <inheritdoc cref="TranslationDetailResponse.TranslatedTextETag"/>
+    public string TranslatedTextETag { get; init; } = string.Empty;
+
     public IReadOnlyCollection<LinkDto> Links { get; set; } = [];
 }

@@ -116,9 +116,9 @@ public sealed class SaveTranslatedTextTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Save_OnApprovedRowWithTheSameText_ShouldKeepItApprovedAndAddAWaitingProposal()
+    public async Task Save_OnApprovedRowWithTheSameText_ShouldKeepItApprovedAndAddNothing()
     {
-        // Arrange: every save is a proposal, an unchanged one included (owner decision of 2026-11-25).
+        // Arrange: the row already shows the text, so there is nothing to propose (#1589).
         await SeedAsync(gossipId: 1, source: "One", SeedStatus.Approved, polish: "Alfa");
         using HttpClient client = TranslatorClient(Guid.NewGuid());
 
@@ -129,7 +129,8 @@ public sealed class SaveTranslatedTextTests : IAsyncLifetime
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         body!.Status.ShouldBe(TranslationStatus.Approved);
-        body.WaitingProposal.ShouldNotBeNull().Text.ShouldBe("Alfa");
+        body.WaitingProposal.ShouldBeNull();
+        body.UpdatedAt.ShouldBe(Now);
     }
 
     [Fact]

@@ -30,6 +30,12 @@ detail a session needs when it changes the website.
   `[Authorize(Policy = ReadOnlyForVisitorsPolicy.Name)]`, not `[AllowAnonymous]`. The sign-in
   check then runs before the form's token check, so a post from an ended session goes to sign-in
   and back instead of a blank 400 (#1493).
+- **A form that saves a row's Polish posts the tag of the text it drew (#1589).** After a stop or a refusal
+  the page draws the POSTED tag again, never the fresh row's: that one would let the next press replace a
+  text nobody showed the translator. Only the refusal for a changed text shows the current text and takes
+  its tag, both from one read (`StaleTextRefusal`). The field named `seen-text-…` stays the first one in the
+  editor's save form: Chromium matches a form by the names of its first two fields before it gives a typed
+  text back on Back.
 - **A returning user is signed in silently (ADR-0087).** `SilentSignInMiddleware` runs for every page, so
   a new public page needs nothing. A new page that reports on a sign-in or an error and lives outside
   `/auth` joins its `SkippedPaths`: a sign-in started there comes back to the report. The cookie

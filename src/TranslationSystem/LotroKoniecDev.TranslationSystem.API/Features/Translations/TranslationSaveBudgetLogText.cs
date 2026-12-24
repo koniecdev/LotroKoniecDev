@@ -27,6 +27,17 @@ internal static class TranslationSaveBudgetLogText
     public const string FillRefusedTemplate =
         "Identical rows fill refused: translator {TranslatorId} needs {Needed} saves, {Saves} made in the last {WindowHours} h, budget {Budget}, limit {Limit}";
 
+    /// <summary>
+    /// The normal result of two people on one row, so it is Information and starts with neither prefix above
+    /// (#977, #1589).
+    /// </summary>
+    public const string StaleSaveRefusedTemplate =
+        "Translation save refused: the text of ({FileId}, {GossipId}) changed after translator {TranslatorId} opened it";
+
+    /// <summary>As <see cref="StaleSaveRefusedTemplate"/>, for a page drawn before the form carried the tag.</summary>
+    public const string SaveWithNoTextTagRefusedTemplate =
+        "Translation save refused: translator {TranslatorId} did not name the text of ({FileId}, {GossipId}) to replace";
+
     public const string BudgetTemplate =
         BudgetPrefix
         + " translator {TranslatorId}, budget {Budget}, outcome {Outcome}, {Count} with this save, limit {Limit} per {WindowHours} h";

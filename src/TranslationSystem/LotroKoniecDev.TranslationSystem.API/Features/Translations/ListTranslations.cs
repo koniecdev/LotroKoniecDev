@@ -196,6 +196,7 @@ internal sealed class ListTranslations : IEndpoint
                 Items = [.. rows.Select(row => row.Item with
                 {
                     ProposalToApprove = row.ProposalToApprove,
+                    TranslatedTextETag = row.ShownTextETag,
                     Place = order?.PlaceOf(row.Item.FileId, row.Item.GossipId, row.ShownWrittenAt ?? row.Item.UpdatedAt)
                 })],
                 Page = page,

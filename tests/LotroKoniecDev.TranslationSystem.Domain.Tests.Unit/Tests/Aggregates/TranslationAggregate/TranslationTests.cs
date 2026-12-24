@@ -465,7 +465,7 @@ public sealed class TranslationTests
     [Fact]
     public void Propose_OnAnApprovedRowWithTheSameText_ShouldStillAddAProposal()
     {
-        // Arrange: every save is a proposal (wiki Mechanizm-diff, owner decision of 2026-11-25).
+        // Arrange: the save's handler stops before this method when the row already shows the text (#1589).
         Translation translation = CreateUntranslated();
         ApproveNew(translation, "Polski", Submitter, Saved, Approved);
 
@@ -475,6 +475,52 @@ public sealed class TranslationTests
         // Assert
         translation.WaitingProposalId.ShouldBe(waiting.Id);
         translation.Status.ShouldBe(TranslationStatus.Approved);
+    }
+
+    [Theory]
+    [InlineData("Czeka", true)]
+    [InlineData("Czeka\r\n", true)]
+    [InlineData("W grze", false)]
+    [InlineData("czeka", false)]
+    [InlineData("Czeka ", false)]
+    public void Shows_WhileAProposalWaits_ShouldCompareWithTheWaitingTextAsASaveStoresIt(string typedText, bool expected)
+    {
+        // Arrange
+        Translation translation = CreateUntranslated();
+        ApproveNew(translation, "W grze", Submitter, Saved, Approved);
+        Propose(translation, "Czeka", OtherTranslator, Changed);
+
+        // Act & Assert
+        translation.Shows(typedText).ShouldBe(expected);
+    }
+
+    [Fact]
+    public void Shows_WithNothingWaiting_ShouldCompareWithTheLiveText()
+    {
+        // Arrange
+        Translation translation = CreateUntranslated();
+        ApproveNew(translation, "W grze", Submitter, Saved, Approved);
+
+        // Act & Assert
+        translation.Shows("W grze").ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Shows_OnAnUntranslatedRow_ShouldBeFalse()
+    {
+        // Act & Assert: an empty field is no text either, so an empty save still reaches its refusal.
+        CreateUntranslated().Shows(string.Empty).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Shows_WhenTheEnglishEndsWithALineBreak_ShouldCountATrailingLineBreakAsADifference()
+    {
+        // Arrange: such a row keeps the Polish line breaks (#1476).
+        Translation translation = Translation.Create(Key(), Source("Line one\n"), IntroducedVersion, Created).Value;
+        Propose(translation, "Linia pierwsza", Submitter, Saved);
+
+        // Act & Assert
+        translation.Shows("Linia pierwsza\n").ShouldBeFalse();
     }
 
     [Fact]

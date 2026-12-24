@@ -79,6 +79,18 @@ internal static partial class ApiProblemCopy
     internal const string CannotEditNothingToTranslateCode = "TranslationEntity.CannotEditNothingToTranslate";
 
     /// <summary>
+    /// The save named a text the row no longer shows (#1589). The page then shows the text that is in the row
+    /// now, next to this sentence.
+    /// </summary>
+    internal const string StaleTextCode = "Translations.StaleText";
+
+    /// <summary>
+    /// The save named no text, for example from a page drawn before the form carried its tag (#1589). It is
+    /// shown like <see cref="StaleTextCode"/>.
+    /// </summary>
+    internal const string TextTagRequiredCode = "Translations.TextTagRequired";
+
+    /// <summary>
     /// The last resort, for a code with no text here and a status with none either. Reaching it means
     /// <see cref="PolishByErrorCode"/> is missing an entry; <see cref="ReportUnmappedErrorCode"/> logs it.
     /// </summary>
@@ -148,6 +160,12 @@ internal static partial class ApiProblemCopy
             ["TranslationEntity.TranslatedText.PlaceholderCountMismatch"] =
                 "Tłumaczenie musi mieć tyle samo znaczników <--DO_NOT_TOUCH!--> co tekst angielski. "
                 + "Popraw liczbę znaczników i zapisz ponownie.",
+            [StaleTextCode] =
+                "Ktoś zapisał ten wiersz po tym, jak go otwarto. Poniżej jest tekst, który jest w nim teraz. "
+                + "Twój tekst został w polu: jeśli nadal chcesz go zapisać, kliknij „Zapisz” jeszcze raz.",
+            [TextTagRequiredCode] =
+                "Nie wiadomo, czy ktoś zapisał ten wiersz po tym, jak go otwarto. Poniżej jest tekst, który jest w nim teraz. "
+                + "Twój tekst został w polu: jeśli nadal chcesz go zapisać, kliknij „Zapisz” jeszcze raz.",
             ["Translations.Validation"] =
                 "Tłumaczenie nie może być puste i nie może przekraczać dozwolonej długości.",
             [SaveBudgetExhaustedCode] =
@@ -438,6 +456,23 @@ internal static partial class ApiProblemCopy
     public static bool IsReadOnlyRowRefusal(ProblemDetails? problem)
         => problem is not null
            && ReadErrorCode(problem) is CannotEditRemovedCode or CannotEditNothingToTranslateCode;
+
+    /// <summary>
+    /// The save did not name the text the row shows (#1589), so the page has to show that text before the
+    /// next press.
+    /// </summary>
+    public static bool IsStaleTextRefusal(ProblemDetails? problem)
+        => problem is not null
+           && ReadErrorCode(problem) is StaleTextCode or TextTagRequiredCode;
+
+    /// <summary>
+    /// A stale refusal whose row could not be read again, so the page has no current text to show (#1589).
+    /// </summary>
+    public static ProblemDetails StaleTextNotRead()
+        => FrontendAuthored(
+            "Ktoś zapisał ten wiersz po tym, jak go otwarto, ale nie udało się wczytać jego tekstu. "
+            + "Twój tekst został w polu. Kliknij „Zapisz”, aby spróbować jeszcze raz.",
+            status: StatusCodes.Status412PreconditionFailed);
 
     /// <summary>
     /// For a problem read off the wire, so an API response with that field cannot pass its English

@@ -91,6 +91,8 @@ From the body of #1585 (2026-11-27):
 - **An unchanged text** is not sent. It spends nothing from the save budget and writes nothing.
   - The field is compared with the text the form showed, which the form carries in a hidden field. After
     a failed save the hidden field keeps the text first shown, so the next press still compares with it.
+    That holds after a refusal for another person's text too (#1589): a text put back to the one first
+    shown moves on and leaves the other person's text. „Zapisz”, which that message names, saves it.
   - Both texts go through the save's own trimming of line breaks at the end for this English.
   - A blank shown text (an untranslated row) never counts as unchanged, so an empty field reaches the save
     and its refusal.
@@ -128,8 +130,8 @@ From the body of #1585 (2026-11-27):
   - It stays on the row after „Zapisz”, after „Zatwierdź” and after a failed save.
   - A press costs the same API reads as an unchanged „Zapisz i następny”: the row on the post, the rows
     after the place, then the next row and its panel of rows with the same English.
-- **A fast double click.** Two posts one after the other open the same next row; the second one saves
-  again only when the text changed, and spends one more permit. A truly simultaneous double click can
+- **A fast double click.** Two posts one after the other open the same next row; the second one finds its
+  own text in the row, so it changes nothing and spends nothing (#1589). A truly simultaneous double click can
   answer the second post with an error (409) although the first save went through, as „Zapisz” does
   today. #1569 stops the common case in the browser.
 

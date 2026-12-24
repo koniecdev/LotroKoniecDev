@@ -77,10 +77,15 @@ internal sealed class TranslationEditorLoader
             cancellationToken);
     }
 
-    /// <summary>Follows the row's <c>upsert</c> href, the address of that row's text (#1588).</summary>
+    /// <summary>
+    /// Follows the row's <c>upsert</c> href, the address of that row's text (#1588).
+    /// <paramref name="seenTextTag"/> is the tag of the text the page rendered, never of one read after the
+    /// post: that would compare the current text with itself (#1589).
+    /// </summary>
     public Task<ApiResult<TranslationDetailResponse>> SaveAsync(
         string upsertHref,
         SaveTranslatedTextRequest request,
+        string? seenTextTag,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(upsertHref);
@@ -89,16 +94,19 @@ internal sealed class TranslationEditorLoader
         return _client.PutApiResultAsync<TranslationDetailResponse>(
             upsertHref,
             request,
+            seenTextTag,
             cancellationToken);
     }
 
     /// <summary>
     /// Follows the panel's <c>fill-identical</c> href (#1587). The website never retries it and gives it the
-    /// upload's time limit, because one attempt can write thousands of rows.
+    /// upload's time limit, because one attempt can write thousands of rows. <paramref name="seenTextTag"/> is
+    /// the one <see cref="SaveAsync"/> takes.
     /// </summary>
     public Task<ApiResult<FillIdenticalTranslationsResponse>> FillIdenticalAsync(
         string fillIdenticalHref,
         FillIdenticalTranslationsRequest request,
+        string? seenTextTag,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(fillIdenticalHref);
@@ -107,6 +115,7 @@ internal sealed class TranslationEditorLoader
         return _client.PostApiResultAsync<FillIdenticalTranslationsResponse>(
             fillIdenticalHref,
             request,
+            seenTextTag,
             cancellationToken);
     }
 

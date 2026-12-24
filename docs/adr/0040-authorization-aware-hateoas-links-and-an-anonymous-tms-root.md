@@ -237,3 +237,42 @@ the amendment above says so. A row with nothing to translate (status `NothingToT
   then true, and the page shows the first.
 - **What stays.** Every rule above. A link factory adds only state rules, and the row's own status is
   one. A later state rule that drops the link needs its own sentence on the website in the same change.
+
+## Amendment: a save names the text it replaces (2026-12-24, #1589)
+
+The save of #1588 is a real `PUT` on the row's text, but it carried only the new text. When two people had
+one row open, the second save replaced the first one's text and told nobody. Owner decision (2026-11-27, in
+the ticket): such a save is refused, the translator sees the other person's text, and their own text stays in
+the field.
+
+- **The rule.** HTTP has a standard answer to a lost update: the conditional request (RFC 9110 §13.1.1). Each
+  row carries `translatedTextETag`, the entity tag of the text it shows (the waiting proposal, else the live
+  text). The save sends it back in `If-Match`. A tag of another text is a **412**, and no tag is a **428**
+  (RFC 6585). `*` counts as no tag, because it names no text the caller saw. The tag stands in the row and not
+  in an `ETag` header, because #1588 added no `GET` on the text's address, and RFC 9110 §9.3.4 forbids a
+  validator on the answer to a `PUT` whose text the server may change (#1476).
+- **The tag is a hash of the shown text.** Not `xmin` and not `UpdatedAt`: both move when a reviewer approves
+  the text or an import changes the English, and a translator must not be refused for that. Not the id of the
+  shown proposal either: an approval again makes a new proposal with the same text.
+- **The same text is never a conflict.** When the row already shows the typed text, the save answers 200 and
+  writes nothing, whatever tag came with it. That covers a retry after a lost answer, a double click and two
+  people who typed the same text. So the `PUT` is idempotent now.
+- **The fill takes the same check for its own row.** `POST …/fill-identical` takes the same header. This is a
+  deliberate deviation: RFC 9110 speaks of the resource at the request's address, and that address has no
+  representation of its own. One header and one rule for both writes is worth more here.
+- **Order.** The checks that need no tag come first (400, 404, 422), then the tag, then the save permit
+  (ADR-0072 §4). So a refused save changes nothing and spends nothing.
+- **What the website does.** Each save form carries the tag of the text it drew. The page keeps that tag after
+  every stop and refusal except this one: the tag of the row it loads for the post would let the next press
+  replace a text nobody showed the translator. After this refusal it shows the current text and takes that
+  text's tag, so the second press saves. It sends the tag only in its own shape (`docs/API.md`).
+
+Not taken:
+
+- **A field in the body and a 409, as an approve does with `updatedAt`.** It is less code, but #1588 made the
+  body "only the text".
+- **The shown text itself in place of the tag.** A browser sends line breaks as CR LF, so a row whose text holds
+  a bare LF would be refused for ever.
+- **The current text in the 412 answer.** An error has no place for data, and the page has usually read the row
+  already.
+- **Comparing the tags on the website.** It would be a second copy of the rule, with no log line.

@@ -106,7 +106,9 @@ agregatu.
   pliku, ale nigdy nie jest kasowany.
 - `Restore(now)` — para wraca z identycznym źródłem: czyści usunięcie, poprzedni status (także
   `Approved`) zostaje, bo stary polski nadal pasuje.
-- `Propose(typedText, author, origin, copiedFromProposalId, now)` — każdy zapis to nowa
+- `Shows(typedText)` — czy wiersz już pokazuje ten tekst, w postaci, w jakiej zapisałby go zapis. Handler
+  zapisu wtedy nic nie zapisuje (#1589).
+- `Propose(typedText, author, origin, copiedFromProposalId, now)` — każdy zapis nowego tekstu to nowa
   oczekująca propozycja (`TranslationProposal`, encja w agregacie wiersza, ADR-0078); poprzednia oczekująca
   dostaje „zastąpiona”. Wiersz z tekstem w grze zostaje `Approved` i plik się nie zmienia,
   `NeedsReview` zostaje `NeedsReview`, wiersz bez tekstu w grze dostaje `Draft`. Tekst dłuższy, niż

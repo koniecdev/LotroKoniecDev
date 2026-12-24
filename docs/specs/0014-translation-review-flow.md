@@ -7,7 +7,8 @@
   made after 13 November and the gaps the reviews found, see "Changes of 2026-11-21 and 2026-11-22")
   and 2026-11-24 (#1482: a post that stays on the page loads the history after its write, see
   "Change of 2026-11-24") and 2026-11-30 (#1497: the deploy window is closed, see "Change of
-  2026-11-30")
+  2026-11-30") and 2026-12-24 (#1589: a save names the text it replaces, see "Change of
+  2026-12-24")
 - **Author:** koniecdev
 - **Ticket:** covers #49 (TP-14 review workflow), #50 (TP-15 history), #1345 (rejection with a
   reason) and the review points of #1332. Implementation tickets: #1476 (trailing line breaks)
@@ -63,7 +64,8 @@ back.
 ## In scope
 
 - **Every save is a proposal.** A save no longer overwrites the text. It adds a proposal (text,
-  author, time, origin). Proposals are never edited or deleted.
+  author, time, origin). Proposals are never edited or deleted. A save of the text the row already shows
+  has nothing to propose and adds nothing (#1589).
 - **The game keeps the approved text.** Each row has at most one live text: the last approved
   proposal. `polish.txt` is built from live texts. A new proposal does not change the file.
 - **Approve a proposal.** A reviewer or the admin who is not the proposal's author approves one
@@ -198,9 +200,9 @@ back.
   204, and a retry whose first attempt did not take effect, or an old page, gets 409 after any
   change: neither approves a text under English the reviewer did not see.
 
-  A retried save adds a second proposal with the same text, which replaces the first one. This cost
-  is accepted, as ADR-0072 accepts the retried save, and every save is a proposal (wiki
-  `Mechanizm-diff`). Everything else stays a 409. These rules cover an answer lost
+  A retried save finds its own text in the row, answers 200 and adds nothing (#1589, "Change of
+  2026-12-24"). When another person saved in between, it is refused and shows their text. Everything
+  else stays a 409. These rules cover an answer lost
   after the request committed. A retry that overlaps an attempt still running can still get a 409
   from the row's `xmin`, because a timed-out attempt may still be served; the editor shows the
   conflict, and the reload shows the real state.
@@ -303,8 +305,9 @@ back.
 ## Contract
 
 - **Trigger:** TMS API and the editor (`/editor/{id}`), translations list (`/translations`).
-- **Save:** `PUT /api/v1/translations/{id}/translated-text` (`SaveTranslatedText.Command`, rel `upsert`; the address moved to the row in #1588). It
-  adds a proposal. It no longer changes an `Approved` row to `Draft` and no longer schedules a
+- **Save:** `PUT /api/v1/translations/{id}/translated-text` (`SaveTranslatedText.Command`, rel `upsert`; the address moved to the row in #1588), with the tag of the
+  text the page showed in `If-Match` (#1589; 412 when the row shows another text, 428 with no tag). It
+  adds a proposal, unless the row already shows the text. It no longer changes an `Approved` row to `Draft` and no longer schedules a
   rebuild. Response: `TranslationDetailResponse` with the live proposal and the waiting proposal,
   each with its id and text, and the row's `UpdatedAt` (it has it today).
 - **Approve:** `POST /api/v1/translations/{id}/approve`, body `{ proposalId, updatedAt }`
@@ -499,7 +502,7 @@ back.
       the next save.
 - [ ] The author withdraws their waiting proposal: it shows as "withdrawn" in the history, the row
       has no waiting proposal, and nobody else can withdraw it.
-- [ ] Every save adds a proposal; no proposal is ever changed except for its outcome.
+- [ ] Every save of a new text adds a proposal; no proposal is ever changed except for its outcome.
 - [ ] The database refuses a second waiting proposal for one translation.
 - [ ] The editor shows the full history of a row with author, origin, Polish time and outcome, to
       every signed-in translator. A history entry of a kind the editor does not know shows as a
@@ -687,11 +690,9 @@ The owner decisions made after 13 November, and the gaps the reviews of this spe
   the form showed. The fill compares the typed text with that shown text, so an unchanged fill adds
   nothing to this row and spends no overwrite. A fill never rebuilds the file.
 - **Costs this release accepts.**
-  - A save with the same text as the waiting proposal still adds a proposal and spends an overwrite,
-    as every save is a proposal (wiki `Mechanizm-diff`, the 2026-11-25 decision). So does a plain
-    „Zapisz” with the text in the game on an approved row with nothing waiting: the row shows
-    „Poprawka czeka” with the same text, and its approve credits the text to the person who saved it.
-    „Zapisz i następny” and the fill skip an unchanged text.
+  - (Ended with #1589, "Change of 2026-12-24".) A save with the same text as the waiting proposal still
+    added a proposal and spent an overwrite, and a plain „Zapisz” with the text in the game made the row
+    show „Poprawka czeka” with that same text.
   - A waiting change on an approved row cannot be found by the search, which reads `TranslatedText`
     (the live text). The "Poprawka czeka" filter finds every such row.
   - After a new translation and one more English change, the panel of the old English keeps the
@@ -736,6 +737,33 @@ The owner decisions made after 13 November, and the gaps the reviews of this spe
   through `Translation` is gone. #1372 and #1373 keep the set-based bulk paths ADR-0078 §5 decided
   for them. Any other shortcut around the aggregate still needs a measured bottleneck (`CLAUDE.md`,
   "The domain model stays whole").
+
+### Change of 2026-12-24 (#1589)
+
+- **A save names the text it replaces (owner decision of 2026-11-27, in the ticket).** When someone saved
+  the row after the page was loaded, the save is refused, the translator sees the other person's text, and
+  their own text stays in the field. "Someone saved" means that the Polish the row shows changed: the
+  waiting proposal, else the live text. An approval, or an import that changes the English or the status,
+  never refuses a translator. The HTTP side is in the ADR-0040 amendment of the same date.
+- **The second press saves.** After the refusal the page carries the tag of the text it now shows. The next
+  press checks the slips again, as after any refused save (#1571).
+- **A save of the text the row already shows changes nothing.** The rule is the ticket's, not a quote of the
+  owner, and it names no status. Visible effects: „Zapisz” with an unchanged text on an approved row no
+  longer makes „Poprawka czeka”, and on a "Do ponownego sprawdzenia" row it leaves no proposal and no trace
+  of who pressed it. The reviewer approves such a row without it. The decision of 2026-11-25 on #1384 only
+  said that no such rule comes before that ticket.
+- **Back in the browser.** Chromium gives a typed text back after Back, but it never gives back a hidden
+  field, so an old text could stand next to the tag of a newer one. The editor's save form therefore starts
+  with a field whose name holds the tag. Chromium then gives the text back only while the row still shows
+  the same Polish. When the Polish changed, the field shows the current text and the typed one is gone, as
+  a link inside the site already drops it (#1585). A browser test pins both halves. The list needs nothing:
+  its cell shows the current text right above the field.
+- **A page can name the wrong person.** A page the browser brings back whole, or one whose answer was lost,
+  carries the tag from before the translator's own save. A changed text is then refused with „Ktoś zapisał…”
+  about their own save. One more press saves. Accepted.
+- **Duty of #1345 and #1385.** A reject and a withdraw change the text the row shows, so an open page gets
+  this refusal, and the current text can be empty. „Ktoś zapisał ten wiersz…” is then not exact: choose the
+  sentence in that ticket.
 
 ### Empirical (answered)
 

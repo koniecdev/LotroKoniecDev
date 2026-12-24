@@ -127,8 +127,7 @@ From the gate comment (2026-11-27):
   line, „Nie ma już pustych wierszy z tym samym tekstem angielskim.” and „Zapisz mimo to” (#1571: „Zapisz”
   would stop again). When the panel cannot be read on a slip stop, a changed text gets the stop's line
   and „Zapisz mimo to”, and the stored text keeps „Tekstu nie wpisano jeszcze w puste wiersze.” with no
-  „mimo to”: the fill never saves an unchanged text, and a save of it would only add the same text as a
-  new proposal and spend an overwrite.
+  „mimo to”: a save of an unchanged text would change nothing (#1589).
 - **Success.** The editor redirects to the same row (spec 0018's address) and shows, only on that GET:
   - this row saved, N ≥ 1: „Tłumaczenie zapisano. Ten sam tekst wpisano też w N pustych wierszach z tym
     samym angielskim tekstem.” (N = 1: „w 1 pustym wierszu”);
@@ -139,7 +138,9 @@ From the gate comment (2026-11-27):
     już miał ten tekst, więc nic nie zapisano.”.
   The panel then shows the copied rows with their new Polish. A success line in the address never shows
   on a post that stays on the page.
-- **Refusal.** The typed text stays. `Translations.SaveBudgetExhausted` shows „Kopia do N wierszy nie
+- **Refusal.** The typed text stays. When someone saved this row after the page was shown, no row changes,
+  and the page shows the save's message, the current text under „Teraz w wierszu:” and its tag (#1589). As
+  after any refusal there is no „mimo to”, so the next press checks the slips again. `Translations.SaveBudgetExhausted` shows „Kopia do N wierszy nie
   mieści się w dziennym limicie zapisów. Sam ten wiersz możesz zapisać przyciskiem „Zapisz”.” (N = 1:
   „Kopia do 1 wiersza…”). Every other refusal (the overwrite budget, a 409, a 400) shows its usual
   text. A server error or a timeout can come after the commit, so it adds „Nie wiadomo, czy tekst
@@ -158,13 +159,13 @@ From the gate comment (2026-11-27):
 - **Trigger:** `POST /api/v1/translations/{id:guid}/fill-identical`, rel `fill-identical`, policy
   `RequireTranslatorRole` (the save's). The link sits on `SameSourceTextTranslationsResponse`, only when
   `EmptyIdenticalCount ≥ 1`; `ILinkFactory` replays the policy. It is not in the discovery document.
-- **Input:** `FillIdenticalTranslationsRequest(string TranslatedText)`; the endpoint maps it to
-  `FillIdenticalTranslations.Command(TranslationId Id, string TranslatedText)`.
+- **Input:** `FillIdenticalTranslationsRequest(string TranslatedText)` and this row's `translatedTextETag` in
+  `If-Match` (#1589); the endpoint maps both to `FillIdenticalTranslations.Command`.
 - **Output:** `200` with `FillIdenticalTranslationsResponse(TranslationDetailResponse Translation, int
   FilledCount, bool TranslationSaved)`. `TranslationSaved` says whether this row was written.
 - **Errors:** the save's: 400 (`Translations.Validation`,
   `TranslationEntity.TranslatedText.PlaceholderCountMismatch`), 403, 404 (`TranslationEntity.NotFound`),
-  409 (a parallel change), 422 (`TranslationEntity.CannotEditRemoved`, and since #1421
+  409 (a parallel change), 412 (`Translations.StaleText`), 428 (`Translations.TextTagRequired`), 422 (`TranslationEntity.CannotEditRemoved`, and since #1421
   `TranslationEntity.CannotEditNothingToTranslate`), 429
   (`Translations.SaveBudgetExhausted`, `Translations.OverwriteBudgetExhausted`).
 - **Panel:** `SameSourceTextTranslationsResponse` gains `EmptyIdenticalCount` and `Links`.
@@ -200,7 +201,7 @@ and „Zapisz mimo to” next to „Zapisz we wszystkich mimo to” only when th
 
 ## Duties for #1588 and #1589
 
-#1588 moves the normal save to the row's own address. Whichever ticket lands second keeps the shared
+Done in both. #1588 moves the normal save to the row's own address. Whichever ticket lands second keeps the shared
 save steps (`TranslationSaveBudgetGate`) as the one place for the budget and the overwrite log. #1589
 refuses a save when the row changed after the page was loaded: the fill takes the same check for this
 row only; the copies keep this spec's rule for rows filled in the meantime.

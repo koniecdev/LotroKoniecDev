@@ -227,7 +227,7 @@ no numbered page, so it keeps `first-page`, and `last-page` while the list has r
 ## 5. Error contract (`ProblemDetails`)
 
 Business failures return RFC 7807 **`ProblemDetails`** (`ErrorExtensions.cs`, the same mapping in
-both APIs). The HTTP status comes from the error's type, and the machine-readable code is in the
+both APIs, except 412 and 428, which only the translation API sends). The HTTP status comes from the error's type, and the machine-readable code is in the
 **`errorCode`** extension member:
 
 ```json
@@ -247,6 +247,8 @@ both APIs). The HTTP status comes from the error's type, and the machine-readabl
 | `Forbidden` | **403** | Forbidden |
 | `DataConflict` | **422** | Data Conflict |
 | `Conflict` | **409** | Conflict |
+| `PreconditionFailed` | **412** | Precondition Failed |
+| `PreconditionRequired` | **428** | Precondition Required |
 | `TooManyRequests` | **429** | Too Many Requests |
 | (anything else) | **500** | Internal Server Error |
 
@@ -426,8 +428,8 @@ number (#624). Otherwise **422** (`GameVersionEntity.ProcessedCannotBeDeleted` /
 | `GET` | `/api/v1/translations/stats` | `RequireTranslatorRole` | **200** `TranslationStatsResponse` |
 | `GET` | `/api/v1/translations/{id:guid}` | `RequireTranslatorRole` | **200** `TranslationDetailResponse` · **404** |
 | `GET` | `/api/v1/translations/{id:guid}/same-source-text` | `RequireTranslatorRole` | **200** `SameSourceTextTranslationsResponse` · **404** (unknown row, soft-removed row, or a row with nothing to translate) — see below |
-| `PUT` | `/api/v1/translations/{id:guid}/translated-text` | `RequireTranslatorRole` | **200** `TranslationDetailResponse` · **400** · **403** · **404** · **409** · **422** · **429** |
-| `POST` | `/api/v1/translations/{id:guid}/fill-identical` | `RequireTranslatorRole` | **200** `FillIdenticalTranslationsResponse` · **400** · **403** · **404** · **409** · **422** · **429** — see below |
+| `PUT` | `/api/v1/translations/{id:guid}/translated-text` | `RequireTranslatorRole` | **200** `TranslationDetailResponse` · **400** · **403** · **404** · **409** · **412** · **422** · **428** · **429** |
+| `POST` | `/api/v1/translations/{id:guid}/fill-identical` | `RequireTranslatorRole` | **200** `FillIdenticalTranslationsResponse` · **400** · **403** · **404** · **409** · **412** · **422** · **428** · **429** — see below |
 | `POST` | `/api/v1/translations/{id:guid}/approve` | `RequireAdminRole` | **204** · **400** · **403** · **404** · **409** · **422** |
 | `POST` | `/api/v1/translations/approve` | `RequireAdminRole` | **200** `BulkApproveTranslationsResponse` · **400** · **403** — see below |
 
@@ -465,7 +467,8 @@ link, and the last page link whenever the list has a row. An `after` request run
 place, the items), so under a concurrent write `page` can be one off; it is kept inside the pages that
 exist. A "Tylko moje" request with `after` from a caller with no translator profile gets an empty page 1.
 
-**`PUT /translations/{id}/translated-text`** body `SaveTranslatedTextRequest`: `{ translatedText }`.
+**`PUT /translations/{id}/translated-text`** body `SaveTranslatedTextRequest`: `{ translatedText }`, header
+`If-Match` with the row's `translatedTextETag` (#1589).
 Replaces the row's Polish text: the text the edit form shows, which is the waiting proposal, else the
 live text. The address names the row, and the row must already exist (it comes from an import), so a
 save never creates one (#1588). Clients follow the row's `upsert` link, which carries this address;
@@ -477,7 +480,7 @@ amendment of 2026-12-13). Both checks count the line breaks at the end too, so a
 breaks is empty. When the row's English does not end with a line break, the stored text drops the line
 breaks (CR and LF) at its end; spaces and breaks inside the text stay (#1476, ADR-0039
 amendment of 2026-11-21). The translator is taken from the **token**, never
-the body. Every save adds a waiting proposal that replaces the waiting one (spec 0014). An `Approved`
+the body. A save that changes the shown text adds a waiting proposal that replaces the waiting one (spec 0014). An `Approved`
 row stays `Approved` and keeps its text in the file until someone approves the new proposal; a row
 with no live text becomes `Draft`. A save never rebuilds the file. Two saves at once
 on one row → **409** for the second (`Db.ConcurrencyConflict`), and so does a save after another write
@@ -490,8 +493,19 @@ the placeholder and the game puts an argument into each cut (#1437). A caller wh
 an admin nor a reviewer spends the per-account save budget (§2.4, ADR-0072): past it → **429**
 (`Translations.SaveBudgetExhausted`; `Translations.OverwriteBudgetExhausted` when only the budget for
 rows that already have Polish is spent, so a row with no Polish still saves). A refused save changes
-nothing and spends nothing. A repeated save of the same text still adds a proposal and spends a permit
-(spec 0014), so the PUT is not idempotent yet (#1589), and its answer carries no ETag.
+nothing and spends nothing.
+
+The save must name the text it replaces, so nobody replaces a text they never saw (#1589, ADR-0040
+amendment of 2026-12-24). `translatedTextETag`, on the row's detail and on each list item, is the entity
+tag of the text the row shows: the waiting proposal, else the live text, and a fixed tag for no text. An
+approval or an import does not change it. A client copies it as it is into `If-Match`. It is a quoted run of
+1 to 64 ASCII letters or digits; the website sends no other shape. No readable tag, `*` included → **428**
+(`Translations.TextTagRequired`). No sent tag equals the row's current one → **412**
+(`Translations.StaleText`): read the row again, show its text to the person, and send the new tag if they
+still want to save. The comparison is the strong one, so a weak tag never matches. Both checks come after
+the 400, 404 and 422 checks and before the save budget. A save of the text the row already shows answers
+**200** with any readable tag, writes nothing and spends nothing, so the PUT is idempotent. The answer
+carries no `ETag` header, because the stored text can differ from the sent one; the new tag is in the body.
 
 **`POST /translations/{id}/approve`** (admin only until #1368), body `ApproveTranslationRequest`:
 `{ proposalId, updatedAt }`, the proposal the reviewer approves and the row's `updatedAt` the page
@@ -536,7 +550,8 @@ repeat was skipped (the first attempt may have stopped before its rebuild).
     "author": { "id": "0190...", "displayName": "Aragorn" },
     "origin": "Save", "copiedFromProposalId": null, "outcome": "Waiting", "createdAt": "2026-06-19T08:30:00+00:00",
     "decidedBy": null, "decidedAt": null
-  }
+  },
+  "translatedTextETag": "\"8d58291be990d0ea\""
 }
 ```
 
@@ -545,7 +560,8 @@ repeat was skipped (the first attempt may have stopped before its rebuild).
 editor sees that a second click of „Zatwierdź ponownie stary tekst” already took effect.
 
 `TranslationListItemResponse` is the lighter `{ id, fileId, gossipId, sourceText, translatedText,
-status, submitter, updatedAt, place, proposalToApprove }`; `proposalToApprove` is `{ id, text,
+status, submitter, updatedAt, place, proposalToApprove, translatedTextETag }`; `translatedTextETag` is what a
+save from the list sends in `If-Match` (#1589); `proposalToApprove` is `{ id, text,
 author, outcome }` of the waiting proposal, or of the live one on a "Do ponownego sprawdzenia" row, with
 the `approve` link for an admin. When `proposalToApprove` is set, the website shows its text and its
 `author`, never `submitter`: `submitter` is the author of `translatedText`, and on a row with a live text
@@ -577,7 +593,8 @@ rather than build the URL. For a caller who asks for links, the answer carries `
 ```
 
 **`POST /translations/{id}/fill-identical`** (#1587, spec 0019) — saves one text in this row and in every
-empty row with the same English. The body is `FillIdenticalTranslationsRequest { translatedText }`;
+empty row with the same English. The body is `FillIdenticalTranslationsRequest { translatedText }`, and
+`If-Match` carries this row's `translatedTextETag`, with the same **412** and **428** as the save (#1589);
 the server finds the rows to fill at the moment of the save, and the client never sends a list of rows.
 It writes the text into every other live row with no Polish whose `SourceText`, `ArgsOrder` and
 `ArgsId` equal this row's, and into this row only when the text differs from the text the form shows
@@ -709,8 +726,9 @@ uses to detect a token that never reached the API — see the warning on `Rels.C
 2. `connect/token` returns the tokens; the cookie session stores them (`SaveTokens`).
 3. `GET /api/v1/translations?status=Untranslated` → pick a row → `GET /api/v1/translations/{id}`.
 4. `PUT` to the row's `upsert` href (`/api/v1/translations/{id}/translated-text`) with
-   `{ translatedText }` → a waiting proposal; a row with no live text becomes `Draft`, an `Approved` row
-   stays `Approved`.
+   `{ translatedText }` and `If-Match: <the row's translatedTextETag>` → a waiting proposal; a row with no
+   live text becomes `Draft`, an `Approved` row stays `Approved`. A **412** means that someone saved the row
+   after step 3.
 
 ### 9.2 The admin approves & the file ships
 

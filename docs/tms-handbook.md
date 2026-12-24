@@ -174,8 +174,8 @@ that needs Polish:
   the row again when the game changes the English. Such a row takes no save, and no list, progress
   number or copy into identical rows includes it; only the list's status filter shows it.
 - **Draft** — someone wrote Polish, but it is not reviewed yet, and the row has no text in the
-  game. *Editing an Approved row keeps it Approved* (spec 0014): every save is a waiting proposal,
-  and players keep the approved text until someone approves the new one. The list marks such a row
+  game. *Editing an Approved row keeps it Approved* (spec 0014): a save of a new text is a waiting
+  proposal, and players keep the approved text until someone approves the new one. The list marks such a row
   „Poprawka czeka”.
 - **Approved** — reviewed and published. Only these rows go into the distributed file.
 - **NeedsReview** — the English changed after the Polish was written. A human must re-check. A
@@ -876,8 +876,8 @@ save then sends nothing (#1588): a row that did not load shows its load problem 
 and a row with no save link shows the refusal for a removed row, or, by its status, the one for a row
 with nothing to translate (#1421), which shows no warnings, because its text cannot be corrected. A copy
 on a row with no save link gets the same refusal; a copy on a row that did not load
-sends nothing and says so in the recovery form. Plain „Zapisz” also stops an unchanged text with slips, so the stop spares a
-write; „Zapisz i następny” moves on from an unchanged text before it checks. A refused save shows the
+sends nothing and says so in the recovery form. Plain „Zapisz” also stops an unchanged text with slips;
+„Zapisz i następny” moves on from an unchanged text before it checks. A refused save shows the
 error and the slips, with no „Zapisz mimo to”, so the next press checks again. Every warning counts the same, and a save in the list that took the
 row off the page points to the editor. For a NeedsReview row it also shows `PreviousSourceText`.
 Below the editor, the "Inne wiersze z tym samym tekstem" panel follows the row's `same-source-text` rel
@@ -889,15 +889,15 @@ same text and args have no Polish, the panel carries `fill-identical`, and the s
 „Zapisz we wszystkich identycznych (N)” (#1587, spec 0019), always the last button. It shares the
 slip stop with „Zapisz”: while the panel carries the link, every stop offers „Zapisz we wszystkich
 mimo to”, and on the fill's own stop „Zapisz mimo to”, which saves this row alone, shows only for a
-changed text: the fill never saves an unchanged text, and a save of it would only add the same text
-as a new proposal and spend an overwrite. With no slip (or after „mimo to”) it reads the panel (the
+changed text: a save of an unchanged one would change nothing (#1589). With no slip (or after „mimo to”) it reads the panel (the
 post's only panel read, unless the outcome is unknown) and posts to its `fill-identical` href,
 which writes the text into this row, when it changed, and into every empty identical row
 (`docs/API.md`). When the panel has no link any more, no empty row is left: a changed text goes
 through the plain save, and an unchanged one writes nothing. The panel shows at most 50 rows; when
 there are more, "Pokaż wszystkie (N) na liście" opens the list with a "Cały tekst" search for this
 English (#1492), unless the English is blank, has a line break or is longer than 200 characters.
-Saving sends `PUT` with `{ TranslatedText }` to the row's `upsert` href, the address of the row's
+Saving sends `PUT` with `{ TranslatedText }`, and the tag of the text the page showed in `If-Match`
+(#1589), to the row's `upsert` href, the address of the row's
 text: `/api/v1/translations/{id}/translated-text` (#1588). The editor takes that href only from the
 row it loaded for the request; a row that does not load sends no save and shows the load problem, and
 a row with no `upsert` link (a removed row, or one with nothing to translate) gets the same refusal as
@@ -911,9 +911,12 @@ the API's 422. The handler:
    row's current English (400 `TranslationEntity.TranslatedText.PlaceholderCountMismatch`, #1437),
    before the save budget, whose permit commits on its own, so a refused save spends nothing;
 4. provisions the caller's Translator profile (Part 5.2);
-5. calls `Propose(...)` → a new waiting proposal replaces the waiting one; an Approved row stays
+5. refuses a save that names no text (428) or a text the row no longer shows (412, "Two people at
+   once" below), also before the save budget;
+6. answers 200 and writes nothing when the row already shows the typed text (#1589);
+7. calls `Propose(...)` → a new waiting proposal replaces the waiting one; an Approved row stays
    Approved with its text in the game, a row with no live text becomes **Draft**;
-6. never schedules a rebuild: the file does not change.
+8. never schedules a rebuild: the file does not change.
 
 The text must not be empty and must fit the DAT (32,767 UTF-16 code units, ADR-0043). It must also
 keep the English placeholder count: the patcher cuts the text on the placeholder and the game puts
@@ -939,7 +942,12 @@ stamps `ApprovedById`, points `LiveProposalId` at the proposal, clears `Previous
 as skipped — one out-of-date row never blocks the batch. Response: `{requested, approved, skipped}`. One
 transaction, and one rebuild scheduled when a row was approved or a repeat was skipped.
 
-**Two people at once (optimistic concurrency).** Translation rows carry PostgreSQL's built-in
+**Two people at once (optimistic concurrency).** Two people can have one row open for minutes. Each save
+names the text its page showed (`translatedTextETag` in `If-Match`, #1589). When the row shows another
+text by then, the save is refused with **412**. The page then shows „Teraz w wierszu:” with that text,
+keeps the typed one in the field, and a second press on „Zapisz” saves it. An approval in between changes
+no text, so it refuses nobody. The tag cannot catch two writes in the same split second. For those,
+translation rows carry PostgreSQL's built-in
 row-version column (`xmin`) as a concurrency token. If translator A and admin B load the same row
 and both write, the second write sees that the row changed and fails with **409 Conflict**
 instead of silently overwriting the first change. This closed a real audit finding: an approve

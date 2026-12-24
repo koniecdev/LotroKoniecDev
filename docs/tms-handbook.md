@@ -1566,9 +1566,10 @@ measure before building.)*
 **18. What are the known limits, and when do they bite?**
 Accepted on purpose, each with a written trigger: a single API instance (in-process rebuild queue)
 — bites at horizontal scale; no blue/green, so a deploy takes the website away for about 20 seconds
-behind a short page (ADR-0034); a restore from the nightly dump loses up to a day of work, and a dump older than
-30 days is gone (ADR-0071); Neon scales to zero, so the first request after a quiet period waits for
-the database to wake up; version registration and the export upload stay manual (ADR-0030).
+behind a short page (ADR-0034); a restore from the nightly dump loses up to a day of work, and a
+dump older than 30 days is gone (ADR-0071); Neon scales to zero, so the first request after a quiet
+period waits for the database to wake up; version registration and the export upload stay manual
+(ADR-0030).
 Knowing *where the cliff is* is part of the design.
 
 ---

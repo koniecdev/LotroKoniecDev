@@ -1225,9 +1225,10 @@ page also shows when an app is down for another reason. There is no page when:
 - The call is to the translation API, or the client does not ask for HTML: the 502 is empty.
 
 A changed page reaches visitors with the deploy **after** the one that brings it, because `deploy.sh`
-reloads Caddy after the apps have restarted. Every call an app did not answer leaves one line in
+reloads Caddy after the apps have restarted. Every call that ends in Caddy's own 502 leaves one line in
 Caddy's log: `docker compose -f compose.hetzner.yaml logs caddy | grep http.log.error`. The line's
-level is `debug`, whatever its cause (the Caddyfile says why).
+level is `debug`, and it holds no query and no headers (the Caddyfile says why). A refused telemetry
+push (401) leaves such a line too. A call that an app accepted and never answered leaves none.
 
 **A rollback reverts code, never schema** (ADR-0023). Re-deploying the previous tag re-runs the
 *older* migrator, which only applies pending migrations and never reverts one, so the old app comes
@@ -4144,10 +4145,10 @@ step 4 interrupts anything (telemetry, for about a minute).
 
    **`{box="lotro-prod"}` lists the containers that WRITE, which is not all of them.** Caddy and
    RabbitMQ write nothing to stdout in a quiet half-hour (Caddy logs no request that an app answered,
-   and RabbitMQ is silent after boot), and `obs-alloy` drops its own log on purpose (shipping it through itself is
-   a feedback loop). So the expected list is the five **application** containers, the same as on the
-   staging box: check against that before you believe discovery is broken. Nothing filters discovery:
-   `discovery.docker` takes every container on the socket.
+   and RabbitMQ is silent after boot), and `obs-alloy` drops its own log on purpose (shipping it
+   through itself is a feedback loop). So the expected list is the five **application** containers,
+   the same as on the staging box: check against that before you believe discovery is broken. Nothing
+   filters discovery: `discovery.docker` takes every container on the socket.
 
 ### Error reports from the desktop app (Sentry)
 

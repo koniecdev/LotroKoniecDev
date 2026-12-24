@@ -34,10 +34,10 @@ name: CD
 # NOTE — there is no 0%-traffic candidate any more. The ACA health-gated rollout (audit 0001 H7)
 # could smoke a candidate revision before shifting traffic; here compose recreates containers in
 # place, so the smoke necessarily runs after they are live, and Caddy shows a browser a short page
-# while an app is away (#1349). What replaces it: the migration gate (deploy.sh runs the migrator as its OWN one-off
-# container before any app container is recreated — a bad migration leaves the previous release
-# serving) plus an automatic rollback of images AND config. Rationale and the discarded alternatives:
-# deploy.yml's header + ADR-0034.
+# while an app is away (#1349). What replaces it: the migration gate (deploy.sh runs the migrator as
+# its OWN one-off container before any app container is recreated — a bad migration leaves the
+# previous release serving) plus an automatic rollback of images AND config. Rationale and the
+# discarded alternatives: deploy.yml's header + ADR-0034.
 #
 # Why ONE job per environment (not a job per phase): the `environment:` is what selects the box
 # (HETZNER_HOST), its ssh key and its approval gate — so the whole rollout for an environment runs in

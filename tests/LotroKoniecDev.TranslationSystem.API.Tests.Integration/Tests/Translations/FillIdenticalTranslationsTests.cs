@@ -410,6 +410,64 @@ public sealed class FillIdenticalTranslationsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Fill_WhenSomeoneSavedThisRowAfterThePageLoad_ShouldReturn412ChangeNoRowAndLeaveNoPermit()
+    {
+        // Arrange (#1589)
+        Translation row = Row(1);
+        await SeedAsync(row, Row(2));
+        string? pageTag = await _factory.ShownTextTagAsync(row.Id);
+        (await TranslatorClient().SaveTranslatedTextAsync(_factory, FileId, 1, "Cudza włócznia"))
+            .StatusCode.ShouldBe(HttpStatusCode.OK);
+        (int Saves, int Overwrites) permitsBefore = await CountPermitsAsync();
+
+        // Act
+        HttpResponseMessage response = await FillAsync(TranslatorClient(), row.Id, Polish, pageTag);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.PreconditionFailed);
+        (await ReadErrorCodeAsync(response)).ShouldBe("Translations.StaleText");
+        (await ReadRowsAsync()).Select(translation => translation.TranslatedText).ShouldBe(["Cudza włócznia", null]);
+        (await CountPermitsAsync()).ShouldBe(permitsBefore);
+    }
+
+    [Fact]
+    public async Task Fill_WhenSomeoneSavedTheSameTextInThisRow_ShouldStillFillTheEmptyRows()
+    {
+        // Arrange
+        Translation row = Row(1);
+        await SeedAsync(row, Row(2));
+        string? pageTag = await _factory.ShownTextTagAsync(row.Id);
+        (await TranslatorClient().SaveTranslatedTextAsync(_factory, FileId, 1, Polish)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        // Act
+        HttpResponseMessage response = await FillAsync(TranslatorClient(), row.Id, Polish, pageTag);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        FillIdenticalTranslationsResponse body = (await response.Content.ReadFromJsonAsync<FillIdenticalTranslationsResponse>(JsonOptions))!;
+        body.TranslationSaved.ShouldBeFalse();
+        body.FilledCount.ShouldBe(1);
+        (await ReadRowsAsync()).ShouldAllBe(translation => translation.TranslatedText == Polish);
+    }
+
+    [Fact]
+    public async Task Fill_WithNoTextTag_ShouldReturn428AndChangeNoRow()
+    {
+        // Arrange
+        Translation row = Row(1);
+        await SeedAsync(row, Row(2));
+
+        // Act
+        HttpResponseMessage response = await FillAsync(TranslatorClient(), row.Id, Polish, textTag: null);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.PreconditionRequired);
+        (await ReadErrorCodeAsync(response)).ShouldBe("Translations.TextTagRequired");
+        (await ReadRowsAsync()).ShouldAllBe(translation => translation.TranslatedText == null);
+        (await CountPermitsAsync()).ShouldBe((0, 0));
+    }
+
+    [Fact]
     public async Task Fill_WhenATwinWasFilledAfterThePanelWasRead_ShouldLeaveItAndCountOnlyTheRealEmptyRows()
     {
         // Arrange: the panel counts three empty rows, then someone saves one of them.
@@ -751,9 +809,17 @@ public sealed class FillIdenticalTranslationsTests : IAsyncLifetime
         _output = output;
     }
 
-    private static Task<HttpResponseMessage> FillAsync(HttpClient client, TranslationId id, string translatedText)
-        => client.PostAsJsonAsync(
-            $"/api/v1/translations/{id.Value}/fill-identical", new FillIdenticalTranslationsRequest(translatedText));
+    /// <summary>From a page that shows the row as it is now.</summary>
+    private async Task<HttpResponseMessage> FillAsync(HttpClient client, TranslationId id, string translatedText)
+        => await FillAsync(client, id, translatedText, await _factory.ShownTextTagAsync(id));
+
+    private static Task<HttpResponseMessage> FillAsync(
+        HttpClient client, TranslationId id, string translatedText, string? textTag)
+        => client.SendWithTextTagAsync(
+            HttpMethod.Post,
+            $"/api/v1/translations/{id.Value}/fill-identical",
+            new FillIdenticalTranslationsRequest(translatedText),
+            textTag);
 
     private HttpClient TranslatorClient() => Client(_factory, AuthConstants.Roles.Translator, Guid.NewGuid());
 

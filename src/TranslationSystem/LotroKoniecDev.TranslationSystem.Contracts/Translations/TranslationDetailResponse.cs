@@ -30,5 +30,11 @@ public sealed record TranslationDetailResponse(
 
     public TranslationProposalResponse? WaitingProposal { get; init; }
 
+    /// <summary>
+    /// The entity tag of the text the row shows: the waiting text, else <see cref="TranslatedText"/> (#1589). A
+    /// save copies it as it is into <c>If-Match</c>. It is a quoted run of 1 to 64 ASCII letters or digits.
+    /// </summary>
+    public string TranslatedTextETag { get; init; } = string.Empty;
+
     public IReadOnlyCollection<LinkDto> Links { get; set; } = [];
 }

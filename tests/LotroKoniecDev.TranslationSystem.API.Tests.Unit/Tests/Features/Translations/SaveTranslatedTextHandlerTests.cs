@@ -24,6 +24,7 @@ using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslationAggregat
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslatorAggregate;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
+using Microsoft.Net.Http.Headers;
 using NSubstitute;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Tests.Features.Translations;
@@ -49,6 +50,7 @@ public sealed class SaveTranslatedTextHandlerTests
     private StubTranslatorProvisioner _provisioner = new(Result.Success(CurrentTranslator));
     private TranslationSaveBudgetSettings _budgetSettings = new();
     private bool _callerIsAdmin;
+    private Translation? _storedRow;
 
     public SaveTranslatedTextHandlerTests()
     {
@@ -650,10 +652,13 @@ public sealed class SaveTranslatedTextHandlerTests
     [InlineData(RejectedBeforeTheSave.RemovedRow)]
     [InlineData(RejectedBeforeTheSave.NothingToTranslate)]
     [InlineData(RejectedBeforeTheSave.PlaceholderMismatch)]
+    [InlineData(RejectedBeforeTheSave.StaleText)]
+    [InlineData(RejectedBeforeTheSave.NoTextTag)]
     public async Task Handle_WhenTheRequestIsRejectedBeforeTheSave_ShouldSpendNoPermit(RejectedBeforeTheSave reason)
     {
         // Arrange
         string text = "Polski";
+        IReadOnlyList<EntityTagHeaderValue>? seenTags = null;
         switch (reason)
         {
             case RejectedBeforeTheSave.InvalidText:
@@ -676,14 +681,154 @@ public sealed class SaveTranslatedTextHandlerTests
                 GivenStoredRow(Untranslated());
                 text = "Polski <--DO_NOT_TOUCH!-->";
                 break;
+            case RejectedBeforeTheSave.StaleText:
+                GivenStoredRow(Translated(TranslationSeed.Draft));
+                seenTags = SeenTextTags.Of("Tekst sprzed zmiany");
+                break;
+            case RejectedBeforeTheSave.NoTextTag:
+                GivenStoredRow(Translated(TranslationSeed.Draft));
+                seenTags = [];
+                break;
         }
 
+        SaveTranslatedText.Command command = Command(text);
+
         // Act
-        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command(text), CancellationToken.None);
+        Result<TranslationDetailResponse> result = await CreateHandler().Handle(
+            command with { SeenTags = seenTags ?? command.SeenTags }, CancellationToken.None);
 
         // Assert
         result.IsFailure.ShouldBeTrue();
         _saveLedger.RecordCalls.ShouldBe(0);
+    }
+
+    [Theory]
+    [InlineData(TranslationSeed.Draft)]
+    [InlineData(TranslationSeed.Approved)]
+    public async Task Handle_WhenTheRowShowsAnotherTextThanThePage_ShouldRefuseAndChangeNothing(TranslationSeed seed)
+    {
+        // Arrange (#1589)
+        Translation row = Translated(seed);
+        GivenStoredRow(row);
+        DateTimeOffset updatedAt = row.UpdatedAt;
+
+        // Act
+        Result<TranslationDetailResponse> result = await CreateHandler().Handle(
+            Command("Nowy polski") with { SeenTags = SeenTextTags.Of(null) }, CancellationToken.None);
+
+        // Assert
+        result.Error.Code.ShouldBe("Translations.StaleText");
+        result.Error.Type.ShouldBe(TypeOfError.PreconditionFailed);
+        row.ShownText.ShouldBe("Stary polski");
+        row.UpdatedAt.ShouldBe(updatedAt);
+        await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_WhenAnotherTextWaitsSinceThePageShowedTheLiveOne_ShouldRefuse()
+    {
+        // Arrange: the live text is still the one the page showed, but the row shows the text that waits.
+        Translation row = Translated(TranslationSeed.Approved);
+        TranslationProposalSeed.Propose(row, "Poprawka innej osoby", TranslatorId.Create(), Now.AddHours(2));
+        GivenStoredRow(row);
+
+        // Act
+        Result<TranslationDetailResponse> result = await CreateHandler().Handle(
+            Command("Nowy polski") with { SeenTags = SeenTextTags.Of("Stary polski") }, CancellationToken.None);
+
+        // Assert
+        result.Error.Code.ShouldBe("Translations.StaleText");
+        row.ShownText.ShouldBe("Poprawka innej osoby");
+    }
+
+    [Fact]
+    public async Task Handle_WhenTheRequestNamesNoText_ShouldAskForTheTagAndLogNothing()
+    {
+        // Arrange
+        GivenStoredRow(Translated(TranslationSeed.Draft));
+
+        // Act
+        Result<TranslationDetailResponse> result = await CreateHandler().Handle(
+            Command("Nowy polski") with { SeenTags = [] }, CancellationToken.None);
+
+        // Assert
+        result.Error.Code.ShouldBe("Translations.TextTagRequired");
+        result.Error.Type.ShouldBe(TypeOfError.PreconditionRequired);
+        _loggerFactory.Entries.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Handle_WhenTheRowShowsAnotherTextThanThePage_ShouldLogOneInformationLineNoAlertCounts()
+    {
+        // Arrange
+        Translation row = Translated(TranslationSeed.Draft);
+        GivenStoredRow(row);
+
+        // Act
+        await CreateHandler().Handle(
+            Command("Nowy polski") with { SeenTags = SeenTextTags.Of("Tekst sprzed zmiany") }, CancellationToken.None);
+
+        // Assert
+        CapturingLoggerFactory.LogEntry line = _loggerFactory.Entries.ShouldHaveSingleItem();
+        line.EventId.Id.ShouldBe(EventIds.TranslationSaveRefusedAsStale);
+        line.Level.ShouldBe(LogLevel.Information);
+        line.Message.ShouldBe(
+            $"Translation save refused: the text of ({FileId}, 1) changed after translator {CurrentTranslator.Value} opened it");
+        line.Message.ShouldNotStartWith(TranslationSaveBudgetLogText.BudgetPrefix);
+        line.Message.ShouldNotStartWith(TranslationSaveBudgetLogText.OverwrittenPrefix);
+    }
+
+    [Theory]
+    [InlineData("Stary polski", TranslationStatus.Draft)]
+    [InlineData("Stary polski\r\n", TranslationStatus.Draft)]
+    [InlineData("Stary\u0007 polski", TranslationStatus.Draft)]
+    [InlineData("Stary polski", TranslationStatus.Approved)]
+    [InlineData("Stary polski", TranslationStatus.NeedsReview)]
+    public async Task Handle_WhenTheRowAlreadyShowsTheTypedText_ShouldSucceedAndWriteNothing(
+        string typedText, TranslationStatus status)
+    {
+        // Arrange: a retry, or two people who typed the same text, so the tag is another text's (#1589).
+        Translation row = Translated(status is TranslationStatus.Draft ? TranslationSeed.Draft : TranslationSeed.Approved);
+        if (status is TranslationStatus.NeedsReview)
+        {
+            row.ApplySourceChange(TranslationSource.Create("New English", null, null).Value, GameVersionId.Create(), Now.AddHours(2));
+        }
+
+        GivenStoredRow(row);
+        GivenReadBack(row, "Stary polski", status);
+        TranslationProposalId? waitingId = row.WaitingProposalId;
+        DateTimeOffset updatedAt = row.UpdatedAt;
+
+        // Act
+        Result<TranslationDetailResponse> result = await CreateHandler().Handle(
+            Command(typedText) with { SeenTags = SeenTextTags.Of("Tekst sprzed zmiany") }, CancellationToken.None);
+
+        // Assert
+        result.Value.TranslatedText.ShouldBe("Stary polski");
+        row.Status.ShouldBe(status);
+        row.WaitingProposalId.ShouldBe(waitingId);
+        row.UpdatedAt.ShouldBe(updatedAt);
+        _saveLedger.RecordCalls.ShouldBe(0);
+        _loggerFactory.Entries.ShouldBeEmpty();
+        await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_WhenOneOfTheSentTagsNamesTheShownText_ShouldSave()
+    {
+        // Arrange: If-Match is a list (RFC 9110 §13.1.1).
+        Translation row = Translated(TranslationSeed.Draft);
+        GivenStoredRow(row);
+        GivenReadBack(row, "Nowy polski");
+
+        // Act
+        Result<TranslationDetailResponse> result = await CreateHandler().Handle(
+            Command("Nowy polski") with { SeenTags = [.. SeenTextTags.Of(null), .. SeenTextTags.Of("Stary polski")] },
+            CancellationToken.None);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        row.ShownText.ShouldBe("Nowy polski");
     }
 
     [Fact]
@@ -823,8 +968,9 @@ public sealed class SaveTranslatedTextHandlerTests
                 Microsoft.Extensions.Options.Options.Create(_budgetSettings)),
             new Logger<SaveTranslatedText.Handler>(_loggerFactory));
 
-    private static SaveTranslatedText.Command Command(string text)
-        => new(TranslationId.Create(), text);
+    /// <summary>From a page that shows the stored row as it is now.</summary>
+    private SaveTranslatedText.Command Command(string text)
+        => new(TranslationId.Create(), text, SeenTextTags.Of(_storedRow?.ShownText));
 
     private static Translation Untranslated(int gossipId = 1, string source = "English")
         => Translation.Create(
@@ -834,8 +980,11 @@ public sealed class SaveTranslatedTextHandlerTests
             Now).Value;
 
     private void GivenStoredRow(Translation translation)
-        => _translationRepository.GetByIdAsync(Arg.Any<TranslationId>(), Arg.Any<CancellationToken>())
+    {
+        _storedRow = translation;
+        _translationRepository.GetByIdAsync(Arg.Any<TranslationId>(), Arg.Any<CancellationToken>())
             .Returns(Maybe<Translation>.From(translation));
+    }
 
     // Mirrors what the write just persisted, because the handler reads the response back through the
     // read model.
@@ -906,6 +1055,8 @@ public sealed class SaveTranslatedTextHandlerTests
         UnknownRow,
         RemovedRow,
         NothingToTranslate,
-        PlaceholderMismatch
+        PlaceholderMismatch,
+        StaleText,
+        NoTextTag
     }
 }

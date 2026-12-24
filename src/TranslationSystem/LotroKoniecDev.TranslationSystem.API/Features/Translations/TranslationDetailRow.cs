@@ -13,5 +13,10 @@ internal sealed record TranslationDetailRow(
     bool IsRemoved)
 {
     public TranslationDetailResponse ToResponse() =>
-        Response with { LiveProposal = LiveProposal, WaitingProposal = WaitingProposal };
+        Response with
+        {
+            LiveProposal = LiveProposal,
+            WaitingProposal = WaitingProposal,
+            TranslatedTextETag = TranslatedTextETag.Of(WaitingProposal?.Text ?? Response.TranslatedText)
+        };
 }

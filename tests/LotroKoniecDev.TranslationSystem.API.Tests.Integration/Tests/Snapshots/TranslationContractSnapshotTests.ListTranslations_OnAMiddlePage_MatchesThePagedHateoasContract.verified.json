@@ -11,6 +11,7 @@
       "updatedAt": "{Timestamp}+00:00",
       "place": "azo2MjA3NTY5OTI6Mg",
       "proposalToApprove": null,
+      "translatedTextETag": "\"none\"",
       "links": [
         {
           "href": "http://localhost/api/v1/translations/Guid_1",

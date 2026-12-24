@@ -17,4 +17,7 @@ internal sealed record TranslationListRow(
     /// <summary>The waiting proposal, else the live one of a row in "Do ponownego sprawdzenia" (approve again).</summary>
     public TranslationProposalSummaryResponse? ProposalToApprove =>
         WaitingProposal ?? (Item.Status is TranslationStatus.NeedsReview ? LiveProposal : null);
+
+    /// <summary>The tag of the text the row shows, so a save from the list can name it (#1589).</summary>
+    public string ShownTextETag => TranslatedTextETag.Of(WaitingProposal?.Text ?? Item.TranslatedText);
 }

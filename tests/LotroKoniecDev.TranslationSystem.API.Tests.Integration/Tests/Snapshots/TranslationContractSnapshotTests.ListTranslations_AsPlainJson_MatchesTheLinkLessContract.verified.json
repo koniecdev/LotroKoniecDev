@@ -21,7 +21,8 @@
           "displayName": "Seed Author"
         },
         "outcome": "Waiting"
-      }
+      },
+      "translatedTextETag": "\"8d58291be990d0ea\""
     },
     {
       "id": "Guid_4",
@@ -33,7 +34,8 @@
       "submitter": null,
       "updatedAt": "{Timestamp}+00:00",
       "place": "azo2MjA3NTY5OTI6Mg",
-      "proposalToApprove": null
+      "proposalToApprove": null,
+      "translatedTextETag": "\"none\""
     },
     {
       "id": "Guid_5",
@@ -45,7 +47,8 @@
       "submitter": null,
       "updatedAt": "{Timestamp}+00:00",
       "place": "azo2MjA3NTY5OTI6Mw",
-      "proposalToApprove": null
+      "proposalToApprove": null,
+      "translatedTextETag": "\"none\""
     }
   ],
   "page": 1,

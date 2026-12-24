@@ -19,7 +19,7 @@ public sealed class SaveTranslatedTextValidatorTests
     public void Validate_BlankTextOnAMachineInAnotherLanguage_ShouldAnswerInEnglish(string machineCulture)
     {
         // Arrange
-        SaveTranslatedText.Command command = new(TranslationId.Create(), "   ");
+        SaveTranslatedText.Command command = new(TranslationId.Create(), "   ", []);
 
         // Act
         ValidationResult result = ValidateIn(CultureInfo.GetCultureInfo(machineCulture), command);
@@ -36,7 +36,7 @@ public sealed class SaveTranslatedTextValidatorTests
     {
         // Arrange: the limit and the entered length are the numbers FluentValidation writes into the
         // message with the culture of the machine.
-        SaveTranslatedText.Command command = new(TranslationId.Create(), new string('a', DatFormatConstants.MaxTranslatedTextLength + 1));
+        SaveTranslatedText.Command command = new(TranslationId.Create(), new string('a', DatFormatConstants.MaxTranslatedTextLength + 1), []);
 
         // Act
         ValidationResult result = ValidateIn(CultureInfo.GetCultureInfo(machineCulture), command);
@@ -53,7 +53,7 @@ public sealed class SaveTranslatedTextValidatorTests
     public void Validate_TextOfOnlyLineBreaks_ShouldBeRefusedAsEmpty(string lineBreaks)
     {
         // Arrange: #1476 removes trailing breaks at the save, so a text of only breaks is an empty save.
-        SaveTranslatedText.Command command = new(TranslationId.Create(), lineBreaks);
+        SaveTranslatedText.Command command = new(TranslationId.Create(), lineBreaks, []);
 
         // Act
         ValidationResult result = new SaveTranslatedText.Validator().Validate(command);
@@ -68,7 +68,7 @@ public sealed class SaveTranslatedTextValidatorTests
         // Arrange: the validator cannot see the English, which decides whether the break stays (#1476),
         // so it counts the text as sent, like the domain guard behind it.
         string text = new string('a', DatFormatConstants.MaxTranslatedTextLength - 1) + "\r\n";
-        SaveTranslatedText.Command command = new(TranslationId.Create(), text);
+        SaveTranslatedText.Command command = new(TranslationId.Create(), text, []);
 
         // Act
         ValidationResult result = new SaveTranslatedText.Validator().Validate(command);
@@ -81,7 +81,7 @@ public sealed class SaveTranslatedTextValidatorTests
     public void Validate_EmptyRowId_ShouldBeRefused()
     {
         // Arrange: the route accepts any GUID, the empty one included.
-        SaveTranslatedText.Command command = new(TranslationId.Empty, "Polski");
+        SaveTranslatedText.Command command = new(TranslationId.Empty, "Polski", []);
 
         // Act
         ValidationResult result = new SaveTranslatedText.Validator().Validate(command);

@@ -17,6 +17,8 @@ internal static class ErrorExtensions
                 TypeOfError.Forbidden => error.CreateProblemDetails(StatusCodes.Status403Forbidden),
                 TypeOfError.DataConflict => error.CreateProblemDetails(StatusCodes.Status422UnprocessableEntity),
                 TypeOfError.Conflict => error.CreateProblemDetails(StatusCodes.Status409Conflict),
+                TypeOfError.PreconditionFailed => error.CreateProblemDetails(StatusCodes.Status412PreconditionFailed),
+                TypeOfError.PreconditionRequired => error.CreateProblemDetails(StatusCodes.Status428PreconditionRequired),
                 TypeOfError.TooManyRequests => error.CreateProblemDetails(StatusCodes.Status429TooManyRequests),
                 _ => error.CreateProblemDetails(StatusCodes.Status500InternalServerError)
             };
@@ -40,6 +42,8 @@ internal static class ErrorExtensions
                 TypeOfError.Validation => "Validation Error",
                 TypeOfError.DataConflict => "Data Conflict",
                 TypeOfError.Conflict => "Conflict",
+                TypeOfError.PreconditionFailed => "Precondition Failed",
+                TypeOfError.PreconditionRequired => "Precondition Required",
                 TypeOfError.Forbidden => "Forbidden",
                 TypeOfError.TooManyRequests => "Too Many Requests",
                 TypeOfError.Failure => "Internal Server Error",

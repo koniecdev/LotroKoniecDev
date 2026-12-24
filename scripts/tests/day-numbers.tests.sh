@@ -247,6 +247,7 @@ expect 'covers 23 hours with no gap and no overlap' check_slices 2026-03-29 23 '
 new_answers 'the day the clocks go back'
 NOW="$("$REAL_DATE" -u -d '2026-10-26 06:10' +%s)" run_script 2026-10-25
 expect 'covers 25 hours with no gap and no overlap' check_slices 2026-10-25 25 '2026-10-24 22:00'
+expect 'takes the minutes without metrics from the minutes of that day' grep -qF ' | 1500 - 5 * count_over_time(' "$ANSWERS/calls.log"
 
 # Each counting query of Loki looks back over its own slice, from the end of that slice.
 counts_cover_the_slices() {
@@ -366,6 +367,13 @@ expect 'keeps version numbers' has_row path-401-404 'frontend 404 /v1.2.3/chunk.
 expect 'replaces tabs, line breaks, terminal codes and other bytes' eval 'has_row path-401-404 "frontend 404 /a?b?c?[31m" 1 && has_row path-401-404 "frontend 404 /za??" 1'
 expect 'cuts a long path' has_row path-401-404 "frontend 404 /${long:0:119}" 1
 expect 'has three fields in every line' test -z "$(awk -F '\t' 'NF != 3' <<< "$OUTPUT")"
+
+new_answers 'a server name with a tab'
+answer restarts "$(series '{"box":"lotro\tprod","name":"lotro-prod-caddy-1"}' 3)"
+answer monitoring "$(series '{"box":"lotro\tprod","name":"obs-alloy"}' 81.93)"
+run_script "$DAY"
+expect 'stays one field in the restarts' has_row restarts 'lotro?prod lotro-prod-caddy-1' 3
+expect 'and in the memory of the monitoring' has_row monitoring-memory 'lotro?prod obs-alloy' 81.9
 
 # ---- 5. Gaps and failures are never zeros --------------------------------------------------------------
 

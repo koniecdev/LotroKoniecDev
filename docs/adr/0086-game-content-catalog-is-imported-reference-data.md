@@ -53,7 +53,8 @@ beyond the shape of one row.
 every text the characters no text of the game uses (`UnsupportedCharacters`, ADR-0043), because
 PostgreSQL refuses one of them, U+0000. Then a text that is blank or longer than its column is a
 `Result` failure. Through `COPY` it would be a database error, and the API would answer 500 instead of
-refusing the upload.
+refusing the upload. A name or a category with a line break inside goes onto one line, because a page
+shows it that way and a search has to find it that way.
 
 `CatalogEntryDid` and `CatalogKind` live in `TranslationSystem.Domain/Catalog/ValueObjects/`, because
 all value objects and their errors live in that project.
@@ -93,6 +94,8 @@ There is no CHECK constraint in the database. `CatalogEntryDid` is the one place
 the counts are written once, no query asks for a part of them, and the list of kinds grows. A table of
 their own would bring a join and a second key for numbers that are only shown.
 
+`DanglingSlots` is worked out from the other two, so the counts of a row cannot contradict each other.
+
 The property names are the keys of the stored JSON, so they are part of the schema. A rename follows
 the rules of ADR-0023, like a column. The migration guard does not see such a rename, so a test pins
 the keys.
@@ -107,17 +110,21 @@ share one text (spec 0008; ADR-0079 §2).
 foreign key with no navigation (ADR-0079 §2). It refuses to delete the profile, because an audit row
 keeps its author. An erased account keeps its profile row (ADR-0065).
 
-### 7. Role is bounded text
+### 7. Role and kind are bounded text
 
 Quests and deeds use a fixed list of roles from spec 0008. The other kinds use the name of the XML
 attribute. A closed enum would need a change of ours for every new attribute.
+
+A kind holds only ASCII letters and digits and starts with a capital letter, so `privateEncounter` gives
+`PrivateEncounter`. `CatalogKind` changes only that first letter: `npc` gives `Npc`, which is not `NPC`.
+So a read that takes a kind from an address compares it with the stored kinds (#367).
 
 ### 8. A name is never missing
 
 `Name` is never NULL and never blank. `CatalogEntry.Create` refuses a blank name, and one refused
 record rejects the whole upload (spec 0008). So a mapper gives a record with no name a fallback name, or
-leaves it out, before it calls `Create`. 1,036 records with texts have no name. Every quest and every
-deed has one.
+leaves it out, before it calls `Create`. 1,036 records with texts have no name: 14 items carry an empty
+`name`, and the others lack the attribute. Every quest and every deed has one.
 
 In four files no record with texts has a name: emotes, houses, trait trees and legacies. To leave those
 records out would drop the whole kind, against Q1 of spec 0008, so they need a fallback name (#375). In

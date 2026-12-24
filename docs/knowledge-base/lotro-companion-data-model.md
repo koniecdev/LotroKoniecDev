@@ -155,7 +155,8 @@ them. The last column of the table counts them. In consumables, relics, traitTre
 non_imbued_legacies no record carries a token of its own.
 
 **1,036 records with a DID and texts have no `name`:** effects 519, emotes 276, houses 211, items 14,
-traitTrees 13, legacies 2, titles 1. Every quest and every deed has one. Emotes carry a `command` and
+traitTrees 13, legacies 2, titles 1. The items carry an empty `name=""`, and in the other files the
+attribute is missing, so a mapper checks for a blank value too. Every quest and every deed has a name. Emotes carry a `command` and
 houses an `address` instead. In emotes, housing, traitTrees and legacies no record with texts has a
 name. In `races.xml` the `name` is a text token, and the English name is in `legacyLabel`.
 

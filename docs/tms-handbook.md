@@ -1019,9 +1019,11 @@ API gateway (ADR-0041). Rel names are therefore a public contract that never get
 
 ### 6.1 Two databases, one server
 
-- **`lotro_translation`** — the TMS. Schema `translation`, four tables:
-  `Translations` (~790k rows), `GameVersions`, `Translators`, `TranslationArtifacts` (one row
-  per language — the pre-built file).
+- **`lotro_translation`** — the TMS. Schema `translation`, nine tables:
+  `Translations` (~790k rows), `TranslationProposals` (the saved texts of each row, ADR-0078),
+  `GameVersions`, `Translators`, `TranslationArtifacts` (one row per language — the pre-built file),
+  `TranslationSaves` (the daily save budget, ADR-0072), and the game-content catalog:
+  `CatalogEntries`, `CatalogTextSlots` and `CompanionDatasets` (imported reference data, ADR-0086).
 - **`lotro_auth`** — the auth system: ASP.NET Identity tables (users, roles), OpenIddict tables
   (clients, authorizations, reference tokens), the sign-in sessions (ADR-0062), and the outbox and
   inbox tables of the messaging pipeline.
@@ -1048,7 +1050,8 @@ back afterwards: as a whole when no auth migration is to blame, account by accou
   (`pg_trgm`) on `SourceText` and `TranslatedText`, which make the `%term%` search and the regex
   search of the `WholeWord` and `WholeText` modes fast; a partial index on `Status` for non-removed
   rows (the only rows lists show); and real foreign keys on the three GameVersion columns of
-  `Translations` (AUDIT-EF-05).
+  `Translations` (AUDIT-EF-05). The catalog has a unique `(Did, Kind)`, a trigram GIN index on the
+  entry's name, and `(FileId, GossipId)` on the slots, which finds the entries that use a text.
 - **A `CHECK` constraint caps `TranslatedText` at the DAT limit** (ADR-0043). It is a `CHECK`
   and not `varchar(n)`, because changing the column type would rewrite the big table during a
   deploy.

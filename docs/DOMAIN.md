@@ -301,8 +301,8 @@ woła ją na `Translation.Source`, zanim cokolwiek zapisze. Ścieżka,
 która tylko kopiuje istniejący tekst (np. ponowne zatwierdzenie wiersza `NeedsReview`), nie może
 rzucać: po imporcie taki wiersz może słusznie mieć inną liczbę.
 
-Strongly-typed ID (`TranslationId`, `GameVersionId`, `TranslatorId`, `PrecomputedTranslationFileId`,
-`CatalogEntryId`) leżą w `TranslationSystem.Primitives`; `IdentityId` (wspólny z Auth) leży w
+Strongly-typed ID (`TranslationId`, `TranslationProposalId`, `GameVersionId`, `TranslatorId`,
+`PrecomputedTranslationFileId`, `CatalogEntryId`) leżą w `TranslationSystem.Primitives`; `IdentityId` (wspólny z Auth) leży w
 `SharedKernel/StronglyTypedIds`. To ręcznie pisane `readonly record struct` z interfejsem
 `IStronglyTypedId<T>`, bez pakietu ani generatora (ADR-0010). Nowe ID to **GUID v7**
 (`Guid.CreateVersion7()`, uporządkowane w czasie). W JSON są **gołym stringiem GUID**

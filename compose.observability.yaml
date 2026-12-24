@@ -344,7 +344,7 @@ services:
   # Dependabot proposes only patches of this Grafana minor; the reason is in .github/dependabot.yml.
   # The `-distroless-slim` variant leaves out the system packages and bundled plugins that fail the
   # image scan (ADR-0076, amendment of 2026-12-24). It has no shell and no `wget`, so query Grafana
-  # from `obs-prometheus` (runbook → "The observability stack").
+  # from the box itself, on the loopback address (runbook → "The observability stack").
   grafana:
     image: grafana/grafana:13.1.13-distroless-slim@sha256:0e2b6562b794b930d681168b2039c94fe797e4de5d0345610c83e0d40fae6144
     container_name: obs-grafana

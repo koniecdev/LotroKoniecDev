@@ -91,13 +91,18 @@ requests with 7,900 characters each are read like any other slice.
 - The last line of a day is `end`. ssh reports success on a full disk too, so without this line a day
   that was saved only in part would count as whole.
 - Prometheus answers but has no series for a server, an app or a backup: the value is `?`.
-- A log source sent no line at all for two hours: `log-gap` counts it. The health checks alone write
-  hundreds of lines in two hours, so an empty slice is a break in the logs and not a quiet site. When a
-  source was silent all day, every count from its log is `?`.
+- A log source wrote less than one line in two minutes over a slice: `log-gap` counts it. The health
+  checks alone write about 240 lines in two hours, so this is a break in the logs and not a quiet site.
+  When every slice of the day has a break, every count from that log is `?`.
+- Prometheus has no metrics of a server for a part of the day: `metric-gap` counts the minutes. It pings
+  above an hour, because the peaks of that day come only from what is left.
 - More lines in a slice than Loki returns: `request-lines-cut` counts it.
 
-Each of these pings. A silent server leaves dozens of `?`, so the message puts them into one line. A day
-with a `?` or a `log-gap` is left out of the usual value of the next 7 days.
+Each of these pings. A silent server leaves dozens of `?`, so the message puts them into one line.
+
+An earlier day is left out of the usual value only for the numbers it did not know. A day with a break in
+the log of one app still counts for the other apps. Without this, one number that stays unknown for a
+week would switch off every comparison.
 
 ### 6. The rules are in a config file, one for each group of numbers
 
@@ -132,7 +137,14 @@ alone had 65.
 
 A systemd user timer, or a task in Task Scheduler, starts the script every hour from 07:10. A run with
 nothing to do ends at once, so the hourly start is also the retry. A day is done when its report file is
-there. Missed days are written by the next run, up to 13 of them.
+there. Missed days are written by the next run, up to 13 of them. An earlier day that cannot be read does
+not hold a report back, unless fewer than 3 are left: nothing would be compared, and a written report is
+never compared again.
+
+`install` copies the script and the rules into the report folder, and the timer runs that copy. The
+checkout of this public repo can stand on any branch: on an old one that has no such script, which would
+end the reports with no message, or on the branch of a stranger's pull request, whose code would then run
+with the owner's rights.
 
 A message that Discord did not take waits in a folder for the next run. Lines of several days go into
 one message, the worst first, and its last line names the days that did not fit. Lines older than the
@@ -144,7 +156,9 @@ The report holds account ids. It stays on the computer, and nothing from it goes
 request. The phone message is built apart from the report. In code, whatever the config says, a
 translator's id becomes "a translator", and only plain letters, digits and a few signs pass, so a
 stranger's path cannot form a link, a mention or JSON. The server already replaces IP addresses and ids
-inside paths. The report shows every name as code, so a viewer loads no picture or link from it. The
+inside paths. The lines go to Discord as a code block, in which it makes no links and no invite cards.
+The computer takes a day from the server only when every value is a number, a time, `?` or `-`. The report
+shows every name as code, so a viewer loads no picture or link from it. The
 webhook address is a secret: it is in a file outside the repo, and curl gets it on stdin.
 
 ### 9. Two kinds of alerts
@@ -167,6 +181,10 @@ Two numbers were in no log. The translation API now writes one Information line 
 translation (event 1805, with the translator's id, as the overwrite line already does), and the sign-in
 server one for each mail that the mail server took (event 3104, with the subject and no address).
 
+The sign-in server also writes the line for a lost mail (2339) when the last try ends with an exception.
+Before, only a try that failed in the normal way wrote it, so a mail that a database fault lost looked
+like one that was tried again.
+
 ## Consequences
 
 ### Positive
@@ -174,7 +192,7 @@ server one for each mail that the mail server took (event 3104, with the subject
 - A jump of any size is seen the next morning, with the path or the account it comes from.
 - Alerts can stop mailing about things that need no action today, because they still have a place.
 - A broken alert mail path is noticed, by a way that does not use mail.
-- Tuning is one line in a config file. It starts no build and no deploy.
+- Tuning is one line in a config file and one `install`. It starts no build and no deploy.
 
 ### Negative / Accepted Trade-offs
 
@@ -185,6 +203,7 @@ server one for each mail that the mail server took (event 3104, with the subject
 - On a quiet day a missing stylesheet can stay under the 200 answers of the 401/404 line.
 - Good answers and redirects come from metrics and can be a few too low.
 - An alert that ends shortly after midnight can also show for the new day.
+- A change to the script or to a rule works on a computer only after `install` ran there again.
 - The usual value is a plain mean, so a big day makes the next 7 days a little less sensitive.
 
 ## Alternatives Considered

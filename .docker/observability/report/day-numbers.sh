@@ -39,8 +39,14 @@ POLISH_TIME='CET-1CEST,M3.5.0,M10.5.0/3'
 SLICE_SECONDS=7200
 # Loki's own limit for one answer. A slice that reaches it is cut, and the report says so.
 LINE_LIMIT=5000
-# How long Loki keeps a line (loki.yaml, retention_period).
-KEPT_SECONDS=$((14 * 86400))
+# How long Loki keeps a line (loki.yaml, retention_period), and one hour more: 13 days with the hour of
+# the clock change in them are that much longer, and the computer still asks for the oldest one.
+KEPT_SECONDS=$((14 * 86400 + 3600))
+# Prometheus keeps 15 days. For a day older than this, the 7 days before its end are not all there.
+TREND_SECONDS=$((8 * 86400))
+# A healthy app writes a health check every 30 seconds, so fewer lines than one in two minutes are a
+# break in the logs, also when some lines came before or after it.
+LONGEST_SECONDS_PER_LINE=120
 
 # How much of a path Loki sends back. A path can have 8,000 characters, and with thousands of those
 # in one slice Loki gives no answer and reaches its memory limit.
@@ -77,6 +83,7 @@ day=''
 day_start=0
 day_end=0
 day_seconds=0
+now=0
 work=''
 
 refuse() {
@@ -106,7 +113,6 @@ read_day() {
     day_end="$(TZ="$POLISH_TIME" date -d "$next_day 00:00" +%s)"
     day_seconds=$((day_end - day_start))
 
-    local now
     now="$(date +%s)"
     [ "$day_end" -le "$now" ] || refuse "$day has not ended yet"
     [ "$day_start" -ge $((now - KEPT_SECONDS)) ] || refuse "$day is older than the 14 days of logs"
@@ -180,21 +186,23 @@ read_servers() {
 
     box_rows memory-free-min "min by (box) (min_over_time(node_memory_MemAvailable_bytes[$window])) / 1048576"
     box_rows swap-out-peak "max by (box) (max_over_time(rate(node_vmstat_pswpout[5m])[$window:1m]))"
+    # Minutes without metrics. The other numbers of the server come from what is left of the day.
+    box_rows metric-gap "$((day_seconds / 60)) - 5 * count_over_time(max by (box) (node_memory_MemAvailable_bytes)[$window:5m])"
     box_rows cpu-peak "100 * max by (box) (max_over_time((1 - avg by (box) (rate(node_cpu_seconds_total{mode=\"idle\"}[10m])))[$window:5m]))"
     box_rows oom-kills "round(sum by (box) (increase(node_vmstat_oom_kill[$window])))"
     box_rows disk-free 'max by (box) (node_filesystem_avail_bytes{mountpoint="/"}) / 1073741824'
     # 999 = the disk is not filling.
-    box_rows disk-days-left 'clamp_max(max by (box) (node_filesystem_avail_bytes{mountpoint="/"}) / clamp_min(-max by (box) (deriv(node_filesystem_avail_bytes{mountpoint="/"}[7d])), 1) / 86400, 999)'
+    [ $((now - day_end)) -gt "$TREND_SECONDS" ] || box_rows disk-days-left 'clamp_max(max by (box) (node_filesystem_avail_bytes{mountpoint="/"}) / clamp_min(-max by (box) (deriv(node_filesystem_avail_bytes{mountpoint="/"}[7d])), 1) / 86400, 999)'
 
     # resets() and not the start time: the start time does not move when a container restarts in place.
     ask_prometheus "max by (box, name) (resets(container_cpu_usage_seconds_total{project=~\"lotrokoniecdev|observability\",name!=\"\"}[$window]))"
-    rows '(.data.result[] | select(count > 0) | ["restarts", .metric.box + " " + (.metric.name | clean), count] | row),
+    rows '(.data.result[] | select(count > 0) | ["restarts", (.metric.box | clean) + " " + (.metric.name | clean), count] | row),
         (unseen_boxes | ["restarts", ., "?"] | row)'
 
     # Without the file cache, which the kernel takes back when it needs it. The resident set alone would
     # miss memory that the kernel holds for the container (ADR-0088).
     ask_prometheus "max by (box, name) (max_over_time((100 * (container_memory_usage_bytes{project=\"observability\"} - container_memory_total_active_file_bytes - container_memory_total_inactive_file_bytes) / (container_spec_memory_limit_bytes > 0))[$window:1m]))"
-    rows '(.data.result[] | ["monitoring-memory", .metric.box + " " + (.metric.name | clean), (.value[1] | tonumber * 10 | round / 10)] | row),
+    rows '(.data.result[] | ["monitoring-memory", (.metric.box | clean) + " " + (.metric.name | clean), (.value[1] | tonumber * 10 | round / 10)] | row),
         (unseen_boxes | ["monitoring-memory", ., "?"] | row)'
 }
 
@@ -232,12 +240,12 @@ read_log_slice() {
     local from="$1" to="$2"
     local window="$((to - from))s"
 
-    # No lines at all in two hours is a break in the logs, never a quiet site: the health checks alone
-    # write hundreds of lines. Without this, a break would read as a day with no errors.
+    # Too few lines are a break in the logs, never a quiet site: the health checks alone write hundreds of
+    # lines in two hours. Without this, a break would read as a day with no errors.
     ask_loki "sum by (container) (count_over_time({$APPS}[$window])) or sum by (container) (count_over_time({container=\"obs-grafana\"}[$window]))" "$to"
     # shellcheck disable=SC2016 # jq code, not shell.
-    rows '[.data.result[].metric.container | if . == "obs-grafana" then "grafana" else app end] as $seen
-        | ("frontend", "tms-api", "auth-api", "grafana") | select(. as $name | $seen | index($name) | not)
+    rows '(reduce .data.result[] as $one ({}; .[$one.metric.container | if . == "obs-grafana" then "grafana" else app end] += ($one | count))) as $lines
+        | ("frontend", "tms-api", "auth-api", "grafana") | select(($lines[.] // 0) * '"$LONGEST_SECONDS_PER_LINE < $((to - from))"')
         | ["log-gap", ., 1] | row'
 
     # The lines and not a count by path: scanners ask for more different paths than one count may return.
@@ -257,7 +265,7 @@ read_log_slice() {
            else empty end),
           (if $code == "401" or $code == "404" then ["requests-401-404", $app]
            elif $code >= "500" then ["requests-5xx", $app]
-           elif $code >= "400" then ["requests-4xx", $app]
+           elif $code >= "400" and $code != "499" then ["requests-4xx", $app]
            else empty end),
           (select($ms > 3000) | ["path-slow-3s", $app + " " + $path]),
           (select($ms > 10000) | ["path-slow-10s", $app + " " + $path])
@@ -265,18 +273,20 @@ read_log_slice() {
     rows 'select(([.data.result[].values | length] | add // 0) >= '"$LINE_LIMIT"') | ["request-lines-cut", "-", 1] | row'
 
     # 2339, 2282, 2332, 2342 and 2343 are the ways a mail is lost for good. 2333 and 2334 are tries that
-    # the broker repeats. 3100, one failed attempt, is in neither.
+    # failed; the broker repeats them until 2339. 3100, one attempt inside a try, is in neither.
     # shellcheck disable=SC2016 # LogQL code, not shell.
-    ask_loki "sum by (id, step, reason) (count_over_time({$AUTH}"' |~ `"EventId":\{"Id":(2274|2282|233[2-49]|234[23]|239[56]|262[0-4]|3104),` | json id="EventId.Id", step="Step", reason="Reason" '"$ONLY_GOOD_LINES [$window]))" "$to"
+    ask_loki "sum by (id, step, reason) (count_over_time({$AUTH}"' |~ `"EventId":\{"Id":(2274|2282|233[2-49]|234[23]|239[0-8]|262[0-4]|3104),` | json id="EventId.Id", step="Step", reason="Reason" '"$ONLY_GOOD_LINES [$window]))" "$to"
     # shellcheck disable=SC2016 # jq code, not shell.
     rows '{"2623": ["sign-in", "success"], "2622": ["sign-in", "wrong-password"], "2620": ["sign-in", "unknown-address"],
            "2624": ["sign-in", "unconfirmed"], "2621": ["sign-in", "locked-out"], "2274": ["account-new", "-"],
            "3104": ["mail-sent", "-"], "2333": ["mail-retried", "-"], "2334": ["mail-retried", "-"],
            "2339": ["mail-failed", "-"], "2282": ["mail-failed", "-"], "2332": ["mail-failed", "-"],
            "2342": ["mail-failed", "-"], "2343": ["mail-failed", "-"]} as $events
+        | {"2390": "no user id", "2391": "the account is gone", "2392": "account deletion is scheduled", "2393": "the account is locked",
+           "2394": "old security stamp", "2395": "expired", "2397": "the stored token cannot be read", "2398": "the roles changed"} as $refusals
         | .data.result[]
         | (.metric.step // "" | clean) as $step
-        | (if .metric.id == "2395" then ["token-refused", $step + ": expired"]
+        | (if $refusals[.metric.id] then ["token-refused", $step + ": " + $refusals[.metric.id]]
            elif .metric.id == "2396" then ["token-refused", $step + ": " + (.metric.reason // "" | clean)]
            else $events[.metric.id] end) + [count] | row'
 
@@ -333,7 +343,7 @@ read_logs() {
         sleep 1
     done
 
-    # A source that wrote nothing all day: its counts are unknown, not 0.
+    # A source that was silent all day: its counts are unknown, not 0.
     for name in frontend tms-api auth-api grafana; do
         if [ "$(grep -c "^log-gap"$'\t'"$name"$'\t'"1$" "$work/rows")" -eq "$slices" ]; then mark_unknown "$name"; fi
     done

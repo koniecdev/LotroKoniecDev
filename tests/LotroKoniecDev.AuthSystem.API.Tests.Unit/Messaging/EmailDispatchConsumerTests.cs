@@ -188,6 +188,40 @@ public sealed class EmailDispatchConsumerTests
     }
 
     /// <summary>
+    /// After the reject at the limit the broker drops the message, and the daily report counts lost mails by
+    /// this line (ADR-0088).
+    /// </summary>
+    [Theory]
+    [InlineData(RabbitMqTopology.EmailDeliveryLimit - 1, 0)]
+    [InlineData(RabbitMqTopology.EmailDeliveryLimit, 1)]
+    [InlineData(RabbitMqTopology.EmailDeliveryLimit + 1, 1)]
+    public async Task OnDeliveredAsync_AfterAnUnexpectedError_ShouldLogTheMailAsLostOnlyAtTheDeliveryLimit(
+        int redeliveries,
+        int expectedLostLines)
+    {
+        // Arrange
+        using CapturingLoggerFactory loggerFactory = new();
+        IChannel channel = Substitute.For<IChannel>();
+        await using ServiceProvider services = BuildDeliveryServices(
+            new StubEmailProcessor(() => throw new InvalidOperationException("A bug in the processor.")));
+        using EmailDispatchConsumer consumer = CreateConsumerOnTheFakeClock(services, loggerFactory);
+
+        // Act
+        Task delivering = consumer.OnDeliveredAsync(channel, Delivery(redeliveries), CancellationToken.None);
+        await _clock.WaitForNextTimerAsync();
+        _clock.Advance(TimeSpan.FromSeconds(30));
+        await delivering.WaitAsync(WaitLimit);
+
+        // Assert
+        List<CapturingLoggerFactory.LogEntry> lost = loggerFactory.Entries
+            .Where(entry => entry.EventId.Id == EventIds.EmailConsumerRetriesExhausted)
+            .ToList();
+        lost.Count.ShouldBe(expectedLostLines);
+        lost.ShouldAllBe(entry => entry.Level == LogLevel.Error && entry.Message.Contains(nameof(InvalidOperationException)));
+        loggerFactory.Entries.Count(entry => entry.EventId.Id == EventIds.EmailConsumerUnexpectedError).ShouldBe(1);
+    }
+
+    /// <summary>
     /// The broker puts an unacknowledged delivery back when the channel closes, and the next start handles it.
     /// </summary>
     [Theory]

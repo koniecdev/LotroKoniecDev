@@ -3,8 +3,13 @@
 # the 7 days before, writes a report file, and sends one Discord message when a number is off. It runs
 # on the maintainer's computer, on Linux and in Git Bash on Windows, and uses no AI.
 #
-#   daily-report.sh install   once per computer system: the timer, and a first message to the phone
+#   daily-report.sh install   once per computer system, and again after each change to this file or to
+#                             daily-report.conf: the program, the timer, a first message to the phone
 #   daily-report.sh run       what the timer starts, every hour from 07:10
+#
+# `install` copies this file and the rules out of the repo, and the timer runs the copy. A checkout can
+# stand on any branch, on an old one without this file or on the branch of a stranger, and nothing from
+# there may run every hour (ADR-0088).
 #
 # A run with nothing to do ends at once, so the hourly start is also the retry after a failure. Days
 # missed while the computer was off are written by the next run, up to 13 of them: the logs on the
@@ -16,25 +21,27 @@
 #   ~/lotro-daily-report/days/<day>.tsv       the numbers of a day, kept for the comparison
 #   ~/lotro-daily-report/outbox/<day>.txt     what is off, until the message about it is sent
 #   ~/lotro-daily-report/last-run.log         what the last runs did
+#   ~/lotro-daily-report/program/             the installed copy of this file and of the rules
 #   ~/.config/lotro-daily-report/webhook.env  DISCORD_WEBHOOK_URL=..., a secret
 #   ~/.ssh/lotro-daily-report                 the key, which can only ask the server for a day
 #
-# The rules are in daily-report.conf next to this file.
+# The rules are in daily-report.conf next to this file, for the installed copy too.
 #
 # Exit codes: 0 = done, 1 = something failed and the next run tries again, 2 = wrong use or setup.
 #
-# All code is in functions, and `main` is the last line, so a checkout that changes during a run does
-# not change the run. bash and plain awk only: Git Bash has no jq.
+# All code is in functions, and `main` is the last line, so an install during a run does not change the
+# run. bash and plain awk only: Git Bash has no jq.
 
 set -euo pipefail
 export LC_ALL=C
 umask 077
 
 SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
-SCRIPT_FILE="$SCRIPT_DIR/daily-report.sh"
 TASK_NAME=lotro-daily-report
 
 REPORT_HOME="${LOTRO_REPORT_HOME:-$HOME/lotro-daily-report}"
+PROGRAM_DIR="$REPORT_HOME/program"
+PROGRAM_FILE="$PROGRAM_DIR/daily-report.sh"
 CONFIG_FILE="${LOTRO_REPORT_CONFIG:-$SCRIPT_DIR/daily-report.conf}"
 WEBHOOK_FILE="${LOTRO_REPORT_WEBHOOK_FILE:-$HOME/.config/lotro-daily-report/webhook.env}"
 KEY_FILE="$HOME/.ssh/lotro-daily-report"
@@ -61,9 +68,10 @@ today=''
 reads=0
 tried=''
 server_down=0
-# Why the last read failed, and why this run could not write a report. Both are fixed texts.
+# Why the last read failed, and which report this run could not write and why. All are fixed texts.
 read_error=''
 failure=''
+failed_day=''
 
 # ---- Small helpers ---------------------------------------------------------------------------------
 
@@ -127,7 +135,8 @@ webhook_url() {
 
 # send_message <text>. The address and the text go to curl on stdin, so the address, which is a secret,
 # is in no argument list and in no log. The text holds nothing that JSON or curl would read as code:
-# every caller sends fixed text or lines that `compare` cleaned.
+# every caller sends fixed text or lines that `compare` cleaned. Lines go as a code block, in which
+# Discord makes no link and no invite card out of a path that a stranger chose.
 send_message() {
     local url text="$1"
     if ! url="$(webhook_url)"; then
@@ -150,11 +159,11 @@ send_outbox() {
 
     # The room that stays free is for the last line, which can name 14 days.
     if ! text="$(sort -s -t $'\t' -k1,1nr "${files[@]}" | cut -f2- | awk -v room=$((MESSAGE_LIMIT - 250)) '
-        BEGIN { text = "LOTRO daily report: something is off." }
+        BEGIN { text = "LOTRO daily report: something is off.\n```" }
         !cut && length(text) + 1 + length($0) <= room { text = text "\n" $0; next }
         { cut++; day = substr($0, 1, 10) }
         !(day in named) { named[day] = 1; days = days (days == "" ? "" : ", ") day }
-        END { print text (cut ? "\nand " cut " more in the reports of " days : "") }
+        END { print text "\n```" (cut ? "\nand " cut " more in the reports of " days : "") }
     ')"; then
         say 'The message about what is off could not be put together. The next run tries again.'
         return 1
@@ -173,7 +182,7 @@ send_failure_notice() {
     local notice_file="$REPORT_HOME/last-failure-notice"
     [ -n "$failure" ] || return 0
     [ "$(cat "$notice_file" 2> /dev/null || true)" != "$today" ] || return 0
-    if send_message "LOTRO daily report: no report yet, because $failure. It tries again every hour."; then
+    if send_message "LOTRO daily report: no report${failed_day:+ of $failed_day} yet, because $failure. It tries again every hour."; then
         printf '%s\n' "$today" > "$notice_file"
     fi
 }
@@ -194,11 +203,13 @@ ask_server() {
     return "$status"
 }
 
-# The last line proves that all of it was saved: ssh ends with 0 on a full disk too.
+# The last line proves that all of it was saved: ssh ends with 0 on a full disk too. Only a number, `?`,
+# `-` or a time may be a value, so no other text of the server can reach the phone as one.
 is_day_file() {
     awk -F '\t' -v day="$2" '
         NR == 1 && $0 != "day\t-\t" day { bad = 1 }
         NF != 3 || $1 == "" || $2 == "" || $3 == "" { bad = 1 }
+        $1 != "day" && $1 != "end" && $3 !~ /^([0-9]+([.][0-9]+)?|[?]|-|[0-9][0-9]:[0-9][0-9])$/ { bad = 1 }
         { last = $0 }
         END { exit bad || NR < 3 || last != "end\t-\t" day }
     ' "$1"
@@ -238,9 +249,6 @@ fetch_day() {
     return 1
 }
 
-# A day with a gap says too little about a usual day: its missing lines would count as zeros.
-is_whole_day() { ! grep -Eq $'^log-gap\t[^\t]*\t[1-9]|\t[?]$' "$1"; }
-
 # ---- The report ------------------------------------------------------------------------------------
 
 # compare <day> <report file> <phone file> <baseline file>...
@@ -261,18 +269,37 @@ compare() {
         # A gauge has no value on a day that did not send it. A count that was not sent was 0.
         function is_gauge(group) { return group ~ /^(memory-free-min|swap-out-peak|cpu-peak|disk-free|disk-days-left|monitoring-memory)$/ }
         function is_path(group) { return group ~ /^path-/ }
+        function first_word(name) { sub(/ .*/, "", name); return name }
+        # The log that a count comes from, or nothing for a number of Prometheus.
+        function source_of(group, name) {
+            if (group ~ /^(sign-in|token-refused|account-new|mail-)/) return "auth-api"
+            if (group == "saves" || group == "overwrites") return "tms-api"
+            if (group ~ /^alert/) return "grafana"
+            return group ~ /^(path-|requests-(401|4xx|5xx))/ ? first_word(name) : ""
+        }
+        # An earlier day says nothing about a number that it did not know: its log had a gap, or the server
+        # sent `?`. Its other numbers still count.
+        function knows(earlier, group, name) {
+            return !((earlier, source_of(group, name)) in log_gap) && !((earlier, group, "-") in unknown) \
+                && !((earlier, group, first_word(name)) in unknown) && !((earlier, group, name) in unknown)
+        }
+        function days_with(group, name,    earlier, count) {
+            for (earlier = 1; earlier <= days; earlier++) count += knows(earlier, group, name)
+            return count
+        }
         function is_unread(group, name) { return (group, name) in value && value[group, name] == "?" }
         # The server leaves out a count of 0, so a name of the earlier days still has a value today. Not when
         # the server sent `?` for the whole group, or for the app or server that the name starts with.
-        function is_missing(group, name,    first) {
+        function is_missing(group, name) {
             if ((group, name) in value) return 0
-            first = name
-            sub(/ .*/, "", first)
-            return is_gauge(group) || group == "version" || is_unread(group, "-") || is_unread(group, first)
+            return is_gauge(group) || group == "version" || is_unread(group, "-") || is_unread(group, first_word(name))
         }
         function today_of(group, name) { return (group, name) in value ? value[group, name] : 0 }
-        function has_usual(group, name) { return days >= smallest && group != "version" && (!is_gauge(group) || (group, name) in sent) }
-        function usual(group, name) { return sum[group, name] / (is_gauge(group) ? sent[group, name] : days) }
+        function has_usual(group, name) {
+            if (group == "version" || days < smallest) return 0
+            return is_gauge(group) ? (group, name) in sent : days_with(group, name) >= smallest
+        }
+        function usual(group, name) { return sum[group, name] / (is_gauge(group) ? sent[group, name] : days_with(group, name)) }
 
         function add_group(group, text) {
             if (group in rule) return
@@ -307,8 +334,9 @@ compare() {
         # whatever the config says, and no character that could start a link, a mention or JSON.
         function for_phone(group, name, text) {
             if (group == "saves" || group == "overwrites") name = "a translator"
+            name = title_of(group) (name == "-" ? "" : ", " name)
             gsub(/:/, ",", name)
-            text = day ": " sentence(group, name, text)
+            text = day ": " name ": " text
             gsub(/[^A-Za-z0-9 .\/_{}:,()%+-]/, "?", text)
             return text
         }
@@ -350,7 +378,7 @@ compare() {
         BEGIN {
             title["requests-2xx"] = "Good answers (2xx), without health checks"
             title["requests-3xx"] = "Redirects (3xx)"
-            title["requests-4xx"] = "Refused requests (4xx without 401 and 404)"
+            title["requests-4xx"] = "Refused requests (4xx without 401, 404 and 499)"
             title["requests-401-404"] = "Answers 401 and 404"
             title["requests-5xx"] = "Server errors (5xx)"
             title["path-4xx"] = "Refused requests by path"
@@ -363,7 +391,7 @@ compare() {
             title["token-refused"] = "Refused sign-in tokens"
             title["account-new"] = "New accounts"
             title["mail-sent"] = "Account mails sent"
-            title["mail-retried"] = "Account mails that failed once and were tried again"
+            title["mail-retried"] = "Failed tries to send an account mail"
             title["mail-failed"] = "Account mails lost"
             title["saves"] = "Saved translations by translator"
             title["overwrites"] = "Overwritten translations by translator"
@@ -378,7 +406,8 @@ compare() {
             title["backup"] = "Nightly copies that arrived"
             title["alert"] = "Alerts that were active (number of two-hour slices)"
             title["alert-mail-failed"] = "Alert mails that Grafana could not send"
-            title["log-gap"] = "Two-hour slices with no log lines at all"
+            title["log-gap"] = "Two-hour slices with a break in the logs"
+            title["metric-gap"] = "Minutes without metrics of a server"
             title["request-lines-cut"] = "Two-hour slices with too many request lines to read them all"
             title["version"] = "Versions on the live site (with the time when deployed on that day)"
         }
@@ -389,9 +418,19 @@ compare() {
             if (count > 0) add_group(words[1], words[2] (count > 2 ? " " words[3] : "") (count > 3 ? " " words[4] : ""))
             next
         }
+        # The earlier days are read twice: first what they did not know, then their numbers.
+        FNR == 1 && (phase == "gaps" || phase == "numbers") { earlier = phase == last_phase ? earlier + 1 : 1; last_phase = phase }
         $1 == "day" || $1 == "end" { next }
         phase == "day" { add_name($1, $2); value[$1, $2] = $3; next }
-        is_number($3) { add_name($1, $2); sum[$1, $2] += $3; sent[$1, $2]++ }
+        phase == "gaps" {
+            if ($1 == "log-gap" && $3 + 0 > 0) { log_gap[earlier, $2] = 1; has_gap[earlier] = 1 }
+            if ($3 == "?") { unknown[earlier, $1, $2] = 1; has_gap[earlier] = 1 }
+            next
+        }
+        is_number($3) {
+            add_name($1, $2)
+            if (knows(earlier, $1, $2)) { sum[$1, $2] += $3; sent[$1, $2]++ }
+        }
 
         END {
             for (g = 1; g <= group_count; g++) {
@@ -413,7 +452,9 @@ compare() {
 
             printf "# LOTRO daily report, %s\n\n", day
             printf "Compared with the mean of %d earlier days.", days
-            if (days < wanted) printf " Left out, because missing or with a gap: %d of the last %d.", wanted - days, wanted
+            if (days < wanted) printf " The numbers of %d more are missing.", wanted - days
+            for (i = 1; i <= days; i++) gaps += has_gap[i]
+            if (gaps) printf " %d of the days had a gap, and the numbers it touched are left out.", gaps
             if (days < smallest) printf " That is too few, so only the fixed lines were checked."
             print "\n\n## Off\n"
             if (!offs) print "Nothing."
@@ -426,7 +467,14 @@ compare() {
             }
             for (g = 1; g <= group_count; g++) print_group(groups[g])
         }
-    ' phase=config "$CONFIG_FILE" phase=day "$REPORT_HOME/days/$day.tsv" phase=base "$@" > "$report"
+    ' phase=config "$CONFIG_FILE" phase=day "$REPORT_HOME/days/$day.tsv" phase=gaps "$@" phase=numbers "$@" > "$report"
+}
+
+# fail_day <day> <reason>: the message names the first day that failed.
+fail_day() {
+    [ -z "$failure" ] || return 0
+    failed_day="$1"
+    failure="$2"
 }
 
 # save_for_phone <outbox file without its end>. A day that is quiet now also takes back older lines that
@@ -438,28 +486,35 @@ save_for_phone() {
 # write_report <day>. The report file is the sign that the day is done, so it gets its name last. Every
 # step is checked by hand: the caller asks for the status, and bash then ignores `set -e` in here.
 write_report() {
-    local day="$1" back earlier file baseline=()
+    local day="$1" back earlier file unread=0 baseline=()
     local report="$REPORT_HOME/reports/$day.md" outbox="$REPORT_HOME/outbox/$day"
 
     if ! fetch_day "$day"; then
-        failure="$read_error"
+        fail_day "$day" "$read_error"
         return 1
     fi
 
     for ((back = 1; back <= BASELINE_DAYS; back++)); do
         earlier="$(days_before "$day" "$back")"
         file="$REPORT_HOME/days/$earlier.tsv"
-        # A baseline day that cannot be read never holds the report back.
-        if [ "$server_down" -eq 0 ] && [[ ! "$earlier" < "$(days_before "$today" "$OLDEST_DAY_BACK")" ]]; then
-            fetch_day "$earlier" || true
+        if [ ! -f "$file" ] && [[ ! "$earlier" < "$(days_before "$today" "$OLDEST_DAY_BACK")" ]]; then
+            if [ "$server_down" -eq 1 ] || ! fetch_day "$earlier"; then unread=1; fi
         fi
-        if [ -f "$file" ] && is_whole_day "$file"; then baseline+=("$file"); fi
+        if [ -f "$file" ]; then baseline+=("$file"); fi
     done
+
+    # One earlier day that cannot be read does not hold the report back. Too few of them do: no jump would
+    # be seen, and a written report is never compared again.
+    if [ "$unread" -eq 1 ] && [ "${#baseline[@]}" -lt "$SMALLEST_BASELINE" ]; then
+        fail_day "$day" "$read_error"
+        say "Too few earlier days to compare $day with. The next run tries again."
+        return 1
+    fi
 
     if ! compare "$day" "$report.part" "$outbox.part" "${baseline[@]}" \
         || ! save_for_phone "$outbox" \
         || ! mv "$report.part" "$report"; then
-        failure='this computer could not write the report'
+        fail_day "$day" 'this computer could not write the report'
         say "Could not write the report of $day."
         return 1
     fi
@@ -497,6 +552,8 @@ run() {
     fi
     if [ ! -f "$REPORT_HOME/since" ]; then
         say 'Nothing is installed here yet: run "daily-report.sh install" first.'
+        failure='its folder has no start day (run the install again)'
+        send_failure_notice
         return 2
     fi
 
@@ -508,7 +565,7 @@ run() {
         day="$(days_before "$today" "$back")"
         if [[ "$day" < "$oldest" ]] || [ -f "$REPORT_HOME/reports/$day.md" ]; then continue; fi
         if [ "$server_down" -eq 1 ]; then
-            failure="$read_error"
+            fail_day "$day" "$read_error"
             failed=1
             break
         fi
@@ -531,7 +588,7 @@ Description=LOTRO daily report
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/env bash "${SCRIPT_FILE//%/%%}" run
+ExecStart=/usr/bin/env bash "${PROGRAM_FILE//%/%%}" run
 EOF
     cat > "$units/$TASK_NAME.timer" <<EOF
 [Unit]
@@ -553,7 +610,7 @@ install_on_windows() {
     local git_root
     git_root="$(cygpath -m /)"
     # shellcheck disable=SC2016 # PowerShell, not shell.
-    REPORT_BASH="${git_root%/}/bin/bash.exe" REPORT_SCRIPT="$(cygpath -m "$SCRIPT_FILE")" REPORT_TASK="$TASK_NAME" \
+    REPORT_BASH="${git_root%/}/bin/bash.exe" REPORT_SCRIPT="$(cygpath -m "$PROGRAM_FILE")" REPORT_TASK="$TASK_NAME" \
         MSYS2_ARG_CONV_EXCL='*' powershell.exe -NoProfile -NonInteractive -Command '
         $ErrorActionPreference = "Stop"
         $quote = [char]34
@@ -569,12 +626,15 @@ install_on_windows() {
     '
 }
 
-# The timer would point into a folder that goes away with the worktree.
-is_linked_worktree() {
-    local own common
-    own="$(git -C "$SCRIPT_DIR" rev-parse --absolute-git-dir 2> /dev/null)" || return 1
-    common="$(git -C "$SCRIPT_DIR" rev-parse --path-format=absolute --git-common-dir)"
-    [ "$own" != "$common" ]
+# The rules first: a program without its rules would stop every run.
+copy_program() {
+    local file
+    [ "$SCRIPT_DIR" != "$PROGRAM_DIR" ] || return 0
+    mkdir -p "$PROGRAM_DIR"
+    for file in daily-report.conf daily-report.sh; do
+        cp "$SCRIPT_DIR/$file" "$PROGRAM_DIR/$file.part"
+        mv "$PROGRAM_DIR/$file.part" "$PROGRAM_DIR/$file"
+    done
 }
 
 install() {
@@ -583,9 +643,9 @@ install() {
     [ -z "$problem" ] || usage_error "$problem"
     [ -f "$KEY_FILE" ] || usage_error "the key $KEY_FILE is missing"
     webhook_url > /dev/null || usage_error "$WEBHOOK_FILE is missing or holds no DISCORD_WEBHOOK_URL"
-    ! is_linked_worktree || usage_error 'this is a git worktree, which will be removed: install from the main checkout'
 
     open_report_home
+    copy_program
     [ -f "$REPORT_HOME/since" ] || days_before "$today" 1 > "$REPORT_HOME/since"
 
     case "$(uname -s)" in

@@ -85,6 +85,7 @@ done
 case "$query" in
     *'http_route!~'*) name=requests ;;
     *'sum by (service_name) (increase'*) name=services ;;
+    *count_over_time*MemAvailable*) name=metric-gap ;;
     *MemAvailable*) name=memory ;;
     *pswpout*) name=swap ;;
     *node_cpu*) name=cpu ;;
@@ -143,6 +144,7 @@ new_answers() {
     both_boxes memory 1576.04 1199.06
     both_boxes swap 0 12.93
     both_boxes cpu 21.8 25.5
+    both_boxes metric-gap 0 0
     both_boxes oom 0 0
     both_boxes disk 26.9 16.4
     both_boxes days-left 999 28.84
@@ -283,6 +285,9 @@ answer auth.1 "$(series '{"id":"2623"}' 4)" "$(series '{"id":"2622"}' 3)" "$(ser
     "$(series '{"id":"2621"}' 5)" "$(series '{"id":"2274"}' 6)" "$(series '{"id":"3104"}' 7)" "$(series '{"id":"2333"}' 1)" \
     "$(series '{"id":"2334"}' 2)" "$(series '{"id":"2339"}' 1)" "$(series '{"id":"2282"}' 1)" "$(series '{"id":"2332"}' 1)" \
     "$(series '{"id":"2342"}' 1)" "$(series '{"id":"2343"}' 1)" "$(series '{"id":"2395","step":"Refresh"}' 8)" \
+    "$(series '{"id":"2390","step":"Refresh"}' 11)" "$(series '{"id":"2391","step":"Refresh"}' 12)" "$(series '{"id":"2392","step":"Refresh"}' 13)" \
+    "$(series '{"id":"2393","step":"Refresh"}' 14)" "$(series '{"id":"2394","step":"Refresh"}' 15)" "$(series '{"id":"2397","step":"Refresh"}' 16)" \
+    "$(series '{"id":"2398","step":"Refresh"}' 17)" \
     "$(series '{"id":"2396","step":"Refresh","reason":"The specified refresh token has already been redeemed."}' 9)"
 answer auth.2 "$(series '{"id":"2623"}' 10)"
 answer saves.1 "$(series '{"id":"1805","translator":"t-1"}' 5)" "$(series '{"id":"1800","translator":"t-1"}' 2)" \
@@ -295,7 +300,7 @@ run_script "$DAY"
 expect 'is complete' is_complete
 expect 'adds the good codes of a class and rounds them' eval 'has_row requests-2xx frontend 302 && has_row requests-3xx frontend 94'
 expect 'counts the errors of an app from the log lines, over the slices, and 401 and 404 apart' test "$(grep -E '^requests-(4|5)' <<< "$OUTPUT" | sort)" = "$(printf '%s\n' \
-    $'requests-401-404\tfrontend\t1' $'requests-401-404\ttms-api\t1' $'requests-4xx\tfrontend\t3' $'requests-4xx\ttms-api\t2' $'requests-5xx\tfrontend\t1')"
+    $'requests-401-404\tfrontend\t1' $'requests-401-404\ttms-api\t1' $'requests-4xx\tfrontend\t3' $'requests-4xx\ttms-api\t1' $'requests-5xx\tfrontend\t1')"
 expect 'counts no other app' eval '! grep -qi "another" <<< "$OUTPUT"'
 expect 'adds up a path over the slices' has_row path-4xx 'frontend 400 /_framework/opaque-redirect' 3
 expect 'sorts the other answers by path' eval 'has_row path-401-404 "frontend 404 /a" 1 && has_row path-401-404 "tms-api 401 /.env" 1 && has_row path-5xx "frontend 500 /slower" 1 && has_row path-499 "tms-api /api/v1/translations" 1 && has_row path-4xx "tms-api 409 /x y" 1'
@@ -306,6 +311,7 @@ expect 'has these slow requests and no others' test "$(grep '^path-slow-' <<< "$
 expect 'does not call a slow good answer refused' test "$(grep '^path-4xx' <<< "$OUTPUT" | sort)" = $'path-4xx\tfrontend 400 /_framework/opaque-redirect\t3\npath-4xx\ttms-api 409 /x y\t1'
 expect 'names every way a sign-in ends' eval 'has_row sign-in success 14 && has_row sign-in wrong-password 3 && has_row sign-in unknown-address 2 && has_row sign-in unconfirmed 1 && has_row sign-in locked-out 5'
 expect 'splits refused tokens by step and reason' eval 'has_row token-refused "Refresh: expired" 8 && has_row token-refused "Refresh: The specified refresh token has already been redeemed." 9'
+expect 'and names every refusal of the sign-in server itself' eval 'has_row token-refused "Refresh: no user id" 11 && has_row token-refused "Refresh: the account is gone" 12 && has_row token-refused "Refresh: account deletion is scheduled" 13 && has_row token-refused "Refresh: the account is locked" 14 && has_row token-refused "Refresh: old security stamp" 15 && has_row token-refused "Refresh: the stored token cannot be read" 16 && has_row token-refused "Refresh: the roles changed" 17'
 expect 'counts accounts and mails, lost ones by every path' eval 'has_row account-new - 6 && has_row mail-sent - 7 && has_row mail-retried - 3 && has_row mail-failed - 5'
 expect 'counts every saved row, and a fill as often as it happened' eval 'has_row saves t-1 13 && has_row saves t-2 4 && has_row overwrites t-1 2'
 expect 'counts the slices of an alert and drops rules that are not ours' eval 'has_row alert lotro-5xx-rate 2 && ! grep -q guest-rule <<< "$OUTPUT"'
@@ -382,11 +388,34 @@ awk 'BEGIN { printf "{\"status\":\"success\",\"data\":{\"result\":["
 run_script "$DAY"
 expect 'is cut too' has_row request-lines-cut - 1
 
-new_answers 'two hours without log lines'
-printf '{"status":"success","data":{"result":[%s,%s]}}' "$(series '{"container":"lotro-prod-frontend-1"}' 250)" "$(series '{"container":"lotro-prod-auth-api-1"}' 1)" > "$ANSWERS/presence.4.json"
+new_answers 'slices with a break in the logs'
+printf '{"status":"success","data":{"result":[%s,%s,%s]}}' "$(series '{"container":"lotro-prod-frontend-1"}' 59)" \
+    "$(series '{"container":"lotro-prod-auth-api-1"}' 30)" "$(series '{"container":"lotro-prod-auth-api-2"}' 30)" > "$ANSWERS/presence.4.json"
 printf '{"status":"success","data":{"result":[]}}' > "$ANSWERS/presence.5.json"
 run_script "$DAY"
-expect 'counts the empty slices of each app and of Grafana' eval 'has_row log-gap tms-api 2 && has_row log-gap grafana 2 && has_row log-gap frontend 1 && has_row log-gap auth-api 1'
+expect 'counts a slice with less than one line in two minutes, over all containers of an app' eval 'has_row log-gap tms-api 2 && has_row log-gap grafana 2 && has_row log-gap frontend 2 && has_row log-gap auth-api 1'
+
+new_answers 'half of a slice on the day the clocks go back'
+printf '{"status":"success","data":{"result":[%s,%s,%s,%s]}}' "$(series '{"container":"lotro-prod-frontend-1"}' 30)" "$(series '{"container":"lotro-prod-tms-api-1"}' 29)" \
+    "$(series '{"container":"lotro-prod-auth-api-1"}' 125)" "$(series '{"container":"obs-grafana"}' 450)" > "$ANSWERS/presence.13.json"
+NOW="$("$REAL_DATE" -u -d '2026-10-26 06:10' +%s)" run_script 2026-10-25
+expect 'needs half the lines' eval 'has_row log-gap frontend 0 && has_row log-gap tms-api 1 && has_row log-gap auth-api 0'
+
+new_answers 'a hole in the metrics'
+both_boxes metric-gap 605 0
+run_script "$DAY"
+expect 'is counted in minutes for each server' eval 'has_row metric-gap lotro-prod 605 && has_row metric-gap lotro-staging 0'
+expect 'which are the minutes of the day without the ones that have metrics' grep -qE '^metric-gap .* \| 1440 - 5 \* count_over_time\(max by \(box\) \(node_memory_MemAvailable_bytes\)\[86400s:5m\]\)$' "$ANSWERS/calls.log"
+
+new_answers 'a day that is caught up late'
+NOW="$("$REAL_DATE" -u -d '2026-12-25 23:00:00' +%s)" run_script "$DAY"
+expect 'has the days until the disk is full while Prometheus has the whole week before it' has_row disk-days-left lotro-prod 999
+NOW="$("$REAL_DATE" -u -d '2026-12-25 23:00:01' +%s)" run_script "$DAY"
+expect 'and leaves them out after that' eval 'is_complete && has_no_group disk-days-left && has_row disk-free lotro-prod 26.9'
+
+new_answers 'the oldest day after the clocks went back'
+NOW="$("$REAL_DATE" -u -d '2026-11-07 22:10' +%s)" run_script 2026-10-25
+expect 'is still taken at the last start of the day' is_complete
 
 new_answers 'sources that wrote nothing all day'
 answer presence "$(series '{"container":"lotro-prod-frontend-1"}' 250)"
@@ -399,9 +428,9 @@ expect 'every count from their logs is ?, also one that has a 0 or a number' tes
 } | sort)"
 expect 'and their gaps are counted' eval 'has_row log-gap tms-api 12 && has_row log-gap auth-api 12 && has_row log-gap grafana 12 && has_row log-gap frontend 0'
 
-new_answers 'a source with one slice that is not empty'
+new_answers 'a source with one whole slice'
 answer presence "$(series '{"container":"lotro-prod-frontend-1"}' 250)" "$(series '{"container":"lotro-prod-tms-api-1"}' 250)" "$(series '{"container":"lotro-prod-auth-api-1"}' 250)"
-printf '{"status":"success","data":{"result":[%s]}}' "$(series '{"container":"obs-grafana"}' 1)" > "$ANSWERS/presence.7.json"
+printf '{"status":"success","data":{"result":[%s]}}' "$(series '{"container":"obs-grafana"}' 60)" > "$ANSWERS/presence.7.json"
 run_script "$DAY"
 expect 'has counts that are only too low' eval 'has_row log-gap grafana 11 && has_row alert-mail-failed - 0 && has_no_group alert'
 
@@ -411,7 +440,7 @@ NOW="$("$REAL_DATE" -u -d '2026-10-26 06:10' +%s)" run_script 2026-10-25
 expect 'its errors and paths are ?, and nothing else is' test "$(grep $'\t?$' <<< "$OUTPUT" | sort)" = "$(for group in requests-4xx requests-401-404 requests-5xx path-4xx path-401-404 path-5xx path-499 path-slow-3s path-slow-10s; do printf '%s\tfrontend\t?\n' "$group"; done | sort)"
 
 new_answers 'Prometheus answers with no series'
-for name in services memory swap cpu oom disk days-left backup-database; do answer "$name"; done
+for name in services memory swap cpu metric-gap oom disk days-left backup-database; do answer "$name"; done
 answer restarts "$(series '{"box":"lotro-staging","name":"obs-loki"}' 0)"
 answer monitoring "$(series '{"box":"lotro-staging","name":"obs-loki"}' 71.6)"
 answer memory "$(series '{"box":"lotro-staging"}' 1000)"
@@ -419,7 +448,7 @@ run_script "$DAY"
 expect 'is complete' is_complete
 expect 'gives ? for both classes that come from Prometheus' test "$(grep $'^requests-[0-9x-]*\tfrontend\t?$' <<< "$OUTPUT")" = $'requests-2xx\tfrontend\t?\nrequests-3xx\tfrontend\t?'
 expect 'gives ? for a copy nobody knows about, and for the restarts of a silent server' eval 'has_row backup database "?" && has_row backup repository 1 && has_row restarts lotro-prod "?" && ! grep -q "^restarts.lotro-staging" <<< "$OUTPUT"'
-expect 'gives ? for each app and each server' eval 'has_row requests-2xx frontend "?" && has_row requests-2xx tms-api "?" && has_row requests-2xx auth-api "?" && has_row memory-free-min lotro-prod "?" && has_row memory-free-min lotro-staging 1000 && has_row swap-out-peak lotro-prod "?" && has_row cpu-peak lotro-staging "?" && has_row oom-kills lotro-prod "?" && has_row disk-free lotro-prod "?" && has_row disk-days-left lotro-prod "?" && has_row monitoring-memory lotro-prod "?" && ! has_row monitoring-memory lotro-staging "?"'
+expect 'gives ? for each app and each server' eval 'has_row requests-2xx frontend "?" && has_row requests-2xx tms-api "?" && has_row requests-2xx auth-api "?" && has_row memory-free-min lotro-prod "?" && has_row memory-free-min lotro-staging 1000 && has_row swap-out-peak lotro-prod "?" && has_row cpu-peak lotro-staging "?" && has_row metric-gap lotro-prod "?" && has_row oom-kills lotro-prod "?" && has_row disk-free lotro-prod "?" && has_row disk-days-left lotro-prod "?" && has_row monitoring-memory lotro-prod "?" && ! has_row monitoring-memory lotro-staging "?"'
 
 new_answers 'the staging server sends nothing about its containers'
 answer restarts "$(series '{"box":"lotro-prod","name":"lotro-prod-caddy-1"}' 0)"
@@ -480,8 +509,15 @@ EVENTS="2274 RegisterCompleted $AUTH_IDS
 2339 EmailConsumerRetriesExhausted $AUTH_IDS
 2342 EmailConsumerMessageIdUnusable $AUTH_IDS
 2343 EmailConsumerUnknownMessageType $AUTH_IDS
+2390 TokenGrantRefusedNoSubject $AUTH_IDS
+2391 TokenGrantRefusedUserGone $AUTH_IDS
+2392 TokenGrantRefusedDeletionScheduled $AUTH_IDS
+2393 TokenGrantRefusedLockedOut $AUTH_IDS
+2394 TokenGrantRefusedStaleSecurityStamp $AUTH_IDS
 2395 TokenGrantRefusedTokenExpired $AUTH_IDS
 2396 TokenGrantRefusedByOpenIddict $AUTH_IDS
+2397 TokenGrantRefusalUserLookupFailed $AUTH_IDS
+2398 TokenGrantRefusedRolesChanged $AUTH_IDS
 2620 LoginUserNotFound $AUTH_IDS
 2621 LoginAccountLockedOut $AUTH_IDS
 2622 LoginWrongPassword $AUTH_IDS

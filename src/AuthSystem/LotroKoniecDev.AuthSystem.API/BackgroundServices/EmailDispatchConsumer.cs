@@ -208,6 +208,17 @@ internal sealed partial class EmailDispatchConsumer : BackgroundService
         catch (Exception ex)
         {
             LogUnexpectedError(_logger, ex, delivery.BasicProperties.MessageId);
+            if (RedeliveryCount.Read(delivery.BasicProperties.Headers) >= RabbitMqTopology.EmailDeliveryLimit)
+            {
+                // The broker drops the message after this reject, so the daily report must count it as lost
+                // (ADR-0088).
+                LogRetriesExhausted(
+                    _logger,
+                    delivery.BasicProperties.MessageId,
+                    new Error("EmailDispatch.Unexpected", ex.GetType().Name),
+                    RabbitMqTopology.EmailDeliveryLimit);
+            }
+
             await TryRequeueAsync(channel, delivery.DeliveryTag, stoppingToken);
         }
     }

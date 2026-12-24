@@ -390,8 +390,9 @@ variants of the image. With Trivy 0.70.0 and no exceptions, 13.1.13 had:
   setting.
 - Grafana also downloads four Drilldown apps at start, as 13.0 did. They run only in the browser,
   and the image scan does not cover them.
-- The image has no shell and no `wget`. The runbook shows how to query Grafana from
-  `obs-prometheus`.
+- The image has no shell and no `wget`. The runbook shows how to query Grafana from the box itself.
+  (Corrected on 2026-12-24, #1692: `wget` in `obs-prometheus` does not find the other containers by
+  name.)
 - Going back is the old pin: 13.0.15 also started on a volume that 13.1.13 had already changed. The
   runbook copies the volume first anyway.
 - The two exceptions run for 180 days, not 30, so the look for an `X.Y.Z-security-NN` tag that comes

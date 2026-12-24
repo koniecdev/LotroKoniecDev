@@ -496,8 +496,10 @@ it as **Delivered** in Brevo's log: the password reset does not prove Grafana's 
    send failed when the last attempt fails, or on 3101 or 3102. 3101 carries the server's refusal
    text. Line 2282 means a resend failed. Line 2624 means the person tried to sign in while
    unconfirmed. Do not search by the full address: the logs mask it (`a***@wp.pl`). Line 3104 means
-   Brevo took a mail. It holds only the subject, so match it by its time. With neither 3104 nor a
-   failure line, the mail never left the outbox. For a mail from the outbox, check that no row waits
+   Brevo took a mail. It holds only the subject, so match it by its time. With no 3104, look for a
+   request over the mail budget (2273, 2283 and 2712: nothing was sent) and for a failed try (2333 and
+   2334; 2339 means the mail is parked). With none of these, the mail is still in the outbox. For a mail
+   from the outbox, check that no row waits
    (`SELECT count(*) FROM authsystem."OutboxMessages" WHERE "ProcessedOn" IS NULL`), that the
    broker is up ([Message broker](#message-broker-rabbitmq)), and
    [the dead-letter parking lot](#the-dead-letter-parking-lot-emailssenddlq).
@@ -4021,7 +4023,7 @@ message to a private Discord channel. On a normal day nothing pings. It uses fix
 | Reports | `~/lotro-daily-report/reports/<day>.md`, kept 14 days |
 | Numbers of each day | `~/lotro-daily-report/days/<day>.tsv`, kept 14 days |
 | What the last runs did | `~/lotro-daily-report/last-run.log` |
-| Rules | `scripts/watch/daily-report.conf` in the checkout that the timer uses |
+| The program and its rules | `~/lotro-daily-report/program/`, a copy of `scripts/watch/` that `install` makes. The timer never runs a file of the checkout, because a checkout can stand on any branch |
 | Secrets | `~/.config/lotro-daily-report/webhook.env` (`DISCORD_WEBHOOK_URL=…`) and the key `~/.ssh/lotro-daily-report` |
 
 On Windows `~` is the user's folder (`C:\Users\<name>`). **A report holds account ids, so never paste one
@@ -4045,7 +4047,7 @@ The user needs bash, because sshd starts the command through the user's shell. N
 `docker` group.
 
 **Install on a computer (once for Linux and once for Windows, in Git Bash).** The computer needs the
-ssh alias `lotro-staging`, and the script must run from the main checkout, not from a git worktree.
+ssh alias `lotro-staging` and a checkout of `main`.
 
 1. Make a key and put its public half on the server (above):
    `ssh-keygen -t ed25519 -N '' -C lotro-daily-report -f ~/.ssh/lotro-daily-report`
@@ -4071,7 +4073,8 @@ scp -o IdentitiesOnly=yes -i ~/.ssh/lotro-daily-report /etc/hostname lotro-repor
 
 **Tuning.** When a number pings on a normal day, or a real problem did not ping, change its line in
 `scripts/watch/daily-report.conf`. The format is at the top of the file. The change goes through a pull
-request like any other, and it works on a computer after the checkout there is updated. A report that is
+request like any other. It works on a computer after `git pull` and `scripts/watch/daily-report.sh
+install` there, and so does every other change to the script. A report that is
 already written does not change. To write it again with the new rules, delete its file and start a run.
 To ask the server for the numbers again too, also delete `~/lotro-daily-report/days/<day>.tsv`.
 
@@ -4083,14 +4086,16 @@ To ask the server for the numbers again too, also delete `~/lotro-daily-report/d
 | `and <n> more in the reports of <days>` | the message is full; open the reports of those days too |
 | `…, more than <n>` or `…, less than <n>` | a fixed line was crossed; open the report |
 | `…: no data`, `… and <n> more with no data` | Prometheus had nothing for that server or app on that day, or an app or Grafana wrote no log line all day. Look at the agent on that server |
-| `Two-hour slices with no log lines at all, …` | logs were missing for at least two hours. The other numbers of that app are too low for that day, or `?` when it wrote nothing all day |
+| `Two-hour slices with a break in the logs, …` | logs were missing for most of two hours, or for longer. The other numbers of that app are too low for that day, or `?` when it wrote nothing all day |
 | `Two-hour slices with too many request lines to read them all: <n>, …` | a flood of refused, failed or slow requests, on one app or on all. The error, path and slow numbers of all three apps are too low for that day |
-| `no report yet, because there was no connection to the staging server` | the server, the network of the computer, or the key. `~/lotro-daily-report/last-run.log` has the text of ssh. It tries again every hour |
+| `Minutes without metrics of a server, …` | Prometheus had a hole. The lowest memory, the peaks and the disk numbers come from the rest of the day |
+| `no report of <day> yet, because there was no connection to the staging server` | the server, the network of the computer, or the key. `~/lotro-daily-report/last-run.log` has the text of ssh. It tries again every hour |
 | `… because the monitoring on the staging server gave no usable answer` | Loki or Prometheus is down or refused a query: `docker ps` and `docker logs obs-loki` on the server |
 | `… because the report command on the staging server failed with exit code <n>` | `~/lotro-daily-report/last-run.log` has the server's text |
 | `… because the numbers of the staging server did not arrive whole, or this computer could not save them` | look at the free disk space of the computer first |
 | `… because this computer could not write the report` or `… could not save the numbers` | the same: the disk is full, or the folder cannot be written |
-| `… because daily-report.conf has a bad line <n>`, `… cannot be read` or `… holds no rule` | fix the file |
+| `… because daily-report.conf has a bad line <n>`, `… cannot be read` or `… holds no rule` | fix the file and install again |
+| `… because its folder has no start day (run the install again)` | `~/lotro-daily-report/since` is gone |
 
 **Remove it.** On Linux `systemctl --user disable --now lotro-daily-report.timer`, on Windows
 `Unregister-ScheduledTask lotro-daily-report` in PowerShell. Then `userdel -r lotro-report` on the

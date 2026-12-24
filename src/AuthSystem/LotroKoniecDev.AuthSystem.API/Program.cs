@@ -124,7 +124,7 @@ try
             options.Cookie.Name = "LotroKoniecDev.Auth";
             options.Cookie.HttpOnly = true;
             // Not Strict: a user who comes back through a link on another site must be known here too
-            // (ADR-0086). A cross-site form post still does not carry the cookie.
+            // (ADR-0087). A cross-site form post still does not carry the cookie.
             options.Cookie.SameSite = SameSiteMode.Lax;
             options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
 
@@ -133,7 +133,7 @@ try
             options.Events.OnValidatePrincipal = SecurityStampCookieValidator.ValidatePrincipalAsync;
 
             // The default renews only past half of the lifetime, so a user seen on day 3 of 30 would still
-            // be signed out on day 30 (ADR-0086).
+            // be signed out on day 30 (ADR-0087).
             options.Events.OnCheckSlidingExpiration = static context =>
             {
                 context.ShouldRenew = true;

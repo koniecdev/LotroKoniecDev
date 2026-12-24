@@ -2,7 +2,7 @@ namespace LotroKoniecDev.Frontend.Infrastructure.Auth.SilentSignIn;
 
 /// <summary>
 /// Says that the sign-in server remembers this browser ("Zapamiętaj mnie"), so a visitor with no website
-/// session is worth one silent sign-in (ADR-0086). It carries no personal data. It works once: the silent
+/// session is worth one silent sign-in (ADR-0087). It carries no personal data. It works once: the silent
 /// sign-in deletes it, and only a finished sign-in writes it again. So a sign-in server that is down
 /// costs one page, not every page.
 /// </summary>

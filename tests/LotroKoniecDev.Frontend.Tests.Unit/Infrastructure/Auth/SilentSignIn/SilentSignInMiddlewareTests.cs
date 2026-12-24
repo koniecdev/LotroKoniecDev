@@ -1,11 +1,13 @@
 using LotroKoniecDev.Frontend.Components.Pages.Terms;
 using LotroKoniecDev.Frontend.Infrastructure.Auth;
 using LotroKoniecDev.Frontend.Infrastructure.Auth.SilentSignIn;
+using LotroKoniecDev.Frontend.Tests.Unit.Shared;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Components.Endpoints;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -74,6 +76,44 @@ public sealed class SilentSignInMiddlewareTests
     }
 
     /// <summary>
+    /// A closed tab is no outage, so nobody has to look at the log (#977), and nobody reads the page.
+    /// </summary>
+    [Fact]
+    public async Task InvokeAsync_WhenTheBrowserLeavesWhileTheDiscoveryDocumentLoads_LogsNoOutageAndShowsNoPage()
+    {
+        bool isPageShown = false;
+        TaskCompletionSource<OpenIdConnectConfiguration> document = new();
+        IConfigurationManager<OpenIdConnectConfiguration> slowServer =
+            Substitute.For<IConfigurationManager<OpenIdConnectConfiguration>>();
+        slowServer.GetConfigurationAsync(Arg.Any<CancellationToken>()).Returns(document.Task);
+        using CapturingLoggerProvider log = new();
+        using LoggerFactory loggerFactory = new([log]);
+        using CancellationTokenSource browser = new();
+        DefaultHttpContext context = CreatePageRequest("/regulamin");
+        context.RequestAborted = browser.Token;
+        context.RequestServices = new ServiceCollection()
+            .AddSingleton(Substitute.For<IAuthenticationService>())
+            .BuildServiceProvider();
+        SilentSignInMiddleware middleware = CreateMiddleware(
+            _ =>
+            {
+                isPageShown = true;
+                return Task.CompletedTask;
+            },
+            slowServer,
+            new FakeTimeProvider(),
+            loggerFactory.CreateLogger<SilentSignInMiddleware>());
+
+        Task request = middleware.InvokeAsync(context);
+        await browser.CancelAsync();
+        document.SetResult(new OpenIdConnectConfiguration());
+        await request.WaitAsync(TestTimeout);
+
+        isPageShown.ShouldBeFalse();
+        log.Entries.ShouldBeEmpty();
+    }
+
+    /// <summary>
     /// A form post must never turn into a redirect that loses the form. The sign-in server answers here, so
     /// only the method keeps the post on this site.
     /// </summary>
@@ -120,7 +160,8 @@ public sealed class SilentSignInMiddlewareTests
     private static SilentSignInMiddleware CreateMiddleware(
         RequestDelegate next,
         IConfigurationManager<OpenIdConnectConfiguration> signInServer,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        ILogger<SilentSignInMiddleware>? logger = null)
     {
         IOptionsMonitor<OpenIdConnectOptions> optionsMonitor = Substitute.For<IOptionsMonitor<OpenIdConnectOptions>>();
         optionsMonitor.Get(OpenIdConnectDefaults.AuthenticationScheme)
@@ -130,6 +171,6 @@ public sealed class SilentSignInMiddlewareTests
             next,
             new SignInServerDiscovery(optionsMonitor),
             timeProvider,
-            NullLogger<SilentSignInMiddleware>.Instance);
+            logger ?? NullLogger<SilentSignInMiddleware>.Instance);
     }
 }

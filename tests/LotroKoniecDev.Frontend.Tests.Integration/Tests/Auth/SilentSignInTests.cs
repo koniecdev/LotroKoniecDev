@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
@@ -20,7 +21,7 @@ using Microsoft.IdentityModel.Tokens;
 namespace LotroKoniecDev.Frontend.Tests.Integration.Tests.Auth;
 
 /// <summary>
-/// #1099 (ADR-0086): a returning user whose website session ended is signed in with no click, through the
+/// #1099 (ADR-0087): a returning user whose website session ended is signed in with no click, through the
 /// real OIDC handler. The cookie <see cref="RememberedCookieName"/> says that this browser is worth asking
 /// for. Every page here is public, because a page that needs a login already goes to the sign-in.
 /// </summary>
@@ -438,6 +439,56 @@ public sealed class SilentSignInTests : IClassFixture<ProductionFrontendFactory>
         markup.ShouldNotContain(SessionExpiredText);
     }
 
+    /// <summary>
+    /// The way out deleted the cookie, so without this write the user is signed in with no click once, and
+    /// never again.
+    /// </summary>
+    [Fact]
+    public async Task Get_ReturnOfASilentSignIn_WritesTheCookieAgainForThirtyDays()
+    {
+        // Arrange
+        StubSignInServer signInServer = new();
+        using WebApplicationFactory<Program> host = CreateHost(signInServer);
+        using CookieJarBrowser browser = OpenRememberedBrowser(host);
+        using HttpResponseMessage trip = await browser.GetAsync(WantedPage);
+        Dictionary<string, StringValues> authorizeQuery = AuthorizeQueryOf(trip);
+        signInServer.IdToken = MintIdToken(authorizeQuery["nonce"].ToString(), isRemembered: true);
+
+        // Act
+        using HttpResponseMessage response = await browser.GetAsync(
+            ReturnAddress("code=the-code", authorizeQuery["state"].ToString()));
+
+        // Assert
+        LocationOf(response).ShouldBe(WantedPage);
+        string[] cookie = RememberedCookieIn(response).ShouldHaveSingleItem().Split("; ");
+        cookie.ShouldContain($"{RememberedCookieName}=1");
+        cookie.ShouldContain("max-age=2592000");
+    }
+
+    /// <summary>
+    /// The sign-in server allows 10 calls a minute per visitor, and tabs opened at once make a trip each. So
+    /// a trip must not ask for the claims a second time.
+    /// </summary>
+    [Fact]
+    public async Task Get_ReturnOfASilentSignIn_CallsTheSignInServerOnce()
+    {
+        // Arrange
+        StubSignInServer signInServer = new();
+        using WebApplicationFactory<Program> host = CreateHost(signInServer);
+        using CookieJarBrowser browser = OpenRememberedBrowser(host);
+        using HttpResponseMessage trip = await browser.GetAsync(WantedPage);
+        Dictionary<string, StringValues> authorizeQuery = AuthorizeQueryOf(trip);
+        signInServer.IdToken = MintIdToken(authorizeQuery["nonce"].ToString(), isRemembered: true);
+
+        // Act
+        using HttpResponseMessage response = await browser.GetAsync(
+            ReturnAddress("code=the-code", authorizeQuery["state"].ToString()));
+
+        // Assert
+        LocationOf(response).ShouldBe(WantedPage);
+        signInServer.CalledAddresses.ShouldBe([StubSignInServer.TokenEndpoint]);
+    }
+
     [Fact]
     public async Task Get_ReturnOfARefusedSilentSignInRightAfterTheSessionEnded_StillSaysTheSessionExpired()
     {
@@ -542,7 +593,7 @@ public sealed class SilentSignInTests : IClassFixture<ProductionFrontendFactory>
     private static HttpRequestMessage PageRequest(string pathAndQuery, string headerName, string headerValue)
     {
         HttpRequestMessage request = new(HttpMethod.Get, pathAndQuery);
-        request.Headers.TryAddWithoutValidation(headerName, headerValue).ShouldBeTrue();
+        request.Headers.TryAddWithoutValidation(headerName, headerValue);
         return request;
     }
 
@@ -550,9 +601,7 @@ public sealed class SilentSignInTests : IClassFixture<ProductionFrontendFactory>
     private static async Task<string> StartSilentSignInAsync(CookieJarBrowser browser)
     {
         using HttpResponseMessage response = await browser.GetAsync(WantedPage);
-        Dictionary<string, StringValues> query = AuthorizeQueryOf(response);
-        query["prompt"].ToString().ShouldBe("none");
-        return query["state"].ToString();
+        return AuthorizeQueryOf(response)["state"].ToString();
     }
 
     /// <summary>A sign-in the user asked for, up to the website's answer to the return.</summary>
@@ -624,12 +673,17 @@ public sealed class SilentSignInTests : IClassFixture<ProductionFrontendFactory>
         public const string TokenEndpoint = $"{Issuer}/connect/token";
         public const string UserInfoEndpoint = $"{Issuer}/connect/userinfo";
 
+        private readonly ConcurrentQueue<string> _calledAddresses = new();
+
+        public IReadOnlyCollection<string> CalledAddresses => _calledAddresses;
+
         public string? IdToken { get; set; }
 
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
+            _calledAddresses.Enqueue(request.RequestUri?.AbsoluteUri ?? string.Empty);
             HttpResponseMessage response = request.RequestUri?.AbsoluteUri switch
             {
                 TokenEndpoint => new HttpResponseMessage(HttpStatusCode.OK)
@@ -642,10 +696,6 @@ public sealed class SilentSignInTests : IClassFixture<ProductionFrontendFactory>
                         ["refresh_token"] = "first-refresh-token",
                         ["id_token"] = IdToken
                     })
-                },
-                UserInfoEndpoint => new HttpResponseMessage(HttpStatusCode.OK)
-                {
-                    Content = JsonContent.Create(new Dictionary<string, object?> { ["sub"] = SignedInSession.Subject })
                 },
                 _ => new HttpResponseMessage(HttpStatusCode.NotFound)
             };

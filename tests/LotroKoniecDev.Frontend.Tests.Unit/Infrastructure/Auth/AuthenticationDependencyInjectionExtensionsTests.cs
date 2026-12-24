@@ -257,7 +257,7 @@ public sealed class AuthenticationDependencyInjectionExtensionsTests
             .ShouldBeOfType<SameOriginDelegatingHandler>();
     }
 
-    /// <summary>#924: one handler serves every visitor's code exchange and userinfo call.</summary>
+    /// <summary>#924: one handler serves every visitor's code exchange.</summary>
     [Fact]
     public void AddFrontendAuthentication_OpenIdConnectBackchannel_KeepsNoCookies()
     {

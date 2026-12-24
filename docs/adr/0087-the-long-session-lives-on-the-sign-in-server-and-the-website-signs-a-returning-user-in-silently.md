@@ -1,4 +1,4 @@
-# ADR-0086: The Long Session Lives on the Sign-in Server, and the Website Signs a Returning User in Silently
+# ADR-0087: The Long Session Lives on the Sign-in Server, and the Website Signs a Returning User in Silently
 
 **Status:** Accepted
 **Date:** 2026-12-24
@@ -39,8 +39,9 @@ A sign-out or a new security stamp ends the long session at once, because it is 
 When a remembered visitor with no website session opens a page, the website sends the browser to the
 sign-in server with the standard `prompt=none` (OpenID Connect Core 1.0, section 3.1.2.1). The visitor
 comes back signed in, or the server answers `login_required` and the visitor sees the page signed out.
-Whatever else goes wrong, they get the page they asked for: never the error page, never a login form
-they did not ask for.
+When the return fails in another way, they also get the page they asked for: never the error page, never
+a login form they did not ask for. One answer keeps its own page, `access_denied`, because our server
+never sends it here (ADR-0067 §8).
 
 A middleware after the authorization does this for every page, so a new public page needs no attribute
 and no memory. It leaves out the pages that report on a sign-in or an error: `/auth`, `/Error`,
@@ -58,7 +59,7 @@ browser, and without it everybody who signs in would get a 30-day cookie, also a
 remembered. The claim never enters an access token.
 
 **It works once.** The silent sign-in deletes the cookie on its way out, and only a finished sign-in
-writes it again. So no failure can start a loop, and a sign-in server that is down costs a user one bad
+writes it again. So no failed trip can start a loop, and a sign-in server that is down costs a user one bad
 page, not every page. Both sign-outs delete it too, so "Wyloguj" holds even when the sign-in server
 cannot be reached.
 
@@ -68,9 +69,11 @@ such page made seven trips in Chrome 158.
 
 ### 4. `SameSite=Lax` for the sign-in server's cookie, and every use renews it
 
-With Lax a user who comes through a link on another site, such as Discord, is known. It opens nothing
-new: only a top-level GET carries the cookie, only `connect/authorize` turns it into anything, and its
-answer goes to a registered address. A form post from another site still does not carry it.
+With Lax a user who comes through a link on another site, such as Discord, is known. Only a top-level GET
+carries the cookie, and two endpoints act on it. `connect/authorize` sends its answer to a registered
+address only. `connect/logout` signs the user out, and a link on another site could do that before too:
+with Strict it cleared the browser's cookie, and with Lax it also deletes the session. A form post from
+another site still does not carry the cookie.
 
 Every use starts the cookie's own lifetime again: 30 days for a remembered sign-in, 30 minutes for the
 others. "Zapamiętaj mnie" stays unticked by default, so the privacy policy's sentence about necessary
@@ -90,6 +93,15 @@ The trip needs the address in the discovery document. Without a copy, the page w
 for it, then shows signed out and keeps the cookie. With a copy, the browser goes, whether the server is
 up or not: the owner ruled out a check before each sign-in (#1208).
 
+### 7. A return costs one call to the sign-in server, not two
+
+The website no longer calls `connect/userinfo` after it exchanges the code. That answer brought nothing:
+the OIDC handler copies only `sub`, `name` and `email` from it, and the ID token already holds them, and
+the roles too. The call took a permit from the 10 calls a minute that one visitor address has, and tabs
+opened at the same moment make a trip each. With it, four tabs used the whole minute, two of them failed,
+and the next click on "Zaloguj" got "Za dużo prób". ADR-0067 names the `sub` of the userinfo answer among
+the things the handler checks: with no call there is nothing to check.
+
 ## Consequences
 
 ### Positive
@@ -106,10 +118,16 @@ up or not: the owner ruled out a check before each sign-in (#1208).
 - **After a failed trip public pages show the user signed out**, until one click on "Zaloguj" or on a
   page that needs a login. No password is needed. The failed trip itself is one empty page while the
   sign-in server is down, until #1208 puts a readable page there. It can also meet a user who is active
-  right now, when their access token runs out during the outage.
-- **Three requests per trip** (authorize, token, userinfo), out of the 10 a minute that one visitor
-  address has. Five tabs restored at the same moment use all ten on authorize and token, so all five
-  trips fail. A sixth can end on the sign-in server's "Za dużo prób" page.
+  right now, when their access token runs out during the outage. A trip that never comes back costs the
+  same click, for example when the user closes the tab or opens another address in the middle of it.
+- **Two calls per trip** (authorize and token), out of the 10 a minute that one visitor address has. Up
+  to nine tabs opened at the same moment still end signed in: at least one trip gets both its calls, and
+  the tabs share its session. A tab whose own trip failed may show signed out until its next page view.
+  Ten or more at the same moment can all fail. Then the page after the tenth is the sign-in server's "Za
+  dużo prób", and "Zaloguj" works again after a minute.
+- When the translation API refuses fresh tokens (for example for some minutes after a hard change of the
+  signing key), each page view ends the session and makes one more trip, because each trip itself ends
+  well. There is no endless redirect.
 - **An address longer than about 5,400 characters cannot make the trip.** It travels inside `state`, and
   Kestrel reads at most 8,192 characters of a request line. The normal login has the same limit.
 - One more database update per sign-in, because every use renews the session.
@@ -166,7 +184,8 @@ page change for every visitor to save about ten lines.
   `UseAuthorization()`.
 - `RememberedSignInCookie`, `SilentSignInMark` (in the encrypted `state`, like the restart mark of #1578)
   and `SpeculativeLoad`.
-- `AuthenticationDependencyInjectionExtensions`: `OnMessageReceivedAsync` answers `login_required` before
+- `AuthenticationDependencyInjectionExtensions`: no `GetClaimsFromUserInfoEndpoint`;
+  `OnMessageReceivedAsync` answers `login_required` before
   the OIDC handler logs it as an error; `AnswerRemoteFailureAsync` answers every other silent failure
   first; `RememberTheSignIn` writes or deletes the cookie.
 - `SessionExpiryNotice.Consume` returns `false` for a signed-in user.

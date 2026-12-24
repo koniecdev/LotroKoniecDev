@@ -46,7 +46,7 @@ internal sealed class SessionExpiryNotice : ISessionExpiryNotice
             httpContext.Response.Cookies.Delete(CookieName, BuildDeleteOptions(httpContext.Request.IsHttps));
         }
 
-        // The website may have signed the user in again within the cookie's lifetime (ADR-0086).
+        // The website may have signed the user in again within the cookie's lifetime (ADR-0087).
         return httpContext.User.Identity is not { IsAuthenticated: true };
     }
 

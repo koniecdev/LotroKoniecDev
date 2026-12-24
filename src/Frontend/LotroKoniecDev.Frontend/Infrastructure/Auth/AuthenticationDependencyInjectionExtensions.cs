@@ -167,8 +167,9 @@ internal static partial class AuthenticationDependencyInjectionExtensions
         // secret: the secret proves the call comes from this server, PKCE that the code is this sign-in's.
         options.ResponseMode = OpenIdConnectResponseMode.Query;
         options.UsePkce = true;
+        // No userinfo call: the ID token already holds every claim that answer has. Each call to the sign-in
+        // server comes out of the visitor's 10 a minute, and tabs opened at once make one trip each (ADR-0087).
         options.SaveTokens = true;
-        options.GetClaimsFromUserInfoEndpoint = true;
         options.MapInboundClaims = false;
 
         options.CallbackPath = settings.CallbackPath;
@@ -212,9 +213,9 @@ internal static partial class AuthenticationDependencyInjectionExtensions
 
     /// <summary>
     /// <c>login_required</c> is the normal answer to a silent sign-in when the sign-in server no longer
-    /// knows the visitor (ADR-0086). It is answered here, before the handler checks the return, because
-    /// the handler logs every error answer as an error. The skipped checks protect a sign-in, and here
-    /// there is none: the visitor only goes to a page of this site.
+    /// knows the visitor (ADR-0087). It is answered here, before the handler checks the return, because
+    /// the handler logs every error answer as an error. Those checks protect a sign-in, and there is none:
+    /// the visitor only goes to a page of this site.
     /// </summary>
     private static Task OnMessageReceivedAsync(MessageReceivedContext context)
     {
@@ -235,7 +236,7 @@ internal static partial class AuthenticationDependencyInjectionExtensions
     }
 
     /// <summary>
-    /// Each failure is one of three kinds (#1578, ADR-0086).
+    /// Each failure is one of three kinds (#1578, ADR-0087).
     /// <para>
     /// A lost or stale sign-in: the correlation or nonce cookie is gone, the <c>state</c> is missing or
     /// unreadable, the request is no sign-in answer at all (a HEAD, a POST with no form, a token in the
@@ -243,7 +244,7 @@ internal static partial class AuthenticationDependencyInjectionExtensions
     /// </para>
     /// <para>
     /// A real failure, which ends on the error page: any other error answer of the sign-in server, a return
-    /// with no code, a failed token, ID token or userinfo step, a token answer that
+    /// with no code, a failed token or ID token step, a token answer that
     /// <see cref="OnTokenResponseReceivedAsync"/> refuses, and a form that cannot be read.
     /// </para>
     /// <para>
@@ -387,8 +388,7 @@ internal static partial class AuthenticationDependencyInjectionExtensions
 
     /// <summary>
     /// <c>SaveTokens</c> stores only <c>expires_at</c>, so the first token gets its refresh time here
-    /// (#1025). This runs after the userinfo call, which only moves the refresh a little earlier. The clock
-    /// is the one the handler used for <c>expires_at</c>.
+    /// (#1025). The clock is the one the handler used for <c>expires_at</c>.
     /// </summary>
     private static Task OnTicketReceivedAsync(TicketReceivedContext context)
     {

@@ -82,7 +82,7 @@ one password hash (a dummy one where there is no real one) as the second layer. 
 endpoint joins the list with a test in `ResponseTimeFloorEndpointTests`. The integration host runs
 a no-op floor, so only those tests see the real one.
 
-## The sign-in cookie (ADR-0062, ADR-0086)
+## The sign-in cookie (ADR-0062, ADR-0087)
 
 - It is `SameSite=Lax` on purpose: with Strict, a user who comes back through a link on another site is
   unknown here. A link on another site then carries the cookie too, so a new GET must not change data

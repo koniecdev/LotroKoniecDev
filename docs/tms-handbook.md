@@ -725,7 +725,7 @@ The system uses the standard web login flow. In plain words:
 7. If you ticked "Zapamiętaj mnie", the website also keeps a small cookie with no personal data
    (`.lotrokoniecdev.remembered-sign-in`, 30 days). When its own session is gone and you open any
    page, it asks auth-api to sign you in with no screen (`prompt=none`), so you come back signed in.
-   If auth-api no longer knows you, you see the page signed out, with no error (ADR-0086).
+   If auth-api no longer knows you, you see the page signed out, with no error (ADR-0087).
 
 If auth-api is down and the frontend has no cached copy of its discovery document, the login
 button leads to a friendly **503 "login unavailable"** page instead of an error.
@@ -1101,7 +1101,7 @@ The trade-off (we own security updates and key management) is accepted; Part 12,
   everyone out. The RSA objects are never disposed on purpose — OpenIddict needs them for the whole
   process to serve JWKS.
 - **Session cookies**: the auth server's own login cookie (HttpOnly, SameSite=Lax) lasts 30 minutes
-  from its last use, or 30 days with "Zapamiętaj mnie" (ADR-0086). It re-validates the user's
+  from its last use, or 30 days with "Zapamiętaj mnie" (ADR-0087). It re-validates the user's
   **security stamp on every request**, so a
   password change or account deletion kills every live session at once. The cookie carries only a
   session key: the session itself lives in the auth database, encrypted, and every sign-in gets a

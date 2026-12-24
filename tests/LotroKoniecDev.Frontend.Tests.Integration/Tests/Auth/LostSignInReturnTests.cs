@@ -1,9 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Net.Mime;
 using System.Security.Claims;
 using System.Security.Cryptography;
-using System.Text;
 using LotroKoniecDev.Frontend.Tests.Integration.Shared;
 using LotroKoniecDev.Tests.Shared;
 using Microsoft.AspNetCore.Authentication;
@@ -380,23 +378,17 @@ public sealed class LostSignInReturnTests : IClassFixture<ProductionFrontendFact
     }
 
     [Theory]
-    [InlineData(HttpStatusCode.InternalServerError, "server_error", HttpStatusCode.OK, MediaTypeNames.Application.Json)]
-    [InlineData(HttpStatusCode.BadRequest, "invalid_request", HttpStatusCode.OK, MediaTypeNames.Application.Json)]
-    [InlineData(HttpStatusCode.OK, null, HttpStatusCode.InternalServerError, MediaTypeNames.Application.Json)]
-    [InlineData(HttpStatusCode.OK, null, HttpStatusCode.OK, MediaTypeNames.Text.Plain)]
-    public async Task Get_ReturnWhileTheSignInServerFailsACall_ShowsTheErrorPage(
+    [InlineData(HttpStatusCode.InternalServerError, "server_error")]
+    [InlineData(HttpStatusCode.BadRequest, "invalid_request")]
+    public async Task Get_ReturnWhileTheSignInServerFailsTheTokenCall_ShowsTheErrorPage(
         HttpStatusCode tokenStatus,
-        string? tokenError,
-        HttpStatusCode userInfoStatus,
-        string userInfoContentType)
+        string tokenError)
     {
         // Arrange
         StubSignInServer signInServer = new()
         {
             TokenStatus = tokenStatus,
-            TokenError = tokenError,
-            UserInfoStatus = userInfoStatus,
-            UserInfoContentType = userInfoContentType
+            TokenError = tokenError
         };
         using WebApplicationFactory<Program> host = CreateHost(signInServer);
         SignInStart start = await StartSignInAsync(host, LoginPath);
@@ -592,8 +584,7 @@ public sealed class LostSignInReturnTests : IClassFixture<ProductionFrontendFact
         {
             Issuer = Issuer,
             AuthorizationEndpoint = AuthorizationEndpoint,
-            TokenEndpoint = StubSignInServer.TokenEndpoint,
-            UserInfoEndpoint = StubSignInServer.UserInfoEndpoint
+            TokenEndpoint = StubSignInServer.TokenEndpoint
         };
         configuration.SigningKeys.Add(_signingKey);
 
@@ -692,17 +683,12 @@ public sealed class LostSignInReturnTests : IClassFixture<ProductionFrontendFact
     private sealed class StubSignInServer : HttpMessageHandler
     {
         public const string TokenEndpoint = $"{Issuer}/connect/token";
-        public const string UserInfoEndpoint = $"{Issuer}/connect/userinfo";
 
         public string? IdToken { get; set; }
 
         public HttpStatusCode TokenStatus { get; init; } = HttpStatusCode.OK;
 
         public string? TokenError { get; init; }
-
-        public HttpStatusCode UserInfoStatus { get; init; } = HttpStatusCode.OK;
-
-        public string UserInfoContentType { get; init; } = MediaTypeNames.Application.Json;
 
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
@@ -724,13 +710,6 @@ public sealed class LostSignInReturnTests : IClassFixture<ProductionFrontendFact
                         ["refresh_token"] = "first-refresh-token",
                         ["id_token"] = IdToken
                     })
-                },
-                UserInfoEndpoint => new HttpResponseMessage(UserInfoStatus)
-                {
-                    Content = new StringContent(
-                        $$"""{"sub":"{{SignedInSession.Subject}}"}""",
-                        Encoding.UTF8,
-                        UserInfoContentType)
                 },
                 _ => new HttpResponseMessage(HttpStatusCode.NotFound)
             };

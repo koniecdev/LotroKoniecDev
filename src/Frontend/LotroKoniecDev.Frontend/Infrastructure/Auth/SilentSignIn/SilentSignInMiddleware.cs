@@ -9,20 +9,20 @@ using Microsoft.Net.Http.Headers;
 namespace LotroKoniecDev.Frontend.Infrastructure.Auth.SilentSignIn;
 
 /// <summary>
-/// Signs a returning user in with no click (ADR-0086). A public page asks for no login, so without this it
+/// Signs a returning user in with no click (ADR-0087). A public page asks for no login, so without this it
 /// shows a remembered user signed out once the website session ends. The browser goes to the sign-in
 /// server with the standard <c>prompt=none</c> and comes back signed in, or signed out with no error.
 /// </summary>
 internal sealed partial class SilentSignInMiddleware
 {
+    /// <summary>What Blazor's script sends when it loads the next page without leaving this one.</summary>
+    private const string EnhancedNavigationAccept = "text/html; blazor-enhanced-nav=on";
+
+    private const string EnhancedNavigationHeader = "blazor-enhanced-nav";
+    private const string EnhancedNavigationRedirectHeader = "blazor-enhanced-nav-redirect-location";
+
     /// <summary>A page view waits for this call.</summary>
     internal static readonly TimeSpan DiscoveryTimeLimit = TimeSpan.FromSeconds(2);
-
-    /// <summary>What Blazor's script sends when it loads the next page without leaving this one.</summary>
-    internal const string EnhancedNavigationAccept = "text/html; blazor-enhanced-nav=on";
-
-    internal const string EnhancedNavigationHeader = "blazor-enhanced-nav";
-    internal const string EnhancedNavigationRedirectHeader = "blazor-enhanced-nav-redirect-location";
 
     /// <summary>
     /// Pages that report on a sign-in or an error. The error pages also run a second time for another
@@ -98,9 +98,8 @@ internal sealed partial class SilentSignInMiddleware
 
     /// <summary>
     /// A fetch from a script does not carry the sign-in server's cookie, so the silent sign-in needs a page
-    /// load of its own. This is the answer the framework gives when a page redirects to another site.
-    /// Without the first header the script also loads the page in full, but it never stops when the address
-    /// has a "#" in it.
+    /// load of its own. These are the headers the framework sends when a page redirects to another site.
+    /// Without them the script never stops on an address with a "#" in it.
     /// </summary>
     private static void AnswerWithAFullPageLoad(HttpResponse response, string wantedPage)
     {

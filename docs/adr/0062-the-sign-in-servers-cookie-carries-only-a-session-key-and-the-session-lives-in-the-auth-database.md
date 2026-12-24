@@ -159,7 +159,7 @@ Neither direction ends on an error page. `SignInSessionTests` pins the first one
   before. The other account pages do not read this cookie: the default scheme is the OpenIddict token,
   not the cookie.
 - One insert per sign-in, plus a delete when the browser still held an older session; one update per
-  slide (at most about once per half of the cookie's lifetime; since ADR-0086 on every use, see the
+  slide (at most about once per half of the cookie's lifetime; since ADR-0087 on every use, see the
   amendment below); and one delete per sign-out.
 - We subclass the framework's cookie handler and repeat two of its details it does not publish: the
   session key's claim type and how it opens the cookie. One test pins the claim type against a real
@@ -236,7 +236,7 @@ product.
 - ASP.NET Core, `ITicketStore` and `CookieAuthenticationOptions.SessionStore`:
   https://learn.microsoft.com/dotnet/api/microsoft.aspnetcore.authentication.cookies.cookieauthenticationoptions.sessionstore
 
-## Amendment (2026-12-24, #1099, ADR-0086): every use renews the session
+## Amendment (2026-12-24, #1099, ADR-0087): every use renews the session
 
 Every use of the cookie at `connect/authorize` now starts its lifetime again, not only a use past half of
 it. Otherwise a remembered user seen on day 3 would be signed out on day 30. This changes two trade-offs
@@ -248,4 +248,4 @@ above:
   request that answers after a login POST, not only for one that slides. The result is the same: the user
   signs in once more, and nothing comes back to life.
 
-The cookie is also `SameSite=Lax` now, not `Strict`. ADR-0086 decision 4 says why.
+The cookie is also `SameSite=Lax` now, not `Strict`. ADR-0087 decision 4 says why.

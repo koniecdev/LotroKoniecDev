@@ -434,7 +434,7 @@ public sealed partial class SignInSessionTests : EndpointsTestBase
         RenewedCookieIn(response).Split("; ").ShouldContain("samesite=lax");
     }
 
-    /// <summary>The website reads it to know that this browser is worth asking for (ADR-0086).</summary>
+    /// <summary>The website reads it to know that this browser is worth asking for (ADR-0087).</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

@@ -7,7 +7,7 @@ using Shouldly;
 namespace LotroKoniecDev.Frontend.E2E.Tests.Flows;
 
 /// <summary>
-/// #1099 (ADR-0086): a user who ticked "Zapamiętaj mnie" comes back to a public page and is signed in with
+/// #1099 (ADR-0087): a user who ticked "Zapamiętaj mnie" comes back to a public page and is signed in with
 /// no click. The website and the sign-in server are two different sites to the browser here, so the flow
 /// with the clicked link also proves that the sign-in server's cookie is not SameSite=Strict.
 /// </summary>

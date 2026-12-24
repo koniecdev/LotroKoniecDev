@@ -31,7 +31,6 @@ public sealed class FirstSignInRefreshTimeTests : IClassFixture<ProductionFronte
 
     private static readonly Uri AuthorizationEndpoint = new($"{Issuer}/connect/authorize");
     private static readonly Uri TokenEndpoint = new($"{Issuer}/connect/token");
-    private static readonly Uri UserInfoEndpoint = new($"{Issuer}/connect/userinfo");
 
     private readonly ProductionFrontendFactory _factory;
     private readonly RSA _signingRsa = RSA.Create(2048);
@@ -96,8 +95,7 @@ public sealed class FirstSignInRefreshTimeTests : IClassFixture<ProductionFronte
         {
             Issuer = Issuer,
             AuthorizationEndpoint = AuthorizationEndpoint.AbsoluteUri,
-            TokenEndpoint = TokenEndpoint.AbsoluteUri,
-            UserInfoEndpoint = UserInfoEndpoint.AbsoluteUri
+            TokenEndpoint = TokenEndpoint.AbsoluteUri
         };
         configuration.SigningKeys.Add(signingKey);
 
@@ -186,10 +184,6 @@ public sealed class FirstSignInRefreshTimeTests : IClassFixture<ProductionFronte
                         ["refresh_token"] = "first-refresh-token",
                         ["id_token"] = IdToken
                     })
-                },
-                { } uri when uri == UserInfoEndpoint => new HttpResponseMessage(HttpStatusCode.OK)
-                {
-                    Content = JsonContent.Create(new Dictionary<string, object?> { ["sub"] = Subject })
                 },
                 _ => new HttpResponseMessage(HttpStatusCode.NotFound)
             };

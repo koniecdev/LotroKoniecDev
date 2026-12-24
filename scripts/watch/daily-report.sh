@@ -88,9 +88,9 @@ days_before() {
 
 open_report_home() {
     mkdir -p "$REPORT_HOME/reports" "$REPORT_HOME/days" "$REPORT_HOME/outbox"
-    # What a stopped run left behind.
-    rm -f "$REPORT_HOME"/*.part "$REPORT_HOME"/*/*.part
-    if [ -f "$LOG_FILE" ] && tail -n 500 "$LOG_FILE" > "$LOG_FILE.part"; then mv "$LOG_FILE.part" "$LOG_FILE"; fi
+    # What a stopped run left behind. A file that another program holds never stops this run.
+    rm -f "$REPORT_HOME"/*.part "$REPORT_HOME"/*/*.part || true
+    if [ -f "$LOG_FILE" ] && tail -n 500 "$LOG_FILE" > "$LOG_FILE.part"; then mv "$LOG_FILE.part" "$LOG_FILE" || true; fi
 }
 
 # Names the first line of the config that is not a rule, or says nothing.
@@ -148,8 +148,8 @@ send_outbox() {
     done
     [ "${#files[@]}" -gt 0 ] || return 0
 
-    # The room that stays free is for the last line, which can name 13 days.
-    if ! text="$(sort -s -t $'\t' -k1,1nr "${files[@]}" | cut -f2- | awk -v room=$((MESSAGE_LIMIT - 200)) '
+    # The room that stays free is for the last line, which can name 14 days.
+    if ! text="$(sort -s -t $'\t' -k1,1nr "${files[@]}" | cut -f2- | awk -v room=$((MESSAGE_LIMIT - 250)) '
         BEGIN { text = "LOTRO daily report: something is off." }
         !cut && length(text) + 1 + length($0) <= room { text = text "\n" $0; next }
         { cut++; day = substr($0, 1, 10) }
@@ -214,6 +214,11 @@ fetch_day() {
     [[ "$tried" != *" $day "* ]] || return 1
     tried+=" $day "
 
+    if ! true > "$file.part"; then
+        read_error='this computer could not save the numbers'
+        say "Could not read $day: $read_error."
+        return 1
+    fi
     if [ "$reads" -gt 0 ]; then sleep "$PAUSE_SECONDS"; fi
     reads=$((reads + 1))
     ask_server "$day" "$file.part" || status=$?
@@ -256,8 +261,15 @@ compare() {
         # A gauge has no value on a day that did not send it. A count that was not sent was 0.
         function is_gauge(group) { return group ~ /^(memory-free-min|swap-out-peak|cpu-peak|disk-free|disk-days-left|monitoring-memory)$/ }
         function is_path(group) { return group ~ /^path-/ }
-        # The server leaves out a count of 0, so a name of the earlier days still has a value today.
-        function is_missing(group, name) { return !((group, name) in value) && (is_gauge(group) || group == "version") }
+        function is_unread(group, name) { return (group, name) in value && value[group, name] == "?" }
+        # The server leaves out a count of 0, so a name of the earlier days still has a value today. Not when
+        # the server sent `?` for the whole group, or for the app or server that the name starts with.
+        function is_missing(group, name,    first) {
+            if ((group, name) in value) return 0
+            first = name
+            sub(/ .*/, "", first)
+            return is_gauge(group) || group == "version" || is_unread(group, "-") || is_unread(group, first)
+        }
         function today_of(group, name) { return (group, name) in value ? value[group, name] : 0 }
         function has_usual(group, name) { return days >= smallest && group != "version" && (!is_gauge(group) || (group, name) in sent) }
         function usual(group, name) { return sum[group, name] / (is_gauge(group) ? sent[group, name] : days) }
@@ -302,8 +314,9 @@ compare() {
         }
         function to_phone(rank, text) { printf "%.1f\t%s\n", rank, text > phone }
 
-        function print_row(group, name, number) {
-            printf "| %s | %s | %s |\n", cell(name), number, has_usual(group, name) ? short(usual(group, name)) : "-"
+        function print_row(group, name, number,    known) {
+            known = has_usual(group, name) && (number != "?" || (group, name) in sent)
+            printf "| %s | %s | %s |\n", cell(name), number, known ? short(usual(group, name)) : "-"
         }
         function print_paths(group,    i, best, printed) {
             for (printed = 0; printed < 10; printed++) {
@@ -416,6 +429,12 @@ compare() {
     ' phase=config "$CONFIG_FILE" phase=day "$REPORT_HOME/days/$day.tsv" phase=base "$@" > "$report"
 }
 
+# save_for_phone <outbox file without its end>. A day that is quiet now also takes back older lines that
+# still wait.
+save_for_phone() {
+    if [ -s "$1.part" ]; then mv "$1.part" "$1.txt"; else rm -f "$1.part" "$1.txt"; fi
+}
+
 # write_report <day>. The report file is the sign that the day is done, so it gets its name last. Every
 # step is checked by hand: the caller asks for the status, and bash then ignores `set -e` in here.
 write_report() {
@@ -438,7 +457,7 @@ write_report() {
     done
 
     if ! compare "$day" "$report.part" "$outbox.part" "${baseline[@]}" \
-        || { [ -s "$outbox.part" ] && ! mv "$outbox.part" "$outbox.txt"; } \
+        || ! save_for_phone "$outbox" \
         || ! mv "$report.part" "$report"; then
         failure='this computer could not write the report'
         say "Could not write the report of $day."
@@ -447,18 +466,18 @@ write_report() {
     if [ -f "$outbox.txt" ]; then
         say "Wrote the report of $day. Something is off."
     else
-        rm -f "$outbox.part"
         say "Wrote the report of $day. Nothing is off."
     fi
 }
 
+# The lines for the phone get old too: nobody can open the report they are about any more.
 delete_old_files() {
     local file name limit
     limit="$(days_before "$today" "$KEEP_DAYS")"
-    for file in "$REPORT_HOME"/reports/*.md "$REPORT_HOME"/days/*.tsv; do
+    for file in "$REPORT_HOME"/reports/*.md "$REPORT_HOME"/days/*.tsv "$REPORT_HOME"/outbox/*.txt; do
         name="${file##*/}"
         name="${name%.*}"
-        if [[ "$name" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] && [[ "$name" < "$limit" ]]; then rm -f "$file"; fi
+        if [[ "$name" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] && [[ "$name" < "$limit" ]]; then rm -f "$file" || true; fi
     done
 }
 

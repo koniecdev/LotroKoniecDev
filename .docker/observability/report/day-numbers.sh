@@ -294,8 +294,20 @@ read_log_slice() {
     rows '.data.result[] | ["alert-mail-failed", "-", count] | row'
 }
 
+# mark_unknown <source>: `?` for every count that comes from the log of a source.
+mark_unknown() {
+    local group
+    case "$1" in
+        auth-api) for group in sign-in token-refused account-new mail-sent mail-retried mail-failed; do print_row "$group" - '?'; done ;;
+        tms-api) for group in saves overwrites; do print_row "$group" - '?'; done ;;
+        grafana) for group in alert alert-mail-failed; do print_row "$group" - '?'; done ;;
+    esac
+    [ "$1" != grafana ] || return 0
+    for group in path-4xx path-401-404 path-5xx path-499 path-slow-3s path-slow-10s; do print_row "$group" "$1" '?'; done
+}
+
 read_logs() {
-    local from="$day_start" to name
+    local from="$day_start" to name slices=0
 
     for name in frontend tms-api auth-api grafana; do
         print_row log-gap "$name" 0
@@ -308,16 +320,23 @@ read_logs() {
         [ "$to" -le "$day_end" ] || to="$day_end"
         read_log_slice "$from" "$to"
         from="$to"
+        slices=$((slices + 1))
         sleep 1
+    done
+
+    # A source that wrote nothing all day: its counts are unknown, not 0.
+    for name in frontend tms-api auth-api grafana; do
+        if [ "$(grep -c "^log-gap"$'\t'"$name"$'\t'"1$" "$work/rows")" -eq "$slices" ]; then mark_unknown "$name"; fi
     done
 }
 
-# Adds up the lines that several slices gave for the same name.
+# Adds up the lines that several slices gave for the same name. An unknown part makes the sum unknown.
 add_up() {
     awk -F '\t' '
         {
             key = $1 FS $2
             if (!(key in value)) { order[++count] = key; value[key] = $3 }
+            else if ($3 == "?") value[key] = "?"
             else value[key] += $3
         }
         END { for (i = 1; i <= count; i++) printf "%s\t%s\n", order[i], value[order[i]] }

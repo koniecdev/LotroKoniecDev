@@ -22,7 +22,7 @@ internal sealed class CompanionDatasetConfiguration : IEntityTypeConfiguration<C
                 .HasColumnName(nameof(CompanionDataset.Label))
                 .HasMaxLength(CompanionDatasetLabel.MaxLength));
 
-        // The private field, because EF Core 10 maps only a List<T> to JSON, and a public one could be
+        // The private field, because EF Core 10 needs a list that it can fill, and a public one could be
         // changed (ADR-0079).
         builder.Ignore(companionDataset => companionDataset.PerKind);
         builder.ComplexCollection<List<CompanionKindCounts>, CompanionKindCounts>(PerKindField, perKindBuilder =>

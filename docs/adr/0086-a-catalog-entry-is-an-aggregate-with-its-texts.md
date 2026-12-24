@@ -158,9 +158,9 @@ would only confuse.
 
 ### Negative / Accepted Trade-offs
 
-- A load through the write context fails when a row holds a kind this release does not know, or any other
-  value its rules refuse. So nothing may load entries or datasets there when they can hold one. Today
-  nothing does, and a delete by kind loads nothing.
+- A load through the write context fails when a row holds a kind this release does not know, or a DID, a name
+  or a category its rules refuse. So nothing may load entries or datasets there when they can hold one.
+  Today nothing does, and a delete by kind loads nothing.
 - Our ids change on every import, so nothing outside the catalog may store a `CatalogEntryId`. Nothing in
   the database stops a later table from doing it. This ADR and review do.
 - Every access to `TextSlots` sorts again, so a caller reads it once per entry.

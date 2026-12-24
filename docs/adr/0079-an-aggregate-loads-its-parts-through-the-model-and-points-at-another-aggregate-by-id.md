@@ -27,7 +27,7 @@ It loads with the row like any other column. First case: the DID, the name and t
   sorted, because a load has no order. It is the only collection part of its aggregate, so no load
   multiplies rows.
 - `CompanionDataset.PerKind` is a list of value objects in one JSON column: a complex collection, mapped by
-  its private field. EF Core 10 needs a `List<T>` there, and a public one could be changed.
+  its private field. EF Core 10 needs a list that it can fill there, and a public one could be changed.
 
 `CatalogAggregateLoadTests` pins both.
 

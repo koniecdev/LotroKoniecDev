@@ -47,7 +47,7 @@ catalog entry covers.
 | **Companion dataset** | One uploaded snapshot of LOTRO Companion's `lore/*.xml` files (e.g. "Update 48.5"). Replace-per-kind on import; carries a freeform label + import stats. |
 | **Dangling slot** | A slot whose `(FileId, GossipId)` matches no live Translation row (version skew or our soft-removal). Kept, counted, hidden from progress denominators. |
 | **Membership** | The reverse view: the catalog entries (+roles) a given translation row belongs to. One row can belong to many entries; most rows belong to none ("uncategorized"). |
-| **Entry progress** | Per-entry counters over its non-dangling slots: `Total / Approved / Draft / NeedsReview / Untranslated`. "Complete" = all Approved. |
+| **Entry progress** | Per-entry counters over its non-dangling slots: `Total / Approved / Draft / NeedsReview / Untranslated`. "Complete" = all Approved. A slot whose row is `NothingToTranslate` (#1421) is in no counter, `Total` included, as in every other progress number. |
 
 ## In scope
 

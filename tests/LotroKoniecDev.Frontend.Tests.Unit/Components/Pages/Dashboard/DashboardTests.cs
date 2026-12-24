@@ -15,15 +15,8 @@ public sealed class DashboardTests : BunitContext
 {
     private readonly ITranslationSystemClient _client = Substitute.For<ITranslationSystemClient>();
 
-    public DashboardTests()
-    {
-        Services.AddSingleton(_client);
-        Services.AddSingleton(StubDiscoveryCache.AdvertisingGet(Rels.TranslationStats));
-        Services.AddScoped<DashboardStatsLoader>();
-    }
-
     [Fact]
-    public void Render_ShowsTheRowsWithNothingToTranslateOnTheirOwnLineOutsideTheProgressNumbers()
+    public void Render_WithRowsThatHaveNothingToTranslate_ShowsThemOnTheirOwnLineOutsideTheProgressNumbers()
     {
         // Arrange
         _client
@@ -39,5 +32,12 @@ public sealed class DashboardTests : BunitContext
         line.TextContent.Trim().ShouldBe("Nie do tłumaczenia: 57");
         component.FindAll(".stat-tile .num").Select(number => number.TextContent).ShouldBe(["200", "150", "80", "120"]);
         component.Find(".panel .progress-caption").TextContent.Trim().ShouldBe("40% zatwierdzone (80 z 200)");
+    }
+
+    public DashboardTests()
+    {
+        Services.AddSingleton(_client);
+        Services.AddSingleton(StubDiscoveryCache.AdvertisingGet(Rels.TranslationStats));
+        Services.AddScoped<DashboardStatsLoader>();
     }
 }

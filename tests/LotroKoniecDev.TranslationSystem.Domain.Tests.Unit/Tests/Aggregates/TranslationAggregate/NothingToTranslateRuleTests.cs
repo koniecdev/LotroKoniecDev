@@ -17,6 +17,8 @@ public sealed class NothingToTranslateRuleTests
     [InlineData("...[ps]")]
     [InlineData("[e]")]
     [InlineData("[e][PS]")]
+    [InlineData("...[nps]")]
+    [InlineData("[vps]")]
     [InlineData("100%")]
     [InlineData("1")]
     [InlineData("<--DO_NOT_TOUCH!-->")]

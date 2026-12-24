@@ -6,6 +6,7 @@ using LotroKoniecDev.Frontend.Components.Pages.Account;
 using LotroKoniecDev.Frontend.Components.Pages.ImportExport;
 using LotroKoniecDev.Frontend.Components.Pages.Install;
 using LotroKoniecDev.Frontend.Infrastructure.Auth;
+using LotroKoniecDev.Frontend.Infrastructure.Auth.SilentSignIn;
 using LotroKoniecDev.Frontend.Infrastructure.Errors;
 using LotroKoniecDev.Frontend.Infrastructure.Security;
 using LotroKoniecDev.Frontend.Settings;
@@ -220,6 +221,9 @@ try
 
     app.UseAuthentication();
     app.UseAuthorization();
+
+    // After the authorization, so a page that needs a login keeps its own way to the sign-in.
+    app.UseSilentSignIn();
 
     app.UseAntiforgery();
 

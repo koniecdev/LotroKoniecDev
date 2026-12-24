@@ -729,6 +729,10 @@ The system uses the standard web login flow. In plain words:
    session survives while its access token still works, and the next page tries again (#1062).
    When nothing can be saved, you are signed out cleanly and see a one-time "session expired"
    note.
+7. If you ticked "Zapamiętaj mnie", the website also keeps a small cookie with no personal data
+   (`.lotrokoniecdev.remembered-sign-in`, 30 days). When its own session is gone and you open any
+   page, it asks auth-api to sign you in with no screen (`prompt=none`), so you come back signed in.
+   If auth-api no longer knows you, you see the page signed out, with no error (ADR-0087).
 
 If auth-api is down and the frontend has no cached copy of its discovery document, the login
 button leads to a friendly **503 "login unavailable"** page instead of an error.
@@ -1108,8 +1112,9 @@ The trade-off (we own security updates and key management) is accepted; Part 12,
   environment file, with a slot for the *previous* signing key so keys can rotate without signing
   everyone out. The RSA objects are never disposed on purpose — OpenIddict needs them for the whole
   process to serve JWKS.
-- **Session cookies**: the auth server's own login cookie is strict (HttpOnly, SameSite=Strict,
-  30-minute sliding) and re-validates the user's **security stamp on every request**, so a
+- **Session cookies**: the auth server's own login cookie (HttpOnly, SameSite=Lax) lasts 30 minutes
+  from its last use, or 30 days with "Zapamiętaj mnie" (ADR-0087). It re-validates the user's
+  **security stamp on every request**, so a
   password change or account deletion kills every live session at once. The cookie carries only a
   session key: the session itself lives in the auth database, encrypted, and every sign-in gets a
   new one (ADR-0062). Signing out deletes this browser's session on the server, so a stolen copy

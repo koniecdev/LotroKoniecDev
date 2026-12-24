@@ -22,6 +22,8 @@ public sealed class PrivacyPolicyPageTests : EndpointsTestBase
     [InlineData("dane kont usuniętych po jej utworzeniu usuwamy ponownie, zanim wrócą do serwisu")]
     [InlineData("wyłącznie do odtworzenia danych po awarii lub nadużyciu oraz do okresowego sprawdzenia, że da się je odtworzyć")]
     [InlineData("<strong>Cookie informacji o plikach cookie</strong> — zapamiętuje, że w tej przeglądarce wyświetliliśmy już informację o plikach cookie")]
+    [InlineData("<strong>Cookie zapamiętanego logowania</strong> — powstaje tylko wtedy, gdy przy logowaniu zaznaczysz „Zapamiętaj mnie na tym urządzeniu”")]
+    [InlineData("(<code>.lotrokoniecdev.remembered-sign-in</code>, ważne 30 dni od ostatniego logowania, także automatycznego). Znika, gdy się wylogujesz")]
     [InlineData("oraz aplikacja na komputer <strong>„LOTRO po Polsku”</strong> przetwarzają dane osobowe")]
     [InlineData("Przetwarzamy wyłącznie dane niezbędne do działania serwisu i aplikacji na komputer oraz raporty o błędach i statystyki użycia z tej aplikacji:")]
     [InlineData("<strong>Raporty o błędach aplikacji na komputer</strong> — gdy klikniesz w niej „Wyślij raport”, a po awarii aplikacji także bez kliknięcia, jeśli się na to zgodzisz. Co zawiera raport, opisuje sekcja 09")]

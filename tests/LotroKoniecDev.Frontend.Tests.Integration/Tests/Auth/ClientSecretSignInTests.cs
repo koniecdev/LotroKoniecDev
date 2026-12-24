@@ -31,7 +31,6 @@ public sealed class ClientSecretSignInTests : IClassFixture<ProductionFrontendFa
 
     private static readonly Uri AuthorizationEndpoint = new($"{Issuer}/connect/authorize");
     private static readonly Uri TokenEndpoint = new($"{Issuer}/connect/token");
-    private static readonly Uri UserInfoEndpoint = new($"{Issuer}/connect/userinfo");
 
     // Built rather than written out, so no secret scanner mistakes test data for a key. Shaped like
     // openssl rand -base64 32, whose '+', '/' and '=' must survive the form encoding.
@@ -151,8 +150,7 @@ public sealed class ClientSecretSignInTests : IClassFixture<ProductionFrontendFa
         {
             Issuer = Issuer,
             AuthorizationEndpoint = AuthorizationEndpoint.AbsoluteUri,
-            TokenEndpoint = TokenEndpoint.AbsoluteUri,
-            UserInfoEndpoint = UserInfoEndpoint.AbsoluteUri
+            TokenEndpoint = TokenEndpoint.AbsoluteUri
         };
         configuration.SigningKeys.Add(signingKey);
 
@@ -226,12 +224,7 @@ public sealed class ClientSecretSignInTests : IClassFixture<ProductionFrontendFa
                 };
             }
 
-            return request.RequestUri == UserInfoEndpoint
-                ? new HttpResponseMessage(HttpStatusCode.OK)
-                {
-                    Content = JsonContent.Create(new Dictionary<string, object?> { ["sub"] = Subject })
-                }
-                : new HttpResponseMessage(HttpStatusCode.NotFound);
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
         }
     }
 }

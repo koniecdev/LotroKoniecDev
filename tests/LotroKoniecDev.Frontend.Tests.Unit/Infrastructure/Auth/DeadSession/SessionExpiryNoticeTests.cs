@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using LotroKoniecDev.Frontend.Infrastructure.Auth.DeadSession;
 using Microsoft.AspNetCore.Http;
 using NSubstitute;
@@ -29,6 +30,25 @@ public sealed class SessionExpiryNoticeTests
         bool raised = notice.Consume();
 
         raised.ShouldBeTrue();
+    }
+
+    /// <summary>The website may sign the user in again within the cookie's lifetime (#1814).</summary>
+    [Fact]
+    public void Consume_WhenMarkerCookiePresentForASignedInUser_ReturnsFalseAndDeletesTheCookie()
+    {
+        DefaultHttpContext httpContext = new()
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "user-1")], authenticationType: "Cookies"))
+        };
+        httpContext.Request.Headers.Cookie = $"{SessionExpiryNotice.CookieName}=1";
+        SessionExpiryNotice notice = CreateNotice(httpContext);
+
+        bool raised = notice.Consume();
+
+        raised.ShouldBeFalse();
+        httpContext.Response.Headers.SetCookie
+            .ToString()
+            .ShouldStartWith($"{SessionExpiryNotice.CookieName}=; expires=Thu, 01 Jan 1970");
     }
 
     [Fact]

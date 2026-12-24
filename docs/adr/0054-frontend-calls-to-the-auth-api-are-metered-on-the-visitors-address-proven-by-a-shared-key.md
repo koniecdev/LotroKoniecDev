@@ -42,7 +42,8 @@ shaped this decision:
   (the account representation and the account POSTs), `ITokenEndpointClient` (the `refresh_token`
   grant, on every near-expiry request) and the OIDC handler's own back-channel `HttpClient` (the code
   exchange at `/connect/token`, `/connect/userinfo`, discovery and JWKS). None of them sent anything
-  beyond `Accept` and `Authorization`.
+  beyond `Accept` and `Authorization`. (Since 2026-12-24 the website no longer calls
+  `/connect/userinfo`: ADR-0087 §7.)
 - #813 (ADR-0053) took the three password-confirmation endpoints off the per-address policies and
   gave them a per-account budget, and deferred the shared bucket itself as its alternative D.
 - **`X-Forwarded-For` cannot carry the visitor from the frontend.** Caddy replaces an incoming

@@ -19,7 +19,7 @@ namespace LotroKoniecDev.Frontend.Tests.Integration.Tests.Auth;
 
 /// <summary>
 /// #1026: the first sign-in holds the token answer to the renewal's rules. The real sign-in runs in memory
-/// against a stand-in token endpoint with no userinfo endpoint, so the token answer alone decides.
+/// against a stand-in token endpoint, so the token answer alone decides.
 /// </summary>
 public sealed class SignInTokenAnswerTests : IClassFixture<ProductionFrontendFactory>, IDisposable
 {

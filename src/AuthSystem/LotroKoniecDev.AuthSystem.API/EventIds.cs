@@ -82,6 +82,7 @@ internal static class EventIds
     public const int SignInSessionPruneFailed = 2313;
     public const int SignInSessionUnreadable = 2314;
     public const int SignInSessionNotEndedAtSignOut = 2315;
+    public const int SignInSessionNotRenewed = 2316;
 
     // Outbox Relay (2320-2329)
     public const int OutboxRelayPassFailed = 2320;

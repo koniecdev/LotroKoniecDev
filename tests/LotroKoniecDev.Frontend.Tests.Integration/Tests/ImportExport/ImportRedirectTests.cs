@@ -40,7 +40,6 @@ public sealed partial class ImportRedirectTests : IClassFixture<ProductionFronte
 
     private static readonly Uri AuthorizationEndpoint = new($"{Issuer}/connect/authorize");
     private static readonly Uri TokenEndpoint = new($"{Issuer}/connect/token");
-    private static readonly Uri UserInfoEndpoint = new($"{Issuer}/connect/userinfo");
     private static readonly Uri GameVersionsHref = new($"{TmsOrigin}/advertised/game-versions");
     private static readonly GameVersionId GameVersion = GameVersionId.Create(Guid.NewGuid());
     private static readonly GameVersionId OtherGameVersion = GameVersionId.Create(Guid.NewGuid());
@@ -206,8 +205,7 @@ public sealed partial class ImportRedirectTests : IClassFixture<ProductionFronte
         {
             Issuer = Issuer,
             AuthorizationEndpoint = AuthorizationEndpoint.AbsoluteUri,
-            TokenEndpoint = TokenEndpoint.AbsoluteUri,
-            UserInfoEndpoint = UserInfoEndpoint.AbsoluteUri
+            TokenEndpoint = TokenEndpoint.AbsoluteUri
         };
         configuration.SigningKeys.Add(_signingKey);
 
@@ -279,10 +277,6 @@ public sealed partial class ImportRedirectTests : IClassFixture<ProductionFronte
                         ["refresh_token"] = "first-refresh-token",
                         ["id_token"] = Mint(audience: ClientId, tokenType: "JWT", nonce: Nonce)
                     })
-                },
-                { } uri when uri == UserInfoEndpoint => new HttpResponseMessage(HttpStatusCode.OK)
-                {
-                    Content = JsonContent.Create(new Dictionary<string, object?> { ["sub"] = Subject })
                 },
                 _ => new HttpResponseMessage(HttpStatusCode.NotFound)
             };

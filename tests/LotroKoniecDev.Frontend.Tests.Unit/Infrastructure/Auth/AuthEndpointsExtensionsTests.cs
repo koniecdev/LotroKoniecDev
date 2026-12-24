@@ -5,6 +5,7 @@ using System.Web;
 using LotroKoniecDev.Frontend.Infrastructure.Auth;
 using LotroKoniecDev.Frontend.Infrastructure.Auth.DeadSession;
 using LotroKoniecDev.Frontend.Infrastructure.Auth.SignOut;
+using LotroKoniecDev.Frontend.Infrastructure.Auth.SilentSignIn;
 using LotroKoniecDev.Frontend.Infrastructure.Auth.TokenRefresh;
 using LotroKoniecDev.Frontend.Settings;
 using LotroKoniecDev.Frontend.Tests.Unit.Infrastructure.HttpClients;
@@ -257,6 +258,42 @@ public sealed class AuthEndpointsExtensionsTests
             Arg.Any<AuthenticationProperties?>());
     }
 
+    /// <summary>Otherwise the next page view would sign the user in again (ADR-0087).</summary>
+    [Fact]
+    public async Task LocalSignOutAsync_WhenTheBrowserIsRemembered_ForgetsIt()
+    {
+        HttpContext context = CreateSignedInContext(Substitute.For<IAuthenticationService>(), RefreshToken);
+        context.Request.Headers.Cookie = $"{RememberedSignInCookie.Name}=1";
+
+        await AuthEndpointsExtensions.LocalSignOutAsync(
+            context,
+            "/account/deletion-scheduled",
+            CreateRevoker(StubHttpMessageHandler.RespondWith(HttpStatusCode.OK, string.Empty)));
+
+        context.Response.Headers.SetCookie.ToString()
+            .ShouldStartWith($"{RememberedSignInCookie.Name}=; expires=Thu, 01 Jan 1970");
+    }
+
+    [Theory]
+    [InlineData("no cookie")]
+    [InlineData("expired or unreadable cookie")]
+    public async Task LocalSignOutAsync_WhenThereIsNoSessionAndTheBrowserIsRemembered_ForgetsTheBrowser(string session)
+    {
+        IAuthenticationService authenticationService = Substitute.For<IAuthenticationService>();
+        authenticationService.AuthenticateAsync(Arg.Any<HttpContext>(), Arg.Any<string?>())
+            .Returns(session == "no cookie" ? AuthenticateResult.NoResult() : AuthenticateResult.Fail("No principal."));
+        HttpContext context = CreateContextWith(authenticationService);
+        context.Request.Headers.Cookie = $"{RememberedSignInCookie.Name}=1";
+
+        await AuthEndpointsExtensions.LocalSignOutAsync(
+            context,
+            "/account/deletion-scheduled",
+            CreateRevoker(StubHttpMessageHandler.RespondWith(HttpStatusCode.OK, string.Empty)));
+
+        context.Response.Headers.SetCookie.ToString()
+            .ShouldStartWith($"{RememberedSignInCookie.Name}=; expires=Thu, 01 Jan 1970");
+    }
+
     [Theory]
     [InlineData("https://evil.example.com/harvest")]
     [InlineData("//evil.example.com")]
@@ -372,6 +409,50 @@ public sealed class AuthEndpointsExtensionsTests
 
         authApi.LastRequest.ShouldNotBeNull().RequestUri.ShouldBe(new Uri(RevocationEndpoint));
         authApi.LastRequestBody.ShouldNotBeNull().ShouldContain($"token={RefreshToken}");
+    }
+
+    /// <summary>
+    /// The sign-in server is down, so its own cookie stays in the browser. The next page view must not sign
+    /// the user in again with it (ADR-0087).
+    /// </summary>
+    [Fact]
+    public async Task LogoutAsync_WhenTheBrowserIsRememberedAndTheDiscoveryDocumentCannotBeRead_ForgetsTheBrowser()
+    {
+        HttpContext context = CreateSignedInContext(Substitute.For<IAuthenticationService>(), RefreshToken);
+        context.Request.Headers.Cookie = $"{RememberedSignInCookie.Name}=1";
+
+        await AuthEndpointsExtensions.LogoutAsync(
+            context,
+            CreateSignOut(
+                StubHttpMessageHandler.RespondWith(HttpStatusCode.OK, string.Empty),
+                DiscoveryFrom(FailingDiscovery(new HttpRequestException("Connection refused.")))));
+
+        context.Response.Headers.SetCookie.ToString()
+            .ShouldStartWith($"{RememberedSignInCookie.Name}=; expires=Thu, 01 Jan 1970");
+    }
+
+    /// <summary>
+    /// "Wyloguj" in a tab left open overnight: the website session is gone, but the cookie still says that
+    /// the browser is remembered. Without this the next page view would sign the user in again (ADR-0087).
+    /// </summary>
+    [Theory]
+    [InlineData("no cookie")]
+    [InlineData("expired or unreadable cookie")]
+    public async Task LogoutAsync_WhenThereIsNoSessionAndTheBrowserIsRemembered_ForgetsTheBrowser(string session)
+    {
+        IAuthenticationService authenticationService = Substitute.For<IAuthenticationService>();
+        authenticationService.AuthenticateAsync(Arg.Any<HttpContext>(), Arg.Any<string?>())
+            .Returns(session == "no cookie" ? AuthenticateResult.NoResult() : AuthenticateResult.Fail("No principal."));
+        HttpContext context = CreateContextWith(authenticationService);
+        context.Request.Scheme = "https";
+        context.Request.Host = new HostString("app.lotro.test");
+        context.Request.Headers.Cookie = $"{RememberedSignInCookie.Name}=1";
+
+        await AuthEndpointsExtensions.LogoutAsync(
+            context, CreateSignOut(StubHttpMessageHandler.RespondWith(HttpStatusCode.OK, string.Empty)));
+
+        context.Response.Headers.SetCookie.ToString()
+            .ShouldStartWith($"{RememberedSignInCookie.Name}=; expires=Thu, 01 Jan 1970");
     }
 
     [Fact]

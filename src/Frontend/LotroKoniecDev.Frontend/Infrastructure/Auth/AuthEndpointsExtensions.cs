@@ -1,4 +1,5 @@
 using LotroKoniecDev.Frontend.Infrastructure.Auth.SignOut;
+using LotroKoniecDev.Frontend.Infrastructure.Auth.SilentSignIn;
 using LotroKoniecDev.Frontend.Infrastructure.Security;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -77,6 +78,7 @@ internal static class AuthEndpointsExtensions
         string? refreshToken = authentication.Properties?.GetTokenValue(RefreshTokenName);
 
         await context.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+        RememberedSignInCookie.Delete(context);
         await refreshTokenRevoker.RevokeAsync(refreshToken);
 
         string redirect = LocalReturnUrl.Sanitize(returnUrl) ?? "/";
@@ -84,8 +86,8 @@ internal static class AuthEndpointsExtensions
     }
 
     /// <summary>
-    /// Internal so a unit test can call it without a web host. The cookie goes first, so the session ends
-    /// here whatever the sign-in server does.
+    /// Internal so a unit test can call it without a web host. The cookies go first, so the session ends
+    /// here, and no silent sign-in brings it back, whatever the sign-in server does.
     /// </summary>
     internal static async Task<IResult> LogoutAsync(
         HttpContext context,
@@ -97,6 +99,7 @@ internal static class AuthEndpointsExtensions
         string? refreshToken = authentication.Properties?.GetTokenValue(RefreshTokenName);
 
         await context.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+        RememberedSignInCookie.Delete(context);
 
         string redirect = await signInServerSignOut.EndSessionAsync(
             idToken,

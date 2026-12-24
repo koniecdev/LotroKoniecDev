@@ -303,7 +303,7 @@ Only these two default translation orders give each row a `place` and take `afte
 
 | Method | Route | Auth | Purpose |
 |---|---|---|---|
-| `GET` `POST` | `connect/authorize` | anonymous (cookie challenge) | authorization-code flow entry; sends a caller without a session to the login page |
+| `GET` `POST` | `connect/authorize` | anonymous (cookie challenge) | authorization-code flow entry; sends a caller without a session to the login page, or answers `login_required` when the request says `prompt=none` |
 | `POST` | `connect/token` | anonymous (client-authenticated) | token issuance (auth code / refresh / client credentials; password in Testing) |
 | `GET` `POST` | `connect/userinfo` | bearer token | OIDC userinfo — `sub`, and `email`/`name`/`role` per granted scope |
 | `GET` `POST` | `connect/logout` | anonymous | RP-initiated end-session for this device only: revokes the one authorization behind a valid `id_token_hint` and its tokens (#931) and clears this browser's sign-in cookie. Without a valid hint it revokes nothing |

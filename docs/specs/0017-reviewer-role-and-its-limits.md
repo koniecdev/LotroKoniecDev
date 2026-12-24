@@ -82,8 +82,9 @@ Reviewer works without hitting the limits meant for fresh accounts.
   discovery document keyed on the website's cookie roles only starts to matter for this from #1368 on,
   when a Reviewer gets the approve links.
 - **"Signed out"** means the website session ends at its next token renewal, at most about five
-  minutes later. Signing in again is one click while the sign-in server's cookie lives (30 minutes,
-  sliding), and needs the password after it.
+  minutes later. A user who ticked "Zapamiętaj mnie" is then signed in again by itself, with the new
+  roles (ADR-0087). Without it, signing in again is one click for up to 30 minutes, and needs the
+  password after that.
 - **A removed role keeps its room until the access token expires,** at most five minutes (ADR-0049).
   Saves made while exempt are not in the save ledger, so the person starts with a full budget.
 - **The list** shows display name (username), e-mail and roles, 50 accounts a page, ordered by

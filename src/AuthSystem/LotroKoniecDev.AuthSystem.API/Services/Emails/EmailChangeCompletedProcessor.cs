@@ -16,7 +16,8 @@ namespace LotroKoniecDev.AuthSystem.API.Services.Emails;
 /// <remarks>
 /// The revert token is built from the payload, because the row no longer holds the previous address,
 /// which is half of the token's purpose. Safe to run twice: a repeat sends the same notices with a fresh
-/// token, or no link once a confirm back to the armed address has settled the chain (#684).
+/// token, or no link once the undo it armed is gone: settled by a move back (#684), or replaced by the
+/// undo of a later change (#1789).
 /// </remarks>
 internal sealed partial class EmailChangeCompletedProcessor : IEmailMessageProcessor
 {
@@ -123,7 +124,7 @@ internal sealed partial class EmailChangeCompletedProcessor : IEmailMessageProce
     [LoggerMessage(
         EventId = EventIds.EmailChangeDispatchStaleRequest,
         Level = LogLevel.Information,
-        Message = "No undo link for user {UserId}: an earlier change in the chain already armed one")]
+        Message = "No undo link for user {UserId}: this change armed no undo, or its undo is gone by now")]
     private static partial void LogNoUndoArmed(ILogger logger, Guid userId);
 
     [LoggerMessage(

@@ -21,6 +21,9 @@ public sealed class TranslationListCopyTextTests : E2ETestBase
     private const string RefusedLabel = "Nie udało się skopiować";
     private const int LabelMilliseconds = 2_000;
 
+    /// <summary>How long after the answer a screen reader gets the text.</summary>
+    private const int AnnouncementMilliseconds = 100;
+
     /// <summary>The computed background of an element with no fill of its own.</summary>
     private const string Transparent = "rgba(0, 0, 0, 0)";
 
@@ -39,33 +42,56 @@ public sealed class TranslationListCopyTextTests : E2ETestBase
     private ILocator StatusRegion => Page.Locator("[data-copy-text-status]");
 
     [Fact]
-    public async Task One_click_copies_the_English_character_for_character_and_says_so_for_two_seconds()
+    public async Task One_click_copies_the_English_character_for_character()
+    {
+        // Arrange
+        await OpenListAsync();
+        await PutTheEarlierTextOnTheClipboardAsync();
+
+        // Act
+        string copied = await CopyRowAsync(TranslationRowsSeed.CopyTextGossipId);
+
+        // Assert
+        copied.ShouldBe(Fixture.TranslationRows.CopyTextEnglish);
+    }
+
+    [Fact]
+    public async Task The_script_works_under_the_websites_own_CSP()
     {
         // Arrange
         IResponse list = await OpenListAsync();
         await PutTheEarlierTextOnTheClipboardAsync();
-        ILocator button = CopyButtonOf(TranslationRowsSeed.CopyTextGossipId);
 
         // Act
-        await button.ClickAsync();
-        await Label.WaitForAsync(LongWait);
+        await CopyRowAsync(1);
+
+        // Assert: the header first, because with no CSP at all there is no violation either.
+        (await list.HeaderValueAsync("content-security-policy")).ShouldNotBeNull().ShouldContain("script-src 'self';");
+        CspViolations.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task After_a_copy_the_label_and_the_screen_reader_text_show_until_two_seconds_have_passed()
+    {
+        // Arrange
+        await OpenListAsync();
+        await PutTheEarlierTextOnTheClipboardAsync();
+
+        // Act
+        await CopyRowAsync(1);
+        await Page.Clock.RunForAsync(AnnouncementMilliseconds);
         string shown = await Label.InnerTextAsync();
         string? announced = await StatusRegion.TextContentAsync();
-        string copied = await ReadClipboardAsync();
-        await Page.Clock.RunForAsync(LabelMilliseconds - 1);
+        await Page.Clock.RunForAsync(LabelMilliseconds - AnnouncementMilliseconds - 1);
         int labelsJustBeforeTheEnd = await Label.CountAsync();
         await Page.Clock.RunForAsync(1);
 
         // Assert
-        copied.ShouldBe(Fixture.TranslationRows.CopyTextEnglish);
         shown.ShouldBe(CopiedLabel);
         announced.ShouldBe(CopiedLabel);
         labelsJustBeforeTheEnd.ShouldBe(1);
         (await Label.CountAsync()).ShouldBe(0);
         (await StatusRegion.TextContentAsync()).ShouldBeEmpty();
-        // The header first: with no CSP at all there is no violation either.
-        (await list.HeaderValueAsync("content-security-policy")).ShouldNotBeNull().ShouldContain("script-src 'self';");
-        CspViolations.ShouldBeEmpty();
     }
 
     [Fact]
@@ -117,13 +143,35 @@ public sealed class TranslationListCopyTextTests : E2ETestBase
     }
 
     [Fact]
-    public async Task A_second_click_takes_the_first_answer_away_before_the_browser_answers()
+    public async Task A_second_copy_leaves_the_screen_reader_text_empty_long_enough_to_be_read_again()
     {
-        // Arrange: a screen reader reads the same words again only when the region was empty in between, so the
-        // browser never answers the second copy here.
+        // Arrange: a screen reader can skip the same words when the region was empty for a few milliseconds only.
         await OpenListAsync();
         await PutTheEarlierTextOnTheClipboardAsync();
         await CopyRowAsync(1);
+        await Page.Clock.RunForAsync(AnnouncementMilliseconds);
+        string? afterTheFirstCopy = await StatusRegion.TextContentAsync();
+
+        // Act
+        await CopyRowAsync(3);
+        await Page.Clock.RunForAsync(AnnouncementMilliseconds - 1);
+        string? rightAfterTheSecondCopy = await StatusRegion.TextContentAsync();
+        await Page.Clock.RunForAsync(1);
+
+        // Assert
+        afterTheFirstCopy.ShouldBe(CopiedLabel);
+        rightAfterTheSecondCopy.ShouldBeNullOrEmpty();
+        (await StatusRegion.TextContentAsync()).ShouldBe(CopiedLabel);
+    }
+
+    [Fact]
+    public async Task A_second_click_takes_the_first_answer_away_before_the_browser_answers()
+    {
+        // Arrange: the browser never answers the second copy here.
+        await OpenListAsync();
+        await PutTheEarlierTextOnTheClipboardAsync();
+        await CopyRowAsync(1);
+        await Page.Clock.RunForAsync(AnnouncementMilliseconds);
         await Page.EvaluateAsync("() => { navigator.clipboard.writeText = () => new Promise(() => {}); }");
 
         // Act
@@ -207,6 +255,7 @@ public sealed class TranslationListCopyTextTests : E2ETestBase
         // Act
         await CopyButtonOf(TranslationRowsSeed.CopyTextGossipId).ClickAsync();
         await Label.WaitForAsync(LongWait);
+        await Page.Clock.RunForAsync(AnnouncementMilliseconds);
 
         // Assert
         (await Label.AllInnerTextsAsync()).ShouldBe([RefusedLabel]);
@@ -270,6 +319,43 @@ public sealed class TranslationListCopyTextTests : E2ETestBase
         (await Label.InnerTextAsync()).ShouldBe(RefusedLabel);
         gapAboveTheIcon.ShouldBeInRange(0, 8);
         rightEdgesApart.ShouldBe(0, 1);
+    }
+
+    [Theory]
+    [InlineData(390, "() => { document.querySelector('.table-wrap').scrollLeft += 20; }")]
+    [InlineData(1366, "() => { window.scrollBy({ top: 40, behavior: 'instant' }); }")]
+    public async Task The_label_follows_its_icon_when_the_table_or_the_page_scrolls(int width, string scroll)
+    {
+        // Arrange
+        await Page.SetViewportSizeAsync(width, 900);
+        await OpenListAsync();
+        await PutTheEarlierTextOnTheClipboardAsync();
+        await CopyRowAsync(3);
+        LocatorBoundingBoxResult iconBefore = await CopyButtonOf(3).RequireBoundingBoxAsync();
+
+        // Act
+        await Page.EvaluateAsync(scroll);
+
+        // Assert
+        await WaitForTheLabelAboveItsIconAsync();
+        (await CopyButtonOf(3).RequireBoundingBoxAsync()).ShouldNotBe(iconBefore);
+    }
+
+    [Fact]
+    public async Task The_label_follows_its_icon_when_the_window_changes_its_size()
+    {
+        // Arrange
+        await OpenListAsync();
+        await PutTheEarlierTextOnTheClipboardAsync();
+        await CopyRowAsync(3);
+        LocatorBoundingBoxResult iconBefore = await CopyButtonOf(3).RequireBoundingBoxAsync();
+
+        // Act
+        await Page.SetViewportSizeAsync(800, 900);
+
+        // Assert
+        await WaitForTheLabelAboveItsIconAsync();
+        (await CopyButtonOf(3).RequireBoundingBoxAsync()).ShouldNotBe(iconBefore);
     }
 
     [Fact]
@@ -436,6 +522,19 @@ public sealed class TranslationListCopyTextTests : E2ETestBase
                 const y = box.top + box.height / 2;
                 return [[box.left + 2, y], [box.right - 2, y], [x, box.top + 2], [x, box.bottom - 2]]
                     .every(([left, top]) => document.elementFromPoint(left, top) === label);
+            }
+            """);
+
+    /// <summary>The label moves in the event after the change, so a flow that moved the icon waits for it.</summary>
+    private Task WaitForTheLabelAboveItsIconAsync() =>
+        Page.WaitForFunctionAsync(
+            """
+            () => {
+                const label = document.querySelector('.copy-text-note');
+                const box = label.getBoundingClientRect();
+                const icon = label.closest('[data-copy-text]').getBoundingClientRect();
+                const gap = icon.top - box.bottom;
+                return gap >= 0 && gap <= 8 && Math.abs(icon.right - box.right) <= 1;
             }
             """);
 

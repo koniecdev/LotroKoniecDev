@@ -1186,8 +1186,8 @@ The trade-off (we own security updates and key management) is accepted; Part 12,
 ### 8.1 Static SSR — the deliberately boring choice
 
 The frontend is **Blazor Static Server-Side Rendering**: every page is rendered to plain HTML on
-the server and sent to the browser. There is **no WebSocket circuit, no WebAssembly, no
-JavaScript interactivity, no per-user server state**. Forms are classic HTML `POST`s.
+the server and sent to the browser. There is **no WebSocket circuit, no WebAssembly, no page
+that depends on a script of ours, no per-user server state**. Forms are classic HTML `POST`s.
 
 Why: the UI is CRUD — lists, filters, an editor form, buttons. Static SSR makes it fast (nothing
 to hydrate), cheap (no live connections), simple (request in, HTML out), and robust (a browser

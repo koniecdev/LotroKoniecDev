@@ -35,8 +35,9 @@
 # verified against Docker 29.6.1 while reviewing #490. Running the migrator as its own gate is what
 # makes a bad migration a no-op for the running site.
 #
-# There is no blue/green here (one 4 GB box, three apps — a second live set does not fit): `up -d`
-# recreates containers in place, so a deploy is a few seconds of downtime per app (ADR-0034 §3).
+# There is no blue/green here: `up -d` recreates containers in place, so the website is away for about
+# 20 seconds in every deploy. Meanwhile Caddy shows a browser a short page (#1349; the reasons and the
+# measured times are in ADR-0034, amendment of 2026-12-24).
 # Rollback is this same script with the previous tag.
 #
 # Deliberately NO .ps1 twin: the script-twins rule covers cross-platform dev machines; this runs only

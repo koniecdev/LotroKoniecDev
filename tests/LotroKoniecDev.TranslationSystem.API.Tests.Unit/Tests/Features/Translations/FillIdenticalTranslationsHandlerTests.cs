@@ -505,6 +505,7 @@ public sealed class FillIdenticalTranslationsHandlerTests
 
         // Assert
         result.Error.Code.ShouldBe("Translations.OverwriteBudgetExhausted");
+        result.Error.Message.ShouldContain("more than the 4 times this account may in 24 hours");
         _saveLedger.RecordCalls.ShouldBe(0);
         await _translationRepository.DidNotReceive().GetRowsToFillAsync(
             Arg.Any<TranslationSource>(), Arg.Any<TranslationId>(), Arg.Any<string>(), Arg.Any<CancellationToken>());

@@ -226,9 +226,15 @@ revert token must do.
   intermediate mailbox. The same rule leaves one attack open: an owner who changed A→B and is attacked
   within those 14 days gets no link at B. The only link is at A, and an owner who no longer reads A has
   no undo in those days.
-- **What #1789 costs.** All four follow from "a chain ends when its undo ends":
+- **What #1789 costs.** All five follow from "a chain ends when its undo ends":
   - A thief who waits out the 14 days and changes the address again gets an undo link to an address
     that was already theirs. The owner had no working link at that point before #1789 either.
+  - The same holds when the owner takes the account back after the end. A thief moved it from A to B, the
+    owner missed the 14 days but still knows the password, signs in with B and moves the account back to
+    A. That move arms an undo at B, so the mailbox of the thief holds a working link for 14 days. Before
+    #1789 a move back armed nothing. The owner cannot end that undo early, and a password change does not
+    end it. The other side of it is the case the ticket asks for: an owner at B is protected when a thief
+    moves the account back to an old address A.
   - That next change overwrites the armed address, so the row no longer shows where the owner started.
     The dead-link page and the undo offer send such an owner to the administrator, and the change log
     masks addresses, so an operator has less to go on.

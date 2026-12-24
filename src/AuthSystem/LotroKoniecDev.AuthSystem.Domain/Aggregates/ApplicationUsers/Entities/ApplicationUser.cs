@@ -25,10 +25,10 @@ public sealed class ApplicationUser : IdentityUser<Guid>
     public Guid? EmailChangeRevertStamp { get; set; }
 
     /// <summary>
-    /// The address a revert restores: the one the account had before the first change of the chain. It is
-    /// not overwritten while that undo works, so a second change cannot make itself the undo target. It
-    /// stays set after the undo ends, until the next change (#1789). A revert never restores the address
-    /// the presented link names (ADR-0048).
+    /// The address a revert restores, whatever address its link names (ADR-0048): the one the account had
+    /// before the first change of the chain. Nothing overwrites it while that undo works, so a second
+    /// change cannot make itself the undo target. It stays set after the undo ends, until the next change
+    /// (#1789).
     /// </summary>
     public string? EmailChangeRevertTo { get; set; }
 

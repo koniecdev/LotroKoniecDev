@@ -3932,10 +3932,11 @@ named again until the last hour holds 500 or fewer. The same silence covers the 
 
 **The OOM kill rule (#1393).** `fleet-oom-kill` (page) reads the host counter
 `node_vmstat_oom_kill`. The kernel raises it for every OOM kill on the box, both when a container
-reaches its own limit and when the whole box runs out of memory. The mail comes about 3 to 4 minutes
-after the kill, or up to 5 minutes later than that when the other box's alert is already on. A
-"resolved" mail follows about 30 minutes after the last kill, and it does not mean the cause is gone.
-Another kill on the same box before that sends no new mail.
+reaches its own limit and when the whole box runs out of memory. The rule works only after `/opt/obs`
+is synced (above). The mail comes about 3 to 4 minutes after the kill, or up to 5 minutes later than
+that when the other box's alert is already on. A "resolved" mail follows about 30 minutes after the
+last kill, and it does not mean the cause is gone. Another kill on the same box before that sends no
+new mail.
 
 The counter does not name the process, so the mail says how to find it. As root on that box (`deploy`
 cannot read the kernel log):
@@ -3951,19 +3952,23 @@ The journal keeps at most 14 days (ADR-0084), so look soon. In the `oom-kill:` l
 - `task_memcg=` is where the killed process ran. Ignore `cpuset=`: it belongs to the process that
   asked for memory, and in a whole-box kill that is often another container.
 - A path that ends in `docker-<id>.scope` is a container:
-  `docker ps -a --filter id=<first 12 characters of the id>`. When that prints nothing, the container
-  is gone: a CI test container, or one that a deploy replaced.
+  `docker ps -a --filter id=<first 12 characters of the id>`. No row under the header means that the
+  container is gone: one that removes itself after its run (a CI test, a nightly backup, a database
+  migration), or one that a deploy replaced.
 - A path that ends in `.service` is a service of the box or a CI job. On staging a killed CI build is
-  the planned first victim ("Memory pressure: who the kernel kills first") and needs no action. Any
-  other `.scope` is a command that someone started by hand.
+  the planned first victim ("Memory pressure: who the kernel kills first") and needs no action.
+- Any other `.scope` comes from a login: a command that someone ran, a step of a deploy over ssh, or
+  the login's own systemd (`init.scope`).
 
 A container that reached its own limit needs a higher `mem_limit` or a fix for what grew. After a
 whole-box kill, look for what filled the box, which may not be the process that was killed.
 
 The rule misses a kill just before a reboot, because the counter starts at 0 again, and a kill while
-the agent container is being replaced. A mail titled `DatasourceNoData` or `DatasourceError` that
-names this rule is not a kill, although it carries the same text: the counter is missing on both
-boxes, or Prometheus did not answer.
+the agent container is being replaced. It also misses a kill during a silence of about 27 minutes or
+longer, so after such a silence run the command above by hand.
+
+A mail titled `DatasourceNoData` or `DatasourceError` that names this rule is not a kill, although it
+carries the same text: the counter is missing on both boxes, or Prometheus did not answer.
 
 **What the two swap rules measure (#1084).** How full swap is says little on its own. Linux moves
 memory that nothing has used for a while into swap and leaves it there until something reads it

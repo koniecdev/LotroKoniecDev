@@ -319,7 +319,7 @@
                         {
                             <div class="editor-source editor-read-only">@RenderHighlighted(shownText)</div>
                         }
-                        <p class="text-dim">Ten wiersz jest tylko do odczytu.</p>
+                        <p class="text-dim">@ReadOnlyLine(detail)</p>
                         @if (_postedFormName == SaveFormName)
                         {
                             @* The row became read-only after the page was shown. Blazor sends a post only to a form
@@ -900,7 +900,7 @@
     /// <summary>
     /// Only the <c>upsert</c> href of the row loaded on this post (#1588), never one that came with the post:
     /// a changed post could send the request, and its token, to another host (#610). A row that did not load
-    /// gives its load problem and a row with no link the refusal for a removed row, so nothing is sent.
+    /// gives its load problem and a row with no link the refusal its status calls for, so nothing is sent.
     /// </summary>
     private ApiResult<string> ResolveUpsertHref()
     {
@@ -911,7 +911,7 @@
 
         return _detail.Links.FindLink(Rels.Upsert)?.Href is { } upsertHref
             ? ApiResult.Success(upsertHref)
-            : ApiResult.Failure<string>(ApiProblemCopy.RemovedRowRefusal());
+            : ApiResult.Failure<string>(ApiProblemCopy.ReadOnlyRowRefusal(_detail.Status));
     }
 
     private string FilledUri(bool saved, int filled) =>
@@ -1044,7 +1044,7 @@
     /// Every row with this English, past the panel's cap (#1492). The "Cały tekst" search ignores case and a
     /// grammar mark, and it also matches the Polish and the ids (docs/API.md), so the list can show more rows.
     /// Like the conflict link, it opens a new list. When <see cref="ListSearchFor"/> returns null there is no
-    /// link, because a list with no search shows every row.
+    /// link, because a list with no search is not about this text.
     /// </summary>
     private static string? AllRowsListHref(string sourceText) =>
         ListSearchFor(sourceText) is { } search
@@ -1135,8 +1135,15 @@
             { WaitingProposal: not null } => "Do zatwierdzenia",
             { LiveProposal: not null, Status: TranslationStatus.NeedsReview } => "Poza grą",
             { LiveProposal: not null } => "W grze",
+            { Status: TranslationStatus.NothingToTranslate } => "Tylko do odczytu",
             _ => "Edycja"
         };
+
+    /// <summary>A row that offers no save says why when its status knows it (#1421).</summary>
+    private static string ReadOnlyLine(TranslationDetailResponse detail) =>
+        detail.Status is TranslationStatus.NothingToTranslate
+            ? "W tekście angielskim nie ma nic do przetłumaczenia, więc ten wiersz jest tylko do odczytu."
+            : "Ten wiersz jest tylko do odczytu.";
 
     private static string LiveHeading(TranslationDetailResponse detail) =>
         detail.Status is TranslationStatus.NeedsReview

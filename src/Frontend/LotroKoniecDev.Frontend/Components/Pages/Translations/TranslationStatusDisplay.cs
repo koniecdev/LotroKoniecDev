@@ -21,7 +21,8 @@ internal static class TranslationStatusDisplay
         TranslationStatus.Untranslated,
         TranslationStatus.Draft,
         TranslationStatus.Approved,
-        TranslationStatus.NeedsReview
+        TranslationStatus.NeedsReview,
+        TranslationStatus.NothingToTranslate
     ];
 
     public static string Label(TranslationStatus status) => status switch
@@ -30,6 +31,7 @@ internal static class TranslationStatusDisplay
         TranslationStatus.Draft => "Wersja robocza",
         TranslationStatus.Approved => "Zatwierdzone",
         TranslationStatus.NeedsReview => "Do ponownego sprawdzenia",
+        TranslationStatus.NothingToTranslate => "Nie do tłumaczenia",
         _ => "Nieznany"
     };
 

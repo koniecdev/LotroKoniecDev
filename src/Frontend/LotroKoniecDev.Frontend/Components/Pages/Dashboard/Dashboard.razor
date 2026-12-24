@@ -5,6 +5,8 @@
 @using Microsoft.AspNetCore.Authorization
 @using LotroKoniecDev.Frontend.Infrastructure.HttpClients
 @using LotroKoniecDev.TranslationSystem.Contracts.Translations
+@using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums
+@using LotroKoniecDev.Frontend.Components.Pages.Translations
 @inject DashboardStatsLoader Loader
 
 <PageTitle>Panel — lotro-translator.pl</PageTitle>
@@ -61,6 +63,9 @@
                 <span class="lbl">Pozostałe</span>
             </article>
         </section>
+        <p class="progress-caption">
+            @TranslationStatusDisplay.Label(TranslationStatus.NothingToTranslate): <strong>@view.NothingToTranslate</strong>
+        </p>
 
         <section class="panel">
             <header class="panel-head">

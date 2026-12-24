@@ -81,7 +81,7 @@ public sealed class TranslationListWayBackTests : E2ETestBase
         await unsentTick.CheckViaLabelAsync();
         string listUrl = Page.Url;
         ILocator fileIdLink = Page.GetByRole(
-            AriaRole.Link, new() { Name = $"Pokaż wszystkie teksty pliku {fileId} w nowej karcie", Exact = true }).First;
+            AriaRole.Link, new() { Name = $"Pokaż teksty pliku {fileId} w nowej karcie", Exact = true }).First;
         // Read before the click, because the pointer then rests on the link and gives it the hover colour.
         string fileIdColor = await fileIdLink.EvaluateAsync<string>("link => getComputedStyle(link).color");
 

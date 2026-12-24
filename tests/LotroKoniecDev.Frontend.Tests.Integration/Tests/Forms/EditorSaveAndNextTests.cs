@@ -708,6 +708,42 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
         translationSystem.Upserts.ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task Post_Save_WhenAnImportLeftTheRowNothingToTranslate_SaysSoAndKeepsTheTypedText()
+    {
+        // Arrange: the game changed the English after the page was shown (#1421). The text is still in the game,
+        // so the refusal for a removed row would be false.
+        StubTranslationSystem translationSystem = new()
+        {
+            RowEditable = false,
+            StoredTranslatedText = null,
+            RowStatus = TranslationStatus.NothingToTranslate
+        };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(new HttpRequestMessage(HttpMethod.Post, $"/editor/{RowId}")
+        {
+            Content = new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["_handler"] = "save-translation",
+                ["__RequestVerificationToken"] = antiforgeryToken,
+                ["DraftField"] = "Mój niezapisany tekst"
+            })
+        });
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldContain("Tego wiersza nie można tłumaczyć — w tekście angielskim nie ma nic do przetłumaczenia.");
+        page.ShouldContain("W tekście angielskim nie ma nic do przetłumaczenia, więc ten wiersz jest tylko do odczytu.");
+        page.ShouldNotContain("usunięty z gry");
+        page.ShouldContain("Mój niezapisany tekst");
+        translationSystem.Upserts.ShouldBeEmpty();
+    }
+
     [Theory]
     [InlineData(null, "2026-11-28T12:30:15.1230000+00:00")]
     [InlineData("not-a-guid", "2026-11-28T12:30:15.1230000+00:00")]
@@ -1003,6 +1039,9 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
         /// <summary>False leaves the save link out, as on a removed row.</summary>
         public bool RowEditable { get; init; } = true;
 
+        /// <summary>The status of the plain row; null follows the stored text.</summary>
+        public TranslationStatus? RowStatus { get; init; }
+
         /// <summary>The row's text is live and nothing waits, as after an approve of the waiting proposal.</summary>
         public bool AlreadyApproved { get; init; }
 
@@ -1196,8 +1235,9 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
                 PreviousSourceText: null,
                 Submitter: null,
                 Approver: null,
-                AlreadyApproved ? TranslationStatus.Approved
-                    : translatedText is null ? TranslationStatus.Untranslated : TranslationStatus.Draft,
+                RowStatus
+                    ?? (AlreadyApproved ? TranslationStatus.Approved
+                        : translatedText is null ? TranslationStatus.Untranslated : TranslationStatus.Draft),
                 CreatedAt: DateTimeOffset.UnixEpoch,
                 UpdatedAt: RowUpdatedAt)
             {

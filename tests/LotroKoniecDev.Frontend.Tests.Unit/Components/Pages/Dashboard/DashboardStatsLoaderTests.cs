@@ -25,7 +25,7 @@ public sealed class DashboardStatsLoaderTests
     [Fact]
     public async Task LoadAsync_WhenApiReturnsStats_DeserializesEveryCounter()
     {
-        TranslationStatsResponse stats = new(Total: 1500, Translated: 900, Approved: 600, Remaining: 900);
+        TranslationStatsResponse stats = new(Total: 1500, Translated: 900, Approved: 600, Remaining: 900, NothingToTranslate: 70);
         DashboardStatsLoader loader = CreateLoader(stats, out _);
 
         ApiResult<TranslationStatsResponse> result = await loader.LoadAsync();
@@ -35,13 +35,14 @@ public sealed class DashboardStatsLoaderTests
         result.Value.Translated.ShouldBe(900);
         result.Value.Approved.ShouldBe(600);
         result.Value.Remaining.ShouldBe(900);
+        result.Value.NothingToTranslate.ShouldBe(70);
     }
 
     [Fact]
     public async Task LoadAsync_WhenTheStatsRelIsAdvertised_GetsThatHref()
     {
         DashboardStatsLoader loader = CreateLoader(
-            new TranslationStatsResponse(0, 0, 0, 0),
+            new TranslationStatsResponse(0, 0, 0, 0, 0),
             out StubHttpMessageHandler handler);
 
         await loader.LoadAsync();

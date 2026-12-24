@@ -126,6 +126,7 @@ public sealed class ApiProblemCopyTests
     [InlineData("GameVersionEntity.CannotDeleteReferencedVersion", 422, "Tej wersji gry nie można usunąć, bo są z nią powiązane tłumaczenia.")]
     [InlineData("GameVersionEntity.ProcessedCannotBeDeleted", 422, "Tej wersji gry nie można usunąć, bo zaimportowano już do niej teksty.")]
     [InlineData("TranslationEntity.CannotApproveWithoutTranslation", 422, "Nie można zatwierdzić pustego tłumaczenia — najpierw wpisz polski tekst.")]
+    [InlineData("TranslationEntity.CannotEditNothingToTranslate", 422, "Tego wiersza nie można tłumaczyć — w tekście angielskim nie ma nic do przetłumaczenia.")]
     [InlineData("TranslationEntity.StaleProposal", 409, "Tłumaczenie zmieniło się po wczytaniu strony, więc niczego nie zatwierdzono. Sprawdź aktualny tekst i zatwierdź go ponownie.")]
     [InlineData("TranslationEntity.ChangedMeanwhile", 409, "Dane zostały w międzyczasie zmienione przez kogoś innego. Odśwież stronę i spróbuj ponownie.")]
     [InlineData("Translations.Validation", 400, "Tłumaczenie nie może być puste i nie może przekraczać dozwolonej długości.")]

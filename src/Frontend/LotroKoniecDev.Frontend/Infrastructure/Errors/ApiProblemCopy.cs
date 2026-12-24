@@ -1,5 +1,6 @@
 using System.Collections.Frozen;
 using System.Text.Json;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
 using Microsoft.AspNetCore.Mvc;
 
 namespace LotroKoniecDev.Frontend.Infrastructure.Errors;
@@ -66,9 +67,15 @@ internal static partial class ApiProblemCopy
 
     /// <summary>
     /// The API's answer to a save on a removed row. The website gives it too, through
-    /// <see cref="RemovedRowRefusal"/>, when the row it loaded offers no save (#1588).
+    /// <see cref="ReadOnlyRowRefusal"/>, when the row it loaded offers no save (#1588).
     /// </summary>
     internal const string CannotEditRemovedCode = "TranslationEntity.CannotEditRemoved";
+
+    /// <summary>
+    /// The API's answer to a save on a row with nothing to translate (#1421). The website gives it too, like
+    /// <see cref="CannotEditRemovedCode"/>.
+    /// </summary>
+    internal const string CannotEditNothingToTranslateCode = "TranslationEntity.CannotEditNothingToTranslate";
 
     /// <summary>
     /// The last resort, for a code with no text here and a status with none either. Reaching it means
@@ -122,6 +129,8 @@ internal static partial class ApiProblemCopy
                 "Nie znaleziono tego tłumaczenia.",
             [CannotEditRemovedCode] =
                 "Tego tłumaczenia nie można edytować — odpowiadający mu tekst został usunięty z gry.",
+            [CannotEditNothingToTranslateCode] =
+                "Tego wiersza nie można tłumaczyć — w tekście angielskim nie ma nic do przetłumaczenia.",
             ["TranslationEntity.CannotApproveWithoutTranslation"] =
                 "Nie można zatwierdzić pustego tłumaczenia — najpierw wpisz polski tekst.",
             ["TranslationEntity.CannotApproveRemoved"] =
@@ -407,15 +416,21 @@ internal static partial class ApiProblemCopy
         };
 
     /// <summary>
-    /// A row loaded fresh for a save that offers no <c>upsert</c> link. Removal is the only state rule that
-    /// drops it (the TMS <c>TranslationAggregateLinkFactory</c>), so this is the API's own 422 for that case
-    /// and keeps one copy of its sentence. Nothing is sent (#1588).
+    /// A row loaded fresh for a save that offers no <c>upsert</c> link. Two state rules drop it (the TMS
+    /// <c>TranslationAggregateLinkFactory</c>): the row has nothing to translate, which its status says
+    /// (#1421), or it is removed. This is the API's own 422 for that case and keeps one copy of its sentence.
+    /// Nothing is sent (#1588).
     /// </summary>
-    public static ProblemDetails RemovedRowRefusal()
+    public static ProblemDetails ReadOnlyRowRefusal(TranslationStatus status)
         => new()
         {
             Status = StatusCodes.Status422UnprocessableEntity,
-            Extensions = { [ErrorCodeExtensionKey] = CannotEditRemovedCode }
+            Extensions =
+            {
+                [ErrorCodeExtensionKey] = status is TranslationStatus.NothingToTranslate
+                    ? CannotEditNothingToTranslateCode
+                    : CannotEditRemovedCode
+            }
         };
 
     /// <summary>

@@ -8,7 +8,7 @@ public sealed class DashboardViewTests
     [Fact]
     public void From_CopiesEveryCounterThroughUnchanged()
     {
-        TranslationStatsResponse stats = new(Total: 200, Translated: 150, Approved: 80, Remaining: 120);
+        TranslationStatsResponse stats = new(Total: 200, Translated: 150, Approved: 80, Remaining: 120, NothingToTranslate: 30);
 
         DashboardView view = DashboardView.From(stats);
 
@@ -16,6 +16,7 @@ public sealed class DashboardViewTests
         view.Translated.ShouldBe(150);
         view.Approved.ShouldBe(80);
         view.Remaining.ShouldBe(120);
+        view.NothingToTranslate.ShouldBe(30);
     }
 
     [Theory]
@@ -28,7 +29,7 @@ public sealed class DashboardViewTests
     [InlineData(8, 1, 13)]     // 12.5% rounds away from zero to 13
     public void From_ComputesApprovedPercent(int total, int approved, int expectedPercent)
     {
-        TranslationStatsResponse stats = new(total, Translated: approved, approved, Remaining: total - approved);
+        TranslationStatsResponse stats = new(total, Translated: approved, approved, Remaining: total - approved, NothingToTranslate: 7);
 
         DashboardView view = DashboardView.From(stats);
 

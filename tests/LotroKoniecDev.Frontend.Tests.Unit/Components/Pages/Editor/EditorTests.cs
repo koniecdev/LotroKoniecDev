@@ -502,6 +502,25 @@ public sealed class EditorTests : BunitContext
     }
 
     [Fact]
+    public void Render_ForARowWithNothingToTranslate_SaysWhyItIsReadOnlyAndOffersNoForm()
+    {
+        TranslationDetailResponse detail = BuildDetail(sourceText: "DNT - Blah!", translatedText: null, canEdit: false) with
+        {
+            Status = TranslationStatus.NothingToTranslate
+        };
+        StubLoad(detail);
+
+        IRenderedComponent<EditorComponent> component = RenderEditor();
+
+        component.Find(".panel-body > .text-dim").TextContent
+            .ShouldBe("W tekście angielskim nie ma nic do przetłumaczenia, więc ten wiersz jest tylko do odczytu.");
+        component.FindAll(".panel-aside").Select(aside => aside.TextContent.Trim()).ShouldBe(["Oryginał", "Tylko do odczytu"]);
+        component.Find(".results-meta .badge").TextContent.Trim().ShouldBe("Nie do tłumaczenia");
+        component.FindAll("textarea").ShouldBeEmpty();
+        component.FindAll("form button").ShouldBeEmpty();
+    }
+
+    [Fact]
     public void Render_WhenDetailLacksTheApproveRel_HidesTheApproveButton()
     {
         // A caller who is not an admin: only the missing rel hides the button.

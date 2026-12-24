@@ -3,10 +3,13 @@ using System.Net.Sockets;
 using System.Text;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using MimeKit;
 using LotroKoniecDev.AuthSystem.Infrastructure;
 using LotroKoniecDev.AuthSystem.Infrastructure.Emails;
 using LotroKoniecDev.SharedKernel.Monads;
+using LotroKoniecDev.Tests.Shared;
+using InfrastructureEventIds = LotroKoniecDev.AuthSystem.Infrastructure.EventIds;
 
 namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Tests.Emails;
 
@@ -20,6 +23,8 @@ public sealed class EmailServiceTests
 
     private static readonly EmailBody Body = new("<p>Treść</p>", "Treść");
     private static readonly TimeSpan ReceiveTimeout = TimeSpan.FromSeconds(30);
+
+    private readonly CapturingLoggerFactory _loggerFactory = new();
 
     [Fact]
     public async Task SendAsync_WithReplyToSet_NamesOnlyThatAddressForReplies()
@@ -62,7 +67,49 @@ public sealed class EmailServiceTests
         received.From.Mailboxes.ShouldHaveSingleItem().Address.ShouldBe(SenderEmail);
     }
 
-    private static ServiceProvider BuildProvider(int smtpPort, string? replyTo)
+    [Fact]
+    public async Task SendAsync_WhenTheServerTakesTheMail_LogsTheSubjectOnceWithNoAddress()
+    {
+        // Arrange: the daily report counts the sent mails by this line (ADR-0088).
+        using LoopbackSmtpServer smtpServer = LoopbackSmtpServer.Start();
+        await using ServiceProvider provider = BuildProvider(smtpServer.Port, replyTo: null);
+        await using AsyncServiceScope scope = provider.CreateAsyncScope();
+        IEmailService emailService = scope.ServiceProvider.GetRequiredService<IEmailService>();
+
+        // Act
+        Result result = await emailService.SendAsync("player@example.com", "Potwierdź adres e-mail", Body);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        CapturingLoggerFactory.LogEntry entry = SentEntries().ShouldHaveSingleItem();
+        entry.Level.ShouldBe(LogLevel.Information);
+        entry.Message.ShouldBe("Email with subject 'Potwierdź adres e-mail' was accepted by the mail server");
+        _loggerFactory.Entries.ShouldAllBe(logged => !logged.Message.Contains("player@example.com"));
+    }
+
+    [Fact]
+    public async Task SendAsync_WhenTheServerRefusesTheMail_LogsNoSentMail()
+    {
+        // Arrange
+        using LoopbackSmtpServer smtpServer = LoopbackSmtpServer.Start(answerToTheMail: "554 refused");
+        await using ServiceProvider provider = BuildProvider(smtpServer.Port, replyTo: null);
+        await using AsyncServiceScope scope = provider.CreateAsyncScope();
+        IEmailService emailService = scope.ServiceProvider.GetRequiredService<IEmailService>();
+
+        // Act
+        Result result = await emailService.SendAsync("player@example.com", "Potwierdź adres e-mail", Body);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        SentEntries().ShouldBeEmpty();
+    }
+
+    private List<CapturingLoggerFactory.LogEntry> SentEntries()
+        => _loggerFactory.Entries
+            .Where(entry => entry.EventId.Id == InfrastructureEventIds.EmailSent)
+            .ToList();
+
+    private ServiceProvider BuildProvider(int smtpPort, string? replyTo)
     {
         Dictionary<string, string?> settings = new()
         {
@@ -82,6 +129,7 @@ public sealed class EmailServiceTests
         ServiceCollection services = new();
         services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(settings).Build());
         services.AddLogging();
+        services.AddSingleton<ILoggerFactory>(_loggerFactory);
         services.AddInfrastructure();
 
         return services.BuildServiceProvider();
@@ -100,21 +148,21 @@ public sealed class EmailServiceTests
 
         public void Dispose() => _listener.Stop();
 
-        public static LoopbackSmtpServer Start()
+        public static LoopbackSmtpServer Start(string answerToTheMail = "250 ok")
         {
             TcpListener listener = new(IPAddress.Loopback, 0);
             listener.Start();
-            return new LoopbackSmtpServer(listener);
+            return new LoopbackSmtpServer(listener, answerToTheMail);
         }
 
-        private LoopbackSmtpServer(TcpListener listener)
+        private LoopbackSmtpServer(TcpListener listener, string answerToTheMail)
         {
             _listener = listener;
             Port = ((IPEndPoint)listener.LocalEndpoint).Port;
-            ReceivedMessageAsync = ReceiveOneMessageAsync();
+            ReceivedMessageAsync = ReceiveOneMessageAsync(answerToTheMail);
         }
 
-        private async Task<MimeMessage> ReceiveOneMessageAsync()
+        private async Task<MimeMessage> ReceiveOneMessageAsync(string answerToTheMail)
         {
             using TcpClient connection = await _listener.AcceptTcpClientAsync();
             await using NetworkStream stream = connection.GetStream();
@@ -141,6 +189,9 @@ public sealed class EmailServiceTests
                     {
                         message.Append(line).Append("\r\n");
                     }
+
+                    await writer.WriteLineAsync(answerToTheMail);
+                    continue;
                 }
 
                 await writer.WriteLineAsync("250 ok");

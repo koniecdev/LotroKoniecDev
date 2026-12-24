@@ -27,7 +27,7 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 /// number of placeholders than the English is refused (#1437). A plain translator (neither Admin nor
 /// Reviewer) spends the per-account save budget of ADR-0072 first.
 /// </summary>
-internal sealed class SaveTranslatedText : IEndpoint
+internal sealed partial class SaveTranslatedText : IEndpoint
 {
     internal sealed record Command(TranslationId Id, string TranslatedText)
         : ICommand<Result<TranslationDetailResponse>>;
@@ -45,7 +45,7 @@ internal sealed class SaveTranslatedText : IEndpoint
         }
     }
 
-    internal sealed class Handler : ICommandHandler<Command, Result<TranslationDetailResponse>>
+    internal sealed partial class Handler : ICommandHandler<Command, Result<TranslationDetailResponse>>
     {
         private readonly IValidator<Command> _validator;
         private readonly ITranslationRepository _translationRepository;
@@ -127,6 +127,9 @@ internal sealed class SaveTranslatedText : IEndpoint
                     _logger, translatorId, translation.FragmentKey.FileId, translation.FragmentKey.GossipId, previousStatus);
             }
 
+            LogTranslationSaved(
+                _logger, translatorId.Value, translation.FragmentKey.FileId, translation.FragmentKey.GossipId);
+
             // Through the read model, so the response carries the joined display names (ADR-0004).
             TranslationDetailRow? row = await TranslationDetailReader.ReadAsync(_readDbContext, translation.Id, cancellationToken);
 
@@ -154,6 +157,10 @@ internal sealed class SaveTranslatedText : IEndpoint
             _saveBudgetGate = saveBudgetGate;
             _logger = logger;
         }
+
+        [LoggerMessage(EventId = EventIds.TranslationSaved, Level = LogLevel.Information,
+            Message = TranslationSaveBudgetLogText.SavedTemplate)]
+        private static partial void LogTranslationSaved(ILogger logger, Guid translatorId, int fileId, long gossipId);
     }
 
     public void MapEndpoint(IEndpointRouteBuilder endpointRouteBuilder)

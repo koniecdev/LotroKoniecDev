@@ -21,6 +21,9 @@ public sealed class TranslationListCopyTextTests : E2ETestBase
     private const string RefusedLabel = "Nie udało się skopiować";
     private const int LabelMilliseconds = 2_000;
 
+    /// <summary>The computed background of an element with no fill of its own.</summary>
+    private const string Transparent = "rgba(0, 0, 0, 0)";
+
     /// <summary>The browser's contexts share one clipboard, so each flow first puts its own text there.</summary>
     private const string EarlierClipboardText = "Tekst sprzed kliknięcia";
 
@@ -322,6 +325,28 @@ public sealed class TranslationListCopyTextTests : E2ETestBase
         double iconUnderTheBar = icon[2];
         iconUnderTheBar.ShouldBeInRange(0, 4);
         (await LabelIsWholeAsync()).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task The_icon_is_drawn()
+    {
+        // Arrange: the button has no text, so without its style there is nothing to see or to aim at.
+        await OpenListAsync();
+
+        // Act
+        string[] icon = await CopyButtonOf(1).EvaluateAsync<string[]>(
+            """
+            button => {
+                const style = getComputedStyle(button, '::before');
+                return [style.width, style.height, style.maskImage, style.backgroundColor];
+            }
+            """);
+
+        // Assert
+        icon[0].ShouldBe("16px");
+        icon[1].ShouldBe("16px");
+        icon[2].ShouldStartWith("url(\"data:image/svg+xml");
+        icon[3].ShouldNotBe(Transparent);
     }
 
     [Fact]

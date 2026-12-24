@@ -182,7 +182,7 @@ outlier and explicitly **not** the pattern here.
 - **A `PendingEmail` column or an audit table.** The pending change itself lives in the token. The
   schema change is two nullable columns, `EmailChangeRevertStamp` and `EmailChangeRevertTo`
   (additive, expand-only — ADR-0023's cheapest shape), which are what make a revert link both
-  single-use and impossible to point somewhere the owner did not start from. The audit trail the
+  single-use and impossible to point somewhere the current chain did not start from. The audit trail the
   ticket asks for is structured logging with masked addresses + IP + user agent, which is what
   `DeleteAccount` and `CancelAccountDeletion` already do.
 - **Two-factor / step-up auth** on the change. The password is the factor the product has.
@@ -239,15 +239,19 @@ outlier and explicitly **not** the pattern here.
   > password change never pays for it.
   The reservation is one indexed lookup, it excludes the account that armed it (going back is the
   move it protects), and it dies with the revert token's own 14-day lifespan, so no address is ever
-  blocked for good. A later change in the chain re-arms nothing and does not extend the window, and
-  a confirm that brings the account **back** to the armed address settles the chain — it disarms the
+  blocked for good. While the undo works, a later change re-arms nothing and does not extend the window,
+  and a confirm that brings the account **back** to the armed address settles the chain — it disarms the
   row and rotates `EmailChangeRevertStamp`, like a revert, so the next change away arms afresh
   instead of minting a link off a reservation that has already expired.
+  > **Amended 2026-12-24 (#1789, ADR-0048 rule 1):** the chain also ends when its undo ends, 14 days
+  > after the arming. The next change then arms a new undo at the address the account leaves, with a new
+  > stamp and its own reservation, also when the account moves back to the first address.
 - **The revert can still find its old address taken, and now says so.** Two cases survive the
   reservation: a row armed before #684, which carries no timestamp and is read as unreserved, and
   the gap between the arming expiring and the token expiring (the token is minted by the outbox
-  processor at send time, normally seconds after the stamp and bounded by the 5-attempt delivery
-  limit). `RevertEmailChange` keeps its refusal for both — the
+  processor at send time, normally seconds after the stamp. A message parked after five attempts can be
+  replayed by hand within 7 days, so the gap can reach days, ADR-0036). `RevertEmailChange` keeps its
+  refusal for both — the
   account stays where it is and the password is **not** nulled — and `RevertEmailChange.cshtml` now
   renders it as its own state, saying the password still works and pointing the visitor at support,
   instead of the generic dead-link message.
@@ -284,12 +288,22 @@ outlier and explicitly **not** the pattern here.
   revokes the OpenIddict tokens and authorizations. Same treatment as `ChangePassword`.
 - **A password change invalidates a pending e-mail change** (same stamp) but **not** a revert link
   (ADR-0048 — that is the point). The user simply requests the change again.
-- **Only the first change since the last revert arms an undo, and it arms
+- **Only the first change of a chain arms an undo, and it arms
   `ApplicationUser.EmailChangeRevertTo` at the address the chain started from.** A later change in
   the same chain sends its notices without a link. A revert restores that armed address — never the
   one its link names — and clears it, rotating `EmailChangeRevertStamp` so every issued token dies.
   All three parts are load-bearing; ADR-0048 records the two shapes that looked sufficient and were
   each defeated.
+- **A chain ends in four ways (#1789):** its undo is used, the account moves back to the armed address
+  while the undo works, the account is erased, or the undo's 14 days are over. At exactly 14 days the
+  undo has ended, and a row with no arming time counts as ended. The change after that arms a new undo
+  and rotates `EmailChangeRevertStamp`, so a late link of the old undo stays dead.
+- **The mails promise only a link that comes (#1789).** The warning to the current address says "we will
+  send a link here" only when no earlier undo works. Otherwise it says that the link sent to the earlier
+  address undoes the change, and when that link ends, in Poland time. It depends only on the requester's
+  own account, so it is the same for a free, a taken and a reserved address. The notice to the new
+  address mentions the undo link only when this change sent one. One limit: when the account moves back
+  to the armed address, the earlier link ends at that moment, before the date the warning named.
 - **The revert cancels a scheduled deletion too.** Rotating the security stamp kills ADR-0031's
   cancel token, and after an address change that cancel link went to the address the account was
   moved to. Refusing instead would leave the account locked, unable to log in or reset, and erased

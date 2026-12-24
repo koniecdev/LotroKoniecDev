@@ -720,8 +720,9 @@ Then set the password through the reset mail, as for any new admin (the four ste
 
 When the INSERT refuses a row at your address, what to do depends on whose account it is:
 
-- **`undo_armed` is true.** An e-mail change moved someone else's account onto your address, and its
-  owner can still take it back with the undo link. Do not delete it. Put another address into
+- **`undo_armed` is true.** An e-mail change moved someone else's account onto your address. Its owner
+  can take it back with the undo link for 14 days after the change. The row stays `undo_armed` after
+  that too, so treat it the same way: do not delete it. Put another address into
   `AUTH_ADMIN_EMAIL` and recreate auth-api (the command under Reseed traps).
 - **`EmailConfirmed` is false.** Nobody proved they own the address. Delete the row and restart
   auth-api, so the seeder creates the admin.

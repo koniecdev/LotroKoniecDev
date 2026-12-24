@@ -61,21 +61,24 @@ single action, instead of opening each row in the editor.
   `NeedsReview` (the link factory already emits `approve` for exactly these — §`TranslationAggregateLinkFactory`).
   Since #1384 the affordance sits on the row's `proposalToApprove`: the waiting proposal, also on an
   `Approved` row („Poprawka czeka”), or the live one on a `NeedsReview` row (spec 0014).
-  The FE renders a checkbox **only** on rows carrying that rel, so the admin can only select
-  genuinely approvable rows — no local role/status recompute.
+  The FE renders a checkbox **only** on rows carrying that rel — no local role/status recompute. The
+  rel does not promise a success: a text whose marker count no longer fits the English keeps it, and
+  the batch skips and counts that row (#1524, spec 0014).
 - **Best-effort, not all-or-nothing.** The selection is a snapshot; between list render and submit a
   row can change (someone else approved it, an import invalidated/removed it). The handler approves
   every requested row that is *still* approvable and **silently skips** the rest — a single stale row
-  must never block the whole batch. Rationale: the FE only offers approvable rows, so the happy path
-  approves all; skips absorb the race. Consistent with idempotent approve + errors-as-values.
-  This is about the time between the list render and the submit. A write that lands, inside the
-  request itself and after the handler read the rows, on a row the batch approves fails the whole
-  batch with 409 `Db.ConcurrencyConflict` on the row's `xmin` (ADR-0078 §6); the batch is one
-  transaction. A row the batch skips is not written, so a write to it does not fail the batch.
+  must never block the whole batch. Rationale: the FE only offers rows with the rel, so the happy path
+  approves all; skips absorb the race and a wrong marker count (#1524). Consistent with idempotent
+  approve + errors-as-values. This is about the time between the list render and the submit. A write
+  that lands, inside the request itself and after the handler read the rows, on a row the batch
+  approves fails the whole batch with 409 `Db.ConcurrencyConflict` on the row's `xmin` (ADR-0078
+  §6); the batch is one transaction. A row the batch skips is not written, so a write to it does not
+  fail the batch.
 - **What counts as skipped:** an id not found; a row in `Untranslated`/`Approved` (not offered by the
   FE, but tolerated on a stale submit — an already-`Approved` row is a no-op, we do **not** re-stamp
   its approver); a `Draft`/`NeedsReview` row whose `Approve` still fails its domain guard (e.g. a
-  draft that was soft-removed) — the domain guard stays authoritative.
+  draft that was soft-removed, or a text with another marker count than the current English, #1524) —
+  the domain guard stays authoritative.
 - **Ids are de-duplicated** before the DB lookup; `requested` is the distinct count, and
   `approved + skipped == requested` always holds.
 - **One transaction, one rebuild.** All approvals are stamped and saved in a single

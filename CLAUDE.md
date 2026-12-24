@@ -244,9 +244,11 @@ then GossipId for sequential DAT I/O. The rules below stay in force; each ADR ho
 - **The `<--DO_NOT_TOUCH!-->` count must match the English** (#1437, ADR-0043 amendment): the TMS
   save refuses Polish with a different count than the row's current English (400
   `TranslationEntity.TranslatedText.PlaceholderCountMismatch`, checked in the handler before the
-  save permit), and the patcher skips and reports a row whose piece count is not the fragment's
-  argument count + 1 (`Fragment.FitsPieceCount`). `ParserContractParityTests` keeps the TMS copy of
-  the marker and its count in step with the patcher's cut.
+  save permit), an approve refuses it with the same code, because an import can change the English
+  after the save (`Translation.Approve`, #1524), and the patcher skips and reports a row whose piece
+  count is not the fragment's argument count + 1 (`Fragment.FitsPieceCount`).
+  `ParserContractParityTests` keeps the TMS copy of the marker and its count in step with the
+  patcher's cut.
 - **A character no text of the game uses stays out of the saved Polish and the DAT** (ADR-0043
   amendment of 2026-12-13): a control character other than tab, CR and LF, or U+2028 / U+2029. Every
   path that stores Polish calls `UnsupportedCharacters.RemoveFrom` before its checks, and

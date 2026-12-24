@@ -17,8 +17,8 @@
 #   2  refused: no day, a day that has not ended, or one older than the logs
 #   3  Loki or Prometheus gave no usable answer
 #
-# Values: a number, `?` when Prometheus answers but has no series for it, and for `version` the time
-# of the deploy or `-`. A count of 0 is left out, except where a 0 is worth seeing.
+# Values: a number, `?` when nobody knows it (Prometheus has no series for it, or the log it is counted
+# from was empty all day), and for `version` the time of the deploy or `-`. A count of 0 is left out, except where a 0 is worth seeing.
 #
 # Loki reads: slices of two hours at most, one query at a time. Loki has a small memory limit, and a
 # query over a whole day takes it close to that limit (ADR-0051, amendment of 2026-09-09).
@@ -155,21 +155,23 @@ read_answers() {
     # shellcheck disable=SC2016 # jq code, not shell.
     local service='{"LotroKoniecDev.Frontend": "frontend", "LotroKoniecDev.TranslationSystem.API": "tms-api", "LotroKoniecDev.AuthSystem.API": "auth-api"} as $apps'
 
-    # Without the health checks: they are most of the 2xx answers and would hide a real change.
+    # Only the good answers and the redirects. increase() does not count the first value of a new series,
+    # and every path with a new error is one, so the errors are counted from the logs. Without the health
+    # checks: they are most of the 2xx answers and would hide a real change.
     ask_prometheus "sum by (service_name, http_response_status_code) (increase($requests,http_route!~\"/health/.*\"}[${day_seconds}s]))"
     # shellcheck disable=SC2016 # jq code, not shell.
     rows "$service"' | .data.result[]
         | $apps[.metric.service_name] as $app
         | (.metric.http_response_status_code // "") as $code
-        | select($app and ($code | test("^[1-5][0-9]{2}$")) and count > 0)
-        | ["requests-" + (if $code == "401" or $code == "404" then "401-404" else $code[0:1] + "xx" end), $app, count] | row'
+        | select($app and ($code | test("^[23][0-9]{2}$")) and count > 0)
+        | ["requests-" + $code[0:1] + "xx", $app, count] | row'
 
     # With the health checks: an app that sent nothing at all is a gap, a quiet one is not.
     ask_prometheus "sum by (service_name) (increase($requests}[${day_seconds}s]))"
     # shellcheck disable=SC2016 # jq code, not shell.
     rows "$service"' | [.data.result[].metric.service_name] as $seen
         | $apps | to_entries[] | select(.key as $name | $seen | index($name) | not)
-        | ("2xx", "3xx", "4xx", "401-404", "5xx") as $class | ["requests-" + $class, .value, "?"] | row'
+        | ("2xx", "3xx") as $class | ["requests-" + $class, .value, "?"] | row'
 }
 
 read_servers() {
@@ -252,6 +254,10 @@ read_log_slice() {
            elif $code >= "500" then ["path-5xx", $app + " " + $code + " " + $path]
            elif $code >= "400" then ["path-4xx", $app + " " + $code + " " + $path]
            else empty end),
+          (if $code == "401" or $code == "404" then ["requests-401-404", $app]
+           elif $code >= "500" then ["requests-5xx", $app]
+           elif $code >= "400" then ["requests-4xx", $app]
+           else empty end),
           (select($ms > 3000) | ["path-slow-3s", $app + " " + $path]),
           (select($ms > 10000) | ["path-slow-10s", $app + " " + $path])
         | . + [1] | row'
@@ -303,7 +309,9 @@ mark_unknown() {
         grafana) for group in alert alert-mail-failed; do print_row "$group" - '?'; done ;;
     esac
     [ "$1" != grafana ] || return 0
-    for group in path-4xx path-401-404 path-5xx path-499 path-slow-3s path-slow-10s; do print_row "$group" "$1" '?'; done
+    for group in requests-4xx requests-401-404 requests-5xx path-4xx path-401-404 path-5xx path-499 path-slow-3s path-slow-10s; do
+        print_row "$group" "$1" '?'
+    done
 }
 
 read_logs() {
@@ -330,7 +338,7 @@ read_logs() {
     done
 }
 
-# Adds up the lines that several slices gave for the same name. An unknown part makes the sum unknown.
+# Adds up the lines that several slices gave for the same name. A `?` replaces what was counted before it.
 add_up() {
     awk -F '\t' '
         {

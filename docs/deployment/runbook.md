@@ -4081,7 +4081,7 @@ already written does not change. To write it again, delete its file and start a 
 | `<day>: <number>, <name>: <value>, usually <mean>` | open the report of that day |
 | `and <n> more in the reports of <days>` | the message is full; open the reports of those days too |
 | `…, more than <n>` or `…, less than <n>` | a fixed line was crossed; open the report |
-| `…: no data`, `… and <n> more numbers with no data` | Prometheus had nothing for that server or app on that day. Look at the agent on that server |
+| `…: no data`, `… and <n> more numbers with no data` | Prometheus had nothing for that server or app on that day, or an app or Grafana wrote no log line all day. Look at the agent on that server |
 | `Two-hour slices with no log lines at all, …` | logs were missing for at least two hours. The other numbers of that app are too low for that day, or `?` when it wrote nothing all day |
 | `no report yet, because there was no connection to the staging server` | the server, the network of the computer, or the key. `~/lotro-daily-report/last-run.log` has the text of ssh. It tries again every hour |
 | `… because the monitoring on the staging server gave no usable answer` | Loki or Prometheus is down or refused a query: `docker ps` and `docker logs obs-loki` on the server |

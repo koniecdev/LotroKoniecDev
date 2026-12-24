@@ -552,16 +552,17 @@ that is the live text, which a waiting change does not replace (#1544). `submitt
 game update invalidated the row; it is set from the invalidation until the row is approved again.
 
 **`GET /translations/{id}/same-source-text`** (#1347) — the editor's "other rows with the same text"
-panel. It returns the other live rows whose `SourceText` is exactly the row's (the args columns do not
-matter here): rows with Polish first, then `(FileId, GossipId)`, at most **50**. `totalCount` counts
-all of them; `hasConflictingTranslations` is `true` when the live group, this row included, has two
-or more different non-null Polish texts. `fillableIdenticalCount` counts every other live row with no
-approved translation (empty rows and drafts) whose text **and** args columns are the row's, not only the
-50 shown: the rows the fill below can write (#1587, #1648). A draft that already holds this row's text
-counts too. `fillableWithOtherTextCount` counts how many of them hold another text than this row's form
-shows (its waiting proposal, else its live text). An empty row counts, unless this row has no Polish
-either. At 0 a copy of this row's own text would write nothing. Nothing is written. Clients follow the `same-source-text` rel on the translation
-rather than build the URL. For a caller who asks for links, the answer carries `fill-identical` while
+panel. It returns the other live rows whose `SourceText` is exactly the row's (the args columns do
+not matter here): rows with Polish first, then `(FileId, GossipId)`, at most **50**. `totalCount`
+counts all of them; `hasConflictingTranslations` is `true` when the live group, this row included,
+has two or more different non-null Polish texts. `fillableIdenticalCount` counts every other live
+row with no approved translation (empty rows and drafts) whose text **and** args columns are the
+row's, not only the 50 shown: the rows the fill below can write (#1587, #1648). A draft that already
+holds this row's text counts too. `fillableWithOtherTextCount` counts how many of them hold another
+text than this row's form shows (its waiting proposal, else its live text). An empty row counts,
+unless this row has no Polish either. At 0 a copy of this row's own text would write nothing.
+The panel itself writes nothing. Clients follow the `same-source-text` rel on the translation rather than build
+the URL. For a caller who asks for links, the answer carries `fill-identical` while
 `fillableIdenticalCount` is at least 1.
 
 ```json

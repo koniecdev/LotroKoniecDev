@@ -27,17 +27,6 @@ TMP_ROOT="$(mktemp -d)" || exit 1
 TMP_ROOT="$(CDPATH='' cd -- "$TMP_ROOT" && pwd -P)" || exit 1
 trap 'rm -rf "$TMP_ROOT"' EXIT
 
-# Git exports GIT_DIR and the like to a hook. Left in place, they would point the scratch repo below at
-# the real one.
-for var in $(git rev-parse --local-env-vars); do
-    unset "$var"
-done
-# No git maintenance in the background after a commit: its lock file can vanish under a copy (#1631).
-printf '[maintenance]\n\tauto = false\n' > "$TMP_ROOT/gitconfig" || exit 1
-export GIT_CONFIG_GLOBAL="$TMP_ROOT/gitconfig" GIT_CONFIG_SYSTEM=/dev/null
-export GIT_AUTHOR_NAME=daily-report-tests GIT_AUTHOR_EMAIL=tests@localhost
-export GIT_COMMITTER_NAME=daily-report-tests GIT_COMMITTER_EMAIL=tests@localhost
-
 # `.invalid` exists nowhere, and it is not the shape a secret scanner looks for.
 WEBHOOK=https://discord.invalid/hook/not-a-real-token
 TRANSLATOR=0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b

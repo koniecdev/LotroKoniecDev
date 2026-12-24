@@ -18,7 +18,7 @@
 #   3  Loki or Prometheus gave no usable answer
 #
 # Values: a number, `?` when nobody knows it (Prometheus has no series for it, or the log it is counted
-# from was empty all day), and for `version` the time of the deploy or `-`. A count of 0 is left out,
+# from had a break in every slice), and for `version` the time of the deploy or `-`. A count of 0 is left out,
 # except where a 0 is worth seeing.
 #
 # Loki reads: slices of two hours at most, one query at a time. Loki has a small memory limit, and a
@@ -343,7 +343,7 @@ read_logs() {
         sleep 1
     done
 
-    # A source that was silent all day: its counts are unknown, not 0.
+    # A source with a break in every slice: its counts are unknown, not 0.
     for name in frontend tms-api auth-api grafana; do
         if [ "$(grep -c "^log-gap"$'\t'"$name"$'\t'"1$" "$work/rows")" -eq "$slices" ]; then mark_unknown "$name"; fi
     done

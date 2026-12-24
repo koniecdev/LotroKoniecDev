@@ -79,6 +79,18 @@ public sealed class EmailOptionsValidatorTests
         result.IsValid.ShouldBe(expected);
     }
 
+    [Fact]
+    public void Validate_WithReplyToShorterThanTheMinimumLength_FailsNamingTheMinimum()
+    {
+        EmailOptions options = Options(replyTo: "a@bc");
+
+        ValidationResult result = _validator.Validate(options);
+
+        result.Errors.ShouldContain(error =>
+            error.PropertyName == nameof(EmailOptions.ReplyTo)
+            && error.ErrorMessage == "ReplyTo must be at least 5 characters long");
+    }
+
     private static EmailOptions Options(string host = "mailpit", string? replyTo = null) => new()
     {
         SenderEmail = "no-reply@lotro-translator.pl",

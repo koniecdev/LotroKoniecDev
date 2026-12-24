@@ -750,7 +750,8 @@ The owner decisions made after 13 November, and the gaps the reviews of this spe
 - **A save of the text the row already shows changes nothing.** The rule is the ticket's, not a quote of the
   owner, and it names no status. Visible effects: „Zapisz” with an unchanged text on an approved row no
   longer makes „Poprawka czeka”, and on a "Do ponownego sprawdzenia" row it leaves no proposal and no trace
-  of who pressed it. The reviewer approves such a row without it. The decision of 2026-11-25 on #1384 only
+  of who pressed it. The reviewer approves such a row without it. The page still says „Tłumaczenie
+  zapisano.”; #1886 asks the owner what it should say. The decision of 2026-11-25 on #1384 only
   said that no such rule comes before that ticket.
 - **Back in the browser.** Chromium gives a typed text back after Back, but it never gives back a hidden
   field, so an old text could stand next to the tag of a newer one. The editor's save form therefore starts
@@ -763,6 +764,8 @@ The owner decisions made after 13 November, and the gaps the reviews of this spe
 - **A page can name the wrong person.** A page the browser brings back whole, or one whose answer was lost,
   carries the tag from before the translator's own save. A changed text is then refused with „Ktoś zapisał…”
   about their own save. One more press saves. Accepted.
+- **Two saves in the same split second** still end in a 409 for the second one, from the row's `xmin`. Its
+  sentence tells the translator to refresh the page (#1887).
 - **Duty of #1345 and #1385.** A reject and a withdraw change the text the row shows, so an open page gets
   this refusal, and the current text can be empty. „Ktoś zapisał ten wiersz…” is then not exact: choose the
   sentence in that ticket.

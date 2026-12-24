@@ -1221,8 +1221,15 @@ frontend (`/Account/...` on the auth origin).
 
 - A typed HTTP client (`ITranslationSystemClient`) calls tms-api. It is wrapped in a **Polly
   resilience pipeline**: 2 retries with backoff on a 5xx or a network error for every call except
-  the multipart upload and the calls that check a password (a POST is retried too, so a new call
-  that must not repeat has to opt out, #690), a circuit breaker, and a timeout that fits the call — 10 s for JSON calls, **5 minutes for the multipart import upload**.
+  the multipart upload, the copy into identical rows and the calls that check a password (a POST is
+  retried too, so a new call that must not repeat has to opt out, #690), a circuit breaker, and a
+  timeout that fits the call — 10 s for JSON calls, **5 minutes for the multipart import upload and
+  the copy into identical rows**.
+- Each endpoint has its own circuit breaker (#1549). It opens when at least 10 calls went to the
+  endpoint in 30 s and half of them got no answer: a 502, 503 or 504, a time limit or no connection.
+  The website then sends that endpoint nothing for 30 s and still sends every other call. A plain
+  500 pauses nothing, because one row can cause it. The cost: when a whole API hangs and few people
+  use the website, no breaker opens, so a page waits for all three attempts (about 31 s).
 - Delegating handlers attach the user's bearer token, the HATEOAS `Accept` header and the
   visitor's address for rate limiting to every call, and refuse to send anything to another
   origin — pages never touch tokens. If a call comes back 401, the session is marked dead so the

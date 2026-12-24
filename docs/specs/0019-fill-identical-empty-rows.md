@@ -145,8 +145,8 @@ From the gate comment (2026-11-27):
   text. A server error or a timeout can come after the commit, so it adds „Nie wiadomo, czy tekst
   zapisano.” and reads the panel again; „Panel niżej pokazuje wiersze po tej próbie.” follows only when
   that read works. While the outcome is unknown, the fill may still be running, so that page offers no
-  fill button. A failure the website made before the request left (an open circuit breaker, a
-  connection that was never made) adds no such line.
+  fill button. A failure the website made before the request left (a connection that was never made)
+  adds no such line.
 - **Requests.** The website never retries a fill and never counts it toward the circuit breaker: each
   attempt would spend N + 1 permits, and a retry after a committed fill would report "no empty row
   left" for a fill that worked. It gets the long time limit of an upload (5 minutes).

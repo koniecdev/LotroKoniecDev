@@ -1,9 +1,12 @@
+using System.Globalization;
+using System.Net;
 using System.Net.Http.Json;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients.AuthSystemHttpClients;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients.TranslationSystemHttpClients;
 using LotroKoniecDev.Frontend.Settings;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Http;
 using Microsoft.Extensions.Http.Resilience;
 using Microsoft.Extensions.Options;
@@ -62,7 +65,7 @@ public static class HttpClientsDependencyInjectionExtensions
                 .AddHttpMessageHandler<TranslationContentNegotiationAndAuthDelegatingHandler>()
                 // Outside the resilience handler, so a retry never adds the caller headers twice (ADR-0054).
                 .AddFrontendCallerHandler<TranslationSystemSettings>(settings => settings.CallerKey)
-                .AddResilienceHandler("TranslationSystemResilience", ConfigureResiliencePipeline);
+                .AddResiliencePerEndpoint("TranslationSystemResilience");
 
             services.AddTransient<AuthContentNegotiationAndAuthDelegatingHandler>();
             services.AddHttpContextAccessor();
@@ -79,7 +82,7 @@ public static class HttpClientsDependencyInjectionExtensions
                 .AddHttpMessageHandler<AuthContentNegotiationAndAuthDelegatingHandler>()
                 // Outside the resilience handler, so a retry never adds the caller headers twice (ADR-0054).
                 .AddFrontendCallerHandler<AuthSystemSettings>(settings => settings.CallerKey)
-                .AddResilienceHandler("AuthSystemResilience", ConfigureResiliencePipeline);
+                .AddResiliencePerEndpoint("AuthSystemResilience");
 
             return services;
         }
@@ -100,6 +103,17 @@ public static class HttpClientsDependencyInjectionExtensions
             builder.AddHttpMessageHandler(serviceProvider => new FrontendCallerDelegatingHandler(
                 serviceProvider.GetRequiredService<IHttpContextAccessor>(),
                 readCallerKey(serviceProvider.GetRequiredService<IOptions<TSettings>>().Value)));
+
+        /// <summary>
+        /// Each endpoint has its own circuit breaker, so one that does not answer stops no other call (#1549).
+        /// </summary>
+        internal IHttpClientBuilder AddResiliencePerEndpoint(string pipelineName)
+        {
+            builder.AddResilienceHandler(pipelineName, ConfigureResiliencePipeline)
+                .SelectPipelineBy(_ => EndpointOf);
+
+            return builder;
+        }
     }
 
     /// <summary>
@@ -169,6 +183,31 @@ public static class HttpClientsDependencyInjectionExtensions
             _ => true
         };
 
+    /// <summary>
+    /// Names the circuit breaker of a call (#1549). Every id is masked, or each row would get a breaker of its
+    /// own. The name goes into the logs, so it holds no value from the query.
+    /// </summary>
+    internal static string EndpointOf(HttpRequestMessage request)
+    {
+        Uri address = request.RequestUri!;
+        string path = string.Join('/', address.AbsolutePath.Split('/').Select(segment => IsId(segment) ? "{id}" : segment));
+        string endpoint = $"{request.Method} {path}";
+
+        // The next-row read asks the list's address for something else (ADR-0077), so it can fail alone. Another
+        // optional read that does this to a main call's address needs a line here; the same request needs none,
+        // because both fail together.
+        return QueryHelpers.ParseQuery(address.Query).ContainsKey(nameof(ListTranslationsRequest.After))
+            ? $"{endpoint}?{nameof(ListTranslationsRequest.After)}"
+            : endpoint;
+    }
+
+    /// <summary>
+    /// An id in an address is a GUID, or a number as spec 0008 plans it. One of another shape needs a case here.
+    /// </summary>
+    private static bool IsId(string segment) =>
+        Guid.TryParse(segment, out _)
+        || long.TryParse(segment, NumberStyles.None, CultureInfo.InvariantCulture, out _);
+
     private static void ConfigureResiliencePipeline(ResiliencePipelineBuilder<HttpResponseMessage> pipeline)
     {
         pipeline.AddRetry(new HttpRetryStrategyOptions
@@ -186,7 +225,7 @@ public static class HttpClientsDependencyInjectionExtensions
             FailureRatio = 0.5,
             MinimumThroughput = CircuitBreakerMinimumThroughput,
             BreakDuration = TimeSpan.FromSeconds(30),
-            ShouldHandle = args => ValueTask.FromResult(IsHandledTransientFailure(args.Outcome, args.Context))
+            ShouldHandle = args => ValueTask.FromResult(EndpointDidNotAnswer(args.Outcome, args.Context))
         });
 
         pipeline.AddTimeout(new TimeoutStrategyOptions
@@ -202,7 +241,24 @@ public static class HttpClientsDependencyInjectionExtensions
             return false;
         }
 
-        return outcome.Result?.StatusCode >= System.Net.HttpStatusCode.InternalServerError
+        return outcome.Result?.StatusCode >= HttpStatusCode.InternalServerError
                || outcome.Exception is not null;
+    }
+
+    /// <summary>
+    /// What the circuit breaker takes for a failure (#1549). Every other outcome counts as an answer: a plain 500
+    /// too, because one row can cause it while the endpoint works for the rest, and a call its own page cancelled.
+    /// </summary>
+    private static bool EndpointDidNotAnswer(Outcome<HttpResponseMessage> outcome, ResilienceContext context)
+    {
+        if (!MayRetry(context.GetRequestMessage()))
+        {
+            return false;
+        }
+
+        return outcome.Exception is HttpRequestException or TimeoutRejectedException
+               || outcome.Result?.StatusCode is HttpStatusCode.BadGateway
+                   or HttpStatusCode.ServiceUnavailable
+                   or HttpStatusCode.GatewayTimeout;
     }
 }

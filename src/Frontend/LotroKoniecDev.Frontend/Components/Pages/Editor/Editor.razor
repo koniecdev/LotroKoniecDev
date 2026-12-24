@@ -1077,8 +1077,8 @@
             : problem;
 
     /// <summary>
-    /// A server error or a timeout can come after the commit. Only a failure the website knows never left (an
-    /// open circuit breaker, a connection that was never made) is known to have changed nothing.
+    /// A server error or a timeout can come after the commit. Only a failure the website knows never left (a
+    /// connection that was never made) is known to have changed nothing.
     /// </summary>
     private static bool IsOutcomeUnknown(ProblemDetails? problem) =>
         problem?.Status is >= StatusCodes.Status500InternalServerError

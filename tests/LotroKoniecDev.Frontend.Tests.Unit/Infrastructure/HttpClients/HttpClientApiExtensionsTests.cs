@@ -63,6 +63,17 @@ public sealed class HttpClientApiExtensionsTests
     }
 
     [Fact]
+    public async Task GetApiResultAsync_WhenCircuitIsOpen_SaysThatOnlyThisPartOfTheSiteDoesNotAnswer()
+    {
+        // An open breaker stops one endpoint, never the whole server (#1549).
+        HttpClient httpClient = CreateClient(StubHttpMessageHandler.Throw(new BrokenCircuitException()));
+
+        ApiResult<string> result = await httpClient.GetApiResultAsync<string>("health");
+
+        result.ProblemDetails!.Detail.ShouldBe("Ta część serwisu chwilowo nie odpowiada. Spróbuj ponownie za chwilę.");
+    }
+
+    [Fact]
     public async Task GetApiResultAsync_WhenRequestTimesOut_MapsToGatewayTimeoutProblem()
     {
         HttpClient httpClient = CreateClient(StubHttpMessageHandler.Throw(new TimeoutRejectedException()));

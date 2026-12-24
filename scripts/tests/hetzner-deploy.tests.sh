@@ -77,15 +77,20 @@ new_stack() {
 # The stub `docker`. Behavior is steered by env vars the cases set:
 #   STUB_CADDY_INVALID / STUB_PULL_FAIL / STUB_MIGRATE_FAIL — make that step exit 1
 #   STUB_UP_FAIL=<code> — `docker compose up` exits with that code
-#   STUB_REPORT_FAIL — `docker compose ps` and `logs` exit 3, so a case can tell that code from the
-#     failed step's
+#   STUB_PULL_SECONDS / STUB_UP_SECONDS=<n> — that step takes n seconds
+#   STUB_REPORT_FAIL — the `docker compose ps` of the reports and `logs` exit 3, so a case can tell that
+#     code from the failed step's
+#   STUB_NO_BROKER — no broker container is running; STUB_BROKER_LOOK_FAIL — Docker does not say
+#     whether one is (`docker compose ps --status running` exits 1)
 #   STUB_DIGEST — the digest `docker image inspect` reports for every image
 #   STUB_DIGEST_FILLER — after that digest, `docker image inspect` lists 1 MiB of other lines
 #   STUB_BROKER_BOOTING_TRIES=<n> — the first n `rabbitmqctl set_operator_policy` calls fail, as on a
 #     broker that is still starting; STUB_BROKER_DOWN — every one of them fails;
 #     STUB_BROKER_RESTARTED — the first one returns 137, as a try does when the container restarts
-#   STUB_BROKER_HANGS — the stub `timeout` lets the call start, then stops it with 124, as it does on
-#     a broker that never answers
+#   STUB_FLAGS_REFUSED_BEFORE_ROLL / STUB_FLAGS_REFUSED_AFTER_ROLL=<n> — the first n
+#     `rabbitmqctl enable_feature_flag` calls before (after) `up -d` fail
+#   STUB_BROKER_HANGS — the stub `timeout` lets each rabbitmqctl call start, then stops it with 124, as
+#     it does on a broker that never answers
 # Every call is appended to $STUB_LOG *in order*, so a case can assert what ran, what did NOT, and
 # crucially in which sequence. The Docker client config each call sees goes to $STUB_ENV_LOG, one line
 # per call, never to $STUB_LOG: some cases count its lines or need two calls next to each other.
@@ -96,6 +101,24 @@ install_stub_docker() {
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB_LOG"
 printf 'config=%s auth=%s\n' "${DOCKER_CONFIG-<unset>}" "${DOCKER_AUTH_CONFIG+set}" >> "$STUB_ENV_LOG"
+
+# run_deploy feeds a marker into deploy.sh's stdin. A rabbitmqctl call must never read it (see
+# deploy.sh: SIGTTIN under `timeout` in a hand-run deploy).
+refuse_script_stdin() {
+    if IFS= read -r line && [ "$line" = "$STDIN_MARKER" ]; then
+        echo 'read-stdin' >> "$STUB_LOG"
+        echo 'stub: a rabbitmqctl call read the stdin of deploy.sh' >&2
+        exit 70
+    fi
+}
+# A broken wait bound would retry forever and hang the suite. Let a runaway loop land instead, so the
+# case that counts the tries fails fast. $1 is the number of tries so far.
+stop_runaway_loop() {
+    if [ "$1" -gt 50 ]; then
+        echo 'stub: runaway retry loop, letting it land'
+        exit 0
+    fi
+}
 
 if [ "$1" = compose ]; then
     # docker compose [global flags] <verb> … — walk past `compose` and any global flag (`-f <file>`,
@@ -114,7 +137,10 @@ if [ "$1" = compose ]; then
         esac
     done
     case "$verb" in
-        pull) [ -z "${STUB_PULL_FAIL:-}" ] || { echo 'stub: pull failed' >&2; exit 1; } ;;
+        pull)
+            sleep "${STUB_PULL_SECONDS:-0}"
+            [ -z "${STUB_PULL_FAIL:-}" ] || { echo 'stub: pull failed' >&2; exit 1; }
+            ;;
         run)
             # Two distinct `compose run` calls — tell them apart by what they run:
             #   `--profile validate run --rm --no-deps caddy-validate`  → the Caddyfile check
@@ -124,27 +150,27 @@ if [ "$1" = compose ]; then
                 *migrator*) [ -z "${STUB_MIGRATE_FAIL:-}" ] || { echo 'stub: migration failed' >&2; exit 1; } ;;
             esac
             ;;
-        up)   [ -z "${STUB_UP_FAIL:-}" ] || { echo 'stub: up failed' >&2; exit "$STUB_UP_FAIL"; } ;;
-        ps)   [ -z "${STUB_REPORT_FAIL:-}" ] || { echo 'stub: ps failed' >&2; exit 3; }; echo 'NAME   STATUS' ;;
+        up)
+            sleep "${STUB_UP_SECONDS:-0}"
+            [ -z "${STUB_UP_FAIL:-}" ] || { echo 'stub: up failed' >&2; exit "$STUB_UP_FAIL"; }
+            ;;
+        ps)
+            case "$*" in
+                *'ps --status running --quiet rabbitmq')
+                    [ -z "${STUB_BROKER_LOOK_FAIL:-}" ] || { echo 'stub: the look for a broker failed' >&2; exit 1; }
+                    [ -n "${STUB_NO_BROKER:-}" ] || echo '3f1c5a7e9b2d'
+                    ;;
+                *) [ -z "${STUB_REPORT_FAIL:-}" ] || { echo 'stub: ps failed' >&2; exit 3; }; echo 'NAME   STATUS' ;;
+            esac
+            ;;
         logs) [ -z "${STUB_REPORT_FAIL:-}" ] || { echo 'stub: logs failed' >&2; exit 3; }; echo "stub: the log of ${!#}" ;;
         exec)
             case "$*" in
                 *set_operator_policy*)
-                    # run_deploy feeds a marker into deploy.sh's stdin. The policy call must never
-                    # read it (see deploy.sh: SIGTTIN under `timeout` in a hand-run deploy).
-                    if IFS= read -r line && [ "$line" = "$STDIN_MARKER" ]; then
-                        echo 'read-stdin' >> "$STUB_LOG"
-                        echo 'stub: the policy call read the stdin of deploy.sh' >&2
-                        exit 70
-                    fi
+                    refuse_script_stdin
                     # This call is already in the log, so the count includes it.
                     tries="$(grep -c 'set_operator_policy' "$STUB_LOG")"
-                    # A broken wait bound would retry forever and hang the suite. Let a runaway loop
-                    # land instead, so the case that counts the tries fails fast.
-                    if [ "$tries" -gt 50 ]; then
-                        echo 'stub: runaway retry loop, letting it land'
-                        exit 0
-                    fi
+                    stop_runaway_loop "$tries"
                     if [ -n "${STUB_BROKER_RESTARTED:-}" ] && [ "$tries" -eq 1 ]; then
                         echo 'stub: the exec was killed with the container' >&2
                         exit 137
@@ -154,6 +180,21 @@ if [ "$1" = compose ]; then
                         exit 69
                     fi
                     echo 'stub: policy set'
+                    ;;
+                *enable_feature_flag*)
+                    refuse_script_stdin
+                    refused="${STUB_FLAGS_REFUSED_BEFORE_ROLL:-0}"
+                    if grep -qF ' up -d ' "$STUB_LOG"; then
+                        refused="${STUB_FLAGS_REFUSED_AFTER_ROLL:-0}"
+                    fi
+                    # The tries on this side of `up -d`, this one included.
+                    tries="$(awk '/ up -d /{ n = 0 } /enable_feature_flag/{ n++ } END { print n + 0 }' "$STUB_LOG")"
+                    stop_runaway_loop "$tries"
+                    if [ "$tries" -le "$refused" ]; then
+                        echo "stub: the broker refused to turn on its flags" >&2
+                        exit 64
+                    fi
+                    echo 'stub: flags on'
                     ;;
             esac
             ;;
@@ -221,6 +262,18 @@ expected_digests() {
 
 env_tag() { sed -n 's/^IMAGE_TAG=//p' "$1/.env" | head -1; }
 policy_tries() { grep -c 'set_operator_policy' "$TMP_ROOT/calls.log" || true; }
+# How many `enable_feature_flag` calls ran on one side of `up -d`: $1 is `before` or `after`.
+flag_tries() {
+    awk -v side="$1" '
+        BEGIN { now = "before" }
+        / up -d / { now = "after" }
+        /enable_feature_flag/ && now == side { n++ }
+        END { print n + 0 }
+    ' "$TMP_ROOT/calls.log"
+}
+warnings() { grep -c '::warning::' <<< "$LAST_OUTPUT" || true; }
+# The docker call right before call number $1.
+call_before() { sed -n "$(($1 - 1))p" "$TMP_ROOT/calls.log"; }
 called() { grep -qF -- "$1" "$TMP_ROOT/calls.log"; }
 # Every call that prints a container log, `docker logs` too.
 logs_calls() { grep -E '(^| )logs( |$)' "$TMP_ROOT/calls.log" || true; }
@@ -687,6 +740,7 @@ run_deploy "$stack" IMAGE_TAG=sha-abc1234 STUB_DIGEST="$GOOD_DIGEST" STUB_MIGRAT
 [ "$LAST_STATUS" -ne 0 ] || fail 'a failed migration must fail the roll'
 called 'up -d --remove-orphans' \
     && fail 'up -d ran after a FAILED migration — the old app containers would have been destroyed'
+called 'enable_feature_flag' && fail 'the broker was changed although the migration failed'
 [ "$(env_tag "$stack")" = 'sha-0000000' ] \
     || fail '.env was moved to the new tag although the roll failed' "$(env_tag "$stack")"
 grep -q 'PREVIOUS_IMAGE_TAG=sha-0000000' <<<"$LAST_OUTPUT" || fail 'CD was not told what to roll back to'
@@ -810,8 +864,7 @@ run_deploy "$stack" IMAGE_TAG=sha-abc1234 STUB_DIGEST="$GOOD_DIGEST"
 [ "$LAST_STATUS" -eq 0 ] || fail 'a clean roll should exit 0' "status $LAST_STATUS"
 called "$POLICY_CALL" || fail 'the 7-day expiry policy was not applied to emails.send.dlq as the owner decided'
 [ "$(policy_tries)" -eq 1 ] || fail 'a broker that answers needs exactly one try' "tries: $(policy_tries)"
-# The try runs under `timeout -k 5 20`: the line right before the policy call.
-[ "$(call_line 'timeout -k 5 20')" -eq $(($(call_line 'set_operator_policy') - 1)) ] \
+[ "$(call_before "$(call_line 'set_operator_policy')")" = 'timeout -k 5 20' ] \
     || fail 'the policy try must run under a 20 s time limit with a KILL 5 s later'
 called 'read-stdin' && fail 'the policy call read the stdin of deploy.sh (SIGTTIN in a hand-run deploy)'
 grep -q '::warning::' <<<"$LAST_OUTPUT" && fail 'a policy that landed must not print a warning'
@@ -887,6 +940,123 @@ grep -q 'did not answer within 20 s' <<<"$LAST_OUTPUT" || fail 'the time-out was
 grep -q '::warning::.*emails-send-dlq-ttl' <<<"$LAST_OUTPUT" || fail 'the missing policy was not reported as a warning'
 [ "$(env_tag "$stack")" = 'sha-abc1234' ] || fail 'the apps rolled, so the new tag must still be pinned' "$(env_tag "$stack")"
 pass 'a broker that holds the call past the time limit stops the step after one try, with a warning'
+
+# --- The broker's stable feature flags (#1742) -----------------------------------------------------
+# RabbitMQ asks for every stable flag of the running version to be on before the next minor or major
+# version, and an update leaves the new version's flags off. `all` never touches an experimental flag.
+
+FLAG_CALL='exec -T --user rabbitmq rabbitmq rabbitmqctl enable_feature_flag all'
+FLAGS_ON="The broker's stable feature flags are on."
+FLAGS_WARNING='::warning::The broker did not confirm that its stable feature flags are on.'
+
+CASE='feature flags'
+stack="$(new_stack flags)"
+run_deploy "$stack" IMAGE_TAG=sha-abc1234 STUB_DIGEST="$GOOD_DIGEST"
+[ "$LAST_STATUS" -eq 0 ] || fail 'a clean roll should exit 0' "status $LAST_STATUS"
+[ "$(flag_tries before)" -eq 1 ] || fail 'expected one call before up -d, which may start a new broker version' "tries: $(flag_tries before)"
+[ "$(flag_tries after)" -eq 1 ] || fail 'expected one call after up -d, for the flags of the version it started' "tries: $(flag_tries after)"
+[ "$(grep -cF -- "$FLAG_CALL" "$TMP_ROOT/calls.log")" -eq 2 ] \
+    || fail 'both calls must turn on all stable flags as the rabbitmq user'
+while IFS=: read -r at _; do
+    [ "$(call_before "$at")" = 'timeout -k 5 20' ] \
+        || fail 'each try must run under a 20 s time limit with a KILL 5 s later' "call #$at"
+done < <(grep -nF -- "$FLAG_CALL" "$TMP_ROOT/calls.log")
+called 'read-stdin' && fail 'a flag call read the stdin of deploy.sh (SIGTTIN in a hand-run deploy)'
+[ "$(grep -cxF -- "$FLAGS_ON" <<<"$LAST_OUTPUT")" -eq 2 ] || fail 'the deploy log must say both times that the flags are on'
+[ "$(warnings)" -eq 0 ] || fail 'flags that are on must not print a warning'
+pass 'every deploy turns on all stable flags of the broker, before up -d and after it'
+
+CASE='feature flags, order'
+gate_at="$(call_line 'run --rm --no-deps migrator')"
+flags_at="$(call_line "$FLAG_CALL")"
+policy_at="$(call_line 'set_operator_policy')"
+last_flags_at="$(grep -nF -- "$FLAG_CALL" "$TMP_ROOT/calls.log" | tail -1 | cut -d: -f1)"
+[ "$gate_at" -lt "$flags_at" ] || fail 'the first call must wait for the migration gate' "gate at call #$gate_at, flags at #$flags_at"
+[ "$policy_at" -lt "$last_flags_at" ] \
+    || fail 'a new broker needs the policy first, before anything parks' "policy at call #$policy_at, flags at #$last_flags_at"
+# The runbook asks for the line of the step after the roll, so the log must tell the two steps apart.
+[ "$(grep -xF -e "==> Turning on the broker's stable feature flags before the roll" -e '==> Rolling containers' \
+    -e "==> Turning on the broker's stable feature flags after the roll" <<<"$LAST_OUTPUT")" \
+    = "$(printf '==> %s\n' "Turning on the broker's stable feature flags before the roll" 'Rolling containers' \
+        "Turning on the broker's stable feature flags after the roll")" ] \
+    || fail 'the log must name the step before the roll and the step after it'
+pass 'the first call runs between the migration gate and up -d, the second one after the policy'
+
+CASE='feature flags, no running broker'
+stack="$(new_stack nobroker)"
+run_deploy "$stack" IMAGE_TAG=sha-abc1234 STUB_DIGEST="$GOOD_DIGEST" STUB_NO_BROKER=1
+[ "$LAST_STATUS" -eq 0 ] || fail 'a box with no running broker must roll' "status $LAST_STATUS"
+[ "$(flag_tries before)" -eq 0 ] || fail 'there is no broker to call before up -d' "tries: $(flag_tries before)"
+[ "$(flag_tries after)" -eq 1 ] || fail 'the broker that up -d started still needs its call' "tries: $(flag_tries after)"
+grep -qF 'No broker container is running' <<<"$LAST_OUTPUT" || fail 'the log must say why the step was skipped'
+[ "$(warnings)" -eq 0 ] || fail 'a new box is no reason for a warning'
+pass 'a box with no running broker skips the first call with a log line'
+
+CASE='feature flags, Docker does not say whether a broker runs'
+stack="$(new_stack brokerlook)"
+run_deploy "$stack" IMAGE_TAG=sha-abc1234 STUB_DIGEST="$GOOD_DIGEST" STUB_BROKER_LOOK_FAIL=1
+grep -qF 'stub: the look for a broker failed' <<<"$LAST_OUTPUT" || fail 'the look did not fail, so this case proves nothing'
+[ "$LAST_STATUS" -eq 0 ] || fail 'a failed look for the broker must not stop the deploy' "status $LAST_STATUS"
+[ "$(flag_tries before)" -eq 1 ] || fail 'only a clear "no broker runs" may skip the call before up -d' "tries: $(flag_tries before)"
+[ "$(warnings)" -eq 0 ] || fail 'the flags are on, so no warning'
+pass 'with no answer from Docker, the call before up -d is tried anyway'
+
+CASE='feature flags, refused before the roll'
+stack="$(new_stack flagsbefore)"
+# A wait of 0 s ends the step after the first refused try. A real wait would make this case slow.
+run_deploy "$stack" IMAGE_TAG=sha-abc1234 STUB_DIGEST="$GOOD_DIGEST" STUB_FLAGS_REFUSED_BEFORE_ROLL=1 BROKER_POLICY_WAIT_SECONDS=0
+[ "$LAST_STATUS" -eq 0 ] || fail 'a broker problem must never block an app deploy' "status $LAST_STATUS"
+[ "$(flag_tries before)" -eq 1 ] || fail 'a wait that has run out must end the tries' "tries: $(flag_tries before)"
+called 'up -d --remove-orphans' || fail 'the apps must roll although the broker refused'
+grep -qF -- "$FLAGS_WARNING" <<<"$LAST_OUTPUT" || fail 'the refused flags were not reported as a warning'
+[ "$(warnings)" -eq 1 ] || fail 'one failed step prints one warning' "warnings: $(warnings)"
+grep -qF 'stub: the broker refused to turn on its flags' <<<"$LAST_OUTPUT" || fail "the broker's own error was not shown"
+[ "$(grep -cxF -- "$FLAGS_ON" <<<"$LAST_OUTPUT")" -eq 1 ] || fail 'only the call after up -d turned the flags on'
+[ "$(env_tag "$stack")" = 'sha-abc1234' ] || fail 'the apps rolled, so the new tag must be pinned' "$(env_tag "$stack")"
+pass 'a broker that refuses before the roll prints a warning, and the deploy goes on'
+
+CASE='feature flags, refused after the roll'
+stack="$(new_stack flagsafter)"
+run_deploy "$stack" IMAGE_TAG=sha-abc1234 STUB_DIGEST="$GOOD_DIGEST" STUB_FLAGS_REFUSED_AFTER_ROLL=1 BROKER_POLICY_WAIT_SECONDS=0
+[ "$LAST_STATUS" -eq 0 ] || fail 'a broker problem must never fail a deploy that rolled' "status $LAST_STATUS"
+[ "$(flag_tries after)" -eq 1 ] || fail 'a wait that has run out must end the tries' "tries: $(flag_tries after)"
+grep -qF -- "$FLAGS_WARNING" <<<"$LAST_OUTPUT" || fail 'the refused flags were not reported as a warning'
+[ "$(warnings)" -eq 1 ] || fail 'one failed step prints one warning' "warnings: $(warnings)"
+[ "$(env_tag "$stack")" = 'sha-abc1234' ] || fail 'the apps rolled, so the new tag must be pinned' "$(env_tag "$stack")"
+pass 'a broker that refuses after the roll prints a warning, and the deploy still pins the new tag'
+
+CASE='feature flags, broker stuck'
+stack="$(new_stack flagsstuck)"
+run_deploy "$stack" IMAGE_TAG=sha-abc1234 STUB_DIGEST="$GOOD_DIGEST" STUB_BROKER_HANGS=1
+[ "$LAST_STATUS" -eq 0 ] || fail 'a stuck broker must never block an app deploy' "status $LAST_STATUS"
+[ "$(flag_tries before) $(flag_tries after)" = '1 1' ] \
+    || fail 'a try that ran out of time must be the last one of its step' "tries: $(flag_tries before) before, $(flag_tries after) after"
+[ "$(grep -cF -- "$FLAGS_WARNING" <<<"$LAST_OUTPUT")" -eq 2 ] || fail 'each flag step must print its own warning'
+[ "$(env_tag "$stack")" = 'sha-abc1234' ] || fail 'the apps rolled, so the new tag must be pinned' "$(env_tag "$stack")"
+pass 'a broker that holds the call past the time limit costs each flag step one try and a warning'
+
+CASE='feature flags, each side of the roll has its own wait'
+# The pull and `up -d` take as long as the whole wait. A wait that began before them would be over at
+# the first refused try.
+stack="$(new_stack flagswaits)"
+run_deploy "$stack" IMAGE_TAG=sha-abc1234 STUB_DIGEST="$GOOD_DIGEST" BROKER_POLICY_WAIT_SECONDS=3 \
+    STUB_PULL_SECONDS=3 STUB_UP_SECONDS=3 \
+    STUB_FLAGS_REFUSED_BEFORE_ROLL=1 STUB_BROKER_BOOTING_TRIES=1 STUB_FLAGS_REFUSED_AFTER_ROLL=1
+[ "$(flag_tries before) $(policy_tries) $(flag_tries after)" = '2 2 2' ] \
+    || fail 'a broker that is still starting gets a second try in every step' \
+        "tries: $(flag_tries before) before the roll, $(policy_tries) for the policy, $(flag_tries after) after the roll"
+[ "$(warnings)" -eq 0 ] || fail 'a call that landed on a later try must not print a warning'
+pass 'a slow pull or a slow up -d takes nothing from the wait for a starting broker'
+
+CASE='feature flags, one wait after the roll'
+# A broker that never comes up must not hold the deploy for two waits. The flag step still gets its try.
+stack="$(new_stack flagsonewait)"
+run_deploy "$stack" IMAGE_TAG=sha-abc1234 STUB_DIGEST="$GOOD_DIGEST" BROKER_POLICY_WAIT_SECONDS=3 \
+    BROKER_POLICY_RETRY_SECONDS=1 STUB_BROKER_DOWN=1 STUB_FLAGS_REFUSED_AFTER_ROLL=50
+[ "$LAST_STATUS" -eq 0 ] || fail 'a broker outage must never block an app deploy' "status $LAST_STATUS"
+[ "$(flag_tries after)" -eq 1 ] || fail 'the policy step used the wait up, so one try is left' "tries: $(flag_tries after)"
+[ "$(warnings)" -eq 2 ] || fail 'the policy and the flags each print a warning' "warnings: $(warnings)"
+pass 'the policy step and the flag step after the roll share one wait'
 
 # --- No stored registry login reaches a docker call (#1330) ---------------------------------------
 # The login stored on a box may be expired, and it may belong to another stack. Every docker call must

@@ -193,6 +193,30 @@ public sealed partial class TranslationListStaleSaveTests : IClassFixture<Produc
         InlineTextTagField().Match(row).Groups["tag"].Value.ShouldBe(OneRowTranslationSystem.TagOf(OtherText));
     }
 
+    [Fact]
+    public async Task Post_InlineSave_WhenOneMoreSaveLandsBeforeTheListIsRead_CarriesTheTagOfTheTextItShowsAsCurrent()
+    {
+        // Arrange: the row was read with the other text, and the list that is read later has a third one.
+        const string newestText = "Trzeci tekst.";
+        OneRowTranslationSystem translationSystem = new()
+        {
+            ShownText = OtherText, SavedByAnotherPersonBeforeTheWrite = newestText
+        };
+        using WebApplicationFactory<Program> host = translationSystem.CreateHost(_factory);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(
+            SavePost(antiforgeryToken, TypedText, OneRowTranslationSystem.TagOf(FirstText)));
+
+        // Assert: with the list's tag, the next press would replace a text the box never showed as current.
+        string row = RowOf(LastFrame(await posted.Content.ReadAsStringAsync()));
+        row.ShouldContain(newestText);
+        CurrentRowText().Match(row).Groups["text"].Value.ShouldBe(OtherText);
+        InlineTextTagField().Match(row).Groups["tag"].Value.ShouldBe(OneRowTranslationSystem.TagOf(OtherText));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -282,6 +306,27 @@ public sealed partial class TranslationListStaleSaveTests : IClassFixture<Produc
         row.ShouldContain("Nie wiadomo, czy ktoś zapisał ten wiersz po tym, jak go otwarto.");
         CurrentRowText().Match(row).Groups["text"].Value.ShouldBe(OtherText);
         InlineTextTagField().Match(row).Groups["tag"].Value.ShouldBe(OneRowTranslationSystem.TagOf(OtherText));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Post_InlineSave_WithNoTagThatStopsOnASlip_DoesNotCarryTheFreshRowsTag(bool listHasTheRow)
+    {
+        // Arrange: a list drawn before the form had the field. No full stop, so nothing is sent (#1571).
+        OneRowTranslationSystem translationSystem = new() { ShownText = OtherText, ListHasTheRow = listHasTheRow };
+        using WebApplicationFactory<Program> host = translationSystem.CreateHost(_factory);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(SavePost(antiforgeryToken, "Mój tekst", tag: null));
+
+        // Assert: with that tag, „Zapisz mimo to” would replace a text the stop never named.
+        string frame = LastFrame(await posted.Content.ReadAsStringAsync());
+        string form = listHasTheRow ? RowOf(frame) : RecoveryOf(frame);
+        form.ShouldContain("Zapisz mimo to");
+        form.ShouldNotContain(OneRowTranslationSystem.TagOf(OtherText));
     }
 
     [Fact]

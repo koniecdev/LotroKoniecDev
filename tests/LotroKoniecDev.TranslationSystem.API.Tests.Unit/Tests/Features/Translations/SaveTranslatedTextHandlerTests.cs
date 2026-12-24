@@ -862,6 +862,43 @@ public sealed class SaveTranslatedTextHandlerTests
         result.Error.Code.ShouldBe("TranslationEntity.NotFound");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Handle_WhenTheRowIsRemovedAndTheSaveDoesNotNameItsText_ShouldNameTheRemovalFirst(bool sendsATag)
+    {
+        // Arrange: the 400 and 422 checks come before the tag (ADR-0040 amendment of 2026-12-24).
+        Translation removed = Translated(TranslationSeed.Draft);
+        removed.MarkRemoved(VersionId, Now);
+        GivenStoredRow(removed);
+        IReadOnlyList<EntityTagHeaderValue> seenTags = sendsATag ? SeenTextTags.Of("Tekst sprzed zmiany") : [];
+
+        // Act
+        Result<TranslationDetailResponse> result = await CreateHandler().Handle(
+            Command("Nowy polski") with { SeenTags = seenTags }, CancellationToken.None);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("TranslationEntity.CannotEditRemoved");
+        _loggerFactory.Entries.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Handle_WhenTheTextIsStaleAndHasAnotherPlaceholderCount_ShouldNameThePlaceholdersFirst()
+    {
+        // Arrange
+        GivenStoredRow(Translated(TranslationSeed.Draft));
+
+        // Act
+        Result<TranslationDetailResponse> result = await CreateHandler().Handle(
+            Command("Polski <--DO_NOT_TOUCH!-->") with { SeenTags = SeenTextTags.Of("Tekst sprzed zmiany") },
+            CancellationToken.None);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("TranslationEntity.TranslatedText.PlaceholderCountMismatch");
+    }
+
     [Fact]
     public async Task Handle_WhenAFaultHidesTheCommit_ShouldAskWhetherTheNewProposalWasStored()
     {

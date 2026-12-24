@@ -787,6 +787,22 @@ public sealed class FillIdenticalTranslationsHandlerTests
     }
 
     [Fact]
+    public async Task Handle_WhenTheTextIsStaleAndTheFillDoesNotFitTheBudget_ShouldNameTheStaleTextFirst()
+    {
+        // Arrange: two saves do not fit a budget of one (ADR-0072), but the tag is checked before the budget.
+        _budgetSettings = SmallBudget(saveLimit: 1);
+        Translation row = Row(1, polish: "Tekst innej osoby");
+        GivenRows(row, Row(2), Row(3));
+
+        // Act
+        Result<FillIdenticalTranslationsResponse> result = await Fill(row, Polish, SeenTextTags.Of(null));
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("Translations.StaleText");
+    }
+
+    [Fact]
     public async Task Handle_WhenSomeoneElseAlreadySavedTheSameText_ShouldFillOnlyTheEmptyRows()
     {
         // Arrange: the page showed an empty row, and the typed text is in the row by now.

@@ -167,8 +167,10 @@ one of the two boxes is ordered backwards.
 
 **What this does not cover.** `oom_score_adj` decides only the **box-level** OOM. A container that
 hits its own `mem_limit` is killed by the cgroup OOM killer, where the adjustment plays no part. That
-is what #782 hit, and the fleet rule watches it at 85% of each ceiling. When the policy was set
-(2026-09), neither box had had a box-level OOM, so it is cheap insurance, not a fix for something seen.
+is what #782 hit, and the fleet rule watches it at 85% of each ceiling. The OOM kill rule mails about
+both kinds after the kill ([Observability & monitoring](#observability--monitoring), "The OOM kill
+rule"). When the policy was set (2026-09), neither box had had a box-level OOM (#786). On 2026-10-02
+the whole staging box ran out of memory (ADR-0051, the #779 amendment).
 
 ## Environment variable matrix
 
@@ -3857,8 +3859,8 @@ a route to an app container and does not have one (ADR-0050 §3).
 
 **Alerts (#713).** Eight are project-scoped (crash loop, 5xx rate, error-log spike, the two
 translation save rules of #687, the nightly backup, the nightly copy of the repository and the
-wiki, and the unconfirmed sign-in of #1510; TheKittySaver ships its own set) and eight are
-fleet-scoped, because box saturation belongs to neither project. This repo ships sixteen;
+wiki, and the unconfirmed sign-in of #1510; TheKittySaver ships its own set) and nine are
+fleet-scoped, because box saturation belongs to neither project. This repo ships seventeen;
 TheKittySaver's rules live in its own repo. All of them deliver to **one**
 contact point, `owner-email`, over the Brevo relay the apps already use. There is no second channel.
 Alert mail uses the same sender as account mail, so never unsubscribe from it: Brevo can block
@@ -3867,7 +3869,7 @@ Alert mail uses the same sender as account mail, so never unsubscribe from it: B
 | Folder | Rules |
 |---|---|
 | LotroKoniecDev | crash loop · 5xx above 5% · error-level log spike · a translator account reached its save budget · more than 100 translations overwritten in 24 hours · the nightly database backup did not land · the nightly copy of the repository and the wiki did not land ([Database backups](#database-backups)) · an account that has not confirmed its e-mail tried to sign in ([E-mail deliverability](#e-mail-deliverability--the-sender-must-be-one-brevo-is-authorised-to-send-as)) |
-| Fleet | memory > 85% · swapping hard or waiting for memory · swap > 70% full · CPU > 85% · disk < 20% · disk < 10% · a box has gone silent · a container above 85% of its own `mem_limit` |
+| Fleet | memory > 85% · swapping hard or waiting for memory · swap > 70% full · CPU > 85% · disk < 20% · disk < 10% · a box has gone silent · a container above 85% of its own `mem_limit` · the kernel killed a process because memory ran out |
 | TheKittySaver | its own set (that repo's #511 and later additions) |
 
 **The two translation save rules (#687, ADR-0072).** Both read tms-api's log lines, so they work only
@@ -3927,6 +3929,41 @@ so the rule stops working for prod and staging together, because one query cover
 one `DatasourceError` mail that names this rule, with Loki's error and "[no value]" in the summary,
 and a "resolved" mail soon after for the accounts that were alerting, real ones too. No account is
 named again until the last hour holds 500 or fewer. The same silence covers the error mail.
+
+**The OOM kill rule (#1393).** `fleet-oom-kill` (page) reads the host counter
+`node_vmstat_oom_kill`. The kernel raises it for every OOM kill on the box, both when a container
+reaches its own limit and when the whole box runs out of memory. The mail comes about 3 to 4 minutes
+after the kill, or up to 5 minutes later than that when the other box's alert is already on. A
+"resolved" mail follows about 30 minutes after the last kill, and it does not mean the cause is gone.
+Another kill on the same box before that sends no new mail.
+
+The counter does not name the process, so the mail says how to find it. As root on that box (`deploy`
+cannot read the kernel log):
+
+```bash
+journalctl _TRANSPORT=kernel --since "2 days ago" | grep -iE "oom-kill:|killed process"
+```
+
+The journal keeps at most 14 days (ADR-0084), so look soon. In the `oom-kill:` line:
+
+- `global_oom` means the whole box ran out of memory. `oom_memcg=` means one container or service
+  reached its own limit.
+- `task_memcg=` is where the killed process ran. Ignore `cpuset=`: it belongs to the process that
+  asked for memory, and in a whole-box kill that is often another container.
+- A path that ends in `docker-<id>.scope` is a container:
+  `docker ps -a --filter id=<first 12 characters of the id>`. When that prints nothing, the container
+  is gone: a CI test container, or one that a deploy replaced.
+- A path that ends in `.service` is a service of the box or a CI job. On staging a killed CI build is
+  the planned first victim ("Memory pressure: who the kernel kills first") and needs no action. Any
+  other `.scope` is a command that someone started by hand.
+
+A container that reached its own limit needs a higher `mem_limit` or a fix for what grew. After a
+whole-box kill, look for what filled the box, which may not be the process that was killed.
+
+The rule misses a kill just before a reboot, because the counter starts at 0 again, and a kill while
+the agent container is being replaced. A mail titled `DatasourceNoData` or `DatasourceError` that
+names this rule is not a kill, although it carries the same text: the counter is missing on both
+boxes, or Prometheus did not answer.
 
 **What the two swap rules measure (#1084).** How full swap is says little on its own. Linux moves
 memory that nothing has used for a while into swap and leaves it there until something reads it

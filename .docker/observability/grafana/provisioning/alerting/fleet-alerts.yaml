@@ -62,19 +62,17 @@ groups:
         annotations:
           summary: '{{ $labels.name }} on {{ $labels.box }} is above 85% of its own memory limit'
           description: >-
-            A cgroup OOM-kill is invisible to every other rule here. The box keeps its free memory,
-            so the saturation rule stays quiet; the container restarts in place, so the crash-loop
-            rule sees no new start time; and Docker's restart policy brings it back within seconds,
-            so nothing is down long enough to notice. That is exactly how Tempo died unobserved on
-            2026-09-09 (#782) with 1.5 GiB free on the box.
-            THE OOM COUNTERS DO NOT WORK HERE. Both `container_oom_events_total` and
-            `container_memory_failcnt` stayed at 0 across that kill — the counter belongs to the
-            cgroup, and the restart makes a new one. The ratio below peaked at 0.9995 in the same
-            window and is the only signal that saw it, which is why this rule watches the approach
-            rather than the event.
+            This is the early warning. At its limit the kernel kills a process in the container, and
+            the OOM kill rule below reports that kill. Little else shows it. The box keeps its free
+            memory, so the saturation rule stays quiet. Docker's restart policy brings the container
+            back within seconds. The crash-loop rule covers only LotroKoniecDev's containers and
+            needs more than one restart in 15 minutes. That is how Tempo died unseen on 2026-09-09
+            (#782), with 1.5 GiB free on the box.
+            The container counters `container_oom_events_total` and `container_memory_failcnt` stayed
+            at 0 across that kill, so no rule reads them. The ratio below peaked at 0.9995 in the
+            same window.
             Containers with no `mem_limit` report a limit of 0 and are excluded by the `> 0` guard.
-            They are not covered by this rule and cannot be — for those the box-level saturation
-            rule is the only net.
+            Only the box-level rules cover those: memory saturation and the OOM kill rule.
         data:
           - refId: A
             relativeTimeRange: { from: 600, to: 0 }
@@ -100,6 +98,55 @@ groups:
                   query: { params: [C] }
                   reducer: { type: last, params: [] }
                   type: query
+        noDataState: NoData
+        execErrState: Error
+
+      - uid: fleet-oom-kill
+        title: Fleet — the kernel killed a process because memory ran out
+        condition: C
+        for: 2m
+        labels:
+          severity: page
+        annotations:
+          summary: 'The kernel on {{ $labels.box }} killed a process because memory ran out'
+          # `|-` keeps the line breaks, and the mail shows each line on its own.
+          description: |-
+            THE BOX IS SHARED between LotroKoniecDev and TheKittySaver. The counter behind this alert does not name the process. To find it, run this as root on {{ $labels.box }}:
+            journalctl _TRANSPORT=kernel --since "2 days ago" | grep -iE "oom-kill:|killed process"
+            Read the "oom-kill:" line:
+            - "global_oom" means the whole box ran out of memory. "oom_memcg=" means one container or service reached its own limit.
+            - "task_memcg=" is where the killed process ran. Ignore "cpuset=": it belongs to the process that asked for memory.
+            - A path that ends in docker-<id>.scope is a container. Run: docker ps -a --filter id=<first 12 characters of the id>. No answer means that the container is gone: a CI test container, or one that a deploy replaced.
+            - A path that ends in .service is a service of the box or a CI job. Any other .scope is a command that someone started by hand.
+            Docker has most likely restarted a container of the two apps or of the monitoring already.
+            This alert ends about 30 minutes after the last kill. That does not mean the cause is gone. Another kill on this box before that sends no new mail.
+        data:
+          - refId: A
+            relativeTimeRange: { from: 1800, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              editorMode: code
+              # 30 minutes, for two reasons. A box out of memory can stop sending for some minutes,
+              # and the silent-box rule pages only after 20. And a mail that fails is tried again 5
+              # minutes later, but not once the alert has ended.
+              expr: >-
+                max by (box) (increase(node_vmstat_oom_kill[30m]))
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+                  operator: { type: and }
+                  query: { params: [C] }
+                  reducer: { type: last, params: [] }
+                  type: query
+        # The query gives 0 when all is well, so an empty answer means the counter is gone on both
+        # boxes. A counter gone on one box does not show.
         noDataState: NoData
         execErrState: Error
 

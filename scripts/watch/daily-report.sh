@@ -466,7 +466,7 @@ run() {
     local problem day oldest since back failed=0
     open_report_home
     # Every error text of this run goes to the log. On Windows nobody sees it anywhere else.
-    exec 2>> "$LOG_FILE"
+    exec 2>> "$LOG_FILE" || true
     delete_old_files
 
     problem="$(config_error)"

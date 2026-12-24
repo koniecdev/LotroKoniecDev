@@ -225,6 +225,7 @@ expect 'cuts each path inside Loki' test "$(grep -c '^lines .* | line_format `{{
 expect 'drops a line that is not whole before it can fail a count' test "$(grep -cE '^(lines|auth|saves|alerts) .* \| (json|logfmt) [^|]*\| __error__="" ' "$ANSWERS/calls.log")" -eq 48
 expect 'asks only for containers with a memory limit' grep -qF '/ (container_spec_memory_limit_bytes > 0))' "$ANSWERS/calls.log"
 expect 'gives a disk that is not filling 999 days' grep -qE '^days-left .* \| clamp_max\(.*, 999\)$' "$ANSWERS/calls.log"
+expect 'asks for the restarts of every container, so that 0 restarts is no silent server' grep -qE '^restarts .* \| max by \(box, name\) \(resets\(.*\[86400s\]\)\)$' "$ANSWERS/calls.log"
 
 new_answers 'the day the clocks go forward'
 NOW="$("$REAL_DATE" -u -d '2026-03-30 06:10' +%s)" run_script 2026-03-29
@@ -305,11 +306,13 @@ expect 'a copy counts from the first second of the day' test "$(grep -cE "^backu
 new_answers 'log lines without a field'
 printf '{"status":"success","data":{"result":[{"stream":{"container":"lotro-prod-frontend-1"},"values":[["1","404  /no-time"]]}]}}' > "$ANSWERS/lines.1.json"
 answer auth.1 "$(series '{"id":"2396","step":"Refresh"}' 2)"
+answer saves.1 "$(series '{"id":"1805"}' 5)"
 answer alerts.1 "$(series '{}' 5)" "$(series '{"rule_uid":"fleet-disk-critical"}' 60)"
 run_script "$DAY"
 expect 'is complete' is_complete
 expect 'counts a request with no time, and not as a slow one' eval 'has_row path-401-404 "frontend 404 /no-time" 1 && ! grep -q "^path-slow" <<< "$OUTPUT"'
 expect 'counts a refused token with no reason' has_row token-refused 'Refresh: ' 2
+expect 'counts a save with no translator under a name of its own' has_row saves - 5
 expect 'counts a rule of the fleet, and no line without a rule' test "$(grep $'^alert\t' <<< "$OUTPUT")" = $'alert\tfleet-disk-critical\t1'
 
 # ---- 4. What strangers can put into a path --------------------------------------------------------------
@@ -358,15 +361,23 @@ expect 'gives ? for every class of answers of an app' test "$(grep -c $'^request
 expect 'gives ? for a copy nobody knows about, and for the restarts of a silent server' eval 'has_row backup database "?" && has_row backup repository 1 && has_row restarts lotro-prod "?" && ! grep -q "^restarts.lotro-staging" <<< "$OUTPUT"'
 expect 'gives ? for each app and each server' eval 'has_row requests-2xx frontend "?" && has_row requests-2xx tms-api "?" && has_row requests-2xx auth-api "?" && has_row memory-free-min lotro-prod "?" && has_row memory-free-min lotro-staging 1000 && has_row swap-out-peak lotro-prod "?" && has_row cpu-peak lotro-staging "?" && has_row oom-kills lotro-prod "?" && has_row disk-free lotro-prod "?" && has_row disk-days-left lotro-prod "?" && has_row monitoring-memory lotro-prod "?" && ! has_row monitoring-memory lotro-staging "?"'
 
-new_answers 'a server without jq'
-mkdir -p "$ANSWERS/bin"
-for tool in bash date mktemp cat rm; do ln -s "$(command -v "$tool")" "$ANSWERS/bin/$tool"; done
-ln -sf "$BIN/date" "$ANSWERS/bin/date"
-cp "$BIN/curl" "$ANSWERS/bin/curl"
-STATUS=0
-OUTPUT="$(env ANSWERS="$ANSWERS" FAKE_NOW="$MORNING" SSH_ORIGINAL_COMMAND="$DAY" PATH="$ANSWERS/bin" "$(command -v bash)" "$SCRIPT" 2> "$ANSWERS/stderr")" || STATUS=$?
-ERRORS="$(cat "$ANSWERS/stderr")"
-expect 'says so, and asks nothing' eval '[ "$STATUS" -eq 1 ] && [ -z "$OUTPUT" ] && grep -qF "jq is not installed" <<< "$ERRORS" && [ ! -s "$ANSWERS/calls.log" ]'
+new_answers 'the staging server sends nothing about its containers'
+answer restarts "$(series '{"box":"lotro-prod","name":"lotro-prod-caddy-1"}' 0)"
+answer monitoring "$(series '{"box":"lotro-prod","name":"obs-alloy"}' 81.93)"
+run_script "$DAY"
+expect 'gives ? for that server only' eval 'has_row restarts lotro-staging "?" && has_row monitoring-memory lotro-staging "?" && ! grep -qE "^(restarts|monitoring-memory).lotro-prod.[?]" <<< "$OUTPUT"'
+
+for missing in curl jq awk; do
+    new_answers "a server without $missing"
+    mkdir -p "$ANSWERS/bin"
+    for tool in bash mktemp cat cp rm jq awk; do ln -s "$(command -v "$tool")" "$ANSWERS/bin/$tool"; done
+    cp "$BIN/date" "$BIN/curl" "$ANSWERS/bin/"
+    rm "$ANSWERS/bin/$missing"
+    STATUS=0
+    OUTPUT="$(env ANSWERS="$ANSWERS" FAKE_NOW="$MORNING" SSH_ORIGINAL_COMMAND="$DAY" PATH="$ANSWERS/bin" "$(command -v bash)" "$SCRIPT" 2> "$ANSWERS/stderr")" || STATUS=$?
+    ERRORS="$(cat "$ANSWERS/stderr")"
+    expect 'says so, and asks nothing' eval '[ "$STATUS" -eq 1 ] && [ -z "$OUTPUT" ] && grep -qF "$missing is not installed" <<< "$ERRORS" && [ ! -s "$ANSWERS/calls.log" ]'
+done
 
 new_answers 'Prometheus does not answer'
 : > "$ANSWERS/disk.fails"

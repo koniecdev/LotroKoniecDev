@@ -217,6 +217,8 @@ expect 'the message is this text and no more' test "$(message)" = 'LOTRO daily r
 expect 'the report does not say that nothing is off' eval '! grep -qx "Nothing." <<< "$(off_part 2026-12-17)"'
 expect 'the log says that something is off' grep -qxF 'Wrote the report of 2026-12-17. Something is off.' "$DATA/last-run.log"
 
+expect 'curl reads its config and fails on a refusal' grep -qxF 'curl --config - --fail --silent --show-error --max-time 20 --output /dev/null' "$BOX/calls.log"
+
 new_case 'a normal day'
 quiet_week 'path-4xx|frontend 400 /_framework/opaque-redirect|20' "saves|$TRANSLATOR|10"
 on_server 2026-12-17 'path-4xx|frontend 400 /_framework/opaque-redirect|31' "saves|$TRANSLATOR|900"
@@ -803,6 +805,8 @@ expect 'registers one hidden task that runs missed starts' eval 'exits 0 && grep
 expect 'with Windows paths' grep -qxF "bash=C:/Program Files/Git/bin/bash.exe script=C:$START task=lotro-daily-report" "$BOX/calls.log"
 expect 'and touches no systemd' eval 'calls systemctl 0 && [ ! -e "$BOX/$UNITS" ]'
 
+expect 'which starts every hour from 07:10, and at that local time in summer too' eval 'grep -qF -- "-Daily -At \"07:10\"" "$BOX/calls.log" && grep -qF -- "-Once -At \"07:10\" -RepetitionInterval (New-TimeSpan -Hours 1) -RepetitionDuration (New-TimeSpan -Hours 16)" "$BOX/calls.log" && grep -qF "\$trigger.Repetition = \$hourly.Repetition" "$BOX/calls.log" && grep -qF ".Substring(0, 19)" "$BOX/calls.log"'
+
 new_case 'install on Windows, in the MSYS shell'
 FAKE_UNAME=MSYS_NT-10.0-26200 run_command install
 expect 'registers the task too' eval 'exits 0 && calls powershell 1 && calls systemctl 0'
@@ -810,6 +814,12 @@ expect 'registers the task too' eval 'exits 0 && calls powershell 1 && calls sys
 new_case 'install when the task cannot be registered'
 FAKE_UNAME=MINGW64_NT-10.0-26200 FAKE_POWERSHELL_EXIT=1 run_command install
 expect 'fails and sends nothing' eval '! exits 0 && calls curl 0'
+
+new_case 'install when the timer cannot be started'
+rm "$BOX/calls.log"
+mkdir "$BOX/calls.log" # so the stub of systemctl cannot write its line and fails
+FAKE_UNAME=Linux run_command install
+expect 'fails and does not say that it is installed' eval '! exits 0 && ! grep -qF "Installed" <<< "$OUTPUT" && [ ! -s "$BOX/messages.log" ]'
 
 new_case 'install while Discord does not answer'
 : > "$BOX/discord-down"

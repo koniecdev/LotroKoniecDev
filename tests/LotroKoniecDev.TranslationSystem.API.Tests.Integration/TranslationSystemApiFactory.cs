@@ -350,9 +350,21 @@ public class TranslationSystemApiFactory : WebApplicationFactory<Program>, IAsyn
         await writeDbContext.Database.MigrateAsync();
     }
 
+    /// <summary>
+    /// The host stops first, so its background services end while the servers they talk to still answer
+    /// (#1471).
+    /// </summary>
     public new virtual async Task DisposeAsync()
     {
-        await _postgresContainer.DisposeAsync();
+        try
+        {
+            await base.DisposeAsync();
+        }
+        finally
+        {
+            await _postgresContainer.DisposeAsync();
+        }
+
         DeleteTranslationFileCopies();
     }
 }

@@ -108,7 +108,13 @@ public sealed class BrokeredTranslationSystemApiFactory : TranslationSystemApiFa
 
     public override async Task DisposeAsync()
     {
-        await base.DisposeAsync();
-        await _broker.DisposeAsync();
+        try
+        {
+            await base.DisposeAsync();
+        }
+        finally
+        {
+            await _broker.DisposeAsync();
+        }
     }
 }

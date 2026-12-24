@@ -94,7 +94,13 @@ public sealed class BrokeredAuthSystemApiFactory : AuthSystemApiFactory
 
     public override async Task DisposeAsync()
     {
-        await base.DisposeAsync();
-        await Broker.DisposeAsync();
+        try
+        {
+            await base.DisposeAsync();
+        }
+        finally
+        {
+            await Broker.DisposeAsync();
+        }
     }
 }

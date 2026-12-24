@@ -766,7 +766,17 @@
         {
             currentRow = await StaleTextRefusal.FindRowToShowAsync(
                 row.Value, InlineTextTag, () => Loader.LoadRowAsync(rowId, CancellationToken.None));
-            problem = currentRow is null ? ApiProblemCopy.StaleTextNotRead() : problem;
+            if (currentRow is null)
+            {
+                problem = ApiProblemCopy.StaleTextNotRead();
+            }
+            else if (!currentRow.Links.HasLink(Rels.Upsert))
+            {
+                // An import removed the row in between, so there is no „Zapisz” for the message to name.
+                problem = ApiProblemCopy.ReadOnlyRowRefusal(currentRow.Status);
+                currentRow = null;
+                stale = false;
+            }
         }
 
         // A refusal does not redirect: the typed text and the error stay in the row, on the list as it is now. The

@@ -795,6 +795,13 @@
         }
 
         _detail = current;
+        if (!current.Links.HasLink(Rels.Upsert))
+        {
+            // An import removed the row in between, so there is no „Zapisz” for the message to name.
+            _saveProblem = ApiProblemCopy.ReadOnlyRowRefusal(current.Status);
+            return;
+        }
+
         _postedTextTag = null;
         _showsCurrentText = true;
     }

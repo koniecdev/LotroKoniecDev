@@ -57,6 +57,8 @@ internal sealed partial class TranslationSaveBudgetGate
     {
         if (seenTags.Count == 0)
         {
+            LogSaveWithNoTextTagRefused(
+                logger, translatorId.Value, translation.FragmentKey.FileId, translation.FragmentKey.GossipId);
             return Result.Failure(TranslatedTextPreconditionErrors.TextTagRequired);
         }
 
@@ -252,6 +254,10 @@ internal sealed partial class TranslationSaveBudgetGate
     [LoggerMessage(EventId = EventIds.TranslationSaveRefusedAsStale, Level = LogLevel.Information,
         Message = TranslationSaveBudgetLogText.StaleSaveRefusedTemplate)]
     private static partial void LogStaleSaveRefused(ILogger logger, int fileId, long gossipId, Guid translatorId);
+
+    [LoggerMessage(EventId = EventIds.TranslationSaveRefusedWithNoTextTag, Level = LogLevel.Information,
+        Message = TranslationSaveBudgetLogText.SaveWithNoTextTagRefusedTemplate)]
+    private static partial void LogSaveWithNoTextTagRefused(ILogger logger, Guid translatorId, int fileId, long gossipId);
 
     [LoggerMessage(EventId = EventIds.TranslationSaveBudgetWarning, Level = LogLevel.Warning,
         Message = TranslationSaveBudgetLogText.BudgetTemplate)]

@@ -34,6 +34,10 @@ internal static class TranslationSaveBudgetLogText
     public const string StaleSaveRefusedTemplate =
         "Translation save refused: the text of ({FileId}, {GossipId}) changed after translator {TranslatorId} opened it";
 
+    /// <summary>As <see cref="StaleSaveRefusedTemplate"/>, for a page drawn before the form carried the tag.</summary>
+    public const string SaveWithNoTextTagRefusedTemplate =
+        "Translation save refused: translator {TranslatorId} did not name the text of ({FileId}, {GossipId}) to replace";
+
     public const string BudgetTemplate =
         BudgetPrefix
         + " translator {TranslatorId}, budget {Budget}, outcome {Outcome}, {Count} with this save, limit {Limit} per {WindowHours} h";

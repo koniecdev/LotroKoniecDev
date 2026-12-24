@@ -17,6 +17,7 @@ using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Net.Http.Headers;
 
@@ -190,12 +191,12 @@ internal sealed class SaveTranslatedText : IEndpoint
         endpointRouteBuilder.MapPut("/api/v1/translations/{id:guid}/translated-text", async (
                 Guid id,
                 SaveTranslatedTextRequest request,
-                HttpRequest httpRequest,
+                [FromHeader(Name = TranslatedTextETag.RequestHeader)] string? ifMatch,
                 ICommandHandler<Command, Result<TranslationDetailResponse>> handler,
                 CancellationToken cancellationToken) =>
             {
                 Command command = new(
-                    TranslationId.FromValue(id), request.TranslatedText, TranslatedTextETag.SentWith(httpRequest));
+                    TranslationId.FromValue(id), request.TranslatedText, TranslatedTextETag.SentIn(ifMatch));
 
                 Result<TranslationDetailResponse> result = await handler.Handle(command, cancellationToken);
 

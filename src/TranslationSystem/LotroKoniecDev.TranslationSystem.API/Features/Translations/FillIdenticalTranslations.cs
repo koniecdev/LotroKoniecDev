@@ -18,6 +18,7 @@ using LotroKoniecDev.TranslationSystem.Persistence.SaveBudget;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Net.Http.Headers;
 
@@ -271,12 +272,12 @@ internal sealed partial class FillIdenticalTranslations : IEndpoint
         endpointRouteBuilder.MapPost("/api/v1/translations/{id:guid}/fill-identical", async (
                 Guid id,
                 FillIdenticalTranslationsRequest request,
-                HttpRequest httpRequest,
+                [FromHeader(Name = TranslatedTextETag.RequestHeader)] string? ifMatch,
                 ICommandHandler<Command, Result<FillIdenticalTranslationsResponse>> handler,
                 CancellationToken cancellationToken) =>
             {
                 Command command = new(
-                    TranslationId.FromValue(id), request.TranslatedText, TranslatedTextETag.SentWith(httpRequest));
+                    TranslationId.FromValue(id), request.TranslatedText, TranslatedTextETag.SentIn(ifMatch));
 
                 Result<FillIdenticalTranslationsResponse> result = await handler.Handle(command, cancellationToken);
 

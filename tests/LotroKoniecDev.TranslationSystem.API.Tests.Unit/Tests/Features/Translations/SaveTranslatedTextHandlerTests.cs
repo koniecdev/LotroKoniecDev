@@ -742,7 +742,7 @@ public sealed class SaveTranslatedTextHandlerTests
     }
 
     [Fact]
-    public async Task Handle_WhenTheRequestNamesNoText_ShouldAskForTheTagAndLogNothing()
+    public async Task Handle_WhenTheRequestNamesNoText_ShouldAskForTheTagAndLogOneInformationLineNoAlertCounts()
     {
         // Arrange
         GivenStoredRow(Translated(TranslationSeed.Draft));
@@ -754,7 +754,13 @@ public sealed class SaveTranslatedTextHandlerTests
         // Assert
         result.Error.Code.ShouldBe("Translations.TextTagRequired");
         result.Error.Type.ShouldBe(TypeOfError.PreconditionRequired);
-        _loggerFactory.Entries.ShouldBeEmpty();
+        CapturingLoggerFactory.LogEntry line = _loggerFactory.Entries.ShouldHaveSingleItem();
+        line.EventId.Id.ShouldBe(EventIds.TranslationSaveRefusedWithNoTextTag);
+        line.Level.ShouldBe(LogLevel.Information);
+        line.Message.ShouldBe(
+            $"Translation save refused: translator {CurrentTranslator.Value} did not name the text of ({FileId}, 1) to replace");
+        line.Message.ShouldNotStartWith(TranslationSaveBudgetLogText.BudgetPrefix);
+        line.Message.ShouldNotStartWith(TranslationSaveBudgetLogText.OverwrittenPrefix);
     }
 
     [Fact]

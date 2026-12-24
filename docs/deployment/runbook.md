@@ -80,7 +80,7 @@ TLS-terminating ingress:
 | **frontend** | `lotrokoniecdev-frontend` | `:8080` (HTTP) | `/health/live`, `/health/ready` (no deep check) | Data Protection keyring → `/keys` |
 | **migrator** | `lotrokoniecdev-migrator` | one-shot (exits 0) | exit code | — |
 | _ingress_ | **Caddy**, pinned by tag and digest in the `x-caddy-image` anchor of `compose.hetzner.yaml` (`compose.prod.yaml` mirrors it; the anchor's comment says how Dependabot moves both; never 2.11.6, it crashes — #988) | `:80`, `:443` | — | ACME certs + config volumes |
-| _broker_ | **RabbitMQ** (`rabbitmq:4.3.8-management-alpine`, pinned by tag and digest in `compose.hetzner.yaml`, the one pin every test broker reads; Dependabot proposes each new build, patch and minor, ADR-0076 amendment of 2026-12-15) | `:5672` in-stack (AMQP; auth-api, and tms-api for the account events of ADR-0065) | `rabbitmq-diagnostics ping` (container healthcheck) + the `rabbitmq` check of auth's deep `/health` | broker state (users, quorum queues, parked dead letters) → `rabbitmq-data` volume |
+| _broker_ | **RabbitMQ** (the management image, pinned by tag and digest in `compose.hetzner.yaml`, the one pin every test broker reads; Dependabot proposes each new build, patch and minor, ADR-0076 amendment of 2026-12-15) | `:5672` in-stack (AMQP; auth-api, and tms-api for the account events of ADR-0065) | `rabbitmq-diagnostics ping` (container healthcheck) + the `rabbitmq` check of auth's deep `/health` | broker state (users, quorum queues, parked dead letters) → `rabbitmq-data` volume |
 
 Container contract (ADR-0008 §2): each app serves **plain HTTP on `:8080`** behind a TLS-terminating
 ingress, runs **non-root**, logs **structured JSON to stdout**, and takes **all runtime
@@ -1014,7 +1014,7 @@ against `https://auth.lotro.test` and read the reset mail in Mailpit at `http://
 
    ```bash
    cd /opt/lotro     # .env is picked up automatically; COMPOSE_PROJECT_NAME comes from it
-   IMAGE_TAG=sha-<short sha> bash /opt/lotro/deploy.sh          # validate → pull → migrate → up -d → policy → pin
+   IMAGE_TAG=sha-<short sha> bash /opt/lotro/deploy.sh          # validate → pull → migrate → flags → up -d → policy → flags → pin
    docker compose -f compose.hetzner.yaml logs -f migrator caddy   # one-shot migration + ACME
    ```
 
@@ -1184,12 +1184,16 @@ the Caddyfile and `scripts/hetzner/deploy.sh` into `/opt/lotro`, and runs the sc
 3. **the migration gate:** runs the migrator as its own one-off container (`compose run --rm --no-deps
    migrator`) and goes on only on exit 0. A bad migration therefore stops the roll with the
    **previous release still serving**: it changes nothing for the live site;
-4. `up -d`: only now are the app containers recreated, onto an already-migrated schema;
-5. reloads Caddy (its Caddyfile is a bind mount, and compose does not notice content changes);
-6. sets the broker policy that makes a parked e-mail message expire after 7 days (ADR-0036 §6): see
-   [the dead-letter parking lot](#the-dead-letter-parking-lot-emailssenddlq). A broker that does not
-   answer only prints a warning; it never fails the deploy;
-7. pins `IMAGE_TAG` in the box `.env` **last, and only on success**, so the file always describes
+4. turns on every stable feature flag of the broker that is running, before step 5 can start a new
+   broker version: see [new broker versions](#new-broker-versions-and-their-feature-flags). With no
+   running broker it skips this step;
+5. `up -d`: only now are the app containers recreated, onto an already-migrated schema;
+6. reloads Caddy (its Caddyfile is a bind mount, and compose does not notice content changes);
+7. sets the broker policy that makes a parked e-mail message expire after 7 days (ADR-0036 §6): see
+   [the dead-letter parking lot](#the-dead-letter-parking-lot-emailssenddlq);
+8. turns on the broker's stable feature flags once more, for the version that step 5 started. In
+   steps 4, 7 and 8 a broker that does not answer only prints a warning; it never fails the deploy;
+9. pins `IMAGE_TAG` in the box `.env` **last, and only on success**, so the file always describes
    what is actually running.
 
 Finally the runner waits for the public origins to answer, then smokes them. A red smoke rolls the
@@ -3443,6 +3447,46 @@ profile for good. The one exception is a database restore: its procedure sends e
 ([Recover from a bad migration](#recover-from-a-bad-migration-neon-pitr) step 4,
 [Neon is gone](#neon-is-gone-whole-database-restore) step 4).
 
+### New broker versions and their feature flags
+
+RabbitMQ keeps the new features of an update switched off, each behind a *feature flag*. It asks for
+every stable flag to be on before the next minor or major version: without that, the new broker may
+refuse to start (RabbitMQ docs, "Feature Flags"). `deploy.sh` turns them on in every deploy, so
+nobody does it by hand (#1742, ADR-0076). It does it twice: **before the roll**, because the roll may
+bring a new version, and **after the roll**, for the flags of the version it brought.
+
+Each time the deploy log says "The broker's stable feature flags are on.", or warns that the broker
+did not confirm it. A warning never fails the deploy, and the next deploy tries again. To check a box:
+
+```bash
+docker compose -f compose.hetzner.yaml exec -T --user rabbitmq rabbitmq rabbitmqctl list_feature_flags name state stability
+# every line with `stable` must say `enabled`
+```
+
+**Merge a RabbitMQ minor, or our own pull request for a major, only when both boxes are ready for it:**
+
+- Both boxes run the last minor before it.
+- The last deploy log of each box says that the flags are on, in the step *Turning on the broker's
+  stable feature flags after the roll*. The line in the step before the roll is about the old version.
+  The same log ends with the list of containers, which shows the broker's version.
+- When the pull request skips a minor, keep `on-hold` and move to the skipped minor first, in a pull
+  request of our own. No deploy would ever turn on the flags of a version that no box ran.
+
+**A rollback past a minor leaves the box with no broker.** The new version changes the data on the
+volume at its first start, and the older broker does not start on that data, with the flags on or off
+(tested: from 4.4.2 back to 4.3.4 and 4.3.8). CD's automatic rollback does exactly this when the smoke
+of such a deploy is red. The apps are fine and the rollback looks green: the container says `healthy`,
+because its check only pings the runtime, and the smoke does not look at the broker. What shows it:
+
+- the rollback's own log: a warning for the policy and one for the feature flags;
+- the crash-loop alert mail, from both boxes: the broker stops about five minutes after each start,
+  and Docker starts it again (worked out from the alert's rule, not tested);
+- the `rabbitmq` check of auth's deep `/health`, which answers 503. The daily health ping reads only
+  prod.
+
+E-mail waits in the outbox until the broker is back. **Fix it forward:** deploy a release with the
+newer broker again. It starts on its own data, with the queued messages still there (tested).
+
 ### Rolling back past ADR-0065
 
 A release from before ADR-0065 cannot route `AccountErased`. Its relay marks such a row failed
@@ -3649,9 +3693,8 @@ names an environment"). To drop a waiting run, choose *Reject* in the same dialo
     request of its own to `main`; then comment `@dependabot rebase` on the Dependabot pull request,
     so its scan runs again with that file. Never push a commit into a Dependabot pull request: it
     stops rebasing it, and a re-run of the old run reads the old files;
-  - a RabbitMQ minor version → 4.3 to 4.4 is fine. Dependabot ignores 4.5 and later until #1742
-    lands, because the broker refuses a minor when the last one's feature flags are off, and
-    nothing turns them on before #1742.
+  - a RabbitMQ minor version → look at both boxes before you merge it: the list is in
+    [New broker versions and their feature flags](#new-broker-versions-and-their-feature-flags).
 
   **A red third-party leg.** Read the finding in the leg's log, then take the first answer that fits:
   1. A newer build or release of that image fixes it: its Dependabot pull request carries it, or

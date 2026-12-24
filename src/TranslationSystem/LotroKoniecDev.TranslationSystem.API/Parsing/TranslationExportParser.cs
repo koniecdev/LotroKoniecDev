@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -24,6 +25,7 @@ internal sealed class TranslationExportParser : ITranslationExportParser
     private const int SeparatorCount = 5;
     private const string AbsentArgs = "NULL";
     private const char ArgsPositionSeparator = '-';
+    private const char ByteOrderMark = '\uFEFF';
 
     /// <summary>
     /// The patcher writes UTF-8. Strict decoding makes a wrong or corrupt upload fail instead of
@@ -37,35 +39,26 @@ internal sealed class TranslationExportParser : ITranslationExportParser
     {
         ArgumentNullException.ThrowIfNull(stream);
 
-        using StreamReader reader = new(stream, StrictUtf8, leaveOpen: true);
+        // Latin-1 maps every byte to one character, so the reader only cuts lines and TryDecodeLine sees
+        // the original bytes. A reader that decodes drops the strict check when the file has a BOM.
+        using StreamReader reader = new(
+            stream, Encoding.Latin1, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
 
         int lineNumber = 0;
-        while (true)
+        while (await reader.ReadLineAsync(cancellationToken) is { } undecodedLine)
         {
-            string? line;
-            ExportParseError? decodeError = null;
-            try
-            {
-                line = await reader.ReadLineAsync(cancellationToken);
-            }
-            catch (DecoderFallbackException exception)
-            {
-                line = null;
-                decodeError = new ExportParseError(lineNumber + 1, $"The upload is not valid UTF-8: {exception.Message}");
-            }
-
-            if (decodeError is not null)
-            {
-                yield return ParsedExportLine.ForError(decodeError);
-                yield break;
-            }
-
-            if (line is null)
-            {
-                yield break;
-            }
-
             lineNumber++;
+
+            if (!TryDecodeLine(undecodedLine, out string? line, out string? decodeError))
+            {
+                yield return ParsedExportLine.ForError(new ExportParseError(lineNumber, decodeError));
+                yield break;
+            }
+
+            if (lineNumber == 1 && line.StartsWith(ByteOrderMark))
+            {
+                line = line[1..];
+            }
 
             if (ShouldSkipLine(line))
             {
@@ -75,6 +68,25 @@ internal sealed class TranslationExportParser : ITranslationExportParser
             yield return TryParseLine(line, out ParsedExportRow? row, out string? error)
                 ? ParsedExportLine.ForRow(row!)
                 : ParsedExportLine.ForError(new ExportParseError(lineNumber, error!));
+        }
+    }
+
+    private static bool TryDecodeLine(
+        string undecodedLine,
+        [NotNullWhen(true)] out string? line,
+        [NotNullWhen(false)] out string? error)
+    {
+        try
+        {
+            line = StrictUtf8.GetString(Encoding.Latin1.GetBytes(undecodedLine));
+            error = null;
+            return true;
+        }
+        catch (DecoderFallbackException exception)
+        {
+            line = null;
+            error = $"The upload is not valid UTF-8: {exception.Message}";
+            return false;
         }
     }
 

@@ -227,7 +227,16 @@ expect 'asks only for containers with a memory limit' grep -qF '/ (container_spe
 expect 'gives a disk that is not filling 999 days' grep -qE '^days-left .* \| clamp_max\(.*, 999\)$' "$ANSWERS/calls.log"
 expect 'gives the time until the disk is full in days, as its fixed line needs it' grep -qF ', 1) / 86400, 999)' "$ANSWERS/calls.log"
 expect 'gives the memory of the monitoring in percent, as its fixed line needs it' grep -qF '(100 * (container_memory_usage_bytes{' "$ANSWERS/calls.log"
+expect 'counts the killed programs of the whole day' grep -qF 'increase(node_vmstat_oom_kill[86400s])' "$ANSWERS/calls.log"
+expect 'takes the highest memory of the whole day, without the file cache' grep -qF 'max_over_time((100 * (container_memory_usage_bytes{project="observability"} - container_memory_total_active_file_bytes - container_memory_total_inactive_file_bytes) / (container_spec_memory_limit_bytes > 0))[86400s:1m])' "$ANSWERS/calls.log"
+expect 'measures how fast a disk fills over 7 days' grep -qF 'clamp_min(-max by (box) (deriv(node_filesystem_avail_bytes{mountpoint="/"}[7d])), 1)' "$ANSWERS/calls.log"
+expect 'counts the answers of the live site only' test "$(grep -cE '^(requests|services) .*\{service_namespace="lotrokoniecdev",deployment_environment="production"' "$ANSWERS/calls.log")" -eq 2
+expect 'reads the logs of the live site only' test "$(grep -cE '^(presence|lines|auth|saves) .*\{environment="production",project="lotrokoniecdev",container=' "$ANSWERS/calls.log")" -eq 48
 expect 'asks for the restarts of every container, so that 0 restarts is no silent server' grep -qE '^restarts .* \| max by \(box, name\) \(resets\(.*\[86400s\]\)\)$' "$ANSWERS/calls.log"
+
+# The stub returns every line it has, so the limit is read from the calls that bash prints.
+TRACE="$(PATH="$BIN:$PATH" ANSWERS="$ANSWERS" FAKE_NOW="$MORNING" SSH_ORIGINAL_COMMAND="$DAY" bash -x "$SCRIPT" 2>&1 > /dev/null)"
+expect 'asks Loki for 5,000 request lines in each slice' test "$(grep -c '^+* curl .*query_range.*' <<< "$(grep -F 'limit=5000' <<< "$TRACE")")" -eq 12
 
 new_answers 'the day the clocks go forward'
 NOW="$("$REAL_DATE" -u -d '2026-03-30 06:10' +%s)" run_script 2026-03-29

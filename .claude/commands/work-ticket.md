@@ -208,8 +208,8 @@ everything that matters must be committed and pushed.
      → run it as a foreground `general-purpose` agent instead, on the model a plain subagent gets, with only the
      order to find every correctness bug in `git diff origin/main...HEAD` and the code around it,
      small ones and bugs older than the diff included, with no maximum, each marked `nit` (it harms
-     nobody, whatever its age), `important` (this diff adds it or makes it worse) or `pre_existing`
-     (any other older bug): no plan, no ticket and no earlier review, so it stays blind. Its report arrives
+     nobody, whatever its age), `important` (it harms somebody, and this diff adds it or makes it
+     worse) or `pre_existing` (any other older bug): no plan, no ticket and no earlier review, so it stays blind. Its report arrives
      whole, so it needs no count check. Never a `code-reviewer`, which works from the full brief
      (#1318).
    - **A reviewer that ends with no verdict file has stalled:** never message it, because its

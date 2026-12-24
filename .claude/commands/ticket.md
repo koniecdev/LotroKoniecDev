@@ -858,8 +858,8 @@ rebase brings them.
      closed tickets on purpose:
      `gh issue list --state closed --search "reason:\"not planned\" <key words>"`. Write one line
      with a link to the decision.
-  4. **Opinion, small or false.** Opinion: duplication, design altitude, micro-performance, style.
-     Small: a small finding that no player or translator can meet, when it is older than this diff
+  4. **Opinion, small or false.** Opinion: duplication, design altitude, micro-performance, style,
+     an optional improvement. Small: a small finding that no player or translator can meet, when it is older than this diff
      or bucket 1 made it an assumption. False: the claim does not hold, so say what the code really
      does. Write one line on why. A wrong
      result that a player or a translator can meet never ends here, even when it is rare or a

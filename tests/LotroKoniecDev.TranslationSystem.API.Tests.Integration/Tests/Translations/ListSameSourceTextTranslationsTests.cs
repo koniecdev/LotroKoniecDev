@@ -18,6 +18,7 @@ using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregat
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration.Tests.Translations;
@@ -206,17 +207,32 @@ public sealed class ListSameSourceTextTranslationsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Get_ShouldCountOnlyTheEmptyLiveTwinsWithTheSameArgsForTheFill()
+    public async Task Get_ShouldCountOnlyTheLiveTwinsWithTheSameArgsAndNoApprovedTranslationForTheFill()
     {
-        // Arrange: two rows the fill would write, and one row of each kind it would not (#1587).
+        // Arrange: three rows the fill can write, and one row of each kind it cannot (#1587, #1648). The draft
+        // with this row's own text counts too: the panel cannot know what the translator will type.
         Translation row = Row(1, SourceText, "Topór wojenny");
+        Translation approvedWithAWaitingCorrection = Row(6, SourceText, "Topór wojenny", approve: true);
+        Translation needsReview = Row(7, "Sturdy Axeman, before", "Topór wojenny");
         await SeedAsync(
             row,
             Row(2, SourceText, polish: null),
-            Row(3, SourceText, polish: null),
-            Row(4, SourceText, "Krzepki Topornik"),
-            Row(5, SourceText, polish: null, removed: true),
-            Row(6, SourceText, polish: null, argsOrder: "1", argsId: "1"));
+            Row(3, SourceText, "Krzepki Topornik"),
+            Row(4, SourceText, "Topór wojenny"),
+            Row(5, SourceText, "Topór wojenny", approve: true),
+            approvedWithAWaitingCorrection,
+            needsReview,
+            Row(8, SourceText, polish: null, removed: true),
+            Row(9, SourceText, "Krzepki Topornik", removed: true),
+            Row(10, SourceText, polish: null, argsOrder: "1", argsId: "1"),
+            Row(11, SourceText, "Krzepki Topornik", argsOrder: "1", argsId: "1"));
+        await ChangeRowAsync(approvedWithAWaitingCorrection.Id, async (dbContext, stored) =>
+            await dbContext.SeedProposalAsync(stored, "Krzepki Topornik", _seederId, Now.AddMinutes(30)));
+        await ChangeRowAsync(needsReview.Id, (_, stored) =>
+        {
+            stored.ApplySourceChange(TranslationSource.Create(SourceText, null, null).Value, _versionId, Now);
+            return Task.CompletedTask;
+        });
 
         // Act
         HttpResponseMessage response = await TranslatorClient().GetAsync(SameSourceTextUri(row.Id));
@@ -225,8 +241,110 @@ public sealed class ListSameSourceTextTranslationsTests : IAsyncLifetime
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         SameSourceTextTranslationsResponse body =
             (await response.Content.ReadFromJsonAsync<SameSourceTextTranslationsResponse>(JsonOptions))!;
-        body.EmptyIdenticalCount.ShouldBe(2);
-        body.TotalCount.ShouldBe(4);
+        body.FillableIdenticalCount.ShouldBe(3);
+        body.FillableWithOtherTextCount.ShouldBe(2);
+        body.TotalCount.ShouldBe(8);
+    }
+
+    [Fact]
+    public async Task Get_FromAnApprovedRowWithAWaitingCorrection_ShouldCompareTheDraftsWithTheWaitingText()
+    {
+        // Arrange: the form shows the waiting text, so only the draft with the live text holds another one.
+        Translation row = Row(1, SourceText, "Topór wojenny", approve: true);
+        await SeedAsync(
+            row,
+            Row(2, SourceText, "Krzepki Topornik"),
+            Row(3, SourceText, "Krzepki Topornik"),
+            Row(4, SourceText, "Topór wojenny"));
+        await ChangeRowAsync(row.Id, async (dbContext, stored) =>
+            await dbContext.SeedProposalAsync(stored, "Krzepki Topornik", _seederId, Now.AddMinutes(30)));
+
+        // Act
+        SameSourceTextTranslationsResponse body = await GetWithLinksAsync(row.Id);
+
+        // Assert
+        body.FillableIdenticalCount.ShouldBe(3);
+        body.FillableWithOtherTextCount.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Get_FromAnApprovedRowWithNothingWaiting_ShouldCompareTheDraftsWithTheLiveText()
+    {
+        // Arrange: the form shows the live text, so the draft with the same text holds no other one.
+        Translation row = Row(1, SourceText, "Topór wojenny", approve: true);
+        await SeedAsync(
+            row,
+            Row(2, SourceText, "Topór wojenny"),
+            Row(3, SourceText, "Krzepki Topornik"));
+
+        // Act
+        SameSourceTextTranslationsResponse body = await GetWithLinksAsync(row.Id);
+
+        // Assert
+        body.FillableIdenticalCount.ShouldBe(2);
+        body.FillableWithOtherTextCount.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Get_WhenEveryDraftHoldsThisRowsText_ShouldStillOfferTheFillAndCountNoOtherText()
+    {
+        // Arrange: the state right after a fill. The translator may type a new text next (#1648).
+        Translation row = Row(1, SourceText, "Topór wojenny");
+        await SeedAsync(row, Row(2, SourceText, "Topór wojenny"));
+
+        // Act
+        SameSourceTextTranslationsResponse body = await GetWithLinksAsync(row.Id);
+
+        // Assert
+        body.FillableIdenticalCount.ShouldBe(1);
+        body.FillableWithOtherTextCount.ShouldBe(0);
+        body.Links.ShouldHaveSingleItem().Rel.ShouldBe(Rels.FillIdentical);
+    }
+
+    [Fact]
+    public async Task Get_WhenOnlyRowsTheFillNeverWritesHoldAnotherText_ShouldCountNoOtherText()
+    {
+        // Arrange: the one draft holds this row's text. An approved row and one in NeedsReview hold another
+        // text, but the fill never writes them, so a copy of this row's text would change nothing (#1648).
+        Translation row = Row(1, SourceText, "Topór wojenny");
+        Translation needsReview = Row(4, "Stout-axe, before", "Krzepki Topornik");
+        await SeedAsync(
+            row,
+            Row(2, SourceText, "Topór wojenny"),
+            Row(3, SourceText, "Krzepki Topornik", approve: true),
+            needsReview);
+        await ChangeRowAsync(needsReview.Id, (_, stored) =>
+        {
+            stored.ApplySourceChange(TranslationSource.Create(SourceText, null, null).Value, _versionId, Now);
+            return Task.CompletedTask;
+        });
+
+        // Act
+        SameSourceTextTranslationsResponse body = await GetWithLinksAsync(row.Id);
+
+        // Assert
+        body.TotalCount.ShouldBe(3);
+        body.FillableIdenticalCount.ShouldBe(1);
+        body.FillableWithOtherTextCount.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Get_FromARowWithNoPolish_ShouldCountOnlyTheDraftsAsAnotherText()
+    {
+        // Arrange: an empty twin holds the same as this row, which is nothing.
+        Translation row = Row(1, SourceText, polish: null);
+        await SeedAsync(
+            row,
+            Row(2, SourceText, polish: null),
+            Row(3, SourceText, polish: null),
+            Row(4, SourceText, "Topór wojenny"));
+
+        // Act
+        SameSourceTextTranslationsResponse body = await GetWithLinksAsync(row.Id);
+
+        // Assert
+        body.FillableIdenticalCount.ShouldBe(3);
+        body.FillableWithOtherTextCount.ShouldBe(1);
     }
 
     [Fact]
@@ -243,7 +361,7 @@ public sealed class ListSameSourceTextTranslationsTests : IAsyncLifetime
         SameSourceTextTranslationsResponse body =
             (await response.Content.ReadFromJsonAsync<SameSourceTextTranslationsResponse>(JsonOptions))!;
         body.Items.Count.ShouldBe(ListSameSourceTextTranslations.MaxItems);
-        body.EmptyIdenticalCount.ShouldBe(60);
+        body.FillableIdenticalCount.ShouldBe(60);
     }
 
     [Fact]
@@ -262,7 +380,8 @@ public sealed class ListSameSourceTextTranslationsTests : IAsyncLifetime
         SameSourceTextTranslationsResponse body = await GetWithLinksAsync(row.Id);
 
         // Assert
-        body.EmptyIdenticalCount.ShouldBe(1);
+        body.FillableIdenticalCount.ShouldBe(1);
+        body.FillableWithOtherTextCount.ShouldBe(1);
         body.TotalCount.ShouldBe(4);
         body.Links.ShouldHaveSingleItem().Rel.ShouldBe(Rels.FillIdentical);
     }
@@ -285,17 +404,32 @@ public sealed class ListSameSourceTextTranslationsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Get_WithNoEmptyTwin_ShouldOfferNoFillLink()
+    public async Task Get_WithOnlyADraftTwin_ShouldOfferTheFillLink()
     {
-        // Arrange: a twin with Polish is not a row the fill would write.
-        Translation row = Row(1, SourceText, polish: null);
-        await SeedAsync(row, Row(2, SourceText, "Topór wojenny"));
+        // Arrange
+        Translation row = Row(1, SourceText, "Topór wojenny");
+        await SeedAsync(row, Row(2, SourceText, "Krzepki Topornik"));
 
         // Act
         SameSourceTextTranslationsResponse body = await GetWithLinksAsync(row.Id);
 
         // Assert
-        body.EmptyIdenticalCount.ShouldBe(0);
+        body.FillableIdenticalCount.ShouldBe(1);
+        body.Links.ShouldHaveSingleItem().Rel.ShouldBe(Rels.FillIdentical);
+    }
+
+    [Fact]
+    public async Task Get_WithOnlyApprovedTwins_ShouldOfferNoFillLink()
+    {
+        // Arrange: an approved row is not a row the fill would write.
+        Translation row = Row(1, SourceText, polish: null);
+        await SeedAsync(row, Row(2, SourceText, "Topór wojenny", approve: true));
+
+        // Act
+        SameSourceTextTranslationsResponse body = await GetWithLinksAsync(row.Id);
+
+        // Assert
+        body.FillableIdenticalCount.ShouldBe(0);
         body.Links.ShouldBeEmpty();
     }
 
@@ -399,6 +533,15 @@ public sealed class ListSameSourceTextTranslationsTests : IAsyncLifetime
                 await dbContext.SaveChangesAsync();
             }
         }
+    }
+
+    private async Task ChangeRowAsync(TranslationId id, Func<ApplicationWriteDbContext, Translation, Task> change)
+    {
+        using IServiceScope scope = _factory.Services.CreateScope();
+        ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
+        Translation row = await dbContext.Translations.SingleAsync(translation => translation.Id == id);
+        await change(dbContext, row);
+        await dbContext.SaveChangesAsync();
     }
 
     private Translation Row(

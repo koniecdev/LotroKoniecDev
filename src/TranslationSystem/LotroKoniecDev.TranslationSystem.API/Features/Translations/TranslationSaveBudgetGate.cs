@@ -42,16 +42,16 @@ internal sealed partial class TranslationSaveBudgetGate
     }
 
     /// <summary>
-    /// One permit per row the action saves (ADR-0072 §4 and its amendment of 2026-11-27). Only the first can be
-    /// an overwrite: a copy goes only into rows with no Polish. The ids exist before anything is recorded, so a
-    /// caller can hand them back whatever fails.
+    /// One permit per row the action saves (ADR-0072 §4 and its amendment of 2026-11-27). The first
+    /// <paramref name="overwrites"/> of them are for the rows whose Polish the action replaces. The ids exist
+    /// before anything is recorded, so a caller can hand them back whatever fails.
     /// </summary>
-    public static IReadOnlyList<TranslationSavePermit> NewPermits(int saves, bool replacesPolish, DateTimeOffset now)
+    public static IReadOnlyList<TranslationSavePermit> NewPermits(int saves, int overwrites, DateTimeOffset now)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(saves, 1);
 
         return Enumerable.Range(0, saves)
-            .Select(index => new TranslationSavePermit(Guid.CreateVersion7(now), replacesPolish && index == 0))
+            .Select(index => new TranslationSavePermit(Guid.CreateVersion7(now), index < overwrites))
             .ToList();
     }
 
@@ -65,7 +65,7 @@ internal sealed partial class TranslationSaveBudgetGate
         ILogger logger,
         TranslatorId translatorId,
         int saves,
-        bool replacesPolish,
+        int overwrites,
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
@@ -77,16 +77,17 @@ internal sealed partial class TranslationSaveBudgetGate
         TranslationSaveBudgetSettings settings = _saveBudgetSettings.Value;
         TranslationSaveCounts counts = await _saveLedger.CountAsync(
             translatorId, now, TimeSpan.FromHours(settings.WindowHours), cancellationToken);
-        TranslationSaveCounts withThisAction = new(counts.Saves + saves, counts.Overwrites + (replacesPolish ? 1 : 0));
+        TranslationSaveCounts withThisAction = new(counts.Saves + saves, counts.Overwrites + overwrites);
 
-        TranslationSaveBudgetVerdict verdict = TranslationSaveBudget.Judge(withThisAction, replacesPolish, settings);
+        TranslationSaveBudgetVerdict verdict = TranslationSaveBudget.Judge(withThisAction, overwrites > 0, settings);
         if (verdict.RefusedBy is not TranslationSaveBudgetKind refusedBy)
         {
             return Result.Success();
         }
 
-        (_, int limit, Error error) = RefusalOf(refusedBy, withThisAction, saves, settings);
-        LogFillRefused(logger, translatorId.Value, saves, counts.Saves, settings.WindowHours, refusedBy, limit);
+        (int used, int limit, Error error) = RefusalOf(refusedBy, counts, saves, settings);
+        int needed = refusedBy is TranslationSaveBudgetKind.Overwrites ? overwrites : saves;
+        LogFillRefused(logger, translatorId.Value, needed, used, settings.WindowHours, refusedBy, limit);
         return Result.Failure(error);
     }
 
@@ -237,7 +238,7 @@ internal sealed partial class TranslationSaveBudgetGate
         ILogger logger,
         Guid translatorId,
         int needed,
-        int saves,
+        int used,
         int windowHours,
         TranslationSaveBudgetKind budget,
         int limit);

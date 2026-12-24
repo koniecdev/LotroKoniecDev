@@ -32,10 +32,11 @@ internal interface ITranslationAggregateLinkFactory
         bool callerIsAdmin);
 
     /// <summary>
-    /// The panel of identical rows: <c>fill-identical</c> only while at least one empty row has the same
-    /// source (#1587, ADR-0040 amendment). The caller has already been checked for the panel's role.
+    /// The panel of identical rows: <c>fill-identical</c> only while at least one other row with no approved
+    /// translation has the same source (#1587, #1648, ADR-0040 amendment). The caller has already been checked
+    /// for the panel's role.
     /// </summary>
-    ValueTask<List<LinkDto>> CreateSameSourceTextLinksAsync(TranslationId id, int emptyIdenticalCount);
+    ValueTask<List<LinkDto>> CreateSameSourceTextLinksAsync(TranslationId id, int fillableIdenticalCount);
 
     /// <summary>
     /// Today only the admin action <c>bulk-approve</c> (#322).

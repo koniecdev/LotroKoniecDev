@@ -11,6 +11,7 @@ using LotroKoniecDev.TranslationSystem.API.Extensions;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Repositories;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Services;
 using LotroKoniecDev.TranslationSystem.Domain.Core.Errors;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.Abstractions;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
@@ -23,12 +24,12 @@ using Microsoft.EntityFrameworkCore;
 namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 
 /// <summary>
-/// Saves the typed Polish in this row and in every live row with no Polish whose English and args are the
-/// same, in one action (#1587, spec 0019). Every write is a waiting proposal, so nothing changes the game
-/// file (spec 0014). A row with Polish is never touched. This row gets a proposal only when the text differs
-/// from the one the form shows (the waiting proposal, else the live text); each copy links to the proposal
-/// it copies. Its own endpoint, not an option on the save, because it changes more rows than its address
-/// names (ADR-0040 amendment).
+/// Saves the typed Polish in this row and in every live row with no approved translation whose English and
+/// args are the same, in one action (#1587, #1648, spec 0019): empty rows and drafts, whoever wrote them.
+/// Every write is a waiting proposal, so nothing changes the game file (spec 0014). A row gets a proposal
+/// only when the text differs from the one its form shows (the waiting proposal, else the live text); each
+/// copy links to the proposal it copies. Its own endpoint, not an option on the save, because it changes
+/// more rows than its address names (ADR-0040 amendment).
 /// </summary>
 internal sealed partial class FillIdenticalTranslations : IEndpoint
 {
@@ -108,28 +109,35 @@ internal sealed partial class FillIdenticalTranslations : IEndpoint
 
             // A copy that cannot fit is refused on two counts, before the rows to fill are loaded (ADR-0072
             // amendment). Rows can change in between, so everything after the load uses the loaded rows.
-            int emptyRowCount = await _translationRepository.CountEmptyRowsWithSourceAsync(
-                translation.Source, translation.Id, cancellationToken);
-            int saves = emptyRowCount + (changed ? 1 : 0);
+            RowsToFillCount countedRows = await _translationRepository.CountRowsToFillAsync(
+                translation.Source, translation.Id, storedText, cancellationToken);
+            int saves = countedRows.Rows + (changed ? 1 : 0);
             if (saves > 0)
             {
                 Result roomResult = await _saveBudgetGate.CheckRoomAsync(
-                    _logger, translatorId, saves, replacesPolish, now, cancellationToken);
+                    _logger, translatorId, saves, countedRows.Drafts + (replacesPolish ? 1 : 0), now, cancellationToken);
                 if (roomResult.IsFailure)
                 {
                     return Result.Failure<FillIdenticalTranslationsResponse>(roomResult.Error);
                 }
             }
 
-            // Found again now, never sent by the client, so a row filled after the page load is left alone.
-            IReadOnlyList<Translation> emptyRows = saves > 0
-                ? await _translationRepository.GetEmptyRowsWithSourceAsync(translation.Source, translation.Id, cancellationToken)
+            // Found again now, never sent by the client, so a row approved after the page load is left alone.
+            IReadOnlyList<Translation> rowsToFill = saves > 0
+                ? await _translationRepository.GetRowsToFillAsync(
+                    translation.Source, translation.Id, storedText, cancellationToken)
                 : [];
 
-            if (changed || emptyRows.Count > 0)
+            // Picked before the write, because the write turns an empty row into a draft too.
+            List<Translation> replacedDrafts = rowsToFill
+                .Where(row => row.Status is TranslationStatus.Draft)
+                .ToList();
+
+            if (changed || rowsToFill.Count > 0)
             {
                 Result saveResult = await SaveAsync(
-                    translation, emptyRows, command.TranslatedText, changed, replacesPolish, translatorId, now);
+                    translation, rowsToFill, command.TranslatedText, changed,
+                    replacedDrafts.Count + (replacesPolish ? 1 : 0), translatorId, now);
                 if (saveResult.IsFailure)
                 {
                     return Result.Failure<FillIdenticalTranslationsResponse>(saveResult.Error);
@@ -141,9 +149,15 @@ internal sealed partial class FillIdenticalTranslations : IEndpoint
                         _logger, translatorId, translation.FragmentKey.FileId, translation.FragmentKey.GossipId, previousStatus);
                 }
 
+                foreach (Translation draft in replacedDrafts)
+                {
+                    _saveBudgetGate.LogOverwrite(
+                        _logger, translatorId, draft.FragmentKey.FileId, draft.FragmentKey.GossipId, TranslationStatus.Draft);
+                }
+
                 LogIdenticalRowsFilled(
                     _logger, translatorId.Value, translation.FragmentKey.FileId, translation.FragmentKey.GossipId,
-                    emptyRows.Count, changed);
+                    rowsToFill.Count, replacedDrafts.Count, changed);
             }
 
             // Through the read model, so the response carries the joined display names (ADR-0004).
@@ -154,7 +168,7 @@ internal sealed partial class FillIdenticalTranslations : IEndpoint
 
             return detail is null
                 ? Result.Failure<FillIdenticalTranslationsResponse>(DomainErrors.TranslationEntity.NotFound(command.Id))
-                : Result.Success(new FillIdenticalTranslationsResponse(detail.ToResponse(), emptyRows.Count, changed));
+                : Result.Success(new FillIdenticalTranslationsResponse(detail.ToResponse(), rowsToFill.Count, changed));
         }
 
         public Handler(
@@ -184,15 +198,15 @@ internal sealed partial class FillIdenticalTranslations : IEndpoint
         /// </summary>
         private async Task<Result> SaveAsync(
             Translation translation,
-            IReadOnlyList<Translation> emptyRows,
+            IReadOnlyList<Translation> rowsToFill,
             string typedText,
             bool changed,
-            bool replacesPolish,
+            int overwrites,
             TranslatorId translatorId,
             DateTimeOffset now)
         {
             IReadOnlyList<TranslationSavePermit> permits =
-                TranslationSaveBudgetGate.NewPermits(emptyRows.Count + (changed ? 1 : 0), replacesPolish, now);
+                TranslationSaveBudgetGate.NewPermits(rowsToFill.Count + (changed ? 1 : 0), overwrites, now);
 
             // From the first permit on, so a failure inside the permit step itself gives them back too.
             try
@@ -226,11 +240,17 @@ internal sealed partial class FillIdenticalTranslations : IEndpoint
                 TranslationProposalId copiedFromId = copiedFrom
                     ?? throw new InvalidOperationException($"Translation {translation.Id} has Polish but no proposal.");
 
-                foreach (Translation emptyRow in emptyRows)
+                foreach (Translation rowToFill in rowsToFill)
                 {
-                    TranslationProposal copy = emptyRow.Propose(
-                        typedText, translatorId, TranslationProposalOrigin.IdenticalTextCopy, copiedFromId, now).Value;
-                    firstWrittenId ??= copy.Id;
+                    Result<TranslationProposal> copyResult = rowToFill.Propose(
+                        typedText, translatorId, TranslationProposalOrigin.IdenticalTextCopy, copiedFromId, now);
+                    if (copyResult.IsFailure)
+                    {
+                        await _saveBudgetGate.HandBackAsync(_logger, translatorId, permits);
+                        return copyResult;
+                    }
+
+                    firstWrittenId ??= copyResult.Value.Id;
                 }
 
                 // When a fault hides whether the commit landed, the first new proposal tells.
@@ -252,7 +272,13 @@ internal sealed partial class FillIdenticalTranslations : IEndpoint
         [LoggerMessage(EventId = EventIds.IdenticalRowsFilled, Level = LogLevel.Information,
             Message = TranslationSaveBudgetLogText.FilledTemplate)]
         private static partial void LogIdenticalRowsFilled(
-            ILogger logger, Guid translatorId, int fileId, long gossipId, int filledCount, bool translationSaved);
+            ILogger logger,
+            Guid translatorId,
+            int fileId,
+            long gossipId,
+            int filledCount,
+            int replacedDrafts,
+            bool translationSaved);
     }
 
     public void MapEndpoint(IEndpointRouteBuilder endpointRouteBuilder)

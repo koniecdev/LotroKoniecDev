@@ -86,11 +86,11 @@ internal sealed class TranslationAggregateLinkFactory : ITranslationAggregateLin
 
     public async ValueTask<List<LinkDto>> CreateSameSourceTextLinksAsync(
         TranslationId id,
-        int emptyIdenticalCount)
+        int fillableIdenticalCount)
     {
         List<LinkDto> links = [];
 
-        if (emptyIdenticalCount > 0)
+        if (fillableIdenticalCount > 0)
         {
             links.AddIfPresent(await _linkFactory.CreateAsync(
                 endpoint: nameof(FillIdenticalTranslations),

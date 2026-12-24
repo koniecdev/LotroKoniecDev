@@ -98,7 +98,7 @@ internal sealed class SaveTranslatedText : IEndpoint
             DateTimeOffset now = _timeProvider.GetUtcNow();
 
             Result budgetResult = await _saveBudgetGate.SpendAsync(
-                _logger, translatorId, TranslationSaveBudgetGate.NewPermits(saves: 1, replacesPolish, now), now, cancellationToken);
+                _logger, translatorId, TranslationSaveBudgetGate.NewPermits(saves: 1, overwrites: replacesPolish ? 1 : 0, now), now, cancellationToken);
             if (budgetResult.IsFailure)
             {
                 return Result.Failure<TranslationDetailResponse>(budgetResult.Error);

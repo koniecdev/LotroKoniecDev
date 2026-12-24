@@ -41,7 +41,7 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     private const string SlipMessage = "W tłumaczeniu są co najmniej dwie spacje z rzędu, a w angielskim nie ma.";
     private const string StopLine = "Tekst nie jest jeszcze zapisany. Popraw go albo zapisz mimo to.";
     private const string NotSavedLine = "Tekst nie jest jeszcze zapisany.";
-    private const string NoEmptyRowLine = "Nie ma już pustych wierszy z tym samym tekstem angielskim.";
+    private const string NoRowToFillLine = "Nie ma już wierszy bez zatwierdzonego tłumaczenia z tym samym tekstem angielskim.";
     private const string UnknownLine = "Nie wiadomo, czy tekst zapisano. Panel niżej pokazuje wiersze po tej próbie.";
     private const string ListState = "page=2&search=spear&pageSize=25";
     private const string EditorAddress = $"/editor/{RowId}?{ListState}";
@@ -69,7 +69,7 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     public async Task Get_WithTheFillLinkOnThePanel_ShowsTheButtonWithThePanelsCount()
     {
         // Arrange
-        StubTranslationSystem translationSystem = new() { EmptyRows = 1700 };
+        StubTranslationSystem translationSystem = new() { RowsToFill = 1700 };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
 
@@ -84,8 +84,8 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     [Fact]
     public async Task Get_WithoutTheFillLink_ShowsNoFillButton()
     {
-        // Arrange: no empty row is left, so the API sends no link.
-        StubTranslationSystem translationSystem = new() { EmptyRows = 0 };
+        // Arrange: no row to fill is left, so the API sends no link.
+        StubTranslationSystem translationSystem = new() { RowsToFill = 0 };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
 
@@ -100,7 +100,7 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     public async Task Post_Fill_WithNoSlips_PostsToThePanelsHrefOnceAndRedirectsWithTheCount()
     {
         // Arrange
-        StubTranslationSystem translationSystem = new() { EmptyRows = 3, FilledCount = 3, TranslationSaved = true };
+        StubTranslationSystem translationSystem = new() { RowsToFill = 3, FilledCount = 3, TranslationSaved = true };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
         string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
@@ -121,7 +121,7 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     public async Task Post_Fill_WhenThisRowWasNotSaved_RedirectsWithTheCountOnly()
     {
         // Arrange
-        StubTranslationSystem translationSystem = new() { EmptyRows = 2, FilledCount = 2, TranslationSaved = false };
+        StubTranslationSystem translationSystem = new() { RowsToFill = 2, FilledCount = 2, TranslationSaved = false };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
         string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
@@ -138,7 +138,7 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     public async Task Post_Fill_WithSlips_SendsNothingAndShowsTheStopAboveTheSlipsDrawnOnce()
     {
         // Arrange: the address still carries old confirmations, which a stop must not show.
-        StubTranslationSystem translationSystem = new() { EmptyRows = 3 };
+        StubTranslationSystem translationSystem = new() { RowsToFill = 3 };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
         string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
@@ -155,7 +155,7 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
         page.IndexOf(StopLine, StringComparison.Ordinal).ShouldBeLessThan(page.IndexOf(SlipMessage, StringComparison.Ordinal));
         Regex.Count(page, Regex.Escape(SlipMessage)).ShouldBe(1);
         Regex.Count(page, Regex.Escape(StopLine)).ShouldBe(1);
-        page.ShouldNotContain(NoEmptyRowLine);
+        page.ShouldNotContain(NoRowToFillLine);
         Match saveAnyway = SaveAnywayButton().Match(page);
         Match fillAnyway = FillAnywayButton().Match(page);
         Match fill = FillButton().Match(page);
@@ -172,11 +172,11 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     }
 
     [Fact]
-    public async Task Post_Fill_WithSlipsInTheStoredTextWhileEmptyRowsExist_StopsAndOffersMimoTo()
+    public async Task Post_Fill_WithSlipsInTheStoredTextWhileRowsToFillExist_StopsAndOffersMimoTo()
     {
         // Arrange: the normal use, from a row that is already translated, when its text has a slip. The
-        // copy would carry the slip into every empty row, so the owner's stop applies.
-        StubTranslationSystem translationSystem = new() { EmptyRows = 3, StoredTranslatedText = SlipText };
+        // copy would carry the slip into the one row that does not hold it yet, so the owner's stop applies.
+        StubTranslationSystem translationSystem = new() { RowsToFill = 3, RowsWithOtherText = 1, StoredTranslatedText = SlipText };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
         string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
@@ -188,7 +188,7 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
         posted.StatusCode.ShouldBe(HttpStatusCode.OK);
         string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
         page.ShouldContain(StopLine);
-        page.ShouldNotContain(NoEmptyRowLine);
+        page.ShouldNotContain(NoRowToFillLine);
         FillAnywayButton().IsMatch(page).ShouldBeTrue();
         SaveAnywayButton().IsMatch(page).ShouldBeFalse();
         translationSystem.Fills.ShouldBeEmpty();
@@ -196,10 +196,51 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     }
 
     [Fact]
-    public async Task Post_Save_WithSlipsWhileEmptyRowsExist_StopsWithBothMimoToButtonsBeforeTheFillButton()
+    public async Task Post_Fill_WithSlipsInTheStoredTextWhenEveryRowAlreadyHoldsIt_WritesNothingAndSaysSo()
+    {
+        // Arrange: a second press after „Zapisz we wszystkich mimo to”. The drafts keep the fill link, but
+        // nothing would change, so "not saved yet" would be false (#1648).
+        StubTranslationSystem translationSystem = new() { RowsToFill = 3, RowsWithOtherText = 0, StoredTranslatedText = SlipText };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(FillPost(antiforgeryToken, SlipText, "fill"));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        posted.Headers.Location.ShouldNotBeNull().OriginalString.ShouldEndWith($"/editor/{RowId}?{ListState}&filled=0");
+        translationSystem.Fills.ShouldBeEmpty();
+        translationSystem.Upserts.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Post_Fill_WithSlipsInAChangedTextWhenEveryRowHoldsTheStoredText_StillStops()
+    {
+        // Arrange: the other rows hold this row's stored text, not the typed one, so the fill would change them.
+        StubTranslationSystem translationSystem = new() { RowsToFill = 3, RowsWithOtherText = 0 };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(FillPost(antiforgeryToken, SlipText, "fill"));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldContain(StopLine);
+        FillAnywayButton().IsMatch(page).ShouldBeTrue();
+        SaveAnywayButton().IsMatch(page).ShouldBeTrue();
+        translationSystem.Fills.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Post_Save_WithSlipsWhileRowsToFillExist_StopsWithBothMimoToButtonsBeforeTheFillButton()
     {
         // Arrange: „Zapisz” and the fill share one stop (spec 0019, "Duties for #1571").
-        StubTranslationSystem translationSystem = new() { EmptyRows = 3 };
+        StubTranslationSystem translationSystem = new() { RowsToFill = 3 };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
         string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
@@ -214,7 +255,7 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
         translationSystem.Fills.ShouldBeEmpty();
         translationSystem.PanelReads.ShouldBe(1);
         Regex.Count(page, Regex.Escape(StopLine)).ShouldBe(1);
-        page.ShouldNotContain(NoEmptyRowLine);
+        page.ShouldNotContain(NoRowToFillLine);
         Match saveAnyway = SaveAnywayButton().Match(page);
         Match fillAnyway = FillAnywayButton().Match(page);
         Match fill = FillButton().Match(page);
@@ -225,11 +266,11 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     }
 
     [Fact]
-    public async Task Post_Save_WithSlipsWhenNoEmptyRowIsLeft_StopsWithOnlyTheSaveMimoTo()
+    public async Task Post_Save_WithSlipsWhenNoRowToFillIsLeft_StopsWithOnlyTheSaveMimoTo()
     {
-        // Arrange: the most common stop: the panel loads, and no empty row offers the fill. The fill's own
-        // sentence about the empty rows does not belong on a stop of „Zapisz”.
-        StubTranslationSystem translationSystem = new() { EmptyRows = 0 };
+        // Arrange: the most common stop: the panel loads, and no row to fill offers the fill. The fill's own
+        // sentence about those rows does not belong on a stop of „Zapisz”.
+        StubTranslationSystem translationSystem = new() { RowsToFill = 0 };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
         string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
@@ -243,7 +284,7 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
         translationSystem.Upserts.ShouldBeEmpty();
         translationSystem.PanelReads.ShouldBe(1);
         Regex.Count(page, Regex.Escape(StopLine)).ShouldBe(1);
-        page.ShouldNotContain(NoEmptyRowLine);
+        page.ShouldNotContain(NoRowToFillLine);
         SaveAnywayButton().IsMatch(page).ShouldBeTrue();
         FillAnywayButton().IsMatch(page).ShouldBeFalse();
         FillButton().IsMatch(page).ShouldBeFalse();
@@ -260,7 +301,7 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
         // sent either.
         StubTranslationSystem translationSystem = new()
         {
-            EmptyRows = 0,
+            RowsToFill = 0,
             RowEditable = false,
             OffersPanel = offersPanel,
             UpsertAnswer = HttpStatusCode.UnprocessableEntity
@@ -286,7 +327,7 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     public async Task Post_FillAnyway_WithSlips_FillsTheTextAsItStands()
     {
         // Arrange
-        StubTranslationSystem translationSystem = new() { EmptyRows = 3, FilledCount = 3, TranslationSaved = true };
+        StubTranslationSystem translationSystem = new() { RowsToFill = 3, FilledCount = 3, TranslationSaved = true };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
         string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
@@ -300,10 +341,10 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     }
 
     [Fact]
-    public async Task Post_Fill_WithSlipsWhenThePanelHasNoLinkAnyMore_SaysNoEmptyRowIsLeftAndOffersTheSaveMimoTo()
+    public async Task Post_Fill_WithSlipsWhenThePanelHasNoLinkAnyMore_SaysNoRowToFillIsLeftAndOffersTheSaveMimoTo()
     {
         // Arrange
-        StubTranslationSystem translationSystem = new() { EmptyRows = 0 };
+        StubTranslationSystem translationSystem = new() { RowsToFill = 0 };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
         string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
@@ -315,7 +356,7 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
         posted.StatusCode.ShouldBe(HttpStatusCode.OK);
         string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
         page.ShouldContain(StopLine);
-        page.ShouldContain(NoEmptyRowLine);
+        page.ShouldContain(NoRowToFillLine);
         page.ShouldNotContain("Ten wiersz zapiszesz przyciskiem");
         SaveAnywayButton().IsMatch(page).ShouldBeTrue();
         FillAnywayButton().IsMatch(page).ShouldBeFalse();
@@ -323,11 +364,11 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     }
 
     [Fact]
-    public async Task Post_Fill_WithAChangedTextWhenNoEmptyRowIsLeft_SavesThisRowThroughThePlainSave()
+    public async Task Post_Fill_WithAChangedTextWhenNoRowToFillIsLeft_SavesThisRowThroughThePlainSave()
     {
-        // Arrange: someone filled the last empty row after the page was loaded. The ticket's rule: the row
-        // itself is saved, and the line says that no empty row was left.
-        StubTranslationSystem translationSystem = new() { EmptyRows = 0 };
+        // Arrange: the last row to fill was approved after the page was loaded. The ticket's rule: the row
+        // itself is saved, and the line says that no such row was left.
+        StubTranslationSystem translationSystem = new() { RowsToFill = 0 };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
         string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
@@ -348,11 +389,11 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     [InlineData(StoredText)]
     [InlineData(StoredText + "\r\n")]
     [InlineData(StoredText + "\u0007")]
-    public async Task Post_Fill_WithTheStoredTextWhenNoEmptyRowIsLeft_WritesNothing(string typed)
+    public async Task Post_Fill_WithTheStoredTextWhenNoRowToFillIsLeft_WritesNothing(string typed)
     {
         // Arrange: a save of an unchanged text would turn an approved row into a draft. The save would drop
         // the line breaks at the end and the U+0007, so they do not count as a change.
-        StubTranslationSystem translationSystem = new() { EmptyRows = 0 };
+        StubTranslationSystem translationSystem = new() { RowsToFill = 0 };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
         string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
@@ -368,11 +409,11 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     }
 
     [Fact]
-    public async Task Post_Fill_WithSlipsInTheStoredTextWhenNoEmptyRowIsLeft_WritesNothingAndSaysSo()
+    public async Task Post_Fill_WithSlipsInTheStoredTextWhenNoRowToFillIsLeft_WritesNothingAndSaysSo()
     {
         // Arrange: nothing would be written, so the slip stop has nothing to stop, and „Zapisz” on an
         // unchanged text would only turn the row into a draft.
-        StubTranslationSystem translationSystem = new() { EmptyRows = 0, StoredTranslatedText = SlipText };
+        StubTranslationSystem translationSystem = new() { RowsToFill = 0, StoredTranslatedText = SlipText };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
         string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
@@ -391,10 +432,10 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     [InlineData(HttpStatusCode.TooManyRequests)]
     [InlineData(HttpStatusCode.BadRequest)]
     [InlineData(HttpStatusCode.InternalServerError)]
-    public async Task Post_Fill_WhenNoEmptyRowIsLeftAndThePlainSaveFails_KeepsTheTextAndSaysNothingWasSaved(HttpStatusCode answer)
+    public async Task Post_Fill_WhenNoRowToFillIsLeftAndThePlainSaveFails_KeepsTheTextAndSaysNothingWasSaved(HttpStatusCode answer)
     {
         // Arrange
-        StubTranslationSystem translationSystem = new() { EmptyRows = 0, UpsertAnswer = answer };
+        StubTranslationSystem translationSystem = new() { RowsToFill = 0, UpsertAnswer = answer };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
         string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
@@ -419,7 +460,7 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     public async Task Post_Fill_WithSlipsInAChangedTextWhenThePanelFails_SendsNothingAndOffersTheSaveMimoTo(string typed)
     {
         // Arrange
-        StubTranslationSystem translationSystem = new() { EmptyRows = 3, PanelFails = true };
+        StubTranslationSystem translationSystem = new() { RowsToFill = 3, PanelFails = true };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
         string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
@@ -432,7 +473,7 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
         string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
         page.ShouldContain(StopLine);
         page.ShouldContain("Nie udało się wczytać innych wierszy z tym samym tekstem angielskim.");
-        page.ShouldNotContain("Nie ma już pustych wierszy");
+        page.ShouldNotContain(NoRowToFillLine);
         SaveAnywayButton().IsMatch(page).ShouldBeTrue();
         FillAnywayButton().IsMatch(page).ShouldBeFalse();
         translationSystem.Fills.ShouldBeEmpty();
@@ -440,11 +481,11 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     }
 
     [Fact]
-    public async Task Post_Fill_WithTheStoredSlipTextWhenThePanelFails_SaysOnlyTheEmptyRowsLackIt()
+    public async Task Post_Fill_WithTheStoredSlipTextWhenThePanelFails_SaysOnlyTheOtherRowsLackIt()
     {
         // Arrange: the text is this row's already, so "not saved yet" would be false. The fill never saves an
         // unchanged text (spec 0019), so the page offers no „Zapisz mimo to” either.
-        StubTranslationSystem translationSystem = new() { EmptyRows = 3, PanelFails = true, StoredTranslatedText = SlipText };
+        StubTranslationSystem translationSystem = new() { RowsToFill = 3, PanelFails = true, StoredTranslatedText = SlipText };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
         string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
@@ -455,7 +496,7 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
         // Assert
         posted.StatusCode.ShouldBe(HttpStatusCode.OK);
         string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
-        page.ShouldContain("Tekstu nie wpisano jeszcze w puste wiersze.");
+        page.ShouldContain("Tekstu nie wpisano jeszcze w wiersze bez zatwierdzonego tłumaczenia.");
         page.ShouldNotContain(NotSavedLine);
         SaveAnywayButton().IsMatch(page).ShouldBeFalse();
         translationSystem.Fills.ShouldBeEmpty();
@@ -465,7 +506,7 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     public async Task Post_Fill_OnARowThatLostItsPanelLink_SendsNothing()
     {
         // Arrange: without the panel there is no fill link to post to.
-        StubTranslationSystem translationSystem = new() { EmptyRows = 3, OffersPanel = false };
+        StubTranslationSystem translationSystem = new() { RowsToFill = 3, OffersPanel = false };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
         string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
@@ -487,7 +528,7 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     public async Task Post_Fill_WhenThePanelFails_SavesNothingAndShowsThePanelsLine()
     {
         // Arrange
-        StubTranslationSystem translationSystem = new() { EmptyRows = 3, PanelFails = true };
+        StubTranslationSystem translationSystem = new() { RowsToFill = 3, PanelFails = true };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
         string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
@@ -502,14 +543,14 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
         translationSystem.Upserts.ShouldBeEmpty();
         page.ShouldContain(NotSavedLine);
         page.ShouldContain("Nie udało się wczytać innych wierszy z tym samym tekstem angielskim.");
-        page.ShouldNotContain(NoEmptyRowLine);
+        page.ShouldNotContain(NoRowToFillLine);
     }
 
     [Fact]
     public async Task Post_Fill_WhenTheRowDoesNotLoad_SavesNothingAndKeepsTheTextInTheRecoveryForm()
     {
         // Arrange
-        StubTranslationSystem translationSystem = new() { EmptyRows = 3, RowLoads = false };
+        StubTranslationSystem translationSystem = new() { RowsToFill = 3, RowLoads = false };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
         string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
@@ -531,12 +572,12 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     [Theory]
     [InlineData(1, "Kopia do 1 wiersza nie mieści się w dziennym limicie zapisów.")]
     [InlineData(1700, "Kopia do 1700 wierszy nie mieści się w dziennym limicie zapisów.")]
-    public async Task Post_Fill_RefusedByTheSaveLimit_ShowsTheCopySentenceAndKeepsTheText(int emptyRows, string expected)
+    public async Task Post_Fill_RefusedByTheSaveLimit_ShowsTheCopySentenceAndKeepsTheText(int rowsToFill, string expected)
     {
         // Arrange
         StubTranslationSystem translationSystem = new()
         {
-            EmptyRows = emptyRows,
+            RowsToFill = rowsToFill,
             FillAnswer = HttpStatusCode.TooManyRequests,
             FillErrorCode = "Translations.SaveBudgetExhausted"
         };
@@ -556,12 +597,60 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     }
 
     [Fact]
+    public async Task Post_Fill_RefusedByTheSaveLimitWhileSomeDraftsHoldThisRowsText_CountsEveryRowToFill()
+    {
+        // Arrange: three rows to fill, and two of them hold this row's stored text. The typed text is new, so the
+        // copy would write all three.
+        StubTranslationSystem translationSystem = new()
+        {
+            RowsToFill = 3,
+            RowsWithOtherText = 1,
+            FillAnswer = HttpStatusCode.TooManyRequests,
+            FillErrorCode = "Translations.SaveBudgetExhausted"
+        };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(FillPost(antiforgeryToken, CleanText, "fill"));
+
+        // Assert
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldContain("Kopia do 3 wierszy nie mieści się w dziennym limicie zapisów.");
+        FillButton().Match(page).Groups["label"].Value.ShouldBe("Zapisz we wszystkich identycznych (3)");
+    }
+
+    [Fact]
+    public async Task Post_Fill_OfTheStoredTextRefusedByTheSaveLimit_CountsOnlyTheRowsThatHoldAnotherText()
+    {
+        // Arrange: 60 of the 65 rows already hold the text, so the copy would write only five.
+        StubTranslationSystem translationSystem = new()
+        {
+            RowsToFill = 65,
+            RowsWithOtherText = 5,
+            FillAnswer = HttpStatusCode.TooManyRequests,
+            FillErrorCode = "Translations.SaveBudgetExhausted"
+        };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(FillPost(antiforgeryToken, StoredText, "fill"));
+
+        // Assert
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldContain("Kopia do 5 wierszy nie mieści się w dziennym limicie zapisów.");
+    }
+
+    [Fact]
     public async Task Post_Fill_RefusedByTheOverwriteLimit_ShowsItsUsualSentence()
     {
         // Arrange
         StubTranslationSystem translationSystem = new()
         {
-            EmptyRows = 3,
+            RowsToFill = 3,
             FillAnswer = HttpStatusCode.TooManyRequests,
             FillErrorCode = "Translations.OverwriteBudgetExhausted"
         };
@@ -586,7 +675,7 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     public async Task Post_Fill_ThatFails_SaysTheOutcomeIsUnknownOnlyAfterAServerError(HttpStatusCode answer, bool unknown)
     {
         // Arrange: a server error can come after the commit; a refusal comes before any write.
-        StubTranslationSystem translationSystem = new() { EmptyRows = 3, FillAnswer = answer, FillErrorCode = "Some.Code" };
+        StubTranslationSystem translationSystem = new() { RowsToFill = 3, FillAnswer = answer, FillErrorCode = "Some.Code" };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
         string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
@@ -609,7 +698,7 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
         // Arrange: the request never left, so nothing was written.
         StubTranslationSystem translationSystem = new()
         {
-            EmptyRows = 3,
+            RowsToFill = 3,
             FillException = new HttpRequestException(HttpRequestError.ConnectionError, "The connection was refused.")
         };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
@@ -633,7 +722,7 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     public async Task Post_Fill_WhenTheAnswerIsLostAfterTheRequestLeft_SaysTheOutcomeIsUnknown(Exception failure)
     {
         // Arrange: a timeout or a broken answer can come after the API committed the rows.
-        StubTranslationSystem translationSystem = new() { EmptyRows = 3, FillException = failure };
+        StubTranslationSystem translationSystem = new() { RowsToFill = 3, FillException = failure };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
         string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
@@ -656,7 +745,7 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
         // Arrange
         StubTranslationSystem translationSystem = new()
         {
-            EmptyRows = 3,
+            RowsToFill = 3,
             FillAnswer = HttpStatusCode.InternalServerError,
             PanelFailsAfterTheFirstRead = true
         };
@@ -676,15 +765,18 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     }
 
     [Theory]
-    [InlineData("saved=true&filled=3", "Tłumaczenie zapisano. Ten sam tekst wpisano też w 3 pustych wierszach z tym samym angielskim tekstem.")]
-    [InlineData("saved=true&filled=1", "Tłumaczenie zapisano. Ten sam tekst wpisano też w 1 pustym wierszu z tym samym angielskim tekstem.")]
-    [InlineData("filled=2", "Ten sam tekst wpisano w 2 pustych wierszach z tym samym angielskim tekstem. Ten wiersz już go miał, więc się nie zmienił.")]
-    [InlineData("saved=true&filled=0", "Tłumaczenie zapisano. Nie było już pustych wierszy z tym samym tekstem angielskim.")]
-    [InlineData("filled=0", "Nie było już pustych wierszy z tym samym tekstem angielskim. Ten wiersz już miał ten tekst, więc nic nie zapisano.")]
-    public async Task Get_AfterAFill_ShowsOneLineThatNamesTheFilledRows(string flags, string expected)
+    [InlineData("saved=true&filled=3", 0, "Tłumaczenie zapisano. Ten sam tekst wpisano też w 3 wierszach bez zatwierdzonego tłumaczenia z tym samym angielskim tekstem.")]
+    [InlineData("saved=true&filled=3", 3, "Tłumaczenie zapisano. Ten sam tekst wpisano też w 3 wierszach bez zatwierdzonego tłumaczenia z tym samym angielskim tekstem.")]
+    [InlineData("saved=true&filled=1", 1, "Tłumaczenie zapisano. Ten sam tekst wpisano też w 1 wierszu bez zatwierdzonego tłumaczenia z tym samym angielskim tekstem.")]
+    [InlineData("filled=2", 2, "Ten sam tekst wpisano w 2 wierszach bez zatwierdzonego tłumaczenia z tym samym angielskim tekstem. Ten wiersz już go miał, więc się nie zmienił.")]
+    [InlineData("saved=true&filled=0", 0, "Tłumaczenie zapisano. Nie było już wierszy bez zatwierdzonego tłumaczenia z tym samym tekstem angielskim.")]
+    [InlineData("filled=0", 0, "Nie było już wierszy bez zatwierdzonego tłumaczenia z tym samym tekstem angielskim. Ten wiersz już miał ten tekst, więc nic nie zapisano.")]
+    [InlineData("saved=true&filled=0", 3, "Tłumaczenie zapisano. Pozostałe wiersze, które wypełnia „Zapisz we wszystkich identycznych”, już miały ten tekst.")]
+    [InlineData("filled=0", 3, "Wszystkie wiersze, które wypełnia „Zapisz we wszystkich identycznych”, już miały ten tekst, więc nic nie zapisano.")]
+    public async Task Get_AfterAFill_ShowsOneLineThatNamesTheFilledRows(string flags, int rowsToFill, string expected)
     {
-        // Arrange
-        StubTranslationSystem translationSystem = new() { EmptyRows = 0 };
+        // Arrange: after a fill the other rows are drafts with this text, so the panel still counts them (#1648).
+        StubTranslationSystem translationSystem = new() { RowsToFill = rowsToFill };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
 
@@ -692,17 +784,18 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
         string page = await ReadPageAsync(browser, $"{EditorAddress}&{flags}");
 
         // Assert
-        page.ShouldContain(expected);
-        Regex.Count(page, "Tłumaczenie zapisano").ShouldBe(expected.StartsWith("Tłumaczenie zapisano", StringComparison.Ordinal) ? 1 : 0);
+        FillLine().Match(page).Groups["line"].Value.ShouldBe(expected);
+        FillLine().Count(page).ShouldBe(1);
     }
 
     [Theory]
-    [InlineData("saved=true&filled=3", "Tłumaczenie zapisano. Ten sam tekst wpisano też w 3 pustych wierszach z tym samym angielskim tekstem.")]
-    [InlineData("filled=0", "Nie było już pustych wierszy z tym samym tekstem angielskim. Ten wiersz już miał ten tekst, więc nic nie zapisano.")]
+    [InlineData("saved=true&filled=3", "Tłumaczenie zapisano. Ten sam tekst wpisano też w 3 wierszach bez zatwierdzonego tłumaczenia z tym samym angielskim tekstem.")]
+    [InlineData("saved=true&filled=0", "Tłumaczenie zapisano. Pozostałe wiersze, które wypełnia „Zapisz we wszystkich identycznych”, już miały ten tekst.")]
+    [InlineData("filled=0", "Wszystkie wiersze, które wypełnia „Zapisz we wszystkich identycznych”, już miały ten tekst, więc nic nie zapisano.")]
     public async Task Get_AfterAFillWhenTheRowFailsToLoad_StillShowsTheFillLine(string flags, string expected)
     {
         // Arrange: the fill happened even when the reload after its redirect fails (#1122).
-        StubTranslationSystem translationSystem = new() { EmptyRows = 0, RowLoads = false };
+        StubTranslationSystem translationSystem = new() { RowsToFill = 0, RowLoads = false };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
 
@@ -710,15 +803,31 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
         string page = await ReadPageAsync(browser, $"{EditorAddress}&{flags}");
 
         // Assert
-        page.ShouldContain(expected);
+        FillLine().Match(page).Groups["line"].Value.ShouldBe(expected);
         FillButton().IsMatch(page).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Get_AfterAFillThatWroteNothingWhenThePanelFails_DoesNotSayThatNoRowWasLeft()
+    {
+        // Arrange: the page cannot tell, and drafts that already hold the text are the usual reason (#1648).
+        StubTranslationSystem translationSystem = new() { RowsToFill = 3, PanelFails = true };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+
+        // Act
+        string page = await ReadPageAsync(browser, $"{EditorAddress}&filled=0");
+
+        // Assert
+        FillLine().Match(page).Groups["line"].Value.ShouldBe(
+            "Wszystkie wiersze, które wypełnia „Zapisz we wszystkich identycznych”, już miały ten tekst, więc nic nie zapisano.");
     }
 
     [Fact]
     public async Task Get_WithACountThatIsNotANumber_ShowsThePageWithoutTheFillLine()
     {
         // Arrange
-        StubTranslationSystem translationSystem = new() { EmptyRows = 0 };
+        StubTranslationSystem translationSystem = new() { RowsToFill = 0 };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
 
@@ -740,6 +849,10 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
 
     [GeneratedRegex("""<textarea id="translated-recovery"[^>]*>(?<text>[^<]*)</textarea>""")]
     private static partial Regex RecoveryTextarea();
+
+    /// <summary>The green line after the redirect.</summary>
+    [GeneratedRegex("""<div class="status-message status-success" role="status">\s*<p>(?<line>[^<]*)</p>""")]
+    private static partial Regex FillLine();
 
     /// <summary>The fill button in any attribute order.</summary>
     [GeneratedRegex("""<button(?=[^>]*\bname="SaveAction")(?=[^>]*\bvalue="fill")[^>]*>(?<label>[^<]*)</button>""")]
@@ -802,7 +915,7 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     }
 
     /// <summary>
-    /// The service document, the row, its panel with the fill link while empty rows exist, the fill and the
+    /// The service document, the row, its panel with the fill link while rows to fill exist, the fill and the
     /// save. The fill answers with the counts it is told to.
     /// </summary>
     private sealed class StubTranslationSystem : HttpMessageHandler
@@ -813,7 +926,11 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
         private int _fillAttempts;
         private int _upsertAttempts;
 
-        public int EmptyRows { get; init; }
+        /// <summary>The panel's count: the empty rows and the drafts with the same English.</summary>
+        public int RowsToFill { get; init; }
+
+        /// <summary>The rows to fill that hold another text than this row. Left out, all of them do.</summary>
+        public int? RowsWithOtherText { get; init; }
 
         public bool PanelFails { get; init; }
 
@@ -927,9 +1044,9 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
             SameSourceTextItemResponse twin = new(
                 TranslationId.Create(Guid.NewGuid()), FileId, GossipId + 1, null, TranslationStatus.Untranslated, null);
 
-            return new SameSourceTextTranslationsResponse([twin], TotalCount: 1, HasConflictingTranslations: false, EmptyRows)
+            return new SameSourceTextTranslationsResponse([twin], TotalCount: 1, HasConflictingTranslations: false, RowsToFill, RowsWithOtherText ?? RowsToFill)
             {
-                Links = EmptyRows > 0 ? [new LinkDto(FillHref.AbsoluteUri, Rels.FillIdentical, "POST")] : []
+                Links = RowsToFill > 0 ? [new LinkDto(FillHref.AbsoluteUri, Rels.FillIdentical, "POST")] : []
             };
         }
 

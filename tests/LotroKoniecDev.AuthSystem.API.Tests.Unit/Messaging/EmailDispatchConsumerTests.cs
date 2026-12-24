@@ -188,7 +188,7 @@ public sealed class EmailDispatchConsumerTests
     }
 
     /// <summary>
-    /// After the reject at the limit the broker drops the message, and the daily report counts lost mails by
+    /// After the reject at the limit the broker parks the message, and the daily report counts lost mails by
     /// this line (ADR-0088).
     /// </summary>
     [Theory]
@@ -219,6 +219,41 @@ public sealed class EmailDispatchConsumerTests
         lost.Count.ShouldBe(expectedLostLines);
         lost.ShouldAllBe(entry => entry.Level == LogLevel.Error && entry.Message.Contains(nameof(InvalidOperationException)));
         loggerFactory.Entries.Count(entry => entry.EventId.Id == EventIds.EmailConsumerUnexpectedError).ShouldBe(1);
+    }
+
+    /// <summary>
+    /// One lost mail is one line, also when the reject after the last try fails and ends in the path for
+    /// unexpected errors.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OnDeliveredAsync_WhenTheLastTryFails_ShouldLogTheMailAsLostOnce(bool theRejectThrows)
+    {
+        // Arrange
+        using CapturingLoggerFactory loggerFactory = new();
+        IChannel channel = Substitute.For<IChannel>();
+        channel.BasicRejectAsync(DeliveryTag, true, Arg.Any<CancellationToken>())
+            .Returns(_ => theRejectThrows
+                ? ValueTask.FromException(new InvalidOperationException("The channel is closed."))
+                : ValueTask.CompletedTask);
+        await using ServiceProvider services = BuildDeliveryServices(
+            new StubEmailProcessor(() => Result.Failure(SmtpRelayDown)));
+        using EmailDispatchConsumer consumer = CreateConsumerOnTheFakeClock(services, loggerFactory);
+
+        // Act
+        Task delivering = consumer.OnDeliveredAsync(
+            channel, Delivery(RabbitMqTopology.EmailDeliveryLimit), CancellationToken.None);
+        if (theRejectThrows)
+        {
+            await _clock.WaitForNextTimerAsync();
+            _clock.Advance(TimeSpan.FromSeconds(30));
+        }
+
+        await delivering.WaitAsync(WaitLimit);
+
+        // Assert
+        loggerFactory.Entries.Count(entry => entry.EventId.Id == EventIds.EmailConsumerRetriesExhausted).ShouldBe(1);
     }
 
     /// <summary>

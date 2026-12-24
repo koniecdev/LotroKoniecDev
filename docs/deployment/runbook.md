@@ -4019,7 +4019,7 @@ message to a private Discord channel. On a normal day nothing pings. It uses fix
 | | |
 |---|---|
 | On the server | `/opt/obs/report/day-numbers.sh`, started by the key of `lotro-report` |
-| On the computer | `scripts/watch/daily-report.sh`, started every hour from 07:10 until late in the evening. A run with nothing to do ends at once |
+| On the computer | the installed copy of `scripts/watch/daily-report.sh`, started every hour from 07:10 until late in the evening. A run with nothing to do ends at once |
 | Reports | `~/lotro-daily-report/reports/<day>.md`, kept 14 days |
 | Numbers of each day | `~/lotro-daily-report/days/<day>.tsv`, kept 14 days |
 | What the last runs did | `~/lotro-daily-report/last-run.log` |
@@ -4085,8 +4085,8 @@ To ask the server for the numbers again too, also delete `~/lotro-daily-report/d
 | `<day>: <number>, <name>: <value>, usually <mean>` | open the report of that day |
 | `and <n> more in the reports of <days>` | the message is full; open the reports of those days too |
 | `…, more than <n>` or `…, less than <n>` | a fixed line was crossed; open the report |
-| `…: no data`, `… and <n> more with no data` | Prometheus had nothing for that server or app on that day, or an app or Grafana wrote no log line all day. Look at the agent on that server |
-| `Two-hour slices with a break in the logs, …` | logs were missing for most of two hours, or for longer. The other numbers of that app are too low for that day, or `?` when it wrote nothing all day |
+| `…: no data`, `… and <n> more with no data` | Prometheus had nothing for that server or app on that day, or the log of an app or of Grafana had breaks all day. Look at the agent on that server |
+| `Two-hour slices with a break in the logs, …` | logs were missing for most of two hours, or for longer. The other numbers of that app are too low for that day, or `?` when its log had breaks all day |
 | `Two-hour slices with too many request lines to read them all: <n>, …` | a flood of refused, failed or slow requests, on one app or on all. The error, path and slow numbers of all three apps are too low for that day |
 | `Minutes without metrics of a server, …` | Prometheus had a hole. The lowest memory, the peaks and the disk numbers come from the rest of the day |
 | `no report of <day> yet, because there was no connection to the staging server` | the server, the network of the computer, or the key. `~/lotro-daily-report/last-run.log` has the text of ssh. It tries again every hour |

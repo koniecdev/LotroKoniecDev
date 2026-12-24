@@ -558,6 +558,11 @@ expect 'a fill names its rows' eval 'template_has FilledTemplate "{FilledCount}"
 REFUSALS="$REPO_ROOT/src/AuthSystem/LotroKoniecDev.AuthSystem.API/Features/Auth/OpenIddictTokenRefusals.cs"
 expect 'an expired token names its step' grep -qF '"{Step} refused for user {UserId}: the {Token} has expired"' "$REFUSALS"
 expect 'a refused token names its step and reason' grep -qF '"{Step} refused for user {UserId} by OpenIddict: {Reason}"' "$REFUSALS"
+TOKENS="$SRC/AuthSystem/LotroKoniecDev.AuthSystem.API/Features/Auth"
+for constant in NoSubject UserGone DeletionScheduled LockedOut StaleSecurityStamp RolesChanged; do
+    expect "a refusal of the sign-in server names its step ($constant)" grep -qE "EventIds\.TokenGrantRefused$constant, .*Message = \"\{Step\} refused" "$TOKENS/TokenEndpoint.cs"
+done
+expect 'and so does a stored token that cannot be read' grep -qE 'EventIds\.TokenGrantRefusalUserLookupFailed, .*Message = "\{Step\} refused' "$REFUSALS"
 for program in Frontend/LotroKoniecDev.Frontend TranslationSystem/LotroKoniecDev.TranslationSystem.API AuthSystem/LotroKoniecDev.AuthSystem.API; do
     expect "the request line of ${program##*/}" grep -qF '"HTTP {RequestMethod} {RequestPath}{RequestQuery} responded {StatusCode} in {Elapsed' "$SRC/$program/Program.cs"
 done

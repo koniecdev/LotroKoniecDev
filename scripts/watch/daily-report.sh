@@ -281,7 +281,7 @@ compare() {
         # sent `?`. Its other numbers still count.
         function knows(earlier, group, name) {
             return !((earlier, source_of(group, name)) in log_gap) && !((earlier, group, "-") in unknown) \
-                && !((earlier, group, first_word(name)) in unknown) && !((earlier, group, name) in unknown)
+                && !((earlier, group, first_word(name)) in unknown)
         }
         function days_with(group, name,    earlier, count) {
             for (earlier = 1; earlier <= days; earlier++) count += knows(earlier, group, name)

@@ -344,11 +344,17 @@ Prometheus, Loki and Tempo data sources and whose scan is clean: 0 findings left
 `Waiting for a vendor fix` entry. It takes the newest minor that meets this and gets patches for at
 least two more months. From 13.2 on, that pull request also sets
 `GF_PLUGINS_PREINSTALL_AUTO_UPDATE: "false"` in the compose file, because otherwise Grafana replaces
-the scanned data sources at start with newer builds the scan never saw. When the pinned minor is
-about to lose its patches and no supported minor meets this, take the minor with the fewest distinct
-findings (one CVE in one package) whose image holds the three data sources, and give each finding
-its dated entry (§3). To check that an image holds them, boot it on a fresh volume with
-`GF_PLUGINS_PREINSTALL_DISABLED: "true"`: all three must be healthy.
+the scanned data sources at start with newer builds the scan never saw. It also adds every other
+server program that Grafana installs at start and the image lacks to `GF_PLUGINS_DISABLE_PLUGINS`,
+because Grafana downloads a missing one. When the pinned minor is about to lose its patches and no
+supported minor meets this, take the minor with the fewest distinct findings (one CVE in one
+package) whose image holds the three data sources, and give each finding its dated entry (§3).
+
+**How to check that an image holds them.** Boot it on a fresh volume with
+`GF_PLUGINS_PREINSTALL_DISABLED: "true"` on the `grafana` service in a compose override file: all
+three must be healthy, and `/var/lib/grafana/plugins` must be empty. A line in `.env` does nothing,
+because the service passes only the variables it lists. Grafana then downloads what is missing, and
+the check passes for a wrong image.
 
 **Why a clean scan is not enough.** From 13.2 on, the three data sources are separate programs, no
 longer part of Grafana's own. The `-distroless-slim` images of 13.2.9 and 13.4.1 scan clean only
@@ -358,7 +364,8 @@ healthy and the scan never sees what runs. A full image has the other half of th
 
 **Where the last resort comes from.** The owner decided on #1325 (point 1) that a finding no vendor
 release fixes yet gets a dated exception. When every supported minor has findings, no release is
-free of them. The owner was not asked about this exact case.
+free of them. The owner was not asked about this exact case, so a pull request that uses the last
+resort says so and lists the findings, and the owner decides when approving it.
 
 **This move.** Grafana is pinned to `13.1.13-distroless-slim`, which meets the rule. 13.1 gets
 patches until 2027-03-20, and #1863 tracks the next move. This is the first time we compared the
@@ -385,6 +392,11 @@ variants of the image. With Trivy 0.70.0 and no exceptions, 13.1.13 had:
   and the image scan does not cover them.
 - The image has no shell and no `wget`. The runbook shows how to query Grafana from
   `obs-prometheus`.
+- Going back is the old pin: 13.0.15 also started on a volume that 13.1.13 had already changed. The
+  runbook copies the volume first anyway.
+- The two exceptions run for 180 days, not 30, so the look for an `X.Y.Z-security-NN` tag that comes
+  with a renewal is now rare. We accept that. Since August 2026 Grafana has released a patch about
+  every two weeks, no 13.1 release has had such a tag, and Dependabot proposes each patch.
 
 **Not taken.** Our own image with the three data source programs does not help from 13.2 on today:
 the newest builds of these programs on grafana.com carry the same findings (the Loki one, 13.2.6, has

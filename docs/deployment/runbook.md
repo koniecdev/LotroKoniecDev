@@ -3742,8 +3742,19 @@ backend, `lotro-prod` with the agent only). The daily image scan reads the pins 
 what a box runs, so it is green for a box that missed this deploy (ADR-0076). Check what a box runs:
 `ssh lotro-prod 'docker ps --filter label=com.docker.compose.project=obs --format "{{.Names}} {{.Image}}"'`.
 
-This carries our half only. TheKittySaver's dashboard and alert rules live in its own repo and land
-in the same tree, so run its two lines from a TheKittySaver checkout in the same sitting, or the box
+**Before a new Grafana minor, copy Grafana's volume.** The new version changes the database in it at
+its first start. Run this before the deploy above:
+
+```bash
+ssh lotro-staging 'cd /opt/obs && docker compose -f compose.observability.yaml stop grafana && docker run --rm -v obs_grafana-data:/from:ro -v obs_grafana-data-before:/to alpine cp -a /from/. /to/'
+```
+
+To go back, deploy the old pin again. If the old version does not start on the changed volume, stop
+Grafana, empty `obs_grafana-data`, and copy the other way. When the new version works, run
+`ssh lotro-staging docker volume rm obs_grafana-data-before`.
+
+The deploy above carries our half only. TheKittySaver's dashboard and alert rules live in its own repo
+and land in the same tree, so run its two lines from a TheKittySaver checkout in the same sitting, or the box
 keeps whatever version it had (`docs/observability/README.md` there):
 
 ```bash
@@ -3763,6 +3774,9 @@ ssh lotro-staging "docker exec obs-prometheus wget -qO- http://grafana:3000/metr
 ssh lotro-staging "docker exec obs-prometheus wget -qO- http://loki:3100/loki/api/v1/labels"
 ssh lotro-staging "docker exec obs-prometheus wget -qO- http://tempo:3200/api/search/tags"
 ```
+
+Grafana's other pages (`/api/…`) need a sign-in. Call them through the ssh tunnel ("Reaching it",
+above) with `curl -u admin http://localhost:3000/api/…`, which asks for the password.
 
 **Nothing is published to the internet by the observability project itself.** Grafana binds to
 loopback. Alloy's OTLP receiver binds the two docker **bridge gateways** (`10.60.0.1` ours,

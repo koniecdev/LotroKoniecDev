@@ -175,8 +175,8 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     public async Task Post_Fill_WithSlipsInTheStoredTextWhileRowsToFillExist_StopsAndOffersMimoTo()
     {
         // Arrange: the normal use, from a row that is already translated, when its text has a slip. The
-        // copy would carry the slip into every other row, so the owner's stop applies.
-        StubTranslationSystem translationSystem = new() { RowsToFill = 3, StoredTranslatedText = SlipText };
+        // copy would carry the slip into the one row that does not hold it yet, so the owner's stop applies.
+        StubTranslationSystem translationSystem = new() { RowsToFill = 3, RowsWithOtherText = 1, StoredTranslatedText = SlipText };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
         string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");

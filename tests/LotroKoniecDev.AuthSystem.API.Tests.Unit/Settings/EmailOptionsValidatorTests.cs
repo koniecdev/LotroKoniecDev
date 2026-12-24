@@ -37,6 +37,7 @@ public sealed class EmailOptionsValidatorTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
+    [InlineData("a@b.c")]
     [InlineData("replies@example.com")]
     public void Validate_WithNoOrValidReplyTo_Passes(string? replyTo)
     {

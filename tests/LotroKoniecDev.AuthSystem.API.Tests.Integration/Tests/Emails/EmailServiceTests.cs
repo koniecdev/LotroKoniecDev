@@ -93,16 +93,11 @@ public sealed class EmailServiceTests
     {
         private readonly TcpListener _listener;
 
-        private LoopbackSmtpServer(TcpListener listener)
-        {
-            _listener = listener;
-            Port = ((IPEndPoint)listener.LocalEndpoint).Port;
-            ReceivedMessageAsync = ReceiveOneMessageAsync();
-        }
-
         public int Port { get; }
 
         public Task<MimeMessage> ReceivedMessageAsync { get; }
+
+        public void Dispose() => _listener.Stop();
 
         public static LoopbackSmtpServer Start()
         {
@@ -111,7 +106,12 @@ public sealed class EmailServiceTests
             return new LoopbackSmtpServer(listener);
         }
 
-        public void Dispose() => _listener.Stop();
+        private LoopbackSmtpServer(TcpListener listener)
+        {
+            _listener = listener;
+            Port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            ReceivedMessageAsync = ReceiveOneMessageAsync();
+        }
 
         private async Task<MimeMessage> ReceiveOneMessageAsync()
         {

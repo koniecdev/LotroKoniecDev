@@ -226,6 +226,24 @@ public sealed partial class EditorStaleSaveTests : IClassFixture<ProductionFront
     }
 
     [Fact]
+    public async Task Post_Save_WithNoTagThatStopsOnASlip_DoesNotCarryTheFreshRowsTag()
+    {
+        // Arrange: a page drawn before the form had the field. The stop shows nobody the text that is in the row now.
+        OneRowTranslationSystem translationSystem = new() { ShownText = OtherText };
+        using WebApplicationFactory<Program> host = translationSystem.CreateHost(_factory);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(Post(antiforgeryToken, "Mój tekst", tag: null));
+
+        // Assert: with that tag, „Zapisz mimo to” would replace a text the page never showed.
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldContain("Zapisz mimo to");
+        page.ShouldNotContain(OneRowTranslationSystem.TagOf(OtherText));
+    }
+
+    [Fact]
     public async Task Post_SaveAnyway_RefusedForANewText_ShowsNoMimoToAndTheNextPressStopsOnTheSlipWithTheNewTag()
     {
         // Arrange: a refused save shows no „mimo to”, so the next press checks the slips again (#1571).

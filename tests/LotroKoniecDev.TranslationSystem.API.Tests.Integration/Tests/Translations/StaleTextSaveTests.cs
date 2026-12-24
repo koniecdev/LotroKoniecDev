@@ -270,6 +270,23 @@ public sealed class StaleTextSaveTests : IAsyncLifetime
         (await ReadAsync(client, id)).WaitingProposal.ShouldNotBeNull().Text.ShouldBe("Nowszy");
     }
 
+    [Fact]
+    public async Task TheDetailTag_OnAnApprovedRowWithAChangeWaiting_ShouldBeOfTheWaitingText()
+    {
+        // Arrange: the editor shows the text that waits too, so its tag has to let the next save through.
+        TranslationId id = await SeedAsync("W grze", approved: true);
+        using HttpClient client = ClientFor(AuthConstants.Roles.Translator);
+        await SaveOkAsync(client, id, "Czeka", (await ReadAsync(client, id)).TranslatedTextETag);
+        TranslationDetailResponse page = await ReadAsync(client, id);
+
+        // Act
+        HttpResponseMessage response = await client.SaveTranslatedTextAsync(id, "Nowszy", page.TranslatedTextETag);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await ReadAsync(client, id)).WaitingProposal.ShouldNotBeNull().Text.ShouldBe("Nowszy");
+    }
+
     public StaleTextSaveTests(TranslationSystemApiFactory factory)
     {
         _factory = factory;

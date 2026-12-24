@@ -33,18 +33,12 @@ internal static class TranslatedTextETag
     /// The tags of <c>If-Match</c>, empty when it is missing or cannot be read. <c>*</c> is left out: it names
     /// no text the caller saw.
     /// </summary>
-    public static IReadOnlyList<EntityTagHeaderValue> SentWith(HttpRequest request)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-
-        return [.. request.GetTypedHeaders().IfMatch.Where(tag => !tag.Equals(EntityTagHeaderValue.Any))];
-    }
+    public static IReadOnlyList<EntityTagHeaderValue> SentWith(HttpRequest request) =>
+        [.. request.GetTypedHeaders().IfMatch.Where(tag => !tag.Equals(EntityTagHeaderValue.Any))];
 
     /// <summary>RFC 9110 §13.1.1 asks for the strong comparison, so a weak tag never matches.</summary>
     public static bool IsNamedBy(IReadOnlyList<EntityTagHeaderValue> seenTags, string? shownText)
     {
-        ArgumentNullException.ThrowIfNull(seenTags);
-
         EntityTagHeaderValue current = new(Of(shownText));
         return seenTags.Any(tag => tag.Compare(current, useStrongComparison: true));
     }

@@ -19,9 +19,6 @@ internal static class StaleTextRefusal
         string? seenTextTag,
         Func<Task<ApiResult<TranslationDetailResponse>>> readAgainAsync)
     {
-        ArgumentNullException.ThrowIfNull(readBeforeTheSave);
-        ArgumentNullException.ThrowIfNull(readAgainAsync);
-
         if (!string.Equals(readBeforeTheSave.TranslatedTextETag, seenTextTag, StringComparison.Ordinal))
         {
             return readBeforeTheSave;

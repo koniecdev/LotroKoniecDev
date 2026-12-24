@@ -311,6 +311,31 @@ public sealed class TranslationListLoaderTests
         result.ProblemDetails!.Status.ShouldBe(429);
     }
 
+    [Fact]
+    public async Task SaveAsync_WithNoRow_Throws()
+    {
+        StubHttpMessageHandler handler = StubHttpMessageHandler.RespondWith(HttpStatusCode.OK, "{}");
+        TranslationListLoader loader = new(StubDiscoveryCache.AdvertisingGet(Rels.Translations), CreateClient(handler));
+
+        ArgumentNullException exception = await Should.ThrowAsync<ArgumentNullException>(
+            async () => await loader.SaveAsync(null!, "x", "\"seen\""));
+
+        exception.ParamName.ShouldBe("row");
+    }
+
+    [Fact]
+    public async Task SaveAsync_WithNoText_ThrowsAndSendsNothing()
+    {
+        StubHttpMessageHandler handler = StubHttpMessageHandler.RespondWith(HttpStatusCode.OK, "{}");
+        TranslationListLoader loader = new(StubDiscoveryCache.AdvertisingGet(Rels.Translations), CreateClient(handler));
+
+        ArgumentNullException exception = await Should.ThrowAsync<ArgumentNullException>(
+            async () => await loader.SaveAsync(SavedRow(offersItsSave: true), null!, "\"seen\""));
+
+        exception.ParamName.ShouldBe("translatedText");
+        handler.LastRequest.ShouldBeNull();
+    }
+
     private static TranslationDetailResponse SavedRow(bool offersItsSave) =>
         new(
             TranslationId.Create(Guid.Parse("0192a000-0000-7000-8000-000000000002")),

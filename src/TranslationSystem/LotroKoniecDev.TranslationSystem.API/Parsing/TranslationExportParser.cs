@@ -39,8 +39,9 @@ internal sealed class TranslationExportParser : ITranslationExportParser
     {
         ArgumentNullException.ThrowIfNull(stream);
 
-        // Latin-1 maps every byte to one character, so the reader only cuts lines and TryDecodeLine sees
-        // the original bytes. A reader that decodes drops the strict check when the file has a BOM.
+        // Latin-1 maps every byte to one character, so the reader only cuts lines. A reader that decodes
+        // fails a whole block on a bad byte and cannot name its line (#1401), and with BOM detection on it
+        // swaps the strict decoder for a lenient one (#1402).
         using StreamReader reader = new(
             stream, Encoding.Latin1, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
 

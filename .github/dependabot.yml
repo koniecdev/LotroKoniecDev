@@ -148,13 +148,14 @@ updates:
     # One pull request each for Caddy, RabbitMQ, postgres and git, plus the observability group, can
     # be open at once, so the default limit of 5 would hold the next one back.
     open-pull-requests-limit: 10
-    # A new Caddy and a new observability image first run on staging after the merge (#988, #1910). CI
-    # starts a fresh broker, never the servers' broker with its data, and a CD rollback after a RabbitMQ
-    # minor update would downgrade it, which RabbitMQ does not support. The backup's images first run in
-    # the night after the deploy. So every pull request of this entry carries `on-hold`, and
-    # /merge-train skips it: the owner reads it, removes the label, then runs /merge-train (owner
-    # decision on #1739). These names replace Dependabot's default labels, and a name that does not exist in the
-    # repo is dropped without a warning, so each one must exist.
+    # A new Caddy first meets real traffic on staging, after the merge (#988): CI only starts it with the
+    # servers' Caddyfile and sends a few small calls (#1349). A new observability image first runs on
+    # staging after the merge too (#1910). CI starts a fresh broker, never the servers' broker with its
+    # data, and a CD rollback after a RabbitMQ minor update would downgrade it, which RabbitMQ does not
+    # support. The backup's images first run in the night after the deploy. So every pull request of this
+    # entry carries `on-hold`, and /merge-train skips it: the owner reads it, removes the label, then runs
+    # /merge-train (owner decision on #1739). These names replace Dependabot's default labels, and a name
+    # that does not exist in the repo is dropped without a warning, so each one must exist.
     labels: ["dependencies", "docker", "on-hold"]
     allow:
       - dependency-name: "caddy"

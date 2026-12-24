@@ -476,7 +476,9 @@ with its own DbContext must adopt the seam (a new script file name and the same 
   (#1163). The `windows-tests` workflow reads the same `code` verdict, so this holds for a
   `Tests.Infrastructure` test too. Do not point a test at a file that `paths-ignore` in
   `.github/workflows/ci.yml` skips (`docs/`, `.claude/`, the inert Markdown): main never re-runs
-  the test after a change to it
+  the test after a change to it. The same goes for any other `*.md` file outside `src/` and
+  `tests/`: after a green run, a ticket's later commit that changes only such files, `docs/` or
+  `.claude/` may be pushed with no new run (`/ticket` step 7, #1748)
 - Every test database starts from `PostgresImage.Name` (`tests/Shared/PostgresImage.cs`, linked
   into every suite that starts PostgreSQL), never from its own image tag (#1002)
 - Every test broker starts from `RabbitMqImage.Name` (`tests/Shared/RabbitMqImage.cs`, linked into

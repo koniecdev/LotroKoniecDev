@@ -126,7 +126,7 @@ The order is fixed (precedent #726 → #728):
 | Touch the game-content catalog (CatalogEntry/TextSlot, Companion zip import, catalog browser, memberships) | `docs/specs/0008-game-content-catalog-layer.md` + `docs/knowledge-base/lotro-companion-data-model.md` (the verified `key:<FileId>:<GossipId>` join; never join on text). Naming rule: **never "entity"** in this layer |
 | Implement a feature whose business rules are fuzzy | **`/spec`** first (seed → questions → agreed spec in `docs/specs/`) |
 | Plan any ticket's fix, or act on a negative claim, a cause outside the repo, or a ticket's own conclusion | the **`ticket-triage`** agent writes the verdict and the plan, then **`/buddy`** with its design challenge, before the verdict is posted, on every ticket (no `/buddy` → its fallback agent): `/ticket` step 2 |
-| Review a finished change | the reviewers that `/ticket` step 7 names ("Who reviews each round") on every diff, small ones too, fresh ones per round until the review ends as that block says (no round limit, #1556), then `/code-review` as the second pass; before each round with an Opus reviewer a **`test-gap-hunter`** on the session's model tries one mutant on every changed branch and drafts the missing tests (#1747); the whole suite runs once per commit in a **`gate-runner`** run in its own throwaway worktree, for every round and before a push no green gate report covers (`/ticket` steps 7 and 8) |
+| Review a finished change | the reviewers that `/ticket` step 7 names ("Who reviews each round") on every diff, small ones too, fresh ones per round until the review ends as that block says (no round limit, #1556), then `/code-review` as the second pass; before each round with an Opus reviewer a **`test-gap-hunter`** on the session's model tries one mutant on every changed branch and drafts the missing tests (#1747); the whole suite runs once per commit in a **`gate-runner`** run in its own throwaway worktree, for every round and every push that no green gate report covers yet (`/ticket` steps 7 and 8) |
 | Sort review findings, file one, or triage an `audit` ticket | **`/ticket` step 7, the four buckets** (which finding gets a ticket) + **ADR-0067 §8** (what is not a finding) + ADR-0008 §3 (the bar for a startup check) + ADR-0069 (the game launcher is not checked) + `docs/labels.md` → "One bug class per ticket" |
 | Understand the backlog / milestones | `gh issue list` + Roadmap below |
 | Compare with the Russian sister project | `docs/RUSSIAN_PROJECT_RESEARCH.md` + `docs/knowledge-base/russian-project.md` |
@@ -161,7 +161,8 @@ step 6, `/work-ticket` step 5).
 # Build — zero-warnings gate: TreatWarningsAsErrors is on repo-wide; any warning IS a failing build
 dotnet build LotroKoniecDev.slnx
 
-# Tests — the unfiltered run is the gate before EVERY push; the filtered ones are for iterating only.
+# Tests — the unfiltered run is the gate before EVERY push (one exception: "Testing philosophy");
+# the filtered ones are for iterating only.
 # The TMS and auth integration suites and both *.E2E.Tests suites need Docker. Every suite and what
 # it needs: tests/CLAUDE.md.
 dotnet test                                            # everything runnable on this OS; exits 0 when it all passes
@@ -408,8 +409,8 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   each checked against its source, and sends them to a triage revision when one needs judgment
   (`/ticket` step 2, #1641). Every ticket's plan also gets the `/buddy` challenge (#1306),
   `/code-review` stays the second pass, and the whole suite runs once per commit, in a
-  `gate-runner` run in its own throwaway worktree: for every review round, and before a push
-  when no green gate report names that commit yet (`/ticket` steps 7 and 8, #1319, #1594). The
+  `gate-runner` run in its own throwaway worktree: for every review round and every push
+  whose commit no green gate report covers yet (`/ticket` steps 7 and 8, #1319, #1594, #1748). The
   reviewers run no gate. Nor do they run the full hunt for missing tests: a `test-gap-hunter` does
   that before each round with an Opus reviewer, and from round 2 a missing test for unchanged code
   the reviewer showed right is a Minor test gap the session fixes without a new round (`/ticket`
@@ -653,15 +654,17 @@ the rules below: `.claude/rules/testing.md`.
   `.Received()` is forbidden: a behaviour-preserving refactor must never break a test.
 - **Unit tests are pure:** no filesystem, no network, no DB, no order dependence. Real-resource
   verification belongs to integration projects.
-- **The whole suite green locally before every push, unconditionally.** `dotnet test`, no filter:
-  everything runnable on this OS, and it exits 0 when all of that passes. Off Windows the two
-  Windows-only patcher suites (`.Tests.Infrastructure`, `.Tests.E2E`) are compiled but not run, and
-  each prints one "not run" line (#816). Never narrow it to the touched area, and never run
-  integration only "when the slice ships an endpoint": deciding from the diff which suites a change
-  can reach is the mistake, not the shortcut. `pr-verify` runs unit **and** integration on every
-  PR, so a leg you skip locally fails on a runner minutes later. A suite that cannot run here is
-  unproven: say which, and do not open the PR. In a ticket run this whole-suite run happens once per
-  commit, in a `gate-runner` run (`/ticket` steps 7 and 8, #1594). Between review rounds the
+- **The whole suite green locally before every push, unconditionally (one narrow exception,
+  below).** `dotnet test`, no filter: everything runnable on this OS, and it exits 0 when all of
+  that passes. Off Windows the two Windows-only patcher suites (`.Tests.Infrastructure`,
+  `.Tests.E2E`) are compiled but not run, and each prints one "not run" line (#816). Never narrow it
+  to the touched area, and never run integration only "when the slice ships an endpoint": deciding
+  from the diff which suites a change can reach is the mistake, not the shortcut. **One narrow
+  exception** (owner decision of 2026-12-15, #1748): a green run also covers a later commit on
+  top of it that changes only documentation, by the fixed path list in `/ticket` step 7. A list, not
+  a judgement. `pr-verify` runs unit **and** integration on every PR, so a leg you skip locally fails on a runner minutes
+  later. A suite that cannot run here is unproven: say which, and do not open the PR. In a ticket
+  run a `gate-runner` makes this run (`/ticket` steps 7 and 8, #1594). Between review rounds the
   session runs only quick checks (the build, the test projects the diff touches, the guards and
   the self-tests the diff reaches); they are not the gate.
 - **Edge cases are first-class.** The happy path is the floor. `[Theory]` + `[InlineData]` for the
@@ -701,8 +704,8 @@ the rules below: `.claude/rules/testing.md`.
    first). Implement by mirroring the nearest sibling slice, add tests, commit and rebase on
    `origin/main`, then run the review gate (`/ticket` step 7: a `test-gap-hunter` before each
    round with an Opus reviewer, the reviewers that step names for each round on every diff, with a
-   `gate-runner` run on the same commit, then `/code-review` as the second pass; before the second
-   pass, both security passes (**`/security-review`** and **`/security-review-second`**) for
+   `gate-runner` report that covers the commit, then `/code-review` as the second pass; before the
+   second pass, both security passes (**`/security-review`** and **`/security-review-second`**) for
    anything touching native interop, file protection, auth, or the player path: the desktop app
    and the patcher code it runs, the installer and the desktop release workflow, with the folders
    in `/ticket` step 7).

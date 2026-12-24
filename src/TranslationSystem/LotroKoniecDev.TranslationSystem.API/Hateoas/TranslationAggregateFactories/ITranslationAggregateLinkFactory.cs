@@ -5,7 +5,8 @@ using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregat
 namespace LotroKoniecDev.TranslationSystem.API.Hateoas.TranslationAggregateFactories;
 
 /// <summary>
-/// Never offers an action that would lead nowhere. Every link here, <c>self</c> included, needs the
+/// Never offers an action that would lead nowhere, except an <c>approve</c> of a text with a wrong marker
+/// count (see <see cref="CreateProposalLinksAsync"/>). Every link here, <c>self</c> included, needs the
 /// translator role, so any other caller gets none (#309).
 /// </summary>
 internal interface ITranslationAggregateLinkFactory
@@ -22,9 +23,9 @@ internal interface ITranslationAggregateLinkFactory
 
     /// <summary>
     /// The links of a row's waiting or live proposal: <c>approve</c> on the waiting one, and on the live
-    /// one of a row in "Do ponownego sprawdzenia" (approve again), never on a removed row (spec 0014). The one
-    /// link the API may still refuse for the row's state: the marker count does not take it away (#1524). The
-    /// request names the proposal in its body, so the href is the row's.
+    /// one of a row in "Do ponownego sprawdzenia" (approve again), never on a removed row (spec 0014). A
+    /// wrong marker count does not take it away, so that bulk approve can skip and count such a row (#1524).
+    /// The request names the proposal in its body, so the href is the row's.
     /// </summary>
     /// <param name="outcome">Waiting for the waiting proposal, Approved for the live one.</param>
     ValueTask<List<LinkDto>> CreateProposalLinksAsync(

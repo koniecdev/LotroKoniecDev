@@ -96,7 +96,8 @@ There is no CHECK constraint in the database. `CatalogEntryDid` is the one place
 the counts are written once, no query asks for a part of them, and the list of kinds grows. A table of
 their own would bring a join and a second key for numbers that are only shown.
 
-`DanglingSlots` is worked out from the other two, so the counts of a row cannot contradict each other.
+`DanglingSlots` is worked out from the other two, and a kind can be there only once, so the counts of a
+row cannot contradict each other.
 
 The property names are the keys of the stored JSON, so they are part of the schema. A rename follows
 the rules of ADR-0023, like a column. The migration guard does not see such a rename, so a test pins
@@ -130,8 +131,10 @@ it does not know, and an enum would make that read fail (ADR-0078 §1). The rule
   `nameof(CatalogKind.Quest)` for a kind it knows.
 - The website knows a kind by its text. It shows the Polish label of a kind it knows, and the raw text of
   any other (#369).
-- Renaming a member needs a data migration. An import deletes only its own kind, so the rows with the old
-  name would stay.
+- Renaming a member follows the rules of ADR-0023, like a column. The stored text is in
+  `CatalogEntries.Kind` and in `CompanionDatasets.PerKind`, and the release before still looks for the old
+  name. An import deletes only its own kind, so the rows with the old name would stay. The migration guard
+  does not see such a rename.
 
 ### 8. A name is never missing
 

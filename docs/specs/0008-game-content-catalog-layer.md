@@ -67,8 +67,9 @@ catalog entry covers.
   `quests.xml` and `deeds.xml` (rich role taxonomy, objective structure); tier 2 = the
   **harvester registry** for every other token-bearing lore file (items, NPCs, skills, traits,
   titles, emotes, factions, effects, sets, …): entry = the registry's
-  record element (DID + inline name), slots = its `key:` token attributes with attribute-derived
-  roles. Files with no tokens (e.g. `geoAreas.xml` — inline names) are not kinds.
+  record element (DID + inline name), slots = the `key:` token attributes of the record and of the
+  elements inside it, with attribute-derived roles. In six files no record has a token of its own (the
+  table in `docs/knowledge-base/lotro-companion-data-model.md`). Files with no tokens (e.g. `geoAreas.xml` — inline names) are not kinds.
 - **Read surface** (anonymous read, mirroring `/translations` browsability):
   `GET /api/v1/catalog-entries` (kind/category/search/progress filters, paged, per-entry progress
   counters), `GET /api/v1/catalog-entries/{did}` (ordered slots joined to translation rows),
@@ -285,7 +286,8 @@ catalog entry covers.
   then the harvester-registry long tail (items, NPCs, skills, traits, titles, emotes, factions,
   dungeons, mobs, effects, recipes, sets, …) as dedicated tickets **inside the same epic**.
   Schema and API are kind-generic from day 1; adding a kind is a registry row + fixture (plus one line
-  in the `CatalogKind` enum, ADR-0086 §7, 2026-12-24).
+  in the `CatalogKind` enum, ADR-0086 §7, 2026-12-24). The files for dungeons, mobs and recipes hold no
+  tokens, so they are not kinds (checked 2026-12-24).
 - **Q2 — Acquisition: admin uploads a zip** (same trust/offline model as `exported.txt`).
   "Fetch latest from GitHub `lotro-data`" = named fast-follow after the epic.
 - **Q3 — Progress: the bar counts Approved only** ("done" = shippable in the artifact);
@@ -306,8 +308,8 @@ catalog entry covers.
 - Import cadence ≈ once per game update, admin-driven, single-flight; volumes (≈20k entries /
   ≈220k slots for quests+deeds; estimated ≈250k entries / ≈300–500k slots at full registry
   coverage) sit comfortably in the COPY-import envelope proven at 792k rows.
-- Companion's XML schema evolves additively in practice; the importer whitelists what it reads
-  and warns rather than breaks on novelty inside known files.
+- Companion's XML schema evolves additively in practice; the importer does not break on something new
+  inside a known file. "Import & dataset lifecycle" says what it reads and what it skips.
 - The existing editor, upsert, approve, bulk-approve, artifact and distribution slices remain the
   single write path for translation content.
 - DIDs are accepted from 1879048192 (0x70000000) to 2147483647 (`int.MaxValue`). A high byte of 0x70

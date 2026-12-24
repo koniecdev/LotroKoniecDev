@@ -418,7 +418,8 @@ nie agregaty (ADR-0086).
   `BaseDomainErrors` (prywatne helpery, np. `Required`, `TooManyCharacters`, `AlreadyHasBeenTaken`,
   `InvalidOperation`, `HasNotBeenFound`, `TooManySegments`) i pliki per agregat
   (`TranslationAggregateDomainErrors`, w nim też `TranslationProposalEntity`,
-  `GameVersionAggregateDomainErrors`, `TranslatorAggregateDomainErrors`).
+  `GameVersionAggregateDomainErrors`, `TranslatorAggregateDomainErrors`). `CatalogDomainErrors` to błędy
+  katalogu treści gry, który nie jest agregatem (ADR-0086).
 - **Mapowanie na HTTP** (`…API/Extensions/ErrorExtensions.cs`): `Validation→400`, `NotFound→404`,
   `Forbidden→403`, `DataConflict→422`, `Conflict→409`, `TooManyRequests→429`, reszta→`500`; jako `ProblemDetails`
   z `errorCode`. Szczegóły: [API.md §Error contract](API.md#5-error-contract-problemdetails).

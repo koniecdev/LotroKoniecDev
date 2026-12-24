@@ -309,3 +309,14 @@ tabele i te typy; import i odczyty dojdą w kolejnych ticketach epika #362.
 Rodzaj wpisu to nie obiekt wartości, tylko enum `CatalogKind`. Podaje go kod, który zapisuje wiersz.
 Baza trzyma nazwę jako tekst i każdy odczyt zostaje przy tekście (ADR-0086 §7). `Unset` i wartość spoza
 listy rzucają wyjątek.
+
+Reguły wierszy pilnują metody `Create` w `Persistence/Catalog/` i sama baza:
+
+| # | Invariant | Reguła | Lokalizacja / błąd |
+|---|-----------|--------|--------------------|
+| INV-13.1 | 🔵 Nazwa wpisu niepusta, ≤ **256** znaków | Rekord bez nazwy dostaje nazwę zastępczą albo odpada przed `Create` (ADR-0086 §8). | `CatalogEntry.Name.NullOrEmpty` / `.LongerThanAllowed` (`CatalogEntry.cs`) |
+| INV-13.2 | 🔵 Kategoria opcjonalna, ale nie pusta, ≤ **100** znaków | Brak kategorii to `null`. | `CatalogEntry.Category.Blank` / `.LongerThanAllowed` (`CatalogEntry.cs`) |
+| INV-13.3 | 🔵 Rola niepusta, ≤ **50** znaków; etykieta importu niepusta, ≤ **100** znaków | Długość liczona po trim. | `CatalogTextSlot.Role.*` (`CatalogTextSlot.cs`), `CompanionDataset.Label.*` (`CompanionDataset.cs`) |
+| INV-13.4 | 🔵 ⚠️ Teksty są czyszczone, nie odrzucane | Znaki, których gra nie używa (`UnsupportedCharacters`), znikają z każdego tekstu. Nazwa i kategoria z nową linią trafiają do jednej linii. | `CatalogEntry.cs`, `CatalogTextSlot.cs`, `CompanionDataset.cs` |
+| INV-13.5 | 🔵 Liczby importu nie mogą sobie przeczyć | Bez liczb ujemnych, znalezione teksty ≤ wszystkie, brakujące są wyliczane, a rodzaj występuje raz. Inaczej wyjątek. | `CompanionKindCounts.cs`, `CompanionDataset.cs` |
+| INV-13.6 | 🔵 Unikalne pary: DID + rodzaj, wpis + `SortOrder` | Pilnują tego indeksy w bazie. | `CatalogEntryConfiguration.cs`, `CatalogTextSlotConfiguration.cs` |

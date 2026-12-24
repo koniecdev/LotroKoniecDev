@@ -533,7 +533,9 @@ public sealed class ImportExportedTextsTests : IAsyncLifetime
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
         (await ReadErrorCodeAsync(response)).ShouldBe("Import.ParseFailed");
-        (await response.Content.ReadAsStringAsync()).ShouldContain("line 2: The upload is not valid UTF-8");
+        string body = await response.Content.ReadAsStringAsync();
+        body.ShouldContain("at least 1 unparseable line(s)");
+        body.ShouldContain("line 2: The upload is not valid UTF-8");
         (await CountTranslationsAsync()).ShouldBe(0);
         (await GetVersionStatusAsync(versionId)).ShouldBe(GameVersionStatus.Unprocessed);
     }

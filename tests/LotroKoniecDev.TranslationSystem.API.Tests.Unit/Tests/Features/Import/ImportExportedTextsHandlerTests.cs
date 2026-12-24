@@ -180,7 +180,7 @@ public sealed class ImportExportedTextsHandlerTests
         // Assert
         result.IsFailure.ShouldBeTrue();
         result.Error.Code.ShouldBe("Import.ParseFailed");
-        result.Error.Message.ShouldContain("100 unparseable");
+        result.Error.Message.ShouldContain("at least 100 unparseable");
         await _unitOfWork.DidNotReceive().ExecuteInTransactionAsync(Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>());
     }
 

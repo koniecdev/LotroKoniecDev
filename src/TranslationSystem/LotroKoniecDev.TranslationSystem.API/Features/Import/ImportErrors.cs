@@ -10,9 +10,10 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.Import;
 /// </summary>
 internal static class ImportErrors
 {
+    // "At least": the count stops at the import's cap, and at the first line that is not valid UTF-8.
     public static Error ParseFailed(int errorCount, ExportParseError first)
         => new("Import.ParseFailed",
-            $"The upload has {errorCount} unparseable line(s); the import is rejected so a truncated file "
+            $"The upload has at least {errorCount} unparseable line(s); the import is rejected so a truncated file "
             + $"cannot masquerade as a mass removal. First failure — line {first.LineNumber}: {first.Message}",
             TypeOfError.DataConflict);
 

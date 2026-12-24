@@ -3851,8 +3851,8 @@ Run `docker restart obs-grafana` after TheKittySaver's two lines, so Grafana rea
 **The Grafana container has no shell and no `wget`** (ADR-0076, amendment of 2026-12-24), so
 `docker exec obs-grafana sh …` and `docker exec obs-grafana wget …` fail
 (`docker exec obs-grafana grafana cli …` still works). Query Grafana, Loki and Prometheus (port 9090)
-from the box itself, on the loopback address. Tempo publishes no port, so ask it by its container
-address. (`wget` in `obs-prometheus` does not find the other containers by name: "bad address".)
+from the box itself, on the loopback address (Loki and Prometheus from the first deploy of `/opt/obs`
+after #1692 on). Tempo publishes no port, so ask it by its container address. (`wget` in `obs-prometheus` does not find the other containers by name: "bad address".)
 
 ```bash
 ssh lotro-staging 'curl -s http://127.0.0.1:3000/metrics'
@@ -3868,8 +3868,9 @@ loopback. Alloy's OTLP receiver binds the two docker **bridge gateways** (`10.60
 `10.61.0.1` the guest stack's), never `0.0.0.0`, because a port published on `0.0.0.0` bypasses ufw
 (see [Gotchas](#gotchas)). The `DOCKER-USER` leg would still drop it, but binding the gateways stays
 the rule: that chain is a second wall, not the first. Loki and Prometheus bind to loopback too, for
-[the daily report](#the-daily-report), and Tempo publishes nothing. No observability container joins `default` or `tks`: the agent reads the Docker socket, containerd and `/proc`, so it never needs
-a route to an app container and does not have one (ADR-0050 §3).
+[the daily report](#the-daily-report), and Tempo publishes nothing. No observability container joins
+`default` or `tks`: the agent reads the Docker socket, containerd and `/proc`, so it never needs a route
+to an app container and does not have one (ADR-0050 §3).
 
 **Alerts (#713).** Eight are project-scoped (crash loop, 5xx rate, error-log spike, the two
 translation save rules of #687, the nightly backup, the nightly copy of the repository and the
@@ -4026,10 +4027,12 @@ message to a private Discord channel. On a normal day nothing pings. It uses fix
 On Windows `~` is the user's folder (`C:\Users\<name>`). **A report holds account ids, so never paste one
 into an issue, a pull request or a chat.**
 
-**Install on the server (once, as root on `lotro-staging`).** First deploy `/opt/obs` as described
-[above](#the-observability-stack), so that the script and the two loopback ports are there. Then:
+**Install on the server (once, as root on `lotro-staging`).** First check that nothing else uses the two
+ports: `ss -ltn | grep -E ':(3100|9090) '` prints nothing. Then deploy `/opt/obs` as described
+[above](#the-observability-stack), so that the script and the ports are there. Then:
 
 ```bash
+apt-get install -y jq
 id lotro-report || useradd --create-home --shell /bin/bash lotro-report
 install -d -m 0700 -o lotro-report -g lotro-report /home/lotro-report/.ssh
 # one line for each computer system; the text in quotes is the .pub file from the next step
@@ -4077,12 +4080,14 @@ already written does not change. To write it again, delete its file and start a 
 |---|---|
 | `<day>: <number>, <name>: <value>, usually <mean>` | open the report of that day |
 | `…, more than <n>` or `…, less than <n>` | a fixed line was crossed; open the report |
-| `…: no data` | Prometheus had nothing for that server or app on that day. Look at the agent on that server |
+| `…: no data`, `… and <n> more numbers with no data` | Prometheus had nothing for that server or app on that day. Look at the agent on that server |
 | `Two-hour slices with no log lines at all, …` | logs were missing for at least two hours. The other numbers of that app are too low for that day |
-| `no report yet, because the staging server did not answer` | the server or the network of the computer. It tries again every hour |
-| `… because the monitoring on the staging server did not answer` | Loki or Prometheus is down: `docker ps` on the server |
+| `no report yet, because there was no connection to the staging server` | the server, the network of the computer, or the key. `~/lotro-daily-report/last-run.log` has the text of ssh. It tries again every hour |
+| `… because the monitoring on the staging server gave no usable answer` | Loki or Prometheus is down or refused a query: `docker ps` and `docker logs obs-loki` on the server |
 | `… because the report command on the staging server failed with exit code <n>` | `~/lotro-daily-report/last-run.log` has the server's text |
-| `… because daily-report.conf has a bad line <n>` | fix that line |
+| `… because the numbers of the staging server did not arrive whole, or this computer could not save them` | look at the free disk space of the computer first |
+| `… because this computer could not write the report` | the same: the disk is full, or the folder cannot be written |
+| `… because daily-report.conf has a bad line <n>`, `… cannot be read` or `… holds no rule` | fix the file |
 
 **Remove it.** On Linux `systemctl --user disable --now lotro-daily-report.timer`, on Windows
 `Unregister-ScheduledTask lotro-daily-report` in PowerShell. Then `userdel -r lotro-report` on the

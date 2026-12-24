@@ -149,7 +149,7 @@ agent or a brief that checks a change reads the rule files below for the folders
 | `.claude/rules/hybridcache.md` | the website and the translation system, and the discovery tests |
 | `.claude/rules/migrations.md` | every `*.Persistence` project (its EF configuration and its migrations), the persistence tests, the migration-safety guard and the N-1 proof |
 | `.claude/rules/docker-dotnet.md` | every Dockerfile, project, props and targets file, the solution file, `.dockerignore`, `global.json`, `nuget.config`, `.globalconfig`, the local tool manifest, Dependabot and the workflows, the restore-graph guard |
-| `.claude/rules/scripts-ci.md` | `scripts/` and `.github/` |
+| `.claude/rules/scripts-ci.md` | `scripts/`, `.github/` and the daily report's command on the server (`.docker/observability/report/`) |
 | `.claude/rules/testing.md` and `tests/CLAUDE.md` | `tests/` |
 
 A session on a branch cut before these files existed reads them from `origin/main` (`/ticket`

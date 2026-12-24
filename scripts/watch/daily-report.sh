@@ -67,9 +67,10 @@ failure=''
 
 # ---- Small helpers ---------------------------------------------------------------------------------
 
-# Always into the file: the hidden console of the Windows task has no usable stdout.
+# Always into the file: the hidden console of the Windows task has no usable stdout. A log that cannot be
+# written never stops a run.
 say() {
-    printf '%s\n' "$*" >> "$LOG_FILE"
+    { printf '%s\n' "$*" >> "$LOG_FILE"; } 2> /dev/null || true
     printf '%s\n' "$*" 2> /dev/null || true
 }
 
@@ -87,10 +88,9 @@ days_before() {
 
 open_report_home() {
     mkdir -p "$REPORT_HOME/reports" "$REPORT_HOME/days" "$REPORT_HOME/outbox"
-    if [ -f "$LOG_FILE" ]; then
-        tail -n 500 "$LOG_FILE" > "$LOG_FILE.part"
-        mv "$LOG_FILE.part" "$LOG_FILE"
-    fi
+    # What a stopped run left behind.
+    rm -f "$REPORT_HOME"/*.part "$REPORT_HOME"/*/*.part
+    if [ -f "$LOG_FILE" ] && tail -n 500 "$LOG_FILE" > "$LOG_FILE.part"; then mv "$LOG_FILE.part" "$LOG_FILE"; fi
 }
 
 # Names the first line of the config that is not a rule, or says nothing.
@@ -139,7 +139,8 @@ send_message() {
         | curl --config - --fail --silent --show-error --max-time 20 --output /dev/null
 }
 
-# Everything in the outbox as one message. It stays there until a run gets it through.
+# Everything in the outbox as one message, the worst of all days first. It stays there until a run gets
+# it through.
 send_outbox() {
     local files=() file text
     for file in "$REPORT_HOME"/outbox/*.txt; do
@@ -147,12 +148,17 @@ send_outbox() {
     done
     [ "${#files[@]}" -gt 0 ] || return 0
 
-    text="$(awk -v room=$((MESSAGE_LIMIT - 50)) '
+    # The room that stays free is for the last line, which can name 13 days.
+    if ! text="$(sort -s -t $'\t' -k1,1nr "${files[@]}" | cut -f2- | awk -v room=$((MESSAGE_LIMIT - 200)) '
         BEGIN { text = "LOTRO daily report: something is off." }
         !cut && length(text) + 1 + length($0) <= room { text = text "\n" $0; next }
-        { cut++ }
-        END { print text (cut ? "\nand " cut " more in the report" : "") }
-    ' "${files[@]}")"
+        { cut++; day = substr($0, 1, 10) }
+        !(day in named) { named[day] = 1; days = days (days == "" ? "" : ", ") day }
+        END { print text (cut ? "\nand " cut " more in the reports of " days : "") }
+    ')"; then
+        say 'The message about what is off could not be put together. The next run tries again.'
+        return 1
+    fi
 
     if ! send_message "$text"; then
         say 'The message about what is off could not be sent. The next run tries again.'
@@ -188,11 +194,13 @@ ask_server() {
     return "$status"
 }
 
+# The last line proves that all of it was saved: ssh ends with 0 on a full disk too.
 is_day_file() {
     awk -F '\t' -v day="$2" '
         NR == 1 && $0 != "day\t-\t" day { bad = 1 }
         NF != 3 || $1 == "" || $2 == "" || $3 == "" { bad = 1 }
-        END { exit bad || NR < 2 }
+        { last = $0 }
+        END { exit bad || NR < 3 || last != "end\t-\t" day }
     ' "$1"
 }
 
@@ -209,17 +217,14 @@ fetch_day() {
     if [ "$reads" -gt 0 ]; then sleep "$PAUSE_SECONDS"; fi
     reads=$((reads + 1))
     ask_server "$day" "$file.part" || status=$?
-    if [ "$status" -eq 0 ] && is_day_file "$file.part" "$day"; then
-        mv "$file.part" "$file"
-        return 0
-    fi
+    if [ "$status" -eq 0 ] && is_day_file "$file.part" "$day" && mv "$file.part" "$file"; then return 0; fi
 
     rm -f "$file.part"
     case "$status" in
-        0) read_error='the staging server sent something that is not a day of numbers' ;;
-        3) read_error='the monitoring on the staging server did not answer' ;;
+        0) read_error='the numbers of the staging server did not arrive whole, or this computer could not save them' ;;
+        3) read_error='the monitoring on the staging server gave no usable answer' ;;
         255)
-            read_error='the staging server did not answer'
+            read_error='there was no connection to the staging server'
             server_down=1
             ;;
         *) read_error="the report command on the staging server failed with exit code $status" ;;
@@ -234,17 +239,19 @@ is_whole_day() { ! grep -Eq $'^log-gap\t[^\t]*\t[1-9]|\t[?]$' "$1"; }
 # ---- The report ------------------------------------------------------------------------------------
 
 # compare <day> <report file> <phone file> <baseline file>...
-# Writes the report, and one line for the phone about each number that is off, the worst first.
+# Writes the report, and the lines for the phone as "<rank>\t<text>", the highest rank being the worst.
 compare() {
     local day="$1" report="$2" phone="$3"
     shift 3
-    : > "$phone"
+    : > "$phone" || return 1
     awk -F '\t' -v day="$day" -v phone="$phone" -v days="$#" -v smallest="$SMALLEST_BASELINE" \
         -v wanted="$BASELINE_DAYS" '
         function is_number(text) { return text ~ /^[0-9]+([.][0-9]+)?$/ }
         function short(number,    text) { text = sprintf("%.1f", number); sub(/[.]0$/, "", text); return text }
         function title_of(group) { return group in title ? title[group] : group }
-        function cell(text) { gsub(/[|]/, "\\|", text); return text }
+        # As code: strangers choose the paths, and a viewer would load their pictures and links.
+        function code(text) { gsub(/`/, "\047", text); return text == "-" ? text : "`" text "`" }
+        function cell(text) { gsub(/[|]/, "\\|", text); return code(text) }
 
         # A gauge has no value on a day that did not send it. A count that was not sent was 0.
         function is_gauge(group) { return group ~ /^(memory-free-min|swap-out-peak|cpu-peak|disk-free|disk-days-left|monitoring-memory)$/ }
@@ -267,18 +274,19 @@ compare() {
             names[group, ++name_count[group]] = name
         }
 
-        # What is wrong with a number, or nothing. `distance` puts a crossed line before every jump, and
-        # the biggest jump first.
+        # What is wrong with a number, or nothing. `rank` puts a number with no data first, then a crossed
+        # line, then the jumps by their size.
         function problem(group, name, number,    parts, mean) {
-            distance = 1e15
+            rank = 2e15
             if (number == "?") return "no data"
+            rank = 1e15
             split(rule[group], parts, " ")
             if (parts[1] == "above" && number + 0 > parts[2] + 0) return number ", more than " parts[2]
             if (parts[1] == "below" && number + 0 < parts[2] + 0) return number ", less than " parts[2]
             if (parts[1] != "jump" || !has_usual(group, name)) return ""
             mean = usual(group, name)
             if (number + 0 <= parts[2] * mean || number - mean < parts[3] + 0) return ""
-            distance = number - mean
+            rank = number - mean
             return number ", usually " short(mean)
         }
         function sentence(group, name, text) { return title_of(group) (name == "-" ? "" : ", " name) ": " text }
@@ -292,6 +300,7 @@ compare() {
             gsub(/[^A-Za-z0-9 .\/_{}:,()%+-]/, "?", text)
             return text
         }
+        function to_phone(rank, text) { printf "%.1f\t%s\n", rank, text > phone }
 
         function print_row(group, name, number) {
             printf "| %s | %s | %s |\n", cell(name), number, has_usual(group, name) ? short(usual(group, name)) : "-"
@@ -367,7 +376,7 @@ compare() {
             if (count > 0) add_group(words[1], words[2] (count > 2 ? " " words[3] : "") (count > 3 ? " " words[4] : ""))
             next
         }
-        FNR == 1 { next }
+        $1 == "day" || $1 == "end" { next }
         phase == "day" { add_name($1, $2); value[$1, $2] = $3; next }
         is_number($3) { add_name($1, $2); sum[$1, $2] += $3; sent[$1, $2]++ }
 
@@ -380,11 +389,14 @@ compare() {
                     text = problem(group, name, today_of(group, name))
                     if (text == "") continue
                     offs++
-                    off_distance[offs] = distance
-                    off_report[offs] = sentence(group, name, text)
-                    off_phone[offs] = for_phone(group, name, text)
+                    off_rank[offs] = rank
+                    off_text[offs] = sentence(group, code(name), text)
+                    if (text != "no data") to_phone(rank, for_phone(group, name, text))
+                    else if (!unread++) first_unread = for_phone(group, name, text)
                 }
             }
+            # A silent server leaves dozens of numbers with no data, and one line says it all.
+            if (unread) to_phone(2e15, first_unread (unread > 1 ? ", and " unread - 1 " more numbers with no data" : ""))
 
             printf "# LOTRO daily report, %s\n\n", day
             printf "Compared with the mean of %d earlier days.", days
@@ -395,17 +407,17 @@ compare() {
             for (i = 1; i <= offs; i++) {
                 best = 0
                 for (k = 1; k <= offs; k++)
-                    if (!(k in used) && (!best || off_distance[k] > off_distance[best])) best = k
+                    if (!(k in used) && (!best || off_rank[k] > off_rank[best])) best = k
                 used[best] = 1
-                print "- " off_report[best]
-                print off_phone[best] > phone
+                print "- " off_text[best]
             }
             for (g = 1; g <= group_count; g++) print_group(groups[g])
         }
     ' phase=config "$CONFIG_FILE" phase=day "$REPORT_HOME/days/$day.tsv" phase=base "$@" > "$report"
 }
 
-# write_report <day>. The report file is the sign that the day is done, so it gets its name last.
+# write_report <day>. The report file is the sign that the day is done, so it gets its name last. Every
+# step is checked by hand: the caller asks for the status, and bash then ignores `set -e` in here.
 write_report() {
     local day="$1" back earlier file baseline=()
     local report="$REPORT_HOME/reports/$day.md" outbox="$REPORT_HOME/outbox/$day"
@@ -425,15 +437,19 @@ write_report() {
         if [ -f "$file" ] && is_whole_day "$file"; then baseline+=("$file"); fi
     done
 
-    compare "$day" "$report.part" "$outbox.part" "${baseline[@]}"
-    if [ -s "$outbox.part" ]; then
-        mv "$outbox.part" "$outbox.txt"
+    if ! compare "$day" "$report.part" "$outbox.part" "${baseline[@]}" \
+        || { [ -s "$outbox.part" ] && ! mv "$outbox.part" "$outbox.txt"; } \
+        || ! mv "$report.part" "$report"; then
+        failure='this computer could not write the report'
+        say "Could not write the report of $day."
+        return 1
+    fi
+    if [ -f "$outbox.txt" ]; then
         say "Wrote the report of $day. Something is off."
     else
         rm -f "$outbox.part"
         say "Wrote the report of $day. Nothing is off."
     fi
-    mv "$report.part" "$report"
 }
 
 delete_old_files() {

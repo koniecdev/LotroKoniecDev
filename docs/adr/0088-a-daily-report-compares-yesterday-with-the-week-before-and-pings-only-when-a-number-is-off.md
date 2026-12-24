@@ -79,27 +79,37 @@ with it, and the answers were the same. Lower values for Loki's own query limits
 `max_query_parallelism`, `tsdb_max_query_parallelism`) changed nothing (138 MiB). The live Loki holds
 about 59 MiB of objects, so 140 MiB leaves enough room.
 
+Strangers choose the paths, so their size counts too. A path can have 8,000 characters, and Loki cannot
+send back an answer of more than about 6 to 10 MiB: with 1,300 such requests in two hours the day could
+not be read at all. So Loki cuts every path to 200 characters before it answers. With that, 4,900
+requests with 7,900 characters each are read like any other slice.
+
 ### 5. What could not be read is never a zero
 
 - Loki or Prometheus gives no usable answer: the command prints nothing and fails. A report is complete
   or it is not there.
-- Prometheus answers but has no series for a server or an app: the value is `?`.
+- The last line of a day is `end`. ssh reports success on a full disk too, so without this line a day
+  that was saved only in part would count as whole.
+- Prometheus answers but has no series for a server, an app or a backup: the value is `?`.
 - A log source sent no line at all for two hours: `log-gap` counts it. The health checks alone write
   hundreds of lines in two hours, so an empty slice is a break in the logs and not a quiet site.
 - More lines in a slice than Loki returns: `request-lines-cut` counts it.
 
-Each of these pings. A day with a `?` or a `log-gap` is left out of the usual value of the next 7 days.
+Each of these pings. A silent server leaves dozens of `?`, so the message puts them into one line. A day
+with a `?` or a `log-gap` is left out of the usual value of the next 7 days.
 
 ### 6. The rules are in a config file, one for each group of numbers
 
 `daily-report.conf` gives every group a rule: `jump <factor> <floor>`, `above <n>`, `below <n>` or
 `off`. The start values are the ticket's: more than 3 times the 7-day mean and at least 10 more, or one
-of the fixed lines. They were replayed on the real days 2026-12-17 to 2026-12-23. They flag the wave of
-400 answers on 17, 18 and 19 December and stay quiet on the other four days. These differ from the
-ticket's rule, because it would ping on a normal day:
+of the fixed lines. They were replayed on the real days 2026-12-14 to 2026-12-23, each against the days
+before it. They flag the wave of 400 answers on 14, 17, 18 and 19 December and stay quiet on the other
+six days. These differ from the ticket's rule, because it would ping on a normal day:
 
 | Group | Rule | Why |
 |---|---|---|
+| Good answers and redirects for each app | `jump 3 10000`, `jump 3 2000` | on 15 December the translators worked a lot: 8,919 good answers after a mean of 1,868. A crawler that reads the whole site would still show |
+| Refused requests (other 4xx), for each app and path | `jump 3 20` | the same busy day had 18 on the sign-in server after a mean of 1 |
 | 401 and 404 for each app | `off` | scanners tripled them on 3 of 6 replayed days |
 | 401 and 404 for each path | `jump 3 200` | a scanner asked for one path up to 158 times in a day |
 | Saves and overwrites for each translator | `off` | a busy day is good news, and #1693 deletes the alert about it |
@@ -119,8 +129,9 @@ A systemd user timer, or a task in Task Scheduler, starts the script every hour 
 nothing to do ends at once, so the hourly start is also the retry. A day is done when its report file is
 there. Missed days are written by the next run, up to 13 of them.
 
-A message that Discord did not take waits in a folder for the next run. When a report cannot be made,
-the phone gets one message a day that says why.
+A message that Discord did not take waits in a folder for the next run. Lines of several days go into
+one message, the worst first, and its last line names the days that did not fit. When a report cannot be
+made, the phone gets one message a day that says why.
 
 ### 8. What may leave the computer
 
@@ -128,8 +139,8 @@ The report holds account ids. It stays on the computer, and nothing from it goes
 request. The phone message is built apart from the report. In code, whatever the config says, a
 translator's id becomes "a translator", and only plain letters, digits and a few signs pass, so a
 stranger's path cannot form a link, a mention or JSON. The server already replaces IP addresses and ids
-inside paths. The webhook address is a secret: it is in a file outside the repo, and curl gets it on
-stdin.
+inside paths. The report shows every name as code, so a viewer loads no picture or link from it. The
+webhook address is a secret: it is in a file outside the repo, and curl gets it on stdin.
 
 ### 9. Two kinds of alerts
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The numbers of one Polish calendar day for the daily report (ADR-0088), read from Prometheus and
-# Loki and printed as "group<TAB>name<TAB>value" lines. The first line names the day.
+# Loki and printed as "group<TAB>name<TAB>value" lines. The first line names the day, and so does the
+# last one, `end`: ssh does not notice when the client cannot save what it gets.
 #
 # It runs on the backend box as the user `lotro-report`. The key of that user can start this file and
 # nothing else, and the client sends the day as its command:
@@ -12,6 +13,7 @@
 #
 # Exit codes, with nothing on stdout unless it is 0:
 #   0  the day is complete
+#   1  a program it needs is missing
 #   2  refused: no day, a day that has not ended, or one older than the logs
 #   3  Loki or Prometheus gave no usable answer
 #
@@ -39,6 +41,13 @@ LINE_LIMIT=5000
 # How long Loki keeps a line (loki.yaml, retention_period).
 KEPT_SECONDS=$((14 * 86400))
 
+# How much of a path Loki sends back. A path can have 8,000 characters, and with thousands of those
+# in one slice Loki gives no answer and reaches its memory limit.
+PATH_LIMIT=200
+# Loki refuses a whole count when one line is not valid JSON, so a query that parses lines drops such a
+# line first.
+ONLY_GOOD_LINES='| __error__=""'
+
 # The app's three containers on the live site.
 APPS='environment="production",project="lotrokoniecdev",container=~".+-(frontend|tms-api|auth-api)-.+"'
 AUTH='environment="production",project="lotrokoniecdev",container=~".+-auth-api-.+"'
@@ -59,6 +68,7 @@ def path:
   | .[0:120];
 def app: capture("-(?<app>frontend|tms-api|auth-api)-").app;
 def count: .value[1] | tonumber | round;
+def unseen_boxes: [.data.result[].metric.box] as $seen | ("lotro-prod", "lotro-staging") | select(. as $box | $seen | index($box) | not);
 def row: map(tostring) | join("\t");
 '
 
@@ -71,6 +81,16 @@ work=''
 refuse() {
     printf 'day-numbers.sh: %s\n' "$*" >&2
     exit 2
+}
+
+check_tools() {
+    local tool
+    for tool in curl jq awk; do
+        if ! command -v "$tool" > /dev/null; then
+            printf 'day-numbers.sh: %s is not installed on this server\n' "$tool" >&2
+            exit 1
+        fi
+    done
 }
 
 # The one value a caller controls. Everything else in the queries below is fixed text.
@@ -149,7 +169,7 @@ read_answers() {
     # shellcheck disable=SC2016 # jq code, not shell.
     rows "$service"' | [.data.result[].metric.service_name] as $seen
         | $apps | to_entries[] | select(.key as $name | $seen | index($name) | not)
-        | ["requests-2xx", .value, "?"] | row'
+        | ("2xx", "3xx", "4xx", "401-404", "5xx") as $class | ["requests-" + $class, .value, "?"] | row'
 }
 
 read_servers() {
@@ -164,22 +184,21 @@ read_servers() {
     box_rows disk-days-left 'clamp_max(max by (box) (node_filesystem_avail_bytes{mountpoint="/"}) / clamp_min(-max by (box) (deriv(node_filesystem_avail_bytes{mountpoint="/"}[7d])), 1) / 86400, 999)'
 
     # resets() and not the start time: the start time does not move when a container restarts in place.
-    ask_prometheus "max by (box, name) (resets(container_cpu_usage_seconds_total{project=~\"lotrokoniecdev|observability\",name!=\"\"}[$window])) > 0"
-    rows '.data.result[] | ["restarts", .metric.box + " " + (.metric.name | clean), count] | row'
+    ask_prometheus "max by (box, name) (resets(container_cpu_usage_seconds_total{project=~\"lotrokoniecdev|observability\",name!=\"\"}[$window]))"
+    rows '(.data.result[] | select(count > 0) | ["restarts", .metric.box + " " + (.metric.name | clean), count] | row),
+        (unseen_boxes | ["restarts", ., "?"] | row)'
 
     # Without the file cache, which the kernel takes back when it needs it. The resident set alone would
     # miss memory that the kernel holds for the container (ADR-0088).
     ask_prometheus "max by (box, name) (max_over_time((100 * (container_memory_usage_bytes{project=\"observability\"} - container_memory_total_active_file_bytes - container_memory_total_inactive_file_bytes) / (container_spec_memory_limit_bytes > 0))[$window:1m]))"
-    # shellcheck disable=SC2016 # jq code, not shell.
     rows '(.data.result[] | ["monitoring-memory", .metric.box + " " + (.metric.name | clean), (.value[1] | tonumber * 10 | round / 10)] | row),
-        ([.data.result[].metric.box] as $seen | ("lotro-prod", "lotro-staging") | select(. as $box | $seen | index($box) | not)
-            | ["monitoring-memory", ., "?"] | row)'
+        (unseen_boxes | ["monitoring-memory", ., "?"] | row)'
 }
 
-# backup_row <name> <metric>: 1 when a good copy arrived on that day, 0 when not.
+# backup_row <name> <metric>: 1 when a good copy arrived on that day, 0 when the last one is older.
 backup_row() {
     ask_prometheus "max by (box) (max_over_time($2{box=\"lotro-prod\"}[${day_seconds}s])) >= bool $day_start"
-    rows '["backup", "'"$1"'", (if any(.data.result[]; .value[1] == "1") then 1 else 0 end)] | row'
+    rows '["backup", "'"$1"'", (if .data.result == [] then "?" elif any(.data.result[]; .value[1] == "1") then 1 else 0 end)] | row'
 }
 
 read_versions() {
@@ -221,7 +240,7 @@ read_log_slice() {
     # The lines and not a count by path: scanners ask for more different paths than one count may return.
     # shellcheck disable=SC2016 # LogQL code, not shell.
     ask loki "$LOKI_URL/loki/api/v1/query_range" \
-        "query={$APPS}"' |= `"@mt":"HTTP {RequestMethod}` | json code="StatusCode", ms="Elapsed", path="RequestPath" | code >= 400 or ms > 3000 | line_format `{{.code}} {{.ms}} {{.path}}` | keep container' \
+        "query={$APPS}"' |= `"@mt":"HTTP {RequestMethod}` | json code="StatusCode", ms="Elapsed", path="RequestPath" '"$ONLY_GOOD_LINES"' | code >= 400 or ms > 3000 | line_format `{{.code}} {{.ms}} {{.path | trunc '"$PATH_LIMIT"'}}` | keep container' \
         "start=${from}000000000" "end=${to}000000000" "limit=$LINE_LIMIT" direction=forward
     # shellcheck disable=SC2016 # jq code, not shell.
     rows '.data.result[]
@@ -241,7 +260,7 @@ read_log_slice() {
     # 2339, 2282, 2332, 2342 and 2343 are the ways a mail is lost for good. 2333 and 2334 are tries that
     # the broker repeats. 3100, one failed attempt, is in neither.
     # shellcheck disable=SC2016 # LogQL code, not shell.
-    ask_loki "sum by (id, step, reason) (count_over_time({$AUTH}"' |~ `"EventId":\{"Id":(2274|2282|233[2-49]|234[23]|239[56]|262[0-4]|3104),` | json id="EventId.Id", step="Step", reason="Reason" '"[$window]))" "$to"
+    ask_loki "sum by (id, step, reason) (count_over_time({$AUTH}"' |~ `"EventId":\{"Id":(2274|2282|233[2-49]|234[23]|239[56]|262[0-4]|3104),` | json id="EventId.Id", step="Step", reason="Reason" '"$ONLY_GOOD_LINES [$window]))" "$to"
     # shellcheck disable=SC2016 # jq code, not shell.
     rows '{"2623": ["sign-in", "success"], "2622": ["sign-in", "wrong-password"], "2620": ["sign-in", "unknown-address"],
            "2624": ["sign-in", "unconfirmed"], "2621": ["sign-in", "locked-out"], "2274": ["account-new", "-"],
@@ -256,10 +275,10 @@ read_log_slice() {
 
     # A fill saves FilledCount rows, and its own row when TranslationSaved is true.
     # shellcheck disable=SC2016 # LogQL code, not shell.
-    ask_loki "sum by (id, translator, filled, own) (count_over_time({$TMS}"' |~ `"EventId":\{"Id":(1800|1802|1805),` | json id="EventId.Id", translator="TranslatorId", filled="FilledCount", own="TranslationSaved" '"[$window]))" "$to"
+    ask_loki "sum by (id, translator, filled, own) (count_over_time({$TMS}"' |~ `"EventId":\{"Id":(1800|1802|1805),` | json id="EventId.Id", translator="TranslatorId", filled="FilledCount", own="TranslationSaved" '"$ONLY_GOOD_LINES [$window]))" "$to"
     # shellcheck disable=SC2016 # jq code, not shell.
     rows '.data.result[]
-        | (.metric.translator // "" | clean) as $translator
+        | (.metric.translator // "-" | clean) as $translator
         | (if .metric.id == "1800" then ["overwrites", $translator, count]
            elif .metric.id == "1805" then ["saves", $translator, count]
            else ["saves", $translator, count * ((.metric.filled | tonumber) + (if .metric.own == "true" then 1 else 0 end))] end)
@@ -268,7 +287,7 @@ read_log_slice() {
     # Grafana writes these two lines itself, so no login is needed. With `msg=` in front, a logged query
     # that holds the same words does not match. Only our own rules are kept.
     # shellcheck disable=SC2016 # LogQL code, not shell.
-    ask_loki 'sum by (rule_uid) (count_over_time({container="obs-grafana"} |= `msg="Sending alerts to local notifier"` | logfmt rule_uid '"[$window]))" "$to"
+    ask_loki 'sum by (rule_uid) (count_over_time({container="obs-grafana"} |= `msg="Sending alerts to local notifier"` | logfmt rule_uid '"$ONLY_GOOD_LINES [$window]))" "$to"
     rows '.data.result[] | (.metric.rule_uid // "") | select(test("^(lotro|fleet)-")) | ["alert", clean, 1] | row'
     # shellcheck disable=SC2016 # LogQL code, not shell.
     ask_loki 'sum(count_over_time({container="obs-grafana"} |= `msg="Notify for alerts failed"` '"[$window]))" "$to"
@@ -307,6 +326,7 @@ add_up() {
 
 main() {
     read_day "${SSH_ORIGINAL_COMMAND:-}"
+    check_tools
 
     work="$(mktemp -d)"
     trap 'rm -rf "$work"' EXIT
@@ -318,6 +338,7 @@ main() {
     backup_row database lotro_backup_last_success_timestamp_seconds
     backup_row repository lotro_repo_backup_last_success_timestamp_seconds
     read_logs
+    print_row end - "$day"
 
     add_up
 }

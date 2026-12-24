@@ -1,6 +1,6 @@
 # ADR-0072: A translator account has a daily save budget, kept in the database
 
-**Status:** Accepted (amended 2026-11-21 — see "Amendment: a Reviewer has no budget either"; amended 2026-11-27 — see "Amendment: a copy into identical rows counts each saved row"; two sentences amended 2026-11-28, #1384; amended 2026-12-24 — see "Amendment: a copy into a draft is an overwrite"; the lines about the alert rules' deploy amended 2026-12-26, #1910)
+**Status:** Accepted (amended 2026-11-21 — see "Amendment: a Reviewer has no budget either"; amended 2026-11-27 — see "Amendment: a copy into identical rows counts each saved row"; two sentences amended 2026-11-28, #1384; amended 2026-12-24 — see "Amendment: a copy into a draft is an overwrite" and "Amendment: a save that changes nothing spends nothing"; the lines about the alert rules' deploy amended 2026-12-26, #1910)
 **Date:** 2026-11-13
 **Decision-makers:** Solo maintainer (owner decision recorded in #687, 2026-11-13)
 **Related:** `TranslationSystem.API/Features/Translations/UpsertTranslation.cs`,

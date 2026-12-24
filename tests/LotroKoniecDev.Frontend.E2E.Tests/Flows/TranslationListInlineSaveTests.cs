@@ -180,10 +180,12 @@ public sealed class TranslationListInlineSaveTests : E2ETestBase
         await Page.GetByRole(AriaRole.Button, new() { Name = "Zatwierdź zaznaczone", Exact = true }).ClickAsync();
         await Page.GetByText("Zatwierdzono 1 tłumaczenie.", new() { Exact = false }).WaitForAsync(LongWait);
 
-        // Act: a save with the same text, then a changed one.
+        // Act: a save with the same text, which changes nothing (#1589), then a changed one.
         await SaveInPlaceAsync(RowWithGossipId(24), gossipId: 24, "Tekst w grze");
         await WaitForTheSaveAsync();
-        (await RowWithGossipId(24).Locator("td.col-status").InnerTextAsync()).ShouldContain("Zatwierdzone");
+        string statusAfterTheSameText = await RowWithGossipId(24).Locator("td.col-status").InnerTextAsync();
+        statusAfterTheSameText.ShouldContain("Zatwierdzone");
+        statusAfterTheSameText.ShouldNotContain("Poprawka czeka");
         await SaveInPlaceAsync(RowWithGossipId(24), gossipId: 24, "Poprawka");
         await WaitForTheSaveAsync();
 

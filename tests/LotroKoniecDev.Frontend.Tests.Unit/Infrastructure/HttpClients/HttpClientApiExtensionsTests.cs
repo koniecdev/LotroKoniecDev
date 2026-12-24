@@ -33,7 +33,8 @@ public sealed class HttpClientApiExtensionsTests
         "\"abc\", \"def\"", "\"abc\"\n"
     ];
 
-    public static TheoryData<string> ValuesInTheTagsShape => ["\"none\"", "\"8d58291be990d0ea\"", $"\"{new string('a', 64)}\""];
+    public static TheoryData<string> ValuesInTheTagsShape =>
+        ["\"none\"", "\"8d58291be990d0ea\"", "\"a\"", $"\"{new string('a', 64)}\""];
 
     [Theory]
     [MemberData(nameof(ValuesNotInTheTagsShape))]

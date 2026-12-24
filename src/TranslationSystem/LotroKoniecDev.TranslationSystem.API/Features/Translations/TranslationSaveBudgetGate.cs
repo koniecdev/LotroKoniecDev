@@ -15,9 +15,9 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 
 /// <summary>
 /// The steps every translation write shares: the checks on the typed text and on the text it replaces, the
-/// permits of the daily save budget (ADR-0072) and the overwrite log line. The save and the copy into identical rows both call it,
-/// so the two cannot drift apart (#1587). Its log lines go to the caller's logger, so each names its
-/// endpoint.
+/// permits of the daily save budget (ADR-0072) and the overwrite log line. The save and the copy into
+/// identical rows both call it, so the two cannot drift apart (#1587). Its log lines go to the caller's
+/// logger, so each names its endpoint.
 /// </summary>
 internal sealed partial class TranslationSaveBudgetGate
 {

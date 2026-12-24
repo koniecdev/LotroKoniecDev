@@ -787,8 +787,10 @@ the field shows the newer text, so the editor has its own sentence there.
   field, so an old text could stand next to the tag of a newer one. The editor's save form therefore starts
   with a field whose name holds the tag. Chromium then gives the text back only while the row still shows
   the same Polish. When the Polish changed, the field shows the current text and the typed one is gone, as
-  a link inside the site already drops it (#1585). A browser test pins both halves. The list needs nothing:
-  its cell shows the current text right above the field.
+  a link inside the site already drops it (#1585). A browser test pins both halves in Chromium. A trial on a
+  small page with the same fields showed the same rule in Playwright's WebKit, the engine of Safari, while
+  Firefox gives nothing back from a page sent with `no-store`, as the editor is. The list needs nothing: its
+  cell shows the current text right above the field.
 - **A page can name the wrong person.** A page the browser brings back whole, or one whose answer was lost,
   carries the tag from before the translator's own save. A changed text is then refused with „Ktoś zapisał…”
   about their own save. One more press saves. Accepted.

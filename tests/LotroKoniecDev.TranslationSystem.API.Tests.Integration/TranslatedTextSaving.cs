@@ -57,9 +57,9 @@ internal static class TranslatedTextSaving
         string? textTag)
     {
         using HttpRequestMessage request = new(method, route) { Content = JsonContent.Create(body, body.GetType()) };
-        if (textTag is not null)
+        if (textTag is not null && !request.Headers.TryAddWithoutValidation("If-Match", textTag))
         {
-            request.Headers.TryAddWithoutValidation("If-Match", textTag).ShouldBeTrue();
+            throw new InvalidOperationException($"The test's If-Match value cannot be sent: {textTag}");
         }
 
         return await client.SendAsync(request);

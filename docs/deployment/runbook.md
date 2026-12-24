@@ -3850,13 +3850,14 @@ Run `docker restart obs-grafana` after TheKittySaver's two lines, so Grafana rea
 
 **The Grafana container has no shell and no `wget`** (ADR-0076, amendment of 2026-12-24), so
 `docker exec obs-grafana sh …` and `docker exec obs-grafana wget …` fail
-(`docker exec obs-grafana grafana cli …` still works). Query Grafana, Loki and Tempo from
-`obs-prometheus`, which is on the same network and has `wget`:
+(`docker exec obs-grafana grafana cli …` still works). Query Grafana, Loki and Prometheus (port 9090)
+from the box itself, on the loopback address. Tempo publishes no port, so ask it by its container
+address. (`wget` in `obs-prometheus` does not find the other containers by name: "bad address".)
 
 ```bash
-ssh lotro-staging "docker exec obs-prometheus wget -qO- http://grafana:3000/metrics"
-ssh lotro-staging "docker exec obs-prometheus wget -qO- http://loki:3100/loki/api/v1/labels"
-ssh lotro-staging "docker exec obs-prometheus wget -qO- http://tempo:3200/api/search/tags"
+ssh lotro-staging 'curl -s http://127.0.0.1:3000/metrics'
+ssh lotro-staging 'curl -s http://127.0.0.1:3100/loki/api/v1/labels'
+ssh lotro-staging 'curl -s http://$(docker inspect -f "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}" obs-tempo):3200/api/search/tags'
 ```
 
 Grafana's other pages (`/api/…`) need a sign-in. Call them through the ssh tunnel ("Reaching it",

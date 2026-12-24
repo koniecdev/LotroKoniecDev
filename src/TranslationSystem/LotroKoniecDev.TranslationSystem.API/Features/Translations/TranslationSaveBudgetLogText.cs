@@ -27,6 +27,13 @@ internal static class TranslationSaveBudgetLogText
     public const string FillRefusedTemplate =
         "Identical rows fill refused: translator {TranslatorId} needs {Needed} saves, {Saves} made in the last {WindowHours} h, budget {Budget}, limit {Limit}";
 
+    /// <summary>
+    /// For the daily report, which counts the saves of each translator (ADR-0088). Starts with neither
+    /// prefix above.
+    /// </summary>
+    public const string SavedTemplate =
+        "Translation saved: translator {TranslatorId} saved the Polish of ({FileId}, {GossipId})";
+
     public const string BudgetTemplate =
         BudgetPrefix
         + " translator {TranslatorId}, budget {Budget}, outcome {Outcome}, {Count} with this save, limit {Limit} per {WindowHours} h";

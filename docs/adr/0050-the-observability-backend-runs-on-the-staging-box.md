@@ -151,6 +151,10 @@ was rejected on cost (§B below); an ssh tunnel was rejected as fragile.
 > bundle). The residual is real and accepted — a compromised Caddy reaches the observability
 > components directly, none of which authenticate.
 
+> **Amended 2026-12-24 (#1692).** Loki and Prometheus now publish a port on `127.0.0.1`, as Grafana
+> does, for the daily report's command on the box (ADR-0088). A user on the box already reached both by
+> their container address, so this opens nothing new. Tempo still publishes nothing.
+
 The backend box's own agent does not use this path. It writes to `loki:3100` on the `obs` network,
 which never leaves the box.
 

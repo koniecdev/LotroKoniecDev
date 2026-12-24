@@ -10,6 +10,7 @@ internal static class EventIds
     public const int EmailUnexpectedError = 3101;
     public const int EmailAuthenticationError = 3102;
     public const int EmailDisconnectWarning = 3103;
+    public const int EmailSent = 3104;
 
     // Messaging (3200–3299)
     public const int BrokerConnected = 3200;

@@ -26,7 +26,7 @@
 - [Database backups](#database-backups) — the Neon plan, the nightly encrypted dump to R2 and B2, the copy of the repository and the wiki, the paper sheet, and how to get damaged rows back (ADR-0071)
 - [Message broker (RabbitMQ)](#message-broker-rabbitmq) — the in-stack broker, the dead-letter parking lots, replay and rotation traps
 - [Post-deploy smoke test](#post-deploy-smoke-test) — one command checks a deployed environment end to end
-- [Observability & monitoring](#observability--monitoring) — the Grafana stack, its alerts, the prod agent, and the desktop app's error reports in Sentry
+- [Observability & monitoring](#observability--monitoring) — the Grafana stack, its alerts, the daily report, the prod agent, and the desktop app's error reports in Sentry
 - [Disaster recovery](#disaster-recovery)
 - [Gotchas](#gotchas)
 - [History — the Azure era](#history--the-azure-era)
@@ -67,6 +67,7 @@ error by enabling emulation.
 | `/opt/tks` | TheKittySaver stack (its own epic; joins the same Caddy through its own vhosts) | `deploy` |
 | `/opt/actions-runner` · `/home/ci-runner` | **Staging box only — a guest.** TheKittySaver's self-hosted GitHub Actions runner (koniecdev/TheKittySaver#831, its ADR-0047): user `ci-runner` (in `docker` — its integration suite uses Testcontainers), unit `tks-ci-runner.service`, the .NET SDK and NuGet cache under its home. Disk: 4.8 GB after its first job (2026-10-02), about 7–9 GB once a full Release build tree sits in `_work`. One job at a time; registered to the **private** TKS repo only — never register a runner on these boxes to this public repo. To uninstall, delete the runner on the TKS side first, then follow TheKittySaver `docs/deployment/runbook.md` → "CI runner on the staging box" → Uninstall | `ci-runner` (TKS) |
 | `/opt/obs` | The observability stack: `compose.observability.yaml`, the Alloy/Loki/Prometheus/Tempo configs, Grafana provisioning, `.env` (`chmod 600` — template: `.env.observability.example`). Its **own** compose project, deployed by hand, never by CD (ADR-0050 §2) | `deploy` |
+| `/home/lotro-report` | **Staging box only.** The user of [the daily report](#the-daily-report): one `authorized_keys` line for each computer system, and each key can start `/opt/obs/report/day-numbers.sh` and nothing else. In no group, so without Docker | `lotro-report` |
 
 ## Services & the container contract
 
@@ -443,8 +444,8 @@ signature of ours, and WP Poczta refused it as spam (`554 5.3.0`, #1484).
 4. Nothing confirms an account whose mail is lost. A failed outbox send is retried and then parked
    ([the dead-letter parking lot](#the-dead-letter-parking-lot-emailssenddlq)). A resend goes out
    directly, so a failed one is logged (2282, next to a 3100–3102 line) but never parked. A send
-   that "succeeded" leaves nothing, and
-   the person stays at *"potwierdź adres e-mail"*.
+   that "succeeded" leaves only line 3104, which means that Brevo took the mail, and the person stays
+   at *"potwierdź adres e-mail"*.
 
 That is how both prods shipped with `no-reply@lotro-translator.pl` before the domain had any records
 (#491), and how WP refused the single sender (#1484).
@@ -494,9 +495,11 @@ it as **Delivered** in Brevo's log: the password reset does not prove Grafana's 
    (`box="lotro-staging"` for staging.) Line 3100 is one failed attempt ("attempt N of M"); the
    send failed when the last attempt fails, or on 3101 or 3102. 3101 carries the server's refusal
    text. Line 2282 means a resend failed. Line 2624 means the person tried to sign in while
-   unconfirmed. Do not search by the full address: the logs mask it (`a***@wp.pl`). No failure line
-   usually means Brevo took the mail, unless the mail never left the outbox. For a mail from the
-   outbox, check that no row waits
+   unconfirmed. Do not search by the full address: the logs mask it (`a***@wp.pl`). Line 3104 means
+   Brevo took a mail. It holds only the subject, so match it by its time. With no 3104, look for a
+   request over the mail budget (2273, 2283 and 2712: nothing was sent) and for a failed try (2333 and
+   2334; 2339 means the mail is parked). With none of these, the mail is still in the outbox. For a mail
+   from the outbox, check that no row waits
    (`SELECT count(*) FROM authsystem."OutboxMessages" WHERE "ProcessedOn" IS NULL`), that the
    broker is up ([Message broker](#message-broker-rabbitmq)), and
    [the dead-letter parking lot](#the-dead-letter-parking-lot-emailssenddlq).
@@ -3753,6 +3756,8 @@ names an environment"). To drop a waiting run, choose *Reject* in the same dialo
     the summary) shows GitHub's answer under the FAIL line, when there was one. The next run tries
     again; start it by hand when a Dependabot pull request is due.
 - **Post-deploy smoke**: every CD rollout, with automatic rollback on red.
+- **[The daily report](#the-daily-report)**: every morning, on the owner's computer. It compares
+  yesterday's numbers with the week before and pings the phone only when one is off (ADR-0088).
 - **Grafana**: logs, metrics and traces for **both projects** from both boxes, on the stack described
   below (epic #707).
 
@@ -3805,7 +3810,19 @@ read each changelog against the files under `.docker/observability/`, and boot t
 them on your machine: copy that folder and `compose.observability.yaml` into a scratch folder,
 write a `.env` from `.env.observability.example` with placeholders and `OBS_NETWORK` set to a
 network you create, and run `docker compose -f compose.observability.yaml up -d` once with
-`COMPOSE_PROFILES=backend` and once with it empty. No CI job boots this stack. After the merge,
+`COMPOSE_PROFILES=backend` and once with it empty. No CI job boots this stack.
+
+For a new Grafana minor, also check two log lines while it runs on your machine. The daily report reads
+them, and with other words its alert rows would be empty with no error (ADR-0088 §3). Set
+`GF_SMTP_HOST=127.0.0.1:1`, so that no mail can be sent, and wait until an alert fires (the one about a
+silent box does, when the agent is stopped):
+
+```bash
+docker logs obs-grafana 2>&1 | grep -c 'rule_uid=.* msg="Sending alerts to local notifier"'
+docker logs obs-grafana 2>&1 | grep -c 'msg="Notify for alerts failed"'
+```
+
+Both must be above 0. After the merge,
 nothing changes on a box until the deploy above runs on **both** boxes (`lotro-staging` with the
 backend, `lotro-prod` with the agent only). The daily image scan reads the pins on `main`, not
 what a box runs, so it is green for a box that missed this deploy (ADR-0076). Check what a box runs:
@@ -3835,13 +3852,14 @@ Run `docker restart obs-grafana` after TheKittySaver's two lines, so Grafana rea
 
 **The Grafana container has no shell and no `wget`** (ADR-0076, amendment of 2026-12-24), so
 `docker exec obs-grafana sh …` and `docker exec obs-grafana wget …` fail
-(`docker exec obs-grafana grafana cli …` still works). Query Grafana, Loki and Tempo from
-`obs-prometheus`, which is on the same network and has `wget`:
+(`docker exec obs-grafana grafana cli …` still works). Query Grafana, Loki and Prometheus (port 9090)
+from the box itself, on the loopback address (Loki and Prometheus from the first deploy of `/opt/obs`
+after #1692 on). Tempo publishes no port, so ask it by its container address. (`wget` in `obs-prometheus` does not find the other containers by name: "bad address".)
 
 ```bash
-ssh lotro-staging "docker exec obs-prometheus wget -qO- http://grafana:3000/metrics"
-ssh lotro-staging "docker exec obs-prometheus wget -qO- http://loki:3100/loki/api/v1/labels"
-ssh lotro-staging "docker exec obs-prometheus wget -qO- http://tempo:3200/api/search/tags"
+ssh lotro-staging 'curl -s http://127.0.0.1:3000/metrics'
+ssh lotro-staging 'curl -s http://127.0.0.1:3100/loki/api/v1/labels'
+ssh lotro-staging 'curl -s http://$(docker inspect -f "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}" obs-tempo):3200/api/search/tags'
 ```
 
 Grafana's other pages (`/api/…`) need a sign-in. Call them through the ssh tunnel ("Reaching it",
@@ -3851,9 +3869,10 @@ above) with `curl -u admin http://localhost:3000/api/…`, which asks for the pa
 loopback. Alloy's OTLP receiver binds the two docker **bridge gateways** (`10.60.0.1` ours,
 `10.61.0.1` the guest stack's), never `0.0.0.0`, because a port published on `0.0.0.0` bypasses ufw
 (see [Gotchas](#gotchas)). The `DOCKER-USER` leg would still drop it, but binding the gateways stays
-the rule: that chain is a second wall, not the first. Loki, Prometheus and Tempo publish nothing. No observability container
-joins `default` or `tks`: the agent reads the Docker socket, containerd and `/proc`, so it never needs
-a route to an app container and does not have one (ADR-0050 §3).
+the rule: that chain is a second wall, not the first. Loki and Prometheus bind to loopback too, for
+[the daily report](#the-daily-report), and Tempo publishes nothing. No observability container joins
+`default` or `tks`: the agent reads the Docker socket, containerd and `/proc`, so it never needs a route
+to an app container and does not have one (ADR-0050 §3).
 
 **Alerts (#713).** Eight are project-scoped (crash loop, 5xx rate, error-log spike, the two
 translation save rules of #687, the nightly backup, the nightly copy of the repository and the
@@ -3989,6 +4008,105 @@ still cannot produce duplicates (ADR-0051).
 `OTEL_DEPLOYMENT_ENVIRONMENT` is the **only** thing that separates the two environments in Grafana,
 because both boxes run `ASPNETCORE_ENVIRONMENT=Production`. Set it wrong and every metric and trace
 that box emits is filed under the other environment.
+
+### The daily report
+
+Every morning a script on the owner's computer asks the staging server for yesterday's numbers,
+compares each one with the 7 days before, and writes a report. When a number is off, it sends one
+message to a private Discord channel. On a normal day nothing pings. It uses fixed rules and no AI
+(ADR-0088).
+
+| | |
+|---|---|
+| On the server | `/opt/obs/report/day-numbers.sh`, started by the key of `lotro-report` |
+| On the computer | the installed copy of `scripts/watch/daily-report.sh`, started every hour from 07:10 until late in the evening. A run with nothing to do ends at once |
+| Reports | `~/lotro-daily-report/reports/<day>.md`, kept 14 days |
+| Numbers of each day | `~/lotro-daily-report/days/<day>.tsv`, kept 14 days |
+| What the last runs did | `~/lotro-daily-report/last-run.log` |
+| The program and its rules | `~/lotro-daily-report/program/`, a copy of `scripts/watch/` that `install` makes. The timer never runs a file of the checkout, because a checkout can stand on any branch |
+| Secrets | `~/.config/lotro-daily-report/webhook.env` (`DISCORD_WEBHOOK_URL=…`) and the key `~/.ssh/lotro-daily-report` |
+
+On Windows `~` is the user's folder (`C:\Users\<name>`). **A report holds account ids, so never paste one
+into an issue, a pull request or a chat.**
+
+**Install on the server (once, as root on `lotro-staging`).** First check that nothing else uses the two
+ports: `ss -ltn | grep -E ':(3100|9090) '` prints nothing. Then deploy `/opt/obs` as described
+[above](#the-observability-stack), so that the script and the ports are there. Then:
+
+```bash
+apt-get install -y jq
+id lotro-report || useradd --create-home --shell /bin/bash lotro-report
+install -d -m 0700 -o lotro-report -g lotro-report /home/lotro-report/.ssh
+# one line for each computer system; the text in quotes is the .pub file from the next step
+printf 'restrict,command="bash /opt/obs/report/day-numbers.sh" %s\n' '<public key>' >> /home/lotro-report/.ssh/authorized_keys
+chown lotro-report:lotro-report /home/lotro-report/.ssh/authorized_keys
+chmod 600 /home/lotro-report/.ssh/authorized_keys
+```
+
+The user needs bash, because sshd starts the command through the user's shell. Never add it to the
+`docker` group.
+
+**Install on a computer (once for Linux and once for Windows, in Git Bash).** The computer needs the
+ssh alias `lotro-staging` and a checkout of `main`.
+
+1. Make a key and put its public half on the server (above):
+   `ssh-keygen -t ed25519 -N '' -C lotro-daily-report -f ~/.ssh/lotro-daily-report`
+2. In Discord: a private channel → Edit Channel → Integrations → Webhooks → New Webhook → Copy Webhook
+   URL. Write it into `~/.config/lotro-daily-report/webhook.env` as `DISCORD_WEBHOOK_URL=<address>`.
+   Whoever has this address can post to the channel, so treat it as a secret.
+3. `scripts/watch/daily-report.sh install`. The phone gets "The LOTRO daily report is installed on this
+   computer."
+4. Start the first run by hand. It reads 8 days with a minute between them, so it takes about 10 minutes:
+   `systemctl --user start lotro-daily-report` on Linux, `Start-ScheduledTask lotro-daily-report` in
+   PowerShell on Windows. Always start it this way and not the script itself: two runs at once would
+   read the same days twice.
+
+Until the live site runs a version with the log lines 1805 and 3104, "Saved translations" shows only the
+copies into identical rows, and "Account mails sent" is empty. For a week after that their usual values
+are too low.
+
+**Check the key** after each change on the server. The first command prints lines, and each of the
+others must be refused:
+
+```bash
+report() { ssh -o IdentitiesOnly=yes -i ~/.ssh/lotro-daily-report -l lotro-report lotro-staging "$@"; }
+report "$(date -d yesterday +%F)" | wc -l
+report; report id; report "$(date -d yesterday +%F); id"
+scp -o IdentitiesOnly=yes -i ~/.ssh/lotro-daily-report /etc/hostname lotro-report@lotro-staging:/tmp/x
+```
+
+**Tuning.** When a number pings on a normal day, or a real problem did not ping, change its line in
+`scripts/watch/daily-report.conf`. The format is at the top of the file. The change goes through a pull
+request like any other. It works on a computer after `git pull` and `scripts/watch/daily-report.sh
+install` there, and so does every other change to the script. A report that is
+already written does not change. To write it again with the new rules, delete its file and start a run.
+To ask the server for the numbers again too, also delete `~/lotro-daily-report/days/<day>.tsv`.
+
+**What the messages mean**
+
+| Message | What to do |
+|---|---|
+| `<day>: <number>, <name>: <value>, usually <mean>` | open the report of that day |
+| `and <n> more in the reports of <days>` | the message is full; open the reports of those days too |
+| `…, more than <n>` or `…, less than <n>` | a fixed line was crossed; open the report |
+| `…: no data`, `… and <n> more with no data` | Prometheus had nothing for that server or app on that day, or the log of an app or of Grafana had breaks all day. Look at the agent on that server |
+| `Two-hour slices with a break in the logs, …` | logs were missing for most of two hours, or for longer. The other numbers of that app are too low for that day, or `?` when its log had breaks all day |
+| `Two-hour slices with too many request lines to read them all: <n>, …` | a flood of refused, failed or slow requests, on one app or on all. The error, path and slow numbers of all three apps are too low for that day |
+| `Account mails given up: <n>, …` | the mails wait in [the dead-letter parking lot](#the-dead-letter-parking-lot-emailssenddlq) and can be sent again for 7 days. Only a failed resend (line 2282) is gone |
+| `Minutes without metrics of a server, …` | Prometheus had a hole. The lowest memory, the peaks and the disk numbers come from the rest of the day |
+| `no report of <day> yet, because there was no connection to the staging server` | the server, the network of the computer, or the key. `~/lotro-daily-report/last-run.log` has the text of ssh. It tries again every hour |
+| `… because the monitoring on the staging server gave no usable answer` | Loki or Prometheus is down or refused a query: `docker ps` and `docker logs obs-loki` on the server |
+| `… because the report command on the staging server failed with exit code <n>` | `~/lotro-daily-report/last-run.log` has the server's text |
+| `… because the numbers of the staging server did not arrive whole, or this computer could not save them` | look at the free disk space of the computer first |
+| `… because this computer could not write the report` or `… could not save the numbers` | the same: the disk is full, or the folder cannot be written |
+| `… because daily-report.conf has a bad line <n>`, `… cannot be read` or `… holds no rule` | fix the file and install again |
+| `… because its folder has no start day (run the install again)` | `~/lotro-daily-report/since` is gone |
+
+**Remove it.** On Linux `systemctl --user disable --now lotro-daily-report.timer`, on Windows
+`Unregister-ScheduledTask lotro-daily-report` in PowerShell. Then delete `~/lotro-daily-report`,
+`~/.config/lotro-daily-report`, the key pair `~/.ssh/lotro-daily-report` and, on Linux, the two
+`lotro-daily-report` files in `~/.config/systemd/user/`: the old reports hold account ids, and nothing
+deletes them any more. On the server, `userdel -r lotro-report`.
 
 ### Bringing up the prod agent (the agent-only role)
 
@@ -4209,7 +4327,8 @@ Recovery = **new VPS → `bootstrap.sh` → copy the stack files → restore or 
 `IMAGE_TAG=<the tag the box ran> bash /opt/lotro/deploy.sh` as `deploy` → on the prod box, the
 backup's crontab line ([Database backups](#database-backups) → Wiring, step 6) → re-point the DNS A records →
 re-pin `HETZNER_SSH_KNOWN_HOSTS` → bring `/opt/obs` back**: as `deploy`, restore its `.env`, then
-run the commands under [Deploying a change](#the-observability-stack). On a rebuilt prod box follow
+run the commands under [Deploying a change](#the-observability-stack). On a rebuilt staging box also make
+the user of [the daily report](#the-daily-report) and its key lines again. On a rebuilt prod box follow
 [the prod agent](#bringing-up-the-prod-agent-the-agent-only-role) steps 5–6, plus steps 1 and 3 when
 its public IP changed (the staging Caddy admits pushes only from `OBS_ALLOWED_PUSH_IP`). Use
 `deploy.sh`, not a plain `up -d`: the broker volume is new, and `deploy.sh` is what sets its policy for

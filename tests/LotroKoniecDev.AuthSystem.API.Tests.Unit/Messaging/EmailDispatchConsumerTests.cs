@@ -188,6 +188,101 @@ public sealed class EmailDispatchConsumerTests
     }
 
     /// <summary>
+    /// After the reject at the limit the broker parks the message, and the daily report counts the mails
+    /// that were given up by this line (ADR-0088).
+    /// </summary>
+    [Theory]
+    [InlineData(RabbitMqTopology.EmailDeliveryLimit - 1, 0)]
+    [InlineData(RabbitMqTopology.EmailDeliveryLimit, 1)]
+    [InlineData(RabbitMqTopology.EmailDeliveryLimit + 1, 1)]
+    public async Task OnDeliveredAsync_AfterAnUnexpectedError_ShouldLogTheMailAsGivenUpOnlyAtTheDeliveryLimit(
+        int redeliveries,
+        int expectedLines)
+    {
+        // Arrange
+        using CapturingLoggerFactory loggerFactory = new();
+        IChannel channel = Substitute.For<IChannel>();
+        await using ServiceProvider services = BuildDeliveryServices(
+            new StubEmailProcessor(() => throw new InvalidOperationException("A bug in the processor.")));
+        using EmailDispatchConsumer consumer = CreateConsumerOnTheFakeClock(services, loggerFactory);
+
+        // Act
+        Task delivering = consumer.OnDeliveredAsync(channel, Delivery(redeliveries), CancellationToken.None);
+        await _clock.WaitForNextTimerAsync();
+        _clock.Advance(TimeSpan.FromSeconds(30));
+        await delivering.WaitAsync(WaitLimit);
+
+        // Assert
+        List<CapturingLoggerFactory.LogEntry> givenUp = loggerFactory.Entries
+            .Where(entry => entry.EventId.Id == EventIds.EmailConsumerRetriesExhausted)
+            .ToList();
+        givenUp.Count.ShouldBe(expectedLines);
+        givenUp.ShouldAllBe(entry => entry.Level == LogLevel.Error && entry.Message.Contains(nameof(InvalidOperationException)));
+        loggerFactory.Entries.Count(entry => entry.EventId.Id == EventIds.EmailConsumerUnexpectedError).ShouldBe(1);
+    }
+
+    /// <summary>
+    /// A mail that is given up is one line, also when the reject after the last try fails and ends in the path for
+    /// unexpected errors.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OnDeliveredAsync_WhenTheLastTryFails_ShouldLogTheMailAsGivenUpOnce(bool theRejectThrows)
+    {
+        // Arrange
+        using CapturingLoggerFactory loggerFactory = new();
+        IChannel channel = Substitute.For<IChannel>();
+        channel.BasicRejectAsync(DeliveryTag, true, Arg.Any<CancellationToken>())
+            .Returns(_ => theRejectThrows
+                ? ValueTask.FromException(new InvalidOperationException("The channel is closed."))
+                : ValueTask.CompletedTask);
+        await using ServiceProvider services = BuildDeliveryServices(
+            new StubEmailProcessor(() => Result.Failure(SmtpRelayDown)));
+        using EmailDispatchConsumer consumer = CreateConsumerOnTheFakeClock(services, loggerFactory);
+
+        // Act
+        Task delivering = consumer.OnDeliveredAsync(
+            channel, Delivery(RabbitMqTopology.EmailDeliveryLimit), CancellationToken.None);
+        if (theRejectThrows)
+        {
+            await _clock.WaitForNextTimerAsync();
+            _clock.Advance(TimeSpan.FromSeconds(30));
+        }
+
+        await delivering.WaitAsync(WaitLimit);
+
+        // Assert
+        loggerFactory.Entries.Count(entry => entry.EventId.Id == EventIds.EmailConsumerRetriesExhausted).ShouldBe(1);
+    }
+
+    /// <summary>
+    /// The mail is out, so nobody gave it up, although the broker parks the message after this delivery.
+    /// </summary>
+    [Fact]
+    public async Task OnDeliveredAsync_WhenTheAckFailsAfterTheMailWasSent_ShouldNotLogTheMailAsGivenUp()
+    {
+        // Arrange
+        using CapturingLoggerFactory loggerFactory = new();
+        IChannel channel = Substitute.For<IChannel>();
+        channel.BasicAckAsync(DeliveryTag, false, Arg.Any<CancellationToken>())
+            .Returns(_ => ValueTask.FromException(new InvalidOperationException("The channel is closed.")));
+        await using ServiceProvider services = BuildDeliveryServices(new StubEmailProcessor(() => Result.Success()));
+        using EmailDispatchConsumer consumer = CreateConsumerOnTheFakeClock(services, loggerFactory);
+
+        // Act
+        Task delivering = consumer.OnDeliveredAsync(
+            channel, Delivery(RabbitMqTopology.EmailDeliveryLimit), CancellationToken.None);
+        await _clock.WaitForNextTimerAsync();
+        _clock.Advance(TimeSpan.FromSeconds(30));
+        await delivering.WaitAsync(WaitLimit);
+
+        // Assert
+        loggerFactory.Entries.Count(entry => entry.EventId.Id == EventIds.EmailConsumerUnexpectedError).ShouldBe(1);
+        loggerFactory.Entries.Count(entry => entry.EventId.Id == EventIds.EmailConsumerRetriesExhausted).ShouldBe(0);
+    }
+
+    /// <summary>
     /// The broker puts an unacknowledged delivery back when the channel closes, and the next start handles it.
     /// </summary>
     [Theory]
@@ -564,10 +659,17 @@ public sealed class EmailDispatchConsumerTests
     }
 
     /// <summary>
-    /// An inbox with no rows. It opens no connection and answers the duplicate check with "not seen".
+    /// An inbox with no rows. It opens no connection, answers the duplicate check with "not seen", and takes
+    /// the row of a sent mail without writing it anywhere.
     /// </summary>
-    private sealed class EmptyInboxInterceptor : DbCommandInterceptor, IDbConnectionInterceptor
+    private sealed class EmptyInboxInterceptor : DbCommandInterceptor, IDbConnectionInterceptor, ISaveChangesInterceptor
     {
+        public ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+            => ValueTask.FromResult(InterceptionResult<int>.SuppressWithResult(1));
+
         public ValueTask<InterceptionResult> ConnectionOpeningAsync(
             DbConnection connection,
             ConnectionEventData eventData,

@@ -410,7 +410,7 @@ services:
           - ${TKS_DOMAIN_API:-tks-api.localhost}
       # The observability project's network (ADR-0050 §2, #755). Caddy is here for exactly one
       # reason: the ingest vhost in the Caddyfile proxies the OTHER box's pushes to loki /
-      # prometheus / tempo, which publish nothing. No pinned address — nothing on this network
+      # prometheus / tempo, which it can reach only there. No pinned address — nothing on this network
       # trusts one — and no aliases: nothing in that project resolves a public hostname.
       obs: {}
     depends_on:

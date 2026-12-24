@@ -34,8 +34,10 @@
 #     (10.61.0.1 = the tks network's gateway on the staging box), never 0.0.0.0. A published port
 #     on 0.0.0.0 would be reachable from the internet: Docker's iptables rules are inserted ahead
 #     of ufw, so `ufw deny` does not cover a published port (bootstrap.sh:286).
-#   * Loki, Prometheus and Tempo publish nothing at all; Grafana, Alloy and — for the other box's
-#     pushes — Caddy reach them over the `obs` network.
+#   * Loki and Prometheus bind to 127.0.0.1 too, for the daily report's command on the box (ADR-0088).
+#     That adds no way in: a user on the box already reached them by container address.
+#   * Tempo publishes nothing at all. Grafana, Alloy and — for the other box's pushes — Caddy reach
+#     all three over the `obs` network.
 #
 # No container here joins `default` or `tks`. Alloy reads the Docker socket and /proc — it never
 # needs a route to an application container, and it must not have one (ADR-0050 §3: the cross-stack
@@ -187,6 +189,14 @@ services:
     profiles: ["backend"]
     restart: unless-stopped
     command: ["-config.file=/etc/loki/loki.yaml"]
+    # Loopback only, for .docker/observability/report/day-numbers.sh. Never a wider address: Loki asks
+    # nobody for a password.
+    ports:
+      - "127.0.0.1:3100:3100"
+    environment:
+      # Go frees memory late, so a run of queries took Loki to 85 % of the limit below. With this it
+      # frees memory in time. Loki's own query limits changed nothing in the same test (ADR-0088).
+      GOMEMLIMIT: 140MiB
     volumes:
       - ./loki/loki.yaml:/etc/loki/loki.yaml:ro
       - loki-data:/loki
@@ -218,6 +228,9 @@ services:
       # on an application network, which is exactly what ADR-0050 §3 forbids.
       - --web.enable-remote-write-receiver
       - --web.listen-address=0.0.0.0:9090
+    # Loopback only, as for Loki.
+    ports:
+      - "127.0.0.1:9090:9090"
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus-data:/prometheus
@@ -331,7 +344,7 @@ services:
   # Dependabot proposes only patches of this Grafana minor; the reason is in .github/dependabot.yml.
   # The `-distroless-slim` variant leaves out the system packages and bundled plugins that fail the
   # image scan (ADR-0076, amendment of 2026-12-24). It has no shell and no `wget`, so query Grafana
-  # from `obs-prometheus` (runbook → "The observability stack").
+  # from the box itself, on the loopback address (runbook → "The observability stack").
   grafana:
     image: grafana/grafana:13.1.13-distroless-slim@sha256:0e2b6562b794b930d681168b2039c94fe797e4de5d0345610c83e0d40fae6144
     container_name: obs-grafana

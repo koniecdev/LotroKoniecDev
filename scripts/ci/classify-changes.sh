@@ -22,11 +22,11 @@
 #   * A file is INERT unless it can affect one of the three gates. Everything under docs/, .claude/,
 #     .github/, .idea/, .run/, .vscode/, .docker/; Markdown at the root and in scripts/; every
 #     README.md and CLAUDE.md; *.sh / *.ps1 under scripts/; the loop engine copy scripts/claude/
-#     (every file in it) with scripts/claude-loop.conf and .engine beside it; the root LICENSE,
-#     .gitignore, compose files, .dockerignore and env examples; the Dockerfiles where they sit
-#     today. Each rule names
-#     the places, so the same kind of file somewhere else (a fixture in tests/, a template in src/)
-#     counts as code.
+#     (every file in it) with scripts/claude-loop.conf and .engine beside it; the rules of the daily
+#     report (scripts/watch/daily-report.conf); the root LICENSE, .gitignore, compose files,
+#     .dockerignore and env examples; the Dockerfiles where they sit today. Each rule names the
+#     places, so the same kind of file somewhere else (a fixture in tests/, a template in src/) counts
+#     as code.
 #   * code    = any NON-inert file (fail-safe default: an unrecognized path IS a build input).
 #               CODE_INPUTS adds files that match INERT but still feed the .NET gate: pr-verify.yml,
 #               ci.yml, and the files it lists that a unit or integration test reads.
@@ -74,7 +74,7 @@ set -euo pipefail
 # GUARD_INPUTS and IMAGE_INPUTS keep their broad rules, because broad is the safe side there.
 # .gitattributes is not here: it decides the bytes of every fixture at checkout (eol, binary). The
 # one in scripts/claude/ is: it covers only that folder, which no build or test reads.
-INERT='^[^/]*\.md$|(^|/)(README|CLAUDE)\.md$|^scripts/.*\.(md|sh|ps1)$|^scripts/claude/|^scripts/claude-loop\.(conf|engine)$|^docs/|^LICENSE$|^\.gitignore$|^Dockerfile(\.migrator|\.migrator\.prod|\.tests)?$|^src/[^/]+/[^/]+/Dockerfile$|^\.dockerignore$|^compose[^/]*\.ya?ml$|^\.docker/|^\.github/|^\.claude/|^\.run/|^\.vscode/|^\.idea/|^\.env[^/]*\.example$'
+INERT='^[^/]*\.md$|(^|/)(README|CLAUDE)\.md$|^scripts/.*\.(md|sh|ps1)$|^scripts/claude/|^scripts/claude-loop\.(conf|engine)$|^scripts/watch/daily-report\.conf$|^docs/|^LICENSE$|^\.gitignore$|^Dockerfile(\.migrator|\.migrator\.prod|\.tests)?$|^src/[^/]+/[^/]+/Dockerfile$|^\.dockerignore$|^compose[^/]*\.ya?ml$|^\.docker/|^\.github/|^\.claude/|^\.run/|^\.vscode/|^\.idea/|^\.env[^/]*\.example$'
 
 # Executed or read by the guard steps of pr-verify/ci. The .ps1 twins are here because the
 # migration-safety self-test runs its pwsh leg; the Dockerfiles because the restore-graph guard
@@ -111,7 +111,10 @@ INERT='^[^/]*\.md$|(^|/)(README|CLAUDE)\.md$|^scripts/.*\.(md|sh|ps1)$|^scripts/
 # rules and where its write token goes, and the release job that uses them runs only on release day (#1709).
 # .github/workflows/deploy.yml is here because hetzner-bootstrap-log-retention.tests.sh runs its step
 # that copies the stack files, and only a real deploy runs that step otherwise (#1072).
-GUARD_INPUTS='^scripts/tests/|^scripts/run-script-checks\.sh$|^scripts/check-ssr-purity\.(sh|ps1)$|^scripts/smoke\.(sh|ps1)$|^scripts/check-client-hypermedia\.(sh|ps1)$|^scripts/check-migration-safety\.(sh|ps1)$|^scripts/check-dockerfile-restore-graph\.(sh|ps1)$|^scripts/hetzner/(deploy|bootstrap|backup)\.sh$|^compose\.backup\.yaml$|^scripts/ci/(resolve-prod-baseline|n1-promotion-gate|resolve-verified-digests|rollback-to-previous-tag|cd-gate|desktop-release-check|desktop-release-cleanup|delete-merged-dependabot-branches|list-third-party-images)\.sh$|^scripts/sign-desktop-release\.sh$|^scripts/n1-compat\.sh$|(^|/)Dockerfile[^/]*$|^\.github/workflows/(pr-verify|ci|desktop-release|deploy)\.yml$'
+# scripts/watch/ and .docker/observability/report/ are here because the daily report runs them on the
+# maintainer's computer and on the monitoring server, and their self-tests are the only check before
+# that. One of them reads the shipped rules, daily-report.conf (ADR-0088).
+GUARD_INPUTS='^scripts/tests/|^scripts/run-script-checks\.sh$|^scripts/check-ssr-purity\.(sh|ps1)$|^scripts/smoke\.(sh|ps1)$|^scripts/check-client-hypermedia\.(sh|ps1)$|^scripts/check-migration-safety\.(sh|ps1)$|^scripts/check-dockerfile-restore-graph\.(sh|ps1)$|^scripts/hetzner/(deploy|bootstrap|backup)\.sh$|^compose\.backup\.yaml$|^scripts/ci/(resolve-prod-baseline|n1-promotion-gate|resolve-verified-digests|rollback-to-previous-tag|cd-gate|desktop-release-check|desktop-release-cleanup|delete-merged-dependabot-branches|list-third-party-images)\.sh$|^scripts/sign-desktop-release\.sh$|^scripts/n1-compat\.sh$|^scripts/watch/|^\.docker/observability/report/|(^|/)Dockerfile[^/]*$|^\.github/workflows/(pr-verify|ci|desktop-release|deploy)\.yml$'
 
 # Build-relevant despite matching INERT:
 #   * the two workflows that DEFINE the .NET gate;

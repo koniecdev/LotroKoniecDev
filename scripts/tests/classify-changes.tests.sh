@@ -171,6 +171,7 @@ expect_code 'the git attributes'                                '.gitattributes'
 # The loop rules name one folder and two files, never a prefix of a name.
 expect_code 'a folder next to the loop copy, not in it'         'scripts/claude-tools/settings.json'
 expect_code 'a file named like the loop settings'               'scripts/claude-loop.conf.bak'
+expect_code 'a file named like the rules of the daily report'   'scripts/watch/daily-report.conf.bak'
 expect_code 'such a C# file in a path git printed in quotes'    '"src/we\"ird/DockerfileParser.cs"'
 
 echo
@@ -253,6 +254,9 @@ expect 'code=true guards=true images=false'  'the script CD runs on a prod box (
 expect 'code=true guards=true images=false'  'the server stack (every test broker runs its RabbitMQ pin)' 'compose.hetzner.yaml'
 expect 'code=true guards=true images=false'  'the LOTRO alert rules (two log rule tests read them)' '.docker/observability/grafana/provisioning/alerting/lotrokoniecdev-alerts.yaml'
 expect 'code=false guards=false images=false' 'another observability config stays inert'      '.docker/observability/loki/loki.yaml'
+expect 'code=false guards=true images=false'  'the daily report on the computer'              'scripts/watch/daily-report.sh'
+expect 'code=false guards=true images=false'  'the rules of the daily report'                 'scripts/watch/daily-report.conf'
+expect 'code=false guards=true images=false'  'the daily report on the server'                '.docker/observability/report/day-numbers.sh'
 expect 'code=false guards=false images=false' 'the fleet alert rules stay inert'               '.docker/observability/grafana/provisioning/alerting/fleet-alerts.yaml'
 
 echo

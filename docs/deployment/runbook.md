@@ -4017,7 +4017,7 @@ message to a private Discord channel. On a normal day nothing pings. It uses fix
 | | |
 |---|---|
 | On the server | `/opt/obs/report/day-numbers.sh`, started by the key of `lotro-report` |
-| On the computer | `scripts/watch/daily-report.sh`, started every hour from 07:10 to 23:10. A run with nothing to do ends at once |
+| On the computer | `scripts/watch/daily-report.sh`, started every hour from 07:10 until late in the evening. A run with nothing to do ends at once |
 | Reports | `~/lotro-daily-report/reports/<day>.md`, kept 14 days |
 | Numbers of each day | `~/lotro-daily-report/days/<day>.tsv`, kept 14 days |
 | What the last runs did | `~/lotro-daily-report/last-run.log` |
@@ -4072,7 +4072,8 @@ scp -o IdentitiesOnly=yes -i ~/.ssh/lotro-daily-report /etc/hostname lotro-repor
 **Tuning.** When a number pings on a normal day, or a real problem did not ping, change its line in
 `scripts/watch/daily-report.conf`. The format is at the top of the file. The change goes through a pull
 request like any other, and it works on a computer after the checkout there is updated. A report that is
-already written does not change. To write it again, delete its file and start a run.
+already written does not change. To write it again with the new rules, delete its file and start a run.
+To ask the server for the numbers again too, also delete `~/lotro-daily-report/days/<day>.tsv`.
 
 **What the messages mean**
 
@@ -4081,8 +4082,9 @@ already written does not change. To write it again, delete its file and start a 
 | `<day>: <number>, <name>: <value>, usually <mean>` | open the report of that day |
 | `and <n> more in the reports of <days>` | the message is full; open the reports of those days too |
 | `…, more than <n>` or `…, less than <n>` | a fixed line was crossed; open the report |
-| `…: no data`, `… and <n> more numbers with no data` | Prometheus had nothing for that server or app on that day, or an app or Grafana wrote no log line all day. Look at the agent on that server |
+| `…: no data`, `… and <n> more with no data` | Prometheus had nothing for that server or app on that day, or an app or Grafana wrote no log line all day. Look at the agent on that server |
 | `Two-hour slices with no log lines at all, …` | logs were missing for at least two hours. The other numbers of that app are too low for that day, or `?` when it wrote nothing all day |
+| `Two-hour slices with too many request lines to read them all: <n>, …` | a flood of refused, failed or slow requests, on one app or on all. The error, path and slow numbers of all three apps are too low for that day |
 | `no report yet, because there was no connection to the staging server` | the server, the network of the computer, or the key. `~/lotro-daily-report/last-run.log` has the text of ssh. It tries again every hour |
 | `… because the monitoring on the staging server gave no usable answer` | Loki or Prometheus is down or refused a query: `docker ps` and `docker logs obs-loki` on the server |
 | `… because the report command on the staging server failed with exit code <n>` | `~/lotro-daily-report/last-run.log` has the server's text |

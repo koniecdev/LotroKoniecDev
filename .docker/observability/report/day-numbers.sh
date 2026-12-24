@@ -18,7 +18,8 @@
 #   3  Loki or Prometheus gave no usable answer
 #
 # Values: a number, `?` when nobody knows it (Prometheus has no series for it, or the log it is counted
-# from was empty all day), and for `version` the time of the deploy or `-`. A count of 0 is left out, except where a 0 is worth seeing.
+# from was empty all day), and for `version` the time of the deploy or `-`. A count of 0 is left out,
+# except where a 0 is worth seeing.
 #
 # Loki reads: slices of two hours at most, one query at a time. Loki has a small memory limit, and a
 # query over a whole day takes it close to that limit (ADR-0051, amendment of 2026-09-09).

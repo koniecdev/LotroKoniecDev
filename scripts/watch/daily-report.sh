@@ -409,7 +409,7 @@ compare() {
                 }
             }
             # A silent server leaves dozens of numbers with no data, and one line says it all.
-            if (unread) to_phone(2e15, first_unread (unread > 1 ? ", and " unread - 1 " more numbers with no data" : ""))
+            if (unread) to_phone(2e15, first_unread (unread > 1 ? ", and " unread - 1 " more with no data" : ""))
 
             printf "# LOTRO daily report, %s\n\n", day
             printf "Compared with the mean of %d earlier days.", days

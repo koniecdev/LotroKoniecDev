@@ -346,6 +346,40 @@ public sealed class SilentSignInTests : IClassFixture<ProductionFrontendFactory>
     }
 
     /// <summary>
+    /// The website restarted during the trip and the sign-in server is down, so the second host has no copy
+    /// of the discovery document. The visitor asked for no sign-in, so "login unavailable" would be wrong.
+    /// </summary>
+    [Theory]
+    [InlineData("code=the-code")]
+    [InlineData("error=server_error")]
+    [InlineData("error=login_required")]
+    public async Task Get_FailedReturnOfASilentSignInWhileTheSignInServerIsDown_ShowsTheWantedPage(string answer)
+    {
+        // Arrange
+        using WebApplicationFactory<Program> firstHost = CreateHost(new StubSignInServer());
+        using CookieJarBrowser firstBrowser = OpenRememberedBrowser(firstHost);
+        using HttpResponseMessage trip = await firstBrowser.GetAsync(WantedPage);
+        string state = AuthorizeQueryOf(trip)["state"].ToString();
+        using WebApplicationFactory<Program> host = _factory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services => services.Configure<OpenIdConnectOptions>(
+                OpenIdConnectDefaults.AuthenticationScheme,
+                options => options.BackchannelHttpHandler = new UnreachableServer())));
+        using CookieJarBrowser browser = new(host);
+        foreach (string[] cookie in CookieJarBrowser.SetCookiesOf(trip)
+                     .Select(setCookie => setCookie.Split(';', 2)[0].Split('=', 2)))
+        {
+            browser.SetCookie(cookie[0], cookie[1]);
+        }
+
+        // Act
+        using HttpResponseMessage response = await browser.GetAsync(ReturnAddress(answer, state));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        LocationOf(response).ShouldBe(WantedPage);
+    }
+
+    /// <summary>
     /// The way out kept the cookie here, so the wanted page would start the next trip, and that one the
     /// next.
     /// </summary>

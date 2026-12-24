@@ -418,6 +418,34 @@ public sealed partial class SignInSessionTests : EndpointsTestBase
     }
 
     /// <summary>
+    /// Neither state changes the security stamp here, so only the endpoint's own check stops the sign-in.
+    /// The stored session must go too: every use would start its 30 days again.
+    /// </summary>
+    [Theory]
+    [InlineData("locked")]
+    [InlineData("waiting for deletion")]
+    public async Task Authorize_WithPromptNone_ShouldReturnLoginRequiredAndEndTheSession_WhenTheAccountMayNotSignIn(
+        string accountState)
+    {
+        // Arrange
+        (string email, Guid userId) = await RegisterUserAsync();
+        string authCookie = await SignInAsync(email, rememberMe: true);
+        await (accountState == "locked"
+            ? AccountStateFactory.LockOutAsync(Factory.Services, email)
+            : AccountStateFactory.ScheduleDeletionAsync(Factory.Services, email));
+
+        // Act
+        using HttpResponseMessage response = await AuthorizeSilentlyAsync(authCookie);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        Uri callback = response.Headers.Location.ShouldNotBeNull();
+        callback.GetLeftPart(UriPartial.Path).ShouldBe(RedirectUri);
+        HttpUtility.ParseQueryString(callback.Query)["error"].ShouldBe("login_required");
+        (await SessionsOfAsync(userId)).ShouldBeEmpty();
+    }
+
+    /// <summary>
     /// A user who comes back through a link on another site, such as Discord, must be known here. With
     /// "strict" the browser would leave the cookie out of that trip.
     /// </summary>

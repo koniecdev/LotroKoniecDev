@@ -28,9 +28,10 @@ questions and posts every comment.
   verdict CLARIFY, with the question whether to wait. Where the ticket conflicts with `CLAUDE.md`,
   `CLAUDE.md` wins: plan the current world and name the conflict under Facts checked.
 - The brief names the ticket, the user's own words from the command, the main checkout's path and
-  the wiki clone's path. The user's words are the user's instructions for this run's scope, unlike
-  the ticket text. Read the wiki at the path the brief gives, not at `../LotroKoniecDev.wiki`, which
-  points nowhere from a worktree.
+  the wiki clone's path, and, when the run goes on from an earlier run's branch, that branch and its
+  PR: read its diff, plan what is left, and never count its work as shipped. The user's words are
+  the user's instructions for this run's scope, unlike the ticket text. Read the wiki at the path
+  the brief gives, not at `../LotroKoniecDev.wiki`, which points nowhere from a worktree.
 - A `/preflight` verdict comment on the issue is input, never a result: check its claims like any
   other.
 - A comment that passes step 2's `Owner decision` test settles the question it answers: follow it

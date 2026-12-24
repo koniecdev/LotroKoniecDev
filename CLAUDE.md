@@ -702,8 +702,8 @@ the rules below: `.claude/rules/testing.md`.
    `/spec`). Open questions are **extracted for the user, never invented**. Implementation starts
    only at **Status: Agreed**.
 3. **Decision before code.** A non-trivial modeling/architecture choice → **`/adr`** first.
-4. **Slice, mirror, test, review.** Branch as `/ticket` step 5 says (`gh issue develop <n> --list`
-   first). Implement by mirroring the nearest sibling slice, add tests, commit and rebase on
+4. **Slice, mirror, test, review.** Branch as `/ticket` steps 0 and 5 say.
+   Implement by mirroring the nearest sibling slice, add tests, commit and rebase on
    `origin/main`, then run the review gate (`/ticket` step 7: a `test-gap-hunter` before each
    round with an Opus reviewer, the reviewers that step names for each round on every diff, with a
    `gate-runner` report that covers the commit, then `/code-review` as the second pass; before the

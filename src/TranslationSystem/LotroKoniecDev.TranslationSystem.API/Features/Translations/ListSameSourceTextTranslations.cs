@@ -9,6 +9,7 @@ using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Domain.Core.Errors;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslationAggregate;
 using Microsoft.EntityFrameworkCore;
 
@@ -16,8 +17,9 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 
 /// <summary>
 /// The editor's "other rows with the same text" panel (#1347): live rows whose English is exactly the
-/// asked row's, so a translator sees how the same words were already translated. Text only, not the args
-/// columns: a shown match needs no argument identity. The count of empty rows for the copy into identical
+/// asked row's, so a translator sees how the same words were already translated. The rows with nothing to
+/// translate are left out (#1421). Text only, not the args columns: a shown match needs no argument
+/// identity. The count of empty rows for the copy into identical
 /// rows matches the args too (#1587), and the copy's link comes with it (ADR-0040 amendment).
 /// </summary>
 internal sealed class ListSameSourceTextTranslations : IEndpoint
@@ -40,9 +42,12 @@ internal sealed class ListSameSourceTextTranslations : IEndpoint
                 return Result.Failure<SameSourceTextTranslationsResponse>(DomainErrors.TranslationEntity.NotFound(query.Id));
             }
 
-            // A removed row is out of translation work, and it never carries the rel to this endpoint.
+            // A removed row and a row with nothing to translate are out of translation work, and neither ever
+            // carries the rel to this endpoint.
             AskedSource? asked = await _readDbContext.Translations
-                .Where(translation => translation.Id == query.Id && translation.RemovedInVersion == null)
+                .Where(translation => translation.Id == query.Id
+                                      && translation.RemovedInVersion == null
+                                      && translation.Status != TranslationStatus.NothingToTranslate)
                 .Select(translation => new AskedSource(
                     translation.SourceText,
                     translation.ArgsOrder,
@@ -59,7 +64,9 @@ internal sealed class ListSameSourceTextTranslations : IEndpoint
             string? argsId = asked.ArgsId;
 
             IQueryable<TranslationReadModel> liveGroup = _readDbContext.Translations
-                .Where(translation => translation.RemovedInVersion == null && translation.SourceText == sourceText);
+                .Where(translation => translation.RemovedInVersion == null
+                                      && translation.Status != TranslationStatus.NothingToTranslate
+                                      && translation.SourceText == sourceText);
 
             List<SameSourceTextItemResponse> items = await liveGroup
                 .Where(translation => translation.Id != query.Id)
@@ -118,7 +125,8 @@ internal sealed class ListSameSourceTextTranslations : IEndpoint
                 TranslationId translationId = TranslationId.FromValue(id);
                 Result<SameSourceTextTranslationsResponse> result = await handler.Handle(new Query(translationId), cancellationToken);
 
-                // A removed row is a 404 above, so every answer here is about a live row.
+                // A removed row and a row with nothing to translate are a 404 above, so every answer here is
+                // about a live row still in translation work.
                 return result.IsSuccess
                     ? HateoasResults.Ok(result.Value, async response =>
                         response.Links = await translationLinkFactory.CreateSameSourceTextLinksAsync(

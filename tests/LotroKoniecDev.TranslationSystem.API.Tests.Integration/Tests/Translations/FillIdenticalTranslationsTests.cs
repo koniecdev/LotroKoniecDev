@@ -602,6 +602,46 @@ public sealed class FillIdenticalTranslationsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Fill_OnARowWithNothingToTranslate_ShouldReturn422AndLeaveNoTrace()
+    {
+        // Arrange
+        Translation row = Row(1, source: "..");
+        await SeedAsync(row, Row(2, source: ".."));
+
+        // Act
+        HttpResponseMessage response = await FillAsync(TranslatorClient(), row.Id, Polish);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (await ReadErrorCodeAsync(response)).ShouldBe("TranslationEntity.CannotEditNothingToTranslate");
+        (await ReadRowsAsync()).ShouldAllBe(translation => translation.TranslatedText == null);
+        (await CountPermitsAsync()).ShouldBe((0, 0));
+    }
+
+    [Fact]
+    public async Task Fill_WhenTheIdenticalRowsHaveNothingToTranslate_ShouldSaveTheRowAloneAndLeaveThemAsTheyAre()
+    {
+        // Arrange: only a row that already had Polish can still be saved with such an English (#1421).
+        Translation row = NeedsReviewRow(1, "Stara", newSource: "..");
+        await SeedAsync(row, Row(2, source: ".."), Row(3, source: ".."));
+
+        // Act
+        HttpResponseMessage response = await FillAsync(TranslatorClient(), row.Id, Polish);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        FillIdenticalTranslationsResponse body = (await response.Content.ReadFromJsonAsync<FillIdenticalTranslationsResponse>(JsonOptions))!;
+        body.FilledCount.ShouldBe(0);
+        body.TranslationSaved.ShouldBeTrue();
+        (await ReadRowsAsync()).Select(translation => (translation.FragmentKey.GossipId, translation.Status)).ShouldBe([
+            (1L, TranslationStatus.NeedsReview),
+            (2L, TranslationStatus.NothingToTranslate),
+            (3L, TranslationStatus.NothingToTranslate)
+        ]);
+        (await CountPermitsAsync()).Saves.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task Fill_WithTheEmptyId_ShouldReturn400WithTheValidationCode()
     {
         // Act
@@ -830,13 +870,13 @@ public sealed class FillIdenticalTranslationsTests : IAsyncLifetime
         return row;
     }
 
-    /// <summary>A row whose English changed to <see cref="SourceText"/> after it got Polish (spec 0001).</summary>
-    private Translation NeedsReviewRow(long gossipId, string polish)
+    /// <summary>A row whose English changed to <paramref name="newSource"/> after it got Polish (spec 0001).</summary>
+    private Translation NeedsReviewRow(long gossipId, string polish, string newSource = SourceText)
     {
         Translation row = Row(gossipId, source: "Old spear[E]", polish: polish);
         AddSeedStep(row, (_, seeded) =>
         {
-            seeded.ApplySourceChange(TranslationSource.Create(SourceText, null, null).Value, _versionId, Now);
+            seeded.ApplySourceChange(TranslationSource.Create(newSource, null, null).Value, _versionId, Now);
             return Task.CompletedTask;
         });
         return row;

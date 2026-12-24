@@ -72,7 +72,7 @@ internal sealed class GetTranslation : IEndpoint
                 return HateoasResults.Ok(row.ToResponse(), async response =>
                 {
                     response.Links = await translationLinkFactory.CreateTranslationLinksAsync(
-                        response.Id, row.IsRemoved, callerIsTranslator);
+                        response.Id, response.Status, row.IsRemoved, callerIsTranslator);
 
                     TranslationProposalResponse?[] proposals = [response.LiveProposal, response.WaitingProposal];
                     foreach (TranslationProposalResponse proposal in proposals.OfType<TranslationProposalResponse>())

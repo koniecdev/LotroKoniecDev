@@ -7,7 +7,8 @@ namespace LotroKoniecDev.TranslationSystem.Contracts.Translations;
 /// <summary>
 /// The list's query options. The API binds this record and every client builds the address from it, so
 /// each option name is written once, as a property name here (#1478). <see cref="Status"/> null means
-/// every status; <see cref="ConflictsOnly"/> keeps the rows whose identical English has different Polish
+/// every status but <see cref="TranslationStatus.NothingToTranslate"/>, whose rows come back only when it
+/// asks for them (#1421); <see cref="ConflictsOnly"/> keeps the rows whose identical English has different Polish
 /// (#1347); <see cref="Match"/> says how <see cref="Search"/> must match (#1477); <see cref="Mine"/> keeps
 /// the rows whose shown Polish text the caller wrote (the waiting proposal, else the live one), newest
 /// written first when no sort is given (#1491, spec 0014). <see cref="ChangeWaiting"/> keeps the approved

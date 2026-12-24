@@ -75,7 +75,9 @@ internal sealed class GetPublicProgress : IEndpoint
                 .Select(group => new { Status = group.Key, Count = group.Count() })
                 .ToDictionaryAsync(group => group.Status, group => group.Count, cancellationToken);
 
-            int total = countByStatus.Values.Sum();
+            // A row with nothing to translate is no work, so no number here counts it (#1421).
+            int nothingToTranslate = countByStatus.GetValueOrDefault(TranslationStatus.NothingToTranslate);
+            int total = countByStatus.Values.Sum() - nothingToTranslate;
             int approved = countByStatus.GetValueOrDefault(TranslationStatus.Approved);
 
             // The same three statuses as the dashboard stats.

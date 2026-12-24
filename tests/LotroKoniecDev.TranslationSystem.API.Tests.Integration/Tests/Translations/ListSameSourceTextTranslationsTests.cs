@@ -314,6 +314,44 @@ public sealed class ListSameSourceTextTranslationsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Get_WhenTheRowHasNothingToTranslate_ShouldReturn404()
+    {
+        // Arrange: such a row is out of translation work, like a removed one (#1421).
+        Translation row = Row(1, "..", polish: null);
+        await SeedAsync(row, Row(2, "..", polish: null));
+
+        // Act
+        HttpResponseMessage response = await TranslatorClient().GetAsync(SameSourceTextUri(row.Id));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Get_WhenTheTwinsHaveNothingToTranslate_ShouldLeaveThemOutOfTheListTheNumbersAndTheFill()
+    {
+        // Arrange: a row with Polish keeps it when its English loses its last letter; the empty rows with that
+        // English are out of translation work (#1421).
+        Translation row = Row(1, SourceText, "Topór wojenny");
+        Func<ApplicationWriteDbContext, Translation, Task> savePolish = _seedSteps[row.Id];
+        _seedSteps[row.Id] = async (dbContext, seeded) =>
+        {
+            await savePolish(dbContext, seeded);
+            seeded.ApplySourceChange(TranslationSource.Create("..", null, null).Value, _versionId, Now);
+        };
+        await SeedAsync(row, Row(2, "..", polish: null), Row(3, "..", polish: null));
+
+        // Act
+        SameSourceTextTranslationsResponse body = await GetWithLinksAsync(row.Id);
+
+        // Assert
+        body.Items.ShouldBeEmpty();
+        body.TotalCount.ShouldBe(0);
+        body.EmptyIdenticalCount.ShouldBe(0);
+        body.Links.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Get_WithUnknownId_ShouldReturn404()
     {
         // Act

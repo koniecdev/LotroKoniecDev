@@ -341,7 +341,8 @@ mean the rule below.
 
 **The rule.** A move to a new Grafana minor is a pull request of our own, to an image that holds the
 Prometheus, Loki and Tempo data sources and whose scan is clean: 0 findings left, with no new
-`Waiting for a vendor fix` entry. From 13.2 on, that pull request also sets
+`Waiting for a vendor fix` entry. It takes the newest minor that meets this and gets patches for at
+least two more months. From 13.2 on, that pull request also sets
 `GF_PLUGINS_PREINSTALL_AUTO_UPDATE: "false"` in the compose file, because otherwise Grafana replaces
 the scanned data sources at start with newer builds the scan never saw. When the pinned minor is
 about to lose its patches and no supported minor meets this, take the minor with the fewest distinct
@@ -366,6 +367,8 @@ variants of the image. With Trivy 0.70.0 and no exceptions, 13.1.13 had:
 | Variant | Findings |
 |---|---|
 | standard | 21: 13 in Alpine packages, 6 in the bundled zipkin program, 2 in Tempo |
+| `-slim` | 15: 13 in Alpine packages, 2 in Tempo |
+| `-ubuntu` | 10: 2 in Ubuntu packages, 6 in zipkin, 2 in Tempo |
 | `-distroless` | 8: 6 in zipkin, 2 in Tempo |
 | `-ubuntu-slim` | 4: 2 in Ubuntu packages, 2 in Tempo |
 | `-distroless-slim` | 2, both in Tempo |
@@ -380,10 +383,12 @@ variants of the image. With Trivy 0.70.0 and no exceptions, 13.1.13 had:
   setting.
 - Grafana also downloads four Drilldown apps at start, as 13.0 did. They run only in the browser,
   and the image scan does not cover them.
-- The image has no shell and no `wget`. The runbook shows how to query Grafana from `obs-prometheus`.
+- The image has no shell and no `wget`. The runbook shows how to query Grafana from
+  `obs-prometheus`.
 
 **Not taken.** Our own image with the three data source programs does not help from 13.2 on today:
-their newest builds carry the same findings (Loki 13.2.6: 6, Prometheus 13.3.2: 6, Tempo 13.5.1: 8).
+the newest builds of these programs on grafana.com carry the same findings (the Loki one, 13.2.6, has
+6; the Prometheus one, 13.3.2, has 6; the Tempo one, 13.5.1, has 8).
 `GF_PLUGINS_PREINSTALL_DISABLED` in the real compose file would make what runs always equal to what
 was scanned, but on 13.1 only the Drilldown apps are left to download, and a fresh volume would lose
 those pages.

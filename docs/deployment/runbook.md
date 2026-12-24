@@ -3754,8 +3754,9 @@ rsync -az --chown=deploy:deploy docs/observability/alerting/  lotro-staging:/opt
 Run `docker restart obs-grafana` after TheKittySaver's two lines, so Grafana reads its new provisioning.
 
 **The Grafana container has no shell and no `wget`** (ADR-0076, amendment of 2026-12-24), so
-`docker exec obs-grafana …` fails. Query Grafana, Loki and Tempo from `obs-prometheus`, which is on
-the same network and has `wget`:
+`docker exec obs-grafana sh …` and `docker exec obs-grafana wget …` fail
+(`docker exec obs-grafana grafana cli …` still works). Query Grafana, Loki and Tempo from
+`obs-prometheus`, which is on the same network and has `wget`:
 
 ```bash
 ssh lotro-staging "docker exec obs-prometheus wget -qO- http://grafana:3000/metrics"

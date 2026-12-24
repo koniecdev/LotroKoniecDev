@@ -101,9 +101,11 @@ rules of ADR-0023, like a column. The migration guard does not see such a rename
 because the Companion files and our export can come from different game versions, and many entries may
 share one text (spec 0008; ADR-0079 §2).
 
-`CompanionDatasets.ImportedById` points at the translator profile, which always exists. So it is a
-foreign key with no navigation. It refuses to delete the profile, because an audit row keeps its author.
-An erased account keeps its profile row (ADR-0065).
+`CompanionDatasets.ImportedById` is a foreign key to the translator profile, with no navigation. The import
+creates the profile itself before it writes this row, as every save does (INV-8.4), because the middleware
+gives no guarantee. The key refuses to delete the profile, because an audit row keeps its author. An erased
+account keeps its profile row (ADR-0065). #366 decides whether the export of a person's data (ADR-0032)
+shows these rows.
 
 ### 7. A role is text. A kind is an enum to write and text to read
 

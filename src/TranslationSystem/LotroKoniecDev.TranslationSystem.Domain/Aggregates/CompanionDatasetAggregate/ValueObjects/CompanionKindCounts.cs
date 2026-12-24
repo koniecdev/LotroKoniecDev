@@ -15,13 +15,13 @@ public sealed class CompanionKindCounts : ValueObject
     public int Slots { get; private init; }
 
     /// <summary>
-    /// Slots whose text we had at the time of the import.
+    /// Slots that matched a live translation row at the time of the import.
     /// </summary>
     public int MatchedSlots { get; private init; }
 
     /// <summary>
-    /// Slots whose text we did not have. Some are normal: their files and our export can come from
-    /// different game versions.
+    /// Slots with no live row: it is missing, or an import marked it as removed. Some are normal, because
+    /// their files and our export can come from different game versions (spec 0008).
     /// </summary>
     public int DanglingSlots { get; private init; }
 

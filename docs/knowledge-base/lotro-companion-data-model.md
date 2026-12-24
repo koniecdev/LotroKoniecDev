@@ -160,6 +160,10 @@ attribute is missing, so a mapper checks for a blank value too. Every quest and 
 houses an `address` instead. In emotes, housing, traitTrees and legacies no record with texts has a
 name. In `races.xml` the `name` is a text token, and the English name is in `legacyLabel`.
 
+**A `level` below zero is a code.** `ChallengeLevel.java` in `lotro-core` defines `-1` as "Character Level"
+and `-2` as "Skirmish Level". In the local files of Update 50.3 (`lotro-data` at `cc65135`) 1,640 of 15,489
+quests have `-1` and 640 have `-2`. No deed has one.
+
 **Sizes.** The longest name has 175 characters (`titles.xml`), the longest English category label 82, and
 the longest name of an attribute that holds a token 19. Some names hold a line feed (781 sets, 378 items).
 

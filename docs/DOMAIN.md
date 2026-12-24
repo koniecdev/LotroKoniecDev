@@ -220,7 +220,7 @@ nie zmienia.
 | `Did` | `CatalogEntryDid` (VO) | id z gry; wskazuje wpis tylko razem z rodzajem |
 | `Kind` | `CatalogKind` | rodzaj; baza trzyma jego nazwę jako tekst |
 | `Name` / `Category` | `CatalogEntryName` / `CatalogEntryCategory?` (VO) | angielska nazwa i kategoria, w jednej linii |
-| `Level` | `int?` | poziom; bywa ujemny |
+| `Level` | `int?` | poziom z pliku źródłowego; `-1` (poziom postaci) i `-2` (poziom potyczki) to kody, nie poziomy |
 | `TextSlots` | `IReadOnlyList<CatalogTextSlot>` | teksty wpisu, zawsze w kolejności `SortOrder` |
 
 `Create(did, kind, name, category, level, texts)` dostaje teksty jako listę `CatalogText` i odmawia pustej.

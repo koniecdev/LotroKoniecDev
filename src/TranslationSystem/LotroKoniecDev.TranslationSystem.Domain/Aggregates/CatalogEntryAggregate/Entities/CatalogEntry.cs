@@ -24,7 +24,8 @@ public sealed class CatalogEntry : AggregateRoot<CatalogEntryId>
     public CatalogEntryCategory? Category { get; }
 
     /// <summary>
-    /// Can be below zero: the game has quests of level -2.
+    /// Kept as the source file gives it. Two values below zero are codes, not levels: -1 is the level of the
+    /// character and -2 the level of the skirmish (spec 0008).
     /// </summary>
     public int? Level { get; }
 

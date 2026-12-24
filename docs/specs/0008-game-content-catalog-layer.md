@@ -139,7 +139,9 @@ catalog entry covers.
   lives in the `Name` slot via `rawName`'s token). `Name` is never blank; ADR-0086 says what a mapper
   does with a record that has no name. `Category` = resolved English enum label when
   the enum files are present in the zip, else the raw code as string. `Level` = `level=` when
-  present.
+  present. Two values are codes, not levels: `-1` means the level of the character and `-2` the level of the
+  skirmish (`ChallengeLevel` in LOTRO Companion). 2,280 of 15,489 quests carry one (Update 50.3), so a sort
+  and a page must not treat them as low levels.
 - The dataset row records: freeform label (admin-entered, e.g. "24.9 / U48.5"), counts
   (entries, slots, matched, dangling, per kind), `ImportedAt`, `ImportedById`. History appends;
   the newest row is "current" (display-only metadata — slots/entries themselves are the truth).

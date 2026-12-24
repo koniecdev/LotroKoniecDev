@@ -438,7 +438,8 @@ Two details worth quoting in an interview:
 
 - **Validation order is fixed**: empty check → trim → length → format. So an all-spaces input
   fails as "empty", never as "wrong format" — the same error codes everywhere. The catalog's texts
-  first lose the characters the game never uses, because PostgreSQL refuses one of them.
+  first lose the characters the game never uses, because PostgreSQL refuses one of them. One code
+  differs: a blank category of a catalog entry fails as `Blank`, because the category is optional.
 - Value objects compare **by content** (the base class compares a list of "atomic values"), not
   by reference. Two `FragmentKey(1, 5)` instances are equal. Entities compare by ID.
 

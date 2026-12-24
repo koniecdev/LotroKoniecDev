@@ -19,6 +19,7 @@ public sealed class EmailServiceTests
     private const string SenderEmail = "no-reply@example.com";
 
     private static readonly EmailBody Body = new("<p>Treść</p>", "Treść");
+    private static readonly TimeSpan ReceiveTimeout = TimeSpan.FromSeconds(30);
 
     [Fact]
     public async Task SendAsync_WithReplyToSet_NamesOnlyThatAddressForReplies()
@@ -34,7 +35,7 @@ public sealed class EmailServiceTests
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
-        using MimeMessage received = await smtpServer.ReceivedMessageAsync;
+        using MimeMessage received = await smtpServer.ReceivedMessageAsync.WaitAsync(ReceiveTimeout);
         received.Headers[HeaderId.ReplyTo].ShouldBe("replies@example.org");
         received.From.Mailboxes.ShouldHaveSingleItem().Address.ShouldBe(SenderEmail);
     }
@@ -56,7 +57,7 @@ public sealed class EmailServiceTests
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
-        using MimeMessage received = await smtpServer.ReceivedMessageAsync;
+        using MimeMessage received = await smtpServer.ReceivedMessageAsync.WaitAsync(ReceiveTimeout);
         received.Headers.Contains(HeaderId.ReplyTo).ShouldBeFalse();
         received.From.Mailboxes.ShouldHaveSingleItem().Address.ShouldBe(SenderEmail);
     }

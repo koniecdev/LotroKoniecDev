@@ -120,7 +120,7 @@ agregatu.
   recenzent, przy `UpdatedAt` z jego strony; zatwierdzić można tylko oczekującą albo tę w grze,
   inaczej 409, poza powtórką własnego zatwierdzenia (spec 0014). Wymaga polskiej treści i
   nieusuniętego wiersza. Tekst z inną liczbą znaczników `<--DO_NOT_TOUCH!-->` niż obecny angielski
-  odmawia tym samym błędem co zapis (#1524). Ustawia `Approved`, stempluje recenzenta, czyści
+  odrzuca tym samym błędem co zapis (#1524). Ustawia `Approved`, stempluje recenzenta, czyści
   `PreviousSourceText`, przesuwa `LiveProposalId` (kopię z ponownego zatwierdzenia EF wstawia przez
   `LiveProposal`), zwraca `Result`.
 

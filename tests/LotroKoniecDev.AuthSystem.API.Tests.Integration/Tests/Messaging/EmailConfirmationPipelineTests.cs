@@ -355,6 +355,30 @@ public sealed class EmailConfirmationPipelineTests : IClassFixture<BrokeredAuthS
     }
 
     /// <summary>
+    /// The publisher declares only when it opens its channel, and a refused message leaves that channel open, so
+    /// only the consumer's look can put the binding back.
+    /// </summary>
+    [Fact]
+    public async Task Pipeline_ShouldDeliverTheNextConfirmationEmail_WhenSomebodyRemovedTheBinding()
+    {
+        // Arrange: a warm pipeline, with the consumer attached and the publisher's channel open
+        await UserFactory.RegisterRandomUserUnconfirmedAsync(_apiClient, _faker, _confirmationEmailSpy);
+        await using IConnection connection = await _factory.Broker.ConnectAsync(CancellationToken.None);
+        await using IChannel channel = await connection.CreateChannelAsync();
+        await channel.QueueUnbindAsync(
+            RabbitMqTopology.EmailQueue,
+            RabbitMqTopology.EmailsExchange,
+            RabbitMqTopology.EmailBindingPattern);
+
+        // Act: the broker refuses the message until the queue is bound again, and the relay's retry delivers it
+        (RegisterRequest request, IdentityId _) = await UserFactory.RegisterRandomUserUnconfirmedAsync(
+            _apiClient, _faker, _confirmationEmailSpy);
+
+        // Assert: the helper waited for the mail
+        _confirmationEmailSpy.ConfirmationEmailsTo(request.Email).ShouldHaveSingleItem();
+    }
+
+    /// <summary>
     /// A meter the start-up code does not add never leaves the process, and both alerts then stay quiet for
     /// good.
     /// </summary>

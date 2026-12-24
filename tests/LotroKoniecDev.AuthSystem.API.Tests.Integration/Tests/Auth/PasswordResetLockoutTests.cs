@@ -38,14 +38,14 @@ public sealed partial class PasswordResetLockoutTests : EndpointsTestBase
     {
         // Arrange
         (string email, _) = await RegisterAsync();
-        await LockWithWrongPasswordsAsync(email);
+        await LockOnTheLoginPageAsync(email);
         (await ResetAsync(path, email, await CreateResetTokenAsync(email), NewPassword)).Succeeded.ShouldBeTrue();
 
         // Act
-        bool signedIn = await SignInOnTheLoginPageAsync(email, NewPassword);
+        FormOutcome signIn = await SignInOnTheLoginPageAsync(email, NewPassword);
 
         // Assert
-        signedIn.ShouldBeTrue();
+        signIn.Succeeded.ShouldBeTrue();
     }
 
     [Theory]
@@ -102,7 +102,7 @@ public sealed partial class PasswordResetLockoutTests : EndpointsTestBase
         DateTimeOffset? lockoutEnd = (await GetUserAsync(email)).LockoutEnd;
 
         // Act
-        ResetOutcome outcome = await SendARefusedResetAsync(path, email, refusal);
+        FormOutcome outcome = await SendARefusedResetAsync(path, email, refusal);
 
         // Assert
         outcome.Body.ShouldContain(expectedAnswer);
@@ -126,7 +126,7 @@ public sealed partial class PasswordResetLockoutTests : EndpointsTestBase
         await SendWrongPasswordsAsync(email, WrongPasswordsThatLock - 1);
 
         // Act
-        ResetOutcome outcome = await SendARefusedResetAsync(path, email, refusal);
+        FormOutcome outcome = await SendARefusedResetAsync(path, email, refusal);
 
         // Assert
         outcome.Body.ShouldContain(expectedAnswer);
@@ -144,16 +144,19 @@ public sealed partial class PasswordResetLockoutTests : EndpointsTestBase
         // Arrange: the freeze ends every reset link sent before it, so the token comes after it
         (string email, Guid userId) = await RegisterAsync();
         await FreezeAsync(userId, freezeEnd);
-        DateTimeOffset? lockoutEnd = (await GetUserAsync(email)).LockoutEnd;
+        ApplicationUser frozen = await GetUserAsync(email);
         string resetToken = await CreateResetTokenAsync(email);
 
         // Act
-        ResetOutcome outcome = await ResetAsync(path, email, resetToken, NewPassword);
+        FormOutcome outcome = await ResetAsync(path, email, resetToken, NewPassword);
 
         // Assert
         outcome.Succeeded.ShouldBeTrue();
-        (await GetUserAsync(email)).LockoutEnd.ShouldBe(lockoutEnd);
-        (await SignInOnTheLoginPageAsync(email, NewPassword)).ShouldBeFalse();
+        ApplicationUser user = await GetUserAsync(email);
+        user.PasswordHash.ShouldNotBe(frozen.PasswordHash);
+        user.LockoutEnd.ShouldBe(frozen.LockoutEnd);
+        FormOutcome signIn = await SignInOnTheLoginPageAsync(email, NewPassword);
+        signIn.Body.ShouldContain("Nieprawidłowy e-mail lub hasło.");
     }
 
     /// <summary>
@@ -171,7 +174,7 @@ public sealed partial class PasswordResetLockoutTests : EndpointsTestBase
         string resetToken = await CreateResetTokenAsync(email);
 
         // Act
-        ResetOutcome outcome = await ResetAsync(path, email, resetToken, NewPassword);
+        FormOutcome outcome = await ResetAsync(path, email, resetToken, NewPassword);
 
         // Assert
         outcome.Succeeded.ShouldBeTrue();
@@ -221,7 +224,21 @@ public sealed partial class PasswordResetLockoutTests : EndpointsTestBase
     private async Task LockWithWrongPasswordsAsync(string email)
     {
         await SendWrongPasswordsAsync(email, WrongPasswordsThatLock);
+        await EnsureLockedAsync(email);
+    }
 
+    private async Task LockOnTheLoginPageAsync(string email)
+    {
+        for (int attempt = 0; attempt < WrongPasswordsThatLock; attempt++)
+        {
+            await SignInOnTheLoginPageAsync(email, WrongPassword);
+        }
+
+        await EnsureLockedAsync(email);
+    }
+
+    private async Task EnsureLockedAsync(string email)
+    {
         if ((await GetUserAsync(email)).LockoutEnd is null)
         {
             throw new InvalidOperationException($"{WrongPasswordsThatLock} wrong passwords did not lock '{email}'.");
@@ -274,7 +291,7 @@ public sealed partial class PasswordResetLockoutTests : EndpointsTestBase
         return await db.Users.AsNoTracking().SingleAsync(user => user.Email == email);
     }
 
-    private async Task<ResetOutcome> SendARefusedResetAsync(ResetPath path, string email, Refusal refusal)
+    private async Task<FormOutcome> SendARefusedResetAsync(ResetPath path, string email, Refusal refusal)
     {
         Factory.PwnedPasswords.MarkBreached(BreachedPassword);
         string goodToken = await CreateResetTokenAsync(email);
@@ -288,7 +305,7 @@ public sealed partial class PasswordResetLockoutTests : EndpointsTestBase
         };
     }
 
-    private async Task<ResetOutcome> ResetAsync(ResetPath path, string email, string token, string newPassword)
+    private async Task<FormOutcome> ResetAsync(ResetPath path, string email, string token, string newPassword)
     {
         if (path is ResetPath.Api)
         {
@@ -296,7 +313,7 @@ public sealed partial class PasswordResetLockoutTests : EndpointsTestBase
                 new Uri("auth/reset-password", UriKind.Relative),
                 new ResetPasswordRequest(email, token, newPassword));
 
-            return new ResetOutcome(
+            return new FormOutcome(
                 apiResponse.StatusCode is HttpStatusCode.OK, await apiResponse.Content.ReadAsStringAsync());
         }
 
@@ -308,11 +325,11 @@ public sealed partial class PasswordResetLockoutTests : EndpointsTestBase
             ["ConfirmPassword"] = newPassword
         });
 
-        return new ResetOutcome(
+        return new FormOutcome(
             pageResponse.StatusCode is HttpStatusCode.Redirect, await pageResponse.Content.ReadAsStringAsync());
     }
 
-    private async Task<bool> SignInOnTheLoginPageAsync(string email, string password)
+    private async Task<FormOutcome> SignInOnTheLoginPageAsync(string email, string password)
     {
         using HttpResponseMessage response = await PostToPageAsync("/Account/Login", new Dictionary<string, string>
         {
@@ -320,13 +337,8 @@ public sealed partial class PasswordResetLockoutTests : EndpointsTestBase
             ["Password"] = password
         });
 
-        if (response.StatusCode is HttpStatusCode.Redirect)
-        {
-            return true;
-        }
-
-        (await response.Content.ReadAsStringAsync()).ShouldContain("Nieprawidłowy e-mail lub hasło.");
-        return false;
+        return new FormOutcome(
+            response.StatusCode is HttpStatusCode.Redirect, await response.Content.ReadAsStringAsync());
     }
 
     /// <summary>
@@ -364,5 +376,5 @@ public sealed partial class PasswordResetLockoutTests : EndpointsTestBase
         WeakPassword
     }
 
-    private sealed record ResetOutcome(bool Succeeded, string Body);
+    private sealed record FormOutcome(bool Succeeded, string Body);
 }

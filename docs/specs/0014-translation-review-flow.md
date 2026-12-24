@@ -681,10 +681,11 @@ The owner decisions made after 13 November, and the gaps the reviews of this spe
   had 13,990 rows with Polish (12,149 `Approved`, 1,841 `Draft`, none "Do ponownego sprawdzenia") and
   staging 39 (27, 9 and 3), and neither had a row the stop would refuse (a read-only count).
 - **What the fill (#1593) writes.** A fill adds a waiting proposal on this row when the text changed,
-  and one on each empty row with the same English, with the origin "copy of an identical text" and a
+  and one on each other row with the same English that has no approved translation (empty rows, and drafts
+  since #1648, whose waiting proposal it replaces), with the origin "copy of an identical text" and a
   link to the proposal it copies: this row's new proposal, or the waiting or live proposal whose text
   the form showed. The fill compares the typed text with that shown text, so an unchanged fill adds
-  nothing to this row and spends no overwrite. A fill never rebuilds the file.
+  nothing to this row and spends no overwrite on it. A fill never rebuilds the file.
 - **Costs this release accepts.**
   - A save with the same text as the waiting proposal still adds a proposal and spends an overwrite,
     as every save is a proposal (wiki `Mechanizm-diff`, the 2026-11-25 decision). So does a plain

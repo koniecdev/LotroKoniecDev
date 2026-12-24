@@ -264,7 +264,7 @@ both boxes run `ASPNETCORE_ENVIRONMENT=Production`.
 | `TranslationFileDiskCache__Directory` | — (unset → a private folder per process in the temp folder) | `/tmp/lotro-translation-files` (set in `compose.hetzner.yaml`) | optional | plain | Where full downloads of the translation file are served from (ADR-0064). Fixed in the containers, so a crash restart reuses and sweeps the one copy (about 82 MB at full size) instead of leaving one behind. It must belong to this one process; an empty value stops the boot. |
 | `TranslationSaveBudget__SaveLimit` | — (default `1000`) | from `TMS_SAVE_LIMIT`, default `1000` | optional | plain | Saves one plain translator account (not admin, not reviewer) may make in the window (ADR-0072, #687, #1488). Past it the save is refused with 429. At least 1, or tms-api stops at boot. |
 | `TranslationSaveBudget__SaveAlertThreshold` | — (default `500`) | from `TMS_SAVE_ALERT_THRESHOLD`, default `500` | optional | plain | From this save on, every save logs the Warning that the `lotro-translation-save-budget` alert mails. Between 1 and `SaveLimit`. |
-| `TranslationSaveBudget__OverwriteLimit` | — (default `100`) | from `TMS_OVERWRITE_LIMIT`, default `100` | optional | plain | Saves on a row that already has Polish, counted inside the save budget. Past it only such saves are refused; rows with no Polish still save. Raise it for the days after a large game update, when translators correct many rows. At least 1. |
+| `TranslationSaveBudget__OverwriteLimit` | — (default `100`) | from `TMS_OVERWRITE_LIMIT`, default `100` | optional | plain | Saves on a row that already has Polish, counted inside the save budget. Past it only such saves are refused; rows with no Polish still save. A copy into identical rows counts each draft it replaces, and is refused as a whole when they do not fit (#1648). Raise it for the days after a large game update, when translators correct many rows. At least 1. |
 | `TranslationSaveBudget__OverwriteAlertThreshold` | — (default `50`) | from `TMS_OVERWRITE_ALERT_THRESHOLD`, default `50` | optional | plain | The overwrite Warning, as for saves. Between 1 and `OverwriteLimit`. |
 | `TranslationSaveBudget__WindowHours` | — (default `24`) | from `TMS_SAVE_BUDGET_WINDOW_HOURS`, default `24` | optional | plain | The rolling window both budgets count in. 1 to 720 (30 days, the privacy policy's limit for technical data). The counts are kept in the `TranslationSaves` table, so a deploy or a restart does not reset them. Rows older than the window are deleted on the next save, by any account (#1488). |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://localhost:4317` (launchSettings) | `http://10.60.0.1:4317` | optional | plain | See the auth-api row. |
@@ -3791,6 +3791,8 @@ text changes, the rule file changes with it and needs the sync too.
   database.
 - **More than 100 translations overwritten in 24 hours** (`lotro-translation-overwrites-total`,
   warning): saves that replaced Polish already on a row, from all accounts together, admins included.
+  A copy into identical rows writes one line per draft it replaces, so one press by an admin or a
+  Reviewer on a large group can pass it (#1648).
   It blocks nothing. One mail when the total passes 100, a repeat every 6 hours while it stays above,
   and a resolved mail when it drops. The 100 and the 24 hours are in the rule file, not in `.env`.
 

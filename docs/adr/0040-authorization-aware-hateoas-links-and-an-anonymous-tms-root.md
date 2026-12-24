@@ -190,8 +190,9 @@ its **own endpoint and its own rel**. It is never a flag or an option on an exis
   decides, per caller and per state, whether the bigger action exists at all (§1).
 - **Where the link goes.** On the representation where the server knows the state rule that decides
   the action, which is not always the resource the address names. The first case is `fill-identical`
-  (`POST /api/v1/translations/{id}/fill-identical`, spec 0019): its state rule is "at least one empty
-  row has the same English", which the panel of identical rows (`same-source-text`) already computes,
+  (`POST /api/v1/translations/{id}/fill-identical`, spec 0019): its state rule is "at least one
+  other row with the same English has no approved translation" (an empty row or, since #1648, a draft),
+  which the panel of identical rows (`same-source-text`) already computes,
   so the link is on that panel and not on the row. It is id-keyed, so it stays out of the discovery
   document (§3).
 - **What stays.** Every rule above: the link is replayed against the target's policy, and a link

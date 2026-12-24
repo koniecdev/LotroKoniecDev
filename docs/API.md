@@ -555,11 +555,12 @@ game update invalidated the row; it is set from the invalidation until the row i
 panel. It returns the other live rows whose `SourceText` is exactly the row's (the args columns do not
 matter here): rows with Polish first, then `(FileId, GossipId)`, at most **50**. `totalCount` counts
 all of them; `hasConflictingTranslations` is `true` when the live group, this row included, has two
-or more different non-null Polish texts. `emptyIdenticalCount` counts every other live row with no
-Polish whose text **and** args columns are the row's, not only the 50 shown: the rows the fill below
-would write (#1587). Nothing is written. Clients follow the `same-source-text` rel on the translation
+or more different non-null Polish texts. `fillableIdenticalCount` counts every other live row with no
+approved translation (empty rows and drafts) whose text **and** args columns are the row's, not only the
+50 shown: the rows the fill below can write (#1587, #1648). A draft that already holds this row's text
+counts too. Nothing is written. Clients follow the `same-source-text` rel on the translation
 rather than build the URL. For a caller who asks for links, the answer carries `fill-identical` while
-`emptyIdenticalCount` is at least 1.
+`fillableIdenticalCount` is at least 1.
 
 ```json
 {
@@ -570,26 +571,31 @@ rather than build the URL. For a caller who asks for links, the answer carries `
   ],
   "totalCount": 2,
   "hasConflictingTranslations": true,
-  "emptyIdenticalCount": 0
+  "fillableIdenticalCount": 2
 }
 ```
 
-**`POST /translations/{id}/fill-identical`** (#1587, spec 0019) — saves one text in this row and in every
-empty row with the same English. The body is `FillIdenticalTranslationsRequest { translatedText }`;
-the server finds the rows to fill at the moment of the save, and the client never sends a list of rows.
-It writes the text into every other live row with no Polish whose `SourceText`, `ArgsOrder` and
-`ArgsId` equal this row's, and into this row only when the text differs from the text the form shows
-(its waiting proposal, else its live text; the stored form, without the characters and the line breaks
-at the end that the save removes). Rows with Polish and removed rows never change. Every write is a
-waiting proposal of the caller; a copy has the origin `IdenticalTextCopy` and links to the proposal it copies
-(spec 0014). A fill never rebuilds the game file. Another write that changes this row after it was
-read → **409** (`Db.ConcurrencyConflict`), and every permit is handed back. The rows are saved in one transaction: a parallel change of one of them is a **409** and no
-row changes. A plain translator spends one save permit per written row (ADR-0072 amendment of
-2026-11-27): a copy that does not fit is a **429** `Translations.SaveBudgetExhausted`, and every permit
-is handed back, also after a 409. The checks and the other answers are the save's (**400** for an
-empty or too long text or a different placeholder count, **404**, **422** for a removed row). The
-answer is `FillIdenticalTranslationsResponse { translation, filledCount, translationSaved }`, where
-`translationSaved` says whether this row was written. Clients follow the panel's `fill-identical` rel.
+**`POST /translations/{id}/fill-identical`** (#1587, #1648, spec 0019) — saves one text in this row
+and in every other row with the same English and no approved translation. The body is
+`FillIdenticalTranslationsRequest { translatedText }`; the server finds the rows to fill at the
+moment of the save, and the client never sends a list of rows. It writes the text into every other
+live row in status `Untranslated` or `Draft`, by any author, whose `SourceText`, `ArgsOrder` and
+`ArgsId` equal this row's, except a draft that already holds the text, and into this row only when
+the text differs from the text the form shows (its waiting proposal, else its live text; the stored
+form, without the characters and the line breaks at the end that the save removes). Approved rows,
+rows in `NeedsReview` and removed rows never change. A replaced draft stays in the proposal history.
+Every write is a waiting proposal of the caller; a copy has the origin `IdenticalTextCopy` and links
+to the proposal it copies (spec 0014). A fill never rebuilds the game file. Another write that
+changes this row after it was read → **409** (`Db.ConcurrencyConflict`), and every permit is handed
+back. The rows are saved in one transaction: a parallel change of one of them is a **409** and no
+row changes. A plain translator spends one save permit per written row and one overwrite permit per
+replaced draft (ADR-0072 amendments of 2026-11-27 and 2026-12-24): a copy that does not fit is a
+**429** `Translations.SaveBudgetExhausted` or `Translations.OverwriteBudgetExhausted`, and every
+permit is handed back, also after a 409. The checks and the other answers are the save's (**400**
+for an empty or too long text or a different placeholder count, **404**, **422** for a removed row).
+The answer is `FillIdenticalTranslationsResponse { translation, filledCount, translationSaved }`,
+where `translationSaved` says whether this row was written. Clients follow the panel's
+`fill-identical` rel.
 
 `TranslationStatsResponse` (mini dashboard): `{ total, translated, approved, remaining }` over the
 active (non-removed) catalog. `translated` = rows with Polish (Draft + Approved + NeedsReview),
@@ -755,7 +761,7 @@ Rels on resources and collections:
 | `upsert` | PUT | `/api/v1/translations/{id}/translated-text` | caller is `Translator`/`Admin`, translation not soft-removed (the save names its row, so it is not in the service document; #1588) |
 | `approve` | POST | `/api/v1/translations/{id}/approve` | on a proposal: caller is `Admin` **and** the proposal is the waiting one, or the live one on a NeedsReview row; the row is not removed (spec 0014) |
 | `same-source-text` | GET | `/api/v1/translations/{id}/same-source-text` | caller is `Translator`/`Admin`, translation not soft-removed (#1347) |
-| `fill-identical` | POST | `/api/v1/translations/{id}/fill-identical` | on the `same-source-text` answer: the caller passes the endpoint's policy **and** at least one other live row with no Polish has the same text and args (#1587, ADR-0040 amendment) |
+| `fill-identical` | POST | `/api/v1/translations/{id}/fill-identical` | on the `same-source-text` answer: the caller passes the endpoint's policy **and** at least one other live row with no approved translation has the same text and args (#1587, #1648, ADR-0040 amendment) |
 | `bulk-approve` | POST | `/api/v1/translations/approve` | on the translations collection, caller is `Admin` |
 | `register` | POST | `/api/v1/game-versions` | on the game-versions collection, caller is `Admin` |
 | `delete` | DELETE | `/api/v1/game-versions/{id}` | caller is `Admin` **and** the version is not `Processed` (#624) |

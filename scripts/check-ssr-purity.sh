@@ -145,8 +145,9 @@ check '<ImportMap([^!-~]|[/>])' \
 # and an upper-case handler, a space before = or a value with no quotes in three places: a tag with an
 # upper-case name, the second line of a split tag, and after a > inside an earlier attribute value.
 # Flagged although harmless: a comment with a quoted value or a whole tag (onclick="…", <button onclick=>;
-# write onclick= alone), a C# line such as once="x", and in this script only, a word such as Zasłona=
-# inside a tag, because the bytes of ł count as a space here.
+# write onclick= alone), a C# line such as once="x", a word that starts with "on" before = inside an
+# attribute value (disabled="@(saving || onlyView == true)"; turn the two sides around), and in this script
+# only, a word such as Zasłona= inside a tag, because the bytes of ł count as a space here.
 check '<[a-z][^>]*[^!-~][oO][nN][a-zA-Z]+[^!-~]*=|(^|[^!-~])on[a-zA-Z]+=["'"'"'@]' \
     "Inline event handler (onclick=, onsubmit=, …) in the Frontend. Our CSP sends script-src 'self', so the browser blocks it and only the console says so (#1683). Attach the handler from a small file under wwwroot, like js/copy-text.js."
 

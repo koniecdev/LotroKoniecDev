@@ -30,6 +30,9 @@ detail a session needs when it changes the website.
   `[Authorize(Policy = ReadOnlyForVisitorsPolicy.Name)]`, not `[AllowAnonymous]`. The sign-in
   check then runs before the form's token check, so a post from an ended session goes to sign-in
   and back instead of a blank 400 (#1493).
+- **A page that sends the reader to look for our e-mail** carries `EmailNotArrivedText.Sentence`, the
+  owner's wording about the Spam folder and the other Gmail tabs (#1640). Never write such a hint by
+  hand. The sign-in server has its own copy of the class.
 - **A returning user is signed in silently (ADR-0087).** `SilentSignInMiddleware` runs for every page, so
   a new public page needs nothing. A new page that reports on a sign-in or an error and lives outside
   `/auth` joins its `SkippedPaths`: a sign-in started there comes back to the report. The cookie

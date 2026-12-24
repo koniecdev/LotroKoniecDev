@@ -82,6 +82,11 @@ The method changes the account in memory before the token is checked, and the re
 (#874). So nothing may save the request's `AuthDbContext` after a refused reset. A path that has to
 (an audit row, for example) clears the change tracker first.
 
+## A page that sends the reader to look for our e-mail (#1640)
+
+The text carries `EmailNotArrivedText.Sentence`, the owner's wording about the Spam folder and the
+other Gmail tabs. Never write such a hint by hand. The website has its own copy of the class.
+
 ## Time floor for answers that hide an account (ADR-0059, #840)
 
 Login's general-failure answers, forgot-password, reset-password, confirm-email and cancel-deletion

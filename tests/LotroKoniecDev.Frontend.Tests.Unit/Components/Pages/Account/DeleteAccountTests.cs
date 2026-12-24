@@ -6,6 +6,7 @@ using LotroKoniecDev.Frontend.Components.Shared;
 using LotroKoniecDev.Frontend.Infrastructure.Discovery;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients.AuthSystemHttpClients;
+using LotroKoniecDev.Frontend.Tests.Unit.Shared;
 using LotroKoniecDev.Hateoas.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
@@ -73,6 +74,20 @@ public sealed class DeleteAccountTests : BunitContext
 
         component.Markup.ShouldContain("już zaplanowane");
         component.FindAll("input[type=password]").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Render_WhenDeletionAlreadyScheduled_SaysWhereToLookForTheCancelMail()
+    {
+        StubExport(AccountLoaderTests.CreateEnvelope(
+            deletionScheduledAt: new DateTimeOffset(2026, 7, 11, 8, 0, 0, TimeSpan.Zero),
+            links: [new LinkDto("auth/account/cancel-deletion", Rels.CancelDeletion, "POST")]));
+
+        IRenderedComponent<DeleteAccountComponent> component = Render<DeleteAccountComponent>();
+
+        component.Find(".status-warning").TextContent.WithSingleSpaces().ShouldContain(
+            "przez link wysłany na Twój adres e-mail. Nic nie przyszło po kilku minutach? Sprawdź folder Spam, a w Gmailu także pozostałe zakładki skrzynki.",
+            Case.Sensitive);
     }
 
     [Fact]

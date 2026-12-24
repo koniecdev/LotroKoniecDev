@@ -1,4 +1,5 @@
 using LotroKoniecDev.Frontend.Components.Pages.Account;
+using LotroKoniecDev.Frontend.Tests.Unit.Shared;
 
 namespace LotroKoniecDev.Frontend.Tests.Unit.Components.Pages.Account;
 
@@ -47,5 +48,15 @@ public sealed class AccountDeletionScheduledTests : BunitContext
         component.Find("[data-testid=deletion-date-line]").TextContent
             .ShouldBe("Konto zostanie trwale usunięte po upływie 14 dni od zgłoszenia.");
         component.Find("a[href='/']").ShouldNotBeNull();
+    }
+
+    [Fact]
+    public void Render_Always_SaysWhereToLookForTheCancelMail()
+    {
+        IRenderedComponent<AccountDeletionScheduled> component = Render<AccountDeletionScheduled>();
+
+        component.Find(".consequence-list").TextContent.WithSingleSpaces().ShouldContain(
+            "To jedyny sposób, aby je cofnąć. Nic nie przyszło po kilku minutach? Sprawdź folder Spam, a w Gmailu także pozostałe zakładki skrzynki.",
+            Case.Sensitive);
     }
 }

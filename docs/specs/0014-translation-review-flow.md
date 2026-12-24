@@ -637,8 +637,9 @@ The owner decisions made after 13 November, and the gaps the reviews of this spe
   the write when the post does not redirect. Loading them on every request, a post included, was
   weighed and not taken: it needs no helper, but every good save would pay one more request, the
   write would wait for the read, and a read that keeps failing right before the write could open
-  the website's shared circuit breaker and get the save refused. The cost of this choice is the
-  rule that a new editor form posts through that helper.
+  the website's shared circuit breaker and get the save refused. (That last reason ended with
+  #1549: each endpoint has its own circuit breaker now. The other two stand.) The cost of this
+  choice is the rule that a new editor form posts through that helper.
 
 ### Change of 2026-11-28 (#1384)
 

@@ -139,7 +139,7 @@ the things the handler checks: with no call there is nothing to check.
   public page.
 - A short lock after five wrong passwords ends the long session too: `connect/authorize` ends the session
   of a locked account (ADR-0031), and a silent trip can now reach it from a public page. The user types
-  the password once more when the lock is over.
+  the password once more when the lock is over. #1848 asks whether a short lock should keep the session.
 - **An address longer than about 5,400 characters cannot make the trip.** It travels inside `state`, and
   Kestrel reads at most 8,192 characters of a request line. The normal login has the same limit.
 - One more database update per sign-in, because every use renews the session.
@@ -208,4 +208,4 @@ page change for every visitor to save about ten lines.
 
 - OpenID Connect Core 1.0, section 3.1.2.1 (`prompt`) and section 3.1.2.6 (`login_required`)
 - ADR-0049 (session revocation), ADR-0062 (session store), ADR-0067 (who checks what), ADR-0074
-- #1014, #1099, #1208, #1578, #1814
+- #1014, #1099, #1208, #1578, #1814, #1848

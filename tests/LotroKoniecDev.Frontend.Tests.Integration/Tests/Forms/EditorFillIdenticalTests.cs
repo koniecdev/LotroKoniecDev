@@ -597,6 +597,31 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     }
 
     [Fact]
+    public async Task Post_Fill_RefusedByTheSaveLimitWhileSomeDraftsHoldThisRowsText_CountsEveryRowToFill()
+    {
+        // Arrange: three rows to fill, and two of them hold this row's stored text. The typed text is new, so the
+        // copy would write all three.
+        StubTranslationSystem translationSystem = new()
+        {
+            RowsToFill = 3,
+            RowsWithOtherText = 1,
+            FillAnswer = HttpStatusCode.TooManyRequests,
+            FillErrorCode = "Translations.SaveBudgetExhausted"
+        };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(FillPost(antiforgeryToken, CleanText, "fill"));
+
+        // Assert
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldContain("Kopia do 3 wierszy nie mieści się w dziennym limicie zapisów.");
+        FillButton().Match(page).Groups["label"].Value.ShouldBe("Zapisz we wszystkich identycznych (3)");
+    }
+
+    [Fact]
     public async Task Post_Fill_RefusedByTheOverwriteLimit_ShowsItsUsualSentence()
     {
         // Arrange

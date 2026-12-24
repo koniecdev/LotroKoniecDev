@@ -12,6 +12,7 @@ using LotroKoniecDev.AuthSystem.Infrastructure.Messaging;
 using LotroKoniecDev.AuthSystem.Persistence.Outbox;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
 using RabbitMQ.Client;
+using Xunit.Abstractions;
 using JsonOptions = Microsoft.AspNetCore.Http.Json.JsonOptions;
 
 namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Tests.Messaging;
@@ -23,18 +24,20 @@ namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Tests.Messaging;
 /// </summary>
 public sealed class PasswordResetPipelineTests : IClassFixture<BrokeredAuthSystemApiFactory>, IAsyncLifetime
 {
-    private static readonly TimeSpan DeliveryTimeout = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan DeliveryTimeout = RabbitMqBrokerFixture.WaitLimit;
     private static readonly TimeSpan EmptyQueueGrace = TimeSpan.FromSeconds(2);
 
     private readonly BrokeredAuthSystemApiFactory _factory;
     private readonly TestApiClient _apiClient;
     private readonly SpyAccountConfirmationEmailSender _confirmationEmailSpy;
     private readonly SpyPasswordResetEmailSender _passwordResetEmailSpy;
+    private readonly ITestOutputHelper _output;
     private readonly Bogus.Faker _faker = new();
 
-    public PasswordResetPipelineTests(BrokeredAuthSystemApiFactory factory)
+    public PasswordResetPipelineTests(BrokeredAuthSystemApiFactory factory, ITestOutputHelper output)
     {
         _factory = factory;
+        _output = output;
         _confirmationEmailSpy = factory.Services.GetRequiredService<SpyAccountConfirmationEmailSender>();
         _passwordResetEmailSpy = factory.Services.GetRequiredService<SpyPasswordResetEmailSender>();
 
@@ -52,6 +55,10 @@ public sealed class PasswordResetPipelineTests : IClassFixture<BrokeredAuthSyste
         CleanerService cleaner = scope.ServiceProvider.GetRequiredService<CleanerService>();
         await cleaner.CleanAsync();
 
+        // A test that ended with failed publishes leaves the relay in a long pause. With no row left, this pass
+        // is clean, and the pauses start again from the shortest.
+        _factory.Services.GetRequiredService<OutboxSignal>().Notify();
+
         // The consumer declares the topology on startup, but the first test may get here first, and a
         // purge of a missing queue fails. Declaring it again is safe (DeadLetterTopologyTests).
         await using IConnection connection = await _factory.Broker.ConnectAsync(CancellationToken.None);
@@ -61,7 +68,13 @@ public sealed class PasswordResetPipelineTests : IClassFixture<BrokeredAuthSyste
         await channel.QueuePurgeAsync(RabbitMqTopology.EmailDeadLetterQueue);
     }
 
-    public Task DisposeAsync() => Task.CompletedTask;
+    /// <summary>
+    /// The runner prints this below the error of a failed test.
+    /// </summary>
+    public async Task DisposeAsync()
+    {
+        _output.WriteLine(await OutboxAssertions.DescribeOutboxAsync(_factory));
+    }
 
     [Fact]
     public async Task Pipeline_ShouldDeliverAResetEmailWhoseTokenWorks_WhenForgotPasswordCommits()
@@ -73,10 +86,10 @@ public sealed class PasswordResetPipelineTests : IClassFixture<BrokeredAuthSyste
         // Act: forgot-password is the user-facing trigger of the whole pipeline
         HttpResponseMessage forgotResponse = await _apiClient.Http.PostAsJsonAsync(
             new Uri("auth/forgot-password", UriKind.Relative), new ForgotPasswordRequest(request.Email));
+        forgotResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
         await _passwordResetEmailSpy.WaitForCaptureAsync(request.Email, DeliveryTimeout);
 
         // Assert: the e-mail went out once, to the registered address, with a usable token
-        forgotResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
         string resetToken = _passwordResetEmailSpy.ResetEmailsTo(request.Email).ShouldHaveSingleItem().ResetToken;
         resetToken.ShouldNotBeNullOrWhiteSpace();
 
@@ -100,8 +113,9 @@ public sealed class PasswordResetPipelineTests : IClassFixture<BrokeredAuthSyste
         payload.IdentityUserId.ShouldBe(identityId.Value);
         outboxRow.Payload.ShouldNotContain(resetToken);
 
-        // The delivery was recorded for deduplication and nothing was left on the broker
-        (await OutboxAssertions.CountInboxRowsAsync(_factory, outboxRow.Id)).ShouldBe(1);
+        // The delivery was recorded for deduplication, a moment after the mail went out, and nothing was
+        // left on the broker
+        (await OutboxAssertions.WaitForInboxRowsAsync(_factory, outboxRow.Id, DeliveryTimeout)).ShouldBe(1);
         (await GetWithinTimeoutAsync(RabbitMqTopology.EmailQueue, EmptyQueueGrace)).ShouldBeNull();
         (await GetWithinTimeoutAsync(RabbitMqTopology.EmailDeadLetterQueue, EmptyQueueGrace)).ShouldBeNull();
     }
@@ -113,8 +127,9 @@ public sealed class PasswordResetPipelineTests : IClassFixture<BrokeredAuthSyste
         // relay's crash window: published but not yet marked processed, so published again later)
         (RegisterRequest request, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
             _apiClient, _faker, _confirmationEmailSpy);
-        await _apiClient.Http.PostAsJsonAsync(
+        HttpResponseMessage forgotResponse = await _apiClient.Http.PostAsJsonAsync(
             new Uri("auth/forgot-password", UriKind.Relative), new ForgotPasswordRequest(request.Email));
+        forgotResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
         await _passwordResetEmailSpy.WaitForCaptureAsync(request.Email, DeliveryTimeout);
         OutboxMessage? outboxRow = await OutboxAssertions.WaitForOutboxRowAsync(
             _factory,
@@ -125,16 +140,16 @@ public sealed class PasswordResetPipelineTests : IClassFixture<BrokeredAuthSyste
 
         // Act: same payload, same type, same message id, over the real wire
         IMessagePublisher publisher = _factory.Services.GetRequiredService<IMessagePublisher>();
-        await publisher.PublishAsync(
+        await publisher.PublishWhenReachableAsync(
             RabbitMqTopology.EmailsExchange,
             RabbitMqTopology.PasswordResetRoutingKey,
             outboxRow.Type,
             outboxRow.Payload,
-            outboxRow.Id,
-            CancellationToken.None);
+            outboxRow.Id);
 
         // Assert: the duplicate is consumed (queue drains), acked (no parking) and suppressed
-        await WaitUntilQueueEmptyAsync(RabbitMqTopology.EmailQueue, DeliveryTimeout);
+        (await WaitUntilQueueEmptyAsync(RabbitMqTopology.EmailQueue, DeliveryTimeout))
+            .ShouldBeTrue("the duplicate was never taken from the queue");
         await Task.Delay(TimeSpan.FromSeconds(1));
         _passwordResetEmailSpy.ResetEmailsTo(request.Email).Count.ShouldBe(sendsAfterFirstDelivery);
         (await OutboxAssertions.CountInboxRowsAsync(_factory, outboxRow.Id)).ShouldBe(1);
@@ -151,13 +166,12 @@ public sealed class PasswordResetPipelineTests : IClassFixture<BrokeredAuthSyste
         // come from the payload
         Guid messageId = Guid.CreateVersion7();
         IMessagePublisher publisher = _factory.Services.GetRequiredService<IMessagePublisher>();
-        await publisher.PublishAsync(
+        await publisher.PublishWhenReachableAsync(
             RabbitMqTopology.EmailsExchange,
             RabbitMqTopology.PasswordResetRoutingKey,
             nameof(PasswordResetRequested),
             poisonPayload,
-            messageId,
-            CancellationToken.None);
+            messageId);
 
         // Assert: parked on first sight, no e-mail, no dedup record
         BasicGetResult dead =
@@ -176,13 +190,12 @@ public sealed class PasswordResetPipelineTests : IClassFixture<BrokeredAuthSyste
         Guid messageId = Guid.CreateVersion7();
         string payload = JsonSerializer.Serialize(new PasswordResetRequested(Guid.CreateVersion7()));
         IMessagePublisher publisher = _factory.Services.GetRequiredService<IMessagePublisher>();
-        await publisher.PublishAsync(
+        await publisher.PublishWhenReachableAsync(
             RabbitMqTopology.EmailsExchange,
             RabbitMqTopology.PasswordResetRoutingKey,
             nameof(PasswordResetRequested),
             payload,
-            messageId,
-            CancellationToken.None);
+            messageId);
 
         // Assert: the inbox record doubles as the "consumer finished" signal
         int inboxRows = await OutboxAssertions.WaitForInboxRowsAsync(_factory, messageId, DeliveryTimeout);
@@ -220,7 +233,10 @@ public sealed class PasswordResetPipelineTests : IClassFixture<BrokeredAuthSyste
         }
     }
 
-    private async Task WaitUntilQueueEmptyAsync(string queue, TimeSpan timeout)
+    /// <summary>
+    /// Says whether the queue was empty before the time ran out.
+    /// </summary>
+    private async Task<bool> WaitUntilQueueEmptyAsync(string queue, TimeSpan timeout)
     {
         await using IConnection connection = await _factory.Broker.ConnectAsync(CancellationToken.None);
         await using IChannel channel = await connection.CreateChannelAsync();
@@ -232,11 +248,13 @@ public sealed class PasswordResetPipelineTests : IClassFixture<BrokeredAuthSyste
             uint messageCount = await channel.MessageCountAsync(queue);
             if (messageCount == 0)
             {
-                return;
+                return true;
             }
 
             await Task.Delay(TimeSpan.FromMilliseconds(100));
         }
+
+        return false;
     }
 
     /// <summary>

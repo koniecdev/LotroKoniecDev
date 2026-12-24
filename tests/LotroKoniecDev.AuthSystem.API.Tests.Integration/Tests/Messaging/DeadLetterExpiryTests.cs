@@ -21,13 +21,12 @@ namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Tests.Messaging;
 public sealed class DeadLetterExpiryTests : IClassFixture<RabbitMqBrokerFixture>, IAsyncLifetime
 {
     /// <summary>
-    /// Five seconds: long enough to see the message park first even on a busy runner, short enough to
-    /// watch it expire.
+    /// Fifteen seconds: long enough to see the message park first even when the broker stands still for a
+    /// while (#1471), short enough to watch it expire.
     /// </summary>
-    private const long ShortMessageTtlMilliseconds = 5000;
+    private const long ShortMessageTtlMilliseconds = 15000;
 
-    private static readonly TimeSpan DeliveryTimeout = TimeSpan.FromSeconds(10);
-    private static readonly TimeSpan ExpiryTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan DeliveryTimeout = RabbitMqBrokerFixture.WaitLimit;
 
     private readonly RabbitMqBrokerFixture _broker;
     private IConnection? _connection;
@@ -79,7 +78,7 @@ public sealed class DeadLetterExpiryTests : IClassFixture<RabbitMqBrokerFixture>
         // Assert: it parked first, so the empty queue afterwards is the expiry and not a lost message
         uint parked = await WaitForMessageCountAsync(RabbitMqTopology.EmailDeadLetterQueue, expected: 1, DeliveryTimeout);
         parked.ShouldBe(1u, "the rejected message never reached the parking lot");
-        uint afterExpiry = await WaitForMessageCountAsync(RabbitMqTopology.EmailDeadLetterQueue, expected: 0, ExpiryTimeout);
+        uint afterExpiry = await WaitForMessageCountAsync(RabbitMqTopology.EmailDeadLetterQueue, expected: 0, DeliveryTimeout);
         afterExpiry.ShouldBe(0u, "the parked message outlived the policy's message-ttl");
     }
 

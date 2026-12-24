@@ -11,9 +11,11 @@ using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Infrastructure.Messaging;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
 using LotroKoniecDev.AuthSystem.Persistence.Outbox;
+using LotroKoniecDev.SharedKernel.IntegrationEvents;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Exceptions;
+using Xunit.Abstractions;
 using JsonOptions = Microsoft.AspNetCore.Http.Json.JsonOptions;
 
 namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Tests.Messaging;
@@ -26,20 +28,20 @@ namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Tests.Messaging;
 /// consumer's ack and reject decisions meet a real broker.
 /// </summary>
 /// <remarks>
-/// The retry ladder is not driven here, because its first step waits 30 seconds. Its rules are in
+/// The retry ladder is not driven here. Its rules and its real pauses are in
 /// <c>EmailDispatchConsumerTests</c>, what a failed processing writes to the inbox is in
 /// <c>InboxDeduplicationTests</c>, and parking after the delivery limit is in
 /// <c>DeadLetterTopologyTests</c>.
 /// </remarks>
 public sealed class EmailConfirmationPipelineTests : IClassFixture<BrokeredAuthSystemApiFactory>, IAsyncLifetime
 {
-    private static readonly TimeSpan DeliveryTimeout = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan DeliveryTimeout = RabbitMqBrokerFixture.WaitLimit;
     private static readonly TimeSpan EmptyQueueGrace = TimeSpan.FromSeconds(2);
-    private static readonly TimeSpan RecoveryTimeout = TimeSpan.FromSeconds(30);
 
     private readonly BrokeredAuthSystemApiFactory _factory;
     private readonly TestApiClient _apiClient;
     private readonly SpyAccountConfirmationEmailSender _confirmationEmailSpy;
+    private readonly ITestOutputHelper _output;
     private readonly Bogus.Faker _faker = new();
 
     public async Task InitializeAsync()
@@ -50,6 +52,10 @@ public sealed class EmailConfirmationPipelineTests : IClassFixture<BrokeredAuthS
         CleanerService cleaner = scope.ServiceProvider.GetRequiredService<CleanerService>();
         await cleaner.CleanAsync();
 
+        // A test that ended with failed publishes leaves the relay in a long pause. With no row left, this pass
+        // is clean, and the pauses start again from the shortest.
+        _factory.Services.GetRequiredService<OutboxSignal>().Notify();
+
         // The consumer declares the topology on startup, but the first test may get here first, and a
         // purge of a missing queue fails. Declaring it again is safe (DeadLetterTopologyTests).
         await using IConnection connection = await _factory.Broker.ConnectAsync(CancellationToken.None);
@@ -59,7 +65,13 @@ public sealed class EmailConfirmationPipelineTests : IClassFixture<BrokeredAuthS
         await channel.QueuePurgeAsync(RabbitMqTopology.EmailDeadLetterQueue);
     }
 
-    public Task DisposeAsync() => Task.CompletedTask;
+    /// <summary>
+    /// The runner prints this below the error of a failed test.
+    /// </summary>
+    public async Task DisposeAsync()
+    {
+        _output.WriteLine(await OutboxAssertions.DescribeOutboxAsync(_factory));
+    }
 
     [Fact]
     public async Task Pipeline_ShouldDeliverExactlyOneConfirmationEmail_WhenRegistrationCommits()
@@ -81,8 +93,9 @@ public sealed class EmailConfirmationPipelineTests : IClassFixture<BrokeredAuthS
         outboxRow.Attempts.ShouldBe(0);
         outboxRow.LastError.ShouldBeNull();
 
-        // The delivery was recorded for deduplication and nothing was left on the broker
-        (await CountInboxRowsAsync(outboxRow.Id)).ShouldBe(1);
+        // The delivery was recorded for deduplication, a moment after the mail went out, and nothing was
+        // left on the broker
+        (await WaitForInboxRowsAsync(outboxRow.Id, DeliveryTimeout)).ShouldBe(1);
         (await GetWithinTimeoutAsync(RabbitMqTopology.EmailQueue, EmptyQueueGrace)).ShouldBeNull();
         (await GetWithinTimeoutAsync(RabbitMqTopology.EmailDeadLetterQueue, EmptyQueueGrace)).ShouldBeNull();
     }
@@ -102,16 +115,16 @@ public sealed class EmailConfirmationPipelineTests : IClassFixture<BrokeredAuthS
 
         // Act: same payload, same type, same message id, over the real wire
         IMessagePublisher publisher = _factory.Services.GetRequiredService<IMessagePublisher>();
-        await publisher.PublishAsync(
+        await publisher.PublishWhenReachableAsync(
             RabbitMqTopology.EmailsExchange,
             RabbitMqTopology.EmailConfirmationRoutingKey,
             outboxRow.Type,
             outboxRow.Payload,
-            outboxRow.Id,
-            CancellationToken.None);
+            outboxRow.Id);
 
         // Assert: the duplicate is consumed (queue drains), acked (no parking) and suppressed
-        await WaitUntilQueueEmptyAsync(RabbitMqTopology.EmailQueue, DeliveryTimeout);
+        (await WaitUntilQueueEmptyAsync(RabbitMqTopology.EmailQueue, DeliveryTimeout))
+            .ShouldBeTrue("the duplicate was never taken from the queue");
         await Task.Delay(TimeSpan.FromSeconds(1));
         _confirmationEmailSpy.ConfirmationEmailsTo(request.Email).Count.ShouldBe(sendsAfterFirstDelivery);
         (await CountInboxRowsAsync(outboxRow.Id)).ShouldBe(1);
@@ -128,13 +141,12 @@ public sealed class EmailConfirmationPipelineTests : IClassFixture<BrokeredAuthS
         // from the payload
         Guid messageId = Guid.CreateVersion7();
         IMessagePublisher publisher = _factory.Services.GetRequiredService<IMessagePublisher>();
-        await publisher.PublishAsync(
+        await publisher.PublishWhenReachableAsync(
             RabbitMqTopology.EmailsExchange,
             RabbitMqTopology.EmailConfirmationRoutingKey,
             nameof(EmailConfirmationRequested),
             poisonPayload,
-            messageId,
-            CancellationToken.None);
+            messageId);
 
         // Assert: parked on first sight, no e-mail, no dedup record
         BasicGetResult dead =
@@ -203,13 +215,12 @@ public sealed class EmailConfirmationPipelineTests : IClassFixture<BrokeredAuthS
         Guid messageId = Guid.CreateVersion7();
         string payload = JsonSerializer.Serialize(new EmailConfirmationRequested(Guid.CreateVersion7()));
         IMessagePublisher publisher = _factory.Services.GetRequiredService<IMessagePublisher>();
-        await publisher.PublishAsync(
+        await publisher.PublishWhenReachableAsync(
             RabbitMqTopology.EmailsExchange,
             RabbitMqTopology.EmailConfirmationRoutingKey,
             nameof(EmailConfirmationRequested),
             payload,
-            messageId,
-            CancellationToken.None);
+            messageId);
 
         // Assert: the inbox record doubles as the "consumer finished" signal
         int inboxRows = await WaitForInboxRowsAsync(messageId, DeliveryTimeout);
@@ -227,29 +238,16 @@ public sealed class EmailConfirmationPipelineTests : IClassFixture<BrokeredAuthS
         await UserFactory.RegisterRandomUserUnconfirmedAsync(_apiClient, _faker, _confirmationEmailSpy);
         await _factory.Broker.CloseAllConnectionsAsync();
 
-        // Act: a registration right after the cut; its own nudge may race the dead connection. It is
-        // posted here and not through UserFactory, whose wait for the mail would not send the nudges below.
-        RegisterRequest secondRequest = UserFactory.GenerateRandomRegisterRequest(_faker);
-        using HttpResponseMessage registered = await _apiClient.Http.PostAsJsonAsync(
-            new Uri("auth/register", UriKind.Relative), secondRequest);
-        registered.StatusCode.ShouldBe(HttpStatusCode.Accepted);
-
-        // A used signal would leave the relay waiting out its 30-second first retry step. In production every
-        // commit sends a new signal, so this wait sends one too; retry timing belongs to OutboxRelayTests.
-        OutboxSignal outboxSignal = _factory.Services.GetRequiredService<OutboxSignal>();
-        using CancellationTokenSource recoveryWindow = new(RecoveryTimeout);
-        while (_confirmationEmailSpy.ConfirmationEmailsTo(secondRequest.Email).Count == 0
-               && !recoveryWindow.IsCancellationRequested)
-        {
-            outboxSignal.Notify();
-            await Task.Delay(500);
-        }
+        // Act: a registration right after the cut. Its publish may meet the dead connection; the relay's own
+        // retry then delivers it.
+        (RegisterRequest secondRequest, IdentityId secondIdentityId) =
+            await UserFactory.RegisterRandomUserUnconfirmedAsync(_apiClient, _faker, _confirmationEmailSpy);
 
         // Assert: the second e-mail arrived through rebuilt connections, exactly once
-        Guid secondUserId = _confirmationEmailSpy.ConfirmationEmailsTo(secondRequest.Email).ShouldHaveSingleItem().UserId;
+        _confirmationEmailSpy.ConfirmationEmailsTo(secondRequest.Email).ShouldHaveSingleItem();
 
         OutboxMessage? recoveredRow = await WaitForOutboxRowAsync(
-            row => row.Payload.Contains(secondUserId.ToString(), StringComparison.OrdinalIgnoreCase)
+            row => row.Payload.Contains(secondIdentityId.Value.ToString(), StringComparison.OrdinalIgnoreCase)
                    && row.ProcessedOn != null);
         recoveredRow.ShouldNotBeNull();
         (await GetWithinTimeoutAsync(RabbitMqTopology.EmailQueue, EmptyQueueGrace)).ShouldBeNull();
@@ -264,15 +262,43 @@ public sealed class EmailConfirmationPipelineTests : IClassFixture<BrokeredAuthS
 
         // Act: the queue is deleted, as when its arguments change on a live box. That cancels the
         // subscription, and automatic recovery does not bring it back (#1088). A publish is refused until
-        // the consumer declares the queue again, so the test waits for that.
+        // the consumer declares the queue again, so the test waits for that before it registers.
         await DeleteQueueAsync(RabbitMqTopology.EmailQueue);
-        bool consumerIsBack = await WaitUntilQueueHasConsumerAsync(RabbitMqTopology.EmailQueue, RecoveryTimeout);
+        (await WaitUntilQueueHasConsumerAsync(RabbitMqTopology.EmailQueue, DeliveryTimeout)).ShouldBeTrue(
+            $"the e-mail consumer did not subscribe to {RabbitMqTopology.EmailQueue} again within {DeliveryTimeout.TotalSeconds:0} s");
         (RegisterRequest request, IdentityId _) = await UserFactory.RegisterRandomUserUnconfirmedAsync(
             _apiClient, _faker, _confirmationEmailSpy);
 
         // Assert: the helper waited for the mail
-        consumerIsBack.ShouldBeTrue();
         _confirmationEmailSpy.ConfirmationEmailsTo(request.Email).ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task Relay_ShouldTryAgainWithinSeconds_WhenTheBrokerRefusesTheMessage()
+    {
+        // Arrange: only the translation system binds a queue for this message (ADR-0065), and none runs here,
+        // so the broker refuses every publish
+        await using (AsyncServiceScope scope = _factory.Services.CreateAsyncScope())
+        {
+            AuthDbContext db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+            db.OutboxMessages.Add(OutboxMessage.Create(
+                nameof(AccountErased),
+                JsonSerializer.Serialize(new AccountErased(Guid.CreateVersion7())),
+                DateTimeOffset.UtcNow));
+
+            // Act: the commit wakes the relay once; every later try is the relay's own
+            await db.SaveChangesAsync();
+        }
+
+        // Assert: with production's pauses the third try comes after 90 seconds, longer than this wait, so
+        // the test also pins the short pauses of this host (#1471). An earlier try can fail for another
+        // reason, such as a busy broker, so the wait also looks for the refusal.
+        OutboxMessage? refusedRow = await WaitForOutboxRowAsync(
+            row => row.Attempts >= 3
+                   && row.LastError!.Contains(AccountEvents.ErasedRoutingKey, StringComparison.Ordinal));
+        refusedRow.ShouldNotBeNull(
+            $"the broker did not refuse a third or later try within {DeliveryTimeout.TotalSeconds:0} s");
+        refusedRow.ProcessedOn.ShouldBeNull();
     }
 
     [Fact]
@@ -280,20 +306,17 @@ public sealed class EmailConfirmationPipelineTests : IClassFixture<BrokeredAuthS
     {
         // Act: the base factory proves the Unhealthy side against a dead port; this host is the
         // only one where RabbitMqHealthCheck can prove its Healthy verdict against a live broker
-        HttpResponseMessage response = await _apiClient.Http.GetAsync(new Uri("/health", UriKind.Relative));
-        string body = await response.Content.ReadAsStringAsync();
+        string? status = await WaitForBrokerHealthAsync(DeliveryTimeout);
 
         // Assert: the overall status still reflects the dead SMTP port, so only the rabbitmq entry is
         // this test's subject
-        using JsonDocument report = JsonDocument.Parse(body);
-        JsonElement rabbitMqCheck = report.RootElement.GetProperty("checks").EnumerateArray()
-            .Single(check => check.GetProperty("name").GetString() == "rabbitmq");
-        rabbitMqCheck.GetProperty("status").GetString().ShouldBe("Healthy");
+        status.ShouldBe("Healthy");
     }
 
-    public EmailConfirmationPipelineTests(BrokeredAuthSystemApiFactory factory)
+    public EmailConfirmationPipelineTests(BrokeredAuthSystemApiFactory factory, ITestOutputHelper output)
     {
         _factory = factory;
+        _output = output;
         _confirmationEmailSpy = factory.Services.GetRequiredService<SpyAccountConfirmationEmailSender>();
 
         JsonSerializerOptions jsonSerializerOptions =
@@ -349,6 +372,31 @@ public sealed class EmailConfirmationPipelineTests : IClassFixture<BrokeredAuthS
         }
     }
 
+    /// <summary>
+    /// Returns the last status of the <c>rabbitmq</c> entry. The check gives up on the broker after 5
+    /// seconds, so a busy one is asked again.
+    /// </summary>
+    private async Task<string?> WaitForBrokerHealthAsync(TimeSpan timeout)
+    {
+        Stopwatch elapsed = Stopwatch.StartNew();
+
+        while (true)
+        {
+            using HttpResponseMessage response = await _apiClient.Http.GetAsync(new Uri("/health", UriKind.Relative));
+            using JsonDocument report = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            string? status = report.RootElement.GetProperty("checks").EnumerateArray()
+                .Single(check => check.GetProperty("name").GetString() == "rabbitmq")
+                .GetProperty("status").GetString();
+
+            if (status == "Healthy" || elapsed.Elapsed >= timeout)
+            {
+                return status;
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(100));
+        }
+    }
+
     private async Task DeleteQueueAsync(string queue)
     {
         await using IConnection connection = await _factory.Broker.ConnectAsync(CancellationToken.None);
@@ -369,17 +417,17 @@ public sealed class EmailConfirmationPipelineTests : IClassFixture<BrokeredAuthS
 
         while (elapsed.Elapsed < timeout)
         {
-            await using IChannel channel = await connection.CreateChannelAsync();
             try
             {
+                await using IChannel channel = await connection.CreateChannelAsync();
                 if (await channel.ConsumerCountAsync(queue) > 0)
                 {
                     return true;
                 }
             }
-            catch (OperationInterruptedException)
+            catch (Exception exception) when (exception is OperationInterruptedException or OperationCanceledException or TimeoutException)
             {
-                // The queue has not been declared again yet.
+                // The queue has not been declared again yet, or the broker was too busy to answer in time.
             }
 
             await Task.Delay(TimeSpan.FromMilliseconds(100));
@@ -388,7 +436,10 @@ public sealed class EmailConfirmationPipelineTests : IClassFixture<BrokeredAuthS
         return false;
     }
 
-    private async Task WaitUntilQueueEmptyAsync(string queue, TimeSpan timeout)
+    /// <summary>
+    /// Says whether the queue was empty before the time ran out.
+    /// </summary>
+    private async Task<bool> WaitUntilQueueEmptyAsync(string queue, TimeSpan timeout)
     {
         await using IConnection connection = await _factory.Broker.ConnectAsync(CancellationToken.None);
         await using IChannel channel = await connection.CreateChannelAsync();
@@ -400,11 +451,13 @@ public sealed class EmailConfirmationPipelineTests : IClassFixture<BrokeredAuthS
             uint messageCount = await channel.MessageCountAsync(queue);
             if (messageCount == 0)
             {
-                return;
+                return true;
             }
 
             await Task.Delay(TimeSpan.FromMilliseconds(100));
         }
+
+        return false;
     }
 
     /// <summary>

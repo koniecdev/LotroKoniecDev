@@ -40,7 +40,9 @@ Every command runs in that folder. Your Bash starts in another folder on every c
    each.
    - `dotnet build LotroKoniecDev.slnx`: green with zero warnings. If it is red, the suite counts
      as not run; go on to the guards.
-   - `dotnet test`, with no filter. Keep the result line of each test project. Off Windows, the two
+   - `dotnet test`, with no filter. Keep the result line of each test project. A project whose output
+     says "Test Run Aborted" is red whatever its result line says: a run the hang limit stopped can
+     still print "Passed!" (`tests/CLAUDE.md`). Off Windows, the two
      Windows-only patcher suites print "not run": that is expected (the `windows-tests` workflow
      runs `Tests.Infrastructure` on every PR that changes code, and `needs-windows-check` covers
      both), not a finding.
@@ -59,7 +61,11 @@ Every command runs in that folder. Your Bash starts in another folder on every c
    - an assertion failure in a test or code this diff adds or changes: Major at least, because a
      test that fails under load is a defect (#1040);
    - an assertion failure anywhere else: Minor, with the action "file it as an older defect"
-     (`/ticket` step 7, second pass, bucket 2).
+     (`/ticket` step 7, second pass, bucket 2);
+   - a run the hang limit stopped ("Test Run Aborted"): always a finding, also when the re-run is
+     green, because a hang that shows only under load is a defect. Major when this diff changes that
+     test project or the code it runs, otherwise Minor with the same action. Name the test the runner
+     prints as still running, or say that it named none.
 4. **A red gate is Critical.** Write "red on this commit": it is not always the author's fault (a
    new NuGet advisory can turn the build red overnight).
 5. **After the run**, check `git -C <folder> rev-parse HEAD` and `git -C <folder> status

@@ -21,6 +21,12 @@ public sealed class SpyAccountConfirmationEmailSender : IAccountConfirmationEmai
     public bool ShouldFail { get; set; }
 
     /// <summary>
+    /// The limit of a wait that names none, set by the host where the mail travels through a real broker.
+    /// Null means the one of <see cref="MailWait"/>.
+    /// </summary>
+    public TimeSpan? DefaultWaitLimit { get; init; }
+
+    /// <summary>
     /// Counts the mails to every inbox, a late one from an earlier test included. Use it only when the
     /// test has no account whose inbox it could read, such as a payload that names no account, and only
     /// on a host where every test that shares this spy waits for each confirmation mail it causes.
@@ -62,7 +68,7 @@ public sealed class SpyAccountConfirmationEmailSender : IAccountConfirmationEmai
         MailWait.UntilAsync(
             () => _confirmationEmails.Any(mail => mail.Recipient == recipient),
             $"A confirmation mail to {recipient}",
-            timeout);
+            timeout ?? DefaultWaitLimit);
 
     /// <summary>
     /// The notice to the owner of a taken address; it travels the outbox pipeline too (#860).
@@ -71,7 +77,7 @@ public sealed class SpyAccountConfirmationEmailSender : IAccountConfirmationEmai
         MailWait.UntilAsync(
             () => _registrationAttemptedRecipients.Contains(recipient),
             $"A registration-attempted notice to {recipient}",
-            timeout);
+            timeout ?? DefaultWaitLimit);
 
     public void Reset()
     {

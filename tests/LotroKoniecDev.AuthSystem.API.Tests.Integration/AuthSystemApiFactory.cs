@@ -329,19 +329,20 @@ public class AuthSystemApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
         _ = Services;
     }
 
+    /// <summary>
+    /// The host and the hosts derived from it stop first, so their background services end while the
+    /// servers they talk to still answer (#1471).
+    /// </summary>
     public new virtual async Task DisposeAsync()
     {
-        if (_responseTimeFloorHost is not null)
+        try
         {
-            await _responseTimeFloorHost.DisposeAsync();
+            await base.DisposeAsync();
         }
-
-        if (_hostWithoutOutboxRelay is not null)
+        finally
         {
-            await _hostWithoutOutboxRelay.DisposeAsync();
+            await _postgresContainer.DisposeAsync();
         }
-
-        await _postgresContainer.DisposeAsync();
     }
 
     /// <summary>

@@ -12,6 +12,12 @@ namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 /// </summary>
 public sealed class RabbitMqBrokerFixture : IAsyncLifetime
 {
+    /// <summary>
+    /// How long a test waits for the broker, or for a mail that travels through it. A healthy broker needs
+    /// a second or two, but on a busy machine 30 seconds were not enough (#1471).
+    /// </summary>
+    public static readonly TimeSpan WaitLimit = TimeSpan.FromSeconds(60);
+
     private readonly RabbitMqContainer _container = new RabbitMqBuilder(RabbitMqImage.Name)
         .Build();
 
@@ -25,11 +31,17 @@ public sealed class RabbitMqBrokerFixture : IAsyncLifetime
         await _container.DisposeAsync();
     }
 
+    /// <summary>
+    /// The client's own limits, 10 seconds for a connect and 20 for a call, would end a test before
+    /// <see cref="WaitLimit"/> does.
+    /// </summary>
     public async Task<IConnection> ConnectAsync(CancellationToken cancellationToken)
     {
         ConnectionFactory connectionFactory = new()
         {
-            Uri = new Uri(_container.GetConnectionString())
+            Uri = new Uri(_container.GetConnectionString()),
+            HandshakeContinuationTimeout = WaitLimit,
+            ContinuationTimeout = WaitLimit
         };
 
         return await connectionFactory.CreateConnectionAsync(cancellationToken);
@@ -76,7 +88,20 @@ public sealed class RabbitMqBrokerFixture : IAsyncLifetime
 
     private async Task RunRabbitMqCtlAsync(params string[] arguments)
     {
-        ExecResult result = await _container.ExecAsync(["rabbitmqctl", .. arguments]);
+        // Cancelling ends only the wait on this side, and a command that is still running would disturb the
+        // next test. So rabbitmqctl gets a limit of its own, which comes first.
+        string commandLimit = $"{(WaitLimit - TimeSpan.FromSeconds(10)).TotalSeconds:0}";
+        using CancellationTokenSource timeout = new(WaitLimit);
+        ExecResult result;
+        try
+        {
+            result = await _container.ExecAsync(["rabbitmqctl", "--timeout", commandLimit, .. arguments], timeout.Token);
+        }
+        catch (OperationCanceledException exception) when (timeout.IsCancellationRequested)
+        {
+            throw new TimeoutException(
+                $"rabbitmqctl {arguments[0]} did not finish within {WaitLimit.TotalSeconds:0} s.", exception);
+        }
 
         if (result.ExitCode != 0)
         {

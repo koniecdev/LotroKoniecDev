@@ -21,7 +21,7 @@ namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration.Tests.Messaging
 /// </summary>
 public sealed class AccountErasedConsumerTests : IClassFixture<BrokeredTranslationSystemApiFactory>, IAsyncLifetime
 {
-    private static readonly TimeSpan WaitLimit = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan WaitLimit = BrokeredTranslationSystemApiFactory.WaitLimit;
     private static readonly DateTimeOffset Now = new(2026, 10, 9, 0, 0, 0, TimeSpan.Zero);
 
     private readonly BrokeredTranslationSystemApiFactory _factory;
@@ -187,12 +187,15 @@ public sealed class AccountErasedConsumerTests : IClassFixture<BrokeredTranslati
             DeliveryMode = DeliveryModes.Persistent
         };
 
+        // The client waits for the broker's confirmation with no limit of its own.
         await Channel.BasicPublishAsync(
-            exchange: AccountEvents.Exchange,
-            routingKey: AccountEvents.ErasedRoutingKey,
-            mandatory: true,
-            basicProperties: properties,
-            body: Encoding.UTF8.GetBytes(payload));
+                exchange: AccountEvents.Exchange,
+                routingKey: AccountEvents.ErasedRoutingKey,
+                mandatory: true,
+                basicProperties: properties,
+                body: Encoding.UTF8.GetBytes(payload))
+            .AsTask()
+            .WaitAsync(WaitLimit);
     }
 
     private async Task PublishOnceTheQueueIsBackAsync(string payload)

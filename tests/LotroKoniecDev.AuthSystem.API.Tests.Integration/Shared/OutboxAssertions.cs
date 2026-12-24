@@ -78,4 +78,37 @@ internal static class OutboxAssertions
         AuthDbContext db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
         return await db.InboxMessages.AsNoTracking().CountAsync(row => row.MessageId == messageId);
     }
+
+    /// <summary>
+    /// One line per outbox row for the output of a failed test: it shows whether the relay could not publish
+    /// the message or the consumer did not finish it. The payload stays out. It never throws, because it also
+    /// runs after a test that passed.
+    /// </summary>
+    public static async Task<string> DescribeOutboxAsync(AuthSystemApiFactory factory)
+    {
+        List<OutboxMessage> rows;
+        List<Guid> inboxIds;
+        try
+        {
+            await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+            AuthDbContext db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+
+            rows = await db.OutboxMessages.AsNoTracking().OrderBy(row => row.OccurredOn).ToListAsync();
+            inboxIds = await db.InboxMessages.AsNoTracking().Select(row => row.MessageId).ToListAsync();
+        }
+        catch (Exception exception)
+        {
+            return $"The outbox could not be read: {exception.Message}";
+        }
+
+        IEnumerable<string> lines = rows.Select(row =>
+            $"{row.Type}: written at {row.OccurredOn:HH:mm:ss.fff}, "
+            + $"published at {(row.ProcessedOn is { } processedOn ? $"{processedOn:HH:mm:ss.fff}" : "never")}, "
+            + $"in the inbox: {(inboxIds.Contains(row.Id) ? "yes" : "no")}, "
+            + $"failed publishes: {row.Attempts}, last error: {row.LastError ?? "none"}");
+
+        return string.Join(
+            Environment.NewLine,
+            lines.Prepend($"Outbox at {DateTimeOffset.UtcNow:HH:mm:ss.fff} UTC, {rows.Count} row(s):"));
+    }
 }

@@ -14,14 +14,20 @@ namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 /// <summary>
 /// The twin of <see cref="AuthSystemApiFactory"/> with a real broker: the real
 /// <see cref="RabbitMqMessagePublisher"/> and <see cref="EmailDispatchConsumer"/> come back, and SMTP stays a
-/// spy. It is the only host where the whole pipeline runs in one process. The consumer's timings are shorter
-/// but keep production's order: a look every second, a reconnect after 200 ms and recovery every 100 ms, so
-/// recovery still comes before the second look.
+/// spy. It is the only host where the whole pipeline runs in one process.
 /// </summary>
+/// <remarks>
+/// Production waits 30 seconds after one failure, longer than a test should wait for a mail, so the relay and
+/// the consumer run on a <see cref="ShortPauseTimeProvider"/> (#1471). The relay then tries five times in the
+/// first 37 seconds, and its idle sweep still takes 6 minutes, so a lost wake-up still fails a test. The
+/// consumer's recovery still comes before its second look, as in production, and its log lines name
+/// production's pauses.
+/// </remarks>
 public sealed class BrokeredAuthSystemApiFactory : AuthSystemApiFactory
 {
-    private static readonly TimeSpan[] ShortConnectBackoffs = [TimeSpan.FromMilliseconds(200)];
-    private static readonly TimeSpan ShortWatchInterval = TimeSpan.FromSeconds(1);
+    private const int RelayPauseDivisor = 60;
+    private const int ConsumerPauseDivisor = 30;
+
     private static readonly TimeSpan ShortRecoveryInterval = TimeSpan.FromMilliseconds(100);
 
     public RabbitMqBrokerFixture Broker { get; } = new();
@@ -65,6 +71,17 @@ public sealed class BrokeredAuthSystemApiFactory : AuthSystemApiFactory
             }
 
             services.AddSingleton<IMessagePublisher, RabbitMqMessagePublisher>();
+
+            ReplaceSingleton(services, new SpyAccountConfirmationEmailSender
+            {
+                DefaultWaitLimit = RabbitMqBrokerFixture.WaitLimit
+            });
+
+            RemoveHostedService<OutboxRelay>(services);
+            services.AddHostedService(serviceProvider => ActivatorUtilities.CreateInstance<OutboxRelay>(
+                serviceProvider,
+                new ShortPauseTimeProvider(RelayPauseDivisor)));
+
             services.AddHostedService(serviceProvider =>
             {
                 ConnectionFactory connectionFactory = RabbitMqConnectionFactoryBuilder.Build(
@@ -75,10 +92,10 @@ public sealed class BrokeredAuthSystemApiFactory : AuthSystemApiFactory
                 return new EmailDispatchConsumer(
                     connectionFactory,
                     serviceProvider.GetRequiredService<IServiceScopeFactory>(),
-                    serviceProvider.GetRequiredService<TimeProvider>(),
+                    new ShortPauseTimeProvider(ConsumerPauseDivisor),
                     serviceProvider.GetRequiredService<ILogger<EmailDispatchConsumer>>(),
-                    ShortConnectBackoffs,
-                    ShortWatchInterval);
+                    EmailDispatchConsumer.ConnectBackoffs,
+                    EmailDispatchConsumer.WatchInterval);
             });
         });
     }
@@ -94,7 +111,13 @@ public sealed class BrokeredAuthSystemApiFactory : AuthSystemApiFactory
 
     public override async Task DisposeAsync()
     {
-        await base.DisposeAsync();
-        await Broker.DisposeAsync();
+        try
+        {
+            await base.DisposeAsync();
+        }
+        finally
+        {
+            await Broker.DisposeAsync();
+        }
     }
 }

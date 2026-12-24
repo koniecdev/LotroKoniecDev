@@ -32,6 +32,13 @@ public sealed class BrokeredTranslationSystemApiFactory : TranslationSystemApiFa
     private static readonly TimeSpan ShortWatchInterval = TimeSpan.FromMilliseconds(200);
     private static readonly TimeSpan ShortRecoveryInterval = TimeSpan.FromMilliseconds(100);
 
+    /// <summary>
+    /// How long a test waits for the broker. On a busy machine 30 seconds were not enough in the auth suite
+    /// (#1471). The client's own limits, 10 seconds for a connect and 20 for a call, would end a test sooner,
+    /// so its calls get this one too.
+    /// </summary>
+    public static readonly TimeSpan WaitLimit = TimeSpan.FromSeconds(60);
+
     private readonly RabbitMqContainer _broker = new RabbitMqBuilder(RabbitMqImage.Name).Build();
 
     public ErasureFailures ErasureFailures { get; } = new();
@@ -47,7 +54,12 @@ public sealed class BrokeredTranslationSystemApiFactory : TranslationSystemApiFa
 
     public async Task<IConnection> ConnectToBrokerAsync(CancellationToken cancellationToken)
     {
-        ConnectionFactory connectionFactory = new() { Uri = BrokerUri };
+        ConnectionFactory connectionFactory = new()
+        {
+            Uri = BrokerUri,
+            HandshakeContinuationTimeout = WaitLimit,
+            ContinuationTimeout = WaitLimit
+        };
         return await connectionFactory.CreateConnectionAsync(cancellationToken);
     }
 
@@ -108,7 +120,13 @@ public sealed class BrokeredTranslationSystemApiFactory : TranslationSystemApiFa
 
     public override async Task DisposeAsync()
     {
-        await base.DisposeAsync();
-        await _broker.DisposeAsync();
+        try
+        {
+            await base.DisposeAsync();
+        }
+        finally
+        {
+            await _broker.DisposeAsync();
+        }
     }
 }

@@ -40,7 +40,9 @@ Every command runs in that folder. Your Bash starts in another folder on every c
    each.
    - `dotnet build LotroKoniecDev.slnx`: green with zero warnings. If it is red, the suite counts
      as not run; go on to the guards.
-   - `dotnet test`, with no filter. Keep the result line of each test project. Off Windows, the two
+   - `dotnet test`, with no filter. Keep the result line of each test project. A project whose output
+     says "Test Run Aborted" is red whatever its result line says: a run the hang limit stopped can
+     still print "Passed!" (`tests/CLAUDE.md`). Off Windows, the two
      Windows-only patcher suites print "not run": that is expected (the `windows-tests` workflow
      runs `Tests.Infrastructure` on every PR that changes code, and `needs-windows-check` covers
      both), not a finding.

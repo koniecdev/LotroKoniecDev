@@ -47,8 +47,8 @@ Full project inventory (17 projects):
 > fails; `--blame-hang-timeout` changes the limit for one run. A container that is not ready after 3
 > minutes fails the tests that need it. A stopped run still prints a result line for the tests that
 > finished, and that line can say "Passed!": "Test Run Aborted" and the exit code are what say it is
-> red. A hang inside a fixture names no test. In `pr-verify` the job's own 25-minute limit often comes
-> first.
+> red. A hang inside a fixture names no test. The time a container needs to start counts too, so pull
+> the images first on a slow connection. In `pr-verify` the job's own 25-minute limit often comes first.
 
 ## Mutation Testing (Stryker.NET)
 

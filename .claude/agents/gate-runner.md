@@ -61,7 +61,11 @@ Every command runs in that folder. Your Bash starts in another folder on every c
    - an assertion failure in a test or code this diff adds or changes: Major at least, because a
      test that fails under load is a defect (#1040);
    - an assertion failure anywhere else: Minor, with the action "file it as an older defect"
-     (`/ticket` step 7, second pass, bucket 2).
+     (`/ticket` step 7, second pass, bucket 2);
+   - a run the hang limit stopped ("Test Run Aborted"): always a finding, also when the re-run is
+     green, because a hang that shows only under load is a defect. Major when this diff changes that
+     test project or the code it runs, otherwise Minor with the same action. Name the test the runner
+     prints as still running, or say that it named none.
 4. **A red gate is Critical.** Write "red on this commit": it is not always the author's fault (a
    new NuGet advisory can turn the build red overnight).
 5. **After the run**, check `git -C <folder> rev-parse HEAD` and `git -C <folder> status

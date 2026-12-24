@@ -273,8 +273,9 @@ the failed count to zero, on every reset path." So it covers a reset path that i
 **`LockoutEnd` holds three kinds of lock, and a reset ends only the first:**
 
 1. The lock after wrong passwords. Identity's `AccessFailedAsync` writes it.
-2. The lock of a scheduled deletion or an erased account (ADR-0031). The reset paths refuse such an
-   account before the reset.
+2. The lock of a scheduled deletion or an erased account (ADR-0031). The reset paths refuse an account
+   with a scheduled deletion before the reset. An erased account's lock never ends, so the rule below
+   keeps it too.
 3. A freeze that an operator sets by hand (runbook → "Rows vandalised on Tuesday, now it is Friday").
 
 **How they are told apart.** Identity's lock never ends later than now plus `DefaultLockoutTimeSpan`. A

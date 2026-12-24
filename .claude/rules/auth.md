@@ -71,6 +71,14 @@ both alone.
   budget.
 - Take the permit as the last check before the send, never in the dispatch leg.
 
+## One column, several kinds of lock (ADR-0053, #1661)
+
+`LockoutEnd` holds the five-minute lock after wrong passwords, the lock of a scheduled deletion or an
+erased account, and an operator's freeze. A password reset ends only the first (owner decision,
+2026-12-06: "on every reset path"). So every path that resets a password calls
+`ApplicationUser.EndWrongPasswordLock` right before `ResetPasswordAsync`, and never sets `LockoutEnd` to
+null itself. The reset's one save carries the change (#874).
+
 ## Time floor for answers that hide an account (ADR-0059, #840)
 
 Login's general-failure answers, forgot-password, reset-password, confirm-email and cancel-deletion

@@ -362,9 +362,14 @@ public class TranslationSystemApiFactory : WebApplicationFactory<Program>, IAsyn
         }
         finally
         {
-            await _postgresContainer.DisposeAsync();
+            try
+            {
+                await _postgresContainer.DisposeAsync();
+            }
+            finally
+            {
+                DeleteTranslationFileCopies();
+            }
         }
-
-        DeleteTranslationFileCopies();
     }
 }

@@ -233,7 +233,9 @@ of the translation API (5.5 s).
 - **Its words must hold outside a deploy too.** Caddy cannot tell a deploy from an outage, and a switch
   that `deploy.sh` turns on and off could stay on.
 - **Failed calls stay in the log.** One `handle_errors` moves the "app did not answer" lines of every
-  site on that Caddy to a level its default log drops, so the Caddyfile adds a second, named log.
+  site on that Caddy to a level its default log drops, so the Caddyfile adds a second, named log. It
+  keeps every error Caddy raises itself, so a refused telemetry push (401) now leaves a line too. A
+  line holds the site and the path, without the query and the headers.
 
 ### Limits
 

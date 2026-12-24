@@ -6,6 +6,7 @@ using LotroKoniecDev.Frontend.Infrastructure.HttpClients;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients.AuthSystemHttpClients;
 using LotroKoniecDev.Frontend.Settings;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -192,6 +193,33 @@ public sealed class HttpClientsResilienceTests
 
         failed.ShouldBeTrue();
         primary.SendCount.ShouldBe(1 + MaxRetryAttempts);
+    }
+
+    [Fact]
+    public async Task AuthSystemClient_WhenCallsHangPastTheTimeLimit_OpensTheCircuitBreaker()
+    {
+        // Arrange: no connection ever opens, so only the pipeline's own 10-second limit ends an attempt. The
+        // breaker must see that limit as a missing answer, not as a call that its page cancelled (#1549).
+        using SocketsHttpHandler transport = new()
+        {
+            ConnectCallback = async (_, cancellationToken) =>
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+                return Stream.Null;
+            }
+        };
+        await using ServiceProvider provider = BuildAuthClientProvider(transport);
+        IAuthSystemClient client = provider.GetRequiredService<IAuthSystemClient>();
+        await Task.WhenAll(Enumerable
+            .Range(0, HttpClientsDependencyInjectionExtensions.CircuitBreakerMinimumThroughput)
+            .Select(_ => client.GetApiResultAsync<AccountDataExportResponse>("auth/account/data-export")));
+
+        // Act
+        ApiResult<AccountDataExportResponse> next =
+            await client.GetApiResultAsync<AccountDataExportResponse>("auth/account/data-export");
+
+        // Assert: an open breaker gives a 503; a call that ran into the limit itself gives a 504.
+        next.ProblemDetails!.Status.ShouldBe(StatusCodes.Status503ServiceUnavailable);
     }
 
     private static async Task<bool> PostAsync(IAuthSystemClient client, string verb, object body)

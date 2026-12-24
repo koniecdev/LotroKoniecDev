@@ -170,7 +170,8 @@ hits its own `mem_limit` is killed by the cgroup OOM killer, where the adjustmen
 is what #782 hit, and the fleet rule watches it at 85% of each ceiling. The OOM kill rule mails about
 both kinds after the kill ([Observability & monitoring](#observability--monitoring), "The OOM kill
 rule"). When the policy was set (2026-09), neither box had had a box-level OOM (#786). On 2026-10-02
-the whole staging box ran out of memory (ADR-0051, the #779 amendment).
+the whole staging box ran out of memory (ADR-0051, the #779 amendment), during a memory test on the
+box (#988).
 
 ## Environment variable matrix
 
@@ -3936,16 +3937,18 @@ reaches its own limit and when the whole box runs out of memory. The rule works 
 is synced (above). The mail comes about 3 to 4 minutes after the kill, or up to 5 minutes later than
 that when the other box's alert is already on. A "resolved" mail follows 30 to 35 minutes after the
 last kill, and it does not mean the cause is gone. Another kill on the same box before that sends no
-new mail.
+new mail. When Prometheus does not answer for some minutes, "resolved" can come early, and the same
+kill then sends a second mail: compare the time in the kernel log.
 
 The counter does not name the process, so the mail says how to find it. As root on that box (`deploy`
 cannot read the kernel log):
 
 ```bash
-journalctl _TRANSPORT=kernel --since "2 days ago" | grep -iE "oom-kill:|killed process"
+journalctl _TRANSPORT=kernel --since "14 days ago" | grep -iE "oom-kill:|killed process"
 ```
 
-The journal keeps at most 14 days (ADR-0084), so look soon. In the `oom-kill:` line:
+The journal keeps at most 14 days (ADR-0084), so look soon. Read every kill it prints, because later
+ones on the same box may have sent no mail. In the `oom-kill:` line:
 
 - `global_oom` means the whole box ran out of memory. `oom_memcg=` means one container or service
   reached its own limit.
@@ -3954,7 +3957,9 @@ The journal keeps at most 14 days (ADR-0084), so look soon. In the `oom-kill:` l
 - A path that ends in `docker-<id>.scope` is a container:
   `docker ps -a --filter id=<first 12 characters of the id>`. No row under the header means that the
   container is gone: one that removes itself after its run (a CI test, a nightly backup, a database
-  migration), or one that a deploy replaced.
+  migration), or one that a deploy replaced. When it logged to the journal (ADR-0084: the containers
+  of the LotroKoniecDev stack), `journalctl CONTAINER_ID=<first 12 characters> -n 1 -o json` still
+  shows its `CONTAINER_NAME`.
 - A path that ends in `.service` is a service of the box or a CI job. On staging a killed CI build is
   the planned first victim ("Memory pressure: who the kernel kills first") and needs no action.
 - Any other `.scope` comes from a login: a command that someone ran, a step of a deploy over ssh, or
@@ -3963,9 +3968,16 @@ The journal keeps at most 14 days (ADR-0084), so look soon. In the `oom-kill:` l
 A container that reached its own limit needs a higher `mem_limit` or a fix for what grew. After a
 whole-box kill, look for what filled the box, which may not be the process that was killed.
 
-The rule misses a kill just before a reboot, because the counter starts at 0 again, and a kill while
-the agent container is being replaced. It also misses a kill during a silence of about 27 minutes or
-longer, so after such a silence run the command above by hand.
+What the rule misses:
+
+- A kill just before a reboot, because the counter starts at 0 again. A kill right after one, before
+  the agent's first reading, can be missed too.
+- A kill while the agent container is being replaced.
+- A kill during a silence of about 27 minutes or longer. After such a silence, run the command above
+  by hand on that box. After a staging outage that long, run it on both boxes, because Prometheus and
+  Grafana run on staging.
+- Every kill on a box whose counter is missing while the other box still sends it. No alert shows
+  that.
 
 A mail titled `DatasourceNoData` or `DatasourceError` that names this rule is not a kill, although it
 carries the same text: the counter is missing on both boxes, or Prometheus did not answer.

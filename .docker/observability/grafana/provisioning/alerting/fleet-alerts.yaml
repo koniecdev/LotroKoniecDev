@@ -72,7 +72,7 @@ groups:
             at 0 across that kill, so no rule reads them. The ratio below peaked at 0.9995 in the
             same window.
             Containers with no `mem_limit` report a limit of 0 and are excluded by the `> 0` guard.
-            Only the box-level rules cover those: memory saturation and the OOM kill rule.
+            This rule cannot see those. The rules that watch the whole box still cover them.
         data:
           - refId: A
             relativeTimeRange: { from: 600, to: 0 }
@@ -114,8 +114,8 @@ groups:
           # `|-` keeps the line breaks, and the mail shows each line on its own.
           description: |-
             THE BOX IS SHARED between LotroKoniecDev and TheKittySaver. The counter behind this alert does not name the process. To find it, run this as root on {{ $labels.box }}:
-            journalctl _TRANSPORT=kernel --since "2 days ago" | grep -iE "oom-kill:|killed process"
-            Read the "oom-kill:" line:
+            journalctl _TRANSPORT=kernel --since "14 days ago" | grep -iE "oom-kill:|killed process"
+            Read the "oom-kill:" line closest to the time of this mail:
             - "global_oom" means the whole box ran out of memory. "oom_memcg=" means one container or service reached its own limit.
             - "task_memcg=" is where the killed process ran. Ignore "cpuset=": it belongs to the process that asked for memory.
             - A path that ends in docker-<id>.scope is a container. Run: docker ps -a --filter id=<first 12 characters of the id>. No row under the header means that the container is gone: one that removes itself after its run (a CI test, a nightly backup, a database migration), or one that a deploy replaced.

@@ -290,7 +290,7 @@ quiet_week
 on_server 2026-12-17 'swap-out-peak|lotro-prod|?' 'cpu-peak|lotro-prod|?' 'path-5xx|frontend 500 /|50'
 sed -i 's/^\(oom-kills\tlotro-prod\t\)0$/\1?/' "$BOX/server/2026-12-17.tsv"
 run_command run
-expect 'gives one line for all numbers with no data' eval '[ "$(message | grep -c "no data")" -eq 1 ] && message_has "2026-12-17: Programs killed because memory ran out, lotro-prod: no data, and 2 more numbers with no data"'
+expect 'gives one line for all numbers with no data' eval '[ "$(message | grep -c "no data")" -eq 1 ] && message_has "2026-12-17: Programs killed because memory ran out, lotro-prod: no data, and 2 more with no data"'
 expect 'and the report names each' test "$(grep -c '^- .*: no data$' "$DATA/reports/2026-12-17.md")" -eq 3
 expect 'a number that the earlier days had keeps its usual value' report_has 2026-12-17 '| `lotro-prod` | ? | 0 |'
 

@@ -27,12 +27,18 @@ The rule is in the root `CLAUDE.md` → "Migrations are forward-only and N-1 bac
 - **These pass with no comment, but they have a cost, so check them by eye** (the ADR has the
   detail): a plain index blocks writes while it builds, and refuses very long text; a default
   computed for each row rewrites the table; a foreign key from a new table locks the old one for a
-  moment, and can stop an older release from deleting a row it points at; and SQL typed inside an
-  argument (`type:`, `defaultValueSql:`, `filter:`) is not read at all.
-- A migration file stays in the `Migrations` folder of its project and is named `<id>.cs`. The test
-  compares the files with the migrations it loaded, and fails when one has no match.
-- The fast check after a new migration: `dotnet test tests/LotroKoniecDev.Architecture.Tests.Unit
-  --filter "FullyQualifiedName~MigrationSafetyTests"`.
+  moment, and can stop an older release from deleting a row it points at. SQL typed inside an
+  argument (`type:`, `defaultValueSql:`, `filter:`) is not read at all, and neither is a step that an
+  `if` of its own in `Up()` leaves out of the test run.
+- A migration file stays in the `Migrations` folder of its project and is named `<id>.cs`. A `.cs`
+  file that is not a migration, a Designer file or a snapshot does not belong there. The test compares
+  the files with the migrations it loaded, and fails when one has no match.
+- The fast check after a new migration:
+
+  ```bash
+  dotnet test tests/LotroKoniecDev.Architecture.Tests.Unit --filter "FullyQualifiedName~MigrationSafetyTests"
+  ```
+
 - The N-1 proof runs the previous release's integration suites against the HEAD schema
   (`n1-compat.yml` / `scripts/n1-compat.sh`, ADR-0024). The factories' seam is
   `N1_COMPAT_SCHEMA_SCRIPTS_DIR`, inert in normal test runs (`tests/CLAUDE.md` → "N-1 schema seam").

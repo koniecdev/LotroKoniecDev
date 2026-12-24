@@ -301,10 +301,10 @@ self-test and their steps in `ci.yml` and `pr-verify.yml`:
 - **Every migration is checked on every run**, not only new ones, so a risky step added to a merged
   migration with no comment is caught too. Seven merged migrations got the comment for this. That is
   one way through, with no list of exceptions to keep.
-- **A new project cannot escape by accident.** Every file in a `Migrations` folder under `src/`, in
-  its subfolders too, is embedded in the test assembly and compared with the migrations it loaded. A
-  migration in a project the test does not know fails. Only one that is also outside a `Migrations`
-  folder stays unseen.
+- **A new project cannot escape by accident.** Every `.cs` file in a `Migrations` folder under `src/`,
+  in its subfolders too, except the Designer and snapshot files, is embedded in the test assembly and
+  compared with the migrations it loaded. A migration in a project the test does not know fails. Only
+  one that is also outside a `Migrations` folder stays unseen.
 
 These pass on purpose, although they have a cost:
 
@@ -316,6 +316,8 @@ These pass on purpose, although they have a cost:
   rollback, the key can stop the older release from deleting a row that the new table points at.
 - **SQL text typed inside an argument**, such as `type:`, `defaultValueSql:` or `filter:`. The test
   does not read it.
+- **A step behind a condition of its own inside `Up()`**, such as an environment variable. The test
+  sees only the operations that `Up()` builds in the test run, with PostgreSQL as the provider.
 
 What it costs: the answer comes after the build, in the unit tests, and no longer in seconds.
 

@@ -256,7 +256,7 @@ network), so it runs in the normal unit gate on every OS.
 | `SealedConventionTests` | every class is sealed unless another production type derives from it |
 | `PatcherPlatformTests` | ADR-0033: the patcher's `net10.0` assemblies declare no P/Invoke and never use `NativeLibrary`; native code lives in `Infrastructure.Windows` |
 | `DesktopAppStartTests` | spec 0016 (#1679): the desktop app's start window, which runs the update before the main window is built, reaches no type of the main window |
-| `MigrationSafetyTests` | ADR-0023 §4: every operation of an EF migration that is not on the safe list needs the `MIGRATION-SAFETY: acknowledged — <reason>` comment in its file; every file in a `Migrations` folder under `src/` is a migration the suite loads, and every loaded migration has its file |
+| `MigrationSafetyTests` | ADR-0023 §4: every operation of an EF migration that is not on the safe list needs the `MIGRATION-SAFETY: acknowledged — <reason>` comment in its file; every `.cs` file in a `Migrations` folder under `src/`, except the Designer and snapshot files, is a migration the suite loads, and every loaded migration has its file |
 | `SuiteSelfTests` | the suite can still say "no": pins a dependency that really exists, proves the P/Invoke scan finds the runtime's own P/Invokes, and fails when a production project escapes the search set |
 
 **NetArchTest.Rules** checks dependency rules (it scans the full IL of every member); **plain

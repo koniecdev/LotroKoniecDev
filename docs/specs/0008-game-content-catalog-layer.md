@@ -124,9 +124,9 @@ catalog entry covers.
   outside 1879048192 to 2147483647 (ADR-0086) rejects the whole upload (422, ProblemDetails with
   collected errors capped like the text import). No partial datasets.
 - Re-upload of the same zip gives the same data with new row ids, so nothing outside the catalog
-  stores a `CatalogEntryId` (ADR-0086). Concurrent import
-  requests: last-commit-wins inside the transaction; imports are admin-only and rare (per game
-  update) — no extra locking beyond the transaction.
+  stores a `CatalogEntryId` (ADR-0086). Concurrent import requests: the last commit wins; imports are
+  admin-only and rare (per game update). The unique index on Did + Kind refuses the second of two
+  imports of one kind that run at the same time, so the import makes the second one wait (ADR-0086 §2).
 - Unknown *attributes/elements inside known files* are skipped silently (their schema evolves —
   e.g. new reward types must not break us); only the whitelisted role-bearing attributes are
   read. A file yielding **zero** entries is treated as malformed (422), not as "delete all".
@@ -263,7 +263,7 @@ catalog entry covers.
   ids are in two lists: every bird and every consumable is also an item. Counting only records with
   texts, which is what becomes an entry, 947 ids name two entries (470 birds, 477 consumables). A
   kind and a DID together always name one entry.
-- *Which files carry tokens?* 30 of the 87 files directly in `lore/` plus `items.xml` (checked
+- *Which files carry tokens?* 29 of the 87 files directly in `lore/`, and `items.xml` (checked
   2026-12-24). `dungeons.xml`, `mobs.xml` and `recipes.xml` carry none.
 - *Does every record with texts have an id and a name?* No. In `nationalities.xml`,
   `travelsMap.xml`, `pvp.xml` and `non_imbued_legacies.xml` the records with texts have no id of their

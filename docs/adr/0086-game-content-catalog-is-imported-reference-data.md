@@ -16,8 +16,8 @@ uploads them after a game update, and nobody edits a single entry by hand.
 These facts shape the choice:
 
 - The catalog has no rule of its own to protect. It is written by one import and only read after that.
-- An import is big: 15,499 quests with 183,238 texts, and 152,275 items. The import of the game's
-  own texts already uses `COPY` for that reason (ADR-0011).
+- An import is big: 15,499 quests with 183,238 texts, and 65,948 items with texts. The import of the
+  game's own texts already uses `COPY` for that reason (ADR-0011).
 - The game gives each quest, deed and item an id number, the **DID**. The first owner decision on #363
   made it the primary key when it is unique in the Companion data. The second one replaced that: our
   primary key must not depend on a third party's key (#1425). A check on the real data now decides
@@ -49,9 +49,11 @@ as plain models with a `Create` factory. Each has a read model of its own on the
 import writes them through a COPY port (#366). There is no `AggregateRoot`, no repository, and no rule
 beyond the shape of one row.
 
-`Create` takes the value objects `CatalogEntryDid`, `CatalogKind` and `FragmentKey` and checks every
-text against its column. So a value that is blank or too long is a `Result` failure. Through `COPY` it
-would be a database error, and the API would answer 500 instead of refusing the upload.
+`Create` takes the value objects `CatalogEntryDid`, `CatalogKind` and `FragmentKey`. It takes out of
+every text the characters no text of the game uses (`UnsupportedCharacters`, ADR-0043), because
+PostgreSQL refuses one of them, U+0000. Then a text that is blank or longer than its column is a
+`Result` failure. Through `COPY` it would be a database error, and the API would answer 500 instead of
+refusing the upload.
 
 `CatalogEntryDid` and `CatalogKind` live in `TranslationSystem.Domain/Catalog/ValueObjects/`, because
 all value objects and their errors live in that project.
@@ -62,13 +64,17 @@ An import deletes every entry of a kind and inserts the new ones, in one transac
 upload does not hold keeps its data (spec 0008). The slots go away with their entry, through the
 cascade on the foreign key.
 
+Two imports of one kind must not run at the same time: the second would insert the pairs that the first
+one just committed, and the unique index of §3 refuses that. Spec 0008 says the last commit wins, so
+#366 makes the second import wait for the first.
+
 ### 3. Our own key. The DID is a column, unique together with the kind
 
 - `CatalogEntries.Id` is a GUIDv7, `CatalogEntryId`. Slots and datasets have a plain GUIDv7 key.
 - The DID is an ordinary column with a unique index on `(Did, Kind)`. The DID comes first, so the same
   index also serves a lookup by DID alone.
 - Our ids change on every import of a kind. So anything that must survive a re-import, such as a page
-  address, uses the game's DID and never `CatalogEntryId` (owner decision, 2026-11-16).
+  address, uses the game's DID and never `CatalogEntryId` (the owner's note of 2026-11-16 on #363).
 
 This ADR does not decide what an address does with a shared DID. That question is open on #368.
 
@@ -110,8 +116,12 @@ attribute. A closed enum would need a change of ours for every new attribute.
 
 `Name` is never NULL and never blank. `CatalogEntry.Create` refuses a blank name, and one refused
 record rejects the whole upload (spec 0008). So a mapper gives a record with no name a fallback name, or
-leaves it out, before it calls `Create`. 1,036 records with texts have no name, among them all 276
-emotes and all 211 houses that have texts. Every quest and every deed has one.
+leaves it out, before it calls `Create`. 1,036 records with texts have no name. Every quest and every
+deed has one.
+
+No emote and no house with texts has a name. To leave those out would drop the whole kind, against Q1 of
+spec 0008, so they need a fallback name (#375). In `races.xml` the `name` is not a name but a text token,
+and the English name is in `legacyLabel`. `Create` cannot tell the two apart, so the mapper has to.
 
 ### 9. Never the word "entity" in this layer
 
@@ -189,7 +199,7 @@ Rejected by the owner in favour of JSON. §5 gives the reasons.
 
 ### I. The slots as JSON inside the entry
 
-Two tables fewer. Rejected. The way back, from a text to its entries (#368), needs an index on
+One table fewer. Rejected. The way back, from a text to its entries (#368), needs an index on
 `(FileId, GossipId)`.
 
 ### J. A domain aggregate
@@ -213,7 +223,9 @@ Rejected. There is no rule to protect and no user edit (spec 0008, ADR-0007).
   snapshot, so it does not notice an index that a migration lacks. `CatalogPersistenceTests` pins the
   JSON keys and what the database refuses.
 - For #366: the import handler calls the translator provisioner itself, because the middleware does it
-  on a best-effort basis (ADR-0004, 2026-06-24 amendment).
+  on a best-effort basis (ADR-0004, 2026-06-24 amendment). It looks for the same kind and DID twice in
+  one upload before it writes, because `COPY` would fail on the unique index. And a dataset row names the
+  admin who imported it, so the ticket decides whether the export of a person's data (ADR-0032) shows it.
 
 ## References
 

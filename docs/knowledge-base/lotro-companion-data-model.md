@@ -150,45 +150,47 @@ files with tokens share an id. A kind and a DID together always name one entry.
 legacies, perks, skills and traits; `id` in the other 17 files. In `relics.xml` the record is
 `category/relic`, one level deeper than in the other files. The ids run from 0x70000001 to 0x7007811B.
 
-**Some tokens sit only on elements inside the record**, so a reader of the record's own attributes
-misses them: all of them in consumables (763, on 508 records), relics (187), traitTrees (39) and
-legacies (2), and 3,307 of the 108,167 in `items.xml`.
+**Many tokens sit on elements inside the record**, so a reader of the record's own attributes misses
+them. The last column of the table counts them. In consumables, relics, traitTrees, legacies, pvp and
+non_imbued_legacies no record carries a token of its own.
 
 **1,036 records with a DID and texts have no `name`:** effects 519, emotes 276, houses 211, items 14,
-traitTrees 13, legacies 2, titles 1. Every quest and every deed has one.
+traitTrees 13, legacies 2, titles 1. Every quest and every deed has one. Emotes carry a `command` and
+houses an `address` instead. In `races.xml` the `name` is a text token, and the English name is in
+`legacyLabel`.
 
-| File | Records with a DID | With texts | Tokens |
-|---|---|---|---|
-| quests | 15,499 | 15,499 | 183,238 |
-| items | 152,275 | 65,948 | 108,167 |
-| deeds | 5,536 | 5,536 | 36,776 |
-| effects | 26,704 | 12,770 | 17,398 |
-| skills | 13,684 | 4,938 | 7,172 |
-| titles | 3,153 | 3,153 | 6,306 |
-| traits | 3,955 | 3,273 | 5,736 |
-| NPCs | 16,941 | 4,122 | 4,122 |
-| privateEncounters | 1,573 | 1,568 | 1,568 |
-| sets | 2,223 | 956 | 1,280 |
-| factions | 108 | 108 | 875 |
-| consumables | 2,035 | 508 | 763 |
-| birds | 470 | 470 | 470 |
-| emotes | 276 | 276 | 276 |
-| housing | 3,473 | 211 | 211 |
-| relics | 706 | 147 | 187 |
-| perks | 45 | 45 | 45 |
-| traitTrees | 17 | 13 | 39 |
-| races | 8 | 8 | 31 |
-| rewardsTracks | 29 | 29 | 29 |
-| crafting | 17 | 17 | 17 |
-| classes | 12 | 12 | 12 |
-| allegiances | 12 | 7 | 7 |
-| monsterClasses | 7 | 7 | 7 |
-| hobbies | 2 | 2 | 4 |
-| legacies | 344 | 2 | 2 |
-| travelsMap | none of their own | 396 | 396 |
-| nationalities | none of their own | 29 | 81 |
-| pvp | none of their own | 3 | 42 |
-| non_imbued_legacies | none of their own | 8 | 33 |
+| File | Records with a DID | With texts | Tokens | Of them on inner elements |
+|---|---|---|---|---|
+| quests | 15,499 | 15,499 | 183,238 | 150,995 |
+| items | 152,275 | 65,948 | 108,167 | 3,307 |
+| deeds | 5,536 | 5,536 | 36,776 | 25,953 |
+| effects | 26,704 | 12,770 | 17,398 | 6,588 |
+| skills | 13,684 | 4,938 | 7,172 | 0 |
+| titles | 3,153 | 3,153 | 6,306 | 0 |
+| traits | 3,955 | 3,273 | 5,736 | 555 |
+| NPCs | 16,941 | 4,122 | 4,122 | 0 |
+| privateEncounters | 1,573 | 1,568 | 1,568 | 0 |
+| sets | 2,223 | 956 | 1,280 | 1,167 |
+| factions | 108 | 108 | 875 | 767 |
+| consumables | 2,035 | 508 | 763 | 763 |
+| birds | 470 | 470 | 470 | 0 |
+| emotes | 276 | 276 | 276 | 0 |
+| housing | 3,473 | 211 | 211 | 0 |
+| relics | 706 | 147 | 187 | 187 |
+| perks | 45 | 45 | 45 | 0 |
+| traitTrees | 17 | 13 | 39 | 39 |
+| races | 8 | 8 | 31 | 15 |
+| rewardsTracks | 29 | 29 | 29 | 0 |
+| crafting | 17 | 17 | 17 | 0 |
+| classes | 12 | 12 | 12 | 0 |
+| allegiances | 12 | 7 | 7 | 0 |
+| monsterClasses | 7 | 7 | 7 | 0 |
+| hobbies | 2 | 2 | 4 | 0 |
+| legacies | 344 | 2 | 2 | 2 |
+| travelsMap | none of their own | 396 | 396 | 0 |
+| nationalities | none of their own | 29 | 81 | 0 |
+| pvp | none of their own | 3 | 42 | 42 |
+| non_imbued_legacies | none of their own | 8 | 33 | 33 |
 
 **In the last four files the records with texts have no id of their own** (552 tokens together). Some
 carry another object's id: 351 of 396 `travelsMap` records name an NPC, 28 of 29 nationalities name a

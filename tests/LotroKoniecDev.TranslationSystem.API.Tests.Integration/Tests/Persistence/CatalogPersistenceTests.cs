@@ -6,7 +6,6 @@ using LotroKoniecDev.TranslationSystem.Domain.Catalog.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Persistence.Catalog;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.WriteDbContexts;
-using LotroKoniecDev.TranslationSystem.Primitives.Catalog.Enums;
 using LotroKoniecDev.TranslationSystem.ReadModels.Catalog;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;

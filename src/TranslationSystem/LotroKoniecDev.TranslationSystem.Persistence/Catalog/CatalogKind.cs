@@ -1,4 +1,4 @@
-namespace LotroKoniecDev.TranslationSystem.Primitives.Catalog.Enums;
+namespace LotroKoniecDev.TranslationSystem.Persistence.Catalog;
 
 /// <summary>
 /// The database keeps the name of a kind as text, so a rename needs a data migration. Never parse a

@@ -1,5 +1,4 @@
 using LotroKoniecDev.SharedKernel.Guards;
-using LotroKoniecDev.TranslationSystem.Primitives.Catalog.Enums;
 
 namespace LotroKoniecDev.TranslationSystem.Persistence.Catalog;
 

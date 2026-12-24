@@ -1,3 +1,4 @@
+using LotroKoniecDev.SharedKernel.Enums;
 using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.TranslationSystem.Domain.Catalog.ValueObjects;
 
@@ -35,6 +36,7 @@ public sealed class CatalogEntryDidTests
         result.IsFailure.ShouldBeTrue();
         result.Error.Code.ShouldBe("CatalogEntry.Did.OutsideAllowedRange");
         result.Error.Message.ShouldBe("The DID must be a number from 1879048192 to 2147483647.");
+        result.Error.Type.ShouldBe(TypeOfError.Validation);
     }
 
     [Fact]

@@ -2,7 +2,6 @@ using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.Tests.Shared;
 using LotroKoniecDev.TranslationSystem.Persistence.Catalog;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
-using LotroKoniecDev.TranslationSystem.Primitives.Catalog.Enums;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Tests.Catalog;
 

@@ -57,8 +57,9 @@ the API would answer 500 instead of refusing the upload. A name or a category wi
 goes onto one line, because a page shows it that way and a search has to find it that way.
 
 `CatalogEntryDid` lives in `TranslationSystem.Domain/Catalog/ValueObjects/`, because all value objects
-and their errors live in that project. `CatalogKind` lives in
-`TranslationSystem.Primitives/Catalog/Enums/`, like the other enums.
+and their errors live in that project. `CatalogKind` lives beside the models that take it, and not in
+Primitives with the other enums. The read models, the contracts and the website do not reference the
+Persistence project, and they are the ones that must not use the enum (§7).
 
 ### 2. An import replaces a whole kind
 
@@ -125,10 +126,10 @@ Every read keeps that text: the read models, the query options, the API answers 
 of kinds grows, and a rollback moves only the code, not the data (ADR-0023). So a release can meet a kind
 it does not know, and an enum would make that read fail (ADR-0078 §1). The rules:
 
-- Never parse a stored kind, or one from an address, into the enum. Compare text with text, and use
-  `nameof(CatalogKind.Quest)` for a kind the code knows. A kind from an address is compared without
-  regard to letter case (#367).
-- The website shows the Polish label of a kind it knows, and the raw text of any other (#369).
+- Never parse a stored kind, or one from an address, into the enum. Compare text with text. The API uses
+  `nameof(CatalogKind.Quest)` for a kind it knows.
+- The website knows a kind by its text. It shows the Polish label of a kind it knows, and the raw text of
+  any other (#369).
 - Renaming a member needs a data migration. An import deletes only its own kind, so the rows with the old
   name would stay.
 
@@ -177,7 +178,8 @@ never NULL.
   release cannot read a NULL name.
 - SQL written by hand could store a DID outside the range.
 - A new kind needs one line in the enum besides its registry row. The compiler asks for it.
-- Nothing in the compiler stops a later read from parsing a kind into the enum. This ADR and review do.
+- The API can see the enum, so nothing in the compiler stops a handler there from parsing a kind into it.
+  This ADR and review do.
 
 ## Alternatives Considered
 
@@ -255,16 +257,21 @@ Sound: it has no `Unset`, and a rename in C# would not change the stored text. R
 closed list we store is an enum, enum values work in a `switch` and in test data, and a closed set is
 more code.
 
+### P. The enum in Primitives, like the other stored enums
+
+The website could then name a kind with `nameof`. Rejected. The read models and the contracts could take
+the enum as a type too, which §7 forbids, and only review would notice.
+
 ## Implementation Notes
 
 - `TranslationSystem.Primitives/Catalog/CatalogEntryId.cs`, registered in
   `Persistence/Converters/StronglyTypedIdsConverters.cs`.
-- `TranslationSystem.Primitives/Catalog/Enums/CatalogKind.cs`.
 - `TranslationSystem.Domain/Catalog/ValueObjects/CatalogEntryDid.cs` and
   `Domain/Core/Errors/CatalogDomainErrors.cs`. The Domain cannot see the Persistence models, so the
   caller passes a maximum length that lives there.
-- `TranslationSystem.Persistence/Catalog/{CatalogEntry,CatalogTextSlot,CompanionDataset,CompanionKindCounts}.cs`,
-  their configurations in `Persistence/Configurations/`, and the migration `AddGameContentCatalog`.
+- `TranslationSystem.Persistence/Catalog/`: `CatalogEntry`, `CatalogTextSlot`, `CompanionDataset`,
+  `CompanionKindCounts` and `CatalogKind`. Their configurations are in `Persistence/Configurations/`, and
+  the migration is `AddGameContentCatalog`.
 - `TranslationSystem.ReadModels/Catalog/` and `ReadModels.EntityFramework/Catalog/`. The counts have a
   read record of their own, because the read models cannot see the Persistence project.
 - A list that EF stores as JSON must be a `List<T>`: a read-only list type fails, and so does a list

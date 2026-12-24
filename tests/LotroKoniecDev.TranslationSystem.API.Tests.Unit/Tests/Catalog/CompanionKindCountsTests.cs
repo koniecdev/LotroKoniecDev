@@ -1,23 +1,24 @@
 using LotroKoniecDev.TranslationSystem.Persistence.Catalog;
-using LotroKoniecDev.TranslationSystem.Primitives.Catalog.Enums;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Tests.Catalog;
 
 public sealed class CompanionKindCountsTests
 {
     [Theory]
-    [InlineData(40, 38, 2)]
-    [InlineData(40, 40, 0)]
-    [InlineData(40, 0, 40)]
-    [InlineData(0, 0, 0)]
-    public void Create_ValidCounts_ShouldWorkOutTheDanglingSlots(int slots, int matchedSlots, int expectedDanglingSlots)
+    [InlineData(5, 40, 38, 2)]
+    [InlineData(5, 40, 40, 0)]
+    [InlineData(5, 40, 0, 40)]
+    [InlineData(5, 0, 0, 0)]
+    [InlineData(0, 0, 0, 0)]
+    public void Create_ValidCounts_ShouldWorkOutTheDanglingSlots(
+        int entries, int slots, int matchedSlots, int expectedDanglingSlots)
     {
         // Act
-        CompanionKindCounts counts = CompanionKindCounts.Create(CatalogKind.Quest, entries: 5, slots, matchedSlots);
+        CompanionKindCounts counts = CompanionKindCounts.Create(CatalogKind.Quest, entries, slots, matchedSlots);
 
         // Assert
         counts.Kind.ShouldBe("Quest");
-        counts.Entries.ShouldBe(5);
+        counts.Entries.ShouldBe(entries);
         counts.Slots.ShouldBe(slots);
         counts.MatchedSlots.ShouldBe(matchedSlots);
         counts.DanglingSlots.ShouldBe(expectedDanglingSlots);

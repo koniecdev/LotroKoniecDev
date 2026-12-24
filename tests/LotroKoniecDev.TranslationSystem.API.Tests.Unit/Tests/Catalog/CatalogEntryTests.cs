@@ -1,8 +1,8 @@
+using LotroKoniecDev.SharedKernel.Enums;
 using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.Tests.Shared;
 using LotroKoniecDev.TranslationSystem.Domain.Catalog.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Persistence.Catalog;
-using LotroKoniecDev.TranslationSystem.Primitives.Catalog.Enums;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Tests.Catalog;
 
@@ -89,6 +89,8 @@ public sealed class CatalogEntryTests
         // Assert
         result.IsFailure.ShouldBeTrue();
         result.Error.Code.ShouldBe("CatalogEntry.Category.Blank");
+        result.Error.Message.ShouldBe("The category must not be blank. Leave it out when the entry has none.");
+        result.Error.Type.ShouldBe(TypeOfError.Validation);
     }
 
     [Fact]
@@ -187,5 +189,19 @@ public sealed class CatalogEntryTests
 
         // Assert
         create.ShouldThrow<ArgumentException>().ParamName.ShouldBe("kind");
+    }
+
+    [Fact]
+    public void Create_EveryKindInTheList_ShouldFitTheColumn()
+    {
+        // Act
+        List<string> stored = Enum.GetValues<CatalogKind>()
+            .Where(kind => kind != CatalogKind.Unset)
+            .Select(kind => CatalogEntry.Create(Did, kind, "The Bird and Baby", null, null).Value.Kind)
+            .ToList();
+
+        // Assert: Create does not check it, because the names are ours.
+        stored.ShouldNotBeEmpty();
+        stored.ShouldAllBe(kind => kind.Length <= CatalogEntry.KindMaxLength);
     }
 }

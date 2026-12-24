@@ -3955,10 +3955,15 @@ tests tie the names and the log texts in the rule file to the code (`AccountCons
   2. Look for the API's Error lines from the time it was parked: they say why. A message that was parked
      because the connection was lost again and again has no such line. Fix the cause before you send the
      message again, or it is parked again.
+  - Another message parked in the same queue meanwhile sends no mail of its own. The next repeat counts
+    them all: it is the number after `A=` in the mail. So empty the queue, or look into it again yourself.
   - "Resolved" comes about 5 minutes after the queue is empty. For `emails.send.dlq` it can also mean
     that the message expired after 7 days and the e-mail was never sent.
   - The alert ends within about 10 minutes when the API that reads the queue stops, although the message
     still waits. The next rule takes over then.
+  - The number stands still when the count itself fails. The API then logs a Warning every 30 seconds:
+    "Counting the messages in parking queue … failed" (1710 in tms-api, 2751 in auth-api). When it says
+    that the queue does not exist, somebody deleted it: restart that API, which declares it again.
 - **Nothing reads a broker queue** (`lotro-broker-consumer-detached`): a consumer has not been attached
   for 10 minutes. `tms.account-erased` belongs to tms-api, `emails.send` to auth-api. The mail comes
   about 12 minutes after a consumer lost its queue, and about 17 minutes after an API stopped, because
@@ -3980,24 +3985,32 @@ tests tie the names and the log texts in the rule file to the code (`AccountCons
     real problem is then what the consumer is waiting for: the translation database for
     `tms.account-erased`, the mail server for `emails.send`.
 - **An account deletion or an account message is stuck** (`lotro-account-event-stuck`): an Error line of
-  the last hour in tms-api or auth-api. The summary names the container; read its lines in Grafana
-  (**Explore → Loki**, `{container="<the name>"} |= "\"@l\":\"Error\""`). What each one means:
+  the last hour in tms-api or auth-api. The summary names the container; read its lines in Grafana with
+  both levels, because the cause of a failed deletion is in a `Fatal` line (**Explore → Loki**,
+  `{container="<the name>"} |~ "\"@l\":\"(Error|Fatal)\""`). What each one means:
 
   | Line (event id) | What happened | What to do |
   |---|---|---|
   | tms-api "Erasing the translator profile of user … failed because the database is unavailable" (1705) | The translation database has not answered for about 17 to 40 minutes, so a deleted person's name is still on their translations. tms-api tries again every 15 minutes | Bring the database back, or fix its password or rights (the exception in the line says which). Nothing to send again |
-  | auth-api "GDPR deletion finalization failed for user …" (2222) or "… could not read user …" (2239) | The daily job could not delete this account. It tries again at the next run and at each start | Fix the cause in the line, then restart auth-api to run the job at once |
+  | auth-api "GDPR deletion finalization failed for user …" (2239) | The daily job could not delete this account. It tries again at the next run and at each start | This line does not say why. The `Fatal` line just before it does: "Failed to anonymize user …" (2223) or "Auth-side GDPR erasure failed for user …" (2225). Fix that cause, then restart auth-api to run the job at once |
+  | the same, with a `Fatal` line "Failed to apply emergency lockout for user …" (2230) before it | The account is not deleted, and it is not locked either | Do it now, not later: fix the cause and restart auth-api, so the job deletes or locks the account |
+  | auth-api "GDPR deletion finalization could not read user …" (2222) | The daily job could not read this account from the database | Fix the cause in the line, then restart auth-api |
   | auth-api "GDPR deletion finalizer run failed" (2238) | The whole run failed, most often because the database did not answer. It can come on a day with no deletion due | The same. When the next run logs no error, no work is left |
   | auth-api "GDPR erasure: cutting the sent outbox messages … failed" (2737) or "telling the TMS about erased accounts failed" (2739) | The account is deleted, but its old address is still in the outbox, or tms-api has not heard about it | The same |
   | auth-api "Outbox message … with no mapped routing key" (2322) | A release that does not know this message type runs, most often after a rollback | Roll forward ([Rolling back past ADR-0065](#rolling-back-past-adr-0065)) |
 
   "Resolved" comes an hour after the last line. For tms-api it means that the erasure went through, or
   that tms-api stopped trying. For auth-api it does **not** mean that the work is done: the deletion job
-  runs once a day, and the outbox tries such a message again at most every 6 hours, so a new pair of
-  mails can follow each try.
+  runs once a day, and the outbox tries such a message again after a growing pause of up to 6 hours, so
+  a new pair of mails can follow each try.
 
-Two failures of the outbox have no alert of their own: a relay pass that failed (2320) and a message the
-broker refused (2321). Both try again on their own, and a broker that is down fires the second rule.
+These failures have no alert of their own:
+
+- An outbox pass that failed (2320) and a message the broker refused (2321). Both are tried again
+  without anybody's help, and a broker that is down fires the second rule.
+- Two Warnings about a deleted account whose clean-up failed (2228 and 2731). No later run repairs it.
+  What can stay behind are the roles, tokens and sign-in permissions of an account that no longer has a
+  name or an address.
 
 Alert mail goes through the same Brevo relay as account mail. When that relay is down, which is the most
 likely reason for a parked e-mail, the mail about it is late too. The `smtp` check of auth's deep

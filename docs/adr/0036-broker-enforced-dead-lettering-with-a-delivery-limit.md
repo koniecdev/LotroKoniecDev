@@ -277,16 +277,16 @@ in the broker's source, `rabbit_quorum_queue.erl` at v4.4.2):
    own: the client gives up after 20 seconds.
 
 **Why "attached" is a metric too.** The count stops when the consumer is not attached. Without the first
-metric, the parked message rule would go blind with no sign of it. That rule also fires when the metric
-itself is gone, because a stopped API sends nothing.
+metric, the parked message rule would go blind with no sign of it. The rule on "attached" also fires when
+the metric itself is gone, because a stopped API sends nothing.
 
 **Rejected: RabbitMQ's own metrics endpoint.** It is on in the pinned image, and it would give both
 numbers for every queue with no code of ours, also while an API is down. But the monitoring agent would
 need a route into the app network, which ADR-0050 §3 rules out, and every container on the box could read
 a page with no login. The translation API's `/health` needs the consumer's state anyway.
 
-**Rejected: the management API.** It needs an HTTP client and a broker login with management rights in the
-apps, for the same number.
+**Rejected: the management API.** It needs an HTTP client in both apps, and management rights for the
+translation API that #1086 wants to take away, for the same number.
 
 **Rejected: a log rule for parked messages.** The broker can park a message with no log line (lost
 connections count against the limit too), and the alert would end while the message still waits.

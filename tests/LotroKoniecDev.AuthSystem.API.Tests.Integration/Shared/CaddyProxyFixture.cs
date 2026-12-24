@@ -11,7 +11,8 @@ namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 
 /// <summary>
 /// The Caddy image the servers run, with the real <c>.docker/hetzner/Caddyfile</c>, on a network with no
-/// app on it. A test that needs an app starts a stand-in under the app's name.
+/// app on it. A test that needs an app starts a stand-in under the app's name. One site is added for the
+/// tests: <see cref="FailingHost"/>.
 /// </summary>
 public sealed partial class CaddyProxyFixture : IAsyncLifetime
 {
@@ -19,12 +20,27 @@ public sealed partial class CaddyProxyFixture : IAsyncLifetime
     public const string WebsiteHost = "app.localhost";
     public const string SignInHost = "auth.localhost";
     public const string TranslationApiHost = "tms.localhost";
+    public const string FailingHost = "failing.localhost";
     public const string WebsiteContainer = "frontend";
     public const int AppPort = 8080;
 
     private const int HttpsPort = 443;
     private const string ComposeFile = "compose.hetzner.yaml";
     private const string SolutionFile = "LotroKoniecDev.slnx";
+
+    /// <summary>
+    /// One more site, only for the tests: it imports the servers' page and fails every call with the
+    /// status its path names. Caddy itself answers 504 only minutes after an app went silent.
+    /// </summary>
+    private const string FailingSite =
+        $$"""
+
+          {{FailingHost}} {
+              import unavailable_page "Zaraz wracamy" "Strona" ""
+              error "a failure the test asked for" {path.0}
+          }
+
+          """;
 
     private static readonly TimeSpan WaitLimit = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan RetryPause = TimeSpan.FromMilliseconds(200);
@@ -63,7 +79,7 @@ public sealed partial class CaddyProxyFixture : IAsyncLifetime
         await _caddy.StartAsync();
         _client = CreateClient(await ReadRootCertificateAsync());
 
-        foreach (string host in new[] { WebsiteHost, SignInHost, TranslationApiHost })
+        foreach (string host in new[] { WebsiteHost, SignInHost, TranslationApiHost, FailingHost })
         {
             await WaitUntilAnsweredAsync(host);
         }
@@ -132,7 +148,8 @@ public sealed partial class CaddyProxyFixture : IAsyncLifetime
             .WithPortBinding(HttpsPort, true)
             .WithEnvironment(CaddyfileVariables)
             .WithResourceMapping(
-                Encoding.UTF8.GetBytes(ReadRepositoryFile(ServerCaddyfile)), FilePath.Of("/etc/caddy/Caddyfile"))
+                Encoding.UTF8.GetBytes(ReadRepositoryFile(ServerCaddyfile) + FailingSite),
+                FilePath.Of("/etc/caddy/Caddyfile"))
             .WithWaitStrategy(Wait.ForUnixContainer().UntilInternalTcpPortIsAvailable(HttpsPort))
             .Build();
     }

@@ -443,9 +443,13 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   `StateHasChanged` or `AddInteractive*`.
   **No inline `<script>` either (#670):** the Frontend's CSP sends `script-src 'self'`, so an
   inline script is dead; put the code in a file under `wwwroot` (a nonce in
-  `SecurityHeadersMiddleware` if one truly must be inline), never `'unsafe-inline'`.
-  `scripts/check-ssr-purity.sh` gates it in both `pr-verify` and `ci`. Real interactivity or an
-  inline script is an ADR-first architecture change. A page that draws a named form only after its
+  `SecurityHeadersMiddleware` if one truly must be inline), never `'unsafe-inline'`. An inline
+  handler (`onclick=`) is dead for the same reason.
+  **A small script file under `wwwroot` is allowed for an extra the page works without (owner
+  decision 2026-12-09, #1683)**: with our file blocked, the page works as before and shows no dead
+  control. `js/copy-text.js` is the template.
+  `scripts/check-ssr-purity.sh` gates it in both `pr-verify` and `ci`. Interactivity a page depends
+  on, or an inline script, is an ADR-first architecture change. A page that draws a named form only after its
   data loaded puts `<PostedFormTarget>` in its load-failure branch (#1122); a page whose row forms
   change after a post also redirects after a success, and puts `<PostedFormTarget>` in its loaded
   branch for its own forms the fresh list no longer draws (#1488); a page anyone may read that draws

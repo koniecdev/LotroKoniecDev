@@ -1,6 +1,6 @@
 # ADR-0072: A translator account has a daily save budget, kept in the database
 
-**Status:** Accepted (amended 2026-11-21 — see "Amendment: a Reviewer has no budget either"; amended 2026-11-27 — see "Amendment: a copy into identical rows counts each saved row"; two sentences amended 2026-11-28, #1384)
+**Status:** Accepted (amended 2026-11-21 — see "Amendment: a Reviewer has no budget either"; amended 2026-11-27 — see "Amendment: a copy into identical rows counts each saved row"; two sentences amended 2026-11-28, #1384; amended 2026-12-24 — see "Amendment: a copy into a draft is an overwrite")
 **Date:** 2026-11-13
 **Decision-makers:** Solo maintainer (owner decision recorded in #687, 2026-11-13)
 **Related:** `TranslationSystem.API/Features/Translations/UpsertTranslation.cs`,
@@ -277,8 +277,8 @@ as a whole. A fill saves this row (only when its text changes) and N empty rows 
   plus one when this row changes, in one `INSERT … SELECT … FROM unnest(…)` through the execution
   strategy, before any text changes. It counts once, and `TranslationSaveBudget.Judge` needs no change,
   because the counts already include the new permits. Only this row's permit can be an overwrite: a copy
-  goes only into a row with no Polish. The refusal is the usual 429 code, every permit is handed back,
-  and its English message names the number of rows.
+  goes only into a row with no Polish (changed by the amendment of 2026-12-24). The refusal is the usual
+  429 code, every permit is handed back, and its English message names the number of rows.
 - **This reverses §4's last paragraph, for the fill only.** A fill hands every permit back on any
   failure between the insert and the commit (a 409, a database error), not only on a refusal. One 409 on
   one of the rows would otherwise burn up to N + 1 permits for a fill that changed nothing, and the ticket
@@ -298,13 +298,47 @@ as a whole. A fill saves this row (only when its text changes) and N empty rows 
   a committed fill would report "no empty row left" for a fill that worked. So the website never retries a
   fill and never counts it toward its circuit breaker, and it gives a fill the 5-minute time limit of an
   upload.
-- **Alerts (§6).** A fill writes the overwrite line for this row only, when this row replaced Polish. A
+- **Alerts (§6).** A fill writes the overwrite line for this row only, when this row replaced Polish
+  (changed by the amendment of 2026-12-24). A
   fill at or above the alert threshold writes one Warning line for the whole fill, so a fill of 1,500 rows
   by one plain translator sends the alert mail; that is wanted. Each fill writes one Information line
   `Identical rows filled: …`, which neither rule matches.
 
 Tests: `FillIdenticalTranslationsTests` (one permit per saved row, a refusal and a 409 leave none, a lost
 commit answer, the admin and a Reviewer), `FillIdenticalTranslationsHandlerTests`.
+
+## Amendment: a copy into a draft is an overwrite (2026-12-24, #1648)
+
+The owner ruled on 2026-12-05 that „Zapisz we wszystkich identycznych (N)” also writes into drafts,
+whoever wrote them (wiki `Wersje-systemu`, spec 0019), and that each such copy counts as the overwrite it
+is: "every save on a row that already has Polish is an overwrite, whoever wrote the old text". Approved
+rows and rows in "Do ponownego sprawdzenia" are still never filled.
+
+- **An overwrite permit per replaced draft.** A plain translator's fill takes one permit per saved row, as
+  before. It marks one of them as an overwrite for each draft it replaces, plus one when this row replaced
+  Polish. This replaces the sentence "Only this row's permit can be an overwrite" of the amendment of
+  2026-11-27. A draft that already holds the typed text is not written, so it costs nothing.
+- **The first refusal covers both budgets.** The fill counts its rows and the drafts among them in one
+  statement, and refuses before it loads a row or writes a permit when the copy does not fit the save
+  limit or the overwrite limit. The group is refused as a whole, so a translator whose overwrites are used
+  up cannot fill the empty rows of a group that holds a different draft either. The Information line
+  `Identical rows fill refused: …` gives the numbers of the budget that refused.
+- **One overwrite line per replaced draft (§6).** This replaces the "Alerts (§6)" bullet of the amendment
+  of 2026-11-27. After the commit, a fill writes one `Translation overwritten:` line per replaced draft, and
+  one for this row when it replaced Polish. A fill that fails writes none. What one press can then do:
+  - The rule for one account (the budget Warning): a fill writes at most one Warning per budget, so at most
+    two, never one per row. A plain translator whose press reaches the overwrite threshold (50 by default)
+    sends the alert mail, as the same number of single saves would.
+  - The rule for all accounts (more than 100 overwrites in 24 hours): with the default limits one press of a
+    plain translator cannot pass it alone, because more than 100 overwrites are refused first. The admin,
+    a Reviewer or a server with a higher overwrite limit can, with a group of more than 100 drafts.
+- **Not taken: a permit that counts only as a save.** A replaced draft leaves the reviewer's queue, and
+  nobody can put the old text back with one click yet (#50), so the overwrite limit still protects
+  something.
+
+Tests: `FillIdenticalTranslationsHandlerTests` (the permits of a mixed group, the refusal on overwrites
+alone, one line per draft, one Warning per budget), `FillIdenticalTranslationsTests` (the same limits and
+the parallel approve and save against PostgreSQL).
 
 ## References
 

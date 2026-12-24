@@ -1,4 +1,5 @@
 using LotroKoniecDev.SharedKernel.Monads;
+using LotroKoniecDev.Tests.Shared;
 using LotroKoniecDev.TranslationSystem.Domain.Catalog.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Persistence.Catalog;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
@@ -11,7 +12,7 @@ public sealed class CompanionDatasetTests
     private static readonly TranslatorId Importer = TranslatorId.Create();
 
     private static readonly CompanionKindCounts Quests = CompanionKindCounts.Create(
-        CatalogKind.Create("Quest").Value, entries: 5, slots: 40, matchedSlots: 38, danglingSlots: 2);
+        CatalogKind.Create("Quest").Value, entries: 5, slots: 40, matchedSlots: 38);
 
     [Fact]
     public void Create_WithValidValues_ShouldKeepThem()
@@ -66,6 +67,14 @@ public sealed class CompanionDatasetTests
         result.IsFailure.ShouldBeTrue();
         result.Error.Code.ShouldBe("CompanionDataset.Label.LongerThanAllowed");
         result.Error.Message.ShouldBe("The label exceeds maximum length of 100.");
+    }
+
+    [Theory]
+    [MemberData(nameof(NaughtyStringCases.All), MemberType = typeof(NaughtyStringCases))]
+    public void Create_NaughtyLabel_ShouldAnswerWithAResultInsteadOfThrowing(string naughty)
+    {
+        // Act & Assert
+        Should.NotThrow(() => CompanionDataset.Create(naughty, [Quests], Importer, Now));
     }
 
     [Fact]

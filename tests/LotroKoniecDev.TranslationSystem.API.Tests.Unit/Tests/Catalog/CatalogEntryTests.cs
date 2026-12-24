@@ -1,4 +1,5 @@
 using LotroKoniecDev.SharedKernel.Monads;
+using LotroKoniecDev.Tests.Shared;
 using LotroKoniecDev.TranslationSystem.Domain.Catalog.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Persistence.Catalog;
 
@@ -114,6 +115,31 @@ public sealed class CatalogEntryTests
         result.IsFailure.ShouldBeTrue();
         result.Error.Code.ShouldBe("CatalogEntry.Category.LongerThanAllowed");
         result.Error.Message.ShouldBe("The category exceeds maximum length of 100.");
+    }
+
+    [Theory]
+    [InlineData("Armour of\nthe Mark")]
+    [InlineData("Armour of\r\nthe Mark")]
+    [InlineData("Armour of \n the Mark")]
+    [InlineData("Armour of\tthe\u00A0Mark")]
+    public void Create_TextOnTwoLines_ShouldPutItOnOne(string text)
+    {
+        // Act
+        Result<CatalogEntry> result = CatalogEntry.Create(Did, Quest, text, text, null);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.Name.ShouldBe("Armour of the Mark");
+        result.Value.Category.ShouldBe("Armour of the Mark");
+    }
+
+    [Theory]
+    [MemberData(nameof(NaughtyStringCases.All), MemberType = typeof(NaughtyStringCases))]
+    public void Create_NaughtyNameAndCategory_ShouldAnswerWithAResultInsteadOfThrowing(string naughty)
+    {
+        // Act & Assert
+        Should.NotThrow(() => CatalogEntry.Create(Did, Quest, naughty, null, null));
+        Should.NotThrow(() => CatalogEntry.Create(Did, Quest, "The Bird and Baby", naughty, null));
     }
 
     [Fact]

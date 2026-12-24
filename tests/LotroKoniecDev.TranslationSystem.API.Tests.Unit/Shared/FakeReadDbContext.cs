@@ -23,18 +23,6 @@ internal sealed class FakeReadDbContext : IApplicationReadDbContext
     private readonly List<TranslatorReadModel> _translators;
     private readonly IEnumerable<TranslationProposalReadModel> _proposals;
 
-    public FakeReadDbContext(
-        IEnumerable<TranslationReadModel> translations,
-        IEnumerable<GameVersionReadModel>? gameVersions = null,
-        IEnumerable<TranslatorReadModel>? translators = null,
-        IEnumerable<TranslationProposalReadModel>? proposals = null)
-    {
-        _translations = [.. translations];
-        _gameVersions = [.. gameVersions ?? []];
-        _translators = [.. translators ?? []];
-        _proposals = proposals ?? [];
-    }
-
     public DbSet<GameVersionReadModel> GameVersions => BuildSet(_gameVersions);
 
     public DbSet<TranslationReadModel> Translations => BuildSet(_translations);
@@ -51,6 +39,18 @@ internal sealed class FakeReadDbContext : IApplicationReadDbContext
     public DbSet<CatalogTextSlotReadModel> CatalogTextSlots => BuildSet(new List<CatalogTextSlotReadModel>());
 
     public DbSet<CompanionDatasetReadModel> CompanionDatasets => BuildSet(new List<CompanionDatasetReadModel>());
+
+    public FakeReadDbContext(
+        IEnumerable<TranslationReadModel> translations,
+        IEnumerable<GameVersionReadModel>? gameVersions = null,
+        IEnumerable<TranslatorReadModel>? translators = null,
+        IEnumerable<TranslationProposalReadModel>? proposals = null)
+    {
+        _translations = [.. translations];
+        _gameVersions = [.. gameVersions ?? []];
+        _translators = [.. translators ?? []];
+        _proposals = proposals ?? [];
+    }
 
     private static DbSet<T> BuildSet<T>(List<T> source) where T : class
     {

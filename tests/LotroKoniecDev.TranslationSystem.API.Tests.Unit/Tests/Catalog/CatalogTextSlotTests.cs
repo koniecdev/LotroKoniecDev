@@ -1,4 +1,5 @@
 using LotroKoniecDev.SharedKernel.Monads;
+using LotroKoniecDev.Tests.Shared;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Persistence.Catalog;
 using LotroKoniecDev.TranslationSystem.Primitives.Catalog;
@@ -65,6 +66,14 @@ public sealed class CatalogTextSlotTests
         result.IsFailure.ShouldBeTrue();
         result.Error.Code.ShouldBe("CatalogTextSlot.Role.LongerThanAllowed");
         result.Error.Message.ShouldBe("The role exceeds maximum length of 50.");
+    }
+
+    [Theory]
+    [MemberData(nameof(NaughtyStringCases.All), MemberType = typeof(NaughtyStringCases))]
+    public void Create_NaughtyRole_ShouldAnswerWithAResultInsteadOfThrowing(string naughty)
+    {
+        // Act & Assert
+        Should.NotThrow(() => CatalogTextSlot.Create(EntryId, naughty, null, 0, Key));
     }
 
     [Fact]

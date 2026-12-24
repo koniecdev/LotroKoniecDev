@@ -15,10 +15,6 @@ namespace LotroKoniecDev.TranslationSystem.Persistence.DbContexts.WriteDbContext
 
 internal sealed class ApplicationWriteDbContext : DbContext, IUnitOfWork
 {
-    public ApplicationWriteDbContext(DbContextOptions<ApplicationWriteDbContext> options) : base(options)
-    {
-    }
-
     public DbSet<GameVersion> GameVersions => Set<GameVersion>();
 
     public DbSet<Translation> Translations => Set<Translation>();
@@ -36,6 +32,10 @@ internal sealed class ApplicationWriteDbContext : DbContext, IUnitOfWork
     public DbSet<CatalogTextSlot> CatalogTextSlots => Set<CatalogTextSlot>();
 
     public DbSet<CompanionDataset> CompanionDatasets => Set<CompanionDataset>();
+
+    public ApplicationWriteDbContext(DbContextOptions<ApplicationWriteDbContext> options) : base(options)
+    {
+    }
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {

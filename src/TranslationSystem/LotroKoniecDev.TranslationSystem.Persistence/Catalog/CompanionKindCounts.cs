@@ -23,14 +23,12 @@ public sealed record CompanionKindCounts
     /// </summary>
     public int DanglingSlots { get; private init; }
 
-    public static CompanionKindCounts Create(
-        CatalogKind kind,
-        int entries,
-        int slots,
-        int matchedSlots,
-        int danglingSlots)
+    public static CompanionKindCounts Create(CatalogKind kind, int entries, int slots, int matchedSlots)
     {
         ArgumentNullException.ThrowIfNull(kind);
+        ArgumentOutOfRangeException.ThrowIfNegative(entries);
+        ArgumentOutOfRangeException.ThrowIfNegative(matchedSlots);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(matchedSlots, slots);
 
         return new CompanionKindCounts
         {
@@ -38,7 +36,7 @@ public sealed record CompanionKindCounts
             Entries = entries,
             Slots = slots,
             MatchedSlots = matchedSlots,
-            DanglingSlots = danglingSlots,
+            DanglingSlots = slots - matchedSlots,
         };
     }
 

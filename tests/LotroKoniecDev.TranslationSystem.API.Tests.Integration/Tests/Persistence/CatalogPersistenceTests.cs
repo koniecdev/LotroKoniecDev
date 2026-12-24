@@ -223,8 +223,8 @@ public sealed class CatalogPersistenceTests : IAsyncLifetime
         CompanionDataset.Create(
             "Update 50.4",
             [
-                CompanionKindCounts.Create(CatalogKind.Create("quest").Value, entries: 5, slots: 40, matchedSlots: 38, danglingSlots: 2),
-                CompanionKindCounts.Create(CatalogKind.Create("deed").Value, entries: 3, slots: 9, matchedSlots: 9, danglingSlots: 0),
+                CompanionKindCounts.Create(CatalogKind.Create("quest").Value, entries: 5, slots: 40, matchedSlots: 38),
+                CompanionKindCounts.Create(CatalogKind.Create("deed").Value, entries: 3, slots: 9, matchedSlots: 9),
             ],
             importer.Id,
             Now).Value;

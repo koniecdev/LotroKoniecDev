@@ -48,7 +48,7 @@ public sealed class CatalogEntry
             return Result.Failure<CatalogEntry>(DomainErrors.CatalogEntry.NameProperty.NullOrEmpty);
         }
 
-        name = name.Trim();
+        name = ToOneLine(name);
 
         if (name.Length > NameMaxLength)
         {
@@ -64,7 +64,7 @@ public sealed class CatalogEntry
                 return Result.Failure<CatalogEntry>(DomainErrors.CatalogEntry.CategoryProperty.Blank);
             }
 
-            category = category.Trim();
+            category = ToOneLine(category);
 
             if (category.Length > CategoryMaxLength)
             {
@@ -99,4 +99,11 @@ public sealed class CatalogEntry
         Kind = null!;
         Name = null!;
     }
+
+    /// <summary>
+    /// Some names in the game hold a line break. A page shows it as a space, so a search for the name as
+    /// the page shows it must find a space too.
+    /// </summary>
+    private static string ToOneLine(string text) =>
+        string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 }

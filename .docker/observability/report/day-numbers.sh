@@ -272,8 +272,9 @@ read_log_slice() {
         | . + [1] | row'
     rows 'select(([.data.result[].values | length] | add // 0) >= '"$LINE_LIMIT"') | ["request-lines-cut", "-", 1] | row'
 
-    # 2339, 2282, 2332, 2342 and 2343 are the ways a mail is lost for good. 2333 and 2334 are tries that
-    # failed; the broker repeats them until 2339. 3100, one attempt inside a try, is in neither.
+    # 2339, 2282, 2332, 2342 and 2343 are the ways a mail is given up: it waits in the dead-letter queue,
+    # and a failed resend (2282) is gone. 2333 and 2334 are tries that failed; the broker repeats them
+    # until 2339. 3100, one attempt inside a try, is in neither.
     # shellcheck disable=SC2016 # LogQL code, not shell.
     ask_loki "sum by (id, step, reason) (count_over_time({$AUTH}"' |~ `"EventId":\{"Id":(2274|2282|233[2-49]|234[23]|239[0-8]|262[0-4]|3104),` | json id="EventId.Id", step="Step", reason="Reason" '"$ONLY_GOOD_LINES [$window]))" "$to"
     # shellcheck disable=SC2016 # jq code, not shell.

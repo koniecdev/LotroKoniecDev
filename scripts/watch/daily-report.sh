@@ -30,7 +30,7 @@
 # Exit codes: 0 = done, 1 = something failed and the next run tries again, 2 = wrong use or setup.
 #
 # All code is in functions, and `main` is the last line, so an install during a run does not change the
-# run. bash and plain awk only: Git Bash has no jq.
+# code of that run (the rules are read again for each report). bash and plain awk only: Git Bash has no jq.
 
 set -euo pipefail
 export LC_ALL=C
@@ -392,7 +392,7 @@ compare() {
             title["account-new"] = "New accounts"
             title["mail-sent"] = "Account mails sent"
             title["mail-retried"] = "Failed tries to send an account mail"
-            title["mail-failed"] = "Account mails lost"
+            title["mail-failed"] = "Account mails given up"
             title["saves"] = "Saved translations by translator"
             title["overwrites"] = "Overwritten translations by translator"
             title["oom-kills"] = "Programs killed because memory ran out"

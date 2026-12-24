@@ -181,9 +181,10 @@ Two numbers were in no log. The translation API now writes one Information line 
 translation (event 1805, with the translator's id, as the overwrite line already does), and the sign-in
 server one for each mail that the mail server took (event 3104, with the subject and no address).
 
-The sign-in server also writes the line for a lost mail (2339) when the last try ends with an exception.
-Before, only a try that failed in the normal way wrote it, so a mail that a database fault lost looked
-like one that was tried again.
+The sign-in server also writes the line for a mail it gave up (2339) when the last try ends with an
+exception. Before, only a try that failed in the normal way wrote it, so a mail that a database fault
+stopped looked like one that was tried again. Such a mail waits in the dead-letter queue for 7 days. In a
+rare case it was sent and only the note about it could not be saved.
 
 ## Consequences
 

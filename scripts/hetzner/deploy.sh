@@ -317,7 +317,7 @@ enable_stable_feature_flags() {
     if run_rabbitmqctl "$1" enable_feature_flag all; then
         echo "The broker's stable feature flags are on."
     else
-        echo "::warning::The broker did not confirm that its stable feature flags are on. The deploy goes on, and the next deploy tries again. A newer RabbitMQ minor or major may refuse to start until they are on (runbook -> 'Message broker')."
+        echo "::warning::The broker did not confirm that its stable feature flags are on. The deploy goes on, and the next deploy tries again. A newer RabbitMQ minor or major may refuse to start until they are on (runbook -> 'New broker versions and their feature flags')."
     fi
 }
 

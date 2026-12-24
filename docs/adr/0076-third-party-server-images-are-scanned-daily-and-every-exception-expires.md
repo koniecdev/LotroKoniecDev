@@ -351,8 +351,11 @@ at once instead of at the next deploy.
   and it does not run again on a container that did not change. So the deploy log would say nothing,
   and no later deploy would try again. A hook that fails also makes `up -d` exit 1, which fails the
   deploy over a broker problem (seen on Compose 2.40.3).
-- **Rejected: fail the deploy, or keep the broker on its old version, when the flags do not land.** A
-  broker problem would then block an app deploy, against ADR-0036 §6.
+- **Rejected: fail the deploy when the flags do not land.** A broker problem would then block an app
+  deploy, against ADR-0036 §6.
+- **Rejected: keep the broker on its old version when they do not land.** The box would then run
+  another broker than its compose file names, and it would need a way back. That is too much for a
+  case that needs a broker which refused every deploy since its last update.
 
 ## Amendment (2026-12-24, #1557): a new Grafana minor needs more than a clean scan
 

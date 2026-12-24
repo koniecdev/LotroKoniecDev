@@ -3456,7 +3456,8 @@ nobody does it by hand (#1742, ADR-0076). It does it twice: **before the roll**,
 bring a new version, and **after the roll**, for the flags of the version it brought.
 
 Each time the deploy log says "The broker's stable feature flags are on.", or warns that the broker
-did not confirm it. A warning never fails the deploy, and the next deploy tries again. To check a box:
+did not confirm it. A warning never fails the deploy, and the next deploy tries again. When no broker
+is running before the roll, the log says so and the first call is skipped. To check a box:
 
 ```bash
 docker compose -f compose.hetzner.yaml exec -T --user rabbitmq rabbitmq rabbitmqctl list_feature_flags name state stability
@@ -3486,6 +3487,9 @@ because its check only pings the runtime, and the smoke does not look at the bro
 
 E-mail waits in the outbox until the broker is back. **Fix it forward:** deploy a release with the
 newer broker again. It starts on its own data, with the queued messages still there (tested).
+
+The dev and parity stacks never run `deploy.sh`, so nothing turns the flags on there. When a local
+broker does not start after an update, delete its volume.
 
 ### Rolling back past ADR-0065
 

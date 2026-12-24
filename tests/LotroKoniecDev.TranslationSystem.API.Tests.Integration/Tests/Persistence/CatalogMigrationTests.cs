@@ -1,3 +1,4 @@
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.WriteDbContexts;
 using LotroKoniecDev.TranslationSystem.Persistence.Migrations;
 using Microsoft.EntityFrameworkCore;
@@ -11,7 +12,7 @@ namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration.Tests.Persisten
 /// <summary>
 /// Reads the migrations, not the database: this suite also runs on the next release's schema (ADR-0024),
 /// which may hold more indexes. EF compares its model only with the snapshot, so it does not notice an
-/// index that a migration lacks.
+/// index or a key that a migration has wrong.
 /// </summary>
 [Collection("TranslationApi")]
 public sealed class CatalogMigrationTests
@@ -43,14 +44,8 @@ public sealed class CatalogMigrationTests
     [Fact]
     public void Migrations_CatalogTables_ShouldHaveExactlyThePlannedIndexes()
     {
-        // Arrange
-        using IServiceScope scope = _factory.Services.CreateScope();
-        ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
-        IMigrationsAssembly migrationsAssembly = dbContext.GetService<IMigrationsAssembly>();
-
         // Act
-        MigrationOperation[] operations = [.. migrationsAssembly.Migrations.Values
-            .SelectMany(migrationType => migrationsAssembly.CreateMigration(migrationType, dbContext.Database.ProviderName!).UpOperations)];
+        MigrationOperation[] operations = ReadOperationsOfAllMigrations();
         string[] createdIndexes = [.. operations.OfType<CreateIndexOperation>()
             .Where(operation => CatalogTables.Contains(operation.Table))
             .Select(Describe)];
@@ -71,9 +66,55 @@ public sealed class CatalogMigrationTests
         droppedIndexes.ShouldBeEmpty();
     }
 
+    [Fact]
+    public void Migrations_CatalogTables_ShouldHaveOnlyOurIdAsTheKey()
+    {
+        // Act
+        MigrationOperation[] operations = ReadOperationsOfAllMigrations();
+        string[] createdKeys = [.. operations.OfType<CreateTableOperation>()
+            .Where(operation => CatalogTables.Contains(operation.Name))
+            .Select(operation => $"{operation.Name} ({string.Join(", ", operation.PrimaryKey?.Columns ?? [])})")];
+        string[] changedKeys =
+        [
+            .. operations.OfType<AddPrimaryKeyOperation>()
+                .Where(operation => CatalogTables.Contains(operation.Table))
+                .Select(operation => operation.Name),
+            .. operations.OfType<DropPrimaryKeyOperation>()
+                .Where(operation => CatalogTables.Contains(operation.Table))
+                .Select(operation => operation.Name),
+        ];
+
+        // Assert: an id of the game is never a key or a part of one (#1425).
+        createdKeys.ShouldBe(
+            ["CatalogEntries (Id)", "CatalogTextSlots (Id)", "CompanionDatasets (Id)"], ignoreOrder: true);
+        changedKeys.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Migrations_KindColumn_ShouldFitEveryKind()
+    {
+        // Act
+        AddColumnOperation kindColumn = ReadOperationsOfAllMigrations().OfType<CreateTableOperation>()
+            .Single(operation => operation.Name == "CatalogEntries")
+            .Columns.Single(column => column.Name == "Kind");
+
+        // Assert: no value object checks it, because the names are ours.
+        Enum.GetNames<CatalogKind>().ShouldAllBe(kind => kind.Length <= kindColumn.MaxLength);
+    }
+
     public CatalogMigrationTests(TranslationSystemApiFactory factory)
     {
         _factory = factory;
+    }
+
+    private MigrationOperation[] ReadOperationsOfAllMigrations()
+    {
+        using IServiceScope scope = _factory.Services.CreateScope();
+        ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
+        IMigrationsAssembly migrationsAssembly = dbContext.GetService<IMigrationsAssembly>();
+
+        return [.. migrationsAssembly.Migrations.Values
+            .SelectMany(migrationType => migrationsAssembly.CreateMigration(migrationType, dbContext.Database.ProviderName!).UpOperations)];
     }
 
     private static string Describe(CreateIndexOperation operation)

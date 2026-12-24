@@ -1,9 +1,13 @@
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.Entities;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.Enums;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.Services;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.ValueObjects;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CompanionDatasetAggregate.Entities;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CompanionDatasetAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.ValueObjects;
-using LotroKoniecDev.TranslationSystem.Domain.Catalog.ValueObjects;
-using LotroKoniecDev.TranslationSystem.Persistence.Catalog;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.WriteDbContexts;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.CatalogEntryAggregate;
@@ -68,9 +72,19 @@ public sealed class CatalogPersistenceTests : IAsyncLifetime
     {
         // Arrange
         CatalogEntry full = CatalogEntry.Create(
-            CatalogEntryDid.Create(1879048439).Value, CatalogKind.Quest, "The Bird and Baby", "Shire", -2).Value;
+            CatalogEntryDid.Create(1879048439).Value,
+            CatalogKind.Quest,
+            CatalogEntryName.Create("The Bird and Baby").Value,
+            CatalogEntryCategory.Create("Shire").Value,
+            level: -2,
+            [NewText(gossipId: 1)]).Value;
         CatalogEntry bare = CatalogEntry.Create(
-            CatalogEntryDid.Create(1879048440).Value, CatalogKind.Quest, "Mathoms", null, null).Value;
+            CatalogEntryDid.Create(1879048440).Value,
+            CatalogKind.Quest,
+            CatalogEntryName.Create("Mathoms").Value,
+            category: null,
+            level: null,
+            [NewText(gossipId: 2)]).Value;
 
         // Act
         await SaveAsync(full, bare);
@@ -101,20 +115,28 @@ public sealed class CatalogPersistenceTests : IAsyncLifetime
     [Fact]
     public async Task SaveRows_EveryTextAtItsMaximumLength_ShouldFitTheColumns()
     {
-        // Arrange: Create accepts these lengths, so a shorter column would be a server error (ADR-0086).
+        // Arrange: the value objects accept these lengths, so a shorter column would be a server error (ADR-0086).
         CatalogEntry entry = CatalogEntry.Create(
             CatalogEntryDid.Create(int.MaxValue).Value,
             CatalogKind.Quest,
-            new string('ż', 256),
-            new string('ż', 100),
-            level: null).Value;
-        CatalogTextSlot slot = CatalogTextSlot.Create(
-            entry.Id, new string('ż', 50), objectiveIndex: null, sortOrder: 0, FragmentKey.Create(FileId, long.MaxValue).Value).Value;
+            CatalogEntryName.Create(new string('ż', 256)).Value,
+            CatalogEntryCategory.Create(new string('ż', 100)).Value,
+            level: null,
+            [
+                new CatalogText(
+                    CatalogTextRole.Create(new string('ż', 50)).Value,
+                    ObjectiveIndex: null,
+                    FragmentKey.Create(FileId, long.MaxValue).Value),
+            ]).Value;
         Translator importer = NewTranslator();
-        CompanionDataset dataset = CompanionDataset.Create(new string('ż', 100), [], importer.Id, Now).Value;
+        CompanionDataset dataset = CompanionDataset.Create(
+            CompanionDatasetLabel.Create(new string('ż', 100)).Value,
+            [CompanionKindCounts.Create(CatalogKind.Quest, entries: 1, slots: 1, matchedSlots: 1)],
+            importer.Id,
+            Now).Value;
 
         // Act
-        await SaveAsync(importer, entry, slot, dataset);
+        await SaveAsync(importer, entry, dataset);
 
         // Assert
         using IServiceScope scope = _factory.Services.CreateScope();
@@ -126,37 +148,42 @@ public sealed class CatalogPersistenceTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task SaveSlot_WithATextWeDoNotHave_ShouldKeepIt()
+    public async Task SaveEntry_WithTextsWeDoNotHave_ShouldKeepThem()
     {
-        // Arrange: the Translations table is empty, so no row has this key.
-        CatalogEntry entry = NewEntry(1879048439, CatalogKind.Quest);
-        CatalogTextSlot slot = NewSlot(entry, sortOrder: 3, gossipId: 54734612, objectiveIndex: 2);
+        // Arrange: the Translations table is empty, so no row has these keys.
+        CatalogEntry entry = NewEntry(
+            1879048439, CatalogKind.Quest, NewText(gossipId: 54734612, objectiveIndex: 2), NewText(gossipId: 7));
 
         // Act
-        await SaveAsync(entry, slot);
+        await SaveAsync(entry);
 
         // Assert
         List<CatalogTextSlotReadModel> stored = await ReadSlotsAsync();
-        stored.ShouldBe([new CatalogTextSlotReadModel(slot.Id, entry.Id, "Objective", 2, 3, FileId, 54734612)]);
+        stored.ShouldBe(
+        [
+            new CatalogTextSlotReadModel(entry.TextSlots[0].Id, entry.Id, "Objective", 2, 0, FileId, 54734612),
+            new CatalogTextSlotReadModel(entry.TextSlots[1].Id, entry.Id, "Objective", null, 1, FileId, 7),
+        ]);
     }
 
     [Fact]
     public async Task DeleteEntriesOfAKind_EntriesWithSlots_ShouldDeleteOnlyTheirSlots()
     {
         // Arrange: a set-based delete, as an import does, so it is the database that removes the slots.
-        CatalogEntry quest = NewEntry(1879048439, CatalogKind.Quest);
-        CatalogEntry deed = NewEntry(1879048440, CatalogKind.Deed);
-        CatalogTextSlot deedSlot = NewSlot(deed, sortOrder: 0, gossipId: 3);
-        await SaveAsync(quest, deed, NewSlot(quest, sortOrder: 0, gossipId: 1), NewSlot(quest, sortOrder: 1, gossipId: 2), deedSlot);
+        CatalogEntry quest = NewEntry(1879048439, CatalogKind.Quest, NewText(gossipId: 1), NewText(gossipId: 2));
+        CatalogEntry deed = NewEntry(1879048440, CatalogKind.Deed, NewText(gossipId: 3));
+        await SaveAsync(quest, deed);
         using IServiceScope scope = _factory.Services.CreateScope();
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
 
         // Act
-        await dbContext.CatalogEntries.Where(entry => entry.Kind == "Quest").ExecuteDeleteAsync();
+        await dbContext.CatalogEntries.Where(entry => entry.Kind == CatalogKind.Quest).ExecuteDeleteAsync();
 
         // Assert
-        List<CatalogTextSlotReadModel> stored = await ReadSlotsAsync();
-        stored.Select(slot => slot.Id).ShouldBe([deedSlot.Id]);
+        List<CatalogEntryReadModel> storedEntries = await ReadEntriesAsync();
+        storedEntries.Select(entry => entry.Id).ShouldBe([deed.Id]);
+        List<CatalogTextSlotReadModel> storedSlots = await ReadSlotsAsync();
+        storedSlots.Select(slot => slot.EntryId).ShouldBe([deed.Id]);
     }
 
     [Fact]
@@ -244,19 +271,24 @@ public sealed class CatalogPersistenceTests : IAsyncLifetime
         _factory = factory;
     }
 
-    private static CatalogEntry NewEntry(int did, CatalogKind kind) =>
-        CatalogEntry.Create(CatalogEntryDid.Create(did).Value, kind, "Jackdaw", null, null).Value;
+    private static CatalogEntry NewEntry(int did, CatalogKind kind, params CatalogText[] texts) =>
+        CatalogEntry.Create(
+            CatalogEntryDid.Create(did).Value,
+            kind,
+            CatalogEntryName.Create("Jackdaw").Value,
+            category: null,
+            level: null,
+            texts.Length is 0 ? [NewText(gossipId: 1)] : texts).Value;
 
-    private static CatalogTextSlot NewSlot(CatalogEntry entry, int sortOrder, long gossipId, int? objectiveIndex = null) =>
-        CatalogTextSlot.Create(
-            entry.Id, "Objective", objectiveIndex, sortOrder, FragmentKey.Create(FileId, gossipId).Value).Value;
+    private static CatalogText NewText(long gossipId, int? objectiveIndex = null) =>
+        new(CatalogTextRole.Create("Objective").Value, objectiveIndex, FragmentKey.Create(FileId, gossipId).Value);
 
     private static Translator NewTranslator() =>
         Translator.Create(IdentityId.Create(), DisplayName.Create("Import Admin").Value, email: null, Now).Value;
 
     private static CompanionDataset NewDataset(Translator importer) =>
         CompanionDataset.Create(
-            "Update 50.4",
+            CompanionDatasetLabel.Create("Update 50.4").Value,
             [
                 CompanionKindCounts.Create(CatalogKind.Quest, entries: 5, slots: 40, matchedSlots: 38),
                 CompanionKindCounts.Create(CatalogKind.Deed, entries: 3, slots: 9, matchedSlots: 9),

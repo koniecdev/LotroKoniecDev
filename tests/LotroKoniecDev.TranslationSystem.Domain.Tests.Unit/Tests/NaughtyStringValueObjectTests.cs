@@ -1,5 +1,7 @@
 using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.Tests.Shared;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.ValueObjects;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CompanionDatasetAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
@@ -111,6 +113,38 @@ public sealed class NaughtyStringValueObjectTests
     {
         // Act & Assert: blank entries are refused; none may throw.
         Should.NotThrow(() => TranslationProposalText.Create(naughty));
+    }
+
+    [Theory]
+    [MemberData(nameof(NaughtyStringCases.All), MemberType = typeof(NaughtyStringCases))]
+    public void CatalogEntryNameCreate_NaughtyInput_ShouldAnswerWithAResultInsteadOfThrowing(string naughty)
+    {
+        // Act & Assert
+        Should.NotThrow(() => CatalogEntryName.Create(naughty));
+    }
+
+    [Theory]
+    [MemberData(nameof(NaughtyStringCases.All), MemberType = typeof(NaughtyStringCases))]
+    public void CatalogEntryCategoryCreate_NaughtyInput_ShouldAnswerWithAResultInsteadOfThrowing(string naughty)
+    {
+        // Act & Assert
+        Should.NotThrow(() => CatalogEntryCategory.Create(naughty));
+    }
+
+    [Theory]
+    [MemberData(nameof(NaughtyStringCases.All), MemberType = typeof(NaughtyStringCases))]
+    public void CatalogTextRoleCreate_NaughtyInput_ShouldAnswerWithAResultInsteadOfThrowing(string naughty)
+    {
+        // Act & Assert
+        Should.NotThrow(() => CatalogTextRole.Create(naughty));
+    }
+
+    [Theory]
+    [MemberData(nameof(NaughtyStringCases.All), MemberType = typeof(NaughtyStringCases))]
+    public void CompanionDatasetLabelCreate_NaughtyInput_ShouldAnswerWithAResultInsteadOfThrowing(string naughty)
+    {
+        // Act & Assert
+        Should.NotThrow(() => CompanionDatasetLabel.Create(naughty));
     }
 
     [Theory]

@@ -2,7 +2,7 @@ using LotroKoniecDev.SharedKernel.BuildingBlocks;
 using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.TranslationSystem.Domain.Core.Errors;
 
-namespace LotroKoniecDev.TranslationSystem.Domain.Catalog.ValueObjects;
+namespace LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.ValueObjects;
 
 /// <summary>
 /// The game's own id number of a quest, a deed or an item (DID). Two kinds can share one, so it names

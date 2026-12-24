@@ -1,8 +1,8 @@
 using LotroKoniecDev.SharedKernel.Enums;
 using LotroKoniecDev.SharedKernel.Monads;
-using LotroKoniecDev.TranslationSystem.Domain.Catalog.ValueObjects;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.ValueObjects;
 
-namespace LotroKoniecDev.TranslationSystem.Domain.Tests.Unit.Tests.Catalog;
+namespace LotroKoniecDev.TranslationSystem.Domain.Tests.Unit.Tests.Aggregates.CatalogEntryAggregate;
 
 public sealed class CatalogEntryDidTests
 {

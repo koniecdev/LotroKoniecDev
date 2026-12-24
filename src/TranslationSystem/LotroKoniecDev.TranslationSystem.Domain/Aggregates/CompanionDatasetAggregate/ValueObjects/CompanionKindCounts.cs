@@ -1,14 +1,16 @@
+using LotroKoniecDev.SharedKernel.BuildingBlocks;
 using LotroKoniecDev.SharedKernel.Guards;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.Enums;
 
-namespace LotroKoniecDev.TranslationSystem.Persistence.Catalog;
+namespace LotroKoniecDev.TranslationSystem.Domain.Aggregates.CompanionDatasetAggregate.ValueObjects;
 
 /// <summary>
 /// What one import brought for one kind. The property names are the keys of the stored JSON, so a
 /// rename is a schema change (ADR-0086).
 /// </summary>
-public sealed record CompanionKindCounts
+public sealed class CompanionKindCounts : ValueObject
 {
-    public string Kind { get; private init; } = null!;
+    public CatalogKind Kind { get; private init; }
     public int Entries { get; private init; }
     public int Slots { get; private init; }
 
@@ -23,17 +25,20 @@ public sealed record CompanionKindCounts
     /// </summary>
     public int DanglingSlots { get; private init; }
 
+    /// <remarks>
+    /// An import holds a kind only with entries, and an entry has at least one text (ADR-0086 §5).
+    /// </remarks>
     public static CompanionKindCounts Create(CatalogKind kind, int entries, int slots, int matchedSlots)
     {
         Ensure.IsValidNonDefaultEnum(kind);
-        ArgumentOutOfRangeException.ThrowIfNegative(entries);
-        ArgumentOutOfRangeException.ThrowIfNegative(slots);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(entries);
+        ArgumentOutOfRangeException.ThrowIfLessThan(slots, entries);
         ArgumentOutOfRangeException.ThrowIfNegative(matchedSlots);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(matchedSlots, slots);
 
         return new CompanionKindCounts
         {
-            Kind = kind.ToString(),
+            Kind = kind,
             Entries = entries,
             Slots = slots,
             MatchedSlots = matchedSlots,
@@ -43,5 +48,14 @@ public sealed record CompanionKindCounts
 
     private CompanionKindCounts()
     {
+    }
+
+    protected override IEnumerable<object> GetAtomicValues()
+    {
+        yield return Kind;
+        yield return Entries;
+        yield return Slots;
+        yield return MatchedSlots;
+        yield return DanglingSlots;
     }
 }

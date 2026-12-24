@@ -1,4 +1,6 @@
-using LotroKoniecDev.TranslationSystem.Persistence.Catalog;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.Entities;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.ValueObjects;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -17,28 +19,30 @@ internal sealed class CatalogTextSlotConfiguration : IEntityTypeConfiguration<Ca
         builder.Property(catalogTextSlot => catalogTextSlot.EntryId)
             .HasColumnName(nameof(CatalogTextSlot.EntryId));
 
-        builder.Property(catalogTextSlot => catalogTextSlot.Role)
-            .HasMaxLength(CatalogTextSlot.RoleMaxLength);
-
         builder.Property(catalogTextSlot => catalogTextSlot.ObjectiveIndex);
 
         builder.Property(catalogTextSlot => catalogTextSlot.SortOrder);
 
-        builder.Property(catalogTextSlot => catalogTextSlot.FileId);
+        builder.ComplexProperty(catalogTextSlot => catalogTextSlot.Role, roleBuilder =>
+            roleBuilder.Property(role => role.Value)
+                .HasColumnName(nameof(CatalogTextSlot.Role))
+                .HasMaxLength(CatalogTextRole.MaxLength));
 
-        builder.Property(catalogTextSlot => catalogTextSlot.GossipId);
+        // OwnsOne, not ComplexProperty, because it needs an index.
+        builder.OwnsOne(catalogTextSlot => catalogTextSlot.FragmentKey, ownedBuilder =>
+        {
+            ownedBuilder.Property(key => key.FileId)
+                .HasColumnName(nameof(FragmentKey.FileId));
 
-        // Cascade, so an import that replaces a kind deletes only the entries.
-        builder.HasOne<CatalogEntry>()
-            .WithMany()
-            .HasForeignKey(catalogTextSlot => catalogTextSlot.EntryId)
-            .OnDelete(DeleteBehavior.Cascade);
+            ownedBuilder.Property(key => key.GossipId)
+                .HasColumnName(nameof(FragmentKey.GossipId));
+
+            // Serves the way back, from a text to its entries. Not a foreign key, because the row may be
+            // missing, and not unique, because entries share texts (spec 0008).
+            ownedBuilder.HasIndex(key => new { key.FileId, key.GossipId });
+        });
 
         builder.HasIndex(catalogTextSlot => new { catalogTextSlot.EntryId, catalogTextSlot.SortOrder })
             .IsUnique();
-
-        // Serves the way back, from a text to its entries. Not a foreign key, because the row may be
-        // missing, and not unique, because entries share texts (spec 0008).
-        builder.HasIndex(catalogTextSlot => new { catalogTextSlot.FileId, catalogTextSlot.GossipId });
     }
 }

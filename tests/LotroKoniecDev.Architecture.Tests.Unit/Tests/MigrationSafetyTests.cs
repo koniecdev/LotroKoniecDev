@@ -99,7 +99,8 @@ public sealed class MigrationSafetyTests
 
         notLoaded.ShouldBeEmpty(
             "A migration this suite does not load escapes the check. Check the [Migration] attribute in its Designer " +
-            $"file, and add its project to ProductionAssemblies.All:{ViolationReport.Format(notLoaded)}");
+            "file, and add its project to ProductionAssemblies.All. A file that is not a migration belongs outside " +
+            $"the Migrations folder:{ViolationReport.Format(notLoaded)}");
     }
 
     [Fact]
@@ -136,6 +137,14 @@ public sealed class MigrationSafetyTests
 
         migrations.SelectMany(migration => MigrationSafety.RiskyOperationsOf(migration.Operations))
             .ShouldBe(["DropTable on translation.Translations"]);
+    }
+
+    [Fact]
+    public void ProductionMigrations_MigrationWithNoMigrationAttribute_IsNotLoaded()
+    {
+        IReadOnlyList<ProductionMigration> migrations = ProductionMigrations.Of([typeof(MigrationWithNoAttribute)]);
+
+        migrations.ShouldBeEmpty();
     }
 
     [Theory]
@@ -330,5 +339,11 @@ public sealed class MigrationSafetyTests
                 migrationBuilder.DropTable(ExistingTable, Schema);
             }
         }
+    }
+
+    private sealed class MigrationWithNoAttribute : Migration
+    {
+        protected override void Up(MigrationBuilder migrationBuilder) =>
+            migrationBuilder.DropTable(ExistingTable, Schema);
     }
 }

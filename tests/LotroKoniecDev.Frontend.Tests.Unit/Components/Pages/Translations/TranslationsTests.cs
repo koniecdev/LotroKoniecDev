@@ -340,7 +340,7 @@ public sealed class TranslationsTests : BunitContext
     [Fact]
     public void Render_WhenApprovedIsZeroInTheQuery_ShowsTheNothingApprovedNoteNotASuccessFlash()
     {
-        // approved=0 is a successful answer, for rows that changed between the render and the submit.
+        // approved=0 is a successful answer: every selected row was skipped.
         StubPage(AdminPageOf(Row(canEdit: true, canApprove: true)));
         Navigation().NavigateTo("/translations?approved=0");
 
@@ -348,6 +348,44 @@ public sealed class TranslationsTests : BunitContext
 
         component.FindAll(".status-message.status-success").ShouldBeEmpty();
         component.Find(".status-message.status-warning").TextContent.ShouldContain("Nie zatwierdzono żadnego");
+    }
+
+    [Theory]
+    [InlineData("approved=2&skipped=1", ".status-message.status-success", "Pominięto 1.")]
+    [InlineData("approved=0&skipped=3", ".status-message.status-warning", "Pominięto 3.")]
+    public void Render_WhenSomeRowsWereSkipped_ShowsTheirCountAndNamesTheMarkerCountAsAReason(
+        string query, string message, string expectedCount)
+    {
+        // Arrange: a text whose marker count no longer fits the English is skipped too (#1524).
+        StubPage(AdminPageOf(Row(canEdit: true, canApprove: true)));
+        Navigation().NavigateTo($"/translations?{query}");
+
+        // Act
+        IRenderedComponent<TranslationsComponent> component = RenderPage();
+
+        // Assert
+        string text = component.Find(message).TextContent;
+        text.ShouldContain(expectedCount);
+        text.ShouldContain("Wiersz jest pomijany, gdy");
+        component.Find($"{message} code.ph-token").TextContent.ShouldBe("<--DO_NOT_TOUCH!-->");
+    }
+
+    [Theory]
+    [InlineData("approved=2&skipped=0", ".status-message.status-success")]
+    [InlineData("approved=0", ".status-message.status-warning")]
+    public void Render_WhenNoRowWasSkipped_ShowsNoSkippedCountAndNoReason(string query, string message)
+    {
+        // Arrange
+        StubPage(AdminPageOf(Row(canEdit: true, canApprove: true)));
+        Navigation().NavigateTo($"/translations?{query}");
+
+        // Act
+        IRenderedComponent<TranslationsComponent> component = RenderPage();
+
+        // Assert
+        string text = component.Find(message).TextContent;
+        text.ShouldNotContain("Pominięto");
+        text.ShouldNotContain("Wiersz jest pomijany");
     }
 
     [Fact]

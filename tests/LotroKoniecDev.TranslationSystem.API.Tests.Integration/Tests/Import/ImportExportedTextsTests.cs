@@ -584,6 +584,33 @@ public sealed class ImportExportedTextsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Import_WithUtf8BomAndAnInvalidByte_ShouldReturn422AndPersistNothing()
+    {
+        // Arrange: a six-column row, because no digest check would refuse its damaged text.
+        GameVersionId versionId = await SeedVersionAsync("48.0");
+        using HttpClient client = AdminClient();
+        byte[] export =
+        [
+            0xEF, 0xBB, 0xBF,
+            .. Encoding.UTF8.GetBytes($"{Line(1, "Alpha")}\n{FileId}||2||Be"),
+            0xFF,
+            .. Encoding.UTF8.GetBytes("ta||NULL||NULL||1"),
+        ];
+
+        // Act
+        HttpResponseMessage response = await client.PostAsync(ImportRoute(versionId), TextContent(export));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (await ReadErrorCodeAsync(response)).ShouldBe("Import.ParseFailed");
+        string body = await response.Content.ReadAsStringAsync();
+        body.ShouldContain("at least 1 unparseable line(s)");
+        body.ShouldContain("line 2: The upload is not valid UTF-8");
+        (await CountTranslationsAsync()).ShouldBe(0);
+        (await GetVersionStatusAsync(versionId)).ShouldBe(GameVersionStatus.Unprocessed);
+    }
+
+    [Fact]
     public async Task Import_AsTranslator_ShouldReturn403()
     {
         // Arrange
@@ -1037,9 +1064,11 @@ public sealed class ImportExportedTextsTests : IAsyncLifetime
 
     private static MultipartFormDataContent ExportContent(params string[] lines) => TextContent(string.Join('\n', lines));
 
-    private static MultipartFormDataContent TextContent(string export)
+    private static MultipartFormDataContent TextContent(string export) => TextContent(Encoding.UTF8.GetBytes(export));
+
+    private static MultipartFormDataContent TextContent(byte[] export)
     {
-        ByteArrayContent fileContent = new(Encoding.UTF8.GetBytes(export));
+        ByteArrayContent fileContent = new(export);
         fileContent.Headers.ContentType = new MediaTypeHeaderValue("text/plain");
 
         return new MultipartFormDataContent { { fileContent, "file", "exported.txt" } };

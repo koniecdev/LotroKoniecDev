@@ -170,6 +170,19 @@ public sealed class TranslationExportParserTests
         result.Rows[0].FileId.ShouldBe(620756992);
     }
 
+    [Theory]
+    [InlineData("# LOTRO Text Export - Ready for Translation")]
+    [InlineData("")]
+    public async Task ParseLinesAsync_WithUtf8BomBeforeACommentOrBlankLine_ShouldSkipThatLine(string firstLine)
+    {
+        // Act: every export of the patcher starts with a BOM and a comment line.
+        CollectedLines result = await ParseTextAsync($"\uFEFF{firstLine}\r\n620756992||1001||Witaj||NULL||NULL||1\r\n");
+
+        // Assert
+        result.Errors.ShouldBeEmpty();
+        result.Rows.ShouldHaveSingleItem().GossipId.ShouldBe(1001);
+    }
+
     [Fact]
     public async Task ParseLinesAsync_WithInvalidUtf8Bytes_ShouldRejectTheUpload()
     {
@@ -187,6 +200,110 @@ public sealed class TranslationExportParserTests
         // Assert
         result.Errors.ShouldHaveSingleItem();
         result.Rows.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("620756992||1002||Be", "ta||NULL||NULL||1")]
+    [InlineData("# com", "ment")]
+    public async Task ParseLinesAsync_WithUtf8BomAndAnInvalidByteOnLineTwo_ShouldReturnRowOneAndNameLineTwo(
+        string beforeTheByte, string afterTheByte)
+    {
+        // Arrange: the patcher's exports start with a BOM, and it must not switch the strict check off.
+        byte[] content =
+        [
+            0xEF, 0xBB, 0xBF,
+            .. Encoding.UTF8.GetBytes($"620756992||1001||Alpha||NULL||NULL||1\n{beforeTheByte}"),
+            0xFF,
+            .. Encoding.UTF8.GetBytes(afterTheByte),
+        ];
+
+        // Act
+        CollectedLines result = await ParseBytesAsync(content);
+
+        // Assert
+        result.Rows.ShouldHaveSingleItem().GossipId.ShouldBe(1001);
+        ExportParseError error = result.Errors.ShouldHaveSingleItem();
+        error.LineNumber.ShouldBe(2);
+        error.Message.ShouldContain("not valid UTF-8");
+    }
+
+    [Fact]
+    public async Task ParseLinesAsync_WithUtf8BomAndAnInvalidByteInTheDigestColumn_ShouldRejectTheUpload()
+    {
+        // Arrange: with a damaged digest the row reads as a six-column one, so no digest check stops it.
+        byte[] content =
+        [
+            0xEF, 0xBB, 0xBF,
+            .. Encoding.UTF8.GetBytes("620756992||1001||Witaj w Srodziemiu!||NULL||NULL||1||a37cc1683216cd3"),
+            0xFF,
+        ];
+
+        // Act
+        CollectedLines result = await ParseBytesAsync(content);
+
+        // Assert
+        result.Rows.ShouldBeEmpty();
+        result.Errors.ShouldHaveSingleItem().Message.ShouldContain("not valid UTF-8");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("\r\n620756992||1002||Witaj w Srodziemiu!||NULL||NULL||1||a37cc1683216cd32\r\n")]
+    public async Task ParseLinesAsync_WithALineThatEndsInsideAMultiByteCharacter_ShouldRejectTheUpload(
+        string afterTheByte)
+    {
+        // Arrange: 0xC5 is the first half of a two-byte character, and the line ends before the other half.
+        byte[] content =
+        [
+            0xEF, 0xBB, 0xBF,
+            .. Encoding.UTF8.GetBytes("620756992||1001||Witaj w Srodziemiu!||NULL||NULL||1||a37cc1683216cd3"),
+            0xC5,
+            .. Encoding.UTF8.GetBytes(afterTheByte),
+        ];
+
+        // Act
+        CollectedLines result = await ParseBytesAsync(content);
+
+        // Assert
+        result.Rows.ShouldBeEmpty();
+        ExportParseError error = result.Errors.ShouldHaveSingleItem();
+        error.LineNumber.ShouldBe(1);
+        error.Message.ShouldContain("not valid UTF-8");
+    }
+
+    [Theory]
+    [InlineData("utf-16")]
+    [InlineData("utf-16BE")]
+    [InlineData("utf-32")]
+    [InlineData("utf-32BE")]
+    public async Task ParseLinesAsync_WithTheBomOfAnotherEncoding_ShouldRejectTheUpload(string encodingName)
+    {
+        // Arrange
+        Encoding encoding = Encoding.GetEncoding(encodingName);
+        byte[] content = [.. encoding.GetPreamble(), .. encoding.GetBytes("620756992||1001||Witaj||NULL||NULL||1\n")];
+
+        // Act
+        CollectedLines result = await ParseBytesAsync(content);
+
+        // Assert
+        result.Rows.ShouldBeEmpty();
+        ExportParseError error = result.Errors.ShouldHaveSingleItem();
+        error.LineNumber.ShouldBe(1);
+        error.Message.ShouldContain("not valid UTF-8");
+    }
+
+    [Theory]
+    [InlineData("\uFEFF\uFEFF620756992||1001||Alpha||NULL||NULL||1", 0, 1)]
+    [InlineData("620756992||1001||Alpha||NULL||NULL||1\n\uFEFF620756992||1002||Beta||NULL||NULL||1", 1, 2)]
+    public async Task ParseLinesAsync_WithABomAnywhereButTheFileStart_ShouldReportItsLine(
+        string content, int expectedRowCount, int expectedErrorLine)
+    {
+        // Act: only the one mark at the start of the file is dropped; any other is part of the file id.
+        CollectedLines result = await ParseTextAsync(content);
+
+        // Assert
+        result.Rows.Count.ShouldBe(expectedRowCount);
+        result.Errors.ShouldHaveSingleItem().LineNumber.ShouldBe(expectedErrorLine);
     }
 
     [Fact]
@@ -213,12 +330,12 @@ public sealed class TranslationExportParserTests
     [Fact]
     public async Task ParseLinesAsync_WithInvalidUtf8MidStream_ShouldYieldOneErrorAndStop()
     {
-        // Arrange: a valid first line, then bytes that fail strict UTF-8 decoding.
+        // Arrange: a valid line, a line that fails strict UTF-8 decoding, then a valid line again.
         byte[] content =
         [
             .. Encoding.UTF8.GetBytes("620756992||1||Alpha||NULL||NULL||1\n"),
             0xFF,
-            .. Encoding.ASCII.GetBytes("||garbage"),
+            .. Encoding.ASCII.GetBytes("||garbage\n620756992||3||Gamma||NULL||NULL||1"),
         ];
         using MemoryStream stream = new(content);
 
@@ -229,10 +346,39 @@ public sealed class TranslationExportParserTests
             lines.Add(line);
         }
 
-        // Assert: the decode failure ends the stream; nothing after it is parseable anyway.
-        lines[^1].Error.ShouldNotBeNull();
-        lines[^1].Error!.Message.ShouldContain("not valid UTF-8");
-        lines.Count(line => line.Error is not null).ShouldBe(1);
+        // Assert: one wrong byte already refuses the whole upload, so the parser stops at the first one.
+        lines.Count.ShouldBe(2);
+        lines[0].Row!.GossipId.ShouldBe(1);
+        lines[1].Error.ShouldNotBeNull();
+        lines[1].Error!.LineNumber.ShouldBe(2);
+        lines[1].Error!.Message.ShouldContain("not valid UTF-8");
+    }
+
+    [Theory]
+    [InlineData("", "||NULL||NULL||1", "\n")]
+    [InlineData("\uFEFF", "||NULL||NULL||1||a37cc1683216cd32", "\r\n")]
+    public async Task ParseLinesAsync_WithAnInvalidByteFarIntoTheFile_ShouldReturnEveryRowBeforeItAndNameItsLine(
+        string fileStart, string columnsAfterTheText, string lineBreak)
+    {
+        // Arrange: over 20 kB, many times what the reader takes from the stream at once (#1401). The
+        // second case has the shape of the patcher's export.
+        string validLines = string.Concat(Enumerable.Range(1, 400).Select(
+            gossipId => $"620756992||{gossipId}||Witaj w Srodziemiu!{columnsAfterTheText}{lineBreak}"));
+        byte[] content =
+        [
+            .. Encoding.UTF8.GetBytes($"{fileStart}{validLines}620756992||401||Witaj w "),
+            0xFF,
+            .. Encoding.UTF8.GetBytes($"Srodziemiu!{columnsAfterTheText}{lineBreak}"),
+        ];
+
+        // Act
+        CollectedLines result = await ParseBytesAsync(content);
+
+        // Assert
+        result.Rows.Select(row => row.GossipId).ShouldBe(Enumerable.Range(1, 400).Select(gossipId => (long)gossipId));
+        ExportParseError error = result.Errors.ShouldHaveSingleItem();
+        error.LineNumber.ShouldBe(401);
+        error.Message.ShouldContain("not valid UTF-8");
     }
 
     [Fact]

@@ -41,9 +41,9 @@ and `Referrer-Policy: no-referrer` outside Development. `style-src` and `script-
   blocks.
 - Guards: `check-ssr-purity` scans `src/AuthSystem/**/*.cshtml` (inline script and event handlers,
   any `<style>`, a `style=` attribute); smoke leg 6 (the deployed pages, and that both stylesheets
-  are served); the integration suite on every Razor page endpoint; and the Frontend E2E suite (auth
-  runs in Testing there, with the CSP on) fails on any `securitypolicyviolation` or a stylesheet
-  that did not load.
+  are served); the integration suite on every Razor page endpoint; and the auth flows of the Frontend
+  E2E suite (auth runs in Testing there, with the CSP on, and since #1683 the website does too), which
+  fail on any `securitypolicyviolation` or a stylesheet that did not load.
 
 ## Razor Pages are rate limited by default (#692)
 

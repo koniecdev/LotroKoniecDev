@@ -1267,6 +1267,65 @@ main:has(> .home-banner) {
     word-break: break-word;
 }
 
+/* The copy button after the English text (#1683). It has no `display` here: any value would show it although
+   it is `hidden`, and only js/copy-text.js may show it. The margins keep it out of the line's height. */
+.copy-text {
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    margin: -4px 0 -4px 6px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-mute);
+    vertical-align: middle;
+    cursor: pointer;
+}
+
+.copy-text:hover {
+    color: var(--accent-hi);
+}
+
+.copy-text:focus-visible {
+    outline: 2px solid var(--accent);
+}
+
+.copy-text::before {
+    content: "";
+    width: 16px;
+    height: 16px;
+    background: currentColor;
+    /* The prefixed one is for Chromium before 120, which would draw a full square without it. */
+    --copy-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='9' y='9' width='12' height='12' rx='2'/%3E%3Cpath d='M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1'/%3E%3C/svg%3E");
+    -webkit-mask: var(--copy-icon) center / contain no-repeat;
+    mask: var(--copy-icon) center / contain no-repeat;
+}
+
+/* Windows high contrast replaces a background colour, and the icon is one. */
+@media (forced-colors: active) {
+    .copy-text::before {
+        background: ButtonText;
+    }
+}
+
+/* The answer to a click. It is fixed on the screen, where js/copy-text.js puts it above the icon: inside the
+   table the edge of the table would cut it on a phone, and the navbar (z-index 50) would cover it. It takes
+   no space, so the row keeps its height. */
+.copy-text-note {
+    position: fixed;
+    z-index: 55;
+    padding: 3px 8px;
+    border: 1px solid var(--border-hi);
+    border-radius: var(--radius-sm);
+    background: var(--bg-2);
+    color: var(--text);
+    font-size: 13px;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
 /* The translation list's save in place (#1493): a small form under the row's Polish text. */
 .inline-edit {
     margin-top: 8px;

@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
-# Frontend markup guard: Static SSR purity, plus no inline <script> (CSP).
+# Frontend markup guard: Static SSR purity, plus no inline <script> and no inline event handler (CSP).
 #
 # The second rule is newer (#670): our CSP sends `script-src 'self'`, so an inline <script>
 # in a component is dead on arrival and only the browser console reports it. It lives here
 # rather than in a fifth guard script because this is already the frontend-markup gate CI
 # runs in both workflows; the trade-off is that the file name now says less than it checks.
+#
+# A plain script file is fine (#1683): a small file under wwwroot, loaded with src=, for an extra the page
+# works without. The same CSP blocks an inline handler (onclick=) in silence too, so that one fails here.
 #
 # The auth pages (src/AuthSystem, *.cshtml) got a CSP of their own in #693, so they are checked
 # for what it blocks: an inline <script>, an inline <style> (#833), an inline event handler and a
@@ -134,6 +137,20 @@ check '<[sS][cC][rR][iI][pP][tT][^>]*>' \
 check '<ImportMap([^!-~]|[/>])' \
     "Blazor's import-map component renders an inline <script type=\"importmap\">, which script-src 'self' blocks on every page (#670). A Static SSR app never resolves a module specifier, so it has no job here."
 
+# An inline HTML handler (#1683). The auth rule below does not fit here: a component tag has parameters
+# such as OnValidSubmit=. So the first half reads only tags with a lower-case name, and the second one a
+# lower-case handler with a quoted value, which also catches the second line of a split tag.
+# Known gaps, accepted, because the CSP blocks the handler anyway. Not seen: a handler right after a quote
+# or a slash (href="x"onclick=); a builder call with the name on its own (AddAttribute(1, "onclick", …));
+# and an upper-case handler, a space before = or a value with no quotes in three places: a tag with an
+# upper-case name, the second line of a split tag, and after a > inside an earlier attribute value.
+# Flagged although harmless: a comment with a quoted value or a whole tag (onclick="…", <button onclick=>;
+# write onclick= alone), a C# line such as once="x", a word that starts with "on" before = inside an
+# attribute value (disabled="@(saving || onlyView == true)"; turn the two sides around), and in this script
+# only, a word such as Zasłona= inside a tag, because the bytes of ł count as a space here.
+check '<[a-z][^>]*[^!-~][oO][nN][a-zA-Z]+[^!-~]*=|(^|[^!-~])on[a-zA-Z]+=["'"'"'@]' \
+    "Inline event handler (onclick=, onsubmit=, …) in the Frontend. Our CSP sends script-src 'self', so the browser blocks it and only the console says so (#1683). Attach the handler from a small file under wwwroot, like js/copy-text.js."
+
 check_auth_pages '<[sS][cC][rR][iI][pP][tT][^>]*>' \
     "Inline <script> in an auth page. The auth CSP sends script-src 'self', so the browser blocks it and only the console says so (#693). Move the code to a file under wwwroot, like login.js." \
     '<[sS][cC][rR][iI][pP][tT][^>]*[sS][rR][cC]=[^>]*>'
@@ -149,9 +166,10 @@ check_auth_pages '<[a-zA-Z][^>]*[^!-~][sS][tT][yY][lL][eE][^!-~]*=' \
 if [ "$fail" -ne 0 ]; then
     echo "──────────────────────────────────────────────────────────────────────"
     echo "Frontend markup guard FAILED."
-    echo "See CLAUDE.md → 'Frontend is Static SSR'. Genuinely need interactivity, or an"
-    echo "inline script? Both are architecture changes — write an ADR first (docs/adr/, /adr)."
+    echo "See CLAUDE.md → 'Frontend is Static SSR'. A small script file under wwwroot is fine for an"
+    echo "extra the page works without. Genuinely need interactivity, or an inline script? Both are"
+    echo "architecture changes — write an ADR first (docs/adr/, /adr)."
     exit 1
 fi
 
-echo "✓ Frontend markup guard passed — Static SSR, no inline script, auth pages CSP-clean."
+echo "✓ Frontend markup guard passed — Static SSR, no inline script or handler, auth pages CSP-clean."

@@ -21,8 +21,8 @@ namespace LotroKoniecDev.Frontend.Tests.Integration.Tests.Forms;
 
 /// <summary>
 /// The editor's answer to a save the translation API refuses for a placeholder mismatch (#1437), on a row
-/// that loads. The page has no script, so this page is the translator's only feedback. bUnit cannot show
-/// it: it never binds the posted form.
+/// that loads. No script checks the text in the browser, so this page is the translator's only feedback.
+/// bUnit cannot show it: it never binds the posted form.
 /// </summary>
 public sealed partial class EditorPlaceholderRefusalTests : IClassFixture<ProductionFrontendFactory>
 {

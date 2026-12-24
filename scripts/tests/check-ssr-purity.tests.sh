@@ -187,6 +187,46 @@ run_suite() {
     run_case 0 "src= inside razor markup text is not a script tag" \
         App.razor '<p>Use src= to load a file.</p>'
 
+    # --- the inline-handler rule of the website's pages (#1683) ---
+    run_case 0 "an external script loaded with defer passes" \
+        App.razor '<script src="@Assets["js/copy-text.js"]" defer></script>'
+    run_case 1 "an inline onclick handler fails" \
+        App.razor '<button type="button" onclick="copy()">Kopiuj</button>'
+    expect_in_output "#1683"
+    run_case 1 "an UPPERCASE inline handler fails" \
+        App.razor '<button ONCLICK="copy()">Kopiuj</button>'
+    run_case 1 "an inline onsubmit handler, the HTML one, fails" \
+        App.razor '<form method="post" onsubmit="go()"></form>'
+    run_case 1 "an inline handler with no quotes fails" App.razor '<button onclick=copy()>Kopiuj</button>'
+    run_case 1 "an inline handler with single quotes on the second line of a tag fails" \
+        App.razor $'<button type="button"\n        onclick=\'copy()\'>Kopiuj</button>'
+    run_case 1 "an inline handler with double quotes on the second line of a tag fails" \
+        App.razor $'<button type="button"\n        onclick="copy()">Kopiuj</button>'
+    run_case 1 "an inline handler with a Razor value on the second line of a tag fails" \
+        App.razor $'<button type="button"\n        onclick=@Script>Kopiuj</button>'
+    run_case 1 "an inline handler at the very start of the second line of a tag fails" \
+        App.razor $'<button type="button"\nonclick="copy()">Kopiuj</button>'
+    run_case 1 "an inline handler after a > inside an attribute value fails" \
+        App.razor '<a href="@(links.First(link => link.IsNext))" onclick="copy()">Dalej</a>'
+    run_case 1 "an inline handler with U+2003 before = fails" \
+        App.razor $'<button onclick\342\200\203="copy()">Kopiuj</button>'
+    run_case 1 "an inline handler after U+00A0 fails" \
+        App.razor $'<button\302\240onclick="copy()">Kopiuj</button>'
+    run_case 1 "an inline handler in a C# string fails" \
+        Thing.cs 'private const string Markup = "<button onclick=\"copy()\">Kopiuj</button>";'
+    run_case 0 "a component's OnValidSubmit parameter is not a handler" \
+        App.razor '<EditForm Model="Input" FormName="import" OnValidSubmit="ImportAsync"></EditForm>'
+    run_case 0 "a component's OnValidSubmit parameter on its own line is not a handler" \
+        App.razor $'<EditForm Model="Input"\n          OnValidSubmit="ImportAsync"></EditForm>'
+    run_case 0 "an @onsubmit handler on its own line is still allowed" \
+        App.razor $'<form method="post"\n      @onsubmit="Save"></form>'
+    run_case 0 "an attribute value of the website that starts with 'on' is not a handler" \
+        App.razor '<input autocomplete="one-time-code" class="icon only" />'
+    run_case 0 "a word like 'online' in the website's text is not a handler" \
+        App.razor '<p>Jesteś online = zalogowany</p>'
+    run_case 0 "a comment that names onclick= is not a handler" \
+        Thing.cs '// The CSP blocks onclick= in markup.'
+
     # --- the import-map component rule (#670) ---
     run_case 1 "the import-map component fails" App.razor '<ImportMap/>'
     run_case 1 "the import-map component with a space fails" App.razor '<ImportMap />'

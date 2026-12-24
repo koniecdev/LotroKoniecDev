@@ -49,6 +49,8 @@ single action, instead of opening each row in the editor.
   JS, which Static SSR forbids; "approve every `NeedsReview` in the whole filter" is a different,
   more powerful feature (a server-side set operation, not checkboxes). The ticket asks for
   checkboxes → per-page manual selection only. Revisit as its own ticket if needed.
+  - *Note (2026-12-24, #1683):* a small script file is now allowed for an extra the page works
+    without. The feature itself is still out of scope here.
 - **Bulk of any other transition** (bulk edit, bulk delete) — the ticket names approve.
 - **Cross-page selection persistence** — each page render is a fresh GET; checking rows then
   paginating clears the selection (standard SSR behavior).

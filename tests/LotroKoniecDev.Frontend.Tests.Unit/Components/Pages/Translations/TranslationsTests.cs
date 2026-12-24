@@ -537,6 +537,69 @@ public sealed class TranslationsTests : BunitContext
         gossipId.QuerySelectorAll("a").ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public void Render_ARowWithEnglish_DrawsItsCopyButtonHidden(bool signedIn, bool canEdit)
+    {
+        // Only the script file shows the button, so a page without that file has no dead icon (#1683).
+        if (!signedIn)
+        {
+            AddAuthorization().SetNotAuthorized();
+        }
+
+        StubPage(PageOf(Row(canEdit), Row(canEdit)));
+
+        IRenderedComponent<TranslationsComponent> component = RenderPage();
+
+        IReadOnlyList<IElement> buttons = component.FindAll("tbody td.col-text:has([data-copy-source]) > button[data-copy-text]");
+        buttons.Count.ShouldBe(2);
+        buttons.ShouldAllBe(button =>
+            button.HasAttribute("hidden")
+            && button.GetAttribute("type") == "button"
+            && button.GetAttribute("aria-label") == "Kopiuj tekst angielski");
+    }
+
+    [Theory]
+    [InlineData("Welcome to Middle-earth!")]
+    [InlineData("  Two  spaces, before and after  ")]
+    [InlineData(@"'You found <--DO_NOT_TOUCH!--> of 5.\n\n\qRest & eat <b>well</b>.\q'[ps]")]
+    [InlineData("A real\nline end\tand a tab")]
+    public void Render_TheCopySource_HoldsTheStoredEnglishAndNothingElse(string sourceText)
+    {
+        StubPage(SinglePageOf(Row(canEdit: true) with { SourceText = sourceText }));
+
+        IRenderedComponent<TranslationsComponent> component = RenderPage();
+
+        component.Find("tbody td.col-text > [data-copy-source]").TextContent.ShouldBe(sourceText);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void Render_ARowWithABlankEnglish_DrawsNoCopyButton(string sourceText)
+    {
+        StubPage(SinglePageOf(Row(canEdit: true) with { SourceText = sourceText }));
+
+        IRenderedComponent<TranslationsComponent> component = RenderPage();
+
+        component.FindAll("[data-copy-text]").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Render_TheListWithRows_DrawsOneEmptyStatusRegionForTheCopyButtons()
+    {
+        // A screen reader reads out only what changes in a region that was already on the page.
+        StubPage(PageOf(Row(canEdit: true), Row(canEdit: true)));
+
+        IRenderedComponent<TranslationsComponent> component = RenderPage();
+
+        IElement region = component.FindAll("[data-copy-text-status]").ShouldHaveSingleItem();
+        region.GetAttribute("role").ShouldBe("status");
+        region.TextContent.ShouldBeEmpty();
+    }
+
     [Fact]
     public void Render_EditLinkOnTheDefaultList_IsTheBareEditorAddress()
     {

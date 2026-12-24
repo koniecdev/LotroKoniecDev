@@ -35,7 +35,8 @@ public abstract class E2ETestBase : IAsyncLifetime
     protected IPage Page { get; private set; } = null!;
 
     /// <summary>
-    /// The auth host runs in Testing with its real CSP, and a block is visible only this way (#693).
+    /// The auth host and the website run in Testing with their real CSP, and a block is visible only this way
+    /// (#693, #1683). A test that wants the pages it opened checked asserts that this is empty.
     /// </summary>
     protected IReadOnlyCollection<string> CspViolations => _cspViolations;
 

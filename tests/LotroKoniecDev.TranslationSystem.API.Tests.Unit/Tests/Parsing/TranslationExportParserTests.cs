@@ -170,6 +170,19 @@ public sealed class TranslationExportParserTests
         result.Rows[0].FileId.ShouldBe(620756992);
     }
 
+    [Theory]
+    [InlineData("# LOTRO Text Export - Ready for Translation")]
+    [InlineData("")]
+    public async Task ParseLinesAsync_WithUtf8BomBeforeACommentOrBlankLine_ShouldSkipThatLine(string firstLine)
+    {
+        // Act: every export of the patcher starts with a BOM and a comment line.
+        CollectedLines result = await ParseTextAsync($"\uFEFF{firstLine}\r\n620756992||1001||Witaj||NULL||NULL||1\r\n");
+
+        // Assert
+        result.Errors.ShouldBeEmpty();
+        result.Rows.ShouldHaveSingleItem().GossipId.ShouldBe(1001);
+    }
+
     [Fact]
     public async Task ParseLinesAsync_WithInvalidUtf8Bytes_ShouldRejectTheUpload()
     {

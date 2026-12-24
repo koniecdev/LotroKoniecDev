@@ -367,6 +367,7 @@ public sealed class TranslationsTests : BunitContext
         string text = component.Find(message).TextContent;
         text.ShouldContain(expectedCount);
         text.ShouldContain("Wiersz jest pomijany, gdy");
+        text.ShouldContain("Tłumaczenie z inną liczbą znaczników trzeba najpierw poprawić w edytorze.");
         component.Find($"{message} code.ph-token").TextContent.ShouldBe("<--DO_NOT_TOUCH!-->");
     }
 

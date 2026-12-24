@@ -629,7 +629,6 @@ install_on_windows() {
 # The rules first: a program without its rules would stop every run.
 copy_program() {
     local file
-    [ "$SCRIPT_DIR" != "$PROGRAM_DIR" ] || return 0
     mkdir -p "$PROGRAM_DIR"
     for file in daily-report.conf daily-report.sh; do
         cp "$SCRIPT_DIR/$file" "$PROGRAM_DIR/$file.part"

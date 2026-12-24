@@ -4103,8 +4103,10 @@ To ask the server for the numbers again too, also delete `~/lotro-daily-report/d
 | `… because its folder has no start day (run the install again)` | `~/lotro-daily-report/since` is gone |
 
 **Remove it.** On Linux `systemctl --user disable --now lotro-daily-report.timer`, on Windows
-`Unregister-ScheduledTask lotro-daily-report` in PowerShell. Then `userdel -r lotro-report` on the
-server.
+`Unregister-ScheduledTask lotro-daily-report` in PowerShell. Then delete `~/lotro-daily-report`,
+`~/.config/lotro-daily-report`, the key pair `~/.ssh/lotro-daily-report` and, on Linux, the two
+`lotro-daily-report` files in `~/.config/systemd/user/`: the old reports hold account ids, and nothing
+deletes them any more. On the server, `userdel -r lotro-report`.
 
 ### Bringing up the prod agent (the agent-only role)
 

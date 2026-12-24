@@ -314,7 +314,7 @@ expect 'does not call a slow good answer refused' test "$(grep '^path-4xx' <<< "
 expect 'names every way a sign-in ends' eval 'has_row sign-in success 14 && has_row sign-in wrong-password 3 && has_row sign-in unknown-address 2 && has_row sign-in unconfirmed 1 && has_row sign-in locked-out 5'
 expect 'splits refused tokens by step and reason' eval 'has_row token-refused "Refresh: expired" 8 && has_row token-refused "Refresh: The specified refresh token has already been redeemed." 9'
 expect 'and names every refusal of the sign-in server itself' eval 'has_row token-refused "Refresh: no user id" 11 && has_row token-refused "Refresh: the account is gone" 12 && has_row token-refused "Refresh: account deletion is scheduled" 13 && has_row token-refused "Refresh: the account is locked" 14 && has_row token-refused "Refresh: old security stamp" 15 && has_row token-refused "Refresh: the stored token cannot be read" 16 && has_row token-refused "Refresh: the roles changed" 17'
-expect 'counts accounts and mails, lost ones by every path' eval 'has_row account-new - 6 && has_row mail-sent - 7 && has_row mail-retried - 3 && has_row mail-failed - 5'
+expect 'counts accounts and mails, the ones given up by every path' eval 'has_row account-new - 6 && has_row mail-sent - 7 && has_row mail-retried - 3 && has_row mail-failed - 5'
 expect 'counts every saved row, and a fill as often as it happened' eval 'has_row saves t-1 13 && has_row saves t-2 4 && has_row overwrites t-1 2'
 expect 'counts the slices of an alert and drops rules that are not ours' eval 'has_row alert lotro-5xx-rate 2 && ! grep -q guest-rule <<< "$OUTPUT"'
 expect 'counts alert mails that failed' has_row alert-mail-failed - 2

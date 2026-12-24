@@ -1150,6 +1150,7 @@ public sealed class TranslationSlipCheckerTests
     [InlineData("A." + ParagraphBr + "B." + ParagraphBr, "A!" + ParagraphBr + "B." + ParagraphBr)]
     [InlineData("Read 'Part 1.'" + ParagraphBr + "Buy it.", "Czytaj „Część 1”" + ParagraphBr + "Kup to.")]
     [InlineData("Read 'Part 1'" + ParagraphBr + "Buy it.", "Czytaj „Część 1”." + ParagraphBr + "Kup to.")]
+    [InlineData("A. [m]" + ParagraphBr + "B.", "A! [m]" + ParagraphBr + "B.")]
     public void Check_WhenAMiddleParagraphEndsWithAnotherSign_FindsAParagraphFinalSign(string sourceText, string translatedText)
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
@@ -1175,6 +1176,7 @@ public sealed class TranslationSlipCheckerTests
     [InlineData("A. " + ParagraphBr + "B.", "A." + ParagraphBr + "B.")]
     [InlineData("<rgb=#FF0000>A.</rgb>" + ParagraphBr + "B.", "<rgb=#FF0000>C.</rgb>" + ParagraphBr + "B.")]
     [InlineData("<li>A.</li>" + ParagraphBr + "B.", "<li>C.</li>" + ParagraphBr + "B.")]
+    [InlineData("A.[ABCDE]" + ParagraphBr + "B.", "A![ABCDE]" + ParagraphBr + "B.")]
     public void Check_WhenTheMiddleParagraphsEndAlike_FindsNoSlip(string sourceText, string translatedText)
     {
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);

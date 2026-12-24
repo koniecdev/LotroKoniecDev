@@ -3951,8 +3951,9 @@ the names and the log texts in the rule file to the code (`AccountConsumerAlertR
 
 - **A message is parked and waits for a person** (`lotro-parked-message`): `emails.send.dlq` or
   `tms.account-erased.dlq` holds a message. The mail comes within about 3 minutes and says how many
-  messages there are. A new mail comes when the number changes, within about 8 minutes, and a repeat every
-  6 hours while a message is there. So taking messages out one by one mails too.
+  messages there are. A new mail comes when the number changes, within about 8 minutes: it lists the new
+  number as firing and the old one as resolved. So taking messages out one by one mails too. A repeat comes
+  every 6 hours while a message is there.
   1. Open the management UI and look at the message without removing it.
      [The dead-letter parking lot](#the-dead-letter-parking-lot-emailssenddlq) says how, and how to send
      it again. For a deleted account read

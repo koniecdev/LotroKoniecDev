@@ -123,6 +123,20 @@ public sealed class CatalogEntryTests
     }
 
     [Fact]
+    public void TextSlots_ChangedThroughItsCollectionInterface_ShouldThrow()
+    {
+        // Arrange
+        CatalogEntry entry = CatalogEntry.Create(Did, CatalogKind.Quest, Name, null, null, [NewText(1)]).Value;
+        CatalogEntry anotherEntry = CatalogEntry.Create(Did, CatalogKind.Deed, Name, null, null, [NewText(2)]).Value;
+
+        // Act
+        Action add = () => ((ICollection<CatalogTextSlot>)entry.TextSlots).Add(anotherEntry.TextSlots[0]);
+
+        // Assert
+        add.ShouldThrow<NotSupportedException>();
+    }
+
+    [Fact]
     public void Create_NullDid_ShouldThrow()
     {
         // Act

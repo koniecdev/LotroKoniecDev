@@ -2,19 +2,19 @@ using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.Tests.Shared;
 using LotroKoniecDev.TranslationSystem.Domain.Catalog.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Persistence.Catalog;
+using LotroKoniecDev.TranslationSystem.Primitives.Catalog.Enums;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Tests.Catalog;
 
 public sealed class CatalogEntryTests
 {
     private static readonly CatalogEntryDid Did = CatalogEntryDid.Create(1879048439).Value;
-    private static readonly CatalogKind Quest = CatalogKind.Create("Quest").Value;
 
     [Fact]
     public void Create_WithValidValues_ShouldKeepThemTrimmed()
     {
         // Act
-        Result<CatalogEntry> result = CatalogEntry.Create(Did, Quest, " The Bird and Baby ", " Shire ", -2);
+        Result<CatalogEntry> result = CatalogEntry.Create(Did, CatalogKind.Quest, " The Bird and Baby ", " Shire ", -2);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -30,7 +30,7 @@ public sealed class CatalogEntryTests
     public void Create_WithNoCategoryAndNoLevel_ShouldSucceed()
     {
         // Act
-        Result<CatalogEntry> result = CatalogEntry.Create(Did, Quest, "The Bird and Baby", null, null);
+        Result<CatalogEntry> result = CatalogEntry.Create(Did, CatalogKind.Quest, "The Bird and Baby", null, null);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -45,7 +45,7 @@ public sealed class CatalogEntryTests
     public void Create_BlankName_ShouldFail(string? name)
     {
         // Act
-        Result<CatalogEntry> result = CatalogEntry.Create(Did, Quest, name!, null, null);
+        Result<CatalogEntry> result = CatalogEntry.Create(Did, CatalogKind.Quest, name!, null, null);
 
         // Assert
         result.IsFailure.ShouldBeTrue();
@@ -59,7 +59,7 @@ public sealed class CatalogEntryTests
         string atLimit = $" {new string('a', 256)} ";
 
         // Act
-        Result<CatalogEntry> result = CatalogEntry.Create(Did, Quest, atLimit, null, null);
+        Result<CatalogEntry> result = CatalogEntry.Create(Did, CatalogKind.Quest, atLimit, null, null);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -70,7 +70,7 @@ public sealed class CatalogEntryTests
     public void Create_NameOverMaxLength_ShouldFail()
     {
         // Act
-        Result<CatalogEntry> result = CatalogEntry.Create(Did, Quest, new string('a', 257), null, null);
+        Result<CatalogEntry> result = CatalogEntry.Create(Did, CatalogKind.Quest, new string('a', 257), null, null);
 
         // Assert
         result.IsFailure.ShouldBeTrue();
@@ -84,7 +84,7 @@ public sealed class CatalogEntryTests
     public void Create_BlankCategory_ShouldFail(string category)
     {
         // Act
-        Result<CatalogEntry> result = CatalogEntry.Create(Did, Quest, "The Bird and Baby", category, null);
+        Result<CatalogEntry> result = CatalogEntry.Create(Did, CatalogKind.Quest, "The Bird and Baby", category, null);
 
         // Assert
         result.IsFailure.ShouldBeTrue();
@@ -98,7 +98,7 @@ public sealed class CatalogEntryTests
         string atLimit = $" {new string('c', 100)} ";
 
         // Act
-        Result<CatalogEntry> result = CatalogEntry.Create(Did, Quest, "The Bird and Baby", atLimit, null);
+        Result<CatalogEntry> result = CatalogEntry.Create(Did, CatalogKind.Quest, "The Bird and Baby", atLimit, null);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -109,7 +109,7 @@ public sealed class CatalogEntryTests
     public void Create_CategoryOverMaxLength_ShouldFail()
     {
         // Act
-        Result<CatalogEntry> result = CatalogEntry.Create(Did, Quest, "The Bird and Baby", new string('c', 101), null);
+        Result<CatalogEntry> result = CatalogEntry.Create(Did, CatalogKind.Quest, "The Bird and Baby", new string('c', 101), null);
 
         // Assert
         result.IsFailure.ShouldBeTrue();
@@ -125,7 +125,7 @@ public sealed class CatalogEntryTests
     public void Create_TextOnTwoLines_ShouldPutItOnOne(string text)
     {
         // Act
-        Result<CatalogEntry> result = CatalogEntry.Create(Did, Quest, text, text, null);
+        Result<CatalogEntry> result = CatalogEntry.Create(Did, CatalogKind.Quest, text, text, null);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -138,15 +138,15 @@ public sealed class CatalogEntryTests
     public void Create_NaughtyNameAndCategory_ShouldAnswerWithAResultInsteadOfThrowing(string naughty)
     {
         // Act & Assert
-        Should.NotThrow(() => CatalogEntry.Create(Did, Quest, naughty, null, null));
-        Should.NotThrow(() => CatalogEntry.Create(Did, Quest, "The Bird and Baby", naughty, null));
+        Should.NotThrow(() => CatalogEntry.Create(Did, CatalogKind.Quest, naughty, null, null));
+        Should.NotThrow(() => CatalogEntry.Create(Did, CatalogKind.Quest, "The Bird and Baby", naughty, null));
     }
 
     [Fact]
     public void Create_CharacterTheDatabaseRefuses_ShouldTakeItOut()
     {
         // Act
-        Result<CatalogEntry> result = CatalogEntry.Create(Did, Quest, "The Bird\0 and Baby", "Shi\0re", null);
+        Result<CatalogEntry> result = CatalogEntry.Create(Did, CatalogKind.Quest, "The Bird\0 and Baby", "Shi\0re", null);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -160,7 +160,7 @@ public sealed class CatalogEntryTests
     public void Create_OnlyCharactersTheDatabaseRefuses_ShouldFailAsBlank(string name, string? category, string expectedCode)
     {
         // Act
-        Result<CatalogEntry> result = CatalogEntry.Create(Did, Quest, name, category, null);
+        Result<CatalogEntry> result = CatalogEntry.Create(Did, CatalogKind.Quest, name, category, null);
 
         // Assert
         result.IsFailure.ShouldBeTrue();
@@ -171,19 +171,21 @@ public sealed class CatalogEntryTests
     public void Create_NullDid_ShouldThrow()
     {
         // Act
-        Action create = () => CatalogEntry.Create(null!, Quest, "The Bird and Baby", null, null);
+        Action create = () => CatalogEntry.Create(null!, CatalogKind.Quest, "The Bird and Baby", null, null);
 
         // Assert
         create.ShouldThrow<ArgumentNullException>().ParamName.ShouldBe("did");
     }
 
-    [Fact]
-    public void Create_NullKind_ShouldThrow()
+    [Theory]
+    [InlineData(CatalogKind.Unset)]
+    [InlineData((CatalogKind)999)]
+    public void Create_KindNotInTheList_ShouldThrow(CatalogKind kind)
     {
         // Act
-        Action create = () => CatalogEntry.Create(Did, null!, "The Bird and Baby", null, null);
+        Action create = () => CatalogEntry.Create(Did, kind, "The Bird and Baby", null, null);
 
         // Assert
-        create.ShouldThrow<ArgumentNullException>().ParamName.ShouldBe("kind");
+        create.ShouldThrow<ArgumentException>().ParamName.ShouldBe("kind");
     }
 }

@@ -1,12 +1,10 @@
-using LotroKoniecDev.TranslationSystem.Domain.Catalog.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Persistence.Catalog;
+using LotroKoniecDev.TranslationSystem.Primitives.Catalog.Enums;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Tests.Catalog;
 
 public sealed class CompanionKindCountsTests
 {
-    private static readonly CatalogKind Quest = CatalogKind.Create("Quest").Value;
-
     [Theory]
     [InlineData(40, 38, 2)]
     [InlineData(40, 40, 0)]
@@ -15,7 +13,7 @@ public sealed class CompanionKindCountsTests
     public void Create_ValidCounts_ShouldWorkOutTheDanglingSlots(int slots, int matchedSlots, int expectedDanglingSlots)
     {
         // Act
-        CompanionKindCounts counts = CompanionKindCounts.Create(Quest, entries: 5, slots, matchedSlots);
+        CompanionKindCounts counts = CompanionKindCounts.Create(CatalogKind.Quest, entries: 5, slots, matchedSlots);
 
         // Assert
         counts.Kind.ShouldBe("Quest");
@@ -33,19 +31,21 @@ public sealed class CompanionKindCountsTests
     public void Create_ImpossibleCounts_ShouldThrow(int entries, int slots, int matchedSlots, string expectedParameter)
     {
         // Act
-        Action create = () => CompanionKindCounts.Create(Quest, entries, slots, matchedSlots);
+        Action create = () => CompanionKindCounts.Create(CatalogKind.Quest, entries, slots, matchedSlots);
 
         // Assert
         create.ShouldThrow<ArgumentOutOfRangeException>().ParamName.ShouldBe(expectedParameter);
     }
 
-    [Fact]
-    public void Create_NullKind_ShouldThrow()
+    [Theory]
+    [InlineData(CatalogKind.Unset)]
+    [InlineData((CatalogKind)999)]
+    public void Create_KindNotInTheList_ShouldThrow(CatalogKind kind)
     {
         // Act
-        Action create = () => CompanionKindCounts.Create(null!, entries: 5, slots: 40, matchedSlots: 38);
+        Action create = () => CompanionKindCounts.Create(kind, entries: 5, slots: 40, matchedSlots: 38);
 
         // Assert
-        create.ShouldThrow<ArgumentNullException>().ParamName.ShouldBe("kind");
+        create.ShouldThrow<ArgumentException>().ParamName.ShouldBe("kind");
     }
 }

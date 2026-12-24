@@ -6,7 +6,7 @@ namespace LotroKoniecDev.TranslationSystem.Domain.Catalog.ValueObjects;
 
 /// <summary>
 /// The game's own id number of a quest, a deed or an item (DID). Two kinds can share one, so it names
-/// an entry only together with the <see cref="CatalogKind"/>, and it is never our key (ADR-0086).
+/// an entry only together with the kind, and it is never our key (ADR-0086).
 /// </summary>
 public sealed class CatalogEntryDid : ValueObject
 {

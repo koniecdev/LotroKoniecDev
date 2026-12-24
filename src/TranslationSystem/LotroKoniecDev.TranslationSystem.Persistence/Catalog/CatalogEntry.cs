@@ -1,8 +1,10 @@
+using LotroKoniecDev.SharedKernel.Guards;
 using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.TranslationSystem.Domain.Catalog.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Domain.Core.Errors;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Catalog;
+using LotroKoniecDev.TranslationSystem.Primitives.Catalog.Enums;
 
 namespace LotroKoniecDev.TranslationSystem.Persistence.Catalog;
 
@@ -13,6 +15,7 @@ namespace LotroKoniecDev.TranslationSystem.Persistence.Catalog;
 /// </summary>
 public sealed class CatalogEntry
 {
+    public const int KindMaxLength = 50;
     public const int NameMaxLength = 256;
     public const int CategoryMaxLength = 100;
 
@@ -39,7 +42,7 @@ public sealed class CatalogEntry
         int? level)
     {
         ArgumentNullException.ThrowIfNull(did);
-        ArgumentNullException.ThrowIfNull(kind);
+        Ensure.IsValidNonDefaultEnum(kind);
 
         name = UnsupportedCharacters.RemoveFrom(name);
 
@@ -88,7 +91,7 @@ public sealed class CatalogEntry
     {
         Id = id;
         Did = did.Value;
-        Kind = kind.Value;
+        Kind = kind.ToString();
         Name = name;
         Category = category;
         Level = level;

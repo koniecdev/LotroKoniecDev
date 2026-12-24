@@ -1,4 +1,3 @@
-using LotroKoniecDev.TranslationSystem.Domain.Catalog.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Persistence.Catalog;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -18,7 +17,7 @@ internal sealed class CatalogEntryConfiguration : IEntityTypeConfiguration<Catal
         builder.Property(catalogEntry => catalogEntry.Did);
 
         builder.Property(catalogEntry => catalogEntry.Kind)
-            .HasMaxLength(CatalogKind.MaxLength);
+            .HasMaxLength(CatalogEntry.KindMaxLength);
 
         builder.Property(catalogEntry => catalogEntry.Name)
             .HasMaxLength(CatalogEntry.NameMaxLength);

@@ -1,4 +1,5 @@
-using LotroKoniecDev.TranslationSystem.Domain.Catalog.ValueObjects;
+using LotroKoniecDev.SharedKernel.Guards;
+using LotroKoniecDev.TranslationSystem.Primitives.Catalog.Enums;
 
 namespace LotroKoniecDev.TranslationSystem.Persistence.Catalog;
 
@@ -25,14 +26,14 @@ public sealed record CompanionKindCounts
 
     public static CompanionKindCounts Create(CatalogKind kind, int entries, int slots, int matchedSlots)
     {
-        ArgumentNullException.ThrowIfNull(kind);
+        Ensure.IsValidNonDefaultEnum(kind);
         ArgumentOutOfRangeException.ThrowIfNegative(entries);
         ArgumentOutOfRangeException.ThrowIfNegative(matchedSlots);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(matchedSlots, slots);
 
         return new CompanionKindCounts
         {
-            Kind = kind.Value,
+            Kind = kind.ToString(),
             Entries = entries,
             Slots = slots,
             MatchedSlots = matchedSlots,

@@ -14,7 +14,6 @@ public static partial class DomainErrors
     public static class CatalogEntry
     {
         private const string Did = "Did";
-        private const string Kind = "Kind";
         private const string Name = "Name";
         private const string Category = "Category";
 
@@ -23,20 +22,6 @@ public static partial class DomainErrors
             public static Error OutsideAllowedRange
                 => new($"{nameof(CatalogEntry)}.{Did}.OutsideAllowedRange",
                     $"The DID must be a number from {CatalogEntryDid.MinValue} to {int.MaxValue}.",
-                    TypeOfError.Validation);
-        }
-
-        public static class KindProperty
-        {
-            public static Error NullOrEmpty
-                => Required(nameof(CatalogEntry), Kind);
-
-            public static Error LongerThanAllowed
-                => TooManyCharacters(nameof(CatalogEntry), Kind, CatalogKind.MaxLength);
-
-            public static Error InvalidFormat
-                => new($"{nameof(CatalogEntry)}.{Kind}.InvalidFormat",
-                    "The kind may hold only the letters A-Z and a-z and the digits 0-9.",
                     TypeOfError.Validation);
         }
 

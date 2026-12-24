@@ -1,8 +1,8 @@
 using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.Tests.Shared;
-using LotroKoniecDev.TranslationSystem.Domain.Catalog.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Persistence.Catalog;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
+using LotroKoniecDev.TranslationSystem.Primitives.Catalog.Enums;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Tests.Catalog;
 
@@ -12,7 +12,7 @@ public sealed class CompanionDatasetTests
     private static readonly TranslatorId Importer = TranslatorId.Create();
 
     private static readonly CompanionKindCounts Quests = CompanionKindCounts.Create(
-        CatalogKind.Create("Quest").Value, entries: 5, slots: 40, matchedSlots: 38);
+        CatalogKind.Quest, entries: 5, slots: 40, matchedSlots: 38);
 
     [Fact]
     public void Create_WithValidValues_ShouldKeepThem()

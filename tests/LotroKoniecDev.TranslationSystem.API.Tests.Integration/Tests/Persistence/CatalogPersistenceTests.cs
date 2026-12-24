@@ -6,6 +6,7 @@ using LotroKoniecDev.TranslationSystem.Domain.Catalog.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Persistence.Catalog;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.WriteDbContexts;
+using LotroKoniecDev.TranslationSystem.Primitives.Catalog.Enums;
 using LotroKoniecDev.TranslationSystem.ReadModels.Catalog;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -34,27 +35,27 @@ public sealed class CatalogPersistenceTests : IAsyncLifetime
     [Fact]
     public async Task SaveEntries_SameDidUnderTwoKinds_ShouldKeepBoth()
     {
-        // Arrange: a real case, the bird "Jackdaw" and the item "Jackdaw".
-        CatalogEntry bird = NewEntry(JackdawDid, "bird");
-        CatalogEntry item = NewEntry(JackdawDid, "item");
+        // Arrange: in the game data this DID is a bird and an item (ADR-0086). Any two kinds prove the same rule.
+        CatalogEntry quest = NewEntry(JackdawDid, CatalogKind.Quest);
+        CatalogEntry deed = NewEntry(JackdawDid, CatalogKind.Deed);
 
         // Act
-        await SaveAsync(bird, item);
+        await SaveAsync(quest, deed);
 
         // Assert
         List<CatalogEntryReadModel> stored = await ReadEntriesAsync();
         stored.Select(entry => (entry.Did, entry.Kind))
-            .ShouldBe([(JackdawDid, "Bird"), (JackdawDid, "Item")]);
+            .ShouldBe([(JackdawDid, "Deed"), (JackdawDid, "Quest")]);
     }
 
     [Fact]
     public async Task SaveEntries_SameDidAndKindTwice_ShouldBeRefused()
     {
         // Arrange
-        await SaveAsync(NewEntry(JackdawDid, "bird"));
+        await SaveAsync(NewEntry(JackdawDid, CatalogKind.Quest));
 
         // Act
-        DbUpdateException refusal = await Should.ThrowAsync<DbUpdateException>(() => SaveAsync(NewEntry(JackdawDid, "bird")));
+        DbUpdateException refusal = await Should.ThrowAsync<DbUpdateException>(() => SaveAsync(NewEntry(JackdawDid, CatalogKind.Quest)));
 
         // Assert
         PostgresException violation = refusal.InnerException.ShouldBeOfType<PostgresException>();
@@ -67,9 +68,9 @@ public sealed class CatalogPersistenceTests : IAsyncLifetime
     {
         // Arrange
         CatalogEntry full = CatalogEntry.Create(
-            CatalogEntryDid.Create(1879048439).Value, CatalogKind.Create("quest").Value, "The Bird and Baby", "Shire", -2).Value;
+            CatalogEntryDid.Create(1879048439).Value, CatalogKind.Quest, "The Bird and Baby", "Shire", -2).Value;
         CatalogEntry bare = CatalogEntry.Create(
-            CatalogEntryDid.Create(1879048440).Value, CatalogKind.Create("quest").Value, "Mathoms", null, null).Value;
+            CatalogEntryDid.Create(1879048440).Value, CatalogKind.Quest, "Mathoms", null, null).Value;
 
         // Act
         await SaveAsync(full, bare);
@@ -84,12 +85,26 @@ public sealed class CatalogPersistenceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ReadEntries_KindThisReleaseDoesNotKnow_ShouldReadItAsText()
+    {
+        // Arrange: after a rollback, rows that a newer release imported are still there (ADR-0023).
+        await SaveAsync(NewEntry(JackdawDid, CatalogKind.Quest));
+        await _factory.ExecuteSqlAsync("UPDATE translation.\"CatalogEntries\" SET \"Kind\" = 'NewerKind';");
+
+        // Act
+        List<CatalogEntryReadModel> stored = await ReadEntriesAsync();
+
+        // Assert
+        stored.Select(entry => entry.Kind).ShouldBe(["NewerKind"]);
+    }
+
+    [Fact]
     public async Task SaveRows_EveryTextAtItsMaximumLength_ShouldFitTheColumns()
     {
         // Arrange: Create accepts these lengths, so a shorter column would be a server error (ADR-0086).
         CatalogEntry entry = CatalogEntry.Create(
             CatalogEntryDid.Create(int.MaxValue).Value,
-            CatalogKind.Create(new string('K', 50)).Value,
+            CatalogKind.Quest,
             new string('ż', 256),
             new string('ż', 100),
             level: null).Value;
@@ -105,7 +120,7 @@ public sealed class CatalogPersistenceTests : IAsyncLifetime
         using IServiceScope scope = _factory.Services.CreateScope();
         IApplicationReadDbContext dbContext = scope.ServiceProvider.GetRequiredService<IApplicationReadDbContext>();
         (await dbContext.CatalogEntries.SingleAsync()).ShouldBe(new CatalogEntryReadModel(
-            entry.Id, int.MaxValue, new string('K', 50), new string('ż', 256), new string('ż', 100), null));
+            entry.Id, int.MaxValue, "Quest", new string('ż', 256), new string('ż', 100), null));
         (await dbContext.CatalogTextSlots.SingleAsync()).Role.ShouldBe(new string('ż', 50));
         (await dbContext.CompanionDatasets.SingleAsync()).Label.ShouldBe(new string('ż', 100));
     }
@@ -114,7 +129,7 @@ public sealed class CatalogPersistenceTests : IAsyncLifetime
     public async Task SaveSlot_WithATextWeDoNotHave_ShouldKeepIt()
     {
         // Arrange: the Translations table is empty, so no row has this key.
-        CatalogEntry entry = NewEntry(1879048439, "quest");
+        CatalogEntry entry = NewEntry(1879048439, CatalogKind.Quest);
         CatalogTextSlot slot = NewSlot(entry, sortOrder: 3, gossipId: 54734612, objectiveIndex: 2);
 
         // Act
@@ -129,8 +144,8 @@ public sealed class CatalogPersistenceTests : IAsyncLifetime
     public async Task DeleteEntriesOfAKind_EntriesWithSlots_ShouldDeleteOnlyTheirSlots()
     {
         // Arrange: a set-based delete, as an import does, so it is the database that removes the slots.
-        CatalogEntry quest = NewEntry(1879048439, "quest");
-        CatalogEntry deed = NewEntry(1879048440, "deed");
+        CatalogEntry quest = NewEntry(1879048439, CatalogKind.Quest);
+        CatalogEntry deed = NewEntry(1879048440, CatalogKind.Deed);
         CatalogTextSlot deedSlot = NewSlot(deed, sortOrder: 0, gossipId: 3);
         await SaveAsync(quest, deed, NewSlot(quest, sortOrder: 0, gossipId: 1), NewSlot(quest, sortOrder: 1, gossipId: 2), deedSlot);
         using IServiceScope scope = _factory.Services.CreateScope();
@@ -167,6 +182,26 @@ public sealed class CatalogPersistenceTests : IAsyncLifetime
             new CompanionKindCountsReadModel { Kind = "Quest", Entries = 5, Slots = 40, MatchedSlots = 38, DanglingSlots = 2 },
             new CompanionKindCountsReadModel { Kind = "Deed", Entries = 3, Slots = 9, MatchedSlots = 9, DanglingSlots = 0 },
         ]);
+    }
+
+    [Fact]
+    public async Task ReadDatasets_KindThisReleaseDoesNotKnow_ShouldReadItAsText()
+    {
+        // Arrange: after a rollback, rows that a newer release imported are still there (ADR-0023).
+        Translator importer = NewTranslator();
+        await SaveAsync(importer, NewDataset(importer));
+        await _factory.ExecuteSqlAsync("""
+            UPDATE translation."CompanionDatasets"
+            SET "PerKind" = jsonb_set("PerKind", ARRAY['0', 'Kind'], '"NewerKind"');
+            """);
+        using IServiceScope scope = _factory.Services.CreateScope();
+        IApplicationReadDbContext dbContext = scope.ServiceProvider.GetRequiredService<IApplicationReadDbContext>();
+
+        // Act
+        CompanionDatasetReadModel stored = await dbContext.CompanionDatasets.SingleAsync();
+
+        // Assert
+        stored.PerKind.Select(counts => counts.Kind).ShouldBe(["NewerKind", "Deed"]);
     }
 
     [Fact]
@@ -209,8 +244,8 @@ public sealed class CatalogPersistenceTests : IAsyncLifetime
         _factory = factory;
     }
 
-    private static CatalogEntry NewEntry(int did, string kind) =>
-        CatalogEntry.Create(CatalogEntryDid.Create(did).Value, CatalogKind.Create(kind).Value, "Jackdaw", null, null).Value;
+    private static CatalogEntry NewEntry(int did, CatalogKind kind) =>
+        CatalogEntry.Create(CatalogEntryDid.Create(did).Value, kind, "Jackdaw", null, null).Value;
 
     private static CatalogTextSlot NewSlot(CatalogEntry entry, int sortOrder, long gossipId, int? objectiveIndex = null) =>
         CatalogTextSlot.Create(
@@ -223,8 +258,8 @@ public sealed class CatalogPersistenceTests : IAsyncLifetime
         CompanionDataset.Create(
             "Update 50.4",
             [
-                CompanionKindCounts.Create(CatalogKind.Create("quest").Value, entries: 5, slots: 40, matchedSlots: 38),
-                CompanionKindCounts.Create(CatalogKind.Create("deed").Value, entries: 3, slots: 9, matchedSlots: 9),
+                CompanionKindCounts.Create(CatalogKind.Quest, entries: 5, slots: 40, matchedSlots: 38),
+                CompanionKindCounts.Create(CatalogKind.Deed, entries: 3, slots: 9, matchedSlots: 9),
             ],
             importer.Id,
             Now).Value;

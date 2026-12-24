@@ -194,6 +194,38 @@ public sealed class TranslationAggregateHateoasTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task GetTranslation_AsAdmin_ATextWithAnotherMarkerCountThanTheEnglish_StillAdvertisesApprove()
+    {
+        // Arrange: the approve refuses it, and the refusal tells the reviewer why (#1524).
+        Translation row = await SeedAsync(Row(1, "Aragorn", TranslationStatus.Approved));
+        await ChangeTheEnglishAsync(row.Id, "Aragorn, <--DO_NOT_TOUCH!-->");
+
+        // Act
+        TranslationDetailResponse response = await GetHateoasAsync<TranslationDetailResponse>(
+            AdminClient(), $"/api/v1/translations/{row.Id.Value}");
+
+        // Assert
+        response.LiveProposal.ShouldNotBeNull().Links.ShouldContain(l => l.Rel == Rels.Approve && l.Method == "POST");
+    }
+
+    [Fact]
+    public async Task ListTranslations_AsAdmin_ATextWithAnotherMarkerCountThanTheEnglish_StillAdvertisesApprove()
+    {
+        // Arrange: only a row with this link can be ticked, and bulk approve skips and counts such a row (#1524).
+        Translation row = await SeedAsync(Row(1, "Aragorn", TranslationStatus.Approved));
+        await ChangeTheEnglishAsync(row.Id, "Aragorn, <--DO_NOT_TOUCH!-->");
+
+        // Act
+        PaginationResponse<TranslationListItemResponse> response =
+            await GetHateoasAsync<PaginationResponse<TranslationListItemResponse>>(
+                AdminClient(), "/api/v1/translations?page=1&pageSize=50");
+
+        // Assert
+        response.Items.Single(i => i.Id == row.Id).ProposalToApprove.ShouldNotBeNull()
+            .Links.ShouldContain(l => l.Rel == Rels.Approve && l.Method == "POST");
+    }
+
+    [Fact]
     public async Task GetTranslation_AsAdmin_ARowWhoseStampDiffersFromItsLastChange_ShowsItsProposalAndActions()
     {
         // Arrange
@@ -733,12 +765,12 @@ public sealed class TranslationAggregateHateoasTests : IAsyncLifetime
         return row;
     }
 
-    private async Task ChangeTheEnglishAsync(TranslationId id)
+    private async Task ChangeTheEnglishAsync(TranslationId id, string english = "Aragorn (reworded)")
     {
         using IServiceScope scope = _factory.Services.CreateScope();
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
         Translation row = await dbContext.Translations.SingleAsync(translation => translation.Id == id);
-        row.ApplySourceChange(TranslationSource.Create("Aragorn (reworded)", null, null).Value, _versionId, Now.AddHours(1));
+        row.ApplySourceChange(TranslationSource.Create(english, null, null).Value, _versionId, Now.AddHours(1));
         await dbContext.SaveChangesAsync();
     }
 

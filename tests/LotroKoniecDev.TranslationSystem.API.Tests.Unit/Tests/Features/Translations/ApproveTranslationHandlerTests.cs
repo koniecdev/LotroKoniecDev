@@ -165,6 +165,27 @@ public sealed class ApproveTranslationHandlerTests
     }
 
     [Fact]
+    public async Task Handle_ATextWithAnotherMarkerCountThanTheEnglish_ShouldReturnTheSavesErrorAndNotPersist()
+    {
+        // Arrange: an import added a marker under a text that was live (#1524).
+        Translation row = Untranslated(source: "Hello");
+        TranslationProposal live = TranslationProposalSeed.ProposeAndApprove(row, "Witaj", Submitter, Approver, Saved, Saved.AddHours(1));
+        row.ApplySourceChange(
+            TranslationSource.Create("Hello, <--DO_NOT_TOUCH!-->", null, null).Value, VersionId, Saved.AddHours(2));
+        GivenStoredRow(row);
+
+        // Act
+        Result result = await CreateHandler().Handle(Approve(row, live), CancellationToken.None);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("TranslationEntity.TranslatedText.PlaceholderCountMismatch");
+        row.Status.ShouldBe(TranslationStatus.NeedsReview);
+        await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
+        _rebuildScheduler.ScheduleCount.ShouldBe(0);
+    }
+
+    [Fact]
     public async Task Handle_TheWaitingProposal_ShouldMakeItLivePersistAndRebuild()
     {
         // Arrange

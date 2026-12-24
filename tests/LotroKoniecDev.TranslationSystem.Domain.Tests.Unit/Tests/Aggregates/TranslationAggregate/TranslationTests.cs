@@ -1022,6 +1022,164 @@ public sealed class TranslationTests
         result.Error.ShouldBe(DomainErrors.TranslationEntity.StaleProposal);
     }
 
+    [Theory]
+    [InlineData("Hello", "Witaj", "Hello, <--DO_NOT_TOUCH!-->", 1, 0)]
+    [InlineData("Hello, <--DO_NOT_TOUCH!-->", "Witaj, <--DO_NOT_TOUCH!-->", "Hello", 0, 1)]
+    [InlineData("<--DO_NOT_TOUCH!--> of <--DO_NOT_TOUCH!-->", "<--DO_NOT_TOUCH!--> z <--DO_NOT_TOUCH!-->", "<--DO_NOT_TOUCH!-->", 1, 2)]
+    public void Approve_AWaitingTextWithAnotherMarkerCountThanTheNewEnglish_ShouldFailAndChangeNothing(
+        string oldEnglish, string polish, string newEnglish, int englishCount, int polishCount)
+    {
+        // Arrange: the save fitted the English of its time, then an import changed the number of markers (#1524).
+        Translation translation = CreateUntranslated(oldEnglish);
+        TranslationProposal waiting = Propose(translation, polish, Submitter, Saved);
+        translation.ApplySourceChange(Source(newEnglish), ChangeVersion, Changed);
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(waiting.Id, Changed, Approver, Later);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(
+            DomainErrors.TranslationEntity.TranslatedTextProperty.PlaceholderCountMismatch(englishCount, polishCount));
+        waiting.Outcome.ShouldBe(TranslationProposalOutcome.Waiting);
+        translation.WaitingProposal.ShouldBeSameAs(waiting);
+        translation.LiveProposal.ShouldBeNull();
+        translation.ApprovedById.ShouldBeNull();
+        translation.Status.ShouldBe(TranslationStatus.NeedsReview);
+        translation.PreviousSourceText.ShouldBe(oldEnglish);
+        translation.UpdatedAt.ShouldBe(Changed);
+    }
+
+    [Theory]
+    [InlineData("Hello", "Witaj", "Hello, <--DO_NOT_TOUCH!-->", 1, 0)]
+    [InlineData("Hello, <--DO_NOT_TOUCH!-->", "Witaj, <--DO_NOT_TOUCH!-->", "Hello", 0, 1)]
+    public void Approve_TheLiveTextWithAnotherMarkerCountThanTheNewEnglish_ShouldFailAndAddNoCopy(
+        string oldEnglish, string polish, string newEnglish, int englishCount, int polishCount)
+    {
+        // Arrange
+        Translation translation = CreateUntranslated(oldEnglish);
+        TranslationProposal live = ApproveNew(translation, polish, Submitter, Saved, Approved);
+        translation.ApplySourceChange(Source(newEnglish), ChangeVersion, Changed);
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(live.Id, Changed, OtherApprover, Later);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(
+            DomainErrors.TranslationEntity.TranslatedTextProperty.PlaceholderCountMismatch(englishCount, polishCount));
+        translation.LiveProposal.ShouldBeSameAs(live);
+        translation.ApprovedById.ShouldBe(Approver);
+        translation.Status.ShouldBe(TranslationStatus.NeedsReview);
+        translation.PreviousSourceText.ShouldBe(oldEnglish);
+        translation.UpdatedAt.ShouldBe(Changed);
+    }
+
+    [Fact]
+    public void Approve_TheLiveTextWhoseMarkersStillFitTheNewEnglish_ShouldApproveItAgain()
+    {
+        // Arrange
+        Translation translation = CreateUntranslated("Hello, <--DO_NOT_TOUCH!-->");
+        TranslationProposal live = ApproveNew(translation, "Witaj, <--DO_NOT_TOUCH!-->", Submitter, Saved, Approved);
+        translation.ApplySourceChange(Source("Hello there, <--DO_NOT_TOUCH!-->"), ChangeVersion, Changed);
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(live.Id, Changed, Approver, Later);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        translation.Status.ShouldBe(TranslationStatus.Approved);
+    }
+
+    [Fact]
+    public void Approve_AWaitingTextThatFitsOverALiveTextThatDoesNot_ShouldPublishTheWaitingText()
+    {
+        // Arrange: the check reads the text the reviewer approves, not the live text the row shows.
+        Translation translation = CreateUntranslated("Hello");
+        ApproveNew(translation, "Witaj", Submitter, Saved, Approved);
+        translation.ApplySourceChange(Source("Hello, <--DO_NOT_TOUCH!-->"), ChangeVersion, Changed);
+        TranslationProposal waiting = Propose(translation, "Witaj, <--DO_NOT_TOUCH!-->", OtherTranslator, Later);
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(waiting.Id, Later, Approver, Later.AddHours(1));
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        translation.LiveProposal.ShouldBeSameAs(waiting);
+        translation.Status.ShouldBe(TranslationStatus.Approved);
+    }
+
+    [Fact]
+    public void Approve_ALiveTextThatDoesNotFitUnderAWaitingTextThatDoes_ShouldFailAndKeepBoth()
+    {
+        // Arrange
+        Translation translation = CreateUntranslated("Hello");
+        TranslationProposal live = ApproveNew(translation, "Witaj", Submitter, Saved, Approved);
+        translation.ApplySourceChange(Source("Hello, <--DO_NOT_TOUCH!-->"), ChangeVersion, Changed);
+        TranslationProposal waiting = Propose(translation, "Witaj, <--DO_NOT_TOUCH!-->", OtherTranslator, Later);
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(live.Id, Later, Approver, Later.AddHours(1));
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(DomainErrors.TranslationEntity.TranslatedTextProperty.PlaceholderCountMismatch(1, 0));
+        translation.LiveProposal.ShouldBeSameAs(live);
+        translation.WaitingProposal.ShouldBeSameAs(waiting);
+        waiting.Outcome.ShouldBe(TranslationProposalOutcome.Waiting);
+    }
+
+    [Fact]
+    public void Approve_ARepeatAfterAnImportChangedTheMarkerCount_ShouldSucceedAndKeepTheStatus()
+    {
+        // Arrange: the first approve took effect, so its retry is no new decision about the text (spec 0014, "Retries").
+        Translation translation = CreateUntranslated("Hello");
+        TranslationProposal waiting = Propose(translation, "Witaj", Submitter, Saved);
+        translation.Approve(waiting.Id, Saved, Approver, Approved).IsSuccess.ShouldBeTrue();
+        translation.ApplySourceChange(Source("Hello, <--DO_NOT_TOUCH!-->"), ChangeVersion, Changed);
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(waiting.Id, Saved, Approver, Later);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.TookEffectBefore.ShouldBeTrue();
+        translation.Status.ShouldBe(TranslationStatus.NeedsReview);
+    }
+
+    [Fact]
+    public void Approve_FromAPageLoadedBeforeAnImportChangedTheMarkerCount_ShouldFailAsStale()
+    {
+        // Arrange: the reviewer has not seen the new English, so the page is stale first.
+        Translation translation = CreateUntranslated("Hello");
+        TranslationProposal waiting = Propose(translation, "Witaj", Submitter, Saved);
+        translation.ApplySourceChange(Source("Hello, <--DO_NOT_TOUCH!-->"), ChangeVersion, Changed);
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(waiting.Id, Saved, Approver, Later);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(DomainErrors.TranslationEntity.StaleProposal);
+    }
+
+    [Fact]
+    public void Approve_AProposalAnotherWriteDecidedWithAnotherMarkerCount_ShouldFailAsChangedMeanwhile()
+    {
+        // Arrange
+        Translation translation = CreateUntranslated("Hello");
+        TranslationProposal waiting = Propose(translation, "Witaj", Submitter, Saved);
+        translation.ApplySourceChange(Source("Hello, <--DO_NOT_TOUCH!-->"), ChangeVersion, Changed);
+        waiting.MarkApproved(OtherApprover, Changed);
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(waiting.Id, Changed, Approver, Later);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(DomainErrors.TranslationEntity.ChangedMeanwhile);
+    }
+
     [Fact]
     public void Approve_WithoutTranslation_ShouldFail()
     {
@@ -1214,8 +1372,8 @@ public sealed class TranslationTests
 
     private static TranslationSource Source(string text) => TranslationSource.Create(text, null, null).Value;
 
-    private static Translation CreateUntranslated()
-        => Translation.Create(Key(), Source("Old English"), IntroducedVersion, Created).Value;
+    private static Translation CreateUntranslated(string source = "Old English")
+        => Translation.Create(Key(), Source(source), IntroducedVersion, Created).Value;
 
     /// <summary>A save. It replaces the row's waiting proposal when one waits.</summary>
     private static TranslationProposal Propose(Translation translation, string text, TranslatorId author, DateTimeOffset at)

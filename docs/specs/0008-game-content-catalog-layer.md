@@ -10,7 +10,8 @@
   (M3-07 — re-scoped to glossary)
 - **Related:** `docs/knowledge-base/lotro-companion-data-model.md` (the empirical foundation —
   read it first), spec 0001 (update lifecycle — untouched by this spec), ADR-0002 (bounded
-  contexts), ADR-0007 (projections are not aggregates), ADR-0011 + spec 0006 (COPY/streaming
+  contexts), ADR-0007 (projections are not aggregates), **ADR-0086** (the catalog is imported
+  reference data: keys, DID range, tables), ADR-0011 + spec 0006 (COPY/streaming
   import idiom), ADR-0021 (artifact rebuild — explicitly NOT triggered here), ADR-0023
   (forward-only migrations)
 
@@ -39,7 +40,7 @@ catalog entry covers.
 
 | Term | Meaning |
 |---|---|
-| **CatalogEntry** | One game object a player recognizes: a quest, deed, item, NPC, skill, trait, title, emote, faction, dungeon, mob, … Identified by its game **DID** (`1879xxxxxx`, 0x70-band int). Imported reference data — never user-edited. **Named deliberately: not "entity"** (collides with DDD's Entity; this layer is not domain-modeled — see the M7-01 ADR). |
+| **CatalogEntry** | One game object a player recognizes: a quest, deed, item, NPC, skill, trait, title, emote, faction, … Its row has our own key. The game's **DID** (`1879xxxxxx`, an int) is an ordinary column, unique together with the kind (ADR-0086). Imported reference data — never user-edited. **Named deliberately: not "entity"** (collides with DDD's Entity; this layer is not domain-modeled — see ADR-0086). |
 | **Kind** | The entry's type (`CatalogKind`, string-backed, registry-driven). **Every Companion lore file that carries `key:` tokens is a kind** (decided Q1); quests + deeds ship first, the rest follow via the harvester registry within the same epic. |
 | **TextSlot** | One translatable position within an entry: `(Role, ObjectiveIndex?, SortOrder)` → `(FileId, GossipId)`. The join to the Translation row is **logical by key**, never an FK — the row may not exist (dangling). |
 | **Role** | The slot's semantic function. **Curated taxonomy for quests/deeds** (derived from XML structure): `Name`, `Description`, `Bestowal`, `Objective`, `ObjectiveDialog`, `ObjectiveProgress`, `Billboard`, `LoreInfo`; **attribute-derived for registry kinds** (e.g. `description`, `pluralName`, `title`). Stored as a bounded string. |
@@ -51,11 +52,12 @@ catalog entry covers.
 
 ## In scope
 
-- **Reference-data model** (new tables, additive migration): `CatalogEntries` (DID PK, Kind, Name,
-  Category, Level) + `CatalogTextSlots` (EntryDid, Role, ObjectiveIndex?, SortOrder, FileId,
-  GossipId) + `CompanionDatasets` (import audit: label, counts, ImportedAt, ImportedById).
+- **Reference-data model** (new tables, additive migration): `CatalogEntries` (own Id PK, Did, Kind,
+  Name, Category?, Level?; unique on Did + Kind) + `CatalogTextSlots` (own Id PK, EntryId, Role,
+  ObjectiveIndex?, SortOrder, FileId, GossipId) + `CompanionDatasets` (own Id PK; import audit: label,
+  counts per kind as JSON, ImportedAt, ImportedById).
   Modeled as **imported reference data, not a DDD aggregate** (no behavior, no user mutation;
-  ADR-0007's spirit) — the modeling decision gets its own ADR at implementation start (M7-01).
+  ADR-0007's spirit) — the modeling decision is ADR-0086.
 - **Import slice** `POST /api/v1/catalog-entries/import` (Admin): multipart **zip** upload
   containing any subset of Companion's `lore/*.xml` files (+ optional `enums/*.xml`,
   `labels/en/enum-*.xml` for category names). Streaming parse (`XmlReader`), all-or-nothing
@@ -64,7 +66,7 @@ catalog entry covers.
 - **Two-tier parsing (decided Q1 — "everything with tokens"):** tier 1 = curated mappers for
   `quests.xml` and `deeds.xml` (rich role taxonomy, objective structure); tier 2 = the
   **harvester registry** for every other token-bearing lore file (items, NPCs, skills, traits,
-  titles, emotes, factions, dungeons, mobs, effects, recipes, sets, …): entry = the registry's
+  titles, emotes, factions, effects, sets, …): entry = the registry's
   record element (DID + inline name), slots = its `key:` token attributes with attribute-derived
   roles. Files with no tokens (e.g. `geoAreas.xml` — inline names) are not kinds.
 - **Read surface** (anonymous read, mirroring `/translations` browsability):
@@ -118,17 +120,19 @@ catalog entry covers.
   containing **no** known token-bearing file → 422 (nothing to import). Present kinds are
   imported; absent kinds keep their current data (**replace-per-kind**, so a quests+deeds-only
   zip never wipes items and vice versa).
-- All-or-nothing: any XML parse failure, malformed token (`key:<int>:<int>` regex), or DID
-  outside the positive-int range rejects the whole upload (422, ProblemDetails with collected
-  errors capped like the text import). No partial datasets.
-- Re-upload of the same zip is idempotent (replace-per-kind is inherently so). Concurrent import
+- All-or-nothing: any XML parse failure, malformed token (`key:<int>:<int>` regex), or a DID
+  outside 1879048192 to 2147483647 (ADR-0086) rejects the whole upload (422, ProblemDetails with
+  collected errors capped like the text import). No partial datasets.
+- Re-upload of the same zip gives the same data with new row ids, so nothing outside the catalog
+  stores a `CatalogEntryId` (ADR-0086). Concurrent import
   requests: last-commit-wins inside the transaction; imports are admin-only and rare (per game
   update) — no extra locking beyond the transaction.
 - Unknown *attributes/elements inside known files* are skipped silently (their schema evolves —
   e.g. new reward types must not break us); only the whitelisted role-bearing attributes are
   read. A file yielding **zero** entries is treated as malformed (422), not as "delete all".
 - Entry fields: `Name` = inline English `name=` attribute (display convenience; its *translation*
-  lives in the `Name` slot via `rawName`'s token). `Category` = resolved English enum label when
+  lives in the `Name` slot via `rawName`'s token). `Name` is never blank; ADR-0086 says what a mapper
+  does with a record that has no name. `Category` = resolved English enum label when
   the enum files are present in the zip, else the raw code as string. `Level` = `level=` when
   present.
 - The dataset row records: freeform label (admin-entered, e.g. "24.9 / U48.5"), counts
@@ -212,7 +216,7 @@ catalog entry covers.
 - [ ] The Bird & Baby fixture quest's slots resolve — via pure key join — to seeded translation
       rows (name, description, bestowal, objective, dialog, progress), proving the end-to-end
       join in an integration test.
-- [ ] Re-importing the identical zip is a no-op state-wise (idempotent); importing a
+- [ ] Re-importing the identical zip leaves the same data (only the row ids are new); importing a
       quests-only zip leaves deeds untouched (replace-per-kind).
 - [ ] Malformed XML, malformed token, or zero-entry file → 422, database state intact
       (all-or-nothing).
@@ -255,6 +259,22 @@ catalog entry covers.
   tolerated by design. `[needs live test]` only in the mild sense that each future game update
   re-confirms the dangling fraction stays small; the import summary surfaces it.
 - *Token width?* Their tokens are Java `int`; our `GossipId` is `long` — superset, safe.
+- *Is a DID unique?* Only inside one file (checked 2026-12-24, ADR-0086). In the source files 2,505
+  ids are in two lists: every bird and every consumable is also an item. Counting only records with
+  texts, which is what becomes an entry, 947 ids name two entries (470 birds, 477 consumables). A
+  kind and a DID together always name one entry.
+- *Which files carry tokens?* 30 of the 87 files directly in `lore/` plus `items.xml` (checked
+  2026-12-24). `dungeons.xml`, `mobs.xml` and `recipes.xml` carry none.
+- *Does every record with texts have an id and a name?* No. In `nationalities.xml`,
+  `travelsMap.xml`, `pvp.xml` and `non_imbued_legacies.xml` the records with texts have no id of their
+  own; whether they become a kind is open on #375. 1,036 records with an id and texts have no name,
+  none of them a quest or a deed.
+
+### Business decisions — open
+
+- What an address does with a DID that two kinds share is open on #368. Until then this spec writes
+  the addresses with the DID alone (`/catalog/{did}`, `GET /api/v1/catalog-entries/{did}`,
+  `?entry=<did>`).
 
 ### Business decisions — resolved by the user, 2026-07-06
 
@@ -275,7 +295,7 @@ catalog entry covers.
 - **Naming (amendment, same day):** the layer's concept is **CatalogEntry** (tables
   `CatalogEntries`/`CatalogTextSlots`, routes `/api/v1/catalog-entries` + `/catalog`) — the word
   "entity" is banned in this layer to avoid the DDD-Entity misconception (this data is
-  deliberately *not* domain-modeled; see the M7-01 ADR).
+  deliberately *not* domain-modeled; see ADR-0086).
 
 ## Assumptions
 
@@ -287,7 +307,8 @@ catalog entry covers.
   and warns rather than breaks on novelty inside known files.
 - The existing editor, upsert, approve, bulk-approve, artifact and distribution slices remain the
   single write path for translation content.
-- DIDs fit positive `int` by construction (0x70-band ends at `int.MaxValue`).
+- DIDs are accepted from 1879048192 (0x70000000) to 2147483647 (`int.MaxValue`). A high byte of 0x70
+  ends at 0x70FFFFFF; the accepted range is wider on purpose (ADR-0086).
 
 ## Impact on existing docs & backlog (applied 2026-07-06)
 
@@ -296,7 +317,7 @@ catalog entry covers.
   re-scoped to its glossary half (quest browser moved to M7).
 - **CLAUDE.md:** Roadmap gains M7 (game-content catalog); read-first routing points at spec 0008
   + the knowledge-base doc for anything touching the catalog layer.
-- **ADR:** new ADR at M7-01 start — "Game-content catalog is imported reference data (persistence
+- **ADR:** ADR-0086 — "Game-content catalog is imported reference data (persistence
   models + read models + COPY port; no domain aggregate)" with the per-kind-replace decision and
   the no-"entity" naming rule.
 - **Knowledge base:** `lotro-companion-data-model.md` committed (2026-07-06).
@@ -318,4 +339,4 @@ catalog entry covers.
 | M7-10 | #372 | Coverage stats endpoint + dashboard widget | #367 | by kind+category |
 | M7-11 | #373 | E2E: atomic quest translation loop | #366, #369–#371 | Playwright scenario per the E2E acceptance criterion |
 | M7-12 | #374 | Harvester registry + items kind | #366 | generic token harvester over registry config; `items.xml` (149,710 records — descriptions/pluralName, **no Name slot**); fixture + integration tests |
-| M7-13 | #375 | Long-tail kinds via registry | #374 | NPCs, skills, traits, titles, emotes, factions, dungeons, mobs, effects, recipes, sets, … — one registry row + fixture each; kind dropdown fed from data |
+| M7-13 | #375 | Long-tail kinds via registry | #374 | NPCs, skills, traits, titles, emotes, factions, effects, sets, … — one registry row + fixture each; kind dropdown fed from data |

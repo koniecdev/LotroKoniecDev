@@ -532,6 +532,24 @@ public sealed class FillIdenticalTranslationsHandlerTests
     }
 
     [Fact]
+    public async Task Handle_WhenTheOverwriteLimitIsAlreadyExceeded_ShouldStillFillEmptyRows()
+    {
+        // Arrange: the limit was lowered below the overwrites of the last 24 hours. A copy into empty rows
+        // replaces no Polish, so only the save budget counts for it.
+        _budgetSettings = OverwriteBudget(overwriteLimit: 1);
+        _saveLedger.Seed(CurrentTranslator, saves: 2, overwrites: 2);
+        Translation row = Row(1);
+        GivenRows(row, Row(2));
+
+        // Act
+        Result<FillIdenticalTranslationsResponse> result = await Fill(row, Polish);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        _saveLedger.CountFor(CurrentTranslator).ShouldBe(new TranslationSaveCounts(4, 2));
+    }
+
+    [Fact]
     public async Task Handle_WhenTheCopyCannotFit_ShouldLogAnInformationLineAndNoBudgetWarning()
     {
         // Arrange: nothing was spent, and a group larger than the limit is the normal result of pressing the
@@ -647,6 +665,26 @@ public sealed class FillIdenticalTranslationsHandlerTests
         _saveLedger.RecordCalls.ShouldBe(0);
         await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(
             Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_WhenARowToFillAppearsAfterACountThatLeftNothingToSave_ShouldWriteNothing()
+    {
+        // Arrange: this row has the text already and the count found no row to fill, so no room was checked.
+        // A row that appears after that count waits for the next press.
+        Translation row = Row(1, polish: Polish);
+        Translation twin = Row(2);
+        GivenRows(row, twin);
+        _translationRepository.CountRowsToFillAsync(row.Source, row.Id, Polish, Arg.Any<CancellationToken>())
+            .Returns(new RowsToFillCount(0, 0));
+
+        // Act
+        Result<FillIdenticalTranslationsResponse> result = await Fill(row, Polish);
+
+        // Assert
+        result.Value.FilledCount.ShouldBe(0);
+        _saveLedger.RecordCalls.ShouldBe(0);
+        twin.TranslatedText.ShouldBeNull();
     }
 
     [Fact]

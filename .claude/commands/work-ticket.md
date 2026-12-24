@@ -21,8 +21,8 @@ as an approval nobody gave. You run unattended: nobody can answer questions mid-
 **Where you run:** in a fresh worktree `.claude/worktrees/ticket-<n>`, detached at `origin/main`.
 Other tickets run in their own worktrees at the same time, so never touch a path outside yours:
 not the main checkout, not another worktree. Your worktree is removed after you finish, so
-everything that matters must be committed and pushed (step 8 names the one exception: a stop while
-your PR is open).
+everything that matters must be committed and pushed (steps 6 to 8 name the stops that push
+nothing).
 
 ## Prime directive — never invent answers
 
@@ -48,8 +48,9 @@ your PR is open).
    "`<n>` is a pull request's number" and "Does the ticket already have a branch?". A pull request's
    number, or a stop there → `STATUS: BLOCKED` (category: mis-scope) with the PR's link, the ticket's
    number or the branch names, or `pr-state-unknown` when a lookup kept failing. When it names
-   branches to choose from, it ends with "Answer in a comment that starts with `**Owner decision:**`." For
-   each `Depends on #X`, verify it is satisfied; an open blocking dependency →
+   a branch the owner could pick, it ends with "Answer in a comment that starts with
+   `**Owner decision:**`." For each `Depends on #X`, verify it is satisfied; an open blocking
+   dependency →
    `STATUS: BLOCKED` (category: dependency). Issues predating the 2026-06 pivot may describe a dead
    world (MediatR, one shared Application, auth in M5) — **CLAUDE.md wins**; note the conflict and
    plan the current world. That plan still goes through the challenge below, like any other: a
@@ -175,7 +176,8 @@ your PR is open).
    its own run of step 1's challenge before code, in the foreground and unnamed.
 4. **Branch.** You start detached, so this is what puts you on the ticket branch: `/ticket` step 5,
    with the branch that step 1's check decided on. A stop there → `STATUS: BLOCKED` (category:
-   pr-state-unknown when the local and the remote branch moved apart, otherwise mis-scope).
+   pr-state-unknown when the local and the remote branch moved apart, otherwise mis-scope). The block
+   is public, so it gives a folder's name, never its path.
 5. **Implement.** Mirror the sibling slice; honor every CLAUDE.md house rule (no mediator, slim
    SRP handlers, CQRS read/write split, ValueObjects over primitives, EF Fluent-only + `nameof()`
    columns, sealed types, explicit ctors, LINQ methods, zero warnings). A clear modeling decision

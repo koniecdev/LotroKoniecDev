@@ -79,7 +79,7 @@ Run this before anything else, even before reading the ticket:
   GitHub drops a branch from it when a PR opens. A lookup that fails is not "no PR": ask again,
   three times at most, then **STOP**. The first case that fits, over all the branches together,
   decides ("the owner says so" means this run's words, or an `Owner decision` comment that passes
-  step 2's test):
+  step 2's test; read them now with `gh issue view <n> --json comments`):
   - **An open PR** → **STOP** with its link: the ticket waits for the owner's review. Go on only
     when the user's words ask for work on that PR (its number alone does not). Then step 5 takes its
     branch, and step 8 treats the PR as one this session opened: no second `gh pr create`, and its
@@ -1023,8 +1023,9 @@ rebase brings them.
   opens (`docs/labels.md`). A session that runs on Windows does that check itself and puts the
   E2E counts in its report; any other session lists the manual steps under
   `## Before merge, on Windows` and passes `--label needs-windows-check` to `gh pr create` (a PR
-  that is already open: `gh pr edit <pr> --add-label needs-windows-check`), because the workflow
-  sees only the paths in `.github/labeler.yml`, and only when a PR opens. Check that the report names
+  that is already open: `gh pr edit <pr> --add-label needs-windows-check`, only when this run's own
+  commits change Windows-only code), because the workflow sees only the paths in
+  `.github/labeler.yml`, and only when a PR opens. Check that the report names
   another ticket, or the older decision that accepts it, for every known bug that stays in the
   code, except a small one that no player or translator can meet (step 7's sort; a security
   finding that stays private keeps its own route). Run step 10 on that file,
@@ -1067,7 +1068,8 @@ rebase brings them.
   - `CLOSED`, and you did not close it yourself: the owner rejected the change. Push nothing, open
     no new PR, and stop. The final reply says the PR was closed and names the commits that stay
     unpushed on the local ticket branch. It also says that the next session for this ticket
-    starts a new branch from `main`, unless the owner says to go on from this one.
+    starts a new branch from `main`, unless the owner says to go on from this one in a comment that
+    starts with `**Owner decision:**`.
   - No state (an error, an empty answer): wait a minute and ask again, three times at most. Still
     none: push nothing, and stop with a final reply that names the check that failed.
 - **Merging is the one step that always needs a separate explicit ask.** Never merge, and never

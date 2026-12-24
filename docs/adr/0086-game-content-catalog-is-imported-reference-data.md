@@ -2,7 +2,8 @@
 
 **Status:** Accepted
 **Date:** 2026-12-24
-**Decision-makers:** Solo maintainer (owner decisions of 2026-11-16 on #363; the plan of #363)
+**Decision-makers:** Solo maintainer (owner decisions of 2026-11-16 on #363 and of 2026-12-24 on #368
+and #375; the plan of #363)
 **Related:** spec 0008 (the catalog; this ADR amends its key, its DID range, its re-import rule and the
 type of a kind); ADR-0002 (CQRS amendment); ADR-0007 (not everything is an aggregate); ADR-0011 (COPY);
 ADR-0079 §2 (a reference to an aggregate is an id); tickets #362 (epic), #363–#375, #1425
@@ -79,7 +80,8 @@ one just committed, and the unique index of §3 refuses that. Spec 0008 says the
 - Our ids change on every import of a kind. So anything that must survive a re-import, such as a page
   address, uses the game's DID and never `CatalogEntryId` (the owner's note of 2026-11-16 on #363).
 
-This ADR does not decide what an address does with a shared DID. That question is open on #368.
+A DID alone can name two entries, so an address carries the kind too: `/catalog/{kind}/{did}` and
+`GET /api/v1/catalog-entries/{kind}/{did}` (owner decision of 2026-12-24 on #368).
 
 ### 4. The accepted DID range is 1879048192 to 2147483647
 
@@ -158,9 +160,9 @@ spec 0008).
 
 In four files the records with texts have no id of their own: `nationalities.xml`, `travelsMap.xml`,
 `pvp.xml` and `non_imbued_legacies.xml` (552 tokens together). Some carry another object's id: 351 of
-396 `travelsMap` records name an NPC, and 28 of 29 nationalities name a title. Whether these files
-become a kind is open on #375. Records with no usable id would need a schema change, because `Did` is
-never NULL.
+396 `travelsMap` records name an NPC, and 28 of 29 nationalities name a title. These four files are not
+kinds, and their texts stay in the normal translation list (owner decision of 2026-12-24 on #375). So
+`Did` is never NULL.
 
 ## Consequences
 

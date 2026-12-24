@@ -198,8 +198,8 @@ the longest name of an attribute that holds a token 19. Some names hold a line f
 
 **In the last four files the records with texts have no id of their own** (552 tokens together). Some
 carry another object's id: 351 of 396 `travelsMap` records name an NPC, 28 of 29 nationalities name a
-title, and 3 of the 8 `non_imbued_legacies` records name an effect and an imbued legacy. Whether these
-files become a kind is open on #375.
+title, and 3 of the 8 `non_imbued_legacies` records name an effect and an imbued legacy. These files are
+not in the catalog (owner decision of 2026-12-24 on #375).
 
 ## Data acquisition for the TMS
 

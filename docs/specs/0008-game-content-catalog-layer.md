@@ -41,7 +41,7 @@ catalog entry covers.
 | Term | Meaning |
 |---|---|
 | **CatalogEntry** | One game object a player recognizes: a quest, deed, item, NPC, skill, trait, title, emote, faction, … Its row has our own key. The game's **DID** (`1879xxxxxx`, an int) is an ordinary column, unique together with the kind (ADR-0086). Imported reference data — never user-edited. **Named deliberately: not "entity"** (collides with DDD's Entity; this layer is not domain-modeled — see ADR-0086). |
-| **Kind** | The entry's type. Code writes it with the enum `CatalogKind`, the database keeps the name as text, and every read keeps the text (ADR-0086 §7). **Every Companion lore file that carries `key:` tokens is a kind** (decided Q1); quests + deeds ship first, the rest follow via the harvester registry within the same epic. |
+| **Kind** | The entry's type. Code writes it with the enum `CatalogKind`, the database keeps the name as text, and every read keeps the text (ADR-0086 §7). **Every Companion lore file that carries `key:` tokens is a kind** (decided Q1), except the four files whose records have no id of their own (decided 2026-12-24); quests + deeds ship first, the rest follow via the harvester registry within the same epic. |
 | **TextSlot** | One translatable position within an entry: `(Role, ObjectiveIndex?, SortOrder)` → `(FileId, GossipId)`. The join to the Translation row is **logical by key**, never an FK — the row may not exist (dangling). |
 | **Role** | The slot's semantic function. **Curated taxonomy for quests/deeds** (derived from XML structure): `Name`, `Description`, `Bestowal`, `Objective`, `ObjectiveDialog`, `ObjectiveProgress`, `Billboard`, `LoreInfo`; **attribute-derived for registry kinds** (e.g. `description`, `pluralName`, `title`). Stored as a bounded string. |
 | **Harvester registry** | Code-side (static) per-file config for the long-tail kinds: file name → kind, record element, id/name/category attributes. One registry row, one line in the `CatalogKind` enum and one fixture per kind — no per-kind parser code. |
@@ -68,16 +68,18 @@ catalog entry covers.
   **harvester registry** for every other token-bearing lore file (items, NPCs, skills, traits,
   titles, emotes, factions, effects, sets, …): entry = the registry's
   record element (DID + inline name), slots = the `key:` token attributes of the record and of the
-  elements inside it, with attribute-derived roles. In six files no record has a token of its own (the
-  table in `docs/knowledge-base/lotro-companion-data-model.md`). Files with no tokens (e.g. `geoAreas.xml` — inline names) are not kinds.
+  elements inside it, with attribute-derived roles. In consumables, relics, traitTrees and legacies no
+  record has a token of its own (the table in `docs/knowledge-base/lotro-companion-data-model.md`).
+  Files with no tokens (e.g. `geoAreas.xml` — inline names) are not kinds, and neither are the four
+  files whose records have no id of their own.
 - **Read surface** (anonymous read, mirroring `/translations` browsability):
   `GET /api/v1/catalog-entries` (kind/category/search/progress filters, paged, per-entry progress
-  counters), `GET /api/v1/catalog-entries/{did}` (ordered slots joined to translation rows),
+  counters), `GET /api/v1/catalog-entries/{kind}/{did}` (ordered slots joined to translation rows),
   `GET /api/v1/catalog-entries/categories?kind=`, entry **memberships on
   `GET /api/v1/translations/{id}`**, and `GET /api/v1/catalog-entries/stats` (coverage by
   kind+category — dashboard food).
 - **Frontend (Blazor SSR, purity-gated):** catalog browser page (`/catalog` — kind dropdown, not
-  tabs: the kind list is registry-sized), catalog entry page (`/catalog/{did}`: slots grouped by
+  tabs: the kind list is registry-sized), catalog entry page (`/catalog/{kind}/{did}`: slots grouped by
   role with status badges, links into the existing editor, **entry-scoped bulk approve** posting
   to the existing bulk endpoint), editor gains catalog context (breadcrumb + prev/next slot +
   "next untranslated in this entry").
@@ -176,10 +178,10 @@ catalog entry covers.
 
 ### Editor integration
 
-- Editor called with `?entry=<did>` renders the catalog breadcrumb ("Quest: The Bird and Baby →
-  Objective 1 dialog"), prev/next slot links in `SortOrder`, and "next untranslated slot in this
-  entry". Without the param, the editor is byte-for-byte today's editor (deep links and the flat
-  list keep working).
+- Editor called with `?entry=`, which carries the kind and the DID, renders the catalog breadcrumb
+  ("Quest: The Bird and Baby → Objective 1 dialog"), prev/next slot links in `SortOrder`, and "next
+  untranslated slot in this entry". Without the param, the editor is byte-for-byte today's editor (deep
+  links and the flat list keep working).
 - Translation detail (API + editor page) lists memberships: kind, name, role, link back to the
   catalog entry page.
 
@@ -196,16 +198,16 @@ catalog entry covers.
   → `PaginationResponse<CatalogEntryListItemResponse>` where the item =
   `{ Did, Kind, Name, Category, Level, Progress { TotalSlots, Approved, Draft, NeedsReview,
   Untranslated, MissingSlots } }` + HATEOAS links.
-- **Detail:** `GET /api/v1/catalog-entries/{did:int}` → `CatalogEntryDetailResponse { Did, Kind,
+- **Detail:** `GET /api/v1/catalog-entries/{kind}/{did:int}` → `CatalogEntryDetailResponse { Did, Kind,
   Name, Category, Level, Progress, Slots: [ { SortOrder, Role, ObjectiveIndex?, FileId, GossipId,
   Translation?: { Id, Status, SourceText, TranslatedText } } ] }` (`Translation: null` =
-  dangling). 404 unknown DID.
+  dangling). 404 when no entry has this kind and DID.
 - **Categories:** `GET /api/v1/catalog-entries/categories?kind=Quest` → distinct category strings.
 - **Stats:** `GET /api/v1/catalog-entries/stats` → coverage rows by kind+category (counts as in
   Progress).
 - **Membership:** `GetTranslation` response gains
   `Memberships: [{ Did, Kind, Name, Role, ObjectiveIndex? }]` (empty list for uncategorized).
-- **Frontend routes:** `/catalog` (browser), `/catalog/{did}` (entry incl. the bulk-approve
+- **Frontend routes:** `/catalog` (browser), `/catalog/{kind}/{did}` (entry incl. the bulk-approve
   form), editor `?entry=` context. All SSR-pure (forms + GET links only).
 - **Files touched:** none outside the TMS. No `||` format change, no patcher change, no artifact
   schema change. New EF migration is **additive only** (three new tables + indexes) — trivially
@@ -227,7 +229,7 @@ catalog entry covers.
       ordered pages; progress counters match the seeded row statuses; a dangling slot never
       inflates a denominator.
 - [ ] Catalog entry detail: slots in document order, dangling slots flagged, translation snippets
-      and statuses correct; unknown DID → 404.
+      and statuses correct; a kind and DID that no entry has → 404.
 - [ ] Translation detail lists correct memberships; an uncategorized row returns an empty list.
 - [ ] Entry-scoped bulk approve approves exactly the entry's approvable slots (existing endpoint
       semantics: skips report as skipped) and the artifact converges to include them
@@ -270,14 +272,21 @@ catalog entry covers.
   2026-12-24). `dungeons.xml`, `mobs.xml` and `recipes.xml` carry none.
 - *Does every record with texts have an id and a name?* No. In `nationalities.xml`,
   `travelsMap.xml`, `pvp.xml` and `non_imbued_legacies.xml` the records with texts have no id of their
-  own; whether they become a kind is open on #375. 1,036 records with an id and texts have no name,
+  own, so they are not kinds (decided 2026-12-24). 1,036 records with an id and texts have no name,
   none of them a quest or a deed.
 
 ### Business decisions — open
 
-- What an address does with a DID that two kinds share is open on #368. Until then this spec writes
-  the addresses with the DID alone (`/catalog/{did}`, `GET /api/v1/catalog-entries/{did}`,
-  `?entry=<did>`).
+None.
+
+### Business decisions — resolved by the user, 2026-12-24
+
+- **An address carries the kind and the DID** (#368): `/catalog/{kind}/{did}`,
+  `GET /api/v1/catalog-entries/{kind}/{did}`, and the editor's `?entry=` carries both. Two kinds can
+  share a DID, but a kind and a DID together always name one entry.
+- **Four files stay out of the catalog** (#375): `nationalities.xml`, `travelsMap.xml`, `pvp.xml` and
+  `non_imbued_legacies.xml`. Their records with texts have no id of their own. Their 552 texts stay in
+  the normal translation list.
 
 ### Business decisions — resolved by the user, 2026-07-06
 
@@ -339,7 +348,7 @@ catalog entry covers.
 | M7-05 | #367 | Catalog list + categories endpoints (filters, paging, progress) | #363 | read models, aggregation, HATEOAS, integration tests |
 | M7-06 | #368 | Catalog entry detail + translation memberships | #363 | ordered slots, dangling flags, `GetTranslation.Memberships`, tests |
 | M7-07 | #369 | FE: catalog browser `/catalog` + Companion credit | #367 | SSR list, filters, progress bars |
-| M7-08 | #370 | FE: catalog entry `/catalog/{did}` + entry bulk approve | #368 | slots by role, status badges, editor links, bulk-approve form |
+| M7-08 | #370 | FE: catalog entry `/catalog/{kind}/{did}` + entry bulk approve | #368 | slots by role, status badges, editor links, bulk-approve form |
 | M7-09 | #371 | FE: editor catalog context | #368 | breadcrumb, prev/next, next-untranslated |
 | M7-10 | #372 | Coverage stats endpoint + dashboard widget | #367 | by kind+category |
 | M7-11 | #373 | E2E: atomic quest translation loop | #366, #369–#371 | Playwright scenario per the E2E acceptance criterion |

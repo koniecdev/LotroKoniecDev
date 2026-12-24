@@ -348,7 +348,8 @@ wymaga od klienta (robi to handler OIDC). Access token jest dla niego nieprzezro
   (`.lotrokoniecdev.auth`, HttpOnly, SameSite Lax, 8 h z przesuwaniem). Strona, która wymaga
   logowania, robi challenge cookie, czyli 302 na `/auth/login?ReturnUrl=…` (`LoginPath`), nigdy prosto
   do `auth-api` (#1153);
-- **OpenIdConnect** (`DefaultSignOutScheme`) — challenge do `auth-api` robi jawnie `/auth/login`.
+- **OpenIdConnect** (`DefaultSignOutScheme`) — challenge do `auth-api` robi jawnie `/auth/login`, a bez
+  udziału użytkownika `SilentSignInMiddleware` (§8.3).
 
 Po zalogowaniu przeglądarka nosi **cookie**, nie token. Tokeny (access/refresh/id) leżą w
 zaszyfrowanym cookie sesji (`SaveTokens = true`).
@@ -376,6 +377,14 @@ zaszyfrowanym cookie sesji (`SaveTokens = true`).
   Gdy `auth-api` nie odpowiada, a Frontend nie ma jeszcze kopii dokumentu, trasa zwraca 503 i strona
   mówi „Logowanie chwilowo niedostępne" (#311). Z kopią w pamięci użytkownik idzie dalej do
   `auth-api` (#1208). Tędy przechodzi każda strona wymagająca logowania (#1153).
+- **Ciche logowanie** (`SilentSignInMiddleware`, ADR-0086): kto zaznaczył „Zapamiętaj mnie”, ma na
+  Frontendzie cookie `.lotrokoniecdev.remembered-sign-in` (30 dni, bez danych osobowych). `auth-api` mówi
+  o tym claimem `remembered_sign_in`, który trafia tylko do ID tokenu. Gdy sesji strony już nie ma,
+  otwarcie dowolnej strony robi challenge z `prompt=none`: użytkownik wraca zalogowany. Na
+  `login_required` (obsługuje je `OnMessageReceived`) i na każdą inną awarię dostaje swoją stronę jako
+  niezalogowany, bez błędu. Cookie działa raz: ciche logowanie je kasuje, a zapisuje je dopiero udane
+  logowanie. Kasują je też oba wylogowania. Link kliknięty w otwartej karcie (fetch skryptu Blazora)
+  dostaje 204 i najpierw ładuje całą stronę.
 - **Nieudany powrót z logowania** (`OnRemoteFailure`, #1578) dzieli się na dwa rodzaje. *Zgubione albo
   stare logowanie* (nie ma już cookie korelacji lub nonce, nie da się odczytać `state`, `auth-api` nie
   przyjmuje już kodu): zalogowany użytkownik trafia na stronę, którą chciał otworzyć; niezalogowanemu
@@ -527,6 +536,11 @@ i discovery idą tylko po HTTPS.
 `SecurePolicy = Always` poza Development (TLS kończy się na proxy, więc `SameAsRequest` gubił flagę
 `Secure` — AUDIT-SEC-10, #400), `Path=/` (logowanie i wylogowanie zawsze trafiają w to samo cookie).
 8 h z przesuwaniem.
+
+`LotroKoniecDev.Auth` (serwer logowania): `HttpOnly`, `SameSite=Lax`, `SecurePolicy = Always`. Trwa 30 minut
+od ostatniego użycia, a z „Zapamiętaj mnie” 30 dni. Lax, a nie Strict, żeby użytkownik, który wraca przez
+link na innej stronie, był rozpoznany (ADR-0086). Formularz wysłany z obcej strony nadal nie niesie tego
+cookie.
 
 ### 10.7 Akceptacje przy rejestracji (umowa, nie zgoda) i kasowanie konta
 `RegisterUser.cs`: `acceptedPrivacyPolicy` i `acceptedTermsOfService` **muszą być `true`**, a data

@@ -81,3 +81,13 @@ one password hash (a dummy one where there is no real one) as the second layer. 
 "make every branch do the same work" is not enough (#314, ADR-0056 §4). A new anonymous page or
 endpoint joins the list with a test in `ResponseTimeFloorEndpointTests`. The integration host runs
 a no-op floor, so only those tests see the real one.
+
+## The sign-in cookie (ADR-0062, ADR-0086)
+
+- It is `SameSite=Lax` on purpose: with Strict, a user who comes back through a link on another site is
+  unknown here. A link on another site then carries the cookie too, so a new GET must not change data
+  because of it. The standard sign-out (`connect/logout`) is the one that does.
+- Every use at `connect/authorize` starts its lifetime again: 30 days with "Zapamiętaj mnie", 30 minutes
+  without.
+- The claim `remembered_sign_in` goes into the ID token only (`UserClaimDestinations`), and only for a
+  remembered sign-in. The website reads that it is there, never its value.

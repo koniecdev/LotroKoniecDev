@@ -105,6 +105,10 @@ One test class per flow, in `Flows/`:
 - `SignUpFromTheTopBarTests`: the top bar's "Zarejestruj" → the sign-up form (`prompt=create`) →
   confirm the e-mail in a second tab → "Przejdź do logowania" → log in → back on the website, signed
   in (#1575).
+- `SilentSignInTests`: a user who ticked "Zapamiętaj mnie" is signed in on a public page with no click,
+  after the browser was closed, through a link in a tab left open, and on Back to an address with a `#`.
+  A user who did not tick it, one who signed out and a visitor who never signed in are not sent to the
+  sign-in server (#1099).
 - `LostSignInTests`: a sign-in page left open longer than its cookie lives, and an old return address
   opened again with and without a website session: each ends signed in on the wanted page, with one
   password (#1578). The double return on Back has no flow here: Chromium stores no redirect from a site

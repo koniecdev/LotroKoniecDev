@@ -433,6 +433,11 @@ internal static partial class ApiProblemCopy
             }
         };
 
+    /// <summary>The refusal of a row that takes no save at all, so saving the same text again cannot work.</summary>
+    public static bool IsReadOnlyRowRefusal(ProblemDetails? problem)
+        => problem is not null
+           && ReadErrorCode(problem) is CannotEditRemovedCode or CannotEditNothingToTranslateCode;
+
     /// <summary>
     /// For a problem read off the wire, so an API response with that field cannot pass its English
     /// through untranslated.

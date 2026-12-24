@@ -268,6 +268,25 @@ public sealed class ApiProblemCopyTests
     }
 
     [Theory]
+    [InlineData("TranslationEntity.CannotEditRemoved", true)]
+    [InlineData("TranslationEntity.CannotEditNothingToTranslate", true)]
+    [InlineData("TranslationEntity.ChangedMeanwhile", false)]
+    [InlineData("Translations.SaveBudgetExhausted", false)]
+    public void IsReadOnlyRowRefusal_ForASaveRefusal_IsTrueOnlyWhenTheRowTakesNoSave(string errorCode, bool expected)
+    {
+        ProblemDetails problem = new() { Status = 422, Extensions = { [ApiProblemCopy.ErrorCodeExtensionKey] = errorCode } };
+
+        ApiProblemCopy.IsReadOnlyRowRefusal(problem).ShouldBe(expected);
+    }
+
+    [Fact]
+    public void IsReadOnlyRowRefusal_WithNoProblemOrNoErrorCode_IsFalse()
+    {
+        ApiProblemCopy.IsReadOnlyRowRefusal(null).ShouldBeFalse();
+        ApiProblemCopy.IsReadOnlyRowRefusal(ApiProblemCopy.StatusOnly(422)).ShouldBeFalse();
+    }
+
+    [Theory]
     [InlineData("")]
     [InlineData("   ")]
     public void Describe_WhenTheErrorCodeIsBlank_DegradesByStatusRatherThanShowingTheEnglish(string blankErrorCode)

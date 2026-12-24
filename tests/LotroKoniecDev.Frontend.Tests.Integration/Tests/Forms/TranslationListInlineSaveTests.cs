@@ -652,6 +652,8 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
         RecoveryTextarea().Match(frame).Groups["text"].Value.ShouldBe("Witaj, wędrowcze!");
         frame.ShouldContain("<div class=\"error-message\" role=\"alert\">");
         frame.ShouldContain(ServiceUnavailableMessage);
+        frame.ShouldContain("Zapisz ponownie");
+        ReadOnlyRecoveryTextarea().IsMatch(frame).ShouldBeFalse();
     }
 
     [Fact]
@@ -676,8 +678,39 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
         noteUnderTheRow.Value.ShouldContain(DoubleSpaceSlip);
         noteUnderTheRow.Value.ShouldNotContain(StopLine);
         noteUnderTheRow.Value.ShouldContain(RemovedRowRefusal);
+        noteUnderTheRow.Value.ShouldNotContain("Zapisz ponownie");
         Regex.Count(frame, Regex.Escape($"id=\"row-{RowId}\"")).ShouldBe(1);
         Regex.Count(frame, Regex.Escape($"value=\"inline-save-{RowId}\"")).ShouldBe(1);
+        translationSystem.Upserts.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Post_InlineSave_WhenAnImportLeftTheRowNothingToTranslate_SaysSoAndOffersTheTextOnlyToCopy()
+    {
+        // Arrange: such a row has no save link and leaves the default list (#1421). A second save would get the
+        // same refusal, so the page must not offer one.
+        StubTranslationSystem translationSystem = new()
+        {
+            RowOffersItsSave = false,
+            RowStatus = TranslationStatus.NothingToTranslate,
+            ListHasTheRow = false
+        };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(InlineSavePost(antiforgeryToken, "Witaj, wędrowcze!"));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string frame = WebUtility.HtmlDecode(LastStreamedFrame(await posted.Content.ReadAsStringAsync()));
+        frame.ShouldContain("Tego wiersza nie można tłumaczyć — w tekście angielskim nie ma nic do przetłumaczenia.");
+        frame.ShouldContain("Tekstu nie zapisano. Jest poniżej, więc możesz go skopiować.");
+        frame.ShouldNotContain("zapisać ponownie");
+        frame.ShouldNotContain("Zapisz ponownie");
+        ReadOnlyRecoveryTextarea().IsMatch(frame).ShouldBeTrue();
+        RecoveryTextarea().Match(frame).Groups["text"].Value.ShouldBe("Witaj, wędrowcze!");
         translationSystem.Upserts.ShouldBeEmpty();
     }
 
@@ -800,6 +833,9 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
 
     [GeneratedRegex("""<textarea id="inline-text-recovery"[^>]*>(?<text>[^<]*)</textarea>""")]
     private static partial Regex RecoveryTextarea();
+
+    [GeneratedRegex("""<textarea id="inline-text-recovery"[^>]*\breadonly\b""")]
+    private static partial Regex ReadOnlyRecoveryTextarea();
 
     [GeneratedRegex("""<input type="hidden" name="InlineSourceText" value="(?<text>[^"]*)""")]
     private static partial Regex InlineSourceTextField();
@@ -927,6 +963,9 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
         public bool ListHasTheRow { get; init; } = true;
 
         public bool RowOffersItsSave { get; init; } = true;
+
+        /// <summary>The status of the posted row when the save reads it.</summary>
+        public TranslationStatus RowStatus { get; init; } = TranslationStatus.Draft;
 
         /// <summary>The answer to the read of the posted row, which comes before its save (#1588).</summary>
         public HttpStatusCode RowAnswer { get; init; } = HttpStatusCode.OK;
@@ -1081,7 +1120,7 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
                 PreviousSourceText: null,
                 Submitter: null,
                 Approver: null,
-                TranslationStatus.Draft,
+                RowStatus,
                 CreatedAt: DateTimeOffset.UnixEpoch,
                 UpdatedAt: DateTimeOffset.UnixEpoch)
             {

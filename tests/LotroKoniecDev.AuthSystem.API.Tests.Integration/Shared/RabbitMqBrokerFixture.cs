@@ -14,8 +14,7 @@ public sealed class RabbitMqBrokerFixture : IAsyncLifetime
 {
     /// <summary>
     /// How long a test waits for the broker, or for a mail that travels through it. A healthy broker needs
-    /// a second or two. On a busy machine one call can take the client's whole limit of 20 seconds, so this
-    /// leaves room for two of them (#1471).
+    /// a second or two, but on a busy machine 30 seconds were not enough (#1471).
     /// </summary>
     public static readonly TimeSpan WaitLimit = TimeSpan.FromSeconds(60);
 
@@ -32,11 +31,17 @@ public sealed class RabbitMqBrokerFixture : IAsyncLifetime
         await _container.DisposeAsync();
     }
 
+    /// <summary>
+    /// The client's own limits, 10 seconds for a connect and 20 for a call, would end a test before
+    /// <see cref="WaitLimit"/> does.
+    /// </summary>
     public async Task<IConnection> ConnectAsync(CancellationToken cancellationToken)
     {
         ConnectionFactory connectionFactory = new()
         {
-            Uri = new Uri(_container.GetConnectionString())
+            Uri = new Uri(_container.GetConnectionString()),
+            HandshakeContinuationTimeout = WaitLimit,
+            ContinuationTimeout = WaitLimit
         };
 
         return await connectionFactory.CreateConnectionAsync(cancellationToken);
@@ -84,7 +89,16 @@ public sealed class RabbitMqBrokerFixture : IAsyncLifetime
     private async Task RunRabbitMqCtlAsync(params string[] arguments)
     {
         using CancellationTokenSource timeout = new(WaitLimit);
-        ExecResult result = await _container.ExecAsync(["rabbitmqctl", .. arguments], timeout.Token);
+        ExecResult result;
+        try
+        {
+            result = await _container.ExecAsync(["rabbitmqctl", .. arguments], timeout.Token);
+        }
+        catch (OperationCanceledException exception) when (timeout.IsCancellationRequested)
+        {
+            throw new TimeoutException(
+                $"rabbitmqctl {arguments[0]} did not finish within {WaitLimit.TotalSeconds:0} s.", exception);
+        }
 
         if (result.ExitCode != 0)
         {

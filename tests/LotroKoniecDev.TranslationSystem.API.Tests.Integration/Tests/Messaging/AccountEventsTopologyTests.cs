@@ -27,7 +27,15 @@ public sealed class AccountEventsTopologyTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         await _broker.StartAsync();
-        ConnectionFactory connectionFactory = new() { Uri = new Uri(_broker.GetConnectionString()) };
+
+        // The client's own limits, 10 seconds for a connect and 20 for a call, are shorter than the waits
+        // below (#1471).
+        ConnectionFactory connectionFactory = new()
+        {
+            Uri = new Uri(_broker.GetConnectionString()),
+            HandshakeContinuationTimeout = DeliveryTimeout,
+            ContinuationTimeout = DeliveryTimeout
+        };
         _connection = await connectionFactory.CreateConnectionAsync();
         _channel = await _connection.CreateChannelAsync(
             new CreateChannelOptions(publisherConfirmationsEnabled: true, publisherConfirmationTrackingEnabled: true));

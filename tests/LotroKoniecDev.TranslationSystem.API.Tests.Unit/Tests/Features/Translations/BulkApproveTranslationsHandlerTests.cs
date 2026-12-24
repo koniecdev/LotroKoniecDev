@@ -275,6 +275,32 @@ public sealed class BulkApproveTranslationsHandlerTests
     }
 
     [Fact]
+    public async Task Handle_WithTextsWithAnotherMarkerCountThanTheEnglish_ShouldSkipAndCountThemAndApproveTheRest()
+    {
+        // Arrange: an import added a marker under a waiting text and under a live one (#1524).
+        TranslationSource withAMarker = TranslationSource.Create("Hello, <--DO_NOT_TOUCH!-->", null, null).Value;
+        (Translation draft, TranslationProposal draftWaiting) = Draft(1, "Witaj");
+        draft.ApplySourceChange(withAMarker, VersionId, Saved.AddHours(1));
+        (Translation needsReview, TranslationProposal needsReviewLive) = NeedsReview(2, "Stary");
+        needsReview.ApplySourceChange(withAMarker, VersionId, Saved.AddHours(3));
+        (Translation fitting, TranslationProposal fittingWaiting) = Draft(3, "Gamma");
+        GivenStoredRows(draft, needsReview, fitting);
+
+        // Act
+        Result<BulkApproveTranslationsResponse> result = await CreateHandler().Handle(
+            CommandFor(ItemFor(draft, draftWaiting), ItemFor(needsReview, needsReviewLive), ItemFor(fitting, fittingWaiting)),
+            CancellationToken.None);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.ShouldBe(new BulkApproveTranslationsResponse(Requested: 3, Approved: 1, Skipped: 2));
+        draft.Status.ShouldBe(TranslationStatus.NeedsReview);
+        needsReview.Status.ShouldBe(TranslationStatus.NeedsReview);
+        needsReview.LiveProposal.ShouldBeSameAs(needsReviewLive);
+        fitting.Status.ShouldBe(TranslationStatus.Approved);
+    }
+
+    [Fact]
     public async Task Handle_ARetryWhoseFirstAttemptTookEffect_ShouldSkipAndCountItsRowsAndScheduleTheRebuildAgain()
     {
         // Arrange: a repeat that already took effect changes nothing, so it is skipped (spec 0014, "Retries").

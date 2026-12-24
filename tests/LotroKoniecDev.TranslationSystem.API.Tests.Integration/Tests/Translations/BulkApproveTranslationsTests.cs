@@ -160,6 +160,29 @@ public sealed class BulkApproveTranslationsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task BulkApprove_ATextWithAnotherMarkerCountThanTheNewEnglish_ShouldSkipAndCountItAndApproveTheRest()
+    {
+        // Arrange: the list shows the new English and its time, so only the marker count is wrong (#1524).
+        BulkApproveTranslationItem fitting = await SeedAsync(gossipId: 1, SeedStatus.Draft, polish: "Witaj");
+        BulkApproveTranslationItem changed = await SeedAsync(gossipId: 2, SeedStatus.NeedsReview, polish: "Stary polski");
+        await ChangeTheEnglishAsync(changed.Id, "Hello, <--DO_NOT_TOUCH!-->");
+        BulkApproveTranslationItem mismatched = changed with { UpdatedAt = await StoredUpdatedAtAsync(changed.Id) };
+        using HttpClient client = AdminClient(Guid.NewGuid());
+
+        // Act
+        HttpResponseMessage response = await client.PostAsJsonAsync(
+            BulkApproveRoute, new BulkApproveTranslationsRequest([mismatched, fitting]), JsonOptions);
+        BulkApproveTranslationsResponse? summary =
+            await response.Content.ReadFromJsonAsync<BulkApproveTranslationsResponse>(JsonOptions);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        summary.ShouldBe(new BulkApproveTranslationsResponse(Requested: 2, Approved: 1, Skipped: 1));
+        (await StatusOfAsync(mismatched.Id)).ShouldBe(TranslationStatus.NeedsReview);
+        (await StatusOfAsync(fitting.Id)).ShouldBe(TranslationStatus.Approved);
+    }
+
+    [Fact]
     public async Task BulkApprove_ARowThatChangedSinceTheListWasLoaded_ShouldSkipItAndApproveNothing()
     {
         // Arrange: a newer save replaced the text the list showed.
@@ -448,14 +471,24 @@ public sealed class BulkApproveTranslationsTests : IAsyncLifetime
     }
 
     /// <summary>The import's write of a changed English, through the same domain method the import uses.</summary>
-    private async Task ChangeTheEnglishAsync(Guid id)
+    private async Task ChangeTheEnglishAsync(Guid id, string english = "English changed by an import")
     {
         using IServiceScope scope = _factory.Services.CreateScope();
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
         Translation row = await dbContext.Translations.SingleAsync(translation => translation.Id == TranslationId.FromValue(id));
         row.ApplySourceChange(
-            TranslationSource.Create("English changed by an import", null, null).Value, _versionId, DateTimeOffset.UtcNow);
+            TranslationSource.Create(english, null, null).Value, _versionId, DateTimeOffset.UtcNow);
         await dbContext.SaveChangesAsync();
+    }
+
+    private async Task<DateTimeOffset> StoredUpdatedAtAsync(Guid id)
+    {
+        using IServiceScope scope = _factory.Services.CreateScope();
+        ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
+        return await dbContext.Translations
+            .Where(translation => translation.Id == TranslationId.FromValue(id))
+            .Select(translation => translation.UpdatedAt)
+            .SingleAsync();
     }
 
     private async Task<TranslationStatus> StatusOfAsync(Guid id)

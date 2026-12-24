@@ -1,6 +1,6 @@
 # ADR-0043: Over-long content is refused at both boundaries, never caught mid-write
 
-**Status:** Accepted (amended 2026-11-22: #1437 adds the placeholder count to both boundaries; amended 2026-12-13: a character no text of the game uses; amended 2026-12-23: ADR-0085 replaces the reasons of §4 against staging; see the amendments at the end)
+**Status:** Accepted (amended 2026-11-22: #1437 adds the placeholder count to both boundaries; amended 2026-12-13: a character no text of the game uses; amended 2026-12-23: ADR-0085 replaces the reasons of §4 against staging; amended 2026-12-24: #1524 makes the approve refuse a wrong placeholder count; see the amendments at the end)
 **Date:** 2026-08-06
 **Decision-makers:** Solo maintainer
 **Related:** #598 (the defect), #569 (the hostile-string coverage that found it), ADR-0023 (forward-only, N-1-compatible migrations), ADR-0042 (the sibling parser defect), CLAUDE.md "Translation file format — THE inter-context contract", `PatchingService`, `Fragment`, `UpsertTranslation`
@@ -197,10 +197,7 @@ equals the `ArgsOrder` length, and none of the 4,736 rows with Polish has a diff
 English.
 
 **Limits.**
-- Approve does not check the count. After an import changes the placeholder count of an English text
-  that has Polish, the row waits for review with its old Polish. If someone approves it as it is, the
-  mismatch reaches the file, and the patcher skips that row with a warning, so players see English
-  there. Whether approve should refuse it too is the owner's call (#1524).
+- This amendment left the approve unchecked. The amendment of 2026-12-24 (#1524) closes that gap.
 - A future game version could add a fragment whose pieces are not its arguments + 1. Then the TMS
   accepts a save the patcher refuses. That fails safe: nothing is written, and the warning names the
   row.
@@ -255,3 +252,30 @@ lost in the middle of its write did not come back (#1800).
 
 The third reason, the memory, was measured: about 190 MB more when every text of the game changes. ADR-0085
 accepts that. "No catch" stays as it is.
+
+## Amendment 2026-12-24 (#1524): the approve refuses a wrong placeholder count too
+
+**Why.** The save checks the Polish against the English of that moment. An import can change the
+English later, and it keeps the Polish. A reviewer could then approve a text with the old placeholder
+count: the row said "Zatwierdzone", the patcher skipped it, and players saw English. Nobody on the
+website learned why. The owner ruled on 2026-12-22 that approve and bulk approve refuse such a text.
+
+**Decision.** `Translation.Approve` compares the text of the proposal the reviewer named with the
+row's current English (`TranslationSource.CheckPlaceholderCountOf`). The check stands once, before
+the branches for a waiting and a live proposal, so every text that becomes live passes it, a later
+restore (#50) included. It comes after the older refusals and after the repeat rule: a retry of an
+approve that took effect is still a 204 (spec 0014, "Retries"). The answer is the save's 400 with the
+save's code. Bulk approve skips the row and counts it.
+
+**No database CHECK, the narrow form included.** "No database CHECK" above weighs a constraint for
+every row. One for `Approved` rows only would not fail an import, because the same update moves the
+row to `NeedsReview`. It is still refused. It would hold a third copy of the marker, in SQL. It would
+tighten a constraint while the previous revision can still approve such a row during a deploy
+(ADR-0023). And no handler maps its violation, so one row would fail a whole bulk batch with a 500.
+The aggregate is the only writer of a live text, so the check there is enough.
+
+**The `approve` link stays on such a proposal.** Spec 0014 ("Links follow ADR-0040") gives the two
+reasons.
+
+**Measured** (read-only on prod, 2026-12-24): no live row has Polish, live or waiting, with another
+placeholder count than its English, so there is no data to repair.

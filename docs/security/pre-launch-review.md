@@ -256,7 +256,7 @@ Live check, 2026-12-13, three anonymous GETs: the file is 2,557,693 bytes, sent 
 | F3.9 | known | The download is written in place, so a killed write leaves a cut file | the file and its `.etag`: fixed in #1381, except while another program holds the file open on Windows (then it is written in place); the other small files: #1383 |
 | F3.10 | known | Every download, a 304 included, reads the hash from the database and keeps it awake | ADR-0025 (amended by ADR-0058) |
 | F3.11 | known | Compression per download, the per-address limit, and no cap on downloads at the same time | ADR-0064 §6, #716 |
-| F3.12 | known | An approve does not check the placeholder count against changed English | #1524 |
+| F3.12 | known | An approve does not check the placeholder count against changed English | fixed in #1524 |
 | – | not a finding | A check of the discovered link's path, of a 304's ETag, or of the server file's row count, shape or size at download time; a missing `nosniff` on the anonymous `text/plain` answer | ADR-0067 §8; for `text/plain` the WHATWG MIME Sniffing standard never sniffs HTML |
 
 Size margin: 2.56 MB today against a 128 MiB cap, and about 15% headroom at the estimated full size.
@@ -591,7 +591,7 @@ the game launcher.
 - Seam 1: fields are carved, ids forward and the tail backward, so content cannot move a field of a
   whole line, and a cut last line is rejected or skipped (`TranslationLineCarver.cs:51-126`,
   `PatchingService.cs:154,191-198`). The patcher checks the placeholder count of every admitted row,
-  which also covers the approve gap of #1524 (`PatchingService.cs:273-282`).
+  which also covered the approve gap that #1524 closed (`PatchingService.cs:273-282`).
 - Seam 1: one working copy, one ledger and one stored hash per game file for both sources. A failed
   download falls back to the last download, never to the working copy
   (`DesktopPatchWorkspace.cs:35-43,51-102`, `PatchAndPlayViewModel.cs:171-174,193-220`). The parse runs

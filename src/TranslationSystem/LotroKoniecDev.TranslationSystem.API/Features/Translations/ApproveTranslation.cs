@@ -26,7 +26,8 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 /// Approves the proposal the reviewer saw (spec 0014): the waiting one, or the live one of a row in "Do
 /// ponownego sprawdzenia" (approve again). A row that changed since the page was loaded, or any other
 /// proposal, is a 409; a repeat of the caller's own approve that already took effect is a 204 that changes
-/// nothing. A soft-removed row, or one with no Polish, gives a 422.
+/// nothing. A soft-removed row, or one with no Polish, gives a 422. A text whose marker count differs from the
+/// current English gives the save's 400 (#1524).
 /// </summary>
 internal sealed class ApproveTranslation : IEndpoint
 {

@@ -174,6 +174,12 @@ for asked in '' id 'bash -i' "$DAY; id" "$DAY"$'\n''id' "$DAY " '2026-13-40' '20
     expect "refuses '${asked//$'\n'/\\n}' before any query" is_refused
 done
 
+# sshd leaves the variable out when the client sends no command.
+STATUS=0
+OUTPUT="$(env -u SSH_ORIGINAL_COMMAND PATH="$BIN:$PATH" ANSWERS="$ANSWERS" FAKE_NOW="$MORNING" bash "$SCRIPT" 2> "$ANSWERS/stderr")" || STATUS=$?
+ERRORS="$(cat "$ANSWERS/stderr")"
+expect 'refuses a login with no command at all' is_refused
+
 new_answers 'the first and the last day'
 NOW="$("$REAL_DATE" -u -d '2026-12-23 22:59:59' +%s)" run_script 2026-12-23
 expect 'refuses a day one second before it ends' is_refused
@@ -206,9 +212,17 @@ expect 'is complete' is_complete
 expect 'reads 12 slices of two hours, with a pause after each' check_slices "$DAY" 24 '2026-12-16 23:00'
 expect 'names the day first' test "$(sed -n 1p <<< "$OUTPUT")" = $'day\t-\t'"$DAY"
 expect 'has three fields in every line' test -z "$(awk -F '\t' 'NF != 3' <<< "$OUTPUT")"
+expect 'has no ? when every app and server answered' test -z "$(awk -F '\t' '$3 == "?"' <<< "$OUTPUT")"
 expect 'prints 0 for the counts that are worth a 0' eval 'has_row log-gap frontend 0 && has_row log-gap grafana 0 && has_row request-lines-cut - 0 && has_row alert-mail-failed - 0 && has_row oom-kills lotro-prod 0'
 expect 'leaves out groups with nothing to count' eval 'has_no_group requests-5xx && has_no_group path-5xx && has_no_group sign-in && has_no_group restarts'
 expect 'asks only Loki and Prometheus, on the loopback address' test -z "$(grep -vE '^[a-z-]+ http://127\.0\.0\.1:(3100/loki|9090/api)/' "$ANSWERS/calls.log")"
+
+# The stub answers by name and filters nothing, so what a query leaves out is checked in its text.
+expect 'reads only refused, failed and slow requests' test "$(grep -c '^lines .* | code >= 400 or ms > 3000 | ' "$ANSWERS/calls.log")" -eq 12
+expect 'leaves the health checks out of the answers' grep -qF 'http_route!~"/health/.*"}' "$ANSWERS/calls.log"
+expect 'asks only for containers that restarted' grep -qE '^restarts .* > 0$' "$ANSWERS/calls.log"
+expect 'asks only for containers with a memory limit' grep -qF '/ (container_spec_memory_limit_bytes > 0))' "$ANSWERS/calls.log"
+expect 'gives a disk that is not filling 999 days' grep -qE '^days-left .* \| clamp_max\(.*, 999\)$' "$ANSWERS/calls.log"
 
 new_answers 'the day the clocks go forward'
 NOW="$("$REAL_DATE" -u -d '2026-03-30 06:10' +%s)" run_script 2026-03-29
@@ -257,7 +271,11 @@ expect 'keeps 401 and 404 apart from the other 4xx' eval 'has_row requests-401-4
 expect 'counts no other app' eval '! grep -qi "another" <<< "$OUTPUT"'
 expect 'adds up a path over the slices' has_row path-4xx 'frontend 400 /_framework/opaque-redirect' 3
 expect 'sorts the other answers by path' eval 'has_row path-401-404 "frontend 404 /a" 1 && has_row path-401-404 "tms-api 401 /.env" 1 && has_row path-5xx "frontend 500 /slower" 1 && has_row path-499 "tms-api /api/v1/translations" 1 && has_row path-4xx "tms-api 409 /x y" 1'
-expect 'counts a slow request in each line it crosses, whatever its code' eval 'has_row path-slow-3s "frontend /slow" 1 && has_row path-slow-3s "frontend /slower" 1 && has_row path-slow-10s "frontend /slower" 1 && has_row path-slow-3s "tms-api /api/v1/translations" 1 && has_row path-slow-10s "tms-api /api/v1/translations" 1 && ! grep -q "^path-slow-10s.frontend /slow$" <<< "$OUTPUT"'
+expect 'counts a slow request in each line it crosses, whatever its code' eval 'has_row path-slow-3s "frontend /slow" 1 && has_row path-slow-3s "frontend /slower" 1 && has_row path-slow-10s "frontend /slower" 1 && has_row path-slow-3s "tms-api /api/v1/translations" 1 && has_row path-slow-10s "tms-api /api/v1/translations" 1'
+expect 'has these slow requests and no others' test "$(grep '^path-slow-' <<< "$OUTPUT" | sort)" = "$(printf '%s\n' \
+    $'path-slow-10s\tfrontend /slower\t1' $'path-slow-10s\ttms-api /api/v1/translations\t1' \
+    $'path-slow-3s\tfrontend /slow\t1' $'path-slow-3s\tfrontend /slower\t1' $'path-slow-3s\ttms-api /api/v1/translations\t1')"
+expect 'does not call a slow good answer refused' test "$(grep '^path-4xx' <<< "$OUTPUT" | sort)" = $'path-4xx\tfrontend 400 /_framework/opaque-redirect\t3\npath-4xx\ttms-api 409 /x y\t1'
 expect 'names every way a sign-in ends' eval 'has_row sign-in success 14 && has_row sign-in wrong-password 3 && has_row sign-in unknown-address 2 && has_row sign-in unconfirmed 1 && has_row sign-in locked-out 5'
 expect 'splits refused tokens by step and reason' eval 'has_row token-refused "Refresh: expired" 8 && has_row token-refused "Refresh: The specified refresh token has already been redeemed." 9'
 expect 'counts accounts and mails, lost ones by every path' eval 'has_row account-new - 6 && has_row mail-sent - 7 && has_row mail-retried - 3 && has_row mail-failed - 5'
@@ -267,6 +285,30 @@ expect 'counts alert mails that failed' has_row alert-mail-failed - 2
 expect 'gives a deploy of that day its Polish time and an older one none' eval 'has_row version "frontend sha-8a79cb2" 15:05 && has_row version "tms-api sha-1111111" -'
 expect 'shows restarts and server numbers' eval 'has_row restarts "lotro-prod lotro-prod-tms-api-1" 3 && has_row memory-free-min lotro-prod 1576 && has_row swap-out-peak lotro-staging 12.9 && has_row disk-days-left lotro-staging 28.8 && has_row monitoring-memory "lotro-prod obs-alloy" 81.9'
 expect 'shows a copy that did not arrive as 0' eval 'has_row backup database 1 && has_row backup repository 0'
+
+new_answers 'answers that belong in no row'
+answer requests "$(series '{"service_name":"LotroKoniecDev.Frontend"}' 4)" \
+    "$(series '{"service_name":"LotroKoniecDev.TranslationSystem.API","http_response_status_code":"500"}' 0.2)" \
+    "$(series '{"service_name":"Another.App","http_response_status_code":"500"}' 7)"
+run_script "$DAY"
+expect 'is complete' is_complete
+expect 'no status code, a count that rounds to 0 and another app give no line' eval '! grep -q "^requests-" <<< "$OUTPUT"'
+
+new_answers 'the last copy is older than the day'
+answer backup-database "$(series '{"box":"lotro-prod"}' 0)"
+run_script "$DAY"
+expect 'is not the copy of that day' eval 'has_row backup database 0 && has_row backup repository 1'
+expect 'a copy counts from the first second of the day' test "$(grep -cE "^backup-(database|repository) .* >= bool $("$REAL_DATE" -u -d '2026-12-16 23:00' +%s)\$" "$ANSWERS/calls.log")" -eq 2
+
+new_answers 'log lines without a field'
+printf '{"status":"success","data":{"result":[{"stream":{"container":"lotro-prod-frontend-1"},"values":[["1","404  /no-time"]]}]}}' > "$ANSWERS/lines.1.json"
+answer auth.1 "$(series '{"id":"2396","step":"Refresh"}' 2)"
+answer alerts.1 "$(series '{}' 5)" "$(series '{"rule_uid":"fleet-disk-critical"}' 60)"
+run_script "$DAY"
+expect 'is complete' is_complete
+expect 'counts a request with no time, and not as a slow one' eval 'has_row path-401-404 "frontend 404 /no-time" 1 && ! grep -q "^path-slow" <<< "$OUTPUT"'
+expect 'counts a refused token with no reason' has_row token-refused 'Refresh: ' 2
+expect 'counts a rule of the fleet, and no line without a rule' test "$(grep $'^alert\t' <<< "$OUTPUT")" = $'alert\tfleet-disk-critical\t1'
 
 # ---- 4. What strangers can put into a path --------------------------------------------------------------
 
@@ -325,6 +367,11 @@ new_answers 'Loki answers with something else'
 printf '<html>' > "$ANSWERS/presence.json"
 run_script "$DAY"
 expect 'prints nothing and exits 3' is_silent_failure 'cannot read loki'
+
+new_answers 'an answer of another shape'
+printf '{"status":"success","data":{}}' > "$ANSWERS/disk.json"
+run_script "$DAY"
+expect 'prints nothing and exits 3' is_silent_failure 'unexpected shape'
 
 new_answers 'started through bash -s'
 STATUS=0

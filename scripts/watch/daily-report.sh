@@ -249,6 +249,9 @@ compare() {
         # A gauge has no value on a day that did not send it. A count that was not sent was 0.
         function is_gauge(group) { return group ~ /^(memory-free-min|swap-out-peak|cpu-peak|disk-free|disk-days-left|monitoring-memory)$/ }
         function is_path(group) { return group ~ /^path-/ }
+        # The server leaves out a count of 0, so a name of the earlier days still has a value today.
+        function is_missing(group, name) { return !((group, name) in value) && (is_gauge(group) || group == "version") }
+        function today_of(group, name) { return (group, name) in value ? value[group, name] : 0 }
         function has_usual(group, name) { return days >= smallest && group != "version" && (!is_gauge(group) || (group, name) in sent) }
         function usual(group, name) { return sum[group, name] / (is_gauge(group) ? sent[group, name] : days) }
 
@@ -310,7 +313,7 @@ compare() {
             for (i = 1; i <= name_count[group]; i++) {
                 name = names[group, i]
                 if ((group, name) in value) { here[group]++; rows++ }
-                else if (!is_path(group) && !is_gauge(group) && group != "version") rows++
+                else if (!is_path(group) && !is_missing(group, name)) rows++
             }
             if (!rows) { print "Nothing."; return }
             print "| What | This day | Usual |"
@@ -318,8 +321,7 @@ compare() {
             if (is_path(group)) { print_paths(group); return }
             for (i = 1; i <= name_count[group]; i++) {
                 name = names[group, i]
-                if ((group, name) in value) print_row(group, name, value[group, name])
-                else if (!is_gauge(group) && group != "version") print_row(group, name, 0)
+                if (!is_missing(group, name)) print_row(group, name, today_of(group, name))
             }
         }
 
@@ -374,8 +376,8 @@ compare() {
                 group = groups[g]
                 for (i = 1; i <= name_count[group]; i++) {
                     name = names[group, i]
-                    if (!((group, name) in value)) continue
-                    text = problem(group, name, value[group, name])
+                    if (is_missing(group, name)) continue
+                    text = problem(group, name, today_of(group, name))
                     if (text == "") continue
                     offs++
                     off_distance[offs] = distance

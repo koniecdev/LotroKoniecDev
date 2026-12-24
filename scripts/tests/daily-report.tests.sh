@@ -43,6 +43,9 @@ WEBHOOK=https://discord.invalid/hook/not-a-real-token
 TRANSLATOR=0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
 TODAY=2026-12-18
 
+REAL_DATE="$(command -v date)"
+export REAL_DATE
+
 cases=0
 failures=0
 CASE=''
@@ -79,7 +82,8 @@ BIN="$TMP_ROOT/bin"
 mkdir -p "$BIN"
 
 # Plays the server: gives $BOX/server/<day>.tsv, or fails with the code in $BOX/ssh-exit/<day> (or
-# `always`), and says something with an IP address, as the real one does.
+# `always`), and says something with an IP address, as the real one does. With $BOX/breaks-off the
+# connection ends after the answer.
 cat > "$BIN/ssh" <<'STUB'
 #!/usr/bin/env bash
 day="${*: -1}"
@@ -92,6 +96,7 @@ for file in "$BOX/ssh-exit/$day" "$BOX/ssh-exit/always"; do
 done
 [ -f "$BOX/server/$day.tsv" ] || exit 3
 cat "$BOX/server/$day.tsv"
+[ ! -f "$BOX/breaks-off" ] || exit 255
 STUB
 
 # Plays Discord: keeps the config from stdin, and refuses while $BOX/discord-down exists.
@@ -108,6 +113,8 @@ printf '#!/usr/bin/env bash\necho "systemctl $*" >> "$BOX/calls.log"\n' > "$BIN/
 printf '#!/usr/bin/env bash\nif [ -n "${FAKE_UNAME:-}" ]; then echo "$FAKE_UNAME"; else /usr/bin/env -i PATH=/usr/bin:/bin uname "$@"; fi\n' > "$BIN/uname"
 printf '#!/usr/bin/env bash\nif [ "$2" = / ]; then echo "C:/Program Files/Git/"; else echo "C:$2"; fi\n' > "$BIN/cygpath"
 printf '#!/usr/bin/env bash\n{ echo "powershell $*"; echo "bash=$REPORT_BASH script=$REPORT_SCRIPT task=$REPORT_TASK"; } >> "$BOX/calls.log"\nexit "${FAKE_POWERSHELL_EXIT:-0}"\n' > "$BIN/powershell.exe"
+# With FAKE_NOW, seconds since 1970, "today" is the day of that moment.
+printf '#!/usr/bin/env bash\nif [ -n "${FAKE_NOW:-}" ] && [ "$*" = +%%F ]; then exec "$REAL_DATE" -d "@$FAKE_NOW" +%%F; fi\nexec "$REAL_DATE" "$@"\n' > "$BIN/date"
 chmod +x "$BIN"/*
 
 # ---- Arrange -------------------------------------------------------------------------------------------
@@ -167,12 +174,21 @@ report() { cat "$DATA/reports/$1.md"; }
 report_has() { grep -qxF -- "$2" "$DATA/reports/$1.md"; }
 # The part of the report that says what is off.
 off_part() { sed -n '/^## Off$/,/^## [^O]/p' "$DATA/reports/$1.md"; }
+# section <day> <title>: that part of the report, without the heading of the next one.
+section() { sed -n "/^## $2\$/,/^## /p" "$DATA/reports/$1.md" | sed '1!{/^## /d}'; }
 is_quiet() { [ "$STATUS" -eq 0 ] && [ "$(count_calls curl)" -eq 0 ] && grep -qx 'Nothing.' <<< "$(off_part "$1")"; }
 # The JSON body of the last message, as Discord gets it: curl's config escapes undone, then parsed.
 message() { sed -n 's/^data = "\(.*\)"$/\1/p' "$BOX/messages.log" | tail -n 1 | sed -e 's/\\"/"/g' -e 's/\\\\/\\/g' | jq -r .content; }
 message_has() { grep -qF -- "$1" <<< "$(message)"; }
 
 # ---- 1. What pings and what does not -------------------------------------------------------------------
+
+new_case 'no config named, as the timer starts it'
+CONFIG=''
+quiet_week
+on_server 2026-12-17
+run_command run
+expect 'uses the rules next to the script' eval 'is_quiet 2026-12-17 && report_has 2026-12-17 "Rule: jump 3 200"'
 
 new_case 'the wave of 2026-12-17'
 day=11
@@ -189,6 +205,10 @@ expect 'the report says how many days it compared' grep -qF 'the mean of 6 earli
 expect 'the phone gets the day, the path and both numbers' message_has '2026-12-17: Refused requests by path, frontend 400 /_framework/opaque-redirect: 595, usually 23.3'
 expect 'one message for the run' calls curl 1
 expect 'nothing waits any more' test ! -e "$DATA/outbox/2026-12-17.txt"
+expect 'the message is this text and no more' test "$(message)" = 'LOTRO daily report: something is off.
+2026-12-17: Refused requests (4xx without 401 and 404), frontend: 595, usually 23.3
+2026-12-17: Refused requests by path, frontend 400 /_framework/opaque-redirect: 595, usually 23.3'
+expect 'the report does not say that nothing is off' eval '! grep -qx "Nothing." <<< "$(off_part 2026-12-17)"'
 
 new_case 'a normal day'
 quiet_week 'path-4xx|frontend 400 /_framework/opaque-redirect|20' "saves|$TRANSLATOR|10"
@@ -197,6 +217,9 @@ run_command run
 expect 'the report is written and nothing pings' is_quiet 2026-12-17
 expect 'the report shows the value and the usual one' report_has 2026-12-17 '| frontend 400 /_framework/opaque-redirect | 31 | 20 |'
 expect 'the report shows a number with no rule for the phone' report_has 2026-12-17 "| $TRANSLATOR | 900 | 10 |"
+expect 'a version has no usual value' report_has 2026-12-17 '| frontend sha-1 | - | - |'
+expect 'the report leaves out no day' report_has 2026-12-17 'Compared with the mean of 7 earlier days.'
+expect 'the report has one part for each rule, and the one that says what is off' test "$(grep -c '^## ' "$DATA/reports/2026-12-17.md")" -eq "$(($(sed 's/#.*//' "$SHIPPED_CONFIG" | grep -c '[a-z]') + 1))"
 expect 'the next run has nothing to do' eval 'run_command run; exits 0 && calls ssh 1 && calls curl 0'
 
 # rule_case <rule> <usual> <value> <pings|is quiet>
@@ -237,12 +260,21 @@ sed -i -e 's/^\(oom-kills\tlotro-prod\t\)0$/\11/' -e 's/^\(alert-mail-failed\t-\
 run_command run
 expect 'each of the seven pings' test "$(message | grep -cE '^2026-12-17: .*, (more|less) than [0-9]+$')" -eq 7
 expect 'a missing copy is named' message_has '2026-12-17: Nightly copies that arrived, repository: 0, less than 1'
+expect 'a number with no name has only its title' message_has '2026-12-17: Alert mails that Grafana could not send: 2, more than 0'
 
 new_case 'a number that could not be read'
 quiet_week
 on_server 2026-12-17 'swap-out-peak|lotro-prod|?'
 run_command run
 expect 'pings although its rule is off' message_has 'Peak swap-out (pages a second), lotro-prod: no data'
+expect 'has no usual value when no earlier day sent it' report_has 2026-12-17 '| lotro-prod | ? | - |'
+
+new_case 'a count below its line because nothing was counted'
+config 'mail-sent below 1'
+quiet_week 'mail-sent|-|5'
+on_server 2026-12-17
+run_command run
+expect 'pings, as its row in the report says 0' message_has '2026-12-17: Account mails sent: 0, less than 1'
 
 new_case 'too few days to compare'
 on_computer 2026-12-15 'path-5xx|frontend 500 /|1'
@@ -258,7 +290,7 @@ sed -i 's/^\(memory-free-min\tlotro-prod\t\)1500$/\1?/; /^path-4xx/d' "$DATA/day
 on_server 2026-12-17 'path-4xx|frontend 400 /x|115'
 run_command run
 expect 'its missing lines do not lower the usual value' eval 'is_quiet 2026-12-17 && report_has 2026-12-17 "| frontend 400 /x | 115 | 40 |"'
-expect 'the report says that days are left out' grep -qF 'the mean of 5 earlier days' <<< "$(report 2026-12-17)"
+expect 'the report says how many days are left out' report_has 2026-12-17 'Compared with the mean of 5 earlier days. Left out, because missing or with a gap: 2 of the last 7.'
 
 new_case 'a gauge that an earlier day did not send'
 config 'cpu-peak jump 3 10'
@@ -268,6 +300,34 @@ on_server 2026-12-17 'cpu-peak|lotro-prod|60'
 run_command run
 expect 'the usual value is the mean of the days that have it' eval 'is_quiet 2026-12-17 && report_has 2026-12-17 "| lotro-prod | 60 | 30 |"'
 
+new_case 'names that only the earlier days had'
+quiet_week 'path-4xx|frontend 400 /a|20' 'path-4xx|frontend 400 /old|20' 'sign-in|success|5' 'cpu-peak|lotro-prod|30' \
+    'monitoring-memory|lotro-prod obs-old|50'
+on_server 2026-12-17 'path-4xx|frontend 400 /a|31'
+run_command run
+expect 'an old path is left out' test "$(section 2026-12-17 'Refused requests by path')" = '## Refused requests by path
+
+Rule: jump 3 10
+
+| What | This day | Usual |
+|---|---|---|
+| frontend 400 /a | 31 | 20 |'
+expect 'a count that was not sent is 0' test "$(section 2026-12-17 'Sign-ins with a password')" = '## Sign-ins with a password
+
+Rule: jump 3 10
+
+| What | This day | Usual |
+|---|---|---|
+| success | 0 | 5 |'
+expect 'a gauge that was not sent is left out' test "$(section 2026-12-17 'Peak memory of the monitoring containers (% of the limit)')" = '## Peak memory of the monitoring containers (% of the limit)
+
+Rule: above 90
+
+| What | This day | Usual |
+|---|---|---|
+| lotro-staging obs-loki | 60 | 60 |'
+expect 'a part with no line says so' eval '[ "$(section 2026-12-17 "Peak CPU (%)")" = $'\''## Peak CPU (%)\n\nRule: off\n\nNothing.'\'' ] && [ "$(section 2026-12-17 "New accounts")" = $'\''## New accounts\n\nRule: jump 3 10\n\nNothing.'\'' ]'
+
 new_case 'many paths'
 quiet_week
 lines=()
@@ -276,6 +336,31 @@ on_server 2026-12-17 "${lines[@]}" 'path-new|frontend /|1'
 run_command run
 expect 'the report shows the ten biggest, biggest first' eval '[ "$(report 2026-12-17 | grep "404 /page-" | cut -d" " -f4 | paste -sd,)" = /page-15,/page-14,/page-13,/page-12,/page-11,/page-10,/page-9,/page-8,/page-7,/page-6 ] && report_has 2026-12-17 "5 more."'
 expect 'a group the config does not name is shown with no rule' eval 'report 2026-12-17 | grep -A2 "^## path-new" | grep -c "Rule: no rule" > /dev/null'
+
+new_case 'the files in other places'
+quiet_week
+on_server 2026-12-17 'path-5xx|frontend 500 /|50'
+mv "$DATA" "$BOX/elsewhere"
+mv "$BOX/home/.config/lotro-daily-report/webhook.env" "$BOX/elsewhere.env"
+STATUS=0
+OUTPUT="$(cd "$TMP_ROOT" && env PATH="$BIN:$PATH" BOX="$BOX" HOME="$BOX/home" LOTRO_REPORT_TODAY="$TODAY" LOTRO_REPORT_CONFIG="$CONFIG" \
+    LOTRO_REPORT_HOME="$BOX/elsewhere" LOTRO_REPORT_WEBHOOK_FILE="$BOX/elsewhere.env" bash "$SCRIPT" run 2>&1)" || STATUS=$?
+expect 'are used from there' eval 'exits 0 && calls curl 1 && [ -s "$BOX/elsewhere/reports/2026-12-17.md" ] && [ ! -e "$DATA" ]'
+
+new_case 'exactly ten paths'
+quiet_week
+lines=()
+for number in {1..10}; do lines+=("path-401-404|frontend 404 /page-$number|$number"); done
+on_server 2026-12-17 "${lines[@]}"
+run_command run
+expect 'the report shows them all and counts no more' eval '[ "$(grep -c "404 /page-" "$DATA/reports/2026-12-17.md")" -eq 10 ] && ! grep -q "more[.]$" "$DATA/reports/2026-12-17.md"'
+
+new_case 'a path with the sign that ends a table cell'
+quiet_week
+on_server 2026-12-17
+printf 'path-4xx\tfrontend 400 /a|b\t5\n' >> "$BOX/server/2026-12-17.tsv"
+run_command run
+expect 'stays in one cell' report_has 2026-12-17 '| frontend 400 /a\|b | 5 | 0 |'
 
 # ---- 2. No lost day ------------------------------------------------------------------------------------
 
@@ -294,6 +379,12 @@ expect 'one message names both days' eval 'calls curl 1 && message_has "2026-12-
 expect 'the server gets a pause between two reads' eval '[ "$(grep -v "^curl" "$BOX/calls.log" | cut -d" " -f1 | paste -sd" ")" = "ssh sleep ssh sleep ssh" ] && grep -qx "sleep 60" "$BOX/calls.log"'
 TODAY=2026-12-18
 
+new_case 'half an hour after midnight in Poland'
+quiet_week
+on_server 2026-12-17
+TODAY='' TZ=UTC FAKE_NOW="$("$REAL_DATE" -u -d '2026-12-17 23:30' +%s)" run_command run
+expect 'the 17th is over, whatever zone the computer uses' is_quiet 2026-12-17
+
 new_case 'the first run after the install'
 for day in 10 11 12 13 14 15 16 17; do on_server "2026-12-$day"; done
 run_command run
@@ -305,6 +396,13 @@ new_case 'the computer was off for a month'
 TODAY=2027-01-20
 run_command run
 expect 'asks for no day the logs do not cover' eval '[ "$(sed -n "s/^ssh .* //p" "$BOX/calls.log" | sort | sed -n 1p)" = 2027-01-07 ]'
+TODAY=2026-12-18
+
+new_case 'back after a month, and the server has its 13 days'
+TODAY=2027-01-20
+for day in 07 08 09 10 11 12 13 14 15 16 17 18 19; do on_server "2027-01-$day"; done
+run_command run
+expect 'the first report compares with nothing the logs do not cover' eval 'exits 0 && [ -s "$DATA/reports/2027-01-07.md" ] && [ "$(sed -n "s/^ssh .* //p" "$BOX/calls.log" | sort | sed -n 1p)" = 2027-01-07 ]'
 TODAY=2026-12-18
 
 new_case 'the server does not answer'
@@ -326,6 +424,23 @@ on_server 2026-12-17
 run_command run
 expect 'when it answers again, the report is written' eval 'exits 0 && [ -s "$DATA/reports/2026-12-17.md" ]'
 
+new_case 'neither the server nor Discord answers'
+quiet_week
+echo 255 > "$BOX/ssh-exit/always"
+: > "$BOX/discord-down"
+run_command run
+mv "$BOX/discord-down" "$BOX/discord-up"
+run_command run
+expect 'an hour later the phone gets the message' eval 'exits 1 && calls curl 2 && message_has "because the staging server did not answer"'
+
+new_case 'the server stops while the earlier days are read'
+printf '2026-12-16\n' > "$DATA/since"
+on_computer 2026-12-16
+echo 255 > "$BOX/ssh-exit/always"
+run_command run
+expect 'is asked for nothing more in this run' test "$(sed -n 's/^ssh .* //p' "$BOX/calls.log" | paste -sd' ')" = '2026-12-15 2026-12-15'
+expect 'the day that is here gets its report, the next one a message' eval 'exits 1 && [ -s "$DATA/reports/2026-12-16.md" ] && [ ! -e "$DATA/reports/2026-12-17.md" ] && message_has "because the staging server did not answer"'
+
 new_case 'the network comes up a moment after the start'
 quiet_week
 on_server 2026-12-17
@@ -344,6 +459,12 @@ run_command run
 expect 'the other day is still written' eval 'exits 1 && [ -s "$DATA/reports/2026-12-17.md" ] && [ ! -e "$DATA/reports/2026-12-16.md" ]'
 expect 'the failed day is asked for only once in a run' test "$(grep -c '2026-12-16$' "$BOX/calls.log")" -eq 1
 expect 'the message names the problem' message_has 'because the monitoring on the staging server did not answer'
+
+new_case 'the server refuses the day'
+quiet_week
+echo 2 > "$BOX/ssh-exit/2026-12-17"
+run_command run
+expect 'the message names the exit code' eval 'exits 1 && message_has "because the report command on the staging server failed with exit code 2"'
 
 new_case 'an earlier day that cannot be read'
 quiet_week
@@ -365,6 +486,17 @@ broken_answer 'an empty answer' ''
 broken_answer 'only the first line' 'day\t-\t2026-12-17\n'
 broken_answer 'another day' 'day\t-\t2026-12-16\nbackup\tdatabase\t1\n'
 broken_answer 'a line with two fields' 'day\t-\t2026-12-17\nbackup\tdatabase\n'
+broken_answer 'a line with four fields' 'day\t-\t2026-12-17\nbackup\tdatabase\t1\t1\n'
+broken_answer 'a line with no group' 'day\t-\t2026-12-17\n\tdatabase\t1\n'
+broken_answer 'a line with no name' 'day\t-\t2026-12-17\nbackup\t\t1\n'
+broken_answer 'a line with no value' 'day\t-\t2026-12-17\nbackup\tdatabase\t\n'
+
+new_case 'the connection breaks off'
+quiet_week
+on_server 2026-12-17
+: > "$BOX/breaks-off"
+run_command run
+expect 'the part that came is not taken for a day' eval 'exits 1 && [ ! -e "$DATA/reports/2026-12-17.md" ] && [ ! -e "$DATA/days/2026-12-17.tsv" ] && message_has "because the staging server did not answer"'
 
 new_case 'Discord does not answer'
 quiet_week
@@ -384,6 +516,13 @@ rm "$BOX/home/.config/lotro-daily-report/webhook.env"
 run_command run
 expect 'counts as a message that failed' eval 'exits 1 && calls curl 0 && [ -s "$DATA/outbox/2026-12-17.txt" ]'
 
+new_case 'a long log'
+quiet_week
+on_server 2026-12-17
+seq 1 600 > "$DATA/last-run.log"
+run_command run
+expect 'keeps its last 500 lines and gets the new ones' eval '[ "$(grep -cE "^[0-9]+$" "$DATA/last-run.log")" -eq 500 ] && grep -qx 600 "$DATA/last-run.log" && grep -qF "Wrote the report of 2026-12-17" "$DATA/last-run.log"'
+
 new_case 'old files'
 TODAY=2026-12-24
 mkdir -p "$DATA/reports"
@@ -393,10 +532,11 @@ for name in 2026-12-09 2026-12-10; do
     printf 'x\n' > "$DATA/days/$name.tsv"
 done
 printf 'x\n' > "$DATA/reports/notes.md"
+printf 'x\n' > "$DATA/reports/2025 notes.md"
 echo 255 > "$BOX/ssh-exit/always"
 run_command run
 expect 'more than 14 days old: deleted, also when the server does not answer' eval '[ ! -e "$DATA/reports/2026-12-09.md" ] && [ ! -e "$DATA/days/2026-12-09.tsv" ]'
-expect 'the rest stays' eval '[ -e "$DATA/reports/2026-12-10.md" ] && [ -e "$DATA/days/2026-12-10.tsv" ] && [ -e "$DATA/reports/notes.md" ]'
+expect 'the rest stays' eval '[ -e "$DATA/reports/2026-12-10.md" ] && [ -e "$DATA/days/2026-12-10.tsv" ] && [ -e "$DATA/reports/notes.md" ] && [ -e "$DATA/reports/2025 notes.md" ]'
 TODAY=2026-12-18
 
 # ---- 3. What leaves the computer -----------------------------------------------------------------------
@@ -427,6 +567,15 @@ run_command run
 expect 'stays under the limit of Discord and says how many are left out' eval 'text="$(message)"; [ "${#text}" -le 1900 ] && [ "$(grep -c "^2026" <<< "$text")" -gt 5 ] && [ "$(sed -n "s/^and \([0-9]*\) more in the report$/\1/p" <<< "$text")" -eq $((62 - $(grep -c "^2026" <<< "$text"))) ]'
 expect 'the worst comes first: no data, then the biggest jump' eval '[[ "$(message | sed -n 2p)" == *"no data" ]] && [[ "$(message | sed -n 3p)" == *"message-160: 160"* ]]'
 
+new_case 'a short line after one that does not fit'
+quiet_week
+lines=()
+long="$(printf 'y%.0s' {1..97})"
+for number in {201..212}; do lines+=("path-4xx|frontend 400 /$long$number|$number"); done
+on_server 2026-12-17 "${lines[@]}" 'path-4xx|frontend 400 /s|50'
+run_command run
+expect 'the message holds the worst with no hole between them' eval 'message_has "/${long}203: 203" && ! message_has "/${long}202: 202" && ! message_has "/s: 50" && message_has "and 3 more in the report"'
+
 new_case 'the webhook address'
 quiet_week
 on_server 2026-12-17 'path-5xx|frontend 500 /|50'
@@ -436,7 +585,7 @@ expect 'goes to curl on stdin only, also from a quoted line with a Windows line 
 for address in 'http://discord.invalid/hook' 'https://discord.invalid/a"b' ''; do
     printf 'DISCORD_WEBHOOK_URL=%s\n' "$address" > "$BOX/home/.config/lotro-daily-report/webhook.env"
     run_command install
-    expect "is refused when it is '$address'" exits 2
+    expect "is refused when it is '$address'" eval 'exits 2 && grep -qF "holds no DISCORD_WEBHOOK_URL" <<< "$OUTPUT"'
 done
 
 # ---- 4. Install and wrong use --------------------------------------------------------------------------
@@ -469,6 +618,10 @@ expect 'registers one hidden task that runs missed starts' eval 'exits 0 && grep
 expect 'with Windows paths' grep -qxF "bash=C:/Program Files/Git/bin/bash.exe script=C:$START task=lotro-daily-report" "$BOX/calls.log"
 expect 'and touches no systemd' eval 'calls systemctl 0 && [ ! -e "$BOX/$UNITS" ]'
 
+new_case 'install on Windows, in the MSYS shell'
+FAKE_UNAME=MSYS_NT-10.0-26200 run_command install
+expect 'registers the task too' eval 'exits 0 && calls powershell 1 && calls systemctl 0'
+
 new_case 'install when the task cannot be registered'
 FAKE_UNAME=MINGW64_NT-10.0-26200 FAKE_POWERSHELL_EXIT=1 run_command install
 expect 'fails and sends nothing' eval '! exits 0 && calls curl 0'
@@ -482,6 +635,11 @@ new_case 'install without the key'
 rm "$BOX/home/.ssh/lotro-daily-report"
 FAKE_UNAME=Linux run_command install
 expect 'is refused' eval 'exits 2 && calls systemctl 0'
+
+new_case 'install with a broken config'
+config 'sign-in maybe 3'
+FAKE_UNAME=Linux run_command install
+expect 'is refused' eval 'exits 2 && calls systemctl 0 && grep -qF "daily-report.conf has a bad line 1" <<< "$OUTPUT"'
 
 new_case 'install from a linked worktree'
 START="$TMP_ROOT/linked/scripts/watch/daily-report.sh" FAKE_UNAME=Linux run_command install
@@ -506,12 +664,20 @@ done
 
 # ---- 5. The config -------------------------------------------------------------------------------------
 
-for line in 'sign-in' 'sign-in jump 3' 'sign-in jump 3 x' 'sign-in above' 'sign-in above -1' 'sign-in off 1' 'sign-in maybe 3' 'sign-in jump 3 10 5'; do
+for line in 'sign-in' 'sign-in jump 3' 'sign-in jump 3 x' 'sign-in jump x 10' 'sign-in above' 'sign-in above -1' 'sign-in off 1' 'sign-in maybe 3' 'sign-in jump 3 10 5'; do
     new_case "the config line '$line'"
     config 'backup below 1' "$line"
     run_command run
     expect 'stops the run and tells the phone the line' eval 'exits 2 && calls ssh 0 && message_has "daily-report.conf has a bad line 2"'
 done
+
+new_case 'a console that takes no text'
+config 'sign-in maybe 3'
+STATUS=0
+OUTPUT=''
+(cd "$TMP_ROOT" && env -u LOTRO_REPORT_HOME -u LOTRO_REPORT_WEBHOOK_FILE PATH="$BIN:$PATH" BOX="$BOX" HOME="$BOX/home" \
+    LOTRO_REPORT_TODAY="$TODAY" LOTRO_REPORT_CONFIG="$CONFIG" bash "$SCRIPT" run > /dev/full 2> /dev/null) || STATUS=$?
+expect 'does not stop the run before the phone knows' eval 'exits 2 && message_has "daily-report.conf has a bad line 1"'
 
 new_case 'two rules for one group'
 config 'backup below 1' 'backup off'
@@ -532,6 +698,16 @@ for config_file in "$TMP_ROOT/no-such-file" /dev/null; do
     run_command run
     expect 'is refused' eval 'exits 2 && calls ssh 0'
 done
+
+new_case 'a config that is not there'
+CONFIG="$BOX/no-such-file"
+run_command run
+expect 'the phone gets the reason' eval 'exits 2 && calls ssh 0 && message_has "daily-report.conf cannot be read"'
+
+new_case 'a config with comments only'
+config '# sign-in jump 3 10' ''
+run_command run
+expect 'is refused, and the phone gets the reason' eval 'exits 2 && calls ssh 0 && message_has "daily-report.conf holds no rule"'
 
 CASE='the shipped config'
 STATUS=0

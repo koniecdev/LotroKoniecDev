@@ -71,6 +71,20 @@ public sealed class CatalogEntryTests
     }
 
     [Fact]
+    public void Create_TextWithTheLargestKey_ShouldKeepItWhole()
+    {
+        // Arrange: a gossip id has 64 bits in the game file, so a copy of the key must not cut it to 32.
+        FragmentKey largestKey = FragmentKey.Create(int.MaxValue, long.MaxValue).Value;
+
+        // Act
+        CatalogEntry entry = CatalogEntry.Create(
+            Did, CatalogKind.Quest, Name, null, null, [new CatalogText(Objective, null, largestKey)]).Value;
+
+        // Assert
+        entry.TextSlots[0].FragmentKey.ShouldBe(largestKey);
+    }
+
+    [Fact]
     public void Create_WithTexts_ShouldNumberThemByTheirPlaceInTheList()
     {
         // Act

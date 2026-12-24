@@ -55,6 +55,23 @@ public sealed class EmailConsumerAlertRuleTests
     }
 
     /// <summary>
+    /// The rule makes one alert per account from this property. Under another name a second stuck account
+    /// would send no mail of its own.
+    /// </summary>
+    [Theory]
+    [InlineData(EventIds.GdprDeletionFinalizerUserFailed)]
+    [InlineData(EventIds.GdprDeletionFinalizerUserReadFailed)]
+    public void LineAboutOneAccount_ShouldNameTheAccountAsTheStuckRuleReadsIt(int eventId)
+    {
+        // Act
+        LogTemplate line = LogTemplates.In(typeof(EmailConsumerStatus).Assembly)
+            .Single(template => template.EventId == eventId);
+
+        // Assert
+        line.Message.ShouldContain("{UserId}");
+    }
+
+    /// <summary>
     /// A line whose caller picks the level could turn into an Error later and mail with no change here.
     /// </summary>
     [Fact]

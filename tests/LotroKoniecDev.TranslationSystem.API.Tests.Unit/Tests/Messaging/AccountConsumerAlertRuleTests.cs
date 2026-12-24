@@ -114,6 +114,21 @@ public sealed class AccountConsumerAlertRuleTests
         rule.ShouldContain("| json EventId=\"EventId.Id\", UserId=\"UserId\" [1h]");
     }
 
+    /// <summary>
+    /// The rule makes one alert per account from this property. Under another name a second stuck account
+    /// would send no mail of its own.
+    /// </summary>
+    [Fact]
+    public void FailedErasureLine_ShouldNameTheAccountAsTheStuckRuleReadsIt()
+    {
+        // Act
+        LogTemplate line = LogTemplates.In(typeof(AccountErasedConsumer).Assembly)
+            .Single(template => template.EventId == EventIds.AccountConsumerEraseFailed);
+
+        // Assert
+        line.Message.ShouldContain("{UserId}");
+    }
+
     [Fact]
     public async Task AccountEventStuckRule_ShouldMatchTheFailedErasureOfThisApiAndNothingElse()
     {

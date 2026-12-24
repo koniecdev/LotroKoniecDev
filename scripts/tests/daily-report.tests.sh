@@ -261,6 +261,7 @@ sed -i -e 's/^\(oom-kills\tlotro-prod\t\)0$/\11/' -e 's/^\(alert-mail-failed\t-\
 run_command run
 expect 'each of the seven pings' test "$(message | grep -cE '^2026-12-17: .*, (more|less) than [0-9]+$')" -eq 7
 expect 'a missing copy is named' message_has '2026-12-17: Nightly copies that arrived, repository: 0, less than 1'
+expect 'the two about the logs have the words that the runbook explains' eval 'message_has "2026-12-17: Two-hour slices with a break in the logs, frontend: 1, more than 0" && message_has "2026-12-17: Two-hour slices with too many request lines to read them all: 1, more than 0"'
 expect 'a number with no name has only its title' message_has '2026-12-17: Alert mails that Grafana could not send: 2, more than 0'
 expect 'and no empty name in the report' eval 'report_has 2026-12-17 "- Alert mails that Grafana could not send: 2, more than 0" && report_has 2026-12-17 "| - | 2 | 0 |"'
 
@@ -1066,6 +1067,14 @@ quiet_week 'sign-in|success|2'
 on_server 2026-12-17 'sign-in|success|12'
 run_command run
 expect 'works' eval 'exits 0 && calls curl 1'
+
+new_case 'a rule that ends with a Windows line end'
+printf 'oom-kills above 0\r\n' > "$BOX/daily-report.conf"
+CONFIG="$BOX/daily-report.conf"
+quiet_week
+on_server 2026-12-17 'oom-kills|lotro-staging|1'
+run_command run
+expect 'leaves nothing of it in the message or in the report' eval '[ "$(message | sed -n 3p)" = "2026-12-17: Programs killed because memory ran out, lotro-staging: 1, more than 0" ] && report_has 2026-12-17 "Rule: above 0"'
 
 for config_file in "$TMP_ROOT/no-such-file" /dev/null; do
     new_case "the config $(basename "$config_file")"

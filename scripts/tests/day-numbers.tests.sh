@@ -236,6 +236,11 @@ expect 'measures how fast a disk fills over 7 days' grep -qF 'clamp_min(-max by 
 expect 'counts the answers of the live site only' test "$(grep -cE '^(requests|services) .*\{service_namespace="lotrokoniecdev",deployment_environment="production"' "$ANSWERS/calls.log")" -eq 2
 expect 'reads the logs of the live site only' test "$(grep -cE '^(presence|lines|auth|saves) .*\{environment="production",project="lotrokoniecdev",container=' "$ANSWERS/calls.log")" -eq 48
 expect 'asks for the restarts of every container, so that 0 restarts is no silent server' grep -qE '^restarts .* \| max by \(box, name\) \(resets\(.*\[86400s\]\)\)$' "$ANSWERS/calls.log"
+expect 'and of both projects on the servers' grep -qF 'resets(container_cpu_usage_seconds_total{project=~"lotrokoniecdev|observability",name!=""}[' "$ANSWERS/calls.log"
+expect 'asks for the lowest free memory and the highest swap-out' eval 'grep -qF "| min by (box) (min_over_time(node_memory_MemAvailable_bytes[" "$ANSWERS/calls.log" && grep -qF "| max by (box) (max_over_time(rate(node_vmstat_pswpout[5m])[" "$ANSWERS/calls.log"'
+expect 'takes the copies and the versions of the live server' test "$(grep -cE '^(backup-database|backup-repository|versions) .*\{box="lotro-prod"' "$ANSWERS/calls.log")" -eq 3
+expect 'reads the fields that the names of the rows come from' test "$(grep -cE '^(lines .* json code="StatusCode", ms="Elapsed", path="RequestPath" |auth .* json id="EventId.Id", step="Step", reason="Reason" |saves .* json id="EventId.Id", translator="TranslatorId", filled="FilledCount", own="TranslationSaved" )' "$ANSWERS/calls.log")" -eq 36
+expect 'does not count a line of Grafana that only quotes such an alert line' test "$(grep -cE '^alert(s|-mails) .* \|= `msg="' "$ANSWERS/calls.log")" -eq 24
 
 # The stub returns every line it has, so the limit is read from the calls that bash prints.
 TRACE="$(PATH="$BIN:$PATH" ANSWERS="$ANSWERS" FAKE_NOW="$MORNING" SSH_ORIGINAL_COMMAND="$DAY" bash -x "$SCRIPT" 2>&1 > /dev/null)"
@@ -452,6 +457,25 @@ expect 'every count from their logs is ?, also one that has a 0 or a number' tes
     for group in requests-4xx requests-401-404 requests-5xx path-4xx path-401-404 path-5xx path-499 path-slow-3s path-slow-10s; do printf '%s\t%s\t?\n' "$group" tms-api "$group" auth-api; done
 } | sort)"
 expect 'and their gaps are counted' eval 'has_row log-gap tms-api 12 && has_row log-gap auth-api 12 && has_row log-gap grafana 12 && has_row log-gap frontend 0'
+
+new_answers 'paths in capital letters'
+printf '{"status":"success","data":{"result":[{"stream":{"container":"lotro-prod-frontend-1"},"values":[["1","404 1 /2001:DB8::1/capitals"],["2","404 1 /0190A1B2-C3D4-7E5F-8A9B-0C1D2E3F4A5B/capitals"]]}]}}' > "$ANSWERS/lines.1.json"
+run_script "$DAY"
+expect 'lose their addresses and ids too' eval 'has_row path-401-404 "frontend 404 /{ip}/capitals" 1 && has_row path-401-404 "frontend 404 /{id}/capitals" 1'
+
+new_answers 'a label longer than a line of the message may be'
+long="$(printf 'r%.0s' {1..300})"
+answer auth.1 "$(series '{"id":"2396","step":"Refresh","reason":"'"$long"'"}' 2)"
+answer alerts.1 "$(series '{"rule_uid":"lotro-'"$long"'"}' 60)"
+run_script "$DAY"
+expect 'is cut to 120 characters' eval 'has_row token-refused "Refresh: ${long:0:120}" 2 && has_row alert "lotro-${long:0:114}" 1'
+
+new_answers 'a source with a few lines and a break in every slice'
+answer presence "$(series '{"container":"lotro-prod-frontend-1"}' 250)" "$(series '{"container":"lotro-prod-tms-api-1"}' 10)" \
+    "$(series '{"container":"lotro-prod-auth-api-1"}' 250)" "$(series '{"container":"obs-grafana"}' 900)"
+printf '{"status":"success","data":{"result":[{"stream":{"container":"lotro-prod-tms-api-1"},"values":[["1","500 2 /a"]]}]}}' > "$ANSWERS/lines.2.json"
+run_script "$DAY"
+expect 'has no total, also when a part was counted' eval 'has_row requests-5xx tms-api "?" && ! has_row requests-5xx tms-api 1'
 
 new_answers 'a source with one whole slice'
 answer presence "$(series '{"container":"lotro-prod-frontend-1"}' 250)" "$(series '{"container":"lotro-prod-tms-api-1"}' 250)" "$(series '{"container":"lotro-prod-auth-api-1"}' 250)"

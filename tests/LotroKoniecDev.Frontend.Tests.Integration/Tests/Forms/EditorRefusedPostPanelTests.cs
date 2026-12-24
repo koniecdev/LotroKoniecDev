@@ -24,7 +24,7 @@ namespace LotroKoniecDev.Frontend.Tests.Integration.Tests.Forms;
 /// <summary>
 /// The editor's answer to a save or an approve the translation API refuses still shows the panel of rows
 /// with the same English (#1482). The answer to a post is a page of its own, so it must load the panel too.
-/// A panel that keeps failing never stops a save (#1549).
+/// A panel that does not answer never stops a save (#1549).
 /// </summary>
 public sealed partial class EditorRefusedPostPanelTests : IClassFixture<ProductionFrontendFactory>
 {
@@ -174,12 +174,12 @@ public sealed partial class EditorRefusedPostPanelTests : IClassFixture<Producti
     }
 
     [Fact]
-    public async Task Post_SaveForm_WhenThePanelKeepsFailing_StillSavesTheText()
+    public async Task Post_SaveForm_WhenThePanelDoesNotAnswer_StillSavesTheText()
     {
         // Arrange: a view asks for the panel three times, so the fourth one opens the panel's own circuit breaker.
         StubTranslationSystem translationSystem = new()
         {
-            PanelAnswer = HttpStatusCode.InternalServerError,
+            PanelAnswer = HttpStatusCode.ServiceUnavailable,
             SaveSucceeds = true
         };
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);

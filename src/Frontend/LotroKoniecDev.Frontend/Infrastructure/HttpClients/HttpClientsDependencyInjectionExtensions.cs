@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Net.Http.Json;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients.AuthSystemHttpClients;
@@ -104,7 +105,7 @@ public static class HttpClientsDependencyInjectionExtensions
                 readCallerKey(serviceProvider.GetRequiredService<IOptions<TSettings>>().Value)));
 
         /// <summary>
-        /// Each endpoint has its own circuit breaker, so one that keeps failing stops no other call (#1549).
+        /// Each endpoint has its own circuit breaker, so one that does not answer stops no other call (#1549).
         /// </summary>
         internal IHttpClientBuilder AddResiliencePerEndpoint(string pipelineName)
         {
@@ -224,7 +225,7 @@ public static class HttpClientsDependencyInjectionExtensions
             FailureRatio = 0.5,
             MinimumThroughput = CircuitBreakerMinimumThroughput,
             BreakDuration = TimeSpan.FromSeconds(30),
-            ShouldHandle = args => ValueTask.FromResult(IsHandledTransientFailure(args.Outcome, args.Context))
+            ShouldHandle = args => ValueTask.FromResult(EndpointDidNotAnswer(args.Outcome, args.Context))
         });
 
         pipeline.AddTimeout(new TimeoutStrategyOptions
@@ -240,7 +241,24 @@ public static class HttpClientsDependencyInjectionExtensions
             return false;
         }
 
-        return outcome.Result?.StatusCode >= System.Net.HttpStatusCode.InternalServerError
+        return outcome.Result?.StatusCode >= HttpStatusCode.InternalServerError
                || outcome.Exception is not null;
+    }
+
+    /// <summary>
+    /// What the circuit breaker takes for a failure (#1549). Every other outcome counts as an answer: a plain 500
+    /// too, because one row can cause it while the endpoint works for the rest, and a call its own page cancelled.
+    /// </summary>
+    private static bool EndpointDidNotAnswer(Outcome<HttpResponseMessage> outcome, ResilienceContext context)
+    {
+        if (!MayRetry(context.GetRequestMessage()))
+        {
+            return false;
+        }
+
+        return outcome.Exception is HttpRequestException or TimeoutRejectedException
+               || outcome.Result?.StatusCode is HttpStatusCode.BadGateway
+                   or HttpStatusCode.ServiceUnavailable
+                   or HttpStatusCode.GatewayTimeout;
     }
 }

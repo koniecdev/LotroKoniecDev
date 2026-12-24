@@ -337,7 +337,7 @@ internal static class HttpClientApiExtensions
     {
         BrokenCircuitException => ApiProblemCopy.FrontendAuthored(
             "Usługa chwilowo niedostępna",
-            "Połączenie z serwerem zostało tymczasowo wstrzymane. Spróbuj ponownie za chwilę.",
+            "Ta część serwisu chwilowo nie odpowiada. Spróbuj ponownie za chwilę.",
             StatusCodes.Status503ServiceUnavailable,
             neverSent: true),
         TimeoutRejectedException or TaskCanceledException => ApiProblemCopy.FrontendAuthored(

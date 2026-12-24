@@ -8,13 +8,14 @@ using LotroKoniecDev.Frontend.Settings;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Polly.Timeout;
 
 namespace LotroKoniecDev.Frontend.Tests.Unit.Infrastructure.HttpClients;
 
 /// <summary>
-/// An endpoint that keeps failing is paused alone (#1549), and a call that is never retried pauses nothing.
-/// The tests go through the real <c>AddHttpClients</c> registration, whose retries wait on the real clock, so
-/// a test with retried calls takes about a second.
+/// An endpoint that does not answer is paused alone (#1549). A plain 500, a cancelled call and a call that is
+/// never retried pause nothing. The tests go through the real <c>AddHttpClients</c> registration, whose retries
+/// wait on the real clock, so a test with retried calls takes a second or two.
 /// </summary>
 public sealed class HttpClientsCircuitBreakerTests
 {
@@ -46,9 +47,15 @@ public sealed class HttpClientsCircuitBreakerTests
         ListQuery.ToApiUri(ListHref, "0,620756992,1002")
     };
 
+    public static TheoryData<Exception> CallsWithNoAnswer => new()
+    {
+        new HttpRequestException(HttpRequestError.ConnectionError, "connection refused"),
+        new TimeoutRejectedException()
+    };
+
     [Theory]
     [MemberData(nameof(OptionalReads))]
-    public async Task TranslationSystemClient_WhenAnOptionalReadKeepsFailing_StillSendsTheMainCalls(string optionalRead)
+    public async Task TranslationSystemClient_WhenAnOptionalReadDoesNotAnswer_StillSendsTheMainCalls(string optionalRead)
     {
         // Arrange
         FailingAddressHandler transport = new(optionalRead);
@@ -71,25 +78,93 @@ public sealed class HttpClientsCircuitBreakerTests
             HttpClientsDependencyInjectionExtensions.CircuitBreakerMinimumThroughput);
     }
 
-    [Fact]
-    public async Task TranslationSystemClient_WhenAnEndpointKeepsFailing_SendsNoCallForAnotherRowOfIt()
+    [Theory]
+    [InlineData(HttpStatusCode.BadGateway)]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    [InlineData(HttpStatusCode.GatewayTimeout)]
+    public async Task TranslationSystemClient_WhenAnEndpointIsNotAvailable_SendsNoCallForAnotherRowOfIt(HttpStatusCode answer)
     {
         // Arrange: only the first row's address fails, so a call for the other row would work if it was sent.
-        FailingAddressHandler transport = new(RowHref + "/same-source-text");
+        FailingAddressHandler transport = new(RowHref, () => new HttpResponseMessage(answer));
         await using ServiceProvider provider = BuildProvider(transport);
         ITranslationSystemClient client = provider.GetRequiredService<ITranslationSystemClient>();
-        await Task.WhenAll(Enumerable.Range(0, FailingCalls)
-            .Select(_ => client.GetApiResultAsync<object>(RowHref + "/same-source-text")));
+        await Task.WhenAll(Enumerable.Range(0, FailingCalls).Select(_ => client.GetApiResultAsync<object>(RowHref)));
 
         // Act
-        ApiResult<object> otherRow = await client.GetApiResultAsync<object>(OtherRowHref + "/same-source-text");
+        ApiResult<object> otherRow = await client.GetApiResultAsync<object>(OtherRowHref);
+
+        // Assert
+        otherRow.IsFailure.ShouldBeTrue();
+    }
+
+    [Theory]
+    [MemberData(nameof(CallsWithNoAnswer))]
+    public async Task TranslationSystemClient_WhenCallsGetNoAnswer_SendsNoCallForAnotherRowOfTheEndpoint(Exception noAnswer)
+    {
+        // Arrange: only the first row's address fails, so a call for the other row would work if it was sent.
+        FailingAddressHandler transport = new(RowHref, () => throw noAnswer);
+        await using ServiceProvider provider = BuildProvider(transport);
+        ITranslationSystemClient client = provider.GetRequiredService<ITranslationSystemClient>();
+        await Task.WhenAll(Enumerable.Range(0, FailingCalls).Select(_ => client.GetApiResultAsync<object>(RowHref)));
+
+        // Act
+        ApiResult<object> otherRow = await client.GetApiResultAsync<object>(OtherRowHref);
 
         // Assert
         otherRow.IsFailure.ShouldBeTrue();
     }
 
     [Fact]
-    public async Task AuthSystemClient_WhenAnEndpointKeepsFailing_StillSendsTheOtherCalls()
+    public async Task TranslationSystemClient_WhenOneRowAlwaysAnswersAServerError_StillSendsTheSaveOfAnotherRow()
+    {
+        // Arrange
+        FailingAddressHandler transport = new(
+            RowHref + "/translated-text",
+            () => new HttpResponseMessage(HttpStatusCode.InternalServerError));
+        await using ServiceProvider provider = BuildProvider(transport);
+        ITranslationSystemClient client = provider.GetRequiredService<ITranslationSystemClient>();
+        await Task.WhenAll(Enumerable.Range(0, FailingCalls)
+            .Select(_ => client.PutApiResultAsync(RowHref + "/translated-text", new { })));
+
+        // Act
+        ApiResult otherRow = await client.PutApiResultAsync(OtherRowHref + "/translated-text", new { });
+
+        // Assert
+        otherRow.IsSuccess.ShouldBeTrue();
+        transport.FailureCount.ShouldBeGreaterThanOrEqualTo(
+            HttpClientsDependencyInjectionExtensions.CircuitBreakerMinimumThroughput);
+    }
+
+    [Fact]
+    public async Task TranslationSystemClient_WhenPagesCancelTheirCalls_StillSendsTheNextOne()
+    {
+        // Arrange: the transport ends each call as the real one does when its caller cancels it.
+        CancellationTokenSource? page = null;
+        FailingAddressHandler transport = new(RowHref, () =>
+        {
+            page!.Cancel();
+            throw new TaskCanceledException();
+        });
+        await using ServiceProvider provider = BuildProvider(transport);
+        ITranslationSystemClient client = provider.GetRequiredService<ITranslationSystemClient>();
+        for (int call = 0; call < CallsPastTheBreakerThroughput; call++)
+        {
+            using (page = new CancellationTokenSource())
+            {
+                await client.GetApiResultAsync<object>(RowHref, page.Token);
+            }
+        }
+
+        // Act
+        ApiResult<object> otherRow = await client.GetApiResultAsync<object>(OtherRowHref);
+
+        // Assert
+        otherRow.IsSuccess.ShouldBeTrue();
+        transport.FailureCount.ShouldBe(CallsPastTheBreakerThroughput);
+    }
+
+    [Fact]
+    public async Task AuthSystemClient_WhenAnEndpointDoesNotAnswer_StillSendsTheOtherCalls()
     {
         // Arrange
         const string failingHref = AuthBaseUrl + "auth/admin/accounts";
@@ -212,17 +287,19 @@ public sealed class HttpClientsCircuitBreakerTests
         return services.BuildServiceProvider();
     }
 
-    /// <summary>Answers 500 on one address and an empty object on every other.</summary>
+    /// <summary>Fails on one address, with a 503 unless told otherwise, and answers an empty object on every other.</summary>
     private sealed class FailingAddressHandler : HttpMessageHandler
     {
         private readonly Uri _failingAddress;
+        private readonly Func<HttpResponseMessage> _fail;
         private int _failureCount;
 
         public int FailureCount => _failureCount;
 
-        public FailingAddressHandler(string failingAddress)
+        public FailingAddressHandler(string failingAddress, Func<HttpResponseMessage>? fail = null)
         {
             _failingAddress = new Uri(failingAddress);
+            _fail = fail ?? (() => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
         }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -230,7 +307,7 @@ public sealed class HttpClientsCircuitBreakerTests
             if (request.RequestUri == _failingAddress)
             {
                 Interlocked.Increment(ref _failureCount);
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError));
+                return Task.FromResult(_fail());
             }
 
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)

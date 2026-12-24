@@ -595,18 +595,18 @@ live row in status `Untranslated` or `Draft`, by any author, whose `SourceText`,
 the text differs from the text the form shows (its waiting proposal, else its live text; the stored
 form, without the characters and the line breaks at the end that the save removes). Approved rows,
 rows in `NeedsReview`, removed rows and rows with nothing to translate (#1421) never change. A
-replaced draft stays in the proposal history. Every write is a waiting proposal of the caller; a copy has the origin `IdenticalTextCopy` and links
-to the proposal it copies (spec 0014). A fill never rebuilds the game file. Another write that
-changes this row after it was read → **409** (`Db.ConcurrencyConflict`), and every permit is handed
-back. The rows are saved in one transaction: a parallel change of one of them is a **409** and no
-row changes. A plain translator spends one save permit per written row and one overwrite permit per
-replaced draft (ADR-0072 amendments of 2026-11-27 and 2026-12-24): a copy that does not fit is a
-**429** `Translations.SaveBudgetExhausted` or `Translations.OverwriteBudgetExhausted`, and every
-permit is handed back, also after a 409. The checks and the other answers are the save's (**400**
-for an empty or too long text or a different placeholder count, **404**, **422** for a removed row or
-a row with nothing to translate). The answer is `FillIdenticalTranslationsResponse { translation, filledCount, translationSaved }`,
-where `translationSaved` says whether this row was written. Clients follow the panel's
-`fill-identical` rel.
+replaced draft stays in the proposal history. Every write is a waiting proposal of the caller; a copy
+has the origin `IdenticalTextCopy` and links to the proposal it copies (spec 0014). A fill never
+rebuilds the game file. The rows are saved in one transaction: a parallel change of a row the fill
+writes is a **409** (`Db.ConcurrencyConflict`), no row changes, and every permit is handed back. This
+row is one of them only when its text changed. A plain translator spends one save permit per written
+row and one overwrite permit per replaced draft (ADR-0072 amendments of 2026-11-27 and 2026-12-24): a
+copy that does not fit is a **429** `Translations.SaveBudgetExhausted` or
+`Translations.OverwriteBudgetExhausted`, and every permit is handed back, also after a 409. The checks
+and the other answers are the save's (**400** for an empty or too long text or a different placeholder
+count, **404**, **422** for a removed row or a row with nothing to translate). The answer is
+`FillIdenticalTranslationsResponse { translation, filledCount, translationSaved }`, where
+`translationSaved` says whether this row was written. Clients follow the panel's `fill-identical` rel.
 
 `TranslationStatsResponse` (mini dashboard): `{ total, translated, approved, remaining,
 nothingToTranslate }` over the active (non-removed) catalog. `total` = the rows with something to

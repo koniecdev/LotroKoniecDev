@@ -155,6 +155,11 @@ The box has 3.7 GiB with 1.7 GiB available alongside both application stacks, pl
 > counter was still 0 on 2026-11-11, for a boot that began on 2026-07-12, so nothing was OOM-killed
 > on prod in that week either.
 
+> **Amendment (2026-12-24, #1393): a fleet rule now reads the host counter.** `fleet-oom-kill` mails
+> when `node_vmstat_oom_kill` goes up on either box, so a kill like Tempo's is no longer silent. The
+> 85% rule stays as the early warning. The runbook ("The OOM kill rule") says how to find the killed
+> process and which kills the rule still misses.
+
 ## Decision
 
 **Tempo runs in the first cut**, pinned to the 2.x line, single binary, local blocks, 14-day

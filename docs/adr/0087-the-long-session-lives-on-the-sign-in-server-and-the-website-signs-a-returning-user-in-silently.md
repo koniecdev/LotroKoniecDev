@@ -81,8 +81,10 @@ another site still does not carry the cookie.
 Every use starts the cookie's own lifetime again: 30 days for a remembered sign-in, 30 minutes for the
 others. The framework writes the new end date while the answer starts, where an error would turn a
 finished sign-in into an empty 500. `SignInSessionCookieHandler` catches it: the answer goes out, and the
-session keeps its old end date. "Zapamiętaj mnie" stays unticked by default, so the privacy policy's sentence about necessary
-cookies stays true.
+session keeps its old end date.
+
+"Zapamiętaj mnie" stays unticked by default, so the privacy policy's sentence about necessary cookies
+stays true.
 
 ### 5. A link in an open tab becomes a full page load first
 
@@ -131,7 +133,7 @@ the things the handler checks: with no call there is nothing to check.
   to nine tabs opened at the same moment still end signed in: at least one trip gets both its calls, and
   the tabs share its session. A tab whose own trip failed may show signed out until its next page view.
   Ten or more at the same moment can all fail. Then the page after the tenth is the sign-in server's "Za
-  dużo prób", and "Zaloguj" works again after a minute.
+  dużo prób", and "Zaloguj" works again after a minute. #1849 asks for a bigger limit.
 - When the translation API refuses fresh tokens (for example for some minutes after a hard change of the
   signing key), each page view ends the session and makes one more trip, because each trip itself ends
   well. There is no endless redirect, but each view costs three calls: the revoke of the old session's
@@ -208,4 +210,4 @@ page change for every visitor to save about ten lines.
 
 - OpenID Connect Core 1.0, section 3.1.2.1 (`prompt`) and section 3.1.2.6 (`login_required`)
 - ADR-0049 (session revocation), ADR-0062 (session store), ADR-0067 (who checks what), ADR-0074
-- #1014, #1099, #1208, #1578, #1814, #1848
+- #1014, #1099, #1208, #1578, #1814, #1848, #1849

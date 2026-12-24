@@ -208,6 +208,7 @@ run_command run
 expect 'the run is good' exits 0
 expect 'the report names the path' grep -qF '`frontend 400 /_framework/opaque-redirect`: 595, usually 23.3' <<< "$(off_part 2026-12-17)"
 expect 'the report says how many days it compared' grep -qF 'the mean of 6 earlier days' <<< "$(report 2026-12-17)"
+expect 'and how many it could not get' report_has 2026-12-17 'Compared with the mean of 6 earlier days. The numbers of 1 more are missing.'
 expect 'the phone gets the day, the path and both numbers' message_has '2026-12-17: Refused requests by path, frontend 400 /_framework/opaque-redirect: 595, usually 23.3'
 expect 'one message for the run' calls curl 1
 expect 'nothing waits any more' test ! -e "$DATA/outbox/2026-12-17.txt"
@@ -274,6 +275,13 @@ expect 'a missing copy is named' message_has '2026-12-17: Nightly copies that ar
 expect 'a number with no name has only its title' message_has '2026-12-17: Alert mails that Grafana could not send: 2, more than 0'
 expect 'and no empty name in the report' eval 'report_has 2026-12-17 "- Alert mails that Grafana could not send: 2, more than 0" && report_has 2026-12-17 "| - | 2 | 0 |"'
 
+new_case 'an hour without metrics'
+quiet_week
+on_server 2026-12-17 'metric-gap|lotro-prod|60' 'metric-gap|lotro-staging|65'
+run_command run
+expect 'more than an hour pings' message_has '2026-12-17: Minutes without metrics of a server, lotro-staging: 65, more than 60'
+expect 'an hour does not' eval '! message_has "Minutes without metrics of a server, lotro-prod"'
+
 new_case 'a number that could not be read'
 quiet_week
 on_server 2026-12-17 'swap-out-peak|lotro-prod|?'
@@ -337,6 +345,7 @@ on_computer 2026-12-29 'path-5xx|frontend 500 /|1'
 for day in 2026-12-31 2027-01-0{1..9}; do mkdir -p "$DATA/reports"; : > "$DATA/reports/$day.md"; done
 run_command run
 expect 'no jump pings when the logs hold no more days, and the report says why' eval 'exits 0 && calls curl 0 && report 2026-12-30 | grep -cF "That is too few" > /dev/null'
+expect 'and a gauge has no usual value then' report_has 2026-12-30 '| `lotro-prod` | 1500 | - |'
 TODAY=2026-12-18
 
 for back in 0 2; do
@@ -347,6 +356,7 @@ for back in 0 2; do
     echo 255 > "$BOX/ssh-exit/2026-12-$((16 - back))"
     run_command run
     expect 'no report is written that nobody could compare' eval 'exits 1 && [ ! -e "$DATA/reports/2026-12-17.md" ] && message_has "no report of 2026-12-17 yet, because there was no connection to the staging server"'
+    expect 'and the log says why' grep -qxF 'Too few earlier days to compare 2026-12-17 with. The next run tries again.' "$DATA/last-run.log"
     mv "$BOX/ssh-exit/2026-12-$((16 - back))" "$BOX/ssh-exit/never"
     for day in 10 11 12 13 14 15 16; do on_server "2026-12-$day"; done
     run_command run
@@ -386,6 +396,27 @@ expect 'the day still counts for the log that was whole, and the one that knew n
 expect 'its missing lines do not lower the usual value' eval 'is_quiet 2026-12-17 && report_has 2026-12-17 "| \`frontend 400 /x\` | 115 | 40 |"'
 expect 'the report says how many days are left out' report_has 2026-12-17 'Compared with the mean of 7 earlier days. 2 of the days had a gap, and the numbers it touched are left out.'
 
+new_case 'an earlier day that counted a part before its gap'
+quiet_week 'path-4xx|frontend 400 /x|40'
+sed -i 's/^\(log-gap\tfrontend\t\)0$/\14/; s/^\(path-4xx\t.*\t\)40$/\14/' "$DATA/days/2026-12-11.tsv"
+on_server 2026-12-17 'path-4xx|frontend 400 /x|115'
+run_command run
+expect 'does not add that part to the usual value' report_has 2026-12-17 '| `frontend 400 /x` | 115 | 40 |'
+
+new_case 'a count that only two earlier days knew'
+quiet_week 'sign-in|success|1'
+for day in 10 11 12 13 14; do printf 'log-gap\tauth-api\t3\nsign-in\tlocked-out\t2\n' >> "$DATA/days/2026-12-$day.tsv"; done
+on_server 2026-12-17 'sign-in|success|500'
+run_command run
+expect 'is not compared' eval 'is_quiet 2026-12-17 && report_has 2026-12-17 "| \`success\` | 500 | - |"'
+expect 'and a name from a day with a gap is still a 0 today' report_has 2026-12-17 '| `locked-out` | 0 | - |'
+
+new_case 'a gauge that no earlier day sent'
+quiet_week
+on_server 2026-12-17 'monitoring-memory|lotro-prod obs-new|40'
+run_command run
+expect 'has no usual value' report_has 2026-12-17 '| `lotro-prod obs-new` | 40 | - |'
+
 new_case 'one number that stays unknown for a week'
 quiet_week 'backup|repository|?' 'path-4xx|frontend 400 /x|10'
 sed -i '/^backup\trepository\t1$/d' "$DATA"/days/*.tsv
@@ -413,11 +444,13 @@ known_case auth-api sign-in success
 known_case auth-api token-refused 'Refresh: expired'
 known_case auth-api account-new -
 known_case auth-api mail-failed -
+known_case auth-api mail-retried -
 known_case tms-api saves "$TRANSLATOR"
 known_case tms-api overwrites "$TRANSLATOR"
 known_case grafana alert lotro-5xx-rate
 known_case grafana alert-mail-failed -
 known_case tms-api path-5xx 'tms-api 500 /'
+known_case tms-api path-slow-10s 'tms-api /'
 known_case tms-api requests-401-404 tms-api
 known_case tms-api requests-4xx tms-api
 known_case tms-api requests-5xx tms-api
@@ -624,6 +657,12 @@ echo 3 > "$BOX/ssh-exit/2026-12-14"
 on_server 2026-12-17
 run_command run
 expect 'does not hold the report back and pings nobody' eval 'is_quiet 2026-12-17 && report 2026-12-17 | grep -cF "the mean of 6 earlier days" > /dev/null'
+
+new_case 'a deploy on that day'
+quiet_week
+on_server 2026-12-17 'version|frontend sha-2|15:05'
+run_command run
+expect 'has a time as its value, and the day is taken' eval 'is_quiet 2026-12-17 && report_has 2026-12-17 "| \`frontend sha-2\` | 15:05 | - |"'
 
 # broken_answer <description> <text>
 broken_answer() {
@@ -943,6 +982,17 @@ new_case 'install when the program cannot be copied'
 printf 'program/daily-report.sh.part' > "$BOX/mv-fails"
 FAKE_UNAME=Linux run_command install
 expect 'fails before the timer' eval '! exits 0 && calls systemctl 0 && calls curl 0'
+
+new_case 'install when the rules cannot be copied'
+printf 'program/daily-report.conf.part' > "$BOX/mv-fails"
+FAKE_UNAME=Linux run_command install
+expect 'leaves no program without its rules' eval '! exits 0 && [ ! -e "$DATA/program/daily-report.sh" ]'
+
+new_case 'install in a folder with a percent sign'
+mv "$BOX" "$TMP_ROOT/50%"
+BOX="$TMP_ROOT/50%"
+FAKE_UNAME=Linux run_command install
+expect 'the service has the sign twice, as systemd reads it' grep -qxF "ExecStart=/usr/bin/env bash \"$TMP_ROOT/50%%/home/lotro-daily-report/program/daily-report.sh\" run" "$BOX/$UNITS/lotro-daily-report.service"
 
 new_case 'install on another system'
 FAKE_UNAME=Darwin run_command install

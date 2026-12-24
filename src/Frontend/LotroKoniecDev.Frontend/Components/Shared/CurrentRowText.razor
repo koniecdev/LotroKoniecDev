@@ -1,0 +1,11 @@
+@* The Polish the row shows now, inside the box of a save refused because it changed (#1589). *@
+<div class="current-row-text">
+    <p>Teraz w wierszu:</p>
+    <div class="editor-source">@(string.IsNullOrWhiteSpace(Text) ? "—" : Text)</div>
+</div>
+
+@code {
+    [Parameter]
+    [EditorRequired]
+    public string? Text { get; set; }
+}

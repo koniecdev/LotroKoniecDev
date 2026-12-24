@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
@@ -17,6 +19,8 @@ namespace LotroKoniecDev.Frontend.Infrastructure.HttpClients;
 /// </summary>
 internal static class HttpClientApiExtensions
 {
+    private const int MaxEntityTagLength = 64;
+
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
         Converters = { new JsonStringEnumConverter() }
@@ -89,6 +93,17 @@ internal static class HttpClientApiExtensions
             return await SendForApiResultAsync<T>(httpClient, request, cancellationToken);
         }
 
+        /// <summary>A write that names the version it replaces in <c>If-Match</c> (#1589).</summary>
+        public async Task<ApiResult<T>> PostApiResultAsync<T>(
+            string uri,
+            object body,
+            string? ifMatch,
+            CancellationToken cancellationToken = default)
+        {
+            using HttpRequestMessage request = CreateJsonRequest(HttpMethod.Post, uri, body, ifMatch);
+            return await SendForApiResultAsync<T>(httpClient, request, cancellationToken);
+        }
+
         /// <summary>
         /// For an endpoint that answers in headers instead of a body, such as the <c>204</c> with
         /// <c>X-Deletion-Finalizes-At</c> when an account deletion is scheduled.
@@ -126,12 +141,14 @@ internal static class HttpClientApiExtensions
             return await SendForApiResultAsync(httpClient, request, cancellationToken);
         }
 
+        /// <summary>A write that names the version it replaces in <c>If-Match</c> (#1589).</summary>
         public async Task<ApiResult<T>> PutApiResultAsync<T>(
             string uri,
             object body,
+            string? ifMatch,
             CancellationToken cancellationToken = default)
         {
-            using HttpRequestMessage request = CreateJsonRequest(HttpMethod.Put, uri, body);
+            using HttpRequestMessage request = CreateJsonRequest(HttpMethod.Put, uri, body, ifMatch);
             return await SendForApiResultAsync<T>(httpClient, request, cancellationToken);
         }
 
@@ -191,11 +208,28 @@ internal static class HttpClientApiExtensions
     /// The body's runtime type goes into <c>JsonContent</c> so the resilience pipeline can see a password
     /// confirmation and send it only once (ADR-0053). <c>JsonContent.Create&lt;object&gt;</c> would lose that.
     /// </summary>
-    private static HttpRequestMessage CreateJsonRequest(HttpMethod method, string uri, object body) =>
-        new(method, new Uri(uri, UriKind.RelativeOrAbsolute))
+    private static HttpRequestMessage CreateJsonRequest(HttpMethod method, string uri, object body, string? ifMatch = null)
+    {
+        HttpRequestMessage request = new(method, new Uri(uri, UriKind.RelativeOrAbsolute))
         {
             Content = JsonContent.Create(body, body.GetType(), options: JsonOptions)
         };
+
+        if (IsEntityTagOfTheApi(ifMatch))
+        {
+            request.Headers.IfMatch.Add(new EntityTagHeaderValue(ifMatch));
+        }
+
+        return request;
+    }
+
+    /// <summary>
+    /// The value comes back from a form, so it is sent only in the tag's own shape: a quoted run of 1 to 64
+    /// ASCII letters or digits (docs/API.md). Without a tag the API answers 428, which the page handles.
+    /// </summary>
+    private static bool IsEntityTagOfTheApi([NotNullWhen(true)] string? value) =>
+        value is ['"', .. { Length: >= 1 and <= MaxEntityTagLength } tag, '"']
+        && tag.All(char.IsAsciiLetterOrDigit);
 
     private static async Task<ApiResult<T>> SendForApiResultAsync<T>(
         HttpClient httpClient,

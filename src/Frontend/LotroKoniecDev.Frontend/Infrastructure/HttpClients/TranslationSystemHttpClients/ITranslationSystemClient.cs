@@ -25,6 +25,12 @@ internal interface ITranslationSystemClient
         object body,
         CancellationToken cancellationToken = default);
 
+    Task<ApiResult<T>> PostApiResultAsync<T>(
+        string relativeUri,
+        object body,
+        string? ifMatch,
+        CancellationToken cancellationToken = default);
+
     Task<ApiResult> PutApiResultAsync(
         string relativeUri,
         object body,
@@ -33,6 +39,7 @@ internal interface ITranslationSystemClient
     Task<ApiResult<T>> PutApiResultAsync<T>(
         string relativeUri,
         object body,
+        string? ifMatch,
         CancellationToken cancellationToken = default);
 
     Task<ApiResult> PutApiResultAsync(

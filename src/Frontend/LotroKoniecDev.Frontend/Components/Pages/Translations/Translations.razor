@@ -343,6 +343,7 @@
                                                 <AntiforgeryToken/>
                                                 <input type="hidden" name="InlineFileId" value="@item.FileId"/>
                                                 <input type="hidden" name="InlineGossipId" value="@item.GossipId"/>
+                                                <input type="hidden" name="InlineTextTag" value="@(kept ? KeptTextTag : item.TranslatedTextETag)"/>
                                                 @if (rowAbove is { } above)
                                                 {
                                                     <input type="hidden" name="InlineSavedAfter" value="@above.Value"/>
@@ -358,7 +359,7 @@
                                                 else if (kept)
                                                 {
                                                     <div class="status-message status-error" role="alert">
-                                                        <ApiProblemAlert Problem="@_inlineProblem" Fallback="@SaveFailedMessage"/>
+                                                        @InlineRefusal()
                                                     </div>
                                                     @SlipWarnings(RefusedTextWarnings(item))
                                                 }
@@ -514,6 +515,13 @@
     private TranslationDetailResponse? _inlineRow;
 
     private ProblemDetails? _inlineProblem;
+
+    /// <summary>The save was refused because the row no longer shows the text the form did (#1589).</summary>
+    private bool _inlineStale;
+
+    /// <summary>That row as it is now. Null after any other refusal, and when it could not be read.</summary>
+    private TranslationDetailResponse? _inlineCurrentRow;
+
     private string? _inlineText;
 
     /// <summary>Read once per request: it shows the author column and lets "Tylko moje" through (#1491, #1544).</summary>
@@ -625,11 +633,21 @@
     [SupplyParameterFromForm]
     private string? InlineSavedAfter { get; set; }
 
+    /// <summary>The <c>TranslatedTextETag</c> of the row the form was drawn from (#1589).</summary>
+    [SupplyParameterFromForm]
+    private string? InlineTextTag { get; set; }
+
     [SupplyParameterFromForm]
     private string? InlineSaveAction { get; set; }
 
     /// <summary>The typed text stays on the page: after a refused save, or after a slip stop.</summary>
     private bool InlineTextKept => _inlineRefused || _inlineStopped;
+
+    /// <summary>
+    /// The tag of the text the translator has seen: the posted one, until the page shows the row's current text.
+    /// The fresh list's tag would let the next press replace a text nobody showed them (#1589).
+    /// </summary>
+    private string? KeptTextTag => _inlineCurrentRow?.TranslatedTextETag ?? InlineTextTag;
 
     protected override async Task OnParametersSetAsync()
     {
@@ -745,23 +763,36 @@
 
         ApiResult<TranslationDetailResponse> result = _inlineRow is null
             ? row
-            : await Loader.SaveAsync(_inlineRow, text, CancellationToken.None);
+            : await Loader.SaveAsync(_inlineRow, text, InlineTextTag, CancellationToken.None);
 
         if (result.IsSuccess)
         {
             // Redirect after post (#321). The page is streamed, so after a slow save blazor.web.js follows
             // the redirect, and the browser still scrolls to its fragment.
             TranslationDetailResponse saved = result.Value;
-            bool hasSlips = TranslationWarnings.For(saved, saved.WaitingProposal?.Text ?? saved.TranslatedText).Count > 0;
+            bool hasSlips = TranslationWarnings.For(saved, ShownText(saved)).Count > 0;
             Navigation.NavigateTo(
                 _query.ToPageRelativeUriWithSavedRow(saved.Id, ParseRowId(InlineSavedAfter), hasSlips));
             return;
         }
 
-        // A refusal does not redirect: the typed text and the error stay in the row, on the list as it is now.
+        ProblemDetails? problem = result.ProblemDetails;
+        bool stale = row.IsSuccess && ApiProblemCopy.IsStaleTextRefusal(problem);
+        TranslationDetailResponse? currentRow = null;
+        if (stale)
+        {
+            currentRow = await StaleTextRefusal.FindRowToShowAsync(
+                row.Value, InlineTextTag, () => Loader.LoadRowAsync(rowId, CancellationToken.None));
+            problem = currentRow is null ? ApiProblemCopy.StaleTextNotRead() : problem;
+        }
+
+        // A refusal does not redirect: the typed text and the error stay in the row, on the list as it is now. The
+        // page is streamed, so the flags come after the last read, together.
         _result = await Loader.LoadAsync(_query, CancellationToken.None);
         _inlineText = text;
-        _inlineProblem = result.ProblemDetails;
+        _inlineProblem = problem;
+        _inlineStale = stale;
+        _inlineCurrentRow = currentRow;
         _inlineRefused = true;
     }
 
@@ -802,6 +833,9 @@
 
     private static string? ShownText(TranslationListItemResponse item) =>
         Shown(item).Text;
+
+    private static string? ShownText(TranslationDetailResponse row) =>
+        row.WaitingProposal?.Text ?? row.TranslatedText;
 
     private static bool HasChangeWaiting(TranslationListItemResponse item) =>
         item.Status is TranslationStatus.Approved && item.ProposalToApprove is not null;
@@ -916,7 +950,7 @@
             else
             {
                 <div class="status-message status-error" role="alert">
-                    <ApiProblemAlert Problem="@_inlineProblem" Fallback="@SaveFailedMessage"/>
+                    @InlineRefusal()
                 </div>
             }
             <form method="post" class="inline-edit-form" @formname="@InlineSaveFormName(postedRowId)"
@@ -924,6 +958,7 @@
                 <AntiforgeryToken/>
                 <input type="hidden" name="InlineFileId" value="@InlineFileId"/>
                 <input type="hidden" name="InlineGossipId" value="@InlineGossipId"/>
+                <input type="hidden" name="InlineTextTag" value="@KeptTextTag"/>
                 @if (ParseRowId(InlineSavedAfter) is { } rowAbove)
                 {
                     <input type="hidden" name="InlineSavedAfter" value="@rowAbove.Value"/>
@@ -937,7 +972,7 @@
                 {
                     <p>Tekstu nie zapisano. Jest poniżej, więc możesz go skopiować.</p>
                 }
-                else if (!_inlineStopped)
+                else if (!_inlineStopped && !_inlineStale)
                 {
                     <p>Tekstu nie zapisano. Jest poniżej, więc możesz go poprawić i zapisać ponownie.</p>
                 }
@@ -952,10 +987,21 @@
                     }
                     else if (!takesNoSave)
                     {
-                        <button type="submit" class="btn btn-primary btn-sm">Zapisz ponownie</button>
+                        @* A stale refusal's message names the button „Zapisz” (#1589). *@
+                        <button type="submit" class="btn btn-primary btn-sm">@(_inlineStale ? "Zapisz" : "Zapisz ponownie")</button>
                     }
                 </div>
             </form>
+        </text>;
+
+    /// <summary>Inside the refusal's error box: what the API said and, after a stale refusal, the row's text now.</summary>
+    private RenderFragment InlineRefusal() =>
+        @<text>
+            <ApiProblemAlert Problem="@_inlineProblem" Fallback="@SaveFailedMessage"/>
+            @if (_inlineCurrentRow is { } currentRow)
+            {
+                <CurrentRowText Text="@ShownText(currentRow)"/>
+            }
         </text>;
 
     /// <summary>

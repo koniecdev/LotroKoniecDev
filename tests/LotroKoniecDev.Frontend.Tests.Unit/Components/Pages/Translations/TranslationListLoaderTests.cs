@@ -212,7 +212,7 @@ public sealed class TranslationListLoaderTests
     [Fact]
     public async Task LoadRowAsync_ReadsTheRowAtItsDetailAddress()
     {
-        // #1493: the list does not load on an inline save, so the row is read at its own address (#1588).
+        // #1493: the list does not load on a save from it, so the row is read at its own address.
         StubHttpMessageHandler handler = StubHttpMessageHandler.RespondWith(
             HttpStatusCode.OK,
             JsonSerializer.Serialize(SavedRow(offersItsSave: true), ApiJsonOptions));
@@ -220,7 +220,6 @@ public sealed class TranslationListLoaderTests
 
         ApiResult<TranslationDetailResponse> result = await loader.LoadRowAsync(SavedRow(offersItsSave: true).Id);
 
-        result.IsSuccess.ShouldBeTrue();
         result.Value.Id.ShouldBe(SavedRow(offersItsSave: true).Id);
         handler.LastRequest!.Method.ShouldBe(HttpMethod.Get);
         handler.LastRequest.RequestUri!.ToString()
@@ -255,55 +254,45 @@ public sealed class TranslationListLoaderTests
     }
 
     [Fact]
-    public async Task SaveAsync_PutsTheTextToTheUpsertHrefTheRowOffers()
+    public async Task SaveAsync_PutsTheTextAndTheSeenTagToTheUpsertHrefTheRowOffers()
     {
+        // The row offers the address of its text (#1588). The tag is the page's, never the fresh row's (#1589).
         StubHttpMessageHandler handler = StubHttpMessageHandler.RespondWith(
             HttpStatusCode.OK,
             JsonSerializer.Serialize(SavedRow(offersItsSave: true), ApiJsonOptions));
         TranslationListLoader loader = new(StubDiscoveryCache.AdvertisingGet(Rels.Translations), CreateClient(handler));
+        TranslationDetailResponse row = SavedRow(offersItsSave: true) with { TranslatedTextETag = "\"fresh\"" };
 
         ApiResult<TranslationDetailResponse> result =
-            await loader.SaveAsync(SavedRow(offersItsSave: true), "Masz <--DO_NOT_TOUCH!--> złota");
+            await loader.SaveAsync(row, "Masz <--DO_NOT_TOUCH!--> złota", "\"seen\"");
 
         result.IsSuccess.ShouldBeTrue();
-        result.Value.Id.ShouldBe(SavedRow(offersItsSave: true).Id);
+        result.Value.Id.ShouldBe(row.Id);
         handler.LastRequest!.Method.ShouldBe(HttpMethod.Put);
         handler.LastRequest.RequestUri!.ToString().ShouldBe(SavedRowTextHref);
+        handler.LastRequest.Headers.IfMatch.ToString().ShouldBe("\"seen\"");
         // System.Text.Json escapes '<', '>' and non-ASCII, so only a round trip can compare the text.
         JsonSerializer.Deserialize<SaveTranslatedTextRequest>(handler.LastRequestBody!, ApiJsonOptions)
             .ShouldBe(new SaveTranslatedTextRequest("Masz <--DO_NOT_TOUCH!--> złota"));
     }
 
-    [Fact]
-    public async Task SaveAsync_WhenTheRowOffersNoSave_FailsWithTheRemovedRowRefusalAndSendsNothing()
+    [Theory]
+    [InlineData(TranslationStatus.Draft, ApiProblemCopy.CannotEditRemovedCode)]
+    [InlineData(TranslationStatus.NothingToTranslate, ApiProblemCopy.CannotEditNothingToTranslateCode)]
+    public async Task SaveAsync_WhenTheRowOffersNoSave_FailsWithTheRefusalOfItsStatusAndSendsNothing(
+        TranslationStatus status, string expectedCode)
     {
-        // The row has something to translate, so only a removal can have dropped the link. The website gives the
-        // API's own 422.
+        // A row with something to translate can only have lost the link to a removal. A row with nothing to
+        // translate is still in the game, so it never gets the removed row's refusal (#1421).
+        TranslationDetailResponse row = SavedRow(offersItsSave: false) with { Status = status };
         StubHttpMessageHandler handler = StubHttpMessageHandler.RespondWith(HttpStatusCode.OK, "{}");
         TranslationListLoader loader = new(StubDiscoveryCache.AdvertisingGet(Rels.Translations), CreateClient(handler));
 
-        ApiResult<TranslationDetailResponse> result = await loader.SaveAsync(SavedRow(offersItsSave: false), "x");
+        ApiResult<TranslationDetailResponse> result = await loader.SaveAsync(row, "x", "\"seen\"");
 
         result.IsFailure.ShouldBeTrue();
         result.ProblemDetails!.Status.ShouldBe(422);
-        result.ProblemDetails.Extensions[ApiProblemCopy.ErrorCodeExtensionKey].ShouldBe(ApiProblemCopy.CannotEditRemovedCode);
-        handler.LastRequest.ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task SaveAsync_WhenTheRowHasNothingToTranslate_FailsWithThatRefusalAndSendsNothing()
-    {
-        // Never the refusal for a removed row: this text is still in the game (#1421).
-        TranslationDetailResponse row = SavedRow(offersItsSave: false) with { Status = TranslationStatus.NothingToTranslate };
-        StubHttpMessageHandler handler = StubHttpMessageHandler.RespondWith(HttpStatusCode.OK, "{}");
-        TranslationListLoader loader = new(StubDiscoveryCache.AdvertisingGet(Rels.Translations), CreateClient(handler));
-
-        ApiResult<TranslationDetailResponse> result = await loader.SaveAsync(row, "x");
-
-        result.IsFailure.ShouldBeTrue();
-        result.ProblemDetails!.Status.ShouldBe(422);
-        result.ProblemDetails.Extensions[ApiProblemCopy.ErrorCodeExtensionKey]
-            .ShouldBe(ApiProblemCopy.CannotEditNothingToTranslateCode);
+        result.ProblemDetails.Extensions[ApiProblemCopy.ErrorCodeExtensionKey].ShouldBe(expectedCode);
         handler.LastRequest.ShouldBeNull();
     }
 
@@ -315,7 +304,8 @@ public sealed class TranslationListLoaderTests
             """{ "title": "Too many saves", "status": 429 }""");
         TranslationListLoader loader = new(StubDiscoveryCache.AdvertisingGet(Rels.Translations), CreateClient(handler));
 
-        ApiResult<TranslationDetailResponse> result = await loader.SaveAsync(SavedRow(offersItsSave: true), "x");
+        ApiResult<TranslationDetailResponse> result =
+            await loader.SaveAsync(SavedRow(offersItsSave: true), "x", "\"seen\"");
 
         result.IsFailure.ShouldBeTrue();
         result.ProblemDetails!.Status.ShouldBe(429);

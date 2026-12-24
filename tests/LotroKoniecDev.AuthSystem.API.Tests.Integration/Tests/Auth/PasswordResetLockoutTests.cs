@@ -155,7 +155,22 @@ public sealed partial class PasswordResetLockoutTests : EndpointsTestBase
         ApplicationUser user = await GetUserAsync(email);
         user.PasswordHash.ShouldNotBe(frozen.PasswordHash);
         user.LockoutEnd.ShouldBe(frozen.LockoutEnd);
+    }
+
+    [Theory]
+    [InlineData(ResetPath.Api)]
+    [InlineData(ResetPath.Page)]
+    public async Task Reset_ShouldNotLetTheNewPasswordIn_WhenAnOperatorFrozeTheAccount(ResetPath path)
+    {
+        // Arrange
+        (string email, Guid userId) = await RegisterAsync();
+        await FreezeAsync(userId, "infinity");
+        (await ResetAsync(path, email, await CreateResetTokenAsync(email), NewPassword)).Succeeded.ShouldBeTrue();
+
+        // Act
         FormOutcome signIn = await SignInOnTheLoginPageAsync(email, NewPassword);
+
+        // Assert
         signIn.Body.ShouldContain("Nieprawidłowy e-mail lub hasło.");
     }
 

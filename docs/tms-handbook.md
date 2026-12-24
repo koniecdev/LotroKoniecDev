@@ -424,7 +424,7 @@ The important value objects (VOs):
 
 | Value object | Wraps | Enforces |
 |---|---|---|
-| `LotroNotationVersion` | version string | max 12 chars, one to three segments, digits-and-dots grammar, canonical form (`48.0` → `48`) |
+| `LotroNotationVersion` | version string | max 11 chars, one to three segments, digits-and-dots grammar, canonical form (`48.0` → `48`) |
 | `FragmentKey` | FileId + GossipId | `FileId > 0`, `GossipId >= 0` (zero is legal — the patcher parser allows it, so the TMS must too) |
 | `TranslationSource` | English text + ArgsOrder + ArgsId | turns `"NULL"`/blank args into real `null`; **equality covers all three fields**, so a change in argument structure counts as a change of meaning even if the text is identical |
 | `DisplayName` | translator's name | trimmed, non-empty, max 150 |

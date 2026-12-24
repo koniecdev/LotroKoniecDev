@@ -121,7 +121,7 @@ nieustawiany). Wersja powstaje jako **`Unprocessed`**.
 
 | Value Object | Reguła | Dokładna wartość | Błąd |
 |--------------|--------|------------------|------|
-| **LotroNotationVersion** | niepuste, liczba członów, długość, gramatyka `digits(.digits)*`, **forma kanoniczna** | od 1 do **3** członów; max **12** znaków (surowych) | `GameVersionEntity.LotroNotationVersion.NullOrEmpty` / `.MoreSegmentsThanAllowed` / `.LongerThanAllowed` / `.InvalidFormat` (`LotroNotationVersion.cs`) |
+| **LotroNotationVersion** | niepuste, liczba członów, długość, gramatyka `digits(.digits)*`, **forma kanoniczna** | od 1 do **3** członów; max **11** znaków (surowych) | `GameVersionEntity.LotroNotationVersion.NullOrEmpty` / `.MoreSegmentsThanAllowed` / `.LongerThanAllowed` / `.InvalidFormat` (`LotroNotationVersion.cs`) |
 
 | # | Invariant | Reguła | Lokalizacja |
 |---|-----------|--------|-------------|

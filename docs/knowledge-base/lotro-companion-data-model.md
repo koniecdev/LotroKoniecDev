@@ -156,8 +156,11 @@ non_imbued_legacies no record carries a token of its own.
 
 **1,036 records with a DID and texts have no `name`:** effects 519, emotes 276, houses 211, items 14,
 traitTrees 13, legacies 2, titles 1. Every quest and every deed has one. Emotes carry a `command` and
-houses an `address` instead. In `races.xml` the `name` is a text token, and the English name is in
-`legacyLabel`.
+houses an `address` instead. In emotes, housing, traitTrees and legacies no record with texts has a
+name. In `races.xml` the `name` is a text token, and the English name is in `legacyLabel`.
+
+**Sizes.** The longest name has 175 characters (`titles.xml`), the longest English category label 82, and
+the longest name of an attribute that holds a token 19. Some names hold a line feed (781 sets, 378 items).
 
 | File | Records with a DID | With texts | Tokens | Of them on inner elements |
 |---|---|---|---|---|

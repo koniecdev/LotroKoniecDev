@@ -119,9 +119,10 @@ record rejects the whole upload (spec 0008). So a mapper gives a record with no 
 leaves it out, before it calls `Create`. 1,036 records with texts have no name. Every quest and every
 deed has one.
 
-No emote and no house with texts has a name. To leave those out would drop the whole kind, against Q1 of
-spec 0008, so they need a fallback name (#375). In `races.xml` the `name` is not a name but a text token,
-and the English name is in `legacyLabel`. `Create` cannot tell the two apart, so the mapper has to.
+In four files no record with texts has a name: emotes, houses, trait trees and legacies. To leave those
+records out would drop the whole kind, against Q1 of spec 0008, so they need a fallback name (#375). In
+`races.xml` the `name` is not a name but a text token, and the English name is in `legacyLabel`. `Create`
+cannot tell the two apart, so the mapper has to.
 
 ### 9. Never the word "entity" in this layer
 
@@ -169,8 +170,8 @@ only `birds.xml` could no longer replace its own kind. The chosen index does not
 
 ### C. The unique index on `(Kind, Did)`
 
-It enforces the same rule. Rejected. It cannot serve a lookup by DID alone, and an import that
-replaces a kind already has the index on `(Kind, Category, Level, Name)`.
+It enforces the same rule. Rejected. It serves a lookup by DID alone worse, with one search per kind,
+and an import that replaces a kind already has the index on `(Kind, Category, Level, Name)`.
 
 ### D. Keep our ids stable: update what exists and delete what is gone
 

@@ -77,4 +77,24 @@ public sealed class CompanionDatasetTests
         // Assert
         create.ShouldThrow<ArgumentException>();
     }
+
+    [Fact]
+    public void Create_NullPerKind_ShouldThrow()
+    {
+        // Act
+        Action create = () => CompanionDataset.Create("Update 50.4", null!, Importer, Now);
+
+        // Assert
+        create.ShouldThrow<ArgumentNullException>().ParamName.ShouldBe("perKind");
+    }
+
+    [Fact]
+    public void Create_DefaultImportTime_ShouldThrow()
+    {
+        // Act
+        Action create = () => CompanionDataset.Create("Update 50.4", [Quests], Importer, default);
+
+        // Assert
+        create.ShouldThrow<ArgumentException>().ParamName.ShouldBe("now");
+    }
 }

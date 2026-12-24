@@ -76,4 +76,14 @@ public sealed class CatalogTextSlotTests
         // Assert
         create.ShouldThrow<ArgumentException>();
     }
+
+    [Fact]
+    public void Create_NullFragmentKey_ShouldThrow()
+    {
+        // Act
+        Action create = () => CatalogTextSlot.Create(EntryId, "Name", null, 0, null!);
+
+        // Assert
+        create.ShouldThrow<ArgumentNullException>().ParamName.ShouldBe("fragmentKey");
+    }
 }

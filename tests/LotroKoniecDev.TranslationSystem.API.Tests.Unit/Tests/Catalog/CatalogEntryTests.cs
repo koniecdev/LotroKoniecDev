@@ -115,4 +115,24 @@ public sealed class CatalogEntryTests
         result.Error.Code.ShouldBe("CatalogEntry.Category.LongerThanAllowed");
         result.Error.Message.ShouldBe("The category exceeds maximum length of 100.");
     }
+
+    [Fact]
+    public void Create_NullDid_ShouldThrow()
+    {
+        // Act
+        Action create = () => CatalogEntry.Create(null!, Quest, "The Bird and Baby", null, null);
+
+        // Assert
+        create.ShouldThrow<ArgumentNullException>().ParamName.ShouldBe("did");
+    }
+
+    [Fact]
+    public void Create_NullKind_ShouldThrow()
+    {
+        // Act
+        Action create = () => CatalogEntry.Create(Did, null!, "The Bird and Baby", null, null);
+
+        // Assert
+        create.ShouldThrow<ArgumentNullException>().ParamName.ShouldBe("kind");
+    }
 }

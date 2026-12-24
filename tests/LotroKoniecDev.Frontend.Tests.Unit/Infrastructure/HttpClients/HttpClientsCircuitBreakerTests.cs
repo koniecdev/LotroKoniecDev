@@ -169,6 +169,7 @@ public sealed class HttpClientsCircuitBreakerTests
     [InlineData("GET", RowHref, "GET /api/v1/translations/{id}")]
     [InlineData("GET", OtherRowHref + "/same-source-text", "GET /api/v1/translations/{id}/same-source-text")]
     [InlineData("PUT", RowHref + "/translated-text", "PUT /api/v1/translations/{id}/translated-text")]
+    [InlineData("POST", RowHref + "/fill-identical", "POST /api/v1/translations/{id}/fill-identical")]
     [InlineData("DELETE", RowHref + "/translated-text", "DELETE /api/v1/translations/{id}/translated-text")]
     [InlineData("GET", TranslationSystemBaseUrl + "api/v1/catalog-entries/1879048439", "GET /api/v1/catalog-entries/{id}")]
     [InlineData("GET", TranslationSystemBaseUrl + "api/v1/translation-files/pl", "GET /api/v1/translation-files/pl")]

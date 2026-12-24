@@ -42,7 +42,7 @@ public sealed partial class EditorRefusedPostPanelTests : IClassFixture<Producti
     private const string UpsertWrite = "PUT upsert";
     private const string PanelRead = "GET panel";
 
-    /// <summary>The website's own number, which is internal to the Frontend: a breaker opens on this many failures.</summary>
+    /// <summary>The website's own number, which is internal to the Frontend: a breaker opens on no fewer calls.</summary>
     private const int BreakerMinimumThroughput = 10;
 
     /// <summary>The names ASP.NET Core gives the typed clients, which are internal to the Frontend.</summary>

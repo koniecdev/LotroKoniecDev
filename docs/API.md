@@ -367,7 +367,7 @@ known data breach. The e-mail is unique (case-insensitive, enforced by the uniqu
 regex-checked (`EmailConstants`), and it **is the login** (ADR-0022). The username is a
 **display-only name**: unique (case-insensitive), letters and digits only (`UsernameConstants`), ≤ 150;
 it never signs anyone in. A confirmed e-mail is **required to sign in**; lockout is **5 failed attempts
-/ 5 min**.
+/ 5 min**, and a successful password reset ends it (ADR-0053).
 
 > **Answers that hide whether an address has an account wait for a minimum time** (ADR-0059).
 > `auth/forgot-password`, `auth/reset-password`, `auth/confirm-email` and `auth/account/cancel-deletion`

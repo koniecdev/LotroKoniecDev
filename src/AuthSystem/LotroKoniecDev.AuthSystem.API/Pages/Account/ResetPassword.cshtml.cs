@@ -31,17 +31,20 @@ internal sealed partial class ResetPasswordModel : PageModel
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly IUserSessionRevoker _sessionRevoker;
     private readonly IResponseTimeFloor _responseTimeFloor;
+    private readonly TimeProvider _timeProvider;
     private readonly ILogger<ResetPasswordModel> _logger;
 
     public ResetPasswordModel(
         UserManager<ApplicationUser> userManager,
         IUserSessionRevoker sessionRevoker,
         IResponseTimeFloor responseTimeFloor,
+        TimeProvider timeProvider,
         ILogger<ResetPasswordModel> logger)
     {
         _userManager = userManager;
         _sessionRevoker = sessionRevoker;
         _responseTimeFloor = responseTimeFloor;
+        _timeProvider = timeProvider;
         _logger = logger;
     }
 
@@ -136,6 +139,10 @@ internal sealed partial class ResetPasswordModel : PageModel
             ErrorMessage = InvalidLinkMessage;
             return;
         }
+
+        // Only in memory. ResetPasswordAsync saves it in its one save (#874), and a refused reset saves nothing.
+        user.EndWrongPasswordLock(
+            _timeProvider.GetUtcNow(), _userManager.Options.Lockout.DefaultLockoutTimeSpan);
 
         IdentityResult result = await _userManager.ResetPasswordAsync(user, Token, NewPassword);
 

@@ -76,4 +76,19 @@ public sealed class ApplicationUser : IdentityUser<Guid>
         NormalizedEmailChangeRevertTo = null;
         EmailChangeRevertArmedAt = null;
     }
+
+    /// <summary>
+    /// For every password reset: the wrong guesses were against the old password (#1661). Wrong passwords
+    /// lock an account for <paramref name="lockTime"/> at most, so a lock that ends later is an operator's
+    /// freeze or a scheduled deletion, and it stays (ADR-0053).
+    /// </summary>
+    public void EndWrongPasswordLock(DateTimeOffset now, TimeSpan lockTime)
+    {
+        AccessFailedCount = 0;
+
+        if (LockoutEnd <= now + lockTime)
+        {
+            LockoutEnd = null;
+        }
+    }
 }

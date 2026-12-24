@@ -1154,8 +1154,9 @@ The trade-off (we own security updates and key management) is accepted; Part 12,
   non-existent account still checks a dummy password hash; "forgot password" and "resend
   confirmation" always claim success; and every anonymous answer that hides whether an account
   exists waits for a minimum time (ADR-0059).
-- **Lockout**: 5 failed attempts → 5-minute lock. The email-confirmation check runs *after*
-  password verification — otherwise it would be a timing oracle.
+- **Lockout**: 5 failed attempts → 5-minute lock, which a successful password reset ends
+  (ADR-0053). The email-confirmation check runs *after* password verification — otherwise it would
+  be a timing oracle.
 - **Rate limits**: per client address on both APIs, plus per-inbox and per-account budgets for
   mail and password checks (ADR-0053, ADR-0055, ADR-0057). The frontend forwards the visitor's
   address with a shared key, so all signed-in users do not share one bucket (ADR-0054). On the TMS

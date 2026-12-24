@@ -1,9 +1,10 @@
 # ADR-0053: Password Confirmation Is Braked per Account, Not by Identity's Lockout
 
 **Status:** Accepted (amended 2026-09-28 by #881 — the login page's deletion branch gets its own
-budget per account, see the amendment below)
+budget per account; amended 2026-12-24 by #1661 — a password reset ends the wrong-password lock; see
+the amendments below)
 **Date:** 2026-09-22
-**Decision-makers:** Solo maintainer (ticket #813; amendment #881, SEC-31)
+**Decision-makers:** Solo maintainer (ticket #813; amendments #881, SEC-31, and #1661)
 **Related:** AuthSystem.API (`Features/Auth`, `Services/RateLimiting`), Frontend HTTP resilience,
 ADR-0031 (deletion grace period locks the account through `LockoutEnd`), ADR-0046 (the rate-limit
 lesson on the auth pages), ADR-0052 (the export step-up, which surfaced this), tickets #690, #692,
@@ -257,3 +258,49 @@ budget as its fix. The lockout would also lock the owner out in the same way a b
 **Tests:** `DeletionScheduledLoginBudgetTests` (integration); a new test in `LoginPageTests` (one hash,
 the dummy one) and a new row in `ResponseTimeFloorEndpointTests` (the floor); two new `LoginModelTests`
 (unit).
+
+## Amendment (2026-12-24) — a password reset ends the wrong-password lock
+
+**Ticket:** #1661.
+
+Five wrong passwords lock an account for five minutes. A password reset set the new password but left
+that lock on. The login page checks the lock before the password and shows only the general message, so
+the right new password looked like a wrong one until the lock was over.
+
+**The owner's ruling (2026-12-06):** "a successful password reset lifts the wrong-password lock and sets
+the failed count to zero, on every reset path." So it covers a reset path that is added later too.
+
+**`LockoutEnd` holds three kinds of lock, and a reset ends only the first:**
+
+1. The lock after wrong passwords. Identity's `AccessFailedAsync` writes it.
+2. The lock of a scheduled deletion or an erased account (ADR-0031). The reset paths refuse an account
+   with a scheduled deletion before the reset. An erased account's lock never ends, so the rule below
+   keeps it too.
+3. A freeze that an operator sets by hand (runbook → "Rows vandalised on Tuesday, now it is Friday").
+
+**How they are told apart.** Identity's lock never ends later than now plus `DefaultLockoutTimeSpan`. A
+lock that ends later is of another kind and stays. `ApplicationUser.EndWrongPasswordLock` is the one
+place that holds this rule, and every reset path calls it right before `ResetPasswordAsync`. The change
+is only in memory at that point. The reset's own save writes it, so a reset still saves the account once
+(#874), and a refused reset writes nothing.
+
+**That a freeze stays is derived, not ruled.** Two sources point to it, and neither speaks about a reset:
+#700, decision 2 (a freeze "is lifted only when asked from the account's current mailbox"), and the
+runbook's last step ("Unlock the account only once its owner has a new password").
+
+**Open question:** whether a password change in the account settings ends this lock too. The ruling names
+resets only. The owner decides it in #1851.
+
+**Rejected alternatives.**
+
+- *A second save after the reset.* It can fail when the new password is already in place, the problem
+  #874 removed.
+- *One place that resets a password, so no path can forget the call.* A `UserManager` subclass that ends
+  the lock inside the reset is about 45 lines (a nine-parameter constructor and its registration) and
+  hides the behaviour from the reader. The method is about 10 lines and has two callers. #862 plans one
+  service for both callers, and then a single call is left.
+- *A column of its own for each kind of lock.* It needs a migration, and no product feature sets a freeze
+  today.
+
+**Tests:** `PasswordResetLockoutTests`, `DeletionGraceWindowTests` and `PasswordSaveTests`
+(integration); `ApplicationUserTests` (unit).

@@ -616,10 +616,13 @@ not arrive on this box, the admin mail will not arrive either, so fix that first
    of a rotation. An access token that was already issued keeps working until it expires, which takes
    at most five minutes.
 
-If the sign-in right after a successful reset shows "Nieprawidłowy e-mail lub hasło.", the account
-may be **locked**. Five wrong passwords lock it for 5 minutes, and anyone who knows the admin address
-can cause that, even before the first reset. A reset does not clear the lock. Wait 5 minutes and try
-again before you start another rotation.
+A successful reset also ends a lock that wrong passwords set (#1661), so the new password works at
+once. If the sign-in right after it still shows "Nieprawidłowy e-mail lub hasło.", somebody may have
+**locked the account again**: five wrong passwords lock it for 5 minutes, and anyone who knows the
+admin address can cause that. Wait 5 minutes and try again before you start another rotation. A reset
+does not unlock an account that you froze by hand
+([Rows vandalised on Tuesday, now it is Friday](#rows-vandalised-on-tuesday-now-it-is-friday)): unlock
+that one yourself.
 
 Two limits apply to the reset page, and they look different:
 
@@ -3002,11 +3005,15 @@ times.
 
    ```sql
    UPDATE authsystem."Users"
-   SET "LockoutEnabled" = true, "LockoutEnd" = 'infinity', "SecurityStamp" = gen_random_uuid()::text
+   SET "LockoutEnabled" = true, "LockoutEnd" = 'infinity', "SecurityStamp" = gen_random_uuid()::text,
+       "ConcurrencyStamp" = gen_random_uuid()::text
    WHERE "Id" = '<the user id>';
    DELETE FROM authsystem."OpenIddictTokens" WHERE "Subject" = '<the user id>';
    DELETE FROM authsystem."OpenIddictAuthorizations" WHERE "Subject" = '<the user id>';
    ```
+
+   The new concurrency stamp makes a save that read the account before this UPDATE fail, so it cannot
+   write the old row back over the freeze. A password reset does not lift this freeze (#1661).
 
 2. **Find the account's translator profile and the start of the damage:**
 

@@ -45,9 +45,10 @@ everything that matters must be committed and pushed.
    replaces the default view with a comments-only one, so a comment-free issue prints nothing and
    still exits 0. Next, run `/ticket` step 0's check "Does the ticket already have a branch?"
    (`.claude/commands/ticket.md`); a stop there → `STATUS: BLOCKED` (category: mis-scope) with the
-   PR's link or the branch names. For each `Depends on #X`, verify it is satisfied; an open blocking
-   dependency → `STATUS: BLOCKED` (category: dependency). Issues predating the 2026-06 pivot may
-   describe a dead world (MediatR, one shared Application, auth in M5) — **CLAUDE.md wins**; note the conflict and
+   PR's link or the branch names, or `pr-state-unknown` when the lookup kept failing. For
+   each `Depends on #X`, verify it is satisfied; an open blocking dependency →
+   `STATUS: BLOCKED` (category: dependency). Issues predating the 2026-06 pivot may describe a dead
+   world (MediatR, one shared Application, auth in M5) — **CLAUDE.md wins**; note the conflict and
    plan the current world. That plan still goes through the challenge below, like any other: a
    ruling wins over the ticket's text, but when the challenge names a better design that needs the
    maintainer, the result is `BLOCKED` (design-choice), not the build.
@@ -293,8 +294,9 @@ everything that matters must be committed and pushed.
    after you open it.
    **Once the PR is open, check its state right before every push** (#1097). The rule and the
    recipe are the bullet "Once the PR is open, check its state" in `/ticket` step 8
-   (`.claude/commands/ticket.md`): read it before your first push after `gh pr create`. In the
-   loop it ends like this:
+   (`.claude/commands/ticket.md`): read it before your first push after `gh pr create`. From then on
+   a stop pushes nothing, also where step 6 or 7 says to push the branch: `QUESTIONS` names the
+   commits that wait on the local branch. In the loop the state check ends like this:
    - `MERGED`: the follow-up PR's body file is `/tmp/claude-ticket-$ARGUMENTS/follow-up-body.md`,
      written as step 7 says, and step 9 runs on it before `gh pr create`. The follow-up PR is the
      PR from then on, so this step goes on with it. The final message names it under `PR:` and

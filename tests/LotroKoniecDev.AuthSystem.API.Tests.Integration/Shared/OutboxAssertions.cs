@@ -80,9 +80,9 @@ internal static class OutboxAssertions
     }
 
     /// <summary>
-    /// One line per outbox row for the output of a failed test. A mail that never came tells nothing by
-    /// itself; the row shows whether the relay could not publish it or the consumer did not finish it.
-    /// The payload stays out. It never throws, because it also runs after a test that passed.
+    /// One line per outbox row for the output of a failed test: it shows whether the relay could not publish
+    /// the message or the consumer did not finish it. The payload stays out. It never throws, because it also
+    /// runs after a test that passed.
     /// </summary>
     public static async Task<string> DescribeOutboxAsync(AuthSystemApiFactory factory)
     {

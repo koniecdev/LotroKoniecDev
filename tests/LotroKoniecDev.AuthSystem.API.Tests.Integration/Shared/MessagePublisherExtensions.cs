@@ -15,11 +15,10 @@ internal static class MessagePublisherExtensions
     private static readonly TimeSpan ShortestTimedOutAttempt = TimeSpan.FromSeconds(5);
 
     /// <summary>
-    /// The publisher gives up on a broker that does not answer after 10 seconds for a connect and 20 for a
-    /// declaration, because in production the relay tries again. A test that publishes directly has no relay,
-    /// so this tries again until <see cref="RabbitMqBrokerFixture.WaitLimit"/> (#1471). Both limits end before
-    /// the message is sent, so it never goes out twice. Any other failure is thrown at once. The publisher
-    /// waits for the broker's confirmation with no limit of its own, so the same limit ends that wait too.
+    /// Tries again like the relay in production when the broker does not answer within the publisher's own
+    /// limit, 10 seconds for a connect and 20 for a declaration (#1471). Nothing is sent at that point, so the
+    /// message never goes out twice, and any other failure is thrown at once. The publisher waits for the
+    /// confirmation with no limit, so <see cref="RabbitMqBrokerFixture.WaitLimit"/> ends everything.
     /// </summary>
     public static async Task PublishWhenReachableAsync(
         this IMessagePublisher publisher,

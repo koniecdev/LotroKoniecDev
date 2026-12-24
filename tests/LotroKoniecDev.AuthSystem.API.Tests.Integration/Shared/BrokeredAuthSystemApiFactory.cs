@@ -17,12 +17,11 @@ namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 /// spy. It is the only host where the whole pipeline runs in one process.
 /// </summary>
 /// <remarks>
-/// The relay and the consumer wait 30 seconds after one failure, longer than a test should wait for a mail,
-/// so both run on a <see cref="ShortPauseTimeProvider"/> (#1471). The relay then tries five times in the
+/// Production waits 30 seconds after one failure, longer than a test should wait for a mail, so the relay and
+/// the consumer run on a <see cref="ShortPauseTimeProvider"/> (#1471). The relay then tries five times in the
 /// first 37 seconds, and its idle sweep still takes 6 minutes, so a lost wake-up still fails a test. The
-/// consumer looks at its subscription every second and recovery starts after 100 ms, so recovery still
-/// comes before the second look, as in production. The consumer's log lines name production's pauses, not
-/// the short ones.
+/// consumer's recovery still comes before its second look, as in production, and its log lines name
+/// production's pauses.
 /// </remarks>
 public sealed class BrokeredAuthSystemApiFactory : AuthSystemApiFactory
 {

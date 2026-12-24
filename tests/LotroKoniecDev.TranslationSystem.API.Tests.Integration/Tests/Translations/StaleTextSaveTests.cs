@@ -290,8 +290,8 @@ public sealed class StaleTextSaveTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("PUT", "api/v1/translations/{id}/translated-text")]
-    [InlineData("POST", "api/v1/translations/{id}/fill-identical")]
+    [InlineData("PUT", "api/v1/translations/{id:guid}/translated-text")]
+    [InlineData("POST", "api/v1/translations/{id:guid}/fill-identical")]
     public void TheEndpoint_ShouldDescribeTheHeaderItNeeds(string method, string path)
     {
         // Arrange: the API's own description is what a developer sends requests from.
@@ -304,7 +304,10 @@ public sealed class StaleTextSaveTests : IAsyncLifetime
             .Single(description => description.HttpMethod == method && description.RelativePath == path);
 
         // Assert
-        endpoint.ParameterDescriptions.Single(parameter => parameter.Source == BindingSource.Header).Name.ShouldBe("If-Match");
+        endpoint.ParameterDescriptions
+            .Where(parameter => parameter.Source == BindingSource.Header)
+            .Select(parameter => parameter.Name)
+            .ShouldBe(["If-Match"]);
     }
 
     public StaleTextSaveTests(TranslationSystemApiFactory factory)

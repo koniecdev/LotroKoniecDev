@@ -36,16 +36,24 @@ public sealed class SpyEmailChangeEmailSender : IEmailChangeEmailSender
     }
 
     public Task<Result> SendChangeRequestedWarningAsync(
-        Guid userId, string currentEmail, string newEmail, CancellationToken cancellationToken)
+        Guid userId,
+        string currentEmail,
+        string newEmail,
+        DateTimeOffset? earlierUndoEndsAt,
+        CancellationToken cancellationToken)
     {
-        _warnings.Enqueue(new Warning(currentEmail, newEmail));
+        _warnings.Enqueue(new Warning(currentEmail, newEmail, earlierUndoEndsAt));
         return Task.FromResult(Result.Success());
     }
 
     public Task<Result> SendChangedNoticeAsync(
-        Guid userId, string newEmail, string previousEmail, CancellationToken cancellationToken)
+        Guid userId,
+        string newEmail,
+        string previousEmail,
+        bool undoLinkSent,
+        CancellationToken cancellationToken)
     {
-        _changedNotices.Enqueue(new ChangedNotice(newEmail, previousEmail));
+        _changedNotices.Enqueue(new ChangedNotice(newEmail, previousEmail, undoLinkSent));
         return Task.FromResult(Result.Success());
     }
 
@@ -150,9 +158,9 @@ public sealed class SpyEmailChangeEmailSender : IEmailChangeEmailSender
 
     public sealed record Verification(string Recipient, string Token);
 
-    public sealed record Warning(string Recipient, string TargetAddress);
+    public sealed record Warning(string Recipient, string TargetAddress, DateTimeOffset? EarlierUndoEndsAt);
 
-    public sealed record ChangedNotice(string Recipient, string PreviousEmail);
+    public sealed record ChangedNotice(string Recipient, string PreviousEmail, bool UndoLinkSent);
 
     public sealed record RevertOffer(string Recipient, string TargetAddress, string RevertToken);
 }

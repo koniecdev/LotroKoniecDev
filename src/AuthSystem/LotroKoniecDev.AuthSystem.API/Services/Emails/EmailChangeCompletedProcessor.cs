@@ -16,7 +16,8 @@ namespace LotroKoniecDev.AuthSystem.API.Services.Emails;
 /// <remarks>
 /// The revert token is built from the payload, because the row no longer holds the previous address,
 /// which is half of the token's purpose. Safe to run twice: a repeat sends the same notices with a fresh
-/// token, or no link once a confirm back to the armed address has settled the chain (#684).
+/// token, or no link once the undo it armed is gone: settled by a move back (#684), or replaced by the
+/// undo of a later change (#1789).
 /// </remarks>
 internal sealed partial class EmailChangeCompletedProcessor : IEmailMessageProcessor
 {
@@ -82,8 +83,9 @@ internal sealed partial class EmailChangeCompletedProcessor : IEmailMessageProce
             return Result.Success();
         }
 
-        // Only the change that armed the undo carries its link: after A to B to C, the B-to-C message
-        // sends none, so an attacker gets nothing to burn before the owner clicks (ADR-0048).
+        // Only the change that armed the undo carries its link: after A to B to C while the first undo
+        // works, the B-to-C message sends none, so an attacker gets nothing to burn before the owner
+        // clicks (ADR-0048).
         bool armedByThisChange = string.Equals(
             _userManager.NormalizeEmail(user.EmailChangeRevertTo),
             _userManager.NormalizeEmail(message.PreviousEmail),
@@ -116,13 +118,13 @@ internal sealed partial class EmailChangeCompletedProcessor : IEmailMessageProce
         }
 
         return await _emailChangeEmailSender.SendChangedNoticeAsync(
-            user.Id, message.NewEmail, message.PreviousEmail, cancellationToken);
+            user.Id, message.NewEmail, message.PreviousEmail, armedByThisChange, cancellationToken);
     }
 
     [LoggerMessage(
         EventId = EventIds.EmailChangeDispatchStaleRequest,
         Level = LogLevel.Information,
-        Message = "No undo link for user {UserId}: an earlier change in the chain already armed one")]
+        Message = "No undo link for user {UserId}: this change armed no undo, or its undo is gone by now")]
     private static partial void LogNoUndoArmed(ILogger logger, Guid userId);
 
     [LoggerMessage(

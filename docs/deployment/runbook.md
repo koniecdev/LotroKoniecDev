@@ -720,8 +720,9 @@ Then set the password through the reset mail, as for any new admin (the four ste
 
 When the INSERT refuses a row at your address, what to do depends on whose account it is:
 
-- **`undo_armed` is true.** An e-mail change moved someone else's account onto your address, and its
-  owner can still take it back with the undo link. Do not delete it. Put another address into
+- **`undo_armed` is true.** An e-mail change moved someone else's account onto your address. Its owner
+  can take it back with the undo link for 14 days after the change. The row stays `undo_armed` after
+  that too, so treat it the same way: do not delete it. Put another address into
   `AUTH_ADMIN_EMAIL` and recreate auth-api (the command under Reseed traps).
 - **`EmailConfirmed` is false.** Nobody proved they own the address. Delete the row and restart
   auth-api, so the seeder creates the admin.
@@ -3243,7 +3244,7 @@ and that procedure puts auth back as it was just before the restore.
    `E-mail change reverted` line for an account that had a deletion waiting). The undo also moved
    the address back, so the restored row may still hold the other address, and the cancel above
    gives `UPDATE 0`. Then redo the undo itself, matched by the address it went back to (or by
-   `"Id"`):
+   `"Id"`). The last condition lets it use only an undo that still worked when the link was clicked:
 
    ```sql
    UPDATE authsystem."Users"
@@ -3251,8 +3252,15 @@ and that procedure puts auth back as it was just before the restore.
        "PasswordHash" = NULL, "SecurityStamp" = gen_random_uuid()::text, "EmailChangeRevertStamp" = gen_random_uuid(),
        "EmailChangeRevertTo" = NULL, "NormalizedEmailChangeRevertTo" = NULL, "EmailChangeRevertArmedAt" = NULL,
        "DeletionScheduledAt" = NULL, "LockoutEnd" = NULL, "AccessFailedCount" = 0
-   WHERE "NormalizedEmailChangeRevertTo" = upper('<address from the mail>') AND "EmailChangeRevertTo" IS NOT NULL;
+   WHERE "NormalizedEmailChangeRevertTo" = upper('<address from the mail>') AND "EmailChangeRevertTo" IS NOT NULL
+     AND "EmailChangeRevertArmedAt" > timestamptz '<time of the undo, UTC>' - interval '14 days';
    ```
+
+   Never drop that condition when you match by `"Id"`. An ended undo stays on the row until the next
+   change replaces it (#1789), so the row can name an address its owner left long ago. When the row
+   matches and only this condition fails, the link belonged to a change made after the dump, and the
+   restored row is normally already on the address the undo went back to. Then run the cancel statement
+   above for that row, by `"Id"`: it clears what the undo cleared.
 4. **Sign everyone out, and send every erasure again.** The auth dump brings back sign-in sessions
    and refresh tokens that were ended after the dump. Delete every row of
    `authsystem."SignInSessions"` and `authsystem."OpenIddictTokens"`; everyone signs in again. The

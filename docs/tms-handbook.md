@@ -1127,7 +1127,8 @@ The trade-off (we own security updates and key management) is accepted; Part 12,
 
 - **Email is the login**; it must be confirmed before the first sign-in and is unique at the
   database level (case-insensitive). A user can change it from "Moje konto": the change waits for
-  a link sent to the new address, and the old address gets a 14-day link to undo it (ADR-0048).
+  a link sent to the new address, and the old address gets a 14-day link to undo it, unless the undo
+  link of an earlier change still works (ADR-0048).
 - **Username is a display-only name**: unique, ASCII letters and digits only, enforced from one
   shared constant in three layers (validator, register page, Identity options). Emails contain
   `@` and usernames cannot, so the two never collide.

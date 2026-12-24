@@ -27,17 +27,27 @@ internal interface IEmailChangeEmailSender
     /// <summary>
     /// To the old address, while the change is still pending: somebody asked to move this account.
     /// </summary>
+    /// <remarks>
+    /// While the undo of an earlier change works, this change sends no link of its own. Then
+    /// <paramref name="earlierUndoEndsAt"/> says when that undo ends, and the mail points at the earlier
+    /// link and says that a move back to that address ends it at once. With null the mail promises a link.
+    /// </remarks>
     Task<Result> SendChangeRequestedWarningAsync(
         Guid userId,
         string currentEmail,
         string newEmail,
+        DateTimeOffset? earlierUndoEndsAt,
         CancellationToken cancellationToken);
 
-    /// <summary>To the new address, after the change: this is now your login.</summary>
+    /// <summary>
+    /// To the new address, after the change: this is now your login. It mentions the undo link only when
+    /// this change sent one to the previous address.
+    /// </summary>
     Task<Result> SendChangedNoticeAsync(
         Guid userId,
         string newEmail,
         string previousEmail,
+        bool undoLinkSent,
         CancellationToken cancellationToken);
 
     /// <summary>

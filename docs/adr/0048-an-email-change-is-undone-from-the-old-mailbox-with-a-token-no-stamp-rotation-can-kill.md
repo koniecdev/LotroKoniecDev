@@ -3,10 +3,11 @@
 **Status:** Accepted (amended 2026-09-19 by #684 — the freed address is reserved, see rule 4 — and by
 #685 — a scheduled deletion may not outlive the undo, see rule 5 — and by #864 — only a real
 duplicate is reported as a taken address, and by #866 — so is a duplicate Identity's own check finds —
-and on 2026-11-14 by #905 — rule 4 is enforced by one Identity user validator)
+and on 2026-11-14 by #905 — rule 4 is enforced by one Identity user validator — and on 2026-12-24 by
+#1789 — a chain also ends when its undo ends, see rule 1)
 **Date:** 2026-08-20
 **Decision-makers:** Solo maintainer (ticket #671, LEGAL-14, legal & GDPR pack #459; amendments #684, SEC-06,
-#685, SEC-07, #864, #866 and #905, SEC-32)
+#685, SEC-07, #864, #866, #905, SEC-32, and #1789, SEC-40)
 **Related:** ADR-0031 (the same threat, answered for deletion), ADR-0038 (the one dispatch
 pipeline every e-mail here rides), ADR-0046 (what may be said behind a verified password),
 spec 0013, `Features/Auth/RequestEmailChange`, `Pages/Account/ConfirmEmailChange`,
@@ -87,16 +88,31 @@ addresses (`RevertEmailChange:{previous}->{new}`).
 after the same threat was found reaching the undo from a direction the token could not see.**
 
 1. *Arm at most one undo per chain, at the address the chain started from.*
-   `ApplicationUser.EmailChangeRevertTo` is set by the first change since the last revert and never
-   overwritten. Only the change that armed it carries a link. This is what makes a second change
-   worthless to an attacker: after A→B→C nothing is mailed to B, so there is no token in their
+   `ApplicationUser.EmailChangeRevertTo` is set by the first change of a chain and is not overwritten
+   while that undo works. Only the change that armed it carries a link. This is what makes a second
+   change worthless to an attacker: after A→B→C nothing is mailed to B, so there is no token in their
    hands at all.
+   **When a chain ends (amended 2026-12-24, #1789).** A chain ends when its undo is used, when the
+   account moves back to the armed address while the undo works (rule 4), when the account is erased,
+   or when the undo's 14 days are over. The last case was missing. `EmailChangeRevertTo` stayed on the
+   row after the link had died, so an account that changed its address once never got an undo link
+   again. `ConfirmEmailChange` now asks `IEmailChangeRevertWindow` first, and disarms an undo that has
+   ended before it looks at the row. So the next change arms a new undo at the address the account
+   leaves, also when it moves back to the first address. A row with no arming time counts as ended, as
+   in rule 4. No job clears ended undos: the readers compare the time when they read. The undo endpoint
+   itself does not yet, so a link that was mailed late can work for days longer (#1170).
+   The two mails follow the same rule. The warning before a change promises a link only when no earlier
+   undo works. Otherwise it points at the link sent earlier, says when it ends, and says that a move back
+   to that address ends it at once. The notice to the new address mentions a link only when this change
+   sent one.
 2. *The row decides the destination, never the link.* A revert restores `EmailChangeRevertTo`, not
    the address the presented token names. Even a leaked token can only put the account back where
-   the owner started.
+   the current chain started.
 3. *Rotate `EmailChangeRevertStamp` on a successful revert, and bake it into every token.* This is
    what makes a link single-use, together with the refusal when the account is already back on the
-   armed address.
+   armed address. **Arming rotates it too (#1789).** A link that was mailed late can outlive its own
+   window, and rule 2 would send it to the newly armed address. With a new stamp on every arming, a
+   link works only for the undo it was made for.
 4. *Reserve the armed address for as long as the link lives* (added by #684, SEC-06). The original
    three rules all protect the token, and the attack that got through did not touch it: take the
    address instead. `RevertEmailChange` refuses when the armed address belongs to another account,
@@ -127,12 +143,13 @@ after the same threat was found reaching the undo from a direction the token cou
    arming an address means having confirmed it, because `SignIn.RequireConfirmedEmail` blocks the
    login and `RequestEmailChange` wants the password too. Nobody can reserve an address they do not
    already own.
-   **Coming back settles the chain.** A confirm that lands the account on the armed address disarms
-   the row and rotates `EmailChangeRevertStamp`, exactly as a successful revert does. Without it the
-   row would stay armed at the first change's timestamp, and a later change away would still mint a
-   fresh 14-day link off it — a link outliving the reservation meant to protect its address, which
-   is this ticket's own bug again. Only someone reading the armed mailbox can reach that branch: the
-   confirm link goes there. Re-arming then starts a new window, which is what rule 1 always meant —
+   **Coming back settles the chain.** A confirm that lands the account on the armed address while the
+   undo works disarms the row and rotates `EmailChangeRevertStamp`, exactly as a successful revert
+   does. After the undo has ended, a move back is a change like any other and arms a new undo at the
+   address it leaves (#1789). Without the disarming the row would stay armed at the first change's
+   timestamp, and a later change away would still mint a fresh 14-day link off it — a link outliving
+   the reservation meant to protect its address, which is #684's own bug again. Only someone reading
+   the armed mailbox can reach that branch: the confirm link goes there. Re-arming then starts a new window, which is what rule 1 always meant —
    "never re-aim the target" is about where the undo points, not about when the chain ends.
 
 5. *A scheduled deletion may not outlive the undo* (added by #685, SEC-07). Rule 4 protects the
@@ -159,7 +176,8 @@ The two rejected shapes, kept because each looks correct until it is attacked:
 
 Both fell to the same thing — a token that names its own destination is a bearer credential, and
 after a chain of changes the attacker holds one. Rule 1 stops one being issued to them; rule 2
-makes it useless if one ever is.
+makes it useless if one ever is. Both protect the owner only while the owner's own undo works: see the
+price of #1789 below.
 
 The four columns are **new nullable fields**, so this ADR no longer ships without a migration. They
 are additive and expand-only, which is the cheapest shape ADR-0023 allows, and they buy the
@@ -198,12 +216,34 @@ revert token must do.
 - **A revert token outlives a password change by design.** That is the whole point, and it means
   the token cannot be cancelled by rotating the stamp — the usual lever in this codebase. Anyone
   touching `EmailChangeRevertTokenProvider` must understand that omitting the stamp is the
-  requirement, not an oversight. What replaces it is `EmailChangeRevertStamp`, rotated on revert
-  and only on revert.
-- **A second change in a chain gets no undo link.** If the *owner* legitimately changes twice, the
-  second change sends its notices without one, and their outstanding link still restores to where
-  the chain started rather than to the intermediate address. Slightly surprising, and the safe way
-  round: the alternative hands a working link to whoever holds the intermediate mailbox.
+  requirement, not an oversight. What replaces it is `EmailChangeRevertStamp`, rotated when an undo is
+  armed and when a chain is settled (a revert, or a move back while the undo works), never by a
+  password change.
+- **A second change gets no undo link while the first undo works.** If the *owner* legitimately
+  changes twice within 14 days, the second change sends its notices without one, and their outstanding
+  link still restores to where the chain started rather than to the intermediate address. Slightly
+  surprising, and the safe way round: the alternative hands a working link to whoever holds the
+  intermediate mailbox. The same rule leaves one attack open: an owner who changed A→B and is attacked
+  within those 14 days gets no link at B. The only link is at A, and an owner who no longer reads A has
+  no undo in those days.
+- **What #1789 costs.** All five follow from "a chain ends when its undo ends":
+  - A thief who waits out the 14 days and changes the address again gets an undo link to an address
+    that was already theirs. The owner had no working link at that point before #1789 either.
+  - The same holds when the owner takes the account back after the end. A thief moved it from A to B, the
+    owner missed the 14 days but still knows the password, signs in with B and moves the account back to
+    A, or to any other address. That move arms an undo at B, so the mailbox of the thief holds a working
+    link for 14 days. Before #1789 such a move armed nothing. The owner cannot end that undo early: a
+    password change does not end it, and the cancel link of a scheduled deletion goes to B too (rule 5).
+    The server cannot tell this owner from a thief: both know the password and leave B. The other side of
+    it is the case the ticket asks for, an owner at B who is protected when a thief moves the account.
+  - That next change overwrites the armed address, so the row no longer shows where the owner started.
+    The dead-link page and the undo offer send such an owner to the administrator, and the change log
+    masks addresses, so an operator has less to go on.
+  - A new arming ends an older link that was mailed late and still had some days left. The owner ruled on
+    #1170 that the link ends 14 days after the change, so this takes nothing that was meant to last. The
+    undo mail now counts the 14 days from the change too, as the dead-link page does, not from sending.
+  - After a thief has waited out one window, the armed address can be the thief's own. So a recovery
+    with an operator's help (#698) has to decide what happens to an armed undo.
 - **Unused tokens from before the last revert are dead, including ones their owner still wanted.**
   Rotating on revert is deliberately blunt: it cannot tell the attacker's token from a second
   legitimate one. A user who had two changes in flight and reverts one loses the other's link and
@@ -246,8 +286,9 @@ revert token must do.
   #684 has no timestamp and is read as unreserved. And the arming is stamped at confirm time while
   the token is minted later, by the outbox processor at send time, so the reservation closes that
   much before the token does. Normally the gap is the dispatch delay, seconds; a failing relay
-  stretches it, but delivery is capped at `RabbitMqTopology.EmailDeliveryLimit` (5) attempts before
-  the message is dead-lettered, so it cannot grow to days. `RevertEmailChange` keeps refusing when
+  stretches it. Delivery is capped at `RabbitMqTopology.EmailDeliveryLimit` (5) attempts before the
+  message is dead-lettered, but an operator can replay a parked message by hand for 7 days
+  (ADR-0036), so the gap can reach days. `RevertEmailChange` keeps refusing when
   the armed address belongs to somebody else, with its own page message, and the password is left
   alone.
 - **The undo itself respects another account's reservation (since #905).** The undo checks only its
@@ -289,6 +330,16 @@ revert token must do.
   audit row. Rejected as YAGNI for now: it buys nothing the token does not already give, and it
   costs a migration plus expand/backfill discipline on a ~zero-user table. Revisit if we ever need
   to *show* a pending change in the UI or to cancel one administratively.
+- **An undo link for every change** (weighed again for #1789). It would also give the owner a link
+  after every later change. Rejected: after A→B→C the thief at B would hold a working link and could
+  click first, which is the second rejected shape above.
+- **A scheduled job that clears ended undos** (#1789). Rejected: the reservation, the deletion date and
+  the second cancel e-mail already compare the time when they read. A job would be a second way to say
+  the same thing, and a late run would bring the bug back.
+- **A separate row for each undo, with its own end and a token that names the row** (#1789). The
+  cleanest model: an ended undo could never be taken for a live one. Rejected on size for now: it needs
+  a table, a migration in stages, and new versions of the reservation, the erasure and the runbook's
+  restore steps. The stamp rotated on every arming already ties a link to one undo.
 - **Step up with a second factor.** There is no second factor in the product. Out of scope.
 - **Use Identity's built-in `GenerateChangeEmailTokenAsync` / `ChangeEmailAsync` for the confirm
   leg.** Both are public, and `ChangeEmailAsync` sets the address, sets `EmailConfirmed`, rotates
@@ -321,7 +372,7 @@ revert token must do.
   Those two assertions are this ADR, executable.
 - `EmailChangeCompletedProcessor` mints and sends a revert link only when `EmailChangeRevertTo`
   still names the address this message came from. A redelivery therefore cannot arm a second link,
-  and a later change in the chain cannot arm one at all. Its unit tests must stub
+  and a later change cannot arm one at all while the first undo works. Its unit tests must stub
   `UserManager.NormalizeEmail`: an unstubbed substitute returns null on both sides and
   `string.Equals(null, null)` is true, which silently walks every test past that branch.
 - Every value that arrives in one of these links is checked for shape before the page prints it or

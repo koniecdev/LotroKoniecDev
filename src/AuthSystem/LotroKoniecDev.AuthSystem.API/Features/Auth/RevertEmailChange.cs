@@ -125,7 +125,8 @@ internal sealed partial class RevertEmailChange
             }
 
             // The row decides where the account goes, never the link: the token proves who is asking, the
-            // armed target says where. A second change cannot arm a target, so it gives an attacker nothing.
+            // armed target says where. While that undo works, a second change cannot arm another target, so
+            // it gives an attacker nothing.
             string? revertTarget = user.EmailChangeRevertTo;
             if (string.IsNullOrWhiteSpace(revertTarget))
             {

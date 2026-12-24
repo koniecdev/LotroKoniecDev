@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Options;
+using LotroKoniecDev.AuthSystem.API.Extensions;
 using LotroKoniecDev.AuthSystem.API.Services.Emails.Templates;
 using LotroKoniecDev.AuthSystem.Infrastructure.Emails;
 using LotroKoniecDev.AuthSystem.Persistence.Identity;
@@ -78,8 +79,18 @@ internal sealed class EmailChangeEmailSender : IEmailChangeEmailSender
         Guid userId,
         string currentEmail,
         string newEmail,
+        DateTimeOffset? earlierUndoEndsAt,
         CancellationToken cancellationToken)
     {
+        // The exception for a move back stands in every such mail. A mail that names it only when it applies
+        // would tell its reader whether they typed the earlier address (#860).
+        string undoNote = earlierUndoEndsAt is { } endsAt
+            ? "Gdy zmiana adresu jednak dojdzie do skutku, cofniesz ją linkiem, który wysłaliśmy już na wcześniejszy "
+              + "adres konta. Przywróci on konto na tamten adres i unieważni to hasło. "
+              + $"Link wygaśnie dnia {endsAt.ToPolandDateTimeText()}. Do tego czasu nie wyślemy nowego. "
+              + "Wyjątek: gdy ta zmiana przenosi konto z powrotem na tamten adres, link przestanie działać razem z nią i jej nie cofnie."
+            : "Gdy zmiana adresu jednak dojdzie do skutku, wyślemy tu link, którym cofniesz ją i unieważnisz to hasło.";
+
         EmailTemplateModel template = new()
         {
             Preheader = "Ktoś poprosił o zmianę adresu e-mail Twojego konta.",
@@ -90,9 +101,7 @@ internal sealed class EmailChangeEmailSender : IEmailChangeEmailSender
                 "Nic jeszcze się nie zmieniło. Adres zmieni się tylko wtedy, gdy ktoś potwierdzi zmianę z tamtej skrzynki.",
                 "Jeśli to Ty — nie musisz nic robić z tą wiadomością."
             ],
-            SecurityNote =
-                "Jeśli to nie Ty — natychmiast zmień hasło. Ktoś inny je zna. Gdy zmiana adresu jednak dojdzie do skutku, "
-                + "wyślemy tu link, którym cofniesz ją i unieważnisz to hasło."
+            SecurityNote = $"Jeśli to nie Ty — natychmiast zmień hasło. Ktoś inny je zna. {undoNote}"
         };
 
         return SendAsync(
@@ -108,6 +117,7 @@ internal sealed class EmailChangeEmailSender : IEmailChangeEmailSender
         Guid userId,
         string newEmail,
         string previousEmail,
+        bool undoLinkSent,
         CancellationToken cancellationToken)
     {
         EmailTemplateModel template = new()
@@ -120,8 +130,9 @@ internal sealed class EmailChangeEmailSender : IEmailChangeEmailSender
                 "Adres e-mail jest jednocześnie loginem, więc następne logowanie wykonaj już tym adresem.",
                 "Ze względów bezpieczeństwa wszystkie sesje zostały zakończone — zaloguj się ponownie."
             ],
-            SecurityNote =
-                "Jeśli to nie Ty zmieniałeś(-aś) adres, skorzystaj z linku wysłanego na poprzedni adres, aby cofnąć zmianę."
+            SecurityNote = undoLinkSent
+                ? "Jeśli to nie Ty zmieniałeś(-aś) adres, skorzystaj z linku wysłanego na poprzedni adres, aby cofnąć zmianę."
+                : null
         };
 
         return SendAsync(
@@ -152,7 +163,7 @@ internal sealed class EmailChangeEmailSender : IEmailChangeEmailSender
                 $"Konto w {EmailBranding.Name}, które działało na tym adresie, korzysta od teraz z adresu {newEmail}.",
                 "Jeśli to Ty — nie musisz nic robić.",
                 $"Jeśli to nie Ty, użyj przycisku poniżej. Cofnie on zmianę, przywróci ten adres i unieważni obecne hasło, "
-                + $"a następnie pozwoli Ci ustawić nowe. Link działa przez {EmailDurationText.DescribeFor(revertWindow)} od wysłania tej wiadomości."
+                + $"a następnie pozwoli Ci ustawić nowe. Link działa przez {EmailDurationText.DescribeFor(revertWindow)} od zmiany adresu."
             ],
             CallToAction = new EmailCallToAction("To nie ja — cofnij zmianę", link),
             SecurityNote =

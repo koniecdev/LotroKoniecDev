@@ -462,9 +462,9 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   on, or an inline script, is an ADR-first architecture change. A form takes at most 1 MB: a page that needs more
   raises the limit only for itself and for the accounts that need it, never for the whole site. Both APIs
   read a request body of at most 1 MB too: an endpoint that needs more raises it only for itself, and a new
-  website client to an API carries `JsonBodyLimitDelegatingHandler`. A page that draws a named form only after its
-  data loaded puts `<PostedFormTarget>` in its load-failure branch (#1122); a page whose row forms
-  change after a post also redirects after a success, and puts `<PostedFormTarget>` in its loaded
+  website client to an API carries `JsonBodyLimitDelegatingHandler`. A page that draws a named form only
+  after its data loaded puts `<PostedFormTarget>` in its load-failure branch (#1122); a page whose row
+  forms change after a post also redirects after a success, and puts `<PostedFormTarget>` in its loaded
   branch for its own forms the fresh list no longer draws (#1488); a page anyone may read that draws
   forms for a signed-in user carries `[Authorize(Policy = ReadOnlyForVisitorsPolicy.Name)]`, not
   `[AllowAnonymous]` (#1493). Why: `.claude/rules/frontend.md`.

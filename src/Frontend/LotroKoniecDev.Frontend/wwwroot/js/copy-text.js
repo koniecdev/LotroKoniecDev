@@ -16,6 +16,14 @@
         if (region) { region.textContent = text; }
     }
 
+    // Right edges in line. On a phone the icon can stand near the left edge of the screen, and the label is
+    // wider than that.
+    function placeAbove(icon, label) {
+        var box = label.getBoundingClientRect();
+        label.style.left = Math.max(8, icon.right - box.width) + 'px';
+        label.style.top = icon.top - box.height - 4 + 'px';
+    }
+
     function clearLabel() {
         clearTimeout(timer);
         if (note) { note.remove(); }
@@ -29,6 +37,7 @@
         note.className = 'copy-text-note';
         note.textContent = label;
         button.appendChild(note);
+        placeAbove(button.getBoundingClientRect(), note);
         announce(label);
         timer = setTimeout(clearLabel, labelTime);
     }

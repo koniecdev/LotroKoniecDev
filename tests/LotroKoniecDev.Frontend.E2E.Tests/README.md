@@ -123,8 +123,9 @@ One test class per flow, in `Flows/`:
   screen, and stacks its fields on a phone.
 - `TranslationListCopyTextTests`: one click on the copy icon puts the row's exact English on the
   clipboard, and „Skopiowano” shows for two seconds, for a screen reader too; the next page and Back; a
-  second click; leaving the list while the label shows; a refused copy; our script file blocked, which
-  shows no icon; and the label on a phone, whole and with no row moved (#1683).
+  second click; leaving the list while the label shows; a refused copy; our script file blocked, or a
+  browser that cannot copy, which shows no icon; the label, whole on a phone and under the top bar, with no
+  row moved; and the icon in high contrast (#1683).
 - `TranslationListWayBackTests`: search + status + page 2 on the list → "Edytuj" → save →
   "Wróć do listy" shows the same list (#1452); a click on a FileId opens the whole file in a new tab,
   and the first tab keeps its address and an unsent tick (#1756).

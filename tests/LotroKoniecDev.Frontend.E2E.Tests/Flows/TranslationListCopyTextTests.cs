@@ -39,7 +39,7 @@ public sealed class TranslationListCopyTextTests : E2ETestBase
     public async Task One_click_copies_the_English_character_for_character_and_says_so_for_two_seconds()
     {
         // Arrange
-        await OpenListAsync();
+        IResponse list = await OpenListAsync();
         await PutTheEarlierTextOnTheClipboardAsync();
         ILocator button = CopyButtonOf(TranslationRowsSeed.CopyTextGossipId);
 
@@ -60,6 +60,8 @@ public sealed class TranslationListCopyTextTests : E2ETestBase
         labelsJustBeforeTheEnd.ShouldBe(1);
         (await Label.CountAsync()).ShouldBe(0);
         (await StatusRegion.TextContentAsync()).ShouldBeEmpty();
+        // The header first: with no CSP at all there is no violation either.
+        (await list.HeaderValueAsync("content-security-policy")).ShouldNotBeNull().ShouldContain("script-src 'self';");
         CspViolations.ShouldBeEmpty();
     }
 
@@ -217,7 +219,7 @@ public sealed class TranslationListCopyTextTests : E2ETestBase
     public async Task The_label_is_whole_and_moves_nothing_in_the_first_row(int width, int scrolledSideways)
     {
         // Arrange: the longer label, in the row right under the table's header. On a phone the table scrolls
-        // sideways, and its edge cuts what leaves it.
+        // sideways.
         await Page.SetViewportSizeAsync(width, 900);
         await OpenListAsync();
         await Context.ClearPermissionsAsync();
@@ -228,19 +230,67 @@ public sealed class TranslationListCopyTextTests : E2ETestBase
         await CopyButtonOf(1).ClickAsync();
         await Label.WaitForAsync(LongWait);
         double[] sizesAfter = await TableSizesAsync();
-        double[] cut = await Label.EvaluateAsync<double[]>(
-            """
-            label => {
-                const box = label.getBoundingClientRect();
-                const table = label.closest('.table-wrap').getBoundingClientRect();
-                return [table.left - box.left, box.right - table.right, table.top - box.top, box.bottom - table.bottom];
-            }
-            """);
+        bool whole = await LabelIsWholeAsync();
 
         // Assert
         (await Label.InnerTextAsync()).ShouldBe(RefusedLabel);
-        cut.ShouldAllBe(pixels => pixels <= 0);
+        whole.ShouldBeTrue();
         sizesAfter.ShouldBe(sizesBefore);
+    }
+
+    [Fact]
+    public async Task On_a_phone_the_label_is_whole_when_the_icon_stands_at_the_left_edge_of_the_table()
+    {
+        // Arrange: the longer label is wider than the space on the left of the icon. A short English keeps the
+        // icon on its line, so the start of the cell has left the screen when the icon reaches the edge.
+        await Page.SetViewportSizeAsync(390, 900);
+        await OpenListAsync();
+        await Context.ClearPermissionsAsync();
+        double iconToTheTableEdge = await CopyButtonOf(1).EvaluateAsync<double>(
+            """
+            button => {
+                button.parentElement.querySelector('[data-copy-source]').textContent = 'A sword';
+                const table = button.closest('.table-wrap');
+                const distance = () => button.getBoundingClientRect().left - table.getBoundingClientRect().left;
+                table.scrollLeft = distance() - 8;
+                return distance();
+            }
+            """);
+
+        // Act
+        await CopyButtonOf(1).ClickAsync();
+        await Label.WaitForAsync(LongWait);
+
+        // Assert
+        iconToTheTableEdge.ShouldBeInRange(0, 9);
+        (await Label.InnerTextAsync()).ShouldBe(RefusedLabel);
+        (await LabelIsWholeAsync()).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task The_label_of_a_row_right_under_the_top_bar_is_whole()
+    {
+        // Arrange
+        await OpenListAsync();
+        await PutTheEarlierTextOnTheClipboardAsync();
+        double[] icon = await CopyButtonOf(5).EvaluateAsync<double[]>(
+            """
+            button => {
+                const barBottom = () => document.querySelector('header.nav').getBoundingClientRect().bottom;
+                window.scrollBy({ top: button.getBoundingClientRect().top - barBottom() - 2, behavior: 'instant' });
+                const box = button.getBoundingClientRect();
+                return [box.left + box.width / 2, box.top + box.height / 2, box.top - barBottom()];
+            }
+            """);
+
+        // Act: the mouse, because a click on a locator first scrolls a covered row away from the bar.
+        await Page.Mouse.ClickAsync((float)icon[0], (float)icon[1]);
+        await Label.WaitForAsync(LongWait);
+
+        // Assert
+        double iconUnderTheBar = icon[2];
+        iconUnderTheBar.ShouldBeInRange(0, 4);
+        (await LabelIsWholeAsync()).ShouldBeTrue();
     }
 
     [Fact]
@@ -283,12 +333,13 @@ public sealed class TranslationListCopyTextTests : E2ETestBase
     private ILocator CopyButtonOf(int gossipId) =>
         RowWithGossipId(gossipId).GetByRole(AriaRole.Button, new() { Name = CopyButtonName, Exact = true });
 
-    private async Task OpenListAsync()
+    /// <summary>The answer is the list's own page, so a flow can check its headers.</summary>
+    private async Task<IResponse> OpenListAsync()
     {
         await AuthActions.LoginAsync(Page, Fixture, Fixture.Admin);
         await Fixture.TranslationRows.EnsureSeededAsync(Page, Fixture.FrontendBaseUrl);
 
-        await Page.GotoAsync($"{Fixture.FrontendBaseUrl}/translations");
+        IResponse? list = await Page.GotoAsync($"{Fixture.FrontendBaseUrl}/translations");
         await Page.GetByLabel("Wyszukaj", new() { Exact = true }).FillAsync(Fixture.TranslationRows.CopyTextToken);
         await Page.GetByLabel("Na stronie", new() { Exact = true }).SelectOptionAsync(PageSize);
         await Page.GetByRole(AriaRole.Button, new() { Name = "Filtruj", Exact = true }).ClickAsync();
@@ -296,6 +347,7 @@ public sealed class TranslationListCopyTextTests : E2ETestBase
         await Page.WaitForLoadStateAsync(LoadState.Load);
         await Page.Clock.InstallAsync();
         await Page.Clock.PauseAtAsync(DateTime.UtcNow.AddMinutes(1));
+        return list.ShouldNotBeNull();
     }
 
     private async Task PutTheEarlierTextOnTheClipboardAsync()
@@ -313,6 +365,23 @@ public sealed class TranslationListCopyTextTests : E2ETestBase
         await RowWithGossipId(gossipId).Locator(".copy-text-note").WaitForAsync(LongWait);
         return await ReadClipboardAsync();
     }
+
+    /// <summary>
+    /// What the eye sees at the middle of each side of the label, so an edge that cuts it or a bar over it
+    /// counts. The label lets clicks through, and a hit test would skip it.
+    /// </summary>
+    private Task<bool> LabelIsWholeAsync() =>
+        Label.EvaluateAsync<bool>(
+            """
+            label => {
+                label.style.pointerEvents = 'auto';
+                const box = label.getBoundingClientRect();
+                const x = box.left + box.width / 2;
+                const y = box.top + box.height / 2;
+                return [[box.left + 2, y], [box.right - 2, y], [x, box.top + 2], [x, box.bottom - 2]]
+                    .every(([left, top]) => document.elementFromPoint(left, top) === label);
+            }
+            """);
 
     /// <summary>The first row's height, and how wide the content of the table's frame is.</summary>
     private Task<double[]> TableSizesAsync() =>

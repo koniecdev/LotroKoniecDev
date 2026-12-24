@@ -610,8 +610,33 @@ public sealed class SaveTranslatedTextHandlerTests
         OverwriteEntries().ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Handle_WhenASaveIsStored_ShouldLogItOnceAtInformationAfterTheCommit(bool replacesPolish)
+    {
+        // Arrange
+        Translation row = replacesPolish ? Translated(TranslationSeed.Approved) : Untranslated();
+        GivenStoredRow(row);
+        GivenReadBack(row, "Nowy polski");
+        _unitOfWork.When(unitOfWork => unitOfWork.SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>()))
+            .Do(_ => _callOrder.Add($"log entries at commit: {SavedEntries().Count}"));
+
+        // Act
+        await CreateHandler().Handle(Command("Nowy polski"), CancellationToken.None);
+
+        // Assert: the prefixes belong to the Grafana rules, which must not count this line.
+        CapturingLoggerFactory.LogEntry entry = SavedEntries().ShouldHaveSingleItem();
+        entry.Level.ShouldBe(LogLevel.Information);
+        entry.Message.ShouldBe(
+            $"Translation saved: translator {CurrentTranslator.Value} saved the Polish of ({row.FragmentKey.FileId}, {row.FragmentKey.GossipId})");
+        entry.Message.ShouldNotStartWith(TranslationSaveBudgetLogText.OverwrittenPrefix);
+        entry.Message.ShouldNotStartWith(TranslationSaveBudgetLogText.BudgetPrefix);
+        _callOrder.ShouldContain("log entries at commit: 0");
+    }
+
     [Fact]
-    public async Task Handle_WhenTheOverwriteIsRefused_ShouldLogNoOverwrite()
+    public async Task Handle_WhenTheOverwriteIsRefused_ShouldLogNoOverwriteAndNoSave()
     {
         // Arrange: a refused save changed no text, so it must not count toward the total alert.
         _budgetSettings = SmallBudget(saveLimit: 10, overwriteLimit: 1);
@@ -623,6 +648,7 @@ public sealed class SaveTranslatedTextHandlerTests
 
         // Assert
         OverwriteEntries().ShouldBeEmpty();
+        SavedEntries().ShouldBeEmpty();
         BudgetEntries().ShouldHaveSingleItem().Message.ShouldContain("budget Overwrites, outcome Refused");
     }
 
@@ -724,7 +750,7 @@ public sealed class SaveTranslatedTextHandlerTests
     }
 
     [Fact]
-    public async Task Handle_WhenTheSaveFailsAfterThePermit_ShouldKeepThePermitAndLogNoOverwrite()
+    public async Task Handle_WhenTheSaveFailsAfterThePermit_ShouldKeepThePermitAndLogNoOverwriteAndNoSave()
     {
         // Arrange: a failed save changed no text, and handing the permit back could not run when the
         // database is what failed (ADR-0072 §4).
@@ -739,6 +765,7 @@ public sealed class SaveTranslatedTextHandlerTests
         // Assert
         _saveLedger.CountFor(CurrentTranslator).ShouldBe(new TranslationSaveCounts(1, 1));
         OverwriteEntries().ShouldBeEmpty();
+        SavedEntries().ShouldBeEmpty();
     }
 
     [Theory]
@@ -892,6 +919,11 @@ public sealed class SaveTranslatedTextHandlerTests
     private List<CapturingLoggerFactory.LogEntry> OverwriteEntries()
         => _loggerFactory.Entries
             .Where(entry => entry.EventId.Id == EventIds.TranslationOverwritten)
+            .ToList();
+
+    private List<CapturingLoggerFactory.LogEntry> SavedEntries()
+        => _loggerFactory.Entries
+            .Where(entry => entry.EventId.Id == EventIds.TranslationSaved)
             .ToList();
 
     public enum TranslationSeed

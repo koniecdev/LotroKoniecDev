@@ -1,6 +1,7 @@
 # ADR-0034: Single Hetzner VPS instead of Azure Container Apps
 
-**Status:** Accepted (amended 2026-07-13 — see "Amendment: two segregated networks per box")
+**Status:** Accepted (amended 2026-07-13 — see "Amendment: two segregated networks per box"; and
+2026-12-24 — see "Amendment: a page while a deploy restarts the apps")
 **Date:** 2026-07-12
 **Decision-makers:** Solo maintainer
 **Related:** deployment (all of `iac/`, `compose.prod.yaml`, CD workflows), epic #486 (HETZ-01..06:
@@ -78,6 +79,9 @@ retired. A deploy is seconds of container restart — acceptable pre-launch; zer
 are a real-users problem, and ADR-0023's forward-only, N-1-compatible migration discipline stays
 binding regardless (the migrator still runs before the new app containers).
 
+> **Amended 2026-12-24 (#1349):** people use the site now, and a deploy takes the website away for
+> about 20 seconds. See "Amendment: a page while a deploy restarts the apps".
+
 ### 4. Secrets live in git-ignored env files on the server
 
 One `/opt/lotro/.env` per box (`chmod 600`; prod holds the prod secrets, staging the staging
@@ -118,6 +122,8 @@ semantics. On an always-on VPS they have no referent. Their Status lines get an
 - Self-managed OS security (ufw, fail2ban, unattended-upgrades — HETZ-01) replaces a managed
   platform's patching.
 - Deploys cause seconds of downtime (no rolling revisions). Accepted; revisit with real users.
+  **Revisited 2026-12-24 (#1349):** the downtime stays, and Caddy shows a page meanwhile (amendment
+  below).
 - Observability shrinks: no LAW. OTLP endpoint stays configurable; aspire-dashboard remains an
   optional profile. A real telemetry sink is a later, deliberate decision.
 - Neon stays a third-party dependency; its free-tier limits (storage cliff ~0.5 GB) are now the
@@ -194,6 +200,67 @@ koniecdev/TheKittySaver#295 (re-point its `external` network from `${project}_de
 `${project}_tks`); deploying this ADR re-creates the lotro stack with the new topology, so the TKS
 stack must be re-pointed and re-upped (`down` + `up -d` in `/opt/tks`) right after the lotro deploy
 on each box — see the runbook's bring-up notes.
+
+## Amendment: a page while a deploy restarts the apps (2026-12-24, #1349)
+
+§3 accepted "seconds of container restart" because nobody used the site. Since 2026-11-11 an outside
+translator works on prod, so a deploy can now cut off a person in the middle of a save. On 2026-12-02
+the owner chose to show a "we are back in a moment" page while the apps restart.
+
+### What a deploy costs
+
+Read from the logs of three prod deploys:
+
+| Prod deploy | Website with no container | First good answer |
+|---|---|---|
+| 2026-12-12 | 16.0 s | about 21 s |
+| 2026-12-15 | 17.0 s | about 26 s |
+| 2026-12-20 | 16.7 s | about 24 s |
+
+`up -d` removes all three apps first and starts the website last. In those 16 seconds it runs the
+migrator a second time (about 4 s), then waits for the health check of the sign-in server (5.5 s) and
+of the translation API (5.5 s).
+
+### Decision
+
+- **Caddy answers for an app that does not.** `handle_errors` in the Caddyfile gives a browser a short
+  Polish page on the website's and on the sign-in server's address. The page keeps Caddy's 502, so
+  every monitor sees what it saw before. An error page that an app sent itself passes through.
+- **The page is text inside the Caddyfile**, not a file beside it. A file would need a new mount, a new
+  line in the deploy's copy step and one in the rollback.
+- **It never refreshes by itself, and the website's page has no link to refresh.** Both would load the
+  page again without the text the translator just sent. The browser's own refresh sends it again.
+- **Its words must hold outside a deploy too.** Caddy cannot tell a deploy from an outage, and a switch
+  that `deploy.sh` turns on and off could stay on.
+- **Failed calls stay in the log.** One `handle_errors` moves the "app did not answer" lines of every
+  site on that Caddy to a level its default log drops, so the Caddyfile adds a second, named log.
+
+### Limits
+
+- No page while Caddy itself is recreated: nothing answers then.
+- No page from an app that accepts the connection and never answers. The browser keeps loading, as
+  before.
+- A new or changed page shows from the next deploy on, because `deploy.sh` reloads Caddy after the apps
+  have restarted.
+- The translation API keeps the empty 502: no person opens it in a browser.
+
+### Options compared
+
+- **Keep the empty error page and write a new reason.** Rejected: 20 seconds of an error with no words
+  is the problem itself.
+- **Blue/green: start a second set of the apps, switch Caddy, stop the old set.** It would remove the
+  downtime. The ticket and older comments said that a 4 GB box cannot hold it, but nobody has measured
+  that, and the numbers we have do not show it (ADR-0050: 2.1 GiB free on prod in August 2026; three
+  more apps take about 450–750 MB by this ADR's own figures). The cost is a new rollout: the website and
+  both APIs would have to switch at the same moment, because an API change may break the older website
+  in 0.x. The owner chose the page. If the downtime itself becomes a problem, this is the option to
+  open again, and it starts with a measurement of the memory.
+- **Let Caddy hold the request until the app is back.** For a page view it is worse: the tab loads for
+  20 seconds and says nothing. For a save it would work: in a test, a 30 kB form waited until the app
+  was back and arrived once. It goes past the owner's decision, and it can be added later.
+- **Make the restart shorter.** A shorter health-check interval during the start, and no second
+  migrator run, could save several seconds. Not measured on a server, and the page is needed either
+  way, so it is a change of its own.
 
 ## References
 

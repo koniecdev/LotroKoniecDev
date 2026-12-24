@@ -598,6 +598,30 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
         translationSystem.Approves.Count.ShouldBe(1);
     }
 
+    [Fact]
+    public async Task Post_Approve_WhenNothingIsLiveAndTheTextHasAnotherMarkerCount_AsksToFixIt()
+    {
+        // Arrange: the row has only the waiting text, so there is no old text to talk about (#1524).
+        StubTranslationSystem translationSystem = new()
+        {
+            Approvable = true,
+            ApproveRefusedWith = "TranslationEntity.TranslatedText.PlaceholderCountMismatch"
+        };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(
+            ApprovePost($"/editor/{RowId}", antiforgeryToken, ShownApproveFields()));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldContain("Popraw liczbę znaczników i zapisz ponownie.");
+        page.ShouldNotContain("Nie można ponownie zatwierdzić starego tekstu");
+    }
+
     [Theory]
     [InlineData("Witaj, <--DO_NOT_TOUCH!-->.", false)]
     [InlineData("Witaj.", true)]

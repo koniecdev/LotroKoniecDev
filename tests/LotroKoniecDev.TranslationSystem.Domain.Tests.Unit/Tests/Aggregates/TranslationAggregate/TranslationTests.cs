@@ -898,6 +898,25 @@ public sealed class TranslationTests
     }
 
     [Fact]
+    public void Approve_AnOlderApprovedProposalOfANeedsReviewRow_ShouldFailAsStaleAndKeepTheLiveText()
+    {
+        // Arrange: only the last approved text can be approved again. An older one is a restore (#50).
+        Translation translation = CreateUntranslated();
+        TranslationProposal older = ApproveNew(translation, "Pierwszy", Submitter, Saved, Approved);
+        TranslationProposal live = ApproveNew(translation, "Drugi", Submitter, Approved.AddHours(1), Approved.AddHours(2));
+        translation.ApplySourceChange(Source("New English"), ChangeVersion, Changed);
+
+        // Act
+        Result<TranslationApproval> result = translation.Approve(older.Id, Changed, Approver, Later);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(DomainErrors.TranslationEntity.StaleProposal);
+        translation.LiveProposal.ShouldBeSameAs(live);
+        translation.Status.ShouldBe(TranslationStatus.NeedsReview);
+    }
+
+    [Fact]
     public void Approve_FromAPageLoadedBeforeTheRowChanged_ShouldFailAsStale()
     {
         // Arrange: the page showed the row as it was before the new save.

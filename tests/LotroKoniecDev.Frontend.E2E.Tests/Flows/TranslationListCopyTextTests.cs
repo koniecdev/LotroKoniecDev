@@ -238,6 +238,37 @@ public sealed class TranslationListCopyTextTests : E2ETestBase
         sizesAfter.ShouldBe(sizesBefore);
     }
 
+    [Theory]
+    [InlineData(1366)]
+    [InlineData(320)]
+    public async Task The_label_stands_right_above_the_icon_with_the_right_edges_in_line(int width)
+    {
+        // Arrange: the longer label. On a small phone the screen ends close to the icon, and a label that breaks
+        // into lines there misses its place.
+        await Page.SetViewportSizeAsync(width, 900);
+        await OpenListAsync();
+        await Context.ClearPermissionsAsync();
+
+        // Act
+        await CopyButtonOf(1).ClickAsync();
+        await Label.WaitForAsync(LongWait);
+        double[] distances = await Label.EvaluateAsync<double[]>(
+            """
+            label => {
+                const box = label.getBoundingClientRect();
+                const icon = label.closest('[data-copy-text]').getBoundingClientRect();
+                return [icon.top - box.bottom, icon.right - box.right];
+            }
+            """);
+
+        // Assert
+        double gapAboveTheIcon = distances[0];
+        double rightEdgesApart = distances[1];
+        (await Label.InnerTextAsync()).ShouldBe(RefusedLabel);
+        gapAboveTheIcon.ShouldBeInRange(0, 8);
+        rightEdgesApart.ShouldBe(0, 1);
+    }
+
     [Fact]
     public async Task On_a_phone_the_label_is_whole_when_the_icon_stands_at_the_left_edge_of_the_table()
     {

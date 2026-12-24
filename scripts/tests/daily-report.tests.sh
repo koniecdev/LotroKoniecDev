@@ -292,6 +292,7 @@ sed -i 's/^\(oom-kills\tlotro-prod\t\)0$/\1?/' "$BOX/server/2026-12-17.tsv"
 run_command run
 expect 'gives one line for all numbers with no data' eval '[ "$(message | grep -c "no data")" -eq 1 ] && message_has "2026-12-17: Programs killed because memory ran out, lotro-prod: no data, and 2 more numbers with no data"'
 expect 'and the report names each' test "$(grep -c '^- .*: no data$' "$DATA/reports/2026-12-17.md")" -eq 3
+expect 'a number that the earlier days had keeps its usual value' report_has 2026-12-17 '| `lotro-prod` | ? | 0 |'
 
 new_case 'a server and a log that were silent all day'
 quiet_week 'restarts|lotro-prod lotro-prod-caddy-1|1' 'restarts|lotro-staging obs-loki|1' 'sign-in|success|5' 'path-5xx|frontend 500 /a|2' 'path-5xx|tms-api 500 /b|2' \
@@ -301,6 +302,12 @@ run_command run
 expect 'no count of theirs is shown as 0' eval '[ "$(section 2026-12-17 "Sign-ins with a password" | tail -n +7)" = "| - | ? | - |" ] && [ "$(section 2026-12-17 "Container restarts" | tail -n +7)" = "| \`lotro-prod\` | ? | - |
 | \`lotro-staging obs-loki\` | 0 | 1 |" ]'
 expect 'and the others still are' report_has 2026-12-17 '| `tms-api` | 0 | 4 |'
+
+new_case 'saves with no translator'
+quiet_week "saves|$TRANSLATOR|10"
+on_server 2026-12-17 'saves|-|5'
+run_command run
+expect 'do not hide a translator who saved nothing' report_has 2026-12-17 "| \`$TRANSLATOR\` | 0 | 10 |"
 
 new_case 'the order of what is off'
 quiet_week

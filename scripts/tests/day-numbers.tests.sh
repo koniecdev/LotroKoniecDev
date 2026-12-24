@@ -392,6 +392,11 @@ printf '{"status":"success","data":{"result":[%s]}}' "$(series '{"container":"ob
 run_script "$DAY"
 expect 'has counts that are only too low' eval 'has_row log-gap grafana 11 && has_row alert-mail-failed - 0 && has_no_group alert'
 
+new_answers 'the website wrote nothing on a day of 25 hours'
+answer presence "$(series '{"container":"lotro-prod-tms-api-1"}' 250)" "$(series '{"container":"lotro-prod-auth-api-1"}' 250)" "$(series '{"container":"obs-grafana"}' 900)"
+NOW="$("$REAL_DATE" -u -d '2026-10-26 06:10' +%s)" run_script 2026-10-25
+expect 'its paths are ?, and nothing else is' test "$(grep $'\t?$' <<< "$OUTPUT" | sort)" = "$(for group in path-4xx path-401-404 path-5xx path-499 path-slow-3s path-slow-10s; do printf '%s\tfrontend\t?\n' "$group"; done | sort)"
+
 new_answers 'Prometheus answers with no series'
 for name in services memory swap cpu oom disk days-left backup-database; do answer "$name"; done
 answer restarts "$(series '{"box":"lotro-staging","name":"obs-loki"}' 0)"

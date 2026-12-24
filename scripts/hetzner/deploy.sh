@@ -302,7 +302,8 @@ run_rabbitmqctl() {
         fi
         sleep "$BROKER_POLICY_RETRY_SECONDS"
     done
-    printf '%s\n' "$output"
+    # rabbitmqctl adds diagnostics with a hash of the broker's Erlang cookie, and CD's log is public.
+    sed '/Erlang cookie hash/d' <<< "$output"
     return 1
 }
 
@@ -326,7 +327,7 @@ enable_stable_feature_flags() {
 # gives no answer, the step still tries: it is the only one that protects this roll.
 log "Turning on the broker's stable feature flags before the roll"
 if running_broker="$(compose ps --status running --quiet rabbitmq)" && [ -z "$running_broker" ]; then
-    echo "No broker container is running, so there is nothing to turn on before the roll."
+    echo "No broker container is running, so its feature flags cannot be turned on before the roll."
 else
     enable_stable_feature_flags "$SECONDS"
 fi
@@ -358,8 +359,9 @@ compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddy
 # a later policy does not reach it, so it stays for good and holds back every message behind it
 # (ADR-0036 §6).
 #
-# The two broker steps share one wait, so a broker that never comes up cannot hold the deploy twice as
-# long. A deploy that runs into the CD job's time limit is cancelled and gets no rollback.
+# The two broker steps from here on share one wait: after the roll, a broker that never comes up holds
+# the deploy for one wait, not for two. A deploy that runs into the CD job's time limit is cancelled
+# and gets no rollback.
 broker_wait_started=$SECONDS
 log "Applying the broker policy: a parked e-mail message expires after 7 days (ADR-0036 §6)"
 if ! run_rabbitmqctl "$broker_wait_started" set_operator_policy --apply-to queues \

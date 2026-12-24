@@ -177,6 +177,8 @@ if [ "$1" = compose ]; then
                     fi
                     if [ -n "${STUB_BROKER_DOWN:-}" ] || [ "$tries" -le "${STUB_BROKER_BOOTING_TRIES:-0}" ]; then
                         echo "stub: unable to perform an operation on node 'rabbit@lotro-rabbitmq'" >&2
+                        echo ' * Erlang cookie hash: stub-cookie-hash' >&2
+                        echo 'stub: the end of the diagnostics' >&2
                         exit 69
                     fi
                     echo 'stub: policy set'
@@ -192,6 +194,7 @@ if [ "$1" = compose ]; then
                     stop_runaway_loop "$tries"
                     if [ "$tries" -le "$refused" ]; then
                         echo "stub: the broker refused to turn on its flags" >&2
+                        echo ' * Erlang cookie hash: stub-cookie-hash' >&2
                         exit 64
                     fi
                     echo 'stub: flags on'
@@ -925,6 +928,8 @@ run_deploy "$stack" IMAGE_TAG=sha-abc1234 STUB_DIGEST="$GOOD_DIGEST" STUB_BROKER
 [ "$(policy_tries)" -eq 1 ] || fail 'a wait that has run out must end the tries' "tries: $(policy_tries)"
 grep -q '::warning::.*emails-send-dlq-ttl' <<<"$LAST_OUTPUT" || fail 'the missing policy was not reported as a warning'
 grep -q 'unable to perform an operation' <<<"$LAST_OUTPUT" || fail "the broker's own error was not shown"
+grep -q 'stub: the end of the diagnostics' <<<"$LAST_OUTPUT" || fail 'only the line with the cookie hash may be left out'
+grep -q 'stub-cookie-hash' <<<"$LAST_OUTPUT" && fail "the public deploy log shows a hash of the broker's Erlang cookie"
 [ "$(env_tag "$stack")" = 'sha-abc1234' ] || fail 'the apps rolled, so the new tag must still be pinned' "$(env_tag "$stack")"
 grep -q 'Deploy FAILED' <<<"$LAST_OUTPUT" && fail 'the deploy did not fail, so no failure banner'
 pass 'a broker that never answers prints a warning, and the deploy still pins the new tag and exits 0'
@@ -1011,6 +1016,7 @@ called 'up -d --remove-orphans' || fail 'the apps must roll although the broker 
 grep -qxF -- "$FLAGS_WARNING" <<<"$LAST_OUTPUT" || fail 'the refused flags were not reported as a warning'
 [ "$(warnings)" -eq 1 ] || fail 'one failed step prints one warning' "warnings: $(warnings)"
 grep -qF 'stub: the broker refused to turn on its flags' <<<"$LAST_OUTPUT" || fail "the broker's own error was not shown"
+grep -q 'stub-cookie-hash' <<<"$LAST_OUTPUT" && fail "the public deploy log shows a hash of the broker's Erlang cookie"
 [ "$(grep -cxF -- "$FLAGS_ON" <<<"$LAST_OUTPUT")" -eq 1 ] || fail 'only the call after up -d turned the flags on'
 [ "$(env_tag "$stack")" = 'sha-abc1234' ] || fail 'the apps rolled, so the new tag must be pinned' "$(env_tag "$stack")"
 pass 'a broker that refuses before the roll prints a warning, and the deploy goes on'
@@ -1037,10 +1043,11 @@ pass 'a broker that holds the call past the time limit costs each flag step one 
 
 CASE='feature flags, each side of the roll has its own wait'
 # The pull and `up -d` take as long as the whole wait. A wait that began before them would be over at
-# the first refused try.
+# the first refused try. Five seconds, because three calls after `up -d` must fit into one wait on a busy
+# machine too.
 stack="$(new_stack flagswaits)"
-run_deploy "$stack" IMAGE_TAG=sha-abc1234 STUB_DIGEST="$GOOD_DIGEST" BROKER_POLICY_WAIT_SECONDS=3 \
-    STUB_PULL_SECONDS=3 STUB_UP_SECONDS=3 \
+run_deploy "$stack" IMAGE_TAG=sha-abc1234 STUB_DIGEST="$GOOD_DIGEST" BROKER_POLICY_WAIT_SECONDS=5 \
+    STUB_PULL_SECONDS=5 STUB_UP_SECONDS=5 \
     STUB_FLAGS_REFUSED_BEFORE_ROLL=1 STUB_BROKER_BOOTING_TRIES=1 STUB_FLAGS_REFUSED_AFTER_ROLL=1
 [ "$(flag_tries before) $(policy_tries) $(flag_tries after)" = '2 2 2' ] \
     || fail 'a broker that is still starting gets a second try in every step' \

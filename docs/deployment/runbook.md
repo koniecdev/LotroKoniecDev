@@ -1474,9 +1474,11 @@ one it replaced (`PREVIOUS_IMAGE_TAG=…` in the job log, plus the deployed tag 
 GHCR keeps every `sha-<short>`, so any commit built on `main` can still be deployed (an image built
 from a branch or a tag fails the check). Deployable is not the same as safe: since #1497, never roll
 back to a commit before #1384, a rollback to one without #1497 freezes rows, and a rollback to one
-without #1421 needs one SQL statement first (see [What `deploy.yml` does](#what-deployyml-does)). The config that
-was live before the last deploy sits in `/opt/lotro/.previous/`: restore those three files first if
-you are undoing a compose or Caddyfile change, not just an image change.
+without #1421 needs one SQL statement first (see [What `deploy.yml` does](#what-deployyml-does)). A
+rollback to an older RabbitMQ minor leaves the box with no broker, so no e-mail goes out
+([New broker versions](#new-broker-versions-and-their-feature-flags)). The config that was live before
+the last deploy sits in `/opt/lotro/.previous/`: restore those three files first if you are undoing a
+compose or Caddyfile change, not just an image change.
 
 Two edges worth knowing. `deploy.sh` prunes unused images older than 14 days
 (`PRUNE_UNUSED_OLDER_THAN`), so an older tag may need a fresh pull on the box; GHCR still has it.
@@ -3485,8 +3487,14 @@ because its check only pings the runtime, and the smoke does not look at the bro
 - the `rabbitmq` check of auth's deep `/health`, which answers 503. The daily health ping reads only
   prod.
 
-E-mail waits in the outbox until the broker is back. **Fix it forward:** deploy a release with the
-newer broker again. It starts on its own data, with the queued messages still there (tested).
+E-mail waits in the outbox until the broker is back. **Fix it forward, through CD:** deploy a release
+with the newer broker again. It starts on its own data, with the queued messages still there (tested).
+A hand run of `deploy.sh` with the newer tag is not enough: the broker's version is in
+`compose.hetzner.yaml` on the box, and the rollback put the old file back.
+
+**A rollback past a patch** is not supported by RabbitMQ either once the patch turned on a flag of its
+own, and patches do bring them. When we tried it, 4.3.0 started on data from 4.3.4 and 4.3.8 and still
+routed messages.
 
 The dev and parity stacks never run `deploy.sh`, so nothing turns the flags on there. When a local
 broker does not start after an update, delete its volume.

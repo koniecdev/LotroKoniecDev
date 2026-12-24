@@ -66,13 +66,21 @@ public sealed partial class StableFeatureFlagsTests : IAsyncLifetime
 
     /// <summary>
     /// It runs as root, which is safe here because the broker has fully started and written its Erlang
-    /// cookie.
+    /// cookie. The wait has a limit, because <c>enable_feature_flag</c> has none of its own.
     /// </summary>
     private async Task<string> RunRabbitMqCtlAsync(params string[] arguments)
     {
-        // The limit of rabbitmqctl comes first, so no command is still running when the wait ends.
         using CancellationTokenSource timeout = new(RabbitMqBrokerFixture.WaitLimit);
-        ExecResult result = await _broker.ExecAsync(["rabbitmqctl", "--timeout", "50", .. arguments], timeout.Token);
+        ExecResult result;
+        try
+        {
+            result = await _broker.ExecAsync(["rabbitmqctl", .. arguments], timeout.Token);
+        }
+        catch (OperationCanceledException exception) when (timeout.IsCancellationRequested)
+        {
+            throw new TimeoutException(
+                $"rabbitmqctl {arguments[0]} did not finish within {RabbitMqBrokerFixture.WaitLimit.TotalSeconds:0} s.", exception);
+        }
 
         return result.ExitCode == 0
             ? result.Stdout

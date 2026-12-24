@@ -186,13 +186,12 @@ public sealed class AccountDeletionPipelineTests : IClassFixture<BrokeredAuthSys
         // Act: the exact wire shape a stale scheduled message would have
         Guid messageId = Guid.CreateVersion7();
         IMessagePublisher publisher = _factory.Services.GetRequiredService<IMessagePublisher>();
-        await publisher.PublishAsync(
+        await publisher.PublishWhenReachableAsync(
             RabbitMqTopology.EmailsExchange,
             RabbitMqTopology.DeletionScheduledRoutingKey,
             nameof(AccountDeletionScheduled),
             JsonSerializer.Serialize(new AccountDeletionScheduled(identityId.Value)),
-            messageId,
-            CancellationToken.None);
+            messageId);
 
         // Assert: acked and recorded, but no stale "your account will be deleted" went out
         (await OutboxAssertions.WaitForInboxRowsAsync(_factory, messageId, DeliveryTimeout)).ShouldBe(1);
@@ -215,13 +214,12 @@ public sealed class AccountDeletionPipelineTests : IClassFixture<BrokeredAuthSys
         // Act
         Guid messageId = Guid.CreateVersion7();
         IMessagePublisher publisher = _factory.Services.GetRequiredService<IMessagePublisher>();
-        await publisher.PublishAsync(
+        await publisher.PublishWhenReachableAsync(
             RabbitMqTopology.EmailsExchange,
             RabbitMqTopology.DeletionCancelledRoutingKey,
             nameof(AccountDeletionCancelled),
             JsonSerializer.Serialize(new AccountDeletionCancelled(identityId.Value)),
-            messageId,
-            CancellationToken.None);
+            messageId);
 
         // Assert: acked and recorded, but no "your account was kept" went out
         (await OutboxAssertions.WaitForInboxRowsAsync(_factory, messageId, DeliveryTimeout)).ShouldBe(1);
@@ -242,13 +240,12 @@ public sealed class AccountDeletionPipelineTests : IClassFixture<BrokeredAuthSys
         const string poisonPayload = """{"IdentityUserId":"not-a-guid"}""";
         Guid messageId = Guid.CreateVersion7();
         IMessagePublisher publisher = _factory.Services.GetRequiredService<IMessagePublisher>();
-        await publisher.PublishAsync(
+        await publisher.PublishWhenReachableAsync(
             RabbitMqTopology.EmailsExchange,
             routingKey,
             messageType,
             poisonPayload,
-            messageId,
-            CancellationToken.None);
+            messageId);
 
         // Assert: parked on first sight, no e-mail, no dedup record
         BasicGetResult dead =

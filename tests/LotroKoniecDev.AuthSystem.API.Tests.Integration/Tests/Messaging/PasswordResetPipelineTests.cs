@@ -136,13 +136,12 @@ public sealed class PasswordResetPipelineTests : IClassFixture<BrokeredAuthSyste
 
         // Act: same payload, same type, same message id, over the real wire
         IMessagePublisher publisher = _factory.Services.GetRequiredService<IMessagePublisher>();
-        await publisher.PublishAsync(
+        await publisher.PublishWhenReachableAsync(
             RabbitMqTopology.EmailsExchange,
             RabbitMqTopology.PasswordResetRoutingKey,
             outboxRow.Type,
             outboxRow.Payload,
-            outboxRow.Id,
-            CancellationToken.None);
+            outboxRow.Id);
 
         // Assert: the duplicate is consumed (queue drains), acked (no parking) and suppressed
         (await WaitUntilQueueEmptyAsync(RabbitMqTopology.EmailQueue, DeliveryTimeout))
@@ -163,13 +162,12 @@ public sealed class PasswordResetPipelineTests : IClassFixture<BrokeredAuthSyste
         // come from the payload
         Guid messageId = Guid.CreateVersion7();
         IMessagePublisher publisher = _factory.Services.GetRequiredService<IMessagePublisher>();
-        await publisher.PublishAsync(
+        await publisher.PublishWhenReachableAsync(
             RabbitMqTopology.EmailsExchange,
             RabbitMqTopology.PasswordResetRoutingKey,
             nameof(PasswordResetRequested),
             poisonPayload,
-            messageId,
-            CancellationToken.None);
+            messageId);
 
         // Assert: parked on first sight, no e-mail, no dedup record
         BasicGetResult dead =
@@ -188,13 +186,12 @@ public sealed class PasswordResetPipelineTests : IClassFixture<BrokeredAuthSyste
         Guid messageId = Guid.CreateVersion7();
         string payload = JsonSerializer.Serialize(new PasswordResetRequested(Guid.CreateVersion7()));
         IMessagePublisher publisher = _factory.Services.GetRequiredService<IMessagePublisher>();
-        await publisher.PublishAsync(
+        await publisher.PublishWhenReachableAsync(
             RabbitMqTopology.EmailsExchange,
             RabbitMqTopology.PasswordResetRoutingKey,
             nameof(PasswordResetRequested),
             payload,
-            messageId,
-            CancellationToken.None);
+            messageId);
 
         // Assert: the inbox record doubles as the "consumer finished" signal
         int inboxRows = await OutboxAssertions.WaitForInboxRowsAsync(_factory, messageId, DeliveryTimeout);

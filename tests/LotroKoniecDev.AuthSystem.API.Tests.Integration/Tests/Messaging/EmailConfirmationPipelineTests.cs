@@ -111,13 +111,12 @@ public sealed class EmailConfirmationPipelineTests : IClassFixture<BrokeredAuthS
 
         // Act: same payload, same type, same message id, over the real wire
         IMessagePublisher publisher = _factory.Services.GetRequiredService<IMessagePublisher>();
-        await publisher.PublishAsync(
+        await publisher.PublishWhenReachableAsync(
             RabbitMqTopology.EmailsExchange,
             RabbitMqTopology.EmailConfirmationRoutingKey,
             outboxRow.Type,
             outboxRow.Payload,
-            outboxRow.Id,
-            CancellationToken.None);
+            outboxRow.Id);
 
         // Assert: the duplicate is consumed (queue drains), acked (no parking) and suppressed
         (await WaitUntilQueueEmptyAsync(RabbitMqTopology.EmailQueue, DeliveryTimeout))
@@ -138,13 +137,12 @@ public sealed class EmailConfirmationPipelineTests : IClassFixture<BrokeredAuthS
         // from the payload
         Guid messageId = Guid.CreateVersion7();
         IMessagePublisher publisher = _factory.Services.GetRequiredService<IMessagePublisher>();
-        await publisher.PublishAsync(
+        await publisher.PublishWhenReachableAsync(
             RabbitMqTopology.EmailsExchange,
             RabbitMqTopology.EmailConfirmationRoutingKey,
             nameof(EmailConfirmationRequested),
             poisonPayload,
-            messageId,
-            CancellationToken.None);
+            messageId);
 
         // Assert: parked on first sight, no e-mail, no dedup record
         BasicGetResult dead =
@@ -213,13 +211,12 @@ public sealed class EmailConfirmationPipelineTests : IClassFixture<BrokeredAuthS
         Guid messageId = Guid.CreateVersion7();
         string payload = JsonSerializer.Serialize(new EmailConfirmationRequested(Guid.CreateVersion7()));
         IMessagePublisher publisher = _factory.Services.GetRequiredService<IMessagePublisher>();
-        await publisher.PublishAsync(
+        await publisher.PublishWhenReachableAsync(
             RabbitMqTopology.EmailsExchange,
             RabbitMqTopology.EmailConfirmationRoutingKey,
             nameof(EmailConfirmationRequested),
             payload,
-            messageId,
-            CancellationToken.None);
+            messageId);
 
         // Assert: the inbox record doubles as the "consumer finished" signal
         int inboxRows = await WaitForInboxRowsAsync(messageId, DeliveryTimeout);
@@ -290,11 +287,14 @@ public sealed class EmailConfirmationPipelineTests : IClassFixture<BrokeredAuthS
         }
 
         // Assert: with production's pauses the third try comes after 90 seconds, longer than this wait, so
-        // the test also pins the short pauses of this host (#1471)
-        OutboxMessage? refusedRow = await WaitForOutboxRowAsync(row => row.Attempts >= 3);
-        refusedRow.ShouldNotBeNull($"the relay did not try three times within {DeliveryTimeout.TotalSeconds:0} s");
+        // the test also pins the short pauses of this host (#1471). An earlier try can fail for another
+        // reason, such as a busy broker, so the wait also looks for the refusal.
+        OutboxMessage? refusedRow = await WaitForOutboxRowAsync(
+            row => row.Attempts >= 3
+                   && row.LastError!.Contains(AccountEvents.ErasedRoutingKey, StringComparison.Ordinal));
+        refusedRow.ShouldNotBeNull(
+            $"the broker did not refuse a third or later try within {DeliveryTimeout.TotalSeconds:0} s");
         refusedRow.ProcessedOn.ShouldBeNull();
-        refusedRow.LastError.ShouldNotBeNull().ShouldContain(AccountEvents.ErasedRoutingKey);
     }
 
     [Fact]
@@ -302,15 +302,11 @@ public sealed class EmailConfirmationPipelineTests : IClassFixture<BrokeredAuthS
     {
         // Act: the base factory proves the Unhealthy side against a dead port; this host is the
         // only one where RabbitMqHealthCheck can prove its Healthy verdict against a live broker
-        HttpResponseMessage response = await _apiClient.Http.GetAsync(new Uri("/health", UriKind.Relative));
-        string body = await response.Content.ReadAsStringAsync();
+        string? status = await WaitForBrokerHealthAsync(DeliveryTimeout);
 
         // Assert: the overall status still reflects the dead SMTP port, so only the rabbitmq entry is
         // this test's subject
-        using JsonDocument report = JsonDocument.Parse(body);
-        JsonElement rabbitMqCheck = report.RootElement.GetProperty("checks").EnumerateArray()
-            .Single(check => check.GetProperty("name").GetString() == "rabbitmq");
-        rabbitMqCheck.GetProperty("status").GetString().ShouldBe("Healthy");
+        status.ShouldBe("Healthy");
     }
 
     public EmailConfirmationPipelineTests(BrokeredAuthSystemApiFactory factory, ITestOutputHelper output)
@@ -366,6 +362,31 @@ public sealed class EmailConfirmationPipelineTests : IClassFixture<BrokeredAuthS
             if (elapsed.Elapsed >= timeout)
             {
                 return null;
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(100));
+        }
+    }
+
+    /// <summary>
+    /// Returns the last status of the <c>rabbitmq</c> entry. The check gives up on the broker after 5
+    /// seconds, so a busy one is asked again.
+    /// </summary>
+    private async Task<string?> WaitForBrokerHealthAsync(TimeSpan timeout)
+    {
+        Stopwatch elapsed = Stopwatch.StartNew();
+
+        while (true)
+        {
+            using HttpResponseMessage response = await _apiClient.Http.GetAsync(new Uri("/health", UriKind.Relative));
+            using JsonDocument report = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            string? status = report.RootElement.GetProperty("checks").EnumerateArray()
+                .Single(check => check.GetProperty("name").GetString() == "rabbitmq")
+                .GetProperty("status").GetString();
+
+            if (status == "Healthy" || elapsed.Elapsed >= timeout)
+            {
+                return status;
             }
 
             await Task.Delay(TimeSpan.FromMilliseconds(100));

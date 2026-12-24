@@ -50,8 +50,8 @@ public sealed class RabbitMqMessagePublisherTests : IClassFixture<RabbitMqBroker
         Guid messageId = Guid.CreateVersion7();
 
         // Act: first publish on a fresh instance also opens the connection and declares topology
-        await _publisher.PublishAsync(
-            RabbitMqTopology.EmailsExchange, RabbitMqTopology.EmailConfirmationRoutingKey, MessageType, Payload, messageId, CancellationToken.None);
+        await _publisher.PublishWhenReachableAsync(
+            RabbitMqTopology.EmailsExchange, RabbitMqTopology.EmailConfirmationRoutingKey, MessageType, Payload, messageId);
 
         // Assert: the broker took responsibility and the queue holds the exact wire message
         BasicGetResult delivery = (await GetFromEmailQueueAsync()).ShouldNotBeNull();
@@ -68,8 +68,8 @@ public sealed class RabbitMqMessagePublisherTests : IClassFixture<RabbitMqBroker
     {
         // Act: "billing.invoice" matches no binding (the queue binds email.#). The message is mandatory and
         // confirmed, so the basic.return must fail this call instead of the message disappearing.
-        Task publish = _publisher.PublishAsync(
-            RabbitMqTopology.EmailsExchange, "billing.invoice", MessageType, Payload, Guid.CreateVersion7(), CancellationToken.None);
+        Task publish = _publisher.PublishWhenReachableAsync(
+            RabbitMqTopology.EmailsExchange, "billing.invoice", MessageType, Payload, Guid.CreateVersion7());
 
         // Assert
         MessageNotRoutedException refusal = await Should.ThrowAsync<MessageNotRoutedException>(publish);
@@ -81,8 +81,8 @@ public sealed class RabbitMqMessagePublisherTests : IClassFixture<RabbitMqBroker
     public async Task PublishAsync_ShouldRebuildAndDeliver_WhenTheBrokerDropsEveryConnection()
     {
         // Arrange: a first publish so the long-lived connection and channel exist to be killed
-        await _publisher.PublishAsync(
-            RabbitMqTopology.EmailsExchange, RabbitMqTopology.EmailConfirmationRoutingKey, MessageType, Payload, Guid.CreateVersion7(), CancellationToken.None);
+        await _publisher.PublishWhenReachableAsync(
+            RabbitMqTopology.EmailsExchange, RabbitMqTopology.EmailConfirmationRoutingKey, MessageType, Payload, Guid.CreateVersion7());
         (await GetFromEmailQueueAsync()).ShouldNotBeNull();
 
         await _broker.CloseAllConnectionsAsync();

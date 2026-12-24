@@ -1,0 +1,177 @@
+using System.Net;
+using LotroKoniecDev.Frontend.Components.Pages.Translations;
+using LotroKoniecDev.Frontend.Infrastructure.HttpClients;
+using LotroKoniecDev.Frontend.Infrastructure.HttpClients.AuthSystemHttpClients;
+using LotroKoniecDev.Frontend.Infrastructure.HttpClients.TranslationSystemHttpClients;
+using LotroKoniecDev.Frontend.Settings;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+
+namespace LotroKoniecDev.Frontend.Tests.Unit.Infrastructure.HttpClients;
+
+/// <summary>
+/// An endpoint that keeps failing is paused alone (#1549). The tests go through the real <c>AddHttpClients</c>
+/// registration, whose retries wait on the real clock, so each one takes about a second.
+/// </summary>
+public sealed class HttpClientsCircuitBreakerTests
+{
+    private const string TranslationSystemBaseUrl = "https://tms.lotro.test/";
+    private const string AuthBaseUrl = "https://auth.lotro.test/";
+    private const string ListHref = TranslationSystemBaseUrl + "api/v1/translations";
+    private const string RowHref = ListHref + "/3f2504e0-4f89-41d3-9a0c-0305e82c3301";
+    private const string OtherRowHref = ListHref + "/3f2504e0-4f89-41d3-9a0c-0305e82c3302";
+
+    /// <summary>Each one is sent three times, so together they pass the breaker's minimum number of calls.</summary>
+    private const int FailingCalls = 4;
+
+    private static readonly TranslationListQuery ListQuery = TranslationListQuery.From(search: "axe", status: null, page: 2);
+
+    /// <summary>
+    /// Every read whose failure a page shows as a short notice: the editor's panel of rows with the same
+    /// English, the home page's progress box, the translation part of the account data download, the import
+    /// page's version list, and the rows after a place, which „Zapisz i następny” and „Następny” ask for.
+    /// </summary>
+    public static TheoryData<string> OptionalReads => new()
+    {
+        RowHref + "/same-source-text",
+        TranslationSystemBaseUrl + "api/v1/progress",
+        TranslationSystemBaseUrl + "api/v1/translators/me/data-export",
+        TranslationSystemBaseUrl + "api/v1/game-versions",
+        ListQuery.ToApiUri(ListHref, "0,620756992,1002")
+    };
+
+    [Theory]
+    [MemberData(nameof(OptionalReads))]
+    public async Task TranslationSystemClient_WhenAnOptionalReadKeepsFailing_StillSendsTheMainCalls(string optionalRead)
+    {
+        // Arrange
+        FailingAddressHandler transport = new(optionalRead);
+        await using ServiceProvider provider = BuildProvider(transport);
+        ITranslationSystemClient client = provider.GetRequiredService<ITranslationSystemClient>();
+        await Task.WhenAll(Enumerable.Range(0, FailingCalls).Select(_ => client.GetApiResultAsync<object>(optionalRead)));
+
+        // Act
+        ApiResult<object> row = await client.GetApiResultAsync<object>(RowHref);
+        ApiResult<object> list = await client.GetApiResultAsync<object>(ListQuery.ToApiUri(ListHref));
+        ApiResult save = await client.PutApiResultAsync(RowHref + "/translated-text", new { });
+        ApiResult approve = await client.PostApiResultAsync(RowHref + "/approve", new { });
+
+        // Assert
+        row.IsSuccess.ShouldBeTrue();
+        list.IsSuccess.ShouldBeTrue();
+        save.IsSuccess.ShouldBeTrue();
+        approve.IsSuccess.ShouldBeTrue();
+        transport.FailureCount.ShouldBeGreaterThanOrEqualTo(
+            HttpClientsDependencyInjectionExtensions.CircuitBreakerMinimumThroughput);
+    }
+
+    [Fact]
+    public async Task TranslationSystemClient_WhenAnEndpointKeepsFailing_SendsNoCallForAnotherRowOfIt()
+    {
+        // Arrange: only the first row's address fails, so a call for the other row would work if it was sent.
+        FailingAddressHandler transport = new(RowHref + "/same-source-text");
+        await using ServiceProvider provider = BuildProvider(transport);
+        ITranslationSystemClient client = provider.GetRequiredService<ITranslationSystemClient>();
+        await Task.WhenAll(Enumerable.Range(0, FailingCalls)
+            .Select(_ => client.GetApiResultAsync<object>(RowHref + "/same-source-text")));
+
+        // Act
+        ApiResult<object> otherRow = await client.GetApiResultAsync<object>(OtherRowHref + "/same-source-text");
+
+        // Assert
+        otherRow.IsFailure.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task AuthSystemClient_WhenAnEndpointKeepsFailing_StillSendsTheOtherCalls()
+    {
+        // Arrange
+        const string failingHref = AuthBaseUrl + "auth/admin/accounts";
+        FailingAddressHandler transport = new(failingHref);
+        await using ServiceProvider provider = BuildProvider(transport);
+        IAuthSystemClient client = provider.GetRequiredService<IAuthSystemClient>();
+        await Task.WhenAll(Enumerable.Range(0, FailingCalls).Select(_ => client.GetApiResultAsync<object>(failingHref)));
+
+        // Act
+        ApiResult<object> account = await client.GetApiResultAsync<object>(AuthBaseUrl + "auth/account/data-export");
+
+        // Assert
+        account.IsSuccess.ShouldBeTrue();
+        transport.FailureCount.ShouldBeGreaterThanOrEqualTo(
+            HttpClientsDependencyInjectionExtensions.CircuitBreakerMinimumThroughput);
+    }
+
+    [Theory]
+    [InlineData("GET", RowHref, "GET /api/v1/translations/{id}")]
+    [InlineData("GET", OtherRowHref + "/same-source-text", "GET /api/v1/translations/{id}/same-source-text")]
+    [InlineData("PUT", RowHref + "/translated-text", "PUT /api/v1/translations/{id}/translated-text")]
+    [InlineData("DELETE", RowHref + "/translated-text", "DELETE /api/v1/translations/{id}/translated-text")]
+    [InlineData("GET", TranslationSystemBaseUrl + "api/v1/catalog-entries/1879048439", "GET /api/v1/catalog-entries/{id}")]
+    [InlineData("GET", TranslationSystemBaseUrl + "api/v1/translation-files/pl", "GET /api/v1/translation-files/pl")]
+    [InlineData("GET", TranslationSystemBaseUrl, "GET /")]
+    [InlineData("GET", ListHref, "GET /api/v1/translations")]
+    [InlineData("GET", ListHref + "?search=axe&status=Draft&page=3&pageSize=50", "GET /api/v1/translations")]
+    [InlineData("GET", ListHref + "?search=x%26after%3Dabc&page=1&pageSize=50", "GET /api/v1/translations")]
+    [InlineData("GET", ListHref + "?after=0,620756992,1002&page=1&pageSize=50", "GET /api/v1/translations?After")]
+    [InlineData("GET", ListHref + "?search=axe&after=0,620756992,1003&page=2&pageSize=25", "GET /api/v1/translations?After")]
+    public void EndpointOf_ForARequest_NamesTheEndpointWithoutIdsOrQueryValues(string method, string address, string expected)
+    {
+        using HttpRequestMessage request = new(new HttpMethod(method), address);
+
+        string endpoint = HttpClientsDependencyInjectionExtensions.EndpointOf(request);
+
+        endpoint.ShouldBe(expected);
+    }
+
+    private static ServiceProvider BuildProvider(HttpMessageHandler transport)
+    {
+        ServiceCollection services = new();
+        services.AddLogging();
+        services.AddSingleton<IOptions<AuthSystemSettings>>(Microsoft.Extensions.Options.Options.Create(new AuthSystemSettings
+        {
+            BaseUrl = AuthBaseUrl,
+            Authority = "https://auth.lotro.test",
+            ClientId = "lotrokoniecdev-web",
+            CallbackPath = "/callback",
+            SignedOutCallbackPath = "/signout-callback-oidc",
+            Scopes = ["openid"]
+        }));
+        services.AddSingleton<IOptions<TranslationSystemSettings>>(Microsoft.Extensions.Options.Options.Create(
+            new TranslationSystemSettings { BaseUrl = TranslationSystemBaseUrl }));
+        services.AddHttpClients();
+        services.AddHttpClient<IAuthSystemClient, AuthSystemClient>()
+            .ConfigurePrimaryHttpMessageHandler(() => transport);
+        services.AddHttpClient<ITranslationSystemClient, TranslationSystemClient>()
+            .ConfigurePrimaryHttpMessageHandler(() => transport);
+
+        return services.BuildServiceProvider();
+    }
+
+    /// <summary>Answers 500 on one address and an empty object on every other.</summary>
+    private sealed class FailingAddressHandler : HttpMessageHandler
+    {
+        private readonly Uri _failingAddress;
+        private int _failureCount;
+
+        public int FailureCount => _failureCount;
+
+        public FailingAddressHandler(string failingAddress)
+        {
+            _failingAddress = new Uri(failingAddress);
+        }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.RequestUri == _failingAddress)
+            {
+                Interlocked.Increment(ref _failureCount);
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError));
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json")
+            });
+        }
+    }
+}

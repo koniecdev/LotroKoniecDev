@@ -1,9 +1,11 @@
+using System.Globalization;
 using System.Net.Http.Json;
 using LotroKoniecDev.AuthSystem.Contracts.Features.Auth;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients.AuthSystemHttpClients;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients.TranslationSystemHttpClients;
 using LotroKoniecDev.Frontend.Settings;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Http;
 using Microsoft.Extensions.Http.Resilience;
 using Microsoft.Extensions.Options;
@@ -62,7 +64,7 @@ public static class HttpClientsDependencyInjectionExtensions
                 .AddHttpMessageHandler<TranslationContentNegotiationAndAuthDelegatingHandler>()
                 // Outside the resilience handler, so a retry never adds the caller headers twice (ADR-0054).
                 .AddFrontendCallerHandler<TranslationSystemSettings>(settings => settings.CallerKey)
-                .AddResilienceHandler("TranslationSystemResilience", ConfigureResiliencePipeline);
+                .AddResiliencePerEndpoint("TranslationSystemResilience");
 
             services.AddTransient<AuthContentNegotiationAndAuthDelegatingHandler>();
             services.AddHttpContextAccessor();
@@ -79,7 +81,7 @@ public static class HttpClientsDependencyInjectionExtensions
                 .AddHttpMessageHandler<AuthContentNegotiationAndAuthDelegatingHandler>()
                 // Outside the resilience handler, so a retry never adds the caller headers twice (ADR-0054).
                 .AddFrontendCallerHandler<AuthSystemSettings>(settings => settings.CallerKey)
-                .AddResilienceHandler("AuthSystemResilience", ConfigureResiliencePipeline);
+                .AddResiliencePerEndpoint("AuthSystemResilience");
 
             return services;
         }
@@ -100,6 +102,17 @@ public static class HttpClientsDependencyInjectionExtensions
             builder.AddHttpMessageHandler(serviceProvider => new FrontendCallerDelegatingHandler(
                 serviceProvider.GetRequiredService<IHttpContextAccessor>(),
                 readCallerKey(serviceProvider.GetRequiredService<IOptions<TSettings>>().Value)));
+
+        /// <summary>
+        /// Each endpoint has its own circuit breaker, so one that keeps failing stops no other call (#1549).
+        /// </summary>
+        internal IHttpClientBuilder AddResiliencePerEndpoint(string pipelineName)
+        {
+            builder.AddResilienceHandler(pipelineName, ConfigureResiliencePipeline)
+                .SelectPipelineBy(_ => EndpointOf);
+
+            return builder;
+        }
     }
 
     /// <summary>
@@ -168,6 +181,28 @@ public static class HttpClientsDependencyInjectionExtensions
             JsonContent { ObjectType: { } bodyType } when bodyType == typeof(FillIdenticalTranslationsRequest) => false,
             _ => true
         };
+
+    /// <summary>
+    /// Names the circuit breaker of a call (#1549). Every id is masked, or each row would get a breaker of its
+    /// own. The name goes into the logs, so it holds no value from the query.
+    /// </summary>
+    internal static string EndpointOf(HttpRequestMessage request)
+    {
+        Uri address = request.RequestUri!;
+        string path = string.Join('/', address.AbsolutePath.Split('/').Select(segment => IsId(segment) ? "{id}" : segment));
+        string endpoint = $"{request.Method} {path}";
+
+        // The next-row read asks the list's address for something else (ADR-0077), so it can fail alone. Another
+        // optional read that does this to a main call's address needs a line here; the same request needs none,
+        // because both fail together.
+        return QueryHelpers.ParseQuery(address.Query).ContainsKey(nameof(ListTranslationsRequest.After))
+            ? $"{endpoint}?{nameof(ListTranslationsRequest.After)}"
+            : endpoint;
+    }
+
+    private static bool IsId(string segment) =>
+        Guid.TryParse(segment, out _)
+        || long.TryParse(segment, NumberStyles.None, CultureInfo.InvariantCulture, out _);
 
     private static void ConfigureResiliencePipeline(ResiliencePipelineBuilder<HttpResponseMessage> pipeline)
     {

@@ -330,8 +330,8 @@ internal static class HttpClientApiExtensions
             or TimeoutRejectedException;
 
     /// <summary>
-    /// An open circuit breaker and a connection that was never made mean the request did not leave, which a
-    /// page that writes many rows tells apart from a timeout (#1587).
+    /// An open circuit breaker and a connection that was never made mean the request did not leave. A page that
+    /// writes many rows tells such a connection apart from a timeout (#1587); its call never meets an open breaker.
     /// </summary>
     private static ProblemDetails MapTransportFailureToProblemDetails(Exception ex) => ex switch
     {

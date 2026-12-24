@@ -24,6 +24,7 @@ namespace LotroKoniecDev.Frontend.Tests.Integration.Tests.Forms;
 /// <summary>
 /// The editor's answer to a save or an approve the translation API refuses still shows the panel of rows
 /// with the same English (#1482). The answer to a post is a page of its own, so it must load the panel too.
+/// A panel that keeps failing never stops a save (#1549).
 /// </summary>
 public sealed partial class EditorRefusedPostPanelTests : IClassFixture<ProductionFrontendFactory>
 {
@@ -40,6 +41,9 @@ public sealed partial class EditorRefusedPostPanelTests : IClassFixture<Producti
     private const string RowRead = "GET row";
     private const string UpsertWrite = "PUT upsert";
     private const string PanelRead = "GET panel";
+
+    /// <summary>The website's own number, which is internal to the Frontend: a breaker opens on no fewer calls.</summary>
+    private const int BreakerMinimumThroughput = 10;
 
     /// <summary>The names ASP.NET Core gives the typed clients, which are internal to the Frontend.</summary>
     private const string TranslationSystemClientName = "ITranslationSystemClient";
@@ -114,7 +118,7 @@ public sealed partial class EditorRefusedPostPanelTests : IClassFixture<Producti
     [Fact]
     public async Task Post_SaveForm_WhenTheApiRefusesTheSave_AsksForThePanelOnlyAfterTheWrite()
     {
-        // Arrange: a panel read before the write could delay it, or open the client's shared circuit breaker.
+        // Arrange: a panel read before the write would delay it.
         StubTranslationSystem translationSystem = new();
         using WebApplicationFactory<Program> host = CreateHost(translationSystem);
         using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
@@ -167,6 +171,32 @@ public sealed partial class EditorRefusedPostPanelTests : IClassFixture<Producti
         textarea.Success.ShouldBeTrue();
         textarea.Groups["text"].Value.ShouldBe(string.Empty);
         page.ShouldNotContain(PanelTitle);
+    }
+
+    [Fact]
+    public async Task Post_SaveForm_WhenThePanelKeepsFailing_StillSavesTheText()
+    {
+        // Arrange: each view asks for the panel three times, so the fourth view opens the panel's own circuit breaker.
+        StubTranslationSystem translationSystem = new()
+        {
+            PanelAnswer = HttpStatusCode.InternalServerError,
+            SaveSucceeds = true
+        };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+        for (int view = 0; view < 4; view++)
+        {
+            await browser.LoadAsync($"/editor/{RowId}");
+        }
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(SavePost(antiforgeryToken, draft: TypedPolish));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        posted.Headers.Location.ShouldNotBeNull().OriginalString.ShouldEndWith($"/editor/{RowId}?saved=true");
+        translationSystem.Requests.Count(request => request == PanelRead).ShouldBeGreaterThanOrEqualTo(BreakerMinimumThroughput);
     }
 
     public EditorRefusedPostPanelTests(ProductionFrontendFactory factory)
@@ -254,7 +284,10 @@ public sealed partial class EditorRefusedPostPanelTests : IClassFixture<Producti
                     {
                         Links =
                         [
-                            new LinkDto($"{TmsOrigin}/advertised/translations", Rels.Translations, "GET")
+                            new LinkDto($"{TmsOrigin}/advertised/translations", Rels.Translations, "GET"),
+
+                            // The signed-in marker: without it the website takes the session for dead after this answer.
+                            new LinkDto($"{TmsOrigin}/advertised/contributions", Rels.ContributionDataExport, "GET")
                         ]
                     }),
                 _ when uri == RowHref && request.Method == HttpMethod.Get => StubAnswers.HateoasJson(Row()),

@@ -1066,11 +1066,11 @@ Rules (ADR-0023, proven in CI by ADR-0024):
   fails, the rollback brings back the old code **on the new schema**.
 - Destructive changes (drop or rename a column, add NOT NULL, …) therefore ship as
   **expand → backfill → contract** across at least two releases.
-- **Enforcement is layered:** a CI text scan flags destructive statements in new migrations
-  (override = an in-file `MIGRATION-SAFETY: acknowledged — <reason>` comment), and a CI job on
-  migration PRs **runs the previous release's integration tests against the new schema**. Because
-  production promotion is batched, the production deploy repeats that proof against the release
-  that is actually serving (#534).
+- **Enforcement is layered:** a unit test reads the operations of every migration and fails on each
+  one it does not know as safe (override = an in-file `MIGRATION-SAFETY: acknowledged — <reason>`
+  comment), and a CI job on migration PRs **runs the previous release's integration tests against
+  the new schema**. Because production promotion is batched, the production deploy repeats that
+  proof against the release that is actually serving (#534).
 - Migrations run in a **one-shot migrator container before the app containers are recreated**.
   The deploy stops if the migrator fails, so a bad migration leaves the previous release serving.
   Right before it runs, a Neon snapshot branch is cut as a restore point. (auth-api's startup seed
@@ -1275,7 +1275,7 @@ The full rules are in `CLAUDE.md` → "Testing philosophy" and `tests/CLAUDE.md`
 |---|---|---|
 | Unit — patcher | `Tests.Unit`, `DesktopApp.Tests.Unit` | pure; handlers with real validators + mocked boundaries; the desktop app's windows on Avalonia's headless platform |
 | Unit — TMS | `SharedKernel.Tests.Unit`, `TranslationSystem.Domain.Tests.Unit`, `TranslationSystem.API.Tests.Unit`, `AuthSystem.API.Tests.Unit`, `Frontend.Tests.Unit`, `Logging.Tests.Unit` | pure; fake read-DbContext; bUnit component tests for Blazor |
-| Unit — architecture | `Architecture.Tests.Unit` | pure; the structural house rules checked over assembly IL (NetArchTest) |
+| Unit — architecture | `Architecture.Tests.Unit` | pure; the structural house rules checked over the production assemblies (NetArchTest, reflection, the operations of every EF migration) |
 | Integration | `TranslationSystem.API.Tests.Integration`, `AuthSystem.API.Tests.Integration`, `Frontend.Tests.Integration`, `Infrastructure.Tests.Integration` | the real app in-process (`WebApplicationFactory`). The two API suites run against a **real PostgreSQL in Docker** (Testcontainers), with auth faked by self-signed test tokens; the Frontend suite boots the Frontend host alone, with no database (#915). The patcher's Infrastructure suite tests its cross-platform adapters on temp files and stub HTTP handlers, with no Docker (ADR-0033) |
 | End-to-end — TMS | `TranslationSystem.E2E.Tests` | the real container images on a private Docker network; **real tokens** issued by the real auth-api and validated by tms-api via live JWKS |
 | End-to-end — browser | `Frontend.E2E.Tests` | full stack + a headless Chromium via Playwright, all inside Testcontainers (ADR-0009): register → confirm email via mailpit → login → logout |
@@ -1363,7 +1363,7 @@ away in real production too.
 
 | Workflow | When | What it guards |
 |---|---|---|
-| `pr-verify` | every PR | **the merge gate** ("Pull Request Verification"): the cheap script guards (SSR purity, client hypermedia, Docker restore graph, migration safety) and their self-tests, the check that the backlog loop's scripts are an unchanged copy of the shared loop engine, a Release build with **zero warnings**, unit tests and integration tests — each run only when the diff can break it; plus a build and Trivy scan of each image when the images can change. The details are in `CLAUDE.md` and `.claude/rules/scripts-ci.md` |
+| `pr-verify` | every PR | **the merge gate** ("Pull Request Verification"): the cheap script guards (SSR purity, client hypermedia, Docker restore graph) and their self-tests, the check that the backlog loop's scripts are an unchanged copy of the shared loop engine, a Release build with **zero warnings**, unit tests and integration tests — each run only when the diff can break it; plus a build and Trivy scan of each image when the images can change. The details are in `CLAUDE.md` and `.claude/rules/scripts-ci.md` |
 | `ci` | push to main | the build and both test suites after the merge; CD starts only from a green CI |
 | `cd` | after CI succeeds | build 4 images once → security scan (Trivy, fails on fixable HIGH/CRITICAL) → sign (cosign, keyless) + provenance + SBOM → auto-deploy **staging** → wait for human approval → deploy **production** |
 | `deploy` | reusable | the rollout over ssh described below |
@@ -1536,8 +1536,8 @@ cleared. A temporary "give it 4 GB" bridge was reverted the same week. *(ADR-001
 Because the deploy migrates the schema *before* the new code runs, and rollback brings back *old
 code on the new schema*. So every migration must keep the previous release alive, and `Down()` is
 a lie in shared environments (it cannot un-write data). Destructive changes ship as expand →
-backfill → contract. Enforced twice: a CI text gate with an explicit in-file acknowledgement, and
-an executable proof — the previous release's integration suite runs against the HEAD schema in CI,
+backfill → contract. Enforced twice: a unit test that asks for a written reason in the file of every
+migration that is not known as safe, and an executable proof — the previous release's integration suite runs against the HEAD schema in CI,
 and again at production promotion. *(ADR-0023, ADR-0024)*
 
 **15. Why `xmin` for concurrency instead of a version column?**

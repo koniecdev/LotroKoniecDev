@@ -470,7 +470,7 @@ rebase brings them.
   line for each:
 
   ```bash
-  scripts/run-script-checks.sh scripts/check-ssr-purity.sh scripts/check-client-hypermedia.sh scripts/check-dockerfile-restore-graph.sh scripts/check-migration-safety.sh scripts/claude/verify-copy.sh
+  scripts/run-script-checks.sh scripts/check-ssr-purity.sh scripts/check-client-hypermedia.sh scripts/check-dockerfile-restore-graph.sh scripts/claude/verify-copy.sh
   ```
 
   The last one is the backlog-loop copy check. On Linux and macOS the runner runs them directly;

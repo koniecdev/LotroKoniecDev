@@ -21,7 +21,7 @@ Full project inventory (17 projects):
 | Project | Kind | Needs |
 |---|---|---|
 | `LotroKoniecDev.Tests.Unit` | patcher unit | nothing (pure) |
-| `LotroKoniecDev.Architecture.Tests.Unit` | repo-wide structural rules over assembly IL (NetArchTest.Rules) | nothing (pure) |
+| `LotroKoniecDev.Architecture.Tests.Unit` | repo-wide structural rules over the production assemblies (NetArchTest.Rules, reflection, the operations of every EF migration) | nothing (pure) |
 | `LotroKoniecDev.SharedKernel.Tests.Unit` | SharedKernel unit (monads, building blocks, `Ensure`, strongly typed IDs) | nothing (pure); Stryker target |
 | `LotroKoniecDev.Logging.Tests.Unit` | `Utilities/Logging` redaction unit | nothing (pure) |
 | `LotroKoniecDev.TranslationSystem.Domain.Tests.Unit` | TMS domain unit | nothing (pure); Stryker target |
@@ -241,8 +241,9 @@ real DAT) and **platform-agnostic**: build paths with `Path.Combine`, never hard
 
 ## Architecture Tests (LotroKoniecDev.Architecture.Tests.Unit)
 
-The mechanical guard for the structural house rules in `CLAUDE.md` and the ADRs. Pure assembly
-reflection (no DB, no filesystem, no network), so it runs in the normal unit gate on every OS.
+The mechanical guard for the structural house rules in `CLAUDE.md` and the ADRs. It reads the
+production assemblies and the migration files embedded in the test assembly (no DB, no filesystem, no
+network), so it runs in the normal unit gate on every OS.
 
 | File | Rule |
 |---|---|
@@ -255,6 +256,7 @@ reflection (no DB, no filesystem, no network), so it runs in the normal unit gat
 | `SealedConventionTests` | every class is sealed unless another production type derives from it |
 | `PatcherPlatformTests` | ADR-0033: the patcher's `net10.0` assemblies declare no P/Invoke and never use `NativeLibrary`; native code lives in `Infrastructure.Windows` |
 | `DesktopAppStartTests` | spec 0016 (#1679): the desktop app's start window, which runs the update before the main window is built, reaches no type of the main window |
+| `MigrationSafetyTests` | ADR-0023 §4: every operation of an EF migration that is not on the safe list needs the `MIGRATION-SAFETY: acknowledged — <reason>` comment in its file; every migration file under `src/` is loaded, and every loaded migration has its file |
 | `SuiteSelfTests` | the suite can still say "no": pins a dependency that really exists, proves the P/Invoke scan finds the runtime's own P/Invokes, and fails when a production project escapes the search set |
 
 **NetArchTest.Rules** checks dependency rules (it scans the full IL of every member); **plain

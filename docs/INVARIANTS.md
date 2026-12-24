@@ -126,7 +126,7 @@ nieustawiany). Wersja powstaje jako **`Unprocessed`**.
 | # | Invariant | Reguła | Lokalizacja |
 |---|-----------|--------|-------------|
 | INV-3.5 | 🟢 ⚠️ Forma kanoniczna — `48` = `48.0` = `48.0.0` | Końcowe zerowe człony są obcinane, wiodące zera w członie usuwane (`047` → `47`). Zera w środku (`47.0.1`) zostają. Takie VO są równe (ADR-0003). | `LotroNotationVersion.cs` |
-| INV-3.6 | 🟢 ⚠️ Długość liczona na **surowym** wejściu | `>12` znaków odrzucone niezależnie od obcinania zer — forum publikuje krótkie, 2-3-członowe wersje. | `LotroNotationVersion.cs` |
+| INV-3.6 | 🟢 ⚠️ Długość liczona na **surowym** wejściu | `>11` znaków odrzucone niezależnie od obcinania zer — forum publikuje krótkie, 2-3-członowe wersje. | `LotroNotationVersion.cs` |
 | INV-3.8 | 🟢 ⚠️ Najwyżej **trzy człony**, liczone na surowym wejściu | Czwarty człon → `MoreSegmentsThanAllowed`, także gdy po obcięciu zer zostałoby mniej (`47.1.0.0` odrzucone). Reguła z wiki (ADR-0003, aneks 2026-08-28). | `LotroNotationVersion.cs` |
 
 ---

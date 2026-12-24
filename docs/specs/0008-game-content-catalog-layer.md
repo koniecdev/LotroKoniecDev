@@ -128,8 +128,8 @@ catalog entry covers.
   admin-only and rare (per game update). The unique index on Did + Kind refuses the second of two
   imports of one kind that run at the same time, so the import makes the second one wait (ADR-0086 §2).
 - Unknown *attributes/elements inside known files* are skipped silently (their schema evolves —
-  e.g. new reward types must not break us); only the whitelisted role-bearing attributes are
-  read. A file yielding **zero** entries is treated as malformed (422), not as "delete all".
+  e.g. new reward types must not break us). In quests and deeds only the whitelisted role-bearing
+  attributes are read. A file yielding **zero** entries is treated as malformed (422), not as "delete all".
 - Entry fields: `Name` = inline English `name=` attribute (display convenience; its *translation*
   lives in the `Name` slot via `rawName`'s token). `Name` is never blank; ADR-0086 says what a mapper
   does with a record that has no name. `Category` = resolved English enum label when

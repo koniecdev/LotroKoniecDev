@@ -1,17 +1,20 @@
 using System.Net;
+using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Account;
 using LotroKoniecDev.Frontend.Components.Pages.Translations;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients.AuthSystemHttpClients;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients.TranslationSystemHttpClients;
 using LotroKoniecDev.Frontend.Settings;
+using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace LotroKoniecDev.Frontend.Tests.Unit.Infrastructure.HttpClients;
 
 /// <summary>
-/// An endpoint that keeps failing is paused alone (#1549). The tests go through the real <c>AddHttpClients</c>
-/// registration, whose retries wait on the real clock, so each one takes about a second.
+/// An endpoint that keeps failing is paused alone (#1549), and a call that is never retried pauses nothing.
+/// The tests go through the real <c>AddHttpClients</c> registration, whose retries wait on the real clock, so
+/// a test with retried calls takes about a second.
 /// </summary>
 public sealed class HttpClientsCircuitBreakerTests
 {
@@ -23,6 +26,9 @@ public sealed class HttpClientsCircuitBreakerTests
 
     /// <summary>Each one is sent three times, so together they pass the breaker's minimum number of calls.</summary>
     private const int FailingCalls = 4;
+
+    private const int CallsPastTheBreakerThroughput =
+        HttpClientsDependencyInjectionExtensions.CircuitBreakerMinimumThroughput + 2;
 
     private static readonly TranslationListQuery ListQuery = TranslationListQuery.From(search: "axe", status: null, page: 2);
 
@@ -99,6 +105,64 @@ public sealed class HttpClientsCircuitBreakerTests
         account.IsSuccess.ShouldBeTrue();
         transport.FailureCount.ShouldBeGreaterThanOrEqualTo(
             HttpClientsDependencyInjectionExtensions.CircuitBreakerMinimumThroughput);
+    }
+
+    [Fact]
+    public async Task TranslationSystemClient_WhenAFillKeepsFailing_StillSendsEachOne()
+    {
+        // Arrange
+        const string fillHref = RowHref + "/fill-identical";
+        FailingAddressHandler transport = new(fillHref);
+        await using ServiceProvider provider = BuildProvider(transport);
+        ITranslationSystemClient client = provider.GetRequiredService<ITranslationSystemClient>();
+
+        // Act
+        for (int call = 0; call < CallsPastTheBreakerThroughput; call++)
+        {
+            await client.PostApiResultAsync<object>(fillHref, new FillIdenticalTranslationsRequest("Topór"));
+        }
+
+        // Assert
+        transport.FailureCount.ShouldBe(CallsPastTheBreakerThroughput);
+    }
+
+    [Fact]
+    public async Task TranslationSystemClient_WhenAnImportKeepsFailing_StillSendsEachOne()
+    {
+        // Arrange
+        const string importHref = TranslationSystemBaseUrl + "api/v1/game-versions/3f2504e0-4f89-41d3-9a0c-0305e82c3301/import";
+        FailingAddressHandler transport = new(importHref);
+        await using ServiceProvider provider = BuildProvider(transport);
+        ITranslationSystemClient client = provider.GetRequiredService<ITranslationSystemClient>();
+
+        // Act
+        for (int call = 0; call < CallsPastTheBreakerThroughput; call++)
+        {
+            using MultipartFormDataContent content = new();
+            await client.SendMultipartApiResultAsync(HttpMethod.Post, importHref, content);
+        }
+
+        // Assert
+        transport.FailureCount.ShouldBe(CallsPastTheBreakerThroughput);
+    }
+
+    [Fact]
+    public async Task AuthSystemClient_WhenAPasswordConfirmationKeepsFailing_StillSendsEachOne()
+    {
+        // Arrange
+        const string deleteHref = AuthBaseUrl + "auth/account/delete";
+        FailingAddressHandler transport = new(deleteHref);
+        await using ServiceProvider provider = BuildProvider(transport);
+        IAuthSystemClient client = provider.GetRequiredService<IAuthSystemClient>();
+
+        // Act
+        for (int call = 0; call < CallsPastTheBreakerThroughput; call++)
+        {
+            await client.PostApiResultAsync(deleteHref, new DeleteAccountRequest("Correct-Horse-1!"));
+        }
+
+        // Assert
+        transport.FailureCount.ShouldBe(CallsPastTheBreakerThroughput);
     }
 
     [Theory]

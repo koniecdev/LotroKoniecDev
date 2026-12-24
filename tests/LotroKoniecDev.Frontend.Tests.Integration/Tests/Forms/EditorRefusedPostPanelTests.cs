@@ -42,7 +42,7 @@ public sealed partial class EditorRefusedPostPanelTests : IClassFixture<Producti
     private const string UpsertWrite = "PUT upsert";
     private const string PanelRead = "GET panel";
 
-    /// <summary>The website's own number, which is internal to the Frontend: a breaker opens on no fewer calls.</summary>
+    /// <summary>The website's own number, which is internal to the Frontend: a breaker opens on this many failures.</summary>
     private const int BreakerMinimumThroughput = 10;
 
     /// <summary>The names ASP.NET Core gives the typed clients, which are internal to the Frontend.</summary>
@@ -176,7 +176,7 @@ public sealed partial class EditorRefusedPostPanelTests : IClassFixture<Producti
     [Fact]
     public async Task Post_SaveForm_WhenThePanelKeepsFailing_StillSavesTheText()
     {
-        // Arrange: each view asks for the panel three times, so the fourth view opens the panel's own circuit breaker.
+        // Arrange: a view asks for the panel three times, so the fourth one opens the panel's own circuit breaker.
         StubTranslationSystem translationSystem = new()
         {
             PanelAnswer = HttpStatusCode.InternalServerError,
@@ -196,7 +196,7 @@ public sealed partial class EditorRefusedPostPanelTests : IClassFixture<Producti
         // Assert
         posted.StatusCode.ShouldBe(HttpStatusCode.Redirect);
         posted.Headers.Location.ShouldNotBeNull().OriginalString.ShouldEndWith($"/editor/{RowId}?saved=true");
-        translationSystem.Requests.Count(request => request == PanelRead).ShouldBeGreaterThanOrEqualTo(BreakerMinimumThroughput);
+        translationSystem.Requests.Count(request => request == PanelRead).ShouldBe(BreakerMinimumThroughput);
     }
 
     public EditorRefusedPostPanelTests(ProductionFrontendFactory factory)

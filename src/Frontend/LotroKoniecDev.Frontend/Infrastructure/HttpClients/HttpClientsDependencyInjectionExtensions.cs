@@ -200,6 +200,9 @@ public static class HttpClientsDependencyInjectionExtensions
             : endpoint;
     }
 
+    /// <summary>
+    /// An id in an address is a GUID, or a number as spec 0008 plans it. One of another shape needs a case here.
+    /// </summary>
     private static bool IsId(string segment) =>
         Guid.TryParse(segment, out _)
         || long.TryParse(segment, NumberStyles.None, CultureInfo.InvariantCulture, out _);

@@ -238,6 +238,7 @@ both boxes run `ASPNETCORE_ENVIRONMENT=Production`.
 | `Email__Mode` | `None` | `StartTls` | ✅ all | plain | One of `None` / `StartTls` / `SslOnConnect`. |
 | `Email__SenderEmail` | `noreply@lotro-translator.pl` | `no-reply@lotro-translator.pl` | ✅ all | plain | ⚠️ Not a free-text label: it is right only while `lotro-translator.pl` is authenticated in the Brevo account whose SMTP key the box uses (true since 2026-11-20). Any other address may be refused or dropped while the app sees a successful send. See [E-mail deliverability](#e-mail-deliverability--the-sender-must-be-one-brevo-is-authorised-to-send-as). |
 | `Email__Sender` | `lotro-translator.pl` | `lotro-translator.pl` (staging: `lotro-translator.pl (staging)`) | ✅ all | plain | Display name. |
+| `Email__ReplyTo` | — (the mails name no reply address) | the Gmail inbox that the privacy policy names | optional | plain | Where a reply to an account e-mail goes. One bare address, with no display name. A value that is not an e-mail address aborts boot. See [Turning on or changing the reply address](#turning-on-or-changing-the-reply-address). |
 | `Email__Username` / `Email__Password` | — | Brevo SMTP login + key | optional¹ | **secret** (Password) | ¹If `Username` is set, `Password` is required. The login is shaped `<id>@smtp-brevo.com`, **not** the Brevo account e-mail (that fails with `535`). |
 | `RabbitMq__Host` | `localhost` (the compose broker, published on `:5672`) | `rabbitmq` (the in-stack broker service) | ✅ all | plain | Validated at start in every environment, but auth-api **boots and serves with the broker down**: outbox rows wait, the consumer retries. See [Message broker](#message-broker-rabbitmq). |
 | `RabbitMq__Username` | `rabbitmq` | `rabbitmq` | ✅ all | plain | Matches the `RABBITMQ_DEFAULT_USER` literal in every compose file. |
@@ -424,8 +425,9 @@ Brevo**, in the Brevo account whose SMTP key the box uses. Since 2026-11-20 both
 | `_dmarc` | TXT `v=DMARC1; p=none; rua=mailto:rua@dmarc.brevo.com` | reports only for now; #1505 makes it stricter |
 
 There is no SPF record of ours. Brevo sends from its own return-path domain, so DMARC passes on the
-DKIM signature alone. There is no MX record either, so a reply to our mail goes to the web server,
-which takes no mail, and bounces only after the sender's retries (#1487).
+DKIM signature alone. There is no MX record either, so no mail reaches an address on our domain. With
+`Email__ReplyTo` set, a reply to an account mail goes to that address. With no value, it goes to the web
+server, which takes no mail, and bounces only after the sender's retries (#1487).
 
 **Never use a single sender.** Brevo can also verify one address instead of a domain. Do not use
 that: with the old Gmail single sender, Brevo sent our mail from a `…brevosend.com` address with no
@@ -477,6 +479,26 @@ part names Brevo's own domain (`smtp.mailfrom=…@….sender-sib.com`), and that
 Brevo's log must show the mail as **Delivered**. For a new `GF_SMTP_FROM_ADDRESS`, also get one
 alert mail out (a test from Grafana's `owner-email` contact point, or the next real alert) and see
 it as **Delivered** in Brevo's log: the password reset does not prove Grafana's sender.
+
+#### Turning on or changing the reply address
+
+`Email__ReplyTo` must be the inbox that the privacy policy names as the one replies reach (section 04,
+the Google Ireland item). Some spam filters give a mail extra points when its reply address is at a free
+mail service and its sender is not (SpamAssassin: 1.2 to 2.5 points of the 5 that make a mail spam). So
+turn it on on staging first, and on prod only after the staging check passes.
+
+1. As `deploy`, never as root, set `Email__ReplyTo` in `/opt/lotro/.env` and recreate auth-api:
+   `cd /opt/lotro && docker compose -f compose.hetzner.yaml up -d --force-recreate --no-deps auth-api`.
+2. Check that `GET {auth}/health/ready` answers 200. A value that is not an e-mail address stops
+   auth-api at startup, and then nobody can sign in.
+3. On staging, ask for a password reset of two accounts you own, one with a WP mailbox and one with a
+   Gmail address. Both mails must reach the inbox, not spam, and Brevo's log must show them as
+   **Delivered**. In Gmail, "Show original" must show the `Reply-To` line, `dkim=pass` and `dmarc=pass`.
+4. On prod, ask for one password reset of an account you own, answer that mail from another mailbox and
+   see the answer arrive.
+
+To undo it, empty the value and recreate auth-api. Do that when a provider refuses the mail or files it
+as spam: a lost sign-up mail is worse than a bounced reply.
 
 **When someone says an account mail never came:**
 

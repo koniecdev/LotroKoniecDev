@@ -231,16 +231,17 @@ revert token must do.
     that was already theirs. The owner had no working link at that point before #1789 either.
   - The same holds when the owner takes the account back after the end. A thief moved it from A to B, the
     owner missed the 14 days but still knows the password, signs in with B and moves the account back to
-    A. That move arms an undo at B, so the mailbox of the thief holds a working link for 14 days. Before
-    #1789 a move back armed nothing. The owner cannot end that undo early, and a password change does not
-    end it. The other side of it is the case the ticket asks for: an owner at B is protected when a thief
-    moves the account back to an old address A.
+    A, or to any other address. That move arms an undo at B, so the mailbox of the thief holds a working
+    link for 14 days. Before #1789 such a move armed nothing. The owner cannot end that undo early: a
+    password change does not end it, and the cancel link of a scheduled deletion goes to B too (rule 5).
+    The server cannot tell this owner from a thief: both know the password and leave B. The other side of
+    it is the case the ticket asks for, an owner at B who is protected when a thief moves the account.
   - That next change overwrites the armed address, so the row no longer shows where the owner started.
     The dead-link page and the undo offer send such an owner to the administrator, and the change log
     masks addresses, so an operator has less to go on.
-  - A new arming ends an older link that was mailed late, although its mail said 14 days from sending.
-    The owner ruled on #1170 that the link ends 14 days after the change, so this takes nothing that was
-    promised to last.
+  - A new arming ends an older link that was mailed late and still had some days left. The owner ruled on
+    #1170 that the link ends 14 days after the change, so this takes nothing that was meant to last. The
+    undo mail now counts the 14 days from the change too, as the dead-link page does, not from sending.
   - After a thief has waited out one window, the armed address can be the thief's own. So a recovery
     with an operator's help (#698) has to decide what happens to an armed undo.
 - **Unused tokens from before the last revert are dead, including ones their owner still wanted.**

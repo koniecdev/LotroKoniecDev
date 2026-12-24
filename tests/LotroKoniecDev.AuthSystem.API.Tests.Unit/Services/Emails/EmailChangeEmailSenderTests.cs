@@ -24,9 +24,9 @@ public sealed class EmailChangeEmailSenderTests
     private readonly IEmailChangeRevertLinkFactory _revertLinkFactory = Substitute.For<IEmailChangeRevertLinkFactory>();
 
     [Theory]
-    [InlineData(14 * 24, "Link działa przez 14 dni od wysłania tej wiadomości.")]
-    [InlineData(24, "Link działa przez 24 godziny od wysłania tej wiadomości.")]
-    [InlineData(1, "Link działa przez 1 godzinę od wysłania tej wiadomości.")]
+    [InlineData(14 * 24, "Link działa przez 14 dni od zmiany adresu.")]
+    [InlineData(24, "Link działa przez 24 godziny od zmiany adresu.")]
+    [InlineData(1, "Link działa przez 1 godzinę od zmiany adresu.")]
     public async Task SendChangedNoticeWithRevert_NamesTheRevertWindowInTheFormThatFollowsPrzez(
         int revertWindowHours,
         string expected)

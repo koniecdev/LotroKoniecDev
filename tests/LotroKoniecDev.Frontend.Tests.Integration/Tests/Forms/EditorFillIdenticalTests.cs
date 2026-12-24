@@ -277,7 +277,7 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
         string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
         page.ShouldNotContain("zapisz mimo to");
         page.ShouldNotContain(StopLine);
-        page.ShouldContain("Ten wiersz jest tylko do odczytu.");
+        page.ShouldContain("Ten wiersz jest tylko do odczytu.", Case.Sensitive);
         translationSystem.UpsertAttempts.ShouldBe(0);
         translationSystem.Fills.ShouldBeEmpty();
     }

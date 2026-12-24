@@ -703,7 +703,7 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
         posted.StatusCode.ShouldBe(HttpStatusCode.OK);
         string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
         page.ShouldContain("Tego tłumaczenia nie można edytować — odpowiadający mu tekst został usunięty z gry.");
-        page.ShouldContain("Ten wiersz jest tylko do odczytu.");
+        page.ShouldContain("Ten wiersz jest tylko do odczytu.", Case.Sensitive);
         page.ShouldContain("Mój niezapisany tekst");
         translationSystem.Upserts.ShouldBeEmpty();
     }

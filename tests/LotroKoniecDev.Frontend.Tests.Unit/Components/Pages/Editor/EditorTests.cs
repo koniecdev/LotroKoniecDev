@@ -497,7 +497,7 @@ public sealed class EditorTests : BunitContext
 
         component.FindAll("textarea#translated").ShouldBeEmpty();
         component.Find(".editor-read-only").TextContent.ShouldBe("Cześć.");
-        component.Markup.ShouldContain("Ten wiersz jest tylko do odczytu.");
+        component.Find(".panel-body > .text-dim").TextContent.ShouldBe("Ten wiersz jest tylko do odczytu.");
         component.FindAll("form button").ShouldBeEmpty();
     }
 

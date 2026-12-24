@@ -122,4 +122,14 @@ public sealed class NothingToTranslateRuleTests
         // Assert
         matches.ShouldBeFalse();
     }
+
+    [Fact]
+    public void Matches_WithNull_ShouldThrowArgumentNullException()
+    {
+        // Act
+        Action match = () => NothingToTranslateRule.Matches(null!);
+
+        // Assert
+        match.ShouldThrow<ArgumentNullException>();
+    }
 }

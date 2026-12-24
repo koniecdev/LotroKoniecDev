@@ -269,7 +269,6 @@ walidują w `Create(...)` przez `Result` i są niezmienne.
 | `DisplayName` | `…TranslatorAggregate/ValueObjects/DisplayName.cs` | niepuste, ≤ **150** znaków (po trim) |
 | `Email` | `…TranslatorAggregate/ValueObjects/Email.cs` | niepuste, ≤ **250**, regex `^[^@\s]+@[^@\s]+\.[^@\s]+$`; opcjonalny na `Translator` |
 | `CatalogEntryDid` | `Domain/Catalog/ValueObjects/CatalogEntryDid.cs` | id z gry (DID) od **1879048192** do **2147483647**; wskazuje wpis katalogu tylko razem z rodzajem (ADR-0086) |
-| `CatalogKind` | `Domain/Catalog/ValueObjects/CatalogKind.cs` | rodzaj wpisu katalogu: niepuste, ≤ **50** znaków (po trim), tylko litery i cyfry ASCII; pierwsza litera staje się wielka (`privateEncounter` → `PrivateEncounter`) |
 
 **Końcowe nowe linie polskiego (#1476, ADR-0039, poprawka z 2026-11-21).**
 `TranslationSource.RemoveTrailingLineBreaksFrom(translatedText)` to reguła dla każdej ścieżki, która

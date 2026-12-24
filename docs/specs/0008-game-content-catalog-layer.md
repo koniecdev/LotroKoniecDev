@@ -41,10 +41,10 @@ catalog entry covers.
 | Term | Meaning |
 |---|---|
 | **CatalogEntry** | One game object a player recognizes: a quest, deed, item, NPC, skill, trait, title, emote, faction, … Its row has our own key. The game's **DID** (`1879xxxxxx`, an int) is an ordinary column, unique together with the kind (ADR-0086). Imported reference data — never user-edited. **Named deliberately: not "entity"** (collides with DDD's Entity; this layer is not domain-modeled — see ADR-0086). |
-| **Kind** | The entry's type (`CatalogKind`, string-backed, registry-driven). **Every Companion lore file that carries `key:` tokens is a kind** (decided Q1); quests + deeds ship first, the rest follow via the harvester registry within the same epic. |
+| **Kind** | The entry's type. Code writes it with the enum `CatalogKind`, the database keeps the name as text, and every read keeps the text (ADR-0086 §7). **Every Companion lore file that carries `key:` tokens is a kind** (decided Q1); quests + deeds ship first, the rest follow via the harvester registry within the same epic. |
 | **TextSlot** | One translatable position within an entry: `(Role, ObjectiveIndex?, SortOrder)` → `(FileId, GossipId)`. The join to the Translation row is **logical by key**, never an FK — the row may not exist (dangling). |
 | **Role** | The slot's semantic function. **Curated taxonomy for quests/deeds** (derived from XML structure): `Name`, `Description`, `Bestowal`, `Objective`, `ObjectiveDialog`, `ObjectiveProgress`, `Billboard`, `LoreInfo`; **attribute-derived for registry kinds** (e.g. `description`, `pluralName`, `title`). Stored as a bounded string. |
-| **Harvester registry** | Code-side (static) per-file config for the long-tail kinds: file name → kind, record element, id/name/category attributes. One registry row + one fixture per kind — no per-kind parser code. |
+| **Harvester registry** | Code-side (static) per-file config for the long-tail kinds: file name → kind, record element, id/name/category attributes. One registry row, one line in the `CatalogKind` enum and one fixture per kind — no per-kind parser code. |
 | **Companion dataset** | One uploaded snapshot of LOTRO Companion's `lore/*.xml` files (e.g. "Update 48.5"). Replace-per-kind on import; carries a freeform label + import stats. |
 | **Dangling slot** | A slot whose `(FileId, GossipId)` matches no live Translation row (version skew or our soft-removal). Kept, counted, hidden from progress denominators. |
 | **Membership** | The reverse view: the catalog entries (+roles) a given translation row belongs to. One row can belong to many entries; most rows belong to none ("uncategorized"). |
@@ -184,6 +184,8 @@ catalog entry covers.
 
 ## Contract
 
+- **Kinds:** `Kind` is plain text in every request and answer, never the `CatalogKind` enum. A client
+  shows a kind it does not know as its raw text (ADR-0086 §7).
 - **Import:** `POST /api/v1/catalog-entries/import` — multipart zip + form field `datasetLabel`
   (Admin; `DisableAntiforgery` like the text import; size cap via settings, default 100 MB
   compressed). Response `CatalogImportSummary { DatasetLabel, PerKind: [{ Kind, Entries, Slots,
@@ -282,7 +284,8 @@ catalog entry covers.
   kind. Realized as two tiers: curated quest/deed mappers first (the epic's core loop + DoD),
   then the harvester-registry long tail (items, NPCs, skills, traits, titles, emotes, factions,
   dungeons, mobs, effects, recipes, sets, …) as dedicated tickets **inside the same epic**.
-  Schema and API are kind-generic from day 1; adding a kind is a registry row + fixture.
+  Schema and API are kind-generic from day 1; adding a kind is a registry row + fixture (plus one line
+  in the `CatalogKind` enum, ADR-0086 §7, 2026-12-24).
 - **Q2 — Acquisition: admin uploads a zip** (same trust/offline model as `exported.txt`).
   "Fetch latest from GitHub `lotro-data`" = named fast-follow after the epic.
 - **Q3 — Progress: the bar counts Approved only** ("done" = shippable in the artifact);
@@ -339,4 +342,4 @@ catalog entry covers.
 | M7-10 | #372 | Coverage stats endpoint + dashboard widget | #367 | by kind+category |
 | M7-11 | #373 | E2E: atomic quest translation loop | #366, #369–#371 | Playwright scenario per the E2E acceptance criterion |
 | M7-12 | #374 | Harvester registry + items kind | #366 | generic token harvester over registry config; `items.xml` (149,710 records — descriptions/pluralName, **no Name slot**); fixture + integration tests |
-| M7-13 | #375 | Long-tail kinds via registry | #374 | NPCs, skills, traits, titles, emotes, factions, effects, sets, … — one registry row + fixture each; kind dropdown fed from data |
+| M7-13 | #375 | Long-tail kinds via registry | #374 | NPCs, skills, traits, titles, emotes, factions, effects, sets, … — one registry row + one `CatalogKind` line + one fixture each; kind dropdown fed from data |

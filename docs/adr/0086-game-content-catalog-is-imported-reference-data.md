@@ -3,9 +3,9 @@
 **Status:** Accepted
 **Date:** 2026-12-24
 **Decision-makers:** Solo maintainer (owner decisions of 2026-11-16 on #363; the plan of #363)
-**Related:** spec 0008 (the catalog; this ADR amends its key, its DID range and its re-import rule);
-ADR-0002 (CQRS amendment); ADR-0007 (not everything is an aggregate); ADR-0011 (COPY); ADR-0079 §2
-(a reference to an aggregate is an id); tickets #362 (epic), #363–#375, #1425
+**Related:** spec 0008 (the catalog; this ADR amends its key, its DID range, its re-import rule and the
+type of a kind); ADR-0002 (CQRS amendment); ADR-0007 (not everything is an aggregate); ADR-0011 (COPY);
+ADR-0079 §2 (a reference to an aggregate is an id); tickets #362 (epic), #363–#375, #1425
 
 ## Context
 
@@ -49,15 +49,16 @@ as plain models with a `Create` factory. Each has a read model of its own on the
 import writes them through a COPY port (#366). There is no `AggregateRoot`, no repository, and no rule
 beyond the shape of one row.
 
-`Create` takes the value objects `CatalogEntryDid`, `CatalogKind` and `FragmentKey`. It takes out of
-every text the characters no text of the game uses (`UnsupportedCharacters`, ADR-0043), because
-PostgreSQL refuses one of them, U+0000. Then a text that is blank or longer than its column is a
-`Result` failure. Through `COPY` it would be a database error, and the API would answer 500 instead of
-refusing the upload. A name or a category with a line break inside goes onto one line, because a page
-shows it that way and a search has to find it that way.
+`Create` takes the value objects `CatalogEntryDid` and `FragmentKey`, and the kind as the enum
+`CatalogKind` (§7). It takes out of every text the characters no text of the game uses
+(`UnsupportedCharacters`, ADR-0043), because PostgreSQL refuses one of them, U+0000. Then a text that is
+blank or longer than its column is a `Result` failure. Through `COPY` it would be a database error, and
+the API would answer 500 instead of refusing the upload. A name or a category with a line break inside
+goes onto one line, because a page shows it that way and a search has to find it that way.
 
-`CatalogEntryDid` and `CatalogKind` live in `TranslationSystem.Domain/Catalog/ValueObjects/`, because
-all value objects and their errors live in that project.
+`CatalogEntryDid` lives in `TranslationSystem.Domain/Catalog/ValueObjects/`, because all value objects
+and their errors live in that project. `CatalogKind` lives in
+`TranslationSystem.Primitives/Catalog/Enums/`, like the other enums.
 
 ### 2. An import replaces a whole kind
 
@@ -110,14 +111,26 @@ share one text (spec 0008; ADR-0079 §2).
 foreign key with no navigation (ADR-0079 §2). It refuses to delete the profile, because an audit row
 keeps its author. An erased account keeps its profile row (ADR-0065).
 
-### 7. Role and kind are bounded text
+### 7. A role is text. A kind is an enum to write and text to read
 
 Quests and deeds use a fixed list of roles from spec 0008. The other kinds use the name of the XML
-attribute. A closed enum would need a change of ours for every new attribute.
+attribute. LOTRO Companion decides when a new name appears, so an enum would need a change of ours each
+time.
 
-A kind holds only ASCII letters and digits and starts with a capital letter, so `privateEncounter` gives
-`PrivateEncounter`. `CatalogKind` changes only that first letter: `npc` gives `Npc`, which is not `NPC`.
-So a read that takes a kind from an address compares it with the stored kinds (#367).
+The list of kinds is ours. A Companion file becomes a kind only when our code learns to read it. So the
+code that writes a row takes the enum `CatalogKind`, and a misspelled kind does not compile. The database
+keeps the name as text, such as `Quest`.
+
+Every read keeps that text: the read models, the query options, the API answers and the website. The list
+of kinds grows, and a rollback moves only the code, not the data (ADR-0023). So a release can meet a kind
+it does not know, and an enum would make that read fail (ADR-0078 §1). The rules:
+
+- Never parse a stored kind, or one from an address, into the enum. Compare text with text, and use
+  `nameof(CatalogKind.Quest)` for a kind the code knows. A kind from an address is compared without
+  regard to letter case (#367).
+- The website shows the Polish label of a kind it knows, and the raw text of any other (#369).
+- Renaming a member needs a data migration. An import deletes only its own kind, so the rows with the old
+  name would stay.
 
 ### 8. A name is never missing
 
@@ -153,6 +166,7 @@ never NULL.
 - Birds, consumables and items can all be imported, each as its own kind.
 - An import is one delete and one bulk insert. Nothing has to be compared row by row.
 - The domain project stays free of data that has no rules.
+- A misspelled kind does not compile, and a kind that a release does not know breaks no read.
 
 ### Negative / Accepted Trade-offs
 
@@ -162,6 +176,8 @@ never NULL.
 - Allowing a missing name later is not free. The migration guard flags the change, and the previous
   release cannot read a NULL name.
 - SQL written by hand could store a DID outside the range.
+- A new kind needs one line in the enum besides its registry row. The compiler asks for it.
+- Nothing in the compiler stops a later read from parsing a kind into the enum. This ADR and review do.
 
 ## Alternatives Considered
 
@@ -214,11 +230,37 @@ One table fewer. Rejected. The way back, from a text to its entries (#368), need
 
 Rejected. There is no rule to protect and no user edit (spec 0008, ADR-0007).
 
+### K. A kind as a value object that holds text
+
+Rejected. It accepts any word, so `Qest` would be a new kind. Safe reads need text only in the read
+models.
+
+### L. The enum in the read models and the API answers too
+
+Rejected. Each new kind would need two releases, as the new translation status does (#1421, #1822).
+
+### M. An enum with an `Unknown` value
+
+Rejected. It needs a converter of our own and a value that must never be saved, and all unknown kinds
+would look the same.
+
+### N. The enum as the stored property, with EF's text conversion
+
+It would give the import a typed delete. Rejected. It adds a read that can throw, and the JSON counts
+would need a conversion of their own.
+
+### O. A closed set of instances on a value object
+
+Sound: it has no `Unset`, and a rename in C# would not change the stored text. Rejected. Every other
+closed list we store is an enum, enum values work in a `switch` and in test data, and a closed set is
+more code.
+
 ## Implementation Notes
 
 - `TranslationSystem.Primitives/Catalog/CatalogEntryId.cs`, registered in
   `Persistence/Converters/StronglyTypedIdsConverters.cs`.
-- `TranslationSystem.Domain/Catalog/ValueObjects/{CatalogEntryDid,CatalogKind}.cs` and
+- `TranslationSystem.Primitives/Catalog/Enums/CatalogKind.cs`.
+- `TranslationSystem.Domain/Catalog/ValueObjects/CatalogEntryDid.cs` and
   `Domain/Core/Errors/CatalogDomainErrors.cs`. The Domain cannot see the Persistence models, so the
   caller passes a maximum length that lives there.
 - `TranslationSystem.Persistence/Catalog/{CatalogEntry,CatalogTextSlot,CompanionDataset,CompanionKindCounts}.cs`,
@@ -229,7 +271,7 @@ Rejected. There is no rule to protect and no user edit (spec 0008, ADR-0007).
   that is a constructor parameter.
 - `CatalogMigrationTests` pins the indexes from the migrations. EF compares its model only with the
   snapshot, so it does not notice an index that a migration lacks. `CatalogPersistenceTests` pins the
-  JSON keys and what the database refuses.
+  JSON keys, what the database refuses, and that a kind this release does not know reads back as text.
 - For #366: the import handler calls the translator provisioner itself, because the middleware does it
   on a best-effort basis (ADR-0004, 2026-06-24 amendment). It looks for the same kind and DID twice in
   one upload before it writes, because `COPY` would fail on the unique index. And a dataset row names the
@@ -239,6 +281,6 @@ Rejected. There is no rule to protect and no user edit (spec 0008, ADR-0007).
 
 - Spec 0008 (`docs/specs/0008-game-content-catalog-layer.md`)
 - `docs/knowledge-base/lotro-companion-data-model.md`
-- ADR-0002, ADR-0004, ADR-0007, ADR-0010, ADR-0011, ADR-0023, ADR-0024, ADR-0065, ADR-0079
+- ADR-0002, ADR-0004, ADR-0007, ADR-0010, ADR-0011, ADR-0023, ADR-0024, ADR-0065, ADR-0078, ADR-0079
 - `CLAUDE.md`: "An id that another system owns is never our primary key", "VO persistence mapping"
-- Tickets #362, #363, #364, #365, #366, #367, #368, #374, #375, #1425
+- Tickets #362, #363, #364, #365, #366, #367, #368, #369, #374, #375, #1421, #1425, #1822

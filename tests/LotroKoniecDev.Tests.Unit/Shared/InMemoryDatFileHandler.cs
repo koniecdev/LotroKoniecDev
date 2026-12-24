@@ -10,7 +10,8 @@ namespace LotroKoniecDev.Tests.Unit.Shared;
 /// <summary>
 /// A DAT kept in memory, for tests that follow one DAT through a patch, a game update and the next
 /// launches. A write keeps the version and iteration it is given, as datexport does. The test plays
-/// SSG's part: it replaces a subfile with a new iteration, or removes it.
+/// SSG's part: it replaces a subfile with a new iteration, or removes it. No launch is killed here, so
+/// there is never a stopped write to finish.
 /// </summary>
 internal sealed class InMemoryDatFileHandler : IDatFileHandler
 {
@@ -18,17 +19,21 @@ internal sealed class InMemoryDatFileHandler : IDatFileHandler
     private const int SubFileVersion = 1;
 
     private readonly Dictionary<int, (byte[] Data, int Version, int Iteration)> _subFiles = [];
+    private Dictionary<int, (byte[] Data, int Version, int Iteration)> _subFilesAtOpen = [];
 
     public int WriteCount { get; private set; }
 
     /// <summary>Makes every read-write open fail, as it does for a launch without elevation.</summary>
     public bool RefuseWriteAccess { get; set; }
 
-    /// <summary>
-    /// Makes every subfile write fail and keeps the old subfile. The real library can also lose the
-    /// subfile in such a write (#1800), and this switch does not model that.
-    /// </summary>
+    /// <summary>Makes every subfile write fail after the delete, so the subfile is gone until it is put back.</summary>
     public bool RefuseSubFileWrites { get; set; }
+
+    /// <summary>Makes every put back fail, so a failed write loses its subfile.</summary>
+    public bool RefusePutBack { get; set; }
+
+    /// <summary>Makes every save fail. The file then holds what it held when it was opened.</summary>
+    public bool RefuseSave { get; set; }
 
     /// <summary>Adds a text subfile with one fragment, id 1, that holds <paramref name="text"/>.</summary>
     public void AddTextSubFile(int fileId, string text, int iteration)
@@ -52,9 +57,16 @@ internal sealed class InMemoryDatFileHandler : IDatFileHandler
     }
 
     public Result<int> Open(string datFilePath, DatFileAccess access)
-        => access == DatFileAccess.ReadWrite && RefuseWriteAccess
-            ? Result.Failure<int>(DomainErrors.DatFile.CannotOpen(datFilePath))
-            : Result.Success(Handle);
+    {
+        if (access == DatFileAccess.ReadWrite && RefuseWriteAccess)
+        {
+            return Result.Failure<int>(DomainErrors.DatFile.CannotOpen(datFilePath));
+        }
+
+        _subFilesAtOpen = new Dictionary<int, (byte[] Data, int Version, int Iteration)>(_subFiles);
+
+        return Result.Success(Handle);
+    }
 
     public Dictionary<int, (int Size, int Iteration)> GetAllSubfileSizes(int handle)
         => _subFiles.ToDictionary(entry => entry.Key, entry => (entry.Value.Data.Length, entry.Value.Iteration));
@@ -68,6 +80,8 @@ internal sealed class InMemoryDatFileHandler : IDatFileHandler
     {
         if (RefuseSubFileWrites)
         {
+            _subFiles.Remove(fileId);
+
             return Result.Failure(DomainErrors.DatFile.WriteError(fileId, "PutSubfileData failed with code 0"));
         }
 
@@ -77,9 +91,36 @@ internal sealed class InMemoryDatFileHandler : IDatFileHandler
         return Result.Success();
     }
 
-    public void Flush(int handle)
+    public Result PutBackSubfileData(int handle, int fileId, byte[] data, int version, int iteration)
     {
+        if (RefusePutBack)
+        {
+            return Result.Failure(DomainErrors.DatFile.WriteError(fileId, "PutSubfileData failed with code 0"));
+        }
+
+        _subFiles[fileId] = (data.ToArray(), version, iteration);
+
+        return Result.Success();
     }
+
+    public Result Flush(int handle)
+    {
+        if (!RefuseSave)
+        {
+            return Result.Success();
+        }
+
+        _subFiles.Clear();
+
+        foreach ((int fileId, (byte[] Data, int Version, int Iteration) subFile) in _subFilesAtOpen)
+        {
+            _subFiles[fileId] = subFile;
+        }
+
+        return Result.Failure(DomainErrors.DatFile.SaveFailed);
+    }
+
+    public Result FinishStoppedWrite(string datFilePath) => Result.Success();
 
     public void Close(int handle)
     {

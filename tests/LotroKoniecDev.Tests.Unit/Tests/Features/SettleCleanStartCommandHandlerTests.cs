@@ -6,6 +6,8 @@ using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
 using LotroKoniecDev.Domain.Models;
 using LotroKoniecDev.Primitives.Enums;
+using LotroKoniecDev.Tests.Shared;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace LotroKoniecDev.Tests.Unit.Tests.Features;
@@ -47,6 +49,59 @@ public sealed class SettleCleanStartCommandHandlerTests
         // Assert
         result.Value.ShouldBe(CleanStartSettlement.NothingSetAside);
         _files.DidNotReceive().ResetPatchState(Arg.Any<DesktopPatchFiles>());
+    }
+
+    [Fact]
+    public async Task Handle_NothingSetAside_FinishesAStoppedWriteBeforeItLooksAtTheFiles()
+    {
+        // Arrange: the clean start that follows this call renames the game file, and a renamed file has
+        // lost the journal that finishes it (ADR-0085 §3).
+        _files.Inspect(DatFilePath).Returns(NewFileNextToTheOldOne with { HasSetAside = false });
+
+        // Act
+        await Settle();
+
+        // Assert
+        Received.InOrder(() =>
+        {
+            _datFileHandler.FinishStoppedWrite(DatFilePath);
+            _files.Inspect(DatFilePath);
+        });
+    }
+
+    [Fact]
+    public async Task Handle_AStoppedWriteCannotBeFinished_StillSettles()
+    {
+        // Arrange
+        _datFileHandler.FinishStoppedWrite(DatFilePath)
+            .Returns(Result.Failure(DomainErrors.DatFile.StoppedWriteNotFinished(DatFilePath)));
+
+        // Act
+        Result<CleanStartSettlement> result = await Settle();
+
+        // Assert
+        result.Value.ShouldBe(CleanStartSettlement.Settled);
+    }
+
+    [Fact]
+    public async Task Handle_AStoppedWriteCannotBeFinished_LogsAWarning()
+    {
+        // Arrange: the settle goes on without it, so only the log says that it happened.
+        _datFileHandler.FinishStoppedWrite(DatFilePath)
+            .Returns(Result.Failure(DomainErrors.DatFile.StoppedWriteNotFinished(DatFilePath)));
+        using CapturingLoggerFactory logs = new();
+        SettleCleanStartCommandHandler sut = new(
+            _files,
+            _datFileHandler,
+            _snapshotStore,
+            new SettleCleanStartCommandValidator(),
+            logs.CreateLogger<SettleCleanStartCommandHandler>());
+
+        // Act
+        await sut.Handle(new SettleCleanStartCommand(DatFilePath, Files), CancellationToken.None);
+
+        // Assert
+        logs.Entries.Where(logged => logged.EventId.Id == 5158).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Warning);
     }
 
     [Fact]
@@ -405,6 +460,7 @@ public sealed class SettleCleanStartCommandHandlerTests
         _files.DeleteGameFile(Arg.Any<string>()).Returns(Result.Success());
         _files.DeleteSetAside(Arg.Any<string>()).Returns(Result.Success());
         _files.ResetPatchState(Arg.Any<DesktopPatchFiles>()).Returns(Result.Success());
+        _datFileHandler.FinishStoppedWrite(DatFilePath).Returns(Result.Success());
         _datFileHandler.Open(DatFilePath, DatFileAccess.Read).Returns(Result.Success(ReadOnlyHandle));
         GivenNewFileLists(TextFileA, TextFileB);
         GivenLastPatchSnapshot(TextFileA, TextFileB);

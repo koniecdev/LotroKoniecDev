@@ -78,6 +78,14 @@ Detailed analysis: [game-fonts-2026-12-23.md](game-fonts-2026-12-23.md) (#1584) 
 - **A write stopped in the middle can lose the whole subfile, text included, and the launcher does not bring it back**
 - Not proven: nobody has seen the repaired letters in the game yet
 
+### The DAT library has a safe way to save (2026-12-23)
+Detailed analysis: [dat-library-journal-2026-12-23.md](dat-library-journal-2026-12-23.md) (#1800) · decision: ADR-0085
+- With the open flag `0x100` (386 instead of 130) the library saves through a journal, `<game file>.jrnl`, as the launcher does. **A killed patch then loses no text**; with 130 it can lose the record it is writing
+- **A number at `0x16C` of the header marks a half-changed file.** It is not 0 only then. Such a file opens without an error and lists thousands of records too few; the next open with 386 finishes it, and so does the launcher
+- A journal next to a file without the mark means nothing
+- **`Flush` can say 1 after a failed save.** Only two good answers in a row prove it. In a folder that refuses new files 386 saves nothing and 130 works
+- **A full disk breaks the game file with 130** (it does not open again, also when there is space). With 386 it stays whole or is finished later
+
 ### DAT Protection: NOT NEEDED — Translations Survive Updates (incl. MAJOR), per-SubFile
 Detailed analysis: [dat-protection.md](dat-protection.md)
 - **PROVEN by 9 independent tests** including majors 47.2→48.0 (2026-04-23) and 48.8→49.1 (2026-08-02)

@@ -1,5 +1,7 @@
 using System.Runtime.InteropServices;
+using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Application.Abstractions.DatFilesServices;
+using LotroKoniecDev.Domain.Core.BuildingBlocks;
 using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
 using LotroKoniecDev.Domain.Models;
@@ -12,13 +14,14 @@ namespace LotroKoniecDev.Infrastructure.Windows.DatFile;
 /// </summary>
 public sealed class DatFileHandler : IDatFileHandler, IDatVersionReader
 {
+    private readonly IWriteAccessChecker _writeAccessChecker;
     private readonly Lock _lock = new();
-    private readonly HashSet<int> _openHandles = [];
+    private readonly Dictionary<int, string> _openFilePaths = [];
     private bool _disposed;
 
     /// <param name="access">
     /// <see cref="DatFileAccess.Read"/> asks for no write permission, so it opens the Program Files
-    /// DAT without elevation (#629).
+    /// DAT without elevation (#629). Only a file with a stopped write needs that permission for a read too.
     /// </param>
     public Result<int> Open(string datFilePath, DatFileAccess access)
     {
@@ -30,29 +33,33 @@ public sealed class DatFileHandler : IDatFileHandler, IDatVersionReader
             return Result.Failure<int>(DomainErrors.DatFile.NotFound(datFilePath));
         }
 
-        const int requestedHandle = 0;
-        byte[] datIdStamp = new byte[64];
-        byte[] firstIterGuid = new byte[64];
-
-        uint openFlags = access switch
+        // A header that cannot be read can hide the mark. The library cannot open such a file either, so nothing is
+        // lost, and a file that gets free a moment later is never read half-changed.
+        if (HasStoppedWrite(datFilePath) is not { } hasStoppedWrite)
         {
-            DatFileAccess.ReadWrite => DatExportNative.OpenFlagsReadWrite,
-            _ => DatExportNative.OpenFlagsRead
-        };
+            return Result.Failure<int>(DomainErrors.DatFile.CannotOpen(datFilePath));
+        }
+
+        if (hasStoppedWrite)
+        {
+            Result finished = FinishMarkedFile(datFilePath);
+            if (finished.IsFailure)
+            {
+                return Result.Failure<int>(finished.Error);
+            }
+        }
+
+        const int requestedHandle = 0;
 
         try
         {
-            int result = DatExportNative.OpenDatFileEx2(
-                requestedHandle,
-                datFilePath,
-                openFlags,
-                out _,
-                out _,
-                out _,
-                out _,
-                out _,
-                datIdStamp,
-                firstIterGuid);
+            uint openFlags = access switch
+            {
+                DatFileAccess.ReadWrite => WriteFlagsFor(datFilePath),
+                _ => DatExportNative.OpenFlagsRead
+            };
+
+            int result = OpenNative(requestedHandle, datFilePath, openFlags, out _);
 
             if (result != requestedHandle)
             {
@@ -61,19 +68,14 @@ public sealed class DatFileHandler : IDatFileHandler, IDatVersionReader
 
             lock (_lock)
             {
-                _openHandles.Add(result);
+                _openFilePaths[result] = datFilePath;
             }
 
             return Result.Success(result);
         }
-        catch (DllNotFoundException)
-        {
-            return Result.Failure<int>(DomainErrors.DatFile.CannotOpen(
-                $"{datFilePath}: datexport.dll not found. Ensure the DLL is in the application directory."));
-        }
         catch (Exception ex)
         {
-            return Result.Failure<int>(DomainErrors.DatFile.CannotOpen($"{datFilePath}: {ex.Message}"));
+            return Result.Failure<int>(ExplainOpenException(datFilePath, ex));
         }
     }
 
@@ -91,22 +93,10 @@ public sealed class DatFileHandler : IDatFileHandler, IDatVersionReader
         }
 
         const int requestedHandle = 1;
-        byte[] datIdStamp = new byte[64];
-        byte[] firstIterGuid = new byte[64];
 
         try
         {
-            int result = DatExportNative.OpenDatFileEx2(
-                requestedHandle,
-                datFilePath,
-                DatExportNative.OpenFlagsRead,
-                out _,
-                out _,
-                out int vnumDatFile,
-                out int vnumGameData,
-                out _,
-                datIdStamp,
-                firstIterGuid);
+            int result = OpenNative(requestedHandle, datFilePath, DatExportNative.OpenFlagsRead, out DatVersionInfo version);
 
             if (result != requestedHandle)
             {
@@ -115,16 +105,11 @@ public sealed class DatFileHandler : IDatFileHandler, IDatVersionReader
 
             DatExportNative.CloseDatFile(result);
 
-            return Result.Success(new DatVersionInfo(vnumDatFile, vnumGameData));
-        }
-        catch (DllNotFoundException)
-        {
-            return Result.Failure<DatVersionInfo>(DomainErrors.DatFile.CannotOpen(
-                $"{datFilePath}: datexport.dll not found. Ensure the DLL is in the application directory."));
+            return Result.Success(version);
         }
         catch (Exception ex)
         {
-            return Result.Failure<DatVersionInfo>(DomainErrors.DatFile.CannotOpen($"{datFilePath}: {ex.Message}"));
+            return Result.Failure<DatVersionInfo>(ExplainOpenException(datFilePath, ex));
         }
     }
 
@@ -180,7 +165,12 @@ public sealed class DatFileHandler : IDatFileHandler, IDatVersionReader
         try
         {
             buffer = Marshal.AllocHGlobal(size);
-            DatExportNative.GetSubfileData(handle, fileId, buffer, 0, out _);
+            int read = DatExportNative.GetSubfileData(handle, fileId, buffer, 0, out _);
+            if (read != size)
+            {
+                return Result.Failure<byte[]>(
+                    DomainErrors.DatFile.ReadError(fileId, $"GetSubfileData returned {read} instead of {size}"));
+            }
 
             byte[] data = new byte[size];
             Marshal.Copy(buffer, data, 0, size);
@@ -210,12 +200,192 @@ public sealed class DatFileHandler : IDatFileHandler, IDatVersionReader
     /// <param name="data">The new content. It must not be null or empty.</param>
     /// <param name="version">The version to give the subfile after the write.</param>
     /// <param name="iteration">The iteration number to give the subfile after the write.</param>
-    public Result PutSubfileData(
-        int handle,
-        int fileId,
-        byte[] data,
-        int version,
-        int iteration)
+    public Result PutSubfileData(int handle, int fileId, byte[] data, int version, int iteration) =>
+        WriteSubfile(handle, fileId, data, version, iteration, deleteFirst: true);
+
+    /// <param name="fileId">The subfile to write. It may be missing from the DAT.</param>
+    /// <param name="data">The old content. It must not be null or empty.</param>
+    /// <param name="version">The version to give the subfile after the write.</param>
+    /// <param name="iteration">The iteration number to give the subfile after the write.</param>
+    public Result PutBackSubfileData(int handle, int fileId, byte[] data, int version, int iteration) =>
+        WriteSubfile(handle, fileId, data, version, iteration, deleteFirst: false);
+
+    public Result Flush(int handle)
+    {
+        ThrowIfDisposed();
+        ValidateHandle(handle);
+
+        // The first call returns success also when the library could not change the DAT. Only a second call shows
+        // it, because it then fails (ADR-0085).
+        bool isSaved = DatExportNative.Flush(handle) > 0 && DatExportNative.Flush(handle) > 0;
+
+        return isSaved ? Result.Success() : Result.Failure(DomainErrors.DatFile.SaveFailed);
+    }
+
+    public void Close(int handle)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        string? datFilePath;
+        lock (_lock)
+        {
+            if (!_openFilePaths.Remove(handle, out datFilePath))
+            {
+                return;
+            }
+        }
+
+        CloseNative(handle, datFilePath);
+    }
+
+    public Result FinishStoppedWrite(string datFilePath)
+    {
+        ThrowIfDisposed();
+        ArgumentException.ThrowIfNullOrWhiteSpace(datFilePath);
+
+        return HasStoppedWrite(datFilePath) is true ? FinishMarkedFile(datFilePath) : Result.Success();
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        KeyValuePair<int, string>[] filesToClose;
+        lock (_lock)
+        {
+            filesToClose = [.. _openFilePaths];
+            _openFilePaths.Clear();
+            _disposed = true;
+        }
+
+        foreach ((int handle, string datFilePath) in filesToClose)
+        {
+            CloseNative(handle, datFilePath);
+        }
+    }
+
+    public DatFileHandler(IWriteAccessChecker writeAccessChecker)
+    {
+        ArgumentNullException.ThrowIfNull(writeAccessChecker);
+        _writeAccessChecker = writeAccessChecker;
+    }
+
+    /// <summary>Opens the file. An open that throws leaves the file open, and sometimes its journal, so both are closed.</summary>
+    private static int OpenNative(int handle, string datFilePath, uint flags, out DatVersionInfo version)
+    {
+        try
+        {
+            int result = DatExportNative.OpenDatFileEx2(
+                handle,
+                datFilePath,
+                flags,
+                out _,
+                out _,
+                out int vnumDatFile,
+                out int vnumGameData,
+                out _,
+                new byte[64],
+                new byte[64]);
+            version = new DatVersionInfo(vnumDatFile, vnumGameData);
+
+            return result;
+        }
+        catch
+        {
+            AbandonedDatHandle.CloseAfterFailedOpen(datFilePath);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Closes the file, also when the library cannot save it: its own close then stops before it closes the file.
+    /// </summary>
+    private static void CloseNative(int handle, string datFilePath)
+    {
+        try
+        {
+            DatExportNative.CloseDatFile(handle);
+        }
+        catch
+        {
+            // A failure to close tells us nothing useful here, so it is ignored.
+        }
+
+        AbandonedDatHandle.Close(datFilePath);
+    }
+
+    /// <summary>Finishes the save of a file that has the mark. The open does the work.</summary>
+    private static Result FinishMarkedFile(string datFilePath)
+    {
+        const int requestedHandle = 1;
+
+        try
+        {
+            int result = OpenNative(requestedHandle, datFilePath, DatExportNative.OpenFlagsReadWriteJournaled, out _);
+
+            if (result != requestedHandle)
+            {
+                return Result.Failure(DomainErrors.DatFile.StoppedWriteNotFinished(datFilePath));
+            }
+
+            CloseNative(result, datFilePath);
+        }
+        catch (Exception ex)
+        {
+            return Result.Failure(ExplainOpenException(datFilePath, ex));
+        }
+
+        return HasStoppedWrite(datFilePath) is false
+            ? Result.Success()
+            : Result.Failure(DomainErrors.DatFile.StoppedWriteNotFinished(datFilePath));
+    }
+
+    private static Error ExplainOpenException(string datFilePath, Exception exception) =>
+        DomainErrors.DatFile.CannotOpen(exception is DllNotFoundException
+            ? $"{datFilePath}: datexport.dll not found. Ensure the DLL is in the application directory."
+            : $"{datFilePath}: {exception.Message}");
+
+    /// <summary>
+    /// Reads only the start of the file, never through <c>datexport.dll</c>. The path can come from <c>config.json</c>,
+    /// which any program can change, so a path Windows cannot read is no exception here.
+    /// </summary>
+    /// <returns><c>null</c> when the header cannot be read: the file is missing, held or refused.</returns>
+    private static bool? HasStoppedWrite(string datFilePath)
+    {
+        try
+        {
+            using FileStream stream = new(datFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            Span<byte> fileStart = stackalloc byte[DatFileHeader.StoppedWriteBytesNeeded];
+            int read = stream.ReadAtLeast(fileStart, fileStart.Length, throwOnEndOfStream: false);
+            return DatFileHeader.HasStoppedWrite(fileStart[..read]);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The journal is a new file next to the DAT. In a folder that refuses new files a journaled save writes
+    /// nothing, so the DAT is written there without one. Any other problem, such as a full disk, keeps the journal,
+    /// because a write without one can then break the file (ADR-0085 §6).
+    /// </summary>
+    private uint WriteFlagsFor(string datFilePath)
+    {
+        string folder = Path.GetDirectoryName(Path.GetFullPath(datFilePath)) ?? string.Empty;
+
+        return _writeAccessChecker.RefusesNewFiles(folder)
+            ? DatExportNative.OpenFlagsReadWrite
+            : DatExportNative.OpenFlagsReadWriteJournaled;
+    }
+
+    private Result WriteSubfile(int handle, int fileId, byte[] data, int version, int iteration, bool deleteFirst)
     {
         ThrowIfDisposed();
         ValidateHandle(handle);
@@ -233,12 +403,16 @@ public sealed class DatFileHandler : IDatFileHandler, IDatVersionReader
         {
             buffer = Marshal.AllocHGlobal(data.Length);
             Marshal.Copy(data, 0, buffer, data.Length);
-            int purgeResult = DatExportNative.PurgeSubfileData(handle, fileId);
-            if (purgeResult < 0)
+
+            if (deleteFirst)
             {
-                return Result.Failure(
-                    DomainErrors.DatFile.WriteError(fileId, $"PurgeSubfileData failed with code {purgeResult}"));
+                int purgeResult = DatExportNative.PurgeSubfileData(handle, fileId);
+                if (purgeResult < 0)
+                {
+                    return Result.Failure(DomainErrors.DatFile.DeleteRefused(fileId));
+                }
             }
+
             int result = DatExportNative.PutSubfileData(
                 handle,
                 fileId,
@@ -248,7 +422,7 @@ public sealed class DatFileHandler : IDatFileHandler, IDatVersionReader
                 version,
                 iteration,
                 0);
-            if (result == 0)
+            if (result <= 0)
             {
                 return Result.Failure(
                     DomainErrors.DatFile.WriteError(fileId, $"PutSubfileData failed with code {result}"));
@@ -274,70 +448,6 @@ public sealed class DatFileHandler : IDatFileHandler, IDatVersionReader
         }
     }
 
-    public void Flush(int handle)
-    {
-        ThrowIfDisposed();
-        ValidateHandle(handle);
-
-        DatExportNative.Flush(handle);
-    }
-
-    public void Close(int handle)
-    {
-        if (_disposed)
-        {
-            return;
-        }
-
-        bool shouldClose;
-        lock (_lock)
-        {
-            shouldClose = _openHandles.Remove(handle);
-        }
-
-        if (!shouldClose)
-        {
-            return;
-        }
-
-        try
-        {
-            DatExportNative.CloseDatFile(handle);
-        }
-        catch
-        {
-            // A failure to close tells us nothing useful here, so it is ignored.
-        }
-    }
-
-    public void Dispose()
-    {
-        if (_disposed)
-        {
-            return;
-        }
-
-        int[] handlesToClose;
-        lock (_lock)
-        {
-            handlesToClose = [.. _openHandles];
-            _openHandles.Clear();
-            _disposed = true;
-        }
-
-        foreach (int handle in handlesToClose)
-        {
-            try
-            {
-                DatExportNative.CloseDatFile(handle);
-            }
-            catch
-            {
-                // A failure while disposing tells us nothing useful here, so it is ignored.
-            }
-        }
-    }
-
     private void ThrowIfDisposed()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -348,7 +458,7 @@ public sealed class DatFileHandler : IDatFileHandler, IDatVersionReader
         bool isValid;
         lock (_lock)
         {
-            isValid = _openHandles.Contains(handle);
+            isValid = _openFilePaths.ContainsKey(handle);
         }
 
         if (!isValid)

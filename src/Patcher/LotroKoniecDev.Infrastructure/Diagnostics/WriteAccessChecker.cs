@@ -7,28 +7,9 @@ public sealed class WriteAccessChecker : IWriteAccessChecker
 {
     private const int SharingViolationHResult = unchecked((int)0x80070020);
 
-    public bool CanWriteTo(string directoryPath)
-    {
-        try
-        {
-            string testFile = Path.Combine(directoryPath,
-                $".lotrokoniec_writetest_{Guid.NewGuid():N}");
+    public bool CanWriteTo(string directoryPath) => TryToAddFile(directoryPath) is null;
 
-            using (File.Create(testFile, 1, FileOptions.DeleteOnClose))
-            {
-            }
-
-            return true;
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return false;
-        }
-        catch (IOException)
-        {
-            return false;
-        }
-    }
+    public bool RefusesNewFiles(string directoryPath) => TryToAddFile(directoryPath) is UnauthorizedAccessException;
 
     public bool CanAddTo(string directoryPath)
     {
@@ -100,6 +81,27 @@ public sealed class WriteAccessChecker : IWriteAccessChecker
         {
             // The preflight has no catch of its own, and an unknown refusal still deserves its reason.
             return new DatFileWriteCheck(DatFileWriteRefusal.Other, ex.Message);
+        }
+    }
+
+    /// <summary>Makes an empty file in the folder and deletes it at once.</summary>
+    /// <returns>Why the file could not be made, or <c>null</c> when it could.</returns>
+    private static Exception? TryToAddFile(string directoryPath)
+    {
+        try
+        {
+            string testFile = Path.Combine(directoryPath,
+                $".lotrokoniec_writetest_{Guid.NewGuid():N}");
+
+            using (File.Create(testFile, 1, FileOptions.DeleteOnClose))
+            {
+            }
+
+            return null;
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            return ex;
         }
     }
 }

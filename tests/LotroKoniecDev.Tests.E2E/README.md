@@ -21,5 +21,5 @@ The suite runs only on Windows: elsewhere `dotnet test` prints one "not run" lin
   patch it again afterwards); `SharedDatCopy` is left as each test found it. A run normally holds
   one copy and its backup at a time (a copy whose delete fails stays until the run ends), so keep
   about 5 GB free in `%TEMP%`. A test that truly needs a fresh copy calls `CreateTempDatCopy()`
-  itself, and says why
+  itself, and says why. `StoppedPatchE2ETests` does: it kills a patch in the middle of its save
 - Close LOTRO and its launcher first: `patch` refuses to run while either is open, even on a copy

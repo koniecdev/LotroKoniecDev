@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Application.Parsers;
 using LotroKoniecDev.Domain.Core.Monads;
@@ -165,7 +164,7 @@ public sealed class ExportE2ETests : IClassFixture<SharedDatCopy>
             // Never write this as /deny "(W)": FILE_GENERIC_WRITE includes SYNCHRONIZE, so denying it
             // blocks reads too and the copy no longer behaves like the Program Files file (#629). The
             // precondition checks below catch that trap.
-            int aclExitCode = await RunIcaclsAsync($"\"{tempDatPath}\" /inheritance:r /grant:r \"{account}:(RX)\"");
+            int aclExitCode = await E2ETestFixture.RunIcaclsAsync($"\"{tempDatPath}\" /inheritance:r /grant:r \"{account}:(RX)\"");
             aclExitCode.ShouldBe(0, "the test could not set up its own ACL");
 
             CanOpen(tempDatPath, FileAccess.Read).ShouldBeTrue(
@@ -189,7 +188,7 @@ public sealed class ExportE2ETests : IClassFixture<SharedDatCopy>
         {
             // Put back the inherited ACL the copy had, because the other tests of this class share it.
             // Never assert here: a failure would replace whatever the test was actually reporting.
-            _ = await RunIcaclsAsync($"\"{tempDatPath}\" /reset");
+            _ = await E2ETestFixture.RunIcaclsAsync($"\"{tempDatPath}\" /reset");
         }
     }
 
@@ -204,27 +203,5 @@ public sealed class ExportE2ETests : IClassFixture<SharedDatCopy>
         {
             return false;
         }
-    }
-
-    private static async Task<int> RunIcaclsAsync(string arguments)
-    {
-        using Process process = new();
-        process.StartInfo = new ProcessStartInfo
-        {
-            FileName = "icacls",
-            Arguments = arguments,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true
-        };
-
-        process.Start();
-
-        // Read both pipes at once: reading one to its end first can block when the other fills up.
-        await Task.WhenAll(process.StandardError.ReadToEndAsync(), process.StandardOutput.ReadToEndAsync());
-        await process.WaitForExitAsync();
-
-        return process.ExitCode;
     }
 }

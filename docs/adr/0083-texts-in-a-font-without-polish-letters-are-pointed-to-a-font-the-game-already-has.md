@@ -1,7 +1,7 @@
 # ADR-0083: Texts in a font without Polish letters are pointed to a font the game already has
 
 **Status:** Accepted. Nobody has seen the result in the game yet. That look is the first task of the fix
-ticket, before any code (§7)
+ticket, before any code (§7). Amended 2026-12-23: §5 uses the safe write of ADR-0085 (#1800)
 **Date:** 2026-12-23
 **Decision-makers:** Solo maintainer (the owner decisions in the body of #1584, 2026-11-27, and the
 "Owner decision" comment there, 2026-12-23)
@@ -75,7 +75,7 @@ The step opens the file read-only, searches, and opens it for writing only when 
 Before a write it reads the record again through the write handle and changes those bytes, so it never puts
 back something older than what the file holds. It trusts a read only when the library reports as many bytes as
 the list of subfiles says. That was true for all 318,567 subfiles, and a read of a missing record reports a
-negative number. `DatFileHandler` does not look at this result today, so the step needs it added.
+negative number. `DatFileHandler.GetSubfileData` fails when the numbers differ (#1800).
 
 So:
 
@@ -97,24 +97,20 @@ font for a text, the step finds nothing and SSG's choice stays.
   includes a player who chose „Nie teraz” when the app asked for the right to change the game folder and whose
   texts are up to date. A new translation that cannot be written still stops „Graj” before the launcher, as
   today (spec 0016), and then the font step does not run at all.
-- When the write of one record fails, the step reads the list of records again. A record that is still in the
-  list is left alone, for example after a refused delete. When it is gone, its old bytes are still in memory and
-  are written back once. That write must leave out the delete, because the delete of a missing record fails
-  (`DatFileHandler.PutSubfileData` always deletes first). A native result of 0 or less counts as a failure.
-  When this fails too, the same run tells the player.
-- #1800 needs the same way to put old bytes back. The ticket that lands first builds it in `DatFileHandler`,
-  and the other one uses it.
+- When the write of one record fails, its old bytes are put back once, with
+  `DatFileHandlerExtensions.ReplaceSubFile` (ADR-0085 §5). Only after a refused delete is the record left alone,
+  because it is still there. The step does not look for it in the list of records: the library shows the old list
+  for as long as the file is open. When the put back fails too, the same run tells the player.
 - The step changes three records today: `22000002`, `22000045` and `58000000`. All three are in every file we
   have, from 49.8 to today. When the file lists its records and one of these is missing, the step treats the
   file as damaged, not as "nothing to do": it writes nothing, and the app tells the player to use „Napraw
-  teksty”. The game still starts, as #1800 has it for a lost text. An empty list, or a file that does not
+  teksty”. The game still starts. An empty list, or a file that does not
   open, is a failed step and not damage. If SSG ever removes one of the three, the message is wrong until the
   next version of the app. We accept that.
 - That button gives the game a whole new English file (spec 0022), so it repairs this damage too.
-- A program that is killed inside the write of one record can still lose it. The dangerous moment is about 1 ms,
-  once per change, so no copy of the old records is kept on disk. A power cut and a system crash were not
-  tested. Windows may write to the disk later, so there the moment can be longer. The same gap in the text
-  patch is longer too, and has its own ticket (#1800).
+- A program that is killed loses no record, because the file is written through the library's journal (ADR-0085).
+  The one exception is a folder that refuses new files, where the old way of writing stays. The dangerous moment
+  there is about 1 ms, once per change. A power cut and a system crash were not tested.
 
 ### 6. Undoing needs nothing new
 
@@ -164,9 +160,9 @@ What follows from it:
 - The game's list of named font slots (`2800000B` in `client_general.dat`) keeps two slots with such a font. The
   game uses one for debug drawings. For the other one no use was found.
 - The check for a lost record knows three fixed numbers. Another layout that a later update gives a bad number,
-  and that is lost inside its one write, goes unnoticed. And if SSG removes one of the three, the message is
-  wrong. No layout was removed from Update 50 to today. A small file that names each record before its write
-  would close both gaps. For about 1 ms per change it is not worth a new state file.
+  and that is lost inside its one write, goes unnoticed. Since ADR-0085 that can happen only in a folder that
+  refuses new files. And if SSG removes one of the three, the message is wrong. No layout was removed from
+  Update 50 to today.
 - The list of three fonts is fixed. If SSG adds a new font without Polish letters, somebody has to notice the
   "?" and add it.
 - The staff tools inside the game lose their equal-width letters. Players never see them.
@@ -213,11 +209,9 @@ It stays only until the fix (wiki `Zasady-tłumaczenia`).
 - The step belongs to the shared run flow, in `PatchIfNeededService`, after the text patch or repair, and
   behind a port like the other DAT work. The command-line `launch` gets it through the same code. `patch` does
   not, because it calls the patching service directly. #1784 removes both, so neither gets anything of its own.
-- `DatFileHandler` and `IDatFileHandler`: a write without the delete, for a record that is missing.
-- `DatExportNative.GetSubfileData` is declared without a result. The library returns the number of bytes, and
-  -2 for a missing record. A read that does not return the expected size is a failure (§3).
-- The comment on `PurgeSubfileData` in `DatExportNative.cs` says that the entry of the subfile stays. It does
-  not.
+- The write goes through `ReplaceSubFile`, which has the put back (built in #1800).
+- A read that does not return the expected size is a failure (§3). `DatFileHandler.GetSubfileData` has this since
+  #1800. The library returns the number of bytes, and -2 for a missing record.
 - Texts to change in the PR of the fix: spec 0012 (the note "Built 2026-10-21"), spec 0016 (the launcher starts
   after „Nie teraz” "when nothing had to be written"), spec 0022 (rule R7, the run with the translation on), the
   comments that say the patcher never writes another kind of subfile (`SubFileIterationSnapshot`, and in the
@@ -230,9 +224,8 @@ It stays only until the fix (wiki `Zasady-tłumaczenia`).
   `58000000`, a missing replacement font, an empty list, a read that brings another number of bytes than the
   list says (for a layout and for `58000000`), and a record that changed between the two reads.
 - Tests of §5: one of the three records is missing (no write, the message, and the launcher starts), a failed
-  write with the record still in the list (nothing is written back), a failed write with the record gone (the
-  old bytes are back), a write-back that fails too (the message), a native result below 0, and a failed step
-  with texts that are up to date (the launcher starts).
+  write (the old bytes are back), a refused delete (nothing is put back), a put back that fails too (the message), and a failed step with texts that are
+  up to date (the launcher starts).
 - A Windows test on a copy of the real file.
 
 ## References
@@ -241,4 +234,4 @@ It stays only until the fix (wiki `Zasady-tłumaczenia`).
 - `docs/knowledge-base/launcher-clean-start-write-2026-12-15.md`: how a clean start makes a new file
 - ADR-0047, ADR-0069; specs 0011, 0012, 0016, 0022
 - #1584 (this research), #1346 (epic of 1.0), #1784 (the command-line tool keeps only `export`), #1800 (texts
-  lost in a stopped patch), #1711 (case F4.7, a write that fails)
+  lost in a stopped patch) with ADR-0085, #1711 (case F4.7, a write that fails)

@@ -51,4 +51,46 @@ public static class DatFileHandlerExtensions
                 DomainErrors.SubFile.ParseError(fileId, ex.Message));
         }
     }
+
+    /// <summary>
+    /// Replaces the content of one subfile. A write that fails may already have taken the old content
+    /// out, and closing the file would save that, so the old bytes are then put back (ADR-0085 §5).
+    /// </summary>
+    /// <param name="size">The size the subfile has before the write.</param>
+    /// <param name="version">The subfile's version. The write does not change it.</param>
+    /// <param name="iteration">The subfile's iteration number. The write does not change it.</param>
+    /// <returns>
+    /// The error of the read of the old bytes or of the write, or <c>SubFileLost</c> when the old bytes could not be
+    /// put back either.
+    /// </returns>
+    public static Result ReplaceSubFile(
+        this IDatFileHandler handler,
+        int handle,
+        int fileId,
+        int size,
+        byte[] data,
+        int version,
+        int iteration)
+    {
+        Result<byte[]> oldDataResult = handler.GetSubfileData(handle, fileId, size);
+
+        if (oldDataResult.IsFailure)
+        {
+            return Result.Failure(oldDataResult.Error);
+        }
+
+        Result writeResult = handler.PutSubfileData(handle, fileId, data, version, iteration);
+
+        // After a refused delete the old content is still there, and a write that fails now could do harm of its own.
+        if (writeResult.IsSuccess || writeResult.Error == DomainErrors.DatFile.DeleteRefused(fileId))
+        {
+            return writeResult;
+        }
+
+        Result putBackResult = handler.PutBackSubfileData(handle, fileId, oldDataResult.Value, version, iteration);
+
+        return putBackResult.IsSuccess
+            ? writeResult
+            : Result.Failure(DomainErrors.DatFile.SubFileLost(fileId));
+    }
 }

@@ -69,6 +69,15 @@ internal sealed partial class SettleCleanStartCommandHandler
 
     private Result<CleanStartSettlement> Settle(SettleCleanStartCommand command)
     {
+        // Every rename and delete of the game file comes after this call, and a rename parts the file from the
+        // journal that finishes it. A failure stops nothing here: when no journal can finish the file, a clean start is
+        // the only repair, and a patch refuses a file that is not finished (ADR-0085 §3).
+        Result finished = _datFileHandler.FinishStoppedWrite(command.DatFilePath);
+        if (finished.IsFailure)
+        {
+            LogStoppedWriteNotFinished(_logger, finished.Error.Message);
+        }
+
         CleanStartFileState state = _files.Inspect(command.DatFilePath);
         if (!state.HasSetAside)
         {
@@ -88,8 +97,8 @@ internal sealed partial class SettleCleanStartCommandHandler
             return PutBack(command.DatFilePath);
         }
 
-        // „Graj” and the uninstall settle only while no launcher runs, so a launcher's journal left in the folder is from
-        // a write that stopped. It is not read: the checks below judge the file (spec 0022, R4(b)).
+        // A journal left in the folder decides nothing. A write that had already changed the file was finished above,
+        // and one that had not left the file whole. The checks below judge the file (spec 0022, R4(b)).
         if (state.IsGameFileInUse)
         {
             LogNotFinished(_logger);
@@ -192,6 +201,12 @@ internal sealed partial class SettleCleanStartCommandHandler
                 $"it lists {textSubFiles} text subfiles, under 90 % of the {snapshot.Count} of the last patch")
             : null;
     }
+
+    [LoggerMessage(
+        EventId = EventIds.CleanStartStoppedWriteNotFinished,
+        Level = LogLevel.Warning,
+        Message = "Clean start: a stopped write to the game file could not be finished: {Error}")]
+    private static partial void LogStoppedWriteNotFinished(ILogger logger, string error);
 
     [LoggerMessage(
         EventId = EventIds.CleanStartNoNewFile,

@@ -139,32 +139,7 @@ public sealed class E2ETestFixture : IAsyncLifetime
 
     public async Task<CliResult> RunCliAsync(string args, int timeoutSeconds = 120, string? workingDirectory = null)
     {
-        using Process process = new();
-        process.StartInfo = new ProcessStartInfo
-        {
-            FileName = CliExePath,
-            Arguments = args,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            RedirectStandardInput = true,
-            UseShellExecute = false,
-            CreateNoWindow = true
-        };
-
-        if (workingDirectory is not null)
-        {
-            process.StartInfo.WorkingDirectory = workingDirectory;
-        }
-
-        // The x64 test runner sets DOTNET_ROOT to the x64 path. The x86 CLI exe
-        // inherits this and tries to load x64 hostfxr.dll, which fails.
-        // Clearing it lets the x86 apphost find its runtime via registry probing.
-        process.StartInfo.Environment.Remove("DOTNET_ROOT");
-
-        process.Start();
-
-        // Close stdin at once, so a Console.ReadLine() prompt gets end of input instead of hanging.
-        process.StandardInput.Close();
+        using Process process = StartCli(args, workingDirectory);
 
         Task<string> stdoutTask = process.StandardOutput.ReadToEndAsync();
         Task<string> stderrTask = process.StandardError.ReadToEndAsync();
@@ -186,6 +161,44 @@ public sealed class E2ETestFixture : IAsyncLifetime
         string stderr = await stderrTask;
 
         return new CliResult(process.ExitCode, stdout, stderr);
+    }
+
+    /// <summary>
+    /// Runs the CLI and kills it at the moment the test names, as Task Manager would. A CLI that ends
+    /// before that moment, or does not reach it in two minutes, is an error.
+    /// </summary>
+    /// <param name="isTimeToKill">Asked again and again while the CLI runs, so it must be quick.</param>
+    public async Task RunCliAndKillAsync(string args, string workingDirectory, Func<bool> isTimeToKill)
+    {
+        using Process process = StartCli(args, workingDirectory);
+
+        Task<string> stdoutTask = process.StandardOutput.ReadToEndAsync();
+        Task<string> stderrTask = process.StandardError.ReadToEndAsync();
+        Stopwatch watch = Stopwatch.StartNew();
+        bool isTime = false;
+
+        try
+        {
+            while (!isTime && !process.HasExited && watch.Elapsed < TimeSpan.FromMinutes(2))
+            {
+                await Task.Delay(1);
+                isTime = isTimeToKill();
+            }
+        }
+        finally
+        {
+            process.Kill();
+            await process.WaitForExitAsync();
+        }
+
+        string stdout = await stdoutTask;
+        string stderr = await stderrTask;
+
+        if (!isTime)
+        {
+            throw new InvalidOperationException(
+                $"The CLI never reached the moment to kill it. Args: {args}\nstdout: {stdout}\nstderr: {stderr}");
+        }
     }
 
     public string CreateTempDatCopy()
@@ -236,6 +249,28 @@ public sealed class E2ETestFixture : IAsyncLifetime
         }
     }
 
+    public static async Task<int> RunIcaclsAsync(string arguments)
+    {
+        using Process process = new();
+        process.StartInfo = new ProcessStartInfo
+        {
+            FileName = "icacls",
+            Arguments = arguments,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+
+        process.Start();
+
+        // Read both pipes at once: reading one to its end first can block when the other fills up.
+        await Task.WhenAll(process.StandardError.ReadToEndAsync(), process.StandardOutput.ReadToEndAsync());
+        await process.WaitForExitAsync();
+
+        return process.ExitCode;
+    }
+
     /// <summary>
     /// <see cref="Directory.Delete(string, bool)"/> refuses a read-only file on Windows, and a test may
     /// have left one, so the flag goes first.
@@ -252,6 +287,37 @@ public sealed class E2ETestFixture : IAsyncLifetime
         }
 
         Directory.Delete(dir, recursive: true);
+    }
+
+    /// <summary>Starts the CLI with an empty input, so a prompt gets end of input instead of hanging.</summary>
+    private Process StartCli(string args, string? workingDirectory)
+    {
+        ProcessStartInfo startInfo = new()
+        {
+            FileName = CliExePath,
+            Arguments = args,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            RedirectStandardInput = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+
+        if (workingDirectory is not null)
+        {
+            startInfo.WorkingDirectory = workingDirectory;
+        }
+
+        // The x64 test runner sets DOTNET_ROOT to the x64 path. The x86 CLI exe
+        // inherits this and tries to load x64 hostfxr.dll, which fails.
+        // Clearing it lets the x86 apphost find its runtime via registry probing.
+        startInfo.Environment.Remove("DOTNET_ROOT");
+
+        Process process = new() { StartInfo = startInfo };
+        process.Start();
+        process.StandardInput.Close();
+
+        return process;
     }
 
     private static async Task BuildCliProjectAsync()

@@ -323,6 +323,11 @@ over, through stand-in commands (`Shared/CliStandInCommands.cs`), `CliProgramTes
 `Main` builds it, and `CliCommandCatchTests`, `ConsoleStatusReporterTests` and
 `BackupManagerTests` that the commands' own catches and a failed restore reach `patcher.log`.
 
+`DatFileHandlerTests` (#1800, ADR-0085) runs the real `datexport.dll` with no game file: `Shared/SmallDat.cs` lets the
+library make a DAT of 1 MB, `Shared/FullDisk.cs` stops every file the library writes from growing, and
+`Shared/SecondDatFileHandler.cs` makes the load of the library fail. The library keeps one list of open DATs for the
+whole process, so tests that open a DAT stay in this one class: xUnit runs the tests of a class one after another.
+
 The project targets `net10.0-windows` with an x86 `PlatformTarget`. It builds everywhere and
 **runs on Windows only**, where it needs the x86 .NET runtime (without it the run aborts and
 `dotnet test` exits 1). Off Windows, `dotnet test` compiles it, runs none of its tests, prints one
@@ -339,8 +344,8 @@ test skips, so the `needs-windows-check` hand check (`docs/labels.md`) still cov
 
 ## E2E Tests (LotroKoniecDev.Tests.E2E)
 
-Full-pipeline tests that drive the CLI (`ExportE2ETests`, `PatchE2ETests`, `ErrorPathE2ETests`)
-against a real DAT, plus `CleanStartFilesE2ETests`, which only reads the real DAT's header and needs
+Full-pipeline tests that drive the CLI (`ExportE2ETests`, `PatchE2ETests`, `ErrorPathE2ETests`,
+`StoppedPatchE2ETests`) against a real DAT, plus `CleanStartFilesE2ETests`, which only reads the real DAT's header and needs
 no copy. They use `SkippableFact` and **skip** when
 `TestData/client_local_English.dat` is missing (setup: the project's `README.md`). Off Windows the
 project is not run at all, because the CLI is a win-x86 program: `dotnet test` prints one
@@ -353,6 +358,13 @@ checks the same result, or patches the shared copy again after it. `SharedDatCop
 that leave the copy as they found it, so a test that changes a read-only flag or an ACL puts it back
 in `finally`. A fresh copy for one test (`E2ETestFixture.CreateTempDatCopy()`) is the exception,
 and the test says why it needs one.
+
+`StoppedPatchE2ETests` (#1800, ADR-0085) makes a fresh copy for each of its three tests, one at a time. Two of
+them start `patch` as a child process and kill it (`E2ETestFixture.RunCliAndKillAsync`): when the journal
+appears, and when the DAT gets a new length, which is the first change after the mark in its header. They
+write a file that changes every text of the game, so the save takes long enough to be killed. The third
+denies "add a file" on the folder of the copy. #1784 removes the CLI `patch`, so it has to give the two
+kill tests another program that writes the DAT.
 
 ## TMS Real-Process E2E Tests (LotroKoniecDev.TranslationSystem.E2E.Tests)
 

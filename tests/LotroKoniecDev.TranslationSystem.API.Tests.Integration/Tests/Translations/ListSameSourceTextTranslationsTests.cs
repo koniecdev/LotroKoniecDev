@@ -268,6 +268,24 @@ public sealed class ListSameSourceTextTranslationsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Get_FromAnApprovedRowWithNothingWaiting_ShouldCompareTheDraftsWithTheLiveText()
+    {
+        // Arrange: the form shows the live text, so the draft with the same text holds no other one.
+        Translation row = Row(1, SourceText, "Topór wojenny", approve: true);
+        await SeedAsync(
+            row,
+            Row(2, SourceText, "Topór wojenny"),
+            Row(3, SourceText, "Krzepki Topornik"));
+
+        // Act
+        SameSourceTextTranslationsResponse body = await GetWithLinksAsync(row.Id);
+
+        // Assert
+        body.FillableIdenticalCount.ShouldBe(2);
+        body.FillableWithOtherTextCount.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task Get_WhenEveryDraftHoldsThisRowsText_ShouldStillOfferTheFillAndCountNoOtherText()
     {
         // Arrange: the state right after a fill. The translator may type a new text next (#1648).
@@ -317,6 +335,7 @@ public sealed class ListSameSourceTextTranslationsTests : IAsyncLifetime
 
         // Assert
         body.FillableIdenticalCount.ShouldBe(1);
+        body.FillableWithOtherTextCount.ShouldBe(1);
         body.TotalCount.ShouldBe(4);
         body.Links.ShouldHaveSingleItem().Rel.ShouldBe(Rels.FillIdentical);
     }

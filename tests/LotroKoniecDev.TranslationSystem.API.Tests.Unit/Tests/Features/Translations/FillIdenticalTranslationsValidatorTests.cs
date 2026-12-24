@@ -17,7 +17,7 @@ public sealed class FillIdenticalTranslationsValidatorTests
     public void Validate_TextUpToTheDatLimit_ShouldPass(int length)
     {
         // Arrange
-        FillIdenticalTranslations.Command command = new(TranslationId.Create(), new string('ż', length));
+        FillIdenticalTranslations.Command command = new(TranslationId.Create(), new string('ż', length), []);
 
         // Act
         ValidationResult result = new FillIdenticalTranslations.Validator().Validate(command);
@@ -31,7 +31,7 @@ public sealed class FillIdenticalTranslationsValidatorTests
     {
         // Arrange: the patcher could not write any of the rows (#598, ADR-0043).
         FillIdenticalTranslations.Command command = new(
-            TranslationId.Create(), new string('ż', DatFormatConstants.MaxTranslatedTextLength + 1));
+            TranslationId.Create(), new string('ż', DatFormatConstants.MaxTranslatedTextLength + 1), []);
 
         // Act
         ValidationResult result = new FillIdenticalTranslations.Validator().Validate(command);
@@ -44,7 +44,7 @@ public sealed class FillIdenticalTranslationsValidatorTests
     public void Validate_TheEmptyId_ShouldBeRefused()
     {
         // Arrange
-        FillIdenticalTranslations.Command command = new(TranslationId.Empty, "Drewniana włócznia");
+        FillIdenticalTranslations.Command command = new(TranslationId.Empty, "Drewniana włócznia", []);
 
         // Act
         ValidationResult result = new FillIdenticalTranslations.Validator().Validate(command);
@@ -61,7 +61,7 @@ public sealed class FillIdenticalTranslationsValidatorTests
     public void Validate_BlankText_ShouldBeRefusedAsEmpty(string? text)
     {
         // Arrange: a JSON body with a null text binds to null.
-        FillIdenticalTranslations.Command command = new(TranslationId.Create(), text!);
+        FillIdenticalTranslations.Command command = new(TranslationId.Create(), text!, []);
 
         // Act
         ValidationResult result = new FillIdenticalTranslations.Validator().Validate(command);

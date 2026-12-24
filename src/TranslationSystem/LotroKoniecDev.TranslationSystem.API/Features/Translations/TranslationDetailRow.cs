@@ -24,6 +24,7 @@ internal sealed record TranslationDetailRow(
             LiveProposal = LiveProposal,
             WaitingProposal = WaitingProposal,
             GlossaryTerms = GlossaryTerms,
-            Memberships = Memberships
+            Memberships = Memberships,
+            TranslatedTextETag = TranslatedTextETag.Of(WaitingProposal?.Text ?? Response.TranslatedText)
         };
 }

@@ -206,22 +206,25 @@ public sealed class TranslationProposalFlowTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ConcurrentUpserts_OnARowWithAWaitingProposal_ShouldGiveWinnersAndConflictsNeverAServerError()
+    public async Task ConcurrentUpserts_OnARowWithAWaitingProposal_ShouldGiveOneWinnerAndNeverAServerError()
     {
         // Arrange: every save replaces the waiting proposal, so two at once meet the one-waiting index.
         await SeedAsync(1, (dbContext, row) => dbContext.SeedProposalAsync(row, "Pierwszy", _seederId, Now));
-        string route = TranslatedTextSaving.RouteFor(await _factory.TranslationIdOfAsync(FileId, 1));
+        TranslationId id = await _factory.TranslationIdOfAsync(FileId, 1);
+        string? pageTag = await _factory.ShownTextTagAsync(id);
         using HttpClient client = ClientFor(Guid.NewGuid(), AuthConstants.Roles.Admin);
 
         // Act
         Task<HttpResponseMessage>[] tasks = Enumerable.Range(0, ConcurrentRequests)
-            .Select(index => client.PutAsJsonAsync(route, new SaveTranslatedTextRequest($"Wersja {index}")))
+            .Select(index => client.SaveTranslatedTextAsync(id, $"Wersja {index}", pageTag))
             .ToArray();
         HttpResponseMessage[] responses = await Task.WhenAll(tasks);
 
-        // Assert
-        responses.ShouldAllBe(response => response.StatusCode == HttpStatusCode.OK || response.StatusCode == HttpStatusCode.Conflict);
-        responses.Count(response => response.StatusCode == HttpStatusCode.OK).ShouldBeGreaterThanOrEqualTo(1);
+        // Assert: every request names the same text, so one save wins (#1589).
+        responses.ShouldAllBe(response => response.StatusCode == HttpStatusCode.OK
+            || response.StatusCode == HttpStatusCode.Conflict
+            || response.StatusCode == HttpStatusCode.PreconditionFailed);
+        responses.Count(response => response.StatusCode == HttpStatusCode.OK).ShouldBe(1);
         (await CountWaitingProposalsAsync()).ShouldBe(1);
     }
 

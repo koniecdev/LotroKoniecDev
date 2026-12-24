@@ -18,18 +18,23 @@ using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregat
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Net.Http.Headers;
 
 namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 
 /// <summary>
 /// Saves the translator's Polish for one row, at the row's own text address (#1588), as a waiting proposal
 /// (spec 0014). A save never changes what players get, so it schedules no rebuild. Polish with a different
-/// number of placeholders than the English is refused (#1437). A plain translator (neither Admin nor
-/// Reviewer) spends the per-account save budget of ADR-0072 first.
+/// number of placeholders than the English is refused (#1437), and so is a save whose <c>If-Match</c> does
+/// not name the text the row shows; the text it already shows changes nothing (#1589). A plain translator
+/// (neither Admin nor Reviewer) spends the per-account save budget of ADR-0072 first.
 /// </summary>
 internal sealed partial class SaveTranslatedText : IEndpoint
 {
-    internal sealed record Command(TranslationId Id, string TranslatedText)
+    internal sealed record Command(
+        TranslationId Id,
+        string TranslatedText,
+        IReadOnlyList<EntityTagHeaderValue> SeenTags)
         : ICommand<Result<TranslationDetailResponse>>;
 
     internal sealed class Validator : AbstractValidator<Command>
@@ -91,6 +96,20 @@ internal sealed partial class SaveTranslatedText : IEndpoint
             }
 
             TranslatorId translatorId = provisionResult.Value;
+
+            Result shownTextResult = TranslationSaveBudgetGate.CheckShownText(
+                _logger, translatorId, translation, command.TranslatedText, command.SeenTags);
+            if (shownTextResult.IsFailure)
+            {
+                return Result.Failure<TranslationDetailResponse>(shownTextResult.Error);
+            }
+
+            // A retry after a lost answer, a double click, or two people who typed the same text.
+            if (translation.Shows(command.TranslatedText))
+            {
+                return await ReadDetailAsync(translation.Id, cancellationToken);
+            }
+
             TranslationStatus previousStatus = translation.Status;
 
             // A row with Polish, live or waiting, keeps the overwrite budget's effect (ADR-0072, spec 0014).
@@ -130,12 +149,7 @@ internal sealed partial class SaveTranslatedText : IEndpoint
             LogTranslationSaved(
                 _logger, translatorId.Value, translation.FragmentKey.FileId, translation.FragmentKey.GossipId);
 
-            // Through the read model, so the response carries the joined display names (ADR-0004).
-            TranslationDetailRow? row = await TranslationDetailReader.ReadAsync(_readDbContext, translation.Id, cancellationToken);
-
-            return row is null
-                ? Result.Failure<TranslationDetailResponse>(DomainErrors.TranslationEntity.NotFound(command.Id))
-                : Result.Success(row.ToResponse());
+            return await ReadDetailAsync(translation.Id, cancellationToken);
         }
 
         public Handler(
@@ -158,6 +172,18 @@ internal sealed partial class SaveTranslatedText : IEndpoint
             _logger = logger;
         }
 
+        /// <summary>Through the read model, so the response carries the joined display names (ADR-0004).</summary>
+        private async Task<Result<TranslationDetailResponse>> ReadDetailAsync(
+            TranslationId id,
+            CancellationToken cancellationToken)
+        {
+            TranslationDetailRow? row = await TranslationDetailReader.ReadAsync(_readDbContext, id, cancellationToken);
+
+            return row is null
+                ? Result.Failure<TranslationDetailResponse>(DomainErrors.TranslationEntity.NotFound(id))
+                : Result.Success(row.ToResponse());
+        }
+
         [LoggerMessage(EventId = EventIds.TranslationSaved, Level = LogLevel.Information,
             Message = TranslationSaveBudgetLogText.SavedTemplate)]
         private static partial void LogTranslationSaved(ILogger logger, Guid translatorId, int fileId, long gossipId);
@@ -168,10 +194,12 @@ internal sealed partial class SaveTranslatedText : IEndpoint
         endpointRouteBuilder.MapPut("/api/v1/translations/{id:guid}/translated-text", async (
                 Guid id,
                 SaveTranslatedTextRequest request,
+                HttpRequest httpRequest,
                 ICommandHandler<Command, Result<TranslationDetailResponse>> handler,
                 CancellationToken cancellationToken) =>
             {
-                Command command = new(TranslationId.FromValue(id), request.TranslatedText);
+                Command command = new(
+                    TranslationId.FromValue(id), request.TranslatedText, TranslatedTextETag.SentWith(httpRequest));
 
                 Result<TranslationDetailResponse> result = await handler.Handle(command, cancellationToken);
 
@@ -187,7 +215,9 @@ internal sealed partial class SaveTranslatedText : IEndpoint
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired)
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
     }
 }

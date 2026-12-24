@@ -57,29 +57,32 @@ public sealed class ConcurrencyEndpointsTests : IAsyncLifetime
     public Task DisposeAsync() => Task.CompletedTask;
 
     [Fact]
-    public async Task ConcurrentUpsert_SameFragmentByOneNewIdentity_ShouldSerializeToWinnersAndProvisionExactlyOneTranslator()
+    public async Task ConcurrentUpsert_SameFragmentByOneNewIdentity_ShouldLetOneSaveWinAndProvisionExactlyOneTranslator()
     {
         // Arrange: one new identity fires every write, so the provisioning insert races with itself.
         await SeedUntranslatedRowAsync(gossipId: 1);
-        string route = TranslatedTextSaving.RouteFor(await _factory.TranslationIdOfAsync(FileId, 1));
+        TranslationId id = await _factory.TranslationIdOfAsync(FileId, 1);
+        string? pageTag = await _factory.ShownTextTagAsync(id);
         using HttpClient client = TranslatorClient(Guid.NewGuid());
 
         // Act
         Task<HttpResponseMessage>[] tasks = Enumerable.Range(0, ConcurrentRequests)
-            .Select(i => client.PutAsJsonAsync(route, new SaveTranslatedTextRequest($"Polski {i}")))
+            .Select(i => client.SaveTranslatedTextAsync(id, $"Polski {i}", pageTag))
             .ToArray();
         HttpResponseMessage[] responses = await Task.WhenAll(tasks);
 
-        // Assert: at least one commit, every loser a 409, and exactly one Translator.
+        // Assert: exactly one commit, because every request names the empty row. A loser is a 409 when it loaded
+        // the row before that commit and a 412 when it loaded it after (#1589). Exactly one Translator.
         foreach (HttpResponseMessage response in responses)
         {
             ((int)response.StatusCode).ShouldBeLessThan(500, $"Unexpected server error: {response.StatusCode}");
         }
 
-        responses.Count(response => response.StatusCode == HttpStatusCode.OK).ShouldBeGreaterThanOrEqualTo(1);
+        responses.Count(response => response.StatusCode == HttpStatusCode.OK).ShouldBe(1);
         responses
             .Where(response => response.StatusCode != HttpStatusCode.OK)
-            .ShouldAllBe(response => response.StatusCode == HttpStatusCode.Conflict);
+            .ShouldAllBe(response => response.StatusCode == HttpStatusCode.Conflict
+                || response.StatusCode == HttpStatusCode.PreconditionFailed);
         (await GetStatusAsync(gossipId: 1)).ShouldBe(TranslationStatus.Draft);
         (await CountTranslatorsAsync()).ShouldBe(1);
     }

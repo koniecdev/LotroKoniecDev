@@ -105,8 +105,8 @@ public sealed class RabbitMqMessagePublisherTests : IClassFixture<RabbitMqBroker
         {
             try
             {
-                await _publisher.PublishAsync(
-                    RabbitMqTopology.EmailsExchange, RabbitMqTopology.EmailConfirmationRoutingKey, MessageType, Payload, messageId, CancellationToken.None);
+                await _publisher.PublishWhenReachableAsync(
+                    RabbitMqTopology.EmailsExchange, RabbitMqTopology.EmailConfirmationRoutingKey, MessageType, Payload, messageId);
                 return;
             }
             catch (Exception) when (elapsed.Elapsed < DeliveryTimeout)

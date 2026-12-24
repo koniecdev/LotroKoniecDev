@@ -257,7 +257,7 @@ services:
       # lockstep with the ipam subnet at the bottom of this file.
       ForwardedHeaders__KnownNetworks__0: "10.60.0.0/24"
       # OIDC RP: a single Authority (the proxy origin) drives the browser /authorize redirect AND the
-      # container's discovery/token/userinfo back-channel — both resolve to the proxy (browser via
+      # container's discovery/token back-channel — both resolve to the proxy (browser via
       # hosts file, container via the proxy's network aliases below).
       AuthSystem__Authority: "https://auth.lotro.test"
       AuthSystem__BaseUrl: "https://auth.lotro.test/"

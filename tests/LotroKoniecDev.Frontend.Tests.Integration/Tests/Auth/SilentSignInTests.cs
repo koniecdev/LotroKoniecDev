@@ -563,6 +563,7 @@ public sealed class SilentSignInTests : IClassFixture<ProductionFrontendFactory>
             Issuer = Issuer,
             AuthorizationEndpoint = AuthorizationEndpoint,
             TokenEndpoint = StubSignInServer.TokenEndpoint,
+            // The real document names it too. Without it a userinfo call would never show in these tests.
             UserInfoEndpoint = StubSignInServer.UserInfoEndpoint
         };
         configuration.SigningKeys.Add(_signingKey);

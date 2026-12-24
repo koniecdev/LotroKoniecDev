@@ -167,8 +167,9 @@ internal static partial class AuthenticationDependencyInjectionExtensions
         // secret: the secret proves the call comes from this server, PKCE that the code is this sign-in's.
         options.ResponseMode = OpenIdConnectResponseMode.Query;
         options.UsePkce = true;
-        // No userinfo call: the ID token already holds every claim that answer has. Each call to the sign-in
-        // server comes out of the visitor's 10 a minute, and tabs opened at once make one trip each (ADR-0087).
+        // No userinfo call: the ID token already holds every claim the handler copies from that answer. Each
+        // call to the sign-in server comes out of the visitor's 10 a minute, and tabs opened at once make one
+        // trip each (ADR-0087).
         options.SaveTokens = true;
         options.MapInboundClaims = false;
 
@@ -248,8 +249,9 @@ internal static partial class AuthenticationDependencyInjectionExtensions
     /// <see cref="OnTokenResponseReceivedAsync"/> refuses, and a form that cannot be read.
     /// </para>
     /// <para>
-    /// Any failure of a silent sign-in. The visitor did not ask for it, so they get the page they wanted,
-    /// with no error and no new sign-in.
+    /// A silent sign-in that failed, whatever the reason. The visitor did not ask for it, so they get the
+    /// page they wanted, with no error and no new sign-in. A <c>state</c> nobody can read does not say that
+    /// the sign-in was silent, so it counts as a lost one.
     /// </para>
     /// </summary>
     private static async Task OnRemoteFailureAsync(RemoteFailureContext context)

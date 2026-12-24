@@ -109,6 +109,9 @@ the userinfo answer. On top of that, the website reads only what it needs to use
 is there and is not blank, and `expires_in` is there and positive, because the renewal schedule
 needs it.
 
+> **2026-12-24 (#1099, ADR-0087 §7):** the website no longer calls `connect/userinfo`, so there is no
+> `sub` of that answer to check. The ID token holds the same claims.
+
 One deliberate gap: OIDC Core §3.1.3.7 and §12.2 ask a client to validate the ID token that a
 renewal returns, too. The website keeps that token only as the `id_token_hint` of the sign-out, which
 the sign-in server checks itself, and reads no claims from it. §3.1.3.7 also lets a client that gets

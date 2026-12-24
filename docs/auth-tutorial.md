@@ -362,8 +362,8 @@ zaszyfrowanym cookie sesji (`SaveTokens = true`).
 - `ResponseType = code`, `ResponseMode = query`, `UsePkce = true`, `SaveTokens = true`. `query` jest
   konieczne: strona `form_post` OpenIddict wysyła się skryptem inline, który blokuje CSP `auth-api`
   (#693);
-- bez wywołania `connect/userinfo`: ID token ma już te same claimy, a każde wywołanie `auth-api` zużywa limit
-  10 na minutę tego użytkownika (ADR-0087);
+- bez wywołania `connect/userinfo`: ID token ma już wszystkie claimy, które handler bierze z tej odpowiedzi,
+  a każde wywołanie `auth-api` zużywa limit 10 na minutę tego użytkownika (ADR-0087);
 - `MapInboundClaims = false`, `NameClaimType = "name"`, `RoleClaimType = "role"`;
 - `CallbackPath` / `SignedOutCallbackPath` i scope'y z konfiguracji;
 - `OnValidatePrincipal` woła `CookieTokenRefresher` — odświeża wygasający access token na każdym

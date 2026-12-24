@@ -1,6 +1,6 @@
 #!/bin/sh
 # compose.prod.yaml entrypoint for the two services that make a TLS back-channel to the in-stack
-# reverse proxy: the Frontend (OIDC discovery/token/userinfo) and tms-api (OIDC metadata + JWKS).
+# reverse proxy: the Frontend (OIDC discovery/token) and tms-api (OIDC metadata + JWKS).
 # In Production OpenIddict rejects plain-HTTP requests, so both reach auth THROUGH the proxy over
 # https://auth.lotro.test — which serves the local-CA leaf cert. .NET validates that cert against the
 # OS trust store (it does NOT honor SSL_CERT_FILE the way curl/OpenSSL does), so install the local CA

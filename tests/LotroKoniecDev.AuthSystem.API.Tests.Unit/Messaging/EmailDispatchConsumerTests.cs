@@ -188,16 +188,16 @@ public sealed class EmailDispatchConsumerTests
     }
 
     /// <summary>
-    /// After the reject at the limit the broker parks the message, and the daily report counts lost mails by
-    /// this line (ADR-0088).
+    /// After the reject at the limit the broker parks the message, and the daily report counts the mails
+    /// that were given up by this line (ADR-0088).
     /// </summary>
     [Theory]
     [InlineData(RabbitMqTopology.EmailDeliveryLimit - 1, 0)]
     [InlineData(RabbitMqTopology.EmailDeliveryLimit, 1)]
     [InlineData(RabbitMqTopology.EmailDeliveryLimit + 1, 1)]
-    public async Task OnDeliveredAsync_AfterAnUnexpectedError_ShouldLogTheMailAsLostOnlyAtTheDeliveryLimit(
+    public async Task OnDeliveredAsync_AfterAnUnexpectedError_ShouldLogTheMailAsGivenUpOnlyAtTheDeliveryLimit(
         int redeliveries,
-        int expectedLostLines)
+        int expectedLines)
     {
         // Arrange
         using CapturingLoggerFactory loggerFactory = new();
@@ -213,22 +213,22 @@ public sealed class EmailDispatchConsumerTests
         await delivering.WaitAsync(WaitLimit);
 
         // Assert
-        List<CapturingLoggerFactory.LogEntry> lost = loggerFactory.Entries
+        List<CapturingLoggerFactory.LogEntry> givenUp = loggerFactory.Entries
             .Where(entry => entry.EventId.Id == EventIds.EmailConsumerRetriesExhausted)
             .ToList();
-        lost.Count.ShouldBe(expectedLostLines);
-        lost.ShouldAllBe(entry => entry.Level == LogLevel.Error && entry.Message.Contains(nameof(InvalidOperationException)));
+        givenUp.Count.ShouldBe(expectedLines);
+        givenUp.ShouldAllBe(entry => entry.Level == LogLevel.Error && entry.Message.Contains(nameof(InvalidOperationException)));
         loggerFactory.Entries.Count(entry => entry.EventId.Id == EventIds.EmailConsumerUnexpectedError).ShouldBe(1);
     }
 
     /// <summary>
-    /// One lost mail is one line, also when the reject after the last try fails and ends in the path for
+    /// A mail that is given up is one line, also when the reject after the last try fails and ends in the path for
     /// unexpected errors.
     /// </summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task OnDeliveredAsync_WhenTheLastTryFails_ShouldLogTheMailAsLostOnce(bool theRejectThrows)
+    public async Task OnDeliveredAsync_WhenTheLastTryFails_ShouldLogTheMailAsGivenUpOnce(bool theRejectThrows)
     {
         // Arrange
         using CapturingLoggerFactory loggerFactory = new();
@@ -257,10 +257,10 @@ public sealed class EmailDispatchConsumerTests
     }
 
     /// <summary>
-    /// The mail is out, so it is not lost, although the broker parks the message after this delivery.
+    /// The mail is out, so nobody gave it up, although the broker parks the message after this delivery.
     /// </summary>
     [Fact]
-    public async Task OnDeliveredAsync_WhenTheAckFailsAfterTheMailWasSent_ShouldNotLogTheMailAsLost()
+    public async Task OnDeliveredAsync_WhenTheAckFailsAfterTheMailWasSent_ShouldNotLogTheMailAsGivenUp()
     {
         // Arrange
         using CapturingLoggerFactory loggerFactory = new();

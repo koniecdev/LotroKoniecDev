@@ -211,7 +211,7 @@ internal sealed partial class EmailDispatchConsumer : BackgroundService
             if (ackDecision is null
                 && RedeliveryCount.Read(delivery.BasicProperties.Headers) >= RabbitMqTopology.EmailDeliveryLimit)
             {
-                // The broker parks the message after this reject, so the daily report counts it as lost
+                // The broker parks the message after this reject, so the daily report counts it as given up
                 // (ADR-0088). With a decision, the mail is sent or its line is already written.
                 LogRetriesExhausted(
                     _logger,

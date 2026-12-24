@@ -4061,6 +4061,10 @@ ssh alias `lotro-staging` and a checkout of `main`.
    PowerShell on Windows. Always start it this way and not the script itself: two runs at once would
    read the same days twice.
 
+Until the live site runs a version with the log lines 1805 and 3104, "Saved translations" shows only the
+copies into identical rows, and "Account mails sent" is empty. For a week after that their usual values
+are too low.
+
 **Check the key** after each change on the server. The first command prints lines, and each of the
 others must be refused:
 
@@ -4088,6 +4092,7 @@ To ask the server for the numbers again too, also delete `~/lotro-daily-report/d
 | `…: no data`, `… and <n> more with no data` | Prometheus had nothing for that server or app on that day, or the log of an app or of Grafana had breaks all day. Look at the agent on that server |
 | `Two-hour slices with a break in the logs, …` | logs were missing for most of two hours, or for longer. The other numbers of that app are too low for that day, or `?` when its log had breaks all day |
 | `Two-hour slices with too many request lines to read them all: <n>, …` | a flood of refused, failed or slow requests, on one app or on all. The error, path and slow numbers of all three apps are too low for that day |
+| `Account mails given up: <n>, …` | the mails wait in [the dead-letter parking lot](#the-dead-letter-parking-lot-emailssenddlq) and can be sent again for 7 days. Only a failed resend (line 2282) is gone |
 | `Minutes without metrics of a server, …` | Prometheus had a hole. The lowest memory, the peaks and the disk numbers come from the rest of the day |
 | `no report of <day> yet, because there was no connection to the staging server` | the server, the network of the computer, or the key. `~/lotro-daily-report/last-run.log` has the text of ssh. It tries again every hour |
 | `… because the monitoring on the staging server gave no usable answer` | Loki or Prometheus is down or refused a query: `docker ps` and `docker logs obs-loki` on the server |

@@ -611,6 +611,43 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
     }
 
     [Fact]
+    public async Task Get_TheListAsAVisitor_LoadsTheCopyScriptFromOneDeferredFile()
+    {
+        // Arrange: the website's one script file of its own, for the copy buttons (#1683).
+        StubTranslationSystem translationSystem = new();
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = new(host);
+
+        // Act
+        using HttpResponseMessage response = await browser.GetAsync($"/translations?{ListState}");
+        Match tag = CopyScriptTag().Matches(await response.Content.ReadAsStringAsync()).ShouldHaveSingleItem();
+        using HttpResponseMessage script = await browser.GetAsync($"/{tag.Groups["src"].Value}");
+
+        // Assert
+        tag.Value.ShouldContain(" defer");
+        script.StatusCode.ShouldBe(HttpStatusCode.OK);
+        script.Content.Headers.ContentType.ShouldNotBeNull().MediaType.ShouldBe("text/javascript");
+        (await script.Content.ReadAsStringAsync()).ShouldContain("[data-copy-text]");
+    }
+
+    [Fact]
+    public async Task Get_TheListAsAVisitor_SendsNoInlineScriptAndNoInlineHandler()
+    {
+        // Arrange: the page's CSP blocks both, and only the browser's console would say so (#670, #1683).
+        StubTranslationSystem translationSystem = new();
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = new(host);
+
+        // Act
+        using HttpResponseMessage response = await browser.GetAsync($"/translations?{ListState}");
+
+        // Assert
+        string page = await response.Content.ReadAsStringAsync();
+        page.ShouldContain("data-copy-text");
+        InlineScriptOrHandler().Matches(page).Select(match => match.Value).ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Post_FromASignedInSessionWithATokenThatDoesNotFit_StillGetsTheBadRequest()
     {
         // Arrange: only a caller with no session is sent to sign in; a live session with a wrong token is a
@@ -823,6 +860,13 @@ public sealed partial class TranslationListInlineSaveTests : IClassFixture<Produ
     {
         _factory = factory;
     }
+
+    /// <summary>The tag with the file's fingerprint in its name, so a changed file is never read from an old cache.</summary>
+    [GeneratedRegex("""<script\b[^>]*\bsrc="(?<src>js/copy-text\.[a-z0-9]+\.js)"[^>]*>""")]
+    private static partial Regex CopyScriptTag();
+
+    [GeneratedRegex("""<script\b(?![^>]*\bsrc=)[^>]*>|<[a-z][^>]*\son[a-z]+\s*=""", RegexOptions.IgnoreCase)]
+    private static partial Regex InlineScriptOrHandler();
 
     /// <summary>The Polish cell of the posted row: from its row to the status cell after it.</summary>
     [GeneratedRegex($"""<tr id="row-{RowId}">.*?<td class="col-text">.*?</td>\s*<td class="col-text">(?<cell>.*?)</td>\s*<td class="col-status">""", RegexOptions.Singleline)]

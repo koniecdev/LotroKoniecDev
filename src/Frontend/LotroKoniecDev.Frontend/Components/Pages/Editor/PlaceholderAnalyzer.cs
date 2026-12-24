@@ -32,7 +32,7 @@ internal static class PlaceholderAnalyzer
     }
 
     /// <summary>
-    /// Feeds the yellow warning the page draws. The page has no script, so a translator sees it after a
+    /// Feeds the yellow warning the page draws. No script checks the text, so a translator sees it after a
     /// save the API refused (#1437), or on a stored row whose English changed its count. A row with no
     /// Polish yet is never flagged.
     /// </summary>

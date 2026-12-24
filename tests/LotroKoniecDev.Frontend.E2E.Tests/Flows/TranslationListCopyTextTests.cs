@@ -1,0 +1,261 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+using LotroKoniecDev.Frontend.E2E.Tests.Infrastructure;
+using Microsoft.Playwright;
+using Shouldly;
+
+namespace LotroKoniecDev.Frontend.E2E.Tests.Flows;
+
+/// <summary>
+/// #1683: one click copies the English of a row. Only a browser runs the script that shows the buttons, and
+/// the website sends its real CSP here, so a blocked script fails these flows. The rows come from the shared
+/// seed (<see cref="TranslationRowsSeed"/>). A visible button keeps its <c>hidden</c> attribute, so the flows
+/// look for it by its role. The page's clock stands still after the list is open: the label stays until a
+/// flow moves the time.
+/// </summary>
+public sealed class TranslationListCopyTextTests : E2ETestBase
+{
+    private const string PageSize = "25";
+    private const string CopyButtonName = "Kopiuj tekst angielski";
+    private const string CopiedLabel = "Skopiowano";
+    private const string RefusedLabel = "Nie udało się skopiować";
+    private const int LabelMilliseconds = 2_000;
+
+    /// <summary>The browser's contexts share one clipboard, so each flow first puts its own text there.</summary>
+    private const string EarlierClipboardText = "Tekst sprzed kliknięcia";
+
+    private static readonly string[] ClipboardPermissions = ["clipboard-read", "clipboard-write"];
+
+    private static readonly LocatorWaitForOptions LongWait = new() { Timeout = 30_000 };
+
+    private ILocator CopyButtons =>
+        Page.GetByRole(AriaRole.Button, new() { Name = CopyButtonName, Exact = true });
+
+    private ILocator Label => Page.Locator(".copy-text-note");
+
+    private ILocator StatusRegion => Page.Locator("[data-copy-text-status]");
+
+    [Fact]
+    public async Task One_click_copies_the_English_character_for_character_and_says_so_for_two_seconds()
+    {
+        // Arrange
+        await OpenListAsync();
+        await PutTheEarlierTextOnTheClipboardAsync();
+        ILocator button = CopyButtonOf(TranslationRowsSeed.CopyTextGossipId);
+
+        // Act
+        await button.ClickAsync();
+        await Label.WaitForAsync(LongWait);
+        string shown = await Label.InnerTextAsync();
+        string? announced = await StatusRegion.TextContentAsync();
+        string copied = await ReadClipboardAsync();
+        await Page.Clock.RunForAsync(LabelMilliseconds - 1);
+        int labelsJustBeforeTheEnd = await Label.CountAsync();
+        await Page.Clock.RunForAsync(1);
+
+        // Assert
+        copied.ShouldBe(Fixture.TranslationRows.CopyTextEnglish);
+        shown.ShouldBe(CopiedLabel);
+        announced.ShouldBe(CopiedLabel);
+        labelsJustBeforeTheEnd.ShouldBe(1);
+        (await Label.CountAsync()).ShouldBe(0);
+        (await StatusRegion.TextContentAsync()).ShouldBeEmpty();
+        CspViolations.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task After_the_next_page_and_Back_every_button_copies_its_own_row()
+    {
+        // Arrange: Blazor changes both pages in place, so the mark on the window stays.
+        await OpenListAsync();
+        await PutTheEarlierTextOnTheClipboardAsync();
+        await Page.EvaluateAsync("() => { window.sameDocument = true; }");
+
+        // Act
+        await Page.Locator("nav.pager a[rel=next]").ClickAsync();
+        await Page.GetByText("Strona 2 z 2", new() { Exact = true }).WaitForAsync(LongWait);
+        int buttonsOnTheNextPage = await CopyButtons.CountAsync();
+        string copiedOnTheNextPage = await CopyRowAsync(27);
+        await Page.GoBackAsync();
+        await Page.GetByText("Strona 1 z 2", new() { Exact = true }).WaitForAsync(LongWait);
+        int buttonsAfterBack = await CopyButtons.CountAsync();
+        string copiedAfterBack = await CopyRowAsync(3);
+
+        // Assert
+        (await Page.EvaluateAsync<bool>("() => window.sameDocument === true")).ShouldBeTrue();
+        buttonsOnTheNextPage.ShouldBe(TranslationRowsSeed.RowsPerFlow - 25);
+        copiedOnTheNextPage.ShouldBe($"Row 27 of {Fixture.TranslationRows.CopyTextToken}");
+        buttonsAfterBack.ShouldBe(25);
+        copiedAfterBack.ShouldBe($"Row 03 of {Fixture.TranslationRows.CopyTextToken}");
+    }
+
+    [Fact]
+    public async Task A_second_click_moves_the_label_to_its_own_row_for_the_full_time()
+    {
+        // Arrange
+        await OpenListAsync();
+        await PutTheEarlierTextOnTheClipboardAsync();
+        await CopyRowAsync(1);
+        await Page.Clock.RunForAsync(LabelMilliseconds / 2);
+
+        // Act
+        await CopyRowAsync(3);
+        int labelsAfterTheSecondClick = await Label.CountAsync();
+        await Page.Clock.RunForAsync(LabelMilliseconds - 1);
+        int labelsInTheSecondRow = await RowWithGossipId(3).Locator(".copy-text-note").CountAsync();
+        await Page.Clock.RunForAsync(1);
+
+        // Assert
+        labelsAfterTheSecondClick.ShouldBe(1);
+        labelsInTheSecondRow.ShouldBe(1);
+        (await Label.CountAsync()).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Leaving_the_list_while_the_label_shows_causes_no_error()
+    {
+        // Arrange: the home page has neither the label nor the region the script writes to.
+        List<string> errors = [];
+        Page.PageError += (_, error) => errors.Add(error);
+        await OpenListAsync();
+        await PutTheEarlierTextOnTheClipboardAsync();
+        await CopyRowAsync(1);
+
+        // Act
+        await Page.GetByRole(AriaRole.Link, new() { Name = "Start", Exact = true }).ClickAsync();
+        await Page.WaitForURLAsync(url => new Uri(url).AbsolutePath == "/");
+        await StatusRegion.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Detached, Timeout = 30_000 });
+        await Page.Clock.RunForAsync(LabelMilliseconds);
+
+        // Assert
+        (await Label.CountAsync()).ShouldBe(0);
+        errors.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Without_the_script_file_the_list_shows_its_rows_and_no_button()
+    {
+        // Arrange
+        int blockedRequests = 0;
+        await Page.RouteAsync(new Regex(@"/js/copy-text\.[^/]*js$"), async route =>
+        {
+            Interlocked.Increment(ref blockedRequests);
+            await route.AbortAsync();
+        });
+
+        // Act
+        await OpenListAsync();
+
+        // Assert
+        blockedRequests.ShouldBeGreaterThan(0);
+        (await RowWithGossipId(TranslationRowsSeed.CopyTextGossipId).IsVisibleAsync()).ShouldBeTrue();
+        (await Page.Locator("[data-copy-text]").CountAsync()).ShouldBe(25);
+        (await CopyButtons.CountAsync()).ShouldBe(0);
+        (await Page.Locator("[data-copy-text]").First.IsVisibleAsync()).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_copy_the_browser_refuses_says_so_and_leaves_the_clipboard_alone()
+    {
+        // Arrange: Chromium refuses the clipboard to a page with no permission for it.
+        await OpenListAsync();
+        await PutTheEarlierTextOnTheClipboardAsync();
+        await Context.ClearPermissionsAsync();
+
+        // Act
+        await CopyButtonOf(TranslationRowsSeed.CopyTextGossipId).ClickAsync();
+        await Label.WaitForAsync(LongWait);
+
+        // Assert
+        (await Label.AllInnerTextsAsync()).ShouldBe([RefusedLabel]);
+        (await StatusRegion.TextContentAsync()).ShouldBe(RefusedLabel);
+        await Context.GrantPermissionsAsync(ClipboardPermissions);
+        (await ReadClipboardAsync()).ShouldBe(EarlierClipboardText);
+    }
+
+    [Theory]
+    [InlineData(1366, 0)]
+    [InlineData(390, 0)]
+    [InlineData(390, 180)]
+    public async Task The_label_is_whole_and_moves_nothing_in_the_first_row(int width, int scrolledSideways)
+    {
+        // Arrange: the longer label, in the row right under the table's header. On a phone the table scrolls
+        // sideways, and its edge cuts what leaves it.
+        await Page.SetViewportSizeAsync(width, 900);
+        await OpenListAsync();
+        await Context.ClearPermissionsAsync();
+        await Page.Locator(".table-wrap").EvaluateAsync("(wrap, left) => { wrap.scrollLeft = left; }", scrolledSideways);
+        double[] sizesBefore = await TableSizesAsync();
+
+        // Act
+        await CopyButtonOf(1).ClickAsync();
+        await Label.WaitForAsync(LongWait);
+        double[] sizesAfter = await TableSizesAsync();
+        double[] cut = await Label.EvaluateAsync<double[]>(
+            """
+            label => {
+                const box = label.getBoundingClientRect();
+                const table = label.closest('.table-wrap').getBoundingClientRect();
+                return [table.left - box.left, box.right - table.right, table.top - box.top, box.bottom - table.bottom];
+            }
+            """);
+
+        // Assert
+        (await Label.InnerTextAsync()).ShouldBe(RefusedLabel);
+        cut.ShouldAllBe(pixels => pixels <= 0);
+        sizesAfter.ShouldBe(sizesBefore);
+    }
+
+    public TranslationListCopyTextTests(PlaywrightStackFixture fixture) : base(fixture)
+    {
+    }
+
+    /// <summary>The row by its GossipId cell, as the list's other flows find it.</summary>
+    private ILocator RowWithGossipId(int gossipId) =>
+        Page.Locator("table.data-table tbody tr:not(.row-note)").Filter(new LocatorFilterOptions
+        {
+            Has = Page.Locator("td.col-num", new PageLocatorOptions
+            {
+                HasTextRegex = new Regex(string.Create(CultureInfo.InvariantCulture, $"^{gossipId}$"))
+            })
+        });
+
+    private ILocator CopyButtonOf(int gossipId) =>
+        RowWithGossipId(gossipId).GetByRole(AriaRole.Button, new() { Name = CopyButtonName, Exact = true });
+
+    private async Task OpenListAsync()
+    {
+        await AuthActions.LoginAsync(Page, Fixture, Fixture.Admin);
+        await Fixture.TranslationRows.EnsureSeededAsync(Page, Fixture.FrontendBaseUrl);
+
+        await Page.GotoAsync($"{Fixture.FrontendBaseUrl}/translations");
+        await Page.GetByLabel("Wyszukaj", new() { Exact = true }).FillAsync(Fixture.TranslationRows.CopyTextToken);
+        await Page.GetByLabel("Na stronie", new() { Exact = true }).SelectOptionAsync(PageSize);
+        await Page.GetByRole(AriaRole.Button, new() { Name = "Filtruj", Exact = true }).ClickAsync();
+        await Page.GetByText("Strona 1 z 2", new() { Exact = true }).WaitForAsync(LongWait);
+        await Page.WaitForLoadStateAsync(LoadState.Load);
+        await Page.Clock.InstallAsync();
+        await Page.Clock.PauseAtAsync(DateTime.UtcNow.AddMinutes(1));
+    }
+
+    private async Task PutTheEarlierTextOnTheClipboardAsync()
+    {
+        await Context.GrantPermissionsAsync(ClipboardPermissions);
+        await Page.EvaluateAsync("text => navigator.clipboard.writeText(text)", EarlierClipboardText);
+    }
+
+    private Task<string> ReadClipboardAsync() =>
+        Page.EvaluateAsync<string>("() => navigator.clipboard.readText()");
+
+    private async Task<string> CopyRowAsync(int gossipId)
+    {
+        await CopyButtonOf(gossipId).ClickAsync();
+        await RowWithGossipId(gossipId).Locator(".copy-text-note").WaitForAsync(LongWait);
+        return await ReadClipboardAsync();
+    }
+
+    /// <summary>The first row's height, and how wide the content of the table's frame is.</summary>
+    private Task<double[]> TableSizesAsync() =>
+        Page.Locator(".table-wrap").EvaluateAsync<double[]>(
+            "wrap => [wrap.querySelector('tbody tr').getBoundingClientRect().height, wrap.scrollWidth, wrap.scrollHeight]");
+}

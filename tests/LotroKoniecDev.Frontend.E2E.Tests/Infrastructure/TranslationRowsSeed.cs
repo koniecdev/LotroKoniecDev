@@ -19,6 +19,7 @@ internal sealed class TranslationRowsSeed
     internal const int FillFlowFileId = 620_756_996;
     internal const int ApproveLayoutFileId = 620_756_997;
     internal const int AuthorColumnFileId = 620_756_998;
+    internal const int CopyTextFileId = 620_756_999;
 
     /// <summary>One row the long-named author saves, and one that ends with a change waiting (#1544).</summary>
     internal const int AuthorColumnRows = 2;
@@ -37,6 +38,12 @@ internal sealed class TranslationRowsSeed
 
     /// <summary>The one inline-save row whose English has a placeholder, so a Polish text without it is refused.</summary>
     internal const int InlineSavePlaceholderGossipId = 22;
+
+    /// <summary>
+    /// The one copy row whose English is hard to copy exactly (<see cref="CopyTextEnglish"/>). Not the first
+    /// row, so a flow can also use a first row of one short line.
+    /// </summary>
+    internal const int CopyTextGossipId = 2;
 
     private const string GameVersion = "48";
 
@@ -58,6 +65,15 @@ internal sealed class TranslationRowsSeed
     public string ApproveLayoutToken { get; } = NewToken("aplay");
 
     public string AuthorColumnToken { get; } = NewToken("autcl");
+
+    public string CopyTextToken { get; } = NewToken("cptxt");
+
+    /// <summary>
+    /// Spaces at the start, doubled and at the end, HTML characters, a placeholder, the two typed characters of
+    /// \n and \q, and an end mark.
+    /// </summary>
+    public string CopyTextEnglish =>
+        $"""  'You keep  <--DO_NOT_TOUCH!--> & <b>{CopyTextToken}</b>.\n\n\qRest now.\q'[ps] """;
 
     /// <summary>The page must already be signed in as the admin.</summary>
     public async Task EnsureSeededAsync(IPage page, string frontendBaseUrl)
@@ -107,6 +123,11 @@ internal sealed class TranslationRowsSeed
             CultureInfo.InvariantCulture, $"{ApproveLayoutFileId}||1||Row 01 of {ApproveLayoutToken}||NULL||NULL||1");
         IEnumerable<string> authorColumnLines = Enumerable.Range(1, AuthorColumnRows).Select(gossipId =>
             string.Create(CultureInfo.InvariantCulture, $"{AuthorColumnFileId}||{gossipId}||Row {gossipId:00} of {AuthorColumnToken}||NULL||NULL||1"));
+        // The file writes a backslash as two (ADR-0039).
+        IEnumerable<string> copyTextLines = Enumerable.Range(1, RowsPerFlow).Select(gossipId =>
+            gossipId == CopyTextGossipId
+                ? string.Create(CultureInfo.InvariantCulture, $"{CopyTextFileId}||{gossipId}||{CopyTextEnglish.Replace(@"\", @"\\", StringComparison.Ordinal)}||1||1||1")
+                : string.Create(CultureInfo.InvariantCulture, $"{CopyTextFileId}||{gossipId}||Row {gossipId:00} of {CopyTextToken}||NULL||NULL||1"));
         string exported = string.Join(
             '\n',
             wayBackLines
@@ -114,7 +135,8 @@ internal sealed class TranslationRowsSeed
                 .Concat(saveAndNextLines)
                 .Concat(fillLines)
                 .Append(approveLayoutLine)
-                .Concat(authorColumnLines));
+                .Concat(authorColumnLines)
+                .Concat(copyTextLines));
 
         await page.GotoAsync($"{frontendBaseUrl}/import-export");
         await page.GetByLabel("Plik exported.txt", new() { Exact = true }).SetInputFilesAsync(new FilePayload

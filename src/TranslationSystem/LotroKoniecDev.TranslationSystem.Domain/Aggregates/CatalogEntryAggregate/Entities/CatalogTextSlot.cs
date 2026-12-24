@@ -25,8 +25,12 @@ public sealed class CatalogTextSlot : Entity<CatalogTextSlotId>
         ArgumentNullException.ThrowIfNull(text.Role);
         ArgumentNullException.ThrowIfNull(text.FragmentKey);
 
+        // A copy for each slot, because EF tracks this key by reference: one object in two slots would leave
+        // the first row without a key.
+        FragmentKey ownKey = FragmentKey.Create(text.FragmentKey.FileId, text.FragmentKey.GossipId).Value;
+
         return new CatalogTextSlot(
-            CatalogTextSlotId.Create(), entryId, text.Role, text.ObjectiveIndex, sortOrder, text.FragmentKey);
+            CatalogTextSlotId.Create(), entryId, text.Role, text.ObjectiveIndex, sortOrder, ownKey);
     }
 
     private CatalogTextSlot(

@@ -167,6 +167,23 @@ public sealed class CatalogPersistenceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task SaveEntries_OneTextObjectInThreePlaces_ShouldKeepItsKeyInEach()
+    {
+        // Arrange: entries share texts (spec 0008), and EF tracks an owned value by reference.
+        CatalogText shared = NewText(gossipId: 54734612);
+        CatalogEntry quest = NewEntry(1879048439, CatalogKind.Quest, shared, shared);
+        CatalogEntry deed = NewEntry(1879048440, CatalogKind.Deed, shared);
+
+        // Act
+        await SaveAsync(quest, deed);
+
+        // Assert
+        List<CatalogTextSlotReadModel> stored = await ReadSlotsAsync();
+        stored.Select(slot => (slot.FileId, slot.GossipId))
+            .ShouldBe([(FileId, 54734612L), (FileId, 54734612L), (FileId, 54734612L)]);
+    }
+
+    [Fact]
     public async Task DeleteEntriesOfAKind_EntriesWithSlots_ShouldDeleteOnlyTheirSlots()
     {
         // Arrange: a set-based delete, as an import does, so it is the database that removes the slots.

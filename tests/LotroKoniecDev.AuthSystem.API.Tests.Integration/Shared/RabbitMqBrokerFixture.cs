@@ -88,11 +88,14 @@ public sealed class RabbitMqBrokerFixture : IAsyncLifetime
 
     private async Task RunRabbitMqCtlAsync(params string[] arguments)
     {
+        // Cancelling ends only the wait on this side, and a command that is still running would disturb the
+        // next test. So rabbitmqctl gets a limit of its own, which comes first.
+        string commandLimit = $"{(WaitLimit - TimeSpan.FromSeconds(10)).TotalSeconds:0}";
         using CancellationTokenSource timeout = new(WaitLimit);
         ExecResult result;
         try
         {
-            result = await _container.ExecAsync(["rabbitmqctl", .. arguments], timeout.Token);
+            result = await _container.ExecAsync(["rabbitmqctl", "--timeout", commandLimit, .. arguments], timeout.Token);
         }
         catch (OperationCanceledException exception) when (timeout.IsCancellationRequested)
         {

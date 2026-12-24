@@ -21,7 +21,8 @@ namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 /// so both run on a <see cref="ShortPauseTimeProvider"/> (#1471). The relay then tries five times in the
 /// first 37 seconds, and its idle sweep still takes 6 minutes, so a lost wake-up still fails a test. The
 /// consumer looks at its subscription every second and recovery starts after 100 ms, so recovery still
-/// comes before the second look, as in production.
+/// comes before the second look, as in production. The consumer's log lines name production's pauses, not
+/// the short ones.
 /// </remarks>
 public sealed class BrokeredAuthSystemApiFactory : AuthSystemApiFactory
 {

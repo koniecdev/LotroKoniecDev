@@ -21,10 +21,10 @@ namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Tests.Messaging;
 public sealed class DeadLetterExpiryTests : IClassFixture<RabbitMqBrokerFixture>, IAsyncLifetime
 {
     /// <summary>
-    /// Five seconds: long enough to see the message park first even on a busy runner, short enough to
-    /// watch it expire.
+    /// Fifteen seconds: long enough to see the message park first even when the broker stands still for a
+    /// while (#1471), short enough to watch it expire.
     /// </summary>
-    private const long ShortMessageTtlMilliseconds = 5000;
+    private const long ShortMessageTtlMilliseconds = 15000;
 
     private static readonly TimeSpan DeliveryTimeout = RabbitMqBrokerFixture.WaitLimit;
 

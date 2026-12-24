@@ -82,15 +82,24 @@ internal static class OutboxAssertions
     /// <summary>
     /// One line per outbox row for the output of a failed test. A mail that never came tells nothing by
     /// itself; the row shows whether the relay could not publish it or the consumer did not finish it.
-    /// The payload stays out.
+    /// The payload stays out. It never throws, because it also runs after a test that passed.
     /// </summary>
     public static async Task<string> DescribeOutboxAsync(AuthSystemApiFactory factory)
     {
-        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
-        AuthDbContext db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+        List<OutboxMessage> rows;
+        List<Guid> inboxIds;
+        try
+        {
+            await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+            AuthDbContext db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
 
-        List<OutboxMessage> rows = await db.OutboxMessages.AsNoTracking().OrderBy(row => row.OccurredOn).ToListAsync();
-        List<Guid> inboxIds = await db.InboxMessages.AsNoTracking().Select(row => row.MessageId).ToListAsync();
+            rows = await db.OutboxMessages.AsNoTracking().OrderBy(row => row.OccurredOn).ToListAsync();
+            inboxIds = await db.InboxMessages.AsNoTracking().Select(row => row.MessageId).ToListAsync();
+        }
+        catch (Exception exception)
+        {
+            return $"The outbox could not be read: {exception.Message}";
+        }
 
         IEnumerable<string> lines = rows.Select(row =>
             $"{row.Type}: written at {row.OccurredOn:HH:mm:ss.fff}, "

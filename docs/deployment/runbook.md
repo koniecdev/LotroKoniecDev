@@ -480,26 +480,6 @@ Brevo's log must show the mail as **Delivered**. For a new `GF_SMTP_FROM_ADDRESS
 alert mail out (a test from Grafana's `owner-email` contact point, or the next real alert) and see
 it as **Delivered** in Brevo's log: the password reset does not prove Grafana's sender.
 
-#### Turning on or changing the reply address
-
-`Email__ReplyTo` must be the inbox that the privacy policy names as the one replies reach (section 04,
-the Google Ireland item). Some spam filters give a mail extra points when its reply address is at a free
-mail service and its sender is not (SpamAssassin: 1.2 to 2.5 points of the 5 that make a mail spam). So
-turn it on on staging first, and on prod only after the staging check passes.
-
-1. As `deploy`, never as root, set `Email__ReplyTo` in `/opt/lotro/.env` and recreate auth-api:
-   `cd /opt/lotro && docker compose -f compose.hetzner.yaml up -d --force-recreate --no-deps auth-api`.
-2. Check that `GET {auth}/health/ready` answers 200. A value that is not an e-mail address stops
-   auth-api at startup, and then nobody can sign in.
-3. On staging, ask for a password reset of two accounts you own, one with a WP mailbox and one with a
-   Gmail address. Both mails must reach the inbox, not spam, and Brevo's log must show them as
-   **Delivered**. In Gmail, "Show original" must show the `Reply-To` line, `dkim=pass` and `dmarc=pass`.
-4. On prod, ask for one password reset of an account you own, answer that mail from another mailbox and
-   see the answer arrive.
-
-To undo it, empty the value and recreate auth-api. Do that when a provider refuses the mail or files it
-as spam: a lost sign-up mail is worse than a bounced reply.
-
 **When someone says an account mail never came:**
 
 1. Find the account id with read-only SQL on `authsystem."Users"`, with
@@ -558,6 +538,26 @@ reach us only when they write to us:
   finds it;
 - an account locked after 5 wrong passwords: for 5 minutes even the right password is logged as a
   lockout (2621), which step 2 finds too.
+
+#### Turning on or changing the reply address
+
+`Email__ReplyTo` must be the inbox that the privacy policy names as the one replies reach (section 04,
+the Google Ireland item). Some spam filters give a mail extra points when its reply address is at a free
+mail service and its sender is not (SpamAssassin: 1.2 to 2.5 points of the 5 that make a mail spam). So
+turn it on on staging first, and on prod only after the staging check passes.
+
+1. As `deploy`, never as root, set `Email__ReplyTo` in `/opt/lotro/.env` and recreate auth-api:
+   `cd /opt/lotro && docker compose -f compose.hetzner.yaml up -d --force-recreate --no-deps auth-api`.
+2. Check that `GET {auth}/health/ready` answers 200. A value that is not an e-mail address stops
+   auth-api at startup, and then nobody can sign in.
+3. On staging, ask for a password reset of two accounts you own, one with a WP mailbox and one with a
+   Gmail address. Both mails must reach the inbox, not spam, and Brevo's log must show them as
+   **Delivered**. In Gmail, "Show original" must show the `Reply-To` line, `dkim=pass` and `dmarc=pass`.
+4. On prod, ask for one password reset of an account you own whose mailbox is not the reply address.
+   Answer the mail from that mailbox and see the answer arrive at the reply address.
+
+To undo it, empty the value and recreate auth-api. Do that when a provider refuses the mail or files it
+as spam: a lost sign-up mail is worse than a bounced reply.
 
 ### Reseed traps — the auth seeder is create-if-missing
 

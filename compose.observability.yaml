@@ -329,8 +329,11 @@ services:
         esac
 
   # Dependabot proposes only patches of this Grafana minor; the reason is in .github/dependabot.yml.
+  # The `-distroless-slim` variant leaves out the system packages and bundled plugins that fail the
+  # image scan (ADR-0076, amendment of 2026-12-24). It has no shell and no `wget`, so query Grafana
+  # from `obs-prometheus` (runbook → "The observability stack").
   grafana:
-    image: grafana/grafana:13.0.15@sha256:29019833a04e907bfcf9f1e02a5f17aaed87398718a8612529a9b80c4980e00c
+    image: grafana/grafana:13.1.13-distroless-slim@sha256:0e2b6562b794b930d681168b2039c94fe797e4de5d0345610c83e0d40fae6144
     container_name: obs-grafana
     profiles: ["backend"]
     restart: unless-stopped
@@ -346,6 +349,9 @@ services:
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
       GF_NEWS_NEWS_FEED_ENABLED: "false"
+      # Server programs we do not use. Without this line Grafana downloads them at start, where the
+      # image scan cannot see them.
+      GF_PLUGINS_DISABLE_PLUGINS: "elasticsearch,zipkin"
       # Alert delivery. Reuses the Brevo sender the apps already use. The from-address must be on a
       # domain authenticated in Brevo; any other may be refused or dropped with no error here
       # (runbook → "E-mail deliverability").

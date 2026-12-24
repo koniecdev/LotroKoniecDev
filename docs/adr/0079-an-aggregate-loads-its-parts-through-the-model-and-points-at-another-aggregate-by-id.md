@@ -13,8 +13,7 @@ content catalog); `TranslationSystem.Persistence/Configurations/`,
 
 **The game-content catalog is a part of the domain model** (owner decision on #363; ADR-0086).
 `CatalogEntry` and `CompanionDataset` are aggregates, so there are five now, and §1 to §5 cover them. This
-replaces the last paragraph of "Context", the last line of "Scope", and every sentence below that counts
-three aggregates or calls the catalog reference data.
+replaces the last line of "Scope" and every sentence below that counts three aggregates.
 
 **A third mapping for a value object, beside the two of §1.** A value object that holds one value, and
 whose column shares an index with another column of the row, maps as a plain property with a value converter
@@ -70,10 +69,9 @@ What the code does on 2026-11-29:
   only after that loads the proposals explicitly (`TranslationProposalSeeding.LoadProposalsAsync`).
   The write between the two reads is the race the tests stage.
 
-The game-content catalog (M7) is the next feature that adds write-model types. Spec 0008 says the
-catalog is reference data, not an aggregate, and M7-01's own ADR decides its shape. Its references
-to an aggregate (the translator who imported a dataset, the row a text slot names) still need the
-id rule.
+The game-content catalog (M7) is the next feature that adds write-model types. M7-01's own ADR decides
+its shape (see the amendment above). Its references to an aggregate (the translator who imported a
+dataset, the row a text slot names) still need the id rule.
 
 ## Decision
 

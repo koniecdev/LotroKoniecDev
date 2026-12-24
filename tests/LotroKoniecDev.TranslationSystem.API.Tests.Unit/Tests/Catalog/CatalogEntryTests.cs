@@ -117,6 +117,31 @@ public sealed class CatalogEntryTests
     }
 
     [Fact]
+    public void Create_CharacterTheDatabaseRefuses_ShouldTakeItOut()
+    {
+        // Act
+        Result<CatalogEntry> result = CatalogEntry.Create(Did, Quest, "The Bird\0 and Baby", "Shi\0re", null);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.Name.ShouldBe("The Bird and Baby");
+        result.Value.Category.ShouldBe("Shire");
+    }
+
+    [Theory]
+    [InlineData("\0", null, "CatalogEntry.Name.NullOrEmpty")]
+    [InlineData("The Bird and Baby", "\0", "CatalogEntry.Category.Blank")]
+    public void Create_OnlyCharactersTheDatabaseRefuses_ShouldFailAsBlank(string name, string? category, string expectedCode)
+    {
+        // Act
+        Result<CatalogEntry> result = CatalogEntry.Create(Did, Quest, name, category, null);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe(expectedCode);
+    }
+
+    [Fact]
     public void Create_NullDid_ShouldThrow()
     {
         // Act

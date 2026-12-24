@@ -69,6 +69,28 @@ public sealed class CompanionDatasetTests
     }
 
     [Fact]
+    public void Create_LabelWithACharacterTheDatabaseRefuses_ShouldTakeItOut()
+    {
+        // Act: the admin types the label, and a pasted text can carry a character nobody sees.
+        Result<CompanionDataset> result = CompanionDataset.Create("Update\0 50.4", [Quests], Importer, Now);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.Label.ShouldBe("Update 50.4");
+    }
+
+    [Fact]
+    public void Create_LabelOfOnlyCharactersTheDatabaseRefuses_ShouldFailAsBlank()
+    {
+        // Act
+        Result<CompanionDataset> result = CompanionDataset.Create("\0", [Quests], Importer, Now);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("CompanionDataset.Label.NullOrEmpty");
+    }
+
+    [Fact]
     public void Create_EmptyImporterId_ShouldThrow()
     {
         // Act

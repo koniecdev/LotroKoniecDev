@@ -16,10 +16,7 @@ public readonly record struct CatalogEntryId : IStronglyTypedId<CatalogEntryId>
 
     public Guid Value { get; }
 
-    private CatalogEntryId(Guid value)
-    {
-        Value = value;
-    }
+    public override string ToString() => Value.ToString();
 
     public static CatalogEntryId Create() => new(Guid.CreateVersion7());
 
@@ -31,5 +28,8 @@ public readonly record struct CatalogEntryId : IStronglyTypedId<CatalogEntryId>
 
     public static CatalogEntryId FromValue(Guid id) => new(id);
 
-    public override string ToString() => Value.ToString();
+    private CatalogEntryId(Guid value)
+    {
+        Value = value;
+    }
 }

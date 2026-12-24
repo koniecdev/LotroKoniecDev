@@ -68,6 +68,28 @@ public sealed class CatalogTextSlotTests
     }
 
     [Fact]
+    public void Create_RoleWithACharacterTheDatabaseRefuses_ShouldTakeItOut()
+    {
+        // Act
+        Result<CatalogTextSlot> result = CatalogTextSlot.Create(EntryId, "Descrip\0tion", null, 0, Key);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.Role.ShouldBe("Description");
+    }
+
+    [Fact]
+    public void Create_RoleOfOnlyCharactersTheDatabaseRefuses_ShouldFailAsBlank()
+    {
+        // Act
+        Result<CatalogTextSlot> result = CatalogTextSlot.Create(EntryId, "\0", null, 0, Key);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("CatalogTextSlot.Role.NullOrEmpty");
+    }
+
+    [Fact]
     public void Create_EmptyEntryId_ShouldThrow()
     {
         // Act

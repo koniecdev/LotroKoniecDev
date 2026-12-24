@@ -2,6 +2,7 @@ using LotroKoniecDev.SharedKernel.Guards;
 using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Domain.Core.Errors;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Catalog;
 
 namespace LotroKoniecDev.TranslationSystem.Persistence.Catalog;
@@ -37,6 +38,8 @@ public sealed class CatalogTextSlot
     {
         Ensure.NotEmpty(entryId);
         ArgumentNullException.ThrowIfNull(fragmentKey);
+
+        role = UnsupportedCharacters.RemoveFrom(role);
 
         if (string.IsNullOrWhiteSpace(role))
         {

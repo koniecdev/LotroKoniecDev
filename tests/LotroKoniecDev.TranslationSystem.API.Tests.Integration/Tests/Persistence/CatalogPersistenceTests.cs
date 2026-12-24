@@ -84,6 +84,33 @@ public sealed class CatalogPersistenceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task SaveRows_EveryTextAtItsMaximumLength_ShouldFitTheColumns()
+    {
+        // Arrange: Create accepts these lengths, so a shorter column would be a server error (ADR-0086).
+        CatalogEntry entry = CatalogEntry.Create(
+            CatalogEntryDid.Create(int.MaxValue).Value,
+            CatalogKind.Create(new string('K', 50)).Value,
+            new string('ż', 256),
+            new string('ż', 100),
+            level: null).Value;
+        CatalogTextSlot slot = CatalogTextSlot.Create(
+            entry.Id, new string('ż', 50), objectiveIndex: null, sortOrder: 0, FragmentKey.Create(FileId, long.MaxValue).Value).Value;
+        Translator importer = NewTranslator();
+        CompanionDataset dataset = CompanionDataset.Create(new string('ż', 100), [], importer.Id, Now).Value;
+
+        // Act
+        await SaveAsync(importer, entry, slot, dataset);
+
+        // Assert
+        using IServiceScope scope = _factory.Services.CreateScope();
+        IApplicationReadDbContext dbContext = scope.ServiceProvider.GetRequiredService<IApplicationReadDbContext>();
+        (await dbContext.CatalogEntries.SingleAsync()).ShouldBe(new CatalogEntryReadModel(
+            entry.Id, int.MaxValue, new string('K', 50), new string('ż', 256), new string('ż', 100), null));
+        (await dbContext.CatalogTextSlots.SingleAsync()).Role.ShouldBe(new string('ż', 50));
+        (await dbContext.CompanionDatasets.SingleAsync()).Label.ShouldBe(new string('ż', 100));
+    }
+
+    [Fact]
     public async Task SaveSlot_WithATextWeDoNotHave_ShouldKeepIt()
     {
         // Arrange: the Translations table is empty, so no row has this key.

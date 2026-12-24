@@ -1,6 +1,7 @@
 using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.TranslationSystem.Domain.Catalog.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Domain.Core.Errors;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Catalog;
 
 namespace LotroKoniecDev.TranslationSystem.Persistence.Catalog;
@@ -27,8 +28,8 @@ public sealed class CatalogEntry
     public int? Level { get; }
 
     /// <remarks>
-    /// Checks the lengths too, because the import writes these rows with <c>COPY</c>, where a value that
-    /// is too long is a database error, not a refused upload.
+    /// It cleans and checks what the database would refuse, because the import writes these rows with
+    /// <c>COPY</c>, where a bad value is a server error, not a refused upload (ADR-0086).
     /// </remarks>
     public static Result<CatalogEntry> Create(
         CatalogEntryDid did,
@@ -39,6 +40,8 @@ public sealed class CatalogEntry
     {
         ArgumentNullException.ThrowIfNull(did);
         ArgumentNullException.ThrowIfNull(kind);
+
+        name = UnsupportedCharacters.RemoveFrom(name);
 
         if (string.IsNullOrWhiteSpace(name))
         {
@@ -54,6 +57,8 @@ public sealed class CatalogEntry
 
         if (category is not null)
         {
+            category = UnsupportedCharacters.RemoveFrom(category);
+
             if (string.IsNullOrWhiteSpace(category))
             {
                 return Result.Failure<CatalogEntry>(DomainErrors.CatalogEntry.CategoryProperty.Blank);

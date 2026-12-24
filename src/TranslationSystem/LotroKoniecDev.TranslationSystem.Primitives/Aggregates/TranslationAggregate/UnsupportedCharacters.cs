@@ -6,7 +6,8 @@ namespace LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggr
 /// <summary>
 /// The characters no text of the game uses: every control character except a tab, CR and LF, and the two
 /// Unicode separators U+2028 and U+2029. The patcher does not write a row that holds one, so the save takes
-/// them out of the Polish (ADR-0043). The editor's warnings and its "unchanged" check use this same copy.
+/// them out of the Polish (ADR-0043). The editor's warnings and its "unchanged" check use this same copy,
+/// and so do the catalog's rows, because PostgreSQL refuses U+0000 in any text (ADR-0086).
 /// </summary>
 public static class UnsupportedCharacters
 {

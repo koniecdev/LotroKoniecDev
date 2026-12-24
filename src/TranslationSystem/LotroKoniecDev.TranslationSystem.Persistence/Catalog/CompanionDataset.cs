@@ -1,6 +1,7 @@
 using LotroKoniecDev.SharedKernel.Guards;
 using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.TranslationSystem.Domain.Core.Errors;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 
 namespace LotroKoniecDev.TranslationSystem.Persistence.Catalog;
@@ -37,6 +38,8 @@ public sealed class CompanionDataset
         ArgumentNullException.ThrowIfNull(perKind);
         Ensure.NotEmpty(importedById);
         Ensure.NotEmpty(now);
+
+        label = UnsupportedCharacters.RemoveFrom(label);
 
         if (string.IsNullOrWhiteSpace(label))
         {

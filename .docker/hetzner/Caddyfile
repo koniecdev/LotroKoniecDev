@@ -19,13 +19,18 @@
 		# it needs UDP 443, and compose and the firewall open only TCP. #1802 is about opening it.
 		protocols h1 h2
 	}
-	# Once one site has handle_errors, Caddy writes the failed calls of ALL sites at the DEBUG level,
-	# which its default log drops. They are the only record of an app that did not answer, so this
-	# second log keeps them. It must have a name: a log block without one replaces the default log, and
-	# the certificate and reload lines are gone.
+	# Once one site has handle_errors, Caddy writes the errors of ALL sites at the DEBUG level, which its
+	# default log drops. For an app that did not answer, that line is the proxy's only record, so this
+	# second log keeps them (a refused telemetry push gets a line too). It must have a name: a log block
+	# without one replaces the default log, and the certificate and reload lines are gone. A line keeps
+	# the site and the path; the query and the headers do not help to see which app failed.
 	log proxy_errors {
 		include http.log.error
 		level DEBUG
+		format filter {
+			request>uri regexp \?.* ""
+			request>headers delete
+		}
 	}
 }
 

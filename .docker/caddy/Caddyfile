@@ -19,6 +19,10 @@
 	log proxy_errors {
 		include http.log.error
 		level DEBUG
+		format filter {
+			request>uri regexp \?.* ""
+			request>headers delete
+		}
 	}
 }
 

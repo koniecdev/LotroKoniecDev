@@ -251,6 +251,8 @@ echo
 echo '── read by an integration test: the .NET gate runs too (#1163) ──────────────────────────────'
 expect 'code=true guards=true images=false'  'the script CD runs on a prod box (DeadLetterExpiryTests reads it)' 'scripts/hetzner/deploy.sh'
 expect 'code=true guards=true images=false'  'the server stack (every test broker runs its RabbitMQ pin)' 'compose.hetzner.yaml'
+expect 'code=true guards=true images=false'  'the server Caddyfile (UnavailablePageTests runs it)' '.docker/hetzner/Caddyfile'
+expect 'code=true guards=true images=false'  'the parity Caddyfile (UnavailablePageTests compares it)' '.docker/caddy/Caddyfile'
 expect 'code=true guards=true images=false'  'the LOTRO alert rules (two log rule tests read them)' '.docker/observability/grafana/provisioning/alerting/lotrokoniecdev-alerts.yaml'
 expect 'code=false guards=false images=false' 'another observability config stays inert'      '.docker/observability/loki/loki.yaml'
 expect 'code=false guards=false images=false' 'the fleet alert rules stay inert'               '.docker/observability/grafana/provisioning/alerting/fleet-alerts.yaml'

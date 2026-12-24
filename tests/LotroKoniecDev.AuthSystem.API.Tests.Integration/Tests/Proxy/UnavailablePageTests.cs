@@ -13,6 +13,7 @@ public sealed class UnavailablePageTests : IClassFixture<CaddyProxyFixture>
     private const string ErrorLogger = "\"logger\":\"http.log.error\"";
     private const string ParityCaddyfile = ".docker/caddy/Caddyfile";
     private const string PageBlockStart = "(unavailable_page) {";
+    private const string ErrorLogStart = "\tlog proxy_errors {";
     private const string PageImport = "import unavailable_page ";
 
     private readonly CaddyProxyFixture _proxy;
@@ -21,6 +22,7 @@ public sealed class UnavailablePageTests : IClassFixture<CaddyProxyFixture>
     [InlineData("GET", BrowserAccept)]
     [InlineData("POST", BrowserAccept)]
     [InlineData("GET", "text/html; blazor-enhanced-nav=on")]
+    [InlineData("GET", "application/xhtml+xml,text/html;q=0.9")]
     public async Task Website_WhenItsContainerIsGone_ShouldShowThePageToABrowser(string method, string accept)
     {
         using HttpRequestMessage request = BuildRequest(method, CaddyProxyFixture.WebsiteHost, "/translations", accept);
@@ -29,7 +31,8 @@ public sealed class UnavailablePageTests : IClassFixture<CaddyProxyFixture>
 
         string page = await response.Content.ReadAsStringAsync();
         response.StatusCode.ShouldBe(HttpStatusCode.BadGateway);
-        response.Content.Headers.ContentType?.ToString().ShouldBe("text/html; charset=utf-8");
+        response.Content.Headers.GetValues("Content-Type").ShouldBe(["text/html; charset=utf-8"]);
+        page.ShouldContain("<title>Zaraz wracamy — lotro-translator.pl</title>");
         page.ShouldContain("<h1>Zaraz wracamy</h1>");
         page.ShouldContain("<p>Strona chwilowo nie odpowiada");
         page.ShouldContain("czy wysłać dane ponownie. Zgódź się");
@@ -50,6 +53,20 @@ public sealed class UnavailablePageTests : IClassFixture<CaddyProxyFixture>
     }
 
     [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    [InlineData(HttpStatusCode.GatewayTimeout)]
+    public async Task Page_WhenCaddyFailsTheCallWithAnotherGatewayStatus_ShouldBeShownWithThatStatus(HttpStatusCode status)
+    {
+        using HttpRequestMessage request = BuildRequest("GET", CaddyProxyFixture.FailingHost, $"/{(int)status}", BrowserAccept);
+
+        using HttpResponseMessage response = await _proxy.Client.SendAsync(request);
+
+        string page = await response.Content.ReadAsStringAsync();
+        response.StatusCode.ShouldBe(status);
+        page.ShouldContain("<h1>Zaraz wracamy</h1>");
+    }
+
+    [Theory]
     [InlineData("GET")]
     [InlineData("POST")]
     public async Task SignInServer_WhenItsContainerIsGone_ShouldShowItsOwnPageWithALinkToTheWebsite(string method)
@@ -60,6 +77,7 @@ public sealed class UnavailablePageTests : IClassFixture<CaddyProxyFixture>
 
         string page = await response.Content.ReadAsStringAsync();
         response.StatusCode.ShouldBe(HttpStatusCode.BadGateway);
+        page.ShouldContain("<title>Logowanie chwilowo niedostępne — lotro-translator.pl</title>");
         page.ShouldContain("<h1>Logowanie chwilowo niedostępne</h1>");
         page.ShouldContain("<p>Usługa logowania chwilowo nie odpowiada");
         page.ShouldContain($"<a href=\"https://{CaddyProxyFixture.WebsiteHost}/\">Wróć na stronę główną</a>");
@@ -76,7 +94,7 @@ public sealed class UnavailablePageTests : IClassFixture<CaddyProxyFixture>
 
         response.Headers.GetValues("Content-Security-Policy").ShouldBe(
             ["default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"]);
-        response.Headers.CacheControl?.ToString().ShouldBe("no-store");
+        response.Headers.GetValues("Cache-Control").ShouldBe(["no-store"]);
         response.Headers.GetValues("Referrer-Policy").ShouldBe(["no-referrer"]);
         response.Headers.GetValues("X-Content-Type-Options").ShouldBe(["nosniff"]);
     }
@@ -189,6 +207,21 @@ public sealed class UnavailablePageTests : IClassFixture<CaddyProxyFixture>
 
         serverPage.Count(line => line.StartsWith(PageImport, StringComparison.Ordinal)).ShouldBe(2);
         parityPage.ShouldBe(serverPage);
+    }
+
+    /// <summary>
+    /// No test starts Caddy with the parity stack's file, so this compares its copy of the second log.
+    /// </summary>
+    [Fact]
+    public void ParityStack_ShouldHaveTheSameErrorLogAsTheServers()
+    {
+        string server = CaddyProxyFixture.ReadRepositoryFile(CaddyProxyFixture.ServerCaddyfile);
+        string parity = CaddyProxyFixture.ReadRepositoryFile(ParityCaddyfile);
+
+        int start = server.IndexOf(ErrorLogStart, StringComparison.Ordinal);
+        int end = server.IndexOf("\n\t}", start, StringComparison.Ordinal) + "\n\t}".Length;
+
+        parity.ShouldContain(server[start..end], Case.Sensitive);
     }
 
     public UnavailablePageTests(CaddyProxyFixture proxy)

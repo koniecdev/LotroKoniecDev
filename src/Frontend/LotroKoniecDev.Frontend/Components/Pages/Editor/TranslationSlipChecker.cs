@@ -34,11 +34,8 @@ internal static partial class TranslationSlipChecker
     /// <summary>No mark of the game's own texts is longer (#1477).</summary>
     private const int MaxMarkLetters = 4;
 
-    /// <summary>
-    /// The longest English mark plus both gender letters, so a Polish mark with a wrong letter added is named, not
-    /// called missing (#1795).
-    /// </summary>
-    private const int MaxMarkLettersWithGender = MaxMarkLetters + 2;
+    /// <summary><c>m</c> and <c>f</c>, the letters a translator may add to a Polish mark (#1795).</summary>
+    private const int GenderLetters = 2;
 
     /// <summary>The checks that trim an edge read past a no-break space as past a space (#1580).</summary>
     private static readonly char[] EdgeBlanks = [' ', '\t', NoBreakSpace];
@@ -142,10 +139,11 @@ internal static partial class TranslationSlipChecker
         // line. Only the spacing check counts in the text as typed: an Enter after a comma is not a missing space.
         string visiblePolish = WithoutReportedCharacters(polish, reportsEnter, invisibleCharacters);
 
-        // Only a Polish mark can have a letter added, and only when the English has a mark. So a longer bracket at the
-        // end of any other text stays plain text.
+        // A long English mark leaves room for both gender letters in the Polish one, so a wrong letter there is named,
+        // not called a missing mark. Any longer bracket stays plain text.
         string? englishMark = TrailingMarkOf(english, MaxMarkLetters);
-        string? polishMark = TrailingMarkOf(visiblePolish, englishMark is null ? MaxMarkLetters : MaxMarkLettersWithGender);
+        int englishLetters = englishMark?.Trim('[', ']').Length ?? 0;
+        string? polishMark = TrailingMarkOf(visiblePolish, Math.Max(MaxMarkLetters, englishLetters + GenderLetters));
         if (!MarksAgree(englishMark, polishMark))
         {
             slips.Add(new TranslationSlip(TranslationSlipKind.GrammarMark, GrammarMarkMessage(englishMark, polishMark)));

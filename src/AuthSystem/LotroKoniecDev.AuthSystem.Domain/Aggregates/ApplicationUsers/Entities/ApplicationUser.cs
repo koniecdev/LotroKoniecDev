@@ -17,16 +17,17 @@ public sealed class ApplicationUser : IdentityUser<Guid>
     public DateTimeOffset? DeletionScheduledAt { get; set; }
 
     /// <summary>
-    /// Invalidates every revert link issued before the last successful revert (ADR-0048). It cannot be
-    /// the security stamp: a password change rotates that, and surviving a password change is the one
-    /// thing a revert token has to do.
+    /// Ties every revert link to one armed undo (ADR-0048): it changes when an undo is armed and when one
+    /// is used, and every older link dies. It cannot be the security stamp: a password change rotates
+    /// that, and surviving a password change is the one thing a revert token has to do.
     /// </summary>
     public Guid? EmailChangeRevertStamp { get; set; }
 
     /// <summary>
-    /// The address a revert restores: the one the account had before the first change since the last
-    /// revert. It is set once per chain and never overwritten, so a second change cannot make itself
-    /// the undo target. A revert never restores the address the presented link names (ADR-0048).
+    /// The address a revert restores: the one the account had before the first change of the chain. It is
+    /// not overwritten while that undo works, so a second change cannot make itself the undo target. It
+    /// stays set after the undo ends, until the next change (#1789). A revert never restores the address
+    /// the presented link names (ADR-0048).
     /// </summary>
     public string? EmailChangeRevertTo { get; set; }
 
@@ -45,8 +46,9 @@ public sealed class ApplicationUser : IdentityUser<Guid>
     public DateTimeOffset? EmailChangeRevertArmedAt { get; set; }
 
     /// <summary>
-    /// Arms the undo at the address the account is leaving. The three fields only mean something
-    /// together, so they are written in one place.
+    /// Arms the undo at the address the account is leaving. The fields only mean something together, so
+    /// they are written in one place. The new stamp keeps a late link of an earlier undo from moving the
+    /// account to the address armed here (#1789).
     /// </summary>
     /// <param name="previousEmail">The address to go back to, as the user typed it.</param>
     /// <param name="normalizedPreviousEmail">The same address through Identity's key normalizer.</param>
@@ -57,15 +59,15 @@ public sealed class ApplicationUser : IdentityUser<Guid>
         ArgumentException.ThrowIfNullOrWhiteSpace(previousEmail);
         ArgumentException.ThrowIfNullOrWhiteSpace(normalizedPreviousEmail);
 
-
         EmailChangeRevertTo = previousEmail;
         NormalizedEmailChangeRevertTo = normalizedPreviousEmail;
         EmailChangeRevertArmedAt = armedAt;
+        EmailChangeRevertStamp = Guid.NewGuid();
     }
 
     /// <summary>
-    /// Ends the chain: nothing left to undo or reserve. When outstanding links must die too, the caller
-    /// also rotates <see cref="EmailChangeRevertStamp"/>.
+    /// Ends the chain: nothing left to undo or reserve. A disarmed row refuses every revert link, and the
+    /// next arming rotates <see cref="EmailChangeRevertStamp"/>, so an older link never works again.
     /// </summary>
     public void DisarmEmailChangeRevert()
     {

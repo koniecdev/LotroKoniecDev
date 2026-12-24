@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using LotroKoniecDev.AuthSystem.API.Features.Auth;
 using LotroKoniecDev.AuthSystem.API.Outbox;
 using LotroKoniecDev.AuthSystem.API.Services.Accounts;
@@ -17,14 +18,21 @@ namespace LotroKoniecDev.AuthSystem.API.Tests.Unit.Features.Auth;
 
 /// <summary>
 /// What the confirm handler answers when the account moved after it loaded it: a second submit of the
-/// same link finds the change already done, and anything else must not be reported as done (#869). The
-/// rest of the flow is covered end to end by the integration suite.
+/// same link finds the change already done, and anything else must not be reported as done (#869). And
+/// which undo a change leaves on the row, on both sides of the end of an earlier one (#1789). The rest of
+/// the flow is covered end to end by the integration suite.
 /// </summary>
 public sealed class ConfirmEmailChangeHandlerTests
 {
     private const string CurrentEmail = "frodo@shire.me";
     private const string NewEmail = "frodo@rivendell.me";
+    private const string FirstEmail = "frodo@bag-end.me";
 
+    private static readonly DateTimeOffset ArmedAt = new(2026, 11, 3, 9, 30, 0, TimeSpan.Zero);
+
+    private readonly FakeTimeProvider _clock = new(ArmedAt);
+    private readonly EmailChangeRevertWindow _revertWindow =
+        new(Microsoft.Extensions.Options.Options.Create(new EmailChangeRevertTokenProviderOptions()));
     private readonly UserManager<ApplicationUser> _userManager = CreateUserManager();
     private readonly AuthDbContext _db = CreateDetachedDbContext();
     private readonly IUserSessionRevoker _sessionRevoker = Substitute.For<IUserSessionRevoker>();
@@ -179,6 +187,110 @@ public sealed class ConfirmEmailChangeHandlerTests
         entry.Level.ShouldBe(LogLevel.Warning);
     }
 
+    [Fact]
+    public async Task Handle_FirstChangeOfTheAccount_ArmsTheUndoWithItsOwnStamp()
+    {
+        ApplicationUser user = CreateUser();
+        StubUser(user);
+        ConfirmEmailChange.Handler sut = CreateSut();
+
+        await sut.Handle(CommandFor(user.Id), CancellationToken.None);
+
+        user.EmailChangeRevertTo.ShouldBe(CurrentEmail);
+        user.NormalizedEmailChangeRevertTo.ShouldBe(CurrentEmail.ToUpperInvariant());
+        user.EmailChangeRevertArmedAt.ShouldBe(ArmedAt);
+        user.EmailChangeRevertStamp.ShouldNotBeNull();
+    }
+
+    [Theory]
+    [InlineData(FirstEmail, 0)]
+    [InlineData(FirstEmail, 1)]
+    [InlineData(FirstEmail, 365 * TimeSpan.TicksPerDay)]
+    [InlineData(NewEmail, 0)]
+    [InlineData(NewEmail, 1)]
+    [InlineData(NewEmail, 365 * TimeSpan.TicksPerDay)]
+    public async Task Handle_TheEarlierUndoHasEnded_ArmsANewOneAtTheAddressTheAccountLeaves(
+        string earlierTarget, long ticksAfterTheEnd)
+    {
+        // With NewEmail as the earlier target, the account moves back to the address its chain started from.
+        ApplicationUser user = CreateUser();
+        user.ArmEmailChangeRevert(earlierTarget, earlierTarget.ToUpperInvariant(), ArmedAt);
+        Guid? earlierStamp = user.EmailChangeRevertStamp;
+        StubUser(user);
+        DateTimeOffset now = (ArmedAt + _revertWindow.Lifespan).AddTicks(ticksAfterTheEnd);
+        _clock.SetUtcNow(now);
+        ConfirmEmailChange.Handler sut = CreateSut();
+
+        SharedKernel.Monads.Result result = await sut.Handle(CommandFor(user.Id), CancellationToken.None);
+
+        result.IsSuccess.ShouldBeTrue();
+        user.EmailChangeRevertTo.ShouldBe(CurrentEmail);
+        user.NormalizedEmailChangeRevertTo.ShouldBe(CurrentEmail.ToUpperInvariant());
+        user.EmailChangeRevertArmedAt.ShouldBe(now);
+
+        // An old link that was mailed late may still hold a valid token, and the row decides where an undo
+        // goes. Only a new stamp keeps that link from moving the account to the address armed here.
+        user.EmailChangeRevertStamp.ShouldNotBeNull();
+        user.EmailChangeRevertStamp.ShouldNotBe(earlierStamp);
+    }
+
+    [Theory]
+    [InlineData(FirstEmail)]
+    [InlineData(NewEmail)]
+    public async Task Handle_TheEarlierUndoHasNoArmingTime_ArmsANewOneAtTheAddressTheAccountLeaves(
+        string earlierTarget)
+    {
+        // A row armed before #684. Nobody can date its undo, so it counts as ended.
+        ApplicationUser user = CreateUser();
+        user.ArmEmailChangeRevert(earlierTarget, earlierTarget.ToUpperInvariant(), ArmedAt);
+        user.EmailChangeRevertArmedAt = null;
+        StubUser(user);
+        ConfirmEmailChange.Handler sut = CreateSut();
+
+        await sut.Handle(CommandFor(user.Id), CancellationToken.None);
+
+        user.EmailChangeRevertTo.ShouldBe(CurrentEmail);
+        user.EmailChangeRevertArmedAt.ShouldBe(ArmedAt);
+    }
+
+    [Fact]
+    public async Task Handle_TheEarlierUndoWorksForOneMoreTick_LeavesItAsItIs()
+    {
+        ApplicationUser user = CreateUser();
+        user.ArmEmailChangeRevert(FirstEmail, FirstEmail.ToUpperInvariant(), ArmedAt);
+        Guid? earlierStamp = user.EmailChangeRevertStamp;
+        StubUser(user);
+        _clock.SetUtcNow((ArmedAt + _revertWindow.Lifespan).AddTicks(-1));
+        ConfirmEmailChange.Handler sut = CreateSut();
+
+        await sut.Handle(CommandFor(user.Id), CancellationToken.None);
+
+        user.Email.ShouldBe(NewEmail);
+        user.EmailChangeRevertTo.ShouldBe(FirstEmail);
+        user.NormalizedEmailChangeRevertTo.ShouldBe(FirstEmail.ToUpperInvariant());
+        user.EmailChangeRevertArmedAt.ShouldBe(ArmedAt);
+        user.EmailChangeRevertStamp.ShouldBe(earlierStamp);
+    }
+
+    [Fact]
+    public async Task Handle_BackOnTheFirstAddressWhileItsUndoWorksForOneMoreTick_SettlesTheChain()
+    {
+        ApplicationUser user = CreateUser();
+        user.ArmEmailChangeRevert(NewEmail, NewEmail.ToUpperInvariant(), ArmedAt);
+        Guid? earlierStamp = user.EmailChangeRevertStamp;
+        StubUser(user);
+        _clock.SetUtcNow((ArmedAt + _revertWindow.Lifespan).AddTicks(-1));
+        ConfirmEmailChange.Handler sut = CreateSut();
+
+        await sut.Handle(CommandFor(user.Id), CancellationToken.None);
+
+        user.Email.ShouldBe(NewEmail);
+        user.EmailChangeRevertTo.ShouldBeNull();
+        user.NormalizedEmailChangeRevertTo.ShouldBeNull();
+        user.EmailChangeRevertArmedAt.ShouldBeNull();
+        user.EmailChangeRevertStamp.ShouldNotBe(earlierStamp);
+    }
+
     private static ConfirmEmailChange.Command CommandFor(Guid userId) =>
         new(userId.ToString(), NewEmail, "confirm-token", "203.0.113.7", "xunit");
 
@@ -220,9 +332,10 @@ public sealed class ConfirmEmailChangeHandlerTests
         new(
             _userManager,
             _db,
-            new OutboxWriter(_db, TimeProvider.System),
+            new OutboxWriter(_db, _clock),
             _sessionRevoker,
-            TimeProvider.System,
+            _revertWindow,
+            _clock,
             new ConfirmEmailChange.CommandValidator(),
             logger ?? NullLogger<ConfirmEmailChange.Handler>.Instance);
 

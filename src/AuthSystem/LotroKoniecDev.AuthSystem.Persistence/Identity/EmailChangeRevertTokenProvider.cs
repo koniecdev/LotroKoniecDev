@@ -29,9 +29,10 @@ public sealed class EmailChangeRevertTokenProviderOptions
 /// rotates the stamp, so a stamp-bound revert link would be dead before the owner read the mail.
 /// </para>
 /// <para>
-/// It binds to <see cref="ApplicationUser.EmailChangeRevertStamp"/> instead, which rotates only on a
-/// successful revert. That makes the links single-use: after a chain of changes an attacker holds a
-/// revert token too, and without this stamp they could undo the owner's recovery.
+/// It binds to <see cref="ApplicationUser.EmailChangeRevertStamp"/> instead, which rotates when an undo
+/// is armed, when it is used and when the account moves back. So a link works only for the undo it was
+/// made for, and only once: without this stamp an attacker who holds a revert token could undo the
+/// owner's recovery.
 /// </para>
 /// </remarks>
 public sealed class EmailChangeRevertTokenProvider : IUserTwoFactorTokenProvider<ApplicationUser>
@@ -124,8 +125,8 @@ public sealed class EmailChangeRevertTokenProvider : IUserTwoFactorTokenProvider
     }
 
     /// <summary>
-    /// An account never reverted has no stamp, so all its tokens share the empty value. The first
-    /// successful revert sets one and retires them all.
+    /// Null is a row whose undo was armed before arming set a stamp (#1789), so its tokens share the empty
+    /// value. The next arming or revert sets a stamp and retires them all.
     /// </summary>
     private static string StampOf(ApplicationUser user) =>
         user.EmailChangeRevertStamp?.ToString() ?? string.Empty;

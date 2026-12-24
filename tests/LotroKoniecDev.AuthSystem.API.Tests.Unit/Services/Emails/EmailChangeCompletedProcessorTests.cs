@@ -41,7 +41,7 @@ public sealed class EmailChangeCompletedProcessorTests
         result.IsSuccess.ShouldBeTrue();
         await _emailSender.DidNotReceiveWithAnyArgs()
             .SendChangedNoticeWithRevertAsync(default, default!, default!, default!, default, default);
-        await _emailSender.DidNotReceiveWithAnyArgs().SendChangedNoticeAsync(default, default!, default!, default);
+        await _emailSender.DidNotReceiveWithAnyArgs().SendChangedNoticeAsync(default, default!, default!, default, default);
     }
 
     [Fact]
@@ -61,7 +61,7 @@ public sealed class EmailChangeCompletedProcessorTests
         result.IsSuccess.ShouldBeTrue();
         await _emailSender.DidNotReceiveWithAnyArgs()
             .SendChangedNoticeWithRevertAsync(default, default!, default!, default!, default, default);
-        await _emailSender.DidNotReceiveWithAnyArgs().SendChangedNoticeAsync(default, default!, default!, default);
+        await _emailSender.DidNotReceiveWithAnyArgs().SendChangedNoticeAsync(default, default!, default!, default, default);
     }
 
     [Fact]
@@ -77,7 +77,7 @@ public sealed class EmailChangeCompletedProcessorTests
         _emailSender.SendChangedNoticeWithRevertAsync(
                 user.Id, PreviousEmail, NewEmail, "fresh-revert-token", TimeSpan.FromDays(14), Arg.Any<CancellationToken>())
             .Returns(Result.Success());
-        _emailSender.SendChangedNoticeAsync(user.Id, NewEmail, PreviousEmail, Arg.Any<CancellationToken>())
+        _emailSender.SendChangedNoticeAsync(user.Id, NewEmail, PreviousEmail, true, Arg.Any<CancellationToken>())
             .Returns(Result.Success());
         EmailChangeCompletedProcessor sut = CreateSut();
 
@@ -88,7 +88,7 @@ public sealed class EmailChangeCompletedProcessorTests
         await _emailSender.Received(1).SendChangedNoticeWithRevertAsync(
             user.Id, PreviousEmail, NewEmail, "fresh-revert-token", TimeSpan.FromDays(14), Arg.Any<CancellationToken>());
         await _emailSender.Received(1)
-            .SendChangedNoticeAsync(user.Id, NewEmail, PreviousEmail, Arg.Any<CancellationToken>());
+            .SendChangedNoticeAsync(user.Id, NewEmail, PreviousEmail, true, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -109,7 +109,7 @@ public sealed class EmailChangeCompletedProcessorTests
 
         result.IsFailure.ShouldBeTrue();
         result.Error.ShouldBe(smtpError);
-        await _emailSender.DidNotReceiveWithAnyArgs().SendChangedNoticeAsync(default, default!, default!, default);
+        await _emailSender.DidNotReceiveWithAnyArgs().SendChangedNoticeAsync(default, default!, default!, default, default);
     }
 
     [Fact]
@@ -121,7 +121,7 @@ public sealed class EmailChangeCompletedProcessorTests
         _emailSender.SendChangedNoticeWithRevertAsync(
                 user.Id, PreviousEmail, NewEmail, Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
             .Returns(Result.Success());
-        _emailSender.SendChangedNoticeAsync(user.Id, NewEmail, PreviousEmail, Arg.Any<CancellationToken>())
+        _emailSender.SendChangedNoticeAsync(user.Id, NewEmail, PreviousEmail, true, Arg.Any<CancellationToken>())
             .Returns(Result.Failure(smtpError));
         EmailChangeCompletedProcessor sut = CreateSut();
 
@@ -142,7 +142,7 @@ public sealed class EmailChangeCompletedProcessorTests
         _emailSender.SendChangedNoticeWithRevertAsync(
                 user.Id, PreviousEmail, NewEmail, Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
             .Returns(Result.Success());
-        _emailSender.SendChangedNoticeAsync(user.Id, NewEmail, PreviousEmail, Arg.Any<CancellationToken>())
+        _emailSender.SendChangedNoticeAsync(user.Id, NewEmail, PreviousEmail, true, Arg.Any<CancellationToken>())
             .Returns(Result.Success());
         EmailChangeCompletedProcessor sut = CreateSut();
         EmailChangeCompleted message = new(user.Id, PreviousEmail, NewEmail);
@@ -166,7 +166,7 @@ public sealed class EmailChangeCompletedProcessorTests
         ApplicationUser user = CreateUser();
         user.EmailChangeRevertTo = "someone-else@shire.me";
         _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
-        _emailSender.SendChangedNoticeAsync(user.Id, NewEmail, PreviousEmail, Arg.Any<CancellationToken>())
+        _emailSender.SendChangedNoticeAsync(user.Id, NewEmail, PreviousEmail, false, Arg.Any<CancellationToken>())
             .Returns(Result.Success());
         EmailChangeCompletedProcessor sut = CreateSut();
 
@@ -177,7 +177,7 @@ public sealed class EmailChangeCompletedProcessorTests
         await _emailSender.DidNotReceiveWithAnyArgs()
             .SendChangedNoticeWithRevertAsync(default, default!, default!, default!, default, default);
         await _emailSender.Received(1)
-            .SendChangedNoticeAsync(user.Id, NewEmail, PreviousEmail, Arg.Any<CancellationToken>());
+            .SendChangedNoticeAsync(user.Id, NewEmail, PreviousEmail, false, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -186,7 +186,7 @@ public sealed class EmailChangeCompletedProcessorTests
         ApplicationUser user = CreateUser();
         user.EmailChangeRevertTo = null;
         _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
-        _emailSender.SendChangedNoticeAsync(user.Id, NewEmail, PreviousEmail, Arg.Any<CancellationToken>())
+        _emailSender.SendChangedNoticeAsync(user.Id, NewEmail, PreviousEmail, false, Arg.Any<CancellationToken>())
             .Returns(Result.Success());
         EmailChangeCompletedProcessor sut = CreateSut();
 
@@ -196,6 +196,8 @@ public sealed class EmailChangeCompletedProcessorTests
         result.IsSuccess.ShouldBeTrue();
         await _emailSender.DidNotReceiveWithAnyArgs()
             .SendChangedNoticeWithRevertAsync(default, default!, default!, default!, default, default);
+        await _emailSender.Received(1)
+            .SendChangedNoticeAsync(user.Id, NewEmail, PreviousEmail, false, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -207,7 +209,7 @@ public sealed class EmailChangeCompletedProcessorTests
         _emailSender.SendChangedNoticeWithRevertAsync(
                 user.Id, PreviousEmail, NewEmail, Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
             .Returns(Result.Success());
-        _emailSender.SendChangedNoticeAsync(user.Id, NewEmail, PreviousEmail, Arg.Any<CancellationToken>())
+        _emailSender.SendChangedNoticeAsync(user.Id, NewEmail, PreviousEmail, true, Arg.Any<CancellationToken>())
             .Returns(Result.Success());
         EmailChangeCompletedProcessor sut = CreateSut();
 

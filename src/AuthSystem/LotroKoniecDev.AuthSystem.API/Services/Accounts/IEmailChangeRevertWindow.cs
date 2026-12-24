@@ -2,13 +2,14 @@ namespace LotroKoniecDev.AuthSystem.API.Services.Accounts;
 
 /// <summary>
 /// The one clock behind the undo (ADR-0048), shared by the reservation (#684), the second cancel e-mail
-/// (#685), the finalizer's erasure date and the number the revert e-mail prints.
+/// (#685), the finalizer's erasure date, the confirm that decides whether a change arms a new undo and
+/// the warning sent before it (#1789), and the number the revert e-mail prints.
 /// </summary>
 /// <remarks>
-/// Measured from <c>EmailChangeRevertArmedAt</c>, stamped at the confirm. The token is minted a moment
-/// later by the outbox processor, so the window closes slightly before the link does (ADR-0048 rule 4),
-/// normally by seconds. A failing relay stretches the gap, but never to days, because delivery gets only
-/// five retries before the dead-letter queue.
+/// Measured from <c>EmailChangeRevertArmedAt</c>, stamped at the confirm. When the window ends, the chain
+/// ends with it. The token is minted a moment later by the outbox processor, so the window closes
+/// slightly before the link does (ADR-0048 rule 4), normally by seconds. A failing relay stretches the
+/// gap, and a message replayed by hand from the dead-letter queue can stretch it to days (ADR-0036).
 /// </remarks>
 internal interface IEmailChangeRevertWindow
 {

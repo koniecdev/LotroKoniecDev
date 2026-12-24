@@ -24,17 +24,23 @@ internal sealed partial class EmailChangeRequestProcessor : IEmailMessageProcess
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly IEmailChangeEmailSender _emailChangeEmailSender;
     private readonly IEmailChangeRevertReservation _revertReservation;
+    private readonly IEmailChangeRevertWindow _revertWindow;
+    private readonly TimeProvider _timeProvider;
     private readonly ILogger<EmailChangeRequestProcessor> _logger;
 
     public EmailChangeRequestProcessor(
         UserManager<ApplicationUser> userManager,
         IEmailChangeEmailSender emailChangeEmailSender,
         IEmailChangeRevertReservation revertReservation,
+        IEmailChangeRevertWindow revertWindow,
+        TimeProvider timeProvider,
         ILogger<EmailChangeRequestProcessor> logger)
     {
         _userManager = userManager;
         _emailChangeEmailSender = emailChangeEmailSender;
         _revertReservation = revertReservation;
+        _revertWindow = revertWindow;
+        _timeProvider = timeProvider;
         _logger = logger;
     }
 
@@ -92,9 +98,16 @@ internal sealed partial class EmailChangeRequestProcessor : IEmailMessageProcess
             return Result.Success();
         }
 
+        // Read from this account's own row only, so the warning is the same for a free, a taken and a
+        // reserved target (#860).
+        DateTimeOffset? earlierUndoEndsAt =
+            _revertWindow.IsLiveAt(user.EmailChangeRevertArmedAt, _timeProvider.GetUtcNow())
+                ? _revertWindow.ExpiresAt(user.EmailChangeRevertArmedAt)
+                : null;
+
         // The warning first: if only one mail gets through, it has to be this one.
         Result warningResult = await _emailChangeEmailSender.SendChangeRequestedWarningAsync(
-            user.Id, message.CurrentEmail, message.NewEmail, cancellationToken);
+            user.Id, message.CurrentEmail, message.NewEmail, earlierUndoEndsAt, cancellationToken);
 
         if (warningResult.IsFailure)
         {

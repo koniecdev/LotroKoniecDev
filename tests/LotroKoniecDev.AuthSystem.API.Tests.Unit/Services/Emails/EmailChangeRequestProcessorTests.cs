@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using LotroKoniecDev.AuthSystem.API.Outbox;
 using LotroKoniecDev.AuthSystem.API.Services.Accounts;
 using LotroKoniecDev.AuthSystem.API.Services.Emails;
@@ -17,6 +18,11 @@ public sealed class EmailChangeRequestProcessorTests
     private const string CurrentEmail = "frodo@shire.me";
     private const string NewEmail = "frodo@rivendell.example";
 
+    private static readonly DateTimeOffset ArmedAt = new(2026, 11, 3, 9, 30, 0, TimeSpan.Zero);
+
+    private readonly FakeTimeProvider _clock = new(ArmedAt);
+    private readonly EmailChangeRevertWindow _revertWindow =
+        new(Microsoft.Extensions.Options.Options.Create(new EmailChangeRevertTokenProviderOptions()));
     private readonly UserManager<ApplicationUser> _userManager = CreateUserManager();
     private readonly IEmailChangeEmailSender _emailSender = Substitute.For<IEmailChangeEmailSender>();
     private readonly IEmailChangeRevertReservation _revertReservation = Substitute.For<IEmailChangeRevertReservation>();
@@ -42,7 +48,7 @@ public sealed class EmailChangeRequestProcessorTests
 
         result.IsSuccess.ShouldBeTrue();
         await _emailSender.DidNotReceiveWithAnyArgs().SendVerificationAsync(default, default!, default!, default);
-        await _emailSender.DidNotReceiveWithAnyArgs().SendChangeRequestedWarningAsync(default, default!, default!, default);
+        await _emailSender.DidNotReceiveWithAnyArgs().SendChangeRequestedWarningAsync(default, default!, default!, default, default);
     }
 
     [Fact]
@@ -61,7 +67,7 @@ public sealed class EmailChangeRequestProcessorTests
 
         result.IsSuccess.ShouldBeTrue();
         await _emailSender.DidNotReceiveWithAnyArgs().SendVerificationAsync(default, default!, default!, default);
-        await _emailSender.DidNotReceiveWithAnyArgs().SendChangeRequestedWarningAsync(default, default!, default!, default);
+        await _emailSender.DidNotReceiveWithAnyArgs().SendChangeRequestedWarningAsync(default, default!, default!, default, default);
     }
 
     [Theory]
@@ -94,7 +100,7 @@ public sealed class EmailChangeRequestProcessorTests
             .Returns("fresh-change-token");
         _emailSender.SendVerificationAsync(user.Id, NewEmail, "fresh-change-token", Arg.Any<CancellationToken>())
             .Returns(Result.Success());
-        _emailSender.SendChangeRequestedWarningAsync(user.Id, CurrentEmail, NewEmail, Arg.Any<CancellationToken>())
+        _emailSender.SendChangeRequestedWarningAsync(user.Id, CurrentEmail, NewEmail, null, Arg.Any<CancellationToken>())
             .Returns(Result.Success());
         EmailChangeRequestProcessor sut = CreateSut();
 
@@ -105,7 +111,7 @@ public sealed class EmailChangeRequestProcessorTests
         await _emailSender.Received(1)
             .SendVerificationAsync(user.Id, NewEmail, "fresh-change-token", Arg.Any<CancellationToken>());
         await _emailSender.Received(1)
-            .SendChangeRequestedWarningAsync(user.Id, CurrentEmail, NewEmail, Arg.Any<CancellationToken>());
+            .SendChangeRequestedWarningAsync(user.Id, CurrentEmail, NewEmail, null, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -117,7 +123,7 @@ public sealed class EmailChangeRequestProcessorTests
         _emailSender.SendVerificationAsync(user.Id, NewEmail, Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(Result.Success());
         _emailSender.SendChangeRequestedWarningAsync(
-                user.Id, CurrentEmail, NewEmail, Arg.Any<CancellationToken>())
+                user.Id, CurrentEmail, NewEmail, null, Arg.Any<CancellationToken>())
             .Returns(Result.Success());
         EmailChangeRequestProcessor sut = CreateSut();
 
@@ -140,7 +146,7 @@ public sealed class EmailChangeRequestProcessorTests
         _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
         _emailSender.SendVerificationAsync(user.Id, NewEmail, Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(Result.Success());
-        _emailSender.SendChangeRequestedWarningAsync(user.Id, CurrentEmail, NewEmail, Arg.Any<CancellationToken>())
+        _emailSender.SendChangeRequestedWarningAsync(user.Id, CurrentEmail, NewEmail, null, Arg.Any<CancellationToken>())
             .Returns(Result.Success());
         EmailChangeRequestProcessor sut = CreateSut();
 
@@ -148,7 +154,7 @@ public sealed class EmailChangeRequestProcessorTests
 
         Received.InOrder(() =>
         {
-            _emailSender.SendChangeRequestedWarningAsync(user.Id, CurrentEmail, NewEmail, Arg.Any<CancellationToken>());
+            _emailSender.SendChangeRequestedWarningAsync(user.Id, CurrentEmail, NewEmail, null, Arg.Any<CancellationToken>());
             _emailSender.SendVerificationAsync(user.Id, NewEmail, Arg.Any<string>(), Arg.Any<CancellationToken>());
         });
     }
@@ -160,7 +166,7 @@ public sealed class EmailChangeRequestProcessorTests
         ApplicationUser owner = new() { Id = Guid.NewGuid(), UserName = "sam", Email = NewEmail };
         _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
         _userManager.FindByEmailAsync(NewEmail).Returns(owner);
-        _emailSender.SendChangeRequestedWarningAsync(user.Id, CurrentEmail, NewEmail, Arg.Any<CancellationToken>())
+        _emailSender.SendChangeRequestedWarningAsync(user.Id, CurrentEmail, NewEmail, null, Arg.Any<CancellationToken>())
             .Returns(Result.Success());
         _emailSender.SendAddressTakenNoticeAsync(owner.Id, NewEmail, Arg.Any<CancellationToken>())
             .Returns(Result.Success());
@@ -171,7 +177,7 @@ public sealed class EmailChangeRequestProcessorTests
 
         result.IsSuccess.ShouldBeTrue();
         await _emailSender.Received(1)
-            .SendChangeRequestedWarningAsync(user.Id, CurrentEmail, NewEmail, Arg.Any<CancellationToken>());
+            .SendChangeRequestedWarningAsync(user.Id, CurrentEmail, NewEmail, null, Arg.Any<CancellationToken>());
         await _emailSender.Received(1).SendAddressTakenNoticeAsync(owner.Id, NewEmail, Arg.Any<CancellationToken>());
         await _emailSender.DidNotReceiveWithAnyArgs().SendVerificationAsync(default, default!, default!, default);
     }
@@ -184,7 +190,7 @@ public sealed class EmailChangeRequestProcessorTests
         _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
         _userManager.FindByEmailAsync(NewEmail).Returns(owner);
         Error smtpError = new("Email.SendFailed", "SMTP relay refused the message.");
-        _emailSender.SendChangeRequestedWarningAsync(user.Id, CurrentEmail, NewEmail, Arg.Any<CancellationToken>())
+        _emailSender.SendChangeRequestedWarningAsync(user.Id, CurrentEmail, NewEmail, null, Arg.Any<CancellationToken>())
             .Returns(Result.Success());
         _emailSender.SendAddressTakenNoticeAsync(owner.Id, NewEmail, Arg.Any<CancellationToken>())
             .Returns(Result.Failure(smtpError));
@@ -203,7 +209,7 @@ public sealed class EmailChangeRequestProcessorTests
         ApplicationUser user = CreateUser();
         _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
         _revertReservation.IsReservedAsync(NewEmail, user.Id, Arg.Any<CancellationToken>()).Returns(true);
-        _emailSender.SendChangeRequestedWarningAsync(user.Id, CurrentEmail, NewEmail, Arg.Any<CancellationToken>())
+        _emailSender.SendChangeRequestedWarningAsync(user.Id, CurrentEmail, NewEmail, null, Arg.Any<CancellationToken>())
             .Returns(Result.Success());
         EmailChangeRequestProcessor sut = CreateSut();
 
@@ -212,9 +218,74 @@ public sealed class EmailChangeRequestProcessorTests
 
         result.IsSuccess.ShouldBeTrue();
         await _emailSender.Received(1)
-            .SendChangeRequestedWarningAsync(user.Id, CurrentEmail, NewEmail, Arg.Any<CancellationToken>());
+            .SendChangeRequestedWarningAsync(user.Id, CurrentEmail, NewEmail, null, Arg.Any<CancellationToken>());
         await _emailSender.DidNotReceiveWithAnyArgs().SendVerificationAsync(default, default!, default!, default);
         await _emailSender.DidNotReceiveWithAnyArgs().SendAddressTakenNoticeAsync(default, default!, default);
+    }
+
+    /// <summary>
+    /// The warning lands in the requester's own inbox, so a difference here would tell them whether the new
+    /// address has an account or is reserved (ADR-0059).
+    /// </summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task ProcessAsync_AnEarlierUndoStillWorks_WarnsWithItsEndWhateverTheTargetIs(
+        bool taken, bool reserved)
+    {
+        ApplicationUser user = CreateUser();
+        user.ArmEmailChangeRevert("frodo@bag-end.me", "FRODO@BAG-END.ME", ArmedAt);
+        DateTimeOffset undoEndsAt = ArmedAt + _revertWindow.Lifespan;
+        _clock.SetUtcNow(undoEndsAt.AddTicks(-1));
+        _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
+        _userManager.FindByEmailAsync(NewEmail).Returns(
+            taken ? new ApplicationUser { Id = Guid.NewGuid(), UserName = "sam", Email = NewEmail } : null);
+        _revertReservation.IsReservedAsync(NewEmail, user.Id, Arg.Any<CancellationToken>()).Returns(reserved);
+        StubSuccessfulSends();
+        EmailChangeRequestProcessor sut = CreateSut();
+
+        Result result = await sut.ProcessAsync(
+            new EmailChangeRequested(user.Id, CurrentEmail, NewEmail), CancellationToken.None);
+
+        result.IsSuccess.ShouldBeTrue();
+        await _emailSender.Received(1).SendChangeRequestedWarningAsync(
+            user.Id, CurrentEmail, NewEmail, undoEndsAt, Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(365 * TimeSpan.TicksPerDay)]
+    public async Task ProcessAsync_TheEarlierUndoHasEnded_WarnsAsForAFirstChange(long ticksAfterTheEnd)
+    {
+        ApplicationUser user = CreateUser();
+        user.ArmEmailChangeRevert("frodo@bag-end.me", "FRODO@BAG-END.ME", ArmedAt);
+        _clock.SetUtcNow((ArmedAt + _revertWindow.Lifespan).AddTicks(ticksAfterTheEnd));
+        _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
+        StubSuccessfulSends();
+        EmailChangeRequestProcessor sut = CreateSut();
+
+        await sut.ProcessAsync(new EmailChangeRequested(user.Id, CurrentEmail, NewEmail), CancellationToken.None);
+
+        await _emailSender.Received(1).SendChangeRequestedWarningAsync(
+            user.Id, CurrentEmail, NewEmail, null, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task ProcessAsync_TheEarlierUndoHasNoArmingTime_WarnsAsForAFirstChange()
+    {
+        // A row armed before #684. Nobody can date its undo, so it counts as ended everywhere.
+        ApplicationUser user = CreateUser();
+        user.EmailChangeRevertTo = "frodo@bag-end.me";
+        _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
+        StubSuccessfulSends();
+        EmailChangeRequestProcessor sut = CreateSut();
+
+        await sut.ProcessAsync(new EmailChangeRequested(user.Id, CurrentEmail, NewEmail), CancellationToken.None);
+
+        await _emailSender.Received(1).SendChangeRequestedWarningAsync(
+            user.Id, CurrentEmail, NewEmail, null, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -223,7 +294,7 @@ public sealed class EmailChangeRequestProcessorTests
         ApplicationUser user = CreateUser();
         _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
         Error smtpError = new("Email.SendFailed", "SMTP relay refused the message.");
-        _emailSender.SendChangeRequestedWarningAsync(user.Id, CurrentEmail, NewEmail, Arg.Any<CancellationToken>())
+        _emailSender.SendChangeRequestedWarningAsync(user.Id, CurrentEmail, NewEmail, null, Arg.Any<CancellationToken>())
             .Returns(Result.Success());
         _emailSender.SendVerificationAsync(user.Id, NewEmail, Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(Result.Failure(smtpError));
@@ -245,7 +316,7 @@ public sealed class EmailChangeRequestProcessorTests
         _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
         Error smtpError = new("Email.SendFailed", "SMTP relay refused the message.");
         _emailSender.SendChangeRequestedWarningAsync(
-                user.Id, CurrentEmail, NewEmail, Arg.Any<CancellationToken>())
+                user.Id, CurrentEmail, NewEmail, null, Arg.Any<CancellationToken>())
             .Returns(Result.Failure(smtpError));
         EmailChangeRequestProcessor sut = CreateSut();
 
@@ -296,8 +367,22 @@ public sealed class EmailChangeRequestProcessorTests
             Email = CurrentEmail
         };
 
+    private void StubSuccessfulSends()
+    {
+        _emailSender.SendChangeRequestedWarningAsync(default, default!, default!, default, default)
+            .ReturnsForAnyArgs(Result.Success());
+        _emailSender.SendAddressTakenNoticeAsync(default, default!, default).ReturnsForAnyArgs(Result.Success());
+        _emailSender.SendVerificationAsync(default, default!, default!, default).ReturnsForAnyArgs(Result.Success());
+    }
+
     private EmailChangeRequestProcessor CreateSut() =>
-        new(_userManager, _emailSender, _revertReservation, NullLogger<EmailChangeRequestProcessor>.Instance);
+        new(
+            _userManager,
+            _emailSender,
+            _revertReservation,
+            _revertWindow,
+            _clock,
+            NullLogger<EmailChangeRequestProcessor>.Instance);
 
     private static UserManager<ApplicationUser> CreateUserManager() =>
         Substitute.For<UserManager<ApplicationUser>>(

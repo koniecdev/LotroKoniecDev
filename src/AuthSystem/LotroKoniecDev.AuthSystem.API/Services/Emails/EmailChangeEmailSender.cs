@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Options;
+using LotroKoniecDev.AuthSystem.API.Extensions;
 using LotroKoniecDev.AuthSystem.API.Services.Emails.Templates;
 using LotroKoniecDev.AuthSystem.Infrastructure.Emails;
 using LotroKoniecDev.AuthSystem.Persistence.Identity;
@@ -78,8 +79,15 @@ internal sealed class EmailChangeEmailSender : IEmailChangeEmailSender
         Guid userId,
         string currentEmail,
         string newEmail,
+        DateTimeOffset? earlierUndoEndsAt,
         CancellationToken cancellationToken)
     {
+        string undoNote = earlierUndoEndsAt is { } endsAt
+            ? "Gdy zmiana adresu jednak dojdzie do skutku, cofniesz ją linkiem, który wysłaliśmy już na wcześniejszy "
+              + "adres konta. Przywróci on konto na tamten adres i unieważni to hasło. "
+              + $"Link wygaśnie dnia {endsAt.ToPolandDateTimeText()}. Do tego czasu nie wyślemy nowego."
+            : "Gdy zmiana adresu jednak dojdzie do skutku, wyślemy tu link, którym cofniesz ją i unieważnisz to hasło.";
+
         EmailTemplateModel template = new()
         {
             Preheader = "Ktoś poprosił o zmianę adresu e-mail Twojego konta.",
@@ -90,9 +98,7 @@ internal sealed class EmailChangeEmailSender : IEmailChangeEmailSender
                 "Nic jeszcze się nie zmieniło. Adres zmieni się tylko wtedy, gdy ktoś potwierdzi zmianę z tamtej skrzynki.",
                 "Jeśli to Ty — nie musisz nic robić z tą wiadomością."
             ],
-            SecurityNote =
-                "Jeśli to nie Ty — natychmiast zmień hasło. Ktoś inny je zna. Gdy zmiana adresu jednak dojdzie do skutku, "
-                + "wyślemy tu link, którym cofniesz ją i unieważnisz to hasło."
+            SecurityNote = $"Jeśli to nie Ty — natychmiast zmień hasło. Ktoś inny je zna. {undoNote}"
         };
 
         return SendAsync(
@@ -108,6 +114,7 @@ internal sealed class EmailChangeEmailSender : IEmailChangeEmailSender
         Guid userId,
         string newEmail,
         string previousEmail,
+        bool undoLinkSent,
         CancellationToken cancellationToken)
     {
         EmailTemplateModel template = new()
@@ -120,8 +127,9 @@ internal sealed class EmailChangeEmailSender : IEmailChangeEmailSender
                 "Adres e-mail jest jednocześnie loginem, więc następne logowanie wykonaj już tym adresem.",
                 "Ze względów bezpieczeństwa wszystkie sesje zostały zakończone — zaloguj się ponownie."
             ],
-            SecurityNote =
-                "Jeśli to nie Ty zmieniałeś(-aś) adres, skorzystaj z linku wysłanego na poprzedni adres, aby cofnąć zmianę."
+            SecurityNote = undoLinkSent
+                ? "Jeśli to nie Ty zmieniałeś(-aś) adres, skorzystaj z linku wysłanego na poprzedni adres, aby cofnąć zmianę."
+                : null
         };
 
         return SendAsync(

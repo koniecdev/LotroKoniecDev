@@ -368,6 +368,87 @@ public sealed partial class EmailChangeRevertReservationTests : EndpointsTestBas
     }
 
     /// <summary>
+    /// An account that changed its address long ago gets an undo link again (#1789), also when it moves back
+    /// to the address it started from.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ConfirmPage_Post_ShouldSendAWorkingUndoLink_WhenTheEarlierUndoHasEnded(
+        bool backToTheFirstAddress)
+    {
+        (RegisterRequest user, string secondEmail, Guid userId) = await CompleteChangeAsync();
+        await BackdateArmingAsync(userId, TimeSpan.FromDays(15));
+        string targetEmail = backToTheFirstAddress ? user.Email : UserFactory.GenerateUniqueEmail(Faker);
+
+        await ChangeAndConfirmAsync(userId, secondEmail, targetEmail);
+
+        SpyEmailChangeEmailSender.RevertOffer offer =
+            EmailChangeEmailSpy.RevertOffersTo(secondEmail).ShouldHaveSingleItem();
+        offer.TargetAddress.ShouldBe(targetEmail);
+
+        HttpResponseMessage response = await PostToPageAsync(
+            "/Account/RevertEmailChange",
+            RevertUrl(userId, secondEmail, targetEmail, offer.RevertToken),
+            RevertForm(userId, secondEmail, targetEmail, offer.RevertToken));
+
+        response.RequestMessage!.RequestUri!.ToString().ShouldContain("/Account/ResetPassword");
+        ApplicationUser restored = await LoadUserByIdAsync(userId);
+        restored.Email.ShouldBe(secondEmail);
+        restored.PasswordHash.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task RevertPage_Post_ShouldRefuseTheEndedUndosLink_WhenANewUndoIsArmed()
+    {
+        // The first token is minutes old here, as when its mail went out days after the change. The row now
+        // points at the second address, so without a new stamp this link would move the account there.
+        (RegisterRequest user, string secondEmail, Guid userId) = await CompleteChangeAsync();
+        string endedUndoToken = EmailChangeEmailSpy.LastRevertTokenSentTo(user.Email)!;
+        await BackdateArmingAsync(userId, TimeSpan.FromDays(15));
+        string thirdEmail = UserFactory.GenerateUniqueEmail(Faker);
+        await ChangeAndConfirmAsync(userId, secondEmail, thirdEmail);
+
+        HttpResponseMessage response = await PostToPageAsync(
+            "/Account/RevertEmailChange",
+            RevertUrl(userId, user.Email, secondEmail, endedUndoToken),
+            RevertForm(userId, user.Email, secondEmail, endedUndoToken));
+
+        (await response.Content.ReadAsStringAsync()).ShouldContain("Link wygasł lub jest nieprawidłowy");
+        ApplicationUser untouched = await LoadUserByIdAsync(userId);
+        untouched.Email.ShouldBe(thirdEmail);
+        untouched.PasswordHash.ShouldNotBeNull();
+        untouched.EmailChangeRevertTo.ShouldBe(secondEmail);
+    }
+
+    [Fact]
+    public async Task EmailChange_ShouldPointTheMailsAtTheEarlierLink_WhileTheEarlierUndoWorks()
+    {
+        (_, string secondEmail, Guid userId) = await CompleteChangeAsync();
+        DateTimeOffset armedAt = (await LoadUserByIdAsync(userId)).EmailChangeRevertArmedAt!.Value;
+        string thirdEmail = UserFactory.GenerateUniqueEmail(Faker);
+
+        await ChangeAndConfirmAsync(userId, secondEmail, thirdEmail);
+
+        EmailChangeEmailSpy.WarningsTo(secondEmail).ShouldHaveSingleItem()
+            .EarlierUndoEndsAt.ShouldBe(armedAt + TimeSpan.FromDays(14));
+        EmailChangeEmailSpy.ChangedNoticesTo(thirdEmail).ShouldHaveSingleItem().UndoLinkSent.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task EmailChange_ShouldPromiseAndMentionANewLink_WhenTheEarlierUndoHasEnded()
+    {
+        (_, string secondEmail, Guid userId) = await CompleteChangeAsync();
+        await BackdateArmingAsync(userId, TimeSpan.FromDays(15));
+        string thirdEmail = UserFactory.GenerateUniqueEmail(Faker);
+
+        await ChangeAndConfirmAsync(userId, secondEmail, thirdEmail);
+
+        EmailChangeEmailSpy.WarningsTo(secondEmail).ShouldHaveSingleItem().EarlierUndoEndsAt.ShouldBeNull();
+        EmailChangeEmailSpy.ChangedNoticesTo(thirdEmail).ShouldHaveSingleItem().UndoLinkSent.ShouldBeTrue();
+    }
+
+    /// <summary>
     /// The rule sits in a user validator, so a code path with no reservation check of its own still cannot
     /// move an account onto a reserved address (#905).
     /// </summary>

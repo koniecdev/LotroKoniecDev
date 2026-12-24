@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using LotroKoniecDev.AuthSystem.API.ApiErrors;
 using LotroKoniecDev.AuthSystem.API.Extensions;
 using LotroKoniecDev.AuthSystem.API.Outbox;
+using LotroKoniecDev.AuthSystem.API.Services.Accounts;
 using LotroKoniecDev.AuthSystem.API.Services.Sessions;
 using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
@@ -59,6 +60,7 @@ internal sealed partial class ConfirmEmailChange
         private readonly AuthDbContext _db;
         private readonly OutboxWriter _outboxWriter;
         private readonly IUserSessionRevoker _sessionRevoker;
+        private readonly IEmailChangeRevertWindow _revertWindow;
         private readonly TimeProvider _timeProvider;
         private readonly IValidator<Command> _validator;
         private readonly ILogger<Handler> _logger;
@@ -68,6 +70,7 @@ internal sealed partial class ConfirmEmailChange
             AuthDbContext db,
             OutboxWriter outboxWriter,
             IUserSessionRevoker sessionRevoker,
+            IEmailChangeRevertWindow revertWindow,
             TimeProvider timeProvider,
             IValidator<Command> validator,
             ILogger<Handler> logger)
@@ -76,6 +79,7 @@ internal sealed partial class ConfirmEmailChange
             _db = db;
             _outboxWriter = outboxWriter;
             _sessionRevoker = sessionRevoker;
+            _revertWindow = revertWindow;
             _timeProvider = timeProvider;
             _validator = validator;
             _logger = logger;
@@ -158,6 +162,14 @@ internal sealed partial class ConfirmEmailChange
             // (ADR-0038 decision 2), so the dispatch builds the revert token from the stored stamp.
             user.SecurityStamp = Guid.NewGuid().ToString();
 
+            // An undo whose window is over is no undo. Left on the row, it would keep this change from
+            // arming one of its own (#1789).
+            DateTimeOffset now = _timeProvider.GetUtcNow();
+            if (!_revertWindow.IsLiveAt(user.EmailChangeRevertArmedAt, now))
+            {
+                user.DisarmEmailChangeRevert();
+            }
+
             string? armedTarget = _userManager.NormalizeEmail(user.EmailChangeRevertTo);
             bool backOnTheArmedAddress = armedTarget is not null
                                          && string.Equals(
@@ -175,13 +187,12 @@ internal sealed partial class ConfirmEmailChange
             }
             else if (user.EmailChangeRevertTo is null)
             {
-                // Only the first change since the last revert arms the undo: after A to B to C, an undo to
-                // B would help whoever took the account over (ADR-0048). The key normalizer is always
-                // registered, so a non-empty address never normalizes to null.
+                // While an undo works, a later change arms none: after A to B to C, an undo to B would
+                // help whoever took the account over (ADR-0048). The key normalizer is always registered,
+                // so a non-empty address never normalizes to null.
                 string normalizedPreviousEmail = _userManager.NormalizeEmail(previousEmail)!;
 
-                user.ArmEmailChangeRevert(
-                    previousEmail, normalizedPreviousEmail, _timeProvider.GetUtcNow());
+                user.ArmEmailChangeRevert(previousEmail, normalizedPreviousEmail, now);
             }
 
             _outboxWriter.Enqueue(new EmailChangeCompleted(user.Id, previousEmail, newEmail));

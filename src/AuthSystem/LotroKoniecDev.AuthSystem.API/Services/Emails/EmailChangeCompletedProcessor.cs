@@ -82,8 +82,9 @@ internal sealed partial class EmailChangeCompletedProcessor : IEmailMessageProce
             return Result.Success();
         }
 
-        // Only the change that armed the undo carries its link: after A to B to C, the B-to-C message
-        // sends none, so an attacker gets nothing to burn before the owner clicks (ADR-0048).
+        // Only the change that armed the undo carries its link: after A to B to C while the first undo
+        // works, the B-to-C message sends none, so an attacker gets nothing to burn before the owner
+        // clicks (ADR-0048).
         bool armedByThisChange = string.Equals(
             _userManager.NormalizeEmail(user.EmailChangeRevertTo),
             _userManager.NormalizeEmail(message.PreviousEmail),
@@ -116,7 +117,7 @@ internal sealed partial class EmailChangeCompletedProcessor : IEmailMessageProce
         }
 
         return await _emailChangeEmailSender.SendChangedNoticeAsync(
-            user.Id, message.NewEmail, message.PreviousEmail, cancellationToken);
+            user.Id, message.NewEmail, message.PreviousEmail, armedByThisChange, cancellationToken);
     }
 
     [LoggerMessage(

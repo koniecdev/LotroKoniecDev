@@ -2,8 +2,8 @@ using LotroKoniecDev.SharedKernel.Guards;
 using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.TranslationSystem.Domain.Catalog.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Domain.Core.Errors;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.CatalogEntryAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
-using LotroKoniecDev.TranslationSystem.Primitives.Catalog;
 
 namespace LotroKoniecDev.TranslationSystem.Persistence.Catalog;
 

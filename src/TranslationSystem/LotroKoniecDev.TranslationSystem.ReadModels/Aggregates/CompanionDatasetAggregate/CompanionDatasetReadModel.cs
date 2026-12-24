@@ -1,9 +1,10 @@
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.CompanionDatasetAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 
-namespace LotroKoniecDev.TranslationSystem.ReadModels.Catalog;
+namespace LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.CompanionDatasetAggregate;
 
 public sealed record CompanionDatasetReadModel(
-    Guid Id,
+    CompanionDatasetId Id,
     string Label,
     DateTimeOffset ImportedAt,
     TranslatorId ImportedById)

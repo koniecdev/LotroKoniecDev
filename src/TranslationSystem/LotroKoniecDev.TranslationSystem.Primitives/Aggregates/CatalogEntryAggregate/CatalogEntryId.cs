@@ -3,7 +3,7 @@ using LotroKoniecDev.SharedKernel.Guards;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds.Common;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds.Json;
 
-namespace LotroKoniecDev.TranslationSystem.Primitives.Catalog;
+namespace LotroKoniecDev.TranslationSystem.Primitives.Aggregates.CatalogEntryAggregate;
 
 /// <summary>
 /// Our own id of a catalog entry. Every import gives new ids, so nothing outside the catalog stores

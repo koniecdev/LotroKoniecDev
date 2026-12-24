@@ -1,8 +1,8 @@
-using LotroKoniecDev.TranslationSystem.ReadModels.Catalog;
+using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.CatalogEntryAggregate;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
-namespace LotroKoniecDev.TranslationSystem.ReadModels.EntityFramework.Catalog;
+namespace LotroKoniecDev.TranslationSystem.ReadModels.EntityFramework.Aggregates.CatalogEntryAggregate;
 
 public sealed class CatalogTextSlotReadModelConfiguration : IEntityTypeConfiguration<CatalogTextSlotReadModel>
 {

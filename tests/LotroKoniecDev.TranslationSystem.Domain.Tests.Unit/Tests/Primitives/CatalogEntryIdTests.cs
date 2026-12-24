@@ -1,5 +1,5 @@
 using System.Text.Json;
-using LotroKoniecDev.TranslationSystem.Primitives.Catalog;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.CatalogEntryAggregate;
 
 namespace LotroKoniecDev.TranslationSystem.Domain.Tests.Unit.Tests.Primitives;
 

@@ -2,8 +2,8 @@ using LotroKoniecDev.SharedKernel.Guards;
 using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Domain.Core.Errors;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.CatalogEntryAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
-using LotroKoniecDev.TranslationSystem.Primitives.Catalog;
 
 namespace LotroKoniecDev.TranslationSystem.Persistence.Catalog;
 
@@ -15,7 +15,7 @@ public sealed class CatalogTextSlot
 {
     public const int RoleMaxLength = 50;
 
-    public Guid Id { get; }
+    public CatalogTextSlotId Id { get; }
     public CatalogEntryId EntryId { get; }
 
     /// <summary>
@@ -54,13 +54,13 @@ public sealed class CatalogTextSlot
                 DomainErrors.CatalogTextSlot.RoleProperty.LongerThanAllowed(RoleMaxLength));
         }
 
-        CatalogTextSlot instance = new(Guid.CreateVersion7(), entryId, role, objectiveIndex, sortOrder, fragmentKey);
+        CatalogTextSlot instance = new(CatalogTextSlotId.Create(), entryId, role, objectiveIndex, sortOrder, fragmentKey);
 
         return Result.Success(instance);
     }
 
     private CatalogTextSlot(
-        Guid id,
+        CatalogTextSlotId id,
         CatalogEntryId entryId,
         string role,
         int? objectiveIndex,

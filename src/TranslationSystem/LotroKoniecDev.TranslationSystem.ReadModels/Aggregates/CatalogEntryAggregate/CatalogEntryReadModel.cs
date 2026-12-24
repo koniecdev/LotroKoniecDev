@@ -1,6 +1,6 @@
-using LotroKoniecDev.TranslationSystem.Primitives.Catalog;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.CatalogEntryAggregate;
 
-namespace LotroKoniecDev.TranslationSystem.ReadModels.Catalog;
+namespace LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.CatalogEntryAggregate;
 
 /// <remarks>
 /// <c>Kind</c> is text, so a kind this release does not know cannot fail the read (ADR-0086 §7).

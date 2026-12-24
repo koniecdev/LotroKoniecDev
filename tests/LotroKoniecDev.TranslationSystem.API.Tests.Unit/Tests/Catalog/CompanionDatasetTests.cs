@@ -21,7 +21,7 @@ public sealed class CompanionDatasetTests
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
-        result.Value.Id.Version.ShouldBe(7);
+        result.Value.Id.Value.Version.ShouldBe(7);
         result.Value.Label.ShouldBe("Update 50.4");
         result.Value.PerKind.ShouldBe([Quests]);
         result.Value.ImportedById.ShouldBe(Importer);

@@ -2,7 +2,7 @@ using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.Tests.Shared;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Persistence.Catalog;
-using LotroKoniecDev.TranslationSystem.Primitives.Catalog;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.CatalogEntryAggregate;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Tests.Catalog;
 
@@ -19,7 +19,7 @@ public sealed class CatalogTextSlotTests
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
-        result.Value.Id.Version.ShouldBe(7);
+        result.Value.Id.Value.Version.ShouldBe(7);
         result.Value.EntryId.ShouldBe(EntryId);
         result.Value.Role.ShouldBe("ObjectiveDialog");
         result.Value.ObjectiveIndex.ShouldBe(2);

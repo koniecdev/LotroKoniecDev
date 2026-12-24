@@ -1,6 +1,7 @@
 using LotroKoniecDev.SharedKernel.Guards;
 using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.TranslationSystem.Domain.Core.Errors;
+using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.CompanionDatasetAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 
@@ -14,7 +15,7 @@ public sealed class CompanionDataset
 {
     public const int LabelMaxLength = 100;
 
-    public Guid Id { get; }
+    public CompanionDatasetId Id { get; }
 
     /// <summary>
     /// What the admin called the upload, such as <c>Update 50.4</c>.
@@ -59,13 +60,13 @@ public sealed class CompanionDataset
                 DomainErrors.CompanionDataset.LabelProperty.LongerThanAllowed(LabelMaxLength));
         }
 
-        CompanionDataset instance = new(Guid.CreateVersion7(), label, [.. perKind], importedById, now);
+        CompanionDataset instance = new(CompanionDatasetId.Create(), label, [.. perKind], importedById, now);
 
         return Result.Success(instance);
     }
 
     private CompanionDataset(
-        Guid id,
+        CompanionDatasetId id,
         string label,
         List<CompanionKindCounts> perKind,
         TranslatorId importedById,

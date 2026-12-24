@@ -308,9 +308,11 @@ self-test and their steps in `ci.yml` and `pr-verify.yml`:
 
 These pass on purpose, although they have a cost:
 
-- **A plain index on an existing table.** It blocks writes while it builds. On a text column it fails
-  when a row holds a very long text, and that stops the deploy. When no row does, the index is built,
-  and from then on a save of such a text fails, in the older release too.
+- **A plain index on an existing table.** It blocks writes while it builds. It blocks reads too when
+  the same migration adds a column to that table first, because that lock stays until the migration
+  commits. So on a big table the index gets a migration of its own. On a text column it fails when a
+  row holds a very long text, and that stops the deploy. When no row does, the index is built, and
+  from then on a save of such a text fails, in the older release too.
 - **A default that is computed for each row**, such as `gen_random_uuid()`. It rewrites the table.
 - **A foreign key from a new table to an old one.** It locks the old table for a moment. After a
   rollback, the key can stop the older release from deleting a row that the new table points at.

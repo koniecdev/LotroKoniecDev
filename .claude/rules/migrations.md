@@ -25,11 +25,12 @@ The rule is in the root `CLAUDE.md` → "Migrations are forward-only and N-1 bac
   - a plain (not unique) index;
   - a column, index, constraint or key on a table that the same migration creates.
 - **These pass with no comment, but they have a cost, so check them by eye** (the ADR has the
-  detail): a plain index blocks writes while it builds, and refuses very long text; a default
-  computed for each row rewrites the table; a foreign key from a new table locks the old one for a
-  moment, and can stop an older release from deleting a row it points at. SQL typed inside an
-  argument (`type:`, `defaultValueSql:`, `filter:`) is not read at all, and neither is a step that an
-  `if` of its own in `Up()` leaves out of the test run.
+  detail): a plain index blocks writes while it builds (reads too, when the same migration adds a
+  column to that table first, so on a big table give the index a migration of its own), and refuses
+  very long text; a default computed for each row rewrites the table; a foreign key from a new table
+  locks the old one for a moment, and can stop an older release from deleting a row it points at.
+  SQL typed inside an argument (`type:`, `defaultValueSql:`, `filter:`) is not read at all, and
+  neither is a step that an `if` of its own in `Up()` leaves out of the test run.
 - A migration file stays in the `Migrations` folder of its project and is named `<id>.cs`. A `.cs`
   file that is not a migration, a Designer file or a snapshot does not belong there. The test compares
   the files with the migrations it loaded, and fails when one has no match.

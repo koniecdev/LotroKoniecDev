@@ -1,9 +1,10 @@
 namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 
 /// <summary>
-/// The real clock with every timer divided by the same number. A background service on it keeps the order
-/// of its production pauses, but a pause of 30 seconds takes one second or less. The time it tells is the
-/// real one.
+/// The real clock, but the pause a timer starts with is divided by the same number every time. A background
+/// service on it keeps the order of its production pauses, and a pause of 30 seconds takes one second or
+/// less. A pause set later with <see cref="ITimer.Change"/> stays as long as it is; no service on this clock
+/// does that.
 /// </summary>
 internal sealed class ShortPauseTimeProvider : TimeProvider
 {

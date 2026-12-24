@@ -11,6 +11,7 @@ using LotroKoniecDev.AuthSystem.Contracts.Features.Auth.Register;
 using LotroKoniecDev.AuthSystem.Infrastructure.Messaging;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
 using LotroKoniecDev.AuthSystem.Persistence.Outbox;
+using LotroKoniecDev.SharedKernel.IntegrationEvents;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Exceptions;
@@ -269,6 +270,31 @@ public sealed class EmailConfirmationPipelineTests : IClassFixture<BrokeredAuthS
 
         // Assert: the helper waited for the mail
         _confirmationEmailSpy.ConfirmationEmailsTo(request.Email).ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task Relay_ShouldTryAgainWithinSeconds_WhenTheBrokerRefusesTheMessage()
+    {
+        // Arrange: only the translation system binds a queue for this message (ADR-0065), and none runs here,
+        // so the broker refuses every publish
+        await using (AsyncServiceScope scope = _factory.Services.CreateAsyncScope())
+        {
+            AuthDbContext db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+            db.OutboxMessages.Add(OutboxMessage.Create(
+                nameof(AccountErased),
+                JsonSerializer.Serialize(new AccountErased(Guid.CreateVersion7())),
+                DateTimeOffset.UtcNow));
+
+            // Act: the commit wakes the relay once; every later try is the relay's own
+            await db.SaveChangesAsync();
+        }
+
+        // Assert: with production's pauses the third try comes after 90 seconds, longer than this wait, so
+        // the test also pins the short pauses of this host (#1471)
+        OutboxMessage? refusedRow = await WaitForOutboxRowAsync(row => row.Attempts >= 3);
+        refusedRow.ShouldNotBeNull($"the relay did not try three times within {DeliveryTimeout.TotalSeconds:0} s");
+        refusedRow.ProcessedOn.ShouldBeNull();
+        refusedRow.LastError.ShouldNotBeNull().ShouldContain(AccountEvents.ErasedRoutingKey);
     }
 
     [Fact]

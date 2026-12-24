@@ -160,9 +160,7 @@ public sealed class OneRowTranslationSystem : HttpMessageHandler
 
     private async Task<HttpResponseMessage> SaveAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        SaveTranslatedTextRequest save = await request.Content.ShouldNotBeNull()
-            .ReadFromJsonAsync<SaveTranslatedTextRequest>(cancellationToken)
-            ?? throw new InvalidOperationException("A save with no body.");
+        SaveTranslatedTextRequest save = await ReadBodyAsync<SaveTranslatedTextRequest>(request, cancellationToken);
         SentText sent = new(save.TranslatedText, IfMatchOf(request));
         _saves.Enqueue(sent);
 
@@ -171,15 +169,22 @@ public sealed class OneRowTranslationSystem : HttpMessageHandler
 
     private async Task<HttpResponseMessage> FillAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        FillIdenticalTranslationsRequest fill = await request.Content.ShouldNotBeNull()
-            .ReadFromJsonAsync<FillIdenticalTranslationsRequest>(cancellationToken)
-            ?? throw new InvalidOperationException("A fill with no body.");
+        FillIdenticalTranslationsRequest fill =
+            await ReadBodyAsync<FillIdenticalTranslationsRequest>(request, cancellationToken);
         SentText sent = new(fill.TranslatedText, IfMatchOf(request));
         _fills.Enqueue(sent);
         bool changes = fill.TranslatedText != ShownText;
 
         return Write(sent)
                ?? StubAnswers.HateoasJson(new FillIdenticalTranslationsResponse(Row(), EmptyRows ?? 0, changes));
+    }
+
+    private static async Task<T> ReadBodyAsync<T>(HttpRequestMessage request, CancellationToken cancellationToken)
+        where T : class
+    {
+        HttpContent content = request.Content ?? throw new InvalidOperationException("A write with no body.");
+        return await content.ReadFromJsonAsync<T>(cancellationToken)
+            ?? throw new InvalidOperationException("A write with an empty body.");
     }
 
     /// <returns>The refusal, or <c>null</c> when the row shows the sent text now.</returns>
@@ -260,7 +265,7 @@ public sealed class OneRowTranslationSystem : HttpMessageHandler
             CreatedAt: DateTimeOffset.UnixEpoch,
             UpdatedAt: DateTimeOffset.UnixEpoch)
         {
-            WaitingProposal = LiveText is null ? null : WaitingProposal(ShownText.ShouldNotBeNull()),
+            WaitingProposal = LiveText is null || ShownText is null ? null : WaitingProposal(ShownText),
             TranslatedTextETag = TagOf(ShownText),
             Links = links
         };

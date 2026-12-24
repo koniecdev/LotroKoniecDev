@@ -206,12 +206,13 @@ everything that matters must be committed and pushed.
      `test-gap-hunter` that goes to the background is spawned again alone, with a new file name
      and probe folder. A second-pass `/code-review` that still ends up in the background
      → run it as a foreground `general-purpose` agent instead, on the model a plain subagent gets, with only the
-     order to find every correctness bug in `git diff origin/main...HEAD` and the code around it,
-     small ones and bugs older than the diff included, with no maximum, each marked `nit` (it harms
-     nobody, whatever its age), `important` (it harms somebody, and this diff adds it or makes it
-     worse) or `pre_existing` (any other older bug): no plan, no ticket and no earlier review, so it stays blind. Its report arrives
-     whole, so it needs no count check. Never a `code-reviewer`, which works from the full brief
-     (#1318).
+     order to find every correctness bug, and every clear break of a rule in `CLAUDE.md` or
+     `.claude/rules/`, in `git diff origin/main...HEAD` and the code around it, small ones and bugs
+     older than the diff included, with no maximum, each marked `nit` (it harms nobody, whatever its
+     age, or it only breaks a rule), `important` (it harms somebody, and this diff adds it or makes
+     it worse) or `pre_existing` (any other older bug): no plan, no ticket and no earlier review, so
+     it stays blind. Its report arrives whole, so it needs no count check. Never a `code-reviewer`,
+     which works from the full brief (#1318).
    - **A reviewer that ends with no verdict file has stalled:** never message it, because its
      answer would arrive after your turn has ended. Spawn the fallback at once ("Who reviews each
      round" in `/ticket` step 7). A round with no verdict → `STATUS: BLOCKED` (category:
@@ -249,7 +250,7 @@ everything that matters must be committed and pushed.
      `**Owner decision:**`."). Another Critical or Major still open that you cannot fix makes it
      `review-unclean` instead (push nothing), with the questions in its `QUESTIONS` too. A small
      finding that a player or a translator can meet and whose fix needs such a choice gets a ticket
-     (`/ticket` step 7, bucket 1) and does not stop the run. Any other question becomes a documented assumption, in the report and in the next round's brief, and
+     (`/ticket` step 7, buckets 1 and 2) and does not stop the run. Any other question becomes a documented assumption, in the report and in the next round's brief, and
      the review goes on.
 7. **Close out — git steps BEFORE the final message.** The review gate is a gate, not the finish
    line: once it passes, commit any remaining (Minor) fixes and run the quick checks, sync with

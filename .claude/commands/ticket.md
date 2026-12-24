@@ -78,13 +78,16 @@ Run this before anything else, even before reading the ticket:
   (rows with `isCrossRepository` true do not count). `gh issue develop <n> --list` is no check:
   GitHub drops a branch from it when a PR opens. A lookup that fails is not "no PR": ask again,
   three times at most, then **STOP**. The first case that fits, over all the branches together,
-  decides:
+  decides ("the owner says so" means this run's words, or an `Owner decision` comment that passes
+  step 2's test):
   - **An open PR** → **STOP** with its link: the ticket waits for the owner's review. Go on only
     when the user's words ask for work on that PR (its number alone does not). Then step 5 takes its
     branch, and step 8 treats the PR as one this session opened: no second `gh pr create`, and its
     text comes from `gh pr view <pr> --json body --jq .body`.
   - **A merged PR** → **STOP**: that work shipped, and a push to its branch never reaches `main`
-    (#1097). Say that what is left belongs in a new ticket that links back.
+    (#1097). Say that what is left belongs in a new ticket that links back, and name each branch
+    with no PR: a parked `-follow-up` can hold commits `main` lacks. Step 5 goes on from such a
+    branch only when the owner says so.
   - **A branch with no PR** → step 5 goes on from it. More than one such branch → the one the owner
     named, otherwise **STOP** and ask which.
   - **No branch, or only closed PRs** → step 5 makes a new one. It goes on from a closed PR's branch
@@ -148,12 +151,13 @@ The agent works through this step's checks up to the verdict. This session spawn
   user's own words after the number in this command's arguments, quoted as theirs (a workspace
   name is not one), the main checkout's path and the wiki clone's path written out, the result of
   step 0's wiki pull, the branch and the PR step 0's check found, when this run goes on from one
-  (run `git fetch origin "<branch>"` first, so the triage can read
-  `git diff "origin/main...origin/<branch>"`), and the worktree's state: detached at `origin/main`,
-  or on the ticket's branch from an earlier run (then the triage checks code facts against
-  `origin/main`, not the working tree). A revision (below) is a fresh agent too, with the last
-  triage report, `/buddy`'s report and the gate's answers in its brief: a headless session never
-  gets the answer to a message, so the agent is never resumed.
+  (run `git fetch origin "<branch>"` first; the triage reads
+  `git diff "origin/main...origin/<branch>"`, or the local branch when
+  `git log "origin/<branch>..<branch>"` shows commits GitHub does not have), and the worktree's
+  state: detached at `origin/main`, or on the ticket's branch from an earlier run (then the triage
+  checks code facts against `origin/main`, not the working tree). A revision (below) is a fresh
+  agent too, with the last triage report, `/buddy`'s report and the gate's answers in its brief: a
+  headless session never gets the answer to a message, so the agent is never resumed.
 - **Fallback, once.** The agent ends on an error (such as `Agent terminated early due to an API
   error`, a usage-limit or credits message, or an unknown agent type), or its report has no
   `VERDICT:` line: spawn the same brief once as `general-purpose`, told to read the agent file from
@@ -390,7 +394,8 @@ Step 0 already left you in the ticket's worktree, at a fresh `origin/main` or on
 from an earlier run; anything dirty now is this session's own work (e.g. the step-3 spec file), and
 an untracked file travels with the checkout. Before any checkout, `git rev-parse --show-toplevel`
 must print `<main checkout>/.claude/worktrees/ticket-<n>`; anything else (the main checkout) → back
-to step 0. Then take the branch that step 0's check decided on:
+to step 0. Then take the branch that step 0's check decided on. After a gate that waited for the
+user, run that check again first: a PR may have opened or merged meanwhile.
 
 - **A new one** → `gh issue develop <n> --base main --checkout` creates and checks out the linked
   `{n}-{kebab-title}` branch off `main`.
@@ -1017,8 +1022,9 @@ rebase brings them.
   step 9's report. A diff that changes Windows-only code gets `needs-windows-check` when the PR
   opens (`docs/labels.md`). A session that runs on Windows does that check itself and puts the
   E2E counts in its report; any other session lists the manual steps under
-  `## Before merge, on Windows` and passes `--label needs-windows-check` to `gh pr create`, because
-  the workflow sees only the paths in `.github/labeler.yml`. Check that the report names
+  `## Before merge, on Windows` and passes `--label needs-windows-check` to `gh pr create` (a PR
+  that is already open: `gh pr edit <pr> --add-label needs-windows-check`), because the workflow
+  sees only the paths in `.github/labeler.yml`, and only when a PR opens. Check that the report names
   another ticket, or the older decision that accepts it, for every known bug that stays in the
   code, except a small one that no player or translator can meet (step 7's sort; a security
   finding that stays private keeps its own route). Run step 10 on that file,

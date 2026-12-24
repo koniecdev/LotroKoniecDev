@@ -9,6 +9,7 @@ using LotroKoniecDev.TranslationSystem.API.Tests.Unit.Shared;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Repositories;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Services;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.Abstractions;
 using LotroKoniecDev.TranslationSystem.Persistence.SaveBudget;
@@ -36,6 +37,7 @@ public sealed class FillIdenticalTranslationsHandlerTests
     private static readonly DateTimeOffset FillTime = new(2026, 11, 27, 10, 0, 0, TimeSpan.Zero);
     private static readonly GameVersionId VersionId = GameVersionId.Create();
     private static readonly TranslatorId CurrentTranslator = TranslatorId.Create();
+    private static readonly TranslatorId OtherTranslator = TranslatorId.Create();
 
     private readonly ITranslationRepository _translationRepository = Substitute.For<ITranslationRepository>();
     private readonly IUnitOfWork _unitOfWork = Substitute.For<IUnitOfWork>();
@@ -279,18 +281,67 @@ public sealed class FillIdenticalTranslationsHandlerTests
         twin.TranslatedText.ShouldBeNull();
     }
 
+    [Fact]
+    public async Task Handle_WhenTheDomainFindsATwinsProposalAlreadyDecided_ShouldRefuseAndHandEveryPermitBack()
+    {
+        // Arrange: the same defensive check on a draft the fill replaces.
+        Translation row = Row(1);
+        Translation twin = Row(2, polish: "Stara włócznia", author: OtherTranslator);
+        typeof(TranslationProposal).GetProperty(nameof(TranslationProposal.Outcome))!
+            .SetValue(twin.WaitingProposal, TranslationProposalOutcome.Approved);
+        GivenRows(row, twin);
+
+        // Act
+        Result<FillIdenticalTranslationsResponse> result = await Fill(row, Polish);
+
+        // Assert
+        result.Error.Code.ShouldBe("TranslationEntity.ChangedMeanwhile");
+        _saveLedger.CountFor(CurrentTranslator).ShouldBe(new TranslationSaveCounts(0, 0));
+        await _unitOfWork.DidNotReceive().SaveChangesInTransactionAsync(
+            Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_WithADraftOfSomeoneElseAmongTheTwins_ShouldReplaceItAndKeepItInTheHistory()
+    {
+        // Arrange (owner decision 1 of 2026-12-05 on #1648: a draft by any author).
+        Translation row = Row(1);
+        Translation twin = Row(2, polish: "Stara włócznia", author: OtherTranslator);
+        TranslationProposal replaced = twin.WaitingProposal.ShouldNotBeNull();
+        GivenRows(row, twin);
+
+        // Act
+        Result<FillIdenticalTranslationsResponse> result = await Fill(row, Polish);
+
+        // Assert
+        result.Value.FilledCount.ShouldBe(1);
+        replaced.Outcome.ShouldBe(TranslationProposalOutcome.Replaced);
+        replaced.AuthorId.ShouldBe(OtherTranslator);
+        TranslationProposal copy = twin.WaitingProposal.ShouldNotBeNull();
+        copy.Id.ShouldNotBe(replaced.Id);
+        copy.Origin.ShouldBe(TranslationProposalOrigin.IdenticalTextCopy);
+        copy.CopiedFromProposalId.ShouldBe(row.WaitingProposalId);
+        copy.AuthorId.ShouldBe(CurrentTranslator);
+        twin.Status.ShouldBe(TranslationStatus.Draft);
+        twin.TranslatedText.ShouldBe(Polish);
+        twin.SubmittedById.ShouldBe(CurrentTranslator);
+    }
+
     [Theory]
-    [InlineData("Nowa włócznia", 3, 1)]
-    [InlineData("Stara włócznia", 2, 0)]
-    [InlineData("Stara włócznia\n", 2, 0)]
-    public async Task Handle_AsAPlainTranslator_ShouldTakeOnePermitPerSavedRowAndOneOverwriteAtMost(
+    [InlineData("Nowa włócznia", "Nowa włócznia", 5, 3)]
+    [InlineData("Stara włócznia", "Stara włócznia", 4, 2)]
+    [InlineData("Stara włócznia\n", "Stara włócznia", 4, 2)]
+    [InlineData("Stara\u0007 włócznia", "Stara włócznia", 4, 2)]
+    public async Task Handle_AsAPlainTranslator_ShouldTakeOnePermitPerSavedRowAndOneOverwritePerReplacedPolish(
         string typedText,
+        string storedText,
         int expectedSaves,
         int expectedOverwrites)
     {
-        // Arrange: only this row has Polish, so only its own save can be an overwrite.
+        // Arrange: two empty rows, two drafts, and this row's own Polish, which only a new text replaces.
         Translation row = Row(1, polish: "Stara włócznia");
-        GivenRows(row, Row(2), Row(3));
+        GivenRowsForText(
+            storedText, row, Row(2), Row(3, polish: "Inna włócznia"), Row(4), Row(5, polish: "Cudza włócznia", author: OtherTranslator));
 
         // Act
         Result<FillIdenticalTranslationsResponse> result = await Fill(row, typedText);
@@ -340,6 +391,28 @@ public sealed class FillIdenticalTranslationsHandlerTests
     }
 
     [Fact]
+    public async Task Handle_WithDraftsAmongTheTwins_ShouldLogOneOverwritePerReplacedRowAndNoneForAnEmptyOne()
+    {
+        // Arrange: this row, two drafts and one empty row. Every overwrite counts in the owner's alert
+        // (ADR-0072 §6).
+        Translation row = Row(1, polish: "Stara włócznia", approve: true);
+        GivenRows(row, Row(2, polish: "Inna włócznia"), Row(3), Row(4, polish: "Cudza włócznia", author: OtherTranslator));
+
+        // Act
+        await Fill(row, Polish);
+
+        // Assert
+        List<CapturingLoggerFactory.LogEntry> overwrites = OverwriteEntries();
+        overwrites.ShouldAllBe(entry => entry.Level == LogLevel.Information);
+        overwrites.Select(entry => entry.Message).ShouldBe(
+        [
+            OverwriteLine(gossipId: 1, TranslationStatus.Approved),
+            OverwriteLine(gossipId: 2, TranslationStatus.Draft),
+            OverwriteLine(gossipId: 4, TranslationStatus.Draft)
+        ]);
+    }
+
+    [Fact]
     public async Task Handle_OnAnUntranslatedRow_ShouldLogNoOverwrite()
     {
         // Arrange
@@ -356,7 +429,7 @@ public sealed class FillIdenticalTranslationsHandlerTests
     [Theory]
     [InlineData(Polish)]
     [InlineData(Polish + "\u0007")]
-    public async Task Handle_WithAnUnchangedTextAndNoEmptyRow_ShouldWriteNothingAndTakeNoPermit(string typedText)
+    public async Task Handle_WithAnUnchangedTextAndNoRowToFill_ShouldWriteNothingAndTakeNoPermit(string typedText)
     {
         // Arrange: "unchanged" compares the text as the save stores it.
         Translation row = Row(1, polish: Polish);
@@ -411,8 +484,51 @@ public sealed class FillIdenticalTranslationsHandlerTests
         result.Error.Code.ShouldBe("Translations.SaveBudgetExhausted");
         result.Error.Message.ShouldContain("4 rows");
         _saveLedger.RecordCalls.ShouldBe(0);
-        await _translationRepository.DidNotReceive().GetEmptyRowsWithSourceAsync(
-            Arg.Any<TranslationSource>(), Arg.Any<TranslationId>(), Arg.Any<CancellationToken>());
+        await _translationRepository.DidNotReceive().GetRowsToFillAsync(
+            Arg.Any<TranslationSource>(), Arg.Any<TranslationId>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_WhenTheDraftsDoNotFitTheOverwriteLimit_ShouldRefuseBeforeLoadingARowAndLogThatBudget()
+    {
+        // Arrange: the text is this row's already, so only the three drafts are overwrites. Two of four
+        // permits are used, and the save limit has room for all four rows.
+        _budgetSettings = OverwriteBudget(overwriteLimit: 4);
+        _saveLedger.Seed(CurrentTranslator, saves: 7, overwrites: 2);
+        Translation row = Row(1, polish: Polish);
+        Translation[] twins =
+            [Row(2), Row(3, polish: "Inna włócznia"), Row(4, polish: "Inna włócznia"), Row(5, polish: "Inna włócznia")];
+        GivenRows(row, twins);
+
+        // Act
+        Result<FillIdenticalTranslationsResponse> result = await Fill(row, Polish);
+
+        // Assert
+        result.Error.Code.ShouldBe("Translations.OverwriteBudgetExhausted");
+        _saveLedger.RecordCalls.ShouldBe(0);
+        await _translationRepository.DidNotReceive().GetRowsToFillAsync(
+            Arg.Any<TranslationSource>(), Arg.Any<TranslationId>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        twins[0].TranslatedText.ShouldBeNull();
+        BudgetEntries().ShouldBeEmpty();
+        FillRefusedEntries().ShouldHaveSingleItem().Message.ShouldContain(
+            "needs 3 permits, 2 used in the last 24 h, budget Overwrites, limit 4");
+    }
+
+    [Fact]
+    public async Task Handle_WhenTheDraftsFitTheOverwriteLimitExactly_ShouldFillEveryRow()
+    {
+        // Arrange
+        _budgetSettings = OverwriteBudget(overwriteLimit: 4);
+        _saveLedger.Seed(CurrentTranslator, saves: 2, overwrites: 2);
+        Translation row = Row(1, polish: Polish);
+        GivenRows(row, Row(2), Row(3, polish: "Inna włócznia"), Row(4, polish: "Inna włócznia"));
+
+        // Act
+        Result<FillIdenticalTranslationsResponse> result = await Fill(row, Polish);
+
+        // Assert
+        result.Value.FilledCount.ShouldBe(3);
+        _saveLedger.CountFor(CurrentTranslator).ShouldBe(new TranslationSaveCounts(5, 4));
     }
 
     [Fact]
@@ -429,11 +545,9 @@ public sealed class FillIdenticalTranslationsHandlerTests
 
         // Assert
         BudgetEntries().ShouldBeEmpty();
-        CapturingLoggerFactory.LogEntry refused = _loggerFactory.Entries
-            .Where(entry => entry.EventId.Id == EventIds.IdenticalRowsFillRefused)
-            .ShouldHaveSingleItem();
+        CapturingLoggerFactory.LogEntry refused = FillRefusedEntries().ShouldHaveSingleItem();
         refused.Level.ShouldBe(LogLevel.Information);
-        refused.Message.ShouldContain("needs 4 saves, 0 made in the last 24 h");
+        refused.Message.ShouldContain("needs 4 permits, 0 used in the last 24 h, budget Saves, limit 3");
         refused.Message.ShouldNotStartWith(TranslationSaveBudgetLogText.BudgetPrefix);
     }
 
@@ -458,14 +572,14 @@ public sealed class FillIdenticalTranslationsHandlerTests
     }
 
     [Fact]
-    public async Task Handle_WhenATwinIsFilledBetweenTheCountAndTheLoad_ShouldFillAndCountOnlyTheLoadedRows()
+    public async Task Handle_WhenATwinIsApprovedBetweenTheCountAndTheLoad_ShouldFillAndCountOnlyTheLoadedRows()
     {
-        // Arrange: the count saw three empty twins; by the load, two had been filled by someone else.
+        // Arrange: the count saw three rows to fill; by the load, two had been approved by someone else.
         Translation row = Row(1);
         Translation twin = Row(2);
         GivenRows(row, twin);
-        _translationRepository.CountEmptyRowsWithSourceAsync(row.Source, row.Id, Arg.Any<CancellationToken>())
-            .Returns(3);
+        _translationRepository.CountRowsToFillAsync(row.Source, row.Id, Polish, Arg.Any<CancellationToken>())
+            .Returns(new RowsToFillCount(3, 2));
 
         // Act
         Result<FillIdenticalTranslationsResponse> result = await Fill(row, Polish);
@@ -473,17 +587,56 @@ public sealed class FillIdenticalTranslationsHandlerTests
         // Assert
         result.Value.FilledCount.ShouldBe(1);
         _saveLedger.CountFor(CurrentTranslator).ShouldBe(new TranslationSaveCounts(2, 0));
-        FilledEntries().ShouldHaveSingleItem().Message.ShouldContain("into 1 empty rows");
+        FilledEntries().ShouldHaveSingleItem().Message.ShouldContain("into 1 rows");
     }
 
     [Fact]
-    public async Task Handle_WhenEveryTwinIsFilledBetweenTheCountAndTheLoadAndTheTextIsStored_ShouldWriteNothing()
+    public async Task Handle_WhenATwinGetsADraftBetweenTheCountAndTheLoad_ShouldTakeItsOverwritePermit()
+    {
+        // Arrange: the count saw an empty twin; by the load, someone had saved a draft there.
+        Translation row = Row(1);
+        GivenRows(row, Row(2, polish: "Cudza włócznia", author: OtherTranslator));
+        _translationRepository.CountRowsToFillAsync(row.Source, row.Id, Polish, Arg.Any<CancellationToken>())
+            .Returns(new RowsToFillCount(1, 0));
+
+        // Act
+        Result<FillIdenticalTranslationsResponse> result = await Fill(row, Polish);
+
+        // Assert
+        result.Value.FilledCount.ShouldBe(1);
+        _saveLedger.CountFor(CurrentTranslator).ShouldBe(new TranslationSaveCounts(2, 1));
+    }
+
+    [Fact]
+    public async Task Handle_WhenMoreDraftsAreLoadedThanFitTheOverwriteLimit_ShouldRefuseAndHandEveryPermitBack()
+    {
+        // Arrange: the early check saw one draft, which fits; the load finds three.
+        _budgetSettings = OverwriteBudget(overwriteLimit: 2);
+        Translation row = Row(1);
+        Translation[] twins =
+            [Row(2, polish: "Inna włócznia"), Row(3, polish: "Inna włócznia"), Row(4, polish: "Inna włócznia")];
+        GivenRows(row, twins);
+        _translationRepository.CountRowsToFillAsync(row.Source, row.Id, Polish, Arg.Any<CancellationToken>())
+            .Returns(new RowsToFillCount(1, 1));
+
+        // Act
+        Result<FillIdenticalTranslationsResponse> result = await Fill(row, Polish);
+
+        // Assert
+        result.Error.Code.ShouldBe("Translations.OverwriteBudgetExhausted");
+        _saveLedger.RecordCalls.ShouldBe(1);
+        _saveLedger.CountFor(CurrentTranslator).ShouldBe(new TranslationSaveCounts(0, 0));
+        twins.ShouldAllBe(translation => translation.TranslatedText == "Inna włócznia");
+    }
+
+    [Fact]
+    public async Task Handle_WhenEveryTwinIsApprovedBetweenTheCountAndTheLoadAndTheTextIsStored_ShouldWriteNothing()
     {
         // Arrange
         Translation row = Row(1, polish: Polish);
         GivenRows(row);
-        _translationRepository.CountEmptyRowsWithSourceAsync(row.Source, row.Id, Arg.Any<CancellationToken>())
-            .Returns(2);
+        _translationRepository.CountRowsToFillAsync(row.Source, row.Id, Polish, Arg.Any<CancellationToken>())
+            .Returns(new RowsToFillCount(2, 0));
 
         // Act
         Result<FillIdenticalTranslationsResponse> result = await Fill(row, Polish);
@@ -504,8 +657,8 @@ public sealed class FillIdenticalTranslationsHandlerTests
         Translation row = Row(1);
         Translation[] twins = [Row(2), Row(3), Row(4)];
         GivenRows(row, twins);
-        _translationRepository.CountEmptyRowsWithSourceAsync(row.Source, row.Id, Arg.Any<CancellationToken>())
-            .Returns(1);
+        _translationRepository.CountRowsToFillAsync(row.Source, row.Id, Polish, Arg.Any<CancellationToken>())
+            .Returns(new RowsToFillCount(1, 0));
 
         // Act
         Result<FillIdenticalTranslationsResponse> result = await Fill(row, Polish);
@@ -518,28 +671,31 @@ public sealed class FillIdenticalTranslationsHandlerTests
     }
 
     [Fact]
-    public async Task Handle_WhenTheCallerIsAnAdmin_ShouldNeitherSpendNorBeRefused()
+    public async Task Handle_WhenTheCallerIsAnAdmin_ShouldNeitherSpendNorBeRefusedButLogEveryOverwrite()
     {
-        // Arrange
+        // Arrange: the alert across accounts counts the overwrites of a caller with no budget too (ADR-0072 §6).
         _callerIsAdmin = true;
         _budgetSettings = SmallBudget(saveLimit: 1);
         Translation row = Row(1);
-        GivenRows(row, Row(2), Row(3));
+        GivenRows(row, Row(2), Row(3, polish: "Inna włócznia"), Row(4, polish: "Inna włócznia"));
 
         // Act
         Result<FillIdenticalTranslationsResponse> result = await Fill(row, Polish);
 
         // Assert
-        result.Value.FilledCount.ShouldBe(2);
+        result.Value.FilledCount.ShouldBe(3);
         _saveLedger.RecordCalls.ShouldBe(0);
+        OverwriteEntries().Count.ShouldBe(2);
+        BudgetEntries().ShouldBeEmpty();
     }
 
     [Fact]
     public async Task Handle_WhenTheWriteFails_ShouldHandEveryPermitBackAndRethrow()
     {
-        // Arrange: a 409 on one row changes no row, so the action spent nothing (ADR-0072 amendment).
+        // Arrange: a 409 on one row changes no row, so the action spent nothing (ADR-0072 amendment). A draft
+        // that was not replaced must not count toward the overwrite alert (§6).
         Translation row = Row(1);
-        GivenRows(row, Row(2), Row(3));
+        GivenRows(row, Row(2), Row(3, polish: "Inna włócznia"));
         _unitOfWork.SaveChangesInTransactionAsync(Arg.Any<Func<CancellationToken, Task<bool>>>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new DbUpdateConcurrencyException("a parallel save"));
 
@@ -573,13 +729,7 @@ public sealed class FillIdenticalTranslationsHandlerTests
     public async Task Handle_WhenOnlyTheOverwriteBudgetIsSpent_ShouldRefuseAFillThatReplacesThisRowsPolish()
     {
         // Arrange: this row has Polish, so its own save is the fill's one overwrite.
-        _budgetSettings = new TranslationSaveBudgetSettings
-        {
-            SaveLimit = 100,
-            SaveAlertThreshold = 100,
-            OverwriteLimit = 1,
-            OverwriteAlertThreshold = 1
-        };
+        _budgetSettings = OverwriteBudget(overwriteLimit: 1);
         _saveLedger.Seed(CurrentTranslator, saves: 1, overwrites: 1);
         Translation row = Row(1, polish: "Stara włócznia");
         Translation[] twins = [Row(2), Row(3)];
@@ -696,11 +846,36 @@ public sealed class FillIdenticalTranslationsHandlerTests
     }
 
     [Fact]
+    public async Task Handle_FarAboveBothAlertThresholds_ShouldLogOneWarningPerBudgetForTheWholeFill()
+    {
+        // Arrange: one press jumps over both thresholds by several rows.
+        _budgetSettings = new TranslationSaveBudgetSettings
+        {
+            SaveLimit = 100,
+            SaveAlertThreshold = 3,
+            OverwriteLimit = 50,
+            OverwriteAlertThreshold = 2
+        };
+        Translation row = Row(1);
+        GivenRows(
+            row, Row(2), Row(3), Row(4, polish: "Inna włócznia"), Row(5, polish: "Inna włócznia"), Row(6, polish: "Inna włócznia"));
+
+        // Act
+        await Fill(row, Polish);
+
+        // Assert
+        List<CapturingLoggerFactory.LogEntry> warnings = BudgetEntries();
+        warnings.Count.ShouldBe(2);
+        warnings[0].Message.ShouldContain("budget Saves, outcome AlertThreshold, 6 with this save");
+        warnings[1].Message.ShouldContain("budget Overwrites, outcome AlertThreshold, 3 with this save");
+    }
+
+    [Fact]
     public async Task Handle_ShouldLogOneInformationLineWithTheRowAndTheFilledCount()
     {
         // Arrange
         Translation row = Row(1);
-        GivenRows(row, Row(2), Row(3));
+        GivenRows(row, Row(2), Row(3, polish: "Inna włócznia"), Row(4));
 
         // Act
         await Fill(row, Polish);
@@ -709,7 +884,8 @@ public sealed class FillIdenticalTranslationsHandlerTests
         List<CapturingLoggerFactory.LogEntry> filled = FilledEntries();
         filled.Count.ShouldBe(1);
         filled[0].Level.ShouldBe(LogLevel.Information);
-        filled[0].Message.ShouldContain($"({FileId}, 1) into 2 empty rows");
+        filled[0].Message.ShouldContain(
+            $"({FileId}, 1) into 3 rows with the same English and no approved translation, 1 of them drafts, row saved True");
     }
 
     [Theory]
@@ -761,18 +937,21 @@ public sealed class FillIdenticalTranslationsHandlerTests
     private Task<Result<FillIdenticalTranslationsResponse>> Fill(Translation row, string typedText)
         => CreateHandler().Handle(new FillIdenticalTranslations.Command(row.Id, typedText), CancellationToken.None).AsTask();
 
+    private void GivenRows(Translation row, params Translation[] twins) => GivenRowsForText(Polish, row, twins);
+
     /// <summary>
-    /// The stored row answers the load, the twins answer the empty-row query, and the read model answers
-    /// the read-back.
+    /// The stored row answers the load, the twins answer the count and the load of the rows to fill, and the
+    /// read model answers the read-back. The twins answer only for <paramref name="storedText"/>, so a handler
+    /// that asks with the text as typed finds none.
     /// </summary>
-    private void GivenRows(Translation row, params Translation[] twins)
+    private void GivenRowsForText(string storedText, Translation row, params Translation[] twins)
     {
         _translationRepository.GetByIdAsync(row.Id, Arg.Any<CancellationToken>())
             .Returns(Maybe<Translation>.From(row));
-        _translationRepository.GetEmptyRowsWithSourceAsync(row.Source, row.Id, Arg.Any<CancellationToken>())
+        _translationRepository.GetRowsToFillAsync(row.Source, row.Id, storedText, Arg.Any<CancellationToken>())
             .Returns(twins);
-        _translationRepository.CountEmptyRowsWithSourceAsync(row.Source, row.Id, Arg.Any<CancellationToken>())
-            .Returns(twins.Length);
+        _translationRepository.CountRowsToFillAsync(row.Source, row.Id, storedText, Arg.Any<CancellationToken>())
+            .Returns(new RowsToFillCount(twins.Length, twins.Count(twin => twin.Status is TranslationStatus.Draft)));
         _readModels.Add(ReadModelOf(row, CurrentTranslator, Now));
     }
 
@@ -826,6 +1005,20 @@ public sealed class FillIdenticalTranslationsHandlerTests
             OverwriteAlertThreshold = saveLimit
         };
 
+    /// <summary>Room for every save, so only the overwrites can be refused.</summary>
+    private static TranslationSaveBudgetSettings OverwriteBudget(int overwriteLimit)
+        => new()
+        {
+            SaveLimit = 100,
+            SaveAlertThreshold = 100,
+            OverwriteLimit = overwriteLimit,
+            OverwriteAlertThreshold = overwriteLimit
+        };
+
+    private static string OverwriteLine(long gossipId, TranslationStatus previousStatus)
+        => $"{TranslationSaveBudgetLogText.OverwrittenPrefix} translator {CurrentTranslator.Value} replaced the Polish of "
+            + $"({FileId}, {gossipId}), previous status {previousStatus}, budgeted True";
+
     private List<CapturingLoggerFactory.LogEntry> BudgetEntries()
         => _loggerFactory.Entries
             .Where(entry => entry.EventId.Id == EventIds.TranslationSaveBudgetWarning)
@@ -834,6 +1027,11 @@ public sealed class FillIdenticalTranslationsHandlerTests
     private List<CapturingLoggerFactory.LogEntry> OverwriteEntries()
         => _loggerFactory.Entries
             .Where(entry => entry.EventId.Id == EventIds.TranslationOverwritten)
+            .ToList();
+
+    private List<CapturingLoggerFactory.LogEntry> FillRefusedEntries()
+        => _loggerFactory.Entries
+            .Where(entry => entry.EventId.Id == EventIds.IdenticalRowsFillRefused)
             .ToList();
 
     private List<CapturingLoggerFactory.LogEntry> FilledEntries()

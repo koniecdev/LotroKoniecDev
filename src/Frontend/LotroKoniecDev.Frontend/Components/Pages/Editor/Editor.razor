@@ -207,7 +207,7 @@
                     <p>Tekst nie jest jeszcze zapisany. Popraw go albo zapisz mimo to.</p>
                     @if (_saveStop is SaveStop.FillSlips && FillLink is null && _sameSourceText is not null)
                     {
-                        <p>Nie ma już pustych wierszy z tym samym tekstem angielskim.</p>
+                        <p>Nie ma już wierszy bez zatwierdzonego tłumaczenia z tym samym tekstem angielskim.</p>
                     }
                 }
                 else
@@ -305,7 +305,7 @@
                                     {
                                         <button type="submit" class="btn btn-primary editor-fill" name="SaveAction" value="@FillAnywaySaveAction">Zapisz we wszystkich mimo to</button>
                                     }
-                                    <button type="submit" class="btn btn-primary editor-fill" name="SaveAction" value="@FillSaveAction">Zapisz we wszystkich identycznych (@fillPanel.EmptyIdenticalCount.ToString(CultureInfo.InvariantCulture))</button>
+                                    <button type="submit" class="btn btn-primary editor-fill" name="SaveAction" value="@FillSaveAction">Zapisz we wszystkich identycznych (@fillPanel.FillableIdenticalCount.ToString(CultureInfo.InvariantCulture))</button>
                                 }
                             </div>
                         </form>
@@ -589,7 +589,7 @@
     [SupplyParameterFromQuery(Name = FilledFlag)]
     private string? Filled { get; set; }
 
-    /// <summary>The panel offers the fill only while an empty row with the same source exists (ADR-0040 amendment).</summary>
+    /// <summary>The panel offers the fill only while another row to fill exists: an empty one or a draft (ADR-0040 amendment).</summary>
     private LinkDto? FillLink => _sameSourceText?.Links.FindLink(Rels.FillIdentical);
 
     /// <summary>
@@ -798,9 +798,9 @@
     }
 
     /// <summary>
-    /// The copy into every empty row with the same English (#1587, spec 0019). The slip check comes first
-    /// and sends nothing. The href comes only from the panel read here, never from the post. With no empty
-    /// row left, only this row can change, as the API would do it.
+    /// The copy into every row with the same English that has no approved translation (#1587, #1648, spec
+    /// 0019). The slip check comes first and sends nothing. The href comes only from the panel read here,
+    /// never from the post. With no such row left, only this row can change, as the API would do it.
     /// </summary>
     /// <returns><c>true</c> when the fill went through and the page redirects.</returns>
     private async Task<bool> FillOrRedirectAsync(bool checkSlips)
@@ -818,7 +818,8 @@
 
         if (checkSlips && StopsOnSlips(_draftText))
         {
-            // With no empty row left, the stored text has nothing to stop: nothing would be written at all.
+            // With no fill link the stored text has nothing to stop: nothing would be written at all. The link
+            // counts every draft, so a stored text can stop here although every draft holds it already.
             await LoadSameSourceTextAsync(_detail);
             bool storedText = IsStoredText(_detail, _draftText);
             if (_sameSourceText is not null && FillLink is null && storedText)
@@ -843,7 +844,7 @@
 
         if (FillLink is not { } fillLink)
         {
-            return await SaveWithNoEmptyRowLeftAsync(_detail);
+            return await SaveWithNoRowToFillLeftAsync(_detail);
         }
 
         ApiResult<FillIdenticalTranslationsResponse> result = await Loader.FillIdenticalAsync(
@@ -854,7 +855,7 @@
             return true;
         }
 
-        _saveProblem = FillProblem(result.ProblemDetails, panel.EmptyIdenticalCount);
+        _saveProblem = FillProblem(result.ProblemDetails, panel.FillableIdenticalCount);
         if (IsOutcomeUnknown(result.ProblemDetails))
         {
             // The rows may be saved already, so the panel shows them as they are now.
@@ -866,11 +867,11 @@
     }
 
     /// <summary>
-    /// The ticket's rule for a fill with no empty row left (spec 0019): this row is saved only when its text
+    /// The ticket's rule for a fill with no row to fill left (spec 0019): this row is saved only when its text
     /// differs from the one the form shows, through the plain save, which writes what the fill would. An
     /// unchanged text writes nothing and spends no overwrite.
     /// </summary>
-    private async Task<bool> SaveWithNoEmptyRowLeftAsync(TranslationDetailResponse detail)
+    private async Task<bool> SaveWithNoRowToFillLeftAsync(TranslationDetailResponse detail)
     {
         if (IsStoredText(detail, _draftText!))
         {
@@ -1065,10 +1066,10 @@
             : null;
 
     /// <summary>The limit answer names the copy, so the translator knows the row alone may still fit (spec 0019).</summary>
-    private static ProblemDetails? FillProblem(ProblemDetails? problem, int emptyRows) =>
+    private static ProblemDetails? FillProblem(ProblemDetails? problem, int rowsToFill) =>
         problem is not null && ApiProblemCopy.ReadErrorCode(problem) == ApiProblemCopy.SaveBudgetExhaustedCode
             ? ApiProblemCopy.FrontendAuthored(
-                $"Kopia do {RowsGenitive(emptyRows)} nie mieści się w dziennym limicie zapisów. Sam ten wiersz możesz zapisać przyciskiem „Zapisz”.",
+                $"Kopia do {RowsGenitive(rowsToFill)} nie mieści się w dziennym limicie zapisów. Sam ten wiersz możesz zapisać przyciskiem „Zapisz”.",
                 status: StatusCodes.Status429TooManyRequests)
             : problem;
 
@@ -1086,10 +1087,10 @@
             ? "Nie wiadomo, czy tekst zapisano. Panel niżej pokazuje wiersze po tej próbie."
             : "Nie wiadomo, czy tekst zapisano.";
 
-    /// <summary>The stored text is saved in this row already; only the empty rows did not get it.</summary>
+    /// <summary>The stored text is saved in this row already; only the other rows did not get it.</summary>
     private string NotFilledLine(TranslationDetailResponse detail) =>
         IsStoredText(detail, _draftText ?? string.Empty)
-            ? "Tekstu nie wpisano jeszcze w puste wiersze."
+            ? "Tekstu nie wpisano jeszcze w wiersze bez zatwierdzonego tłumaczenia."
             : "Tekst nie jest jeszcze zapisany.";
 
     /// <summary>
@@ -1143,17 +1144,26 @@
             ? "Ostatni zatwierdzony tekst (poza grą)"
             : "Tekst w grze";
 
+    /// <summary>
+    /// "No row was left" is true only when the panel was read and has no fill link. In every other case with
+    /// nothing filled the rows left are drafts that already hold the text (#1648), and that sentence stays
+    /// true when the panel cannot be read.
+    /// </summary>
     private string FilledLine(int filled) =>
-        (Saved, filled) switch
+        (Saved, filled, NoRowToFillLeft: _sameSourceText is not null && FillLink is null) switch
         {
-            (true, 0) => "Tłumaczenie zapisano. Nie było już pustych wierszy z tym samym tekstem angielskim.",
-            (false, 0) => "Nie było już pustych wierszy z tym samym tekstem angielskim. Ten wiersz już miał ten tekst, więc nic nie zapisano.",
-            (true, _) => $"Tłumaczenie zapisano. Ten sam tekst wpisano też {InEmptyRows(filled)} z tym samym angielskim tekstem.",
-            (false, _) => $"Ten sam tekst wpisano {InEmptyRows(filled)} z tym samym angielskim tekstem. Ten wiersz już go miał, więc się nie zmienił."
+            (true, 0, true) => "Tłumaczenie zapisano. Nie było już wierszy bez zatwierdzonego tłumaczenia z tym samym tekstem angielskim.",
+            (false, 0, true) => "Nie było już wierszy bez zatwierdzonego tłumaczenia z tym samym tekstem angielskim. Ten wiersz już miał ten tekst, więc nic nie zapisano.",
+            (true, 0, false) => "Tłumaczenie zapisano. Pozostałe wiersze bez zatwierdzonego tłumaczenia z tym samym tekstem angielskim już miały ten tekst.",
+            (false, 0, false) => "Wszystkie wiersze bez zatwierdzonego tłumaczenia z tym samym tekstem angielskim już miały ten tekst, więc nic nie zapisano.",
+            (true, _, _) => $"Tłumaczenie zapisano. Ten sam tekst wpisano też {InFilledRows(filled)} z tym samym angielskim tekstem.",
+            (false, _, _) => $"Ten sam tekst wpisano {InFilledRows(filled)} z tym samym angielskim tekstem. Ten wiersz już go miał, więc się nie zmienił."
         };
 
-    private static string InEmptyRows(int count) =>
-        count == 1 ? "w 1 pustym wierszu" : string.Create(CultureInfo.InvariantCulture, $"w {count} pustych wierszach");
+    private static string InFilledRows(int count) =>
+        count == 1
+            ? "w 1 wierszu bez zatwierdzonego tłumaczenia"
+            : string.Create(CultureInfo.InvariantCulture, $"w {count} wierszach bez zatwierdzonego tłumaczenia");
 
     private static string RowsGenitive(int count) =>
         count == 1 ? "1 wiersza" : string.Create(CultureInfo.InvariantCulture, $"{count} wierszy");

@@ -25,20 +25,24 @@ public interface ITranslationRepository : IRepository<Translation, TranslationId
     Task<IReadOnlyList<Translation>> GetByIdsAsync(IReadOnlyList<TranslationId> ids, CancellationToken cancellationToken);
 
     /// <summary>
-    /// The live rows with no Polish whose source equals <paramref name="source"/> (text and both args
-    /// columns), <paramref name="exceptId"/> left out. Tracked, for the copy into identical rows (#1587).
+    /// The live rows with no approved translation (empty rows and drafts, #1648) whose source equals
+    /// <paramref name="source"/> (text and both args columns), <paramref name="exceptId"/> left out. A draft
+    /// that already holds <paramref name="storedText"/>, the text as the save stores it, is left out too.
+    /// Tracked, for the copy into identical rows (#1587).
     /// </summary>
-    Task<IReadOnlyList<Translation>> GetEmptyRowsWithSourceAsync(
+    Task<IReadOnlyList<Translation>> GetRowsToFillAsync(
         TranslationSource source,
         TranslationId exceptId,
+        string storedText,
         CancellationToken cancellationToken);
 
     /// <summary>
-    /// The number of rows <see cref="GetEmptyRowsWithSourceAsync"/> would load, without loading them.
+    /// The number of rows <see cref="GetRowsToFillAsync"/> would load, without loading them.
     /// </summary>
-    Task<int> CountEmptyRowsWithSourceAsync(
+    Task<RowsToFillCount> CountRowsToFillAsync(
         TranslationSource source,
         TranslationId exceptId,
+        string storedText,
         CancellationToken cancellationToken);
 
     void InsertRange(IEnumerable<Translation> translations);

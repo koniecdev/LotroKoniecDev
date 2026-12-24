@@ -31,8 +31,9 @@ public static class Rels
     public const string SameSourceText = "same-source-text";
 
     /// <summary>
-    /// Saves one text in a row and in every empty row with the same English and args (#1587). It is on the
-    /// <see cref="SameSourceText"/> panel, which knows whether such a row exists (ADR-0040 amendment).
+    /// Saves one text in a row and in every row with the same English and args that has no approved
+    /// translation (#1587, #1648). It is on the <see cref="SameSourceText"/> panel, which knows whether such
+    /// a row exists (ADR-0040 amendment).
     /// </summary>
     public const string FillIdentical = "fill-identical";
 

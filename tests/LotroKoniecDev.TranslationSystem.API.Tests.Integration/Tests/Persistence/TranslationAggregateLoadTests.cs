@@ -94,23 +94,24 @@ public sealed class TranslationAggregateLoadTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task GetEmptyRowsWithSourceAsync_ShouldLoadTheRowsWithTheirProposals()
+    public async Task GetRowsToFillAsync_ShouldLoadTheRowsWithTheirProposals()
     {
-        // Arrange: its rows have no proposal today, so only the statement shows that the load includes them.
+        // Arrange: an empty row and a draft, whose waiting proposal the copy replaces (#1648).
         (Translation seeded, _, _) = await SeedApprovedRowWithAWaitingProposalAsync(8);
-        await SeedEmptyRowAsync(9);
+        await SeedRowAsync(9, polish: null);
+        TranslationProposal waiting = (await SeedRowAsync(10, polish: "Szkic")).ShouldNotBeNull();
         using IServiceScope scope = _factory.Services.CreateScope();
         ITranslationRepository repository = scope.ServiceProvider.GetRequiredService<ITranslationRepository>();
         TranslationSource source = TranslationSource.Create("English", null, null).Value;
-        _factory.WriteContextSqlRecorder.Clear();
 
         // Act
-        IReadOnlyList<Translation> loaded = await repository.GetEmptyRowsWithSourceAsync(source, seeded.Id, CancellationToken.None);
+        IReadOnlyList<Translation> loaded = await repository.GetRowsToFillAsync(
+            source, seeded.Id, "Nowy tekst", CancellationToken.None);
 
         // Assert
-        loaded.ShouldHaveSingleItem().FragmentKey.GossipId.ShouldBe(9);
-        _factory.WriteContextSqlRecorder.Commands.ShouldContain(command =>
-            command.Contains("FROM translation.\"Translations\"") && command.Contains("\"TranslationProposals\""));
+        loaded.Select(row => row.FragmentKey.GossipId).ShouldBe([9, 10], ignoreOrder: true);
+        loaded.Single(row => row.FragmentKey.GossipId == 9).WaitingProposal.ShouldBeNull();
+        loaded.Single(row => row.FragmentKey.GossipId == 10).WaitingProposal.ShouldNotBeNull().Id.ShouldBe(waiting.Id);
     }
 
     [Fact]
@@ -200,16 +201,19 @@ public sealed class TranslationAggregateLoadTests : IAsyncLifetime
         return (row, live, waiting);
     }
 
-    private async Task SeedEmptyRowAsync(int gossipId)
+    /// <returns>The waiting proposal, or null for a row with no Polish.</returns>
+    private async Task<TranslationProposal?> SeedRowAsync(int gossipId, string? polish)
     {
         using IServiceScope scope = _factory.Services.CreateScope();
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
-        dbContext.Translations.Add(Translation.CreateUntranslated(
+        Translation row = Translation.CreateUntranslated(
             FragmentKey.Create(FileId, gossipId).Value,
             TranslationSource.Create("English", null, null).Value,
             _versionId,
-            Now).Value);
+            Now).Value;
+        dbContext.Translations.Add(row);
         await dbContext.SaveChangesAsync();
+        return polish is null ? null : await dbContext.SeedProposalAsync(row, polish, _seederId, Now);
     }
 
     private async Task ApplySourceChangeAsync(TranslationId id)

@@ -7,15 +7,15 @@ namespace LotroKoniecDev.TranslationSystem.Contracts.Translations;
 /// holds at most a page of them, rows with Polish first; <see cref="TotalCount"/> counts them all.
 /// <see cref="HasConflictingTranslations"/> covers the whole live group, the asked row included.
 /// </summary>
-/// <param name="EmptyIdenticalCount">
-/// The other live rows with no Polish whose args match too, which the <c>fill-identical</c> link would
-/// fill (#1587).
+/// <param name="FillableIdenticalCount">
+/// The other live rows with no approved translation (empty rows and drafts) whose args match too, which the
+/// <c>fill-identical</c> link can fill (#1587, #1648).
 /// </param>
 public sealed record SameSourceTextTranslationsResponse(
     IReadOnlyCollection<SameSourceTextItemResponse> Items,
     int TotalCount,
     bool HasConflictingTranslations,
-    int EmptyIdenticalCount = 0) : ILinksResponse
+    int FillableIdenticalCount = 0) : ILinksResponse
 {
     public IReadOnlyCollection<LinkDto> Links { get; set; } = [];
 }

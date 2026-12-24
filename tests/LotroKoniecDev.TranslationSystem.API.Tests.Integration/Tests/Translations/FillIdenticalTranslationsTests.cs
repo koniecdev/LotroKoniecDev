@@ -114,20 +114,29 @@ public sealed class FillIdenticalTranslationsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Fill_ShouldChangeOnlyTheEmptyLiveRowsWithTheSameTextAndArgs()
+    public async Task Fill_ShouldChangeOnlyTheLiveRowsWithTheSameTextAndArgsAndNoApprovedTranslation()
     {
-        // Arrange: one real twin, and one row of every kind that must stay as it is.
+        // Arrange: an empty twin and a draft, and one row of every kind that must stay as it is.
         Translation row = Row(1);
+        Translation approvedWithAWaitingCorrection = Row(5, polish: "Zatwierdzona włócznia", approve: true);
+        Translation needsReviewWithAWaitingText = NeedsReviewRow(7, "Stara włócznia");
         await SeedAsync(
             row,
             Row(2),
             Row(3, polish: "Inna włócznia"),
             Row(4, polish: "Zatwierdzona włócznia", approve: true),
-            NeedsReviewRow(5, "Stara włócznia"),
-            Row(6, removed: true),
-            Row(7, argsOrder: "1", argsId: "1"),
-            Row(8, source: "Wooden Spear[n]"),
-            Row(9, source: "wooden spear[E]"));
+            approvedWithAWaitingCorrection,
+            NeedsReviewRow(6, "Stara włócznia"),
+            needsReviewWithAWaitingText,
+            Row(8, removed: true),
+            Row(9, polish: "Usunięta włócznia", removed: true),
+            Row(10, argsOrder: "1", argsId: "1"),
+            Row(11, polish: "Inna włócznia", argsOrder: "1", argsId: "1"),
+            Row(12, source: "Wooden Spear[n]"),
+            Row(13, source: "Wooden Spear[n]", polish: "Inna włócznia"),
+            Row(14, source: "wooden spear[E]"));
+        await AddWaitingProposalAsync(approvedWithAWaitingCorrection.Id, "Poprawiona włócznia");
+        await AddWaitingProposalAsync(needsReviewWithAWaitingText.Id, "Poprawiona włócznia");
         IReadOnlyList<Translation> before = await ReadRowsAsync();
 
         // Act
@@ -135,14 +144,78 @@ public sealed class FillIdenticalTranslationsTests : IAsyncLifetime
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await response.Content.ReadFromJsonAsync<FillIdenticalTranslationsResponse>(JsonOptions))!.FilledCount.ShouldBe(1);
+        (await response.Content.ReadFromJsonAsync<FillIdenticalTranslationsResponse>(JsonOptions))!.FilledCount.ShouldBe(2);
         IReadOnlyList<Translation> after = await ReadRowsAsync();
-        after.Where(translation => translation.FragmentKey.GossipId is 1 or 2)
-            .ShouldAllBe(translation => translation.TranslatedText == Polish);
-        after.Where(translation => translation.FragmentKey.GossipId > 2)
-            .Select(translation => (translation.FragmentKey.GossipId, translation.TranslatedText, translation.Status, translation.UpdatedAt))
-            .ShouldBe(before.Where(translation => translation.FragmentKey.GossipId > 2)
-                .Select(translation => (translation.FragmentKey.GossipId, translation.TranslatedText, translation.Status, translation.UpdatedAt)));
+        after.Where(translation => translation.FragmentKey.GossipId is 1 or 2 or 3)
+            .ShouldAllBe(translation => translation.TranslatedText == Polish && translation.Status == TranslationStatus.Draft);
+        after.Where(translation => translation.FragmentKey.GossipId > 3).Select(StateOf)
+            .ShouldBe(before.Where(translation => translation.FragmentKey.GossipId > 3).Select(StateOf));
+    }
+
+    [Fact]
+    public async Task Fill_OverDraftsOfSomeoneElse_ShouldReplaceEachWaitingProposalAndKeepItInTheHistory()
+    {
+        // Arrange: one save replaces this row's own draft and two others next to two empty rows, so the
+        // database must see every "replaced" before the new waiting proposals (ADR-0078 §4).
+        Translation row = Row(1, polish: "Stara włócznia");
+        Translation[] drafts = [Row(3, polish: "Inna włócznia"), Row(5, polish: "Cudza włócznia")];
+        await SeedAsync(row, Row(2), drafts[0], Row(4), drafts[1]);
+        IReadOnlyList<TranslationProposal> seeded = await ReadProposalsAsync();
+        Guid subject = Guid.NewGuid();
+        using HttpClient client = Client(_factory, AuthConstants.Roles.Translator, subject);
+
+        // Act
+        HttpResponseMessage response = await FillAsync(client, row.Id, Polish);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await response.Content.ReadFromJsonAsync<FillIdenticalTranslationsResponse>(JsonOptions))!.FilledCount.ShouldBe(4);
+        TranslatorId caller = await TranslatorIdOfAsync(_factory, subject);
+        IReadOnlyList<Translation> stored = await ReadRowsAsync();
+        IReadOnlyList<TranslationProposal> proposals = await ReadProposalsAsync();
+        stored.ShouldAllBe(translation => translation.TranslatedText == Polish
+            && translation.Status == TranslationStatus.Draft
+            && translation.SubmittedById == caller);
+
+        List<TranslationProposal> replaced = proposals
+            .Where(proposal => seeded.Any(old => old.Id == proposal.Id))
+            .ToList();
+        replaced.Count.ShouldBe(3);
+        replaced.ShouldAllBe(old => old.Outcome == TranslationProposalOutcome.Replaced && old.AuthorId == _seederId);
+        replaced.Select(old => old.Text.Value).ShouldBe(
+            ["Stara włócznia", "Inna włócznia", "Cudza włócznia"], ignoreOrder: true);
+
+        TranslationProposalId savedId = stored.Single(translation => translation.Id == row.Id).WaitingProposalId!.Value;
+        List<TranslationProposal> copies = proposals
+            .Where(proposal => proposal.Origin is TranslationProposalOrigin.IdenticalTextCopy)
+            .ToList();
+        copies.Select(copy => copy.TranslationId).ShouldBe(
+            stored.Where(translation => translation.Id != row.Id).Select(translation => translation.Id), ignoreOrder: true);
+        copies.ShouldAllBe(copy => copy.CopiedFromProposalId == savedId
+            && copy.AuthorId == caller
+            && copy.Outcome == TranslationProposalOutcome.Waiting);
+        (await CountPermitsAsync()).ShouldBe((5, 3));
+    }
+
+    [Fact]
+    public async Task Fill_WhenADraftAlreadyHoldsTheStoredFormOfTheText_ShouldLeaveItAndSpendNoPermitOnIt()
+    {
+        // Arrange: the typed text carries a character and a line break that the save removes. The compare is
+        // exact, so a draft that differs only in a capital letter is another text.
+        Translation row = Row(1);
+        await SeedAsync(row, Row(2, polish: Polish), Row(3, polish: "drewniana włócznia"));
+        Translation sameBefore = (await ReadRowsAsync()).Single(translation => translation.FragmentKey.GossipId == 2);
+
+        // Act
+        HttpResponseMessage response = await FillAsync(TranslatorClient(), row.Id, Polish + "\u0007\r\n");
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await response.Content.ReadFromJsonAsync<FillIdenticalTranslationsResponse>(JsonOptions))!.FilledCount.ShouldBe(1);
+        IReadOnlyList<Translation> stored = await ReadRowsAsync();
+        stored.ShouldAllBe(translation => translation.TranslatedText == Polish);
+        StateOf(stored.Single(translation => translation.FragmentKey.GossipId == 2)).ShouldBe(StateOf(sameBefore));
+        (await CountPermitsAsync()).ShouldBe((2, 1));
     }
 
     [Fact]
@@ -193,7 +266,7 @@ public sealed class FillIdenticalTranslationsTests : IAsyncLifetime
     {
         // Arrange: every write of a fill is a waiting proposal (spec 0014), so even a rebuild keeps the file.
         Translation row = Row(1, polish: "Stara włócznia", approve: true);
-        await SeedAsync(row, Row(2));
+        await SeedAsync(row, Row(2), Row(3, polish: "Inna włócznia"));
         await RebuildArtifactAsync();
         string fileBefore = await (await _factory.CreateClient().GetAsync(FileRoute)).Content.ReadAsStringAsync();
 
@@ -269,7 +342,7 @@ public sealed class FillIdenticalTranslationsTests : IAsyncLifetime
             $"/api/v1/translations/{row.Id.Value}/same-source-text", JsonOptions))!;
 
         // Assert
-        panel.EmptyIdenticalCount.ShouldBe(1);
+        panel.FillableIdenticalCount.ShouldBe(1);
     }
 
     [Fact]
@@ -299,7 +372,7 @@ public sealed class FillIdenticalTranslationsTests : IAsyncLifetime
         int expectedPermits,
         int expectedOverwrites)
     {
-        // Arrange: the row has Polish, so only its own save can be an overwrite.
+        // Arrange: only this row has Polish, so only its own save is an overwrite.
         Translation row = Row(1, polish: "Stara włócznia");
         await SeedAsync(row, Row(2), Row(3));
 
@@ -327,6 +400,29 @@ public sealed class FillIdenticalTranslationsTests : IAsyncLifetime
         response.StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
         (await ReadErrorCodeAsync(response)).ShouldBe("Translations.SaveBudgetExhausted");
         (await ReadRowsAsync()).ShouldAllBe(translation => translation.TranslatedText == null);
+        (await CountPermitsAsync()).ShouldBe((0, 0));
+    }
+
+    [Fact]
+    public async Task Fill_WhenTheDraftsDoNotFitTheOverwriteLimit_ShouldRefuseWithTheOverwriteCodeAndChangeNoRow()
+    {
+        // Arrange: two drafts to replace and one overwrite allowed. The save limit has room for every row, and
+        // the refusal comes before a permit is written (ADR-0072 amendment of 2026-12-24).
+        Translation row = Row(1);
+        await SeedAsync(row, Row(2), Row(3, polish: "Inna włócznia"), Row(4, polish: "Cudza włócznia"));
+        CountPermitInserts interceptor = new();
+        await using WebApplicationFactory<Program> host = CreateHost(saveLimit: 100, overwriteLimit: 1, interceptor: interceptor);
+        using HttpClient client = Client(host, AuthConstants.Roles.Translator, Guid.NewGuid());
+
+        // Act
+        HttpResponseMessage response = await FillAsync(client, row.Id, Polish);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
+        (await ReadErrorCodeAsync(response)).ShouldBe("Translations.OverwriteBudgetExhausted");
+        (await ReadRowsAsync()).Select(translation => translation.TranslatedText)
+            .ShouldBe([null, null, "Inna włócznia", "Cudza włócznia"]);
+        interceptor.Inserts.ShouldBe(0);
         (await CountPermitsAsync()).ShouldBe((0, 0));
     }
 
@@ -373,11 +469,11 @@ public sealed class FillIdenticalTranslationsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Fill_WhenNoEmptyRowIsLeft_ShouldSaveTheRowAloneAndReportNoFilledRow()
+    public async Task Fill_WhenOnlyApprovedRowsAreLeft_ShouldSaveTheRowAloneAndReportNoFilledRow()
     {
         // Arrange
         Translation row = Row(1);
-        await SeedAsync(row, Row(2, polish: "Inna włócznia"));
+        await SeedAsync(row, Row(2, polish: "Inna włócznia", approve: true));
 
         // Act
         HttpResponseMessage response = await FillAsync(TranslatorClient(), row.Id, Polish);
@@ -391,9 +487,9 @@ public sealed class FillIdenticalTranslationsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Fill_WithAnUnchangedTextAndNoEmptyRow_ShouldWriteNothingAndSpendNothing()
+    public async Task Fill_WhenEveryRowAlreadyHoldsTheText_ShouldWriteNothingAndSpendNothing()
     {
-        // Arrange
+        // Arrange: a second press after a fill, because the panel still offers the drafts.
         Translation row = Row(1, polish: Polish);
         await SeedAsync(row, Row(2, polish: Polish));
 
@@ -410,26 +506,51 @@ public sealed class FillIdenticalTranslationsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Fill_WhenATwinWasFilledAfterThePanelWasRead_ShouldLeaveItAndCountOnlyTheRealEmptyRows()
+    public async Task Fill_WhenATwinWasApprovedAfterThePanelWasRead_ShouldLeaveItAndCountOnlyTheRealRows()
     {
-        // Arrange: the panel counts three empty rows, then someone saves one of them.
+        // Arrange: the panel counts three rows to fill, then an admin approves one of them.
         Translation row = Row(1);
-        await SeedAsync(row, Row(2), Row(3), Row(4));
+        Translation approvedLater = Row(3, polish: "Cudza włócznia");
+        await SeedAsync(row, Row(2), approvedLater, Row(4));
         using HttpClient client = TranslatorClient();
         SameSourceTextTranslationsResponse panel = (await client.GetFromJsonAsync<SameSourceTextTranslationsResponse>(
             $"/api/v1/translations/{row.Id.Value}/same-source-text", JsonOptions))!;
-        HttpResponseMessage otherSave = await client.SaveTranslatedTextAsync(_factory, FileId, 3, "Cudza włócznia");
+        await ApproveWaitingAsync(approvedLater.Id);
 
         // Act
         HttpResponseMessage response = await FillAsync(client, row.Id, Polish);
 
         // Assert
-        panel.EmptyIdenticalCount.ShouldBe(3);
+        panel.FillableIdenticalCount.ShouldBe(3);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await response.Content.ReadFromJsonAsync<FillIdenticalTranslationsResponse>(JsonOptions))!.FilledCount.ShouldBe(2);
+        IReadOnlyList<Translation> stored = await ReadRowsAsync();
+        stored.Select(translation => translation.TranslatedText).ShouldBe([Polish, Polish, "Cudza włócznia", Polish]);
+        stored[2].Status.ShouldBe(TranslationStatus.Approved);
+        stored[2].WaitingProposalId.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Fill_WhenATwinGotADraftAfterThePanelWasRead_ShouldReplaceIt()
+    {
+        // Arrange (owner decision 1 of 2026-12-05 on #1648: a draft by any author).
+        Translation row = Row(1);
+        await SeedAsync(row, Row(2), Row(3));
+        using HttpClient client = TranslatorClient();
+        await client.GetFromJsonAsync<SameSourceTextTranslationsResponse>(
+            $"/api/v1/translations/{row.Id.Value}/same-source-text", JsonOptions);
+        HttpResponseMessage otherSave = await TranslatorClient().SaveTranslatedTextAsync(_factory, FileId, 3, "Cudza włócznia");
+
+        // Act
+        HttpResponseMessage response = await FillAsync(client, row.Id, Polish);
+
+        // Assert
         otherSave.StatusCode.ShouldBe(HttpStatusCode.OK);
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await response.Content.ReadFromJsonAsync<FillIdenticalTranslationsResponse>(JsonOptions))!.FilledCount.ShouldBe(2);
-        (await ReadRowsAsync()).Select(translation => translation.TranslatedText)
-            .ShouldBe([Polish, Polish, "Cudza włócznia", Polish]);
+        (await ReadRowsAsync()).ShouldAllBe(translation => translation.TranslatedText == Polish);
+        (await ReadProposalsAsync()).Single(proposal => proposal.Text.Value == "Cudza włócznia")
+            .Outcome.ShouldBe(TranslationProposalOutcome.Replaced);
     }
 
     [Fact]
@@ -451,6 +572,37 @@ public sealed class FillIdenticalTranslationsTests : IAsyncLifetime
         (await ReadRowsAsync()).Select(translation => translation.TranslatedText)
             .ShouldBe([null, null, "Cudza włócznia", null]);
         (await CountPermitsAsync()).ShouldBe((0, 0));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Fill_WhenADraftIsApprovedOrSavedInParallel_ShouldAnswer409ChangeNoRowAndLeaveNoPermit(bool approved)
+    {
+        // Arrange: the fill loaded draft 3, then an approve or another save commits before the fill's write.
+        // The approve is caught by the row's own version, the save by the one-waiting index (ADR-0078 §6).
+        Translation row = Row(1);
+        Translation draft = Row(3, polish: "Cudza włócznia");
+        await SeedAsync(row, Row(2), draft, Row(4, polish: "Inna włócznia"));
+        ChangeTwinBeforeTheFillWrites interceptor = new(
+            gossipId: 3,
+            () => approved ? ApproveWaitingAsync(draft.Id) : AddWaitingProposalAsync(draft.Id, "Nowsza włócznia"));
+        await using WebApplicationFactory<Program> host = CreateHost(saveLimit: 1_000, interceptor: interceptor);
+        using HttpClient client = Client(host, AuthConstants.Roles.Translator, Guid.NewGuid());
+
+        // Act
+        HttpResponseMessage response = await FillAsync(client, row.Id, Polish);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await ReadErrorCodeAsync(response)).ShouldBe("Db.ConcurrencyConflict");
+        IReadOnlyList<Translation> stored = await ReadRowsAsync();
+        stored.Select(translation => translation.TranslatedText)
+            .ShouldBe([null, null, approved ? "Cudza włócznia" : "Nowsza włócznia", "Inna włócznia"]);
+        stored[2].Status.ShouldBe(approved ? TranslationStatus.Approved : TranslationStatus.Draft);
+        (await ReadProposalsAsync()).ShouldNotContain(proposal => proposal.Text.Value == Polish);
+        (await CountPermitsAsync()).ShouldBe((0, 0));
+        HandlerEntries(EventIds.TranslationOverwritten).ShouldBeEmpty();
     }
 
     [Fact]
@@ -654,11 +806,11 @@ public sealed class FillIdenticalTranslationsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Fill_ShouldWriteOneInformationLineThatNamesTheRowAndTheFilledCount()
+    public async Task Fill_ShouldWriteOneInformationLineForTheFillAndOneOverwriteLinePerReplacedDraft()
     {
         // Arrange
         Translation row = Row(1);
-        await SeedAsync(row, Row(2), Row(3));
+        await SeedAsync(row, Row(2), Row(3, polish: "Inna włócznia"), Row(4, polish: "Cudza włócznia"));
         await using WebApplicationFactory<Program> host = CreateHost(saveLimit: 1_000);
         using HttpClient client = Client(host, AuthConstants.Roles.Translator, Guid.NewGuid());
 
@@ -667,42 +819,48 @@ public sealed class FillIdenticalTranslationsTests : IAsyncLifetime
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        List<CapturingLoggerFactory.LogEntry> filled = _loggerFactory.Entries
-            .Where(entry => entry.Category == HandlerLogCategory && entry.EventId.Id == EventIds.IdenticalRowsFilled)
-            .ToList();
+        List<CapturingLoggerFactory.LogEntry> filled = HandlerEntries(EventIds.IdenticalRowsFilled);
         filled.Count.ShouldBe(1);
         filled[0].Level.ShouldBe(LogLevel.Information);
         filled[0].Message.ShouldContain($"({FileId}, 1)");
-        filled[0].Message.ShouldContain("into 2 empty rows");
+        filled[0].Message.ShouldContain("into 3 rows");
+        filled[0].Message.ShouldContain("2 of them drafts");
         filled[0].Message.ShouldNotStartWith(TranslationSaveBudgetLogText.OverwrittenPrefix);
         filled[0].Message.ShouldNotStartWith(TranslationSaveBudgetLogText.BudgetPrefix);
+        HandlerEntries(EventIds.TranslationOverwritten).Count.ShouldBe(2);
     }
 
     [Theory]
     [InlineData(2_000)]
     [InlineData(14_000)]
-    public async Task Fill_IntoALargeGroup_ShouldFillEveryRow(int emptyRows)
+    public async Task Fill_IntoALargeGroup_ShouldFillEveryEmptyRowAndThenReplaceEveryDraft(int emptyRows)
     {
         // Arrange: 2,000 is the size of a common one-word group; 14,000 is just above the largest group on
-        // prod (13,682 rows, 2026-11-27). The time is written to the output for the PR, never asserted.
+        // prod (13,682 rows, 2026-11-27). The times are written to the output for the PR, never asserted.
         Translation row = Row(1);
         await SeedManyAsync(row, emptyRows);
-        await using WebApplicationFactory<Program> host = CreateHost(saveLimit: emptyRows + 1);
+        await using WebApplicationFactory<Program> host = CreateHost(saveLimit: 2 * (emptyRows + 1));
         using HttpClient budgetedClient = Client(host, AuthConstants.Roles.Translator, Guid.NewGuid());
         budgetedClient.Timeout = TimeSpan.FromMinutes(5);
         Stopwatch stopwatch = Stopwatch.StartNew();
 
         // Act
-        HttpResponseMessage response = await FillAsync(budgetedClient, row.Id, Polish);
-        stopwatch.Stop();
+        HttpResponseMessage first = await FillAsync(budgetedClient, row.Id, Polish);
+        TimeSpan firstTime = stopwatch.Elapsed;
+        stopwatch.Restart();
+        HttpResponseMessage second = await FillAsync(budgetedClient, row.Id, "Nowa włócznia");
+        TimeSpan secondTime = stopwatch.Elapsed;
 
         // Assert
         _output.WriteLine(string.Create(
-            CultureInfo.InvariantCulture, $"Fill of {emptyRows} empty rows: {stopwatch.Elapsed.TotalSeconds:F2} s"));
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await response.Content.ReadFromJsonAsync<FillIdenticalTranslationsResponse>(JsonOptions))!.FilledCount.ShouldBe(emptyRows);
-        (await CountTranslatedRowsAsync()).ShouldBe(emptyRows + 1);
-        (await CountPermitsAsync()).ShouldBe((emptyRows + 1, 0));
+            CultureInfo.InvariantCulture,
+            $"Fill of {emptyRows} empty rows: {firstTime.TotalSeconds:F2} s, then of {emptyRows} drafts: {secondTime.TotalSeconds:F2} s"));
+        first.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await first.Content.ReadFromJsonAsync<FillIdenticalTranslationsResponse>(JsonOptions))!.FilledCount.ShouldBe(emptyRows);
+        second.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await second.Content.ReadFromJsonAsync<FillIdenticalTranslationsResponse>(JsonOptions))!.FilledCount.ShouldBe(emptyRows);
+        (await CountRowsWithTextAsync("Nowa włócznia")).ShouldBe(emptyRows + 1);
+        (await CountPermitsAsync()).ShouldBe((2 * (emptyRows + 1), emptyRows + 1));
     }
 
     public FillIdenticalTranslationsTests(TranslationSystemApiFactory factory, ITestOutputHelper output)
@@ -735,18 +893,20 @@ public sealed class FillIdenticalTranslationsTests : IAsyncLifetime
         return client;
     }
 
-    private WebApplicationFactory<Program> CreateHost(int saveLimit, IInterceptor? interceptor = null)
+    private WebApplicationFactory<Program> CreateHost(int saveLimit, int? overwriteLimit = null, IInterceptor? interceptor = null)
     {
+        string saves = saveLimit.ToString(CultureInfo.InvariantCulture);
+        string overwrites = (overwriteLimit ?? saveLimit).ToString(CultureInfo.InvariantCulture);
         return _factory.WithWebHostBuilder(builder =>
         {
             builder.ConfigureAppConfiguration((_, configBuilder) =>
             {
                 configBuilder.AddInMemoryCollection(new Dictionary<string, string?>
                 {
-                    { "TranslationSaveBudget:SaveLimit", saveLimit.ToString(CultureInfo.InvariantCulture) },
-                    { "TranslationSaveBudget:SaveAlertThreshold", saveLimit.ToString(CultureInfo.InvariantCulture) },
-                    { "TranslationSaveBudget:OverwriteLimit", saveLimit.ToString(CultureInfo.InvariantCulture) },
-                    { "TranslationSaveBudget:OverwriteAlertThreshold", saveLimit.ToString(CultureInfo.InvariantCulture) }
+                    { "TranslationSaveBudget:SaveLimit", saves },
+                    { "TranslationSaveBudget:SaveAlertThreshold", saves },
+                    { "TranslationSaveBudget:OverwriteLimit", overwrites },
+                    { "TranslationSaveBudget:OverwriteAlertThreshold", overwrites }
                 });
             });
 
@@ -857,6 +1017,24 @@ public sealed class FillIdenticalTranslationsTests : IAsyncLifetime
         await dbContext.SeedProposalAsync(row, polish, _seederId, Now.AddMinutes(30));
     }
 
+    private async Task ApproveWaitingAsync(TranslationId id)
+    {
+        using IServiceScope scope = _factory.Services.CreateScope();
+        ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
+        Translation row = await dbContext.Translations.SingleAsync(translation => translation.Id == id);
+        await dbContext.SeedApprovalAsync(row, _seederId, Now.AddMinutes(30));
+    }
+
+    private List<CapturingLoggerFactory.LogEntry> HandlerEntries(int eventId)
+        => _loggerFactory.Entries
+            .Where(entry => entry.Category == HandlerLogCategory && entry.EventId.Id == eventId)
+            .ToList();
+
+    /// <summary>Everything a fill would change in a row.</summary>
+    private static (long, string?, TranslationStatus, TranslatorId?, TranslationProposalId?, TranslationProposalId?, DateTimeOffset) StateOf(
+        Translation row)
+        => (row.FragmentKey.GossipId, row.TranslatedText, row.Status, row.SubmittedById, row.LiveProposalId, row.WaitingProposalId, row.UpdatedAt);
+
     private async Task<IReadOnlyList<Translation>> ReadRowsAsync()
     {
         using IServiceScope scope = _factory.Services.CreateScope();
@@ -867,11 +1045,11 @@ public sealed class FillIdenticalTranslationsTests : IAsyncLifetime
             .ToListAsync();
     }
 
-    private async Task<int> CountTranslatedRowsAsync()
+    private async Task<int> CountRowsWithTextAsync(string polish)
     {
         using IServiceScope scope = _factory.Services.CreateScope();
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
-        return await dbContext.Translations.CountAsync(translation => translation.TranslatedText != null);
+        return await dbContext.Translations.CountAsync(translation => translation.TranslatedText == polish);
     }
 
     private async Task<(int Saves, int Overwrites)> CountPermitsAsync()
@@ -949,6 +1127,38 @@ public sealed class FillIdenticalTranslationsTests : IAsyncLifetime
             _fileId = fileId;
             _gossipId = gossipId;
             _polish = polish;
+        }
+    }
+
+    /// <summary>
+    /// Runs a change of one twin once, right before the fill's write. The change uses its own connection, as a
+    /// parallel request would.
+    /// </summary>
+    private sealed class ChangeTwinBeforeTheFillWrites : SaveChangesInterceptor
+    {
+        private readonly long _gossipId;
+        private readonly Func<Task> _change;
+        private int _done;
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            bool fillsTheTwin = eventData.Context!.ChangeTracker.Entries<Translation>()
+                .Any(entry => entry.State == EntityState.Modified && entry.Entity.FragmentKey.GossipId == _gossipId);
+            if (fillsTheTwin && Interlocked.Exchange(ref _done, 1) == 0)
+            {
+                await _change();
+            }
+
+            return await base.SavingChangesAsync(eventData, result, cancellationToken);
+        }
+
+        public ChangeTwinBeforeTheFillWrites(long gossipId, Func<Task> change)
+        {
+            _gossipId = gossipId;
+            _change = change;
         }
     }
 

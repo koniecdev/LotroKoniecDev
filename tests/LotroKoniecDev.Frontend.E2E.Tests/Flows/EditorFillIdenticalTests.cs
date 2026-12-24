@@ -15,7 +15,7 @@ public sealed class EditorFillIdenticalTests : E2ETestBase
     private static readonly LocatorWaitForOptions LongWait = new() { Timeout = 30_000 };
 
     [Fact]
-    public async Task Fill_saves_the_typed_text_in_this_row_and_in_every_empty_row_with_the_same_English()
+    public async Task Fill_saves_the_typed_text_in_this_row_and_in_every_row_with_the_same_English()
     {
         // Arrange
         await AuthActions.LoginAsync(Page, Fixture, Fixture.Admin);
@@ -31,16 +31,18 @@ public sealed class EditorFillIdenticalTests : E2ETestBase
         await Page.GetByRole(AriaRole.Button, new() { Name = $"Zapisz we wszystkich identycznych ({TranslationRowsSeed.FillGroupRows - 1})", Exact = true })
             .ClickAsync();
 
-        // Assert: the panel then shows the copies, and no empty row is left to offer.
+        // Assert: the panel then shows the copies, and the button still offers them, because a copy is a draft
+        // that a new text can replace (#1648).
         await Page.GetByText(
-                $"Tłumaczenie zapisano. Ten sam tekst wpisano też w {TranslationRowsSeed.FillGroupRows - 1} pustych wierszach z tym samym angielskim tekstem.",
+                $"Tłumaczenie zapisano. Ten sam tekst wpisano też w {TranslationRowsSeed.FillGroupRows - 1} wierszach bez zatwierdzonego tłumaczenia z tym samym angielskim tekstem.",
                 new() { Exact = true })
             .WaitForAsync(LongWait);
         IReadOnlyList<string> panelRows = await Page.Locator(".same-source tbody tr").AllInnerTextsAsync();
         panelRows.Count.ShouldBe(TranslationRowsSeed.FillGroupRows - 1);
         panelRows.ShouldAllBe(row => row.Contains(Polish, StringComparison.Ordinal)
             && row.Contains("Wersja robocza", StringComparison.OrdinalIgnoreCase));
-        (await Page.Locator("button[value='fill']").CountAsync()).ShouldBe(0);
+        (await Page.Locator("button[value='fill']").InnerTextAsync())
+            .ShouldBe($"Zapisz we wszystkich identycznych ({TranslationRowsSeed.FillGroupRows - 1})");
     }
 
     public EditorFillIdenticalTests(PlaywrightStackFixture fixture) : base(fixture)

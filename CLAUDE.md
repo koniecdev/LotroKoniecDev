@@ -123,7 +123,7 @@ The order is fixed (precedent #726 → #728):
 | Touch the update lifecycle (GameVersion, import diff, invalidation, distribution, CLI sync) | `docs/specs/0001-game-update-lifecycle-and-translation-invalidation.md` |
 | Touch a save, an approve, a fill or anything that reads the Polish text of a row | `docs/specs/0014-translation-review-flow.md` + **ADR-0078**: every save is a waiting proposal inside the row's aggregate, the row keeps the live text, and every load brings the row with its two proposals (EF auto-includes them, the import's load too) |
 | Touch update-day behaviour on the client (sentinel, orchestrator, any new DAT write path) | `docs/specs/0012-update-resilience.md` (Tier 0/1 rules as amended 2026-08-17) + **ADR-0047**: every write goes through the per-row source guard; the no-masking invariant has no path exceptions |
-| Touch the game-content catalog (CatalogEntry/TextSlot, Companion zip import, catalog browser, memberships) | `docs/specs/0008-game-content-catalog-layer.md` + `docs/knowledge-base/lotro-companion-data-model.md` (the verified `key:<FileId>:<GossipId>` join; never join on text). Naming rule: **never "entity"** in this layer |
+| Touch the game-content catalog (CatalogEntry/TextSlot, Companion zip import, catalog browser, memberships) | `docs/specs/0008-game-content-catalog-layer.md` + **ADR-0086** (imported reference data; a DID is unique only with its kind) + `docs/knowledge-base/lotro-companion-data-model.md` (the verified `key:<FileId>:<GossipId>` join; never join on text). Naming rule: **never "entity"** in this layer |
 | Implement a feature whose business rules are fuzzy | **`/spec`** first (seed → questions → agreed spec in `docs/specs/`) |
 | Plan any ticket's fix, or act on a negative claim, a cause outside the repo, or a ticket's own conclusion | the **`ticket-triage`** agent writes the verdict and the plan, then **`/buddy`** with its design challenge, before the verdict is posted, on every ticket (no `/buddy` → its fallback agent): `/ticket` step 2 |
 | Review a finished change | the reviewers that `/ticket` step 7 names ("Who reviews each round") on every diff, small ones too, fresh ones per round until the review ends as that block says (no round limit, #1556), then `/code-review` as the second pass; before each round with an Opus reviewer a **`test-gap-hunter`** on the session's model tries one mutant on every changed branch and drafts the missing tests (#1747); the whole suite runs once per commit in a **`gate-runner`** run in its own throwaway worktree, for every round and every push that no green gate report covers yet (`/ticket` steps 7 and 8) |
@@ -805,7 +805,7 @@ this repo's settings and their reasons are in `docs/claude-loop.md`.
   pipeline; **ADR-0034** moved the hosting off Azure). Ops details: `docs/deployment/runbook.md`.
 - **LEGAL — GDPR/compliance pack: DONE** (epic #459). Account-takeover hardening continues under
   epic SEC-00 (#691).
-- **M7 — Game-content catalog: NEXT UP** (spec 0008, agreed 2026-07-06; epic #362, tickets
+- **M7 — Game-content catalog: started** (spec 0008, agreed 2026-07-06; ADR-0086; epic #362, tickets
   #363–#375). Catalog entries join the flat rows **by `(FileId, GossipId)` keys, never text**, and
   the lens never changes translations or triggers the artifact. Naming rule: **CatalogEntry, never
   "entity"** (user decision 2026-07-06).

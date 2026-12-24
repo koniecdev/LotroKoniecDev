@@ -265,9 +265,11 @@ walidują w `Create(...)` przez `Result` i są niezmienne.
 |---|---|---|
 | `FragmentKey` | `…TranslationAggregate/ValueObjects/FragmentKey.cs` | `FileId > 0` i `GossipId >= 0`; tożsamość `(FileId, GossipId)`: `FileId` wskazuje subplik DAT, `GossipId` (8 bajtów) fragment w nim |
 | `TranslationSource` | `…TranslationAggregate/ValueObjects/TranslationSource.cs` | `Text` + `ArgsOrder` + `ArgsId` jako **jedna** wartość (inny układ placeholderów = inne znaczenie); pusta kolumna argumentów i `NULL` dają `null`; tekst jest surowy, bez escape'u z pliku (ADR-0039); `RemoveTrailingLineBreaksFrom` — reguła końcowych nowych linii polskiego (niżej); `CheckPlaceholderCountOf` / `CountPlaceholders` — polski musi mieć tyle znaczników co ten angielski (niżej) |
-| `LotroNotationVersion` | `…GameVersionAggregate/ValueObjects/LotroNotationVersion.cs` | gramatyka `digits(.digits)*`, od jednego do trzech członów (aneks ADR-0003 z 2026-08-28), max 12 znaków; **forma kanoniczna**: końcowe zera są obcinane, więc `48` = `48.0` = `48.0.0` (ADR-0003) |
+| `LotroNotationVersion` | `…GameVersionAggregate/ValueObjects/LotroNotationVersion.cs` | gramatyka `digits(.digits)*`, od jednego do trzech członów (aneks ADR-0003 z 2026-08-28), max 11 znaków; **forma kanoniczna**: końcowe zera są obcinane, więc `48` = `48.0` = `48.0.0` (ADR-0003) |
 | `DisplayName` | `…TranslatorAggregate/ValueObjects/DisplayName.cs` | niepuste, ≤ **150** znaków (po trim) |
 | `Email` | `…TranslatorAggregate/ValueObjects/Email.cs` | niepuste, ≤ **250**, regex `^[^@\s]+@[^@\s]+\.[^@\s]+$`; opcjonalny na `Translator` |
+| `CatalogEntryDid` | `Domain/Catalog/ValueObjects/CatalogEntryDid.cs` | id z gry (DID) od **1879048192** do **2147483647**; wskazuje wpis katalogu tylko razem z rodzajem (ADR-0086) |
+| `CatalogKind` | `Domain/Catalog/ValueObjects/CatalogKind.cs` | rodzaj wpisu katalogu: niepuste, ≤ **50** znaków (po trim), tylko litery i cyfry ASCII; pierwsza litera staje się wielka (`privateEncounter` → `PrivateEncounter`) |
 
 **Końcowe nowe linie polskiego (#1476, ADR-0039, poprawka z 2026-11-21).**
 `TranslationSource.RemoveTrailingLineBreaksFrom(translatedText)` to reguła dla każdej ścieżki, która
@@ -299,8 +301,8 @@ woła ją na `Translation.Source`, zanim cokolwiek zapisze. Ścieżka,
 która tylko kopiuje istniejący tekst (np. ponowne zatwierdzenie wiersza `NeedsReview`), nie może
 rzucać: po imporcie taki wiersz może słusznie mieć inną liczbę.
 
-Strongly-typed ID (`TranslationId`, `GameVersionId`, `TranslatorId`, `PrecomputedTranslationFileId`)
-leżą w `TranslationSystem.Primitives`; `IdentityId` (wspólny z Auth) leży w
+Strongly-typed ID (`TranslationId`, `GameVersionId`, `TranslatorId`, `PrecomputedTranslationFileId`,
+`CatalogEntryId`) leżą w `TranslationSystem.Primitives`; `IdentityId` (wspólny z Auth) leży w
 `SharedKernel/StronglyTypedIds`. To ręcznie pisane `readonly record struct` z interfejsem
 `IStronglyTypedId<T>`, bez pakietu ani generatora (ADR-0010). Nowe ID to **GUID v7**
 (`Guid.CreateVersion7()`, uporządkowane w czasie). W JSON są **gołym stringiem GUID**
@@ -393,7 +395,7 @@ Strona odczytu (`PrecomputedTranslationFileReadModel`) i typ zapisu mapują się
 | | Zapis | Odczyt |
 |---|---|---|
 | Kontekst | `ApplicationWriteDbContext` (= `IUnitOfWork`, ma migracje) | `ApplicationReadDbContext` za `IApplicationReadDbContext` |
-| Model | agregaty domenowe (zmienne) | płaskie read modele (`IReadOnlyEntity<TId>`) |
+| Model | agregaty domenowe (zmienne) | płaskie read modele (`IReadOnlyEntity<TId>`; modele katalogu go nie implementują, bo nie mają `CreatedAt`) |
 | Kto | command handlery (repozytoria + UoW) | query handlery (LINQ po read modelach) |
 
 Read modele (`TranslationSystem.ReadModels`) i ich konfiguracje EF (`…ReadModels.EntityFramework`)
@@ -403,7 +405,9 @@ typ na tym samym wierszu, nie osobna tabela. `TranslationReadModel` dołącza `S
 zapisu.
 
 Tabele (PostgreSQL, schemat `translation`): `GameVersions`, `Translations`, `TranslationProposals`,
-`Translators`, `TranslationArtifacts`.
+`Translators`, `TranslationArtifacts`, `TranslationSaves`, `CatalogEntries`, `CatalogTextSlots`,
+`CompanionDatasets`. Trzy ostatnie to katalog treści gry: dane importowane z plików LOTRO Companion,
+nie agregaty (ADR-0086).
 
 ---
 

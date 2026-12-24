@@ -15,6 +15,11 @@
 		max_header_size 32KiB
 		protocols h1 h2
 	}
+	# The same second log as in .docker/hetzner/Caddyfile, which says why (#1349).
+	log proxy_errors {
+		include http.log.error
+		level DEBUG
+	}
 }
 
 # SEO crawler control (#531) — parity with .docker/hetzner/Caddyfile. The parity stack passes no
@@ -23,15 +28,76 @@
 	header X-Robots-Tag "{$XROBOTS:all}"
 }
 
+# The page a browser gets while an app does not answer (#1349): the same block and the same imports as
+# in .docker/hetzner/Caddyfile, which says why. UnavailablePageTests compares them.
+(unavailable_page) {
+	handle_errors 502 503 504 {
+		@browser header Accept *text/html*
+		handle @browser {
+			header {
+				Content-Type "text/html; charset=utf-8"
+				Cache-Control "no-store"
+				Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+				Referrer-Policy "no-referrer"
+				X-Content-Type-Options "nosniff"
+			}
+			respond <<HTML
+				<!DOCTYPE html>
+				<html lang="pl">
+				<head>
+				<meta charset="utf-8">
+				<meta name="viewport" content="width=device-width, initial-scale=1">
+				<title>{args[0]} — lotro-translator.pl</title>
+				<style>
+				* { box-sizing: border-box; }
+				body {
+					margin: 0;
+					min-height: 100vh;
+					padding: 24px;
+					display: flex;
+					align-items: center;
+					justify-content: center;
+					background: oklch(0.16 0.011 80);
+					color: oklch(0.96 0.008 85);
+					font: 15px/1.6 ui-sans-serif, system-ui, -apple-system, sans-serif;
+				}
+				main {
+					max-width: 34rem;
+					padding: 32px;
+					background: oklch(0.23 0.014 80);
+					border: 1px solid oklch(0.34 0.016 80);
+					border-radius: 14px;
+				}
+				h1 { margin: 0 0 12px; font-size: 1.35rem; }
+				p { margin: 0 0 12px; color: oklch(0.80 0.012 85); }
+				a { color: oklch(0.78 0.11 84); }
+				</style>
+				</head>
+				<body>
+				<main>
+				<h1>{args[0]}</h1>
+				<p>{args[1]} chwilowo nie odpowiada, najczęściej dlatego, że właśnie ją aktualizujemy. Zwykle trwa to mniej niż minutę.</p>
+				<p>Odśwież stronę za chwilę. Jeśli właśnie zapisujesz tekst albo wysyłasz inny formularz, przeglądarka zapyta, czy wysłać dane ponownie. Zgódź się, a wpisany tekst nie przepadnie.</p>
+				{args[2]}
+				</main>
+				</body>
+				</html>
+				HTML
+		}
+	}
+}
+
 app.lotro.test {
 	tls /etc/caddy/certs/proxy.crt /etc/caddy/certs/proxy.key
 	import seo_headers
+	import unavailable_page "Zaraz wracamy" "Strona" ""
 	reverse_proxy frontend:8080
 }
 
 auth.lotro.test {
 	tls /etc/caddy/certs/proxy.crt /etc/caddy/certs/proxy.key
 	import seo_headers
+	import unavailable_page "Logowanie chwilowo niedostępne" "Usługa logowania" `<p><a href="https://app.lotro.test/">Wróć na stronę główną</a></p>`
 	reverse_proxy auth-api:8080
 }
 

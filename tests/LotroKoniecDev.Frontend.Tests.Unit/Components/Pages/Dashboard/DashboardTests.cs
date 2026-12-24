@@ -30,6 +30,8 @@ public sealed class DashboardTests : BunitContext
         // Assert
         IElement line = component.Find(".stats-grid + .progress-caption");
         line.TextContent.Trim().ShouldBe("Nie do tłumaczenia: 57");
+        component.FindAll(".stat-tile .lbl").Select(label => label.TextContent)
+            .ShouldBe(["Do tłumaczenia", "Przetłumaczone", "Zatwierdzone", "Pozostałe"]);
         component.FindAll(".stat-tile .num").Select(number => number.TextContent).ShouldBe(["200", "150", "80", "120"]);
         component.Find(".panel .progress-caption").TextContent.Trim().ShouldBe("40% zatwierdzone (80 z 200)");
     }

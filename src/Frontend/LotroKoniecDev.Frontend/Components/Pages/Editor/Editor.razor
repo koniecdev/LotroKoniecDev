@@ -131,6 +131,9 @@
         string? checkedText = _draftText is null ? shownText : StoredPolish.From(_draftText, detail.SourceText);
         PlaceholderComparison comparison = PlaceholderAnalyzer.Compare(detail.SourceText, checkedText);
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(detail.SourceText, checkedText);
+        // A row with nothing to translate has no stored Polish and takes none, so a warning could only ask for a
+        // correction of a refused text (#1421).
+        bool showsWarnings = detail.Status is not TranslationStatus.NothingToTranslate;
 
         <div class="results-meta">
             <span class="count">FileId <strong class="mono"><FileIdLink FileId="detail.FileId"/></strong></span>
@@ -186,7 +189,7 @@
 
         @NextRowLines()
 
-        @if (!comparison.IsMatch)
+        @if (showsWarnings && !comparison.IsMatch)
         {
             <div class="status-message status-warning" role="alert">
                 <p>
@@ -218,7 +221,7 @@
         }
 
         @* The slips of the text on screen. They stop a save once; „mimo to” saves anyway (#1489, #1571). *@
-        @if (slips.Count > 0)
+        @if (showsWarnings && slips.Count > 0)
         {
             <div class="status-message status-warning translation-slips" role="alert">
                 @foreach (TranslationSlip slip in slips)
@@ -816,6 +819,14 @@
             return false;
         }
 
+        // A row that takes no save offers no panel either, so it gets its refusal here, never „not saved yet” (#1421).
+        ApiResult<string> upsertHref = ResolveUpsertHref();
+        if (upsertHref.IsFailure)
+        {
+            _saveProblem = upsertHref.ProblemDetails;
+            return false;
+        }
+
         if (checkSlips && StopsOnSlips(_draftText))
         {
             // With no empty row left, the stored text has nothing to stop: nothing would be written at all.
@@ -843,7 +854,7 @@
 
         if (FillLink is not { } fillLink)
         {
-            return await SaveWithNoEmptyRowLeftAsync(_detail);
+            return await SaveWithNoEmptyRowLeftAsync(_detail, upsertHref.Value);
         }
 
         ApiResult<FillIdenticalTranslationsResponse> result = await Loader.FillIdenticalAsync(
@@ -870,7 +881,7 @@
     /// differs from the one the form shows, through the plain save, which writes what the fill would. An
     /// unchanged text writes nothing and spends no overwrite.
     /// </summary>
-    private async Task<bool> SaveWithNoEmptyRowLeftAsync(TranslationDetailResponse detail)
+    private async Task<bool> SaveWithNoEmptyRowLeftAsync(TranslationDetailResponse detail, string upsertHref)
     {
         if (IsStoredText(detail, _draftText!))
         {
@@ -878,15 +889,8 @@
             return true;
         }
 
-        ApiResult<string> upsertHref = ResolveUpsertHref();
-        if (upsertHref.IsFailure)
-        {
-            _saveProblem = upsertHref.ProblemDetails;
-            return false;
-        }
-
         ApiResult<TranslationDetailResponse> result = await Loader.SaveAsync(
-            upsertHref.Value, new SaveTranslatedTextRequest(_draftText!), CancellationToken.None);
+            upsertHref, new SaveTranslatedTextRequest(_draftText!), CancellationToken.None);
         if (result.IsSuccess)
         {
             Navigation.NavigateTo(FilledUri(saved: true, filled: 0));

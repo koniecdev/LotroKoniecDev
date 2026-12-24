@@ -712,7 +712,8 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
     public async Task Post_Save_WhenAnImportLeftTheRowNothingToTranslate_SaysSoAndKeepsTheTypedText()
     {
         // Arrange: the game changed the English after the page was shown (#1421). The text is still in the game,
-        // so the refusal for a removed row would be false.
+        // so the refusal for a removed row would be false. The typed text differs from "Hello." in its placeholder
+        // count and its last character, and no warning may ask to correct a text the row cannot take.
         StubTranslationSystem translationSystem = new()
         {
             RowEditable = false,
@@ -730,7 +731,7 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
             {
                 ["_handler"] = "save-translation",
                 ["__RequestVerificationToken"] = antiforgeryToken,
-                ["DraftField"] = "Mój niezapisany tekst"
+                ["DraftField"] = "Mój niezapisany tekst <--DO_NOT_TOUCH!-->"
             })
         });
 
@@ -741,6 +742,7 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
         page.ShouldContain("W tekście angielskim nie ma nic do przetłumaczenia, więc ten wiersz jest tylko do odczytu.");
         page.ShouldNotContain("usunięty z gry");
         page.ShouldContain("Mój niezapisany tekst");
+        page.ShouldNotContain("status-warning");
         translationSystem.Upserts.ShouldBeEmpty();
     }
 

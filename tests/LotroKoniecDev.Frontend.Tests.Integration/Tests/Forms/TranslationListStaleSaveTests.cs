@@ -93,6 +93,24 @@ public sealed partial class TranslationListStaleSaveTests : IClassFixture<Produc
         translationSystem.ShownText.ShouldBe(TypedText);
     }
 
+    [Fact]
+    public async Task Post_InlineSave_OnAnApprovedRowWithAWaitingText_ShowsTheTextThatWaits()
+    {
+        // Arrange: the live text did not change, so only the waiting one is news to the translator.
+        OneRowTranslationSystem translationSystem = new() { LiveText = FirstText, ShownText = OtherText };
+        using WebApplicationFactory<Program> host = translationSystem.CreateHost(_factory);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(
+            SavePost(antiforgeryToken, TypedText, OneRowTranslationSystem.TagOf(FirstText)));
+
+        // Assert
+        string row = RowOf(LastFrame(await posted.Content.ReadAsStringAsync()));
+        CurrentRowText().Match(row).Groups["text"].Value.ShouldBe(OtherText);
+    }
+
     [Theory]
     [InlineData(false, true)]
     [InlineData(true, false)]

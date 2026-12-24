@@ -55,9 +55,6 @@ internal sealed partial class TranslationSaveBudgetGate
         string typedText,
         IReadOnlyList<EntityTagHeaderValue> seenTags)
     {
-        ArgumentNullException.ThrowIfNull(translation);
-        ArgumentNullException.ThrowIfNull(seenTags);
-
         if (seenTags.Count == 0)
         {
             return Result.Failure(TranslatedTextPreconditionErrors.TextTagRequired);

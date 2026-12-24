@@ -831,6 +831,22 @@ public sealed class SaveTranslatedTextHandlerTests
         row.ShownText.ShouldBe("Nowy polski");
     }
 
+    [Theory]
+    [InlineData("Nowy polski")]
+    [InlineData("Stary polski")]
+    public async Task Handle_WhenTheRowIsGoneBeforeTheAnswerIsRead_ShouldReturnNotFound(string typedText)
+    {
+        // Arrange: the read model has no such row, after a save and after a text the row already showed.
+        GivenStoredRow(Translated(TranslationSeed.Draft));
+
+        // Act
+        Result<TranslationDetailResponse> result = await CreateHandler().Handle(Command(typedText), CancellationToken.None);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("TranslationEntity.NotFound");
+    }
+
     [Fact]
     public async Task Handle_WhenAFaultHidesTheCommit_ShouldAskWhetherTheNewProposalWasStored()
     {

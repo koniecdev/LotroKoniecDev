@@ -546,8 +546,11 @@ the Google Ireland item). Some spam filters give a mail extra points when its re
 mail service and its sender is not (SpamAssassin: 1.2 to 2.5 points of the 5 that make a mail spam). So
 turn it on on staging first, and on prod only after the staging check passes.
 
-1. As `deploy`, never as root, set `Email__ReplyTo` in `/opt/lotro/.env` and recreate auth-api:
-   `cd /opt/lotro && docker compose -f compose.hetzner.yaml up -d --force-recreate --no-deps auth-api`.
+1. The box must already run a release whose compose file passes `Email__ReplyTo`. Before that, nothing
+   reads the line. As `deploy`, never as root, set it in `/opt/lotro/.env`.
+   `cd /opt/lotro && docker compose -f compose.hetzner.yaml config | grep Email__ReplyTo` must print the
+   address. Then recreate auth-api:
+   `docker compose -f compose.hetzner.yaml up -d --force-recreate --no-deps auth-api`.
 2. Check that `GET {auth}/health/ready` answers 200. A value that is not an e-mail address stops
    auth-api at startup, and then nobody can sign in.
 3. On staging, ask for a password reset of two accounts you own, one with a WP mailbox and one with a

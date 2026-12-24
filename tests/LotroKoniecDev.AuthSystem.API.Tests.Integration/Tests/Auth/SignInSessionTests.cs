@@ -28,6 +28,7 @@ using LotroKoniecDev.AuthSystem.Domain.Aggregates.ApplicationUsers.Entities;
 using LotroKoniecDev.AuthSystem.Persistence;
 using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
 using LotroKoniecDev.AuthSystem.Persistence.Sessions;
+using LotroKoniecDev.SharedKernel.Authorization;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
 
 namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Tests.Auth;
@@ -452,6 +453,29 @@ public sealed partial class SignInSessionTests : EndpointsTestBase
         HasTheRememberedClaim(firstTokens.IdToken).ShouldBe(rememberMe);
         HasTheRememberedClaim(firstTokens.AccessToken).ShouldBeFalse();
         HasTheRememberedClaim(renewedTokens.AccessToken).ShouldBeFalse();
+    }
+
+    /// <summary>
+    /// The website reads the user's claims from the ID token only, and shows the name in its menu (ADR-0087).
+    /// </summary>
+    [Fact]
+    public async Task SignInToTheWebsite_ShouldPutTheNameTheEmailAndTheRoleInTheIdToken()
+    {
+        // Arrange
+        (RegisterRequest user, _) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, AccountConfirmationEmailSpy, Password);
+        string authCookie = await SignInAsync(user.Email, rememberMe: true);
+
+        // Act
+        WebsiteTokens tokens = await SignInToTheWebsiteAsync(authCookie);
+
+        // Assert
+        new JsonWebToken(tokens.IdToken).Claims
+            .Where(claim => claim.Type is "name" or "email" or "role")
+            .Select(claim => (claim.Type, claim.Value))
+            .ShouldBe(
+                [("name", user.Username), ("email", user.Email), ("role", AuthConstants.Roles.Translator)],
+                ignoreOrder: true);
     }
 
     [Fact]

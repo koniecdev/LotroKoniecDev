@@ -49,5 +49,17 @@ public sealed class EmailOptionsValidator : AbstractValidator<EmailOptions>
                 .NotEmpty()
                 .WithMessage($"{nameof(EmailOptions.Password)} is required when {nameof(EmailOptions.Username)} is provided");
         });
+
+        // Some bad addresses break every mail at send time, others send a dead reply address in silence.
+        When(x => !string.IsNullOrWhiteSpace(x.ReplyTo), () =>
+        {
+            RuleFor(x => x.ReplyTo)
+                .MinimumLength(EmailConstants.MinLength)
+                .WithMessage($"{nameof(EmailOptions.ReplyTo)} must be at least {EmailConstants.MinLength} characters long")
+                .MaximumLength(EmailConstants.MaxLength)
+                .WithMessage($"{nameof(EmailOptions.ReplyTo)} must not exceed {EmailConstants.MaxLength} characters")
+                .Matches(EmailConstants.RegexPattern)
+                .WithMessage($"{nameof(EmailOptions.ReplyTo)} must be a valid email address");
+        });
     }
 }

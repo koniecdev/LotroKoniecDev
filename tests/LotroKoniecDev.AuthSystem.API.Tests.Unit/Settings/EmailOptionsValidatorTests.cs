@@ -33,12 +33,59 @@ public sealed class EmailOptionsValidatorTests
             error.ErrorMessage.Contains("Email:Host", StringComparison.Ordinal));
     }
 
-    private static EmailOptions Options(string host = "mailpit") => new()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("replies@example.com")]
+    public void Validate_WithNoOrValidReplyTo_Passes(string? replyTo)
+    {
+        EmailOptions options = Options(replyTo: replyTo);
+
+        ValidationResult result = _validator.Validate(options);
+
+        result.IsValid.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData("replies")]
+    [InlineData("replies@example")]
+    [InlineData("replies@")]
+    [InlineData("Replies <replies@example.com>")]
+    [InlineData("replies@example.com,other@example.com")]
+    [InlineData(" replies@example.com")]
+    public void Validate_WithMalformedReplyTo_FailsNamingTheSetting(string replyTo)
+    {
+        EmailOptions options = Options(replyTo: replyTo);
+
+        ValidationResult result = _validator.Validate(options);
+
+        result.IsValid.ShouldBeFalse();
+        result.Errors.ShouldContain(error =>
+            error.PropertyName == nameof(EmailOptions.ReplyTo)
+            && error.ErrorMessage == "ReplyTo must be a valid email address");
+    }
+
+    [Theory]
+    [InlineData(250, true)]
+    [InlineData(251, false)]
+    public void Validate_WithReplyToAroundTheMaximumLength_PassesOnlyUpToIt(int length, bool expected)
+    {
+        const string domain = "@example.com";
+        EmailOptions options = Options(replyTo: new string('a', length - domain.Length) + domain);
+
+        ValidationResult result = _validator.Validate(options);
+
+        result.IsValid.ShouldBe(expected);
+    }
+
+    private static EmailOptions Options(string host = "mailpit", string? replyTo = null) => new()
     {
         SenderEmail = "no-reply@lotro-translator.pl",
         Sender = "LotroKoniecDev",
         Host = host,
         Port = 587,
-        Mode = EmailSecurityMode.StartTls
+        Mode = EmailSecurityMode.StartTls,
+        ReplyTo = replyTo
     };
 }

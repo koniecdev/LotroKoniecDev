@@ -619,6 +619,42 @@ public sealed class EmailDispatchConsumerTests
         new[] { whileTheAttachFails, afterTheSecondAttach }.ShouldBe([0, 1]);
     }
 
+    /// <summary>
+    /// A deleted queue cancels the subscription and leaves the channel open, so the channel alone says nothing.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteAsync_WhenTheBrokerCancelsTheSubscriptionOnAnOpenChannel_ShouldReportDetachedUntilItAttachesAgain()
+    {
+        // Arrange
+        BrokerStub cancelledSubscription = new(true);
+        BrokerStub newSubscription = new(true);
+        IConnectionFactory connectionFactory = Substitute.For<IConnectionFactory>();
+        connectionFactory.CreateConnectionAsync(Arg.Any<CancellationToken>())
+            .Returns(
+                Task.FromResult(cancelledSubscription.Connection),
+                Task.FromException<IConnection>(new BrokerUnreachableException(new IOException("Connection refused"))),
+                Task.FromResult(newSubscription.Connection));
+        using EmailDispatchConsumer consumer = CreateConsumerOnTheFakeClock(connectionFactory, EmailDispatchConsumer.WatchInterval);
+
+        // Act: two looks at the cancelled subscription, then a failed attach, whose pause ends the third wait
+        await consumer.StartAsync(CancellationToken.None);
+        await _clock.WaitForNextTimerAsync();
+        await cancelledSubscription.CancelSubscriptionAsync();
+        _clock.Advance(EmailDispatchConsumer.WatchInterval);
+        await _clock.WaitForNextTimerAsync();
+        long afterTheFirstLook = ReadAttachedGauge();
+        _clock.Advance(EmailDispatchConsumer.WatchInterval);
+        await _clock.WaitForNextTimerAsync();
+        long whileTheAttachFails = ReadAttachedGauge();
+        _clock.Advance(EmailDispatchConsumer.ConnectBackoffs[0]);
+        await _clock.WaitForNextTimerAsync();
+        long afterTheSecondAttach = ReadAttachedGauge();
+        await StopWithinLimitAsync(consumer);
+
+        // Assert
+        new[] { afterTheFirstLook, whileTheAttachFails, afterTheSecondAttach }.ShouldBe([0, 0, 1]);
+    }
+
     public static TheoryData<Exception> CountFailures() => new()
     {
         new TaskCanceledException("The client timed out on its own."),
@@ -732,6 +768,43 @@ public sealed class EmailDispatchConsumerTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_WhenTheHostStopsWhileTheChannelForACountOpens_ShouldEndWithoutAnErrorOrAWarning()
+    {
+        // Arrange: a broker that opens the consumer's channel and never answers the next one
+        using CapturingLoggerFactory loggerFactory = new();
+        TaskCompletionSource opening = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<IChannel> neverOpens = new();
+        BrokerStub broker = new(true);
+        IChannel consumerChannel = await broker.Connection.CreateChannelAsync();
+        int channels = 0;
+        broker.Connection.CreateChannelAsync(Arg.Any<CreateChannelOptions?>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo =>
+            {
+                if (Interlocked.Increment(ref channels) == 1)
+                {
+                    return Task.FromResult(consumerChannel);
+                }
+
+                opening.TrySetResult();
+                return neverOpens.Task.WaitAsync(callInfo.Arg<CancellationToken>());
+            });
+        IConnectionFactory connectionFactory = Substitute.For<IConnectionFactory>();
+        connectionFactory.CreateConnectionAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(broker.Connection));
+        using EmailDispatchConsumer consumer = CreateConsumerOnTheFakeClock(
+            connectionFactory, EmailDispatchConsumer.WatchInterval, loggerFactory);
+
+        // Act
+        await consumer.StartAsync(CancellationToken.None);
+        await opening.Task.WaitAsync(WaitLimit);
+        await StopWithinLimitAsync(consumer);
+
+        // Assert
+        Task execution = consumer.ExecuteTask.ShouldNotBeNull();
+        execution.IsCompletedSuccessfully.ShouldBeTrue();
+        loggerFactory.Entries.ShouldAllBe(entry => entry.Level < LogLevel.Warning);
+    }
+
+    [Fact]
     public async Task ExecuteAsync_AfterACount_ShouldCloseTheChannelItCountedOn()
     {
         // Arrange
@@ -748,6 +821,29 @@ public sealed class EmailDispatchConsumerTests
 
         // Assert: resource cleanup, which the consumer returns nothing about; an open channel per look would
         // pile up at the broker
+        await countChannel.Received(3).DisposeAsync();
+    }
+
+    /// <summary>
+    /// A client timeout leaves the channel open at the broker, so a count that fails must close it too.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(CountFailures))]
+    public async Task ExecuteAsync_WhenACountFails_ShouldStillCloseTheChannelItCountedOn(Exception failure)
+    {
+        // Arrange
+        BrokerStub broker = new(true);
+        IChannel countChannel = CountChannel(() => throw failure);
+        broker.OpenAfterTheConsumerChannel(countChannel);
+        IConnectionFactory connectionFactory = Substitute.For<IConnectionFactory>();
+        connectionFactory.CreateConnectionAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(broker.Connection));
+        using EmailDispatchConsumer consumer = CreateConsumerOnTheFakeClock(connectionFactory, EmailDispatchConsumer.WatchInterval);
+
+        // Act
+        await ReadParkedMessagesAfterTheAttachAndTwoLooksAsync(consumer);
+        await StopWithinLimitAsync(consumer);
+
+        // Assert: resource cleanup, which the consumer returns nothing about
         await countChannel.Received(3).DisposeAsync();
     }
 

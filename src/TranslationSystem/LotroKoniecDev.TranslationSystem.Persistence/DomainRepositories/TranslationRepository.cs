@@ -146,7 +146,6 @@ internal sealed class TranslationRepository : GenericRepository<Translation, Tra
     private IQueryable<Translation> RowsToFill(TranslationSource source, TranslationId exceptId, string storedText)
     {
         ArgumentNullException.ThrowIfNull(source);
-        ArgumentNullException.ThrowIfNull(storedText);
 
         string text = source.Text;
         string? argsOrder = source.ArgsOrder;

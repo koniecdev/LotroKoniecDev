@@ -427,6 +427,25 @@ public sealed class FillIdenticalTranslationsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Fill_WithMoreEmptyRowsThanTheOverwriteLimit_ShouldCountOnlyTheDraftsAgainstIt()
+    {
+        // Arrange: two empty twins and one draft, with one overwrite allowed. An empty row takes no overwrite
+        // permit, so the first count must not take it for a draft.
+        Translation row = Row(1);
+        await SeedAsync(row, Row(2), Row(3), Row(4, polish: "Inna włócznia"));
+        await using WebApplicationFactory<Program> host = CreateHost(saveLimit: 100, overwriteLimit: 1);
+        using HttpClient client = Client(host, AuthConstants.Roles.Translator, Guid.NewGuid());
+
+        // Act
+        HttpResponseMessage response = await FillAsync(client, row.Id, Polish);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await ReadRowsAsync()).ShouldAllBe(translation => translation.TranslatedText == Polish);
+        (await CountPermitsAsync()).ShouldBe((4, 1));
+    }
+
+    [Fact]
     public async Task Fill_ThatCannotFit_ShouldBeRefusedWithoutWritingAPermit()
     {
         // Arrange: a refused fill must stay cheap however large its group, because a client can send it again

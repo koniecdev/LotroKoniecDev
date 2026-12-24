@@ -62,12 +62,12 @@ groups:
         annotations:
           summary: '{{ $labels.name }} on {{ $labels.box }} is above 85% of its own memory limit'
           description: >-
-            This is the early warning. At its limit the kernel kills a process in the container, and
-            the OOM kill rule below reports that kill. Little else shows it. The box keeps its free
-            memory, so the saturation rule stays quiet. Docker's restart policy brings the container
-            back within seconds. The crash-loop rule covers only LotroKoniecDev's containers and
-            needs more than one restart in 15 minutes. That is how Tempo died unseen on 2026-09-09
-            (#782), with 1.5 GiB free on the box.
+            This is the early warning. A container that reaches its limit can lose a process to the
+            kernel, and the OOM kill rule reports that kill. Little else shows it. The box keeps its
+            free memory, so the saturation rule stays quiet. Docker's restart policy brings the
+            container back within seconds. The crash-loop rule covers only LotroKoniecDev's
+            containers and needs more than one restart in 15 minutes. That is how Tempo died unseen
+            on 2026-09-09 (#782), with 1.5 GiB free on the box.
             The container counters `container_oom_events_total` and `container_memory_failcnt` stayed
             at 0 across that kill, so no rule reads them. The ratio below peaked at 0.9995 in the
             same window.
@@ -104,6 +104,8 @@ groups:
       - uid: fleet-oom-kill
         title: Fleet — the kernel killed a process because memory ran out
         condition: C
+        # The query stays above 0 for about 30 minutes, so this wait loses no kill. Without it, one
+        # failed query would send a mail at once.
         for: 2m
         labels:
           severity: page
@@ -116,9 +118,9 @@ groups:
             Read the "oom-kill:" line:
             - "global_oom" means the whole box ran out of memory. "oom_memcg=" means one container or service reached its own limit.
             - "task_memcg=" is where the killed process ran. Ignore "cpuset=": it belongs to the process that asked for memory.
-            - A path that ends in docker-<id>.scope is a container. Run: docker ps -a --filter id=<first 12 characters of the id>. No answer means that the container is gone: a CI test container, or one that a deploy replaced.
-            - A path that ends in .service is a service of the box or a CI job. Any other .scope is a command that someone started by hand.
-            Docker has most likely restarted a container of the two apps or of the monitoring already.
+            - A path that ends in docker-<id>.scope is a container. Run: docker ps -a --filter id=<first 12 characters of the id>. No row under the header means that the container is gone: one that removes itself after its run (a CI test, a nightly backup, a database migration), or one that a deploy replaced.
+            - A path that ends in .service is a service of the box or a CI job. Any other .scope comes from a login: a command that someone ran, a step of a deploy over ssh, or the login's own systemd (init.scope).
+            Docker restarts the containers that run all the time by itself, so such a container is most likely back already.
             This alert ends about 30 minutes after the last kill. That does not mean the cause is gone. Another kill on this box before that sends no new mail.
         data:
           - refId: A

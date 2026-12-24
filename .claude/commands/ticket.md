@@ -47,8 +47,9 @@ Run this before anything else, even before reading the ticket:
   worktree session the Bash tool refuses a `git -C` that points outside it). When it is refused or
   fails, step 2 reads the wiki as it is and the READY comment says so.
 - **`<n>` is a pull request's number** (`gh pr view <n> --json headRefName,isCrossRepository` prints
-  a branch; for an issue it fails) → from here on `<n>` is the ticket number that branch starts
-  with. It starts with no number (Dependabot's, a hand-made one), or `isCrossRepository` is true →
+  a branch; for an issue it fails with `Could not resolve to a PullRequest`, and any other failure
+  is a failed lookup, as below) → from here on `<n>` is the ticket number that branch starts with.
+  It starts with no number (Dependabot's, a hand-made one), or `isCrossRepository` is true →
   **STOP**: there is no ticket to work.
 - **The loop check** (used twice below). The backlog loop owns ticket `<m>` when a
   `ticket-<m>.meta` in any folder under `<main checkout>/logs/claude-loop/`, changed in the last
@@ -65,10 +66,10 @@ Run this before anything else, even before reading the ticket:
   (`tests/LotroKoniecDev.Frontend.E2E.Tests/README.md`). The 24 hours protect a session still at
   work after its PR was merged (step 8 waits for CodeQL after the PR opens). A merged branch is
   never worked again (the check below stops on it); a closed, unmerged one may be, by a later run
-  of its ticket, so its worktree stays for the user to remove. Never `--force`: git refuses a folder with changes, and that folder stays. The branch stays too. Leave
-  a detached worktree alone: the loop and this step create theirs detached, so it may be a run
-  that has not reached step 5 yet. One worktree takes gigabytes after a build. A refused command
-  is skipped, never a stop.
+  of its ticket, so its worktree stays for the user to remove. Never `--force`: git refuses a folder
+  with changes, and that folder stays. The branch stays too. Leave a detached worktree alone: the
+  loop and this step create theirs detached, so it may be a run that has not reached step 5 yet. One
+  worktree takes gigabytes after a build. A refused command is skipped, never a stop.
 - **The loop owns ticket `<n>` → STOP** and say so, whether `ticket-<n>` exists yet or not (a
   worker writes its `.meta` a few seconds before it creates the folder).
 - **Does the ticket already have a branch?** `git ls-remote --heads origin "refs/heads/<n>-*"` lists

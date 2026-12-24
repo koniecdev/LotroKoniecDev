@@ -294,9 +294,10 @@ everything that matters must be committed and pushed.
    after you open it.
    **Once the PR is open, check its state right before every push** (#1097). The rule and the
    recipe are the bullet "Once the PR is open, check its state" in `/ticket` step 8
-   (`.claude/commands/ticket.md`): read it before your first push after `gh pr create`. From then on
-   a stop pushes nothing, also where step 6 or 7 says to push the branch: `QUESTIONS` names the
-   commits that wait on the local branch. In the loop the state check ends like this:
+   (`.claude/commands/ticket.md`): read it before your first push after `gh pr create`. While
+   that PR is open, a stop pushes nothing, also where step 6 or 7 says to push the branch:
+   `QUESTIONS` names the commits that wait on the local branch. In the loop the state check ends
+   like this:
    - `MERGED`: the follow-up PR's body file is `/tmp/claude-ticket-$ARGUMENTS/follow-up-body.md`,
      written as step 7 says, and step 9 runs on it before `gh pr create`. The follow-up PR is the
      PR from then on, so this step goes on with it. The final message names it under `PR:` and

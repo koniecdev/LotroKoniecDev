@@ -51,11 +51,12 @@ import writes them through a COPY port (#366). There is no `AggregateRoot`, no r
 beyond the shape of one row.
 
 `Create` takes the value objects `CatalogEntryDid` and `FragmentKey`, and the kind as the enum
-`CatalogKind` (§7). It takes out of every text the characters no text of the game uses
-(`UnsupportedCharacters`, ADR-0043), because PostgreSQL refuses one of them, U+0000. Then a text that is
-blank or longer than its column is a `Result` failure. Through `COPY` it would be a database error, and
-the API would answer 500 instead of refusing the upload. A name or a category with a line break inside
-goes onto one line, because a page shows it that way and a search has to find it that way.
+`CatalogKind` (§7). It cleans every text of the characters no text of the game uses, by the same rule as
+a save of Polish: most are removed, one that breaks a line becomes a space, and U+001E becomes a hyphen
+(`UnsupportedCharacters`, ADR-0043). It has to, because PostgreSQL refuses one of them, U+0000. Then a
+text that is blank or longer than its column is a `Result` failure. Through `COPY` it would be a database
+error, and the API would answer 500 instead of refusing the upload. A name or a category with a line
+break inside goes onto one line, because a page shows it that way and a search has to find it that way.
 
 `CatalogEntryDid` lives in `TranslationSystem.Domain/Catalog/ValueObjects/`, because all value objects
 and their errors live in that project. `CatalogKind` lives beside the models that take it, and not in
@@ -98,8 +99,8 @@ There is no CHECK constraint in the database. `CatalogEntryDid` is the one place
 the counts are written once, no query asks for a part of them, and the list of kinds grows. A table of
 their own would bring a join and a second key for numbers that are only shown.
 
-`DanglingSlots` is worked out from the other two, and a kind can be there only once, so the counts of a
-row cannot contradict each other.
+`DanglingSlots` is worked out from the other two, so the three slot counts always add up. A kind can be
+there only once.
 
 The property names are the keys of the stored JSON, so they are part of the schema. A rename follows
 the rules of ADR-0023, like a column. The migration guard does not see such a rename, so a test pins

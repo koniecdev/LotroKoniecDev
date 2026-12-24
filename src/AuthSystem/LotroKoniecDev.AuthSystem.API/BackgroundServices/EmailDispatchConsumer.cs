@@ -331,10 +331,9 @@ internal sealed partial class EmailDispatchConsumer : BackgroundService
     }
 
     /// <summary>
-    /// Counts on a channel of its own, because the broker closes the channel that asks for a missing queue. A
-    /// failed count keeps the last number and never detaches the consumer. The client reports its own
-    /// timeout as a cancellation, so only the host's stop may leave this method. No shorter limit here:
-    /// a cancelled call leaves its channel open at the broker.
+    /// Counts on a channel of its own, because the broker closes a channel that asks for a missing queue. The
+    /// client reports its own timeout as a cancellation, so only the host's stop may leave this method. It
+    /// sets no time limit, because a cancelled call leaves its channel open at the broker.
     /// </summary>
     private async Task CountParkedMessagesAsync(CancellationToken stoppingToken)
     {

@@ -3,12 +3,29 @@ using System.Diagnostics.Metrics;
 namespace LotroKoniecDev.Tests.Shared;
 
 /// <summary>
-/// Reads what the broker gauges of #1087 report right now. It listens only to the meters of the given
-/// factory, because every host in the test process has gauges with the same names.
+/// Reads the broker gauges of #1087. It listens only to the meters of the given factory, because every host in
+/// the test process has gauges with the same names.
 /// </summary>
 internal static class GaugeReader
 {
     private const string QueueTag = "queue";
+
+    public static string? ReadUnit(IMeterFactory meterFactory, string gaugeName)
+    {
+        string? unit = null;
+        using MeterListener listener = new()
+        {
+            InstrumentPublished = (instrument, _) =>
+            {
+                if (ReferenceEquals(instrument.Meter.Scope, meterFactory) && instrument.Name == gaugeName)
+                {
+                    unit = instrument.Unit;
+                }
+            }
+        };
+        listener.Start();
+        return unit;
+    }
 
     public static IReadOnlyList<GaugeValue> Read(IMeterFactory meterFactory, string gaugeName)
     {

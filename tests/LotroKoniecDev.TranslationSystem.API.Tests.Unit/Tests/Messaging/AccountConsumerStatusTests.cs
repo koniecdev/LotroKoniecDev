@@ -72,4 +72,22 @@ public sealed class AccountConsumerStatusTests
         GaugeReader.Read(_meterFactory, AccountConsumerStatus.ParkedMessagesGaugeName)
             .ShouldBe([new GaugeValue("tms.account-erased.dlq", count)]);
     }
+    /// <summary>
+    /// Prometheus adds a unit to the name it stores a metric under, except a note in braces. With another
+    /// unit the alert rules would look for a name that does not exist.
+    /// </summary>
+    [Theory]
+    [InlineData(AccountConsumerStatus.AttachedGaugeName, "{consumer}")]
+    [InlineData(AccountConsumerStatus.ParkedMessagesGaugeName, "{message}")]
+    public void Gauge_ShouldCarryAUnitThatPrometheusLeavesOutOfTheName(string gaugeName, string expectedUnit)
+    {
+        // Arrange
+        _ = new AccountConsumerStatus(_meterFactory);
+
+        // Act
+        string? unit = GaugeReader.ReadUnit(_meterFactory, gaugeName);
+
+        // Assert
+        unit.ShouldBe(expectedUnit);
+    }
 }

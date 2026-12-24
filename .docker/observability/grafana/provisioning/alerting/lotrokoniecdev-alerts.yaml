@@ -402,8 +402,9 @@ groups:
             person looks. In tms.account-erased.dlq it is a deleted account whose name may still be on a
             translator profile: look the same day. In emails.send.dlq somebody did not get an account
             e-mail, and the message expires 7 days after it parks. The runbook (Message broker, one
-            section per parking lot) says how to read the message and send it again. A repeat comes every 6 hours
-            while a message is there. "Resolved" comes about 5 minutes after the queue is empty. On
+            section per parking lot) says how to read the message and send it again. A repeat comes every
+            6 hours while a message is there. Another message parked in the same queue meanwhile sends no
+            mail of its own: the number after A= in the next repeat counts them all. "Resolved" comes about 5 minutes after the queue is empty. On
             emails.send.dlq that can also mean that the message expired and the e-mail was never sent.
             If the API that reads the queue stops, this alert ends within about 10 minutes although the
             message still waits, and "nothing reads a broker queue" fires instead.
@@ -502,8 +503,8 @@ groups:
             and account deletion rules") explains each line. "Resolved" comes an hour after the last
             line. From tms-api that means the deletion went through, or tms-api stopped trying. From auth-api it
             does not mean that the work is done: the deletion job runs once a day and at each start, and
-            the outbox tries such a message again at most every 6 hours. "GDPR deletion finalizer run
-            failed" can also come on a day with no deletion due.
+            the outbox can wait up to 6 hours before it tries such a message again. "GDPR deletion
+            finalizer run failed" can also come on a day with no deletion due.
         data:
           - refId: A
             relativeTimeRange: { from: 3600, to: 0 }

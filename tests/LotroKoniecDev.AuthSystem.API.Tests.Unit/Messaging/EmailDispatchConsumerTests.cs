@@ -528,6 +528,97 @@ public sealed class EmailDispatchConsumerTests
         parkedMessages.ShouldBe([2, 2, 5]);
     }
 
+    /// <summary>
+    /// Automatic recovery brings the channel back with no new attach, so only the look can end the alert.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteAsync_WhenTheChannelComesBackByItself_ShouldReportAttachedAgain()
+    {
+        // Arrange
+        BrokerStub broker = new(false, true);
+        IConnectionFactory connectionFactory = Substitute.For<IConnectionFactory>();
+        connectionFactory.CreateConnectionAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(broker.Connection));
+        using EmailDispatchConsumer consumer = CreateConsumerOnTheFakeClock(connectionFactory, EmailDispatchConsumer.WatchInterval);
+
+        // Act
+        await consumer.StartAsync(CancellationToken.None);
+        await _clock.WaitForNextTimerAsync();
+        _clock.Advance(EmailDispatchConsumer.WatchInterval);
+        await _clock.WaitForNextTimerAsync();
+        long afterTheClosedLook = ReadAttachedGauge();
+        _clock.Advance(EmailDispatchConsumer.WatchInterval);
+        await _clock.WaitForNextTimerAsync();
+        long afterTheOpenLook = ReadAttachedGauge();
+        await StopWithinLimitAsync(consumer);
+
+        // Assert
+        new[] { afterTheClosedLook, afterTheOpenLook }.ShouldBe([0, 1]);
+    }
+
+    /// <summary>
+    /// A broker that is down from the start is the main case the detached alert exists for.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteAsync_WhileTheFirstAttachKeepsFailing_ShouldReportDetachedUntilItAttaches()
+    {
+        // Arrange
+        BrokerStub broker = new(true);
+        Exception failure = new BrokerUnreachableException(new IOException("Connection refused"));
+        IConnectionFactory connectionFactory = Substitute.For<IConnectionFactory>();
+        connectionFactory.CreateConnectionAsync(Arg.Any<CancellationToken>())
+            .Returns(
+                Task.FromException<IConnection>(failure),
+                Task.FromException<IConnection>(failure),
+                Task.FromResult(broker.Connection));
+        using EmailDispatchConsumer consumer = CreateConsumerOnTheFakeClock(connectionFactory, EmailDispatchConsumer.WatchInterval);
+
+        // Act: each wait ends when the next pause or watch timer starts, so each read is final
+        await consumer.StartAsync(CancellationToken.None);
+        await _clock.WaitForNextTimerAsync();
+        long duringTheFirstPause = ReadAttachedGauge();
+        _clock.Advance(EmailDispatchConsumer.ConnectBackoffs[0]);
+        await _clock.WaitForNextTimerAsync();
+        long duringTheSecondPause = ReadAttachedGauge();
+        _clock.Advance(EmailDispatchConsumer.ConnectBackoffs[1]);
+        await _clock.WaitForNextTimerAsync();
+        long afterTheAttach = ReadAttachedGauge();
+        await StopWithinLimitAsync(consumer);
+
+        // Assert
+        new[] { duringTheFirstPause, duringTheSecondPause, afterTheAttach }.ShouldBe([0, 0, 1]);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhileTheAttachAfterALostQueueKeepsFailing_ShouldReportDetachedUntilItAttaches()
+    {
+        // Arrange
+        BrokerStub closedChannel = new(false);
+        BrokerStub openChannel = new(true);
+        IConnectionFactory connectionFactory = Substitute.For<IConnectionFactory>();
+        connectionFactory.CreateConnectionAsync(Arg.Any<CancellationToken>())
+            .Returns(
+                Task.FromResult(closedChannel.Connection),
+                Task.FromException<IConnection>(new BrokerUnreachableException(new IOException("Connection refused"))),
+                Task.FromResult(openChannel.Connection));
+        using EmailDispatchConsumer consumer = CreateConsumerOnTheFakeClock(connectionFactory, EmailDispatchConsumer.WatchInterval);
+
+        // Act: two closed looks, then a failed attach, whose pause ends the third wait
+        await consumer.StartAsync(CancellationToken.None);
+        await _clock.WaitForNextTimerAsync();
+        _clock.Advance(EmailDispatchConsumer.WatchInterval);
+        await _clock.WaitForNextTimerAsync();
+        _clock.Advance(EmailDispatchConsumer.WatchInterval);
+        await _clock.WaitForNextTimerAsync();
+        long whileTheAttachFails = ReadAttachedGauge();
+        _clock.Advance(EmailDispatchConsumer.ConnectBackoffs[0]);
+        await _clock.WaitForNextTimerAsync();
+        long afterTheSecondAttach = ReadAttachedGauge();
+        await StopWithinLimitAsync(consumer);
+
+        // Assert
+        new[] { whileTheAttachFails, afterTheSecondAttach }.ShouldBe([0, 1]);
+    }
+
     public static TheoryData<Exception> CountFailures() => new()
     {
         new TaskCanceledException("The client timed out on its own."),

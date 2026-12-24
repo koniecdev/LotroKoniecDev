@@ -854,7 +854,10 @@
             return true;
         }
 
-        _saveProblem = FillProblem(result.ProblemDetails, panel.FillableIdenticalCount);
+        // A copy of the stored text leaves out the drafts that already hold it (#1648).
+        _saveProblem = FillProblem(
+            result.ProblemDetails,
+            IsStoredText(_detail, _draftText) ? panel.FillableWithOtherTextCount : panel.FillableIdenticalCount);
         if (IsOutcomeUnknown(result.ProblemDetails))
         {
             // The rows may be saved already, so the panel shows them as they are now.
@@ -1146,15 +1149,16 @@
     /// <summary>
     /// "No row was left" is true only when the panel was read and has no fill link. In every other case with
     /// nothing filled the rows left are drafts that already hold the text (#1648), and that sentence stays
-    /// true when the panel cannot be read.
+    /// true when the panel cannot be read. It names the button, because the panel also lists rows the button
+    /// never fills, such as one with other args.
     /// </summary>
     private string FilledLine(int filled) =>
         (Saved, filled, NoRowToFillLeft: _sameSourceText is not null && FillLink is null) switch
         {
             (true, 0, true) => "Tłumaczenie zapisano. Nie było już wierszy bez zatwierdzonego tłumaczenia z tym samym tekstem angielskim.",
             (false, 0, true) => "Nie było już wierszy bez zatwierdzonego tłumaczenia z tym samym tekstem angielskim. Ten wiersz już miał ten tekst, więc nic nie zapisano.",
-            (true, 0, false) => "Tłumaczenie zapisano. Pozostałe wiersze bez zatwierdzonego tłumaczenia z tym samym tekstem angielskim już miały ten tekst.",
-            (false, 0, false) => "Wszystkie wiersze bez zatwierdzonego tłumaczenia z tym samym tekstem angielskim już miały ten tekst, więc nic nie zapisano.",
+            (true, 0, false) => "Tłumaczenie zapisano. Pozostałe wiersze, które wypełnia „Zapisz we wszystkich identycznych”, już miały ten tekst.",
+            (false, 0, false) => "Wszystkie wiersze, które wypełnia „Zapisz we wszystkich identycznych”, już miały ten tekst, więc nic nie zapisano.",
             (true, _, _) => $"Tłumaczenie zapisano. Ten sam tekst wpisano też {InFilledRows(filled)} z tym samym angielskim tekstem.",
             (false, _, _) => $"Ten sam tekst wpisano {InFilledRows(filled)} z tym samym angielskim tekstem. Ten wiersz już go miał, więc się nie zmienił."
         };

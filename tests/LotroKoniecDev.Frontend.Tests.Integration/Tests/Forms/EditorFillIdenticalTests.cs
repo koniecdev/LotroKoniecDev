@@ -622,6 +622,29 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     }
 
     [Fact]
+    public async Task Post_Fill_OfTheStoredTextRefusedByTheSaveLimit_CountsOnlyTheRowsThatHoldAnotherText()
+    {
+        // Arrange: 60 of the 65 rows already hold the text, so the copy would write only five.
+        StubTranslationSystem translationSystem = new()
+        {
+            RowsToFill = 65,
+            RowsWithOtherText = 5,
+            FillAnswer = HttpStatusCode.TooManyRequests,
+            FillErrorCode = "Translations.SaveBudgetExhausted"
+        };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(FillPost(antiforgeryToken, StoredText, "fill"));
+
+        // Assert
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldContain("Kopia do 5 wierszy nie mieści się w dziennym limicie zapisów.");
+    }
+
+    [Fact]
     public async Task Post_Fill_RefusedByTheOverwriteLimit_ShowsItsUsualSentence()
     {
         // Arrange
@@ -748,8 +771,8 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     [InlineData("filled=2", 2, "Ten sam tekst wpisano w 2 wierszach bez zatwierdzonego tłumaczenia z tym samym angielskim tekstem. Ten wiersz już go miał, więc się nie zmienił.")]
     [InlineData("saved=true&filled=0", 0, "Tłumaczenie zapisano. Nie było już wierszy bez zatwierdzonego tłumaczenia z tym samym tekstem angielskim.")]
     [InlineData("filled=0", 0, "Nie było już wierszy bez zatwierdzonego tłumaczenia z tym samym tekstem angielskim. Ten wiersz już miał ten tekst, więc nic nie zapisano.")]
-    [InlineData("saved=true&filled=0", 3, "Tłumaczenie zapisano. Pozostałe wiersze bez zatwierdzonego tłumaczenia z tym samym tekstem angielskim już miały ten tekst.")]
-    [InlineData("filled=0", 3, "Wszystkie wiersze bez zatwierdzonego tłumaczenia z tym samym tekstem angielskim już miały ten tekst, więc nic nie zapisano.")]
+    [InlineData("saved=true&filled=0", 3, "Tłumaczenie zapisano. Pozostałe wiersze, które wypełnia „Zapisz we wszystkich identycznych”, już miały ten tekst.")]
+    [InlineData("filled=0", 3, "Wszystkie wiersze, które wypełnia „Zapisz we wszystkich identycznych”, już miały ten tekst, więc nic nie zapisano.")]
     public async Task Get_AfterAFill_ShowsOneLineThatNamesTheFilledRows(string flags, int rowsToFill, string expected)
     {
         // Arrange: after a fill the other rows are drafts with this text, so the panel still counts them (#1648).
@@ -767,8 +790,8 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
 
     [Theory]
     [InlineData("saved=true&filled=3", "Tłumaczenie zapisano. Ten sam tekst wpisano też w 3 wierszach bez zatwierdzonego tłumaczenia z tym samym angielskim tekstem.")]
-    [InlineData("saved=true&filled=0", "Tłumaczenie zapisano. Pozostałe wiersze bez zatwierdzonego tłumaczenia z tym samym tekstem angielskim już miały ten tekst.")]
-    [InlineData("filled=0", "Wszystkie wiersze bez zatwierdzonego tłumaczenia z tym samym tekstem angielskim już miały ten tekst, więc nic nie zapisano.")]
+    [InlineData("saved=true&filled=0", "Tłumaczenie zapisano. Pozostałe wiersze, które wypełnia „Zapisz we wszystkich identycznych”, już miały ten tekst.")]
+    [InlineData("filled=0", "Wszystkie wiersze, które wypełnia „Zapisz we wszystkich identycznych”, już miały ten tekst, więc nic nie zapisano.")]
     public async Task Get_AfterAFillWhenTheRowFailsToLoad_StillShowsTheFillLine(string flags, string expected)
     {
         // Arrange: the fill happened even when the reload after its redirect fails (#1122).
@@ -797,7 +820,7 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
 
         // Assert
         FillLine().Match(page).Groups["line"].Value.ShouldBe(
-            "Wszystkie wiersze bez zatwierdzonego tłumaczenia z tym samym tekstem angielskim już miały ten tekst, więc nic nie zapisano.");
+            "Wszystkie wiersze, które wypełnia „Zapisz we wszystkich identycznych”, już miały ten tekst, więc nic nie zapisano.");
     }
 
     [Fact]

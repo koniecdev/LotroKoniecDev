@@ -37,7 +37,8 @@ public interface ITranslationRepository : IRepository<Translation, TranslationId
         CancellationToken cancellationToken);
 
     /// <summary>
-    /// The number of rows <see cref="GetRowsToFillAsync"/> would load, without loading them.
+    /// The number of rows <see cref="GetRowsToFillAsync"/> would load and how many of them are drafts, without
+    /// loading them.
     /// </summary>
     Task<RowsToFillCount> CountRowsToFillAsync(
         TranslationSource source,

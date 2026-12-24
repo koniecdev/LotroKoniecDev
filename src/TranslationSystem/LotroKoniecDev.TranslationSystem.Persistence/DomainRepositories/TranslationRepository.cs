@@ -114,7 +114,7 @@ internal sealed class TranslationRepository : GenericRepository<Translation, Tra
             .Select(rows => new RowsToFillCount(
                 rows.Count(),
                 rows.Count(translation => translation.Status == TranslationStatus.Draft)))
-            .FirstOrDefaultAsync(cancellationToken);
+            .SingleOrDefaultAsync(cancellationToken);
 
         return count;
     }

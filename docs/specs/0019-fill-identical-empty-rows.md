@@ -175,19 +175,21 @@ From the ticket body of #1648 (2026-12-05; the wiki page `Wersje-systemu` says t
     zatwierdzonego tłumaczenia z tym samym tekstem angielskim. Ten wiersz już miał ten tekst, więc nic nie
     zapisano.”;
   - N = 0 in every other case (the link is there, or the panel or the row cannot be read): the rows left
-    are drafts that already hold the text, so „Tłumaczenie zapisano. Pozostałe wiersze bez zatwierdzonego
-    tłumaczenia z tym samym tekstem angielskim już miały ten tekst.”, or, when nothing was written,
-    „Wszystkie wiersze bez zatwierdzonego tłumaczenia z tym samym tekstem angielskim już miały ten tekst,
-    więc nic nie zapisano.”.
+    are drafts that already hold the text, so „Tłumaczenie zapisano. Pozostałe wiersze, które wypełnia
+    „Zapisz we wszystkich identycznych”, już miały ten tekst.”, or, when nothing was written, „Wszystkie
+    wiersze, które wypełnia „Zapisz we wszystkich identycznych”, już miały ten tekst, więc nic nie
+    zapisano.”. Both name the button, because the panel also lists rows it never fills (other args, „Do
+    ponownego sprawdzenia”).
   The panel then shows the copied rows with their new Polish. A success line in the address never shows
   on a post that stays on the page.
 - **Refusal.** The typed text stays. `Translations.SaveBudgetExhausted` shows „Kopia do N wierszy nie
   mieści się w dziennym limicie zapisów. Sam ten wiersz możesz zapisać przyciskiem „Zapisz”.” (N = 1:
-  „Kopia do 1 wiersza…”). Every other refusal (the overwrite budget, a 409, a 400) shows its usual
-  text. A server error or a timeout can come after the commit, so it adds „Nie wiadomo, czy tekst
-  zapisano.” and reads the panel again; „Panel niżej pokazuje wiersze po tej próbie.” follows only when
-  that read works. While the outcome is unknown, the fill may still be running, so that page offers no
-  fill button. A failure the website made before the request left (an open circuit breaker, a
+  „Kopia do 1 wiersza…”). N there is the number of rows the copy would write: for the stored text, the
+  drafts that already hold it are not in it. Every other refusal (the overwrite budget, a 409, a 400)
+  shows its usual text. A server error or a timeout can come after the commit, so it adds „Nie wiadomo,
+  czy tekst zapisano.” and reads the panel again; „Panel niżej pokazuje wiersze po tej próbie.” follows
+  only when that read works. While the outcome is unknown, the fill may still be running, so that page
+  offers no fill button. A failure the website made before the request left (an open circuit breaker, a
   connection that was never made) adds no such line.
 - **Requests.** The website never retries a fill and never counts it toward the circuit breaker: each
   attempt would spend N + 1 permits, and a retry after a committed fill would report "nothing to write"

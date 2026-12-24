@@ -270,7 +270,9 @@ public sealed class PlaywrightStackFixture : IAsyncLifetime
             .WithNetworkAliases("frontend")
             .WithPortBinding(HttpPort, true)
             .WithCreateParameterModifier(parameters => parameters.User = "0")
-            .WithEnvironment("ASPNETCORE_ENVIRONMENT", "Development")
+            // Testing, not Development, so the website sends its real CSP (#1683). It then needs a key ring path.
+            .WithEnvironment("ASPNETCORE_ENVIRONMENT", "Testing")
+            .WithEnvironment("DataProtection__KeyRingPath", "/keys")
             .WithEnvironment("ASPNETCORE_URLS", KestrelUrls)
             .WithEnvironment("AuthSystem__Authority", AuthHttpsOrigin)
             .WithEnvironment("AuthSystem__BaseUrl", $"{AuthHttpsOrigin}/")

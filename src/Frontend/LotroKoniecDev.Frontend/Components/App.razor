@@ -29,6 +29,9 @@
 <body>
 <Routes/>
 <script src="@Assets["_framework/blazor.web.js"]"></script>
+@* Here and not on the list page: Blazor changes pages in place, so a page's own script would be missed or
+   would run again on every visit (#1683). *@
+<script src="@Assets["js/copy-text.js"]" defer></script>
 </body>
 
 </html>

@@ -130,7 +130,8 @@ For every row of the uploaded export, compared against the stored source state b
 `(FileId, GossipId)`:
 
 - **Added** (pair unknown): insert as untranslated — English source only, no Polish, available
-  for translation. Stamp `IntroducedInVersion`.
+  for translation — or as `NothingToTranslate` when the English has nothing to put into Polish
+  (#1421). Stamp `IntroducedInVersion`.
 - **Source-changed** (pair known, source content differs — comparison covers text **and** args
   columns as one unit, since a placeholder-structure change is a meaning change even if rare
   without a text change): overwrite the stored English source with the new one; **invalidate**
@@ -286,8 +287,9 @@ For every row of the uploaded export, compared against the stored source state b
 
 - [ ] New forum version ⇒ unprocessed `GameVersion` appears (cron detection; no other side effect).
 - [ ] Baseline import on empty DB loads every parseable row as untranslated English source bound
-      to the initial GameVersion.
-- [ ] Upload for an unprocessed version: added rows appear untranslated; source-changed rows get
+      to the initial GameVersion (or as `NothingToTranslate`, #1421).
+- [ ] Upload for an unprocessed version: added rows appear untranslated (or as `NothingToTranslate`,
+      #1421); source-changed rows get
       the new English **and** their Polish becomes invalidated; removed rows leave the
       distributed file; unchanged rows are byte-for-byte untouched (incl. timestamps).
 - [ ] An invalidated row never appears in the distribution endpoint output until re-approved.

@@ -180,6 +180,7 @@ public sealed class ResetPasswordModelTests
             userManager,
             Substitute.For<IUserSessionRevoker>(),
             new ResponseTimeFloor(_clock),
+            _clock,
             _logger)
         {
             PageContext = new PageContext { HttpContext = new DefaultHttpContext() },

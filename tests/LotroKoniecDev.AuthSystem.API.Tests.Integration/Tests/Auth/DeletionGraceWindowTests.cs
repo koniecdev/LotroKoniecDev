@@ -163,6 +163,50 @@ public sealed partial class DeletionGraceWindowTests : AsyncLifetimeTestBase
         body.ShouldContain("Auth.InvalidPasswordResetToken");
     }
 
+    /// <summary>
+    /// The token is made after the schedule, so only the check of the schedule can refuse it (#1661).
+    /// </summary>
+    [Fact]
+    public async Task ResetPassword_ShouldRefuseAGoodTokenAndKeepTheDeletionLock_DuringGraceWindow()
+    {
+        // Arrange
+        (RegisterRequest registerRequest, _) = await RegisterAndScheduleDeletionAsync();
+        ApplicationUser scheduled = await GetUserAsync(registerRequest.Email);
+        string resetToken = await CreateResetTokenAsync(registerRequest.Email);
+
+        // Act
+        HttpResponseMessage response = await ApiClient.Http.PostAsJsonAsync(
+            new Uri("auth/reset-password", UriKind.Relative),
+            new ResetPasswordRequest(registerRequest.Email, resetToken, "BrandNewPass1!"));
+
+        // Assert
+        (await response.Content.ReadAsStringAsync()).ShouldContain("Auth.InvalidPasswordResetToken");
+        ApplicationUser user = await GetUserAsync(registerRequest.Email);
+        user.LockoutEnd.ShouldBe(scheduled.LockoutEnd);
+        user.DeletionScheduledAt.ShouldBe(scheduled.DeletionScheduledAt);
+    }
+
+    /// <inheritdoc cref="ResetPassword_ShouldRefuseAGoodTokenAndKeepTheDeletionLock_DuringGraceWindow"/>
+    [Fact]
+    public async Task ResetPasswordPage_Post_ShouldRefuseAGoodTokenAndKeepTheDeletionLock_DuringGraceWindow()
+    {
+        // Arrange
+        (RegisterRequest registerRequest, _) = await RegisterAndScheduleDeletionAsync();
+        ApplicationUser scheduled = await GetUserAsync(registerRequest.Email);
+        string resetToken = await CreateResetTokenAsync(registerRequest.Email);
+
+        // Act
+        HttpResponseMessage response = await PostResetPasswordFormAsync(
+            registerRequest.Email, resetToken, "BrandNewPass1!");
+
+        // Assert
+        (await response.Content.ReadAsStringAsync())
+            .ShouldContain("Link resetu wygasł lub jest nieprawidłowy");
+        ApplicationUser user = await GetUserAsync(registerRequest.Email);
+        user.LockoutEnd.ShouldBe(scheduled.LockoutEnd);
+        user.DeletionScheduledAt.ShouldBe(scheduled.DeletionScheduledAt);
+    }
+
     [Fact]
     public async Task ChangePassword_ShouldBeBlockedAndPreserveCancelToken_DuringGraceWindow()
     {
@@ -530,6 +574,38 @@ public sealed partial class DeletionGraceWindowTests : AsyncLifetimeTestBase
         });
 
         return await ApiClient.Http.PostAsync(new Uri("connect/token", UriKind.Relative), passwordGrant);
+    }
+
+    private async Task<string> CreateResetTokenAsync(string email)
+    {
+        await using AsyncServiceScope scope = Factory.Services.CreateAsyncScope();
+        UserManager<ApplicationUser> userManager =
+            scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        ApplicationUser user = (await userManager.FindByEmailAsync(email))!;
+
+        return await userManager.GeneratePasswordResetTokenAsync(user);
+    }
+
+    private async Task<HttpResponseMessage> PostResetPasswordFormAsync(string email, string token, string newPassword)
+    {
+        HttpResponseMessage pageResponse = await _noRedirectClient.GetAsync(
+            new Uri("/Account/ResetPassword", UriKind.Relative));
+        pageResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        Dictionary<string, string> formData = new()
+        {
+            ["Email"] = email,
+            ["Token"] = token,
+            ["NewPassword"] = newPassword,
+            ["ConfirmPassword"] = newPassword
+        };
+        if (ExtractAntiForgeryToken(await pageResponse.Content.ReadAsStringAsync()) is { } antiForgeryToken)
+        {
+            formData["__RequestVerificationToken"] = antiForgeryToken;
+        }
+
+        using FormUrlEncodedContent content = new(formData);
+        return await _noRedirectClient.PostAsync(new Uri("/Account/ResetPassword", UriKind.Relative), content);
     }
 
     private async Task<ApplicationUser> GetUserAsync(string email)

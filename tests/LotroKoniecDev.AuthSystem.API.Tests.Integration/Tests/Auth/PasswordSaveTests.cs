@@ -87,6 +87,65 @@ public sealed partial class PasswordSaveTests : EndpointsTestBase
         saves.Count.ShouldBe(1);
     }
 
+    [Fact]
+    public async Task ResetPassword_ShouldAnswerOkAfterOneSave_WhenItEndsAWrongPasswordLock()
+    {
+        // Arrange
+        (RegisterRequest user, IdentityId userId) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, AccountConfirmationEmailSpy, CurrentPassword);
+        string resetToken = await RequestResetTokenAsync(user.Email);
+        await LockWithWrongPasswordsAsync(user.Email);
+        SaveCounter saves = FailASecondSaveOf(userId.Value);
+
+        // Act
+        using HttpResponseMessage response = await ApiClient.Http.PostAsJsonAsync(
+            new Uri("auth/reset-password", UriKind.Relative),
+            new ResetPasswordRequest(user.Email, resetToken, NewPassword));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        saves.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ResetPasswordPage_Post_ShouldShowTheSuccessPanelAfterOneSave_WhenItEndsAWrongPasswordLock()
+    {
+        // Arrange
+        (RegisterRequest user, IdentityId userId) = await UserFactory.RegisterRandomUserWithRequestAsync(
+            ApiClient, Faker, AccountConfirmationEmailSpy, CurrentPassword);
+        string resetToken = await RequestResetTokenAsync(user.Email);
+        await LockWithWrongPasswordsAsync(user.Email);
+        SaveCounter saves = FailASecondSaveOf(userId.Value);
+
+        // Act
+        using HttpResponseMessage response = await PostToResetPasswordPageAsync(new Dictionary<string, string>
+        {
+            ["Email"] = user.Email,
+            ["Token"] = resetToken,
+            ["NewPassword"] = NewPassword,
+            ["ConfirmPassword"] = NewPassword
+        });
+
+        // Assert
+        (await response.Content.ReadAsStringAsync()).ShouldContain("Hasło zmienione");
+        saves.Count.ShouldBe(1);
+    }
+
+    /// <summary>
+    /// Five wrong passwords are the limit. The right password is refused only while the lock is on.
+    /// </summary>
+    private async Task LockWithWrongPasswordsAsync(string email)
+    {
+        for (int attempt = 0; attempt < 5; attempt++)
+        {
+            using HttpResponseMessage wrongPassword = await RequestPasswordGrantAsync(email, "WrongPass1!");
+            wrongPassword.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        }
+
+        using HttpResponseMessage rightPassword = await RequestPasswordGrantAsync(email, CurrentPassword);
+        rightPassword.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
     /// <summary>
     /// Other accounts are left alone, so a background save of another account cannot move the count.
     /// </summary>

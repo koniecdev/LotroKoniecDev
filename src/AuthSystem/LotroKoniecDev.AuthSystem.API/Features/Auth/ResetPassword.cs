@@ -51,6 +51,7 @@ internal sealed partial class ResetPassword : IApiEndpoint
         private readonly UserManager<ApplicationUser> _userManager;
         private readonly IUserSessionRevoker _sessionRevoker;
         private readonly IResponseTimeFloor _responseTimeFloor;
+        private readonly TimeProvider _timeProvider;
         private readonly IValidator<Command> _validator;
         private readonly ILogger<Handler> _logger;
 
@@ -58,12 +59,14 @@ internal sealed partial class ResetPassword : IApiEndpoint
             UserManager<ApplicationUser> userManager,
             IUserSessionRevoker sessionRevoker,
             IResponseTimeFloor responseTimeFloor,
+            TimeProvider timeProvider,
             IValidator<Command> validator,
             ILogger<Handler> logger)
         {
             _userManager = userManager;
             _sessionRevoker = sessionRevoker;
             _responseTimeFloor = responseTimeFloor;
+            _timeProvider = timeProvider;
             _validator = validator;
             _logger = logger;
         }
@@ -103,6 +106,10 @@ internal sealed partial class ResetPassword : IApiEndpoint
                 LogPasswordResetBlockedDeletionScheduled(_logger, user.Id);
                 return Result.Failure(AuthErrors.InvalidPasswordResetToken);
             }
+
+            // Only in memory. ResetPasswordAsync saves it in its one save (#874), and a refused reset saves nothing.
+            user.EndWrongPasswordLock(
+                _timeProvider.GetUtcNow(), _userManager.Options.Lockout.DefaultLockoutTimeSpan);
 
             IdentityResult identityResult = await _userManager.ResetPasswordAsync(user, command.Token, command.NewPassword);
 

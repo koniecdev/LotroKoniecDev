@@ -119,6 +119,19 @@ public sealed class CompanionDatasetTests
     }
 
     [Fact]
+    public void Create_TwoCountsForOneKind_ShouldThrow()
+    {
+        // Arrange: the row is never changed later, so two different Quest lines would stay for good.
+        CompanionKindCounts moreQuests = CompanionKindCounts.Create(CatalogKind.Quest, entries: 1, slots: 2, matchedSlots: 2);
+
+        // Act
+        Action create = () => CompanionDataset.Create("Update 50.4", [Quests, moreQuests], Importer, Now);
+
+        // Assert
+        create.ShouldThrow<ArgumentException>().ParamName.ShouldBe("perKind");
+    }
+
+    [Fact]
     public void Create_DefaultImportTime_ShouldThrow()
     {
         // Act

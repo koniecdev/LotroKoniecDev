@@ -27,6 +27,7 @@ public sealed record CompanionKindCounts
     {
         Ensure.IsValidNonDefaultEnum(kind);
         ArgumentOutOfRangeException.ThrowIfNegative(entries);
+        ArgumentOutOfRangeException.ThrowIfNegative(slots);
         ArgumentOutOfRangeException.ThrowIfNegative(matchedSlots);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(matchedSlots, slots);
 

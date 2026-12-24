@@ -39,6 +39,11 @@ public sealed class CompanionDataset
         Ensure.NotEmpty(importedById);
         Ensure.NotEmpty(now);
 
+        if (perKind.DistinctBy(counts => counts.Kind).Count() != perKind.Count)
+        {
+            throw new ArgumentException("A kind can have only one set of counts.", nameof(perKind));
+        }
+
         label = UnsupportedCharacters.RemoveFrom(label);
 
         if (string.IsNullOrWhiteSpace(label))

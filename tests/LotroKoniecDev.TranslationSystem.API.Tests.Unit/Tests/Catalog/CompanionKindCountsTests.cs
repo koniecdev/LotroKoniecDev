@@ -28,7 +28,7 @@ public sealed class CompanionKindCountsTests
     [InlineData(-1, 40, 38, "entries")]
     [InlineData(5, 40, -1, "matchedSlots")]
     [InlineData(5, 40, 41, "matchedSlots")]
-    [InlineData(5, -1, 0, "matchedSlots")]
+    [InlineData(5, -1, 0, "slots")]
     public void Create_ImpossibleCounts_ShouldThrow(int entries, int slots, int matchedSlots, string expectedParameter)
     {
         // Act

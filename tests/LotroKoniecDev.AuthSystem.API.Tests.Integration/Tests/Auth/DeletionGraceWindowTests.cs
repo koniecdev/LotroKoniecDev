@@ -56,6 +56,9 @@ public sealed partial class DeletionGraceWindowTests : AsyncLifetimeTestBase
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         string html = await response.Content.ReadAsStringAsync();
         html.ShouldContain($"zaplanowane do usunięcia dnia {PolandMinuteText(finalizesAt)} czasu polskiego.");
+        html.ShouldContain(
+            "który wysłaliśmy na Twój adres e-mail. Nic nie przyszło po kilku minutach? Sprawdź folder Spam, a w Gmailu także pozostałe zakładki skrzynki.",
+            Case.Sensitive);
     }
 
     [Fact]

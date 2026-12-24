@@ -398,6 +398,9 @@ public sealed partial class EmailChangePageTests : EndpointsTestBase
 
         string html = await response.Content.ReadAsStringAsync();
         html.ShouldContain("Usunięcie konta jest już zaplanowane");
+        html.ShouldContain(
+            "przez link wysłany na dotychczasowy adres konta. Nic nie przyszło po kilku minutach? Sprawdź folder Spam, a w Gmailu także pozostałe zakładki skrzynki. Po anulowaniu poproś o zmianę adresu jeszcze raz.",
+            Case.Sensitive);
         html.ShouldNotContain("Link wygasł lub jest nieprawidłowy");
         (await LoadUserByIdAsync(userId)).Email.ShouldBe(user.Email);
     }

@@ -29,7 +29,8 @@ internal sealed partial class LoginModel : PageModel
     /// password (ADR-0046). A vague message would send the user to a password reset, which cannot help.
     /// </summary>
     private const string EmailNotConfirmedErrorMessage =
-        "To konto nie zostało jeszcze aktywowane. Sprawdź skrzynkę — wysłaliśmy na Twój adres link aktywacyjny.";
+        "To konto nie zostało jeszcze aktywowane. Sprawdź skrzynkę — wysłaliśmy na Twój adres link aktywacyjny. " +
+        EmailNotArrivedText.Sentence;
 
     /// <summary>
     /// Shown once the deletion date has passed and the account waits for the daily run (ADR-0031). The
@@ -145,7 +146,8 @@ internal sealed partial class LoginModel : PageModel
                     user.DeletionScheduledAt.Value, user.EmailChangeRevertArmedAt, _timeProvider.GetUtcNow())
                 ? DeletionUnderwayMessage
                 : $"Twoje konto jest zaplanowane do usunięcia dnia {deletionTime.ToPolandDateTimeText()}. " +
-                  "Jeśli chcesz je zachować, kliknij w link anulujący usunięcie, który wysłaliśmy na Twój adres e-mail.";
+                  "Jeśli chcesz je zachować, kliknij w link anulujący usunięcie, który wysłaliśmy na Twój adres e-mail. " +
+                  EmailNotArrivedText.Sentence;
             return Page();
         }
 

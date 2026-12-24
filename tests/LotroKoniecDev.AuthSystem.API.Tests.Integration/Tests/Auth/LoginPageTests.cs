@@ -37,6 +37,9 @@ public sealed partial class LoginPageTests : EndpointsTestBase
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         string html = await response.Content.ReadAsStringAsync();
         html.ShouldContain("To konto nie zostało jeszcze aktywowane");
+        html.ShouldContain(
+            "wysłaliśmy na Twój adres link aktywacyjny. Nic nie przyszło po kilku minutach? Sprawdź folder Spam, a w Gmailu także pozostałe zakładki skrzynki.",
+            Case.Sensitive);
         html.ShouldNotContain("Nieprawidłowy e-mail lub hasło");
         html.ShouldContain($"/Account/ResendConfirmation?email={Uri.EscapeDataString(request.Email)}");
     }

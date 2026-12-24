@@ -101,18 +101,8 @@ public sealed class LoginModelTests : IDisposable
     public async Task OnPostAsync_ShouldAnswerWithoutWaiting_WhenThePasswordIsVerified()
     {
         // Arrange
-        ApplicationUser user = new()
-        {
-            Email = "frodo@shire.me",
-            PasswordHash = new PasswordHasher<ApplicationUser>().HashPassword(new ApplicationUser(), Password)
-        };
-        ((IUserEmailStore<ApplicationUser>)_store)
-            .FindByEmailAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(user);
-        ((IUserPasswordStore<ApplicationUser>)_store)
-            .GetPasswordHashAsync(user, Arg.Any<CancellationToken>())
-            .Returns(user.PasswordHash);
-        LoginModel sut = CreatePostingSut(user.Email, Password);
+        ApplicationUser user = ArrangeUnconfirmedAccount();
+        LoginModel sut = CreatePostingSut(user.Email!, Password);
 
         // Act
         Task<IActionResult> posting = sut.OnPostAsync();
@@ -132,19 +122,8 @@ public sealed class LoginModelTests : IDisposable
     public async Task OnPostAsync_ShouldLogTheTemplateTheAlertRuleReads_WhenTheEmailIsNotConfirmed()
     {
         // Arrange
-        ApplicationUser user = new()
-        {
-            Id = Guid.NewGuid(),
-            Email = "frodo@shire.me",
-            PasswordHash = new PasswordHasher<ApplicationUser>().HashPassword(new ApplicationUser(), Password)
-        };
-        ((IUserEmailStore<ApplicationUser>)_store)
-            .FindByEmailAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(user);
-        ((IUserPasswordStore<ApplicationUser>)_store)
-            .GetPasswordHashAsync(user, Arg.Any<CancellationToken>())
-            .Returns(user.PasswordHash);
-        LoginModel sut = CreatePostingSut(user.Email, Password);
+        ApplicationUser user = ArrangeUnconfirmedAccount();
+        LoginModel sut = CreatePostingSut(user.Email!, Password);
 
         // Act
         await sut.OnPostAsync().WaitAsync(CompletionTimeout);
@@ -154,6 +133,22 @@ public sealed class LoginModelTests : IDisposable
         entry.EventId.ShouldBe(EventIds.LoginEmailNotConfirmed);
         entry.Template.ShouldBe(LoginLogText.EmailNotConfirmedTemplate);
         entry.Message.ShouldContain(user.Id.ToString());
+    }
+
+    [Fact]
+    public async Task OnPostAsync_ShouldSayWhereToLookForTheActivationMail_WhenTheEmailIsNotConfirmed()
+    {
+        // Arrange
+        ApplicationUser user = ArrangeUnconfirmedAccount();
+        LoginModel sut = CreatePostingSut(user.Email!, Password);
+
+        // Act
+        await sut.OnPostAsync().WaitAsync(CompletionTimeout);
+
+        // Assert
+        sut.ErrorMessage.ShouldBe(
+            "To konto nie zostało jeszcze aktywowane. Sprawdź skrzynkę — wysłaliśmy na Twój adres link aktywacyjny. " +
+            "Nic nie przyszło po kilku minutach? Sprawdź folder Spam, a w Gmailu także pozostałe zakładki skrzynki.");
     }
 
     /// <summary>
@@ -235,6 +230,24 @@ public sealed class LoginModelTests : IDisposable
         // Assert
         sut.ErrorMessage.ShouldNotBeNull();
         sut.ErrorMessage.ShouldStartWith("Twoje konto jest zaplanowane do usunięcia dnia ");
+    }
+
+    [Fact]
+    public async Task OnPostAsync_ShouldSayWhereToLookForTheCancelMail_WhenTheDeletionIsScheduled()
+    {
+        // Arrange
+        ApplicationUser user = ArrangeDeletionScheduledAccount();
+        LoginModel sut = CreatePostingSut(user.Email!, Password);
+
+        // Act
+        await sut.OnPostAsync().WaitAsync(CompletionTimeout);
+
+        // Assert
+        sut.ErrorMessage.ShouldNotBeNull();
+        sut.ErrorMessage.ShouldEndWith(
+            "kliknij w link anulujący usunięcie, który wysłaliśmy na Twój adres e-mail. " +
+            "Nic nie przyszło po kilku minutach? Sprawdź folder Spam, a w Gmailu także pozostałe zakładki skrzynki.",
+            Case.Sensitive);
     }
 
     /// <summary>
@@ -322,6 +335,18 @@ public sealed class LoginModelTests : IDisposable
         _deletionScheduledLoginThrottle.Dispose();
     }
 
+    private ApplicationUser ArrangeUnconfirmedAccount()
+    {
+        ApplicationUser user = new()
+        {
+            Id = Guid.NewGuid(),
+            Email = "frodo@shire.me",
+            PasswordHash = new PasswordHasher<ApplicationUser>().HashPassword(new ApplicationUser(), Password)
+        };
+        StubAccount(user);
+        return user;
+    }
+
     private ApplicationUser ArrangeDeletionScheduledAccount(
         DateTimeOffset? scheduledAt = null, DateTimeOffset? revertArmedAt = null)
     {
@@ -333,13 +358,18 @@ public sealed class LoginModelTests : IDisposable
             DeletionScheduledAt = scheduledAt ?? _clock.GetUtcNow(),
             EmailChangeRevertArmedAt = revertArmedAt
         };
+        StubAccount(user);
+        return user;
+    }
+
+    private void StubAccount(ApplicationUser user)
+    {
         ((IUserEmailStore<ApplicationUser>)_store)
             .FindByEmailAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(user);
         ((IUserPasswordStore<ApplicationUser>)_store)
             .GetPasswordHashAsync(user, Arg.Any<CancellationToken>())
             .Returns(user.PasswordHash);
-        return user;
     }
 
     private LoginModel CreateSut(params string[] postLogoutRedirectUris) =>

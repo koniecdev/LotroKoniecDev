@@ -754,6 +754,39 @@ public sealed class FillIdenticalTranslationsHandlerTests
     }
 
     [Fact]
+    public async Task Handle_WhenTheRequestNamesNoTextAndTheRowAlreadyShowsTheTypedOne_ShouldStillAskForTheTag()
+    {
+        // Arrange
+        Translation row = Row(1, polish: Polish);
+        Translation twin = Row(2);
+        GivenRows(row, twin);
+
+        // Act
+        Result<FillIdenticalTranslationsResponse> result = await Fill(row, Polish, []);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("Translations.TextTagRequired");
+        twin.ShownText.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Handle_WhenTheTextIsStaleAndHasAnotherPlaceholderCount_ShouldNameThePlaceholdersFirst()
+    {
+        // Arrange: the 400 and 422 checks come before the tag (ADR-0040 amendment of 2026-12-24).
+        Translation row = Row(1, polish: "Tekst innej osoby");
+        GivenRows(row, Row(2));
+
+        // Act
+        Result<FillIdenticalTranslationsResponse> result = await Fill(
+            row, "Polski <--DO_NOT_TOUCH!-->", SeenTextTags.Of(null));
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("TranslationEntity.TranslatedText.PlaceholderCountMismatch");
+    }
+
+    [Fact]
     public async Task Handle_WhenSomeoneElseAlreadySavedTheSameText_ShouldFillOnlyTheEmptyRows()
     {
         // Arrange: the page showed an empty row, and the typed text is in the row by now.

@@ -758,6 +758,21 @@ public sealed class SaveTranslatedTextHandlerTests
     }
 
     [Fact]
+    public async Task Handle_WhenTheRequestNamesNoTextAndTheRowAlreadyShowsTheTypedOne_ShouldStillAskForTheTag()
+    {
+        // Arrange: a text the row already shows passes with any tag, but not with none (#1589).
+        GivenStoredRow(Translated(TranslationSeed.Draft));
+
+        // Act
+        Result<TranslationDetailResponse> result = await CreateHandler().Handle(
+            Command("Stary polski") with { SeenTags = [] }, CancellationToken.None);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("Translations.TextTagRequired");
+    }
+
+    [Fact]
     public async Task Handle_WhenTheRowShowsAnotherTextThanThePage_ShouldLogOneInformationLineNoAlertCounts()
     {
         // Arrange

@@ -551,7 +551,7 @@ repeat was skipped (the first attempt may have stopped before its rebuild).
     "origin": "Save", "copiedFromProposalId": null, "outcome": "Waiting", "createdAt": "2026-06-19T08:30:00+00:00",
     "decidedBy": null, "decidedAt": null
   },
-  "translatedTextETag": "\"8d58291be990d0ea\""
+  "translatedTextETag": "\"c8fa2e4155698d28\""
 }
 ```
 

@@ -21,6 +21,7 @@ public sealed class TranslatedTextETagTests
     [InlineData("Witaj", "Witaj ")]
     [InlineData("Witaj", "Witaj\n")]
     [InlineData("Linia\nLinia", "Linia\r\nLinia")]
+    [InlineData("mogę", "mogą")]
     [InlineData("none", null)]
     public void Of_DifferentTexts_ShouldDiffer(string first, string? second)
     {

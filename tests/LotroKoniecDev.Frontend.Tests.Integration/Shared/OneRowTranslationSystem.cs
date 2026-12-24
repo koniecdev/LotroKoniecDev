@@ -38,16 +38,12 @@ public sealed class OneRowTranslationSystem : HttpMessageHandler
 
     private const string TmsOrigin = "https://tms.staging.invalid";
     private const string AuthOrigin = "https://auth.staging.invalid";
+    private const string ListAddress = $"{TmsOrigin}/advertised/translations";
+    private const string RowAddress = $"{ListAddress}/{RowId}";
 
     /// <summary>The names ASP.NET Core gives the typed clients, which are internal to the Frontend.</summary>
     private const string TranslationSystemClientName = "ITranslationSystemClient";
     private const string AuthSystemClientName = "IAuthSystemClient";
-
-    private static readonly Uri ListHref = new($"{TmsOrigin}/advertised/translations");
-    private static readonly Uri RowHref = new($"{ListHref.AbsoluteUri}/{RowId}");
-    private static readonly Uri TextHref = new($"{RowHref.AbsoluteUri}/translated-text");
-    private static readonly Uri PanelHref = new($"{RowHref.AbsoluteUri}/same-source-text");
-    private static readonly Uri FillHref = new($"{RowHref.AbsoluteUri}/fill-identical");
 
     private readonly ConcurrentQueue<SentText> _saves = new();
     private readonly ConcurrentQueue<SentText> _fills = new();
@@ -113,14 +109,14 @@ public sealed class OneRowTranslationSystem : HttpMessageHandler
         // As a real call does, so a streamed page's answer has started before the save ends.
         await Task.Yield();
 
-        return (request.Method.Method, uri.GetLeftPart(UriPartial.Path)) switch
+        return $"{request.Method.Method} {uri.GetLeftPart(UriPartial.Path)}" switch
         {
-            ("GET", $"{TmsOrigin}/") => StubAnswers.HateoasJson(ServiceDocument()),
-            ("GET", var path) when path == ListHref.AbsoluteUri => ListAnswer(uri),
-            ("GET", var path) when path == RowHref.AbsoluteUri => RowAnswer(),
-            ("GET", var path) when path == PanelHref.AbsoluteUri => StubAnswers.HateoasJson(Panel()),
-            ("PUT", var path) when path == TextHref.AbsoluteUri => await SaveAsync(request, cancellationToken),
-            ("POST", var path) when path == FillHref.AbsoluteUri => await FillAsync(request, cancellationToken),
+            $"GET {TmsOrigin}/" => StubAnswers.HateoasJson(ServiceDocument()),
+            $"GET {ListAddress}" => ListAnswer(uri),
+            $"GET {RowAddress}" => RowAnswer(),
+            $"GET {RowAddress}/same-source-text" => StubAnswers.HateoasJson(Panel()),
+            $"PUT {RowAddress}/translated-text" => await SaveAsync(request, cancellationToken),
+            $"POST {RowAddress}/fill-identical" => await FillAsync(request, cancellationToken),
             _ => new HttpResponseMessage(HttpStatusCode.NotFound)
         };
     }
@@ -130,7 +126,7 @@ public sealed class OneRowTranslationSystem : HttpMessageHandler
         {
             Links =
             [
-                new LinkDto(ListHref.AbsoluteUri, Rels.Translations, "GET"),
+                new LinkDto(ListAddress, Rels.Translations, "GET"),
 
                 // The signed-in marker: without it the website takes the session for dead after this answer.
                 new LinkDto($"{TmsOrigin}/advertised/contributions", Rels.ContributionDataExport, "GET")
@@ -193,9 +189,9 @@ public sealed class OneRowTranslationSystem : HttpMessageHandler
         SavedByAnotherPersonBeforeTheWrite = null;
         _writeReceived = true;
 
-        if (Refusal is var (status, code))
+        if (Refusal is { } refusal)
         {
-            return Problem(status, code);
+            return Problem(refusal.Status, refusal.Code);
         }
 
         if (sent.IfMatch is null)
@@ -238,15 +234,15 @@ public sealed class OneRowTranslationSystem : HttpMessageHandler
             UpdatedAt: DateTimeOffset.UnixEpoch)
         {
             TranslatedTextETag = TagOf(shownText),
-            Links = [new LinkDto($"{ListHref.AbsoluteUri}/{id}/translated-text", Rels.Upsert, "PUT")]
+            Links = [new LinkDto($"{ListAddress}/{id}/translated-text", Rels.Upsert, "PUT")]
         };
 
     private TranslationDetailResponse Row()
     {
-        List<LinkDto> links = [new LinkDto(TextHref.AbsoluteUri, Rels.Upsert, "PUT")];
+        List<LinkDto> links = [new LinkDto($"{RowAddress}/translated-text", Rels.Upsert, "PUT")];
         if (EmptyRows is not null)
         {
-            links.Add(new LinkDto(PanelHref.AbsoluteUri, Rels.SameSourceText, "GET"));
+            links.Add(new LinkDto($"{RowAddress}/same-source-text", Rels.SameSourceText, "GET"));
         }
 
         return new TranslationDetailResponse(
@@ -289,7 +285,7 @@ public sealed class OneRowTranslationSystem : HttpMessageHandler
 
         return new SameSourceTextTranslationsResponse([twin], TotalCount: 1, HasConflictingTranslations: false, EmptyRows ?? 0)
         {
-            Links = EmptyRows > 0 ? [new LinkDto(FillHref.AbsoluteUri, Rels.FillIdentical, "POST")] : []
+            Links = EmptyRows > 0 ? [new LinkDto($"{RowAddress}/fill-identical", Rels.FillIdentical, "POST")] : []
         };
     }
 

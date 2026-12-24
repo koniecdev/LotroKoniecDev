@@ -66,6 +66,9 @@ public sealed class OneRowTranslationSystem : HttpMessageHandler
 
     public bool RowLoadsAfterAWrite { get; init; } = true;
 
+    /// <summary>False plays an import that removes the row right after a write, so it offers no save any more.</summary>
+    public bool RowOffersItsSaveAfterAWrite { get; init; } = true;
+
     public bool ListLoads { get; init; } = true;
 
     public bool ListHasTheRow { get; init; } = true;
@@ -244,7 +247,12 @@ public sealed class OneRowTranslationSystem : HttpMessageHandler
 
     private TranslationDetailResponse Row()
     {
-        List<LinkDto> links = [new LinkDto($"{RowAddress}/translated-text", Rels.Upsert, "PUT")];
+        List<LinkDto> links = [];
+        if (RowOffersItsSaveAfterAWrite || !_writeReceived)
+        {
+            links.Add(new LinkDto($"{RowAddress}/translated-text", Rels.Upsert, "PUT"));
+        }
+
         if (EmptyRows is not null)
         {
             links.Add(new LinkDto($"{RowAddress}/same-source-text", Rels.SameSourceText, "GET"));

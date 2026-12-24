@@ -161,6 +161,29 @@ public sealed partial class EditorStaleSaveTests : IClassFixture<ProductionFront
         TextTagField().Match(page).Groups["tag"].Value.ShouldBe(OneRowTranslationSystem.TagOf(FirstText));
     }
 
+    [Fact]
+    public async Task Post_Save_WhenTheRowTakesNoSaveAnyMoreByTheSecondRead_SaysSoAndKeepsTheTypedTextToCopy()
+    {
+        // Arrange: someone saves and an import removes the row while the post runs.
+        OneRowTranslationSystem translationSystem = new()
+        {
+            ShownText = FirstText, SavedByAnotherPersonBeforeTheWrite = OtherText, RowOffersItsSaveAfterAWrite = false
+        };
+        using WebApplicationFactory<Program> host = translationSystem.CreateHost(_factory);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(SavePost(antiforgeryToken, TypedText, FirstText));
+
+        // Assert: no message that names a „Zapisz” button the page no longer has.
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldContain("odpowiadający mu tekst został usunięty z gry.");
+        page.ShouldNotContain("kliknij „Zapisz”");
+        page.ShouldContain("Tekst, którego nie zapisano");
+        page.ShouldContain(TypedText);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]

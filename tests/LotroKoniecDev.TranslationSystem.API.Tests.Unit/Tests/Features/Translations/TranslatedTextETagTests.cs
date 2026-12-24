@@ -1,6 +1,5 @@
 using LotroKoniecDev.Tests.Shared;
 using LotroKoniecDev.TranslationSystem.API.Features.Translations;
-using Microsoft.AspNetCore.Http;
 using Microsoft.Net.Http.Headers;
 
 namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Tests.Features.Translations;
@@ -47,16 +46,16 @@ public sealed class TranslatedTextETagTests
     [InlineData("")]
     [InlineData("*")]
     [InlineData("abc")]
-    public void SentWith_NoReadableTag_ShouldBeEmpty(string? ifMatch)
+    public void SentIn_NoReadableTag_ShouldBeEmpty(string? ifMatch)
     {
-        TranslatedTextETag.SentWith(RequestWith(ifMatch)).ShouldBeEmpty();
+        TranslatedTextETag.SentIn(ifMatch).ShouldBeEmpty();
     }
 
     [Fact]
-    public void SentWith_AListOfTags_ShouldHoldEachOne()
+    public void SentIn_AListOfTags_ShouldHoldEachOne()
     {
         // Act
-        IReadOnlyList<EntityTagHeaderValue> tags = TranslatedTextETag.SentWith(RequestWith("\"abc\", \"none\""));
+        IReadOnlyList<EntityTagHeaderValue> tags = TranslatedTextETag.SentIn("\"abc\", \"none\"");
 
         // Assert
         tags.Select(tag => tag.Tag.Value).ShouldBe(["\"abc\"", "\"none\""]);
@@ -69,17 +68,6 @@ public sealed class TranslatedTextETagTests
     [InlineData("\"abc\"", false)]
     public void IsNamedBy_OnARowWithNoText_ShouldTakeOnlyItsStrongTag(string ifMatch, bool expected)
     {
-        TranslatedTextETag.IsNamedBy(TranslatedTextETag.SentWith(RequestWith(ifMatch)), null).ShouldBe(expected);
-    }
-
-    private static HttpRequest RequestWith(string? ifMatch)
-    {
-        DefaultHttpContext context = new();
-        if (ifMatch is not null)
-        {
-            context.Request.Headers.IfMatch = ifMatch;
-        }
-
-        return context.Request;
+        TranslatedTextETag.IsNamedBy(TranslatedTextETag.SentIn(ifMatch), null).ShouldBe(expected);
     }
 }

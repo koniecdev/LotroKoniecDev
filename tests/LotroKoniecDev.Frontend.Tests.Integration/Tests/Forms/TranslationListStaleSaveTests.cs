@@ -194,6 +194,34 @@ public sealed partial class TranslationListStaleSaveTests : IClassFixture<Produc
     }
 
     [Fact]
+    public async Task Post_InlineSave_WhenTheRowTakesNoSaveAnyMoreByTheSecondRead_SaysSoAndKeepsTheTypedTextToCopy()
+    {
+        // Arrange: someone saves and an import removes the row while the post runs, so the list has no such row.
+        OneRowTranslationSystem translationSystem = new()
+        {
+            ShownText = FirstText,
+            SavedByAnotherPersonBeforeTheWrite = OtherText,
+            RowOffersItsSaveAfterAWrite = false,
+            ListHasTheRow = false
+        };
+        using WebApplicationFactory<Program> host = translationSystem.CreateHost(_factory);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(
+            SavePost(antiforgeryToken, TypedText, OneRowTranslationSystem.TagOf(FirstText)));
+
+        // Assert: the text is there to copy, and nothing names a „Zapisz” button the form no longer has.
+        string recovery = RecoveryOf(LastFrame(await posted.Content.ReadAsStringAsync()));
+        recovery.ShouldContain("odpowiadający mu tekst został usunięty z gry.");
+        recovery.ShouldNotContain("kliknij „Zapisz”");
+        recovery.ShouldNotContain("Teraz w wierszu:");
+        InlineTextarea().Match(recovery).Groups["text"].Value.ShouldBe(TypedText);
+        SubmitButton().IsMatch(recovery).ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task Post_InlineSave_WhenOneMoreSaveLandsBeforeTheListIsRead_CarriesTheTagOfTheTextItShowsAsCurrent()
     {
         // Arrange: the row was read with the other text, and the list that is read later has a third one.

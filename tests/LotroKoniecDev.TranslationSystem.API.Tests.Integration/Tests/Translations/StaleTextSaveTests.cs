@@ -18,6 +18,8 @@ using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregat
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
+using Microsoft.AspNetCore.Mvc.ApiExplorer;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -285,6 +287,24 @@ public sealed class StaleTextSaveTests : IAsyncLifetime
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await ReadAsync(client, id)).WaitingProposal.ShouldNotBeNull().Text.ShouldBe("Nowszy");
+    }
+
+    [Theory]
+    [InlineData("PUT", "api/v1/translations/{id}/translated-text")]
+    [InlineData("POST", "api/v1/translations/{id}/fill-identical")]
+    public void TheEndpoint_ShouldDescribeTheHeaderItNeeds(string method, string path)
+    {
+        // Arrange: the API's own description is what a developer sends requests from.
+        IApiDescriptionGroupCollectionProvider provider =
+            _factory.Services.GetRequiredService<IApiDescriptionGroupCollectionProvider>();
+
+        // Act
+        ApiDescription endpoint = provider.ApiDescriptionGroups.Items
+            .SelectMany(group => group.Items)
+            .Single(description => description.HttpMethod == method && description.RelativePath == path);
+
+        // Assert
+        endpoint.ParameterDescriptions.Single(parameter => parameter.Source == BindingSource.Header).Name.ShouldBe("If-Match");
     }
 
     public StaleTextSaveTests(TranslationSystemApiFactory factory)

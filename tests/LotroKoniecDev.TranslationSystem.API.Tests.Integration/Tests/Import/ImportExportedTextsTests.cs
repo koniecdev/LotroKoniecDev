@@ -76,6 +76,76 @@ public sealed class ImportExportedTextsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Import_NewRowsWithNothingToTranslate_ShouldGetTheirOwnStatus()
+    {
+        // Arrange
+        GameVersionId versionId = await SeedVersionAsync("48.0");
+        using HttpClient client = AdminClient();
+
+        // Act: row 4 is the game's line break, two typed characters, whose backslash the file escapes (ADR-0039).
+        HttpResponseMessage response = await client.PostAsync(
+            ImportRoute(versionId),
+            ExportContent(Line(1, " "), Line(2, ""), Line(3, "...[ps]"), Line(4, @"\\n"), Line(5, "DNT - Blah!"), Line(6, "Alpha")));
+        ImportSummary? summary = await response.Content.ReadFromJsonAsync<ImportSummary>();
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        summary.ShouldNotBeNull();
+        summary.Added.ShouldBe(6);
+        (await GetTranslationAsync(1))!.Status.ShouldBe(TranslationStatus.NothingToTranslate);
+        (await GetTranslationAsync(2))!.Status.ShouldBe(TranslationStatus.NothingToTranslate);
+        (await GetTranslationAsync(3))!.Status.ShouldBe(TranslationStatus.NothingToTranslate);
+        (await GetTranslationAsync(4))!.Status.ShouldBe(TranslationStatus.NothingToTranslate);
+        (await GetTranslationAsync(5))!.Status.ShouldBe(TranslationStatus.NothingToTranslate);
+        (await GetTranslationAsync(6))!.Status.ShouldBe(TranslationStatus.Untranslated);
+    }
+
+    [Fact]
+    public async Task Import_ChangedEnglishOfRowsWithNoPolish_ShouldJudgeThemAgainBothWays()
+    {
+        // Arrange
+        GameVersionId firstVersion = await SeedVersionAsync("48.0");
+        using HttpClient client = AdminClient();
+        await client.PostAsync(ImportRoute(firstVersion), ExportContent(Line(1, "Alpha"), Line(2, "TBD"), Line(3, "..")));
+        GameVersionId secondVersion = await SeedVersionAsync("48.1");
+
+        // Act
+        HttpResponseMessage response = await client.PostAsync(
+            ImportRoute(secondVersion), ExportContent(Line(1, "TBD"), Line(2, "Kill the wolves"), Line(3, "..")));
+        ImportSummary? summary = await response.Content.ReadFromJsonAsync<ImportSummary>();
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        summary.ShouldNotBeNull();
+        summary.SourceChanged.ShouldBe(2);
+        summary.Invalidated.ShouldBe(0);
+        (await GetTranslationAsync(1))!.Status.ShouldBe(TranslationStatus.NothingToTranslate);
+        (await GetTranslationAsync(2))!.Status.ShouldBe(TranslationStatus.Untranslated);
+        (await GetTranslationAsync(3))!.Status.ShouldBe(TranslationStatus.NothingToTranslate);
+    }
+
+    [Fact]
+    public async Task Import_ChangedEnglishWithNothingToTranslateOnARowWithPolish_ShouldInvalidateAndKeepThePolish()
+    {
+        // Arrange
+        GameVersionId firstVersion = await SeedVersionAsync("48.0");
+        using HttpClient client = AdminClient();
+        await client.PostAsync(ImportRoute(firstVersion), ExportContent(Line(1, "Alpha")));
+        await AttachPolishAsync(gossipId: 1, polish: "Alfa");
+        GameVersionId secondVersion = await SeedVersionAsync("48.1");
+
+        // Act
+        HttpResponseMessage response = await client.PostAsync(ImportRoute(secondVersion), ExportContent(Line(1, "...")));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        Translation? row = await GetTranslationAsync(1);
+        row!.Status.ShouldBe(TranslationStatus.NeedsReview);
+        row.TranslatedText.ShouldBe("Alfa");
+        row.PreviousSourceText.ShouldBe("Alpha");
+    }
+
+    [Fact]
     public async Task Import_IdenticalReUpload_ShouldBeIdempotent()
     {
         // Arrange
@@ -867,7 +937,7 @@ public sealed class ImportExportedTextsTests : IAsyncLifetime
 
     // The version pointers carry foreign keys (#355), so the version must exist.
     private static Translation NewUntranslated(int gossipId, string text, GameVersionId versionId)
-        => Translation.CreateUntranslated(
+        => Translation.Create(
             FragmentKey.Create(FileId, gossipId).Value,
             TranslationSource.Create(text, argsOrder: null, argsId: null).Value,
             versionId,

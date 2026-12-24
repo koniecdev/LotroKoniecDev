@@ -255,7 +255,8 @@ internal sealed record TranslationListQuery
         string.Create(CultureInfo.InvariantCulture, $"{SavedNoteElementIdPrefix}{id.Value:D}");
 
     /// <summary>
-    /// An unknown status or <see cref="TranslationStatus.Unset"/> means "all";
+    /// An unknown status or <see cref="TranslationStatus.Unset"/> means "all", the choice „Wszystkie”, which
+    /// leaves the rows with nothing to translate out (#1421);
     /// <see cref="ChangeWaitingStatusValue"/> means „Poprawka czeka”.
     /// </summary>
     public static TranslationListQuery From(

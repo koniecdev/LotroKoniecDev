@@ -10,6 +10,7 @@ public sealed class TranslationStatusDisplayTests
     [InlineData(TranslationStatus.Draft, "Wersja robocza")]
     [InlineData(TranslationStatus.Approved, "Zatwierdzone")]
     [InlineData(TranslationStatus.NeedsReview, "Do ponownego sprawdzenia")]
+    [InlineData(TranslationStatus.NothingToTranslate, "Nie do tłumaczenia")]
     [InlineData(TranslationStatus.Unset, "Nieznany")]
     public void Label_ReturnsThePolishLabelForEveryStatus(TranslationStatus status, string expected)
     {
@@ -21,6 +22,7 @@ public sealed class TranslationStatusDisplayTests
     [InlineData(TranslationStatus.Draft, "badge-warning")]
     [InlineData(TranslationStatus.NeedsReview, "badge-danger")]
     [InlineData(TranslationStatus.Untranslated, "badge-neutral")]
+    [InlineData(TranslationStatus.NothingToTranslate, "badge-neutral")]
     [InlineData(TranslationStatus.Unset, "badge-neutral")]
     public void BadgeClass_MapsEveryStatusToAKnownBadgeClass(TranslationStatus status, string expected)
     {
@@ -41,7 +43,8 @@ public sealed class TranslationStatusDisplayTests
             TranslationStatus.Untranslated,
             TranslationStatus.Draft,
             TranslationStatus.Approved,
-            TranslationStatus.NeedsReview
+            TranslationStatus.NeedsReview,
+            TranslationStatus.NothingToTranslate
         ]);
     }
 }

@@ -247,6 +247,38 @@ public sealed class TranslationAggregateHateoasTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task GetTranslation_AsAdmin_RowWithNothingToTranslate_ReturnsSelfOnly()
+    {
+        // Arrange: no save and no panel of identical rows (#1421).
+        Translation row = await SeedAsync(Row(1, "DNT - Blah!"));
+
+        // Act
+        TranslationDetailResponse response = await GetHateoasAsync<TranslationDetailResponse>(
+            AdminClient(), $"/api/v1/translations/{row.Id.Value}");
+
+        // Assert
+        response.Status.ShouldBe(TranslationStatus.NothingToTranslate);
+        response.Links.ShouldHaveSingleItem().Rel.ShouldBe(Rels.Self);
+    }
+
+    [Fact]
+    public async Task ListTranslations_AsAdmin_ItemWithNothingToTranslate_CarriesSelfOnly()
+    {
+        // Arrange
+        Translation row = await SeedAsync(Row(1, "DNT - Blah!"));
+
+        // Act
+        PaginationResponse<TranslationListItemResponse> response =
+            await GetHateoasAsync<PaginationResponse<TranslationListItemResponse>>(
+                AdminClient(), "/api/v1/translations?status=NothingToTranslate");
+
+        // Assert
+        TranslationListItemResponse item = response.Items.ShouldHaveSingleItem();
+        item.Id.ShouldBe(row.Id);
+        item.Links.ShouldHaveSingleItem().Rel.ShouldBe(Rels.Self);
+    }
+
+    [Fact]
     public async Task GetTranslation_PlainJson_OmitsLinks()
     {
         // Arrange
@@ -670,7 +702,7 @@ public sealed class TranslationAggregateHateoasTests : IAsyncLifetime
         bool removed = false,
         string polish = "Polski tekst")
     {
-        Translation row = Translation.CreateUntranslated(
+        Translation row = Translation.Create(
             FragmentKey.Create(FileId, gossipId).Value,
             TranslationSource.Create(source, null, null).Value,
             _versionId,

@@ -252,12 +252,11 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Post_Fill_WithSlipsOnARowThatLostItsSaveLink_GetsNoStopAndNoMimoTo(bool offersPanel)
+    public async Task Post_Fill_WithSlipsOnARowThatLostItsSaveLink_GetsTheRefusalWithNoStopAndNoMimoTo(bool offersPanel)
     {
         // Arrange: the game update removed the row after the page was shown, so it has no save link and its panel
-        // no fill link (#1571). Its page draws no save row, so a stop could offer no „mimo to”. With the panel the
-        // press goes on to the plain save, which has no address on such a row (#1588); without it, nothing is
-        // sent either.
+        // no fill link (#1571). Its page draws no save row, so a stop could offer no „mimo to”. The press gets the
+        // refusal of the plain save, with or without the panel (#1588, #1421), and nothing is sent.
         StubTranslationSystem translationSystem = new()
         {
             EmptyRows = 0,
@@ -275,9 +274,11 @@ public sealed partial class EditorFillIdenticalTests : IClassFixture<ProductionF
         // Assert
         posted.StatusCode.ShouldBe(HttpStatusCode.OK);
         string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldContain("Tego tłumaczenia nie można edytować — odpowiadający mu tekst został usunięty z gry.");
+        page.ShouldNotContain("Tekst nie jest jeszcze zapisany.");
         page.ShouldNotContain("zapisz mimo to");
         page.ShouldNotContain(StopLine);
-        page.ShouldContain("Ten wiersz jest tylko do odczytu.");
+        page.ShouldContain("Ten wiersz jest tylko do odczytu.", Case.Sensitive);
         translationSystem.UpsertAttempts.ShouldBe(0);
         translationSystem.Fills.ShouldBeEmpty();
     }

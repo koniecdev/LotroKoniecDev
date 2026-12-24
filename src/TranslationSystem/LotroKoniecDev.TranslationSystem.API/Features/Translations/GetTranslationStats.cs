@@ -75,7 +75,9 @@ internal sealed class GetTranslationStats : IEndpoint
                 .Select(group => new { Status = group.Key, Count = group.Count() })
                 .ToDictionaryAsync(group => group.Status, group => group.Count, cancellationToken);
 
-            int total = countByStatus.Values.Sum();
+            // A row with nothing to translate is no work, so only its own number counts it (#1421).
+            int nothingToTranslate = countByStatus.GetValueOrDefault(TranslationStatus.NothingToTranslate);
+            int total = countByStatus.Values.Sum() - nothingToTranslate;
             int approved = countByStatus.GetValueOrDefault(TranslationStatus.Approved);
 
             // Only these three statuses hold Polish. Listing them, not "all but Untranslated", keeps a
@@ -89,7 +91,8 @@ internal sealed class GetTranslationStats : IEndpoint
                 Total: total,
                 Translated: translated,
                 Approved: approved,
-                Remaining: total - approved);
+                Remaining: total - approved,
+                NothingToTranslate: nothingToTranslate);
         }
     }
 

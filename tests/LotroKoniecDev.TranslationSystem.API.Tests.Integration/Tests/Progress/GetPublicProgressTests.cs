@@ -99,6 +99,21 @@ public sealed class GetPublicProgressTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Progress_ShouldLeaveOutTheRowsWithNothingToTranslate()
+    {
+        // Arrange
+        await SeedAsync(Row(1, "a"), Row(2, "b", TranslationStatus.Approved), Row(3, " "), Row(4, "TBD"));
+
+        // Act
+        PublicProgressResponse progress = await ProgressAsync();
+
+        // Assert
+        progress.Total.ShouldBe(2);
+        progress.Translated.ShouldBe(1);
+        progress.Approved.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task Progress_ShouldExcludeSoftRemovedRowsFromEveryCounter()
     {
         // Arrange
@@ -211,7 +226,7 @@ public sealed class GetPublicProgressTests : IAsyncLifetime
         bool removed = false,
         int fileId = FileId)
     {
-        Translation row = Translation.CreateUntranslated(
+        Translation row = Translation.Create(
             FragmentKey.Create(fileId, gossipId).Value,
             TranslationSource.Create(source, null, null).Value,
             _versionId,

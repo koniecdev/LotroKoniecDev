@@ -83,7 +83,7 @@ public sealed class BulkApproveTranslationsHandlerTests
     }
 
     private static Translation Untranslated(int gossipId, string source = "English")
-        => Translation.CreateUntranslated(
+        => Translation.Create(
             FragmentKey.Create(FileId, gossipId).Value,
             TranslationSource.Create(source, null, null).Value,
             VersionId,

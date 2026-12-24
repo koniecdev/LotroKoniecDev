@@ -130,7 +130,8 @@ For every row of the uploaded export, compared against the stored source state b
 `(FileId, GossipId)`:
 
 - **Added** (pair unknown): insert as untranslated — English source only, no Polish, available
-  for translation. Stamp `IntroducedInVersion`.
+  for translation — or as `NothingToTranslate` when the English has nothing to put into Polish
+  (#1421). Stamp `IntroducedInVersion`.
 - **Source-changed** (pair known, source content differs — comparison covers text **and** args
   columns as one unit, since a placeholder-structure change is a meaning change even if rare
   without a text change): overwrite the stored English source with the new one; **invalidate**
@@ -203,7 +204,10 @@ For every row of the uploaded export, compared against the stored source state b
   no parallel invalidation bool, so illegal combinations (`Approved` **and** invalidated) are
   unrepresentable. Invalidation = transition to `NeedsReview` (+ `PreviousSourceText` set);
   approve = `Draft`/`NeedsReview` → `Approved`. #93's "add states only when a slice needs them"
-  is now satisfied: this spec is the slice that needs it.
+  is now satisfied: this spec is the slice that needs it. #1421 added a fifth value,
+  `NothingToTranslate`, for a row with no Polish whose English has nothing to put into Polish (wiki
+  `Mechanizm-diff`): an import gives it to an added row, and judges a source-changed row with no Polish
+  again, both ways.
 
 ### Distribution — the cacheable translation file
 
@@ -283,8 +287,9 @@ For every row of the uploaded export, compared against the stored source state b
 
 - [ ] New forum version ⇒ unprocessed `GameVersion` appears (cron detection; no other side effect).
 - [ ] Baseline import on empty DB loads every parseable row as untranslated English source bound
-      to the initial GameVersion.
-- [ ] Upload for an unprocessed version: added rows appear untranslated; source-changed rows get
+      to the initial GameVersion (or as `NothingToTranslate`, #1421).
+- [ ] Upload for an unprocessed version: added rows appear untranslated (or as `NothingToTranslate`,
+      #1421); source-changed rows get
       the new English **and** their Polish becomes invalidated; removed rows leave the
       distributed file; unchanged rows are byte-for-byte untouched (incl. timestamps).
 - [ ] An invalidated row never appears in the distribution endpoint output until re-approved.
@@ -346,7 +351,7 @@ For every row of the uploaded export, compared against the stored source state b
   (ETag). Additive patcher slice (M2-20) sanctioned via the ADR-0002 freeze amendment; the
   desktop app (M4, Avalonia — ADR-0033) is a GUI over the same flow.
 - **Q6 — Invalidation modeling:** single status enum `Untranslated | Draft | Approved |
-  NeedsReview`; no parallel bool.
+  NeedsReview`; no parallel bool. (#1421 added `NothingToTranslate` to the same enum.)
 
 ## Assumptions
 

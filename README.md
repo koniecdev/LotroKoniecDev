@@ -80,7 +80,7 @@ The web application at the heart of the project — where the human translation 
   existing catalog and reports what changed: *added / English-changed / invalidated / removed /
   unchanged*, plus the rows that were our own Polish coming back from a patched game file.
 - **Browse, search and filter** the whole catalog — by English or Polish text, FileId or GossipId, and by status
-  (*untranslated · draft · approved · needs review*) — with pagination.
+  (*untranslated · draft · approved · needs review · nothing to translate*) — with pagination.
 - **Translate** in a **side-by-side editor**: read-only English on the left, the Polish translation
   on the right. A save is refused when the Polish does not keep every `<--DO_NOT_TOUCH!-->` argument
   placeholder of the English, so dynamic values like player names or item counts are never broken.

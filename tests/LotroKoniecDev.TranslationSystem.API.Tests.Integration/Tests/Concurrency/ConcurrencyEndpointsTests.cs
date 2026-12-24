@@ -119,7 +119,7 @@ public sealed class ConcurrencyEndpointsTests : IAsyncLifetime
     {
         using IServiceScope scope = _factory.Services.CreateScope();
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
-        Translation row = Translation.CreateUntranslated(
+        Translation row = Translation.Create(
             FragmentKey.Create(FileId, gossipId).Value,
             TranslationSource.Create("English", null, null).Value,
             _versionId,
@@ -138,7 +138,7 @@ public sealed class ConcurrencyEndpointsTests : IAsyncLifetime
             IdentityId.Create(), DisplayName.Create("Seed Author").Value, email: null, Now).Value;
         dbContext.Translators.Add(seeder);
 
-        Translation row = Translation.CreateUntranslated(
+        Translation row = Translation.Create(
             FragmentKey.Create(FileId, gossipId).Value,
             TranslationSource.Create("English", null, null).Value,
             _versionId,

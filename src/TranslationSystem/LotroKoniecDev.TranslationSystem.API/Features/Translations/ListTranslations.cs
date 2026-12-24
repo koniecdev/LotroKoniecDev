@@ -30,7 +30,8 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 
 /// <summary>
 /// The editor's list (spec 0001), without soft-removed rows; <c>status=NeedsReview</c> is the "needs
-/// retranslation" view. Anyone may read it (#309), because game texts and their translations are public
+/// retranslation" view. The rows with nothing to translate come back only when <c>status</c> asks for them
+/// (#1421). Anyone may read it (#309), because game texts and their translations are public
 /// by nature; every action still needs a login, so other callers get no action links. A caller with no
 /// user gets no author either (#1543). <c>conflictsOnly</c> keeps the translated rows whose identical
 /// English has two or more different Polish texts (#1347). <c>match</c> picks how the search term must match (#1477).
@@ -147,10 +148,11 @@ internal sealed class ListTranslations : IEndpoint
                                                          && translation.WaitingProposalId != null);
             }
 
-            if (query.Status is { } status)
-            {
-                filtered = filtered.Where(translation => translation.Status == status);
-            }
+            // Only the status filter shows the rows with nothing to translate, so an admin can check what the
+            // rule caught (#1421). A search leaves them out too.
+            filtered = query.Status is { } status
+                ? filtered.Where(translation => translation.Status == status)
+                : filtered.Where(translation => translation.Status != TranslationStatus.NothingToTranslate);
 
             if (!string.IsNullOrWhiteSpace(query.Search))
             {
@@ -435,7 +437,7 @@ internal sealed class ListTranslations : IEndpoint
                     foreach (TranslationListItemResponse item in paged.Items)
                     {
                         item.Links = await translationLinkFactory.CreateTranslationLinksAsync(
-                            item.Id, isRemoved: false, callerIsTranslator);
+                            item.Id, item.Status, isRemoved: false, callerIsTranslator);
 
                         if (item.ProposalToApprove is { } proposal)
                         {

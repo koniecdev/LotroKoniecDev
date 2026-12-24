@@ -42,7 +42,7 @@ public sealed class DashboardTranslationSystem : HttpMessageHandler
                     ]
                     : []
             }),
-            StatsHref when AcceptsTheToken => StubAnswers.HateoasJson(new TranslationStatsResponse(4, 3, 2, 1)),
+            StatsHref when AcceptsTheToken => StubAnswers.HateoasJson(new TranslationStatsResponse(4, 3, 2, 1, 0)),
             StatsHref => Refuse(),
             _ => new HttpResponseMessage(HttpStatusCode.NotFound)
         };

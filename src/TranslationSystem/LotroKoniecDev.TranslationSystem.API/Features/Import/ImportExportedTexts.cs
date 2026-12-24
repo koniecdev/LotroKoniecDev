@@ -322,7 +322,7 @@ internal sealed partial class ImportExportedTexts : IEndpoint
                     continue;
                 }
 
-                yield return Translation.CreateUntranslated(key, source, gameVersionId, now).Value;
+                yield return Translation.Create(key, source, gameVersionId, now).Value;
             }
         }
 

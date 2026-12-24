@@ -126,6 +126,7 @@ public sealed class ApiProblemCopyTests
     [InlineData("GameVersionEntity.CannotDeleteReferencedVersion", 422, "Tej wersji gry nie można usunąć, bo są z nią powiązane tłumaczenia.")]
     [InlineData("GameVersionEntity.ProcessedCannotBeDeleted", 422, "Tej wersji gry nie można usunąć, bo zaimportowano już do niej teksty.")]
     [InlineData("TranslationEntity.CannotApproveWithoutTranslation", 422, "Nie można zatwierdzić pustego tłumaczenia — najpierw wpisz polski tekst.")]
+    [InlineData("TranslationEntity.CannotEditNothingToTranslate", 422, "Tego wiersza nie można tłumaczyć — w tekście angielskim nie ma nic do przetłumaczenia.")]
     [InlineData("TranslationEntity.StaleProposal", 409, "Tłumaczenie zmieniło się po wczytaniu strony, więc niczego nie zatwierdzono. Sprawdź aktualny tekst i zatwierdź go ponownie.")]
     [InlineData("TranslationEntity.ChangedMeanwhile", 409, "Dane zostały w międzyczasie zmienione przez kogoś innego. Odśwież stronę i spróbuj ponownie.")]
     [InlineData("Translations.Validation", 400, "Tłumaczenie nie może być puste i nie może przekraczać dozwolonej długości.")]
@@ -264,6 +265,25 @@ public sealed class ApiProblemCopyTests
 
         view.Message.ShouldBe(PageFallback);
         view.UnmappedErrorCode.ShouldBe("Catalog.SomethingNobodyMappedYet");
+    }
+
+    [Theory]
+    [InlineData("TranslationEntity.CannotEditRemoved", true)]
+    [InlineData("TranslationEntity.CannotEditNothingToTranslate", true)]
+    [InlineData("TranslationEntity.ChangedMeanwhile", false)]
+    [InlineData("Translations.SaveBudgetExhausted", false)]
+    public void IsReadOnlyRowRefusal_ForASaveRefusal_IsTrueOnlyWhenTheRowTakesNoSave(string errorCode, bool expected)
+    {
+        ProblemDetails problem = new() { Status = 422, Extensions = { [ApiProblemCopy.ErrorCodeExtensionKey] = errorCode } };
+
+        ApiProblemCopy.IsReadOnlyRowRefusal(problem).ShouldBe(expected);
+    }
+
+    [Fact]
+    public void IsReadOnlyRowRefusal_WithNoProblemOrNoErrorCode_IsFalse()
+    {
+        ApiProblemCopy.IsReadOnlyRowRefusal(null).ShouldBeFalse();
+        ApiProblemCopy.IsReadOnlyRowRefusal(ApiProblemCopy.StatusOnly(422)).ShouldBeFalse();
     }
 
     [Theory]

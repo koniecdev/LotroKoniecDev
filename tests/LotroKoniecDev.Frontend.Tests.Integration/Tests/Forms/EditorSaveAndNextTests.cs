@@ -703,8 +703,46 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
         posted.StatusCode.ShouldBe(HttpStatusCode.OK);
         string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
         page.ShouldContain("Tego tłumaczenia nie można edytować — odpowiadający mu tekst został usunięty z gry.");
-        page.ShouldContain("Ten wiersz jest tylko do odczytu.");
+        page.ShouldContain("Ten wiersz jest tylko do odczytu.", Case.Sensitive);
         page.ShouldContain("Mój niezapisany tekst");
+        translationSystem.Upserts.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Post_Save_WhenAnImportLeftTheRowNothingToTranslate_SaysSoAndKeepsTheTypedText()
+    {
+        // Arrange: the game changed the English after the page was shown (#1421). The text is still in the game,
+        // so the refusal for a removed row would be false. The typed text differs from "Hello." in its placeholder
+        // count and its last character, and no warning may ask to correct a text the row cannot take.
+        StubTranslationSystem translationSystem = new()
+        {
+            RowEditable = false,
+            StoredTranslatedText = null,
+            RowStatus = TranslationStatus.NothingToTranslate
+        };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(new HttpRequestMessage(HttpMethod.Post, $"/editor/{RowId}")
+        {
+            Content = new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["_handler"] = "save-translation",
+                ["__RequestVerificationToken"] = antiforgeryToken,
+                ["DraftField"] = "Mój niezapisany tekst <--DO_NOT_TOUCH!-->"
+            })
+        });
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync());
+        page.ShouldContain("Tego wiersza nie można tłumaczyć — w tekście angielskim nie ma nic do przetłumaczenia.");
+        page.ShouldContain("W tekście angielskim nie ma nic do przetłumaczenia, więc ten wiersz jest tylko do odczytu.");
+        page.ShouldNotContain("usunięty z gry");
+        page.ShouldContain("Mój niezapisany tekst");
+        page.ShouldNotContain("status-warning");
         translationSystem.Upserts.ShouldBeEmpty();
     }
 
@@ -1003,6 +1041,9 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
         /// <summary>False leaves the save link out, as on a removed row.</summary>
         public bool RowEditable { get; init; } = true;
 
+        /// <summary>The status of the plain row; null follows the stored text.</summary>
+        public TranslationStatus? RowStatus { get; init; }
+
         /// <summary>The row's text is live and nothing waits, as after an approve of the waiting proposal.</summary>
         public bool AlreadyApproved { get; init; }
 
@@ -1196,8 +1237,9 @@ public sealed partial class EditorSaveAndNextTests : IClassFixture<ProductionFro
                 PreviousSourceText: null,
                 Submitter: null,
                 Approver: null,
-                AlreadyApproved ? TranslationStatus.Approved
-                    : translatedText is null ? TranslationStatus.Untranslated : TranslationStatus.Draft,
+                RowStatus
+                    ?? (AlreadyApproved ? TranslationStatus.Approved
+                        : translatedText is null ? TranslationStatus.Untranslated : TranslationStatus.Draft),
                 CreatedAt: DateTimeOffset.UnixEpoch,
                 UpdatedAt: RowUpdatedAt)
             {

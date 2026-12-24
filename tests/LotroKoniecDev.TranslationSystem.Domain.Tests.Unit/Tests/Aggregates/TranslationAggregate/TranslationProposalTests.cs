@@ -62,7 +62,7 @@ public sealed class TranslationProposalTests
 
     private static TranslationProposal WaitingProposal()
     {
-        Translation translation = Translation.CreateUntranslated(
+        Translation translation = Translation.Create(
             FragmentKey.Create(620756992, 1001).Value,
             TranslationSource.Create("Hello", null, null).Value,
             GameVersionId.Create(),

@@ -109,6 +109,52 @@ public sealed class ListTranslationsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task List_WithNoStatus_ShouldLeaveOutTheRowsWithNothingToTranslate()
+    {
+        // Arrange
+        await SeedAsync(Row(1, "Aragorn"), Row(2, " "), Row(3, "DNT - Blah!"), Translated(4, "Boromir", "Boromir"));
+
+        // Act
+        PaginationResponse<TranslationListItemResponse> page = await ListAsync("?page=1&pageSize=10");
+
+        // Assert
+        page.TotalCount.ShouldBe(2);
+        page.Items.Select(item => item.GossipId).ShouldBe([1L, 4L]);
+    }
+
+    [Theory]
+    [InlineData("?search=DNT")]
+    [InlineData("?search=3")]
+    public async Task List_WithASearchThatFindsARowWithNothingToTranslate_ShouldStillLeaveItOut(string queryString)
+    {
+        // Arrange: by its text, and by its GossipId.
+        await SeedAsync(Row(1, "The DNT of 3 men"), Row(3, "DNT - Blah!"));
+
+        // Act
+        PaginationResponse<TranslationListItemResponse> page = await ListAsync(queryString);
+
+        // Assert
+        page.Items.Select(item => item.GossipId).ShouldBe([1L]);
+    }
+
+    [Fact]
+    public async Task List_WithTheNothingToTranslateStatus_ShouldReturnOnlyThoseRows()
+    {
+        // Arrange
+        await SeedAsync(Row(1, "Aragorn"), Row(2, " "), Row(3, "DNT - Blah!"), Row(4, "TBD", removed: true));
+
+        // Act
+        PaginationResponse<TranslationListItemResponse> page = await ListAsync("?status=NothingToTranslate");
+
+        // Assert
+        page.TotalCount.ShouldBe(2);
+        page.Items.Select(item => (item.GossipId, item.Status)).ShouldBe([
+            (2L, TranslationStatus.NothingToTranslate),
+            (3L, TranslationStatus.NothingToTranslate)
+        ]);
+    }
+
+    [Fact]
     public async Task List_WithPageBeyondRange_ShouldReturnEmptyWithAccurateTotal()
     {
         // Arrange
@@ -540,7 +586,13 @@ public sealed class ListTranslationsTests : IAsyncLifetime
     public async Task List_WithWholeWordThatEndsInPunctuation_NeedsNoLetterRightBeforeOrAfterTheMatch()
     {
         // Arrange: the ticket's rule looks at the characters next to the match, so "Wait..." is no match.
-        await SeedAsync(Row(1, "Hello ... there"), Row(2, "... and"), Row(3, "..."), Row(4, "Wait..."), Row(5, "...more"));
+        // Row 3 has the bare term in its Polish: an English of only dots is not on this list (#1421).
+        await SeedAsync(
+            Row(1, "Hello ... there"),
+            Row(2, "... and"),
+            Translated(3, "Silence", "..."),
+            Row(4, "Wait..."),
+            Row(5, "...more"));
 
         // Act
         PaginationResponse<TranslationListItemResponse> page = await SearchAsync("...", TranslationSearchMatch.WholeWord);
@@ -691,8 +743,9 @@ public sealed class ListTranslationsTests : IAsyncLifetime
     [InlineData(TranslationSearchMatch.WholeText, "„Ⅻ”")]
     public async Task List_WithANonAsciiSymbolInANewMode_MatchesItLiterally(TranslationSearchMatch match, string term)
     {
-        // Arrange: a backslash inside an emoji would split it, and Npgsql would refuse the text.
-        await SeedAsync(Row(1, term), Row(2, "x"));
+        // Arrange: a backslash inside an emoji would split it, and Npgsql would refuse the text. The symbol is
+        // in the Polish: an English with no letter is not on this list (#1421).
+        await SeedAsync(Translated(1, "Symbol", term), Row(2, "x"));
 
         // Act
         PaginationResponse<TranslationListItemResponse> page = await SearchAsync(term, match);
@@ -743,8 +796,10 @@ public sealed class ListTranslationsTests : IAsyncLifetime
     [InlineData(TranslationSearchMatch.WholeText)]
     public async Task List_WithANumberInANewMode_ListsTheIdMatchAndTheModesTextMatch(TranslationSearchMatch match)
     {
-        // Arrange: "1000" contains the term, so only the contains mode lists it.
-        await SeedAsync(Row(100, "Kill wolves"), Row(200, "100"), Row(300, "1000"));
+        // Arrange: "1000" contains the term, so only the contains mode lists it. The numbers are in the Polish:
+        // an English with no letter is not on this list (#1421).
+        await SeedAsync(
+            Row(100, "Kill wolves"), Translated(200, "One hundred", "100"), Translated(300, "One thousand", "1000"));
 
         // Act
         PaginationResponse<TranslationListItemResponse> page = await SearchAsync("100", match);
@@ -2011,7 +2066,7 @@ public sealed class ListTranslationsTests : IAsyncLifetime
         bool removed = false,
         int fileId = FileId)
     {
-        Translation row = Translation.CreateUntranslated(
+        Translation row = Translation.Create(
             FragmentKey.Create(fileId, gossipId).Value,
             TranslationSource.Create(source, null, null).Value,
             _versionId,
@@ -2060,7 +2115,7 @@ public sealed class ListTranslationsTests : IAsyncLifetime
         bool removed = false,
         int fileId = FileId)
     {
-        Translation row = Translation.CreateUntranslated(
+        Translation row = Translation.Create(
             FragmentKey.Create(fileId, gossipId).Value,
             TranslationSource.Create(source, null, null).Value,
             _versionId,
@@ -2096,7 +2151,7 @@ public sealed class ListTranslationsTests : IAsyncLifetime
         bool removed = false,
         int fileId = FileId)
     {
-        Translation row = Translation.CreateUntranslated(
+        Translation row = Translation.Create(
             FragmentKey.Create(fileId, gossipId).Value,
             TranslationSource.Create(source, null, null).Value,
             _versionId,

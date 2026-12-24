@@ -137,7 +137,7 @@ public sealed class GetTranslationTests : IAsyncLifetime
     {
         using IServiceScope scope = _factory.Services.CreateScope();
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
-        Translation row = Translation.CreateUntranslated(
+        Translation row = Translation.Create(
             FragmentKey.Create(FileId, gossipId).Value,
             TranslationSource.Create(source, null, null).Value,
             _versionId,
@@ -151,7 +151,7 @@ public sealed class GetTranslationTests : IAsyncLifetime
     {
         using IServiceScope scope = _factory.Services.CreateScope();
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
-        Translation row = Translation.CreateUntranslated(
+        Translation row = Translation.Create(
             FragmentKey.Create(FileId, 2002).Value,
             TranslationSource.Create("Original source", "1-2", "3-4").Value,
             _versionId,

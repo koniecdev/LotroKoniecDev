@@ -497,7 +497,26 @@ public sealed class EditorTests : BunitContext
 
         component.FindAll("textarea#translated").ShouldBeEmpty();
         component.Find(".editor-read-only").TextContent.ShouldBe("Cześć.");
-        component.Markup.ShouldContain("Ten wiersz jest tylko do odczytu.");
+        component.Find(".panel-body > .text-dim").TextContent.ShouldBe("Ten wiersz jest tylko do odczytu.");
+        component.FindAll("form button").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Render_ForARowWithNothingToTranslate_SaysWhyItIsReadOnlyAndOffersNoForm()
+    {
+        TranslationDetailResponse detail = BuildDetail(sourceText: "DNT - Blah!", translatedText: null, canEdit: false) with
+        {
+            Status = TranslationStatus.NothingToTranslate
+        };
+        StubLoad(detail);
+
+        IRenderedComponent<EditorComponent> component = RenderEditor();
+
+        component.Find(".panel-body > .text-dim").TextContent
+            .ShouldBe("W tekście angielskim nie ma nic do przetłumaczenia, więc ten wiersz jest tylko do odczytu.");
+        component.FindAll(".panel-aside").Select(aside => aside.TextContent.Trim()).ShouldBe(["Oryginał", "Tylko do odczytu"]);
+        component.Find(".results-meta .badge").TextContent.Trim().ShouldBe("Nie do tłumaczenia");
+        component.FindAll("textarea").ShouldBeEmpty();
         component.FindAll("form button").ShouldBeEmpty();
     }
 

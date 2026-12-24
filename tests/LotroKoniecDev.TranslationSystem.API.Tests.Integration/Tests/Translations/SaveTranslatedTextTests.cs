@@ -211,6 +211,27 @@ public sealed class SaveTranslatedTextTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Save_OnARowWithNothingToTranslate_ShouldReturn422AndSaveNothing()
+    {
+        // Arrange: a text of one space is the biggest group of such rows (#1421).
+        TranslationId id = await SeedAsync(gossipId: 3, source: " ", SeedStatus.Untranslated);
+        using HttpClient client = TranslatorClient(Guid.NewGuid());
+
+        // Act
+        HttpResponseMessage response = await client.PutAsJsonAsync(
+            TranslatedTextSaving.RouteFor(id), new SaveTranslatedTextRequest("Polski"));
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (await ReadErrorCodeAsync(response)).ShouldBe("TranslationEntity.CannotEditNothingToTranslate");
+        TranslationDetailResponse row = (await client.GetFromJsonAsync<TranslationDetailResponse>(
+            $"/api/v1/translations/{id.Value}", JsonOptions))!;
+        row.Status.ShouldBe(TranslationStatus.NothingToTranslate);
+        row.TranslatedText.ShouldBeNull();
+        row.WaitingProposal.ShouldBeNull();
+    }
+
+    [Fact]
     public async Task Save_WithEmptyText_ShouldReturn400()
     {
         // Arrange
@@ -442,7 +463,7 @@ public sealed class SaveTranslatedTextTests : IAsyncLifetime
         using IServiceScope scope = _factory.Services.CreateScope();
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
 
-        Translation row = Translation.CreateUntranslated(
+        Translation row = Translation.Create(
             FragmentKey.Create(FileId, gossipId).Value,
             TranslationSource.Create(source, null, null).Value,
             _versionId,

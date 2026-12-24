@@ -272,7 +272,7 @@ public sealed class TranslationsTests : BunitContext
 
         IReadOnlyList<IElement> options = component.FindAll("form.filter select#status option");
         options.Select(option => option.TextContent.Trim())
-            .ShouldBe(["Wszystkie", "Nieprzetłumaczone", "Wersja robocza", "Zatwierdzone", "Poprawka czeka", "Do ponownego sprawdzenia"]);
+            .ShouldBe(["Wszystkie", "Nieprzetłumaczone", "Wersja robocza", "Zatwierdzone", "Poprawka czeka", "Do ponownego sprawdzenia", "Nie do tłumaczenia"]);
         IElement changeWaiting = options.Single(option => option.TextContent.Trim() == "Poprawka czeka");
         changeWaiting.GetAttribute("value").ShouldBe("ChangeWaiting");
         changeWaiting.HasAttribute("selected").ShouldBeTrue();
@@ -509,8 +509,8 @@ public sealed class TranslationsTests : BunitContext
         IRenderedComponent<TranslationsComponent> component = RenderPage();
 
         IElement link = component.Find("tbody td.col-num a");
-        link.GetAttribute("aria-label").ShouldBe("Pokaż wszystkie teksty pliku 620756992 w nowej karcie");
-        link.GetAttribute("title").ShouldBe("Pokaż wszystkie teksty pliku 620756992 w nowej karcie");
+        link.GetAttribute("aria-label").ShouldBe("Pokaż teksty pliku 620756992 w nowej karcie");
+        link.GetAttribute("title").ShouldBe("Pokaż teksty pliku 620756992 w nowej karcie");
     }
 
     [Fact]

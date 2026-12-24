@@ -779,7 +779,7 @@ public sealed class FillIdenticalTranslationsHandlerTests
     private Translation Row(
         long gossipId, string source = Source, string? polish = null, bool approve = false, TranslatorId? author = null)
     {
-        Translation row = Translation.CreateUntranslated(
+        Translation row = Translation.Create(
             FragmentKey.Create(FileId, gossipId).Value,
             TranslationSource.Create(source, null, null).Value,
             VersionId,

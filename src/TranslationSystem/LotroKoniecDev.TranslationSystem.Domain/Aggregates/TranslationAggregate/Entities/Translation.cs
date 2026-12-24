@@ -58,8 +58,9 @@ public sealed class Translation : AggregateRoot<TranslationId>
     /// <summary>
     /// The English changed (spec 0001). Draft or approved Polish is parked as
     /// <see cref="TranslationStatus.NeedsReview"/>, and the English it was written for is kept in
-    /// <see cref="PreviousSourceText"/> so the translator can compare. It also clears a soft removal: a
-    /// pair that comes back with a different source lands here. It adds no proposal (spec 0014).
+    /// <see cref="PreviousSourceText"/> so the translator can compare. A row with no Polish gets its status
+    /// from the new English (#1421). It also clears a soft removal: a pair that comes back with a different
+    /// source lands here. It adds no proposal (spec 0014).
     /// </summary>
     public void ApplySourceChange(TranslationSource newSource, GameVersionId changedInVersion, DateTimeOffset now)
     {
@@ -73,6 +74,10 @@ public sealed class Translation : AggregateRoot<TranslationId>
         {
             PreviousSourceText = Source.Text;
             Status = TranslationStatus.NeedsReview;
+        }
+        else if (Status is TranslationStatus.Untranslated or TranslationStatus.NothingToTranslate)
+        {
+            Status = StatusWithNoPolish(newSource);
         }
 
         Source = newSource;
@@ -106,12 +111,20 @@ public sealed class Translation : AggregateRoot<TranslationId>
     /// <summary>
     /// The refusals a save and a copy share. A handler calls it before it takes a save permit, which
     /// commits on its own (ADR-0072 §4), so a refused save spends nothing. A soft-removed row is out of
-    /// translation work (spec 0001).
+    /// translation work (spec 0001), and so is a row with nothing to translate (#1421). The status decides,
+    /// not the English, so a row that already has Polish still takes a save.
     /// </summary>
-    public Result CheckCanPropose() =>
-        IsRemoved
-            ? Result.Failure(DomainErrors.TranslationEntity.CannotEditRemoved)
+    public Result CheckCanPropose()
+    {
+        if (IsRemoved)
+        {
+            return Result.Failure(DomainErrors.TranslationEntity.CannotEditRemoved);
+        }
+
+        return Status is TranslationStatus.NothingToTranslate
+            ? Result.Failure(DomainErrors.TranslationEntity.CannotEditNothingToTranslate)
             : Result.Success();
+    }
 
     /// <summary>
     /// Adds a waiting proposal and replaces the one that waited (spec 0014, Q2). A save never changes the
@@ -255,7 +268,7 @@ public sealed class Translation : AggregateRoot<TranslationId>
         return Result.Failure<TranslationApproval>(DomainErrors.TranslationEntity.StaleProposal);
     }
 
-    public static Result<Translation> CreateUntranslated(
+    public static Result<Translation> Create(
         FragmentKey fragmentKey,
         TranslationSource source,
         GameVersionId introducedInVersion,
@@ -281,7 +294,7 @@ public sealed class Translation : AggregateRoot<TranslationId>
         FragmentKey = fragmentKey;
         Source = source;
         IntroducedInVersion = introducedInVersion;
-        Status = TranslationStatus.Untranslated;
+        Status = StatusWithNoPolish(source);
         CreatedAt = now;
         UpdatedAt = now;
     }
@@ -291,6 +304,9 @@ public sealed class Translation : AggregateRoot<TranslationId>
         FragmentKey = null!;
         Source = null!;
     }
+
+    private static TranslationStatus StatusWithNoPolish(TranslationSource source) =>
+        source.HasNothingToTranslate ? TranslationStatus.NothingToTranslate : TranslationStatus.Untranslated;
 
     /// <summary>
     /// The caller's approve already took effect after the page was loaded: the named proposal is live and

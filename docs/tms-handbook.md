@@ -152,7 +152,8 @@ handbook.
 
 ### 2.2 The life of one translation (the state machine)
 
-Every translation row is always in exactly **one** of four states:
+Every translation row is always in exactly **one** of five states. Four of them are the life of a text
+that needs Polish:
 
 ```
                   Propose (save)                  Approve
@@ -167,6 +168,11 @@ Every translation row is always in exactly **one** of four states:
 ```
 
 - **Untranslated** — the fragment exists, no Polish yet.
+- **NothingToTranslate** — the fifth state, outside the picture (#1421): the row has no Polish and its
+  English has nothing to put into Polish, because it holds no letter (a space, dots, a line break) or
+  is a note the game's developers left for themselves (`DNT`, `TBD`). An import gives it, and judges
+  the row again when the game changes the English. Such a row takes no save, and no list, progress
+  number or copy into identical rows includes it; only the list's status filter shows it.
 - **Draft** — someone wrote Polish, but it is not reviewed yet, and the row has no text in the
   game. *Editing an Approved row keeps it Approved* (spec 0014): every save is a waiting proposal,
   and players keep the approved text until someone approves the new one. The list marks such a row
@@ -238,9 +244,10 @@ This is the scenario the whole domain model was designed around:
 4. The admin uploads that file to the TMS for version `48.7`.
 5. The TMS **diffs** the file against its catalog. Every row lands in exactly one of five
    outcomes:
-   - **Added** — new fragment → insert a new row as Untranslated.
+   - **Added** — new fragment → insert a new row as Untranslated, or as NothingToTranslate (#1421).
    - **Source changed** — same key, different English → overwrite the English; if the row had
-     Polish (Draft or Approved), invalidate it to NeedsReview and freeze `PreviousSourceText`.
+     Polish (Draft or Approved), invalidate it to NeedsReview and freeze `PreviousSourceText`; if it
+     had none, judge again whether there is anything to translate.
    - **Removed** — the key is not in the new file → soft-remove the row.
    - **Restored** — the key is back and the English is identical → clear the removal stamp,
      keep the old status (even Approved).
@@ -443,7 +450,7 @@ The TMS has exactly **three aggregates**, all small:
 1. **`GameVersion`** — the version state machine from Part 2.3. Methods: `MarkAsProcessed()`,
    `MarkSuperseded()`, `EnsureCanBeDeleted()` — each returns `Result` and refuses illegal moves.
 2. **`Translation`** — the rich one; the state machine from Part 2.2. Methods:
-   `CreateUntranslated(...)` (factory), `ApplySourceChange(...)`, `MarkRemoved(...)`,
+   `Create(...)` (factory), `ApplySourceChange(...)`, `MarkRemoved(...)`,
    `Restore(...)`, `Propose(...)`, `Approve(...)`. `Approve` carries the real guards
    ("no Polish text → fail", "removed → fail", "not the proposal the page showed → conflict") and
    returns `Result`. Inside it live its **`TranslationProposal`** entities: each one saved text of
@@ -861,7 +868,9 @@ check (`SaveAction` `save-anyway`, or `next-anyway` after „Zapisz i następny�
 error and the save is never refused: one more click saves. A row that did not load, or no longer
 offers its save, gets no stop, the copy included: the press goes on as it would without the check. A
 save then sends nothing (#1588): a row that did not load shows its load problem in the recovery form,
-and a row with no save link shows the refusal for a removed row; a copy on a row that did not load
+and a row with no save link shows the refusal for a removed row, or, by its status, the one for a row
+with nothing to translate (#1421), which shows no warnings, because its text cannot be corrected. A copy
+on a row with no save link gets the same refusal; a copy on a row that did not load
 sends nothing and says so in the recovery form. Plain „Zapisz” also stops an unchanged text with slips, so the stop spares a
 write; „Zapisz i następny” moves on from an unchanged text before it checks. A refused save shows the
 error and the slips, with no „Zapisz mimo to”, so the next press checks again. Every warning counts the same, and a save in the list that took the
@@ -886,11 +895,13 @@ English (#1492), unless the English is blank, has a line break or is longer than
 Saving sends `PUT` with `{ TranslatedText }` to the row's `upsert` href, the address of the row's
 text: `/api/v1/translations/{id}/translated-text` (#1588). The editor takes that href only from the
 row it loaded for the request; a row that does not load sends no save and shows the load problem, and
-a row with no `upsert` link (a removed row) gets the same refusal as the API's 422. The handler:
+a row with no `upsert` link (a removed row, or one with nothing to translate) gets the same refusal as
+the API's 422. The handler:
 
 1. loads the row by id — unknown id → 404 (rows are *born from imports*, never from
    the editor);
-2. rejects a soft-removed row (422 `CannotEditRemoved`);
+2. rejects a soft-removed row (422 `CannotEditRemoved`) and a row with nothing to translate (422
+   `CannotEditNothingToTranslate`, #1421);
 3. rejects a Polish text whose number of `<--DO_NOT_TOUCH!-->` placeholders differs from the
    row's current English (400 `TranslationEntity.TranslatedText.PlaceholderCountMismatch`, #1437),
    before the save budget, whose permit commits on its own, so a refused save spends nothing;
@@ -987,7 +998,8 @@ perform on that resource in its current state**. The link factory checks the tar
 own authorization policy before it emits a link (ADR-0040). Examples: a translation row carries
 `upsert` for translators; `approve` sits on a
 proposal, for an admin only: on the waiting one, and on the live one of a NeedsReview row; the
-versions list carries `register` only for admins; a soft-removed row carries only `self`.
+versions list carries `register` only for admins; a soft-removed row and a row with nothing to
+translate carry only `self`.
 
 The frontend renders buttons **only for links the API sent** — it never re-computes "am I an
 admin?" itself. One brain (the server) decides permissions, so the UI cannot drift from it. Links
@@ -1186,7 +1198,7 @@ Frontend's CSP would block (#670). Wanting interactivity means writing an ADR fi
 | `/` | public | Landing page with a progress meter (approved / awaiting / total; from a 30 s server-side snapshot — AUDIT-EF-04) and download links |
 | `/translations` | public | Under the heading, links to the wiki pages "Zasady tłumaczenia" and "Słownik", for visitors too (#1579). Searchable, filterable, paginated list with a "Dopasowanie" select next to the search box (Zawiera / Całe słowo / Cały tekst, #1477) and a "Tylko rozbieżne tłumaczenia" filter; a signed-in user also gets "Tylko moje": the rows whose shown proposal (the waiting one, else the live one) they wrote, newest written first (#1491, #1384; a visitor's `mine` is dropped); the status filter also has „Poprawka czeka”, the approved rows with a waiting change (#1384); per-row Edit link; every FileId in the table is a link that opens the list in a new tab, searched by that number with no other filter, for visitors too (#1756); admin sees bulk-approve checkboxes. A signed-in user also gets a "Zapisane przez" column after "Status", with the author of the Polish text the row shows (the waiting change's author when one waits, else the live text's), "—" on a row with no Polish, and an empty cell when the API answer leaves the author out; a long name is cut with an ellipsis, and its tooltip holds it whole (#1544). A row the caller may save (its `upsert` link) also has "Edytuj tutaj": a small form under its Polish text that saves only (#1493). A good save comes back to the same list at `#saved-<id>`, the saved row's Polish cell, so on a phone the table also scrolls sideways to the note, with "Tłumaczenie zapisano." and the row's slip warnings inside the saved row, under its Polish text, and the saved row marked (#1570; the mark comes from `savedRow`, so it comes back on Back with the note), or a note in its place when the save took it off the page (for example, a save makes an untranslated row a draft; on an approved row the change waits and the row stays approved). A refused save keeps the typed text and the error in the open row, or in a recovery form when the row is no longer drawn with its form. Each form also posts the English it shows, so „Zapisz” checks the typed text for slips first with no extra request (#1571): with a slip it sends nothing, and the row (or the recovery form) shows the typed text, the yellow line „Tekst nie jest jeszcze zapisany. Popraw go albo zapisz mimo to.”, the slips and „Zapisz mimo to”, which saves the text as it stands. A form with no English field, drawn before the field existed, saves unchecked. A good save does not load the list (a refused or stopped one does, to draw the row); the save reads the posted row at its detail address and follows that row's own `upsert` link (#1588). Anyone may read the list, but only a signed-in user may post to it (`ReadOnlyForVisitorsPolicy`). The sign-in check runs before the form's token check, so a form sent after the session ended goes to sign-in and back to the same list, instead of a blank 400; a post marked as Ajax gets 401 and the access-denied page |
 | `/editor/{id}` | logged in | Side-by-side editor: English (and previous English for NeedsReview) vs Polish; the FileId in the header and in the table of rows with the same English opens that file's texts in a new tab, as on the list (#1756); placeholder highlighting and mismatch warning; warnings for small slips against the English (#1489), an Enter and an invisible character among them (#1580), and slips inside the text: paragraphs, spacing and own choices (#1685); Save + Approve, where every save button checks the slips first and stops once on them, with „Zapisz mimo to” to save anyway (#1571); "Zapisane przez: X" next to each stored text (the live text, and the waiting one when a change waits), and "Zatwierdzone przez: Y" next to the live text only on an approved row, because on any other status the stored approver may belong to an older text; the line about the text in the form hides while the form holds a typed text that is not saved, for example after a refused save (#1544); the other rows with the same English (at most 50, with a link to the list for the rest, #1492) and a warning when their Polish differs. Its address carries the list's search, match mode, filters ("Tylko moje" too) and page, so "Wróć do listy", the reload after a save or an approval, and "Otwórz" keep them (#1452). The back link is rebuilt from those known fields and always points at `/translations`. A row opened with "Edytuj" also carries its place in the list, and then "Zapisz i następny" saves and opens the next row of the same list, or goes back to the list after the last row (#1490, spec 0018): an unchanged text is not saved, a text with warnings stops before the save as „Zapisz” does (#1571) and „Zapisz mimo to” then saves it and moves on, and the next row is read from the API's `after` (ADR-0077). "Następny" next to it opens the next row without a save and drops the typed text, so a row the translator cannot do yet does not stop the walk (#1585). A row opened from a link, with "Otwórz" or from the note after a save on the list has no place, so it shows only "Zapisz". While empty rows with the same English exist, "Zapisz we wszystkich identycznych (N)" saves the text there too (#1587, spec 0019). Under the save form, on a row the translator may save, the same two wiki links as on the list (#1579) |
-| `/dashboard` | logged in | Progress tiles: total / translated / approved / remaining |
+| `/dashboard` | logged in | Progress tiles: total / translated / approved / remaining, and one line with the number of rows with nothing to translate, which the tiles leave out (#1421) |
 | `/game-versions` | logged in | Version list; admin-only register form and guarded per-row delete |
 | `/import-export` | logged in | Download `polish.txt`; admin-only upload of `exported.txt` with an import summary |
 | `/account` and its sub-pages | logged in | "Moje konto": account data, data export, password change, e-mail change, account deletion (spec 0009, spec 0013) |

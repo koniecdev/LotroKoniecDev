@@ -7,9 +7,10 @@
     [EditorRequired]
     public int FileId { get; set; }
 
-    private string Description => $"Pokaż wszystkie teksty pliku {FileId} w nowej karcie";
+    private string Description => $"Pokaż teksty pliku {FileId} w nowej karcie";
 
-    // Only the file number: a filter of the current page would hide a part of the file.
+    // Only the file number: a filter of the current page would hide more of the file. The list itself leaves
+    // out the rows with nothing to translate (#1421), so the words never promise the whole file.
     private string ListUri =>
         TranslationListQuery.From(FileId.ToString(CultureInfo.InvariantCulture), status: null, page: 1).ToListRelativeUri();
 }

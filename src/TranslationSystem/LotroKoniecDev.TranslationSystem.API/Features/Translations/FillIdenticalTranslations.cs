@@ -25,10 +25,10 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 /// <summary>
 /// Saves the typed Polish in this row and in every live row with no Polish whose English and args are the
 /// same, in one action (#1587, spec 0019). Every write is a waiting proposal, so nothing changes the game
-/// file (spec 0014). A row with Polish is never touched. This row gets a proposal only when the text differs
-/// from the one the form shows (the waiting proposal, else the live text); each copy links to the proposal
-/// it copies. Its own endpoint, not an option on the save, because it changes more rows than its address
-/// names (ADR-0040 amendment).
+/// file (spec 0014). A row with Polish and a row with nothing to translate (#1421) are never touched. This
+/// row gets a proposal only when the text differs from the one the form shows (the waiting proposal, else
+/// the live text); each copy links to the proposal it copies. Its own endpoint, not an option on the save,
+/// because it changes more rows than its address names (ADR-0040 amendment).
 /// </summary>
 internal sealed partial class FillIdenticalTranslations : IEndpoint
 {

@@ -11,10 +11,12 @@ namespace LotroKoniecDev.TranslationSystem.API.Hateoas.TranslationAggregateFacto
 internal interface ITranslationAggregateLinkFactory
 {
     /// <param name="id">Used in the <c>self</c>, <c>upsert</c> and <c>same-source-text</c> hrefs.</param>
+    /// <param name="status">A row with nothing to translate gets only <c>self</c> (#1421).</param>
     /// <param name="isRemoved">A removed row gets only <c>self</c>.</param>
     /// <param name="callerIsTranslator">A translator or an admin. Anonymous readers get no links.</param>
     ValueTask<List<LinkDto>> CreateTranslationLinksAsync(
         TranslationId id,
+        TranslationStatus status,
         bool isRemoved,
         bool callerIsTranslator);
 

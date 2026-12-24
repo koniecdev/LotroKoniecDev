@@ -266,7 +266,8 @@ public sealed class TranslationListLoaderTests
     [Fact]
     public async Task SaveAsync_WhenTheRowOffersNoSave_FailsWithTheRemovedRowRefusalAndSendsNoSave()
     {
-        // Removal is the only state rule that drops the link, so the website gives the API's own 422.
+        // The row has something to translate, so only a removal can have dropped the link. The website gives the
+        // API's own 422.
         StubHttpMessageHandler handler = StubHttpMessageHandler.RespondWith(
             HttpStatusCode.OK,
             JsonSerializer.Serialize(SavedRow(offersItsSave: false), ApiJsonOptions));
@@ -277,6 +278,25 @@ public sealed class TranslationListLoaderTests
         result.IsFailure.ShouldBeTrue();
         result.ProblemDetails!.Status.ShouldBe(422);
         result.ProblemDetails.Extensions[ApiProblemCopy.ErrorCodeExtensionKey].ShouldBe(ApiProblemCopy.CannotEditRemovedCode);
+        handler.LastRequest!.Method.ShouldBe(HttpMethod.Get);
+    }
+
+    [Fact]
+    public async Task SaveAsync_WhenTheRowHasNothingToTranslate_FailsWithThatRefusalAndSendsNoSave()
+    {
+        // Never the refusal for a removed row: this text is still in the game (#1421).
+        TranslationDetailResponse row = SavedRow(offersItsSave: false) with { Status = TranslationStatus.NothingToTranslate };
+        StubHttpMessageHandler handler = StubHttpMessageHandler.RespondWith(
+            HttpStatusCode.OK,
+            JsonSerializer.Serialize(row, ApiJsonOptions));
+        TranslationListLoader loader = new(StubDiscoveryCache.AdvertisingGet(Rels.Translations), CreateClient(handler));
+
+        ApiResult<TranslationDetailResponse> result = await loader.SaveAsync(row.Id, "x");
+
+        result.IsFailure.ShouldBeTrue();
+        result.ProblemDetails!.Status.ShouldBe(422);
+        result.ProblemDetails.Extensions[ApiProblemCopy.ErrorCodeExtensionKey]
+            .ShouldBe(ApiProblemCopy.CannotEditNothingToTranslateCode);
         handler.LastRequest!.Method.ShouldBe(HttpMethod.Get);
     }
 

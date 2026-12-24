@@ -70,7 +70,7 @@ public sealed class EraseTranslatorProfileTests : IAsyncLifetime
             Now).Value;
         dbContext.Translators.AddRange(erased, other);
 
-        Translation translation = Translation.CreateUntranslated(
+        Translation translation = Translation.Create(
             FragmentKey.Create(FileId, 1001).Value,
             TranslationSource.Create("Source text", null, null).Value,
             gameVersion.Id,

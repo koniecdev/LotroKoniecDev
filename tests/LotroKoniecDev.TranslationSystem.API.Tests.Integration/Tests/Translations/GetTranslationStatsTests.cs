@@ -71,6 +71,29 @@ public sealed class GetTranslationStatsTests : IAsyncLifetime
         stats.Translated.ShouldBe(0);
         stats.Approved.ShouldBe(0);
         stats.Remaining.ShouldBe(0);
+        stats.NothingToTranslate.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Stats_WithRowsThatHaveNothingToTranslate_ShouldCountThemOnlyInTheirOwnNumber()
+    {
+        // Arrange
+        await SeedAsync(
+            Row(1, "a"),
+            Row(2, "b", TranslationStatus.Approved),
+            Row(3, " "),
+            Row(4, "TBD"),
+            Row(5, "..", removed: true));
+
+        // Act
+        TranslationStatsResponse stats = await StatsAsync();
+
+        // Assert
+        stats.Total.ShouldBe(2);
+        stats.Translated.ShouldBe(1);
+        stats.Approved.ShouldBe(1);
+        stats.Remaining.ShouldBe(1);
+        stats.NothingToTranslate.ShouldBe(2);
     }
 
     [Fact]
@@ -184,7 +207,7 @@ public sealed class GetTranslationStatsTests : IAsyncLifetime
         bool removed = false,
         int fileId = FileId)
     {
-        Translation row = Translation.CreateUntranslated(
+        Translation row = Translation.Create(
             FragmentKey.Create(fileId, gossipId).Value,
             TranslationSource.Create(source, null, null).Value,
             _versionId,

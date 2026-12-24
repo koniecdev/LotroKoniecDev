@@ -26,7 +26,8 @@ public interface ITranslationRepository : IRepository<Translation, TranslationId
 
     /// <summary>
     /// The live rows with no Polish whose source equals <paramref name="source"/> (text and both args
-    /// columns), <paramref name="exceptId"/> left out. Tracked, for the copy into identical rows (#1587).
+    /// columns), <paramref name="exceptId"/> left out, and never a row with nothing to translate (#1421).
+    /// Tracked, for the copy into identical rows (#1587).
     /// </summary>
     Task<IReadOnlyList<Translation>> GetEmptyRowsWithSourceAsync(
         TranslationSource source,

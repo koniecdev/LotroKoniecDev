@@ -255,7 +255,7 @@ public sealed class DeleteGameVersionTests : IAsyncLifetime
         using IServiceScope scope = _factory.Services.CreateScope();
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
 
-        Translation row = Translation.CreateUntranslated(
+        Translation row = Translation.Create(
             FragmentKey.Create(620756992, 1001).Value,
             TranslationSource.Create("Witaj", null, null).Value,
             versionId,

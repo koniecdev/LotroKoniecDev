@@ -18,6 +18,7 @@ internal sealed class TranslationAggregateLinkFactory : ITranslationAggregateLin
 
     public async ValueTask<List<LinkDto>> CreateTranslationLinksAsync(
         TranslationId id,
+        TranslationStatus status,
         bool isRemoved,
         bool callerIsTranslator)
     {
@@ -36,9 +37,10 @@ internal sealed class TranslationAggregateLinkFactory : ITranslationAggregateLin
             method: HttpMethods.Get,
             values: new { id = id.Value }));
 
-        // A soft-removed row can be neither edited nor approved (spec 0001). The website reads a loaded row
-        // with no upsert as removed (ApiProblemCopy.RemovedRowRefusal), so a new state rule here changes that copy.
-        if (isRemoved)
+        // A soft-removed row can be neither edited nor approved (spec 0001), and a row with nothing to translate
+        // takes no Polish (#1421). The website tells the two apart by the row's status
+        // (ApiProblemCopy.ReadOnlyRowRefusal), so a new state rule here changes that copy.
+        if (isRemoved || status is TranslationStatus.NothingToTranslate)
         {
             return links;
         }

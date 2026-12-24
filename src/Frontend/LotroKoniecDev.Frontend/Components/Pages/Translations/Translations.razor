@@ -6,6 +6,7 @@
 @using Microsoft.AspNetCore.Mvc
 @using LotroKoniecDev.Frontend.Components.Pages.Editor
 @using LotroKoniecDev.Frontend.Infrastructure.Auth
+@using LotroKoniecDev.Frontend.Infrastructure.Errors
 @using LotroKoniecDev.Frontend.Infrastructure.Forms
 @using LotroKoniecDev.Frontend.Infrastructure.Hateoas
 @using LotroKoniecDev.Frontend.Infrastructure.HttpClients
@@ -880,12 +881,21 @@
                 {
                     <input type="hidden" name="InlineSavedAfter" value="@rowAbove.Value"/>
                 }
-                @if (!_inlineStopped)
+                @{
+                    // The form stays, because Blazor sends a post only to a form on the page. A row that takes no
+                    // save offers only the typed text to copy (#1421).
+                    bool takesNoSave = ApiProblemCopy.IsReadOnlyRowRefusal(_inlineProblem);
+                }
+                @if (takesNoSave)
+                {
+                    <p>Tekstu nie zapisano. Jest poniżej, więc możesz go skopiować.</p>
+                }
+                else if (!_inlineStopped)
                 {
                     <p>Tekstu nie zapisano. Jest poniżej, więc możesz go poprawić i zapisać ponownie.</p>
                 }
                 <label for="inline-text-recovery">Tłumaczenie polskie, FileId @InlineFileId, GossipId @InlineGossipId</label>
-                <textarea id="inline-text-recovery" name="InlineText" class="editor-textarea mono" rows="3"
+                <textarea id="inline-text-recovery" name="InlineText" class="editor-textarea mono" rows="3" readonly="@takesNoSave"
                           maxlength="@DatFormatConstants.MaxTranslatedTextLength">@_inlineText</textarea>
                 <div class="inline-edit-actions">
                     @if (_inlineStopped)
@@ -893,7 +903,7 @@
                         <button type="submit" class="btn btn-primary btn-sm">Zapisz</button>
                         @SaveAnywayButton()
                     }
-                    else
+                    else if (!takesNoSave)
                     {
                         <button type="submit" class="btn btn-primary btn-sm">Zapisz ponownie</button>
                     }

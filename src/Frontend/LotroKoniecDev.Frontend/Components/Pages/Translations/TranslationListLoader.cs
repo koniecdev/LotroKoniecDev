@@ -65,7 +65,7 @@ internal sealed class TranslationListLoader
     /// <summary>
     /// A row's save from the list (#1493). The list is not loaded on that post, so the row is read first and
     /// the save follows the <c>upsert</c> href it offers (#1588). A row that cannot be read gives its load
-    /// problem, and a row with no link the refusal for a removed row; neither sends a save.
+    /// problem, and a row with no link the refusal its status calls for; neither sends a save.
     /// </summary>
     public async Task<ApiResult<TranslationDetailResponse>> SaveAsync(
         TranslationId id,
@@ -92,7 +92,7 @@ internal sealed class TranslationListLoader
 
         if (row.Value.Links.FindLink(Rels.Upsert) is not { } upsertLink)
         {
-            return ApiResult.Failure<TranslationDetailResponse>(ApiProblemCopy.RemovedRowRefusal());
+            return ApiResult.Failure<TranslationDetailResponse>(ApiProblemCopy.ReadOnlyRowRefusal(row.Value.Status));
         }
 
         return await _client.PutApiResultAsync<TranslationDetailResponse>(

@@ -648,6 +648,7 @@ public sealed class SaveTranslatedTextHandlerTests
     [InlineData(RejectedBeforeTheSave.InvalidText)]
     [InlineData(RejectedBeforeTheSave.UnknownRow)]
     [InlineData(RejectedBeforeTheSave.RemovedRow)]
+    [InlineData(RejectedBeforeTheSave.NothingToTranslate)]
     [InlineData(RejectedBeforeTheSave.PlaceholderMismatch)]
     public async Task Handle_WhenTheRequestIsRejectedBeforeTheSave_ShouldSpendNoPermit(RejectedBeforeTheSave reason)
     {
@@ -667,6 +668,9 @@ public sealed class SaveTranslatedTextHandlerTests
                 Translation removed = Translated(TranslationSeed.Draft);
                 removed.MarkRemoved(VersionId, Now);
                 GivenStoredRow(removed);
+                break;
+            case RejectedBeforeTheSave.NothingToTranslate:
+                GivenStoredRow(Untranslated(source: "DNT - Blah!"));
                 break;
             case RejectedBeforeTheSave.PlaceholderMismatch:
                 GivenStoredRow(Untranslated());
@@ -823,7 +827,7 @@ public sealed class SaveTranslatedTextHandlerTests
         => new(TranslationId.Create(), text);
 
     private static Translation Untranslated(int gossipId = 1, string source = "English")
-        => Translation.CreateUntranslated(
+        => Translation.Create(
             FragmentKey.Create(FileId, gossipId).Value,
             TranslationSource.Create(source, null, null).Value,
             VersionId,
@@ -901,6 +905,7 @@ public sealed class SaveTranslatedTextHandlerTests
         InvalidText,
         UnknownRow,
         RemovedRow,
+        NothingToTranslate,
         PlaceholderMismatch
     }
 }

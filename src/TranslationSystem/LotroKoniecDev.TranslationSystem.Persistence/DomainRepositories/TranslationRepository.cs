@@ -131,7 +131,8 @@ internal sealed class TranslationRepository : GenericRepository<Translation, Tra
     }
 
     /// <summary>
-    /// The live rows with no Polish and the same text and args, so the count and the load cannot disagree.
+    /// The live rows still to translate with the same text and args, so the count and the load cannot disagree.
+    /// A row with nothing to translate also has no Polish, and it takes none (#1421).
     /// C# == on the nullable args is null-safe in EF Core, so a NULL column matches a null value.
     /// </summary>
     private IQueryable<Translation> EmptyRowsWithSource(TranslationSource source, TranslationId exceptId)
@@ -146,6 +147,7 @@ internal sealed class TranslationRepository : GenericRepository<Translation, Tra
             .Where(translation => translation.Id != exceptId
                 && translation.RemovedInVersion == null
                 && translation.TranslatedText == null
+                && translation.Status != TranslationStatus.NothingToTranslate
                 && translation.Source.Text == text
                 && translation.Source.ArgsOrder == argsOrder
                 && translation.Source.ArgsId == argsId);

@@ -10,5 +10,11 @@ public enum TranslationStatus
     Untranslated,
     Draft,
     Approved,
-    NeedsReview
+    NeedsReview,
+
+    /// <summary>
+    /// The English has nothing to put into Polish, and the row has no Polish (#1421). Such a row is on no
+    /// translator's list, counts in no progress number and takes no save.
+    /// </summary>
+    NothingToTranslate
 }

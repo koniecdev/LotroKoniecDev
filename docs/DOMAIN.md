@@ -81,7 +81,7 @@ wersji, bez kopiowania wierszy przy każdym patchu (spec 0001).
 | `ApprovedById` | `TranslatorId?` | kto zatwierdził tekst w grze (FK do `Translators`) |
 | `WaitingProposalId` / `WaitingProposal` | `TranslationProposalId?` / `TranslationProposal?` | oczekująca propozycja (najwyżej jedna; ADR-0078) |
 | `LiveProposalId` / `LiveProposal` | `TranslationProposalId?` / `TranslationProposal?` | propozycja, której tekst jest w grze (ADR-0078) |
-| `Status` | `TranslationStatus` | `Untranslated · Draft · Approved · NeedsReview` |
+| `Status` | `TranslationStatus` | `Untranslated · Draft · Approved · NeedsReview · NothingToTranslate` |
 | `IntroducedInVersion` | `GameVersionId` | wersja, w której fragment się pojawił |
 | `LastSourceChangeInVersion` | `GameVersionId?` | wersja ostatniej zmiany źródła |
 | `RemovedInVersion` | `GameVersionId?` | wersja miękkiego usunięcia (`null` = aktywny) |
@@ -95,12 +95,13 @@ agregatu.
 
 **Zachowania** (każde stempluje `UpdatedAt`):
 
-- `CreateUntranslated(...)` — fabryka wiersza *dodanego* (pierwszy import lub diff): samo angielskie
-  źródło, status `Untranslated`, stempel `IntroducedInVersion`.
+- `Create(...)` — fabryka wiersza *dodanego* (pierwszy import lub diff): samo angielskie źródło,
+  status `Untranslated` albo `NothingToTranslate` (patrz niżej), stempel `IntroducedInVersion`.
 - `ApplySourceChange(newSource, changedInVersion, now)` — źródło się zmieniło. Nadpisuje angielskie
   źródło. Jeśli wiersz był `Draft` lub `Approved`, **unieważnia** polski (→ `NeedsReview`) i zamraża
-  stary angielski w `PreviousSourceText`. Czyści miękkie usunięcie. Stempluje
-  `LastSourceChangeInVersion`.
+  stary angielski w `PreviousSourceText`. Wiersz bez polskiego (`Untranslated` albo
+  `NothingToTranslate`) dostaje status od nowa, według nowego angielskiego. Czyści miękkie usunięcie.
+  Stempluje `LastSourceChangeInVersion`.
 - `MarkRemoved(removedInVersion, now)` — miękkie usunięcie: wiersz wypada z pracy i z pobieranego
   pliku, ale nigdy nie jest kasowany.
 - `Restore(now)` — para wraca z identycznym źródłem: czyści usunięcie, poprzedni status (także
@@ -212,7 +213,7 @@ nielegalnej kombinacji, np. „Approved i jednocześnie unieważniony". Unieważ
 `NeedsReview`.
 
 ```
-                    CreateUntranslated (import: dodany wiersz)
+                    Create (import: dodany wiersz, w którym jest co tłumaczyć)
                               │
                               ▼
                       ┌──────────────┐
@@ -231,6 +232,14 @@ nielegalnej kombinacji, np. „Approved i jednocześnie unieważniony". Unieważ
                                     Source, ale PreviousSourceText zostaje zamrożony)
 ```
 
+- **Nie do tłumaczenia** (`NothingToTranslate`, #1421; wiki `Mechanizm-diff`) = wiersz bez polskiego,
+  w którego angielskim nie ma nic do przetłumaczenia. Rozstrzyga `NothingToTranslateRule`: po usunięciu
+  placeholderów, znaczników gramatycznych (`[ps]`) i wpisanych znaków `\n` nie zostaje żadna litera,
+  albo angielski jest notatką twórców gry (zaczyna się od słowa `DNT`, jest dokładnie `TBD` albo dokładnie
+  `This is your objective description.`). Status nadaje `Create`, a `ApplySourceChange` sprawdza go od
+  nowa w obie strony (`Untranslated` ↔ `NothingToTranslate`). Wiersz z polskim nigdy go nie dostaje.
+  Taki wiersz nie przyjmuje zapisu (`CheckCanPropose`), nie ma go na liście bez filtra statusu, w
+  licznikach postępu, w panelu identycznych wierszy ani w kopii do nich.
 - **Unieważnienie** = `Draft`/`Approved` → `NeedsReview` w `ApplySourceChange`. `PreviousSourceText`
   trzyma angielski, pod który napisano *obecny* polski. Kolejne zmiany źródła go nie nadpisują. Od
   #1384 zapis zostawia `NeedsReview`, więc po nowym tłumaczeniu i kolejnej zmianie angielskiego jest
@@ -314,7 +323,7 @@ plan w swojej transakcji, gdy przejdzie guard truncacji. Pięć wyników:
 
 | Wynik | Warunek | Akcja |
 |---|---|---|
-| **Added** | para nieznana | `CreateUntranslated` (samo źródło) |
+| **Added** | para nieznana | `Create` (samo źródło; status według angielskiego, #1421) |
 | **Source-changed** | para znana, źródło różne | `ApplySourceChange` (unieważnia polski, jeśli był) |
 | **Removed** | zapisana para nieobecna w uploadzie | `MarkRemoved` (miękko) |
 | **Restored** | wcześniej usunięta para wraca z identycznym źródłem | `Restore` |

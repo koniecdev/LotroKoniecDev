@@ -25,8 +25,9 @@ public static class Rels
     public const string Approve = "approve";
 
     /// <summary>
-    /// The other live rows with exactly the same English text (#1347). "Text", because a translation's
-    /// source also covers its args columns, and a later copy feature (TP-01) may need that full match.
+    /// The other live rows with exactly the same English text (#1347), without the rows with nothing to
+    /// translate (#1421). "Text", because a translation's source also covers its args columns, and a later
+    /// copy feature (TP-01) may need that full match.
     /// </summary>
     public const string SameSourceText = "same-source-text";
 

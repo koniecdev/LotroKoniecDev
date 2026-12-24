@@ -1,5 +1,6 @@
 using LotroKoniecDev.SharedKernel.BuildingBlocks;
 using LotroKoniecDev.SharedKernel.Monads;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Services;
 using LotroKoniecDev.TranslationSystem.Domain.Core.Errors;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Constants;
@@ -16,6 +17,9 @@ public sealed class TranslationSource : ValueObject
     public string Text { get; }
     public string? ArgsOrder { get; }
     public string? ArgsId { get; }
+
+    /// <summary>Computed on every read, because EF runs the constructor on every load.</summary>
+    public bool HasNothingToTranslate => NothingToTranslateRule.Matches(Text);
 
     /// <summary>
     /// <see cref="TrailingLineBreaks.RemoveFrom"/> for this English. A text of only line breaks comes back

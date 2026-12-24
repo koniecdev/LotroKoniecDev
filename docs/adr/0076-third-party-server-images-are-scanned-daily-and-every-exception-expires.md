@@ -2,14 +2,16 @@
 
 **Status:** Accepted (amended 2026-11-24: Grafana gets patches only; amended 2026-12-07: a tenth
 image, and the backup reader reads every image line; amended 2026-12-15: Dependabot moves every
-server pin, and its pull request is scanned; see the amendments below)
+server pin, and its pull request is scanned; amended 2026-12-24: a new Grafana minor needs more than
+a clean scan; see the amendments below)
 **Date:** 2026-11-24
 **Decision-makers:** Solo maintainer (ticket #1325, owner decision of 2026-11-24 on the issue)
 **Related:** `.github/workflows/image-scan.yml`, `scripts/ci/list-third-party-images.sh`,
 `scripts/tests/list-third-party-images.tests.sh`, `.github/trivy/`, `.github/dependabot.yml`,
 `compose.hetzner.yaml`, `compose.prod.yaml`, `compose.observability.yaml`, `compose.backup.yaml`,
 `scripts/hetzner/backup.sh`, `tests/Shared/RabbitMqImage.cs`; ADR-0012 (H1), ADR-0015 §3–4,
-ADR-0050 §2, ADR-0060 §4, ADR-0067 §7, ADR-0070, ADR-0071; tickets #1325, #1326, #1001, #1521, #1739
+ADR-0050 §2, ADR-0060 §4, ADR-0067 §7, ADR-0070, ADR-0071; tickets #1325, #1326, #1001, #1521, #1739,
+#1557, #1863
 
 ## Context
 
@@ -217,12 +219,14 @@ minor. It never proposes Grafana's `X.Y.Z-security-NN` tags either, because thei
 from the pin; the renewal of a Grafana exception includes a look for one (runbook). A move to a new
 minor is a pull request of our own, after the scan of that version is clean.
 
-Two things start that move. First, the pinned minor is about to lose its patches: 13.0 gets them
-until 2027-01-09 (Grafana's "When to upgrade" table), and after that day Dependabot has nothing
-left to propose. #1557 tracks this move, so it does not depend on an exception that may go away.
-Second, a higher minor fixes a finding that waits for a vendor fix in the pinned minor, and passes
-the scan. On 2026-11-24 no minor fixed the two Tempo findings: 13.1.11 has them in Grafana's own
-program, as 13.0.14 does, and 13.2.7 and 13.3.2 have them in the Tempo data source.
+Two things start that move. First, the pinned minor is about to lose its patches: 13.0, the minor
+pinned on 2026-11-24, gets them until 2027-01-09 (Grafana's "When to upgrade" table), and after that
+day Dependabot has nothing left to propose. #1557 tracks that move, so it does not depend on an
+exception that may go away. Second, a higher minor fixes a finding that waits for a vendor fix in
+the pinned minor, and passes the scan. On 2026-11-24 the scan showed the two Tempo findings in every
+minor: in Grafana's own program in 13.0.14 and 13.1.11, and in the Tempo data source in 13.2.7 and
+13.3.2. In 13.1.11 both were false positives, because the Tempo commit it builds in already holds
+the fixes. The Tempo builds of 13.2.7 and 13.3.2 were not checked (corrected 2026-12-24, #1557).
 
 The pin stayed on 13.0 that day, although 13.1.11 also passed the scan: the staging box already ran
 13.0, and a minor move needs a changelog read and a local boot first. The other observability
@@ -329,11 +333,68 @@ makes the deploy turn them on before it swaps the broker image, Dependabot ignor
 later. Without that, a 4.4 pull request left on hold would turn into a 4.5 one, because Dependabot
 proposes only the newest version. #1742 removes the ignore.
 
+## Amendment (2026-12-24, #1557): a new Grafana minor needs more than a clean scan
+
+**Supersedes:** in the amendment of 2026-11-24, "after the scan of that version is clean" as the
+whole condition for a move to a new minor, and "passes the scan" in its second trigger. Both now
+mean the rule below.
+
+**The rule.** A move to a new Grafana minor is a pull request of our own, to an image that holds the
+Prometheus, Loki and Tempo data sources and whose scan is clean: 0 findings left, with no new
+`Waiting for a vendor fix` entry. From 13.2 on, that pull request also sets
+`GF_PLUGINS_PREINSTALL_AUTO_UPDATE: "false"` in the compose file, because otherwise Grafana replaces
+the scanned data sources at start with newer builds the scan never saw. When the pinned minor is
+about to lose its patches and no supported minor meets this, take the minor with the fewest distinct
+findings (one CVE in one package) whose image holds the three data sources, and give each finding
+its dated entry (§3). To check that an image holds them, boot it on a fresh volume with
+`GF_PLUGINS_PREINSTALL_DISABLED: "true"`: all three must be healthy.
+
+**Why a clean scan is not enough.** From 13.2 on, the three data sources are separate programs, no
+longer part of Grafana's own. The `-distroless-slim` images of 13.2.9 and 13.4.1 scan clean only
+because these programs are missing. Grafana then downloads them at start, so an ordinary boot looks
+healthy and the scan never sees what runs. A full image has the other half of the problem:
+13.3.2-distroless replaced all three at a normal start.
+
+**Where the last resort comes from.** The owner decided on #1325 (point 1) that a finding no vendor
+release fixes yet gets a dated exception. When every supported minor has findings, no release is
+free of them. The owner was not asked about this exact case.
+
+**This move.** Grafana is pinned to `13.1.13-distroless-slim`, which meets the rule. 13.1 gets
+patches until 2027-03-20, and #1863 tracks the next move. This is the first time we compared the
+variants of the image. With Trivy 0.70.0 and no exceptions, 13.1.13 had:
+
+| Variant | Findings |
+|---|---|
+| standard | 21: 13 in Alpine packages, 6 in the bundled zipkin program, 2 in Tempo |
+| `-distroless` | 8: 6 in zipkin, 2 in Tempo |
+| `-ubuntu-slim` | 4: 2 in Ubuntu packages, 2 in Tempo |
+| `-distroless-slim` | 2, both in Tempo |
+
+- The two Tempo findings are false positives: Grafana 13.1 builds in a Tempo commit that already
+  holds both fixes, and Trivy misreads its version label.
+- 13.1 still has the three data sources inside its own program, so the slim image has them. It
+  leaves out the `elasticsearch` and `zipkin` programs, which we do not use.
+- Grafana 13.1 downloads those two at start when they are missing, so
+  `GF_PLUGINS_DISABLE_PLUGINS` in the compose file switches them off. A volume from 13.0 may still
+  hold an `elasticsearch` folder. Grafana does not load it, but it would load again without that
+  setting.
+- Grafana also downloads four Drilldown apps at start, as 13.0 did. They run only in the browser,
+  and the image scan does not cover them.
+- The image has no shell and no `wget`. The runbook shows how to query Grafana from `obs-prometheus`.
+
+**Not taken.** Our own image with the three data source programs does not help from 13.2 on today:
+their newest builds carry the same findings (Loki 13.2.6: 6, Prometheus 13.3.2: 6, Tempo 13.5.1: 8).
+`GF_PLUGINS_PREINSTALL_DISABLED` in the real compose file would make what runs always equal to what
+was scanned, but on 13.1 only the Drilldown apps are left to download, and a fresh volume would lose
+those pages.
+
 ## References
 
 - #1325 (this decision and the owner's answers), #1326 (the daily scan of our own images), #1001
   (Dependabot for Caddy), #1521 (the deployed-commit gap), #1739 (Dependabot for every server pin,
-  and the owner's answers)
+  and the owner's answers), #1557 (Grafana 13.1), #1863 (the move after it)
+- Grafana docs, "When to upgrade" and "Configure a Grafana Docker image" (the image variants);
+  grafana/grafana v13.1.13 `pkg/setting/setting_plugins.go` (the plugins it installs at start)
 - GitHub Docs, "Dependabot options reference" (`cooldown`, `schedule.interval: cron`); dependabot-core
   PR #15103; RabbitMQ docs, "Feature Flags" and "Upgrading RabbitMQ"
 - Trivy v0.70.0 `pkg/result/ignore.go`, `filter.go`; `aquasecurity/trivy-action` v0.36.0

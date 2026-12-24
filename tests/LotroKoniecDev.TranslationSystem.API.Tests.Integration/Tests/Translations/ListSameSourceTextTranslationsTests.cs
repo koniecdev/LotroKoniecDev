@@ -302,6 +302,52 @@ public sealed class ListSameSourceTextTranslationsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Get_WhenOnlyRowsTheFillNeverWritesHoldAnotherText_ShouldCountNoOtherText()
+    {
+        // Arrange: the one draft holds this row's text. An approved row and one in NeedsReview hold another
+        // text, but the fill never writes them, so a copy of this row's text would change nothing (#1648).
+        Translation row = Row(1, SourceText, "Topór wojenny");
+        Translation needsReview = Row(4, "Stout-axe, before", "Krzepki Topornik");
+        await SeedAsync(
+            row,
+            Row(2, SourceText, "Topór wojenny"),
+            Row(3, SourceText, "Krzepki Topornik", approve: true),
+            needsReview);
+        await ChangeRowAsync(needsReview.Id, (_, stored) =>
+        {
+            stored.ApplySourceChange(TranslationSource.Create(SourceText, null, null).Value, _versionId, Now);
+            return Task.CompletedTask;
+        });
+
+        // Act
+        SameSourceTextTranslationsResponse body = await GetWithLinksAsync(row.Id);
+
+        // Assert
+        body.TotalCount.ShouldBe(3);
+        body.FillableIdenticalCount.ShouldBe(1);
+        body.FillableWithOtherTextCount.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Get_FromARowWithNoPolish_ShouldCountOnlyTheDraftsAsAnotherText()
+    {
+        // Arrange: an empty twin holds the same as this row, which is nothing.
+        Translation row = Row(1, SourceText, polish: null);
+        await SeedAsync(
+            row,
+            Row(2, SourceText, polish: null),
+            Row(3, SourceText, polish: null),
+            Row(4, SourceText, "Topór wojenny"));
+
+        // Act
+        SameSourceTextTranslationsResponse body = await GetWithLinksAsync(row.Id);
+
+        // Assert
+        body.FillableIdenticalCount.ShouldBe(3);
+        body.FillableWithOtherTextCount.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task Get_WithMoreEmptyTwinsThanAPage_ShouldCountThemAll()
     {
         // Arrange: the fill writes every empty twin, not only the 50 the panel lists (#1587).

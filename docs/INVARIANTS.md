@@ -37,7 +37,7 @@
 10. [Aplikacja — dystrybucja pliku](#10-aplikacja--dystrybucja-pliku)
 11. [AuthSystem — uwierzytelnianie](#11-authsystem--uwierzytelnianie)
 12. [Rozbieżności i rzeczy warte uwagi](#12-rozbieżności-i-rzeczy-warte-uwagi)
-13. [Katalog treści gry — Value Objects](#13-katalog-treści-gry--value-objects)
+13. [Katalog treści gry](#13-katalog-treści-gry)
 
 ---
 
@@ -46,9 +46,9 @@
 | # | Invariant | Reguła | Lokalizacja |
 |---|-----------|--------|-------------|
 | INV-0.1 | 🟢 Błędy biznesowe są **wartościami**, nie wyjątkami | Reguła, która może zawieść dla użytkownika, zwraca `Result.Failure(Error)`/`Maybe.None`. `Ensure.*` / `ArgumentNullException` / `ArgumentException` rzucają — tylko na błędy programisty. | całe Domain |
-| INV-0.2 | 🟢 Brak prymitywnej obsesji | Koncept z ograniczeniem lub tożsamością to `ValueObject` albo strongly-typed ID (`FragmentKey`, `TranslationSource`, `LotroNotationVersion`, `DisplayName`, `Email`, `CatalogEntryDid`, `*Id`). | `Domain/Aggregates/**/ValueObjects`, `Domain/Catalog/ValueObjects` |
-| INV-0.3 | 🟢 Walidacja string-VO: **pustość → trim → długość → format** | Najpierw `IsNullOrWhiteSpace` na surowej wartości, potem `Trim()`, potem długość, potem regex lub gramatyka (`LotroNotationVersion` sprawdza jeszcze liczbę członów przed długością). Skutek: same spacje dają `NullOrEmpty`/`InvalidFormat`, nigdy `LongerThanAllowed`. | `LotroNotationVersion.cs`, `DisplayName.cs`, `Email.cs` |
-| INV-0.4 | 🟢 Strongly-typed ID to **GUID v7** | Wszystkie `*Id` (`TranslationId`, `TranslationProposalId`, `GameVersionId`, `TranslatorId`, `PrecomputedTranslationFileId`, `CatalogEntryId`, `IdentityId`) powstają przez `Guid.CreateVersion7()` (uporządkowane w czasie) i w JSON są gołym stringiem GUID (ADR-0010). | `Primitives/**`, `SharedKernel/StronglyTypedIds` |
+| INV-0.2 | 🟢 Brak prymitywnej obsesji | Koncept z ograniczeniem lub tożsamością to `ValueObject` albo strongly-typed ID (`FragmentKey`, `TranslationSource`, `LotroNotationVersion`, `DisplayName`, `Email`, `CatalogEntryDid`, `CatalogEntryName`, `*Id`). | `Domain/Aggregates/**/ValueObjects` |
+| INV-0.3 | 🟢 Walidacja string-VO: **pustość → trim → długość → format** | Najpierw `IsNullOrWhiteSpace` na surowej wartości, potem `Trim()`, potem długość, potem regex lub gramatyka (`LotroNotationVersion` sprawdza jeszcze liczbę członów przed długością). Teksty katalogu mają przed tym jeszcze czyszczenie znaków (INV-13.4). Skutek: same spacje dają `NullOrEmpty`/`InvalidFormat`, nigdy `LongerThanAllowed`. | `LotroNotationVersion.cs`, `DisplayName.cs`, `Email.cs`, VO katalogu |
+| INV-0.4 | 🟢 Strongly-typed ID to **GUID v7** | Wszystkie `*Id` (`TranslationId`, `TranslationProposalId`, `GameVersionId`, `TranslatorId`, `PrecomputedTranslationFileId`, `CatalogEntryId`, `CatalogTextSlotId`, `CompanionDatasetId`, `IdentityId`) powstają przez `Guid.CreateVersion7()` (uporządkowane w czasie) i w JSON są gołym stringiem GUID (ADR-0010). | `Primitives/**`, `SharedKernel/StronglyTypedIds` |
 | INV-0.5 | 🟢 Zmiany encji ze znacznikiem czasu stemplują `UpdatedAt`/`GeneratedAt` | Metody zachowań ustawiają `now` z `TimeProvider` (projekcja: `TryRefreshAsync` w store stempluje `GeneratedAt`). `Translation.UpdatedAt` nigdy się nie cofa: zapis z czasem wcześniejszym niż zapisany przesuwa go o mikrosekundę do przodu, bo import bierze czas przed długą transakcją, a powtórka zatwierdzenia (INV-1.11) tego wymaga (spec 0014, „Retries”). Ten sam czas dostaje każda propozycja, którą zapis dodaje, zastępuje albo zatwierdza. `Translator` nie ma znacznika zmian — tylko niezmienny `ProvisionedAt`. | `Translation.cs`, `IPrecomputedTranslationFileStore.cs` |
 | INV-0.6 | 🔵 Endpointy są **autoryzowane domyślnie** | Fallback policy wymaga zalogowanego użytkownika. Publiczne endpointy mają jawne `AllowAnonymous`: dokument usług `GET /`, pobranie pliku, `GET /progress` i lista tłumaczeń tylko do odczytu (#309). Autor zmiany jest brany z tokena, nigdy z body. | `ApiDependencyInjection.cs` (`AddAuthorizationPolicies`) |
 | INV-0.7 | 🔵 ⚠️ Odpowiedź API tłumaczeń dla callera bez użytkownika **nie zawiera nazwy ani id żadnej osoby** | Caller bez użytkownika to brak tokena albo odrzucony (np. wygasły) token (decyzja właściciela w #1543), a także token usługi: jego `sub` to id klienta, nie GUID, więc nie wskazuje użytkownika. Lista tłumaczeń daje mu każdy wiersz z `submitter: null` i `proposalToApprove.author: null` (#1544), a zalogowany użytkownik dowolnej roli widzi autora. Regulamin udostępnia tłumaczenie bez oznaczania autorstwa fragmentów. Reguła dotyczy API tłumaczeń: serwer logowania celowo mówi gościowi, że nazwa użytkownika jest zajęta. Nowy anonimowy endpoint też jej przestrzega. | `ListTranslations.cs`, `TranslationProjections.cs` (`ToVisitorListRow`) |
@@ -293,30 +293,32 @@ Krótka lista miejsc oznaczonych ⚠️; szczegóły są w podanym wierszu.
 - Bulk approve pomija wiersze, których nie da się zatwierdzić, zamiast zwracać 404/422 (INV-8.12).
 - Nowy użytkownik dostaje rolę `Translator`; ról są trzy: `Admin`, `Translator` i `Reviewer`, a `Reviewer` nie może zatwierdzać aż do #1368 (INV-11.4).
 - Rejestracja nie tworzy profilu `Translator` (INV-11.8).
-- DID z gry nie jest unikalny: każdy ptak i każdy przedmiot zużywalny z danych LOTRO Companion jest też przedmiotem o tym samym DID. Wpis katalogu wskazuje para rodzaj + DID ([sekcja 13](#13-katalog-treści-gry--value-objects)).
+- DID z gry nie jest unikalny: każdy ptak i każdy przedmiot zużywalny z danych LOTRO Companion jest też przedmiotem o tym samym DID. Wpis katalogu wskazuje para rodzaj + DID ([sekcja 13](#13-katalog-treści-gry)).
 
 ---
 
-## 13. Katalog treści gry — Value Objects
+## 13. Katalog treści gry
 
-Katalog to dane importowane z plików LOTRO Companion, nie agregat (ADR-0086, spec 0008). Dziś są tylko
-tabele i te typy; import i odczyty dojdą w kolejnych ticketach epika #362.
+Dwa agregaty (ADR-0086, spec 0008): `CatalogEntry` ze swoimi tekstami i `CompanionDataset`, czyli zapis jednego
+importu. Dziś są tylko one i tabele; import i odczyty dojdą w kolejnych ticketach epika #362.
 
 | Value Object | Reguła | Dokładna wartość | Błąd |
 |--------------|--------|------------------|------|
 | **CatalogEntryDid** | id z gry w przyjętym zakresie; ⚠️ sam nie jest unikalny, wpis wskazuje dopiero para rodzaj + DID | od `1879048192` (`0x70000000`) do `2147483647` (`int.MaxValue`) | `CatalogEntry.Did.OutsideAllowedRange` (`CatalogEntryDid.cs`) |
+| **CatalogEntryName** | niepusta, w jednej linii | ≤ **256** znaków | `CatalogEntry.Name.NullOrEmpty` / `.LongerThanAllowed` (`CatalogEntryName.cs`) |
+| **CatalogEntryCategory** | niepusta, w jednej linii; brak kategorii to `null` na wpisie | ≤ **100** znaków | `CatalogEntry.Category.Blank` / `.LongerThanAllowed` (`CatalogEntryCategory.cs`) |
+| **CatalogTextRole** | niepusta | ≤ **50** znaków po trim | `CatalogTextSlot.Role.NullOrEmpty` / `.LongerThanAllowed` (`CatalogTextRole.cs`) |
+| **CompanionDatasetLabel** | niepusta | ≤ **100** znaków po trim | `CompanionDataset.Label.NullOrEmpty` / `.LongerThanAllowed` (`CompanionDatasetLabel.cs`) |
+| **CompanionKindCounts** | liczby importu dla jednego rodzaju nie mogą sobie przeczyć | wpisy ≥ 1, teksty ≥ wpisy, `0` ≤ znalezione ≤ teksty; brakujące są wyliczane | wyjątek (programista) (`CompanionKindCounts.cs`) |
 
-Rodzaj wpisu to nie obiekt wartości, tylko enum `CatalogKind`. Podaje go kod, który zapisuje wiersz.
-Baza trzyma nazwę jako tekst i każdy odczyt zostaje przy tekście (ADR-0086 §7). `Unset` i wartość spoza
-listy rzucają wyjątek.
-
-Reguły wierszy pilnują metody `Create` w `Persistence/Catalog/` i sama baza:
+Rodzaj wpisu to nie obiekt wartości, tylko enum `CatalogKind`. Baza trzyma jego nazwę jako tekst, a odczyty stron i
+API zostają przy tekście (ADR-0086 §7). `Unset` i wartość spoza listy rzucają wyjątek.
 
 | # | Invariant | Reguła | Lokalizacja / błąd |
 |---|-----------|--------|--------------------|
-| INV-13.1 | 🔵 Nazwa wpisu niepusta, ≤ **256** znaków | Rekord bez nazwy dostaje nazwę zastępczą albo odpada przed `Create` (ADR-0086 §8). | `CatalogEntry.Name.NullOrEmpty` / `.LongerThanAllowed` (`CatalogEntry.cs`) |
-| INV-13.2 | 🔵 Kategoria opcjonalna, ale nie pusta, ≤ **100** znaków | Brak kategorii to `null`. | `CatalogEntry.Category.Blank` / `.LongerThanAllowed` (`CatalogEntry.cs`) |
-| INV-13.3 | 🔵 Rola niepusta, ≤ **50** znaków; etykieta importu niepusta, ≤ **100** znaków | Długość liczona po trim. | `CatalogTextSlot.Role.*` (`CatalogTextSlot.cs`), `CompanionDataset.Label.*` (`CompanionDataset.cs`) |
-| INV-13.4 | 🔵 ⚠️ Teksty są czyszczone, nie odrzucane | Znaki, których gra nie używa, znikają z każdego tekstu, ale znak, który łamie linię, staje się spacją, a U+001E łącznikiem (`UnsupportedCharacters`, jak w INV-8.1b). Nazwa i kategoria z nową linią trafiają do jednej linii. | `CatalogEntry.cs`, `CatalogTextSlot.cs`, `CompanionDataset.cs` |
-| INV-13.5 | 🔵 Liczby importu nie mogą sobie przeczyć | Bez liczb ujemnych, znalezione teksty ≤ wszystkie, brakujące są wyliczane, a rodzaj występuje raz. Inaczej wyjątek. | `CompanionKindCounts.cs`, `CompanionDataset.cs` |
-| INV-13.6 | 🔵 Unikalne pary: DID + rodzaj, wpis + `SortOrder` | Pilnują tego indeksy w bazie. | `CatalogEntryConfiguration.cs`, `CatalogTextSlotConfiguration.cs` |
+| INV-13.1 | 🟢 Wpis ma co najmniej **jeden** tekst | Rekord bez tekstów mapper pomija przed `Create`. | `CatalogEntry.TextSlots.Empty` (`CatalogEntry.cs`) |
+| INV-13.2 | 🟢 Kolejność tekstów się nie powtarza | Nadaje ją sam wpis: to miejsce na liście, od 0. `TextSlots` zwraca teksty w tej kolejności także po wczytaniu z bazy. Indeks unikalny (wpis + `SortOrder`) to druga linia. | `CatalogEntry.cs`, `CatalogTextSlotConfiguration.cs` |
+| INV-13.3 | 🟢 Wpis zawsze ma nazwę | Rekord bez nazwy dostaje nazwę zastępczą albo odpada przed `Create` (ADR-0086 §8). | `CatalogEntryName.cs` |
+| INV-13.4 | 🟢 ⚠️ Teksty są czyszczone, nie odrzucane | Znaki, których gra nie używa, znikają z każdego tekstu, ale znak, który łamie linię, staje się spacją, a U+001E łącznikiem (`UnsupportedCharacters`, jak w INV-8.1b). Nazwa i kategoria z nową linią trafiają do jednej linii. | cztery tekstowe VO wyżej |
+| INV-13.5 | 🟢 Zapis importu ma co najmniej jeden rodzaj, a rodzaj występuje **raz** | Po `Create` listy nie da się zmienić. Inaczej wyjątek. | `CompanionDataset.cs` |
+| INV-13.6 | 🔵 Unikalna para DID + rodzaj | Pilnuje jej indeks w bazie, bo dotyczy wielu wpisów naraz. | `CatalogEntryConfiguration.cs` |

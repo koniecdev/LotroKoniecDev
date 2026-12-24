@@ -15,6 +15,8 @@
    - [2. GameVersion](#2-gameversion)
    - [3. Translator](#3-translator-adr-0004)
    - [4. TranslationProposal (encja w agregacie Translation)](#4-translationproposal--encja-w-agregacie-translation-spec-0014-adr-0078)
+   - [5. CatalogEntry](#5-catalogentry--wpis-katalogu-ze-swoimi-tekstami-spec-0008-adr-0086)
+   - [6. CompanionDataset](#6-companiondataset--zapis-jednego-importu-spec-0008-adr-0086)
 3. [Maszyna stanów Translation — cykl aktualizacji](#maszyna-stanów-translation--cykl-aktualizacji-spec-0001)
 4. [Obiekty wartości (Value Objects)](#obiekty-wartości-value-objects)
 5. [Serwisy domenowe](#serwisy-domenowe)
@@ -55,7 +57,8 @@ API  ─▶  Domain  ─▶  Primitives        (Persistence / ReadModels(+EF) / 
         (ReadModels ─▶ Primitives — read modele nie znają Domain; ADR-0007 „read projections are not aggregates")
 ```
 
-Trzy agregaty (`Translation` z encją `TranslationProposal` w środku, `GameVersion`, `Translator`) i jedna **projekcja**
+Pięć agregatów (`Translation` z encją `TranslationProposal` w środku, `GameVersion`, `Translator`,
+`CatalogEntry` ze swoimi tekstami `CatalogTextSlot` i `CompanionDataset`) i jedna **projekcja**
 (`PrecomputedTranslationFile`): gotowy do pobrania plik `polish.txt`, który nie jest agregatem
 (ADR-0007).
 
@@ -204,6 +207,35 @@ agregat w jednej transakcji. Historii wszystkich propozycji `Translation` nie tr
 
 Tego, że na wiersz czeka najwyżej jedna propozycja, pilnuje częściowy indeks unikalny w bazie (INV-1.13).
 
+### 5. CatalogEntry — wpis katalogu ze swoimi tekstami (spec 0008, ADR-0086)
+
+`src/TranslationSystem/…Domain/Aggregates/CatalogEntryAggregate/Entities/CatalogEntry.cs`
+
+Jedna rzecz, którą gracz zna z nazwy: quest, deed, przedmiot. Pochodzi z plików LOTRO Companion. Import
+podmienia wszystkie wpisy danego rodzaju, a pojedynczego nikt nie edytuje, więc po `Create` nic się w nim
+nie zmienia.
+
+| Właściwość | Typ | Rola |
+|---|---|---|
+| `Did` | `CatalogEntryDid` (VO) | id z gry; wskazuje wpis tylko razem z rodzajem |
+| `Kind` | `CatalogKind` | rodzaj; baza trzyma jego nazwę jako tekst |
+| `Name` / `Category` | `CatalogEntryName` / `CatalogEntryCategory?` (VO) | angielska nazwa i kategoria, w jednej linii |
+| `Level` | `int?` | poziom; bywa ujemny |
+| `TextSlots` | `IReadOnlyList<CatalogTextSlot>` | teksty wpisu, zawsze w kolejności `SortOrder` |
+
+`Create(did, kind, name, category, level, texts)` dostaje teksty jako listę `CatalogText` i odmawia pustej.
+Miejsce na liście jest kolejnością, więc kolejność nie może się powtórzyć, a tekst nie może trafić do
+cudzego wpisu. `CatalogTextSlot` (rola, numer celu, `FragmentKey`) to encja w agregacie: tworzy ją tylko
+wpis. Nie ma repozytorium, bo dziś nic nie wczytuje wpisu, żeby go zmienić (ADR-0086 §1).
+
+### 6. CompanionDataset — zapis jednego importu (spec 0008, ADR-0086)
+
+`src/TranslationSystem/…Domain/Aggregates/CompanionDatasetAggregate/Entities/CompanionDataset.cs`
+
+Kto (`ImportedById`), kiedy (`ImportedAt`), pod jaką etykietą (`Label`) i ile wgrał (`PerKind`, jeden
+`CompanionKindCounts` na rodzaj). Wierszy tylko przybywa. Import ma co najmniej jeden rodzaj, rodzaj występuje
+raz, ma co najmniej jeden wpis i co najmniej tyle tekstów co wpisów. Po `Create` listy nie da się zmienić.
+
 ---
 
 ## Maszyna stanów Translation — cykl aktualizacji (spec 0001)
@@ -268,7 +300,15 @@ walidują w `Create(...)` przez `Result` i są niezmienne.
 | `LotroNotationVersion` | `…GameVersionAggregate/ValueObjects/LotroNotationVersion.cs` | gramatyka `digits(.digits)*`, od jednego do trzech członów (aneks ADR-0003 z 2026-08-28), max 11 znaków; **forma kanoniczna**: końcowe zera są obcinane, więc `48` = `48.0` = `48.0.0` (ADR-0003) |
 | `DisplayName` | `…TranslatorAggregate/ValueObjects/DisplayName.cs` | niepuste, ≤ **150** znaków (po trim) |
 | `Email` | `…TranslatorAggregate/ValueObjects/Email.cs` | niepuste, ≤ **250**, regex `^[^@\s]+@[^@\s]+\.[^@\s]+$`; opcjonalny na `Translator` |
-| `CatalogEntryDid` | `Domain/Catalog/ValueObjects/CatalogEntryDid.cs` | id z gry (DID) od **1879048192** do **2147483647**; wskazuje wpis katalogu tylko razem z rodzajem (ADR-0086) |
+| `CatalogEntryDid` | `…CatalogEntryAggregate/ValueObjects/CatalogEntryDid.cs` | id z gry (DID) od **1879048192** do **2147483647**; wskazuje wpis katalogu tylko razem z rodzajem (ADR-0086) |
+| `CatalogEntryName` | `…CatalogEntryAggregate/ValueObjects/CatalogEntryName.cs` | niepuste, w jednej linii, ≤ **256** znaków |
+| `CatalogEntryCategory` | `…CatalogEntryAggregate/ValueObjects/CatalogEntryCategory.cs` | niepuste, w jednej linii, ≤ **100** znaków; opcjonalna na `CatalogEntry` |
+| `CatalogTextRole` | `…CatalogEntryAggregate/ValueObjects/CatalogTextRole.cs` | do czego jest tekst; niepuste, ≤ **50** znaków (po trim) |
+| `CompanionDatasetLabel` | `…CompanionDatasetAggregate/ValueObjects/CompanionDatasetLabel.cs` | niepuste, ≤ **100** znaków (po trim) |
+| `CompanionKindCounts` | `…CompanionDatasetAggregate/ValueObjects/CompanionKindCounts.cs` | liczby importu dla jednego rodzaju; brakujące teksty liczy sam; nazwy właściwości są kluczami JSON w bazie |
+
+Teksty katalogu (nazwa, kategoria, rola, etykieta) są najpierw czyszczone ze znaków, których gra nie używa, a dopiero
+potem sprawdzane.
 
 **Końcowe nowe linie polskiego (#1476, ADR-0039, poprawka z 2026-11-21).**
 `TranslationSource.RemoveTrailingLineBreaksFrom(translatedText)` to reguła dla każdej ścieżki, która
@@ -301,7 +341,7 @@ która tylko kopiuje istniejący tekst (np. ponowne zatwierdzenie wiersza `Needs
 rzucać: po imporcie taki wiersz może słusznie mieć inną liczbę.
 
 Strongly-typed ID (`TranslationId`, `TranslationProposalId`, `GameVersionId`, `TranslatorId`,
-`PrecomputedTranslationFileId`, `CatalogEntryId`) leżą w `TranslationSystem.Primitives`; `IdentityId` (wspólny z Auth) leży w
+`PrecomputedTranslationFileId`, `CatalogEntryId`, `CatalogTextSlotId`, `CompanionDatasetId`) leżą w `TranslationSystem.Primitives`; `IdentityId` (wspólny z Auth) leży w
 `SharedKernel/StronglyTypedIds`. To ręcznie pisane `readonly record struct` z interfejsem
 `IStronglyTypedId<T>`, bez pakietu ani generatora (ADR-0010). Nowe ID to **GUID v7**
 (`Guid.CreateVersion7()`, uporządkowane w czasie). W JSON są **gołym stringiem GUID**
@@ -376,9 +416,11 @@ Strona odczytu (`PrecomputedTranslationFileReadModel`) i typ zapisu mapują się
 - `IRepository<TAggregateRoot, TId>` (`SharedKernel/BuildingBlocks/IRepository.cs`) jest **tylko dla
   agregatów** (`where TAggregateRoot : AggregateRoot<TId>`). Konkretnie: `ITranslationRepository`
   (wczytuje wiersz z obiema propozycjami, ADR-0078), `IGameVersionRepository`, `ITranslatorRepository` (interfejsy w Domain, implementacje w
-  `…Persistence/DomainRepositories/` nad `GenericRepository`).
+  `…Persistence/DomainRepositories/` nad `GenericRepository`). `CatalogEntry` i `CompanionDataset` jeszcze go nie
+  mają: import dojdzie w #366.
 - Metoda repozytorium nigdy nie wymienia `Include`: części agregatu wczytuje model kontekstu zapisu
-  (obiekt wartości jako typ złożony lub posiadany, encja podrzędna przez `AutoInclude`), a inny
+  (obiekt wartości jako typ złożony, posiadany albo właściwość z konwerterem, encja podrzędna przez
+  `AutoInclude`), a inny
   agregat wskazuje się tylko jego id, bez nawigacji (ADR-0079).
 - `IUnitOfWork` (`…Persistence/DbContexts/Abstractions/IUnitOfWork.cs`) to punkt commitu.
   Implementuje go `ApplicationWriteDbContext`.
@@ -405,8 +447,7 @@ zapisu.
 
 Tabele (PostgreSQL, schemat `translation`): `GameVersions`, `Translations`, `TranslationProposals`,
 `Translators`, `TranslationArtifacts`, `TranslationSaves`, `CatalogEntries`, `CatalogTextSlots`,
-`CompanionDatasets`. Trzy ostatnie to katalog treści gry: dane importowane z plików LOTRO Companion,
-nie agregaty (ADR-0086).
+`CompanionDatasets`. Trzy ostatnie to katalog treści gry z plików LOTRO Companion (ADR-0086).
 
 ---
 
@@ -418,8 +459,9 @@ nie agregaty (ADR-0086).
   `BaseDomainErrors` (prywatne helpery, np. `Required`, `TooManyCharacters`, `AlreadyHasBeenTaken`,
   `InvalidOperation`, `HasNotBeenFound`, `TooManySegments`) i pliki per agregat
   (`TranslationAggregateDomainErrors`, w nim też `TranslationProposalEntity`,
-  `GameVersionAggregateDomainErrors`, `TranslatorAggregateDomainErrors`). `CatalogDomainErrors` to błędy
-  katalogu treści gry, który nie jest agregatem (ADR-0086).
+  `GameVersionAggregateDomainErrors`, `TranslatorAggregateDomainErrors`, `CatalogEntryAggregateDomainErrors`,
+  `CompanionDatasetAggregateDomainErrors`). Klasy błędów katalogu nie mają końcówki `Entity`, bo tej rzeczy nigdy
+  nie nazywamy „entity" (ADR-0086 §9).
 - **Mapowanie na HTTP** (`…API/Extensions/ErrorExtensions.cs`): `Validation→400`, `NotFound→404`,
   `Forbidden→403`, `DataConflict→422`, `Conflict→409`, `TooManyRequests→429`, reszta→`500`; jako `ProblemDetails`
   z `errorCode`. Szczegóły: [API.md §Error contract](API.md#5-error-contract-problemdetails).

@@ -248,7 +248,7 @@ return half an aggregate.
 - ADR-0004 (local translator profile; `IdentityId` across contexts)
 - ADR-0007 (not everything is an aggregate)
 - ADR-0002 (CQRS amendment)
-- Spec 0008 (catalog: reference data; text slots join a row by key)
+- Spec 0008 (catalog: text slots join a row by key)
 - `docs/INVARIANTS.md`, INV-1.13
 - `CLAUDE.md`: "The domain model stays whole", "VO persistence mapping", "An id that another system
   owns is never our primary key"

@@ -429,11 +429,16 @@ The important value objects (VOs):
 | `TranslationSource` | English text + ArgsOrder + ArgsId | turns `"NULL"`/blank args into real `null`; **equality covers all three fields**, so a change in argument structure counts as a change of meaning even if the text is identical |
 | `DisplayName` | translator's name | trimmed, non-empty, max 150 |
 | `Email` | translator's email | trimmed, simple format check, max 250 |
+| `CatalogEntryDid` | the game's own id of a quest, deed or item | 1879048192 to 2147483647 |
+| `CatalogEntryName`, `CatalogEntryCategory` | a catalog entry's texts | cleaned, one line, non-empty, max 256 and 100 |
+| `CatalogTextRole`, `CompanionDatasetLabel` | what a text is for; an upload's label | cleaned, trimmed, non-empty, max 50 and 100 |
+| `CompanionKindCounts` | the counts of one import for one kind | the numbers cannot contradict each other |
 
 Two details worth quoting in an interview:
 
 - **Validation order is fixed**: empty check → trim → length → format. So an all-spaces input
-  fails as "empty", never as "wrong format" — the same error codes everywhere.
+  fails as "empty", never as "wrong format" — the same error codes everywhere. The catalog's texts
+  first lose the characters the game never uses, because PostgreSQL refuses one of them.
 - Value objects compare **by content** (the base class compares a list of "atomic values"), not
   by reference. Two `FragmentKey(1, 5)` instances are equal. Entities compare by ID.
 
@@ -445,7 +450,7 @@ Two details worth quoting in an interview:
   root*). All changes go through methods on the root, and those methods enforce the rules. There
   are no public setters.
 
-The TMS has exactly **three aggregates**, all small:
+The TMS has exactly **five aggregates**, all small:
 
 1. **`GameVersion`** — the version state machine from Part 2.3. Methods: `MarkAsProcessed()`,
    `MarkSuperseded()`, `EnsureCanBeDeleted()` — each returns `Result` and refuses illegal moves.
@@ -462,6 +467,12 @@ The TMS has exactly **three aggregates**, all small:
 3. **`Translator`** — a lean local profile of an auth user: `IdentityId`, `DisplayName`,
    `Email?`, plus `RefreshProfile(...)` so a renamed account catches up, and `Erase()` for an
    account the auth system deleted (ADR-0065).
+4. **`CatalogEntry`** — one quest, deed or item of the game-content catalog, with its
+   **`CatalogTextSlot`** entities inside. `Create(...)` takes the texts as a list and refuses an empty
+   one. The place in the list is the order, so an order cannot repeat. An import replaces entries, and
+   nothing edits one (ADR-0086).
+5. **`CompanionDataset`** — the record of one catalog import: who, when, and one set of counts per
+   kind. Nothing can change it after `Create(...)` (ADR-0086).
 
 Rules that keep the model clean:
 
@@ -1023,7 +1034,7 @@ API gateway (ADR-0041). Rel names are therefore a public contract that never get
   `Translations` (~790k rows), `TranslationProposals` (the saved texts of each row, ADR-0078),
   `GameVersions`, `Translators`, `TranslationArtifacts` (one row per language — the pre-built file),
   `TranslationSaves` (the daily save budget, ADR-0072), and the game-content catalog:
-  `CatalogEntries`, `CatalogTextSlots` and `CompanionDatasets` (imported reference data, ADR-0086).
+  `CatalogEntries`, `CatalogTextSlots` and `CompanionDatasets` (ADR-0086).
 - **`lotro_auth`** — the auth system: ASP.NET Identity tables (users, roles), OpenIddict tables
   (clients, authorizations, reference tokens), the sign-in sessions (ADR-0062), and the outbox and
   inbox tables of the messaging pipeline.
@@ -1041,7 +1052,9 @@ back afterwards: as a whole when no auth migration is to blame, account by accou
   pure value, no identity). A VO that needs a **database index** maps as `OwnsOne`, because EF
   Core 10 cannot index complex properties. That is why `FragmentKey` (unique index),
   `TranslationSource` (search index) and `LotroNotationVersion` (unique index) are owned, while
-  `DisplayName`/`Email` are complex properties.
+  `DisplayName`/`Email` are complex properties. A VO with one value whose column shares an index with
+  another column of the row maps through a value converter, because neither mapping can be a part of such
+  an index: the DID, the name and the category of `CatalogEntry` (ADR-0079).
 - **Enums are stored as strings** (`Status = 'Approved'`) — readable in any SQL console, safe
   against renumbering.
 - **All timestamps are `timestamptz` normalized to UTC** by a global converter.
@@ -1626,7 +1639,7 @@ theme, so you know which one to open.
 | Architecture and code shape | 0001 (no mediator), 0002 (two bounded contexts; TMS started from an earlier project), 0007 (read projections are not aggregates), 0010 (hand-written strongly-typed IDs), 0021 (background artifact rebuild), 0040 (authorization-aware links, anonymous TMS root), 0041 (no API gateway), 0067 (who checks what) |
 | Domain rules | 0003 (canonical game version, at most three segments), 0004 (lean `Translator`, provisioned lazily), 0030 (export and version registration stay manual), 0045 (the game version reaches clients through our API) |
 | The `\|\|` file and the patcher | 0039 (backslash escape), 0042 (carve the line, never split), 0043 (over-long content refused at the boundaries), 0047 (`source_digest`: stale Polish never lands over changed English) |
-| Data and import | 0011 (COPY for added rows), 0014 (Neon), 0023 (forward-only, N-1 migrations), 0024 (executable N-1 proof), 0064 (translation file served from a disk copy), 0086 (the catalog is imported reference data) |
+| Data and import | 0011 (COPY for added rows), 0014 (Neon), 0023 (forward-only, N-1 migrations), 0024 (executable N-1 proof), 0064 (translation file served from a disk copy), 0086 (a catalog entry is an aggregate with its texts) |
 | Accounts and sign-in | 0022 (email is the login), 0031 (14-day deletion grace period), 0032 (GDPR export with a TMS part), 0046 (unconfirmed-email login answer), 0048 (e-mail change and undo), 0049 (5-minute access token), 0052 (export behind the password), 0053 (password confirmation budget), 0056 (admin seeded without a password), 0059 (time floor on anonymous answers), 0061 (introspection reads only POST), 0062 (sign-in session in the database), 0063 (one-time links), 0065 (account erasure reaches the TMS), 0066 (breached passwords refused), 0068 (account runs on the contract) |
 | Abuse limits | 0054 (frontend calls metered per visitor), 0055 (mail budget per recipient), 0057 (mail budgets per inbox) |
 | Messaging | 0035 (signal-driven outbox relay), 0036 (dead-lettering with a delivery limit), 0037 (inbox de-duplication), 0038 (one pipeline for every e-mail) |

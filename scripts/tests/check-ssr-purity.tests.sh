@@ -204,6 +204,8 @@ run_suite() {
         App.razor $'<button type="button"\n        onclick="copy()">Kopiuj</button>'
     run_case 1 "an inline handler with a Razor value on the second line of a tag fails" \
         App.razor $'<button type="button"\n        onclick=@Script>Kopiuj</button>'
+    run_case 1 "an inline handler at the very start of the second line of a tag fails" \
+        App.razor $'<button type="button"\nonclick="copy()">Kopiuj</button>'
     run_case 1 "an inline handler after a > inside an attribute value fails" \
         App.razor '<a href="@(links.First(link => link.IsNext))" onclick="copy()">Dalej</a>'
     run_case 1 "an inline handler with U+2003 before = fails" \

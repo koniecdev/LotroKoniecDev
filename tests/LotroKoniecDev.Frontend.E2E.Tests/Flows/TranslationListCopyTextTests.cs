@@ -112,6 +112,24 @@ public sealed class TranslationListCopyTextTests : E2ETestBase
     }
 
     [Fact]
+    public async Task A_second_click_takes_the_first_answer_away_before_the_browser_answers()
+    {
+        // Arrange: a screen reader reads the same words again only when the region was empty in between, so the
+        // browser never answers the second copy here.
+        await OpenListAsync();
+        await PutTheEarlierTextOnTheClipboardAsync();
+        await CopyRowAsync(1);
+        await Page.EvaluateAsync("() => { navigator.clipboard.writeText = () => new Promise(() => {}); }");
+
+        // Act
+        await CopyButtonOf(1).ClickAsync();
+
+        // Assert
+        (await StatusRegion.TextContentAsync()).ShouldBeEmpty();
+        (await Label.CountAsync()).ShouldBe(0);
+    }
+
+    [Fact]
     public async Task Leaving_the_list_while_the_label_shows_causes_no_error()
     {
         // Arrange: the home page has neither the label nor the region the script writes to.
@@ -152,6 +170,25 @@ public sealed class TranslationListCopyTextTests : E2ETestBase
         (await Page.Locator("[data-copy-text]").CountAsync()).ShouldBe(25);
         (await CopyButtons.CountAsync()).ShouldBe(0);
         (await Page.Locator("[data-copy-text]").First.IsVisibleAsync()).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData("delete Navigator.prototype.clipboard;")]
+    [InlineData("delete Document.prototype.adoptedStyleSheets;")]
+    public async Task A_browser_that_cannot_copy_or_show_the_button_gets_the_list_with_no_button_and_no_error(string missingFeature)
+    {
+        // Arrange: a page over plain HTTP has no clipboard, and Safari before 16.4 has no style sheets from a script.
+        List<string> errors = [];
+        Page.PageError += (_, error) => errors.Add(error);
+        await Page.AddInitScriptAsync(missingFeature);
+
+        // Act
+        await OpenListAsync();
+
+        // Assert
+        (await Page.Locator("[data-copy-text]").CountAsync()).ShouldBe(25);
+        (await CopyButtons.CountAsync()).ShouldBe(0);
+        errors.ShouldBeEmpty();
     }
 
     [Fact]
@@ -204,6 +241,29 @@ public sealed class TranslationListCopyTextTests : E2ETestBase
         (await Label.InnerTextAsync()).ShouldBe(RefusedLabel);
         cut.ShouldAllBe(pixels => pixels <= 0);
         sizesAfter.ShouldBe(sizesBefore);
+    }
+
+    [Fact]
+    public async Task The_icon_stays_visible_when_the_system_forces_its_own_colours()
+    {
+        // Arrange: Windows high contrast. It paints a background with the page's own colour, and the icon is one.
+        await OpenListAsync();
+        await Page.EmulateMediaAsync(new PageEmulateMediaOptions { ForcedColors = ForcedColors.Active });
+
+        // Act
+        string[] colours = await CopyButtonOf(1).EvaluateAsync<string[]>(
+            """
+            button => {
+                const page = document.createElement('span');
+                page.style.color = 'Canvas';
+                document.body.append(page);
+                return [getComputedStyle(button, '::before').backgroundColor, getComputedStyle(page).color];
+            }
+            """);
+
+        // Assert
+        (await Page.EvaluateAsync<bool>("() => matchMedia('(forced-colors: active)').matches")).ShouldBeTrue();
+        colours[0].ShouldNotBe(colours[1]);
     }
 
     public TranslationListCopyTextTests(PlaywrightStackFixture fixture) : base(fixture)

@@ -667,6 +667,8 @@ public sealed class TranslationSlipCheckerTests
     [InlineData("[E]", "[E]")]
     [InlineData("Necklace[E]", "[E]")]
     [InlineData("Hello[ABCDE]", "Cześć")]
+    [InlineData("Hello", "Cześć[ABCDE]")]
+    [InlineData("Hello[ABCDE]", "Cześć[ABCDE]")]
     [InlineData("Sword[nvps]", "Miecz[nvps]")]
     [InlineData("Hello[]", "Cześć")]
     [InlineData("Sword[1]", "Miecz")]
@@ -683,6 +685,49 @@ public sealed class TranslationSlipCheckerTests
         IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
 
         slips.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("Shield[e]", "Tarcza[ef]")]
+    [InlineData("Shield[e]", "Tarcza[fe]")]
+    [InlineData("Sword[e]", "Miecz[em]")]
+    [InlineData("Shield [e] ", "Tarcza [ef] ")]
+    [InlineData("Lothlórien[n]", "Lothlórien[fn]")]
+    [InlineData("Boots[ps]", "Buty[pms]")]
+    [InlineData("Swords[nvps]", "Miecze[nvpsm]")]
+    [InlineData("Arrows[nvps]", "Strzały[fnvps]")]
+    [InlineData("'Hello.'[nvps]", "'Cześć.'[nvpsm]")]
+    public void Check_WhenThePolishMarkAddsOneGenderLetter_FindsNoSlip(string sourceText, string translatedText)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        slips.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("Shield[e]", "Tarcza[f]", "Tłumaczenie kończy się znacznikiem [f], a tekst angielski znacznikiem [e].")]
+    [InlineData("Shield[e]", "Tarcza[ex]", "Tłumaczenie kończy się znacznikiem [ex], a tekst angielski znacznikiem [e].")]
+    [InlineData("Shield[e]", "Tarcza[emf]", "Tłumaczenie kończy się znacznikiem [emf], a tekst angielski znacznikiem [e].")]
+    [InlineData("Shield[e]", "Tarcza[eff]", "Tłumaczenie kończy się znacznikiem [eff], a tekst angielski znacznikiem [e].")]
+    [InlineData("Shield[e]", "Tarcza[eF]", "Tłumaczenie kończy się znacznikiem [eF], a tekst angielski znacznikiem [e].")]
+    [InlineData("Guard[m]", "Strażnik[mf]", "Tłumaczenie kończy się znacznikiem [mf], a tekst angielski znacznikiem [m].")]
+    [InlineData("Guard[f]", "Strażniczka[fm]", "Tłumaczenie kończy się znacznikiem [fm], a tekst angielski znacznikiem [f].")]
+    [InlineData("Lothrandir[fn]", "Lothrandir[mfn]", "Tłumaczenie kończy się znacznikiem [mfn], a tekst angielski znacznikiem [fn].")]
+    [InlineData("Dwarf[D]", "Krasnolud[Dm]", "Tłumaczenie kończy się znacznikiem [Dm], a tekst angielski znacznikiem [D].")]
+    [InlineData("Rings[Ps]", "Pierścienie[Psf]", "Tłumaczenie kończy się znacznikiem [Psf], a tekst angielski znacznikiem [Ps].")]
+    [InlineData("Water[vs]", "Woda[svf]", "Tłumaczenie kończy się znacznikiem [svf], a tekst angielski znacznikiem [vs].")]
+    [InlineData("Arrows[vps]", "Strzały[vpsmf]", "Tłumaczenie kończy się znacznikiem [vpsmf], a tekst angielski znacznikiem [vps].")]
+    [InlineData("Swords[nvps]", "Miecze[nvpsx]", "Tłumaczenie kończy się znacznikiem [nvpsx], a tekst angielski znacznikiem [nvps].")]
+    [InlineData("Swords[nvps]", "Miecze[nvpsmf]", "Tłumaczenie kończy się znacznikiem [nvpsmf], a tekst angielski znacznikiem [nvps].")]
+    [InlineData("Swords[nvps]", "Miecze[nvpsmfx]", "Tekst angielski kończy się znacznikiem [nvps], a tłumaczenie nie.")]
+    [InlineData("Shield", "Tarcza[f]", "Tłumaczenie kończy się znacznikiem [f], a tekst angielski nie ma znacznika.")]
+    public void Check_WhenThePolishMarkDiffersByAnythingElse_FindsAMarkSlip(string sourceText, string translatedText, string expected)
+    {
+        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(sourceText, translatedText);
+
+        TranslationSlip slip = slips.ShouldHaveSingleItem();
+        slip.Kind.ShouldBe(TranslationSlipKind.GrammarMark);
+        slip.Message.ShouldBe(expected);
     }
 
     [Theory]

@@ -15,6 +15,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using NSubstitute.Core;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
 using RabbitMQ.Client.Exceptions;
@@ -458,37 +459,30 @@ public sealed class EmailDispatchConsumerTests
     }
 
     /// <summary>
-    /// A detached consumer says so from its first closed look, before it attaches again.
+    /// A detached consumer says so from its first closed look, and a new attach counts only once a look
+    /// confirms it: a broker that drops every subscription at once must not read as attached.
     /// </summary>
     [Fact]
-    public async Task ExecuteAsync_WhenTheChannelStaysClosed_ShouldReportDetachedUntilItAttachesAgain()
+    public async Task ExecuteAsync_WhenTheChannelStaysClosed_ShouldReportDetachedUntilALookFindsItAttachedAgain()
     {
         // Arrange
-        BrokerStub closedChannel = new(false);
+        BrokerStub closedChannel = new(true, false);
         BrokerStub openChannel = new(true);
         IConnectionFactory connectionFactory = Substitute.For<IConnectionFactory>();
         connectionFactory.CreateConnectionAsync(Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(closedChannel.Connection), Task.FromResult(openChannel.Connection));
         using EmailDispatchConsumer consumer = CreateConsumerOnTheFakeClock(connectionFactory, EmailDispatchConsumer.WatchInterval);
 
-        // Act: a watch timer starts only after the attach or the look before it, so each read is final
-        await consumer.StartAsync(CancellationToken.None);
-        await _clock.WaitForNextTimerAsync();
-        long afterTheAttach = ReadAttachedGauge();
-        _clock.Advance(EmailDispatchConsumer.WatchInterval);
-        await _clock.WaitForNextTimerAsync();
-        long afterTheFirstClosedLook = ReadAttachedGauge();
-        _clock.Advance(EmailDispatchConsumer.WatchInterval);
-        await _clock.WaitForNextTimerAsync();
-        long afterTheSecondAttach = ReadAttachedGauge();
+        // Act: two attaches with three looks between them, then the first look of the second attach
+        IReadOnlyList<long> attached = await ReadAttachedAfterTheAttachAndEachLookAsync(consumer, looks: 4);
         await StopWithinLimitAsync(consumer);
 
         // Assert
-        new[] { afterTheAttach, afterTheFirstClosedLook, afterTheSecondAttach }.ShouldBe([1, 0, 1]);
+        attached.ShouldBe([0, 1, 0, 0, 1]);
     }
 
     [Fact]
-    public async Task ExecuteAsync_AfterTheAttachAndOnEveryOpenLook_ShouldReportHowManyMessagesAreParked()
+    public async Task ExecuteAsync_OnEveryOpenLook_ShouldReportHowManyMessagesAreParked()
     {
         // Arrange
         BrokerStub broker = new(true);
@@ -499,7 +493,7 @@ public sealed class EmailDispatchConsumerTests
         using EmailDispatchConsumer consumer = CreateConsumerOnTheFakeClock(connectionFactory, EmailDispatchConsumer.WatchInterval);
 
         // Act
-        IReadOnlyList<long?> parkedMessages = await ReadParkedMessagesAfterTheAttachAndTwoLooksAsync(consumer);
+        IReadOnlyList<long?> parkedMessages = await ReadParkedMessagesAfterEachOfThreeLooksAsync(consumer);
         await StopWithinLimitAsync(consumer);
 
         // Assert
@@ -513,7 +507,7 @@ public sealed class EmailDispatchConsumerTests
     public async Task ExecuteAsync_OnAClosedLook_ShouldKeepTheLastCount()
     {
         // Arrange
-        BrokerStub broker = new(false, true);
+        BrokerStub broker = new(true, false, true);
         IChannel countChannel = CountChannel(() => 2u, () => 5u);
         broker.OpenAfterTheConsumerChannel(countChannel);
         IConnectionFactory connectionFactory = Substitute.For<IConnectionFactory>();
@@ -521,7 +515,7 @@ public sealed class EmailDispatchConsumerTests
         using EmailDispatchConsumer consumer = CreateConsumerOnTheFakeClock(connectionFactory, EmailDispatchConsumer.WatchInterval);
 
         // Act
-        IReadOnlyList<long?> parkedMessages = await ReadParkedMessagesAfterTheAttachAndTwoLooksAsync(consumer);
+        IReadOnlyList<long?> parkedMessages = await ReadParkedMessagesAfterEachOfThreeLooksAsync(consumer);
         await StopWithinLimitAsync(consumer);
 
         // Assert
@@ -535,24 +529,17 @@ public sealed class EmailDispatchConsumerTests
     public async Task ExecuteAsync_WhenTheChannelComesBackByItself_ShouldReportAttachedAgain()
     {
         // Arrange
-        BrokerStub broker = new(false, true);
+        BrokerStub broker = new(true, false, true);
         IConnectionFactory connectionFactory = Substitute.For<IConnectionFactory>();
         connectionFactory.CreateConnectionAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(broker.Connection));
         using EmailDispatchConsumer consumer = CreateConsumerOnTheFakeClock(connectionFactory, EmailDispatchConsumer.WatchInterval);
 
         // Act
-        await consumer.StartAsync(CancellationToken.None);
-        await _clock.WaitForNextTimerAsync();
-        _clock.Advance(EmailDispatchConsumer.WatchInterval);
-        await _clock.WaitForNextTimerAsync();
-        long afterTheClosedLook = ReadAttachedGauge();
-        _clock.Advance(EmailDispatchConsumer.WatchInterval);
-        await _clock.WaitForNextTimerAsync();
-        long afterTheOpenLook = ReadAttachedGauge();
+        IReadOnlyList<long> attached = await ReadAttachedAfterTheAttachAndEachLookAsync(consumer, looks: 3);
         await StopWithinLimitAsync(consumer);
 
         // Assert
-        new[] { afterTheClosedLook, afterTheOpenLook }.ShouldBe([0, 1]);
+        attached.ShouldBe([0, 1, 0, 1]);
     }
 
     /// <summary>
@@ -581,18 +568,20 @@ public sealed class EmailDispatchConsumerTests
         long duringTheSecondPause = ReadAttachedGauge();
         _clock.Advance(EmailDispatchConsumer.ConnectBackoffs[1]);
         await _clock.WaitForNextTimerAsync();
-        long afterTheAttach = ReadAttachedGauge();
+        _clock.Advance(EmailDispatchConsumer.WatchInterval);
+        await _clock.WaitForNextTimerAsync();
+        long afterTheFirstLook = ReadAttachedGauge();
         await StopWithinLimitAsync(consumer);
 
         // Assert
-        new[] { duringTheFirstPause, duringTheSecondPause, afterTheAttach }.ShouldBe([0, 0, 1]);
+        new[] { duringTheFirstPause, duringTheSecondPause, afterTheFirstLook }.ShouldBe([0, 0, 1]);
     }
 
     [Fact]
     public async Task ExecuteAsync_WhileTheAttachAfterALostQueueKeepsFailing_ShouldReportDetachedUntilItAttaches()
     {
         // Arrange
-        BrokerStub closedChannel = new(false);
+        BrokerStub closedChannel = new(true, false);
         BrokerStub openChannel = new(true);
         IConnectionFactory connectionFactory = Substitute.For<IConnectionFactory>();
         connectionFactory.CreateConnectionAsync(Arg.Any<CancellationToken>())
@@ -602,57 +591,49 @@ public sealed class EmailDispatchConsumerTests
                 Task.FromResult(openChannel.Connection));
         using EmailDispatchConsumer consumer = CreateConsumerOnTheFakeClock(connectionFactory, EmailDispatchConsumer.WatchInterval);
 
-        // Act: two closed looks, then a failed attach, whose pause ends the third wait
-        await consumer.StartAsync(CancellationToken.None);
-        await _clock.WaitForNextTimerAsync();
-        _clock.Advance(EmailDispatchConsumer.WatchInterval);
-        await _clock.WaitForNextTimerAsync();
-        _clock.Advance(EmailDispatchConsumer.WatchInterval);
-        await _clock.WaitForNextTimerAsync();
-        long whileTheAttachFails = ReadAttachedGauge();
+        // Act: one open look, two closed looks, then a failed attach, whose pause ends the last wait
+        IReadOnlyList<long> untilTheAttachFails = await ReadAttachedAfterTheAttachAndEachLookAsync(consumer, looks: 3);
         _clock.Advance(EmailDispatchConsumer.ConnectBackoffs[0]);
         await _clock.WaitForNextTimerAsync();
-        long afterTheSecondAttach = ReadAttachedGauge();
+        _clock.Advance(EmailDispatchConsumer.WatchInterval);
+        await _clock.WaitForNextTimerAsync();
+        long onTheFirstLookAfterTheSecondAttach = ReadAttachedGauge();
         await StopWithinLimitAsync(consumer);
 
         // Assert
-        new[] { whileTheAttachFails, afterTheSecondAttach }.ShouldBe([0, 1]);
+        untilTheAttachFails.ShouldBe([0, 1, 0, 0]);
+        onTheFirstLookAfterTheSecondAttach.ShouldBe(1);
     }
 
     /// <summary>
     /// A deleted queue cancels the subscription and leaves the channel open, so the channel alone says nothing.
     /// </summary>
     [Fact]
-    public async Task ExecuteAsync_WhenTheBrokerCancelsTheSubscriptionOnAnOpenChannel_ShouldReportDetachedUntilItAttachesAgain()
+    public async Task ExecuteAsync_WhenTheBrokerCancelsTheSubscriptionOnAnOpenChannel_ShouldReportDetached()
     {
         // Arrange
         BrokerStub cancelledSubscription = new(true);
-        BrokerStub newSubscription = new(true);
         IConnectionFactory connectionFactory = Substitute.For<IConnectionFactory>();
         connectionFactory.CreateConnectionAsync(Arg.Any<CancellationToken>())
             .Returns(
                 Task.FromResult(cancelledSubscription.Connection),
-                Task.FromException<IConnection>(new BrokerUnreachableException(new IOException("Connection refused"))),
-                Task.FromResult(newSubscription.Connection));
+                Task.FromException<IConnection>(new BrokerUnreachableException(new IOException("Connection refused"))));
         using EmailDispatchConsumer consumer = CreateConsumerOnTheFakeClock(connectionFactory, EmailDispatchConsumer.WatchInterval);
 
         // Act: two looks at the cancelled subscription, then a failed attach, whose pause ends the third wait
-        await consumer.StartAsync(CancellationToken.None);
-        await _clock.WaitForNextTimerAsync();
+        IReadOnlyList<long> beforeTheCancel = await ReadAttachedAfterTheAttachAndEachLookAsync(consumer, looks: 1);
         await cancelledSubscription.CancelSubscriptionAsync();
         _clock.Advance(EmailDispatchConsumer.WatchInterval);
         await _clock.WaitForNextTimerAsync();
-        long afterTheFirstLook = ReadAttachedGauge();
+        long afterTheCancel = ReadAttachedGauge();
         _clock.Advance(EmailDispatchConsumer.WatchInterval);
         await _clock.WaitForNextTimerAsync();
         long whileTheAttachFails = ReadAttachedGauge();
-        _clock.Advance(EmailDispatchConsumer.ConnectBackoffs[0]);
-        await _clock.WaitForNextTimerAsync();
-        long afterTheSecondAttach = ReadAttachedGauge();
         await StopWithinLimitAsync(consumer);
 
         // Assert
-        new[] { afterTheFirstLook, whileTheAttachFails, afterTheSecondAttach }.ShouldBe([0, 0, 1]);
+        beforeTheCancel.ShouldBe([0, 1]);
+        new[] { afterTheCancel, whileTheAttachFails }.ShouldBe([0, 0]);
     }
 
     public static TheoryData<Exception> CountFailures() => new()
@@ -679,7 +660,7 @@ public sealed class EmailDispatchConsumerTests
         using EmailDispatchConsumer consumer = CreateConsumerOnTheFakeClock(connectionFactory, EmailDispatchConsumer.WatchInterval);
 
         // Act
-        IReadOnlyList<long?> parkedMessages = await ReadParkedMessagesAfterTheAttachAndTwoLooksAsync(consumer);
+        IReadOnlyList<long?> parkedMessages = await ReadParkedMessagesAfterEachOfThreeLooksAsync(consumer);
         long attached = ReadAttachedGauge();
         await StopWithinLimitAsync(consumer);
 
@@ -699,7 +680,7 @@ public sealed class EmailDispatchConsumerTests
         using EmailDispatchConsumer consumer = CreateConsumerOnTheFakeClock(connectionFactory, EmailDispatchConsumer.WatchInterval);
 
         // Act
-        IReadOnlyList<long?> parkedMessages = await ReadParkedMessagesAfterTheAttachAndTwoLooksAsync(consumer);
+        IReadOnlyList<long?> parkedMessages = await ReadParkedMessagesAfterEachOfThreeLooksAsync(consumer);
         long attached = ReadAttachedGauge();
         await StopWithinLimitAsync(consumer);
 
@@ -725,12 +706,12 @@ public sealed class EmailDispatchConsumerTests
             connectionFactory, EmailDispatchConsumer.WatchInterval, loggerFactory);
 
         // Act
-        await ReadParkedMessagesAfterTheAttachAndTwoLooksAsync(consumer);
+        await ReadParkedMessagesAfterEachOfThreeLooksAsync(consumer);
         await StopWithinLimitAsync(consumer);
 
         // Assert
         loggerFactory.Entries
-            .Where(entry => entry.EventId.Id == EventIds.EmailConsumerParkedCountFailed)
+            .Where(entry => entry.EventId.Id == EventIds.EmailConsumerQueueCheckFailed)
             .Select(entry => entry.Level)
             .ShouldBe([LogLevel.Warning]);
     }
@@ -741,15 +722,14 @@ public sealed class EmailDispatchConsumerTests
         // Arrange: a broker that never answers the count
         using CapturingLoggerFactory loggerFactory = new();
         TaskCompletionSource counting = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource<uint> neverAnswers = new();
+        TaskCompletionSource<QueueDeclareOk> neverAnswers = new();
         BrokerStub broker = new(true);
         IChannel countChannel = Substitute.For<IChannel>();
-        countChannel.MessageCountAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo =>
-            {
-                counting.TrySetResult();
-                return neverAnswers.Task.WaitAsync(callInfo.Arg<CancellationToken>());
-            });
+        AnswerQueueDeclare(countChannel, callInfo =>
+        {
+            counting.TrySetResult();
+            return neverAnswers.Task.WaitAsync(callInfo.Arg<CancellationToken>());
+        });
         broker.OpenAfterTheConsumerChannel(countChannel);
         IConnectionFactory connectionFactory = Substitute.For<IConnectionFactory>();
         connectionFactory.CreateConnectionAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(broker.Connection));
@@ -758,6 +738,8 @@ public sealed class EmailDispatchConsumerTests
 
         // Act
         await consumer.StartAsync(CancellationToken.None);
+        await _clock.WaitForNextTimerAsync();
+        _clock.Advance(EmailDispatchConsumer.WatchInterval);
         await counting.Task.WaitAsync(WaitLimit);
         await StopWithinLimitAsync(consumer);
 
@@ -795,6 +777,8 @@ public sealed class EmailDispatchConsumerTests
 
         // Act
         await consumer.StartAsync(CancellationToken.None);
+        await _clock.WaitForNextTimerAsync();
+        _clock.Advance(EmailDispatchConsumer.WatchInterval);
         await opening.Task.WaitAsync(WaitLimit);
         await StopWithinLimitAsync(consumer);
 
@@ -816,7 +800,7 @@ public sealed class EmailDispatchConsumerTests
         using EmailDispatchConsumer consumer = CreateConsumerOnTheFakeClock(connectionFactory, EmailDispatchConsumer.WatchInterval);
 
         // Act
-        await ReadParkedMessagesAfterTheAttachAndTwoLooksAsync(consumer);
+        await ReadParkedMessagesAfterEachOfThreeLooksAsync(consumer);
         await StopWithinLimitAsync(consumer);
 
         // Assert: resource cleanup, which the consumer returns nothing about; an open channel per look would
@@ -840,7 +824,7 @@ public sealed class EmailDispatchConsumerTests
         using EmailDispatchConsumer consumer = CreateConsumerOnTheFakeClock(connectionFactory, EmailDispatchConsumer.WatchInterval);
 
         // Act
-        await ReadParkedMessagesAfterTheAttachAndTwoLooksAsync(consumer);
+        await ReadParkedMessagesAfterEachOfThreeLooksAsync(consumer);
         await StopWithinLimitAsync(consumer);
 
         // Assert: resource cleanup, which the consumer returns nothing about
@@ -908,24 +892,36 @@ public sealed class EmailDispatchConsumerTests
     {
         int counts = 0;
         IChannel channel = Substitute.For<IChannel>();
-        channel.MessageCountAsync(RabbitMqTopology.EmailDeadLetterQueue, Arg.Any<CancellationToken>())
-            .Returns(_ => Task.FromResult(answers[Math.Min(counts++, answers.Length - 1)]()));
+        AnswerQueueDeclare(channel, callInfo => Task.FromResult(callInfo.ArgAt<string>(0) == RabbitMqTopology.EmailDeadLetterQueue
+            ? new QueueDeclareOk(RabbitMqTopology.EmailDeadLetterQueue, answers[Math.Min(counts++, answers.Length - 1)](), consumerCount: 0)
+            : new QueueDeclareOk(callInfo.ArgAt<string>(0), messageCount: 99, consumerCount: 1)));
         return channel;
     }
 
+    private static void AnswerQueueDeclare(IChannel channel, Func<CallInfo, Task<QueueDeclareOk>> answer) =>
+        channel.QueueDeclareAsync(
+                Arg.Any<string>(),
+                Arg.Any<bool>(),
+                Arg.Any<bool>(),
+                Arg.Any<bool>(),
+                Arg.Any<IDictionary<string, object?>?>(),
+                Arg.Any<bool>(),
+                Arg.Any<bool>(),
+                Arg.Any<CancellationToken>())
+            .Returns(answer);
+
     /// <summary>
-    /// The watch timer starts only after a count is done, so each read is final. <c>null</c> means that the
-    /// gauge reported nothing.
+    /// The next watch timer starts only after a look and its count are done, so each read is final.
+    /// <c>null</c> means that the gauge reported nothing.
     /// </summary>
-    private async Task<IReadOnlyList<long?>> ReadParkedMessagesAfterTheAttachAndTwoLooksAsync(EmailDispatchConsumer consumer)
+    private async Task<IReadOnlyList<long?>> ReadParkedMessagesAfterEachOfThreeLooksAsync(EmailDispatchConsumer consumer)
     {
         List<long?> parkedMessages = [];
 
         await consumer.StartAsync(CancellationToken.None);
         await _clock.WaitForNextTimerAsync();
-        parkedMessages.Add(ReadParkedMessagesGauge());
 
-        for (int look = 0; look < 2; look++)
+        for (int look = 0; look < 3; look++)
         {
             _clock.Advance(EmailDispatchConsumer.WatchInterval);
             await _clock.WaitForNextTimerAsync();
@@ -933,6 +929,26 @@ public sealed class EmailDispatchConsumerTests
         }
 
         return parkedMessages;
+    }
+
+    /// <summary>
+    /// One value right after the attach and one after each look. The next timer starts only after a look, and
+    /// after any attach it led to, so each read is final.
+    /// </summary>
+    private async Task<IReadOnlyList<long>> ReadAttachedAfterTheAttachAndEachLookAsync(EmailDispatchConsumer consumer, int looks)
+    {
+        await consumer.StartAsync(CancellationToken.None);
+        await _clock.WaitForNextTimerAsync();
+        List<long> attached = [ReadAttachedGauge()];
+
+        for (int look = 0; look < looks; look++)
+        {
+            _clock.Advance(EmailDispatchConsumer.WatchInterval);
+            await _clock.WaitForNextTimerAsync();
+            attached.Add(ReadAttachedGauge());
+        }
+
+        return attached;
     }
 
     private long ReadAttachedGauge() =>
@@ -1094,6 +1110,8 @@ public sealed class EmailDispatchConsumerTests
 
             IChannel channel = _channel;
             channel.IsOpen.Returns(_ => AnswerNextLook());
+            AnswerQueueDeclare(channel, callInfo =>
+                Task.FromResult(new QueueDeclareOk(callInfo.ArgAt<string>(0), messageCount: 0, consumerCount: 0)));
             channel.BasicConsumeAsync(
                     Arg.Any<string>(),
                     Arg.Any<bool>(),

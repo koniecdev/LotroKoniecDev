@@ -18,6 +18,7 @@ public sealed class AccountConsumerAlertRuleTests
 
     /// <summary>
     /// The highest count of the last minutes, because the broker answers 0 when a queue is too slow to count.
+    /// The count is a label, so another parked message is an alert of its own.
     /// </summary>
     [Fact]
     public async Task ParkedMessageRule_ShouldReadTheHighestRecentCountOfTheGauge()
@@ -27,7 +28,8 @@ public sealed class AccountConsumerAlertRuleTests
 
         // Assert
         string metric = AlertRuleFile.PrometheusName(AccountConsumerStatus.ParkedMessagesGaugeName);
-        rule.ShouldContain($"max by (environment, queue) (max_over_time({metric}[5m]))");
+        rule.ShouldContain(
+            $"count_values by (environment, queue) (\"messages\", max by (environment, queue) (max_over_time({metric}[5m])) > 0)");
     }
 
     /// <summary>
@@ -92,10 +94,24 @@ public sealed class AccountConsumerAlertRuleTests
         string rule = AlertRuleFile.RuleBlock(await AlertRuleFile.ReadAsync(), AccountEventStuckRule);
 
         // Assert
-        rule.ShouldContain("sum by (environment, container) (count_over_time({project=\"lotrokoniecdev\", container=~\".*(auth|tms)-api.*\"}");
+        rule.ShouldContain("count_over_time({project=\"lotrokoniecdev\", container=~\".*(auth|tms)-api.*\"}");
         rule.ShouldContain("|= `\"@l\":\"Error\"` |~ `\"@mt\":\"(");
         rule.ShouldContain("[1h]))");
         rule.ShouldContain("relativeTimeRange: { from: 3600, to: 0 }");
+    }
+
+    /// <summary>
+    /// One alert for the whole API would hide a second stuck account behind the first one for an hour.
+    /// </summary>
+    [Fact]
+    public async Task AccountEventStuckRule_ShouldMailForEachEventAndAccountOnItsOwn()
+    {
+        // Act
+        string rule = AlertRuleFile.RuleBlock(await AlertRuleFile.ReadAsync(), AccountEventStuckRule);
+
+        // Assert
+        rule.ShouldContain("sum by (environment, container, EventId, UserId)");
+        rule.ShouldContain("| json EventId=\"EventId.Id\", UserId=\"UserId\" [1h]");
     }
 
     [Fact]

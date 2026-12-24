@@ -102,12 +102,15 @@ groups:
               # The `or 0 *` term gives a service with traffic and NO 5xx an explicit zero. Without
               # it the numerator is an empty vector, the division yields nothing, and the rule sits
               # in NoData — which at a glance is indistinguishable from a rule that is broken.
+              #
+              # Without the deep /health: the daily ping asks it up to 20 times in a row, and its 503 means
+              # that a dependency is down (the database, the mail server, the broker), not a failed request.
               expr: >-
                 (
-                  sum by (service_name, deployment_environment) (rate(http_server_request_duration_seconds_count{service_namespace="lotrokoniecdev", http_response_status_code=~"5.."}[10m]))
-                  or 0 * sum by (service_name, deployment_environment) (rate(http_server_request_duration_seconds_count{service_namespace="lotrokoniecdev"}[10m]))
+                  sum by (service_name, deployment_environment) (rate(http_server_request_duration_seconds_count{service_namespace="lotrokoniecdev", http_route!="/health", http_response_status_code=~"5.."}[10m]))
+                  or 0 * sum by (service_name, deployment_environment) (rate(http_server_request_duration_seconds_count{service_namespace="lotrokoniecdev", http_route!="/health"}[10m]))
                 )
-                / clamp_min(sum by (service_name, deployment_environment) (rate(http_server_request_duration_seconds_count{service_namespace="lotrokoniecdev"}[10m])), 0.001)
+                / clamp_min(sum by (service_name, deployment_environment) (rate(http_server_request_duration_seconds_count{service_namespace="lotrokoniecdev", http_route!="/health"}[10m])), 0.001)
           - refId: C
             datasourceUid: __expr__
             model:
@@ -387,7 +390,8 @@ groups:
       # The three rules of #1087. The owner's decision (2026-12-23): a parked message and a stuck account
       # event mail at once, they never wait for a daily report. Both metrics come from the consumers
       # themselves (AccountConsumerStatus in tms-api, EmailConsumerStatus in auth-api), which look every
-      # 30 seconds. The `lotro_` prefix scopes them to this project. Unit tests tie the names here to the code.
+      # 30 seconds. The detached rule waits 10 minutes, so that a deploy does not mail. The `lotro_`
+      # prefix scopes them to this project. Unit tests tie the names here to the code.
       - uid: lotro-parked-message
         title: LOTRO — a message is parked and waits for a person
         condition: C
@@ -396,16 +400,15 @@ groups:
           project: lotrokoniecdev
           severity: page
         annotations:
-          summary: 'A message is parked in {{ $labels.queue }} on {{ $labels.environment }}'
+          summary: '{{ $labels.messages }} message(s) parked in {{ $labels.queue }} on {{ $labels.environment }}'
           description: >-
             The app could not handle a message, so the broker parked it, and it stays there until a
             person looks. In tms.account-erased.dlq it is a deleted account whose name may still be
             on a translator profile: look the same day. In emails.send.dlq somebody did not get an
             account e-mail, and the message expires 7 days after it parks. The runbook (Message
             broker, one section per parking lot) says how to read the message and send it again. A
-            repeat comes every 6 hours while a message is there. Another message parked in the same
-            queue meanwhile sends no mail of its own: the number after A= in the next repeat counts
-            them all. "Resolved" comes about 6 to 12 minutes after the queue is empty. On
+            new mail comes when the number changes, and a repeat every 6 hours while a message is
+            there. "Resolved" comes about 6 to 12 minutes after the queue is empty. On
             emails.send.dlq that can also mean that the message expired and the e-mail was never
             sent. If the API that reads the queue stops, this alert ends within about 10 minutes
             although the message still waits, and "nothing reads a broker queue" fires instead.
@@ -419,8 +422,10 @@ groups:
               editorMode: code
               # The highest count of 5 minutes, not the last one: RabbitMQ answers 0 when the queue's
               # leader is too slow to answer, and one such 0 would end the alert and mail again.
+              # count_values turns the number into a label, so one more parked message is a new alert
+              # and mails at once; a plain "> 0" would say nothing until the 6-hour repeat.
               expr: >-
-                max by (environment, queue) (max_over_time(lotro_broker_parked_messages[5m]))
+                count_values by (environment, queue) ("messages", max by (environment, queue) (max_over_time(lotro_broker_parked_messages[5m])) > 0)
           - refId: C
             datasourceUid: __expr__
             model:
@@ -494,19 +499,19 @@ groups:
           project: lotrokoniecdev
           severity: page
         annotations:
-          summary: '{{ $labels.container }} could not finish an account deletion or send an account message, on {{ $labels.environment }}'
+          summary: 'Event {{ $labels.EventId }} in {{ $labels.container }}: an account deletion or an account message is stuck, on {{ $labels.environment }}'
           description: >-
-            The app logged an error in the last hour about work that must not be forgotten. From
-            tms-api: the translation database has been unreachable for at least 17 minutes, so the
-            name of a person who deleted the account is still on their translations; tms-api tries
-            again every 15 minutes. From auth-api: the job that deletes accounts failed, or a
-            message in the outbox has no route, which happens after a rollback to an older release.
-            The runbook (Observability, "The broker and account deletion rules") explains each line.
-            "Resolved" comes an hour after the last line. From tms-api that means the deletion went
-            through, or tms-api stopped trying. From auth-api it does not mean that the work is
-            done: the deletion job runs once a day and at each start, and the outbox can wait up to
-            6 hours before it tries such a message again. "GDPR deletion finalizer run failed" can
-            also come on a day with no deletion due.
+            The app logged an error in the last hour about work that must not be forgotten. The
+            runbook (Observability, "The broker and account deletion rules") says for each event
+            number what happened and what to do. From tms-api (event 1705): the translation database
+            has been unreachable for at least 17 minutes, so the name of a person who deleted the
+            account is still on their translations; tms-api tries again every 15 minutes. From
+            auth-api: the job that deletes accounts failed, or a message in the outbox has no route
+            (event 2322), which happens after a rollback to an older release. "Resolved" comes an
+            hour after the last line. From tms-api that means the deletion went through, or tms-api
+            stopped trying. From auth-api it does not mean that the work is done: the deletion job
+            runs once a day and at each start, and the outbox can wait up to 6 hours before it tries
+            such a message again. Event 2238 can also come on a day with no deletion due.
         data:
           - refId: A
             relativeTimeRange: { from: 3600, to: 0 }
@@ -519,8 +524,9 @@ groups:
               # Anchored on the template key for the same reason as the budget rule above. The level
               # filter is needed too: tms-api logs the first attempts of a short outage as Warnings with
               # the same text. A unit test in each API's suite lists the event ids this matches.
+              # One alert per event and account, so a second stuck account mails on its own.
               expr: >-
-                sum by (environment, container) (count_over_time({project="lotrokoniecdev", container=~".*(auth|tms)-api.*"} |= `"@l":"Error"` |~ `"@mt":"(Erasing the translator profile of user|GDPR |Outbox message \{MessageId\} carries type)` [1h]))
+                sum by (environment, container, EventId, UserId) (count_over_time({project="lotrokoniecdev", container=~".*(auth|tms)-api.*"} |= `"@l":"Error"` |~ `"@mt":"(Erasing the translator profile of user|GDPR |Outbox message \{MessageId\} carries type)` | json EventId="EventId.Id", UserId="UserId" [1h]))
           - refId: C
             datasourceUid: __expr__
             model:

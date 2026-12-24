@@ -122,9 +122,10 @@ GUARD_INPUTS='^scripts/tests/|^scripts/run-script-checks\.sh$|^scripts/check-ssr
 #     (tests/Shared/RabbitMqImage.cs, #1739). A Dependabot pull request that moves only that pin
 #     must run the integration suites on the new broker before the merge;
 #   * the LotroKoniecDev Grafana alert rules, because TranslationSystem.API.Tests.Unit and
-#     AuthSystem.API.Tests.Unit copy them into their output, and TranslationSaveBudgetLogRuleTests and
-#     UnconfirmedSignInLogRuleTests check that they still match the log text tms-api and auth-api
-#     write (#687, #1510). A rule edit that broke that tie would otherwise skip the test.
+#     AuthSystem.API.Tests.Unit copy them into their output, and TranslationSaveBudgetLogRuleTests,
+#     UnconfirmedSignInLogRuleTests, AccountConsumerAlertRuleTests and EmailConsumerAlertRuleTests check
+#     that they still match the log text and the metric names of tms-api and auth-api (#687, #1510,
+#     #1087). A rule edit that broke that tie would otherwise skip the test.
 # When a unit or integration test reads a file that an INERT rule matches (a script under scripts/,
 # say), that file goes here. The E2E suites read Dockerfiles and scripts too, but they are not on
 # the PR gate, so their reads need no entry. windows-tests.yml reads the code verdict too, so a file

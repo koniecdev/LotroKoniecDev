@@ -142,9 +142,7 @@ internal sealed partial class AccountErasedConsumer : BackgroundService
             while (true)
             {
                 AsyncEventingBasicConsumer consumer = await AttachConsumerWithRetryAsync(stoppingToken);
-                _status.ReportAttached(true);
                 LogStarted(_logger, AccountEventsTopology.ErasedQueue);
-                await CountParkedMessagesAsync(stoppingToken);
 
                 // The work happens in OnDeliveredAsync on the client library's loop; this only watches.
                 await WaitWhileAttachedAsync(consumer, stoppingToken);
@@ -339,28 +337,29 @@ internal sealed partial class AccountErasedConsumer : BackgroundService
 
             if (attached)
             {
-                await CountParkedMessagesAsync(stoppingToken);
+                await CheckQueuesAsync(stoppingToken);
             }
         }
     }
 
     /// <summary>
-    /// Counts on a channel of its own, because the broker closes a channel that asks for a missing queue. The
-    /// client reports its own timeout as a cancellation, so only the host's stop may leave this method. It
-    /// sets no time limit, because a cancelled call leaves its channel open at the broker.
+    /// Declares everything again, which puts back a queue, an exchange or a binding somebody deleted by hand,
+    /// and gives the number of parked messages. On a channel of its own, because a refused declare closes the
+    /// channel. Only the host's stop may leave this method: the client reports its own timeout as a
+    /// cancellation, and a shorter limit here would leave channels open at the broker.
     /// </summary>
-    private async Task CountParkedMessagesAsync(CancellationToken stoppingToken)
+    private async Task CheckQueuesAsync(CancellationToken stoppingToken)
     {
         try
         {
             // Set for as long as the consumer is attached.
             await using IChannel channel = await _connection!.CreateChannelAsync(cancellationToken: stoppingToken);
-            uint parkedMessages = await channel.MessageCountAsync(AccountEventsTopology.ErasedDeadLetterQueue, stoppingToken);
+            uint parkedMessages = await AccountEventsTopology.DeclareAsync(channel, stoppingToken);
             _status.ReportParkedMessages(parkedMessages);
         }
         catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
         {
-            LogParkedCountFailed(_logger, ex, AccountEventsTopology.ErasedDeadLetterQueue);
+            LogQueueCheckFailed(_logger, ex, AccountEventsTopology.ErasedQueue);
         }
     }
 
@@ -506,10 +505,10 @@ internal sealed partial class AccountErasedConsumer : BackgroundService
     private static partial void LogUnexpectedError(ILogger logger, Exception exception, string? messageId);
 
     [LoggerMessage(
-        EventId = EventIds.AccountConsumerParkedCountFailed,
+        EventId = EventIds.AccountConsumerQueueCheckFailed,
         Level = LogLevel.Warning,
-        Message = "Counting the messages in parking queue {Queue} failed. The metric keeps the last number until a count succeeds.")]
-    private static partial void LogParkedCountFailed(ILogger logger, Exception exception, string queue);
+        Message = "Checking queue {Queue} and its parking queue failed. The next look tries again, and until then the metric of parked messages keeps its last number.")]
+    private static partial void LogQueueCheckFailed(ILogger logger, Exception exception, string queue);
 
     [LoggerMessage(
         EventId = EventIds.AccountConsumerTeardownWarning,

@@ -337,6 +337,24 @@ public sealed class EmailConfirmationPipelineTests : IClassFixture<BrokeredAuthS
     }
 
     /// <summary>
+    /// The consumer stays attached, so without the declare on each look the parking queue would stay gone and
+    /// its alert blind.
+    /// </summary>
+    [Fact]
+    public async Task ParkingQueue_ShouldComeBackAndBeCounted_WhenSomebodyDeletedIt()
+    {
+        // Arrange
+        (await WaitUntilQueueHasConsumerAsync(RabbitMqTopology.EmailQueue, DeliveryTimeout)).ShouldBeTrue();
+        await DeleteQueueAsync(RabbitMqTopology.EmailDeadLetterQueue);
+
+        // Act: the broker parks a message through this exchange, and refuses it until the queue is bound again
+        await PublishOnceRoutedAsync(RabbitMqTopology.EmailsDeadLetterExchange, DeliveryTimeout);
+
+        // Assert
+        (await WaitForParkedMessagesAsync(1)).ShouldBe(1);
+    }
+
+    /// <summary>
     /// A meter the start-up code does not add never leaves the process, and both alerts then stay quiet for
     /// good.
     /// </summary>
@@ -496,6 +514,33 @@ public sealed class EmailConfirmationPipelineTests : IClassFixture<BrokeredAuthS
         }
 
         return false;
+    }
+
+    private async Task PublishOnceRoutedAsync(string exchange, TimeSpan timeout)
+    {
+        await using IConnection connection = await _factory.Broker.ConnectAsync(CancellationToken.None);
+        await using IChannel channel = await connection.CreateChannelAsync(
+            new CreateChannelOptions(publisherConfirmationsEnabled: true, publisherConfirmationTrackingEnabled: true));
+
+        Stopwatch elapsed = Stopwatch.StartNew();
+
+        while (true)
+        {
+            try
+            {
+                await channel.BasicPublishAsync(
+                    exchange,
+                    routingKey: string.Empty,
+                    mandatory: true,
+                    new BasicProperties { DeliveryMode = DeliveryModes.Persistent },
+                    body: "{}"u8.ToArray());
+                return;
+            }
+            catch (PublishException) when (elapsed.Elapsed < timeout)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(100));
+            }
+        }
     }
 
     /// <summary>

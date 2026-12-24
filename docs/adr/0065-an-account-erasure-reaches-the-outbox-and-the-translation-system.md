@@ -209,9 +209,9 @@ within a day. A shorter QA grace period leaves those encrypted rows until the pr
   after it parks (ADR-0036 §6, #1085).
 - A TMS consumer that cannot erase logs one Error line every 15 minutes once the pauses stop growing.
   Until 2026-12-24 nothing watched that line. Since #1087 it mails at once (owner decision of
-  2026-12-23), and so do the deletion job's Error lines on the sign-in server, a message parked in
-  either queue, and a consumer that is not attached to its queue (ADR-0036 §7). The translation API's
-  deep `/health` says whether the consumer is attached.
+  2026-12-23), and so do the deletion job's Error lines on the sign-in server and a message parked in
+  either queue. A consumer that is not attached to its queue mails after 10 minutes (ADR-0036 §7), and
+  the translation API's deep `/health` says whether it is attached.
 - Each finalizer run reads every sent outbox row once. That is a few thousand small rows at this
   project's size, read once a day by a run that wakes the database anyway.
 - Sent payloads of erased accounts are no longer byte-for-byte what went on the wire.

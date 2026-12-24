@@ -256,30 +256,43 @@ parked message with no consumer.
 
 ## Amendment (2026-12-24, #1087): the parking queues and the consumers are watched
 
-### 7. Each consumer reports its own state, and Grafana mails about it
+### 7. Each consumer checks its queues and reports what it saw, and Grafana mails about it
 
 **The rule (owner decision, 2026-12-23).** A parked message mails at once. It does not wait for a daily
 report.
 
 **How.** Each of the two consumers (`EmailDispatchConsumer`, and the translation API's
-`AccountErasedConsumer`, ADR-0065) already checks every 30 seconds that it is still attached to its
-queue. In the same step it now counts the messages in its parking queue, over the connection it already
-has, on a channel it opens for the count. It reports both as metrics: `lotro.broker.consumer.attached` and
+`AccountErasedConsumer`, ADR-0065) already looks every 30 seconds whether it is still attached to its
+queue. In the same look it now declares its queues, exchanges and bindings again, over the connection it
+already has, on a channel it opens for that. The broker answers the declare of the parking queue with the
+number of its messages. The consumer reports two metrics: `lotro.broker.consumer.attached` and
 `lotro.broker.parked_messages`, with the queue as a tag. Two Grafana rules read them. A consumer added
-later with a parking queue of its own reports the same two metrics, and the rules cover it with no change.
+later with a parking queue of its own does the same, and the rules cover it with no change.
 
-Facts this depends on (1 and 3 measured on `rabbitmq:4.4.2` with RabbitMQ.Client 7.3.1 on 2026-12-24, 2 read
+**Why declare again, and not only count.** A count of a queue that somebody deleted by hand fails for
+good, because nothing puts the queue back while the consumer stays attached. The parked message rule would
+then go blind. The same holds for a deleted exchange, which takes the binding of `tms.account-erased` with
+it: every erasure would come back to the outbox with only a Warning. A declare repairs both, and it
+answers with the same number.
+
+Facts this depends on (1 to 3 measured on `rabbitmq:4.4.2` with RabbitMQ.Client 7.3.1 on 2026-12-24, 4 read
 in the broker's source, `rabbit_quorum_queue.erl` at v4.4.2):
 
-1. A count that fails closes only its own channel. The consumer's deliveries and acks go on.
-2. The broker answers 0, not an error, when the queue does not answer within 250 ms. So the rule reads
-   the highest count of the last 5 minutes, or one such 0 would end the alert.
-3. A count that is cancelled leaves its channel open at the broker. So the count has no time limit of its
+1. A declare that fails closes only its own channel. The consumer's deliveries and acks go on.
+2. Declaring again what exists changes nothing and piles nothing up. After 6,000 rounds, two days of looks,
+   the broker's disk use and metadata and the client's list of declared items were as before.
+3. A call that is cancelled leaves its channel open at the broker. So the look has no time limit of its
    own: the client gives up after 20 seconds.
+4. The broker answers 0, not an error, when the queue does not answer within 250 ms. So the rule reads
+   the highest count of the last 5 minutes, or one such 0 would end the alert.
+
+**One alert per number.** The rule turns the count into a label, so one more parked message is a new alert
+and mails at once. With one alert per queue it would show up only in the 6-hour repeat.
 
 **Why "attached" is a metric too.** The count stops when the consumer is not attached. Without the first
 metric, the parked message rule would go blind with no sign of it. The rule on "attached" also fires when
-the metric itself is gone, because a stopped API sends nothing.
+the metric itself is gone, because a stopped API sends nothing. Only a look reports "attached", never the
+attach itself, so a broker that drops every new subscription at once does not read as healthy.
 
 **Rejected: RabbitMQ's own metrics endpoint.** It is on in the pinned image, and it would give both
 numbers for every queue with no code of ours, also while an API is down. But the monitoring agent would

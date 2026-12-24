@@ -185,6 +185,49 @@ public sealed class AccountErasedConsumerTests : IClassFixture<BrokeredTranslati
         new[] { whileTheQueueIsEmpty, whileTheMessageIsParked, afterItWasRemoved }.ShouldBe([0, 1, 0]);
     }
 
+    /// <summary>
+    /// The consumer stays attached, so without the declare on each look the parking queue would stay gone and
+    /// its alert blind.
+    /// </summary>
+    [Fact]
+    public async Task ParkingQueue_AfterSomebodyDeletedIt_ShouldComeBackAndBeCounted()
+    {
+        // Arrange
+        await WaitUntilAttachedAsync();
+        await Channel.QueueDeleteAsync(AccountEventsTopology.ErasedDeadLetterQueue);
+        Guid messageId = Guid.NewGuid();
+
+        // Act: the broker parks a message through this exchange, and refuses it until the queue is bound again
+        await PublishOnceRoutedAsync(AccountEventsTopology.ErasedDeadLetterExchange, routingKey: string.Empty, messageId);
+
+        // Assert
+        (await WaitForParkedMessagesAsync(1)).ShouldBe(1);
+        (await WaitForDeadLetterAsync(messageId)).ShouldBeTrue();
+    }
+
+    /// <summary>
+    /// Deleting the exchange removes the binding of a queue whose consumer stays attached. The AuthSystem puts
+    /// the exchange back, but only the TMS can put the binding back.
+    /// </summary>
+    [Fact]
+    public async Task Binding_AfterSomebodyDeletedTheExchange_ShouldComeBackSoTheErasureArrives()
+    {
+        // Arrange
+        await WaitUntilAttachedAsync();
+        Guid identity = Guid.NewGuid();
+        TranslatorId translatorId = await SeedTranslatorAsync(identity);
+        await Channel.ExchangeDeleteAsync(AccountEvents.Exchange);
+        await Channel.ExchangeDeclareAsync(AccountEvents.Exchange, ExchangeType.Topic, durable: true, autoDelete: false);
+
+        // Act: the broker refuses the event until the queue is bound again
+        await PublishOnceTheQueueIsBackAsync(JsonSerializer.Serialize(new AccountErased(identity)));
+
+        // Assert
+        Translator profile = await WaitForProfileAsync(
+            translatorId, translator => translator.DisplayName.Value == Translator.ErasedDisplayName);
+        profile.DisplayName.Value.ShouldBe("Usunięte konto");
+    }
+
     [Fact]
     public async Task GetHealth_OnceTheConsumerIsAttached_ShouldReturn200()
     {
@@ -245,6 +288,25 @@ public sealed class AccountErasedConsumerTests : IClassFixture<BrokeredTranslati
             }
 
             await Task.Delay(TimeSpan.FromMilliseconds(100));
+        }
+    }
+
+    private async Task PublishOnceRoutedAsync(string exchange, string routingKey, Guid messageId)
+    {
+        DateTimeOffset deadline = DateTimeOffset.UtcNow + WaitLimit;
+        BasicProperties properties = new() { MessageId = messageId.ToString(), DeliveryMode = DeliveryModes.Persistent };
+
+        while (true)
+        {
+            try
+            {
+                await Channel.BasicPublishAsync(exchange, routingKey, mandatory: true, properties, body: "{}"u8.ToArray());
+                return;
+            }
+            catch (PublishException) when (DateTimeOffset.UtcNow < deadline)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(100));
+            }
         }
     }
 

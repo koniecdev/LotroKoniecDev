@@ -5,8 +5,9 @@ namespace LotroKoniecDev.TranslationSystem.API.Health;
 
 /// <summary>
 /// Says whether the account event consumer is attached to its queue (#1087). It reads what the consumer
-/// last saw and opens no connection. A parked message does not count: one old message would hide a real
-/// outage in the daily ping, and it has an alert of its own.
+/// last saw and opens no connection, so it says "not attached" until the first look, 30 seconds after an
+/// attach. A parked message does not count: one old message would hide a real outage in the daily ping, and
+/// it has an alert of its own.
 /// </summary>
 internal sealed class AccountEventsHealthCheck : IHealthCheck
 {

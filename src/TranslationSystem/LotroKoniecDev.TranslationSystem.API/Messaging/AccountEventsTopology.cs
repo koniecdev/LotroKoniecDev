@@ -54,7 +54,11 @@ internal static class AccountEventsTopology
         ["x-queue-type"] = "quorum"
     };
 
-    public static async Task DeclareAsync(IChannel channel, CancellationToken cancellationToken)
+    /// <summary>
+    /// Safe to repeat: it creates only what is missing, and changes nothing else.
+    /// </summary>
+    /// <returns>How many messages wait in <see cref="ErasedDeadLetterQueue"/>.</returns>
+    public static async Task<uint> DeclareAsync(IChannel channel, CancellationToken cancellationToken)
     {
         // Dead-letter side first, so nothing is dead-lettered into an exchange with no queue behind it.
         await channel.ExchangeDeclareAsync(
@@ -65,7 +69,7 @@ internal static class AccountEventsTopology
             arguments: null,
             cancellationToken: cancellationToken);
 
-        await channel.QueueDeclareAsync(
+        QueueDeclareOk deadLetterQueue = await channel.QueueDeclareAsync(
             queue: ErasedDeadLetterQueue,
             durable: true,
             exclusive: false,
@@ -97,5 +101,7 @@ internal static class AccountEventsTopology
             routingKey: AccountEvents.ErasedRoutingKey,
             arguments: null,
             cancellationToken: cancellationToken);
+
+        return deadLetterQueue.MessageCount;
     }
 }

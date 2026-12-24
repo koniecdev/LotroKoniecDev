@@ -3938,17 +3938,21 @@ one `DatasourceError` mail that names this rule, with Loki's error and "[no valu
 and a "resolved" mail soon after for the accounts that were alerting, real ones too. No account is
 named again until the last hour holds 500 or fewer. The same silence covers the error mail.
 
-**The broker and account deletion rules (#1087).** All three mail at once (owner decision of
-2026-12-23). The first two read metrics that the two broker consumers send themselves: every 30 seconds
-each one reports whether it is attached to its queue (`lotro_broker_consumer_attached`) and how many
-messages wait in its parking queue (`lotro_broker_parked_messages`). The third reads log lines. All
-three work only while the box sends its telemetry, and only after `/opt/obs` is synced (above). Unit
-tests tie the names and the log texts in the rule file to the code (`AccountConsumerAlertRuleTests`,
+**The broker and account deletion rules (#1087).** A parked message and a stuck account deletion or
+message mail at once (owner decision of 2026-12-23). A queue nobody reads mails after 10 minutes, so
+that a deploy does not mail. The first two rules below read metrics that the two broker consumers send
+themselves: every 30 seconds each one reports whether it is attached to its queue
+(`lotro_broker_consumer_attached`) and how many messages wait in its parking queue
+(`lotro_broker_parked_messages`). In the same look it declares its queues, exchanges and bindings again,
+so one that somebody deleted by hand comes back on its own. The third rule reads log lines. All three
+work only while the box sends its telemetry, and only after `/opt/obs` is synced (above). Unit tests tie
+the names and the log texts in the rule file to the code (`AccountConsumerAlertRuleTests`,
 `EmailConsumerAlertRuleTests`); when one changes, the rule file changes with it and needs the sync too.
 
 - **A message is parked and waits for a person** (`lotro-parked-message`): `emails.send.dlq` or
-  `tms.account-erased.dlq` holds a message. The mail comes within about 3 minutes, and again every 6
-  hours while the message is there.
+  `tms.account-erased.dlq` holds a message. The mail comes within about 3 minutes and says how many
+  messages there are. A new mail comes when the number changes, within about 8 minutes, and a repeat every
+  6 hours while a message is there. So taking messages out one by one mails too.
   1. Open the management UI and look at the message without removing it.
      [The dead-letter parking lot](#the-dead-letter-parking-lot-emailssenddlq) says how, and how to send
      it again. For a deleted account read
@@ -3957,20 +3961,19 @@ tests tie the names and the log texts in the rule file to the code (`AccountCons
   2. Look for the API's Error lines from the time it was parked: they say why. A message that was parked
      because the connection was lost again and again has no such line. Fix the cause before you send the
      message again, or it is parked again.
-  - Another message parked in the same queue meanwhile sends no mail of its own. The next repeat counts
-    them all: it is the number after `A=` in the mail. So empty the queue, or look into it again yourself.
   - "Resolved" comes about 6 to 12 minutes after the queue is empty. For `emails.send.dlq` it can also mean
     that the message expired after 7 days and the e-mail was never sent.
   - The alert ends within about 10 minutes when the API that reads the queue stops, although the message
     still waits. The next rule takes over then.
-  - The number stands still when the count itself fails. The API then logs a Warning every 30 seconds:
-    "Counting the messages in parking queue … failed" (1710 in tms-api, 2751 in auth-api). When it says
-    that the queue does not exist, somebody deleted it: restart that API, which declares it again.
+  - The number stands still when the look itself fails. The API then logs a Warning every 30 seconds:
+    "Checking queue … and its parking queue failed" (1710 in tms-api, 2751 in auth-api), with the broker's
+    reason. A `PRECONDITION_FAILED` means that a queue exists with other arguments ([Traps](#traps)).
 - **Nothing reads a broker queue** (`lotro-broker-consumer-detached`): a consumer has not been attached
   for 10 minutes. `tms.account-erased` belongs to tms-api, `emails.send` to auth-api. The mail comes
   about 12 minutes after a consumer lost its queue, and about 17 minutes after an API stopped, because
-  Prometheus shows its last number for 5 more minutes. No message is lost meanwhile: it waits in the
-  queue or in the outbox.
+  Prometheus shows its last number for 5 more minutes. After an attach the metric says "attached" only
+  from the first look on, 30 seconds later. No message is lost meanwhile: it waits in the queue or in the
+  outbox.
   1. `docker compose -f compose.hetzner.yaml ps` on the box the mail names. An API that is down is the
      cause, and its own log says why. When the whole prod box is silent, "a box has gone silent" fires too.
   2. The broker is down or refuses the consumer: `docker compose -f compose.hetzner.yaml logs rabbitmq`,
@@ -3987,8 +3990,10 @@ tests tie the names and the log texts in the rule file to the code (`AccountCons
     real problem is then what the consumer is waiting for: the translation database for
     `tms.account-erased`, the mail server for `emails.send`.
 - **An account deletion or an account message is stuck** (`lotro-account-event-stuck`): an Error line of
-  the last hour in tms-api or auth-api. The summary names the container; read its lines in Grafana with
-  both levels, because the cause of a failed deletion is in a `Fatal` line (**Explore → Loki**,
+  the last hour in tms-api or auth-api. Each event and each account has an alert of its own, so a second
+  stuck account mails too, within about 6 minutes. The summary names the event number and the container,
+  and the labels name the account (`UserId`). Read the lines in Grafana with both levels, because the
+  cause of a failed deletion is in a `Fatal` line (**Explore → Loki**,
   `{container="<the name>"} |~ "\"@l\":\"(Error|Fatal)\""`). What each one means:
 
   | Line (event id) | What happened | What to do |
@@ -4009,7 +4014,8 @@ tests tie the names and the log texts in the rule file to the code (`AccountCons
 These failures have no alert of their own:
 
 - An outbox pass that failed (2320) and a message the broker refused (2321). Both are tried again
-  without anybody's help, and a broker that is down fires the second rule.
+  without anybody's help. A broker that is down fires the second rule, and a binding somebody deleted
+  comes back with the next look of the API that owns it.
 - Two Warnings about a deleted account whose clean-up failed (2228 and 2731). No later run repairs it.
   What can stay behind are the roles, tokens and sign-in permissions of an account that no longer has a
   name or an address.

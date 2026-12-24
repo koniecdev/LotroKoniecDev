@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using DotNet.Testcontainers.Containers;
+using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 using LotroKoniecDev.Tests.Shared;
 using Testcontainers.RabbitMq;
 
@@ -69,7 +70,9 @@ public sealed partial class StableFeatureFlagsTests : IAsyncLifetime
     /// </summary>
     private async Task<string> RunRabbitMqCtlAsync(params string[] arguments)
     {
-        ExecResult result = await _broker.ExecAsync(["rabbitmqctl", .. arguments]);
+        // The limit of rabbitmqctl comes first, so no command is still running when the wait ends.
+        using CancellationTokenSource timeout = new(RabbitMqBrokerFixture.WaitLimit);
+        ExecResult result = await _broker.ExecAsync(["rabbitmqctl", "--timeout", "50", .. arguments], timeout.Token);
 
         return result.ExitCode == 0
             ? result.Stdout

@@ -947,7 +947,7 @@ pass 'a broker that holds the call past the time limit stops the step after one 
 
 FLAG_CALL='exec -T --user rabbitmq rabbitmq rabbitmqctl enable_feature_flag all'
 FLAGS_ON="The broker's stable feature flags are on."
-FLAGS_WARNING='::warning::The broker did not confirm that its stable feature flags are on.'
+FLAGS_WARNING="::warning::The broker did not confirm that its stable feature flags are on. The deploy goes on, and the next deploy tries again. A newer RabbitMQ minor or major may refuse to start until they are on (runbook -> 'New broker versions and their feature flags')."
 
 CASE='feature flags'
 stack="$(new_stack flags)"
@@ -1008,7 +1008,7 @@ run_deploy "$stack" IMAGE_TAG=sha-abc1234 STUB_DIGEST="$GOOD_DIGEST" STUB_FLAGS_
 [ "$LAST_STATUS" -eq 0 ] || fail 'a broker problem must never block an app deploy' "status $LAST_STATUS"
 [ "$(flag_tries before)" -eq 1 ] || fail 'a wait that has run out must end the tries' "tries: $(flag_tries before)"
 called 'up -d --remove-orphans' || fail 'the apps must roll although the broker refused'
-grep -qF -- "$FLAGS_WARNING" <<<"$LAST_OUTPUT" || fail 'the refused flags were not reported as a warning'
+grep -qxF -- "$FLAGS_WARNING" <<<"$LAST_OUTPUT" || fail 'the refused flags were not reported as a warning'
 [ "$(warnings)" -eq 1 ] || fail 'one failed step prints one warning' "warnings: $(warnings)"
 grep -qF 'stub: the broker refused to turn on its flags' <<<"$LAST_OUTPUT" || fail "the broker's own error was not shown"
 [ "$(grep -cxF -- "$FLAGS_ON" <<<"$LAST_OUTPUT")" -eq 1 ] || fail 'only the call after up -d turned the flags on'
@@ -1020,7 +1020,7 @@ stack="$(new_stack flagsafter)"
 run_deploy "$stack" IMAGE_TAG=sha-abc1234 STUB_DIGEST="$GOOD_DIGEST" STUB_FLAGS_REFUSED_AFTER_ROLL=1 BROKER_POLICY_WAIT_SECONDS=0
 [ "$LAST_STATUS" -eq 0 ] || fail 'a broker problem must never fail a deploy that rolled' "status $LAST_STATUS"
 [ "$(flag_tries after)" -eq 1 ] || fail 'a wait that has run out must end the tries' "tries: $(flag_tries after)"
-grep -qF -- "$FLAGS_WARNING" <<<"$LAST_OUTPUT" || fail 'the refused flags were not reported as a warning'
+grep -qxF -- "$FLAGS_WARNING" <<<"$LAST_OUTPUT" || fail 'the refused flags were not reported as a warning'
 [ "$(warnings)" -eq 1 ] || fail 'one failed step prints one warning' "warnings: $(warnings)"
 [ "$(env_tag "$stack")" = 'sha-abc1234' ] || fail 'the apps rolled, so the new tag must be pinned' "$(env_tag "$stack")"
 pass 'a broker that refuses after the roll prints a warning, and the deploy still pins the new tag'
@@ -1031,7 +1031,7 @@ run_deploy "$stack" IMAGE_TAG=sha-abc1234 STUB_DIGEST="$GOOD_DIGEST" STUB_BROKER
 [ "$LAST_STATUS" -eq 0 ] || fail 'a stuck broker must never block an app deploy' "status $LAST_STATUS"
 [ "$(flag_tries before) $(flag_tries after)" = '1 1' ] \
     || fail 'a try that ran out of time must be the last one of its step' "tries: $(flag_tries before) before, $(flag_tries after) after"
-[ "$(grep -cF -- "$FLAGS_WARNING" <<<"$LAST_OUTPUT")" -eq 2 ] || fail 'each flag step must print its own warning'
+[ "$(grep -cxF -- "$FLAGS_WARNING" <<<"$LAST_OUTPUT")" -eq 2 ] || fail 'each flag step must print its own warning'
 [ "$(env_tag "$stack")" = 'sha-abc1234' ] || fail 'the apps rolled, so the new tag must be pinned' "$(env_tag "$stack")"
 pass 'a broker that holds the call past the time limit costs each flag step one try and a warning'
 

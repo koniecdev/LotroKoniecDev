@@ -104,8 +104,8 @@ groups:
       - uid: fleet-oom-kill
         title: Fleet — the kernel killed a process because memory ran out
         condition: C
-        # The query stays above 0 for about 30 minutes, so this wait loses no kill. Without it, one
-        # failed query would send a mail at once.
+        # Without this wait, one failed query would send a mail at once. The query stays above 0 for
+        # about 30 minutes, so the wait hides a kill only inside a silence of 27 minutes or longer.
         for: 2m
         labels:
           severity: page

@@ -3934,7 +3934,7 @@ named again until the last hour holds 500 or fewer. The same silence covers the 
 `node_vmstat_oom_kill`. The kernel raises it for every OOM kill on the box, both when a container
 reaches its own limit and when the whole box runs out of memory. The rule works only after `/opt/obs`
 is synced (above). The mail comes about 3 to 4 minutes after the kill, or up to 5 minutes later than
-that when the other box's alert is already on. A "resolved" mail follows about 30 minutes after the
+that when the other box's alert is already on. A "resolved" mail follows 30 to 35 minutes after the
 last kill, and it does not mean the cause is gone. Another kill on the same box before that sends no
 new mail.
 

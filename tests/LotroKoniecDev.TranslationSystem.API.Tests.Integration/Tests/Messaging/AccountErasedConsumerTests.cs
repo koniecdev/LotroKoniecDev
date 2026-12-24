@@ -21,7 +21,7 @@ namespace LotroKoniecDev.TranslationSystem.API.Tests.Integration.Tests.Messaging
 /// </summary>
 public sealed class AccountErasedConsumerTests : IClassFixture<BrokeredTranslationSystemApiFactory>, IAsyncLifetime
 {
-    private static readonly TimeSpan WaitLimit = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan WaitLimit = BrokeredTranslationSystemApiFactory.WaitLimit;
     private static readonly DateTimeOffset Now = new(2026, 10, 9, 0, 0, 0, TimeSpan.Zero);
 
     private readonly BrokeredTranslationSystemApiFactory _factory;

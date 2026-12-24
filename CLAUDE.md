@@ -525,8 +525,9 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
 - **Guard scripts and self-tests.** Every `scripts/check-*` guard exits 2, never passes, on a
   missing folder, a folder with nothing to scan, or a file it cannot read (#1079), and its self-test
   runs first in both workflows; a new guard copies that. Every bash guard runs `export LC_ALL=C`
-  (#1162), so a pattern for a space that C#, Razor or Docker reads uses `[^!-~]`, except in a pattern that allows a line or ends a scan, which keeps `[[:space:]]` unless nothing
-  valid can stand in that place; a guard change is proven on Linux with `LANG=C.UTF-8`. On a PC, run a guard
+  (#1162), so a pattern for a space that C#, Razor or Docker reads uses `[^!-~]`, except in a
+  pattern that allows a line or ends a scan, which keeps `[[:space:]]` unless nothing valid can stand
+  in that place; a guard change is proven on Linux with `LANG=C.UTF-8`. On a PC, run a guard
   or a self-test through `scripts/run-script-checks.sh <paths>` (#1473). A self-test never shares a
   fixed path, port or container name with another one. A self-test that runs a git command that
   writes to a repo (`commit`, `merge`, `rebase`, `am`, `fetch`) points `GIT_CONFIG_GLOBAL` at a file
@@ -684,9 +685,9 @@ the rules below: `.claude/rules/testing.md`.
   the same PR as the change that caused it.
 - **The structural house rules are a TEST, not review memory.**
   `tests/LotroKoniecDev.Architecture.Tests.Unit` enforces them over the production assemblies, in
-  the normal unit gate. **A new production project must join `ProductionAssemblies.All`** or it escapes every rule.
-  Changing a rule is an architecture decision: fix the code, or write the ADR first; never weaken
-  the test to green.
+  the normal unit gate. **A new production project must join `ProductionAssemblies.All`** or it
+  escapes every rule. Changing a rule is an architecture decision: fix the code, or write the ADR
+  first; never weaken the test to green.
 - Platform honesty: tests must pass on macOS, Linux AND Windows: `Path.Combine`, never a hardcoded
   `C:\`.
 - **TMS test projects follow one naming scheme**, all under `tests/LotroKoniecDev.<name>`: unit,

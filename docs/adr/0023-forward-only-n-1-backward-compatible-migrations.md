@@ -296,14 +296,15 @@ self-test and their steps in `ci.yml` and `pr-verify.yml`:
   not unique; and a column, index, constraint or key on a table that the same migration creates. Any
   annotation on a new column asks for the comment, because it can change the SQL in a way the
   operation does not show. A generated `tsvector` column looks like a plain nullable one.
-- **The way through stays the same:** `// MIGRATION-SAFETY: acknowledged — <reason>` in the migration
-  file lets the whole migration through. The reason must be there, on the same line.
+- **The way through stays the same:** `// MIGRATION-SAFETY: acknowledged — <reason>` on a line of its
+  own in the migration file lets the whole migration through. The reason must start on that line.
 - **Every migration is checked on every run**, not only new ones, so a risky step added to a merged
   migration with no comment is caught too. Seven merged migrations got the comment for this. That is
   one way through, with no list of exceptions to keep.
-- **No migration escapes by its place.** The files under `src/**/Migrations/` are embedded in the test
-  assembly and compared with the migrations it loaded. A migration in a project the test does not
-  know fails.
+- **A new project cannot escape by accident.** Every file in a `Migrations` folder under `src/`, in
+  its subfolders too, is embedded in the test assembly and compared with the migrations it loaded. A
+  migration in a project the test does not know fails. Only one that is also outside a `Migrations`
+  folder stays unseen.
 
 These pass on purpose, although they have a cost:
 

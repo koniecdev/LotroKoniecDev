@@ -2,6 +2,7 @@ using LotroKoniecDev.Architecture.Tests.Unit.Shared;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Microsoft.EntityFrameworkCore.Migrations.Operations.Builders;
+using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 
 namespace LotroKoniecDev.Architecture.Tests.Unit.Tests;
 
@@ -61,6 +62,11 @@ public sealed class MigrationSafetyTests
             up => up.AddColumn<string>("Search", ExistingTable, "tsvector", schema: Schema, nullable: true)
                 .Annotation("Npgsql:TsVectorConfig", "simple")
         },
+        {
+            "AddColumn on translation.Translations",
+            up => up.AddColumn<int>("Number", ExistingTable, "integer", schema: Schema, nullable: false, defaultValue: 0)
+                .Annotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.IdentityByDefaultColumn)
+        },
         { "AlterColumn on translation.Translations", up => up.AlterColumn<string>("Note", ExistingTable, "text", schema: Schema) },
         { "DropColumn on translation.Translations", up => up.DropColumn("Note", ExistingTable, Schema) },
         { "DropColumn on Translations", up => up.DropColumn("Note", ExistingTable) },
@@ -85,17 +91,28 @@ public sealed class MigrationSafetyTests
     }
 
     [Fact]
-    public void ProductionMigrations_FilesAndLoadedMigrations_AreTheSame()
+    public void ProductionMigrations_EveryMigrationFile_IsLoaded()
     {
-        List<string> loadedIds = ProductionMigrations.All.Select(migration => migration.Id).ToList();
+        HashSet<string> loadedIds = ProductionMigrations.All.Select(migration => migration.Id).ToHashSet();
 
-        loadedIds.ShouldBe(
-            ProductionMigrations.FileIds,
-            ignoreOrder: true,
-            "A migration this suite does not load, or cannot find the file of, escapes the check. " +
-            "File without a loaded migration: check the [Migration] attribute in its Designer file, and add its " +
-            "project to ProductionAssemblies.All. Loaded migration without a file: put the file directly in the " +
-            "project's Migrations folder and name it <id>.cs.");
+        List<string> notLoaded = ProductionMigrations.FileIds.Where(id => !loadedIds.Contains(id)).ToList();
+
+        notLoaded.ShouldBeEmpty(
+            "A migration this suite does not load escapes the check. Check the [Migration] attribute in its Designer " +
+            $"file, and add its project to ProductionAssemblies.All:{ViolationReport.Format(notLoaded)}");
+    }
+
+    [Fact]
+    public void ProductionMigrations_EveryLoadedMigration_HasItsFile()
+    {
+        List<string> withoutAFile = ProductionMigrations.All
+            .Where(migration => migration.Source is null)
+            .Select(migration => $"{migration.Project}, {migration.Id}")
+            .ToList();
+
+        withoutAFile.ShouldBeEmpty(
+            "The comment of these migrations cannot be read. Put each file in the Migrations folder of its project " +
+            $"and name it <id>.cs:{ViolationReport.Format(withoutAFile)}");
     }
 
     [Fact]
@@ -235,6 +252,7 @@ public sealed class MigrationSafetyTests
     [InlineData("// acknowledged — see #123")]
     [InlineData("// MIGRATION-SAFETY: not acknowledged — see #123")]
     [InlineData("// MIGRATION-SAFETY: acknowledgedd")]
+    [InlineData("migrationBuilder.Sql(sql); // MIGRATION-SAFETY: acknowledged — not on a line of its own")]
     public void IsAcknowledged_NoCommentOrNoReason_IsFalse(string? source)
     {
         bool acknowledged = MigrationSafety.IsAcknowledged(source);

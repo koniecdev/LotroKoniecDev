@@ -18,8 +18,8 @@ The rule is in the root `CLAUDE.md` → "Migrations are forward-only and N-1 bac
 - **Which operations need the `// MIGRATION-SAFETY: acknowledged — <reason>` comment**
   (`MigrationSafetyTests`, ADR-0023 §4 amendment of 2026-12-24). The test reads the operations of
   every migration's `Up()`, merged ones too, and every operation it does not know as safe needs the
-  comment. The reason starts on the same line, and one comment covers the whole file. Safe with no
-  comment:
+  comment. The comment has a line of its own, the reason starts on that line, and one comment covers
+  the whole file. Safe with no comment:
   - a new schema, and a new table with everything inside `CreateTable`;
   - a new column that is nullable or has a default, is not computed and has no annotation;
   - a plain (not unique) index;
@@ -29,8 +29,10 @@ The rule is in the root `CLAUDE.md` → "Migrations are forward-only and N-1 bac
   computed for each row rewrites the table; a foreign key from a new table locks the old one for a
   moment, and can stop an older release from deleting a row it points at; and SQL typed inside an
   argument (`type:`, `defaultValueSql:`, `filter:`) is not read at all.
-- A migration file stays directly in its project's `Migrations` folder and is named `<id>.cs`. The
-  test compares the files with the migrations it loaded, and fails when one has no match.
+- A migration file stays in the `Migrations` folder of its project and is named `<id>.cs`. The test
+  compares the files with the migrations it loaded, and fails when one has no match.
+- The fast check after a new migration: `dotnet test tests/LotroKoniecDev.Architecture.Tests.Unit
+  --filter "FullyQualifiedName~MigrationSafetyTests"`.
 - The N-1 proof runs the previous release's integration suites against the HEAD schema
   (`n1-compat.yml` / `scripts/n1-compat.sh`, ADR-0024). The factories' seam is
   `N1_COMPAT_SCHEMA_SCRIPTS_DIR`, inert in normal test runs (`tests/CLAUDE.md` → "N-1 schema seam").

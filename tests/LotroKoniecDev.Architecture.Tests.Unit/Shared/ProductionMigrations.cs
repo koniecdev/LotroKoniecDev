@@ -8,8 +8,9 @@ namespace LotroKoniecDev.Architecture.Tests.Unit.Shared;
 /// its <c>Up()</c> builds the operations. No database is needed.
 /// </summary>
 /// <remarks>
-/// The project file embeds every migration file under <c>src/</c>, and a resource is named by its
-/// migration id. So a file that no loaded migration matches can be found, whatever project it is in.
+/// The project file embeds every migration file under a <c>Migrations</c> folder of <c>src/</c>, and a
+/// resource is named by its migration id. So a file that no loaded migration matches can be found,
+/// whatever project it is in.
 /// </remarks>
 internal static class ProductionMigrations
 {

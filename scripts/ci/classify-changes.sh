@@ -79,8 +79,8 @@ INERT='^[^/]*\.md$|(^|/)(README|CLAUDE)\.md$|^scripts/.*\.(md|sh|ps1)$|^scripts/
 # Executed or read by the guard steps of pr-verify/ci. The .ps1 twins are here because the
 # self-tests of the guards and of the smoke test run a pwsh leg; the Dockerfiles because the
 # restore-graph guard parses their COPY lists — a Dockerfile-only PR that drops a COPY ["…csproj"]
-# line must still face the guard that catches it (and the image job, which actually builds it). scripts/hetzner/
-# deploy.sh is here because it is the script CD runs on a PROD box and its self-test is the only
+# line must still face the guard that catches it (and the image job, which actually builds it).
+# scripts/hetzner/deploy.sh is here because it is the script CD runs on a PROD box and its self-test is the only
 # check of the rollout before it gets there (HETZ-04; CODE_INPUTS has a test that reads one of its
 # policies); bootstrap.sh because its swap leg edits state that can stop a box from booting
 # (/etc/fstab) and its DOCKER-USER leg is the firewall in front of every published container port,

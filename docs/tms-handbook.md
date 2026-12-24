@@ -1537,8 +1537,8 @@ Because the deploy migrates the schema *before* the new code runs, and rollback 
 code on the new schema*. So every migration must keep the previous release alive, and `Down()` is
 a lie in shared environments (it cannot un-write data). Destructive changes ship as expand →
 backfill → contract. Enforced twice: a unit test that asks for a written reason in the file of every
-migration that is not known as safe, and an executable proof — the previous release's integration suite runs against the HEAD schema in CI,
-and again at production promotion. *(ADR-0023, ADR-0024)*
+migration that is not known as safe, and an executable proof — the previous release's integration
+suite runs against the HEAD schema in CI, and again at production promotion. *(ADR-0023, ADR-0024)*
 
 **15. Why `xmin` for concurrency instead of a version column?**
 PostgreSQL already keeps a row version (`xmin`) on every row — no schema cost, no code in the

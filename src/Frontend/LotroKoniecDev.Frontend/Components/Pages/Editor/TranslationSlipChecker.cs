@@ -31,6 +31,12 @@ internal static partial class TranslationSlipChecker
     private const int MaxNamedPlaces = 5;
     private const int MaxQuotedVisibleCharacters = 20;
 
+    /// <summary>No mark of the game's own texts is longer (#1477).</summary>
+    private const int MaxMarkLetters = 4;
+
+    /// <summary><c>m</c> and <c>f</c>, the letters a translator may add to a Polish mark (#1795).</summary>
+    private const int GenderLetters = 2;
+
     /// <summary>The checks that trim an edge read past a no-break space as past a space (#1580).</summary>
     private static readonly char[] EdgeBlanks = [' ', '\t', NoBreakSpace];
 
@@ -133,9 +139,12 @@ internal static partial class TranslationSlipChecker
         // line. Only the spacing check counts in the text as typed: an Enter after a comma is not a missing space.
         string visiblePolish = WithoutReportedCharacters(polish, reportsEnter, invisibleCharacters);
 
-        string? englishMark = TrailingMarkOf(english);
-        string? polishMark = TrailingMarkOf(visiblePolish);
-        if (!string.Equals(englishMark, polishMark, StringComparison.Ordinal))
+        // A long English mark leaves room for both gender letters in the Polish one, so a wrong letter there is named,
+        // not called a missing mark. Any longer bracket stays plain text.
+        string? englishMark = TrailingMarkOf(english, MaxMarkLetters);
+        int englishLetters = englishMark?.Trim('[', ']').Length ?? 0;
+        string? polishMark = TrailingMarkOf(visiblePolish, Math.Max(MaxMarkLetters, englishLetters + GenderLetters));
+        if (!MarksAgree(englishMark, polishMark))
         {
             slips.Add(new TranslationSlip(TranslationSlipKind.GrammarMark, GrammarMarkMessage(englishMark, polishMark)));
         }
@@ -147,8 +156,8 @@ internal static partial class TranslationSlipChecker
                 "Tekst angielski zaczyna się apostrofem ', a tłumaczenie nie."));
         }
 
-        string englishTail = TrimTail(english);
-        string polishTail = TrimTail(visiblePolish);
+        string englishTail = TrimTail(english, englishMark);
+        string polishTail = TrimTail(visiblePolish, polishMark);
         if (LosesClosingQuote(englishTail, polishTail))
         {
             slips.Add(new TranslationSlip(
@@ -423,32 +432,48 @@ internal static partial class TranslationSlipChecker
         return kept.ToString();
     }
 
-    private static string? TrailingMarkOf(string text)
+    /// <summary>
+    /// The grammar mark at the end of the text, or null: <c>[</c>, one to <paramref name="maxLetters"/> ASCII
+    /// letters, <c>]</c>. Blanks after it are left out.
+    /// </summary>
+    private static string? TrailingMarkOf(string text, int maxLetters)
     {
         int end = WithoutTrailingBlanks(text, text.Length);
-        int start = MarkStartBefore(text, end);
-        return start < 0 ? null : text[start..end];
-    }
-
-    /// <summary>
-    /// Where the grammar mark that ends at <paramref name="end"/> starts, or -1: <c>[</c>, one to four ASCII
-    /// letters, <c>]</c> (#1477).
-    /// </summary>
-    private static int MarkStartBefore(string text, int end)
-    {
         if (end < 3 || text[end - 1] != ']')
         {
-            return -1;
+            return null;
         }
 
-        int index = end - 2;
-        while (index >= 0 && end - 2 - index < 5 && char.IsAsciiLetter(text[index]))
+        int lastLetter = end - 2;
+        int index = lastLetter;
+        while (index >= 0 && lastLetter - index < maxLetters && char.IsAsciiLetter(text[index]))
         {
             index--;
         }
 
-        int letters = end - 2 - index;
-        return letters is >= 1 and <= 4 && index >= 0 && text[index] == '[' ? index : -1;
+        return index >= 0 && index < lastLetter && text[index] == '[' ? text[index..end] : null;
+    }
+
+    /// <summary>
+    /// The wiki lets a translator add one <c>m</c> or <c>f</c> to a lower-case mark that has neither (#1433). The
+    /// game reads the letters as a set, so the added one may stand anywhere.
+    /// </summary>
+    private static bool MarksAgree(string? englishMark, string? polishMark)
+    {
+        if (string.Equals(englishMark, polishMark, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        return englishMark is not null
+            && polishMark is not null
+            && polishMark.Length == englishMark.Length + 1
+            && !englishMark.AsSpan().ContainsAnyInRange('A', 'Z')
+            && !englishMark.AsSpan().ContainsAny('m', 'f')
+            && (IsEnglishMarkWith("m") || IsEnglishMarkWith("f"));
+
+        bool IsEnglishMarkWith(string letter) =>
+            string.Equals(polishMark.Replace(letter, string.Empty, StringComparison.Ordinal), englishMark, StringComparison.Ordinal);
     }
 
     private static int WithoutTrailingBlanks(string text, int end)
@@ -469,19 +494,19 @@ internal static partial class TranslationSlipChecker
             _ => $"Tłumaczenie kończy się znacznikiem {polishMark}, a tekst angielski znacznikiem {englishMark}."
         };
 
+    private static string TrimTail(string text) => TrimTail(text, TrailingMarkOf(text, MaxMarkLetters));
+
     /// <summary>
-    /// The owner's order: blanks, the grammar mark with the blanks around it, blanks again, then a trailing
-    /// run of <c>\n</c>. Blanks between those <c>\n</c> go with them. It moves one end index and copies
-    /// once, because a posted text can be far longer than the textarea allows.
+    /// The owner's order: blanks, the grammar mark that <see cref="TrailingMarkOf"/> found with the blanks around
+    /// it, then a trailing run of <c>\n</c>. Blanks between those <c>\n</c> go with them. It moves one end index
+    /// and copies once, because a posted text can be far longer than the textarea allows.
     /// </summary>
-    private static string TrimTail(string text)
+    private static string TrimTail(string text, string? mark)
     {
         int end = WithoutTrailingBlanks(text, text.Length);
-
-        int markStart = MarkStartBefore(text, end);
-        if (markStart >= 0)
+        if (mark is not null)
         {
-            end = WithoutTrailingBlanks(text, markStart);
+            end = WithoutTrailingBlanks(text, end - mark.Length);
         }
 
         while (text.AsSpan(0, end).EndsWith(GameLineBreak, StringComparison.Ordinal))
@@ -845,7 +870,7 @@ internal static partial class TranslationSlipChecker
         return choices.Where(number => !labels.Contains(number));
     }
 
-    /// <summary>Two or more typed <c>\n</c>, with blanks between them as in <see cref="TrimTail"/>.</summary>
+    /// <summary>Two or more typed <c>\n</c>, with blanks between them as in <see cref="TrimTail(string, string)"/>.</summary>
     [GeneratedRegex(@"\\n(?:[ \t\u00A0]*\\n)+", RegexOptions.CultureInvariant)]
     private static partial Regex ParagraphBreak();
 

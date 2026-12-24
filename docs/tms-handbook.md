@@ -848,9 +848,10 @@ highlighted. Above the two texts it lists, as yellow warnings, the small slips w
 differs from the English (#1489): a space or tab at one edge only, two spaces in a row, a `"`, a
 different number of the typed two characters `\n`, a real Enter (CR or LF) when the English has
 none, an invisible format character (Unicode category Cf, such as U+200B) the English lacks, named
-with its code point and where it first stands (#1580), a different grammar mark at the end, a lost
-`'` at the start or a lost closing quote at the end of speech, and a different last sign. It also
-looks inside the text (#1685). Paragraph by paragraph: an extra space at the start, a lost opening
+with its code point and where it first stands (#1580), a different grammar mark at the end (one `m`
+or `f` added to a lower-case mark that has neither is no difference, #1795), a lost `'` at the start
+or a lost closing quote at the end of speech, and a different last sign. It also looks inside the
+text (#1685). Paragraph by paragraph: an extra space at the start, a lost opening
 `'`, an extra or a lost closing `'` and a different last sign, only when both texts have the same
 number of paragraphs (two or more `\n` in a row split them). Spacing: more commas, or more ellipses,
 right before a letter than in the English; a chat command with its Polish alias (`loc,położenie`)

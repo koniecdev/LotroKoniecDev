@@ -92,7 +92,8 @@ requests with 7,900 characters each are read like any other slice.
   that was saved only in part would count as whole.
 - Prometheus answers but has no series for a server, an app or a backup: the value is `?`.
 - A log source sent no line at all for two hours: `log-gap` counts it. The health checks alone write
-  hundreds of lines in two hours, so an empty slice is a break in the logs and not a quiet site.
+  hundreds of lines in two hours, so an empty slice is a break in the logs and not a quiet site. When a
+  source was silent all day, every count from its log is `?`.
 - More lines in a slice than Loki returns: `request-lines-cut` counts it.
 
 Each of these pings. A silent server leaves dozens of `?`, so the message puts them into one line. A day
@@ -110,8 +111,8 @@ six days. These differ from the ticket's rule, because it would ping on a normal
 |---|---|---|
 | Good answers and redirects for each app | `jump 3 10000`, `jump 3 2000` | on 15 December the translators worked a lot: 8,919 good answers after a mean of 1,868. A crawler that reads the whole site would still show |
 | Refused requests (other 4xx), for each app and path | `jump 3 20` | the same busy day had 18 on the sign-in server after a mean of 1 |
-| 401 and 404 for each app | `off` | scanners tripled them on 3 of 6 replayed days |
-| 401 and 404 for each path | `jump 3 200` | a scanner asked for one path up to 158 times in a day |
+| 401 and 404 for each app | `off` | scanners tripled them on 5 of the 10 replayed days |
+| 401 and 404 for each path | `jump 3 200` | a scanner asked for one path up to 150 times in a day |
 | Saves and overwrites for each translator | `off` | a busy day is good news, and #1693 deletes the alert about it |
 | Sent mails, swap, CPU, lowest free memory, free disk | `off` | a rise is no problem, or #1693 says "report only" |
 
@@ -130,7 +131,8 @@ nothing to do ends at once, so the hourly start is also the retry. A day is done
 there. Missed days are written by the next run, up to 13 of them.
 
 A message that Discord did not take waits in a folder for the next run. Lines of several days go into
-one message, the worst first, and its last line names the days that did not fit. When a report cannot be
+one message, the worst first, and its last line names the days that did not fit. Lines older than the
+reports are dropped. When a report cannot be
 made, the phone gets one message a day that says why.
 
 ### 8. What may leave the computer

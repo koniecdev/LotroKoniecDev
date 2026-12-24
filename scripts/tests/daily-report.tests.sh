@@ -293,6 +293,15 @@ run_command run
 expect 'gives one line for all numbers with no data' eval '[ "$(message | grep -c "no data")" -eq 1 ] && message_has "2026-12-17: Programs killed because memory ran out, lotro-prod: no data, and 2 more numbers with no data"'
 expect 'and the report names each' test "$(grep -c '^- .*: no data$' "$DATA/reports/2026-12-17.md")" -eq 3
 
+new_case 'a server and a log that were silent all day'
+quiet_week 'restarts|lotro-prod lotro-prod-caddy-1|1' 'restarts|lotro-staging obs-loki|1' 'sign-in|success|5' 'path-5xx|frontend 500 /a|2' 'path-5xx|tms-api 500 /b|2' \
+    'requests-5xx|tms-api|4'
+on_server 2026-12-17 'restarts|lotro-prod|?' 'sign-in|-|?' 'path-5xx|frontend|?' 'requests-5xx|frontend|?'
+run_command run
+expect 'no count of theirs is shown as 0' eval '[ "$(section 2026-12-17 "Sign-ins with a password" | tail -n +7)" = "| - | ? | - |" ] && [ "$(section 2026-12-17 "Container restarts" | tail -n +7)" = "| \`lotro-prod\` | ? | - |
+| \`lotro-staging obs-loki\` | 0 | 1 |" ]'
+expect 'and the others still are' report_has 2026-12-17 '| `tms-api` | 0 | 4 |'
+
 new_case 'the order of what is off'
 quiet_week
 on_server 2026-12-17 'path-5xx|frontend 500 /a|30' 'path-5xx|frontend 500 /b|80' 'oom-kills|lotro-staging|1' 'swap-out-peak|lotro-prod|?'
@@ -564,6 +573,52 @@ full_disk 'the report cannot get its name' mv 'reports/2026-12-17.md.part' 'this
 full_disk 'the line for the phone cannot be saved' mv 'outbox/2026-12-17.part' 'this computer could not write the report'
 full_disk 'the numbers cannot be saved' mv 'days/2026-12-17.tsv.part' 'the numbers of the staging server did not arrive whole, or'
 
+new_case 'the numbers have no file to go to'
+quiet_week
+on_server 2026-12-17
+mkdir "$DATA/days/2026-12-17.tsv.part"
+run_command run
+expect 'the server is not asked and not blamed' eval 'exits 1 && calls ssh 0 && message_has "because this computer could not save the numbers"'
+
+new_case 'a log that another program holds'
+quiet_week
+on_server 2026-12-17
+printf 'an old line\n' > "$DATA/last-run.log"
+printf 'last-run.log' > "$BOX/mv-fails"
+run_command run
+expect 'does not stop the run' eval 'is_quiet 2026-12-17 && grep -qx "an old line" "$DATA/last-run.log"'
+
+new_case 'an old report that cannot be deleted'
+quiet_week
+on_server 2026-12-17
+mkdir -p "$DATA/reports/2026-12-01.md"
+run_command run
+expect 'does not stop the run' eval 'is_quiet 2026-12-17 && [ -d "$DATA/reports/2026-12-01.md" ]'
+
+new_case 'a report that is written again and is quiet now'
+quiet_week
+on_server 2026-12-17
+mkdir "$DATA/outbox"
+printf '10.0\t2026-12-17: an older line\n' > "$DATA/outbox/2026-12-17.txt"
+run_command run
+expect 'takes back the line that still waits' eval 'is_quiet 2026-12-17 && [ ! -e "$DATA/outbox/2026-12-17.txt" ] && grep -qF "Nothing is off" "$DATA/last-run.log"'
+
+new_case 'Discord does not answer for weeks'
+: > "$BOX/discord-down"
+mkdir "$DATA/outbox" "$DATA/reports"
+TODAY=2026-12-24
+printf '2026-12-24\n' > "$DATA/since"
+long="$(printf 'z%.0s' {1..110})"
+for day in $(seq 1 23); do
+    for number in {10..19}; do printf '%s.0\t2026-12-%02d: Refused requests by path, frontend 400 /%s: %s, usually 0\n' "$number" "$day" "$long" "$number"; done > "$DATA/outbox/$(printf '2026-12-%02d' "$day").txt"
+done
+run_command run
+expect 'lines older than the reports are dropped' eval '[ "$(ls "$DATA/outbox" | wc -l)" -eq 14 ] && [ ! -e "$DATA/outbox/2026-12-09.txt" ]'
+mv "$BOX/discord-down" "$BOX/discord-up"
+run_command run
+expect 'the message still fits and names all 14 days' eval 'exits 0 && text="$(message)" && [ "${#text}" -le 1950 ] && [ "$(tail -n 1 <<< "$text" | grep -oE "2026-12-[0-9]{2}" | wc -l)" -eq 14 ]'
+TODAY=2026-12-18
+
 new_case 'a quiet day, and the outbox takes no file'
 quiet_week
 on_server 2026-12-17
@@ -700,6 +755,11 @@ on_server 2026-12-17 'path-5xx|frontend 500 /|50'
 printf 'DISCORD_WEBHOOK_URL="%s"\r\n' "$WEBHOOK" > "$BOX/home/.config/lotro-daily-report/webhook.env"
 run_command run
 expect 'goes to curl on stdin only, also from a quoted line with a Windows line end' eval 'grep -qxF "url = \"$WEBHOOK\"" "$BOX/messages.log" && ! grep -qF discord.invalid "$BOX/calls.log" && ! grep -qF discord.invalid <<< "$OUTPUT" && ! grep -rqF discord.invalid "$DATA"'
+printf "DISCORD_WEBHOOK_URL='%s'\n" "$WEBHOOK" > "$BOX/home/.config/lotro-daily-report/webhook.env"
+rm "$DATA/reports/2026-12-17.md"
+: > "$BOX/messages.log"
+run_command run
+expect 'also from a line in single quotes' grep -qxF "url = \"$WEBHOOK\"" "$BOX/messages.log"
 for address in 'http://discord.invalid/hook' 'https://discord.invalid/a"b' ''; do
     printf 'DISCORD_WEBHOOK_URL=%s\n' "$address" > "$BOX/home/.config/lotro-daily-report/webhook.env"
     run_command install

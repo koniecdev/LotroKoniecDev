@@ -4079,14 +4079,15 @@ already written does not change. To write it again, delete its file and start a 
 | Message | What to do |
 |---|---|
 | `<day>: <number>, <name>: <value>, usually <mean>` | open the report of that day |
+| `and <n> more in the reports of <days>` | the message is full; open the reports of those days too |
 | `…, more than <n>` or `…, less than <n>` | a fixed line was crossed; open the report |
 | `…: no data`, `… and <n> more numbers with no data` | Prometheus had nothing for that server or app on that day. Look at the agent on that server |
-| `Two-hour slices with no log lines at all, …` | logs were missing for at least two hours. The other numbers of that app are too low for that day |
+| `Two-hour slices with no log lines at all, …` | logs were missing for at least two hours. The other numbers of that app are too low for that day, or `?` when it wrote nothing all day |
 | `no report yet, because there was no connection to the staging server` | the server, the network of the computer, or the key. `~/lotro-daily-report/last-run.log` has the text of ssh. It tries again every hour |
 | `… because the monitoring on the staging server gave no usable answer` | Loki or Prometheus is down or refused a query: `docker ps` and `docker logs obs-loki` on the server |
 | `… because the report command on the staging server failed with exit code <n>` | `~/lotro-daily-report/last-run.log` has the server's text |
 | `… because the numbers of the staging server did not arrive whole, or this computer could not save them` | look at the free disk space of the computer first |
-| `… because this computer could not write the report` | the same: the disk is full, or the folder cannot be written |
+| `… because this computer could not write the report` or `… could not save the numbers` | the same: the disk is full, or the folder cannot be written |
 | `… because daily-report.conf has a bad line <n>`, `… cannot be read` or `… holds no rule` | fix the file |
 
 **Remove it.** On Linux `systemctl --user disable --now lotro-daily-report.timer`, on Windows

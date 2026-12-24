@@ -235,6 +235,19 @@ new_answers 'the day the clocks go back'
 NOW="$("$REAL_DATE" -u -d '2026-10-26 06:10' +%s)" run_script 2026-10-25
 expect 'covers 25 hours with no gap and no overlap' check_slices 2026-10-25 25 '2026-10-24 22:00'
 
+# Each counting query of Loki looks back over its own slice, from the end of that slice.
+counts_cover_the_slices() {
+    local name slices
+    slices="$(sed -n 's/^lines .* start=\([0-9]\{10\}\)0* end=\([0-9]\{10\}\)0* .*/\1 \2/p' "$ANSWERS/calls.log" \
+        | while read -r start end; do echo "$end $((end - start))"; done)"
+    for name in presence auth saves alerts alert-mails; do
+        [ "$(sed -n "s/^$name .* time=\([0-9]*\) | .*\[\([0-9]*\)s\].*/\1 \2/p" "$ANSWERS/calls.log")" = "$slices" ] || return 1
+    done
+}
+CASE='the time of each query'
+expect 'on a day of 25 hours every count covers its own slice' counts_cover_the_slices
+expect 'and every Prometheus query ends with the day' test "$(sed -n 's/^.*9090.* time=\([0-9]*\) | .*/\1/p' "$ANSWERS/calls.log" | sort -u)" = "$("$REAL_DATE" -u -d '2026-10-25 23:00' +%s)"
+
 # ---- 3. The numbers ------------------------------------------------------------------------------------
 
 new_answers 'the numbers'
@@ -344,11 +357,40 @@ awk 'BEGIN { printf "{\"status\":\"success\",\"data\":{\"result\":[{\"stream\":{
 run_script "$DAY"
 expect 'counts what it got and says that it is cut' eval 'has_row path-401-404 "tms-api 404 /same" 5000 && has_row request-lines-cut - 1'
 
+new_answers 'a cut slice with lines of two apps'
+awk 'BEGIN { printf "{\"status\":\"success\",\"data\":{\"result\":["
+    split("frontend tms-api", app, " ")
+    for (a = 1; a <= 2; a++) {
+        printf "%s{\"stream\":{\"container\":\"lotro-prod-%s-1\"},\"values\":[", (a > 1 ? "," : ""), app[a]
+        for (i = 1; i <= 2500; i++) printf "%s[\"%d\",\"404 1 /same\"]", (i > 1 ? "," : ""), i
+        printf "]}"
+    }
+    print "]}}" }' > "$ANSWERS/lines.2.json"
+run_script "$DAY"
+expect 'is cut too' has_row request-lines-cut - 1
+
 new_answers 'two hours without log lines'
 printf '{"status":"success","data":{"result":[%s,%s]}}' "$(series '{"container":"lotro-prod-frontend-1"}' 250)" "$(series '{"container":"lotro-prod-auth-api-1"}' 1)" > "$ANSWERS/presence.4.json"
 printf '{"status":"success","data":{"result":[]}}' > "$ANSWERS/presence.5.json"
 run_script "$DAY"
 expect 'counts the empty slices of each app and of Grafana' eval 'has_row log-gap tms-api 2 && has_row log-gap grafana 2 && has_row log-gap frontend 1 && has_row log-gap auth-api 1'
+
+new_answers 'sources that wrote nothing all day'
+answer presence "$(series '{"container":"lotro-prod-frontend-1"}' 250)"
+answer auth.1 "$(series '{"id":"2623"}' 4)"
+run_script "$DAY"
+expect 'is complete' is_complete
+expect 'every count from their logs is ?, also one that has a 0 or a number' test "$(grep $'\t?$' <<< "$OUTPUT" | sort)" = "$({
+    for group in sign-in token-refused account-new mail-sent mail-retried mail-failed saves overwrites alert alert-mail-failed; do printf '%s\t-\t?\n' "$group"; done
+    for group in path-4xx path-401-404 path-5xx path-499 path-slow-3s path-slow-10s; do printf '%s\t%s\t?\n' "$group" tms-api "$group" auth-api; done
+} | sort)"
+expect 'and their gaps are counted' eval 'has_row log-gap tms-api 12 && has_row log-gap auth-api 12 && has_row log-gap grafana 12 && has_row log-gap frontend 0'
+
+new_answers 'a source with one slice that is not empty'
+answer presence "$(series '{"container":"lotro-prod-frontend-1"}' 250)" "$(series '{"container":"lotro-prod-tms-api-1"}' 250)" "$(series '{"container":"lotro-prod-auth-api-1"}' 250)"
+printf '{"status":"success","data":{"result":[%s]}}' "$(series '{"container":"obs-grafana"}' 1)" > "$ANSWERS/presence.7.json"
+run_script "$DAY"
+expect 'has counts that are only too low' eval 'has_row log-gap grafana 11 && has_row alert-mail-failed - 0 && has_no_group alert'
 
 new_answers 'Prometheus answers with no series'
 for name in services memory swap cpu oom disk days-left backup-database; do answer "$name"; done

@@ -257,6 +257,32 @@ public sealed class EmailDispatchConsumerTests
     }
 
     /// <summary>
+    /// The mail is out, so it is not lost, although the broker parks the message after this delivery.
+    /// </summary>
+    [Fact]
+    public async Task OnDeliveredAsync_WhenTheAckFailsAfterTheMailWasSent_ShouldNotLogTheMailAsLost()
+    {
+        // Arrange
+        using CapturingLoggerFactory loggerFactory = new();
+        IChannel channel = Substitute.For<IChannel>();
+        channel.BasicAckAsync(DeliveryTag, false, Arg.Any<CancellationToken>())
+            .Returns(_ => ValueTask.FromException(new InvalidOperationException("The channel is closed.")));
+        await using ServiceProvider services = BuildDeliveryServices(new StubEmailProcessor(() => Result.Success()));
+        using EmailDispatchConsumer consumer = CreateConsumerOnTheFakeClock(services, loggerFactory);
+
+        // Act
+        Task delivering = consumer.OnDeliveredAsync(
+            channel, Delivery(RabbitMqTopology.EmailDeliveryLimit), CancellationToken.None);
+        await _clock.WaitForNextTimerAsync();
+        _clock.Advance(TimeSpan.FromSeconds(30));
+        await delivering.WaitAsync(WaitLimit);
+
+        // Assert
+        loggerFactory.Entries.Count(entry => entry.EventId.Id == EventIds.EmailConsumerUnexpectedError).ShouldBe(1);
+        loggerFactory.Entries.Count(entry => entry.EventId.Id == EventIds.EmailConsumerRetriesExhausted).ShouldBe(0);
+    }
+
+    /// <summary>
     /// The broker puts an unacknowledged delivery back when the channel closes, and the next start handles it.
     /// </summary>
     [Theory]
@@ -633,10 +659,17 @@ public sealed class EmailDispatchConsumerTests
     }
 
     /// <summary>
-    /// An inbox with no rows. It opens no connection and answers the duplicate check with "not seen".
+    /// An inbox with no rows. It opens no connection, answers the duplicate check with "not seen", and takes
+    /// the row of a sent mail without writing it anywhere.
     /// </summary>
-    private sealed class EmptyInboxInterceptor : DbCommandInterceptor, IDbConnectionInterceptor
+    private sealed class EmptyInboxInterceptor : DbCommandInterceptor, IDbConnectionInterceptor, ISaveChangesInterceptor
     {
+        public ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+            => ValueTask.FromResult(InterceptionResult<int>.SuppressWithResult(1));
+
         public ValueTask<InterceptionResult> ConnectionOpeningAsync(
             DbConnection connection,
             ConnectionEventData eventData,

@@ -12,8 +12,8 @@ namespace LotroKoniecDev.TranslationSystem.Contracts.Translations;
 /// <c>fill-identical</c> link can fill (#1587, #1648).
 /// </param>
 /// <param name="FillableWithOtherTextCount">
-/// How many of them hold another text than the asked row's form shows. An empty row holds no text, so it
-/// counts. At 0 a copy of the asked row's own text would write nothing (#1648).
+/// How many of them hold another text than the asked row's form shows. An empty row counts, unless the asked
+/// row has no Polish either. At 0 a copy of the asked row's own text would write nothing (#1648).
 /// </param>
 public sealed record SameSourceTextTranslationsResponse(
     IReadOnlyCollection<SameSourceTextItemResponse> Items,

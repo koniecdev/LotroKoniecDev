@@ -59,8 +59,10 @@ authorized for + pagination/collection navigation) under the HATEOAS vendor medi
     from translation work; `upsert`/`approve` would be dead transitions). `GetTranslation` projects
     the removal flag to drive this; `ListTranslations` already excludes removed rows, so list items
     are never removed.
-  - `upsert` → `PUT /api/v1/translations/{id}/translated-text` (the row's own address since #1588) — for any non-removed row (the caller reaching a
-    translation read is already ≥ Translator).
+  - On a row with nothing to translate (status `NothingToTranslate`, #1421) → **self only** too, in the
+    detail and in the list, which shows such a row only when the status filter asks for it.
+  - `upsert` → `PUT /api/v1/translations/{id}/translated-text` (the row's own address since #1588) — for any non-removed row that has something to
+    translate (the caller reaching a translation read is already ≥ Translator).
   - `approve` → `POST /api/v1/translations/{id}/approve` — on a proposal, not on the row (spec
     0014): on the waiting proposal, and on the live one of a `NeedsReview` row, only when the caller
     is **Admin** and the row is not removed. An `Approved`
@@ -104,7 +106,8 @@ authorized for + pagination/collection navigation) under the HATEOAS vendor medi
       `upsert` (+ `approve` for admins on Draft/NeedsReview) and the envelope with
       `self`/`first`/`last` (+ `previous`/`next` where applicable).
 - [ ] Under the vendor media type, `GET /api/v1/translations/{id}` returns `self` (+ `upsert`/
-      `approve` per the rules above); a soft-removed row returns `self` only.
+      `approve` per the rules above); a soft-removed row and a row with nothing to translate return `self`
+      only.
 - [ ] A **Translator** (non-admin) never sees `approve`; an **Admin** sees `approve` only on
       Draft/NeedsReview rows.
 - [ ] Pagination links preserve the active `search`/`status` filters and the page bounds.

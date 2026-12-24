@@ -704,6 +704,12 @@ The owner decisions made after 13 November, and the gaps the reviews of this spe
   `WaitingProposalId` in their own write and never touch `LiveProposalId`. A ticket that adds an origin
   value or a column to the proposal reads "Contract → Domain" first: the enums are complete, the
   columns are not.
+  - **#1345 and #1385, a row that loses its last Polish (added by #1421, 2026-12-24).** It becomes
+    `Untranslated` (the status rules above), also when its English has nothing to translate: the wiki
+    gives `NothingToTranslate` only in an import or by the admin. Such a row is then back on the
+    translators' list, where its text cannot be translated. Ask the owner before that code whether it
+    should get `NothingToTranslate` instead. On 2026-12-24, 534 live rows on prod had Polish and an
+    English that matches the rule.
 
 ### Change of 2026-11-30 (#1497)
 

@@ -72,7 +72,7 @@ not with the file or the catalog.
 - **Mass-removal guard** evaluated after Pass 1, before any write — semantics unchanged.
 - **Pass 2 — apply inside the one existing transaction** (`IUnitOfWork.ExecuteInTransactionAsync`,
   retrying execution strategy owns the boundary, as today):
-  - *Added:* re-stream the upload, filter to added keys, `Translation.CreateUntranslated` per row,
+  - *Added:* re-stream the upload, filter to added keys, `Translation.Create` per row,
     feed straight into the binary COPY in batches — `IBulkTranslationInserter` accepts a stream
     (`IAsyncEnumerable<Translation>`), never a full list.
   - *Source-changed:* while streaming, buffer `(TranslationId, new TranslationSource)` up to the

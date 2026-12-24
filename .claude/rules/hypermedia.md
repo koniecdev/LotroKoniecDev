@@ -19,7 +19,7 @@ record". This file holds the detail.
 `ILinkFactory` replays the *target* endpoint's own policy (`IAllowAnonymous` →
 `AuthorizationPolicy.CombineAsync` incl. the fallback → `IAuthorizationService`) before it emits a
 link, so a rel is never advertised to a caller who would get 401/403 following it. A link factory
-encodes *state* rules only (removed, `Draft`/`NeedsReview`, `Unprocessed`). A write that changes
+encodes *state* rules only (removed, `NothingToTranslate`, `Draft`/`NeedsReview`, `Unprocessed`). A write that changes
 more rows than its address names gets its own endpoint and rel, and its link sits where the server
 knows the state rule (`fill-identical` on the panel of identical rows; ADR-0040 amendment, #1587).
 The TMS service document (`GET /`) advertises only what the caller may already reach, and it lets

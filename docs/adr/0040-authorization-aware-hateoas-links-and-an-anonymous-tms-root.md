@@ -1,6 +1,6 @@
 # ADR-0040: Authorization-aware HATEOAS link emission, and an anonymous TMS service document
 
-**Status:** Accepted (amended 2026-11-27 — see "Amendment: a write that changes more than its address names"; amended 2026-12-05 — see "Amendment: a save goes to the address of the row's text")
+**Status:** Accepted (amended 2026-11-27 — see "Amendment: a write that changes more than its address names"; amended 2026-12-05 — see "Amendment: a save goes to the address of the row's text"; amended 2026-12-24 — see "Amendment: a second state rule drops the save link")
 **Date:** 2026-08-05
 **Decision-makers:** Solo maintainer
 **Related:** #608 (the ticket), #309 (anonymous translation browsing), #153 (link-driven frontend affordances), ADR-0031 (deletion grace window — the auth link set this must not disturb), `LinkFactory`, `DiscoveryLinkFactory` (both systems), `DiscoveryCache` (frontend)
@@ -224,3 +224,16 @@ Owner decision on #1588 (written into the ticket on 2026-11-27): the save of a r
   the old address is gone (405).
 - **What stays.** Every rule above. The link is replayed against the target endpoint's policy, and
   the link factory adds only the state rule (removed).
+
+## Amendment: a second state rule drops the save link (2026-12-24, #1421)
+
+Until #1421, removal was the only state rule that took `upsert` and `same-source-text` off a row, and
+the amendment above says so. A row with nothing to translate (status `NothingToTranslate`, wiki
+`Mechanizm-diff`) takes no Polish either, so it also carries only `self`, in the detail and in the list.
+
+- **What the website does.** A loaded row with no `upsert` link gets the API's own 422 sentence for its
+  case. The website picks the sentence by the row's status: `NothingToTranslate` is "nothing to
+  translate", any other status is "removed". A removed row can have the status too. Both sentences are
+  then true, and the page shows the first.
+- **What stays.** Every rule above. A link factory adds only state rules, and the row's own status is
+  one. A later state rule that drops the link needs its own sentence on the website in the same change.

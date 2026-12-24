@@ -1228,6 +1228,33 @@ proposal. Back on the newer release, the next save of that row marks it approved
 text, and the next rebuild of the translation file puts a text nobody approved into the game. Roll
 forward instead.
 
+**A rollback to a release without #1421 needs one SQL statement once an import has run with #1421.**
+That import gives rows the status `NothingToTranslate`, and #1822 gives it to the rows that were in the
+database before. A release without #1421 does not know the name and cannot read such a row: there the
+list, the progress on the home page, the dashboard and an import fail (checked on the release before it,
+2026-12-24). So an import cannot repair it; this statement does. On the box, after the
+[shell helpers](#shell-helpers-paste-first):
+
+```bash
+read -rs PGPASSWORD && export PGPASSWORD    # neondb_owner's password: Neon console → Connect
+TRANSLATION='host=<direct host> dbname=lotro_translation user=neondb_owner sslmode=require'
+psql_in "$TRANSLATION" -c "UPDATE translation.\"Translations\" SET \"Status\" = 'Untranslated' WHERE \"Status\" = 'NothingToTranslate'"
+unset PGPASSWORD
+```
+
+- **When.** Right before a rollback by hand to a release without #1421, and right after an automatic one
+  to such a release. An automatic rollback goes that far back only on the first deploy with #1421, on
+  each box on its own, or on a deploy that starts from such an older image again.
+- **Why raw SQL is safe here.** Such a row has no Polish and no proposal, so its text and its proposals
+  cannot get out of step.
+- **It takes the status away for good.** An import judges only a row that it adds or whose English it
+  changes, so no later import gives the status back to the others. After you roll forward, run the step of
+  #1822 again. Until then about 59,000 rows (2026-12-24) are back on the translators' list and in the
+  progress numbers. Once #1422 is live, the statement also drops the marks the admin set by hand, and
+  nothing brings those back.
+- **Run no import** from the start of the first deploy with #1421 on a box until its smoke has passed:
+  the new containers already serve then, and a red smoke puts the older release back.
+
 ### One-time setup per environment
 
 **Precondition: the box needs a `deploy` user that owns the stack.** CD connects as `deploy` and
@@ -1411,8 +1438,8 @@ Rolling back = deploying the previous tag. The tag that is live now is the `IMAG
 one it replaced (`PREVIOUS_IMAGE_TAG=…` in the job log, plus the deployed tag in the run summary).
 GHCR keeps every `sha-<short>`, so any commit built on `main` can still be deployed (an image built
 from a branch or a tag fails the check). Deployable is not the same as safe: since #1497, never roll
-back to a commit before #1384, and a rollback to one without #1497 freezes rows (see [What
-`deploy.yml` does](#what-deployyml-does)). The config that
+back to a commit before #1384, a rollback to one without #1497 freezes rows, and a rollback to one
+without #1421 needs one SQL statement first (see [What `deploy.yml` does](#what-deployyml-does)). The config that
 was live before the last deploy sits in `/opt/lotro/.previous/`: restore those three files first if
 you are undoing a compose or Caddyfile change, not just an image change.
 

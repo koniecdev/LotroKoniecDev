@@ -164,7 +164,8 @@ From the gate comment (2026-11-27):
   FilledCount, bool TranslationSaved)`. `TranslationSaved` says whether this row was written.
 - **Errors:** the save's: 400 (`Translations.Validation`,
   `TranslationEntity.TranslatedText.PlaceholderCountMismatch`), 403, 404 (`TranslationEntity.NotFound`),
-  409 (a parallel change), 422 (`TranslationEntity.CannotEditRemoved`), 429
+  409 (a parallel change), 422 (`TranslationEntity.CannotEditRemoved`, and since #1421
+  `TranslationEntity.CannotEditNothingToTranslate`), 429
   (`Translations.SaveBudgetExhausted`, `Translations.OverwriteBudgetExhausted`).
 - **Panel:** `SameSourceTextTranslationsResponse` gains `EmptyIdenticalCount` and `Links`.
 - **Files touched:** none. No migration.
@@ -216,9 +217,9 @@ aggregate still needs a measured bottleneck (`CLAUDE.md`, "The domain model stay
 
 ## Duties for #1421
 
-#1421 gives its status only to rows with no Polish, so a row filled by this button keeps its Polish
-(owner decision 1). When #1421 lands, a row with that status is not empty: the fill query and the panel's
-count must leave it out.
+Done in #1421. It gives its status only to rows with no Polish, so a row filled by this button keeps its
+Polish (owner decision 1). A row with that status is not empty: the fill query, the panel and the panel's
+numbers leave it out, and the panel of such a row is a 404.
 
 ## Open questions
 

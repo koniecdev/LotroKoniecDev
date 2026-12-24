@@ -1,6 +1,6 @@
 # ADR-0011: Npgsql COPY for the import added-rows write path
 
-**Status:** Accepted (amended 2026-07-02 — spec 0006/#290 supersedes the buffered pipeline with the streaming two-pass import; the COPY port now takes a stream — see the amendment note at the end)
+**Status:** Accepted (amended 2026-07-02 — spec 0006/#290 supersedes the buffered pipeline with the streaming two-pass import; the COPY port now takes a stream — see the amendment note at the end; amended 2026-12-24 — an added row can start with another status, #1421)
 **Date:** 2026-06-28
 **Decision-makers:** Solo maintainer
 **Related:** spec 0004 (bulk/set-based import — this decision's spec), spec 0001 (import lifecycle + the five diff outcomes), #208 / spec 0003 (lifted the upload cap — this is its performance follow-up), ADR-0001 (slim SRP handlers), ADR-0007 (a non-repository persistence `Store` port precedent)
@@ -120,3 +120,11 @@ import: Pass 1 streams the upload and a compact hashed catalog projection into a
 plan in chunks inside the same transaction — and this ADR's `COPY` port takes a **stream**
 (`IAsyncEnumerable<Translation>`) instead of a materialized list. Everything else here stands,
 including the pre-commitment that the source-change transition stays in C#.
+
+## Amendment: an added row can start as `NothingToTranslate` (2026-12-24, #1421)
+
+The Context says every added row is `Untranslated` "with no conditional logic". Since #1421 the row's
+constructor also asks whether its English has anything to translate, and gives the row the status
+`NothingToTranslate` when it has not. The decision here does not change: the rule runs in the aggregate,
+in C#, while the added rows stream, and the `COPY` writes the status the aggregate holds. The factory is
+now `Translation.Create`.

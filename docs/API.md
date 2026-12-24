@@ -200,8 +200,8 @@ ids use the `:guid` constraint.
 
 `JsonStringEnumConverter` is registered, so enums are **strings** on the wire.
 
-- **`TranslationStatus`**: `Untranslated`, `Draft`, `Approved`, `NeedsReview` (plus `Unset`, never
-  sent). See [DOMAIN.md §state machine](DOMAIN.md#maszyna-stanów-translation--cykl-aktualizacji-spec-0001).
+- **`TranslationStatus`**: `Untranslated`, `Draft`, `Approved`, `NeedsReview`,
+  `NothingToTranslate` (plus `Unset`, never sent). See [DOMAIN.md §state machine](DOMAIN.md#maszyna-stanów-translation--cykl-aktualizacji-spec-0001).
 - **`GameVersionStatus`**: `Unprocessed`, `Processed`, `Superseded` (plus `Unset`, never sent).
 
 ---
@@ -216,8 +216,8 @@ Hypermedia links are **opt-in** (`Hateoas.Abstractions/MediaTypes.cs`, spec 0002
   array of `{ "href", "rel", "method" }`.
 
 A link appears only when the caller may follow it (ADR-0040): the link factory replays the target
-endpoint's own policy, and the slice adds the state rules (a soft-removed translation gets only
-`self`; `approve` sits on the proposal a reviewer may approve, spec 0014). Pagination links appear only when they lead to
+endpoint's own policy, and the slice adds the state rules (a soft-removed translation and one with
+nothing to translate (#1421) get only `self`; `approve` sits on the proposal a reviewer may approve, spec 0014). Pagination links appear only when they lead to
 another page, so a boundary rel is left out on the page it points at (#545); an `after` answer is on
 no numbered page, so it keeps `first-page`, and `last-page` while the list has rows (ADR-0077). Treat the link set as
 "what can I do next", and never hard-code a URL you can read from a rel (ADR-0041).
@@ -425,7 +425,7 @@ number (#624). Otherwise **422** (`GameVersionEntity.ProcessedCannotBeDeleted` /
 | `GET` | `/api/v1/translations` | **anonymous** (read-only browse, #309; no author without a user, #1543) | **200** `PaginationResponse<TranslationListItemResponse>` · **400** (an option value that does not bind, such as `status=Banana`, `match=foo` or an empty `match=`; a status or match name is case-sensitive. Also a `match` that binds to a number which is not a mode, such as `match=7`, `match=-1` or `match=WholeWord,WholeText` (binding adds the names of a comma list up to 3): `Translations.UnknownSearchMatch`.) |
 | `GET` | `/api/v1/translations/stats` | `RequireTranslatorRole` | **200** `TranslationStatsResponse` |
 | `GET` | `/api/v1/translations/{id:guid}` | `RequireTranslatorRole` | **200** `TranslationDetailResponse` · **404** |
-| `GET` | `/api/v1/translations/{id:guid}/same-source-text` | `RequireTranslatorRole` | **200** `SameSourceTextTranslationsResponse` · **404** (unknown or soft-removed row) — see below |
+| `GET` | `/api/v1/translations/{id:guid}/same-source-text` | `RequireTranslatorRole` | **200** `SameSourceTextTranslationsResponse` · **404** (unknown row, soft-removed row, or a row with nothing to translate) — see below |
 | `PUT` | `/api/v1/translations/{id:guid}/translated-text` | `RequireTranslatorRole` | **200** `TranslationDetailResponse` · **400** · **403** · **404** · **409** · **422** · **429** |
 | `POST` | `/api/v1/translations/{id:guid}/fill-identical` | `RequireTranslatorRole` | **200** `FillIdenticalTranslationsResponse` · **400** · **403** · **404** · **409** · **422** · **429** — see below |
 | `POST` | `/api/v1/translations/{id:guid}/approve` | `RequireAdminRole` | **204** · **400** · **403** · **404** · **409** · **422** |
@@ -440,7 +440,7 @@ unknown name, such as the old `lang`, is ignored.
 |---|---|---|---|
 | `search` | string? | — | case-insensitive search of the English source **or** the Polish, trimmed first; `match` decides how it must match. Every character of the term matches itself. A term made only of the digits 0–9 also matches the rows whose `FileId` or `GossipId` equals it, and `FileId:GossipId` also matches that one row (#1406). An id match only adds rows, in every `match` mode: the text match always runs |
 | `match` | `TranslationSearchMatch` | `Contains` | how `search` must match (#1477): `Contains` anywhere in the text (`ILIKE`, LIKE special characters escaped); `WholeWord` with no letter, digit or `_` right before or after it; `WholeText` the whole text, ignoring white space at both edges and one grammar mark at the end (`[`, 1 to 4 ASCII letters, `]`, such as `[E]`). `WholeWord` and `WholeText` run as a PostgreSQL regex (`~*`) with every ASCII character that is not a letter or digit escaped. Without `search` it changes nothing. The pager links keep it, and leave out `Contains` |
-| `status` | `TranslationStatus`? | — | filter; `NeedsReview` is the "needs retranslation" view |
+| `status` | `TranslationStatus`? | — | filter; `NeedsReview` is the "needs retranslation" view. Without it the list leaves out the rows with nothing to translate, a search included; `NothingToTranslate` shows them (#1421) |
 | `page` | int | `1` | at least 1 |
 | `pageSize` | int | `50` | clamped to 1–100 |
 | `sort` | string? | — | multi-field sort, §6 (`fileId`, `gossipId`, `status`, `submittedAt`) |
@@ -449,7 +449,8 @@ unknown name, such as the old `lang`, is ignored.
 | `changeWaiting` | bool | `false` | only `Approved` rows with a newer waiting proposal: the website's „Poprawka czeka” filter (spec 0014). It combines with every other filter |
 | `after` | string? | — | a row's `place` from an earlier answer of this list (ADR-0077, #1490): the answer holds at most `pageSize` rows that come **after** that place, with the same filters and the same default order, and `page` is ignored. A blank value counts as absent. A place the API cannot read (bad text, a number out of range), a place made for the other order (`mine` on or off), and `after` together with `sort` give **400** `Translations.UnreadablePlace` or `Translations.AfterWithSort`. A save never moves a row to a later place in either default order, so the first row after a saved row's old place is its next row. The pager links never carry it |
 
-Soft-removed rows are always left out. Default order `(FileId, GossipId)`, or newest written first with
+Soft-removed rows are always left out, and rows with nothing to translate come back only with
+`status=NothingToTranslate`. Default order `(FileId, GossipId)`, or newest written first with
 `mine=true`. Anonymous callers get the items without any links. A caller with no user (no token, a
 refused (for example expired) token, or a service token) gets every item with `submitter: null`
 and `proposalToApprove.author: null` (#1543, #1544).
@@ -480,7 +481,8 @@ the body. Every save adds a waiting proposal that replaces the waiting one (spec
 row stays `Approved` and keeps its text in the file until someone approves the new proposal; a row
 with no live text becomes `Draft`. A save never rebuilds the file. Two saves at once
 on one row → **409** for the second (`Db.ConcurrencyConflict`), and so does a save after another write
-changed the row it read. A soft-removed row → **422** (`TranslationEntity.CannotEditRemoved`); unknown
+changed the row it read. A soft-removed row → **422** (`TranslationEntity.CannotEditRemoved`); a row
+with nothing to translate → **422** (`TranslationEntity.CannotEditNothingToTranslate`, #1421); unknown
 row id → **404**. `translatedText` must hold exactly as many `<--DO_NOT_TOUCH!-->` placeholders as
 the row's current English, never its previous English: otherwise → **400**
 (`TranslationEntity.TranslatedText.PlaceholderCountMismatch`), because the patcher cuts the text on
@@ -580,20 +582,23 @@ the server finds the rows to fill at the moment of the save, and the client neve
 It writes the text into every other live row with no Polish whose `SourceText`, `ArgsOrder` and
 `ArgsId` equal this row's, and into this row only when the text differs from the text the form shows
 (its waiting proposal, else its live text; the stored form, without the characters and the line breaks
-at the end that the save removes). Rows with Polish and removed rows never change. Every write is a
+at the end that the save removes). Rows with Polish, removed rows and rows with nothing to translate
+(#1421) never change. Every write is a
 waiting proposal of the caller; a copy has the origin `IdenticalTextCopy` and links to the proposal it copies
 (spec 0014). A fill never rebuilds the game file. Another write that changes this row after it was
 read → **409** (`Db.ConcurrencyConflict`), and every permit is handed back. The rows are saved in one transaction: a parallel change of one of them is a **409** and no
 row changes. A plain translator spends one save permit per written row (ADR-0072 amendment of
 2026-11-27): a copy that does not fit is a **429** `Translations.SaveBudgetExhausted`, and every permit
 is handed back, also after a 409. The checks and the other answers are the save's (**400** for an
-empty or too long text or a different placeholder count, **404**, **422** for a removed row). The
+empty or too long text or a different placeholder count, **404**, **422** for a removed row or a row
+with nothing to translate). The
 answer is `FillIdenticalTranslationsResponse { translation, filledCount, translationSaved }`, where
 `translationSaved` says whether this row was written. Clients follow the panel's `fill-identical` rel.
 
-`TranslationStatsResponse` (mini dashboard): `{ total, translated, approved, remaining }` over the
-active (non-removed) catalog. `translated` = rows with Polish (Draft + Approved + NeedsReview),
-`remaining` = `total - approved`. It comes from a **30 s server-side cache** (`HybridCache`,
+`TranslationStatsResponse` (mini dashboard): `{ total, translated, approved, remaining,
+nothingToTranslate }` over the active (non-removed) catalog. `total` = the rows with something to
+translate, `translated` = rows with Polish (Draft + Approved + NeedsReview), `remaining` =
+`total - approved`. `nothingToTranslate` counts the rows every other number leaves out (#1421). It comes from a **30 s server-side cache** (`HybridCache`,
 AUDIT-EF-04), so the numbers can lag a write by up to 30 s.
 
 ### 8.3 Import (`POST /game-versions/{id}/import`)
@@ -673,8 +678,9 @@ a fragment, so Polish approved for an older English never lands over a changed t
 | `GET` | `/api/v1/progress` | **anonymous** | `PublicProgressResponse` |
 
 The landing page's public numbers (#309): `{ total, translated, approved, currentGameVersion }` over
-the active catalog — the same grouping as `/translations/stats` — plus the newest **Processed** game
-version (`null` until the first import). A separate public contract with totals only, from a **30 s
+the active catalog — the same grouping as `/translations/stats`, so `total` leaves out the rows with
+nothing to translate (#1421) — plus the newest **Processed** game version (`null` until the first
+import). A separate public contract with totals only, from a **30 s
 server-side cache** (`HybridCache`).
 
 ### 8.6 Contribution data export (`GET /translators/me/data-export`)
@@ -752,10 +758,10 @@ Rels on resources and collections:
 | rel | Method | Target | Appears when |
 |---|---|---|---|
 | `self` | GET | the resource / list page | always — except on a translation for a caller who is not a translator (every link there needs a login) |
-| `upsert` | PUT | `/api/v1/translations/{id}/translated-text` | caller is `Translator`/`Admin`, translation not soft-removed (the save names its row, so it is not in the service document; #1588) |
+| `upsert` | PUT | `/api/v1/translations/{id}/translated-text` | caller is `Translator`/`Admin`, translation not soft-removed and with something to translate (#1421) (the save names its row, so it is not in the service document; #1588) |
 | `approve` | POST | `/api/v1/translations/{id}/approve` | on a proposal: caller is `Admin` **and** the proposal is the waiting one, or the live one on a NeedsReview row; the row is not removed (spec 0014) |
-| `same-source-text` | GET | `/api/v1/translations/{id}/same-source-text` | caller is `Translator`/`Admin`, translation not soft-removed (#1347) |
-| `fill-identical` | POST | `/api/v1/translations/{id}/fill-identical` | on the `same-source-text` answer: the caller passes the endpoint's policy **and** at least one other live row with no Polish has the same text and args (#1587, ADR-0040 amendment) |
+| `same-source-text` | GET | `/api/v1/translations/{id}/same-source-text` | caller is `Translator`/`Admin`, translation not soft-removed (#1347) and with something to translate (#1421) |
+| `fill-identical` | POST | `/api/v1/translations/{id}/fill-identical` | on the `same-source-text` answer: the caller passes the endpoint's policy **and** at least one other live row still to translate has the same text and args (#1587, ADR-0040 amendment) |
 | `bulk-approve` | POST | `/api/v1/translations/approve` | on the translations collection, caller is `Admin` |
 | `register` | POST | `/api/v1/game-versions` | on the game-versions collection, caller is `Admin` |
 | `delete` | DELETE | `/api/v1/game-versions/{id}` | caller is `Admin` **and** the version is not `Processed` (#624) |

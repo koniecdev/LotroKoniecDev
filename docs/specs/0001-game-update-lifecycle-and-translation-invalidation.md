@@ -203,7 +203,10 @@ For every row of the uploaded export, compared against the stored source state b
   no parallel invalidation bool, so illegal combinations (`Approved` **and** invalidated) are
   unrepresentable. Invalidation = transition to `NeedsReview` (+ `PreviousSourceText` set);
   approve = `Draft`/`NeedsReview` → `Approved`. #93's "add states only when a slice needs them"
-  is now satisfied: this spec is the slice that needs it.
+  is now satisfied: this spec is the slice that needs it. #1421 added a fifth value,
+  `NothingToTranslate`, for a row with no Polish whose English has nothing to put into Polish (wiki
+  `Mechanizm-diff`): an import gives it to an added row, and judges a source-changed row with no Polish
+  again, both ways.
 
 ### Distribution — the cacheable translation file
 
@@ -346,7 +349,7 @@ For every row of the uploaded export, compared against the stored source state b
   (ETag). Additive patcher slice (M2-20) sanctioned via the ADR-0002 freeze amendment; the
   desktop app (M4, Avalonia — ADR-0033) is a GUI over the same flow.
 - **Q6 — Invalidation modeling:** single status enum `Untranslated | Draft | Approved |
-  NeedsReview`; no parallel bool.
+  NeedsReview`; no parallel bool. (#1421 added `NothingToTranslate` to the same enum.)
 
 ## Assumptions
 

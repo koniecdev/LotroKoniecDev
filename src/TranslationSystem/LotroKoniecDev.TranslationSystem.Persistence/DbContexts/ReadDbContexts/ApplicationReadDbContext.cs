@@ -2,6 +2,7 @@ using LotroKoniecDev.TranslationSystem.Persistence.Converters;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.GameVersionAggregate;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslatorAggregate;
+using LotroKoniecDev.TranslationSystem.ReadModels.Catalog;
 using LotroKoniecDev.TranslationSystem.ReadModels.EntityFramework;
 using LotroKoniecDev.TranslationSystem.ReadModels.Projections;
 using Microsoft.EntityFrameworkCore;
@@ -23,6 +24,12 @@ internal sealed class ApplicationReadDbContext : DbContext, IApplicationReadDbCo
     public DbSet<PrecomputedTranslationFileReadModel> PrecomputedTranslationFiles => Set<PrecomputedTranslationFileReadModel>();
 
     public DbSet<TranslatorReadModel> Translators => Set<TranslatorReadModel>();
+
+    public DbSet<CatalogEntryReadModel> CatalogEntries => Set<CatalogEntryReadModel>();
+
+    public DbSet<CatalogTextSlotReadModel> CatalogTextSlots => Set<CatalogTextSlotReadModel>();
+
+    public DbSet<CompanionDatasetReadModel> CompanionDatasets => Set<CompanionDatasetReadModel>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {

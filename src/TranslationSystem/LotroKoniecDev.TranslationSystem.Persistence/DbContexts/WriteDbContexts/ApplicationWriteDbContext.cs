@@ -3,6 +3,7 @@ using System.Reflection;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.Entities;
+using LotroKoniecDev.TranslationSystem.Persistence.Catalog;
 using LotroKoniecDev.TranslationSystem.Persistence.Converters;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.Abstractions;
 using LotroKoniecDev.TranslationSystem.Persistence.SaveBudget;
@@ -29,6 +30,12 @@ internal sealed class ApplicationWriteDbContext : DbContext, IUnitOfWork
     public DbSet<Translator> Translators => Set<Translator>();
 
     public DbSet<TranslationSave> TranslationSaves => Set<TranslationSave>();
+
+    public DbSet<CatalogEntry> CatalogEntries => Set<CatalogEntry>();
+
+    public DbSet<CatalogTextSlot> CatalogTextSlots => Set<CatalogTextSlot>();
+
+    public DbSet<CompanionDataset> CompanionDatasets => Set<CompanionDataset>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
@@ -93,8 +100,8 @@ internal sealed class ApplicationWriteDbContext : DbContext, IUnitOfWork
     {
         modelBuilder.HasDefaultSchema(DatabaseSchemas.Translation);
 
-        // For the trigram indexes in TranslationConfiguration. The migrator role must be allowed to
-        // run CREATE EXTENSION.
+        // For the trigram indexes in TranslationConfiguration and CatalogEntryConfiguration. The migrator
+        // role must be allowed to run CREATE EXTENSION.
         modelBuilder.HasPostgresExtension("pg_trgm");
 
         modelBuilder.ApplyConfigurationsFromAssembly(Assembly.GetExecutingAssembly());

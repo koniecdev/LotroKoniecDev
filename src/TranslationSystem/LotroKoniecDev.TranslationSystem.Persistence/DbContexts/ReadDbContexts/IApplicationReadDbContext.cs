@@ -1,6 +1,7 @@
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.GameVersionAggregate;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslatorAggregate;
+using LotroKoniecDev.TranslationSystem.ReadModels.Catalog;
 using LotroKoniecDev.TranslationSystem.ReadModels.Projections;
 using Microsoft.EntityFrameworkCore;
 
@@ -17,4 +18,10 @@ public interface IApplicationReadDbContext
     DbSet<PrecomputedTranslationFileReadModel> PrecomputedTranslationFiles { get; }
 
     DbSet<TranslatorReadModel> Translators { get; }
+
+    DbSet<CatalogEntryReadModel> CatalogEntries { get; }
+
+    DbSet<CatalogTextSlotReadModel> CatalogTextSlots { get; }
+
+    DbSet<CompanionDatasetReadModel> CompanionDatasets { get; }
 }

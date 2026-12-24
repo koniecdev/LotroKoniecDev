@@ -19,7 +19,7 @@ namespace LotroKoniecDev.TranslationSystem.Persistence.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("translation")
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "pg_trgm");
@@ -243,6 +243,126 @@ namespace LotroKoniecDev.TranslationSystem.Persistence.Migrations
                     b.ToTable("Translators", "translation");
                 });
 
+            modelBuilder.Entity("LotroKoniecDev.TranslationSystem.Persistence.Catalog.CatalogEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Category")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<int>("Did")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<int?>("Level")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Name");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Name"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("Name"), new[] { "gin_trgm_ops" });
+
+                    b.HasIndex("Did", "Kind")
+                        .IsUnique();
+
+                    b.HasIndex("Kind", "Category", "Level", "Name");
+
+                    b.ToTable("CatalogEntries", "translation");
+                });
+
+            modelBuilder.Entity("LotroKoniecDev.TranslationSystem.Persistence.Catalog.CatalogTextSlot", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("EntryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("EntryId");
+
+                    b.Property<int>("FileId")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("GossipId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int?>("ObjectiveIndex")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EntryId", "SortOrder")
+                        .IsUnique();
+
+                    b.HasIndex("FileId", "GossipId");
+
+                    b.ToTable("CatalogTextSlots", "translation");
+                });
+
+            modelBuilder.Entity("LotroKoniecDev.TranslationSystem.Persistence.Catalog.CompanionDataset", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("ImportedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ImportedById")
+                        .HasColumnType("uuid")
+                        .HasColumnName("ImportedById");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.ComplexCollection(typeof(List<Dictionary<string, object>>), "PerKind", "LotroKoniecDev.TranslationSystem.Persistence.Catalog.CompanionDataset.PerKind#CompanionKindCounts", b1 =>
+                        {
+                            b1.IsRequired();
+
+                            b1.Property<int>("DanglingSlots");
+
+                            b1.Property<int>("Entries");
+
+                            b1.Property<string>("Kind")
+                                .IsRequired();
+
+                            b1.Property<int>("MatchedSlots");
+
+                            b1.Property<int>("Slots");
+
+                            b1
+                                .ToJson("PerKind")
+                                .HasColumnType("jsonb");
+                        });
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ImportedById");
+
+                    b.ToTable("CompanionDatasets", "translation");
+                });
+
             modelBuilder.Entity("LotroKoniecDev.TranslationSystem.Persistence.SaveBudget.TranslationSave", b =>
                 {
                     b.Property<Guid>("Id")
@@ -448,6 +568,24 @@ namespace LotroKoniecDev.TranslationSystem.Persistence.Migrations
                     b.HasOne("LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities.Translation", null)
                         .WithMany()
                         .HasForeignKey("TranslationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("LotroKoniecDev.TranslationSystem.Persistence.Catalog.CatalogTextSlot", b =>
+                {
+                    b.HasOne("LotroKoniecDev.TranslationSystem.Persistence.Catalog.CatalogEntry", null)
+                        .WithMany()
+                        .HasForeignKey("EntryId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("LotroKoniecDev.TranslationSystem.Persistence.Catalog.CompanionDataset", b =>
+                {
+                    b.HasOne("LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.Entities.Translator", null)
+                        .WithMany()
+                        .HasForeignKey("ImportedById")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

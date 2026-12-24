@@ -2,6 +2,7 @@ using LotroKoniecDev.SharedKernel.StronglyTypedIds;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.GameVersionAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
+using LotroKoniecDev.TranslationSystem.Primitives.Catalog;
 using LotroKoniecDev.TranslationSystem.Primitives.Projections;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
@@ -34,6 +35,10 @@ public static class StronglyTypedIdsConverters
         configurationBuilder
             .Properties<PrecomputedTranslationFileId>()
             .HaveConversion<StronglyTypedIdValueConverter<PrecomputedTranslationFileId>>();
+
+        configurationBuilder
+            .Properties<CatalogEntryId>()
+            .HaveConversion<StronglyTypedIdValueConverter<CatalogEntryId>>();
 
         configurationBuilder
             .Properties<TranslatorId>()

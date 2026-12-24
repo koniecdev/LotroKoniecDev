@@ -15,7 +15,7 @@ namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Tests.Messaging;
 /// </summary>
 public sealed class RabbitMqMessagePublisherTests : IClassFixture<RabbitMqBrokerFixture>, IAsyncLifetime
 {
-    private static readonly TimeSpan DeliveryTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan DeliveryTimeout = RabbitMqBrokerFixture.WaitLimit;
 
     private const string Payload = """{"IdentityUserId":"a3a2cbb0-0000-0000-0000-000000000001"}""";
     private const string MessageType = "EmailConfirmationRequested";

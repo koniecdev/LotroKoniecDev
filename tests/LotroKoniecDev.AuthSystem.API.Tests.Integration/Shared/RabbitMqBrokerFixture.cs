@@ -12,6 +12,13 @@ namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 /// </summary>
 public sealed class RabbitMqBrokerFixture : IAsyncLifetime
 {
+    /// <summary>
+    /// How long a test waits for the broker, or for a mail that travels through it. A healthy broker needs
+    /// a second or two. On a busy machine one call can take the client's whole limit of 20 seconds, so this
+    /// leaves room for two of them (#1471).
+    /// </summary>
+    public static readonly TimeSpan WaitLimit = TimeSpan.FromSeconds(60);
+
     private readonly RabbitMqContainer _container = new RabbitMqBuilder(RabbitMqImage.Name)
         .Build();
 
@@ -76,7 +83,8 @@ public sealed class RabbitMqBrokerFixture : IAsyncLifetime
 
     private async Task RunRabbitMqCtlAsync(params string[] arguments)
     {
-        ExecResult result = await _container.ExecAsync(["rabbitmqctl", .. arguments]);
+        using CancellationTokenSource timeout = new(WaitLimit);
+        ExecResult result = await _container.ExecAsync(["rabbitmqctl", .. arguments], timeout.Token);
 
         if (result.ExitCode != 0)
         {

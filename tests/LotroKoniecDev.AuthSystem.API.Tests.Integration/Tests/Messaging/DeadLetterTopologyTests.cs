@@ -16,7 +16,7 @@ namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Tests.Messaging;
 /// </summary>
 public sealed class DeadLetterTopologyTests : IClassFixture<RabbitMqBrokerFixture>, IAsyncLifetime
 {
-    private static readonly TimeSpan DeliveryTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan DeliveryTimeout = RabbitMqBrokerFixture.WaitLimit;
     private static readonly TimeSpan EmptyQueueGrace = TimeSpan.FromSeconds(2);
 
     private readonly RabbitMqBrokerFixture _broker;

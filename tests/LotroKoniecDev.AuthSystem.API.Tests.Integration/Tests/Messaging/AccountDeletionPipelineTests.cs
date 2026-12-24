@@ -14,6 +14,7 @@ using LotroKoniecDev.AuthSystem.Infrastructure.Messaging;
 using LotroKoniecDev.AuthSystem.Persistence.Outbox;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
 using RabbitMQ.Client;
+using Xunit.Abstractions;
 using JsonOptions = Microsoft.AspNetCore.Http.Json.JsonOptions;
 
 namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Tests.Messaging;
@@ -28,18 +29,20 @@ public sealed class AccountDeletionPipelineTests : IClassFixture<BrokeredAuthSys
 {
     private const string TestPassword = "TestPass1!";
 
-    private static readonly TimeSpan DeliveryTimeout = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan DeliveryTimeout = RabbitMqBrokerFixture.WaitLimit;
     private static readonly TimeSpan EmptyQueueGrace = TimeSpan.FromSeconds(2);
 
     private readonly BrokeredAuthSystemApiFactory _factory;
     private readonly TestApiClient _apiClient;
     private readonly SpyAccountConfirmationEmailSender _confirmationEmailSpy;
     private readonly SpyAccountDeletionEmailSender _deletionEmailSpy;
+    private readonly ITestOutputHelper _output;
     private readonly Bogus.Faker _faker = new();
 
-    public AccountDeletionPipelineTests(BrokeredAuthSystemApiFactory factory)
+    public AccountDeletionPipelineTests(BrokeredAuthSystemApiFactory factory, ITestOutputHelper output)
     {
         _factory = factory;
+        _output = output;
         _confirmationEmailSpy = factory.Services.GetRequiredService<SpyAccountConfirmationEmailSender>();
         _deletionEmailSpy = factory.Services.GetRequiredService<SpyAccountDeletionEmailSender>();
 
@@ -66,7 +69,13 @@ public sealed class AccountDeletionPipelineTests : IClassFixture<BrokeredAuthSys
         await channel.QueuePurgeAsync(RabbitMqTopology.EmailDeadLetterQueue);
     }
 
-    public Task DisposeAsync() => Task.CompletedTask;
+    /// <summary>
+    /// The runner prints this below the error of a failed test.
+    /// </summary>
+    public async Task DisposeAsync()
+    {
+        _output.WriteLine(await OutboxAssertions.DescribeOutboxAsync(_factory));
+    }
 
     [Fact]
     public async Task Pipeline_ShouldDeliverAScheduledEmailWhoseCancelLinkWorks_WhenDeleteAccountCommits()
@@ -78,10 +87,10 @@ public sealed class AccountDeletionPipelineTests : IClassFixture<BrokeredAuthSys
 
         // Act: deleting the account is the user-facing trigger of the whole pipeline
         HttpResponseMessage deleteResponse = await SendDeleteRequestAsync(accessToken);
+        deleteResponse.StatusCode.ShouldBe(HttpStatusCode.NoContent);
         await _deletionEmailSpy.WaitForScheduledCaptureAsync(request.Email, DeliveryTimeout);
 
         // Assert: the e-mail went out once, to the registered address, with the recomputed date
-        deleteResponse.StatusCode.ShouldBe(HttpStatusCode.NoContent);
         SpyAccountDeletionEmailSender.ScheduledEmail scheduledEmail =
             _deletionEmailSpy.ScheduledEmailsTo(request.Email).ShouldHaveSingleItem();
         scheduledEmail.CancelToken.ShouldNotBeNullOrWhiteSpace();
@@ -131,10 +140,10 @@ public sealed class AccountDeletionPipelineTests : IClassFixture<BrokeredAuthSys
         HttpResponseMessage cancelResponse = await _apiClient.Http.PostAsJsonAsync(
             new Uri("auth/account/cancel-deletion", UriKind.Relative),
             new CancelAccountDeletionRequest(request.Email, _deletionEmailSpy.LastCancelTokenSentTo(request.Email)!));
+        cancelResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
         await _deletionEmailSpy.WaitForCancelledCaptureAsync(request.Email, DeliveryTimeout);
 
         // Assert: the courtesy notice went out once, to the registered address
-        cancelResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
         _deletionEmailSpy.CancelledEmailCountTo(request.Email).ShouldBe(1);
 
         // The reset token in the response really finishes the recovery: a new password and a working login.
@@ -160,8 +169,9 @@ public sealed class AccountDeletionPipelineTests : IClassFixture<BrokeredAuthSys
         payload.IdentityUserId.ShouldBe(identityId.Value);
         outboxRow.Payload.ShouldNotContain(cancelBody.PasswordResetToken);
 
-        // The delivery was recorded for deduplication and nothing was left on the broker
-        (await OutboxAssertions.CountInboxRowsAsync(_factory, outboxRow.Id)).ShouldBe(1);
+        // The delivery was recorded for deduplication, a moment after the mail went out, and nothing was
+        // left on the broker
+        (await OutboxAssertions.WaitForInboxRowsAsync(_factory, outboxRow.Id, DeliveryTimeout)).ShouldBe(1);
         (await GetWithinTimeoutAsync(RabbitMqTopology.EmailDeadLetterQueue, EmptyQueueGrace)).ShouldBeNull();
     }
 

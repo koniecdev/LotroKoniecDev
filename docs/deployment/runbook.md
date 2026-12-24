@@ -3629,8 +3629,9 @@ names an environment"). To drop a waiting run, choose *Reject* in the same dialo
   **A red third-party leg.** Read the finding in the leg's log, then take the first answer that fits:
   1. A newer build or release of that image fixes it: its Dependabot pull request carries it, or
      will after the next daily check (above). A new Grafana minor never comes that way: that move is
-     our own pull request, after a clean scan of the new version (ADR-0076, amendment of
-     2026-11-24), and so is a RabbitMQ or `postgres` major. A fixed build on Docker Hub with no
+     our own pull request, and a clean scan alone is not enough for it. The condition, and what to do
+     when no minor meets it, is in ADR-0076, amendment of 2026-12-24. A RabbitMQ or `postgres` major
+     is our own pull request too. A fixed build on Docker Hub with no
      Dependabot pull request a day later: read the log of that morning's Dependabot job (ADR-0076,
      amendment of 2026-12-15, "What this rests on"). `created` with no pull request means a branch
      with the same name is still there: see the Dependabot branch sweep (below). No create call at
@@ -3666,8 +3667,10 @@ names an environment"). To drop a waiting run, choose *Reject* in the same dialo
      `scripts/ci/list-third-party-images.sh --check-exceptions .github/trivy/*.trivyignore.yaml`.
   4. An entry expired: Trivy reports its finding again. Renew it with a new date and a fresh reason,
      or remove it when the finding is gone. For a Grafana entry, also look on Docker Hub for a
-     `<pinned version>-security-NN` tag: Grafana ships some security fixes first under that tag
-     form, and Dependabot never proposes it.
+     `<version>-security-NN` tag of the pinned version, with any ending after it: Grafana ships some
+     security fixes first under that tag form, and Dependabot never proposes it. By 2026-12-24 none
+     had come out with `-distroless-slim`, so taking one may mean another variant for a time, with its
+     own scan result.
 
   **A Go finding in `gosu`** (the backup's `postgres` image). `gosu` does not rebuild for Go fixes in
   code it never calls, so expect one about once a month. It is a `False positive: ` only when
@@ -3781,8 +3784,19 @@ backend, `lotro-prod` with the agent only). The daily image scan reads the pins 
 what a box runs, so it is green for a box that missed this deploy (ADR-0076). Check what a box runs:
 `ssh lotro-prod 'docker ps --filter label=com.docker.compose.project=obs --format "{{.Names}} {{.Image}}"'`.
 
-This carries our half only. TheKittySaver's dashboard and alert rules live in its own repo and land
-in the same tree, so run its two lines from a TheKittySaver checkout in the same sitting, or the box
+**Before a new Grafana minor, copy Grafana's volume.** The new version changes the database in it at
+its first start. Run this before the deploy above:
+
+```bash
+ssh lotro-staging 'cd /opt/obs && docker compose -f compose.observability.yaml stop grafana && docker run --rm -v obs_grafana-data:/from:ro -v obs_grafana-data-before:/to alpine cp -a /from/. /to/'
+```
+
+To go back, deploy the old pin again. If the old version does not start on the changed volume, stop
+Grafana, empty `obs_grafana-data`, and copy the other way. When the new version works, run
+`ssh lotro-staging docker volume rm obs_grafana-data-before`.
+
+The deploy above carries our half only. TheKittySaver's dashboard and alert rules live in its own repo
+and land in the same tree, so run its two lines from a TheKittySaver checkout in the same sitting, or the box
 keeps whatever version it had (`docs/observability/README.md` there):
 
 ```bash
@@ -3791,6 +3805,20 @@ rsync -az --chown=deploy:deploy docs/observability/alerting/  lotro-staging:/opt
 ```
 
 Run `docker restart obs-grafana` after TheKittySaver's two lines, so Grafana reads its new provisioning.
+
+**The Grafana container has no shell and no `wget`** (ADR-0076, amendment of 2026-12-24), so
+`docker exec obs-grafana sh …` and `docker exec obs-grafana wget …` fail
+(`docker exec obs-grafana grafana cli …` still works). Query Grafana, Loki and Tempo from
+`obs-prometheus`, which is on the same network and has `wget`:
+
+```bash
+ssh lotro-staging "docker exec obs-prometheus wget -qO- http://grafana:3000/metrics"
+ssh lotro-staging "docker exec obs-prometheus wget -qO- http://loki:3100/loki/api/v1/labels"
+ssh lotro-staging "docker exec obs-prometheus wget -qO- http://tempo:3200/api/search/tags"
+```
+
+Grafana's other pages (`/api/…`) need a sign-in. Call them through the ssh tunnel ("Reaching it",
+above) with `curl -u admin http://localhost:3000/api/…`, which asks for the password.
 
 **Nothing is published to the internet by the observability project itself.** Grafana binds to
 loopback. Alloy's OTLP receiver binds the two docker **bridge gateways** (`10.60.0.1` ours,

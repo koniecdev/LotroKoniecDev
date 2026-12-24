@@ -30,10 +30,10 @@ public sealed class TranslationTests
     private static readonly TranslatorId OtherApprover = TranslatorId.Create();
 
     [Fact]
-    public void CreateUntranslated_WithValidInputs_ShouldStartUntranslated()
+    public void Create_WithValidInputs_ShouldStartUntranslated()
     {
         // Act
-        Result<Translation> result = Translation.CreateUntranslated(Key(), Source("Hello"), IntroducedVersion, Created);
+        Result<Translation> result = Translation.Create(Key(), Source("Hello"), IntroducedVersion, Created);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -290,7 +290,7 @@ public sealed class TranslationTests
     public void Propose_WhenTheEnglishEndsWithALineBreak_ShouldKeepThePolishLineBreak()
     {
         // Arrange
-        Translation translation = Translation.CreateUntranslated(
+        Translation translation = Translation.Create(
             Key(), Source("First line\r\n"), IntroducedVersion, Created).Value;
 
         // Act
@@ -337,7 +337,7 @@ public sealed class TranslationTests
     public void Propose_WithADifferentPlaceholderCountThanTheEnglish_ShouldThrowAndLeaveTheRowUntouched(string polish)
     {
         // Arrange: the handler refuses this with a 400 first (#1437); the guard is the last resort.
-        Translation translation = Translation.CreateUntranslated(
+        Translation translation = Translation.Create(
             Key(), Source("<--DO_NOT_TOUCH!--> says hello"), IntroducedVersion, Created).Value;
 
         // Act
@@ -353,7 +353,7 @@ public sealed class TranslationTests
     public void Propose_WithTheSamePlaceholderCountAsTheEnglish_ShouldAddTheProposal()
     {
         // Arrange
-        Translation translation = Translation.CreateUntranslated(
+        Translation translation = Translation.Create(
             Key(), Source("<--DO_NOT_TOUCH!--> says hello"), IntroducedVersion, Created).Value;
 
         // Act
@@ -1064,7 +1064,7 @@ public sealed class TranslationTests
         // approval again of this row's own live text counts as a repeat of it.
         Translation source = CreateUntranslated();
         TranslationProposal original = Propose(source, "Włócznia", Submitter, Saved);
-        Translation twin = Translation.CreateUntranslated(
+        Translation twin = Translation.Create(
             FragmentKey.Create(620756992, 1002).Value, Source("Old English"), IntroducedVersion, Created).Value;
         TranslationProposal copied = twin.Propose(
             "Włócznia", Submitter, TranslationProposalOrigin.IdenticalTextCopy, original.Id, Saved).Value;
@@ -1083,7 +1083,7 @@ public sealed class TranslationTests
     private static TranslationSource Source(string text) => TranslationSource.Create(text, null, null).Value;
 
     private static Translation CreateUntranslated()
-        => Translation.CreateUntranslated(Key(), Source("Old English"), IntroducedVersion, Created).Value;
+        => Translation.Create(Key(), Source("Old English"), IntroducedVersion, Created).Value;
 
     /// <summary>A save. It replaces the row's waiting proposal when one waits.</summary>
     private static TranslationProposal Propose(Translation translation, string text, TranslatorId author, DateTimeOffset at)

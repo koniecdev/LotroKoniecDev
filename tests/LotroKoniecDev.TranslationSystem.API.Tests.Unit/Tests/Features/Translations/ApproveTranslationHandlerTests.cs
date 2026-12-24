@@ -56,7 +56,7 @@ public sealed class ApproveTranslationHandlerTests
             _rebuildScheduler);
 
     private static Translation Untranslated(int gossipId = 1, string source = "English")
-        => Translation.CreateUntranslated(
+        => Translation.Create(
             FragmentKey.Create(FileId, gossipId).Value,
             TranslationSource.Create(source, null, null).Value,
             VersionId,

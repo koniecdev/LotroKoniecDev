@@ -255,7 +255,7 @@ public sealed class Translation : AggregateRoot<TranslationId>
         return Result.Failure<TranslationApproval>(DomainErrors.TranslationEntity.StaleProposal);
     }
 
-    public static Result<Translation> CreateUntranslated(
+    public static Result<Translation> Create(
         FragmentKey fragmentKey,
         TranslationSource source,
         GameVersionId introducedInVersion,

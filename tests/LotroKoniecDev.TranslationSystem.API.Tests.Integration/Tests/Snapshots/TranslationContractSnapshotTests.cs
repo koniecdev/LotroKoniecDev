@@ -164,7 +164,7 @@ public sealed class TranslationContractSnapshotTests : IAsyncLifetime
     }
 
     private Translation Untranslated(int gossipId, string source) =>
-        Translation.CreateUntranslated(
+        Translation.Create(
             FragmentKey.Create(FileId, gossipId).Value,
             TranslationSource.Create(source, null, null).Value,
             _versionId,

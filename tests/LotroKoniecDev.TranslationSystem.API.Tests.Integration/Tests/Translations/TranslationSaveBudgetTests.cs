@@ -507,7 +507,7 @@ public sealed class TranslationSaveBudgetTests : IAsyncLifetime
     }
 
     private Translation NewRow(int gossipId)
-        => Translation.CreateUntranslated(
+        => Translation.Create(
             FragmentKey.Create(FileId, gossipId).Value,
             TranslationSource.Create($"English {gossipId}", null, null).Value,
             _versionId,

@@ -867,7 +867,7 @@ public sealed class ImportExportedTextsTests : IAsyncLifetime
 
     // The version pointers carry foreign keys (#355), so the version must exist.
     private static Translation NewUntranslated(int gossipId, string text, GameVersionId versionId)
-        => Translation.CreateUntranslated(
+        => Translation.Create(
             FragmentKey.Create(FileId, gossipId).Value,
             TranslationSource.Create(text, argsOrder: null, argsId: null).Value,
             versionId,

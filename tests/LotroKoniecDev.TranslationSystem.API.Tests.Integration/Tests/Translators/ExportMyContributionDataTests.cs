@@ -311,7 +311,7 @@ public sealed class ExportMyContributionDataTests : IAsyncLifetime
     }
 
     private Translation CreateUntranslatedRow(int gossipId)
-        => Translation.CreateUntranslated(
+        => Translation.Create(
             FragmentKey.Create(FileId, gossipId).Value,
             TranslationSource.Create("Source text", null, null).Value,
             _versionId,

@@ -670,7 +670,7 @@ public sealed class TranslationAggregateHateoasTests : IAsyncLifetime
         bool removed = false,
         string polish = "Polski tekst")
     {
-        Translation row = Translation.CreateUntranslated(
+        Translation row = Translation.Create(
             FragmentKey.Create(FileId, gossipId).Value,
             TranslationSource.Create(source, null, null).Value,
             _versionId,

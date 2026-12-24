@@ -83,7 +83,7 @@ public sealed class TranslationFileFormatUpgradeServiceTests : IAsyncLifetime
         // that a line is missing, so the start rebuilds every stored file (#1728).
         using IServiceScope scope = _factory.Services.CreateScope();
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
-        Translation row = Translation.CreateUntranslated(
+        Translation row = Translation.Create(
             FragmentKey.Create(FileId, 1).Value,
             TranslationSource.Create("Manage Plugins", null, null).Value,
             _versionId,
@@ -144,7 +144,7 @@ public sealed class TranslationFileFormatUpgradeServiceTests : IAsyncLifetime
         using IServiceScope scope = _factory.Services.CreateScope();
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
 
-        Translation row = Translation.CreateUntranslated(
+        Translation row = Translation.Create(
             FragmentKey.Create(FileId, gossipId).Value,
             TranslationSource.Create(english, null, null).Value,
             _versionId,

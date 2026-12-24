@@ -85,7 +85,7 @@ public sealed class ImportExportedTextsHandlerTests
         => GameVersion.Create(LotroNotationVersion.Create(version).Value, detectedAt).Value;
 
     private static Translation ExistingRow(int gossipId, string text)
-        => Translation.CreateUntranslated(
+        => Translation.Create(
             FragmentKey.Create(620756992, gossipId).Value,
             TranslationSource.Create(text, null, null).Value,
             VersionId,

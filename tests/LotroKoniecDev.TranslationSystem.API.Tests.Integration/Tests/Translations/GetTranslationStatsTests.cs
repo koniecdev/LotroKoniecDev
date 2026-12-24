@@ -184,7 +184,7 @@ public sealed class GetTranslationStatsTests : IAsyncLifetime
         bool removed = false,
         int fileId = FileId)
     {
-        Translation row = Translation.CreateUntranslated(
+        Translation row = Translation.Create(
             FragmentKey.Create(fileId, gossipId).Value,
             TranslationSource.Create(source, null, null).Value,
             _versionId,

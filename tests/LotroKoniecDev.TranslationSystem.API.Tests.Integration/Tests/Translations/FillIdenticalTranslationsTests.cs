@@ -803,7 +803,7 @@ public sealed class FillIdenticalTranslationsTests : IAsyncLifetime
         string? argsOrder = null,
         string? argsId = null)
     {
-        Translation row = Translation.CreateUntranslated(
+        Translation row = Translation.Create(
             FragmentKey.Create(FileId, gossipId).Value,
             TranslationSource.Create(source, argsOrder, argsId).Value,
             _versionId,

@@ -316,7 +316,7 @@ public sealed class PrecomputedTranslationFileProjectorTests : IAsyncLifetime
         using IServiceScope scope = _factory.Services.CreateScope();
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
 
-        Translation row = Translation.CreateUntranslated(
+        Translation row = Translation.Create(
             FragmentKey.Create(FileId, gossipId).Value,
             TranslationSource.Create(english, argsOrder, argsId).Value,
             _versionId,
@@ -325,7 +325,7 @@ public sealed class PrecomputedTranslationFileProjectorTests : IAsyncLifetime
     }
 
     private Translation NewRow(int gossipId, string english, string? argsOrder = null, string? argsId = null) =>
-        Translation.CreateUntranslated(
+        Translation.Create(
             FragmentKey.Create(FileId, gossipId).Value,
             TranslationSource.Create(english, argsOrder, argsId).Value,
             _versionId,

@@ -823,7 +823,7 @@ public sealed class SaveTranslatedTextHandlerTests
         => new(TranslationId.Create(), text);
 
     private static Translation Untranslated(int gossipId = 1, string source = "English")
-        => Translation.CreateUntranslated(
+        => Translation.Create(
             FragmentKey.Create(FileId, gossipId).Value,
             TranslationSource.Create(source, null, null).Value,
             VersionId,

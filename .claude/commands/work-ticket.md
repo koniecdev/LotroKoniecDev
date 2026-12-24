@@ -188,7 +188,7 @@ everything that matters must be committed and pushed.
    self-tests the diff reaches), the regression-test proof and its mutant version, the
    `test-gap-hunter` before each round with an Opus reviewer (with its one retry and its
    fallback), the review rounds on every diff, as "Who reviews each round" there says, each
-   with a `gate-runner` run of the whole suite on the same commit, the limits under
+   with a `gate-runner` report (the whole suite) that covers the same commit, the limits under
    which a Minor test gap needs no new round, both security passes when the diff touches native
    interop, file protection, auth, or the player path (the folders `/ticket` step 7 lists), and
    the second pass with its four buckets (whose job the check is comes first: ADR-0067). Every
@@ -245,7 +245,7 @@ everything that matters must be committed and pushed.
      answers (NEEDS DISCUSSION, or a Critical or Major whose fix depends on it) and that is a
      business rule or a design choice only the maintainer can make. The rounds have no limit, so
      first fix the round's other Critical or Major findings, commit them, run the quick checks and
-     get a `GATES: GREEN` report on that commit (`/ticket` step 8's push rule). Then push the branch and end with `STATUS: BLOCKED` (category: design-choice, or
+     get a `GATES: GREEN` report that covers that commit (`/ticket` step 8's push rule). Then push the branch and end with `STATUS: BLOCKED` (category: design-choice, or
      business-questions for a business rule), each question with your recommended answer under
      `QUESTIONS` in step 1's shape (ending with "Answer in a comment that starts with
      `**Owner decision:**`."). Another Critical or Major still open that you cannot fix makes it
@@ -256,13 +256,17 @@ everything that matters must be committed and pushed.
 7. **Close out — git steps BEFORE the final message.** The review gate is a gate, not the finish
    line: once it passes, commit any remaining (Minor) fixes and run the quick checks, sync with
    `origin/main` again, run `gate-runner` on the commit you push unless a `GATES: GREEN` report
-   already names it, push, and re-read the issue, all as `/ticket` step 8 says (a case added
-   after you started moves to a new ticket). Check the report's assumptions as `/ticket` step 8
+   already covers it, push, and re-read the issue, all as `/ticket` step 8 says (a case added
+   after you started moves to a new ticket). A report on commit X covers the commit you push when X
+   is that commit, or when `git merge-base --is-ancestor <X> HEAD` exits 0 and every path that
+   `git diff --name-only --no-renames <X> HEAD` prints is under the root folder `docs/` or
+   `.claude/`, or is a `*.md` file outside `src/` and `tests/` (#1748; the full rule is in `/ticket`
+   step 7). Check the report's assumptions as `/ticket` step 8
    says. A false one that decided the design, or a reviewer's Major for one, whose fix needs the
    maintainer → push the branch after its gate run (the work is green; only its design waits), then `STATUS: BLOCKED`
    (category: design-choice) with the choice under `QUESTIONS` in step 1's shape (no comment of your own,
    ending with "Answer in a comment that starts with `**Owner decision:**`."), instead of a redesign inside the review rounds. Fix the
-   round's other Critical or Major findings first, with a `GATES: GREEN` report on the commit; if one is still open that
+   round's other Critical or Major findings first, with a `GATES: GREEN` report that covers the commit; if one is still open that
    you cannot fix, the block is `review-unclean` instead (push nothing), with the design question
    in its `QUESTIONS` too, in step 1's shape.
    Write the PR body to `/tmp/claude-ticket-$ARGUMENTS/pr-body.md`: outside the worktree, so no
@@ -285,7 +289,7 @@ everything that matters must be committed and pushed.
    after the re-run); dismissal instead of a fix is
    allowed only with a real stated reason. `/merge-train` refuses any PR with open alerts, so
    leaving one means the owner's review ends in a fix round, not in a merge. When something after
-   the PR opens makes the report wrong (a fix commit, a dismissal, a CodeQL run that fails or is
+   the PR opens makes the report wrong (a later commit, a dismissal, a CodeQL run that fails or is
    cancelled), update the body file, run step 9 on it again, then
    `gh pr edit <pr> --body-file <body file>`. When nothing changed the report, do not edit the PR
    after you open it.

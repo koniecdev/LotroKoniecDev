@@ -1,6 +1,6 @@
 ---
 name: gate-runner
-description: Runs the gates of one commit (the build, the whole test suite and the guard scripts) in its own throwaway worktree and reports them, judging nothing else. It is the one whole-suite run of every reviewed and every pushed commit (/ticket steps 7 and 8). In a review round it runs beside the reviewers, which run no gate. It runs on the session's model, so a gate run spends no Fable. It needs Docker and takes ten minutes or more.
+description: Runs the gates of one commit (the build, the whole test suite and the guard scripts) in its own throwaway worktree and reports them, judging nothing else. It is the one whole-suite run behind every reviewed and every pushed commit (/ticket steps 7 and 8). In a review round it runs beside the reviewers, which run no gate. It runs on the session's model, so a gate run spends no Fable. It needs Docker and takes ten minutes or more.
 tools: Read, Grep, Glob, Bash
 model: inherit
 ---

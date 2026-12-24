@@ -421,9 +421,11 @@ rebase brings them.
   `tests/LotroKoniecDev.Tests.Unit` because the diff "cannot reach" the rest — that judgement is
   the mistake. It runs once per commit that gets a review round or is pushed, in a `gate-runner`
   run (`.claude/agents/gate-runner.md`) in a throwaway worktree: beside the review round (below),
-  or in step 8. Never in this session's own folder, and never by the reviewer. New behavior
-  covered (happy path + failure modes + boundary `[Theory]` cases), and report the counts from
-  that run rather than "tests pass". A test project that is red only in the full run: the
+  or in step 8. Never in this session's own folder, and never by the reviewer. A commit that an
+  earlier green report covers (below) needs no run of its own: a fixed list of documentation paths
+  decides that, not a judgement. New behavior covered (happy path + failure modes + boundary
+  `[Theory]` cases), and report the counts from that run rather than "tests pass". A test
+  project that is red only in the full run: the
   `gate-runner` runs it again alone and sorts the failure. `Tests.E2E` needs the ignored game file
   `tests/LotroKoniecDev.Tests.E2E/TestData/client_local_English.dat` and skips when the gate folder
   does not have it. When the gate report shows that it skipped, a Windows session that does the
@@ -477,7 +479,7 @@ rebase brings them.
   Docker, no image) is a red gate, never a skip. A self-test from `scripts/tests/` goes through
   the same runner.
 - **Review gate — every diff goes to the review rounds, small ones too** (#1318), **with a
-  `gate-runner` run on the same commit** (#1594). `git diff --shortstat origin/main...HEAD`
+  `gate-runner` report that covers the commit** (#1594). `git diff --shortstat origin/main...HEAD`
   sizes it for the report. The base is always `origin/main`: a local `main` can be behind it (in a
   worktree it is never pulled), and a stale base pulls other merged work into the diff.
   - **Who reviews each round** (owner decision of 2026-12-22, #1786). This is the one copy of the
@@ -552,7 +554,7 @@ rebase brings them.
     briefs will name: `git status --porcelain` prints nothing, `git rev-parse HEAD` prints that
     commit and `git branch --show-current` prints the branch under review. Commit your work, or remove
     your own stray file, first. Then:
-    1. When this session already holds a `GATES: GREEN` report that names `HEAD` (checked as
+    1. When this session already holds a `GATES: GREEN` report that covers `HEAD` (checked as
        below), spawn only the round's reviewers: that report is this round's gate.
     2. Otherwise make the gate folder. Run `git worktree prune`. A gate folder that an earlier
        session of this ticket left (its run cannot still be going) gets `git worktree remove
@@ -578,7 +580,7 @@ rebase brings them.
        of that one folder). After a full run the folder holds 3–4 GB.
     5. Join the reports. A `GATES: RED` is a Critical of the round, and its findings join the
        reviewers'. A round is an APPROVE only when every reviewer's verdict is APPROVE and a gate
-       report that names the commit (this round's, or the one item 1 found) ends `GATES: GREEN`.
+       report that covers the commit (this round's, or the one item 1 found) ends `GATES: GREEN`.
 
     **An agent that went to the background** (the tool says it runs in the background instead of
     returning its report). In an interactive session, wait for its notification and its file. In a
@@ -600,9 +602,8 @@ rebase brings them.
   - **The brief of every reviewer** carries:
     - the ticket number, step 2's acceptance criteria, and the base: `origin/main...HEAD`, with the
       `origin/main` SHA;
-    - the commit under review: the SHA `git rev-parse HEAD` prints, with nothing uncommitted. A
-      `gate-runner` runs the gates on it, and the reviewer runs none
-      (`code-reviewer.md` Phase 0);
+    - the commit under review: the SHA `git rev-parse HEAD` prints, with nothing uncommitted. The
+      gates are the `gate-runner`'s job, and the reviewer runs none (`code-reviewer.md` Phase 0);
     - the round number, and from round 2 the line "the commit the previous round reviewed:
       `<SHA>`" (the SHA in that round's report). No such line means round 1. A fallback keeps its
       round's number, and a new review (the second pass bullet names them) starts again at round 1;
@@ -671,8 +672,8 @@ rebase brings them.
     right design needs the maintainer (step 8), or a question that none of those sources answers
     and that is a business rule or a design choice (a NEEDS DISCUSSION question, or a Critical or
     Major whose fix depends on it). First fix the round's other Critical or Major findings, run the
-    quick checks and get a `GATES: GREEN` report on that commit (step 8's push rule). Then take step
-    8's route for a choice that needs the maintainer: push the branch, put the question and your recommended answer under **Doubts**, and stop before the PR
+    quick checks and get a `GATES: GREEN` report that covers that commit (step 8's push rule).
+    Then take step 8's route for a choice that needs the maintainer: push the branch, put the question and your recommended answer under **Doubts**, and stop before the PR
     (`/work-ticket`: the rules for it in steps 6 and 7). Such a choice for an
     older bug, or for a small finding that a player or a translator can meet, goes into a ticket
     (second pass, buckets 1 and 2), and the review goes on. Any other
@@ -695,8 +696,8 @@ rebase brings them.
     the commit it names, its `Model:` line names the model of the reviewer you spawned, and that
     commit is `HEAD` or differs from it only by Minor fixes (a
     Minor test gap's commit only within its limits, above), the second pass's
-    bucket-1 fixes (below) or a rebase with no conflict (step 8), with the gates green again (step
-    8's `gate-runner` run proves them on the commit you push). A
+    bucket-1 fixes (below), a documentation commit that needs no new round (below) or a rebase with
+    no conflict (step 8), with a green gate report that covers the commit you push (step 8). A
     reviewer that reports "completed" with no file, or with a file that has no `VERDICT:` line, has
     stalled. In an interactive session, one
     message asking it to write the file now is the fix; its answer comes back as a notification,
@@ -732,7 +733,22 @@ rebase brings them.
     that commit is the one its brief named, and its last line is `GATES: GREEN` or `GATES: RED`.
     Only a `GATES: GREEN` report proves the commit. A run that ended with a file with no such line,
     or with no file, has stalled (a run that went to the background has its own rule above); a file
-    that names another commit is stale and counts as a stall too.
+    that names a commit other than the one its brief named is stale and counts as a stall too.
+  - **A green gate report also covers a later commit that changes only documentation** (owner
+    decision of 2026-12-15, #1748; why: `.claude/rules/testing.md`). A `GATES: GREEN` report on
+    commit X covers `HEAD` when X is `HEAD`, or when both hold:
+    - `git merge-base --is-ancestor <X> HEAD` exits 0 (after a rebase it does not);
+    - every path that `git diff --name-only --no-renames <X> HEAD` prints is under the root folder
+      `docs/` or `.claude/`, or is a `*.md` file outside `src/` and `tests/`. Keep `--no-renames`:
+      without it, a file moved from `src/` to `docs/` shows only its new path (#1041).
+
+    One other path, or a command that fails, and the full run is due. The list is fixed: never judge
+    what else the tests cannot reach.
+
+    The cover is about the gates only. Such a commit needs no new round when all it does is record a
+    result or a status (a measurement, a spec's `Status:` line), with its claims backed as step 2
+    asks (evidence, or written as unproven). One that adds or changes a rule, a requirement, a
+    decision or a step, in any file, goes back to the rounds, unless it is a Minor or a bucket-1 fix.
   - **Both security passes, `/security-review` and `/security-review-second`,** for anything
     touching native interop, file protection, auth, or the player path (owner decision on #1456,
     2026-12-13): `src/Player/`, every `src/Patcher/` project except `LotroKoniecDev.Cli`,
@@ -880,8 +896,8 @@ rebase brings them.
   the noise afterwards, in this sort. Precedent: PR #828 (#823) got
   14 findings at xhigh and one defect in the diff. Three real, older weaknesses were first set aside
   as out of scope, and got tickets (#829–#831) only after the owner asked why the pass had found
-  nothing. Then run the quick checks on the final commit; step 8's `gate-runner` runs the whole
-  suite on it. This pass runs
+  nothing. Then run the quick checks on the final commit; step 8 says whether the whole suite
+  runs on it. This pass runs
   **before** the push: a finding that lands after `gh pr create` costs a pr-verify run.
   Effort decides what it finds, more than the model does: on #690's PR the same command gave 2 and 4
   findings in two runs at effort medium, and 14 and 15 at xhigh (one run each on the two top tiers,
@@ -904,10 +920,12 @@ rebase brings them.
   review, `git rebase origin/main` and run the quick checks, or the PR opens in conflict and its
   checks never start. A rebase with no conflict keeps the verdict (it changes no line of this diff, as
   ADR-0060 has it for the owner's approval). One where you resolved a conflict changed reviewed
-  code: it goes back to step 7's rounds, until the review ends again.
-- **Every pushed commit has its one whole-suite run** (#1319, #1594). Every push needs a
-  `GATES: GREEN` report that names the pushed commit: the push before `gh pr create`, every push
-  to an open PR, and a push that parks the branch at a stop for a choice that needs the
+  code: it goes back to step 7's rounds, until the review ends again. Once the PR is open, a commit
+  that a green gate report covers (step 7) skips this sync, because a rebase would end the cover.
+  The conflict check below still runs.
+- **Every pushed commit has a whole-suite run behind it** (#1319, #1594, #1748). Every push needs a
+  `GATES: GREEN` report that covers the pushed commit (step 7): the push before
+  `gh pr create`, every push to an open PR, and a push that parks the branch at a stop for a choice that needs the
   maintainer. The only push without one is a stop for a gate that is not proven: a gate that
   cannot get green, Docker down, two stalled or infrastructure-red gate runs, a gate folder git
   cannot add, a rebase conflict you cannot settle, two security passes that both could not run, or
@@ -915,11 +933,12 @@ rebase brings them.
   - **When this session holds no such report for `HEAD`** (Minor fixes, second-pass fixes, a
     rebase or a CodeQL fix moved it), run the gate before the push. First check that the spec says
     `Status: Implemented` (when the ticket has one) and that every doc the PR body names is
-    committed: a commit after this run is only a fix of a finding (a CodeQL alert, a conflict), and
-    it gets a gate run of its own before its push. Then make the gate folder as step 7's round does, spawn a fresh
-    `gate-runner` alone (brief: the commit, the folder, `<scratchpad>/<n>-gates-<short SHA>.md`),
+    committed: a commit after this run is only a fix of a finding (a CodeQL alert, a conflict) or a
+    documentation commit that needs no new round (step 7), and it gets a gate run of its own before
+    its push unless this run covers it. Then make the gate folder as step 7's round does, spawn a
+    fresh `gate-runner` alone (brief: the commit, the folder, `<scratchpad>/<n>-gates-<short SHA>.md`),
     and remove the folder and its images afterwards as step 7 says. It is not a review round. Wait
-    for it and commit nothing meanwhile: a new commit is one the run does not cover.
+    for it and commit nothing meanwhile: a code commit would need a run of its own.
   - **Its file is checked as step 7 says.** A run that went to the background follows step 7's
     rule for it (wait for it, or in a headless session spawn it again), and that is not a stall. A
     run that ended without a good file has stalled: spawn one fresh run, with a new folder and file
@@ -932,7 +951,7 @@ rebase brings them.
     pr-verify tests the merge with `main`. Only when `git fetch origin` and then
     `git merge-tree --write-tree HEAD origin/main` report a conflict, rebase as the sync bullet
     above says (a resolved conflict goes back to step 7's rounds), then run this check
-    again. The suite counts in the report's Proof come from the last `gate-runner` run on the
+    again. The suite counts in the report's Proof come from the gate report that covers the
     pushed commit.
 - **A PR ships only when nothing can be wrong.** Every gate above is already green on the pushed
   commit and no open question, TODO or unverified assumption remains (a question that goes
@@ -976,7 +995,7 @@ rebase brings them.
   `gh api "repos/{owner}/{repo}/code-scanning/alerts?ref=refs/pull/<pr>/merge&state=open"` and fix
   every alert (dismiss only with a stated reason) — green checks are not enough, the check
   succeeds even when it uploads findings (`CLAUDE.md` → Workflow §5). When something after the PR
-  opens makes the report wrong (a fix commit, a dismissal, a CodeQL run that fails or is
+  opens makes the report wrong (a later commit, a dismissal, a CodeQL run that fails or is
   cancelled), update the body file, run step 10 on it again, then
   `gh pr edit <pr> --body-file <that file>`. When nothing changed the report, do not edit the PR
   after you open it.
@@ -1021,7 +1040,7 @@ The PR body (or the issue comment, when there is no PR) ends with:
 ```markdown
 ## Ticket report
 **Shipped:** <what changed, behaviorally, 1-3 lines>
-**Proof:** <each gate with its actual result: build, the suite counts (from the last `gate-runner` run on the pushed commit, step 8), guards, the model the triage ran on, every review report with its round, its verdict and the model it ran on (for a fallback, why it ran in plain words, never the raw error), each security pass by its command and result, or that it did not run, each hunt (its round and model, the branches caught / survived / equivalent / no mutant / not probed here / suspected defect, or why it did not run), each test added for a survivor or a Minor test gap with its mutant and its green and red results, the second-pass `/code-review` counts (written / received) and split (fixed / filed / already decided, each with its link / opinion, small or false, each with its reason), the same split for what the other checks found and this diff leaves in the code, CodeQL (see below)>
+**Proof:** <each gate with its actual result: build, the suite counts (from the gate report that covers the pushed commit, step 8; when it names an earlier commit, name both commits and say that only documentation changed between them), guards, the model the triage ran on, every review report with its round, its verdict and the model it ran on (for a fallback, why it ran in plain words, never the raw error), each security pass by its command and result, or that it did not run, each hunt (its round and model, the branches caught / survived / equivalent / no mutant / not probed here / suspected defect, or why it did not run), each test added for a survivor or a Minor test gap with its mutant and its green and red results, the second-pass `/code-review` counts (written / received) and split (fixed / filed / already decided, each with its link / opinion, small or false, each with its reason), the same split for what the other checks found and this diff leaves in the code, CodeQL (see below)>
 **Assumptions:** <every judgment call made without the user, each with why + risk — "none" is a valid entry, silence is not; the second `/buddy` run's corrections applied without a revision, and each dropped one with its reason (step 2), or none when the gate's revision replaced them>
 **Doubts:** <anything not fully verified or that smells — same rule>
 **Follow-ups:** <tickets filed, by number; a bullet with no ticket never names a known bug, except a small one that no player or translator can meet>

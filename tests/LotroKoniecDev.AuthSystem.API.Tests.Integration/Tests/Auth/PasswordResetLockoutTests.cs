@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -153,6 +154,28 @@ public sealed partial class PasswordResetLockoutTests : EndpointsTestBase
         outcome.Succeeded.ShouldBeTrue();
         (await GetUserAsync(email)).LockoutEnd.ShouldBe(lockoutEnd);
         (await SignInOnTheLoginPageAsync(email, NewPassword)).ShouldBeFalse();
+    }
+
+    /// <summary>
+    /// Ten minutes is twice the wrong-password lock, so no number of wrong passwords can lock for that long.
+    /// </summary>
+    [Theory]
+    [InlineData(ResetPath.Api)]
+    [InlineData(ResetPath.Page)]
+    public async Task Reset_ShouldKeepTheFreeze_WhenItEndsSoonAfterAWrongPasswordLockWould(ResetPath path)
+    {
+        // Arrange: the freeze ends every reset link sent before it, so the token comes after it
+        (string email, Guid userId) = await RegisterAsync();
+        await FreezeAsync(userId, DateTimeOffset.UtcNow.AddMinutes(10).ToString("O", CultureInfo.InvariantCulture));
+        DateTimeOffset? lockoutEnd = (await GetUserAsync(email)).LockoutEnd;
+        string resetToken = await CreateResetTokenAsync(email);
+
+        // Act
+        ResetOutcome outcome = await ResetAsync(path, email, resetToken, NewPassword);
+
+        // Assert
+        outcome.Succeeded.ShouldBeTrue();
+        (await GetUserAsync(email)).LockoutEnd.ShouldBe(lockoutEnd);
     }
 
     /// <summary>

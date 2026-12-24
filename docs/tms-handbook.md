@@ -180,6 +180,8 @@ that needs Polish:
 - **Approved** — reviewed and published. Only these rows go into the distributed file.
 - **NeedsReview** — the English changed after the Polish was written. A human must re-check. A
   reviewer may approve it as it is ("the old Polish still fits") or a translator may fix it first.
+  When the new English has another number of `<--DO_NOT_TOUCH!-->` placeholders, it must be fixed
+  first: approve refuses it (#1524).
 
 Three important design choices hide in this picture:
 
@@ -452,13 +454,13 @@ The TMS has exactly **three aggregates**, all small:
 2. **`Translation`** — the rich one; the state machine from Part 2.2. Methods:
    `Create(...)` (factory), `ApplySourceChange(...)`, `MarkRemoved(...)`,
    `Restore(...)`, `Propose(...)`, `Approve(...)`. `Approve` carries the real guards
-   ("no Polish text → fail", "removed → fail", "not the proposal the page showed → conflict") and
-   returns `Result`. Inside it live its **`TranslationProposal`** entities: each one saved text of
-   the row (spec 0014, ADR-0078), with its author, origin, outcome and decision. Proposals are only
-   added. The text never changes, and the outcome is set once. The row holds its waiting and its live
-   proposal and decides every rule; every load brings the row with both, the import's included, so a
-   save or an approve changes one aggregate in one transaction. A proposal has no
-   repository, so no domain code can delete one.
+   ("no Polish text → fail", "removed → fail", "not the proposal the page showed → conflict",
+   "another placeholder count than the English → fail") and returns `Result`. Inside it live its
+   **`TranslationProposal`** entities: each one saved text of the row (spec 0014, ADR-0078), with
+   its author, origin, outcome and decision. Proposals are only added. The text never changes, and
+   the outcome is set once. The row holds its waiting and its live proposal and decides every rule;
+   every load brings the row with both, the import's included, so a save or an approve changes one
+   aggregate in one transaction. A proposal has no repository, so no domain code can delete one.
 3. **`Translator`** — a lean local profile of an auth user: `IdentityId`, `DisplayName`,
    `Email?`, plus `RefreshProfile(...)` so a renamed account catches up, and `Erase()` for an
    account the auth system deleted (ADR-0065).
@@ -927,7 +929,8 @@ and U+001E becomes a hyphen (ADR-0043, `UnsupportedCharacters.RemoveFrom`). The 
 write a row that holds one.
 
 **Approving.** `POST /api/v1/translations/{id}/approve` (admin only) names the proposal and the
-row's `updatedAt` the page showed. `Approve(...)` fails without Polish text and on a removed row,
+row's `updatedAt` the page showed. `Approve(...)` fails without Polish text, on a removed row and on
+a text whose placeholder count differs from the current English (400, the save's code, #1524),
 answers 409 when the row changed since or the proposal is not one the reviewer may approve, and
 answers 204 with no write for a repeat of the caller's own approval. Otherwise it sets **Approved**,
 stamps `ApprovedById`, points `LiveProposalId` at the proposal, clears `PreviousSourceText`, returns
@@ -936,7 +939,8 @@ stamps `ApprovedById`, points `LiveProposalId` at the proposal, clears `Previous
 **Bulk approving (spec 0007).** The list page lets an admin tick checkboxes and approve up to
 **100 rows** (one page) in one `POST /api/v1/translations/approve`, each with the proposal and the
 `updatedAt` the list showed. Every row a single approve would take is approved; the rest are counted
-as skipped — one out-of-date row never blocks the batch. Response: `{requested, approved, skipped}`. One
+as skipped — one refused row never blocks the batch. The list then says how many were skipped and
+which reasons there can be. Response: `{requested, approved, skipped}`. One
 transaction, and one rebuild scheduled when a row was approved or a repeat was skipped.
 
 **Two people at once (optimistic concurrency).** Translation rows carry PostgreSQL's built-in
@@ -1002,7 +1006,8 @@ Every read endpoint can include a `links` array: *self*, plus **only the actions
 perform on that resource in its current state**. The link factory checks the target endpoint's
 own authorization policy before it emits a link (ADR-0040). Examples: a translation row carries
 `upsert` for translators; `approve` sits on a
-proposal, for an admin only: on the waiting one, and on the live one of a NeedsReview row; the
+proposal, for an admin only: on the waiting one, and on the live one of a NeedsReview row (also when
+its placeholder count is wrong, so the reviewer learns why the approve refuses it, #1524); the
 versions list carries `register` only for admins; a soft-removed row and a row with nothing to
 translate carry only `self`.
 

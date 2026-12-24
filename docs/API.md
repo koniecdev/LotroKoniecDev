@@ -501,14 +501,17 @@ caller's own approval that already took effect → **204** with no write (it sch
 again, in case the first attempt stopped before it). Another write that changes the row after it was
 read → **409** (`Db.ConcurrencyConflict`). A row with no Polish → **422**
 (`CannotApproveWithoutTranslation`), a soft-removed row → **422** (`CannotApproveRemoved`), unknown id
-→ **404**, success → **204**. The clients follow the `approve` link on the proposal. It schedules a background rebuild of the file (PERF-04, ADR-0021); the
-response does not wait for it, so a download can trail the commit for a moment.
+→ **404**. A text with another number of `<--DO_NOT_TOUCH!-->` placeholders than the row's current
+English, which an import can leave behind → **400** with the save's code
+(`TranslationEntity.TranslatedText.PlaceholderCountMismatch`, #1524). Success → **204**. The clients
+follow the `approve` link on the proposal. It schedules a background rebuild of the file (PERF-04,
+ADR-0021); the response does not wait for it, so a download can trail the commit for a moment.
 
 **`POST /translations/approve`** — bulk approve (#322), body `BulkApproveTranslationsRequest`:
 `{ items: [{ id, proposalId, updatedAt }, ...] }` (1–100 items, the list's largest page; only the
 first item for a row counts). Each item is decided as a single approve would decide it, and every
-item it would refuse (and a repeat) is skipped, so one out-of-date row never fails the batch, and
-there is no 404/409/422 for a single row. The batch is one transaction: another write that changes a
+item it would refuse (and a repeat) is skipped, so one refused row never fails the batch, and
+there is no 400/404/409/422 for a single row. The batch is one transaction: another write that changes a
 row this batch approves, after the request read it, fails the whole batch with **409**
 (`Db.ConcurrencyConflict`, ADR-0078 §6). A row the batch skips is not written, so a write to it does
 not fail the batch.
@@ -759,7 +762,7 @@ Rels on resources and collections:
 |---|---|---|---|
 | `self` | GET | the resource / list page | always — except on a translation for a caller who is not a translator (every link there needs a login) |
 | `upsert` | PUT | `/api/v1/translations/{id}/translated-text` | caller is `Translator`/`Admin`, translation not soft-removed and with something to translate (#1421) (the save names its row, so it is not in the service document; #1588) |
-| `approve` | POST | `/api/v1/translations/{id}/approve` | on a proposal: caller is `Admin` **and** the proposal is the waiting one, or the live one on a NeedsReview row; the row is not removed (spec 0014) |
+| `approve` | POST | `/api/v1/translations/{id}/approve` | on a proposal: caller is `Admin` **and** the proposal is the waiting one, or the live one on a NeedsReview row; the row is not removed (spec 0014). It also appears when the text's placeholder count is wrong, and the approve then answers 400 (#1524) |
 | `same-source-text` | GET | `/api/v1/translations/{id}/same-source-text` | caller is `Translator`/`Admin`, translation not soft-removed (#1347) and with something to translate (#1421) |
 | `fill-identical` | POST | `/api/v1/translations/{id}/fill-identical` | on the `same-source-text` answer: the caller passes the endpoint's policy **and** at least one other live row still to translate has the same text and args (#1587, ADR-0040 amendment) |
 | `bulk-approve` | POST | `/api/v1/translations/approve` | on the translations collection, caller is `Admin` |

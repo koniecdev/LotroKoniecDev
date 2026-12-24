@@ -119,9 +119,10 @@ agregatu.
 - `Approve(proposalId, seenUpdatedAt, approvedBy, now)` — zatwierdza propozycję o id, które widział
   recenzent, przy `UpdatedAt` z jego strony; zatwierdzić można tylko oczekującą albo tę w grze,
   inaczej 409, poza powtórką własnego zatwierdzenia (spec 0014). Wymaga polskiej treści i
-  nieusuniętego wiersza. Ustawia `Approved`, stempluje recenzenta, czyści `PreviousSourceText`,
-  przesuwa `LiveProposalId` (kopię z ponownego zatwierdzenia EF wstawia przez `LiveProposal`), zwraca
-  `Result`.
+  nieusuniętego wiersza. Tekst z inną liczbą znaczników `<--DO_NOT_TOUCH!-->` niż obecny angielski
+  odmawia tym samym błędem co zapis (#1524). Ustawia `Approved`, stempluje recenzenta, czyści
+  `PreviousSourceText`, przesuwa `LiveProposalId` (kopię z ponownego zatwierdzenia EF wstawia przez
+  `LiveProposal`), zwraca `Result`.
 
 ### 2. GameVersion
 
@@ -295,9 +296,9 @@ taki znak został: to guard programisty. Patcher ma własną kopię reguły i po
 w każde cięcie, więc inna liczba nie zadziała w grze. Liczy się obecny angielski, nigdy
 `PreviousSourceText`. Dziś woła ją `SaveTranslatedText` przed limitem zapisów, a `Propose` pilnuje
 tego samego jako guard programisty. Każda nowa ścieżka, w której człowiek albo plik wysyła polski,
-woła ją na `Translation.Source`, zanim cokolwiek zapisze. Ścieżka,
-która tylko kopiuje istniejący tekst (np. ponowne zatwierdzenie wiersza `NeedsReview`), nie może
-rzucać: po imporcie taki wiersz może słusznie mieć inną liczbę.
+woła ją na `Translation.Source`, zanim cokolwiek zapisze. `Approve` sprawdza
+nią tekst wskazanej propozycji, zanim cokolwiek zmieni, i zwraca błąd, a nie rzuca: po imporcie wiersz
+może słusznie mieć polski z inną liczbą (#1524).
 
 Strongly-typed ID (`TranslationId`, `GameVersionId`, `TranslatorId`, `PrecomputedTranslationFileId`)
 leżą w `TranslationSystem.Primitives`; `IdentityId` (wspólny z Auth) leży w

@@ -1,0 +1,617 @@
+using System.Text;
+using LotroKoniecDev.TranslationSystem.API.Parsing.Companion;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.Entities;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.Enums;
+
+namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Tests.Parsing.Companion;
+
+/// <summary>
+/// <c>quests-sample.xml</c> holds eight real quests of the LOTRO Companion data, cut down to the parts these
+/// tests need, in the layout of the real file.
+/// </summary>
+public sealed class CompanionFileParserTests
+{
+    private const int Did = 1879048195;
+    private const int OtherDid = 1879048196;
+    private const string NameToken = "key:620767095:228870261";
+
+    [Fact]
+    public async Task ParseAsync_WithGoldenFixture_ShouldReadEveryQuestInFileOrderWithoutWarnings()
+    {
+        // Act
+        CompanionParseResult result = await ParseFixtureAsync();
+
+        // Assert
+        result.IsRejected.ShouldBeFalse();
+        result.Errors.ShouldBeEmpty();
+        result.Warnings.ShouldBeEmpty();
+        result.Entries.Select(entry => entry.Did.Value).ShouldBe(
+            [1879048195, 1879228327, 1879102414, 1879468305, 1879230418, 1879093514, 1879189685, 1879088815]);
+    }
+
+    [Fact]
+    public async Task ParseAsync_WithBirdAndBaby_ShouldReadItsFieldsAndTexts()
+    {
+        // Act
+        CompanionParseResult result = await ParseFixtureAsync();
+
+        // Assert
+        CatalogEntry entry = EntryOf(result, 1879048195);
+        entry.Kind.ShouldBe(CatalogKind.Quest);
+        entry.Name.Value.ShouldBe("The Bird and Baby");
+        entry.Category.ShouldNotBeNull().Value.ShouldBe("22");
+        entry.Level.ShouldBe(7);
+        TextsOf(entry).ShouldBe(
+        [
+            "Name - 620767095/228870261",
+            "Description - 620767095/54354734",
+            "Bestowal - 620767095/218649169",
+            "Objective 1 620767095/94621393",
+            "ObjectiveDialog 1 620767095/218649170",
+            "ObjectiveProgress 1 620767095/22075073",
+            "ObjectiveProgress 1 620767095/22075074"
+        ]);
+    }
+
+    [Fact]
+    public async Task ParseAsync_WithFailureTextBeforeTheObjectives_ShouldKeepItWithoutAnObjectiveNumber()
+    {
+        // Act
+        CompanionParseResult result = await ParseFixtureAsync();
+
+        // Assert
+        TextsOf(EntryOf(result, 1879228327)).ShouldBe(
+        [
+            "Name - 620893423/228870261",
+            "Description - 620893423/54354734",
+            "ObjectiveProgress - 620893423/22075076",
+            "Objective 1 620893423/94621393",
+            "ObjectiveDialog 1 620893423/218649169",
+            "ObjectiveProgress 1 620893423/22075073",
+            "Objective 2 620893423/94621394",
+            "ObjectiveProgress 2 620893423/22075074",
+            "Objective 3 620893423/94621395",
+            "ObjectiveDialog 3 620893423/218649170",
+            "ObjectiveProgress 3 620893423/22075075",
+            "EndDialog - 620893423/218649171"
+        ]);
+    }
+
+    [Fact]
+    public async Task ParseAsync_WithBillboardAndCompletionComments_ShouldReadThemWithTheirRoles()
+    {
+        // Act
+        CompanionParseResult result = await ParseFixtureAsync();
+
+        // Assert
+        TextsOf(EntryOf(result, 1879102414)).ShouldBe(
+        [
+            "Name - 620800120/228870261",
+            "Description - 620800120/54354734",
+            "Bestowal - 620800120/218649169",
+            "Objective 1 620800120/94621393",
+            "ObjectiveProgress 1 620800120/22075073",
+            "Billboard 1 620800120/22075074",
+            "ObjectiveDialog 1 620800120/63183937",
+            "Objective 2 620800120/94621394",
+            "ObjectiveDialog 2 620800120/218649170",
+            "CompletionComment - 620800120/63183938",
+            "CompletionComment - 620800120/63183939"
+        ]);
+    }
+
+    [Fact]
+    public async Task ParseAsync_WithProgressTextsDeepInsideAnObjective_ShouldGiveThemItsNumber()
+    {
+        // Act
+        CompanionParseResult result = await ParseFixtureAsync();
+
+        // Assert
+        TextsOf(EntryOf(result, 1879468305)).ShouldBe(
+        [
+            "Name - 621079563/149027559",
+            "Description - 621079563/24695223",
+            "Bestowal - 621079563/162883653",
+            "Objective 1 621079563/246419841",
+            "ObjectiveProgress 1 621079563/111477313",
+            "ObjectiveProgress 1 621079563/111477361",
+            "Objective 2 621079563/246419890",
+            "ObjectiveDialog 2 621079563/162883656",
+            "ObjectiveProgress 2 621079563/49286896",
+            "ObjectiveProgress 2 621079563/111477321"
+        ]);
+    }
+
+    [Fact]
+    public async Task ParseAsync_WithTheSameTextInTwoObjectives_ShouldKeepBoth()
+    {
+        // Act
+        CompanionParseResult result = await ParseFixtureAsync();
+
+        // Assert
+        TextsOf(EntryOf(result, 1879230418)).ShouldBe(
+        [
+            "Name - 620895125/228870261",
+            "Description - 620895125/54354734",
+            "Bestowal - 620895125/218649169",
+            "Objective 1 620895125/94621393",
+            "ObjectiveProgress 1 620895125/22075073",
+            "ObjectiveDialog 1 620895125/63183937",
+            "Objective 2 620895125/94621394",
+            "ObjectiveProgress 2 620895125/22075074",
+            "Objective 3 620895125/94621395",
+            "ObjectiveDialog 3 620895125/218649170",
+            "ObjectiveProgress 3 620895125/22075074",
+            "Objective 4 620895125/94621396",
+            "ObjectiveProgress 4 620895125/22075075",
+            "ObjectiveDialog 4 620895125/63183938",
+            "Objective 5 620895125/94621397",
+            "ObjectiveProgress 5 620895125/22075076",
+            "Objective 6 620895125/94621398",
+            "ObjectiveDialog 6 620895125/218649171",
+            "ObjectiveProgress 6 620895125/22075076"
+        ]);
+    }
+
+    [Fact]
+    public async Task ParseAsync_WithQuestArc_ShouldLeaveItOut()
+    {
+        // Act
+        CompanionParseResult result = await ParseFixtureAsync();
+
+        // Assert
+        TextsOf(EntryOf(result, 1879088815)).ShouldBe(
+        [
+            "Name - 620790950/228870261",
+            "Description - 620790950/54354734",
+            "Objective 1 620790950/94621393",
+            "ObjectiveProgress 1 620790950/22075073"
+        ]);
+    }
+
+    [Theory]
+    [InlineData(1879093514, -1)]
+    [InlineData(1879189685, -2)]
+    public async Task ParseAsync_WithLevelBelowZero_ShouldKeepTheCode(int did, int expectedLevel)
+    {
+        // Act
+        CompanionParseResult result = await ParseFixtureAsync();
+
+        // Assert
+        EntryOf(result, did).Level.ShouldBe(expectedLevel);
+    }
+
+    [Fact]
+    public async Task ParseAsync_WithNothingBetweenTheRecords_ShouldReadEveryRecord()
+    {
+        // Act
+        CompanionParseResult result = await ParseAsync($"<quests>{Quest(Did)}{Quest(OtherDid)}{Quest(OtherDid + 1)}</quests>");
+
+        // Assert
+        result.Entries.Select(entry => entry.Did.Value).ShouldBe([Did, OtherDid, OtherDid + 1]);
+    }
+
+    [Theory]
+    [InlineData("<quests/>")]
+    [InlineData("<quests></quests>")]
+    [InlineData("<deeds><deed id=\"1879048195\" name=\"A deed\" rawName=\"key:620767095:228870261\"/></deeds>")]
+    public async Task ParseAsync_WithNoQuestInTheFile_ShouldGiveNoEntriesAndNoErrors(string xml)
+    {
+        // Act
+        CompanionParseResult result = await ParseAsync(xml);
+
+        // Assert
+        result.IsRejected.ShouldBeFalse();
+        result.Entries.ShouldBeEmpty();
+        result.Warnings.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("7")]
+    [InlineData("0")]
+    public async Task ParseAsync_WithObjectiveNumberThatIsNotThePosition_ShouldKeepTheNumberOfTheFile(string index)
+    {
+        // Act
+        CompanionParseResult result = await ParseAsync(
+            $"<quests>{Quest(Did, $"<objectives><objective index=\"{index}\" text=\"key:1:2\"/></objectives>")}</quests>");
+
+        // Assert
+        TextsOf(result.Entries.ShouldHaveSingleItem()).ShouldBe(["Name - 620767095/228870261", $"Objective {index} 1/2"]);
+    }
+
+    [Fact]
+    public async Task ParseAsync_WithFailureTextAfterTheObjectives_ShouldKeepItWithoutAnObjectiveNumber()
+    {
+        // Act
+        CompanionParseResult result = await ParseAsync(
+            $"""
+             <quests>{Quest(Did,
+                 "<objectives><objective index=\"1\" text=\"key:1:2\"/>"
+                 + "<failureConditions><monsterDied progressOverride=\"key:1:3\"/></failureConditions></objectives>")}</quests>
+             """);
+
+        // Assert
+        TextsOf(result.Entries.ShouldHaveSingleItem()).ShouldBe(
+            ["Name - 620767095/228870261", "Objective 1 1/2", "ObjectiveProgress - 1/3"]);
+    }
+
+    [Theory]
+    [InlineData("rawName", "", "@rawName")]
+    [InlineData("rawName", "The Bird and Baby", "@rawName")]
+    [InlineData("rawName", "key:620767095", "@rawName")]
+    [InlineData("description", "key:0:1", "@description")]
+    public async Task ParseAsync_WithUnreadableTextKey_ShouldRejectTheFileAndNameThePlace(
+        string attributeName, string value, string expectedPlace)
+    {
+        // Act
+        CompanionParseResult result = await ParseAsync(
+            $"""
+             <quests>
+             {Quest(OtherDid)}
+             <quest id="{Did}" name="A quest" {attributeName}="{value}"/>
+             </quests>
+             """);
+
+        // Assert
+        result.IsRejected.ShouldBeTrue();
+        result.Entries.ShouldBeEmpty();
+        CompanionParseError error = result.Errors.ShouldHaveSingleItem();
+        error.LineNumber.ShouldBe(3);
+        error.Did.ShouldBe(Did);
+        error.Message.ShouldBe($"The text at '{expectedPlace}' is not in the form key:<number>:<number>: '{value}'.");
+    }
+
+    [Theory]
+    [InlineData("<bestower text=\"x\"/>", "bestower/@text")]
+    [InlineData("<objectives><objective index=\"1\" text=\"x\"/></objectives>", "objectives/objective/@text")]
+    [InlineData("<objectives><objective index=\"1\" billboardOverride=\"x\"/></objectives>", "objectives/objective/@billboardOverride")]
+    [InlineData("<objectives><objective index=\"1\"><dialog text=\"x\"/></objective></objectives>", "objectives/objective/dialog/@text")]
+    [InlineData("<objectives><objective index=\"1\"><a><b progressOverride=\"x\"/></a></objective></objectives>", "objectives/objective/a/b/@progressOverride")]
+    [InlineData("<endDialog text=\"x\"/>", "endDialog/@text")]
+    [InlineData("<completionComment><text text=\"x\"/></completionComment>", "completionComment/text/@text")]
+    public async Task ParseAsync_WithPlainTextAtAKnownPlace_ShouldRejectTheFileAndNameThePlace(string content, string expectedPlace)
+    {
+        // Act
+        CompanionParseResult result = await ParseAsync($"<quests>{Quest(Did, content)}</quests>");
+
+        // Assert
+        result.Errors.ShouldHaveSingleItem().Message.ShouldStartWith($"The text at '{expectedPlace}' is not in the form");
+    }
+
+    [Theory]
+    [InlineData(100, "")]
+    [InlineData(101, "…")]
+    public async Task ParseAsync_WithLongUnreadableTextKey_ShouldShowAtMostOneHundredCharacters(int length, string expectedEnding)
+    {
+        // Act
+        CompanionParseResult result = await ParseAsync(
+            $"<quests><quest id=\"{Did}\" name=\"A quest\" rawName=\"{new string('x', length)}\"/></quests>");
+
+        // Assert
+        result.Errors.ShouldHaveSingleItem().Message.ShouldEndWith($": '{new string('x', 100)}{expectedEnding}'.");
+    }
+
+    [Theory]
+    [InlineData("", "")]
+    [InlineData("id=\"\"", "")]
+    [InlineData("id=\"abc\"", "abc")]
+    [InlineData("id=\"-1879048195\"", "-1879048195")]
+    [InlineData("id=\"99999999999\"", "99999999999")]
+    public async Task ParseAsync_WithMissingOrNonNumericId_ShouldRejectTheFile(string idAttribute, string shownValue)
+    {
+        // Act
+        CompanionParseResult result = await ParseAsync($"<quests>\n<quest {idAttribute} name=\"A quest\" rawName=\"{NameToken}\"/></quests>");
+
+        // Assert
+        CompanionParseError error = result.Errors.ShouldHaveSingleItem();
+        error.LineNumber.ShouldBe(2);
+        error.Did.ShouldBeNull();
+        error.Message.ShouldBe($"The id at '@id' is not a number: '{shownValue}'.");
+    }
+
+    [Fact]
+    public async Task ParseAsync_WithIdOutsideTheAllowedRange_ShouldRejectTheFile()
+    {
+        // Act
+        CompanionParseResult result = await ParseAsync($"<quests>{Quest(1879048191)}</quests>");
+
+        // Assert
+        CompanionParseError error = result.Errors.ShouldHaveSingleItem();
+        error.Did.ShouldBeNull();
+        error.Message.ShouldBe("The DID must be a number from 1879048192 to 2147483647. The value at '@id' is '1879048191'.");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("level=\"\"")]
+    [InlineData("level=\" \"")]
+    public async Task ParseAsync_WithNoLevel_ShouldReadTheQuestWithoutOne(string levelAttribute)
+    {
+        // Act
+        CompanionParseResult result = await ParseAsync($"<quests>{Quest(Did, attributes: levelAttribute)}</quests>");
+
+        // Assert
+        result.Entries.ShouldHaveSingleItem().Level.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("seven")]
+    [InlineData("7.5")]
+    [InlineData("99999999999")]
+    public async Task ParseAsync_WithNonNumericLevel_ShouldRejectTheFile(string level)
+    {
+        // Act
+        CompanionParseResult result = await ParseAsync($"<quests>{Quest(Did, attributes: $"level=\"{level}\"")}</quests>");
+
+        // Assert
+        CompanionParseError error = result.Errors.ShouldHaveSingleItem();
+        error.Did.ShouldBe(Did);
+        error.Message.ShouldBe($"The level at '@level' is not a number: '{level}'.");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("category=\"\"")]
+    [InlineData("category=\" \"")]
+    public async Task ParseAsync_WithNoCategory_ShouldReadTheQuestWithoutOne(string categoryAttribute)
+    {
+        // Act
+        CompanionParseResult result = await ParseAsync($"<quests>{Quest(Did, attributes: categoryAttribute)}</quests>");
+
+        // Assert
+        result.Entries.ShouldHaveSingleItem().Category.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task ParseAsync_WithTooLongCategory_ShouldRejectTheFile()
+    {
+        // Act
+        CompanionParseResult result = await ParseAsync(
+            $"<quests>{Quest(Did, attributes: $"category=\"{new string('1', 101)}\"")}</quests>");
+
+        // Assert
+        CompanionParseError error = result.Errors.ShouldHaveSingleItem();
+        error.Did.ShouldBe(Did);
+        error.Message.ShouldContain("Category");
+    }
+
+    [Fact]
+    public async Task ParseAsync_WithTooLongName_ShouldRejectTheFile()
+    {
+        // Act
+        CompanionParseResult result = await ParseAsync(
+            $"<quests><quest id=\"{Did}\" name=\"{new string('a', 257)}\" rawName=\"{NameToken}\"/></quests>");
+
+        // Assert
+        CompanionParseError error = result.Errors.ShouldHaveSingleItem();
+        error.Did.ShouldBe(Did);
+        error.Message.ShouldContain("Name");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("index=\"\"")]
+    [InlineData("index=\"first\"")]
+    [InlineData("index=\"-1\"")]
+    public async Task ParseAsync_WithUnreadableObjectiveNumber_ShouldRejectTheFileOnce(string indexAttribute)
+    {
+        // Act
+        CompanionParseResult result = await ParseAsync(
+            $"""
+             <quests>{Quest(Did,
+                 $"<objectives><objective {indexAttribute} text=\"key:1:2\"><dialog text=\"key:1:3\"/></objective></objectives>")}</quests>
+             """);
+
+        // Assert
+        CompanionParseError error = result.Errors.ShouldHaveSingleItem();
+        error.Did.ShouldBe(Did);
+        error.Message.ShouldStartWith("The objective number at 'objectives/objective/@index' is not a number:");
+    }
+
+    [Fact]
+    public async Task ParseAsync_WithErrorsInManyPlaces_ShouldCollectThemInFileOrder()
+    {
+        // Act
+        CompanionParseResult result = await ParseAsync(
+            $"""
+             <quests>
+             <quest id="none"/>
+             {Quest(Did, "<bestower text=\"a\"/><endDialog text=\"b\"/>", "level=\"x\"")}
+             {Quest(OtherDid)}
+             {Quest(OtherDid, "<endDialog text=\"c\"/>")}
+             </quests>
+             """);
+
+        // Assert
+        result.Entries.ShouldBeEmpty();
+        result.Errors.Select(error => (error.LineNumber, error.Did)).ShouldBe(
+            [(2, null), (3, Did), (3, Did), (3, Did), (5, OtherDid)]);
+    }
+
+    [Theory]
+    [InlineData(99, 99)]
+    [InlineData(100, 100)]
+    [InlineData(101, 100)]
+    public async Task ParseAsync_WithManyBrokenRecords_ShouldStopAtOneHundredErrors(int brokenRecords, int expectedErrors)
+    {
+        // Arrange
+        string records = string.Concat(Enumerable.Repeat("<quest/>\n", brokenRecords));
+
+        // Act
+        CompanionParseResult result = await ParseAsync($"<quests>\n{records}</quests>");
+
+        // Assert
+        result.Errors.Count.ShouldBe(expectedErrors);
+        result.Errors[^1].LineNumber.ShouldBe(expectedErrors + 1);
+    }
+
+    [Fact]
+    public async Task ParseAsync_WithManyErrorsInOneRecord_ShouldStopAtOneHundredErrors()
+    {
+        // Arrange
+        string content = string.Concat(Enumerable.Repeat("<bestower text=\"x\"/>", 101));
+
+        // Act
+        CompanionParseResult result = await ParseAsync($"<quests>{Quest(Did, content)}</quests>");
+
+        // Assert
+        result.Errors.Count.ShouldBe(100);
+    }
+
+    [Fact]
+    public async Task ParseAsync_WithRecordsThatHaveNoTexts_ShouldLeaveThemOutWithOneCountedWarning()
+    {
+        // Act
+        CompanionParseResult result = await ParseAsync(
+            $"<quests><quest id=\"{Did}\" name=\"A\"/><quest id=\"{OtherDid}\"/>{Quest(OtherDid + 1)}</quests>");
+
+        // Assert
+        result.Entries.ShouldHaveSingleItem().Did.Value.ShouldBe(OtherDid + 1);
+        result.Warnings.ShouldBe([new CompanionParseWarning("A record with no texts was left out.", 2, Did)]);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("name=\"\"")]
+    [InlineData("name=\" \"")]
+    public async Task ParseAsync_WithRecordThatHasNoName_ShouldLeaveItOutWithAWarning(string nameAttribute)
+    {
+        // Act
+        CompanionParseResult result = await ParseAsync(
+            $"<quests><quest id=\"{Did}\" {nameAttribute} rawName=\"{NameToken}\"/>{Quest(OtherDid)}</quests>");
+
+        // Assert
+        result.Entries.ShouldHaveSingleItem().Did.Value.ShouldBe(OtherDid);
+        result.Warnings.ShouldBe([new CompanionParseWarning("A record with no name was left out.", 1, Did)]);
+    }
+
+    [Fact]
+    public async Task ParseAsync_WithTextInAnUnknownPlace_ShouldWarnOncePerPlaceWithACount()
+    {
+        // Act
+        CompanionParseResult result = await ParseAsync(
+            $"""
+             <quests>
+             {Quest(Did, "<reward note=\"key:1:2\"/>")}
+             {Quest(OtherDid, "<reward note=\"key:1:3\"/><objectives><objective index=\"1\" loreOverride=\"key:1:4\"/></objectives>")}
+             </quests>
+             """);
+
+        // Assert
+        result.Entries.SelectMany(TextsOf).ShouldBe(["Name - 620767095/228870261", "Name - 620767095/228870261"]);
+        result.Warnings.ShouldBe(
+        [
+            new CompanionParseWarning("Text at 'reward/@note' was not read, because this place is unknown.", 2, Did),
+            new CompanionParseWarning("Text at 'objectives/objective/@loreOverride' was not read, because this place is unknown.", 1, OtherDid)
+        ]);
+    }
+
+    [Fact]
+    public async Task ParseAsync_WithProgressTextOutsideTheObjectives_ShouldTreatThePlaceAsUnknown()
+    {
+        // Act
+        CompanionParseResult result = await ParseAsync($"<quests>{Quest(Did, "<reward progressOverride=\"key:1:2\"/>")}</quests>");
+
+        // Assert
+        result.Warnings.ShouldHaveSingleItem().Message.ShouldContain("'reward/@progressOverride'");
+    }
+
+    [Fact]
+    public async Task ParseAsync_WithMoreThanOneHundredUnknownPlaces_ShouldWarnAboutTheFirstOneHundred()
+    {
+        // Arrange
+        string content = string.Concat(Enumerable.Range(1, 101).Select(number => $"<place{number} note=\"key:1:2\"/>"));
+
+        // Act
+        CompanionParseResult result = await ParseAsync($"<quests>{Quest(Did, content)}</quests>");
+
+        // Assert
+        result.Warnings.Count.ShouldBe(100);
+        result.Warnings[^1].Message.ShouldContain("'place100/@note'");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("not xml")]
+    [InlineData("<quests><quest id=\"1879048195\" name=\"A\" rawName=\"key:1:2\"/>")]
+    [InlineData("<quests><quest id=\"1879048195\" name=\"A\" rawName=\"key:1:2\"/><quest id=\"18790")]
+    [InlineData("<quests><quest id=\"1879048195\" name=\"A\" rawName=\"key:1:2\"/></deeds>")]
+    [InlineData("<!DOCTYPE quests><quests><quest id=\"1879048195\" name=\"A\" rawName=\"key:1:2\"/></quests>")]
+    [InlineData("<?xml version=\"1.0\" encoding=\"no-such-encoding\"?><quests/>")]
+    public async Task ParseAsync_WithBrokenXml_ShouldRejectTheFile(string xml)
+    {
+        // Act
+        CompanionParseResult result = await ParseAsync(xml);
+
+        // Assert
+        result.IsRejected.ShouldBeTrue();
+        result.Entries.ShouldBeEmpty();
+        CompanionParseError error = result.Errors.ShouldHaveSingleItem();
+        error.Did.ShouldBeNull();
+        error.Message.ShouldStartWith("The XML is broken: ");
+    }
+
+    [Fact]
+    public async Task ParseAsync_WithInvalidUtf8_ShouldRejectTheFile()
+    {
+        // Arrange
+        byte[] content =
+            [.. Encoding.UTF8.GetBytes("<quests>\n<quest name=\""), 0xC3, 0x28, .. Encoding.UTF8.GetBytes("\"/></quests>")];
+        using MemoryStream stream = new(content);
+
+        // Act
+        CompanionParseResult result = await CompanionFileParser.ParseAsync(stream, new QuestRecordMap(), CancellationToken.None);
+
+        // Assert
+        result.Errors.ShouldHaveSingleItem().Message.ShouldStartWith("The XML is broken: ");
+    }
+
+    [Fact]
+    public async Task ParseAsync_WithBrokenRecordAndThenBrokenXml_ShouldReportBothAndTheLineOfTheBreak()
+    {
+        // Act
+        CompanionParseResult result = await ParseAsync("<quests>\n<quest id=\"none\"/>\n\n</deeds>");
+
+        // Assert
+        result.Errors.Select(error => error.LineNumber).ShouldBe([2, 4]);
+        result.Errors[1].Message.ShouldStartWith("The XML is broken: ");
+    }
+
+    [Fact]
+    public async Task ParseAsync_WithCancelledToken_ShouldThrow()
+    {
+        // Arrange
+        using MemoryStream stream = new(Encoding.UTF8.GetBytes("<quests/>"));
+        using CancellationTokenSource cancellation = new();
+        await cancellation.CancelAsync();
+
+        // Act & Assert
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => CompanionFileParser.ParseAsync(stream, new QuestRecordMap(), cancellation.Token));
+    }
+
+    private static async Task<CompanionParseResult> ParseFixtureAsync()
+    {
+        string path = Path.Combine(AppContext.BaseDirectory, "TestData", "companion", "quests-sample.xml");
+        await using FileStream stream = File.OpenRead(path);
+
+        return await CompanionFileParser.ParseAsync(stream, new QuestRecordMap(), CancellationToken.None);
+    }
+
+    private static async Task<CompanionParseResult> ParseAsync(string xml)
+    {
+        using MemoryStream stream = new(Encoding.UTF8.GetBytes(xml));
+
+        return await CompanionFileParser.ParseAsync(stream, new QuestRecordMap(), CancellationToken.None);
+    }
+
+    private static string Quest(int did, string content = "", string attributes = "") =>
+        $"<quest id=\"{did}\" name=\"A quest\" rawName=\"{NameToken}\" {attributes}>{content}</quest>";
+
+    private static CatalogEntry EntryOf(CompanionParseResult result, int did) =>
+        result.Entries.Single(entry => entry.Did.Value == did);
+
+    private static IReadOnlyList<string> TextsOf(CatalogEntry entry) =>
+        [.. entry.TextSlots.Select(slot => $"{slot.Role} {slot.ObjectiveIndex?.ToString() ?? "-"} {slot.FragmentKey}")];
+}

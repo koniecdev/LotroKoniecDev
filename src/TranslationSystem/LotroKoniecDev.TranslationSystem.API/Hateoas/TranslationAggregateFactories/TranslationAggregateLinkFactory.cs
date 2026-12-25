@@ -2,6 +2,7 @@ using LotroKoniecDev.Hateoas.Abstractions;
 using LotroKoniecDev.Hateoas.LinkFactories;
 using LotroKoniecDev.TranslationSystem.API.Features.Translations;
 using LotroKoniecDev.TranslationSystem.Contracts.Hateoas;
+using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
 
@@ -92,6 +93,26 @@ internal sealed class TranslationAggregateLinkFactory : ITranslationAggregateLin
         }
 
         return links;
+    }
+
+    public async ValueTask AttachListItemLinksAsync(
+        TranslationListItemResponse item,
+        bool callerIsTranslator,
+        bool callerIsAdmin)
+    {
+        item.Links = await CreateTranslationLinksAsync(item.Id, item.Status, isRemoved: false, callerIsTranslator);
+
+        if (item.ProposalToApprove is { } proposal)
+        {
+            // The proposal to approve is the waiting one or the live one, never an older one.
+            proposal.Links = await CreateProposalLinksAsync(
+                item.Id,
+                proposal.Outcome,
+                isLive: proposal.Outcome is TranslationProposalOutcome.Approved,
+                item.Status,
+                isRemoved: false,
+                callerIsAdmin);
+        }
     }
 
     public async ValueTask<List<LinkDto>> CreateSameSourceTextLinksAsync(

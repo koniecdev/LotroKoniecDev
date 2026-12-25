@@ -1,4 +1,5 @@
 using LotroKoniecDev.Hateoas.Abstractions;
+using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries;
 using LotroKoniecDev.TranslationSystem.Contracts.Glossary;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
@@ -10,7 +11,8 @@ namespace LotroKoniecDev.TranslationSystem.Contracts.Translations;
 /// update invalidated the row. <see cref="Submitter"/> is <c>null</c> while the row is untranslated,
 /// <see cref="Approver"/> before the first approval. <see cref="TranslatedText"/> is the live text, or the
 /// waiting one when nothing is live; <see cref="LiveProposal"/> and <see cref="WaitingProposal"/> name them
-/// (spec 0014).
+/// (spec 0014). <see cref="Memberships"/> are the catalog entries that use this text, and empty when none does
+/// (spec 0008).
 /// </summary>
 public sealed record TranslationDetailResponse(
     TranslationId Id,
@@ -36,6 +38,8 @@ public sealed record TranslationDetailResponse(
     /// the row, so the editor and the list check the Polish with no request of their own.
     /// </summary>
     public IReadOnlyList<GlossaryTermResponse> GlossaryTerms { get; init; } = [];
+
+    public IReadOnlyList<CatalogEntryMembershipResponse> Memberships { get; init; } = [];
 
     public IReadOnlyCollection<LinkDto> Links { get; set; } = [];
 }

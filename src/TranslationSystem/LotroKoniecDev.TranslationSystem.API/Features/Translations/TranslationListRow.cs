@@ -17,4 +17,10 @@ internal sealed record TranslationListRow(
     /// <summary>The waiting proposal, else the live one of a row in "Do ponownego sprawdzenia" (approve again).</summary>
     public TranslationProposalSummaryResponse? ProposalToApprove =>
         WaitingProposal ?? (Item.Status is TranslationStatus.NeedsReview ? LiveProposal : null);
+
+    /// <summary>
+    /// The item without a place, which only the translation list knows. A text of a catalog entry is the same
+    /// item, so anything else a list row shows is set here.
+    /// </summary>
+    public TranslationListItemResponse ToResponse() => Item with { ProposalToApprove = ProposalToApprove };
 }

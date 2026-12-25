@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using LotroKoniecDev.TranslationSystem.API.Features.Glossary;
+using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
@@ -10,7 +11,8 @@ namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 
 /// <summary>
 /// The one way to read a translation's detail. The projection is private, so no slice can answer with a detail
-/// whose glossary terms were never looked up: an empty list means that the English holds none (spec 0024).
+/// whose glossary terms or memberships were never read: an empty list means that the English holds no term
+/// (spec 0024), or that no catalog entry uses the text (spec 0008).
 /// </summary>
 internal static class TranslationDetailReader
 {
@@ -64,6 +66,9 @@ internal static class TranslationDetailReader
                     null),
             translation.RemovedInVersion != null);
 
+    /// <summary>
+    /// <c>null</c> when no row has this id. A soft-removed row is returned, with its terms and its memberships.
+    /// </summary>
     public static async Task<TranslationDetailRow?> ReadAsync(
         IApplicationReadDbContext readDbContext,
         TranslationId id,
@@ -74,12 +79,40 @@ internal static class TranslationDetailReader
             .Select(ToDetailRow)
             .FirstOrDefaultAsync(cancellationToken);
 
-        return row is null
-            ? null
-            : row with
-            {
-                GlossaryTerms = await GlossaryTermFinder.FindInAsync(
-                    readDbContext, row.Response.SourceText, cancellationToken)
-            };
+        if (row is null)
+        {
+            return null;
+        }
+
+        int fileId = row.Response.FileId;
+        long gossipId = row.Response.GossipId;
+
+        // A second statement, because one would repeat the row's long texts for every membership. A catalog import
+        // between the two is harmless: this one looks up by the game's key, never by an entry id (ADR-0086 §3).
+        List<CatalogEntryMembershipResponse> memberships = await readDbContext.CatalogTextSlots
+            .Where(slot => slot.FileId == fileId && slot.GossipId == gossipId)
+            .Join(
+                readDbContext.CatalogEntries,
+                slot => slot.EntryId,
+                entry => entry.Id,
+                (slot, entry) => new { Slot = slot, Entry = entry })
+            .OrderBy(membership => membership.Entry.Kind)
+            .ThenBy(membership => membership.Entry.Name)
+            .ThenBy(membership => membership.Entry.Did)
+            .ThenBy(membership => membership.Slot.SortOrder)
+            .Select(membership => new CatalogEntryMembershipResponse(
+                membership.Entry.Did,
+                membership.Entry.Kind,
+                membership.Entry.Name,
+                membership.Slot.Role,
+                membership.Slot.ObjectiveIndex))
+            .ToListAsync(cancellationToken);
+
+        return row with
+        {
+            GlossaryTerms = await GlossaryTermFinder.FindInAsync(
+                readDbContext, row.Response.SourceText, cancellationToken),
+            Memberships = memberships
+        };
     }
 }

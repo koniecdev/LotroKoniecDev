@@ -1,0 +1,127 @@
+﻿{
+  "did": 1879048439,
+  "kind": "Quest",
+  "name": "The Bird and Baby",
+  "category": "Shire",
+  "level": 12,
+  "progress": {
+    "totalSlots": 2,
+    "approved": 0,
+    "draft": 1,
+    "needsReview": 0,
+    "untranslated": 1,
+    "missingSlots": 1
+  },
+  "slots": [
+    {
+      "sortOrder": 0,
+      "role": "Name",
+      "objectiveIndex": null,
+      "fileId": 620756992,
+      "gossipId": 1,
+      "translation": {
+        "id": "Guid_1",
+        "fileId": 620756992,
+        "gossipId": 1,
+        "sourceText": "Welcome to Middle-earth!",
+        "translatedText": "Witaj w Śródziemiu!",
+        "status": "Draft",
+        "submitter": {
+          "id": "Guid_2",
+          "displayName": "Seed Author"
+        },
+        "updatedAt": "{Timestamp}+00:00",
+        "place": null,
+        "proposalToApprove": {
+          "id": "Guid_3",
+          "text": "Witaj w Śródziemiu!",
+          "author": {
+            "id": "Guid_2",
+            "displayName": "Seed Author"
+          },
+          "outcome": "Waiting",
+          "links": [
+            {
+              "href": "http://localhost/api/v1/translations/Guid_1/approve",
+              "rel": "approve",
+              "method": "POST"
+            }
+          ]
+        },
+        "links": [
+          {
+            "href": "http://localhost/api/v1/translations/Guid_1",
+            "rel": "self",
+            "method": "GET"
+          },
+          {
+            "href": "http://localhost/api/v1/translations/Guid_1/translated-text",
+            "rel": "upsert",
+            "method": "PUT"
+          },
+          {
+            "href": "http://localhost/api/v1/translations/Guid_1/same-source-text",
+            "rel": "same-source-text",
+            "method": "GET"
+          }
+        ]
+      }
+    },
+    {
+      "sortOrder": 1,
+      "role": "Objective",
+      "objectiveIndex": 1,
+      "fileId": 620756992,
+      "gossipId": 2,
+      "translation": {
+        "id": "Guid_4",
+        "fileId": 620756992,
+        "gossipId": 2,
+        "sourceText": "The road goes ever on.",
+        "translatedText": null,
+        "status": "Untranslated",
+        "submitter": null,
+        "updatedAt": "{Timestamp}+00:00",
+        "place": null,
+        "proposalToApprove": null,
+        "links": [
+          {
+            "href": "http://localhost/api/v1/translations/Guid_4",
+            "rel": "self",
+            "method": "GET"
+          },
+          {
+            "href": "http://localhost/api/v1/translations/Guid_4/translated-text",
+            "rel": "upsert",
+            "method": "PUT"
+          },
+          {
+            "href": "http://localhost/api/v1/translations/Guid_4/same-source-text",
+            "rel": "same-source-text",
+            "method": "GET"
+          }
+        ]
+      }
+    },
+    {
+      "sortOrder": 2,
+      "role": "ObjectiveDialog",
+      "objectiveIndex": 1,
+      "fileId": 620756992,
+      "gossipId": 3,
+      "translation": null
+    }
+  ],
+  "links": [
+    {
+      "href": "http://localhost/api/v1/catalog-entries/Quest/1879048439",
+      "rel": "self",
+      "method": "GET"
+    },
+    {
+      "href": "http://localhost/api/v1/translations/approve",
+      "rel": "bulk-approve",
+      "method": "POST"
+    }
+  ]
+}

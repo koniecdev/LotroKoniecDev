@@ -17,6 +17,12 @@ public static partial class DomainErrors
         private const string Category = "Category";
         private const string TextSlots = "TextSlots";
 
+        /// <param name="kind">Text from an address. It can be a kind this release does not know.</param>
+        public static Error NotFound(string kind, int did)
+            => new($"{nameof(CatalogEntry)}.NotFound",
+                $"The catalog entry with kind: {kind} and DID: {did} has not been found.",
+                TypeOfError.NotFound);
+
         public static class DidProperty
         {
             public static Error OutsideAllowedRange

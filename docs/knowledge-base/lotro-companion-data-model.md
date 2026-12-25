@@ -118,19 +118,92 @@ value under the same key — which is why key sets are byte-identical across loc
 | `quests.xml` | 34.1 MB | 14,974 `<quest>` | `text` (93,996), `progressOverride` (50,001), `rawName` (14,974), `description` (14,643), `questArc` (1,580), `billboardOverride` (644) |
 | `deeds.xml` | 5.6 MB | 5,394 `<deed>` | `rawName`, `description`, `progressOverride`, `loreInfo` (~39k token labels) |
 | `skills.xml` | 6.3 MB | 11,486 | descriptions |
-| `mobs.xml` | 5.3 MB | 20,017 | names/titles |
+| `mobs.xml` | 5.3 MB | 20,017 | names/titles — no tokens, see the 2026-12-24 check below |
 | `NPCs.xml` | 1.06 MB | 16,274 | `title` tokens |
 | `traits.xml` | 1.2 MB | 3,847 | descriptions |
 | `titles.xml` | 0.52 MB | 3,056 | 6,112 token labels |
 | `factions.xml` | 0.12 MB | 105 | descriptions |
-| `dungeons.xml` | 0.19 MB | 1,295 | names/descriptions |
+| `dungeons.xml` | 0.19 MB | 1,295 | names/descriptions — no tokens, see the 2026-12-24 check below |
 | `geoAreas.xml` | 66 KB | 7 regions / 86 territories / 674 areas | **inline names, no tokens** |
 | `emotes.xml` | 29 KB | 270 | `description` tokens |
-| + ~75 more | | | recipes 7,753, effects 6,733, sets 2,173, vendors 1,437, landmarks 2,733, … |
+| + ~75 more | | | recipes 7,753 (no tokens, see the 2026-12-24 check below), effects 6,733, sets 2,173, vendors 1,437, landmarks 2,733, … |
 
 Quests + deeds alone ≈ **215k token references** over ~20k records. Our export has ~792k rows —
 Companion's lore files cover the *object-anchored* subset (quest/deed/item/… texts); pure UI/
 system strings remain uncovered by design.
+
+## DID uniqueness and token coverage (checked 2026-12-24, for ADR-0086)
+
+Counted: the 87 files directly in `lore/` of `LotroCompanion/lotro-data` at
+`b843503d2f66153d7a20493a2e45c0e8b94f8556` (2026-12-19), plus `items.xml` of
+`LotroCompanion/lotro-items-db` at `be343c5ae17d455fa8c0bec74ab2a570fd5522a4` (2026-12-09, Update 50.4).
+30 of these files hold text tokens, 375,290 in total. 53 of the 71 files in `lore/enums/` hold 4,624
+more tokens. They are keyed by `code` and serve only as category names.
+
+**Inside one file no DID repeats. Across files it can.** In the source files 2,505 ids are in two
+lists: every bird and every consumable is also an item, because Companion builds both lists from its
+items. Counting only records with texts, which is what becomes an entry, 947 ids name two entries (470
+birds, 477 consumables). Example: 1879487540 is the bird "Jackdaw" and the item "Jackdaw". No other two
+files with tokens share an id. A kind and a DID together always name one entry.
+
+**Where the DID is.** `key` in `items.xml`; `identifier` in birds, consumables, crafting, hobbies,
+legacies, perks, skills and traits; `id` in the other 17 files. In `relics.xml` the record is
+`category/relic`, one level deeper than in the other files. The ids run from 0x70000001 to 0x7007811B.
+
+**Many tokens sit on elements inside the record**, so a reader of the record's own attributes misses
+them. The last column of the table counts them. In consumables, relics, traitTrees, legacies, pvp and
+non_imbued_legacies no record carries a token of its own.
+
+**1,036 records with a DID and texts have no `name`:** effects 519, emotes 276, houses 211, items 14,
+traitTrees 13, legacies 2, titles 1. The items carry an empty `name=""`, and in the other files the
+attribute is missing, so a mapper checks for a blank value too. Every quest and every deed has a name. Emotes carry a `command` and
+houses an `address` instead. In emotes, housing, traitTrees and legacies no record with texts has a
+name. In `races.xml` the `name` is a text token, and the English name is in `legacyLabel`.
+
+**A `level` below zero is a code.** `ChallengeLevel.java` in `lotro-core` defines `-1` as "Character Level"
+and `-2` as "Skirmish Level". In the local files of Update 50.3 (`lotro-data` at `cc65135`) 1,640 of 15,489
+quests have `-1` and 640 have `-2`. No deed has one.
+
+**Sizes.** The longest name has 175 characters (`titles.xml`), the longest English category label 82, and
+the longest name of an attribute that holds a token 19. Some names hold a line feed (781 sets, 378 items).
+
+| File | Records with a DID | With texts | Tokens | Of them on inner elements |
+|---|---|---|---|---|
+| quests | 15,499 | 15,499 | 183,238 | 150,995 |
+| items | 152,275 | 65,948 | 108,167 | 3,307 |
+| deeds | 5,536 | 5,536 | 36,776 | 25,953 |
+| effects | 26,704 | 12,770 | 17,398 | 6,588 |
+| skills | 13,684 | 4,938 | 7,172 | 0 |
+| titles | 3,153 | 3,153 | 6,306 | 0 |
+| traits | 3,955 | 3,273 | 5,736 | 555 |
+| NPCs | 16,941 | 4,122 | 4,122 | 0 |
+| privateEncounters | 1,573 | 1,568 | 1,568 | 0 |
+| sets | 2,223 | 956 | 1,280 | 1,167 |
+| factions | 108 | 108 | 875 | 767 |
+| consumables | 2,035 | 508 | 763 | 763 |
+| birds | 470 | 470 | 470 | 0 |
+| emotes | 276 | 276 | 276 | 0 |
+| housing | 3,473 | 211 | 211 | 0 |
+| relics | 706 | 147 | 187 | 187 |
+| perks | 45 | 45 | 45 | 0 |
+| traitTrees | 17 | 13 | 39 | 39 |
+| races | 8 | 8 | 31 | 15 |
+| rewardsTracks | 29 | 29 | 29 | 0 |
+| crafting | 17 | 17 | 17 | 0 |
+| classes | 12 | 12 | 12 | 0 |
+| allegiances | 12 | 7 | 7 | 0 |
+| monsterClasses | 7 | 7 | 7 | 0 |
+| hobbies | 2 | 2 | 4 | 0 |
+| legacies | 344 | 2 | 2 | 2 |
+| travelsMap | none of their own | 396 | 396 | 0 |
+| nationalities | none of their own | 29 | 81 | 0 |
+| pvp | none of their own | 3 | 42 | 42 |
+| non_imbued_legacies | none of their own | 8 | 33 | 33 |
+
+**In the last four files the records with texts have no id of their own** (552 tokens together). Some
+carry another object's id: 351 of 396 `travelsMap` records name an NPC, 28 of 29 nationalities name a
+title, and 3 of the 8 `non_imbued_legacies` records name an effect and an imbued legacy. These files are
+not in the catalog (owner decision of 2026-12-24 on #375).
 
 ## Data acquisition for the TMS
 

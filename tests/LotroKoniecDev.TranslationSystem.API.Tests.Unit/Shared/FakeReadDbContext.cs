@@ -1,6 +1,8 @@
 using System.Collections.Generic;
 using System.Linq.Expressions;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
+using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.CatalogEntryAggregate;
+using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.CompanionDatasetAggregate;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.GameVersionAggregate;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslatorAggregate;
@@ -22,6 +24,23 @@ internal sealed class FakeReadDbContext : IApplicationReadDbContext
     private readonly List<TranslatorReadModel> _translators;
     private readonly IEnumerable<TranslationProposalReadModel> _proposals;
 
+    public DbSet<GameVersionReadModel> GameVersions => BuildSet(_gameVersions);
+
+    public DbSet<TranslationReadModel> Translations => BuildSet(_translations);
+
+    /// <summary>Read when asked for, so a test can add a proposal the handler under test wrote.</summary>
+    public DbSet<TranslationProposalReadModel> TranslationProposals => BuildSet(_proposals.ToList());
+
+    public DbSet<PrecomputedTranslationFileReadModel> PrecomputedTranslationFiles => BuildSet(new List<PrecomputedTranslationFileReadModel>());
+
+    public DbSet<TranslatorReadModel> Translators => BuildSet(_translators);
+
+    public DbSet<CatalogEntryReadModel> CatalogEntries => BuildSet(new List<CatalogEntryReadModel>());
+
+    public DbSet<CatalogTextSlotReadModel> CatalogTextSlots => BuildSet(new List<CatalogTextSlotReadModel>());
+
+    public DbSet<CompanionDatasetReadModel> CompanionDatasets => BuildSet(new List<CompanionDatasetReadModel>());
+
     public FakeReadDbContext(
         IEnumerable<TranslationReadModel> translations,
         IEnumerable<GameVersionReadModel>? gameVersions = null,
@@ -33,17 +52,6 @@ internal sealed class FakeReadDbContext : IApplicationReadDbContext
         _translators = [.. translators ?? []];
         _proposals = proposals ?? [];
     }
-
-    public DbSet<GameVersionReadModel> GameVersions => BuildSet(_gameVersions);
-
-    public DbSet<TranslationReadModel> Translations => BuildSet(_translations);
-
-    /// <summary>Read when asked for, so a test can add a proposal the handler under test wrote.</summary>
-    public DbSet<TranslationProposalReadModel> TranslationProposals => BuildSet(_proposals.ToList());
-
-    public DbSet<PrecomputedTranslationFileReadModel> PrecomputedTranslationFiles => BuildSet(new List<PrecomputedTranslationFileReadModel>());
-
-    public DbSet<TranslatorReadModel> Translators => BuildSet(_translators);
 
     private static DbSet<T> BuildSet<T>(List<T> source) where T : class
     {

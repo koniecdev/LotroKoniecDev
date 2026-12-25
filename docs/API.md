@@ -408,7 +408,7 @@ name (ADR-0041).
 | `POST` | `/api/v1/game-versions/{id:guid}/import` | `RequireAdminRole` | **200** `ImportSummary` · **404** (unknown version) · **413** (upload too large) · **422** (parse / empty / duplicate / mass removal / superseded) — see §8.3 |
 
 `GameVersionResponse`: `{ id, version, detectedAt, status }`. `RegisterGameVersionRequest`:
-`{ version }` (dotted notation, e.g. `"48.0"`, ≤ 12 chars, one to three segments; canonicalized —
+`{ version }` (dotted notation, e.g. `"48.0"`, ≤ 11 chars, one to three segments; canonicalized —
 `48` = `48.0`).
 
 **`DELETE /game-versions/{id}`** (#209) removes a version that was registered by mistake. A

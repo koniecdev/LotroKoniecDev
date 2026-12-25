@@ -1,0 +1,207 @@
+# ADR-0086: A catalog entry is an aggregate with its texts
+
+**Status:** Accepted
+**Date:** 2026-12-24
+**Decision-makers:** Solo maintainer (owner decisions of 2026-11-16 and 2026-12-24 on #363, and of
+2026-12-24 on #368 and #375)
+**Related:** spec 0008 (the catalog; this ADR amends its model, its key, its DID range, its re-import
+rule and the type of a kind); ADR-0079 (how an aggregate loads its parts, amended for this ADR);
+ADR-0007 (what is not an aggregate); ADR-0011 (COPY); ADR-0023; ADR-0043; tickets #362 (epic),
+#363–#375, #1425, #1600
+
+## Context
+
+Spec 0008 adds a catalog over the flat translation rows: quests, deeds, items and more, each with the
+texts that belong to it. The data comes from the files of the LOTRO Companion project. An admin
+uploads them after a game update. An import replaces everything, and nobody edits an entry by hand.
+
+**The catalog has rules.** The texts of one entry have an order that must not repeat. Only a record with
+texts becomes an entry, and 86,327 of the 152,275 items have none. An import can have only one set of
+counts for a kind.
+
+**An import is big.** 15,499 quests have 183,238 texts.
+
+**The check: is a DID unique?** The game gives each quest, deed and item an id number, the DID. The
+owner asked for a check on the real data (2026-11-16). Counted: the 87 files directly in `lore/` of
+`LotroCompanion/lotro-data` at `b843503d2f66153d7a20493a2e45c0e8b94f8556`, plus `items.xml` of
+`LotroCompanion/lotro-items-db` at `be343c5ae17d455fa8c0bec74ab2a570fd5522a4`. Inside one file no DID
+repeats. Across files 2,505 ids are in two lists: every bird and every consumable is also an item. So a
+DID alone is not unique, and a kind and a DID together always name one entry. The counts per file are in
+`docs/knowledge-base/lotro-companion-data-model.md` → "DID uniqueness and token coverage".
+
+## Decision
+
+### 1. A catalog entry is an aggregate with its texts, and an import record is a small one of its own
+
+Both live in `TranslationSystem.Domain/Aggregates/` (owner decision, 2026-12-24).
+
+- **`CatalogEntry`** owns its `CatalogTextSlot`s. `Create` takes the texts as a list and refuses an
+  empty one. The position in that list is the order, so an order cannot repeat, and a slot cannot belong
+  to another entry. `TextSlots` returns the texts in that order. It sorts them, because a database load
+  has no order.
+- **`CompanionDataset`** is the record of one import. Nobody can add to its counts after `Create`.
+- **Value objects** hold every limit: the DID, the name, the category, the role and the label. Each text
+  is cleaned first, by the same rule as a save of Polish (`UnsupportedCharacters`, ADR-0043), because
+  PostgreSQL refuses U+0000. A name or a category goes onto one line, because a page shows it that way
+  and a search has to find it that way. Then a blank or too long text is a `Result` failure. Through
+  `COPY` it would be a database error, and the API would answer 500 instead of refusing the upload.
+- **The mapping.** The DID, the name and the category map through a value converter, because their
+  columns share an index with other columns (ADR-0079, amendment of 2026-12-24). A read goes through
+  `Create` too, because the constructors are private.
+- **No repository yet.** Nothing loads an entry to change it. #366 adds one if it needs one.
+
+### 2. An import replaces a whole kind
+
+An import removes every entry of a kind and adds the new ones, in one transaction. A kind that the
+upload does not hold keeps its data (spec 0008). The slots go away with their entry, through the cascade
+on the foreign key.
+
+Two imports of one kind must not run at the same time: the second would insert the pairs that the first
+one just committed, and the unique index of §3 refuses that. Spec 0008 says the last commit wins, so
+#366 makes the second import wait for the first.
+
+How the import writes and deletes is #366's choice. A bulk write and a delete by kind go around the
+aggregate, so the house rule of #1600 asks for a measurement first.
+
+### 3. Our own key. The DID is a column, unique together with the kind
+
+- `CatalogEntries.Id` is a GUIDv7, and so are the keys of the slots and the datasets.
+- The DID is an ordinary column with a unique index on `(Did, Kind)`. The DID comes first, so the same
+  index also serves a lookup by DID alone.
+- Our ids change on every import of a kind. So anything that must survive a re-import uses the kind and
+  the DID, never `CatalogEntryId` (the owner's note of 2026-11-16 on #363). An address carries both:
+  `/catalog/{kind}/{did}` and `GET /api/v1/catalog-entries/{kind}/{did}` (owner decision of 2026-12-24
+  on #368).
+- In four files the records with texts have no id of their own: `nationalities.xml`, `travelsMap.xml`,
+  `pvp.xml` and `non_imbued_legacies.xml` (552 tokens). They are not kinds, and their texts stay in the
+  normal translation list (owner decision of 2026-12-24 on #375). So `Did` is never NULL.
+
+### 4. The accepted DID range is 1879048192 to 2147483647
+
+That is `0x70000000 <= value <= int.MaxValue`. The ids we saw run from 0x70000001 to 0x7007811B, and a
+high byte of 0x70 ends at 0x70FFFFFF (1895825407). The range is wider on purpose (owner decision,
+2026-11-16). `CatalogEntryDid` is the one place that knows it. The database has no CHECK.
+
+### 5. The counts of an import are one JSON column
+
+`CompanionDatasets.PerKind` holds one object per kind: `Kind`, `Entries`, `Slots`, `MatchedSlots`,
+`DanglingSlots`. It is the first JSON column in the translation system, by owner decision (2026-11-16),
+and it fits: the counts are written once, no query asks for a part of them, and the list of kinds grows.
+
+An import has at least one kind, a kind has at least one entry, and an entry has at least one text (spec
+0008 refuses a file that breaks this). `DanglingSlots` is worked out from the other two, so the three
+slot counts always add up. A kind can be there only once.
+
+The property names are the keys of the stored JSON, so they are part of the schema. A rename follows the
+rules of ADR-0023, like a column. The migration guard does not see such a rename, so a test pins the keys.
+
+### 6. A slot points at a text by the game's key, with no foreign key
+
+`CatalogTextSlots` holds `(FileId, GossipId)` with an index that is not unique. The row may be missing,
+because the Companion files and our export can come from different game versions, and many entries may
+share one text (spec 0008; ADR-0079 §2).
+
+`CompanionDatasets.ImportedById` is a foreign key to the translator profile, with no navigation. The import
+creates the profile itself before it writes this row, as every save does (INV-8.4), because the middleware
+gives no guarantee. The key refuses to delete the profile, because an audit row keeps its author. An erased
+account keeps its profile row (ADR-0065). #366 decides whether the export of a person's data (ADR-0032)
+shows these rows.
+
+### 7. A role is text. A kind is an enum to write and text to read
+
+Quests and deeds use a fixed list of roles from spec 0008. The other kinds use the name of the XML
+attribute. LOTRO Companion decides when a new name appears, so an enum would need a change of ours each
+time.
+
+The list of kinds is ours. A Companion file becomes a kind only when our code learns to read it. So the
+domain uses the enum `CatalogKind`, and a misspelled kind does not compile. The database keeps the name
+as text, such as `Quest`. The enum is in the Domain project, which the read models, the contracts and the
+website do not reference.
+
+The list of kinds grows, and a rollback moves only the code, not the data (ADR-0023). So a release can
+meet a kind it does not know. The rules:
+
+- Page and API reads keep the text: the read models, the query options and the answers. They never parse
+  a stored kind, or one from an address, into the enum. The API uses `nameof(CatalogKind.Quest)` for a
+  kind it knows. A kind from an address matches the stored kinds without regard to letter case.
+- The website shows the Polish label of a kind it knows, and the raw text of any other (#369).
+- The write context turns the stored text into the enum when it loads an entry or a dataset, so an
+  unknown kind makes that load fail. See "Consequences".
+- Renaming a member follows the rules of ADR-0023, like a column. The stored text is in
+  `CatalogEntries.Kind` and in `CompanionDatasets.PerKind`, and the release before still looks for the old
+  name. The migration guard does not see such a rename.
+
+### 8. A name is never missing
+
+`Name` is never NULL and never blank, and one refused record rejects the whole upload (spec 0008). So a
+mapper gives a record with no name a fallback name, or leaves it out, before it builds the entry. 1,036
+records with texts have no name. Every quest and every deed has one.
+
+In four files no record with texts has a name: emotes, houses, trait trees and legacies. To leave those
+records out would drop the whole kind, against Q1 of spec 0008, so they need a fallback name (#375). In
+`races.xml` the `name` is not a name but a text token, and the English name is in `legacyLabel`. The
+domain cannot tell the two apart, so the mapper has to.
+
+### 9. Never the word "entity" for the concept
+
+The concept is **CatalogEntry**, in tables, types, error codes and routes (owner decision in spec 0008).
+In this repo "entity" already names the base class of every part of an aggregate, so a second meaning
+would only confuse.
+
+## Consequences
+
+### Positive
+
+- An entry with no texts, two texts with one order, and a changed import record cannot be built.
+- A change in the game's ids changes a column and an index of ours, never a key.
+- Birds, consumables and items can all be imported, each as its own kind.
+- The aggregate costs the import almost nothing: building all 15,499 quests with 183,238 made-up texts
+  took 0.3 s on a busy PC, against about 3 s for the `COPY`.
+
+### Negative / Accepted Trade-offs
+
+- A load through the write context fails when a row holds a kind this release does not know, or a DID, a name
+  or a category its rules refuse. So nothing may load entries or datasets there when they can hold one.
+  Today nothing does, and a delete by kind loads nothing.
+- Our ids change on every import, so nothing outside the catalog may store a `CatalogEntryId`. Nothing in
+  the database stops a later table from doing it. This ADR and review do.
+- Every access to `TextSlots` sorts again, so a caller reads it once per entry.
+- Allowing a missing name later is not free. The migration guard flags the change, and the previous
+  release cannot read a NULL name.
+- The API can see the enum, so nothing in the compiler stops a query there from parsing a kind into it.
+
+## Alternatives Considered
+
+**A. Plain models in the Persistence project,** as spec 0008 first had it ("no behavior, no user
+mutation"). Rejected. They allow a repeated order, an entry with no texts and a changed list of counts.
+The save ledger lives there too, but it is plumbing, and the catalog is a concept of the product.
+
+**B. The texts as value objects in an owned table.** Works, and needs no `AutoInclude`. Rejected. EF Core
+10 gives an owned type no `ComplexProperty`, so the role would need a converter too, and the row's own id
+would be hidden. The gain is one id type.
+
+Rejected in one line each:
+
+- **The DID as the key, or unique alone:** the data breaks it, and an outside id is never our key (#1425).
+- **Birds and consumables as a part of their item:** an upload with only `birds.xml` could not replace its
+  own kind.
+- **The index on `(Kind, Did)`:** the same rule, but a lookup by DID alone needs one search per kind.
+- **Stable ids, by updating what exists:** pays only when something stores an entry's id, and nothing does.
+- **A key computed from the kind and the DID:** our key would depend on an outside id again.
+- **The `Projections` project (ADR-0007):** it holds a cache built from our own rows.
+- **A child table or fixed columns for the counts:** the owner chose JSON (§5).
+- **The texts as JSON inside the entry:** the way back from a text to its entries (#368) needs an index.
+- **A kind as a value object that holds text:** it accepts any word, so `Qest` would be a new kind.
+- **The enum in the read models and the answers too:** each new kind would need two releases.
+- **An `Unknown` enum value:** a value that must never be saved, and all unknown kinds would look the same.
+- **A closed set of instances for the kind:** more code, and every other closed list we store is an enum.
+- **The enum in Primitives:** the read models and the contracts could take it as a type too.
+- **The kind and the DID as one value object:** the second index joins the kind with the category, the
+  level and the name, so the column would need a second, hidden property.
+- **Private raw fields, with the value objects worked out from them:** field names as text in the
+  configuration, a new object on every access, and no typed filters.
+
+## References
+
+Spec 0008, `docs/knowledge-base/lotro-companion-data-model.md`, and in `CLAUDE.md` "An id that another
+system owns is never our primary key", "VO persistence mapping" and "The domain model stays whole".

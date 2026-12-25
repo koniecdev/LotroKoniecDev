@@ -335,7 +335,7 @@ TMS backend (**M2**, minus the forum watcher — game versions are registered ma
 Blazor frontend (**M3**) and the deployment pipeline (**M6** — Docker Compose on a Hetzner VPS +
 Neon Postgres, staging → production promotion) are built and **deployed** (see the live link above).
 Next up: a
-**game-content catalog** layer over the flat rows (M7 — spec agreed, in the backlog) and a
+**game-content catalog** layer over the flat rows (M7 — started: the database tables exist) and a
 **desktop player app** (M4, Avalonia) — a GUI over the same patcher engine and TMS download. Backlog and
 milestones: GitHub issues (`M{milestone}-{nn}` titles).
 

@@ -1,6 +1,6 @@
 # ADR-0079: An aggregate loads its parts through the model and points at another aggregate by id
 
-**Status:** Accepted
+**Status:** Accepted (amended 2026-12-24, #363)
 **Date:** 2026-11-29
 **Decision-makers:** Solo maintainer (owner decisions of 2026-11-29, written in #1607)
 **Related:** ADR-0078 (§1, §2, §3, §6, alternatives A, D, E, H); ADR-0004 (local translator
@@ -8,6 +8,28 @@ profile); ADR-0007 (not everything is an aggregate); ADR-0002 (CQRS amendment); 
 content catalog); `TranslationSystem.Persistence/Configurations/`,
 `AuthSystem.Persistence/Configurations/SignInSessionConfiguration.cs`; tickets #1600, #1607, #1608,
 #363; `CLAUDE.md` ("The domain model stays whole", "VO persistence mapping")
+
+## Amendment (2026-12-24, #363): two catalog aggregates, and a third mapping for a value object
+
+**The game-content catalog is a part of the domain model** (owner decision on #363; ADR-0086).
+`CatalogEntry` and `CompanionDataset` are aggregates, so there are five now, and §1 to §5 cover them. This
+replaces the last line of "Scope" and every sentence below that counts three aggregates.
+
+**A third mapping for a value object, beside the two of §1.** A value object that holds one value, and
+whose column shares an index with another column of the row, maps as a plain property with a value converter
+(`HasConversion`). Neither a complex type nor an owned type can be a part of such an index in EF Core 10.
+It loads with the row like any other column. First case: the DID, the name and the category of
+`CatalogEntry`.
+
+**The first lists.** §1 and the Negative consequences say that no aggregate has one. Now:
+
+- `CatalogEntry.TextSlots` is a collection part. It loads through `AutoInclude`, and the entry returns it
+  sorted, because a load has no order. It is the only collection part of its aggregate, so no load
+  multiplies rows.
+- `CompanionDataset.PerKind` is a list of value objects in one JSON column: a complex collection, mapped by
+  its private field. EF Core 10 needs a list that it can fill there, and a public one could be changed.
+
+`CatalogAggregateLoadTests` pins both.
 
 ## Context
 
@@ -47,10 +69,9 @@ What the code does on 2026-11-29:
   only after that loads the proposals explicitly (`TranslationProposalSeeding.LoadProposalsAsync`).
   The write between the two reads is the race the tests stage.
 
-The game-content catalog (M7) is the next feature that adds write-model types. Spec 0008 says the
-catalog is reference data, not an aggregate, and M7-01's own ADR decides its shape. Its references
-to an aggregate (the translator who imported a dataset, the row a text slot names) still need the
-id rule.
+The game-content catalog (M7) is the next feature that adds write-model types. M7-01's own ADR decides
+its shape (see the amendment above). Its references to an aggregate (the translator who imported a
+dataset, the row a text slot names) still need the id rule.
 
 ## Decision
 
@@ -225,7 +246,7 @@ return half an aggregate.
 - ADR-0004 (local translator profile; `IdentityId` across contexts)
 - ADR-0007 (not everything is an aggregate)
 - ADR-0002 (CQRS amendment)
-- Spec 0008 (catalog: reference data; text slots join a row by key)
+- Spec 0008 (catalog: text slots join a row by key)
 - `docs/INVARIANTS.md`, INV-1.13
 - `CLAUDE.md`: "The domain model stays whole", "VO persistence mapping", "An id that another system
   owns is never our primary key"

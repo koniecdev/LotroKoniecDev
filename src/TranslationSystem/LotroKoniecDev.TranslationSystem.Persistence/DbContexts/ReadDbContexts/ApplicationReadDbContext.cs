@@ -1,4 +1,6 @@
 using LotroKoniecDev.TranslationSystem.Persistence.Converters;
+using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.CatalogEntryAggregate;
+using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.CompanionDatasetAggregate;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.GameVersionAggregate;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.ReadModels.Aggregates.TranslatorAggregate;
@@ -10,10 +12,6 @@ namespace LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts
 
 internal sealed class ApplicationReadDbContext : DbContext, IApplicationReadDbContext
 {
-    public ApplicationReadDbContext(DbContextOptions<ApplicationReadDbContext> options) : base(options)
-    {
-    }
-
     public DbSet<GameVersionReadModel> GameVersions => Set<GameVersionReadModel>();
 
     public DbSet<TranslationReadModel> Translations => Set<TranslationReadModel>();
@@ -23,6 +21,16 @@ internal sealed class ApplicationReadDbContext : DbContext, IApplicationReadDbCo
     public DbSet<PrecomputedTranslationFileReadModel> PrecomputedTranslationFiles => Set<PrecomputedTranslationFileReadModel>();
 
     public DbSet<TranslatorReadModel> Translators => Set<TranslatorReadModel>();
+
+    public DbSet<CatalogEntryReadModel> CatalogEntries => Set<CatalogEntryReadModel>();
+
+    public DbSet<CatalogTextSlotReadModel> CatalogTextSlots => Set<CatalogTextSlotReadModel>();
+
+    public DbSet<CompanionDatasetReadModel> CompanionDatasets => Set<CompanionDatasetReadModel>();
+
+    public ApplicationReadDbContext(DbContextOptions<ApplicationReadDbContext> options) : base(options)
+    {
+    }
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {

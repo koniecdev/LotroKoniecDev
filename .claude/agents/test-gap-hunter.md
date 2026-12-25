@@ -133,7 +133,7 @@ For each branch in scope:
 Give a branch you cannot probe here `not probed here`, with the reason: only an E2E suite reaches
 it (one image build per mutant is too slow); a Windows-only suite on a machine that is not
 Windows; a self-test that runs only in CI, such as the PowerShell one (never set `CI` to get past
-its check); a workflow file; on Windows, `Tests.E2E` without its game file. Give
+its check); a workflow file; on Windows, `Tests.E2E` or the real-file test of `Tests.Infrastructure` without the game file. Give
 a mutant that changes no behaviour `equivalent`, with the reason.
 
 ## A test for each survivor

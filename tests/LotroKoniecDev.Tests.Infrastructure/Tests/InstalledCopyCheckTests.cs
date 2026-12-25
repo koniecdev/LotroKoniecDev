@@ -5,6 +5,7 @@ using System.Security.Principal;
 using System.Text.RegularExpressions;
 using LotroKoniecDev.Application.Abstractions;
 using LotroKoniecDev.Infrastructure.Windows.AppUpdating;
+using LotroKoniecDev.Tests.Infrastructure.Shared;
 
 namespace LotroKoniecDev.Tests.Infrastructure.Tests;
 
@@ -324,7 +325,7 @@ public sealed partial class InstalledCopyCheckTests : IDisposable
     public void UninstallKeyAndProgramName_InTheInstallerScript_AreTheOnesTheCheckReads()
     {
         // Arrange
-        string script = File.ReadAllText(Path.Combine(RepositoryRoot(), "installer", "LotroPoPolsku.iss"));
+        string script = File.ReadAllText(Path.Combine(RepositoryFolder.Find(), "installer", "LotroPoPolsku.iss"));
 
         // Act
         Match appId = AppIdLine().Match(script);
@@ -361,17 +362,6 @@ public sealed partial class InstalledCopyCheckTests : IDisposable
         })!;
         process.WaitForExit();
         process.ExitCode.ShouldBe(0);
-    }
-
-    private static string RepositoryRoot()
-    {
-        DirectoryInfo? folder = new(AppContext.BaseDirectory);
-        while (folder is not null && !File.Exists(Path.Combine(folder.FullName, "LotroKoniecDev.slnx")))
-        {
-            folder = folder.Parent;
-        }
-
-        return folder?.FullName ?? throw new DirectoryNotFoundException("No folder above the tests holds LotroKoniecDev.slnx.");
     }
 
     [GeneratedRegex(@"^AppId=\{\{(?<guid>[0-9A-F-]+)\}\s*$", RegexOptions.Multiline)]

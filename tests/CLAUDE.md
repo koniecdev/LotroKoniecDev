@@ -35,7 +35,7 @@ Full project inventory (17 projects):
 | `LotroKoniecDev.TranslationSystem.E2E.Tests` | real-process TMS stack over HTTP | Docker (3 images) |
 | `LotroKoniecDev.Frontend.E2E.Tests` | Playwright browser stack | Docker (4 images + browser) |
 | `LotroKoniecDev.Infrastructure.Tests.Integration` | the patcher's cross-platform adapters against real files and stub HTTP handlers, and the Application + cross-platform registration with stand-ins for the seven Windows ports; the error report on the wire, the crash marker and the end of the log (#1674); a usage session update on the wire and the usage session file (#1675); the files of a clean start: the rename of the game file, the put-back and the reset of its patch state (#1733); Steam's library list and the game's app manifest, and the drive scan's walk, over real folders and a stand-in listing (#1682); the desktop app's full log moved aside at a start (#1716) | nothing (no Docker); temp folders |
-| `LotroKoniecDev.Tests.Infrastructure` | the patcher's Windows adapters, the tests that need Windows file semantics, the desktop exe and the CLI exe (#1672); the error report in the real container with a stub network, and the log read while its logger holds it (#1674); the usage statistics in the real container with no consent and on and off, where the consent file lives, the usage session file while another program holds it, and the registrations of the consent and the statistics (#1675); the clean start's files held by another program or refused by their rights, and the uninstaller's flag read from `installer/LotroPoPolsku.iss` (#1733); the game search over temporary folders, a registry stand-in and stand-in drives, its log lines, and the CLI console that keeps only its warnings, the drive scan's walk on a real junction, a real System folder and a real hidden folder, and Steam's library list while another program holds it open (#1682); whether the running program is the installed app, over real junctions and a hard link with a stand-in for the registry, and the uninstall key and program name read from `installer/LotroPoPolsku.iss` (#1712); the log as a start of the app opens it, and a full log another program holds (#1716) | Windows + the x86 .NET runtime (elsewhere not run) |
+| `LotroKoniecDev.Tests.Infrastructure` | the patcher's Windows adapters, the tests that need Windows file semantics, the desktop exe and the CLI exe (#1672); the error report in the real container with a stub network, and the log read while its logger holds it (#1674); the usage statistics in the real container with no consent and on and off, where the consent file lives, the usage session file while another program holds it, and the registrations of the consent and the statistics (#1675); the clean start's files held by another program or refused by their rights, and the uninstaller's flag read from `installer/LotroPoPolsku.iss` (#1733); the game search over temporary folders, a registry stand-in and stand-in drives, its log lines, and the CLI console that keeps only its warnings, the drive scan's walk on a real junction, a real System folder and a real hidden folder, and Steam's library list while another program holds it open (#1682); whether the running program is the installed app, over real junctions and a hard link with a stand-in for the registry, and the uninstall key and program name read from `installer/LotroPoPolsku.iss` (#1712); the log as a start of the app opens it, and a full log another program holds (#1716); the font step over the real library, on a small DAT and on a copy of the game's own (#1810) | Windows + the x86 .NET runtime (elsewhere not run); one test also needs the real DAT (else skipped) |
 | `LotroKoniecDev.Tests.E2E` | patcher CLI full pipeline | Windows (elsewhere not run) + real DAT (else skipped) |
 
 > **Bare `dotnet test` needs Docker.** Both `*.E2E.Tests` suites run whenever the whole solution
@@ -99,7 +99,7 @@ mutation score drops below it. It is a calibrated starting point; adjust it in t
   through the linked `tests/Shared/TimerWatchingTimeProvider` where a test counts the clock's wake-ups);
   and for the time limits of the translation file's download in `Infrastructure.Tests.Integration` and the
   line „Graj” shows after 5 seconds in `DesktopApp.Tests.Unit` (#1381).
-- **Xunit.SkippableFact**: E2E tests that need Windows and a real DAT.
+- **Xunit.SkippableFact**: tests that need Windows and a real DAT, in `Tests.E2E` and one in `Tests.Infrastructure`.
 - **Bogus**: generated user data in `AuthSystem.API.Tests.Integration` and `TranslationSystem.E2E.Tests`.
 - **coverlet.collector**: code coverage.
 - Versions: `Directory.Packages.props` is the single source of truth.
@@ -225,12 +225,12 @@ message.
   made-up names in place of the real ones, #1723).
 - `Tests/Core/`: `Error`, `ValueObject`, `Result`, `VarLenEncoder`, the default TMS address.
 - `Tests/Extensions/`: the `Result` extensions and the `LoadSubFile` guards against corrupt data.
-- `Tests/Features/`: the handlers and services (export, patch, launch with the Tier 0 wipe repair,
+- `Tests/Features/`: the handlers and services (export, patch, launch with the Tier 0 wipe repair and the font step,
   preflight, TMS file sync, endpoint resolution, integrity, version baseline, update check, and the
   desktop app's own update: its version, the release policy, the check and the install, #45, and
   the release signature's verifier, #1598).
 - `Tests/Models/`: `Fragment`, `SubFile`, `Translation`, the source digest, the iteration
-  snapshot, the file size a DAT header records (`DatFileHeader`) and which game folders need the
+  snapshot, the rule that picks a font with Polish letters (`GameFontRule`, ADR-0083), the file size a DAT header records (`DatFileHeader`) and which game folders need the
   player's confirmation (`DatFileLocation`, ADR-0069).
 - `Tests/Parsers/`: the translation file parser, `TranslationLineCarver` and
   `TranslationLineEscaper`.
@@ -338,6 +338,9 @@ over, through stand-in commands (`Shared/CliStandInCommands.cs`), `CliProgramTes
 library make a DAT of 1 MB, `Shared/FullDisk.cs` stops every file the library writes from growing, and
 `Shared/SecondDatFileHandler.cs` makes the load of the library fail. The library keeps one list of open DATs for the
 whole process, so tests that open a DAT stay in this one class: xUnit runs the tests of a class one after another.
+The font step of a launch (#1810, ADR-0083) is tested here too, on the small DAT and on a copy of the game's own.
+`Tests.E2E` cannot do that: it drives the CLI, and no command shows a font number. The second test takes the game file
+from `Tests.E2E/TestData/` and **skips** without it.
 
 The project targets `net10.0-windows` with an x86 `PlatformTarget`. It builds everywhere and
 **runs on Windows only**, where it needs the x86 .NET runtime (without it the run aborts and
@@ -351,7 +354,8 @@ with `0x800700C1`: set `DOTNET_ROOT_X86` to the x86 install.
 every PR and every push to `main` that the change classifier calls code, or that changes that
 workflow. It is not a required check, but `/merge-train` skips a PR whose run failed. The runner
 process has admin rights, and no test needs them or a person at a prompt. That job leaves `Tests.E2E` out: without the game file every E2E
-test skips, so the `needs-windows-check` hand check (`docs/labels.md`) still covers it.
+test skips, and so does the one test here that needs it. The `needs-windows-check` hand check (`docs/labels.md`)
+still covers them.
 
 ## E2E Tests (LotroKoniecDev.Tests.E2E)
 

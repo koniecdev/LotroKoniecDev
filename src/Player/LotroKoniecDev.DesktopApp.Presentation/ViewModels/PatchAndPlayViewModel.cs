@@ -307,7 +307,9 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
                 return;
             }
 
-            if (result.Value.IsGameFileDamaged)
+            // While a repair already waits, the settings show no „Napraw teksty”, and the note of the clean start that
+            // did not happen says what to do.
+            if (result.Value.IsGameFileDamaged && !await IsSetAsideDueAsync(datFilePath, settings))
             {
                 notes.Add(PatchAndPlayTexts.GameFileDamaged);
             }

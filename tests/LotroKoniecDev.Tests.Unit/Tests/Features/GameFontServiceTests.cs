@@ -209,7 +209,8 @@ public sealed class GameFontServiceTests : IDisposable
         isGameFileDamaged.ShouldBeFalse();
         _dat.RecordOf(unreadableFileId).Data.ShouldBe(before);
         _dat.WriteCount.ShouldBe(2);
-        _loggerFactory.Entries.ShouldContain(entry => entry.Level == LogLevel.Warning);
+        _loggerFactory.Entries.Where(entry => entry.Level == LogLevel.Warning)
+            .ShouldHaveSingleItem("the two searches of one run log a record once").Message.ShouldContain($"{unreadableFileId:X8}");
         _loggerFactory.Entries.ShouldAllBe(entry => entry.Exception == null);
     }
 
@@ -262,7 +263,8 @@ public sealed class GameFontServiceTests : IDisposable
         _dat.RecordOf(SharedStyles).Data.ShouldBe(Layout(Verdana16));
         _dat.RecordOf(DeedLog).Data.ShouldBe(Layout(LucidaConsole12));
         _dat.RecordOf(DefaultFont).Data.ShouldBe(DefaultFontRecord(LucidaConsole12));
-        _loggerFactory.Entries.ShouldContain(entry => entry.Level == LogLevel.Warning);
+        _loggerFactory.Entries.Count(entry => entry.Level == LogLevel.Warning)
+            .ShouldBe(2, "one line for each of the two records that keep the old number");
         _loggerFactory.Entries.ShouldAllBe(entry => entry.Exception == null);
     }
 

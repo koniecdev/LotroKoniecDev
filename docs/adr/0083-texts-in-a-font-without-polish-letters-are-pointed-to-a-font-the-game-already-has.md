@@ -125,6 +125,9 @@ font for a text, the step finds nothing and SSG's choice stays.
   because it is still there. The step does not look for it in the list of records: the library shows the old list
   for as long as the file is open. After a write that failed with no harm the step goes on with the next record, as
   the text patch does. When the put back fails too, the step stops there, and the same run tells the player.
+- **When the message is not shown.** While a repair already waits („Napraw teksty” was clicked, and the clean start
+  could not happen yet), the settings hide that button, so the status says only how to finish the repair. And when
+  the launcher does not start, the status says only that. The next „Graj” finds the missing record again.
 - The changes are saved once, after the last record, also when some of them failed.
 - The step changes three records today: `22000002`, `22000045` and `58000000`. All three are in every file we
   have, from 49.8 to today. `22000045` stays in this list although its two numbers belong to a window that the game
@@ -193,8 +196,7 @@ What follows from it:
   `ColorNameText` in `22000002`. Nobody has looked at them.
 - Every „Graj” reads the layouts, about 0.3 s together with opening and listing the file on the test PC. A
   slow disk needs longer.
-- The patcher writes records that are not text for the first time. Several documents say that it never does
-  (Implementation Notes).
+- The patcher writes records that are not text for the first time.
 - A plugin that picks one of the three fonts itself still shows "?".
 - The game's list of named font slots (`2800000B` in `client_general.dat`) keeps two slots with such a font. The
   game uses one for debug drawings. For the other one no use was found.

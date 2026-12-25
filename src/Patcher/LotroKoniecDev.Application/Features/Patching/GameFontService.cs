@@ -21,17 +21,20 @@ internal sealed partial class GameFontService : IGameFontService
     {
         bool isGameFileDamaged = false;
 
+        // A run that writes searches twice, and a record that stays as it is needs only one line in the log.
+        HashSet<int> loggedFileIds = [];
+
         try
         {
             // Every open for writing changes the file a little, so the search opens it for reading only. That open is
             // closed before the next one: the library refuses a second open, and the file then stays locked for the
             // launcher until our process ends.
-            SearchResult search = SearchReadOnly(datFilePath);
+            SearchResult search = SearchReadOnly(datFilePath, loggedFileIds);
             isGameFileDamaged = search.IsGameFileDamaged;
 
             if (search.Changes.Count > 0)
             {
-                WriteChanges(datFilePath, ref isGameFileDamaged);
+                WriteChanges(datFilePath, loggedFileIds, ref isGameFileDamaged);
             }
         }
         catch (Exception exception)
@@ -48,7 +51,7 @@ internal sealed partial class GameFontService : IGameFontService
         _logger = logger;
     }
 
-    private SearchResult SearchReadOnly(string datFilePath)
+    private SearchResult SearchReadOnly(string datFilePath, HashSet<int> loggedFileIds)
     {
         Result<int> openResult = _datFileHandler.Open(datFilePath, DatFileAccess.Read);
         if (openResult.IsFailure)
@@ -59,7 +62,7 @@ internal sealed partial class GameFontService : IGameFontService
 
         try
         {
-            return Search(openResult.Value);
+            return Search(openResult.Value, loggedFileIds);
         }
         finally
         {
@@ -68,7 +71,7 @@ internal sealed partial class GameFontService : IGameFontService
     }
 
     /// <param name="isGameFileDamaged">Set at once when it is known, so an exception after it cannot hide it.</param>
-    private void WriteChanges(string datFilePath, ref bool isGameFileDamaged)
+    private void WriteChanges(string datFilePath, HashSet<int> loggedFileIds, ref bool isGameFileDamaged)
     {
         Result<int> openResult = _datFileHandler.Open(datFilePath, DatFileAccess.ReadWrite);
         if (openResult.IsFailure)
@@ -83,7 +86,7 @@ internal sealed partial class GameFontService : IGameFontService
         {
             // The launcher can replace a record between the two opens. The library copies a record with no check of
             // the buffer's length, so the sizes, and the bytes to change, come from this open.
-            SearchResult search = Search(handle);
+            SearchResult search = Search(handle, loggedFileIds);
             isGameFileDamaged = search.IsGameFileDamaged;
 
             if (search.Changes.Count == 0)
@@ -116,7 +119,7 @@ internal sealed partial class GameFontService : IGameFontService
                     break;
                 }
 
-                LogRecordNotWritten(_logger, replaceResult.Error.Message);
+                LogRecordNotWritten(_logger, change.FileId, replaceResult.Error.Message);
             }
 
             // Also after a failed write: closing the file would save the rest too, but would not say if that failed.
@@ -135,7 +138,7 @@ internal sealed partial class GameFontService : IGameFontService
         }
     }
 
-    private SearchResult Search(int handle)
+    private SearchResult Search(int handle, HashSet<int> loggedFileIds)
     {
         Dictionary<int, (int Size, int Iteration)> records = _datFileHandler.GetAllSubfileSizes(handle);
 
@@ -161,12 +164,16 @@ internal sealed partial class GameFontService : IGameFontService
             Result<byte[]> dataResult = _datFileHandler.GetSubfileData(handle, fileId, size);
             if (dataResult.IsFailure)
             {
-                LogRecordNotRead(_logger, dataResult.Error.Message);
+                if (loggedFileIds.Add(fileId))
+                {
+                    LogRecordNotRead(_logger, fileId, dataResult.Error.Message);
+                }
+
                 continue;
             }
 
             GameFontChange change = GameFontRule.Replace(fileId, dataResult.Value, records.ContainsKey);
-            if (change.LeftAloneCount > 0)
+            if (change.LeftAloneCount > 0 && loggedFileIds.Add(fileId))
             {
                 LogNumbersLeftAlone(_logger, change.LeftAloneCount, fileId);
             }
@@ -191,11 +198,11 @@ internal sealed partial class GameFontService : IGameFontService
     [LoggerMessage(EventId = EventIds.FontsNothingListed, Level = LogLevel.Warning, Message = "Fonts: the game file lists no record, so the read failed. The next launch tries again")]
     private static partial void LogNothingListed(ILogger logger);
 
-    [LoggerMessage(EventId = EventIds.FontsRequiredRecordMissing, Level = LogLevel.Error, Message = "Fonts: the game file is damaged, because it does not hold the record(s) {FileIds}. No font was changed. „Napraw teksty” gives the game a new file")]
+    [LoggerMessage(EventId = EventIds.FontsRequiredRecordMissing, Level = LogLevel.Error, Message = "Fonts: the game file is damaged, because it does not hold the record(s) {FileIds}. No font was changed. „Napraw teksty” in the desktop app gives the game a new file")]
     private static partial void LogRequiredRecordMissing(ILogger logger, string fileIds);
 
-    [LoggerMessage(EventId = EventIds.FontsRecordNotRead, Level = LogLevel.Warning, Message = "Fonts: a record cannot be read, so its fonts stay as they are: {Error}")]
-    private static partial void LogRecordNotRead(ILogger logger, string error);
+    [LoggerMessage(EventId = EventIds.FontsRecordNotRead, Level = LogLevel.Warning, Message = "Fonts: record {FileId:X8} cannot be read, so its fonts stay as they are: {Error}")]
+    private static partial void LogRecordNotRead(ILogger logger, int fileId, string error);
 
     [LoggerMessage(EventId = EventIds.FontsNumbersLeftAlone, Level = LogLevel.Warning, Message = "Fonts: {Count} number(s) of a font without Polish letters stay in record {FileId:X8}, because the game file does not hold the new font, or it is not clear which number is the font")]
     private static partial void LogNumbersLeftAlone(ILogger logger, int count, int fileId);
@@ -206,10 +213,10 @@ internal sealed partial class GameFontService : IGameFontService
     [LoggerMessage(EventId = EventIds.FontsCannotWrite, Level = LogLevel.Warning, Message = "Fonts: the game file cannot be opened for writing ({Error}), so some texts still have a font without Polish letters. The next launch tries again")]
     private static partial void LogCannotWrite(ILogger logger, string error);
 
-    [LoggerMessage(EventId = EventIds.FontsRecordNotWritten, Level = LogLevel.Warning, Message = "Fonts: a record was not written, and its old content is still there: {Error}")]
-    private static partial void LogRecordNotWritten(ILogger logger, string error);
+    [LoggerMessage(EventId = EventIds.FontsRecordNotWritten, Level = LogLevel.Warning, Message = "Fonts: record {FileId:X8} was not written, and its old content is still there: {Error}")]
+    private static partial void LogRecordNotWritten(ILogger logger, int fileId, string error);
 
-    [LoggerMessage(EventId = EventIds.FontsRecordLost, Level = LogLevel.Error, Message = "Fonts: the game file is damaged, because the write of record {FileId:X8} failed and its old content could not be put back. „Napraw teksty” gives the game a new file")]
+    [LoggerMessage(EventId = EventIds.FontsRecordLost, Level = LogLevel.Error, Message = "Fonts: the game file is damaged, because the write of record {FileId:X8} failed and its old content could not be put back. „Napraw teksty” in the desktop app gives the game a new file")]
     private static partial void LogRecordLost(ILogger logger, int fileId);
 
     [LoggerMessage(EventId = EventIds.FontsNotSaved, Level = LogLevel.Warning, Message = "Fonts: the change was not saved: {Error} The next launch tries again")]

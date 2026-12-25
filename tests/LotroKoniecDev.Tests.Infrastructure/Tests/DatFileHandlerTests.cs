@@ -950,6 +950,8 @@ public sealed class DatFileHandlerTests : IDisposable
         }
         finally
         {
+            // A helper that threw left the copy open, and the delete would then hide its exception.
+            _sut.Dispose();
             Directory.Delete(folder, recursive: true);
         }
     }

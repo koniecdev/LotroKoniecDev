@@ -1022,7 +1022,7 @@ rebase brings them.
   plain words (`## Problem`, `## Why`, `## Fix`), then what changed and how it was tested, then
   step 9's report. A diff that changes Windows-only code gets `needs-windows-check` when the PR
   opens (`docs/labels.md`). A session that runs on Windows does that check itself and puts the
-  E2E counts in its report; any other session lists the manual steps under
+  pass and skip counts of `Tests.E2E` and `Tests.Infrastructure` in its report; any other session lists the manual steps under
   `## Before merge, on Windows` and passes `--label needs-windows-check` to `gh pr create` (a PR
   that is already open: `gh pr edit <pr> --add-label needs-windows-check`, only when this run's own
   commits change Windows-only code), because the workflow sees only the paths in

@@ -437,6 +437,44 @@ public sealed class CleanStartRunTests
     }
 
     [Fact]
+    public async Task PlayAsync_NotNowToARepairOfADamagedGameFile_DoesNotSendThePlayerToAHiddenButton()
+    {
+        // Arrange: while the repair waits, the settings show „Anuluj naprawę tekstów” in place of „Napraw teksty”.
+        ViewModelBuilder builder = ProtectedGame();
+        builder.SettingsFile.Contents = ViewModelBuilder.SettingsJson(gameFolder: ViewModelBuilder.SavedGameFolder, translationEnabled: true);
+        builder.CleanStartFiles.ReadMarks(Arg.Any<DesktopPatchFiles>()).Returns(new CleanStartMarks(IsRequested: true, IsClean: false));
+        builder.LaunchHandler.Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success(new GameLaunchingResponse(null, false, 0, IsGameFileDamaged: true)));
+
+        // Act
+        RunResult run = await PlayAndAnswerAsync(builder, viewModel => viewModel.Access.NotNowCommand);
+
+        // Assert
+        run.Status.ShouldBe($"{PatchAndPlayTexts.LauncherStarted} {PatchAndPlayTexts.CleanStartNeedsWholeFolder(translationEnabled: true)}");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PlayAsync_ADamagedGameFileWentBack_PointsToTheRepairOnlyWhenNoneWaits(bool isRepairWaiting)
+    {
+        // Arrange: the launcher made no whole new file, so the damaged one is back in the game folder.
+        ViewModelBuilder builder = SavedGame(translationEnabled: true);
+        GivenSettlement(builder, CleanStartSettlement.PutBack);
+        builder.CleanStartFiles.ReadMarks(Arg.Any<DesktopPatchFiles>())
+            .Returns(new CleanStartMarks(IsRequested: isRepairWaiting, IsClean: false));
+        builder.LaunchHandler.Handle(Arg.Any<GameLaunchingCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success(new GameLaunchingResponse(null, false, 0, IsGameFileDamaged: true)));
+
+        // Act
+        RunResult run = await PlayAsync(builder);
+
+        // Assert
+        string expected = $"{PatchAndPlayTexts.LauncherStarted} {PatchAndPlayTexts.CleanStartFailed(willRetry: isRepairWaiting)}";
+        run.Status.ShouldBe(isRepairWaiting ? expected : $"{expected} {PatchAndPlayTexts.GameFileDamaged}");
+    }
+
+    [Fact]
     public async Task PlayAsync_TheGameStartedWhileWindowsAsked_MovesNothing()
     {
         // Arrange

@@ -193,9 +193,8 @@ internal sealed class ListTranslations : IEndpoint
 
             PaginationResponse<TranslationListItemResponse> response = new()
             {
-                Items = [.. rows.Select(row => row.Item with
+                Items = [.. rows.Select(row => row.ToResponse() with
                 {
-                    ProposalToApprove = row.ProposalToApprove,
                     Place = order?.PlaceOf(row.Item.FileId, row.Item.GossipId, row.ShownWrittenAt ?? row.Item.UpdatedAt)
                 })],
                 Page = page,
@@ -436,14 +435,7 @@ internal sealed class ListTranslations : IEndpoint
                 {
                     foreach (TranslationListItemResponse item in paged.Items)
                     {
-                        item.Links = await translationLinkFactory.CreateTranslationLinksAsync(
-                            item.Id, item.Status, isRemoved: false, callerIsTranslator);
-
-                        if (item.ProposalToApprove is { } proposal)
-                        {
-                            proposal.Links = await translationLinkFactory.CreateProposalLinksAsync(
-                                item.Id, proposal.Outcome, item.Status, isRemoved: false, callerIsAdmin);
-                        }
+                        await translationLinkFactory.AttachListItemLinksAsync(item, callerIsTranslator, callerIsAdmin);
                     }
 
                     paged.Links =

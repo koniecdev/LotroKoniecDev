@@ -108,10 +108,11 @@ endpoint without its own metadata returns **401** to an anonymous caller. Public
 | `ApiScope` / `RequireServiceScope` | `scope` contains `api` / `service` | defined for service paths, used by no endpoint today |
 
 Anonymous by explicit opt-out: the discovery document `GET /` (ADR-0040), `GET /api/v1/translation-files/{lang}`,
-`GET /api/v1/progress` and the **read-only translations list** `GET /api/v1/translations` (#309,
-the data is public game text). An answer to a caller with no user (no token, a refused (for example
-expired) token, or a service token) carries no person's name or id, so the list has no author for
-such a caller (#1543). Every state change needs a login. On every authenticated request a
+`GET /api/v1/progress`, the **read-only translations list** `GET /api/v1/translations` (#309,
+the data is public game text) and one catalog entry, `GET /api/v1/catalog-entries/{kind}/{did}` (#368). An
+answer to a caller with no user (no token, a refused (for example
+expired) token, or a service token) carries no person's name or id, so the list and the catalog entry have no
+author for such a caller (#1543). Every state change needs a login. On every authenticated request a
 middleware creates the caller's TMS `Translator` profile if it is missing (ADR-0004, amended
 2026-06-24); write handlers also do it before they stamp the author.
 
@@ -384,7 +385,8 @@ it never signs anyone in. A confirmed e-mail is **required to sign in**; lockout
 ## 8. TranslationSystem endpoints (`tms-api`)
 
 All routes are under `/api/v1` unless noted. All need a bearer token except `GET /`,
-`GET /translation-files/{lang}`, `GET /progress` and the read-only `GET /translations` list.
+`GET /translation-files/{lang}`, `GET /progress`, the read-only `GET /translations` list and
+`GET /catalog-entries/{kind}/{did}`.
 
 ### 8.0 Discovery
 
@@ -536,9 +538,17 @@ repeat was skipped (the first attempt may have stopped before its rebuild).
     "author": { "id": "0190...", "displayName": "Aragorn" },
     "origin": "Save", "copiedFromProposalId": null, "outcome": "Waiting", "createdAt": "2026-06-19T08:30:00+00:00",
     "decidedBy": null, "decidedAt": null
-  }
+  },
+  "memberships": [
+    { "did": 1879048439, "kind": "Quest", "name": "The Bird and Baby", "role": "Objective", "objectiveIndex": 1 }
+  ]
 }
 ```
+
+`memberships` are the places where a catalog entry uses this text (spec 0008), ordered by kind, name, DID and
+the place in the entry. An empty list means that no entry uses it. An entry that uses the text in two places is there
+twice. Each one has a `catalog-entry` link to the entry (§8.7). The answers of a save and of a fill carry the
+same list without links, as they carry no links at all.
 
 `translatedText` is the live text, or the waiting text on a row with nothing live (spec 0014).
 `liveProposal` and `waitingProposal` are the proposals behind them. A copy names the proposal it copies in `copiedFromProposalId`, so the
@@ -550,7 +560,7 @@ author, outcome }` of the waiting proposal, or of the live one on a "Do ponowneg
 the `approve` link for an admin. When `proposalToApprove` is set, the website shows its text and its
 `author`, never `submitter`: `submitter` is the author of `translatedText`, and on a row with a live text
 that is the live text, which a waiting change does not replace (#1544). `submitter` is `null` for an untranslated row, and `submitter` and
-`proposalToApprove.author` are `null` on every row for a caller with no user (#1543). Each item's `place` is the opaque value for `after` (ADR-0077). `previousSourceText` is the **old English** kept for review after a
+`proposalToApprove.author` are `null` on every row for a caller with no user (#1543). Each item's `place` is the opaque value for `after` (ADR-0077); it is `null` on a text of a catalog entry (§8.7). `previousSourceText` is the **old English** kept for review after a
 game update invalidated the row; it is set from the invalidation until the row is approved again.
 
 **`GET /translations/{id}/same-source-text`** (#1347) — the editor's "other rows with the same text"
@@ -699,6 +709,48 @@ depend on your role. It asks for no password; the frontend calls it only after `
 password for the Art. 15 file (ADR-0052). Its rel `contribution-data-export` is also what the frontend
 uses to detect a token that never reached the API — see the warning on `Rels.ContributionDataExport`.
 
+### 8.7 Catalog entry (`GET /catalog-entries/{kind}/{did}`)
+
+| Method | Route | Auth | Result |
+|---|---|---|---|
+| `GET` | `/api/v1/catalog-entries/{kind}/{did:int}` | **anonymous** (no author without a user, #1543) | **200** `CatalogEntryDetailResponse` · **404** `CatalogEntry.NotFound` |
+
+One quest, deed or other game object with its texts (spec 0008, ADR-0086). `did` is the game's own id. Two
+kinds can share one, so the address always carries both. `kind` matches in any letter case, and the answer
+has the stored spelling. It is plain text: show a kind you do not know as it is. The catalog tables stay empty
+until the import of #366 ships, and until then every address here is a 404.
+A `did` that is not a 32-bit integer matches no endpoint, so a signed-in caller gets a 404 and any other caller a 401,
+as every unknown address does.
+
+```json
+{
+  "did": 1879048439, "kind": "Quest", "name": "The Bird and Baby", "category": "Shire", "level": 12,
+  "progress": { "totalSlots": 1, "approved": 0, "draft": 1, "needsReview": 0, "untranslated": 0, "missingSlots": 1 },
+  "slots": [
+    { "sortOrder": 0, "role": "Name", "objectiveIndex": null, "fileId": 620756992, "gossipId": 1,
+      "translation": { "id": "0190...", "fileId": 620756992, "gossipId": 1, "sourceText": "The Bird and Baby",
+        "translatedText": "Ptak i Dziecię", "status": "Draft", "submitter": null,
+        "updatedAt": "2026-06-19T08:30:00+00:00", "place": null,
+        "proposalToApprove": { "id": "0193...", "text": "Ptak i Dziecię", "author": null, "outcome": "Waiting" } } },
+    { "sortOrder": 1, "role": "Objective", "objectiveIndex": 1, "fileId": 620756992, "gossipId": 2, "translation": null }
+  ]
+}
+```
+
+- **`slots`** are the texts that LOTRO Companion names for the object, in their order. The game can have more texts
+  for it (#1895).
+- **`translation`** is the item `GET /translations` returns for the same row to the same caller, with the same
+  links, so it has all a bulk approve needs. Only `place` is always `null`. The whole field is `null` when we have
+  no live row for the text: it never came in an import, or an import removed it.
+- **`progress`** counts slots, so a row that two slots share counts twice. `totalSlots` is the sum of the four
+  status counters. A slot with no live row is only in `missingSlots`, and a row with nothing to translate (#1421) is in no
+  counter, so `totalSlots` can be 0.
+- **`level`** below zero is a code: `-1` is the level of the character, `-2` the level of the skirmish.
+- **Links:** `self` for every caller, and `bulk-approve` for an admin. No entry point in the service document leads
+  here, because the address needs a kind and a DID. Follow the `catalog-entry` link of a membership (§8.2).
+
+All of it is read in one SQL statement, because our own ids of the entries change on every import (ADR-0086 §3).
+
 ---
 
 ## 9. Workflow primers
@@ -762,7 +814,8 @@ Rels on resources and collections:
 | `approve` | POST | `/api/v1/translations/{id}/approve` | on a proposal: caller is `Admin` **and** the proposal is the waiting one, or the live one on a NeedsReview row; the row is not removed (spec 0014) |
 | `same-source-text` | GET | `/api/v1/translations/{id}/same-source-text` | caller is `Translator`/`Admin`, translation not soft-removed (#1347) and with something to translate (#1421) |
 | `fill-identical` | POST | `/api/v1/translations/{id}/fill-identical` | on the `same-source-text` answer: the caller passes the endpoint's policy **and** at least one other live row still to translate has the same text and args (#1587, ADR-0040 amendment) |
-| `bulk-approve` | POST | `/api/v1/translations/approve` | on the translations collection, caller is `Admin` |
+| `bulk-approve` | POST | `/api/v1/translations/approve` | on the translations collection and on a catalog entry, caller is `Admin` |
+| `catalog-entry` | GET | `/api/v1/catalog-entries/{kind}/{did}` | on each membership of a translation (spec 0008) |
 | `register` | POST | `/api/v1/game-versions` | on the game-versions collection, caller is `Admin` |
 | `delete` | DELETE | `/api/v1/game-versions/{id}` | caller is `Admin` **and** the version is not `Processed` (#624) |
 | `import` | POST | `/api/v1/game-versions/{id}/import` | caller is `Admin` **and** the version is not `Superseded` |
@@ -789,7 +842,7 @@ is a dead end on a locked account, and a copy of your own data stays a right.
 
 - **Base paths**: `tms-api` domain under `/api/v1`; `auth-api` under `connect/*` + `auth/*`.
 - **Auth**: bearer token on every `tms-api` call except `GET /`, `GET /translation-files/{lang}`,
-  `GET /progress`, the read-only `GET /translations` list, and health.
+  `GET /progress`, the read-only `GET /translations` list, `GET /catalog-entries/{kind}/{did}`, and health.
 - **Roles**: `Translator` reads and upserts; `Admin` also approves (single and bulk), imports, and
   registers and deletes versions.
 - **IDs**: bare GUID strings (GUID v7). **Enums**: strings.

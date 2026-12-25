@@ -37,6 +37,11 @@ public static class Rels
     /// </summary>
     public const string FillIdentical = "fill-identical";
 
+    /// <summary>
+    /// On a membership of a translation: the catalog entry that uses its text (spec 0008).
+    /// </summary>
+    public const string CatalogEntry = "catalog-entry";
+
     // Translation collection actions
     public const string BulkApprove = "bulk-approve";
 

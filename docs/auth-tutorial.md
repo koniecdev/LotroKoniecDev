@@ -291,7 +291,8 @@ Role seedowane (`DatabaseSeederExtensions.cs`): **`Admin`** i **`Translator`**.
 | `ApiScope` / `RequireServiceScope` | claim `scope` zawiera `api` / `service` (`HasScope`); dziś żaden endpoint ich nie używa |
 
 Endpointy są **autoryzowane domyślnie** — anonim dostaje 401. Publiczne endpointy mają jawne
-`AllowAnonymous`: dokument usług `GET /`, pobranie pliku, `GET /progress`, lista tłumaczeń i health.
+`AllowAnonymous`: dokument usług `GET /`, pobranie pliku, `GET /progress`, lista tłumaczeń, wpis katalogu
+(`GET /catalog-entries/{kind}/{did}`) i health.
 
 ### 7.3 Leniwe, idempotentne prowizjonowanie tłumacza (ADR-0004) — nasza specyfika
 

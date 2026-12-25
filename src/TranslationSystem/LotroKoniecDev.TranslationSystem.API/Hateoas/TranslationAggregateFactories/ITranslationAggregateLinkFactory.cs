@@ -1,4 +1,5 @@
 using LotroKoniecDev.Hateoas.Abstractions;
+using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate.Enums;
 
@@ -32,6 +33,12 @@ internal interface ITranslationAggregateLinkFactory
         TranslationStatus status,
         bool isRemoved,
         bool callerIsAdmin);
+
+    /// <summary>
+    /// The links of one list item and of its proposal, for the translation list and for a text of a catalog
+    /// entry. Neither ever shows a removed row.
+    /// </summary>
+    ValueTask AttachListItemLinksAsync(TranslationListItemResponse item, bool callerIsTranslator, bool callerIsAdmin);
 
     /// <summary>
     /// The panel of identical rows: <c>fill-identical</c> only while at least one empty row has the same

@@ -1,9 +1,14 @@
 using System.Net.Http.Headers;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using LotroKoniecDev.Hateoas.Abstractions;
 using LotroKoniecDev.SharedKernel.Authorization;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
+using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries;
+using LotroKoniecDev.TranslationSystem.Contracts.Hateoas;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
@@ -113,6 +118,118 @@ public sealed class GetTranslationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Get_WithARowThatSeveralCatalogEntriesUse_ShouldListEveryUseInAFixedOrder()
+    {
+        // Arrange: seeded in almost the opposite of the expected order, and the last quest's slots turned around.
+        // That quest has the lowest DID, so only the sort by name puts it last.
+        TranslationId id = await SeedAsync(gossipId: 1001, source: "Speak to the innkeeper");
+        await SeedCatalogEntryAsync(
+            CatalogKind.Quest, 1879048440, "The Bird and Baby", ("ObjectiveDialog", 2, 1001), ("Description", null, 1001));
+        await SeedCatalogEntryAsync(CatalogKind.Quest, 1879048442, "Mathoms", ("Objective", 7, 1001));
+        await SeedCatalogEntryAsync(CatalogKind.Quest, 1879048441, "Mathoms", ("Objective", 5, 1001));
+        await SeedCatalogEntryAsync(CatalogKind.Deed, 1879048444, "Wolf Slayer", ("Name", null, 1002), ("LoreInfo", null, 1001));
+        await _factory.ExecuteSqlAsync("UPDATE translation.\"CatalogTextSlots\" SET \"SortOrder\" = 100 - \"SortOrder\";");
+
+        // Act
+        TranslationDetailResponse? body =
+            await TranslatorClient().GetFromJsonAsync<TranslationDetailResponse>($"/api/v1/translations/{id.Value}", JsonOptions);
+
+        // Assert
+        body.ShouldNotBeNull();
+        body.Memberships.Select(membership =>
+                (membership.Kind, membership.Name, membership.Did, membership.Role, membership.ObjectiveIndex))
+            .ShouldBe(
+            [
+                ("Deed", "Wolf Slayer", 1879048444, "LoreInfo", null),
+                ("Quest", "Mathoms", 1879048441, "Objective", 5),
+                ("Quest", "Mathoms", 1879048442, "Objective", 7),
+                ("Quest", "The Bird and Baby", 1879048440, "Description", null),
+                ("Quest", "The Bird and Baby", 1879048440, "ObjectiveDialog", 2)
+            ]);
+    }
+
+    [Fact]
+    public async Task Get_WithARowOneEntryUsesInManyPlaces_ShouldListThemInTheOrderOfItsTexts()
+    {
+        // Arrange: the stored order is turned around. Slots saved together lie in the table in a random order, so
+        // with only two of them the right order comes out by chance in about half of the runs.
+        TranslationId id = await SeedAsync(gossipId: 1001, source: "Speak to the innkeeper");
+        await SeedCatalogEntryAsync(
+            CatalogKind.Quest,
+            1879048441,
+            "Mathoms",
+            [.. Enumerable.Range(1, 8).Select(index => ("Objective", (int?)index, 1001L))]);
+        await _factory.ExecuteSqlAsync("UPDATE translation.\"CatalogTextSlots\" SET \"SortOrder\" = 100 - \"SortOrder\";");
+
+        // Act
+        TranslationDetailResponse? body =
+            await TranslatorClient().GetFromJsonAsync<TranslationDetailResponse>($"/api/v1/translations/{id.Value}", JsonOptions);
+
+        // Assert
+        body.ShouldNotBeNull();
+        body.Memberships.Select(membership => membership.ObjectiveIndex).ShouldBe([8, 7, 6, 5, 4, 3, 2, 1]);
+    }
+
+    [Fact]
+    public async Task Get_WithARowNoCatalogEntryUses_ShouldReturnAnEmptyList()
+    {
+        // Arrange: each text of this entry shares one half of the row's key, so a lookup by one half would find it.
+        TranslationId id = await SeedAsync(gossipId: 1001, source: "Witaj");
+        await SeedCatalogEntryAsync(CatalogKind.Quest, 1879048441, "Mathoms", ("Name", null, 1002));
+        using (IServiceScope scope = _factory.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>().SeedCatalogEntryAsync(
+                CatalogKind.Deed, 1879048442, "Wolf Slayer", [("Name", null, FileId + 1, 1001)]);
+        }
+
+        // Act: raw JSON, because the client's record turns a missing list into an empty one.
+        string body = await TranslatorClient().GetStringAsync($"/api/v1/translations/{id.Value}");
+
+        // Assert
+        JsonNode memberships = JsonNode.Parse(body).ShouldNotBeNull()["memberships"].ShouldNotBeNull();
+        memberships.AsArray().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Get_WithARemovedRow_ShouldStillListTheEntriesThatUseIt()
+    {
+        // Arrange
+        TranslationId id = await SeedAsync(gossipId: 1001, source: "Witaj", removed: true);
+        await SeedCatalogEntryAsync(CatalogKind.Quest, 1879048441, "Mathoms", ("Name", null, 1001));
+
+        // Act
+        TranslationDetailResponse? body =
+            await TranslatorClient().GetFromJsonAsync<TranslationDetailResponse>($"/api/v1/translations/{id.Value}", JsonOptions);
+
+        // Assert
+        body.ShouldNotBeNull().Memberships.ShouldHaveSingleItem().Did.ShouldBe(1879048441);
+    }
+
+    [Fact]
+    public async Task Get_WithARowAnEntryUses_ShouldLinkToThatEntry()
+    {
+        // Arrange
+        TranslationId id = await SeedAsync(gossipId: 1001, source: "Witaj");
+        await SeedCatalogEntryAsync(CatalogKind.Quest, 1879048441, "Mathoms", ("Name", null, 1001));
+        await SeedCatalogEntryAsync(CatalogKind.Deed, 1879048441, "Wolf Slayer", ("Name", null, 1001));
+        using HttpClient client = TranslatorClient();
+        using HttpRequestMessage request = new(HttpMethod.Get, $"/api/v1/translations/{id.Value}");
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(MediaTypes.HateoasJson));
+
+        // Act
+        HttpResponseMessage response = await client.SendAsync(request);
+        TranslationDetailResponse? body = await response.Content.ReadFromJsonAsync<TranslationDetailResponse>(JsonOptions);
+        CatalogEntryMembershipResponse membership = body.ShouldNotBeNull().Memberships.Last();
+        LinkDto link = membership.Links.ShouldHaveSingleItem();
+        CatalogEntryDetailResponse? entry = await client.GetFromJsonAsync<CatalogEntryDetailResponse>(link.Href, JsonOptions);
+
+        // Assert
+        (link.Rel, link.Method).ShouldBe((Rels.CatalogEntry, "GET"));
+        entry.ShouldNotBeNull();
+        (entry.Kind, entry.Did, entry.Name).ShouldBe(("Quest", 1879048441, "Mathoms"));
+    }
+
+    [Fact]
     public async Task Get_WithoutToken_ShouldReturn401()
     {
         // Arrange
@@ -133,7 +250,19 @@ public sealed class GetTranslationTests : IAsyncLifetime
         return client;
     }
 
-    private async Task<TranslationId> SeedAsync(int gossipId, string source)
+    private async Task SeedCatalogEntryAsync(
+        CatalogKind kind,
+        int did,
+        string name,
+        params (string Role, int? ObjectiveIndex, long GossipId)[] texts)
+    {
+        using IServiceScope scope = _factory.Services.CreateScope();
+        ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
+        await dbContext.SeedCatalogEntryAsync(
+            kind, did, name, [.. texts.Select(text => (text.Role, text.ObjectiveIndex, FileId, text.GossipId))]);
+    }
+
+    private async Task<TranslationId> SeedAsync(int gossipId, string source, bool removed = false)
     {
         using IServiceScope scope = _factory.Services.CreateScope();
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
@@ -142,6 +271,11 @@ public sealed class GetTranslationTests : IAsyncLifetime
             TranslationSource.Create(source, null, null).Value,
             _versionId,
             Now).Value;
+        if (removed)
+        {
+            row.MarkRemoved(_versionId, Now);
+        }
+
         dbContext.Translations.Add(row);
         await dbContext.SaveChangesAsync();
         return row.Id;

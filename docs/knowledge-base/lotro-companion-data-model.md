@@ -205,6 +205,11 @@ carry another object's id: 351 of 396 `travelsMap` records name an NPC, 28 of 29
 title, and 3 of the 8 `non_imbued_legacies` records name an effect and an imbued legacy. These files are
 not in the catalog (owner decision of 2026-12-24 on #375).
 
+**Texts per record, counting only what Companion names** (counted 2026-12-25 for #368, in the same files). One
+quest names at most 112 texts and one deed 163. Three quests and one deed name more than 100, which is the most
+one bulk approve takes. One text is in at most 29 quests, or 171 items. The quests' own files in the game hold
+more texts than Companion names (#1895).
+
 ## Data acquisition for the TMS
 
 - **Primary: the `lotro-data` GitHub repo** — raw fetch

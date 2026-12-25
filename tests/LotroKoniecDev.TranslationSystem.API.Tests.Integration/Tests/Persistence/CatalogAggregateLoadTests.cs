@@ -27,7 +27,7 @@ public sealed class CatalogAggregateLoadTests : IAsyncLifetime
 
     public async Task InitializeAsync() =>
         await _factory.ResetDatabaseAsync(
-            "TRUNCATE translation.\"CatalogEntries\", translation.\"CompanionDatasets\", translation.\"Translators\" CASCADE;");
+            "TRUNCATE translation.\"CompanionDatasets\", translation.\"Translators\" CASCADE;");
 
     public Task DisposeAsync() => Task.CompletedTask;
 

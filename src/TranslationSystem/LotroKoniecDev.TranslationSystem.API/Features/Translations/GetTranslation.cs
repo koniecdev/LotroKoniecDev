@@ -6,12 +6,13 @@ using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.TranslationSystem.API.Auth;
 using LotroKoniecDev.TranslationSystem.API.Common;
 using LotroKoniecDev.TranslationSystem.API.Extensions;
+using LotroKoniecDev.TranslationSystem.API.Hateoas.CatalogEntryAggregateFactories;
 using LotroKoniecDev.TranslationSystem.API.Hateoas.TranslationAggregateFactories;
+using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
 using LotroKoniecDev.TranslationSystem.Domain.Core.Errors;
 using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.ReadDbContexts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate;
-using Microsoft.EntityFrameworkCore;
 
 namespace LotroKoniecDev.TranslationSystem.API.Features.Translations;
 
@@ -38,10 +39,7 @@ internal sealed class GetTranslation : IEndpoint
                 return Result.Failure<TranslationDetailRow>(DomainErrors.TranslationEntity.NotFound(query.Id));
             }
 
-            TranslationDetailRow? row = await _readDbContext.Translations
-                .Where(translation => translation.Id == query.Id)
-                .Select(TranslationProjections.ToDetailRow)
-                .FirstOrDefaultAsync(cancellationToken);
+            TranslationDetailRow? row = await TranslationDetailReader.ReadAsync(_readDbContext, query.Id, cancellationToken);
 
             return row is null
                 ? Result.Failure<TranslationDetailRow>(DomainErrors.TranslationEntity.NotFound(query.Id))
@@ -55,6 +53,7 @@ internal sealed class GetTranslation : IEndpoint
                 Guid id,
                 IQueryHandler<Query, Result<TranslationDetailRow>> handler,
                 ITranslationAggregateLinkFactory translationLinkFactory,
+                ICatalogEntryAggregateLinkFactory catalogEntryLinkFactory,
                 ClaimsPrincipal user,
                 CancellationToken cancellationToken) =>
             {
@@ -79,6 +78,12 @@ internal sealed class GetTranslation : IEndpoint
                     {
                         proposal.Links = await translationLinkFactory.CreateProposalLinksAsync(
                             response.Id, proposal.Outcome, response.Status, row.IsRemoved, callerIsAdmin);
+                    }
+
+                    foreach (CatalogEntryMembershipResponse membership in response.Memberships)
+                    {
+                        membership.Links = await catalogEntryLinkFactory.CreateMembershipLinksAsync(
+                            membership.Kind, membership.Did);
                     }
                 });
             })

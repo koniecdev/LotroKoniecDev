@@ -2,7 +2,9 @@
 
 - **Status:** Agreed (drafted and agreed same day — all five extracted decisions resolved by the user;
   naming amended same day: **CatalogEntry, never "entity"** — the term collides with DDD's Entity.
-  Amended 2026-12-24: the catalog is a part of the domain model, ADR-0086)
+  Amended 2026-12-24: the catalog is a part of the domain model, ADR-0086. Amended 2026-12-25: a slot
+  carries the whole item of the translation list, because a bulk approve needs the proposal and the time of
+  the last change (ADR-0078), and memberships need a translator's login, #368)
 - **Date:** 2026-07-06
 - **Author:** Artur Koniec (vision) — researched & structured by Claude
 - **Ticket:** epic **#362** (M7-00) + #363–#375 (M7-01…M7-13), milestone "M7: Game-content
@@ -75,9 +77,9 @@ catalog entry covers.
 - **Read surface** (anonymous read, mirroring `/translations` browsability):
   `GET /api/v1/catalog-entries` (kind/category/search/progress filters, paged, per-entry progress
   counters), `GET /api/v1/catalog-entries/{kind}/{did}` (ordered slots joined to translation rows),
-  `GET /api/v1/catalog-entries/categories?kind=`, entry **memberships on
-  `GET /api/v1/translations/{id}`**, and `GET /api/v1/catalog-entries/stats` (coverage by
-  kind+category — dashboard food).
+  `GET /api/v1/catalog-entries/categories?kind=`, and `GET /api/v1/catalog-entries/stats` (coverage by
+  kind+category — dashboard food). Entry **memberships are on `GET /api/v1/translations/{id}`**, which
+  needs a translator's login, as before the catalog.
 - **Frontend (Blazor SSR, purity-gated):** catalog browser page (`/catalog` — kind dropdown, not
   tabs: the kind list is registry-sized), catalog entry page (`/catalog/{kind}/{did}`: slots grouped by
   role with status badges, links into the existing editor, **entry-scoped bulk approve** posting
@@ -160,7 +162,8 @@ catalog entry covers.
   membership remain exactly where they are today: the flat list. **Nothing about the flat
   workflow regresses.**
 - The layer never writes to `Translations`. Upsert/approve/bulk-approve flows are reused as-is
-  (entry bulk approve posts translation ids to the existing endpoint; quests average ~12 slots,
+  (entry bulk approve posts each row's id, its proposal and its last change time to the existing endpoint
+  (ADR-0078), all three from the slot's `Translation`; quests average ~12 slots,
   and if an outlier ever exceeds the endpoint's 100-id cap, the frontend loader posts in batches —
   no endpoint change).
 
@@ -204,13 +207,20 @@ catalog entry covers.
   Untranslated, MissingSlots } }` + HATEOAS links.
 - **Detail:** `GET /api/v1/catalog-entries/{kind}/{did:int}` → `CatalogEntryDetailResponse { Did, Kind,
   Name, Category, Level, Progress, Slots: [ { SortOrder, Role, ObjectiveIndex?, FileId, GossipId,
-  Translation?: { Id, Status, SourceText, TranslatedText } } ] }` (`Translation: null` =
-  dangling). 404 when no entry has this kind and DID.
+  Translation?: TranslationListItemResponse } ] }` (`Translation: null` = dangling). `Translation` is the
+  item the translation list returns for the same row to the same caller, links included, with `Place: null`.
+  So a caller with no user gets no author (#1543). The entry has `self`, and `bulk-approve` for an admin. 404
+  when no entry has this kind and DID.
+- **Progress** counts slots, so a row that two slots of one entry share counts twice. `TotalSlots` is the sum
+  of the four status counters. It can be 0, for example when every live row of the entry has nothing to
+  translate.
 - **Categories:** `GET /api/v1/catalog-entries/categories?kind=Quest` → distinct category strings.
 - **Stats:** `GET /api/v1/catalog-entries/stats` → coverage rows by kind+category (counts as in
   Progress).
 - **Membership:** `GetTranslation` response gains
-  `Memberships: [{ Did, Kind, Name, Role, ObjectiveIndex? }]` (empty list for uncategorized).
+  `Memberships: [{ Did, Kind, Name, Role, ObjectiveIndex? }]` (empty list for uncategorized), each with a
+  `catalog-entry` link to the entry. One item per slot, so an entry can be there twice. The answers of a save
+  and of a fill of identical rows carry the same list without links, as they carry no links at all.
 - **Frontend routes:** `/catalog` (browser), `/catalog/{kind}/{did}` (entry incl. the bulk-approve
   form), editor `?entry=` context. All SSR-pure (forms + GET links only).
 - **Files touched:** none outside the TMS. No `||` format change, no patcher change, no artifact
@@ -350,11 +360,11 @@ None.
 | M7-02 | #364 | Companion parsing core + quest mapper + golden fixtures | #363 | token parser, streaming `XmlReader` walker, role taxonomy, Bird & Baby + argful + multi-objective fixtures |
 | M7-03 | #365 | Deed mapper + enum/category resolution | #364 | deeds.xml, `QuestCategory`/`DeedCategory` enum + label files, category fallback |
 | M7-04 | #366 | Import slice: zip intake → replace-per-kind → bulk write → summary | #364, #365 | guards (422s), idempotence, dangling stats, integration tests, wrong-role 403 |
-| M7-05 | #367 | Catalog list + categories endpoints (filters, paging, progress) | #363 | read models, aggregation, HATEOAS, integration tests |
+| M7-05 | #367 | Catalog list + categories endpoints (filters, paging, progress) | #363, #1895 | read models, aggregation, HATEOAS, integration tests |
 | M7-06 | #368 | Catalog entry detail + translation memberships | #363 | ordered slots, dangling flags, `GetTranslation.Memberships`, tests |
 | M7-07 | #369 | FE: catalog browser `/catalog` + Companion credit | #367 | SSR list, filters, progress bars |
-| M7-08 | #370 | FE: catalog entry `/catalog/{kind}/{did}` + entry bulk approve | #368 | slots by role, status badges, editor links, bulk-approve form |
-| M7-09 | #371 | FE: editor catalog context | #368 | breadcrumb, prev/next, next-untranslated |
+| M7-08 | #370 | FE: catalog entry `/catalog/{kind}/{did}` + entry bulk approve | #367, #368, #1895 | slots by role, status badges, editor links, bulk-approve form |
+| M7-09 | #371 | FE: editor catalog context | #368, #1895 | breadcrumb, prev/next, next-untranslated |
 | M7-10 | #372 | Coverage stats endpoint + dashboard widget | #367 | by kind+category |
 | M7-11 | #373 | E2E: atomic quest translation loop | #366, #369–#371 | Playwright scenario per the E2E acceptance criterion |
 | M7-12 | #374 | Harvester registry + items kind | #366 | generic token harvester over registry config; `items.xml` (152,275 records, 65,948 with texts — descriptions/pluralName, **no Name slot**); fixture + integration tests |

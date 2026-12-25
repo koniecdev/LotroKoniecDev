@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using LotroKoniecDev.Hateoas.Abstractions;
 using LotroKoniecDev.SharedKernel.Authorization;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
@@ -73,6 +74,10 @@ public sealed class TranslationContractSnapshotTests : IAsyncLifetime
             TranslationSource.Create("Welcome back to Middle-earth!", null, null).Value, _versionId, Now);
         await dbContext.SaveChangesAsync();
         _draftRowId = draft.Id.Value;
+
+        // The detail of the draft shows it. The list does not.
+        await dbContext.SeedCatalogEntryAsync(
+            CatalogKind.Quest, 1879048439, "The Bird and Baby", [("Objective", 1, FileId, 1)]);
     }
 
     public Task DisposeAsync() => Task.CompletedTask;

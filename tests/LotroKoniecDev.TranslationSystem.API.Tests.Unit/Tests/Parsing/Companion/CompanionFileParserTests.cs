@@ -303,6 +303,33 @@ public sealed class CompanionFileParserTests
     }
 
     [Theory]
+    [InlineData("<quest id=\"{0}\"/>")]
+    [InlineData("<quest id=\"1879048195\" name=\"A\" rawName=\"key:1:2\" level=\"{0}\"/>")]
+    [InlineData("<quest id=\"1879048195\" name=\"A\" rawName=\"key:1:2\"><objectives><objective index=\"{0}\"/></objectives></quest>")]
+    public async Task ParseAsync_WithLongUnreadableNumber_ShouldShowAtMostOneHundredCharacters(string recordFormat)
+    {
+        // Arrange
+        string record = recordFormat.Replace("{0}", new string('x', 101), StringComparison.Ordinal);
+
+        // Act
+        CompanionParseResult result = await ParseAsync($"<quests>{record}</quests>");
+
+        // Assert
+        result.Errors.ShouldHaveSingleItem().Message.ShouldEndWith($" '{new string('x', 100)}…'.");
+    }
+
+    [Fact]
+    public async Task ParseAsync_WithEmojiAtTheCut_ShouldNotLeaveHalfOfIt()
+    {
+        // Act
+        CompanionParseResult result = await ParseAsync(
+            $"<quests><quest id=\"{Did}\" name=\"A quest\" rawName=\"{new string('x', 99)}😀abc\"/></quests>");
+
+        // Assert
+        result.Errors.ShouldHaveSingleItem().Message.ShouldEndWith($": '{new string('x', 99)}…'.");
+    }
+
+    [Theory]
     [InlineData("", "")]
     [InlineData("id=\"\"", "")]
     [InlineData("id=\"abc\"", "abc")]
@@ -317,7 +344,7 @@ public sealed class CompanionFileParserTests
         CompanionParseError error = result.Errors.ShouldHaveSingleItem();
         error.LineNumber.ShouldBe(2);
         error.Did.ShouldBeNull();
-        error.Message.ShouldBe($"The id at '@id' is not a number: '{shownValue}'.");
+        error.Message.ShouldBe($"The DID must be a number from 1879048192 to 2147483647. The value at '@id' is '{shownValue}'.");
     }
 
     [Fact]
@@ -340,7 +367,7 @@ public sealed class CompanionFileParserTests
             "<quests><quest id=\"none\" name=\"A quest\" rawName=\"x\" level=\"x\"/></quests>");
 
         // Assert
-        result.Errors.ShouldHaveSingleItem().Message.ShouldBe("The id at '@id' is not a number: 'none'.");
+        result.Errors.ShouldHaveSingleItem().Message.ShouldEndWith("The value at '@id' is 'none'.");
     }
 
     [Theory]
@@ -368,7 +395,7 @@ public sealed class CompanionFileParserTests
         // Assert
         CompanionParseError error = result.Errors.ShouldHaveSingleItem();
         error.Did.ShouldBe(Did);
-        error.Message.ShouldBe($"The level at '@level' is not a number: '{level}'.");
+        error.Message.ShouldBe($"The level at '@level' is not a whole number from -2147483648 to 2147483647: '{level}'.");
     }
 
     [Theory]
@@ -415,6 +442,7 @@ public sealed class CompanionFileParserTests
     [InlineData("index=\"\"")]
     [InlineData("index=\"first\"")]
     [InlineData("index=\"-1\"")]
+    [InlineData("index=\"2147483648\"")]
     public async Task ParseAsync_WithUnreadableObjectiveNumber_ShouldRejectTheFileOnce(string indexAttribute)
     {
         // Act
@@ -427,7 +455,7 @@ public sealed class CompanionFileParserTests
         // Assert
         CompanionParseError error = result.Errors.ShouldHaveSingleItem();
         error.Did.ShouldBe(Did);
-        error.Message.ShouldStartWith("The objective number at 'objectives/objective/@index' is not a number:");
+        error.Message.ShouldStartWith("The objective number at 'objectives/objective/@index' is not a whole number from 0 to 2147483647: '");
     }
 
     [Fact]
@@ -553,6 +581,60 @@ public sealed class CompanionFileParserTests
     }
 
     [Fact]
+    public async Task ParseAsync_WithAttributeWhoseNameOnlyEndsLikeAProgressText_ShouldTreatThePlaceAsUnknown()
+    {
+        // Act
+        CompanionParseResult result = await ParseAsync(
+            $"<quests>{Quest(Did, "<objectives><objective index=\"1\"><npcTalk billboardProgressOverride=\"key:1:2\"/></objective></objectives>")}</quests>");
+
+        // Assert
+        TextsOf(result.Entries.ShouldHaveSingleItem()).ShouldBe(["Name - 620767095/228870261"]);
+        result.Warnings.ShouldHaveSingleItem().Message.ShouldContain("'objectives/objective/npcTalk/@billboardProgressOverride'");
+    }
+
+    [Fact]
+    public async Task ParseAsync_WithPathAsLongAsTheLimit_ShouldReadTheTextsOfTheElement()
+    {
+        // Arrange
+        string elementName = new('a', CompanionRecordMapper.MaxPathLength - "objectives/".Length);
+
+        // Act
+        CompanionParseResult result = await ParseAsync(
+            $"<quests>{Quest(Did, $"<objectives><{elementName} progressOverride=\"key:1:2\"/></objectives>")}</quests>");
+
+        // Assert
+        TextsOf(result.Entries.ShouldHaveSingleItem()).ShouldBe(["Name - 620767095/228870261", "ObjectiveProgress - 1/2"]);
+    }
+
+    [Fact]
+    public async Task ParseAsync_WithPathLongerThanTheLimit_ShouldRejectTheFile()
+    {
+        // Arrange
+        string elementName = new('a', CompanionRecordMapper.MaxPathLength + 1);
+
+        // Act
+        CompanionParseResult result = await ParseAsync($"<quests>{Quest(Did, $"<{elementName}/>")}</quests>");
+
+        // Assert
+        CompanionParseError error = result.Errors.ShouldHaveSingleItem();
+        error.Did.ShouldBe(Did);
+        error.Message.ShouldBe($"The path of an element is longer than 200 characters: '{new string('a', 100)}…'.");
+    }
+
+    [Fact]
+    public async Task ParseAsync_WithThousandsOfNestedElements_ShouldRejectTheFileOnce()
+    {
+        // Arrange
+        string content = string.Concat(Enumerable.Repeat("<a>", 50_000)) + string.Concat(Enumerable.Repeat("</a>", 50_000));
+
+        // Act
+        CompanionParseResult result = await ParseAsync($"<quests>{Quest(Did, content)}</quests>");
+
+        // Assert
+        result.Errors.ShouldHaveSingleItem().Message.ShouldStartWith("The path of an element is longer than 200 characters: 'a/a/a/");
+    }
+
+    [Fact]
     public async Task ParseAsync_WithMoreThanOneHundredUnknownPlaces_ShouldWarnAboutTheFirstOneHundred()
     {
         // Arrange
@@ -567,15 +649,20 @@ public sealed class CompanionFileParserTests
     }
 
     [Theory]
-    [InlineData("")]
-    [InlineData("   ")]
-    [InlineData("not xml")]
-    [InlineData("<quests><quest id=\"1879048195\" name=\"A\" rawName=\"key:1:2\"/>")]
-    [InlineData("<quests><quest id=\"1879048195\" name=\"A\" rawName=\"key:1:2\"/><quest id=\"18790")]
-    [InlineData("<quests><quest id=\"1879048195\" name=\"A\" rawName=\"key:1:2\"/></deeds>")]
-    [InlineData("<!DOCTYPE quests><quests><quest id=\"1879048195\" name=\"A\" rawName=\"key:1:2\"/></quests>")]
-    [InlineData("<?xml version=\"1.0\" encoding=\"no-such-encoding\"?><quests/>")]
-    public async Task ParseAsync_WithBrokenXml_ShouldRejectTheFile(string xml)
+    [InlineData("", 1)]
+    [InlineData("   ", 1)]
+    [InlineData("not xml", 1)]
+    [InlineData("<quests>\n<quest id=\"1879048195\" name=\"A\" rawName=\"key:1:2\"/>", 2)]
+    [InlineData("<quests>\n<quest id=\"1879048195\" name=\"A\" rawName=\"key:1:2\"/>\n<quest id=\"18790", 3)]
+    [InlineData("<quests>\n<quest id=\"1879048195\" name=\"A\" rawName=\"key:1:2\"/></deeds>", 2)]
+    [InlineData("<!DOCTYPE quests><quests><quest id=\"1879048195\" name=\"A\" rawName=\"key:1:2\"/></quests>", 1)]
+    [InlineData("<?xml version=\"1.0\" encoding=\"no-such-encoding\"?><quests/>", 1)]
+    [InlineData("<?xml version=\"1.0\" encoding=\"utf-16\"?><quests/>", 1)]
+    [InlineData("<quests>\n<quest id=\"1879048195\" name=\"A\" rawName=\"key:1:2\">\n<bestower text=\"key:1:3\"/>", 3)]
+    [InlineData("<quests>\n<quest id=\"1879048195\" name=\"A\" rawName=\"key:1:2\">\n<bestower text=\"key:1", 3)]
+    [InlineData("<quests>\n<quest id=\"1879048195\" name=\"A\" rawName=\"key:1:2\">\n<bestower text=\"key:1:3\">\n</quest></quests>", 4)]
+    [InlineData("<quests>\n<quest id=\"1879048195\" name=\"A\" rawName=\"key:1:2\">\n<objectives>&nbsp;</objectives></quest></quests>", 3)]
+    public async Task ParseAsync_WithBrokenXml_ShouldRejectTheFileAndNameTheLine(string xml, int expectedLine)
     {
         // Act
         CompanionParseResult result = await ParseAsync(xml);
@@ -584,8 +671,21 @@ public sealed class CompanionFileParserTests
         result.IsRejected.ShouldBeTrue();
         result.Entries.ShouldBeEmpty();
         CompanionParseError error = result.Errors.ShouldHaveSingleItem();
+        error.LineNumber.ShouldBe(expectedLine);
         error.Did.ShouldBeNull();
         error.Message.ShouldStartWith("The XML is broken: ");
+    }
+
+    [Fact]
+    public async Task ParseAsync_WithGoodRecordAndThenXmlBrokenInsideTheNextOne_ShouldGiveNoEntries()
+    {
+        // Act
+        CompanionParseResult result = await ParseAsync(
+            $"<quests>{Quest(Did)}<quest id=\"{OtherDid}\" name=\"B\" rawName=\"key:1:2\"><objectives><objective index=\"1\">");
+
+        // Assert
+        result.Entries.ShouldBeEmpty();
+        result.Errors.ShouldHaveSingleItem().Message.ShouldStartWith("The XML is broken: ");
     }
 
     [Fact]

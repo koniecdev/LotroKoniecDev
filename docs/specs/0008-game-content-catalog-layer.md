@@ -126,15 +126,16 @@ catalog entry covers.
   zip never wipes items and vice versa).
 - All-or-nothing: any XML parse failure, a known text place without a well-formed token
   (`key:<int>:<long>`, ASCII digits only), an objective with no readable number, a level that is not a
-  number, or a DID that is missing or outside 1879048192 to 2147483647 (ADR-0086) rejects the whole
-  upload (422, ProblemDetails with collected errors capped like the text import). No partial datasets.
+  number, a DID that is missing or outside 1879048192 to 2147483647 (ADR-0086), or a record nested far
+  deeper than any real one rejects the whole upload (422, ProblemDetails with collected errors capped
+  like the text import). No partial datasets.
 - Re-upload of the same zip gives the same data with new row ids, so nothing outside the catalog
   stores a `CatalogEntryId` (ADR-0086). Concurrent import requests: the last commit wins; imports are
   admin-only and rare (per game update). The unique index on Did + Kind refuses the second of two
   imports of one kind that run at the same time, so the import makes the second one wait (ADR-0086 §2).
 - Unknown *attributes/elements inside known files* are skipped silently (their schema evolves —
   e.g. new reward types must not break us). In quests and deeds only the whitelisted role-bearing
-  attributes are read. One thing is not silent: a token in a place that is not on that list gives a
+  attributes are read. One thing is not silent: a token in an attribute that is not on that list gives a
   warning, one per place with a count, because it is a text that the catalog would lose without a trace.
   `questArc` gives none: it names a story line, not a text of the quest, and arcs are out of scope (#386).
   A file yielding **zero** entries is treated as malformed (422), not as "delete all".
@@ -289,7 +290,8 @@ catalog entry covers.
 
 ### Business decisions — open
 
-None.
+- **The texts that Companion does not name** (#1895): does an entry also show the other texts of its own
+  text file, and do they count in its progress? #367, #370 and #371 wait for the answer.
 
 ### Business decisions — resolved by the user, 2026-12-24
 

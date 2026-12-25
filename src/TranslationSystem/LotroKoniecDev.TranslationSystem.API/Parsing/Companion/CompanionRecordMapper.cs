@@ -18,11 +18,18 @@ internal sealed class CompanionRecordMapper
     private const string ObjectivePath = "objectives/objective";
     private const int MaxShownValueLength = 100;
 
+    /// <summary>
+    /// No path in a real file comes near it. It keeps a broken file with thousands of nested elements from
+    /// costing much time, and it bounds the length of a message that names a place.
+    /// </summary>
+    internal const int MaxPathLength = 200;
+
     private readonly ICompanionRecordMap _recordMap;
     private readonly CompanionParseReport _report;
 
     /// <summary>
-    /// <see langword="null"/> when the record is left out or has an error. The report says which.
+    /// <see langword="null"/> when the record is left out or its id cannot be used. Any other error is only in
+    /// the report, and then the entry is not complete: the report refuses the whole file.
     /// </summary>
     public CatalogEntry? Map(XElement record, int lineNumber)
     {
@@ -36,7 +43,8 @@ internal sealed class CompanionRecordMapper
         int? level = ReadLevel(record, position);
         CatalogEntryCategory? category = ReadCategory(record, position);
         CatalogEntryName? name = ReadName(record, position);
-        List<CatalogText> texts = ReadTexts(record, position);
+        List<CatalogText> texts = [];
+        ReadTexts(record, string.Empty, null, position, texts);
 
         if (texts.Count is 0)
         {
@@ -63,20 +71,18 @@ internal sealed class CompanionRecordMapper
     {
         string value = ValueOf(record, "id");
 
-        if (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int number))
-        {
-            _report.AddError(new CompanionParseError(lineNumber, null, $"The id at '@id' is not a number: '{Shorten(value)}'."));
-            return null;
-        }
+        // Text that is not a number leaves 0 here, and 0 is outside the range of a DID.
+        _ = int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int number);
 
         Result<CatalogEntryDid> didResult = CatalogEntryDid.Create(number);
-        if (didResult.IsFailure)
+        if (didResult.IsSuccess)
         {
-            _report.AddError(new CompanionParseError(lineNumber, null, $"{didResult.Error.Message} The value at '@id' is '{value}'."));
-            return null;
+            return didResult.Value;
         }
 
-        return didResult.Value;
+        _report.AddError(new CompanionParseError(
+            lineNumber, null, $"{didResult.Error.Message} The value at '@id' is '{Shorten(value)}'."));
+        return null;
     }
 
     private int? ReadLevel(XElement record, RecordPosition position)
@@ -93,7 +99,7 @@ internal sealed class CompanionRecordMapper
             return level;
         }
 
-        AddError(position, $"The level at '@level' is not a number: '{Shorten(value)}'.");
+        AddError(position, $"The level at '@level' is not a whole number from {int.MinValue} to {int.MaxValue}: '{Shorten(value)}'.");
         return null;
     }
 
@@ -129,48 +135,62 @@ internal sealed class CompanionRecordMapper
         return null;
     }
 
-    private List<CatalogText> ReadTexts(XElement record, RecordPosition position)
+    /// <summary>
+    /// Goes down the record in the order of the file. <paramref name="path"/> is empty for the record itself.
+    /// </summary>
+    private void ReadTexts(
+        XElement element,
+        string path,
+        int? objectiveIndex,
+        RecordPosition position,
+        List<CatalogText> texts)
     {
-        List<CatalogText> texts = [];
-        int? objectiveIndex = null;
-
-        foreach (XElement element in record.DescendantsAndSelf())
+        if (path.Length > MaxPathLength)
         {
-            string path = PathOf(element);
-
-            if (path is ObjectivePath)
-            {
-                objectiveIndex = ReadObjectiveIndex(element, position);
-            }
-            else if (!path.StartsWith($"{ObjectivePath}/", StringComparison.Ordinal))
-            {
-                objectiveIndex = null;
-            }
-
-            foreach (XAttribute attribute in element.Attributes())
-            {
-                string place = path.Length is 0 ? $"@{attribute.Name.LocalName}" : $"{path}/@{attribute.Name.LocalName}";
-                CatalogTextRole? role = _recordMap.FindRole(place);
-
-                if (CompanionTokenParser.TryParse(attribute.Value, out FragmentKey? key))
-                {
-                    if (role is not null)
-                    {
-                        texts.Add(new CatalogText(role, objectiveIndex, key));
-                    }
-                    else if (!_recordMap.IsLeftOutOnPurpose(place))
-                    {
-                        _report.CountTextInUnknownPlace(place, position.Did);
-                    }
-                }
-                else if (role is not null)
-                {
-                    AddError(position, $"The text at '{place}' is not in the form key:<number>:<number>: '{Shorten(attribute.Value)}'.");
-                }
-            }
+            AddError(position, $"The path of an element is longer than {MaxPathLength} characters: '{Shorten(path)}'.");
+            return;
         }
 
-        return texts;
+        if (path is ObjectivePath)
+        {
+            objectiveIndex = ReadObjectiveIndex(element, position);
+        }
+
+        foreach (XAttribute attribute in element.Attributes())
+        {
+            ReadText(attribute.Value, Join(path, $"@{attribute.Name.LocalName}"), objectiveIndex, position, texts);
+        }
+
+        foreach (XElement child in element.Elements())
+        {
+            ReadTexts(child, Join(path, child.Name.LocalName), objectiveIndex, position, texts);
+        }
+    }
+
+    private void ReadText(
+        string value,
+        string place,
+        int? objectiveIndex,
+        RecordPosition position,
+        List<CatalogText> texts)
+    {
+        CatalogTextRole? role = _recordMap.FindRole(place);
+
+        if (CompanionTokenParser.TryParse(value, out FragmentKey? key))
+        {
+            if (role is not null)
+            {
+                texts.Add(new CatalogText(role, objectiveIndex, key));
+            }
+            else if (!_recordMap.IsLeftOutOnPurpose(place))
+            {
+                _report.CountTextInUnknownPlace(place, position.Did);
+            }
+        }
+        else if (role is not null)
+        {
+            AddError(position, $"The text at '{place}' is not in the form key:<number>:<number>: '{Shorten(value)}'.");
+        }
     }
 
     private int? ReadObjectiveIndex(XElement objective, RecordPosition position)
@@ -181,7 +201,7 @@ internal sealed class CompanionRecordMapper
             return index;
         }
 
-        AddError(position, $"The objective number at '{ObjectivePath}/@index' is not a number: '{Shorten(value)}'.");
+        AddError(position, $"The objective number at '{ObjectivePath}/@index' is not a whole number from 0 to {int.MaxValue}: '{Shorten(value)}'.");
         return null;
     }
 
@@ -191,18 +211,19 @@ internal sealed class CompanionRecordMapper
     private static string ValueOf(XElement element, string attributeName) =>
         element.Attribute(attributeName)?.Value ?? string.Empty;
 
-    /// <summary>
-    /// Empty for the record itself, which is loaded alone and so has no parent.
-    /// </summary>
-    private static string PathOf(XElement element) =>
-        string.Join('/', element
-            .AncestorsAndSelf()
-            .TakeWhile(ancestor => ancestor.Parent is not null)
-            .Reverse()
-            .Select(ancestor => ancestor.Name.LocalName));
+    private static string Join(string path, string name) => path.Length is 0 ? name : $"{path}/{name}";
 
-    private static string Shorten(string value) =>
-        value.Length <= MaxShownValueLength ? value : $"{value[..MaxShownValueLength]}…";
+    private static string Shorten(string value)
+    {
+        if (value.Length <= MaxShownValueLength)
+        {
+            return value;
+        }
+
+        // A cut between the two halves of one character would leave half of it in the message.
+        int kept = char.IsHighSurrogate(value[MaxShownValueLength - 1]) ? MaxShownValueLength - 1 : MaxShownValueLength;
+        return $"{value[..kept]}…";
+    }
 
     private readonly record struct RecordPosition(int LineNumber, int Did);
 }

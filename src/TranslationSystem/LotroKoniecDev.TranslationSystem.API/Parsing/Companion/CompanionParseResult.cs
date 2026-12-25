@@ -4,7 +4,7 @@ namespace LotroKoniecDev.TranslationSystem.API.Parsing.Companion;
 
 /// <summary>
 /// <see cref="LineNumber"/> is the line where the record starts, or the line where the XML breaks.
-/// <see cref="Did"/> is <see langword="null"/> when the record has no usable id.
+/// <see cref="Did"/> is <see langword="null"/> when the record has no usable id, and for broken XML.
 /// </summary>
 internal sealed record CompanionParseError(int LineNumber, int? Did, string Message);
 

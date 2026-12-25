@@ -3,8 +3,8 @@ using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.V
 namespace LotroKoniecDev.TranslationSystem.API.Parsing.Companion;
 
 /// <summary>
-/// The fixed list of roles for quests and deeds (spec 0008). The catalog stores these words, so a rename
-/// needs a new import of the kind.
+/// The fixed list of roles for quests (spec 0008). #365 adds the one that only deeds have. The catalog
+/// stores these words, so a rename needs a new import of the kind.
 /// </summary>
 internal static class CompanionTextRoles
 {

@@ -58,7 +58,9 @@ internal static class CompanionFileParser
         }
         catch (XmlException exception)
         {
-            report.AddError(new CompanionParseError(exception.LineNumber, null, $"The XML is broken: {exception.Message}"));
+            // An empty file has no line of its own, and the exception then says 0.
+            int lineNumber = Math.Max(1, exception.LineNumber);
+            report.AddError(new CompanionParseError(lineNumber, null, $"The XML is broken: {exception.Message}"));
         }
 
         return report.ToResult(entries);

@@ -319,9 +319,9 @@ Three roles exist (defined once, in `SharedKernel/Authorization/AuthConstants.cs
   export files, register and delete game versions, give and take the Reviewer role. The admin
   account is seeded at startup.
 
-A few endpoints are public on purpose: the **translation list** (read-only browsing), the public
-**progress** numbers, the **translation-file download** (players' patchers have no accounts) and
-the API's **discovery document**. Everything else needs a login by default — an endpoint must
+A few endpoints are public on purpose: the **translation list** and one **catalog entry** (read-only
+browsing), the public **progress** numbers, the **translation-file download** (players' patchers have no
+accounts) and the API's **discovery document**. Everything else needs a login by default — an endpoint must
 *opt out* to be public, never the other way round.
 
 ---

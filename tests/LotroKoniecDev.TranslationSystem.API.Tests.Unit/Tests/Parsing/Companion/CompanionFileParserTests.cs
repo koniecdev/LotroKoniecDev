@@ -628,7 +628,7 @@ public sealed class CompanionFileParserTests
 
         // Act
         CompanionParseResult result = await ParseAsync(
-            $"<quests>{Quest(Did, $"<objectives><{elementName} progressOverride=\"key:1:2\"/></objectives>")}</quests>");
+            $"<quests>{Quest(Did, $"<objectives><{elementName} progressOverride=\"key:1:2\">words</{elementName}></objectives>")}</quests>");
 
         // Assert
         TextsOf(result.Entries.ShouldHaveSingleItem()).ShouldBe(["Name - 620767095/228870261", "ObjectiveProgress - 1/2"]);

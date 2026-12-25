@@ -10,11 +10,12 @@ Echoes-of-Angmar Book 11 content), our live `data/exported.txt` (792,509 rows, g
 ## TL;DR — the verdict
 
 **LOTRO Companion's published data preserves our exact translation-row identity.** Every
-translatable field of every game object (quest, deed, item, NPC, …) is stored as the literal string
+translatable field that Companion writes for a game object (quest, deed, item, NPC, …) is the literal string
 token **`key:<tableId>:<tokenId>`**, where `tableId` **is our `FileId`** (0x25-band DAT text-table
 id, decimal) and `tokenId` **is our `GossipId`**. A deterministic, zero-heuristic join between
 their per-object structure and our flat `Translations` table exists in both directions. No string
-matching, no running their Java pipeline — parsing their XML is enough.
+matching, no running their Java pipeline — parsing their XML is enough. Companion does not write every text
+of an object, though: see "Where `quests.xml` holds texts, and which texts it does not name" below.
 
 ## Who they are, which repos matter
 
@@ -38,7 +39,7 @@ Two parallel trees, both language-neutral keyed:
 
 1. **Structural game-object XML** — `lore/quests.xml`, `deeds.xml`, `items.xml`, … One record per
    game object, identified by its **DID** (`id="1879048195"`, 0x70-band). Human-readable English is
-   inlined for convenience (`name=`, `npcName=`, `itemName=`); every translatable field is a
+   inlined for convenience (`name=`, `npcName=`, `itemName=`); every translatable field it writes is a
    **`key:<FileId>:<GossipId>` token** in attributes such as `rawName`, `description`, bestower
    `text`, `objective[@index]/text`, `dialog/text`, `progressOverride`, `billboardOverride`,
    `questArc`, `pluralName`, `loreInfo`, NPC `title`, emote `description`.
@@ -130,7 +131,7 @@ value under the same key — which is why key sets are byte-identical across loc
 
 Quests + deeds alone ≈ **215k token references** over ~20k records. Our export has ~792k rows —
 Companion's lore files cover the *object-anchored* subset (quest/deed/item/… texts); pure UI/
-system strings remain uncovered by design.
+system strings remain uncovered by design. Even that subset has gaps (counted 2026-12-25, below).
 
 ## DID uniqueness and token coverage (checked 2026-12-24, for ADR-0086)
 
@@ -205,6 +206,53 @@ carry another object's id: 351 of 396 `travelsMap` records name an NPC, 28 of 29
 title, and 3 of the 8 `non_imbued_legacies` records name an effect and an imbued legacy. These files are
 not in the catalog (owner decision of 2026-12-24 on #375).
 
+## Where `quests.xml` holds texts, and which texts it does not name (checked 2026-12-25, for #364)
+
+Counted: `lore/quests.xml` and `lore/deeds.xml` of `lotro-data` at
+`b843503d2f66153d7a20493a2e45c0e8b94f8556`, against our own export of Update 50.3.
+
+**The places.** 183,238 tokens in 15,499 quests, none of them malformed. 1,580 are `questArc`, the name of
+a story line that many quests share, so 181,658 are texts of quests:
+
+| Place in the record | Tokens |
+|---|---|
+| `@rawName` / `@description` | 15,499 / 15,164 |
+| `bestower/@text` | 14,957 |
+| `objectives/objective/@text` | 43,738 |
+| `objectives/objective/@progressOverride` / `@billboardOverride` | 2,053 / 650 |
+| `objectives/objective/dialog/@text` | 36,462 |
+| `progressOverride` on `compoundEvent` itself | 3,203 |
+| `progressOverride` in an objective's own `failureConditions` | 609 |
+| `progressOverride` on other elements inside an objective | 46,082 |
+| `progressOverride` in `objectives/failureConditions`, outside every objective | 524 |
+| `endDialog/@text` | 999 |
+| `completionComment/text/@text` | 1,718 |
+
+- **`endDialog` is not the end of the quest.** It is the line said when the player leaves the instance
+  (`DatRolesLoader.java`, dispenser action 5, `LeaveInstance`). All 997 quests that have one are instanced.
+- **A failure text outside every objective stands before objective 1** in the file. It belongs to a condition
+  that fails the whole quest, such as "The Prancing Pony must survive the battle".
+- An objective always has an `index`, and a quest can hold the same token twice (1879230418 does).
+- The writer of the file can also put plain text where a token belongs (`I18nUtils.getStringProperty`). No
+  quest and no deed has one today.
+
+**The gap.** The game keeps the texts of one quest in one text file of its own: all 181,658 texts have the same
+`FileId` as the `rawName` of their quest. The 15,499 quests use 15,497 files, and none of them is shared with a deed.
+Compared by those files, Companion does not name every text:
+
+| | Rows in their files | Named by Companion | Not named |
+|---|---|---|---|
+| Quests | 268,221 | 181,391 | 86,830 (32%), in 13,453 files |
+| Deeds | 41,727 | 36,764 | 4,963 (12%), in 994 files |
+
+- "The Bird and Baby" (file 620767095) has 9 rows, and the XML names 7. Missing are 136263297 "Collected the
+  yellowed recipe" and 218649171, a spoken line.
+- 9,945 of the 86,830 need no Polish by our own rule (`NothingToTranslateRule`), so about 76,900 do.
+- One known cause: Companion reads the game property `QuestEvent_BillboardProgressOverride` into a variable
+  it never uses (`DatObjectivesLoader.java`). The other causes are not known, and nobody has checked in the game
+  which of these texts it still shows.
+- What the catalog does with these texts is an owner question: #1895.
+
 ## Data acquisition for the TMS
 
 - **Primary: the `lotro-data` GitHub repo** — raw fetch
@@ -218,7 +266,8 @@ not in the catalog (owner decision of 2026-12-24 on #375).
 ## Caveats for the join implementation
 
 1. **Coverage is a subset** — join direction that always works: their `key:T:K` → our row. Many
-   of our rows (UI strings, system messages) will belong to no game object; expected and fine.
+   of our rows will belong to no catalog entry: UI strings, system messages, and the quest and deed texts
+   that Companion does not name (#1895).
 2. **Join on keys, never on text.** Their label *values* render arguments as named variables
    (`${PLAYER}`, `${NUMBER}`) where our export uses positional `<--DO_NOT_TOUCH!-->` markers.
    Text equality holds only for argless strings. We don't need their label values at all — our

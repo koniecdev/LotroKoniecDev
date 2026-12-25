@@ -1665,7 +1665,7 @@ questions go to the owner, never invented.
 | 0005 | Game-versions management UI | Implemented |
 | 0006 | Streaming two-pass import, phase 2 (the OOM fix) | Implemented |
 | 0007 | Bulk approve from the translations list | Implemented |
-| 0008 | Game-content catalog (LOTRO Companion data as a lens over the rows, joined by `(FileId, GossipId)`) | Agreed; milestone M7, started (the tables, ADR-0086) |
+| 0008 | Game-content catalog (LOTRO Companion data as a lens over the rows, joined by `(FileId, GossipId)`) | Agreed; milestone M7, started (the tables, ADR-0086, and the parser of `quests.xml`, which nothing uses yet) |
 | 0009 | "Moje konto": GDPR self-service in the frontend | Implemented |
 | 0010 | Terms of service | Implemented |
 | 0011 | Legal risk mitigation pack | Implemented |

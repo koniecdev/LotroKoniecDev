@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# N-1 backward-compatibility proof (MIGR-05 / ADR-0024) — the executable counterpart of the
-# check-migration-safety.sh text gate.
+# N-1 backward-compatibility proof (MIGR-05 / ADR-0024) — the executable counterpart of
+# MigrationSafetyTests, which only reads the operations of a migration.
 #
 # ADR-0023: every migration must be N-1 backward-compatible — during each deploy's smoke window
 # (and after any failed rollout) the PREVIOUS app revision serves on the NEW schema. This script

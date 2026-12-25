@@ -147,7 +147,7 @@ agent or a brief that checks a change reads the rule files below for the folders
 | `.claude/rules/hypermedia.md` | all code under `src/`, the client-hypermedia guard, the hypermedia, query-option, HTTP-client and discovery tests |
 | `.claude/rules/rate-limit-keys.md` | the three web apps, `src/Utilities/`, the env examples, the compose files, the scripts that set the frontend key, the rate-limit and HTTP-client tests |
 | `.claude/rules/hybridcache.md` | the website and the translation system, and the discovery tests |
-| `.claude/rules/migrations.md` | every `*.Persistence` project (its EF configuration and its migrations), the persistence tests, the migration-safety guard and the N-1 proof |
+| `.claude/rules/migrations.md` | every `*.Persistence` project (its EF configuration and its migrations), the persistence tests, the migration-safety test and the N-1 proof |
 | `.claude/rules/docker-dotnet.md` | every Dockerfile, project, props and targets file, the solution file, `.dockerignore`, `global.json`, `nuget.config`, `.globalconfig`, the local tool manifest, Dependabot and the workflows, the restore-graph guard |
 | `.claude/rules/scripts-ci.md` | `scripts/` and `.github/` |
 | `.claude/rules/testing.md` and `tests/CLAUDE.md` | `tests/` |
@@ -385,11 +385,12 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
 - **Migrations are forward-only and N-1 backward-compatible (ADR-0023).** The running app revision
   must survive every migration. Never rely on `Down()` outside local dev. Destructive operations
   (drop/rename a column or table, change a type, add `NOT NULL`, tighten a constraint / unique index
-  over existing data) ship as **expand → backfill → contract across ≥ 2 deploys**; a deliberate
-  destructive step carries an in-file `MIGRATION-SAFETY: acknowledged — <reason>` comment.
-  Migration-touching PRs also run the N-1 proof (ADR-0024). A migration that updates rows never asks
-  for a table lock later in the same migration, and no migration makes its lock on a table stronger
-  (#1384). Detail: `.claude/rules/migrations.md`.
+  over existing data) ship as **expand → backfill → contract across ≥ 2 deploys**. A migration with
+  an operation that `MigrationSafetyTests` does not know as safe (raw SQL included) carries an
+  in-file `// MIGRATION-SAFETY: acknowledged — <reason>` comment with a true reason, or the unit
+  tests are red. Migration-touching PRs also run the N-1 proof (ADR-0024). A migration that updates
+  rows never asks for a table lock later in the same migration, and no migration makes its lock on a
+  table stronger (#1384). Detail: `.claude/rules/migrations.md`.
 - **Right-size the design: YAGNI by default.** Before proposing an abstraction, cache, config knob,
   queue, or new infra, check it solves a **real, present** need from the current spec/ticket. Pick
   the simple path and note the trade-off in one line. **YAGNI prices both sides (#1115).** A
@@ -523,11 +524,10 @@ simplified hash-check → patch → launch flow is validated. Re-investigating a
   `dotnet build`; `publish` keeps it. Detail: `.claude/rules/docker-dotnet.md`.
 - **Guard scripts and self-tests.** Every `scripts/check-*` guard exits 2, never passes, on a
   missing folder, a folder with nothing to scan, or a file it cannot read (#1079), and its self-test
-  runs first in both workflows; a new guard copies that. The one deliberate pass on an empty input
-  is `check-migration-safety` on a diff that adds no migration. Every bash guard runs
-  `export LC_ALL=C` (#1162), so a pattern for a space that C#, Razor or Docker reads uses `[^!-~]`,
-  except in a pattern that allows a line or ends a scan, which keeps `[[:space:]]` unless nothing
-  valid can stand in that place; a guard change is proven on Linux with `LANG=C.UTF-8`. On a PC, run a guard
+  runs first in both workflows; a new guard copies that. Every bash guard runs `export LC_ALL=C`
+  (#1162), so a pattern for a space that C#, Razor or Docker reads uses `[^!-~]`, except in a
+  pattern that allows a line or ends a scan, which keeps `[[:space:]]` unless nothing valid can stand
+  in that place; a guard change is proven on Linux with `LANG=C.UTF-8`. On a PC, run a guard
   or a self-test through `scripts/run-script-checks.sh <paths>` (#1473). A self-test never shares a
   fixed path, port or container name with another one. A self-test that runs a git command that
   writes to a repo (`commit`, `merge`, `rebase`, `am`, `fetch`) points `GIT_CONFIG_GLOBAL` at a file
@@ -684,10 +684,10 @@ the rules below: `.claude/rules/testing.md`.
   **re-accepting a verified file is a deliberate, reviewed act**: read the diff, then land it in
   the same PR as the change that caused it.
 - **The structural house rules are a TEST, not review memory.**
-  `tests/LotroKoniecDev.Architecture.Tests.Unit` enforces them over assembly IL, in the normal unit
-  gate. **A new production project must join `ProductionAssemblies.All`** or it escapes every rule.
-  Changing a rule is an architecture decision: fix the code, or write the ADR first; never weaken
-  the test to green.
+  `tests/LotroKoniecDev.Architecture.Tests.Unit` enforces them over the production assemblies, in
+  the normal unit gate. **A new production project must join `ProductionAssemblies.All`** or it
+  escapes every rule. Changing a rule is an architecture decision: fix the code, or write the ADR
+  first; never weaken the test to green.
 - Platform honesty: tests must pass on macOS, Linux AND Windows: `Path.Combine`, never a hardcoded
   `C:\`.
 - **TMS test projects follow one naming scheme**, all under `tests/LotroKoniecDev.<name>`: unit,

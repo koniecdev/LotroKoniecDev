@@ -1,6 +1,7 @@
 # ADR-0023: Migration safety — forward-only, N-1 backward-compatible, expand → backfill → contract
 
-**Status:** Accepted
+**Status:** Accepted (amended 2026-11-16, #1378: a branch restore puts the auth database back; amended
+2026-12-24, #1430: a .NET test replaces the text gate of §4)
 **Date:** 2026-07-05
 **Decision-makers:** Solo maintainer
 **Related:** ADR-0012 (CD pipeline — the §4 migration gate, the §5 shared-schema smoke window,
@@ -100,6 +101,10 @@ The recipe:
 
 ### 4. Enforcement is a CI text gate (MIGR-03) with an in-file acknowledgment escape hatch
 
+> **Amended by #1430 (2026-12-24):** a .NET test that reads the operations of every migration
+> replaces the text gate and both its scripts. The in-file comment stays, and it now needs a reason.
+> See the amendment at the end.
+
 - `scripts/check-migration-safety.sh` (+ `.ps1` twin; ticket #338) — the schema analog of
   `check-ssr-purity.sh`: a pure text scan over **newly added** migration files
   (`**/Migrations/*.cs`, excluding `*.Designer.cs` and `*ModelSnapshot.cs`) that fails the build
@@ -166,7 +171,8 @@ with the recovery procedure, not here.
   line.
 - A text-scan gate is approximate. False positives (e.g. dropping a table introduced in the same
   PR) are acknowledged away rather than auto-detected; false negatives (destructive raw
-  `migrationBuilder.Sql("…")`) pass silently until the Squawk upgrade path is taken.
+  `migrationBuilder.Sql("…")`) pass silently until the Squawk upgrade path is taken. *(Closed
+  2026-12-24 by #1430: raw SQL needs the comment. See the amendment at the end.)*
 - `Down()` methods become permanently dead code for shared environments (still generated, never
   executed there).
 - Until MIGR-05 lands, N-1 compatibility is asserted by rule + lint, not proven by a test.
@@ -271,3 +277,62 @@ the restore and puts it back afterwards:
 
 This changes only how a restore is carried out. Decision 5 (restore, never rollback; the snapshot is
 best effort) and Alternative F stand.
+
+## Amendment (2026-12-24, #1430): a .NET test replaces the text gate
+
+The text gate of §4 had a list of six risky calls and let every other call pass. A unique index, a
+new constraint or key, an index rename, a required column with no default and raw SQL all went
+through on an existing table. A longer list would still miss the next call nobody thought of.
+
+The owner chose a test that turns the list around (#1430). It replaces the two scripts, their
+self-test and their steps in `ci.yml` and `pr-verify.yml`:
+
+- **It reads operations, not text.** `MigrationSafetyTests` (`LotroKoniecDev.Architecture.Tests.Unit`)
+  creates every migration of both write contexts and walks the operations its `Up()` builds. An
+  operation that is not on the safe list needs the comment, one that did not exist when the test was
+  written included.
+- **Safe with no comment:** a new schema; a new table with everything inside `CreateTable`; a new
+  column that is nullable or has a default, is not computed and has no annotation; an index that is
+  not unique; and a column, index, constraint or key on a table that the same migration creates. Any
+  annotation on a new column asks for the comment, because it can change the SQL in a way the
+  operation does not show. A generated `tsvector` column looks like a plain nullable one.
+- **The way through stays the same:** `// MIGRATION-SAFETY: acknowledged — <reason>` on a line of its
+  own in the migration file lets the whole migration through. The reason must start on that line.
+- **Every migration is checked on every run**, not only new ones, so a risky step added to a merged
+  migration with no comment is caught too. Seven merged migrations got the comment for this. That is
+  one way through, with no list of exceptions to keep.
+- **A new project cannot escape by accident.** Every `.cs` file in a `Migrations` folder under `src/`,
+  in its subfolders too, except the Designer and snapshot files, is embedded in the test assembly and
+  compared with the migrations it loaded. A migration in a project the test does not know fails. Only
+  one that is also outside a `Migrations` folder stays unseen.
+
+These pass on purpose, although they have a cost:
+
+- **A plain index on an existing table.** It blocks writes while it builds. It blocks reads too when
+  the same migration adds a column to that table first, because that lock stays until the migration
+  commits. So on a big table the index gets a migration of its own. On a text column it fails when a
+  row holds a very long text, and that stops the deploy. When no row does, the index is built, and
+  from then on a save of such a text fails, in the older release too.
+- **A default that is computed for each row**, such as `gen_random_uuid()`. It rewrites the table.
+- **A foreign key from a new table to an old one.** It locks the old table for a moment. After a
+  rollback, the key can stop the older release from deleting a row that the new table points at.
+- **SQL text typed inside an argument**, such as `type:`, `defaultValueSql:` or `filter:`. The test
+  does not read it.
+- **A step behind a condition of its own inside `Up()`**, such as an environment variable. The test
+  sees only the operations that `Up()` builds in the test run, with PostgreSQL as the provider.
+
+What it costs: the answer comes after the build, in the unit tests, and no longer in seconds.
+
+**Alternatives.** §4 and Alternative D compared the text gate only with Squawk, never with a test like
+this one.
+
+- *A text scan with a list of safe calls.* It also stops the forgotten call, but it still reads text,
+  and two scripts must stay the same.
+- *Squawk over the generated SQL.* It is the only one that would judge raw SQL and the SQL text typed
+  inside an argument. It adds an outside tool and a step that generates the SQL. It stays a later
+  option.
+- *A fixed list of old migrations inside the test.* It works, but it is a second way through and a
+  list that must never grow.
+
+ADR-0024 and ADR-0026 still name the old gate. They describe the time they were written in, and stay
+as they are.

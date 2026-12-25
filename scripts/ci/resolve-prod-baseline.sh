@@ -61,9 +61,9 @@
 # classify-changes.sh.
 set -euo pipefail
 
-# Same Migrations-directory shape as check-migration-safety.sh — deliberately broader than
-# n1-compat.yml's `src/**/Migrations/**` path filter: a false positive costs one redundant proof,
-# a false negative waves a schema change past the gate.
+# Any file in any Migrations folder, deliberately broader than n1-compat.yml's
+# `src/**/Migrations/**` path filter: a false positive costs one redundant proof, a false negative
+# waves a schema change past the gate.
 MIGRATIONS_PATTERN='(^|/)Migrations/'
 
 log() { echo "$*" >&2; }

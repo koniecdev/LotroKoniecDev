@@ -5,7 +5,7 @@
 #   code=…    the .NET gate — restore + Release build (the repo-wide zero-warning gate)
 #             + unit tests + integration tests (every *.Tests.Integration project). Minutes.
 #   guards=…  the cheap bash gates CI EXECUTES — SSR purity, client hypermedia, Dockerfile restore
-#             graph, migration safety (each with its self-test) and the box scripts' self-tests.
+#             graph (each with its self-test) and the box scripts' self-tests.
 #             Seconds.
 #   images=…  the four shipped OCI images — build + Trivy scan.
 #
@@ -77,10 +77,10 @@ set -euo pipefail
 INERT='^[^/]*\.md$|(^|/)(README|CLAUDE)\.md$|^scripts/.*\.(md|sh|ps1)$|^scripts/claude/|^scripts/claude-loop\.(conf|engine)$|^docs/|^LICENSE$|^\.gitignore$|^Dockerfile(\.migrator|\.migrator\.prod|\.tests)?$|^src/[^/]+/[^/]+/Dockerfile$|^\.dockerignore$|^compose[^/]*\.ya?ml$|^\.docker/|^\.github/|^\.claude/|^\.run/|^\.vscode/|^\.idea/|^\.env[^/]*\.example$'
 
 # Executed or read by the guard steps of pr-verify/ci. The .ps1 twins are here because the
-# migration-safety self-test runs its pwsh leg; the Dockerfiles because the restore-graph guard
-# parses their COPY lists — a Dockerfile-only PR that drops a COPY ["…csproj"] line must still
-# face the guard that catches it (and the image job, which actually builds it). scripts/hetzner/
-# deploy.sh is here because it is the script CD runs on a PROD box and its self-test is the only
+# self-tests of the guards and of the smoke test run a pwsh leg; the Dockerfiles because the
+# restore-graph guard parses their COPY lists — a Dockerfile-only PR that drops a COPY ["…csproj"]
+# line must still face the guard that catches it (and the image job, which actually builds it).
+# scripts/hetzner/deploy.sh is here because it is the script CD runs on a PROD box and its self-test is the only
 # check of the rollout before it gets there (HETZ-04; CODE_INPUTS has a test that reads one of its
 # policies); bootstrap.sh because its swap leg edits state that can stop a box from booting
 # (/etc/fstab) and its DOCKER-USER leg is the firewall in front of every published container port,
@@ -111,7 +111,7 @@ INERT='^[^/]*\.md$|(^|/)(README|CLAUDE)\.md$|^scripts/.*\.(md|sh|ps1)$|^scripts/
 # rules and where its write token goes, and the release job that uses them runs only on release day (#1709).
 # .github/workflows/deploy.yml is here because hetzner-bootstrap-log-retention.tests.sh runs its step
 # that copies the stack files, and only a real deploy runs that step otherwise (#1072).
-GUARD_INPUTS='^scripts/tests/|^scripts/run-script-checks\.sh$|^scripts/check-ssr-purity\.(sh|ps1)$|^scripts/smoke\.(sh|ps1)$|^scripts/check-client-hypermedia\.(sh|ps1)$|^scripts/check-migration-safety\.(sh|ps1)$|^scripts/check-dockerfile-restore-graph\.(sh|ps1)$|^scripts/hetzner/(deploy|bootstrap|backup)\.sh$|^compose\.backup\.yaml$|^scripts/ci/(resolve-prod-baseline|n1-promotion-gate|resolve-verified-digests|rollback-to-previous-tag|cd-gate|desktop-release-check|desktop-release-cleanup|delete-merged-dependabot-branches|list-third-party-images)\.sh$|^scripts/sign-desktop-release\.sh$|^scripts/n1-compat\.sh$|(^|/)Dockerfile[^/]*$|^\.github/workflows/(pr-verify|ci|desktop-release|deploy)\.yml$'
+GUARD_INPUTS='^scripts/tests/|^scripts/run-script-checks\.sh$|^scripts/check-ssr-purity\.(sh|ps1)$|^scripts/smoke\.(sh|ps1)$|^scripts/check-client-hypermedia\.(sh|ps1)$|^scripts/check-dockerfile-restore-graph\.(sh|ps1)$|^scripts/hetzner/(deploy|bootstrap|backup)\.sh$|^compose\.backup\.yaml$|^scripts/ci/(resolve-prod-baseline|n1-promotion-gate|resolve-verified-digests|rollback-to-previous-tag|cd-gate|desktop-release-check|desktop-release-cleanup|delete-merged-dependabot-branches|list-third-party-images)\.sh$|^scripts/sign-desktop-release\.sh$|^scripts/n1-compat\.sh$|(^|/)Dockerfile[^/]*$|^\.github/workflows/(pr-verify|ci|desktop-release|deploy)\.yml$'
 
 # Build-relevant despite matching INERT:
 #   * the two workflows that DEFINE the .NET gate;

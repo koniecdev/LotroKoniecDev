@@ -191,7 +191,7 @@ jobs:
       # deploys" is a property of DEPLOYS — an expand and its contract can ride ONE approved batch
       # with every per-step check green while the release still serving breaks on the contract.
       # Batch diffs are deliberately not inspected by hand, so this gate is mechanical and fails
-      # CLOSED, like MIGR-03 and the cd-janitor. scripts/ci/resolve-prod-baseline.sh resolves the
+      # CLOSED, like the cd-janitor. scripts/ci/resolve-prod-baseline.sh resolves the
       # serving sha (deployments API, cross-checked against — and when they disagree widened to —
       # the IMAGE_TAG the box actually pins) and classifies the span; only a migration-touching span
       # pays for the proof below. Bootstrap (nothing serving yet) is a loud skip. A manual image_tag

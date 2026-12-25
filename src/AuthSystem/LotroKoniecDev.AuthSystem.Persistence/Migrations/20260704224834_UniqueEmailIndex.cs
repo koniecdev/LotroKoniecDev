@@ -10,6 +10,8 @@ namespace LotroKoniecDev.AuthSystem.Persistence.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            // MIGRATION-SAFETY: acknowledged — every live database already has this step, and a new database
+            // runs it on empty tables.
             migrationBuilder.DropIndex(
                 name: "EmailIndex",
                 schema: "authsystem",

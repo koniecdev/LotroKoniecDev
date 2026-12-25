@@ -12,15 +12,13 @@ report" and "CI runs what the diff can break". This file holds the reasons and t
 ## Guard scripts and self-tests
 
 - A guard that passed on a missing folder, a folder with nothing to scan, or a file it cannot read
-  would pass by accident (#1079). The one deliberate pass on an empty input is
-  `check-migration-safety` on a diff that adds no migration.
+  would pass by accident (#1079).
 - `export LC_ALL=C` (#1162): on the Linux runner GNU grep hides a matching line that is not valid
   UTF-8. That makes `[[:space:]]` ASCII only, so a pattern for a space that C#, Razor or Docker
   reads uses `[^!-~]` (any byte that is not visible ASCII). In a pattern that flags something, its
   extra matches cost only a false alarm; in one that allows a line or ends a scan, they can hide
-  one (`void ÜDown(` ended the scan of `Up()`), so keep `[[:space:]]` there unless nothing valid can
-  stand in that place. macOS grep and sed act differently, so prove a guard change on Linux with
-  `LANG=C.UTF-8`.
+  one, so keep `[[:space:]]` there unless nothing valid can stand in that place. macOS grep and sed
+  act differently, so prove a guard change on Linux with `LANG=C.UTF-8`.
 - `scripts/run-script-checks.sh <paths>` (#1473) runs the scripts directly on Linux and macOS, and
   in a Linux container on Windows: Git Bash is many times slower there, and it fails self-tests that
   pass in CI (it cannot make a symbolic link). It starts them all at the same time and prints each
@@ -67,11 +65,11 @@ a read-only token.
 
 Every PR gets three **independent** verdicts: `code` (restore + Release build + unit + integration
 tests), `guards` (the cheap bash gates CI executes: SSR purity, client hypermedia, Dockerfile
-restore graph, migration safety, the box scripts' self-tests) and `images`. A change to a script CI
-merely runs must not pay for the .NET gate. The failure that matters is the other direction: a
-**build input** (`.editorconfig`, `Directory.*.props`, `global.json`, a fixture, a script a test
-reads: #1163) in the inert list buys a silent false green, so
-`scripts/tests/classify-changes.tests.sh` pins both directions and runs **unconditionally** in the
-required job before any verdict is trusted. `ci.yml` (main) does **not** self-skip its .NET steps,
-because CD triggers on CI success and "CI was green" must mean the build and both suites ran; it
-filters cheap content with `paths-ignore` instead (no CI ⇒ no CD).
+restore graph, the box scripts' self-tests) and `images`. A change to a script CI merely runs must
+not pay for the .NET gate. The failure that matters is the other direction: a **build input**
+(`.editorconfig`, `Directory.*.props`, `global.json`, a fixture, a script a test reads: #1163) in
+the inert list buys a silent false green, so `scripts/tests/classify-changes.tests.sh` pins both
+directions and runs **unconditionally** in the required job before any verdict is trusted. `ci.yml`
+(main) does **not** self-skip its .NET steps, because CD triggers on CI success and "CI was green"
+must mean the build and both suites ran; it filters cheap content with `paths-ignore` instead (no CI
+⇒ no CD).

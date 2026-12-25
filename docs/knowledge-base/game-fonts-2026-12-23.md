@@ -10,7 +10,8 @@ patcher change that safely? What does a game update do to such a change?
   font does not have is drawn as "?".
 - A screen names its font by a number, and that number is in `client_local_English.dat`, the file the
   patcher already changes. **Three such numbers name a font without Polish letters.** Five kinds of text
-  on the character creation screen and some texts of the deed log use them.
+  on the character creation screen use one of them. The other two belong to a version of the deed log that the
+  game does not show.
 - A text that names no font gets the game's **default font, which has no Polish letters either**. It
   covers a few texts in crafting, the auction house, housing and the legendary item panel.
 - **The patcher's library can change these numbers, and the change can be undone.** An update of the game
@@ -18,13 +19,14 @@ patcher change that safely? What does a game update do to such a change?
 - **One danger:** a write that stops in the middle can lose the whole record. The game's launcher does not
   bring it back.
 
-The decision that follows from this is ADR-0083.
+The decision that follows from this is ADR-0083. **The owner looked at the result in the game on 2026-12-25**
+([below](#the-look-in-the-game-2026-12-25)).
 
 How sure each finding is:
 
 | Mark | Meaning |
 |---|---|
-| **seen** | seen in the game by translators in November 2026 |
+| **seen** | seen in the game, by translators in November 2026 or by the owner on 2026-12-25 |
 | **read** | read from the game files or the game program, not seen in the game |
 | **measured** | tested on a copy of the game file |
 
@@ -133,13 +135,16 @@ The three bad numbers:
 
 | Layout | What it is | Uses |
 |---|---|---|
-| `22000002` | the shared style `verdana16_bold` | 9 text elements: 5 on character creation, 4 labels of the deed log |
-| `22000045` | the deed log, two numbers | the requirements and the rewards of a deed |
+| `22000002` | the shared style `verdana16_bold` | 9 text elements: 5 on character creation, 4 labels of the second version of the deed log |
+| `22000045` | the deed log, two numbers | the requirements and the rewards of a deed, in templates of the second version of the window |
+
+`22000045` holds the deed log twice, as `AccomplishmentPanel` and as `AccomplishmentPanel_v2`. The game shows the
+first one (seen), and all its texts name good fonts.
 
 ## Which texts show "?"
 
-**Character creation.** The race description, the class description and the trait names are **seen**. The
-origin description and the naming hints are **read**: they use the same style.
+**Character creation.** All five kinds are **seen**: the race, class and origin descriptions, the naming hints
+and the trait names. The long dash shows as "?" there too.
 
 | Text | Rows |
 |---|---|
@@ -165,10 +170,12 @@ The 81 GossipIds of 620757446:
   194278995, 196767795, 200346115, 205283155, 209641603, 211677235, 215879603, 236596035, 236897331,
   245209379, 247044579, 253402099, 256963875, 257914627, 267701267
 
-**The deed log (read).** The requirements and the rewards of each deed, and four labels: 620757003 with
-GossipId 45113564, 180697260, 42451756 and 66506812.
+**The deed log is not affected (seen).** The first version of this page listed the requirements and the rewards of
+each deed, and four labels: 620757003 with GossipId 45113564, 180697260, 42451756 and 66506812. The owner looked at a
+requirement, the labels, the tabs and the filter menu, and none of them shows a "?". Nobody looked at the text of a
+reward. The reason is above: the bad numbers are in the version of the window that the game does not show.
 
-**The default font (read).** At least 84 text elements in 26 layouts, and 7 buttons of the in-game browser.
+**The default font (read; seen in the search field of a neighbourhood gate).** At least 84 text elements in 26 layouts, and 7 buttons of the in-game browser.
 Most of the 84 are tools of the game's staff. A player can meet these:
 
 | Place | Layout | Rows with a fixed text |
@@ -179,7 +186,7 @@ Most of the 84 are tools of the game's staff. A player can meet these:
 | Housing: price, neighbourhood gate, house search | `220008CB`, `22000194`, `22000196` | 620757435/217720162 |
 | Old legendary item panel | `22000000`, `22000603` | 620757423/152144290, 620757423/109399634, 620757423/159243388, 620803327/23484756 |
 | In-game browser buttons | `220008CE` | 620996208 with GossipId 1719205, 27717525, 261102111, 1722379, 26269988, 71601480 |
-| Filter menu of the deed log, PvP rank, vendor amount | `22000045`, `22000893`, `22000051` | filled in by the game |
+| PvP rank, vendor amount | `22000893`, `22000051` | filled in by the game |
 
 **Not affected.** The headings, buttons, sliders and the names of races, classes and origins on the
 character creation screen (seen for most of them), and every label of the character selection screen
@@ -270,14 +277,31 @@ update does to a changed font was measured only for "SSG did not touch it".
 | Without Polish letters | Best match | Why |
 |---|---|---|
 | VerdanaBold16 `420000FD` | Verdana16 `42000018`, not bold | same height and baseline, narrower. The game has no bold Verdana with Polish letters. BookAntiquaBold18 `420000F2` and TrajanProBold16 `4200002A` are bold, but look different |
-| LucidaConsole12 `42000028` | Arial12 `42000029` | same height and baseline. The game uses it as its default for Korean and Japanese |
+| LucidaConsole12 `42000028` | Verdana14 `42000001` (owner decision of 2026-12-25) | its letters are as wide as the old ones (7.0 pixels on average for a-z). The font is 2 pixels taller, and its baseline is at 12 instead of 9. Arial12 `42000029` has the same height and baseline, and the game uses it as its default for Korean and Japanese, but its letters are much narrower (4.7 pixels), and the owner found it too small in the game |
 | FixedSys15 `42000027` | Verdana14 `42000001` | same baseline, 1 pixel lower. The only exact match, TrajanPro15, has small capitals instead of small letters. No layout uses FixedSys15 today |
+
+## The look in the game (2026-12-25)
+
+The owner looked at four prepared copies of the game (#1810). In each one, a test text with all 18 Polish letters
+stood in front of the texts he looked at. In the search field he typed the letters himself. The game started every
+time, and the launcher downloaded nothing.
+
+| Place | With the game's own fonts | After the change |
+|---|---|---|
+| Character creation: race, class and origin descriptions, naming hints, race traits | "?" for every Polish letter except "ó", and for the long dash | all letters right, in Verdana16 |
+| Search field at a neighbourhood gate (default font) | `?????ó???` | all letters right, in Arial12 (too small) and in Verdana14 (good) |
+| Deed log: a requirement, the labels, the tabs, the open filter menu | no "?" | not needed |
+
+- **The game takes the three bad fonts from `client_general.dat`, also when the English file lists the same
+  number.** One copy held good fonts under the three bad numbers, and character creation still showed "?" in the old
+  bold font. So a copy of a good font under a bad number does not help.
+- The lowest box of a text with the default font that a player meets is 16 pixels high, so Verdana14 fits.
 
 ## Not proven
 
-- That the game accepts the changed numbers and draws the letters. Nobody has seen it yet. It is the first
-  task of the fix ticket.
-- That the deed log and the default-font places show "?" today.
+- How the other places with the default font look: crafting, the profession trainer, the auction house, and the
+  street address and the house type at a neighbourhood gate.
+- The text of a reward in the deed log.
 - That the change survives more than one update.
 - How the game behaves when `22000002` is missing.
 - Where the game uses one more element of the shared styles that gets the default font (`ColorNameText` in

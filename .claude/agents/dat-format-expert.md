@@ -59,7 +59,8 @@ DAT superblock (start of the .dat file; all uint32 little-endian):
   (docs/knowledge-base/launcher-clean-start-write-2026-12-15.md).
 ```
 
-Records that decide which font a text gets. The patcher does not write them yet (ADR-0083, plan):
+Records that decide which font a text gets. The font step of every launch changes the font numbers in layouts and
+in the locale record, never a font (`GameFontRule` and `GameFontService`, ADR-0083):
 
 ```
 Font (type 0x42; 45 in client_local_English.dat, 3 in client_general.dat; all uint32 unless noted):
@@ -131,7 +132,8 @@ Critical format facts:
 - The library's `GetSubfileData` returns the number of bytes, and -2 with an untouched buffer for a missing
   subfile. `DatFileHandler.GetSubfileData` fails when the number is not the size it asked for.
 - None of this runs on macOS — unit tests mock `IDatFileHandler`; real-DAT verification lives in
-  `Tests.E2E` (`SkippableFact`, Windows-only). Don't write unit tests that need the real DLL: those go to `Tests.Infrastructure`.
+  `Tests.E2E` (`SkippableFact`, Windows-only), and the font step's in `Tests.Infrastructure`, because `Tests.E2E` is a
+  64-bit process and drives only the CLI. Don't write unit tests that need the real DLL: those go to `Tests.Infrastructure`.
 
 # Knowledge base — settled questions (do NOT re-investigate)
 

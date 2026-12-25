@@ -344,11 +344,13 @@ installer then moves the install:
   game file through a small journal file next to it, so that a killed app loses no text (ADR-0085). This folder
   refuses that file, so the texts are written without it. If the app is killed in the middle of a write, or the
   disk is full, a group of texts can be lost. The app shows no warning and no message about it. „Napraw teksty” repairs it after
-  the player allows „Cały folder gry”.
+  the player allows „Cały folder gry”. A lost layout or a lost default font is different: „Graj” then says that the
+  file is damaged and points to „Napraw teksty” (ADR-0083 §5).
 - No run is going while the panel is open, so the player can close the app and Windows can shut down. A
   save of the settings closes the panel, because it may name another folder.
 - After „Nie teraz”, a "No" at the Windows prompt, a refused folder or a failed grant, the run goes on
-  without the rights. The launcher starts when nothing had to be written. When the patch or the repair
+  without the rights. The launcher starts when no text had to be written. Fonts without Polish letters then stay as
+  they are, and the status does not say so (ADR-0083 §5). When the patch or the repair
   failed and Windows still refuses the write, the status says why. Only a failed grant offers an error
   report.
 - The rights are given by Windows' own `icacls.exe` from the system folder, started with `runas`, so no code
@@ -911,7 +913,7 @@ through `FinalPath`.
 - [ ] A game in a protected folder: „Graj” asks before the run, with both choices and "not now", and
       gives exactly the chosen rights after one Windows prompt. The next „Graj” asks nothing, unless the
       player chose only the text file and the launcher made it again. "Not now" and a "No" change nothing
-      and start the launcher when nothing had to be written (#1707).
+      and start the launcher when no text had to be written (#1707).
 - [ ] The app never asks for rights to a folder the guard refuses. Each refused kind has a test, and so do
       a junction in the saved path, a folder that changed between the question and the grant, and a rename
       of a folder above the held game file (#1707).

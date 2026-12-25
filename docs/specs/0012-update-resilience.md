@@ -114,9 +114,10 @@ corrections with stale Polish — and TMS imports stay correct at any corpus sca
 - *Built 2026-10-21 (#565).* `PatchingService` saves the snapshot at the end of every successful
   patch. Every write path goes through it (`patch`, the patch after a changed file, the repair, and
   Tier 1 later), so none of them has to remember the refresh. The snapshot is a file next to the
-  translation file, `<file>.iterations`, beside the ledger. It keeps text subfiles only: the
-  patcher never writes any other kind, so a replaced image cannot have taken a row of ours (E7's
-  update also replaced 35 non-text subfiles). The launch runs the diff only when the translation
+  translation file, `<file>.iterations`, beside the ledger. It keeps text subfiles only: a
+  row of ours is always in one, so a replaced image cannot have taken it (E7's update also replaced
+  35 non-text subfiles). The font numbers that a launch changes (ADR-0083) need no snapshot, because
+  the game file itself shows an old number. The launch runs the diff only when the translation
   file is unchanged, because a changed file is patched anyway. No snapshot, a damaged one, a DAT
   that cannot be opened read-only, or a DAT that lists no text subfile means no detection, never a
   repair. A failed repair does not stop the launch: before Tier 0 that launch started the game

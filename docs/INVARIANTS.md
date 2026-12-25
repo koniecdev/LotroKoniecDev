@@ -50,8 +50,8 @@
 | INV-0.3 | 🟢 Walidacja string-VO: **pustość → trim → długość → format** | Najpierw `IsNullOrWhiteSpace` na surowej wartości, potem `Trim()`, potem długość, potem regex lub gramatyka (`LotroNotationVersion` sprawdza jeszcze liczbę członów przed długością). Teksty katalogu mają przed tym jeszcze czyszczenie znaków (INV-13.4). Skutek: same spacje dają `NullOrEmpty`/`InvalidFormat` (a przy `CatalogEntryCategory`, która jest opcjonalna, `Blank`), nigdy `LongerThanAllowed`. | `LotroNotationVersion.cs`, `DisplayName.cs`, `Email.cs`, VO katalogu |
 | INV-0.4 | 🟢 Strongly-typed ID to **GUID v7** | Wszystkie `*Id` (`TranslationId`, `TranslationProposalId`, `GameVersionId`, `TranslatorId`, `PrecomputedTranslationFileId`, `CatalogEntryId`, `CatalogTextSlotId`, `CompanionDatasetId`, `IdentityId`) powstają przez `Guid.CreateVersion7()` (uporządkowane w czasie) i w JSON są gołym stringiem GUID (ADR-0010). | `Primitives/**`, `SharedKernel/StronglyTypedIds` |
 | INV-0.5 | 🟢 Zmiany encji ze znacznikiem czasu stemplują `UpdatedAt`/`GeneratedAt` | Metody zachowań ustawiają `now` z `TimeProvider` (projekcja: `TryRefreshAsync` w store stempluje `GeneratedAt`). `Translation.UpdatedAt` nigdy się nie cofa: zapis z czasem wcześniejszym niż zapisany przesuwa go o mikrosekundę do przodu, bo import bierze czas przed długą transakcją, a powtórka zatwierdzenia (INV-1.11) tego wymaga (spec 0014, „Retries”). Ten sam czas dostaje każda propozycja, którą zapis dodaje, zastępuje albo zatwierdza. `Translator` nie ma znacznika zmian — tylko niezmienny `ProvisionedAt`. | `Translation.cs`, `IPrecomputedTranslationFileStore.cs` |
-| INV-0.6 | 🔵 Endpointy są **autoryzowane domyślnie** | Fallback policy wymaga zalogowanego użytkownika. Publiczne endpointy mają jawne `AllowAnonymous`: dokument usług `GET /`, pobranie pliku, `GET /progress` i lista tłumaczeń tylko do odczytu (#309). Autor zmiany jest brany z tokena, nigdy z body. | `ApiDependencyInjection.cs` (`AddAuthorizationPolicies`) |
-| INV-0.7 | 🔵 ⚠️ Odpowiedź API tłumaczeń dla callera bez użytkownika **nie zawiera nazwy ani id żadnej osoby** | Caller bez użytkownika to brak tokena albo odrzucony (np. wygasły) token (decyzja właściciela w #1543), a także token usługi: jego `sub` to id klienta, nie GUID, więc nie wskazuje użytkownika. Lista tłumaczeń daje mu każdy wiersz z `submitter: null` i `proposalToApprove.author: null` (#1544), a zalogowany użytkownik dowolnej roli widzi autora. Regulamin udostępnia tłumaczenie bez oznaczania autorstwa fragmentów. Reguła dotyczy API tłumaczeń: serwer logowania celowo mówi gościowi, że nazwa użytkownika jest zajęta. Nowy anonimowy endpoint też jej przestrzega. | `ListTranslations.cs`, `TranslationProjections.cs` (`ToVisitorListRow`) |
+| INV-0.6 | 🔵 Endpointy są **autoryzowane domyślnie** | Fallback policy wymaga zalogowanego użytkownika. Publiczne endpointy mają jawne `AllowAnonymous`: dokument usług `GET /`, pobranie pliku, `GET /progress`, lista tłumaczeń tylko do odczytu (#309) i wpis katalogu (#368). Autor zmiany jest brany z tokena, nigdy z body. | `ApiDependencyInjection.cs` (`AddAuthorizationPolicies`) |
+| INV-0.7 | 🔵 ⚠️ Odpowiedź API tłumaczeń dla callera bez użytkownika **nie zawiera nazwy ani id żadnej osoby** | Caller bez użytkownika to brak tokena albo odrzucony (np. wygasły) token (decyzja właściciela w #1543), a także token usługi: jego `sub` to id klienta, nie GUID, więc nie wskazuje użytkownika. Lista tłumaczeń daje mu każdy wiersz z `submitter: null` i `proposalToApprove.author: null` (#1544), a zalogowany użytkownik dowolnej roli widzi autora. Wpis katalogu pokazuje te same pozycje, więc działa tak samo (#368). Regulamin udostępnia tłumaczenie bez oznaczania autorstwa fragmentów. Reguła dotyczy API tłumaczeń: serwer logowania celowo mówi gościowi, że nazwa użytkownika jest zajęta. Nowy anonimowy endpoint też jej przestrzega. | `ListTranslations.cs`, `GetCatalogEntry.cs`, `TranslationProjections.cs` (`ToVisitorListRow`) |
 
 ---
 
@@ -287,12 +287,13 @@ Krótka lista miejsc oznaczonych ⚠️; szczegóły są w podanym wierszu.
 - Import nie widzi echa naszego polskiego jako zmiany (INV-6.5).
 - Usunięcie ponad 20% aktywnych wierszy wymaga `allowMassRemoval=true` (INV-7.6, spec 0001 Q4).
 - Przebudowa artefaktu jest asynchroniczna (INV-5.3, ADR-0021); stats i progress mają dodatkowo cache 30 s (INV-8.11, INV-8.13).
-- Lista tłumaczeń i `GET /progress` są anonimowe; każda zmiana stanu wymaga logowania (INV-0.6, INV-8.7).
-- Gość nie widzi na liście tłumaczeń autora: odpowiedź API tłumaczeń dla callera bez użytkownika nie zawiera nazwy ani id osoby (INV-0.7).
+- Lista tłumaczeń, wpis katalogu i `GET /progress` są anonimowe; każda zmiana stanu wymaga logowania (INV-0.6, INV-8.7).
+- Gość nie widzi autora na liście tłumaczeń ani we wpisie katalogu: odpowiedź API tłumaczeń dla callera bez użytkownika nie zawiera nazwy ani id osoby (INV-0.7).
 - Wyszukiwarka listy traktuje frazę z samych cyfr także jako `FileId`/`GossipId`, a `FileId:GossipId` jako jeden wiersz; trafienia w tekście zostają (INV-8.9).
 - Bulk approve pomija wiersze, których nie da się zatwierdzić, zamiast zwracać 404/422 (INV-8.12).
 - Nowy użytkownik dostaje rolę `Translator`; ról są trzy: `Admin`, `Translator` i `Reviewer`, a `Reviewer` nie może zatwierdzać aż do #1368 (INV-11.4).
 - Rejestracja nie tworzy profilu `Translator` (INV-11.8).
+- Postęp wpisu katalogu liczy teksty wpisu, więc wiersz użyty w nim dwa razy liczy się dwa razy (INV-13.9).
 - DID z gry nie jest unikalny: każdy ptak i każdy przedmiot zużywalny z danych LOTRO Companion jest też przedmiotem o tym samym DID. Wpis katalogu wskazuje para rodzaj + DID ([sekcja 13](#13-katalog-treści-gry)).
 
 ---
@@ -300,7 +301,8 @@ Krótka lista miejsc oznaczonych ⚠️; szczegóły są w podanym wierszu.
 ## 13. Katalog treści gry
 
 Dwa agregaty (ADR-0086, spec 0008): `CatalogEntry` ze swoimi tekstami i `CompanionDataset`, czyli zapis jednego
-importu. Dziś są tylko one i tabele; import i odczyty dojdą w kolejnych ticketach epika #362.
+importu. Dziś są one, tabele i odczyt jednego wpisu (#368); import i pozostałe odczyty dojdą w kolejnych ticketach
+epika #362.
 
 | Value Object | Reguła | Dokładna wartość | Błąd |
 |--------------|--------|------------------|------|
@@ -322,3 +324,7 @@ API zostają przy tekście (ADR-0086 §7). `Unset` i wartość spoza listy rzuca
 | INV-13.4 | 🟢 ⚠️ Teksty są czyszczone, nie odrzucane | Znaki, których gra nie używa, znikają z każdego tekstu, ale znak, który łamie linię, staje się spacją, a U+001E łącznikiem (`UnsupportedCharacters`, jak w INV-8.1b). Nazwa i kategoria z nową linią trafiają do jednej linii. | cztery tekstowe VO wyżej |
 | INV-13.5 | 🟢 Zapis importu ma co najmniej jeden rodzaj, a rodzaj występuje **raz** | Po `Create` listy nie da się zmienić. Inaczej wyjątek. | `CompanionDataset.cs` |
 | INV-13.6 | 🔵 Unikalna para DID + rodzaj | Pilnuje jej indeks w bazie, bo dotyczy wielu wpisów naraz. | `CatalogEntryConfiguration.cs` |
+| INV-13.7 | 🔵 Wpis wskazuje rodzaj i DID, nigdy nasze id | Rodzaj z adresu pasuje bez względu na wielkość liter, a odpowiedź podaje zapisaną pisownię. Rodzaj zostaje tekstem, więc działa też taki, którego to wydanie nie zna. | `CatalogEntry.NotFound` (`GetCatalogEntry.cs`) |
+| INV-13.8 | 🔵 Wpis, jego teksty i ich wiersze to **jedno** zapytanie | Nasze id wpisów zmieniają się przy każdym imporcie, więc import między dwoma zapytaniami dałby wpis bez tekstów. | `GetCatalogEntry.cs` |
+| INV-13.9 | 🔵 ⚠️ Postęp wpisu liczy **teksty wpisu**, nie wiersze | Wiersz użyty w dwóch miejscach liczy się dwa razy. Tekst bez żywego wiersza jest tylko w `missingSlots`, a wiersz „Nie do tłumaczenia” (#1421) w żadnym liczniku, więc `totalSlots` może być 0. | `CatalogEntryProgress.cs` |
+| INV-13.10 | 🔵 Każda odpowiedź ze szczegółami tłumaczenia ma prawdziwą listę `memberships` | Pusta lista znaczy, że żaden wpis nie używa tekstu. Odczyt, zapis i kopia do identycznych wierszy czytają szczegóły jednym kodem, bo jego projekcja jest prywatna. | `TranslationDetailReader.cs` |

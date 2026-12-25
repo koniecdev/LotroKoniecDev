@@ -854,6 +854,13 @@ always ends with a unique key, so pages never repeat or lose rows. Search is fas
 trigram indexes (Part 6.2), in every `match` mode; the id part uses the unique `(FileId, GossipId)`
 index.
 
+**One quest at a time.** `GET /api/v1/catalog-entries/{kind}/{did}` (spec 0008, #368) is public too. It
+returns one catalog entry, such as a quest, with the texts that LOTRO Companion names for it, in order, and
+its progress. Each text carries the same item as the list, or `null` when we have no live row for it. The way
+back is on the detail of a translation: `memberships` names the entries that use its text. The entry, its texts
+and their rows come from one SQL statement, because an import gives every entry a new id. The tables stay
+empty until the import ships (#366).
+
 **Editing.** The editor page loads one row (`GET /api/v1/translations/{id}` — this one needs a
 login) and shows English and Polish side by side, with every `<--DO_NOT_TOUCH!-->` placeholder
 highlighted. Above the two texts it lists, as yellow warnings, the small slips where the Polish
@@ -1665,7 +1672,7 @@ questions go to the owner, never invented.
 | 0005 | Game-versions management UI | Implemented |
 | 0006 | Streaming two-pass import, phase 2 (the OOM fix) | Implemented |
 | 0007 | Bulk approve from the translations list | Implemented |
-| 0008 | Game-content catalog (LOTRO Companion data as a lens over the rows, joined by `(FileId, GossipId)`) | Agreed; milestone M7, started (the tables, ADR-0086) |
+| 0008 | Game-content catalog (LOTRO Companion data as a lens over the rows, joined by `(FileId, GossipId)`) | Agreed; milestone M7, started (the tables, ADR-0086, and the read of one entry, #368) |
 | 0009 | "Moje konto": GDPR self-service in the frontend | Implemented |
 | 0010 | Terms of service | Implemented |
 | 0011 | Legal risk mitigation pack | Implemented |

@@ -200,6 +200,11 @@ the longest name of an attribute that holds a token 19. Some names hold a line f
 | pvp | none of their own | 3 | 42 | 42 |
 | non_imbued_legacies | none of their own | 8 | 33 | 33 |
 
+**Texts per record, counting only what Companion names** (counted 2026-12-25 for #368, in the same files). One
+quest names at most 112 texts and one deed 163. Three quests and one deed name more than 100, which is the most
+one bulk approve takes. One text is in at most 29 quests, or 171 items. The quests' own files in the game hold
+more texts than Companion names (#1895).
+
 **In the last four files the records with texts have no id of their own** (552 tokens together). Some
 carry another object's id: 351 of 396 `travelsMap` records name an NPC, 28 of 29 nationalities name a
 title, and 3 of the 8 `non_imbued_legacies` records name an effect and an imbued legacy. These files are

@@ -169,7 +169,7 @@ seams qualify today, each with a `Snapshots/` folder:
 
 | Suite | Snapshots | Pins |
 |---|---|---|
-| `TranslationSystem.API.Tests.Integration/Tests/Snapshots/` | `TranslationContractSnapshotTests` (HATEOAS list, public list, middle page, empty envelope, HATEOAS detail, plain-JSON list), `DiscoveryContractSnapshotTests` (the service document, anonymous and as admin), `ProblemDetailsSnapshotTests` (400/404/422 + 401/403) | the whole response body: property names, nesting, JSON types, the complete link set |
+| `TranslationSystem.API.Tests.Integration/Tests/Snapshots/` | `TranslationContractSnapshotTests` (HATEOAS list, public list, middle page, empty envelope, HATEOAS detail, plain-JSON list), `CatalogEntryContractSnapshotTests` (a catalog entry as admin and as a visitor), `DiscoveryContractSnapshotTests` (the service document, anonymous and as admin), `ProblemDetailsSnapshotTests` (400/404/422 + 401/403) | the whole response body: property names, nesting, JSON types, the complete link set |
 | `Frontend.Tests.Unit/Snapshots/` | `HomeMarkupSnapshotTests` (4 states incl. zero-catalog), `TermsMarkupSnapshotTests`, `InstallMarkupSnapshotTests` | the whole rendered SSR markup of the page |
 
 Seed for the shape you are pinning, not the shape that is easy: the API fixture seeds three rows so

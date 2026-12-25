@@ -162,6 +162,22 @@ public sealed class GetCatalogEntryTests : IAsyncLifetime
         problem["errorCode"].ShouldNotBeNull().GetValue<string>().ShouldBe("CatalogEntry.NotFound");
     }
 
+    [Theory]
+    [InlineData("abc")]
+    [InlineData("1879048439.5")]
+    [InlineData("2147483648")]
+    public async Task Get_DidThatIsNoInteger_ShouldReturn404(string did)
+    {
+        // Arrange: signed in, because a caller with no token gets 401 for every address that matches no endpoint.
+        using HttpClient client = ClientWith(TokenOf("translator"));
+
+        // Act
+        HttpResponseMessage response = await client.GetAsync($"/api/v1/catalog-entries/Quest/{did}");
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
     [Fact]
     public async Task Get_TextsWithoutALiveRow_ShouldKeepTheSlotsWithNoTranslation()
     {

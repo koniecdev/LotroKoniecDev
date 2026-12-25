@@ -719,6 +719,8 @@ One quest, deed or other game object with its texts (spec 0008, ADR-0086). `did`
 kinds can share one, so the address always carries both. `kind` matches in any letter case, and the answer
 has the stored spelling. It is plain text: show a kind you do not know as it is. The catalog tables stay empty
 until the import of #366 ships, and until then every address here is a 404.
+A `did` that is not a 32-bit integer matches no endpoint, so a signed-in caller gets a 404 and any other caller a 401,
+as every unknown address does.
 
 ```json
 {

@@ -121,9 +121,10 @@ public sealed class GetTranslationTests : IAsyncLifetime
     public async Task Get_WithARowThatSeveralCatalogEntriesUse_ShouldListEveryUseInAFixedOrder()
     {
         // Arrange: seeded in almost the opposite of the expected order, and the last quest's slots turned around.
+        // That quest has the lowest DID, so only the sort by name puts it last.
         TranslationId id = await SeedAsync(gossipId: 1001, source: "Speak to the innkeeper");
         await SeedCatalogEntryAsync(
-            CatalogKind.Quest, 1879048443, "The Bird and Baby", ("ObjectiveDialog", 2, 1001), ("Description", null, 1001));
+            CatalogKind.Quest, 1879048440, "The Bird and Baby", ("ObjectiveDialog", 2, 1001), ("Description", null, 1001));
         await SeedCatalogEntryAsync(CatalogKind.Quest, 1879048442, "Mathoms", ("Objective", 7, 1001));
         await SeedCatalogEntryAsync(CatalogKind.Quest, 1879048441, "Mathoms", ("Objective", 5, 1001));
         await SeedCatalogEntryAsync(CatalogKind.Deed, 1879048444, "Wolf Slayer", ("Name", null, 1002), ("LoreInfo", null, 1001));
@@ -142,9 +143,31 @@ public sealed class GetTranslationTests : IAsyncLifetime
                 ("Deed", "Wolf Slayer", 1879048444, "LoreInfo", null),
                 ("Quest", "Mathoms", 1879048441, "Objective", 5),
                 ("Quest", "Mathoms", 1879048442, "Objective", 7),
-                ("Quest", "The Bird and Baby", 1879048443, "Description", null),
-                ("Quest", "The Bird and Baby", 1879048443, "ObjectiveDialog", 2)
+                ("Quest", "The Bird and Baby", 1879048440, "Description", null),
+                ("Quest", "The Bird and Baby", 1879048440, "ObjectiveDialog", 2)
             ]);
+    }
+
+    [Fact]
+    public async Task Get_WithARowOneEntryUsesInManyPlaces_ShouldListThemInTheOrderOfItsTexts()
+    {
+        // Arrange: the stored order is turned around. Slots saved together lie in the table in a random order, so
+        // with only two of them the right order comes out by chance in about half of the runs.
+        TranslationId id = await SeedAsync(gossipId: 1001, source: "Speak to the innkeeper");
+        await SeedCatalogEntryAsync(
+            CatalogKind.Quest,
+            1879048441,
+            "Mathoms",
+            [.. Enumerable.Range(1, 8).Select(index => ("Objective", (int?)index, 1001L))]);
+        await _factory.ExecuteSqlAsync("UPDATE translation.\"CatalogTextSlots\" SET \"SortOrder\" = 100 - \"SortOrder\";");
+
+        // Act
+        TranslationDetailResponse? body =
+            await TranslatorClient().GetFromJsonAsync<TranslationDetailResponse>($"/api/v1/translations/{id.Value}", JsonOptions);
+
+        // Assert
+        body.ShouldNotBeNull();
+        body.Memberships.Select(membership => membership.ObjectiveIndex).ShouldBe([8, 7, 6, 5, 4, 3, 2, 1]);
     }
 
     [Fact]

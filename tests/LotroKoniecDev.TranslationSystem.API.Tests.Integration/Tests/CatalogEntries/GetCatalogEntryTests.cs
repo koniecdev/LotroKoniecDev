@@ -388,7 +388,7 @@ public sealed class GetCatalogEntryTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Get_ExistingEntry_ShouldReadAllOfItInOneStatementAndWriteNothing()
+    public async Task Get_ExistingEntry_ShouldReadAllOfItInOneStatement()
     {
         // Arrange: with two statements, an import in between gives an entry with no texts (ADR-0086 §3), and a
         // ROW_NUMBER would number every live translation first.
@@ -396,7 +396,6 @@ public sealed class GetCatalogEntryTests : IAsyncLifetime
         await SeedEntryAsync(
             CatalogKind.Quest, QuestDid, [("Name", null, FileId, 1), ("Description", null, FileId, 2)]);
         _factory.ReadContextSqlRecorder.Clear();
-        _factory.WriteContextSqlRecorder.Clear();
 
         // Act
         CatalogEntryDetailResponse entry = await GetEntryAsync(QuestRoute);
@@ -405,6 +404,21 @@ public sealed class GetCatalogEntryTests : IAsyncLifetime
         entry.Slots.Count.ShouldBe(2);
         string statement = _factory.ReadContextSqlRecorder.Commands.ShouldHaveSingleItem();
         statement.ShouldNotContain("ROW_NUMBER", Case.Insensitive);
+    }
+
+    [Fact]
+    public async Task Get_ExistingEntry_ShouldWriteNothing()
+    {
+        // Arrange: the catalog never changes a translation (spec 0008).
+        await SeedRowAsync(gossipId: 1, TranslationStatus.Draft);
+        await SeedEntryAsync(CatalogKind.Quest, QuestDid, [("Name", null, FileId, 1)]);
+        _factory.WriteContextSqlRecorder.Clear();
+
+        // Act
+        CatalogEntryDetailResponse entry = await GetEntryAsync(QuestRoute);
+
+        // Assert
+        entry.Slots.ShouldHaveSingleItem().Translation.ShouldNotBeNull();
         _factory.WriteContextSqlRecorder.Commands.ShouldBeEmpty();
     }
 

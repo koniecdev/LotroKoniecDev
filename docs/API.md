@@ -548,7 +548,7 @@ repeat was skipped (the first attempt may have stopped before its rebuild).
 `memberships` are the places where a catalog entry uses this text (spec 0008), ordered by kind, name, DID and
 the place in the entry. An empty list means that no entry uses it. An entry that uses the text in two places is there
 twice. Each one has a `catalog-entry` link to the entry (§8.7). The answers of a save and of a fill carry the
-same list.
+same list without links, as they carry no links at all.
 
 `translatedText` is the live text, or the waiting text on a row with nothing live (spec 0014).
 `liveProposal` and `waitingProposal` are the proposals behind them. A copy names the proposal it copies in `copiedFromProposalId`, so the

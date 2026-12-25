@@ -220,7 +220,7 @@ catalog entry covers.
 - **Membership:** `GetTranslation` response gains
   `Memberships: [{ Did, Kind, Name, Role, ObjectiveIndex? }]` (empty list for uncategorized), each with a
   `catalog-entry` link to the entry. One item per slot, so an entry can be there twice. The answers of a save
-  and of a fill of identical rows carry the same list.
+  and of a fill of identical rows carry the same list without links, as they carry no links at all.
 - **Frontend routes:** `/catalog` (browser), `/catalog/{kind}/{did}` (entry incl. the bulk-approve
   form), editor `?entry=` context. All SSR-pure (forms + GET links only).
 - **Files touched:** none outside the TMS. No `||` format change, no patcher change, no artifact
@@ -360,11 +360,11 @@ None.
 | M7-02 | #364 | Companion parsing core + quest mapper + golden fixtures | #363 | token parser, streaming `XmlReader` walker, role taxonomy, Bird & Baby + argful + multi-objective fixtures |
 | M7-03 | #365 | Deed mapper + enum/category resolution | #364 | deeds.xml, `QuestCategory`/`DeedCategory` enum + label files, category fallback |
 | M7-04 | #366 | Import slice: zip intake → replace-per-kind → bulk write → summary | #364, #365 | guards (422s), idempotence, dangling stats, integration tests, wrong-role 403 |
-| M7-05 | #367 | Catalog list + categories endpoints (filters, paging, progress) | #363 | read models, aggregation, HATEOAS, integration tests |
+| M7-05 | #367 | Catalog list + categories endpoints (filters, paging, progress) | #363, #1895 | read models, aggregation, HATEOAS, integration tests |
 | M7-06 | #368 | Catalog entry detail + translation memberships | #363 | ordered slots, dangling flags, `GetTranslation.Memberships`, tests |
 | M7-07 | #369 | FE: catalog browser `/catalog` + Companion credit | #367 | SSR list, filters, progress bars |
 | M7-08 | #370 | FE: catalog entry `/catalog/{kind}/{did}` + entry bulk approve | #367, #368, #1895 | slots by role, status badges, editor links, bulk-approve form |
-| M7-09 | #371 | FE: editor catalog context | #368 | breadcrumb, prev/next, next-untranslated |
+| M7-09 | #371 | FE: editor catalog context | #368, #1895 | breadcrumb, prev/next, next-untranslated |
 | M7-10 | #372 | Coverage stats endpoint + dashboard widget | #367 | by kind+category |
 | M7-11 | #373 | E2E: atomic quest translation loop | #366, #369–#371 | Playwright scenario per the E2E acceptance criterion |
 | M7-12 | #374 | Harvester registry + items kind | #366 | generic token harvester over registry config; `items.xml` (152,275 records, 65,948 with texts — descriptions/pluralName, **no Name slot**); fixture + integration tests |

@@ -19,10 +19,10 @@ internal sealed class CompanionRecordMapper
     private const int MaxShownValueLength = 100;
 
     /// <summary>
-    /// The real files go five levels below a record. A path costs more with each level, so a broken file with
-    /// thousands of nested elements must stop early.
+    /// The longest path in the real files has 75 characters. Each place below an element holds a copy of its
+    /// path, so a broken file with thousands of nested elements, or with a very long name, must stop early.
     /// </summary>
-    internal const int MaxDepth = 20;
+    internal const int MaxPathLength = 200;
 
     private readonly ICompanionRecordMap _recordMap;
     private readonly CompanionParseReport _report;
@@ -146,8 +146,8 @@ internal sealed class CompanionRecordMapper
         List<CatalogText> texts = [];
         int? objectiveIndex = null;
 
-        // The path of the open element on each level. Level 0 is the record, and its path is empty.
-        string[] openPaths = new string[MaxDepth + 1];
+        // The path of each open element, from the record down. The path of the record itself is empty.
+        List<string> openPaths = [];
 
         do
         {
@@ -158,15 +158,17 @@ internal sealed class CompanionRecordMapper
                 continue;
             }
 
-            int depth = reader.Depth;
-            if (depth > MaxDepth)
+            // The elements on this level and below it are closed.
+            openPaths.RemoveRange(reader.Depth, openPaths.Count - reader.Depth);
+
+            string path = openPaths.Count is 0 ? string.Empty : Join(openPaths[^1], reader.LocalName);
+            if (path.Length > MaxPathLength)
             {
-                AddError(position, $"The record has elements more than {MaxDepth} levels below it.");
+                AddError(position, $"The path of an element is longer than {MaxPathLength} characters: '{Shorten(path)}'.");
                 break;
             }
 
-            string path = depth is 0 ? string.Empty : Join(openPaths[depth - 1], reader.LocalName);
-            openPaths[depth] = path;
+            openPaths.Add(path);
 
             if (path is ObjectivePath)
             {

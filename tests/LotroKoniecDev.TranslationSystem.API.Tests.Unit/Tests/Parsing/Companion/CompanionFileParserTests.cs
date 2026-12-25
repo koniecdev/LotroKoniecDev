@@ -15,6 +15,12 @@ public sealed class CompanionFileParserTests
     private const int OtherDid = 1879048196;
     private const string NameToken = "key:620767095:228870261";
 
+    public static TheoryData<string> RecordsThatStopEarly => new()
+    {
+        "<quest id=\"none\"><a><b/></a></quest>",
+        $"<quest id=\"{Did}\">{Nested(101, "<b/>")}</quest>"
+    };
+
     [Fact]
     public async Task ParseAsync_WithGoldenFixture_ShouldReadEveryQuestInFileOrderWithoutWarnings()
     {
@@ -615,48 +621,46 @@ public sealed class CompanionFileParserTests
     }
 
     [Fact]
-    public async Task ParseAsync_WithTextOnTheDeepestAllowedLevel_ShouldReadIt()
+    public async Task ParseAsync_WithPathAsLongAsTheLimit_ShouldReadTheTextsOfTheElement()
     {
         // Arrange
-        int levelsBetween = CompanionRecordMapper.MaxDepth - 2;
-        string content = $"<objectives>{Nested(levelsBetween, "<npcTalk progressOverride=\"key:1:2\"/>")}</objectives>";
+        string elementName = new('a', CompanionRecordMapper.MaxPathLength - "objectives/".Length);
 
         // Act
-        CompanionParseResult result = await ParseAsync($"<quests>{Quest(Did, content)}</quests>");
+        CompanionParseResult result = await ParseAsync(
+            $"<quests>{Quest(Did, $"<objectives><{elementName} progressOverride=\"key:1:2\"/></objectives>")}</quests>");
 
         // Assert
         TextsOf(result.Entries.ShouldHaveSingleItem()).ShouldBe(["Name - 620767095/228870261", "ObjectiveProgress - 1/2"]);
     }
 
     [Fact]
-    public async Task ParseAsync_WithWordsInsideAnElementOnTheDeepestAllowedLevel_ShouldReadTheRecord()
+    public async Task ParseAsync_WithPathLongerThanTheLimit_ShouldRejectTheFile()
     {
-        // Act
-        CompanionParseResult result = await ParseAsync(
-            $"<quests>{Quest(Did, Nested(CompanionRecordMapper.MaxDepth, "words"))}</quests>");
+        // Arrange
+        string elementName = new('a', CompanionRecordMapper.MaxPathLength + 1);
 
-        // Assert
-        result.Errors.ShouldBeEmpty();
-        result.Entries.ShouldHaveSingleItem().Did.Value.ShouldBe(Did);
-    }
-
-    [Theory]
-    [InlineData(21)]
-    [InlineData(50_000)]
-    public async Task ParseAsync_WithElementsNestedTooDeep_ShouldRejectTheFileOnce(int levels)
-    {
         // Act
-        CompanionParseResult result = await ParseAsync($"<quests>{Quest(Did, Nested(levels, string.Empty))}</quests>");
+        CompanionParseResult result = await ParseAsync($"<quests>{Quest(Did, $"<{elementName} note=\"key:1:2\"/>")}</quests>");
 
         // Assert
         CompanionParseError error = result.Errors.ShouldHaveSingleItem();
         error.Did.ShouldBe(Did);
-        error.Message.ShouldBe("The record has elements more than 20 levels below it.");
+        error.Message.ShouldBe($"The path of an element is longer than 200 characters: '{new string('a', 100)}…'.");
+    }
+
+    [Fact]
+    public async Task ParseAsync_WithThousandsOfNestedElements_ShouldRejectTheFileOnce()
+    {
+        // Act
+        CompanionParseResult result = await ParseAsync($"<quests>{Quest(Did, Nested(50_000, string.Empty))}</quests>");
+
+        // Assert
+        result.Errors.ShouldHaveSingleItem().Message.ShouldStartWith("The path of an element is longer than 200 characters: 'a/a/a/");
     }
 
     [Theory]
-    [InlineData("<quest id=\"none\"><a><b/></a></quest>")]
-    [InlineData("<quest id=\"1879048195\"><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a/><b/></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></quest>")]
+    [MemberData(nameof(RecordsThatStopEarly))]
     public async Task ParseAsync_WithRecordThatStopsEarly_ShouldGoOnWithTheNextRecordAndReadOnlyAsynchronously(string record)
     {
         // Arrange

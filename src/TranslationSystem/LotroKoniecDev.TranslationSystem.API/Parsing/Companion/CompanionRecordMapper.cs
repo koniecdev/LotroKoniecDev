@@ -1,5 +1,5 @@
 using System.Globalization;
-using System.Xml.Linq;
+using System.Xml;
 using LotroKoniecDev.SharedKernel.Monads;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.Services;
@@ -19,10 +19,10 @@ internal sealed class CompanionRecordMapper
     private const int MaxShownValueLength = 100;
 
     /// <summary>
-    /// No path in a real file comes near it. It keeps a broken file with thousands of nested elements from
-    /// costing much time.
+    /// The real files go five levels below a record. A path costs more with each level, so a broken file with
+    /// thousands of nested elements must stop early.
     /// </summary>
-    internal const int MaxPathLength = 200;
+    internal const int MaxDepth = 20;
 
     private readonly ICompanionRecordMap _recordMap;
     private readonly CompanionParseReport _report;
@@ -31,20 +31,23 @@ internal sealed class CompanionRecordMapper
     /// <see langword="null"/> when the record is left out or its id cannot be used. Any other error is only in
     /// the report, and then the entry is not complete: the report refuses the whole file.
     /// </summary>
-    public CatalogEntry? Map(XElement record, int lineNumber)
+    /// <param name="reader">Reads only this record. An error can leave it before the end of the record.</param>
+    public async Task<CatalogEntry?> MapAsync(XmlReader reader, int lineNumber, CancellationToken cancellationToken)
     {
-        if (ReadDid(record, lineNumber) is not { } did)
+        // The first read goes to the element of the record.
+        await reader.ReadAsync();
+
+        if (ReadDid(reader, lineNumber) is not { } did)
         {
             return null;
         }
 
         RecordPosition position = new(lineNumber, did.Value);
 
-        int? level = ReadLevel(record, position);
-        CatalogEntryCategory? category = ReadCategory(record, position);
-        CatalogEntryName? name = ReadName(record, position);
-        List<CatalogText> texts = [];
-        ReadTexts(record, string.Empty, null, position, texts);
+        int? level = ReadLevel(reader, position);
+        CatalogEntryCategory? category = ReadCategory(reader, position);
+        CatalogEntryName? name = ReadName(reader, position);
+        List<CatalogText> texts = await ReadTextsAsync(reader, position, cancellationToken);
 
         if (texts.Count is 0)
         {
@@ -67,9 +70,9 @@ internal sealed class CompanionRecordMapper
         _report = report;
     }
 
-    private CatalogEntryDid? ReadDid(XElement record, int lineNumber)
+    private CatalogEntryDid? ReadDid(XmlReader reader, int lineNumber)
     {
-        string value = ValueOf(record, "id");
+        string value = ValueOf(reader, "id");
 
         // Text that is not a number leaves 0 here, and 0 is outside the range of a DID.
         _ = int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int number);
@@ -85,9 +88,9 @@ internal sealed class CompanionRecordMapper
         return null;
     }
 
-    private int? ReadLevel(XElement record, RecordPosition position)
+    private int? ReadLevel(XmlReader reader, RecordPosition position)
     {
-        string value = ValueOf(record, "level");
+        string value = ValueOf(reader, "level");
         if (string.IsNullOrWhiteSpace(value))
         {
             return null;
@@ -103,9 +106,9 @@ internal sealed class CompanionRecordMapper
         return null;
     }
 
-    private CatalogEntryCategory? ReadCategory(XElement record, RecordPosition position)
+    private CatalogEntryCategory? ReadCategory(XmlReader reader, RecordPosition position)
     {
-        Result<CatalogEntryCategory> categoryResult = CatalogEntryCategory.Create(ValueOf(record, "category"));
+        Result<CatalogEntryCategory> categoryResult = CatalogEntryCategory.Create(ValueOf(reader, "category"));
         if (categoryResult.IsSuccess)
         {
             return categoryResult.Value;
@@ -119,9 +122,9 @@ internal sealed class CompanionRecordMapper
         return null;
     }
 
-    private CatalogEntryName? ReadName(XElement record, RecordPosition position)
+    private CatalogEntryName? ReadName(XmlReader reader, RecordPosition position)
     {
-        Result<CatalogEntryName> nameResult = CatalogEntryName.Create(ValueOf(record, "name"));
+        Result<CatalogEntryName> nameResult = CatalogEntryName.Create(ValueOf(reader, "name"));
         if (nameResult.IsSuccess)
         {
             return nameResult.Value;
@@ -135,36 +138,53 @@ internal sealed class CompanionRecordMapper
         return null;
     }
 
-    /// <summary>
-    /// Goes down the record in the order of the file. <paramref name="path"/> is empty for the record itself.
-    /// </summary>
-    private void ReadTexts(
-        XElement element,
-        string path,
-        int? objectiveIndex,
+    private async Task<List<CatalogText>> ReadTextsAsync(
+        XmlReader reader,
         RecordPosition position,
-        List<CatalogText> texts)
+        CancellationToken cancellationToken)
     {
-        if (path.Length > MaxPathLength)
-        {
-            AddError(position, $"The path of an element is longer than {MaxPathLength} characters: '{Shorten(path)}'.");
-            return;
-        }
+        List<CatalogText> texts = [];
+        int? objectiveIndex = null;
 
-        if (path is ObjectivePath)
-        {
-            objectiveIndex = ReadObjectiveIndex(element, position);
-        }
+        // The path of the open element on each level. Level 0 is the record, and its path is empty.
+        string[] openPaths = new string[MaxDepth + 1];
 
-        foreach (XAttribute attribute in element.Attributes())
+        do
         {
-            ReadText(attribute.Value, Join(path, $"@{attribute.Name.LocalName}"), objectiveIndex, position, texts);
-        }
+            cancellationToken.ThrowIfCancellationRequested();
 
-        foreach (XElement child in element.Elements())
-        {
-            ReadTexts(child, Join(path, child.Name.LocalName), objectiveIndex, position, texts);
+            if (reader.NodeType is not XmlNodeType.Element)
+            {
+                continue;
+            }
+
+            int depth = reader.Depth;
+            if (depth > MaxDepth)
+            {
+                AddError(position, $"The record has elements more than {MaxDepth} levels below it.");
+                break;
+            }
+
+            string path = depth is 0 ? string.Empty : Join(openPaths[depth - 1], reader.LocalName);
+            openPaths[depth] = path;
+
+            if (path is ObjectivePath)
+            {
+                objectiveIndex = ReadObjectiveIndex(reader, position);
+            }
+            else if (!path.StartsWith($"{ObjectivePath}/", StringComparison.Ordinal))
+            {
+                objectiveIndex = null;
+            }
+
+            while (reader.MoveToNextAttribute())
+            {
+                ReadText(reader.Value, Join(path, $"@{reader.LocalName}"), objectiveIndex, position, texts);
+            }
         }
+        while (await reader.ReadAsync());
+
+        return texts;
     }
 
     private void ReadText(
@@ -193,9 +213,9 @@ internal sealed class CompanionRecordMapper
         }
     }
 
-    private int? ReadObjectiveIndex(XElement objective, RecordPosition position)
+    private int? ReadObjectiveIndex(XmlReader reader, RecordPosition position)
     {
-        string value = ValueOf(objective, "index");
+        string value = ValueOf(reader, "index");
         if (int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int index))
         {
             return index;
@@ -208,8 +228,8 @@ internal sealed class CompanionRecordMapper
     private void AddError(RecordPosition position, string message) =>
         _report.AddError(new CompanionParseError(position.LineNumber, position.Did, message));
 
-    private static string ValueOf(XElement element, string attributeName) =>
-        element.Attribute(attributeName)?.Value ?? string.Empty;
+    private static string ValueOf(XmlReader reader, string attributeName) =>
+        reader.GetAttribute(attributeName) ?? string.Empty;
 
     private static string Join(string path, string name) => path.Length is 0 ? name : $"{path}/{name}";
 

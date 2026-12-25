@@ -1,12 +1,11 @@
 using System.Xml;
-using System.Xml.Linq;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.Entities;
 
 namespace LotroKoniecDev.TranslationSystem.API.Parsing.Companion;
 
 /// <summary>
-/// Reads one XML file of LOTRO Companion into catalog entries (spec 0008). It loads one record of the file
-/// at a time, because <c>quests.xml</c> alone has 35 MB.
+/// Reads one XML file of LOTRO Companion into catalog entries (spec 0008). It only goes forward and keeps no
+/// part of the XML, because <c>quests.xml</c> alone has 35 MB.
 /// </summary>
 internal static class CompanionFileParser
 {
@@ -45,14 +44,17 @@ internal static class CompanionFileParser
 
                 int lineNumber = ((IXmlLineInfo)reader).LineNumber;
 
-                // Not XNode.ReadFromAsync: it also reads the node after the record, so broken XML there would
-                // hide the errors of this record.
                 using XmlReader recordReader = reader.ReadSubtree();
-                XElement record = await XElement.LoadAsync(recordReader, LoadOptions.None, cancellationToken);
-
-                if (mapper.Map(record, lineNumber) is { } entry)
+                if (await mapper.MapAsync(recordReader, lineNumber, cancellationToken) is { } entry)
                 {
                     entries.Add(entry);
+                }
+
+                // The mapper can stop early on an error. Without this loop, Dispose would read the rest of the
+                // record, and not asynchronously.
+                while (await recordReader.ReadAsync())
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
                 }
             }
         }

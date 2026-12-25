@@ -604,45 +604,58 @@ public sealed class CompanionFileParserTests
     }
 
     [Fact]
-    public async Task ParseAsync_WithPathAsLongAsTheLimit_ShouldReadTheTextsOfTheElement()
+    public async Task ParseAsync_WithTextOnTheDeepestAllowedLevel_ShouldReadIt()
     {
         // Arrange
-        string elementName = new('a', CompanionRecordMapper.MaxPathLength - "objectives/".Length);
-
-        // Act
-        CompanionParseResult result = await ParseAsync(
-            $"<quests>{Quest(Did, $"<objectives><{elementName} progressOverride=\"key:1:2\"/></objectives>")}</quests>");
-
-        // Assert
-        TextsOf(result.Entries.ShouldHaveSingleItem()).ShouldBe(["Name - 620767095/228870261", "ObjectiveProgress - 1/2"]);
-    }
-
-    [Fact]
-    public async Task ParseAsync_WithPathLongerThanTheLimit_ShouldRejectTheFile()
-    {
-        // Arrange
-        string elementName = new('a', CompanionRecordMapper.MaxPathLength + 1);
-
-        // Act
-        CompanionParseResult result = await ParseAsync($"<quests>{Quest(Did, $"<{elementName}/>")}</quests>");
-
-        // Assert
-        CompanionParseError error = result.Errors.ShouldHaveSingleItem();
-        error.Did.ShouldBe(Did);
-        error.Message.ShouldBe($"The path of an element is longer than 200 characters: '{new string('a', 100)}…'.");
-    }
-
-    [Fact]
-    public async Task ParseAsync_WithThousandsOfNestedElements_ShouldRejectTheFileOnce()
-    {
-        // Arrange
-        string content = string.Concat(Enumerable.Repeat("<a>", 50_000)) + string.Concat(Enumerable.Repeat("</a>", 50_000));
+        int levelsBetween = CompanionRecordMapper.MaxDepth - 2;
+        string content = $"<objectives>{Nested(levelsBetween, "<npcTalk progressOverride=\"key:1:2\"/>")}</objectives>";
 
         // Act
         CompanionParseResult result = await ParseAsync($"<quests>{Quest(Did, content)}</quests>");
 
         // Assert
-        result.Errors.ShouldHaveSingleItem().Message.ShouldStartWith("The path of an element is longer than 200 characters: 'a/a/a/");
+        TextsOf(result.Entries.ShouldHaveSingleItem()).ShouldBe(["Name - 620767095/228870261", "ObjectiveProgress - 1/2"]);
+    }
+
+    [Theory]
+    [InlineData(21)]
+    [InlineData(50_000)]
+    public async Task ParseAsync_WithElementsNestedTooDeep_ShouldRejectTheFileOnce(int levels)
+    {
+        // Act
+        CompanionParseResult result = await ParseAsync($"<quests>{Quest(Did, Nested(levels, string.Empty))}</quests>");
+
+        // Assert
+        CompanionParseError error = result.Errors.ShouldHaveSingleItem();
+        error.Did.ShouldBe(Did);
+        error.Message.ShouldBe("The record has elements more than 20 levels below it.");
+    }
+
+    [Theory]
+    [InlineData("<quest id=\"none\"><a><b/></a></quest>")]
+    [InlineData("<quest id=\"1879048195\"><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a/><b/></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></quest>")]
+    public async Task ParseAsync_WithRecordThatStopsEarly_ShouldGoOnWithTheNextRecordAndReadOnlyAsynchronously(string record)
+    {
+        // Arrange
+        using AsyncOnlyStream stream = new(Encoding.UTF8.GetBytes($"<quests>{record}<quest id=\"next\"/></quests>"));
+
+        // Act
+        CompanionParseResult result = await CompanionFileParser.ParseAsync(stream, new QuestRecordMap(), CancellationToken.None);
+
+        // Assert
+        result.Errors.Count.ShouldBe(2);
+        result.Errors[1].Message.ShouldEndWith("The value at '@id' is 'next'.");
+    }
+
+    [Fact]
+    public async Task ParseAsync_WithBadIdAndXmlBrokenInsideTheSameRecord_ShouldReportBoth()
+    {
+        // Act
+        CompanionParseResult result = await ParseAsync("<quests>\n<quest id=\"none\">\n<bestower></quest></quests>");
+
+        // Assert
+        result.Errors.Select(error => error.LineNumber).ShouldBe([2, 3]);
+        result.Errors[1].Message.ShouldStartWith("The XML is broken: ");
     }
 
     [Fact]
@@ -781,9 +794,35 @@ public sealed class CompanionFileParserTests
     private static string Quest(int did, string content = "", string attributes = "") =>
         $"<quest id=\"{did}\" name=\"A quest\" rawName=\"{NameToken}\" {attributes}>{content}</quest>";
 
+    private static string Nested(int levels, string content) =>
+        $"{string.Concat(Enumerable.Repeat("<a>", levels))}{content}{string.Concat(Enumerable.Repeat("</a>", levels))}";
+
     private static CatalogEntry EntryOf(CompanionParseResult result, int did) =>
         result.Entries.Single(entry => entry.Did.Value == did);
 
     private static IReadOnlyList<string> TextsOf(CatalogEntry entry) =>
         [.. entry.TextSlots.Select(slot => $"{slot.Role} {slot.ObjectiveIndex?.ToString() ?? "-"} {slot.FragmentKey}")];
+
+    /// <summary>
+    /// Refuses a synchronous read, like the body of a request does.
+    /// </summary>
+    private sealed class AsyncOnlyStream : MemoryStream
+    {
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override int Read(Span<byte> buffer) => throw new NotSupportedException();
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            byte[] bytes = new byte[buffer.Length];
+            int count = base.Read(bytes, 0, bytes.Length);
+            bytes.CopyTo(buffer);
+
+            return ValueTask.FromResult(count);
+        }
+
+        public AsyncOnlyStream(byte[] content) : base(content)
+        {
+        }
+    }
 }

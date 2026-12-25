@@ -211,6 +211,21 @@ public sealed class GameFontServiceTests : IDisposable
     }
 
     [Fact]
+    public void ReplaceFonts_ARecordThatCannotNameAFont_ShouldNotBeRead()
+    {
+        // Arrange: the game file holds over 300,000 such records, and reading them would slow down every launch.
+        _dat.AddTextSubFile(TextFile, "Test", Iteration);
+        _dat.FailingReads.Add(TextFile);
+
+        // Act
+        _sut.ReplaceFonts(DatFilePath);
+
+        // Assert
+        _loggerFactory.Entries.ShouldNotContain(
+            entry => entry.Level == LogLevel.Warning, "a record that cannot be read is logged as a warning");
+    }
+
+    [Fact]
     public void ReplaceFonts_OnlyTwoNumbersInTheDefaultFontRecord_ShouldNotOpenTheFileForWriting()
     {
         // Arrange: nothing says which of the two is the font, so the step has nothing to do, on every launch.
@@ -298,6 +313,20 @@ public sealed class GameFontServiceTests : IDisposable
         _dat.RecordOf(DefaultFont).Data.ShouldBe(DefaultFontRecord(Verdana14));
         _loggerFactory.Entries.ShouldContain(entry => entry.Level == LogLevel.Warning);
         _loggerFactory.Entries.ShouldAllBe(entry => entry.Exception == null);
+    }
+
+    [Fact]
+    public void ReplaceFonts_AWriteFails_ShouldLogHowManyRecordsWereChanged()
+    {
+        // Arrange
+        _dat.FailingWrites.Add(SharedStyles);
+
+        // Act
+        _sut.ReplaceFonts(DatFilePath);
+
+        // Assert
+        _loggerFactory.Entries.ShouldContain(
+            entry => entry.Level == LogLevel.Information && entry.Message.Contains("2 of 3 record(s)"));
     }
 
     [Fact]
@@ -450,7 +479,7 @@ public sealed class GameFontServiceTests : IDisposable
         isGameFileDamaged.ShouldBeFalse();
         _dat.WriteCount.ShouldBe(0);
         _dat.Open(DatFilePath, DatFileAccess.Read).IsSuccess.ShouldBeTrue();
-        _loggerFactory.Entries.ShouldAllBe(entry => entry.Exception == null);
+        _loggerFactory.Entries.ShouldBeEmpty("a save is always logged, also one that worked");
     }
 
     public GameFontServiceTests()

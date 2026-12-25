@@ -246,6 +246,17 @@ public sealed class CompanionFileParserTests
             ["Name - 620767095/228870261", "Objective 1 1/2", "ObjectiveProgress - 1/3"]);
     }
 
+    [Fact]
+    public async Task ParseAsync_WithElementNamedAlmostLikeAnObjective_ShouldKeepItsTextWithoutAnObjectiveNumber()
+    {
+        // Act
+        CompanionParseResult result = await ParseAsync(
+            $"<quests>{Quest(Did, "<objectives><objective index=\"1\"/><objectiveGroup progressOverride=\"key:1:2\"/></objectives>")}</quests>");
+
+        // Assert
+        TextsOf(result.Entries.ShouldHaveSingleItem()).ShouldBe(["Name - 620767095/228870261", "ObjectiveProgress - 1/2"]);
+    }
+
     [Theory]
     [InlineData("rawName", "", "@rawName")]
     [InlineData("rawName", "The Bird and Baby", "@rawName")]
@@ -617,6 +628,18 @@ public sealed class CompanionFileParserTests
         TextsOf(result.Entries.ShouldHaveSingleItem()).ShouldBe(["Name - 620767095/228870261", "ObjectiveProgress - 1/2"]);
     }
 
+    [Fact]
+    public async Task ParseAsync_WithWordsInsideAnElementOnTheDeepestAllowedLevel_ShouldReadTheRecord()
+    {
+        // Act
+        CompanionParseResult result = await ParseAsync(
+            $"<quests>{Quest(Did, Nested(CompanionRecordMapper.MaxDepth, "words"))}</quests>");
+
+        // Assert
+        result.Errors.ShouldBeEmpty();
+        result.Entries.ShouldHaveSingleItem().Did.Value.ShouldBe(Did);
+    }
+
     [Theory]
     [InlineData(21)]
     [InlineData(50_000)]
@@ -656,6 +679,16 @@ public sealed class CompanionFileParserTests
         // Assert
         result.Errors.Select(error => error.LineNumber).ShouldBe([2, 3]);
         result.Errors[1].Message.ShouldStartWith("The XML is broken: ");
+    }
+
+    [Fact]
+    public async Task ParseAsync_WithRecordInsideARecordThatStopsEarly_ShouldReportOnlyTheOuterRecord()
+    {
+        // Act
+        CompanionParseResult result = await ParseAsync("<quests><quest id=\"outer\"><quest id=\"inner\"/></quest></quests>");
+
+        // Assert
+        result.Errors.ShouldHaveSingleItem().Message.ShouldEndWith("The value at '@id' is 'outer'.");
     }
 
     [Fact]
@@ -751,6 +784,24 @@ public sealed class CompanionFileParserTests
             () => CompanionFileParser.ParseAsync(stream, new QuestRecordMap(), cancellation.Token));
     }
 
+    [Theory]
+    [InlineData("none")]
+    [InlineData("1879048195")]
+    public async Task ParseAsync_WithCancellationInsideALongRecord_ShouldNotReadTheRestOfTheRecord(string id)
+    {
+        // Arrange
+        string content = string.Concat(Enumerable.Repeat("<a/>", 100_000));
+        using CancellationTokenSource cancellation = new();
+        using CancellingStream stream = new(Encoding.UTF8.GetBytes($"<quests><quest id=\"{id}\">{content}</quest></quests>"), cancellation);
+
+        // Act
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => CompanionFileParser.ParseAsync(stream, new QuestRecordMap(), cancellation.Token));
+
+        // Assert
+        stream.Position.ShouldBeLessThan(stream.Length);
+    }
+
     [Fact]
     public async Task ParseAsync_WithNullStream_ShouldThrow()
     {
@@ -804,7 +855,8 @@ public sealed class CompanionFileParserTests
         [.. entry.TextSlots.Select(slot => $"{slot.Role} {slot.ObjectiveIndex?.ToString() ?? "-"} {slot.FragmentKey}")];
 
     /// <summary>
-    /// Refuses a synchronous read, like the body of a request does.
+    /// Refuses a synchronous read, like the body of a request does. It gives a few bytes at a time, so the
+    /// parser has to read again inside a small record.
     /// </summary>
     private sealed class AsyncOnlyStream : MemoryStream
     {
@@ -814,7 +866,7 @@ public sealed class CompanionFileParserTests
 
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
-            byte[] bytes = new byte[buffer.Length];
+            byte[] bytes = new byte[Math.Min(buffer.Length, 16)];
             int count = base.Read(bytes, 0, bytes.Length);
             bytes.CopyTo(buffer);
 
@@ -823,6 +875,29 @@ public sealed class CompanionFileParserTests
 
         public AsyncOnlyStream(byte[] content) : base(content)
         {
+        }
+    }
+
+    /// <summary>
+    /// Cancels at its second read, when the parser is already inside the content.
+    /// </summary>
+    private sealed class CancellingStream : MemoryStream
+    {
+        private readonly CancellationTokenSource _cancellation;
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (Position > 0)
+            {
+                await _cancellation.CancelAsync();
+            }
+
+            return await base.ReadAsync(buffer, cancellationToken);
+        }
+
+        public CancellingStream(byte[] content, CancellationTokenSource cancellation) : base(content)
+        {
+            _cancellation = cancellation;
         }
     }
 }

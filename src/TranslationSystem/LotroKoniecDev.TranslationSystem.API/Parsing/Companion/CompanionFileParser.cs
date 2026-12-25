@@ -44,14 +44,15 @@ internal static class CompanionFileParser
 
                 int lineNumber = ((IXmlLineInfo)reader).LineNumber;
 
-                using XmlReader recordReader = reader.ReadSubtree();
+                // Not disposed on purpose. It owns nothing, and Dispose would read the rest of the record, also
+                // after a cancellation.
+                XmlReader recordReader = reader.ReadSubtree();
                 if (await mapper.MapAsync(recordReader, lineNumber, cancellationToken) is { } entry)
                 {
                     entries.Add(entry);
                 }
 
-                // The mapper can stop early on an error. Without this loop, Dispose would read the rest of the
-                // record, and not asynchronously.
+                // The mapper can stop early on an error. The rest of that record must not count as a new one.
                 while (await recordReader.ReadAsync())
                 {
                     cancellationToken.ThrowIfCancellationRequested();

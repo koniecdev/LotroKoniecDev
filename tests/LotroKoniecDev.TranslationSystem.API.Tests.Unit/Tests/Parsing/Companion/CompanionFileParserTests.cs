@@ -206,6 +206,17 @@ public sealed class CompanionFileParserTests
         result.Warnings.ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task ParseAsync_WithProcessingInstructionNamedLikeTheRecord_ShouldSkipIt()
+    {
+        // Act
+        CompanionParseResult result = await ParseAsync($"<quests><?quest id=\"{OtherDid}\"?>{Quest(Did)}</quests>");
+
+        // Assert
+        result.IsRejected.ShouldBeFalse();
+        result.Entries.ShouldHaveSingleItem().Did.Value.ShouldBe(Did);
+    }
+
     [Theory]
     [InlineData("7")]
     [InlineData("0")]
@@ -319,6 +330,17 @@ public sealed class CompanionFileParserTests
         CompanionParseError error = result.Errors.ShouldHaveSingleItem();
         error.Did.ShouldBeNull();
         error.Message.ShouldBe("The DID must be a number from 1879048192 to 2147483647. The value at '@id' is '1879048191'.");
+    }
+
+    [Fact]
+    public async Task ParseAsync_WithUnreadableIdAndOtherErrorsInOneRecord_ShouldReportOnlyTheId()
+    {
+        // Act
+        CompanionParseResult result = await ParseAsync(
+            "<quests><quest id=\"none\" name=\"A quest\" rawName=\"x\" level=\"x\"/></quests>");
+
+        // Assert
+        result.Errors.ShouldHaveSingleItem().Message.ShouldBe("The id at '@id' is not a number: 'none'.");
     }
 
     [Theory]
@@ -459,6 +481,20 @@ public sealed class CompanionFileParserTests
     }
 
     [Fact]
+    public async Task ParseAsync_WithOneHundredErrors_ShouldNotReadTheRestOfTheFile()
+    {
+        // Arrange
+        string records = string.Concat(Enumerable.Repeat("<quest/>", 100));
+        using MemoryStream stream = new(Encoding.UTF8.GetBytes($"<quests>{records}{new string(' ', 1_000_000)}</quests>"));
+
+        // Act
+        await CompanionFileParser.ParseAsync(stream, new QuestRecordMap(), CancellationToken.None);
+
+        // Assert
+        stream.Position.ShouldBeLessThan(stream.Length);
+    }
+
+    [Fact]
     public async Task ParseAsync_WithRecordsThatHaveNoTexts_ShouldLeaveThemOutWithOneCountedWarning()
     {
         // Act
@@ -589,6 +625,31 @@ public sealed class CompanionFileParserTests
         // Act & Assert
         await Should.ThrowAsync<OperationCanceledException>(
             () => CompanionFileParser.ParseAsync(stream, new QuestRecordMap(), cancellation.Token));
+    }
+
+    [Fact]
+    public async Task ParseAsync_WithNullStream_ShouldThrow()
+    {
+        // Act
+        ArgumentNullException exception = await Should.ThrowAsync<ArgumentNullException>(
+            () => CompanionFileParser.ParseAsync(null!, new QuestRecordMap(), CancellationToken.None));
+
+        // Assert
+        exception.ParamName.ShouldBe("stream");
+    }
+
+    [Fact]
+    public async Task ParseAsync_WithNullRecordMap_ShouldThrow()
+    {
+        // Arrange
+        using MemoryStream stream = new(Encoding.UTF8.GetBytes("<quests/>"));
+
+        // Act
+        ArgumentNullException exception = await Should.ThrowAsync<ArgumentNullException>(
+            () => CompanionFileParser.ParseAsync(stream, null!, CancellationToken.None));
+
+        // Assert
+        exception.ParamName.ShouldBe("recordMap");
     }
 
     private static async Task<CompanionParseResult> ParseFixtureAsync()

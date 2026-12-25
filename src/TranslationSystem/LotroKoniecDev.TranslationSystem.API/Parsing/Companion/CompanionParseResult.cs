@@ -27,17 +27,10 @@ internal sealed class CompanionParseResult
 
     public static CompanionParseResult Parsed(
         IReadOnlyList<CatalogEntry> entries,
-        IReadOnlyList<CompanionParseWarning> warnings)
-    {
-        ArgumentNullException.ThrowIfNull(entries);
-        ArgumentNullException.ThrowIfNull(warnings);
-
-        return new CompanionParseResult(entries, warnings, []);
-    }
+        IReadOnlyList<CompanionParseWarning> warnings) => new(entries, warnings, []);
 
     public static CompanionParseResult Rejected(IReadOnlyList<CompanionParseError> errors)
     {
-        ArgumentNullException.ThrowIfNull(errors);
         ArgumentOutOfRangeException.ThrowIfZero(errors.Count);
 
         return new CompanionParseResult([], [], errors);

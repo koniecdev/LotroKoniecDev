@@ -26,8 +26,6 @@ internal sealed class CompanionRecordMapper
     /// </summary>
     public CatalogEntry? Map(XElement record, int lineNumber)
     {
-        ArgumentNullException.ThrowIfNull(record);
-
         if (ReadDid(record, lineNumber) is not { } did)
         {
             return null;

@@ -68,4 +68,11 @@ public sealed class CompanionTokenParserTests
         parsedAsFileId.ShouldBeFalse();
         parsedAsGossipId.ShouldBeFalse();
     }
+
+    [Fact]
+    public void TryParse_WithNull_ShouldThrow()
+    {
+        // Act & Assert
+        Should.Throw<ArgumentNullException>(() => CompanionTokenParser.TryParse(null!, out _)).ParamName.ShouldBe("value");
+    }
 }

@@ -64,7 +64,7 @@ public sealed class GameFontServiceTests : IDisposable
     [InlineData(DefaultFont)]
     public void ReplaceFonts_AChangedRecord_ShouldKeepItsSizeVersionAndIteration(int fileId)
     {
-        // Arrange: the launcher downloads a record again when its iteration is another one.
+        // Arrange: so the launcher and the next update see the same records as before (ADR-0083 §2).
         int sizeBefore = _dat.RecordOf(fileId).Data.Length;
 
         // Act
@@ -91,6 +91,7 @@ public sealed class GameFontServiceTests : IDisposable
         isGameFileDamaged.ShouldBeFalse();
         writeOpensAfterFirstRun.ShouldBe(1);
         _dat.WriteOpenCount.ShouldBe(writeOpensAfterFirstRun);
+        _loggerFactory.Entries[^1].Message.ShouldBe("Fonts: no number to replace");
     }
 
     [Fact]
@@ -156,8 +157,10 @@ public sealed class GameFontServiceTests : IDisposable
         // Assert
         isGameFileDamaged.ShouldBeTrue();
         _dat.WriteOpenCount.ShouldBe(0);
-        _loggerFactory.Entries.ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Error);
-        _loggerFactory.Entries.ShouldAllBe(entry => entry.Exception == null);
+        CapturingLoggerFactory.LogEntry entry = _loggerFactory.Entries.ShouldHaveSingleItem();
+        entry.Level.ShouldBe(LogLevel.Error);
+        entry.Message.ShouldContain($"{missingFileId:X8}");
+        entry.Exception.ShouldBeNull();
     }
 
     [Fact]
@@ -332,8 +335,9 @@ public sealed class GameFontServiceTests : IDisposable
     [Fact]
     public void ReplaceFonts_ADeleteIsRefused_ShouldKeepTheOldRecordAndChangeTheOthers()
     {
-        // Arrange
+        // Arrange: the record is still there, so nothing may be put back. A put back would end as a lost record here.
         _dat.RefusedDeletes.Add(SharedStyles);
+        _dat.RefusePutBack = true;
 
         // Act
         bool isGameFileDamaged = _sut.ReplaceFonts(DatFilePath);
@@ -479,7 +483,8 @@ public sealed class GameFontServiceTests : IDisposable
         isGameFileDamaged.ShouldBeFalse();
         _dat.WriteCount.ShouldBe(0);
         _dat.Open(DatFilePath, DatFileAccess.Read).IsSuccess.ShouldBeTrue();
-        _loggerFactory.Entries.ShouldBeEmpty("a save is always logged, also one that worked");
+        _loggerFactory.Entries.ShouldHaveSingleItem("a save is always logged, also one that worked")
+            .Message.ShouldBe("Fonts: no number to replace");
     }
 
     public GameFontServiceTests()

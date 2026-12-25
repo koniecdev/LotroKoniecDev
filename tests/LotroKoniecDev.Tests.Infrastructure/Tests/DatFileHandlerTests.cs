@@ -3,6 +3,7 @@ using System.IO.Pipes;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using LotroKoniecDev.Application.Abstractions;
+using LotroKoniecDev.Application.Extensions;
 using LotroKoniecDev.Application.Features.Patching;
 using LotroKoniecDev.Domain.Core.Errors;
 using LotroKoniecDev.Domain.Core.Monads;
@@ -919,9 +920,10 @@ public sealed class DatFileHandlerTests : IDisposable
             Directory.CreateDirectory(folder);
             string copyPath = Path.Combine(folder, "client_local_English.dat");
             File.Copy(gameFilePath, copyPath);
+            PutAnOldFontNumberBack(copyPath);
             using CapturingLoggerFactory loggerFactory = new();
             GameFontService step = new(_sut, loggerFactory.CreateLogger<GameFontService>());
-            Dictionary<int, (int Size, int Iteration)> recordsBefore = ListRecords(copyPath);
+            Dictionary<int, (int Size, int Iteration, int Version)> recordsBefore = ListRecords(copyPath);
             Dictionary<int, byte[]> fontRecordsBefore = ReadFontRecords(copyPath);
 
             // Act
@@ -931,10 +933,10 @@ public sealed class DatFileHandlerTests : IDisposable
             DateTime writtenByTheSecondRun = File.GetLastWriteTimeUtc(copyPath);
 
             // Assert
-            Dictionary<int, (int Size, int Iteration)> recordsAfter = ListRecords(copyPath);
+            Dictionary<int, (int Size, int Iteration, int Version)> recordsAfter = ListRecords(copyPath);
             Dictionary<int, byte[]> fontRecordsAfter = ReadFontRecords(copyPath);
             FontRecordsToChange(fontRecordsBefore)
-                .ShouldNotBeEmpty("precondition: the game file must still have its own fonts, or this proves nothing");
+                .ShouldContain(SharedStylesFileId, "precondition: a font without Polish letters must be there, or this proves nothing");
             isGameFileDamaged.ShouldBeFalse();
             loggerFactory.Entries.ShouldAllBe(entry => entry.Level == LogLevel.Information);
             FontRecordsToChange(fontRecordsAfter).ShouldBeEmpty();
@@ -1009,10 +1011,35 @@ public sealed class DatFileHandlerTests : IDisposable
         _sut.Close(handle);
     }
 
-    private Dictionary<int, (int Size, int Iteration)> ListRecords(string datFilePath)
+    /// <summary>
+    /// The game file in the test folder can come from a game that already plays in Polish, with every font replaced.
+    /// The step then has one number to replace all the same.
+    /// </summary>
+    private void PutAnOldFontNumberBack(string datFilePath)
+    {
+        int handle = _sut.Open(datFilePath, DatFileAccess.ReadWrite).Value;
+        (int size, int iteration) = _sut.GetAllSubfileSizes(handle)[SharedStylesFileId];
+        byte[] styles = _sut.GetSubfileData(handle, SharedStylesFileId, size).Value;
+        ReadOnlySpan<byte> verdana16 = [0xE9, 6, 0, 0, 0x18, 0, 0, 0x42];
+        int property = styles.AsSpan().IndexOf(verdana16);
+        if (property >= 0)
+        {
+            styles[property + sizeof(int)] = 0xFD;
+            _sut.ReplaceSubFile(
+                handle, SharedStylesFileId, size, styles, _sut.GetSubfileVersion(handle, SharedStylesFileId), iteration);
+        }
+
+        _sut.Flush(handle);
+        _sut.Close(handle);
+    }
+
+    private Dictionary<int, (int Size, int Iteration, int Version)> ListRecords(string datFilePath)
     {
         int handle = _sut.Open(datFilePath, DatFileAccess.Read).Value;
-        Dictionary<int, (int Size, int Iteration)> records = _sut.GetAllSubfileSizes(handle);
+        Dictionary<int, (int Size, int Iteration)> sizes = _sut.GetAllSubfileSizes(handle);
+        Dictionary<int, (int Size, int Iteration, int Version)> records = sizes.Keys.ToDictionary(
+            fileId => fileId,
+            fileId => (sizes[fileId].Size, sizes[fileId].Iteration, _sut.GetSubfileVersion(handle, fileId)));
         _sut.Close(handle);
 
         return records;

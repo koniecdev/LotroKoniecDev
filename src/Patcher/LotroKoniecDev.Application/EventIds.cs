@@ -74,6 +74,7 @@ internal static class EventIds
     public const int FontsNotSaved = 5178;
     public const int FontsReplaced = 5179;
     public const int FontsStepThrew = 5180;
+    public const int FontsNothingToReplace = 5181;
 
     // Translation File Syncing (5200–5299)
     public const int TranslationFileEndpointFallbackToCache = 5200;

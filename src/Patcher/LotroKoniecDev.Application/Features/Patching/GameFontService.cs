@@ -149,7 +149,7 @@ internal sealed partial class GameFontService : IGameFontService
         int[] missingFileIds = GameFontRule.RequiredFileIds.Where(fileId => !records.ContainsKey(fileId)).ToArray();
         if (missingFileIds.Length > 0)
         {
-            LogRequiredRecordMissing(_logger, string.Join(", ", missingFileIds));
+            LogRequiredRecordMissing(_logger, string.Join(", ", missingFileIds.Select(fileId => $"{fileId:X8}")));
             return SearchResult.Damaged;
         }
 
@@ -177,6 +177,11 @@ internal sealed partial class GameFontService : IGameFontService
             }
         }
 
+        if (changes.Count == 0)
+        {
+            LogNothingToReplace(_logger);
+        }
+
         return new SearchResult(IsGameFileDamaged: false, changes);
     }
 
@@ -192,8 +197,11 @@ internal sealed partial class GameFontService : IGameFontService
     [LoggerMessage(EventId = EventIds.FontsRecordNotRead, Level = LogLevel.Warning, Message = "Fonts: a record cannot be read, so its fonts stay as they are: {Error}")]
     private static partial void LogRecordNotRead(ILogger logger, string error);
 
-    [LoggerMessage(EventId = EventIds.FontsNumbersLeftAlone, Level = LogLevel.Warning, Message = "Fonts: {Count} number(s) of a font without Polish letters stay in record {FileId}, because the game file does not hold the new font, or it is not clear which number is the font")]
+    [LoggerMessage(EventId = EventIds.FontsNumbersLeftAlone, Level = LogLevel.Warning, Message = "Fonts: {Count} number(s) of a font without Polish letters stay in record {FileId:X8}, because the game file does not hold the new font, or it is not clear which number is the font")]
     private static partial void LogNumbersLeftAlone(ILogger logger, int count, int fileId);
+
+    [LoggerMessage(EventId = EventIds.FontsNothingToReplace, Level = LogLevel.Information, Message = "Fonts: no number to replace")]
+    private static partial void LogNothingToReplace(ILogger logger);
 
     [LoggerMessage(EventId = EventIds.FontsCannotWrite, Level = LogLevel.Warning, Message = "Fonts: the game file cannot be opened for writing ({Error}), so some texts still have a font without Polish letters. The next launch tries again")]
     private static partial void LogCannotWrite(ILogger logger, string error);
@@ -201,7 +209,7 @@ internal sealed partial class GameFontService : IGameFontService
     [LoggerMessage(EventId = EventIds.FontsRecordNotWritten, Level = LogLevel.Warning, Message = "Fonts: a record was not written, and its old content is still there: {Error}")]
     private static partial void LogRecordNotWritten(ILogger logger, string error);
 
-    [LoggerMessage(EventId = EventIds.FontsRecordLost, Level = LogLevel.Error, Message = "Fonts: the game file is damaged, because the write of record {FileId} failed and its old content could not be put back. „Napraw teksty” gives the game a new file")]
+    [LoggerMessage(EventId = EventIds.FontsRecordLost, Level = LogLevel.Error, Message = "Fonts: the game file is damaged, because the write of record {FileId:X8} failed and its old content could not be put back. „Napraw teksty” gives the game a new file")]
     private static partial void LogRecordLost(ILogger logger, int fileId);
 
     [LoggerMessage(EventId = EventIds.FontsNotSaved, Level = LogLevel.Warning, Message = "Fonts: the change was not saved: {Error} The next launch tries again")]

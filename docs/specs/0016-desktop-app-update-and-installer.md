@@ -344,8 +344,8 @@ installer then moves the install:
   game file through a small journal file next to it, so that a killed app loses no text (ADR-0085). This folder
   refuses that file, so the texts are written without it. If the app is killed in the middle of a write, or the
   disk is full, a group of texts can be lost. The app shows no warning and no message about it. „Napraw teksty” repairs it after
-  the player allows „Cały folder gry”. A lost layout or a lost default font is different: „Graj” then says that the
-  file is damaged and points to „Napraw teksty” (ADR-0083 §5).
+  the player allows „Cały folder gry”. One loss is different: when one of the three records that the fonts of the
+  Polish texts need is gone, „Graj” says that the file is damaged and points to „Napraw teksty” (ADR-0083 §5).
 - No run is going while the panel is open, so the player can close the app and Windows can shut down. A
   save of the settings closes the panel, because it may name another folder.
 - After „Nie teraz”, a "No" at the Windows prompt, a refused folder or a failed grant, the run goes on

@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -98,8 +99,13 @@ public class TranslationSystemApiFactory : WebApplicationFactory<Program>, IAsyn
             // Since EF Core 9 AddDbContext calls add up, so this adds the interceptors. The production
             // contexts are pooled, so their options are singletons; a scoped optionsLifetime would fail
             // ValidateScopes (#572).
+            //
+            // A read of two nested collections that does not choose between one statement and many logs this
+            // warning on production, so here it fails the test.
             services.AddDbContext<ApplicationReadDbContext>(
-                options => options.AddInterceptors(ReadContextSqlRecorder),
+                options => options
+                    .AddInterceptors(ReadContextSqlRecorder)
+                    .ConfigureWarnings(warnings => warnings.Throw(RelationalEventId.MultipleCollectionIncludeWarning)),
                 contextLifetime: ServiceLifetime.Scoped,
                 optionsLifetime: ServiceLifetime.Singleton);
             services.AddDbContext<ApplicationWriteDbContext>(
@@ -119,7 +125,9 @@ public class TranslationSystemApiFactory : WebApplicationFactory<Program>, IAsyn
     /// <summary>
     /// Waits for the background rebuild first, or a rebuild from the previous class would write an
     /// artifact right after the TRUNCATE (ADR-0021). It also clears the counter cache, which would
-    /// survive the TRUNCATE (#354), and the disk copies of the translation file.
+    /// survive the TRUNCATE (#354), and the disk copies of the translation file. The catalog goes every time,
+    /// its slots by the cascade: no foreign key ties it to the other tables, so no class's TRUNCATE reaches it,
+    /// and its rows show up in the answer for any translation with the same key (#368).
     /// </summary>
     public async Task ResetDatabaseAsync(string truncateSql)
     {
@@ -132,6 +140,7 @@ public class TranslationSystemApiFactory : WebApplicationFactory<Program>, IAsyn
 
         using IServiceScope scope = Services.CreateScope();
         ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
+        await dbContext.Database.ExecuteSqlRawAsync("DELETE FROM translation.\"CatalogEntries\";");
         await dbContext.Database.ExecuteSqlRawAsync(truncateSql);
     }
 

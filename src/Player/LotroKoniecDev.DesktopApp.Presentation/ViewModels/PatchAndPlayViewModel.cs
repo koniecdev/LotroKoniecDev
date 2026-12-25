@@ -307,6 +307,11 @@ public sealed partial class PatchAndPlayViewModel : INotifyPropertyChanged
                 return;
             }
 
+            if (result.Value.IsGameFileDamaged)
+            {
+                notes.Add(PatchAndPlayTexts.GameFileDamaged);
+            }
+
             bool isRepairStopped = result.Value.RepairFailure is not null && await IsStillMissingAsync(missingAccess, datFilePath);
             EndWithSuccess(Joined(
                 PatchAndPlayTexts.WithEarlierDownloadNote(

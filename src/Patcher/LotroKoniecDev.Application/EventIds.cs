@@ -62,6 +62,19 @@ internal static class EventIds
     public const int CleanStartSnapshotUnusable = 5157;
     public const int CleanStartStoppedWriteNotFinished = 5158;
 
+    // Game fonts (5170–5189, inside the game launching range: every launch runs the font step, ADR-0083)
+    public const int FontsCannotRead = 5170;
+    public const int FontsNothingListed = 5171;
+    public const int FontsRequiredRecordMissing = 5172;
+    public const int FontsRecordNotRead = 5173;
+    public const int FontsNumbersLeftAlone = 5174;
+    public const int FontsCannotWrite = 5175;
+    public const int FontsRecordNotWritten = 5176;
+    public const int FontsRecordLost = 5177;
+    public const int FontsNotSaved = 5178;
+    public const int FontsReplaced = 5179;
+    public const int FontsStepThrew = 5180;
+
     // Translation File Syncing (5200–5299)
     public const int TranslationFileEndpointFallbackToCache = 5200;
     public const int TranslationFileEndpointHintNotPersisted = 5201;

@@ -471,6 +471,7 @@ public sealed class SimplifiedGameLaunchingStrategyTests
                 _datVersionReader,
                 _patchingService,
                 _wipeDetector,
+                Substitute.For<IGameFontService>(),
                 NullLogger<PatchIfNeededService>.Instance),
             _launcher,
             NullLogger<SimplifiedGameLaunchingStrategy>.Instance);

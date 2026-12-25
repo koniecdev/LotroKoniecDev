@@ -115,7 +115,7 @@ public sealed class SubFileIterationSnapshotTests
     [Fact]
     public void FindWipedIn_NonTextSubFileReplaced_ShouldNotReportIt()
     {
-        // Arrange: E7's update also replaced 35 non-text subfiles. The patcher never writes those, so
+        // Arrange: E7's update also replaced 35 non-text subfiles. The text patch never writes those, so
         // no row of ours can be lost there.
         SubFileIterationSnapshot afterPatch = SubFileIterationSnapshot.FromSubfileSizes(
             new Dictionary<int, (int Size, int Iteration)> { [TextFileA] = (10, 1), [ImageFile] = (5, 1) });

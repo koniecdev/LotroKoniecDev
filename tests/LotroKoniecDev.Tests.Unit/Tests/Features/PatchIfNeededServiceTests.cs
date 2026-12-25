@@ -34,6 +34,7 @@ public sealed class PatchIfNeededServiceTests
     private readonly IDatVersionReader _datVersionReader = Substitute.For<IDatVersionReader>();
     private readonly IPatchingService _patchingService = Substitute.For<IPatchingService>();
     private readonly ISubFileWipeDetector _wipeDetector = Substitute.For<ISubFileWipeDetector>();
+    private readonly IGameFontService _gameFontService = Substitute.For<IGameFontService>();
     private readonly IProgress<OperationProgress> _progress = Substitute.For<IProgress<OperationProgress>>();
     private readonly PatchIfNeededService _sut;
 
@@ -393,6 +394,109 @@ public sealed class PatchIfNeededServiceTests
         _progress.DidNotReceive().Report(Arg.Any<OperationProgress>());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PatchIfNeeded_TextsUpToDate_ReturnsTheAnswerOfTheFontStep(bool isGameFileDamaged)
+    {
+        _fileHasher.ComputeHash(TranslationFilePath).Returns(Result.Success(TranslationHash));
+        _versionStore.ReadStoredVersion(VersionFilePath).Returns(Result.Success<StoredVersionInfo?>(StoredWithHash));
+        _wipeDetector.Detect(DatFilePath, TranslationFilePath).Returns(WipedSubFileSet.None);
+        _gameFontService.ReplaceFonts(DatFilePath).Returns(isGameFileDamaged);
+
+        Result<PatchIfNeededResponse> result = _sut.PatchIfNeeded(DatFilePath, VersionFilePath, TranslationFilePath, _progress);
+
+        result.Value.ShouldBe(new PatchIfNeededResponse(
+            TranslationChanged: false,
+            TranslationsApplied: false,
+            AppliedCount: 0,
+            SkippedCount: 0,
+            WipedSubFileCount: 0,
+            RepairFailure: null,
+            IsGameFileDamaged: isGameFileDamaged));
+    }
+
+    [Fact]
+    public void PatchIfNeeded_TranslationChanged_RunsTheFontStepAfterThePatch()
+    {
+        _fileHasher.ComputeHash(TranslationFilePath).Returns(Result.Success(NewTranslationHash));
+        _versionStore.ReadStoredVersion(VersionFilePath).Returns(Result.Success<StoredVersionInfo?>(StoredWithHash));
+        _patchingService.ApplyTranslations(TranslationFilePath, DatFilePath, _progress)
+            .Returns(Result.Success(new PatchSummaryResponse(100, 90, 10, [])));
+        _datVersionReader.ReadVersion(DatFilePath).Returns(Result.Success(CurrentVnum));
+        _versionStore.SaveVersion(VersionFilePath, "40.2", CurrentVnum.VnumDatFile, CurrentVnum.VnumGameData, NewTranslationHash)
+            .Returns(Result.Success());
+
+        _sut.PatchIfNeeded(DatFilePath, VersionFilePath, TranslationFilePath, _progress);
+
+        // The patch needs the only open of the file, and what it records must describe its own writes.
+        Received.InOrder(() =>
+        {
+            _patchingService.ApplyTranslations(TranslationFilePath, DatFilePath, _progress);
+            _versionStore.SaveVersion(VersionFilePath, "40.2", CurrentVnum.VnumDatFile, CurrentVnum.VnumGameData, NewTranslationHash);
+            _gameFontService.ReplaceFonts(DatFilePath);
+        });
+    }
+
+    [Fact]
+    public void PatchIfNeeded_PatchThatAppliedNothing_StillRunsTheFontStep()
+    {
+        _fileHasher.ComputeHash(TranslationFilePath).Returns(Result.Success(NewTranslationHash));
+        _versionStore.ReadStoredVersion(VersionFilePath).Returns(Result.Success<StoredVersionInfo?>(StoredWithHash));
+        _patchingService.ApplyTranslations(TranslationFilePath, DatFilePath, _progress)
+            .Returns(Result.Success(new PatchSummaryResponse(100, 0, 100, [])));
+        _gameFontService.ReplaceFonts(DatFilePath).Returns(true);
+
+        Result<PatchIfNeededResponse> result = _sut.PatchIfNeeded(DatFilePath, VersionFilePath, TranslationFilePath, _progress);
+
+        result.Value.IsGameFileDamaged.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PatchIfNeeded_SubFilesReplaced_RunsTheFontStepAlsoAfterAFailedRepair(bool repairWorks)
+    {
+        _fileHasher.ComputeHash(TranslationFilePath).Returns(Result.Success(TranslationHash));
+        _versionStore.ReadStoredVersion(VersionFilePath).Returns(Result.Success<StoredVersionInfo?>(StoredWithHash));
+        _wipeDetector.Detect(DatFilePath, TranslationFilePath).Returns(TwoWipedSubFiles);
+        _patchingService.ApplyTranslations(TranslationFilePath, DatFilePath, _progress)
+            .Returns(repairWorks
+                ? Result.Success(new PatchSummaryResponse(100, 95, 5, []))
+                : Result.Failure<PatchSummaryResponse>(DomainErrors.DatFile.SaveFailed));
+        _gameFontService.ReplaceFonts(DatFilePath).Returns(true);
+
+        Result<PatchIfNeededResponse> result = _sut.PatchIfNeeded(DatFilePath, VersionFilePath, TranslationFilePath, _progress);
+
+        result.Value.TranslationsApplied.ShouldBe(repairWorks);
+        result.Value.IsGameFileDamaged.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void PatchIfNeeded_PatchFailed_DoesNotRunTheFontStep()
+    {
+        _fileHasher.ComputeHash(TranslationFilePath).Returns(Result.Success(NewTranslationHash));
+        _versionStore.ReadStoredVersion(VersionFilePath).Returns(Result.Success<StoredVersionInfo?>(StoredWithHash));
+        _patchingService.ApplyTranslations(TranslationFilePath, DatFilePath, _progress)
+            .Returns(Result.Failure<PatchSummaryResponse>(DomainErrors.DatFile.CannotOpen(DatFilePath)));
+
+        Result<PatchIfNeededResponse> result = _sut.PatchIfNeeded(DatFilePath, VersionFilePath, TranslationFilePath, _progress);
+
+        result.Error.Code.ShouldBe(DomainErrors.GameLaunch.RepatchFailedCode);
+        _gameFontService.DidNotReceive().ReplaceFonts(Arg.Any<string>());
+    }
+
+    [Fact]
+    public void PatchIfNeeded_GameRunning_DoesNotRunTheFontStep()
+    {
+        _processDetector.IsLotroRunning().Returns(true);
+
+        Result<PatchIfNeededResponse> result = _sut.PatchIfNeeded(DatFilePath, VersionFilePath, TranslationFilePath, _progress);
+
+        result.IsFailure.ShouldBeTrue();
+        _gameFontService.DidNotReceive().ReplaceFonts(Arg.Any<string>());
+    }
+
     public PatchIfNeededServiceTests()
     {
         _versionStore.SaveVersion(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Is<string?>(hash => hash == null))
@@ -404,6 +508,7 @@ public sealed class PatchIfNeededServiceTests
             _datVersionReader,
             _patchingService,
             _wipeDetector,
+            _gameFontService,
             NullLogger<PatchIfNeededService>.Instance);
     }
 }

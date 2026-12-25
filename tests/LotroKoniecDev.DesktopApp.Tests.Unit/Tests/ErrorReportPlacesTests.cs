@@ -38,7 +38,8 @@ public sealed class ErrorReportPlacesTests
     public static TheoryData<GameLaunchingResponse> LaunchesThatWorked() => new()
     {
         new GameLaunchingResponse(null, false, 0),
-        new GameLaunchingResponse(null, false, 0, TranslationsApplied: true, AppliedCount: 900)
+        new GameLaunchingResponse(null, false, 0, TranslationsApplied: true, AppliedCount: 900),
+        new GameLaunchingResponse(null, false, 0, IsGameFileDamaged: true)
     };
 
     /// <summary>The launcher started and the translation did not work, with what the report must say about it.</summary>

@@ -363,6 +363,7 @@ public sealed class SimplifiedGameLaunchingStrategyWipeRepairTests
                 datVersionReader,
                 _patchingService,
                 new SubFileWipeDetector(_dat, _snapshotStore, NullLogger<SubFileWipeDetector>.Instance),
+                Substitute.For<IGameFontService>(),
                 NullLogger<PatchIfNeededService>.Instance),
             launcher,
             NullLogger<SimplifiedGameLaunchingStrategy>.Instance);

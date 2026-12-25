@@ -18,18 +18,21 @@ using LotroKoniecDev.TranslationSystem.API.Auth.CurrentUserAccessing;
 using LotroKoniecDev.TranslationSystem.API.Auth.Provisioning;
 using LotroKoniecDev.TranslationSystem.API.ExceptionHandlers;
 using LotroKoniecDev.TranslationSystem.API.Extensions;
+using LotroKoniecDev.TranslationSystem.API.Features.CatalogEntries;
 using LotroKoniecDev.TranslationSystem.API.Features.GameVersions;
 using LotroKoniecDev.TranslationSystem.API.Features.Import;
 using LotroKoniecDev.TranslationSystem.API.Features.Progress;
 using LotroKoniecDev.TranslationSystem.API.Features.TranslationFiles;
 using LotroKoniecDev.TranslationSystem.API.Features.Translations;
 using LotroKoniecDev.TranslationSystem.API.Features.Translators;
+using LotroKoniecDev.TranslationSystem.API.Hateoas.CatalogEntryAggregateFactories;
 using LotroKoniecDev.TranslationSystem.API.Hateoas.DiscoveryFactories;
 using LotroKoniecDev.TranslationSystem.API.Hateoas.GameVersionAggregateFactories;
 using LotroKoniecDev.TranslationSystem.API.Hateoas.PaginationLinkFactories;
 using LotroKoniecDev.TranslationSystem.API.Hateoas.TranslationAggregateFactories;
 using LotroKoniecDev.TranslationSystem.API.Messaging;
 using LotroKoniecDev.TranslationSystem.API.Parsing;
+using LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries;
 using LotroKoniecDev.TranslationSystem.Contracts.Common;
 using LotroKoniecDev.TranslationSystem.Contracts.GameVersions;
 using LotroKoniecDev.TranslationSystem.Contracts.Import;
@@ -48,6 +51,7 @@ internal static class ApiDependencyInjection
             services.AddTransient<IDiscoveryLinkFactory, DiscoveryLinkFactory>();
             services.AddTransient<ITranslationAggregateLinkFactory, TranslationAggregateLinkFactory>();
             services.AddTransient<IGameVersionAggregateLinkFactory, GameVersionAggregateLinkFactory>();
+            services.AddTransient<ICatalogEntryAggregateLinkFactory, CatalogEntryAggregateLinkFactory>();
             services.AddTransient<IPaginationLinkFactory, PaginationLinkFactory>();
 
             services.AddExceptionHandler<BadHttpRequestExceptionHandler>();
@@ -87,6 +91,7 @@ internal static class ApiDependencyInjection
             services.AddTranslatorsFeature();
             services.AddTranslationFilesFeature();
             services.AddGameVersionsFeature();
+            services.AddCatalogEntriesFeature();
 
             return services;
         }
@@ -234,6 +239,13 @@ internal static class ApiDependencyInjection
 
             services.AddScoped<IValidator<DeleteGameVersion.Command>, DeleteGameVersion.Validator>();
             services.AddScoped<ICommandHandler<DeleteGameVersion.Command, Result>, DeleteGameVersion.Handler>();
+        }
+
+        private void AddCatalogEntriesFeature()
+        {
+            services.AddScoped<
+                IQueryHandler<GetCatalogEntry.Query, Result<CatalogEntryDetailResponse>>,
+                GetCatalogEntry.Handler>();
         }
 
         public IServiceCollection AddJwtBearerAuthentication(IWebHostEnvironment environment)

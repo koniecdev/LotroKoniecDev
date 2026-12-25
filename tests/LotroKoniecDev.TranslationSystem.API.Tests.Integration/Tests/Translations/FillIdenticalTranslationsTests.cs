@@ -11,6 +11,7 @@ using LotroKoniecDev.Tests.Shared;
 using LotroKoniecDev.TranslationSystem.API.Features.TranslationFiles;
 using LotroKoniecDev.TranslationSystem.API.Features.Translations;
 using LotroKoniecDev.TranslationSystem.Contracts.Translations;
+using LotroKoniecDev.TranslationSystem.Domain.Aggregates.CatalogEntryAggregate.Enums;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.GameVersionAggregate.ValueObjects;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities;
@@ -111,6 +112,28 @@ public sealed class FillIdenticalTranslationsTests : IAsyncLifetime
                 && translation.Status == TranslationStatus.Draft
                 && translation.SubmittedById == caller);
         stored.Single(translation => translation.FragmentKey.GossipId == 4).TranslatedText.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Fill_OnARowACatalogEntryUses_ShouldReturnItsMemberships()
+    {
+        // Arrange: the twin belongs to another entry, which is not a membership of the asked row.
+        Translation row = Row(1);
+        await SeedAsync(row, Row(2));
+        using (IServiceScope scope = _factory.Services.CreateScope())
+        {
+            ApplicationWriteDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationWriteDbContext>();
+            await dbContext.SeedCatalogEntryAsync(CatalogKind.Quest, 1879048439, "Spears", [("Objective", 1, FileId, 1)]);
+            await dbContext.SeedCatalogEntryAsync(CatalogKind.Quest, 1879048440, "More Spears", [("Objective", 1, FileId, 2)]);
+        }
+
+        // Act
+        HttpResponseMessage response = await FillAsync(TranslatorClient(), row.Id, Polish);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        FillIdenticalTranslationsResponse body = (await response.Content.ReadFromJsonAsync<FillIdenticalTranslationsResponse>(JsonOptions))!;
+        body.Translation.Memberships.Select(membership => membership.Did).ShouldBe([1879048439]);
     }
 
     [Fact]

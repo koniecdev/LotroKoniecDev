@@ -147,10 +147,8 @@ internal sealed partial class FillIdenticalTranslations : IEndpoint
             }
 
             // Through the read model, so the response carries the joined display names (ADR-0004).
-            TranslationDetailRow? detail = await _readDbContext.Translations
-                .Where(row => row.Id == translation.Id)
-                .Select(TranslationProjections.ToDetailRow)
-                .FirstOrDefaultAsync(cancellationToken);
+            TranslationDetailRow? detail = await TranslationDetailReader.ReadAsync(
+                _readDbContext, translation.Id, cancellationToken);
 
             return detail is null
                 ? Result.Failure<FillIdenticalTranslationsResponse>(DomainErrors.TranslationEntity.NotFound(command.Id))

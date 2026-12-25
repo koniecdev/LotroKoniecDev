@@ -128,10 +128,8 @@ internal sealed class SaveTranslatedText : IEndpoint
             }
 
             // Through the read model, so the response carries the joined display names (ADR-0004).
-            TranslationDetailRow? row = await _readDbContext.Translations
-                .Where(readModel => readModel.Id == translation.Id)
-                .Select(TranslationProjections.ToDetailRow)
-                .FirstOrDefaultAsync(cancellationToken);
+            TranslationDetailRow? row = await TranslationDetailReader.ReadAsync(
+                _readDbContext, translation.Id, cancellationToken);
 
             return row is null
                 ? Result.Failure<TranslationDetailResponse>(DomainErrors.TranslationEntity.NotFound(command.Id))

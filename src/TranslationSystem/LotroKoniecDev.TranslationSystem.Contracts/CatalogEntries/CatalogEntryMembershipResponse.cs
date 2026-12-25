@@ -1,0 +1,18 @@
+using LotroKoniecDev.Hateoas.Abstractions;
+
+namespace LotroKoniecDev.TranslationSystem.Contracts.CatalogEntries;
+
+/// <summary>
+/// One place where a catalog entry uses a translation's text (spec 0008). An entry that uses the text in two
+/// places gives two memberships.
+/// </summary>
+/// <param name="ObjectiveIndex">The objective the text belongs to. <c>null</c> when it belongs to none.</param>
+public sealed record CatalogEntryMembershipResponse(
+    int Did,
+    string Kind,
+    string Name,
+    string Role,
+    int? ObjectiveIndex) : ILinksResponse
+{
+    public IReadOnlyCollection<LinkDto> Links { get; set; } = [];
+}

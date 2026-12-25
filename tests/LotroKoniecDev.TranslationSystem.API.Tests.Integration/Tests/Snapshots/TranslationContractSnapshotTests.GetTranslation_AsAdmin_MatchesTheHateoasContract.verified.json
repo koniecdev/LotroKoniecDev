@@ -37,6 +37,22 @@
       }
     ]
   },
+  "memberships": [
+    {
+      "did": 1879048439,
+      "kind": "Quest",
+      "name": "The Bird and Baby",
+      "role": "Objective",
+      "objectiveIndex": 1,
+      "links": [
+        {
+          "href": "http://localhost/api/v1/catalog-entries/Quest/1879048439",
+          "rel": "catalog-entry",
+          "method": "GET"
+        }
+      ]
+    }
+  ],
   "links": [
     {
       "href": "http://localhost/api/v1/translations/Guid_1",

@@ -1,4 +1,5 @@
 using LotroKoniecDev.AuthSystem.API.Pages.Account;
+using LotroKoniecDev.Tests.Shared;
 
 namespace LotroKoniecDev.AuthSystem.API.Tests.Unit.Pages.Account;
 
@@ -10,24 +11,16 @@ namespace LotroKoniecDev.AuthSystem.API.Tests.Unit.Pages.Account;
 /// </summary>
 public sealed class UnconfirmedSignInLogRuleTests
 {
-    // Each key at its own indent at the start of a line, so the same words inside a rule's text never match.
-    private const string RuleUidLine = "\n      - uid: lotro-unconfirmed-sign-in";
-    private const string NextRuleLine = "\n      - uid:";
-    private const string NextGroupLine = "\n  - orgId:";
-    private const string GroupNameLine = "\n    name: ";
-    private const string GroupRulesLine = "\n    rules:";
-
-    private static readonly string RuleFilePath =
-        Path.Combine(AppContext.BaseDirectory, "TestData", "lotrokoniecdev-alerts.yaml");
+    private const string RuleUid = "lotro-unconfirmed-sign-in";
 
     [Fact]
     public async Task RuleFile_ShouldReadAuthApiLinesAndFilterOnThePrefixAnchoredToTheTemplateKey()
     {
         // Act
-        string rules = await ReadRuleFileAsync();
+        string rules = await AlertRuleFile.ReadAsync();
 
         // Assert: a bare-text filter would also match a caller's header or path in a request line.
-        RuleBlockOf(rules).ShouldContain(
+        AlertRuleFile.RuleBlock(rules, RuleUid).ShouldContain(
             $"container=~\".*auth-api.*\"}} |= `\"@mt\":\"{LoginLogText.EmailNotConfirmedPrefix}`");
         rules.ShouldNotContain($"|= `{LoginLogText.EmailNotConfirmedPrefix}");
     }
@@ -36,7 +29,7 @@ public sealed class UnconfirmedSignInLogRuleTests
     public async Task RuleFile_ShouldGroupTheRuleByEnvironmentAndTheLoggedAccountId()
     {
         // Act
-        string rule = RuleBlockOf(await ReadRuleFileAsync());
+        string rule = AlertRuleFile.RuleBlock(await AlertRuleFile.ReadAsync(), RuleUid);
 
         // Assert
         rule.ShouldContain("| json UserId=\"UserId\"");
@@ -50,7 +43,7 @@ public sealed class UnconfirmedSignInLogRuleTests
     public async Task RuleFile_ShouldFireOnTheFirstLineWithNoWait()
     {
         // Act
-        string rule = RuleBlockOf(await ReadRuleFileAsync());
+        string rule = AlertRuleFile.RuleBlock(await AlertRuleFile.ReadAsync(), RuleUid);
 
         // Assert
         rule.ShouldContain("for: 0s");
@@ -64,7 +57,7 @@ public sealed class UnconfirmedSignInLogRuleTests
     public async Task RuleFile_ShouldCountTheAttemptsOfTheLastHour()
     {
         // Act
-        string rule = RuleBlockOf(await ReadRuleFileAsync());
+        string rule = AlertRuleFile.RuleBlock(await AlertRuleFile.ReadAsync(), RuleUid);
 
         // Assert
         rule.ShouldContain("[1h]))");
@@ -79,7 +72,7 @@ public sealed class UnconfirmedSignInLogRuleTests
     public async Task RuleFile_ShouldStayQuietWithNoLinesAndMailOnAQueryError()
     {
         // Act
-        string rule = RuleBlockOf(await ReadRuleFileAsync());
+        string rule = AlertRuleFile.RuleBlock(await AlertRuleFile.ReadAsync(), RuleUid);
 
         // Assert
         rule.ShouldContain("noDataState: OK");
@@ -93,7 +86,7 @@ public sealed class UnconfirmedSignInLogRuleTests
     public async Task RuleFile_ShouldPutTheRuleInTheOneMinuteGroup()
     {
         // Act
-        string groupHeader = GroupHeaderOf(await ReadRuleFileAsync());
+        string groupHeader = AlertRuleFile.GroupHeader(await AlertRuleFile.ReadAsync(), RuleUid);
 
         // Assert
         groupHeader.Split('\n')[0].Trim().ShouldBe("name: lotrokoniecdev");
@@ -104,50 +97,5 @@ public sealed class UnconfirmedSignInLogRuleTests
     public void EmailNotConfirmedTemplate_ShouldNameThePropertyTheRuleExtracts()
     {
         LoginLogText.EmailNotConfirmedTemplate.ShouldContain("{UserId}");
-    }
-
-    private static Task<string> ReadRuleFileAsync() => File.ReadAllTextAsync(RuleFilePath);
-
-    /// <summary>
-    /// The rule's own lines, from its uid to the next rule or group.
-    /// </summary>
-    private static string RuleBlockOf(string rules)
-    {
-        int ruleAt = rules.IndexOf(RuleUidLine, StringComparison.Ordinal);
-        if (ruleAt < 0)
-        {
-            return string.Empty;
-        }
-
-        int searchFrom = ruleAt + RuleUidLine.Length;
-        int[] nextBlockStarts =
-        [
-            rules.IndexOf(NextRuleLine, searchFrom, StringComparison.Ordinal),
-            rules.IndexOf(NextGroupLine, searchFrom, StringComparison.Ordinal),
-            rules.Length
-        ];
-        return rules[ruleAt..nextBlockStarts.Where(index => index >= 0).Min()];
-    }
-
-    /// <summary>
-    /// The last group name above the rule starts the rule's group. The header ends where the group's
-    /// rules start.
-    /// </summary>
-    private static string GroupHeaderOf(string rules)
-    {
-        int ruleAt = rules.IndexOf(RuleUidLine, StringComparison.Ordinal);
-        if (ruleAt < 0)
-        {
-            return string.Empty;
-        }
-
-        int groupAt = rules.LastIndexOf(GroupNameLine, ruleAt, StringComparison.Ordinal);
-        if (groupAt < 0)
-        {
-            return string.Empty;
-        }
-
-        int rulesKeyAt = rules.IndexOf(GroupRulesLine, groupAt, StringComparison.Ordinal);
-        return rules[(groupAt + 1)..(rulesKeyAt < 0 ? ruleAt : rulesKeyAt)];
     }
 }

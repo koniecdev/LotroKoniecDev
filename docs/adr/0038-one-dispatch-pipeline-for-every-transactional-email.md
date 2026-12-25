@@ -218,7 +218,8 @@ delivery detail behind the consumer (plus the decision-4 exception).
 - **`DeleteAccount` loses synchronous certainty.** The user can sit locked while the cancel
   e-mail rides the retry ladder (~30 min ceiling before DLQ). MTTR of a parked message is
   operator response time, and DLQ depth is only visible in logs and the management UI — a
-  monitoring gap accepted at current scale.
+  monitoring gap accepted at current scale. (Closed on 2026-12-24 by #1087: a parked message mails at
+  once, ADR-0036 §7.)
 - The decision-4 exception must be actively defended: one deliberately non-migrated sender is
   the kind of "inconsistency" reviews love to erase. Mitigated by MSG-05's in-code documentation.
 - E-mail content must be derivable at delivery time; anything request-scoped that a future

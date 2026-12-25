@@ -170,6 +170,7 @@ internal static class ApiDependencyInjection
             services.AddScoped<ICommandHandler<EraseTranslatorProfile.Command, Result>, EraseTranslatorProfile.Handler>();
             services.AddSingleton<IValidator<RabbitMqSettings>, RabbitMqSettingsValidator>();
             services.AddOptionsWithFluentValidation<RabbitMqSettings>(RabbitMqSettings.ConfigurationSection);
+            services.AddSingleton<AccountConsumerStatus>();
             services.AddHostedService<AccountErasedConsumer>();
         }
 

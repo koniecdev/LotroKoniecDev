@@ -1,3 +1,4 @@
+using System.Text.Json;
 using LotroKoniecDev.Hateoas.Abstractions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -19,19 +20,21 @@ public sealed class HealthEndpointsTests
     }
 
     [Fact]
-    public async Task GetHealth_WithoutToken_ShouldReturn200AndHealthy()
+    public async Task GetHealth_WithoutToken_ShouldReportTheDatabaseAndTheAccountEventConsumer()
     {
         // Arrange
         using HttpClient client = _factory.CreateClient();
 
         // Act
-        HttpResponseMessage response = await client.GetAsync("/health");
-        string body = await response.Content.ReadAsStringAsync();
+        using HttpResponseMessage response = await client.GetAsync("/health");
+        using JsonDocument report = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
 
-        // Assert
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        body.ShouldContain("Healthy");
-        body.ShouldContain("translationdb");
+        // Assert: this host has no broker and no consumer, so the report is Unhealthy (503) on purpose. The
+        // brokered host shows the healthy answer (AccountErasedConsumerTests).
+        response.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+        StatusByCheck(report).ShouldBe(
+            new Dictionary<string, string?> { ["translationdb"] = "Healthy", ["account-events"] = "Unhealthy" },
+            ignoreOrder: true);
     }
 
     [Fact]
@@ -48,7 +51,7 @@ public sealed class HealthEndpointsTests
     }
 
     [Fact]
-    public async Task GetHealthReady_WithoutToken_ShouldReturn200WithoutDatabaseCheck()
+    public async Task GetHealthReady_WithoutToken_ShouldReturn200WithoutTheDatabaseAndConsumerChecks()
     {
         // Arrange
         using HttpClient client = _factory.CreateClient();
@@ -57,10 +60,12 @@ public sealed class HealthEndpointsTests
         HttpResponseMessage response = await client.GetAsync("/health/ready");
         string body = await response.Content.ReadAsStringAsync();
 
-        // Assert: probed every few seconds, so it must never touch Postgres (ADR-0025).
+        // Assert: probed every few seconds, so it must never touch Postgres (ADR-0025), and a broker outage
+        // must not take the API out of rotation.
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         body.ShouldContain("\"status\": \"Healthy\"");
         body.ShouldNotContain("translationdb");
+        body.ShouldNotContain("account-events");
     }
 
     [Theory]
@@ -79,10 +84,11 @@ public sealed class HealthEndpointsTests
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
         body.ShouldNotContain("translationdb");
+        body.ShouldNotContain("account-events");
     }
 
     [Fact]
-    public async Task GetHealth_WhenAKeyIsConfiguredAndTheCallerSendsIt_ShouldRunTheDatabaseCheck()
+    public async Task GetHealth_WhenAKeyIsConfiguredAndTheCallerSendsIt_ShouldRunBothChecks()
     {
         // Arrange
         using WebApplicationFactory<Program> keyedHost = CreateKeyedHost();
@@ -90,12 +96,13 @@ public sealed class HealthEndpointsTests
 
         // Act
         using HttpResponseMessage response = await GetAsync(client, "/health", HealthCheckKey);
-        string body = await response.Content.ReadAsStringAsync();
+        using JsonDocument report = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
 
-        // Assert
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        body.ShouldContain("translationdb");
-        body.ShouldContain("\"status\": \"Healthy\"");
+        // Assert: Unhealthy (503) on purpose here, see the first test; what matters is that the checks ran
+        response.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+        StatusByCheck(report).ShouldBe(
+            new Dictionary<string, string?> { ["translationdb"] = "Healthy", ["account-events"] = "Unhealthy" },
+            ignoreOrder: true);
     }
 
     [Theory]
@@ -140,6 +147,11 @@ public sealed class HealthEndpointsTests
         // Assert
         exception.Message.ShouldContain("HealthCheck:Key", Case.Sensitive);
     }
+
+    private static Dictionary<string, string?> StatusByCheck(JsonDocument report) =>
+        report.RootElement.GetProperty("checks").EnumerateArray().ToDictionary(
+            check => check.GetProperty("name").GetString()!,
+            check => check.GetProperty("status").GetString());
 
     private static async Task<HttpResponseMessage> GetAsync(HttpClient client, string path, string? presentedKey)
     {

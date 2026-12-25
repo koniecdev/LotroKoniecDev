@@ -191,6 +191,7 @@ internal static class ApiDependencyInjection
             services.AddKeyedScoped<IEmailMessageProcessor, EmailChangeCompletedProcessor>(
                 nameof(EmailChangeCompleted));
             services.AddScoped<EmailDeliveryProcessor>();
+            services.AddSingleton<EmailConsumerStatus>();
             services.AddHostedService<EmailDispatchConsumer>();
 
             // Reference refresh tokens add a row per refresh and nothing else deletes them (PERF-02).

@@ -64,6 +64,7 @@ internal sealed partial class EmailDispatchConsumer : BackgroundService
 
     private readonly IConnectionFactory _connectionFactory;
     private readonly IServiceScopeFactory _scopeFactory;
+    private readonly EmailConsumerStatus _status;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<EmailDispatchConsumer> _logger;
     private readonly TimeSpan[] _connectBackoffs;
@@ -215,11 +216,13 @@ internal sealed partial class EmailDispatchConsumer : BackgroundService
     public EmailDispatchConsumer(
         IOptions<RabbitMqOptions> options,
         IServiceScopeFactory scopeFactory,
+        EmailConsumerStatus status,
         TimeProvider timeProvider,
         ILogger<EmailDispatchConsumer> logger)
         : this(
             RabbitMqConnectionFactoryBuilder.Build(options.Value, ClientProvidedName),
             scopeFactory,
+            status,
             timeProvider,
             logger,
             ConnectBackoffs,
@@ -234,6 +237,7 @@ internal sealed partial class EmailDispatchConsumer : BackgroundService
     internal EmailDispatchConsumer(
         IConnectionFactory connectionFactory,
         IServiceScopeFactory scopeFactory,
+        EmailConsumerStatus status,
         TimeProvider timeProvider,
         ILogger<EmailDispatchConsumer> logger,
         TimeSpan[] connectBackoffs,
@@ -245,6 +249,7 @@ internal sealed partial class EmailDispatchConsumer : BackgroundService
 
         _connectionFactory = connectionFactory;
         _scopeFactory = scopeFactory;
+        _status = status;
         _timeProvider = timeProvider;
         _logger = logger;
         _connectBackoffs = connectBackoffs;
@@ -301,7 +306,8 @@ internal sealed partial class EmailDispatchConsumer : BackgroundService
     }
 
     /// <summary>
-    /// Two detached looks in a row, so automatic recovery gets its chance after a lost connection.
+    /// Two detached looks in a row, so automatic recovery gets its chance after a lost connection. Every look
+    /// updates <see cref="EmailConsumerStatus"/>.
     /// </summary>
     private async Task WaitWhileAttachedAsync(AsyncEventingBasicConsumer consumer, CancellationToken stoppingToken)
     {
@@ -312,7 +318,34 @@ internal sealed partial class EmailDispatchConsumer : BackgroundService
             await Task.Delay(_watchInterval, _timeProvider, stoppingToken);
 
             bool attached = _channel is { IsOpen: true } && consumer.IsRunning;
+            _status.ReportAttached(attached);
             detachedLooks = attached ? 0 : detachedLooks + 1;
+
+            if (attached)
+            {
+                await CheckQueuesAsync(stoppingToken);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Declares everything again, which puts back a queue, an exchange or a binding somebody deleted by hand,
+    /// and gives the number of parked messages. On a channel of its own, because a refused declare closes the
+    /// channel. Only the host's stop may leave this method: the client reports its own timeout as a
+    /// cancellation, and a shorter limit here would leave channels open at the broker.
+    /// </summary>
+    private async Task CheckQueuesAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            // Set for as long as the consumer is attached.
+            await using IChannel channel = await _connection!.CreateChannelAsync(cancellationToken: stoppingToken);
+            uint parkedMessages = await RabbitMqTopologyDeclaration.DeclareAsync(channel, stoppingToken);
+            _status.ReportParkedMessages(parkedMessages);
+        }
+        catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+        {
+            LogQueueCheckFailed(_logger, ex, RabbitMqTopology.EmailQueue);
         }
     }
 
@@ -424,6 +457,12 @@ internal sealed partial class EmailDispatchConsumer : BackgroundService
         Level = LogLevel.Error,
         Message = "Unexpected error while handling message {MessageId}")]
     private static partial void LogUnexpectedError(ILogger logger, Exception exception, string? messageId);
+
+    [LoggerMessage(
+        EventId = EventIds.EmailConsumerQueueCheckFailed,
+        Level = LogLevel.Warning,
+        Message = "Checking queue {Queue} and its parking queue failed. The next look tries again, and until then the metric of parked messages keeps its last number.")]
+    private static partial void LogQueueCheckFailed(ILogger logger, Exception exception, string queue);
 
     [LoggerMessage(
         EventId = EventIds.EmailConsumerTeardownWarning,

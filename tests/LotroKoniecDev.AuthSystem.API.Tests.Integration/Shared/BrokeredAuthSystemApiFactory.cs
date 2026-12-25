@@ -7,6 +7,8 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using LotroKoniecDev.AuthSystem.API.BackgroundServices;
 using LotroKoniecDev.AuthSystem.Infrastructure.Messaging;
+using LotroKoniecDev.Tests.Shared;
+using OpenTelemetry.Metrics;
 using RabbitMQ.Client;
 
 namespace LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
@@ -31,6 +33,11 @@ public sealed class BrokeredAuthSystemApiFactory : AuthSystemApiFactory
     private static readonly TimeSpan ShortRecoveryInterval = TimeSpan.FromMilliseconds(100);
 
     public RabbitMqBrokerFixture Broker { get; } = new();
+
+    /// <summary>
+    /// Collects only when a test flushes the host's <see cref="MeterProvider"/>.
+    /// </summary>
+    internal MetricNameExporter ExportedMetrics { get; } = new();
 
     /// <summary>
     /// Available once <see cref="InitializeAsync"/> started the broker. Tests open their own channels with it.
@@ -77,6 +84,9 @@ public sealed class BrokeredAuthSystemApiFactory : AuthSystemApiFactory
                 DefaultWaitLimit = RabbitMqBrokerFixture.WaitLimit
             });
 
+            services.ConfigureOpenTelemetryMeterProvider(metrics =>
+                metrics.AddReader(new BaseExportingMetricReader(ExportedMetrics)));
+
             RemoveHostedService<OutboxRelay>(services);
             services.AddHostedService(serviceProvider => ActivatorUtilities.CreateInstance<OutboxRelay>(
                 serviceProvider,
@@ -92,6 +102,7 @@ public sealed class BrokeredAuthSystemApiFactory : AuthSystemApiFactory
                 return new EmailDispatchConsumer(
                     connectionFactory,
                     serviceProvider.GetRequiredService<IServiceScopeFactory>(),
+                    serviceProvider.GetRequiredService<EmailConsumerStatus>(),
                     new ShortPauseTimeProvider(ConsumerPauseDivisor),
                     serviceProvider.GetRequiredService<ILogger<EmailDispatchConsumer>>(),
                     EmailDispatchConsumer.ConnectBackoffs,

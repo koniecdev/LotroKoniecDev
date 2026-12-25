@@ -31,8 +31,9 @@
 
     <ItemGroup>
         <Content Include="TestData\**\*.txt" CopyToOutputDirectory="PreserveNewest" />
-        <!-- The Grafana rules that count tms-api's log lines (#687). TranslationSaveBudgetLogRuleTests
-             checks them against the log text; classify-changes.sh lists the file as a code input. -->
+        <!-- The Grafana rules that read tms-api's log lines and metrics (#687, #1087).
+             TranslationSaveBudgetLogRuleTests and AccountConsumerAlertRuleTests check them against the
+             code; classify-changes.sh lists the file as a code input. -->
         <Content Include="..\..\.docker\observability\grafana\provisioning\alerting\lotrokoniecdev-alerts.yaml"
                  Link="TestData\lotrokoniecdev-alerts.yaml"
                  CopyToOutputDirectory="PreserveNewest" />
@@ -45,9 +46,13 @@
     </ItemGroup>
 
     <ItemGroup>
-        <!-- Linked, not copied: the log capture and the fake clock that watches timers, shared with the
-             auth API unit suite. The account event consumer's pause tests use both (#1223). -->
+        <!-- Linked, not copied: the log capture and the fake clock that watches timers (#1223), the gauge
+             reader and the alert rule file (#1087), shared with the auth API unit suite. The account event
+             consumer's tests use them. -->
+        <Compile Include="..\Shared\AlertRuleFile.cs" Link="Shared\AlertRuleFile.cs" />
         <Compile Include="..\Shared\CapturingLoggerFactory.cs" Link="Shared\CapturingLoggerFactory.cs" />
+        <Compile Include="..\Shared\GaugeReader.cs" Link="Shared\GaugeReader.cs" />
+        <Compile Include="..\Shared\LogTemplates.cs" Link="Shared\LogTemplates.cs" />
         <Compile Include="..\Shared\TimerWatchingTimeProvider.cs" Link="Shared\TimerWatchingTimeProvider.cs" />
     </ItemGroup>
 

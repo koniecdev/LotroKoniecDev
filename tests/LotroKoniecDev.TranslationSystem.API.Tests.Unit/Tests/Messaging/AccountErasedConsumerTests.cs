@@ -1,3 +1,4 @@
+using System.Diagnostics.Metrics;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
@@ -5,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using NSubstitute.Core;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
 using RabbitMQ.Client.Exceptions;
@@ -24,7 +26,7 @@ namespace LotroKoniecDev.TranslationSystem.API.Tests.Unit.Tests.Messaging;
 /// and that it stays attached (ADR-0065 §4): after a failed attach, a closed channel or a cancelled
 /// subscription it attaches again without leaving the old connection behind, and only the host's stop
 /// ends it. The pauses run on a fake clock, so each test can check exactly which pause follows which
-/// failure (#1223).
+/// failure (#1223). The metrics the alerts read follow every look at the broker (#1087).
 /// </summary>
 public sealed class AccountErasedConsumerTests
 {
@@ -45,6 +47,9 @@ public sealed class AccountErasedConsumerTests
     ];
 
     private readonly TimerWatchingTimeProvider _clock = new();
+    private readonly IMeterFactory _meterFactory =
+        new ServiceCollection().AddMetrics().BuildServiceProvider().GetRequiredService<IMeterFactory>();
+    private readonly AccountConsumerStatus _status;
 
     [Fact]
     public void RetryBackoffs_EveryPause_StaysUnderTheBrokerConsumerTimeout()
@@ -487,6 +492,7 @@ public sealed class AccountErasedConsumerTests
         Should.Throw<ArgumentOutOfRangeException>(() => new AccountErasedConsumer(
             Substitute.For<IConnectionFactory>(),
             Substitute.For<IServiceScopeFactory>(),
+            _status,
             TimeProvider.System,
             NullLogger<AccountErasedConsumer>.Instance,
             connectBackoffs,
@@ -539,6 +545,7 @@ public sealed class AccountErasedConsumerTests
         using AccountErasedConsumer consumer = new(
             connectionFactory,
             Substitute.For<IServiceScopeFactory>(),
+            _status,
             TimeProvider.System,
             NullLogger<AccountErasedConsumer>.Instance,
             [TimeSpan.Zero, TimeSpan.Zero],
@@ -794,7 +801,385 @@ public sealed class AccountErasedConsumerTests
         await connectionFactory.Received(2).CreateConnectionAsync(Arg.Any<CancellationToken>());
     }
 
-    private static AccountErasedConsumer CreateConsumer(StubEraseHandler? handler = null)
+    /// <summary>
+    /// A detached consumer says so from its first closed look, and a new attach counts only once a look
+    /// confirms it: a broker that drops every subscription at once must not read as attached.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteAsync_WhenTheChannelStaysClosed_ShouldReportDetachedUntilALookFindsItAttachedAgain()
+    {
+        // Arrange
+        BrokerStub closedChannel = new(true, false);
+        BrokerStub openChannel = new(true);
+        IConnectionFactory connectionFactory = Substitute.For<IConnectionFactory>();
+        connectionFactory.CreateConnectionAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(closedChannel.Connection), Task.FromResult(openChannel.Connection));
+        using AccountErasedConsumer consumer = CreateConsumerOnTheFakeClock(connectionFactory, AccountErasedConsumer.WatchInterval);
+
+        // Act: two attaches with three looks between them, then the first look of the second attach
+        IReadOnlyList<long> attached = await ReadAttachedAfterTheAttachAndEachLookAsync(consumer, looks: 4);
+        await StopWithinLimitAsync(consumer);
+
+        // Assert
+        attached.ShouldBe([0, 1, 0, 0, 1]);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_OnEveryOpenLook_ShouldReportHowManyMessagesAreParked()
+    {
+        // Arrange
+        BrokerStub broker = new(true);
+        IChannel countChannel = CountChannel(() => 2u, () => 0u, () => 5u);
+        broker.OpenAfterTheConsumerChannel(countChannel);
+        IConnectionFactory connectionFactory = Substitute.For<IConnectionFactory>();
+        connectionFactory.CreateConnectionAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(broker.Connection));
+        using AccountErasedConsumer consumer = CreateConsumerOnTheFakeClock(connectionFactory, AccountErasedConsumer.WatchInterval);
+
+        // Act
+        IReadOnlyList<long?> parkedMessages = await ReadParkedMessagesAfterEachOfThreeLooksAsync(consumer);
+        await StopWithinLimitAsync(consumer);
+
+        // Assert
+        parkedMessages.ShouldBe([2, 0, 5]);
+    }
+
+    /// <summary>
+    /// A closed channel says nothing about the parking queue, so the last count stands.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteAsync_OnAClosedLook_ShouldKeepTheLastCount()
+    {
+        // Arrange
+        BrokerStub broker = new(true, false, true);
+        IChannel countChannel = CountChannel(() => 2u, () => 5u);
+        broker.OpenAfterTheConsumerChannel(countChannel);
+        IConnectionFactory connectionFactory = Substitute.For<IConnectionFactory>();
+        connectionFactory.CreateConnectionAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(broker.Connection));
+        using AccountErasedConsumer consumer = CreateConsumerOnTheFakeClock(connectionFactory, AccountErasedConsumer.WatchInterval);
+
+        // Act
+        IReadOnlyList<long?> parkedMessages = await ReadParkedMessagesAfterEachOfThreeLooksAsync(consumer);
+        await StopWithinLimitAsync(consumer);
+
+        // Assert
+        parkedMessages.ShouldBe([2, 2, 5]);
+    }
+
+    /// <summary>
+    /// Automatic recovery brings the channel back with no new attach, so only the look can end the alert.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteAsync_WhenTheChannelComesBackByItself_ShouldReportAttachedAgain()
+    {
+        // Arrange
+        BrokerStub broker = new(true, false, true);
+        IConnectionFactory connectionFactory = Substitute.For<IConnectionFactory>();
+        connectionFactory.CreateConnectionAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(broker.Connection));
+        using AccountErasedConsumer consumer = CreateConsumerOnTheFakeClock(connectionFactory, AccountErasedConsumer.WatchInterval);
+
+        // Act
+        IReadOnlyList<long> attached = await ReadAttachedAfterTheAttachAndEachLookAsync(consumer, looks: 3);
+        await StopWithinLimitAsync(consumer);
+
+        // Assert
+        attached.ShouldBe([0, 1, 0, 1]);
+    }
+
+    /// <summary>
+    /// A broker that is down from the start is the main case the detached alert exists for.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteAsync_WhileTheFirstAttachKeepsFailing_ShouldReportDetachedUntilItAttaches()
+    {
+        // Arrange
+        BrokerStub broker = new(true);
+        Exception failure = new BrokerUnreachableException(new IOException("Connection refused"));
+        IConnectionFactory connectionFactory = Substitute.For<IConnectionFactory>();
+        connectionFactory.CreateConnectionAsync(Arg.Any<CancellationToken>())
+            .Returns(
+                Task.FromException<IConnection>(failure),
+                Task.FromException<IConnection>(failure),
+                Task.FromResult(broker.Connection));
+        using AccountErasedConsumer consumer = CreateConsumerOnTheFakeClock(connectionFactory, AccountErasedConsumer.WatchInterval);
+
+        // Act: each wait ends when the next pause or watch timer starts, so each read is final
+        await consumer.StartAsync(CancellationToken.None);
+        await _clock.WaitForNextTimerAsync();
+        long duringTheFirstPause = ReadAttachedGauge();
+        _clock.Advance(AccountErasedConsumer.ConnectBackoffs[0]);
+        await _clock.WaitForNextTimerAsync();
+        long duringTheSecondPause = ReadAttachedGauge();
+        _clock.Advance(AccountErasedConsumer.ConnectBackoffs[1]);
+        await _clock.WaitForNextTimerAsync();
+        _clock.Advance(AccountErasedConsumer.WatchInterval);
+        await _clock.WaitForNextTimerAsync();
+        long afterTheFirstLook = ReadAttachedGauge();
+        await StopWithinLimitAsync(consumer);
+
+        // Assert
+        new[] { duringTheFirstPause, duringTheSecondPause, afterTheFirstLook }.ShouldBe([0, 0, 1]);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhileTheAttachAfterALostQueueKeepsFailing_ShouldReportDetachedUntilItAttaches()
+    {
+        // Arrange
+        BrokerStub closedChannel = new(true, false);
+        BrokerStub openChannel = new(true);
+        IConnectionFactory connectionFactory = Substitute.For<IConnectionFactory>();
+        connectionFactory.CreateConnectionAsync(Arg.Any<CancellationToken>())
+            .Returns(
+                Task.FromResult(closedChannel.Connection),
+                Task.FromException<IConnection>(new BrokerUnreachableException(new IOException("Connection refused"))),
+                Task.FromResult(openChannel.Connection));
+        using AccountErasedConsumer consumer = CreateConsumerOnTheFakeClock(connectionFactory, AccountErasedConsumer.WatchInterval);
+
+        // Act: one open look, two closed looks, then a failed attach, whose pause ends the last wait
+        IReadOnlyList<long> untilTheAttachFails = await ReadAttachedAfterTheAttachAndEachLookAsync(consumer, looks: 3);
+        _clock.Advance(AccountErasedConsumer.ConnectBackoffs[0]);
+        await _clock.WaitForNextTimerAsync();
+        _clock.Advance(AccountErasedConsumer.WatchInterval);
+        await _clock.WaitForNextTimerAsync();
+        long onTheFirstLookAfterTheSecondAttach = ReadAttachedGauge();
+        await StopWithinLimitAsync(consumer);
+
+        // Assert
+        untilTheAttachFails.ShouldBe([0, 1, 0, 0]);
+        onTheFirstLookAfterTheSecondAttach.ShouldBe(1);
+    }
+
+    /// <summary>
+    /// A deleted queue cancels the subscription and leaves the channel open, so the channel alone says nothing.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteAsync_WhenTheBrokerCancelsTheSubscriptionOnAnOpenChannel_ShouldReportDetached()
+    {
+        // Arrange
+        BrokerStub cancelledSubscription = new(true);
+        IConnectionFactory connectionFactory = Substitute.For<IConnectionFactory>();
+        connectionFactory.CreateConnectionAsync(Arg.Any<CancellationToken>())
+            .Returns(
+                Task.FromResult(cancelledSubscription.Connection),
+                Task.FromException<IConnection>(new BrokerUnreachableException(new IOException("Connection refused"))));
+        using AccountErasedConsumer consumer = CreateConsumerOnTheFakeClock(connectionFactory, AccountErasedConsumer.WatchInterval);
+
+        // Act: two looks at the cancelled subscription, then a failed attach, whose pause ends the third wait
+        IReadOnlyList<long> beforeTheCancel = await ReadAttachedAfterTheAttachAndEachLookAsync(consumer, looks: 1);
+        await cancelledSubscription.CancelSubscriptionAsync();
+        _clock.Advance(AccountErasedConsumer.WatchInterval);
+        await _clock.WaitForNextTimerAsync();
+        long afterTheCancel = ReadAttachedGauge();
+        _clock.Advance(AccountErasedConsumer.WatchInterval);
+        await _clock.WaitForNextTimerAsync();
+        long whileTheAttachFails = ReadAttachedGauge();
+        await StopWithinLimitAsync(consumer);
+
+        // Assert
+        beforeTheCancel.ShouldBe([0, 1]);
+        new[] { afterTheCancel, whileTheAttachFails }.ShouldBe([0, 0]);
+    }
+
+    public static TheoryData<Exception> CountFailures() => new()
+    {
+        new TaskCanceledException("The client timed out on its own."),
+        new OperationCanceledException("The client gave up on a step."),
+        new OperationInterruptedException(new ShutdownEventArgs(ShutdownInitiator.Peer, 404, "NOT_FOUND - no queue"))
+    };
+
+    /// <summary>
+    /// An exception that leaves the consumer stops the whole API, and the client reports its own timeout as
+    /// a cancellation (#1087).
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(CountFailures))]
+    public async Task ExecuteAsync_WhenACountFailsWhileTheHostRuns_ShouldKeepTheLastCountAndCountAgain(Exception failure)
+    {
+        // Arrange
+        BrokerStub broker = new(true);
+        IChannel countChannel = CountChannel(() => 2u, () => throw failure, () => 5u);
+        broker.OpenAfterTheConsumerChannel(countChannel);
+        IConnectionFactory connectionFactory = Substitute.For<IConnectionFactory>();
+        connectionFactory.CreateConnectionAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(broker.Connection));
+        using AccountErasedConsumer consumer = CreateConsumerOnTheFakeClock(connectionFactory, AccountErasedConsumer.WatchInterval);
+
+        // Act
+        IReadOnlyList<long?> parkedMessages = await ReadParkedMessagesAfterEachOfThreeLooksAsync(consumer);
+        long attached = ReadAttachedGauge();
+        await StopWithinLimitAsync(consumer);
+
+        // Assert
+        parkedMessages.ShouldBe([2, 2, 5]);
+        attached.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenTheChannelForACountDoesNotOpen_ShouldReportNoCountAndStayAttached()
+    {
+        // Arrange
+        BrokerStub broker = new(true);
+        broker.RefuseEveryChannelAfterTheConsumerChannel();
+        IConnectionFactory connectionFactory = Substitute.For<IConnectionFactory>();
+        connectionFactory.CreateConnectionAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(broker.Connection));
+        using AccountErasedConsumer consumer = CreateConsumerOnTheFakeClock(connectionFactory, AccountErasedConsumer.WatchInterval);
+
+        // Act
+        IReadOnlyList<long?> parkedMessages = await ReadParkedMessagesAfterEachOfThreeLooksAsync(consumer);
+        long attached = ReadAttachedGauge();
+        await StopWithinLimitAsync(consumer);
+
+        // Assert
+        parkedMessages.ShouldBe([null, null, null]);
+        attached.ShouldBe(1);
+    }
+
+    /// <summary>
+    /// While the counts fail, the parked message alert reads an old number, so somebody should look.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteAsync_WhenACountFailsWhileTheHostRuns_ShouldLogAWarning()
+    {
+        // Arrange
+        using CapturingLoggerFactory loggerFactory = new();
+        BrokerStub broker = new(true);
+        IChannel countChannel = CountChannel(() => throw new TaskCanceledException("The client timed out on its own."), () => 0u);
+        broker.OpenAfterTheConsumerChannel(countChannel);
+        IConnectionFactory connectionFactory = Substitute.For<IConnectionFactory>();
+        connectionFactory.CreateConnectionAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(broker.Connection));
+        using AccountErasedConsumer consumer = CreateConsumerOnTheFakeClock(
+            connectionFactory, AccountErasedConsumer.WatchInterval, loggerFactory);
+
+        // Act
+        await ReadParkedMessagesAfterEachOfThreeLooksAsync(consumer);
+        await StopWithinLimitAsync(consumer);
+
+        // Assert
+        loggerFactory.Entries
+            .Where(entry => entry.EventId.Id == EventIds.AccountConsumerQueueCheckFailed)
+            .Select(entry => entry.Level)
+            .ShouldBe([LogLevel.Warning]);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenTheHostStopsDuringACount_ShouldEndWithoutAnErrorOrAWarning()
+    {
+        // Arrange: a broker that never answers the count
+        using CapturingLoggerFactory loggerFactory = new();
+        TaskCompletionSource counting = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<QueueDeclareOk> neverAnswers = new();
+        BrokerStub broker = new(true);
+        IChannel countChannel = Substitute.For<IChannel>();
+        AnswerQueueDeclare(countChannel, callInfo =>
+        {
+            counting.TrySetResult();
+            return neverAnswers.Task.WaitAsync(callInfo.Arg<CancellationToken>());
+        });
+        broker.OpenAfterTheConsumerChannel(countChannel);
+        IConnectionFactory connectionFactory = Substitute.For<IConnectionFactory>();
+        connectionFactory.CreateConnectionAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(broker.Connection));
+        using AccountErasedConsumer consumer = CreateConsumerOnTheFakeClock(
+            connectionFactory, AccountErasedConsumer.WatchInterval, loggerFactory);
+
+        // Act
+        await consumer.StartAsync(CancellationToken.None);
+        await _clock.WaitForNextTimerAsync();
+        _clock.Advance(AccountErasedConsumer.WatchInterval);
+        await counting.Task.WaitAsync(WaitLimit);
+        await StopWithinLimitAsync(consumer);
+
+        // Assert
+        Task execution = consumer.ExecuteTask.ShouldNotBeNull();
+        execution.IsCompletedSuccessfully.ShouldBeTrue();
+        loggerFactory.Entries.ShouldAllBe(entry => entry.Level < LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenTheHostStopsWhileTheChannelForACountOpens_ShouldEndWithoutAnErrorOrAWarning()
+    {
+        // Arrange: a broker that opens the consumer's channel and never answers the next one
+        using CapturingLoggerFactory loggerFactory = new();
+        TaskCompletionSource opening = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<IChannel> neverOpens = new();
+        BrokerStub broker = new(true);
+        IChannel consumerChannel = await broker.Connection.CreateChannelAsync();
+        int channels = 0;
+        broker.Connection.CreateChannelAsync(Arg.Any<CreateChannelOptions?>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo =>
+            {
+                if (Interlocked.Increment(ref channels) == 1)
+                {
+                    return Task.FromResult(consumerChannel);
+                }
+
+                opening.TrySetResult();
+                return neverOpens.Task.WaitAsync(callInfo.Arg<CancellationToken>());
+            });
+        IConnectionFactory connectionFactory = Substitute.For<IConnectionFactory>();
+        connectionFactory.CreateConnectionAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(broker.Connection));
+        using AccountErasedConsumer consumer = CreateConsumerOnTheFakeClock(
+            connectionFactory, AccountErasedConsumer.WatchInterval, loggerFactory);
+
+        // Act
+        await consumer.StartAsync(CancellationToken.None);
+        await _clock.WaitForNextTimerAsync();
+        _clock.Advance(AccountErasedConsumer.WatchInterval);
+        await opening.Task.WaitAsync(WaitLimit);
+        await StopWithinLimitAsync(consumer);
+
+        // Assert
+        Task execution = consumer.ExecuteTask.ShouldNotBeNull();
+        execution.IsCompletedSuccessfully.ShouldBeTrue();
+        loggerFactory.Entries.ShouldAllBe(entry => entry.Level < LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_AfterACount_ShouldCloseTheChannelItCountedOn()
+    {
+        // Arrange
+        BrokerStub broker = new(true);
+        IChannel countChannel = CountChannel(() => 0u);
+        broker.OpenAfterTheConsumerChannel(countChannel);
+        IConnectionFactory connectionFactory = Substitute.For<IConnectionFactory>();
+        connectionFactory.CreateConnectionAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(broker.Connection));
+        using AccountErasedConsumer consumer = CreateConsumerOnTheFakeClock(connectionFactory, AccountErasedConsumer.WatchInterval);
+
+        // Act
+        await ReadParkedMessagesAfterEachOfThreeLooksAsync(consumer);
+        await StopWithinLimitAsync(consumer);
+
+        // Assert: resource cleanup, which the consumer returns nothing about; an open channel per look would
+        // pile up at the broker
+        await countChannel.Received(3).DisposeAsync();
+    }
+
+    /// <summary>
+    /// A client timeout leaves the channel open at the broker, so a count that fails must close it too.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(CountFailures))]
+    public async Task ExecuteAsync_WhenACountFails_ShouldStillCloseTheChannelItCountedOn(Exception failure)
+    {
+        // Arrange
+        BrokerStub broker = new(true);
+        IChannel countChannel = CountChannel(() => throw failure);
+        broker.OpenAfterTheConsumerChannel(countChannel);
+        IConnectionFactory connectionFactory = Substitute.For<IConnectionFactory>();
+        connectionFactory.CreateConnectionAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(broker.Connection));
+        using AccountErasedConsumer consumer = CreateConsumerOnTheFakeClock(connectionFactory, AccountErasedConsumer.WatchInterval);
+
+        // Act
+        await ReadParkedMessagesAfterEachOfThreeLooksAsync(consumer);
+        await StopWithinLimitAsync(consumer);
+
+        // Assert: resource cleanup, which the consumer returns nothing about
+        await countChannel.Received(3).DisposeAsync();
+    }
+
+    public AccountErasedConsumerTests()
+    {
+        _status = new AccountConsumerStatus(_meterFactory);
+    }
+
+    private AccountErasedConsumer CreateConsumer(StubEraseHandler? handler = null)
     {
         StubEraseHandler eraseHandler = handler ?? new StubEraseHandler(Result.Success);
         ServiceProvider services = new ServiceCollection()
@@ -804,6 +1189,7 @@ public sealed class AccountErasedConsumerTests
         return new AccountErasedConsumer(
             Substitute.For<IConnectionFactory>(),
             services.GetRequiredService<IServiceScopeFactory>(),
+            _status,
             TimeProvider.System,
             NullLogger<AccountErasedConsumer>.Instance,
             [TimeSpan.Zero],
@@ -811,10 +1197,11 @@ public sealed class AccountErasedConsumerTests
             TimeSpan.FromMinutes(1));
     }
 
-    private static AccountErasedConsumer CreateConsumer(IConnectionFactory connectionFactory, TimeSpan watchInterval) =>
+    private AccountErasedConsumer CreateConsumer(IConnectionFactory connectionFactory, TimeSpan watchInterval) =>
         new(
             connectionFactory,
             Substitute.For<IServiceScopeFactory>(),
+            _status,
             TimeProvider.System,
             NullLogger<AccountErasedConsumer>.Instance,
             [TimeSpan.Zero],
@@ -834,6 +1221,7 @@ public sealed class AccountErasedConsumerTests
                 Password = "a-broker-password"
             }),
             services.GetRequiredService<IServiceScopeFactory>(),
+            _status,
             _clock,
             new Logger<AccountErasedConsumer>(loggerFactory));
 
@@ -842,12 +1230,16 @@ public sealed class AccountErasedConsumerTests
             .AddScoped<ICommandHandler<EraseTranslatorProfile.Command, Result>>(_ => handler)
             .BuildServiceProvider();
 
-    private AccountErasedConsumer CreateConsumerOnTheFakeClock(IConnectionFactory connectionFactory, TimeSpan watchInterval) =>
+    private AccountErasedConsumer CreateConsumerOnTheFakeClock(
+        IConnectionFactory connectionFactory,
+        TimeSpan watchInterval,
+        ILoggerFactory? loggerFactory = null) =>
         new(
             connectionFactory,
             Substitute.For<IServiceScopeFactory>(),
+            _status,
             _clock,
-            NullLogger<AccountErasedConsumer>.Instance,
+            new Logger<AccountErasedConsumer>(loggerFactory ?? NullLoggerFactory.Instance),
             AccountErasedConsumer.ConnectBackoffs,
             [TimeSpan.Zero],
             watchInterval);
@@ -905,6 +1297,78 @@ public sealed class AccountErasedConsumerTests
         await consumer.StopAsync(stopLimit.Token);
     }
 
+    /// <summary>
+    /// One answer per count; the last answer holds for every later count.
+    /// </summary>
+    private static IChannel CountChannel(params Func<uint>[] answers)
+    {
+        int counts = 0;
+        IChannel channel = Substitute.For<IChannel>();
+        AnswerQueueDeclare(channel, callInfo => Task.FromResult(callInfo.ArgAt<string>(0) == AccountEventsTopology.ErasedDeadLetterQueue
+            ? new QueueDeclareOk(AccountEventsTopology.ErasedDeadLetterQueue, answers[Math.Min(counts++, answers.Length - 1)](), consumerCount: 0)
+            : new QueueDeclareOk(callInfo.ArgAt<string>(0), messageCount: 99, consumerCount: 1)));
+        return channel;
+    }
+
+    private static void AnswerQueueDeclare(IChannel channel, Func<CallInfo, Task<QueueDeclareOk>> answer) =>
+        channel.QueueDeclareAsync(
+                Arg.Any<string>(),
+                Arg.Any<bool>(),
+                Arg.Any<bool>(),
+                Arg.Any<bool>(),
+                Arg.Any<IDictionary<string, object?>?>(),
+                Arg.Any<bool>(),
+                Arg.Any<bool>(),
+                Arg.Any<CancellationToken>())
+            .Returns(answer);
+
+    /// <summary>
+    /// The next watch timer starts only after a look and its count are done, so each read is final.
+    /// <c>null</c> means that the gauge reported nothing.
+    /// </summary>
+    private async Task<IReadOnlyList<long?>> ReadParkedMessagesAfterEachOfThreeLooksAsync(AccountErasedConsumer consumer)
+    {
+        List<long?> parkedMessages = [];
+
+        await consumer.StartAsync(CancellationToken.None);
+        await _clock.WaitForNextTimerAsync();
+
+        for (int look = 0; look < 3; look++)
+        {
+            _clock.Advance(AccountErasedConsumer.WatchInterval);
+            await _clock.WaitForNextTimerAsync();
+            parkedMessages.Add(ReadParkedMessagesGauge());
+        }
+
+        return parkedMessages;
+    }
+
+    /// <summary>
+    /// One value right after the attach and one after each look. The next timer starts only after a look, and
+    /// after any attach it led to, so each read is final.
+    /// </summary>
+    private async Task<IReadOnlyList<long>> ReadAttachedAfterTheAttachAndEachLookAsync(AccountErasedConsumer consumer, int looks)
+    {
+        await consumer.StartAsync(CancellationToken.None);
+        await _clock.WaitForNextTimerAsync();
+        List<long> attached = [ReadAttachedGauge()];
+
+        for (int look = 0; look < looks; look++)
+        {
+            _clock.Advance(AccountErasedConsumer.WatchInterval);
+            await _clock.WaitForNextTimerAsync();
+            attached.Add(ReadAttachedGauge());
+        }
+
+        return attached;
+    }
+
+    private long ReadAttachedGauge() =>
+        GaugeReader.Read(_meterFactory, AccountConsumerStatus.AttachedGaugeName).Single().Value;
+
+    private long? ReadParkedMessagesGauge() =>
+        GaugeReader.Read(_meterFactory, AccountConsumerStatus.ParkedMessagesGaugeName).SingleOrDefault()?.Value;
+
     private static BasicDeliverEventArgs Delivery()
     {
         BasicProperties properties = new()
@@ -944,6 +1408,7 @@ public sealed class AccountErasedConsumerTests
     private sealed class BrokerStub
     {
         private readonly bool[] _channelOpenOnLooks;
+        private readonly IChannel _channel = Substitute.For<IChannel>();
         private readonly TaskCompletionSource _consuming = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private IAsyncBasicConsumer? _consumer;
         private int _looks;
@@ -978,6 +1443,19 @@ public sealed class AccountErasedConsumerTests
             return Volatile.Read(ref _looks) >= looks;
         }
 
+        /// <summary>
+        /// The first channel is the consumer's; every later one is the given channel.
+        /// </summary>
+        public void OpenAfterTheConsumerChannel(IChannel countChannel) =>
+            Connection.CreateChannelAsync(Arg.Any<CreateChannelOptions?>(), Arg.Any<CancellationToken>())
+                .Returns(Task.FromResult(_channel), Task.FromResult(countChannel));
+
+        public void RefuseEveryChannelAfterTheConsumerChannel() =>
+            Connection.CreateChannelAsync(Arg.Any<CreateChannelOptions?>(), Arg.Any<CancellationToken>())
+                .Returns(
+                    Task.FromResult(_channel),
+                    Task.FromException<IChannel>(new InvalidOperationException("The broker refused the channel.")));
+
         public static BrokerStub RefusingTheChannel()
         {
             BrokerStub broker = new(true);
@@ -993,8 +1471,10 @@ public sealed class AccountErasedConsumerTests
         {
             _channelOpenOnLooks = channelOpenOnLooks;
 
-            IChannel channel = Substitute.For<IChannel>();
+            IChannel channel = _channel;
             channel.IsOpen.Returns(_ => AnswerNextLook());
+            AnswerQueueDeclare(channel, callInfo =>
+                Task.FromResult(new QueueDeclareOk(callInfo.ArgAt<string>(0), messageCount: 0, consumerCount: 0)));
             channel.BasicConsumeAsync(
                     Arg.Any<string>(),
                     Arg.Any<bool>(),

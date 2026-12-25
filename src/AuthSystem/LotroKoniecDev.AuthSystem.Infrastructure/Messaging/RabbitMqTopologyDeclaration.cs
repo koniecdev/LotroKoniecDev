@@ -44,7 +44,11 @@ public static class RabbitMqTopologyDeclaration
         ["x-queue-type"] = "quorum"
     };
 
-    public static async Task DeclareAsync(IChannel channel, CancellationToken cancellationToken)
+    /// <summary>
+    /// Safe to repeat: it creates only what is missing, and changes nothing else.
+    /// </summary>
+    /// <returns>How many messages wait in <see cref="RabbitMqTopology.EmailDeadLetterQueue"/>.</returns>
+    public static async Task<uint> DeclareAsync(IChannel channel, CancellationToken cancellationToken)
     {
         // The dead-letter side first, or a dead letter in the gap would reach an exchange with no queue.
         await channel.ExchangeDeclareAsync(
@@ -55,7 +59,7 @@ public static class RabbitMqTopologyDeclaration
             arguments: null,
             cancellationToken: cancellationToken);
 
-        await channel.QueueDeclareAsync(
+        QueueDeclareOk deadLetterQueue = await channel.QueueDeclareAsync(
             queue: RabbitMqTopology.EmailDeadLetterQueue,
             durable: true,
             exclusive: false,
@@ -103,5 +107,7 @@ public static class RabbitMqTopologyDeclaration
             autoDelete: false,
             arguments: null,
             cancellationToken: cancellationToken);
+
+        return deadLetterQueue.MessageCount;
     }
 }

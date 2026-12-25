@@ -76,11 +76,11 @@ TLS-terminating ingress:
 | Service | Image (`ghcr.io/koniecdev/…`) | Listens | Health | Persists |
 |---|---|---|---|---|
 | **auth-api** | `lotrokoniecdev-auth-api` | `:8080` (HTTP) | `/health` (deep: DB + SMTP + broker; needs the health check key, else 404 — ADR-0058), `/health/live`, `/health/ready` (probes — run no checks, ADR-0025) | Data Protection keyring → `/keys` |
-| **tms-api** | `lotrokoniecdev-tms-api` | `:8080` (HTTP) | `/health` (deep: DB; needs the health check key, else 404 — ADR-0058), `/health/live`, `/health/ready` (probes — run no checks, ADR-0025) | nothing on the box: the translation file is stored in the database. A throwaway copy of it sits in the container's `/tmp/lotro-translation-files` (about 82 MB at full size, written again when missing — ADR-0064) |
+| **tms-api** | `lotrokoniecdev-tms-api` | `:8080` (HTTP) | `/health` (deep: DB + whether the account event consumer is attached; needs the health check key, else 404 — ADR-0058), `/health/live`, `/health/ready` (probes — run no checks, ADR-0025) | nothing on the box: the translation file is stored in the database. A throwaway copy of it sits in the container's `/tmp/lotro-translation-files` (about 82 MB at full size, written again when missing — ADR-0064) |
 | **frontend** | `lotrokoniecdev-frontend` | `:8080` (HTTP) | `/health/live`, `/health/ready` (no deep check) | Data Protection keyring → `/keys` |
 | **migrator** | `lotrokoniecdev-migrator` | one-shot (exits 0) | exit code | — |
 | _ingress_ | **Caddy**, pinned by tag and digest in the `x-caddy-image` anchor of `compose.hetzner.yaml` (`compose.prod.yaml` mirrors it; the anchor's comment says how Dependabot moves both; never 2.11.6, it crashes — #988) | `:80`, `:443` | — | ACME certs + config volumes |
-| _broker_ | **RabbitMQ** (`rabbitmq:4.3.8-management-alpine`, pinned by tag and digest in `compose.hetzner.yaml`, the one pin every test broker reads; Dependabot proposes each new build, patch and minor, ADR-0076 amendment of 2026-12-15) | `:5672` in-stack (AMQP; auth-api, and tms-api for the account events of ADR-0065) | `rabbitmq-diagnostics ping` (container healthcheck) + the `rabbitmq` check of auth's deep `/health` | broker state (users, quorum queues, parked dead letters) → `rabbitmq-data` volume |
+| _broker_ | **RabbitMQ** (`rabbitmq:4.3.8-management-alpine`, pinned by tag and digest in `compose.hetzner.yaml`, the one pin every test broker reads; Dependabot proposes each new build, patch and minor, ADR-0076 amendment of 2026-12-15) | `:5672` in-stack (AMQP; auth-api, and tms-api for the account events of ADR-0065) | `rabbitmq-diagnostics ping` (container healthcheck) + the `rabbitmq` check of auth's deep `/health` + the `account-events` check of tms-api's | broker state (users, quorum queues, parked dead letters) → `rabbitmq-data` volume |
 
 Container contract (ADR-0008 §2): each app serves **plain HTTP on `:8080`** behind a TLS-terminating
 ingress, runs **non-root**, logs **structured JSON to stdout**, and takes **all runtime
@@ -260,7 +260,7 @@ both boxes run `ASPNETCORE_ENVIRONMENT=Production`.
 | `Cors__AllowedOrigins__0` | — (AllowAnyOrigin) | `https://lotro-translator.pl` | ✅ non-dev | plain | Bare origin = Frontend public URL. |
 | `ForwardedHeaders__KnownNetworks__0` | — (dev skips `UseForwardedHeaders`) | `10.60.0.100/32` (Caddy's pinned static IP) | optional | plain | See the auth-api row. |
 | `FrontendCaller__Key` | — (the limiter is off) | from `FRONTEND_CALLER_KEY` | ✅ non-dev | **secret** | The same key and rules as auth-api's `FrontendCaller__Key` (ADR-0054, #823). |
-| `HealthCheck__Key` | — (the full `/health` is open) | from `HEALTH_CHECK_KEY` | ✅ non-dev | **secret** | The same key and rules as auth-api's `HealthCheck__Key` (ADR-0058); here the full `/health` runs the database check. |
+| `HealthCheck__Key` | — (the full `/health` is open) | from `HEALTH_CHECK_KEY` | ✅ non-dev | **secret** | The same key and rules as auth-api's `HealthCheck__Key` (ADR-0058); here the full `/health` runs the database check and the account event consumer's check. |
 | `RabbitMq__Host` / `RabbitMq__Username` / `RabbitMq__Password` | `localhost` / `rabbitmq` / `changeme` (appsettings.Development) | `rabbitmq` / `rabbitmq` / from `RABBITMQ_PASSWORD` | ✅ all | **secret** (Password) | The broker and the user auth-api uses: tms-api consumes the `AccountErased` events of ADR-0065 from its own queue `tms.account-erased`. Validated at start, but tms-api **boots and serves with the broker down**: the consumer retries its connection, and the AuthSystem's outbox keeps the event until it is delivered. |
 | `TranslationFileDiskCache__Directory` | — (unset → a private folder per process in the temp folder) | `/tmp/lotro-translation-files` (set in `compose.hetzner.yaml`) | optional | plain | Where full downloads of the translation file are served from (ADR-0064). Fixed in the containers, so a crash restart reuses and sweeps the one copy (about 82 MB at full size) instead of leaving one behind. It must belong to this one process; an empty value stops the boot. |
 | `TranslationSaveBudget__SaveLimit` | — (default `1000`) | from `TMS_SAVE_LIMIT`, default `1000` | optional | plain | Saves one plain translator account (not admin, not reviewer) may make in the window (ADR-0072, #687, #1488). Past it the save is refused with 429. At least 1, or tms-api stops at boot. |
@@ -368,7 +368,7 @@ volumes and not bind mounts.
 | `Email__Username` | auth-api | **Brevo** dashboard → SMTP & API → SMTP keys | The SMTP **login**, shaped `<id>@smtp-brevo.com`, **not** the Brevo account e-mail, which fails the handshake with `535`. |
 | `Email__Password` | auth-api | **Brevo** (the owner pastes it) | Generate a new SMTP key in Brevo. Brevo shows it **once**, so a lost key is generated again, never recovered. |
 | The admin password | the admin `Users` row | **the admin's own password manager**, never a file on the box | Not a `.env` value (ADR-0056): the seeder creates the admin without one. The first password and every rotation go through the reset mail ([Admin account](#admin-account--first-sign-in-and-rotation)). A box `.env` that still has an `AUTH_ADMIN_PASSWORD` line predates #696: follow the migration steps there. |
-| `RABBITMQ_PASSWORD` (→ auth-api and tms-api `RabbitMq__Password` **and** the broker's `RABBITMQ_DEFAULT_PASS`) | rabbitmq, auth-api, tms-api | **box-local**: `openssl rand -base64 24` | ⚠️ The broker applies `RABBITMQ_DEFAULT_PASS` on **first boot only** (empty data volume), so editing `.env` later changes what the apps send but **not** what the broker expects. Rotate in lockstep: `docker compose -f compose.hetzner.yaml exec --user rabbitmq rabbitmq rabbitmqctl change_password rabbitmq '<new>'` → update `.env` → `docker compose -f compose.hetzner.yaml up -d auth-api tms-api`. Leave tms-api out and it keeps working until its next reconnect, then is refused for good while erasures wait unseen in its queue (ADR-0065). |
+| `RABBITMQ_PASSWORD` (→ auth-api and tms-api `RabbitMq__Password` **and** the broker's `RABBITMQ_DEFAULT_PASS`) | rabbitmq, auth-api, tms-api | **box-local**: `openssl rand -base64 24` | ⚠️ The broker applies `RABBITMQ_DEFAULT_PASS` on **first boot only** (empty data volume), so editing `.env` later changes what the apps send but **not** what the broker expects. Rotate in lockstep: `docker compose -f compose.hetzner.yaml exec --user rabbitmq rabbitmq rabbitmqctl change_password rabbitmq '<new>'` → update `.env` → `docker compose -f compose.hetzner.yaml up -d auth-api tms-api`. Leave tms-api out and it keeps working until its next reconnect, then is refused for good while erasures wait in its queue (ADR-0065), until the alert `lotro-broker-consumer-detached` mails (#1087). |
 | `FRONTEND_CALLER_KEY` (→ auth-api and tms-api `FrontendCaller__Key`, frontend `AuthSystem__CallerKey` **and** `TranslationSystem__CallerKey`) | auth-api, tms-api, frontend | **box-local**: `openssl rand -base64 32`, one per environment (not one per API) | Lets both APIs rate-limit a frontend call on the visitor's forwarded address instead of on the frontend container (ADR-0054). Put a new value into the box `.env` and redeploy: all three services read the same line, so they disagree only during the restart, and a call in that window only counts against the frontend's own bucket. **Required**: compose refuses to render without it, and all three apps refuse to boot outside Development/Testing. Write it **unquoted**. A key with whitespace at either end, a line break or a non-ASCII character (a pasted non-breaking space) stops all three apps at boot, because such a key cannot match the header the APIs compare it with; a tab is refused too, to keep one simple rule (#857, #877). A leaked key lets its holder dodge the three auth back-channel limits and the TMS API's one limit by inventing addresses, and nothing more: rotate it. |
 | `HEALTH_CHECK_KEY` (→ auth-api and tms-api `HealthCheck__Key`) | auth-api, tms-api, **and on the prod box the daily health ping** | **box-local**: `openssl rand -base64 32`, one per environment (not one per API) | Opens the full `/health` (ADR-0058); without it both APIs answer 404 there and run no check. **Required**, with the same format rules as `FRONTEND_CALLER_KEY`. **Prod only: the same value is the `PROD_HEALTH_CHECK_KEY` repository secret** the daily health ping sends. Set or rotate it without the value reaching argv or the screen: `ssh deploy@<prod-box> "grep '^HEALTH_CHECK_KEY=' /opt/lotro/.env \| cut -d= -f2-" \| tr -d '"\r\n' \| gh secret set PROD_HEALTH_CHECK_KEY` (gh reads stdin when there is no `--body`; **never `--body -`**). The command copies the raw `.env` line, so write the value **unquoted**: `tr` drops double quotes, but single quotes would reach the secret and turn the ping red. Rotate: new value into the prod `.env` → redeploy → that command. Between the two steps the ping gets 404 and goes red, so rotate outside its 06:40 UTC slot. A leaked key lets its holder run the database, SMTP and broker checks at will, and nothing more: rotate it. |
 | `OBS_PUSH_PASSWORD` (prod `/opt/obs/.env`) ↔ `OBS_PUSH_PASSWORD_HASH` (staging `/opt/lotro/.env`) | the prod agent (Alloy, `ship.agent.alloy`) ↔ the staging Caddy's ingest vhost | **box-local**: `openssl rand -base64 24`; hash it with `docker run --rm -it caddy:2-alpine caddy hash-password` (it prompts, never on argv) | One password in two forms; the plaintext exists on the prod box only. Rotate hash first: new hash into the staging `.env` → `deploy.sh` (reloads Caddy) → new password into the prod `.env` → `docker compose -f compose.observability.yaml up -d` in `/opt/obs`. **Telemetry sent in between is lost, not delayed**: all three writers treat a 401 as permanent and drop the batch. So pick a window you accept a hole in, or give the vhost a second `basic_auth` account first so the two credentials overlap. **Single-quote the hash in `.env`**: see [Bringing up the prod agent](#bringing-up-the-prod-agent-the-agent-only-role) step 3, which also has the probe that proves it landed. |
@@ -3353,8 +3353,11 @@ The broker is a **soft dependency** on purpose:
   connects lazily, the consumer retries with growing backoff, and committed outbox rows wait
   (ADR-0035's safety sweep is the ceiling). An outage delays confirmation e-mails; it never blocks
   login or token issuance.
-- It shows up as the **`rabbitmq` check on auth's deep `/health`** (not on `/health/ready`, for the
-  same reason as SMTP). The daily health ping is what tells you the container died between deploys.
+- It shows up as the **`rabbitmq` check on auth's deep `/health`** and as the **`account-events` check
+  on tms-api's**, which says whether its consumer is attached to `tms.account-erased` (neither is on
+  `/health/ready`, for the same reason as SMTP). The daily health ping reads both. Between two pings the
+  alert `lotro-broker-consumer-detached` tells you, about 12 minutes after a consumer lost its queue
+  ([The observability stack](#the-observability-stack) → "The broker and account deletion rules").
 
 ### Management UI — over an ssh tunnel only
 
@@ -3366,6 +3369,8 @@ ssh -L 15672:localhost:15672 deploy@<box-ip>
 ```
 
 ### The dead-letter parking lot (`emails.send.dlq`)
+
+The alert `lotro-parked-message` mails within a few minutes when a message lands here (#1087).
 
 Messages land there in two ways only (ADR-0036): **poison** (unreadable payload or unusable message
 id, rejected on first sight) and **exhausted** (`x-delivery-limit` = 5 redeliveries spent, e.g. an
@@ -3422,6 +3427,8 @@ write the Erlang cookie before the server does, and the server then stops at boo
 
 ### The account events parking lot (`tms.account-erased.dlq`)
 
+The alert `lotro-parked-message` mails within a few minutes when a message lands here (#1087).
+
 Only a message tms-api can never handle lands here: an unknown type, an unreadable payload or a
 command the handler refuses (parked on first sight), or one that failed five times in a row for a
 reason other than the database, which means a bug. A database error never parks a message, whatever
@@ -3451,7 +3458,8 @@ Nothing is lost: the row goes out once a release that routes it runs again. Two 
 first run of the deletion finalizer after ADR-0065 writes one such row for every account erased before
 it, and a run of 100 or more failing rows at the head of the outbox holds newer e-mail back on the old
 release. So roll forward rather than back once those rows exist, or roll back only long enough to fix
-forward.
+forward. Each such try also fires the alert `lotro-account-event-stuck` (#1087), and a release that old
+sends no broker metrics, so `lotro-broker-consumer-detached` fires too.
 
 ### Rolling back past #860
 
@@ -3459,7 +3467,9 @@ The same holds for `RegistrationAttemptedOnExistingAccount`, the notice to the o
 someone tried to register with. A release from before #860 cannot route it: its relay marks the row
 failed with an Error line and keeps it, and its consumer sends a message already on the queue to the
 dead-letter queue as an unknown type. Nothing else breaks. The notices go out late, or from the
-dead-letter queue by hand, once a release that routes them runs again.
+dead-letter queue by hand, once a release that routes them runs again. Each try of such a row fires the
+alert `lotro-account-event-stuck` (#1087). A release that old sends no broker metrics, so
+`lotro-broker-consumer-detached` fires too, and a parked message sends no mail while it runs.
 
 ### Traps
 
@@ -3598,11 +3608,11 @@ names an environment"). To drop a waiting run, choose *Reject* in the same dialo
 
 - **Structured logs**: every app logs JSON to stdout (Serilog). Read them on the box:
   `docker compose -f compose.hetzner.yaml logs -f <service>`.
-- **Health endpoints**: deep `/health` (DB, plus SMTP and the broker on auth; only with the health
-  check key, else 404 — ADR-0058), `/health/live`, `/health/ready`. The probes run no DB check
-  (ADR-0025), so container probes cannot keep the scale-to-zero Neon compute awake: **Neon still
-  suspends**. The deep answer names each check and its status only; the reason a check failed is in
-  the app's log at Error level.
+- **Health endpoints**: deep `/health` (DB, plus SMTP and the broker on auth, plus the account event
+  consumer on tms-api; only with the health check key, else 404 — ADR-0058), `/health/live`,
+  `/health/ready`. The probes run no DB check (ADR-0025), so container probes cannot keep the
+  scale-to-zero Neon compute awake: **Neon still suspends**. The deep answer names each check and its
+  status only; the reason a check failed is in the app's log at Error level.
 - **The daily health ping**: [`.github/workflows/health-ping.yml`](../../.github/workflows/health-ping.yml)
   probes the prod origins once a day (06:40 UTC) on the **deep** `/health`, so it is the one check
   that proves the database is reachable. It runs on GitHub, so it is also the off-box backstop for
@@ -3855,18 +3865,18 @@ the rule: that chain is a second wall, not the first. Loki, Prometheus and Tempo
 joins `default` or `tks`: the agent reads the Docker socket, containerd and `/proc`, so it never needs
 a route to an app container and does not have one (ADR-0050 §3).
 
-**Alerts (#713).** Eight are project-scoped (crash loop, 5xx rate, error-log spike, the two
+**Alerts (#713).** Eleven are project-scoped (crash loop, 5xx rate, error-log spike, the two
 translation save rules of #687, the nightly backup, the nightly copy of the repository and the
-wiki, and the unconfirmed sign-in of #1510; TheKittySaver ships its own set) and eight are
-fleet-scoped, because box saturation belongs to neither project. This repo ships sixteen;
-TheKittySaver's rules live in its own repo. All of them deliver to **one**
-contact point, `owner-email`, over the Brevo relay the apps already use. There is no second channel.
+wiki, the unconfirmed sign-in of #1510, and the three broker and account deletion rules of #1087;
+TheKittySaver ships its own set) and eight are fleet-scoped, because box saturation belongs to neither
+project. This repo ships nineteen; TheKittySaver's rules live in its own repo. All of them deliver to
+**one** contact point, `owner-email`, over the Brevo relay the apps already use. There is no second channel.
 Alert mail uses the same sender as account mail, so never unsubscribe from it: Brevo can block
 `OBS_ALERT_EMAIL` ([E-mail deliverability](#e-mail-deliverability--the-sender-must-be-one-brevo-is-authorised-to-send-as)).
 
 | Folder | Rules |
 |---|---|
-| LotroKoniecDev | crash loop · 5xx above 5% · error-level log spike · a translator account reached its save budget · more than 100 translations overwritten in 24 hours · the nightly database backup did not land · the nightly copy of the repository and the wiki did not land ([Database backups](#database-backups)) · an account that has not confirmed its e-mail tried to sign in ([E-mail deliverability](#e-mail-deliverability--the-sender-must-be-one-brevo-is-authorised-to-send-as)) |
+| LotroKoniecDev | crash loop · 5xx above 5% · error-level log spike · a translator account reached its save budget · more than 100 translations overwritten in 24 hours · the nightly database backup did not land · the nightly copy of the repository and the wiki did not land ([Database backups](#database-backups)) · an account that has not confirmed its e-mail tried to sign in ([E-mail deliverability](#e-mail-deliverability--the-sender-must-be-one-brevo-is-authorised-to-send-as)) · a message is parked and waits for a person · nothing reads a broker queue · an account deletion or an account message is stuck (these three: "The broker and account deletion rules" below) |
 | Fleet | memory > 85% · swapping hard or waiting for memory · swap > 70% full · CPU > 85% · disk < 20% · disk < 10% · a box has gone silent · a container above 85% of its own `mem_limit` |
 | TheKittySaver | its own set (that repo's #511 and later additions) |
 
@@ -3927,6 +3937,93 @@ so the rule stops working for prod and staging together, because one query cover
 one `DatasourceError` mail that names this rule, with Loki's error and "[no value]" in the summary,
 and a "resolved" mail soon after for the accounts that were alerting, real ones too. No account is
 named again until the last hour holds 500 or fewer. The same silence covers the error mail.
+
+**The broker and account deletion rules (#1087).** A parked message and a stuck account deletion or
+message mail at once (owner decision of 2026-12-23). A queue nobody reads mails after 10 minutes, so
+that a deploy does not mail. The first two rules below read metrics that the two broker consumers send
+themselves: every 30 seconds each one reports whether it is attached to its queue
+(`lotro_broker_consumer_attached`) and how many messages wait in its parking queue
+(`lotro_broker_parked_messages`). In the same look it declares its queues, exchanges and bindings again,
+so one that somebody deleted by hand comes back on its own. The third rule reads log lines. All three
+work only while the box sends its telemetry, and only after `/opt/obs` is synced (above). Unit tests tie
+the names and the log texts in the rule file to the code (`AccountConsumerAlertRuleTests`,
+`EmailConsumerAlertRuleTests`); when one changes, the rule file changes with it and needs the sync too.
+
+- **A message is parked and waits for a person** (`lotro-parked-message`): `emails.send.dlq` or
+  `tms.account-erased.dlq` holds a message. The mail comes within about 3 minutes and says how many
+  messages there are. A new mail comes when the number changes, within about 8 minutes when it goes up
+  and about 12 when it goes down. It lists the new number as firing and the old one as resolved. So taking
+  messages out one by one mails too. A repeat comes every 6 hours while a message is there.
+  1. Open the management UI and look at the message without removing it.
+     [The dead-letter parking lot](#the-dead-letter-parking-lot-emailssenddlq) says how, and how to send
+     it again. For a deleted account read
+     [The account events parking lot](#the-account-events-parking-lot-tmsaccount-eraseddlq) first, and do
+     it the same day.
+  2. Look for the API's Error lines from the time it was parked: they say why. A message that was parked
+     because the connection was lost again and again has no such line. Fix the cause before you send the
+     message again, or it is parked again.
+  - "Resolved" comes about 6 to 12 minutes after the queue is empty. For `emails.send.dlq` it can also mean
+    that the message expired after 7 days and the e-mail was never sent.
+  - The alert ends within about 10 minutes when the API that reads the queue stops, although the message
+    still waits. The next rule takes over then.
+  - The number stands still when the look itself fails. The API then logs a Warning every 30 seconds:
+    "Checking queue … and its parking queue failed" (1710 in tms-api, 2751 in auth-api), with the broker's
+    reason. A `PRECONDITION_FAILED` means that a queue exists with other arguments ([Traps](#traps)).
+- **Nothing reads a broker queue** (`lotro-broker-consumer-detached`): a consumer has not been attached
+  for 10 minutes. `tms.account-erased` belongs to tms-api, `emails.send` to auth-api. The mail comes
+  about 12 minutes after a consumer lost its queue, and about 17 minutes after an API stopped, because
+  Prometheus shows its last number for 5 more minutes. After an attach the metric says "attached" only
+  from the first look on, 30 seconds later. No message is lost meanwhile: it waits in the queue or in the
+  outbox.
+  1. `docker compose -f compose.hetzner.yaml ps` on the box the mail names. An API that is down is the
+     cause, and its own log says why. When the whole prod box is silent, "a box has gone silent" fires too.
+  2. The broker is down or refuses the consumer: `docker compose -f compose.hetzner.yaml logs rabbitmq`,
+     and the Warnings of the API ("Connecting the … consumer to the broker failed"), which carry the
+     broker's reason, such as a wrong password or changed queue arguments ([Traps](#traps)).
+  3. The consumer attaches again on its own, at most a minute after the cause is gone. "Resolved" does
+     not mean that every waiting message went out: auth-api's outbox can wait up to 6 hours more. A
+     restart of auth-api sends it at once.
+  - It also fires when nothing is broken: for up to 7 days after a rollback to a release without the
+    metric, or after a queue or the metric was renamed. For a planned one add a silence in Grafana
+    (**Alerting → Silences**) with the matcher `__alert_rule_uid__=lotro-broker-consumer-detached` and
+    an end time.
+  - While #1104 is open, a channel lost during a retry pause of up to 15 minutes can fire it early. The
+    real problem is then what the consumer is waiting for: the translation database for
+    `tms.account-erased`, the mail server for `emails.send`.
+- **An account deletion or an account message is stuck** (`lotro-account-event-stuck`): an Error line of
+  the last hour in tms-api or auth-api. Each event and each account has an alert of its own, so a second
+  stuck account mails too, within about 6 minutes. The summary names the event number and the container,
+  and the labels name the account (`UserId`). Read the lines in Grafana with both levels, because the
+  cause of a failed deletion is in a `Fatal` line (**Explore → Loki**,
+  `{container="<the name>"} |~ "\"@l\":\"(Error|Fatal)\""`). What each one means:
+
+  | Line (event id) | What happened | What to do |
+  |---|---|---|
+  | tms-api "Erasing the translator profile of user … failed because the database is unavailable" (1705) | The translation database has not answered for about 17 to 40 minutes, so a deleted person's name is still on their translations. tms-api tries again every 15 minutes | Bring the database back, or fix its password or rights (the exception in the line says which). Nothing to send again |
+  | auth-api "GDPR deletion finalization failed for user …" (2239) | The daily job could not delete this account. It tries again at the next run and at each start | This line does not say why. The `Fatal` line just before it does: "Failed to anonymize user …" (2223) or "Auth-side GDPR erasure failed for user …" (2225). Fix that cause, then restart auth-api to run the job at once |
+  | the same, with a `Fatal` line "Failed to apply emergency lockout for user …" (2230) before it | The account is not deleted, and it is not locked either | Do it now, not later: fix the cause and restart auth-api, so the job deletes or locks the account |
+  | auth-api "GDPR deletion finalization could not read user …" (2222) | The daily job could not read this account from the database | Fix the cause in the line, then restart auth-api |
+  | auth-api "GDPR deletion finalizer run failed" (2238) | The whole run failed, most often because the database did not answer. It can come on a day with no deletion due | The same. When the next run logs no error, no work is left |
+  | auth-api "GDPR erasure: cutting the sent outbox messages … failed" (2737) or "telling the TMS about erased accounts failed" (2739) | The account is deleted, but its old address is still in the outbox, or tms-api has not heard about it | The same |
+  | auth-api "Outbox message … with no mapped routing key" (2322) | A release that does not know this message type runs, most often after a rollback | Roll forward ([Rolling back past ADR-0065](#rolling-back-past-adr-0065)) |
+
+  "Resolved" comes an hour after the last line. For tms-api it means that the erasure went through, or
+  that tms-api stopped trying. For auth-api it does **not** mean that the work is done: the deletion job
+  runs once a day, and the outbox tries such a message again after a growing pause of up to 6 hours, so
+  a new pair of mails can follow each try.
+
+These failures have no alert of their own:
+
+- An outbox pass that failed (2320) and a message the broker refused (2321). Both are tried again
+  without anybody's help. A broker that is down fires the second rule, and a binding somebody deleted
+  comes back with the next look of the API that owns it.
+- Two Warnings about a deleted account whose clean-up failed (2228 and 2731). No later run repairs it.
+  What can stay behind are the roles, tokens and sign-in permissions of an account that no longer has a
+  name or an address.
+
+Alert mail goes through the same Brevo relay as account mail. When that relay is down, which is the most
+likely reason for a parked e-mail, the mail about it is late too. The `smtp` check of auth's deep
+`/health` in the daily ping does not depend on it.
 
 **What the two swap rules measure (#1084).** How full swap is says little on its own. Linux moves
 memory that nothing has used for a while into swap and leaves it there until something reads it

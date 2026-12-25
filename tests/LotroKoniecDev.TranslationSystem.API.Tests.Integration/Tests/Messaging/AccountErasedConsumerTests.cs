@@ -1,7 +1,9 @@
+using System.Diagnostics.Metrics;
 using System.Text;
 using System.Text.Json;
 using LotroKoniecDev.SharedKernel.IntegrationEvents;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
+using LotroKoniecDev.Tests.Shared;
 using LotroKoniecDev.TranslationSystem.API.Messaging;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.Entities;
 using LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.ValueObjects;
@@ -9,6 +11,7 @@ using LotroKoniecDev.TranslationSystem.Persistence.DbContexts.WriteDbContexts;
 using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslatorAggregate;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using OpenTelemetry.Metrics;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Exceptions;
 
@@ -159,6 +162,152 @@ public sealed class AccountErasedConsumerTests : IClassFixture<BrokeredTranslati
 
         // Assert
         (await WaitForDeadLetterAsync(messageId)).ShouldBeTrue();
+    }
+
+    /// <summary>
+    /// The number behind the parked message alert (#1087).
+    /// </summary>
+    [Fact]
+    public async Task ParkedMessagesGauge_ShouldCountAParkedMessageUntilSomebodyRemovesIt()
+    {
+        // Arrange
+        await Channel.QueuePurgeAsync(AccountEventsTopology.ErasedDeadLetterQueue);
+        long? whileTheQueueIsEmpty = await WaitForParkedMessagesAsync(0);
+        Guid messageId = Guid.NewGuid();
+
+        // Act
+        await PublishAsync("EmailChangeRequested", JsonSerializer.Serialize(new AccountErased(Guid.NewGuid())), messageId);
+        long? whileTheMessageIsParked = await WaitForParkedMessagesAsync(1);
+        await WaitForDeadLetterAsync(messageId);
+        long? afterItWasRemoved = await WaitForParkedMessagesAsync(0);
+
+        // Assert
+        new[] { whileTheQueueIsEmpty, whileTheMessageIsParked, afterItWasRemoved }.ShouldBe([0, 1, 0]);
+    }
+
+    /// <summary>
+    /// The consumer stays attached, so without the declare on each look the parking queue would stay gone and
+    /// its alert blind.
+    /// </summary>
+    [Fact]
+    public async Task ParkingQueue_AfterSomebodyDeletedIt_ShouldComeBackAndBeCounted()
+    {
+        // Arrange
+        await WaitUntilAttachedAsync();
+        await Channel.QueueDeleteAsync(AccountEventsTopology.ErasedDeadLetterQueue);
+        Guid messageId = Guid.NewGuid();
+
+        // Act: the broker parks a message through this exchange, and refuses it until the queue is bound again
+        await PublishOnceRoutedAsync(AccountEventsTopology.ErasedDeadLetterExchange, routingKey: string.Empty, messageId);
+
+        // Assert
+        (await WaitForParkedMessagesAsync(1)).ShouldBe(1);
+        (await WaitForDeadLetterAsync(messageId)).ShouldBeTrue();
+    }
+
+    /// <summary>
+    /// Deleting the exchange removes the binding of a queue whose consumer stays attached. The AuthSystem puts
+    /// the exchange back, but only the TMS can put the binding back.
+    /// </summary>
+    [Fact]
+    public async Task Binding_AfterSomebodyDeletedTheExchange_ShouldComeBackSoTheErasureArrives()
+    {
+        // Arrange
+        await WaitUntilAttachedAsync();
+        Guid identity = Guid.NewGuid();
+        TranslatorId translatorId = await SeedTranslatorAsync(identity);
+        await Channel.ExchangeDeleteAsync(AccountEvents.Exchange);
+        await Channel.ExchangeDeclareAsync(AccountEvents.Exchange, ExchangeType.Topic, durable: true, autoDelete: false);
+
+        // Act: the broker refuses the event until the queue is bound again
+        await PublishOnceTheQueueIsBackAsync(JsonSerializer.Serialize(new AccountErased(identity)));
+
+        // Assert
+        Translator profile = await WaitForProfileAsync(
+            translatorId, translator => translator.DisplayName.Value == Translator.ErasedDisplayName);
+        profile.DisplayName.Value.ShouldBe("Usunięte konto");
+    }
+
+    [Fact]
+    public async Task GetHealth_OnceTheConsumerIsAttached_ShouldReturn200()
+    {
+        // Arrange
+        using HttpClient client = _factory.CreateClient();
+        await WaitUntilAttachedAsync();
+
+        // Act
+        using HttpResponseMessage response = await client.GetAsync("/health");
+        using JsonDocument report = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        report.RootElement.GetProperty("checks").EnumerateArray()
+            .Single(check => check.GetProperty("name").GetString() == "account-events")
+            .GetProperty("status").GetString().ShouldBe("Healthy");
+    }
+
+    /// <summary>
+    /// A meter the start-up code does not add never leaves the process, and both alerts then stay quiet for
+    /// good.
+    /// </summary>
+    [Fact]
+    public async Task BrokerGauges_ShouldReachTheMetricExporter()
+    {
+        // Arrange: the parked gauge reports nothing before the first count
+        await WaitForParkedMessagesAsync(0);
+
+        // Act
+        _factory.Services.GetRequiredService<MeterProvider>().ForceFlush();
+
+        // Assert
+        _factory.ExportedMetrics.Names.ShouldContain(AccountConsumerStatus.AttachedGaugeName);
+        _factory.ExportedMetrics.Names.ShouldContain(AccountConsumerStatus.ParkedMessagesGaugeName);
+    }
+
+    /// <summary>
+    /// Returns the last number read, which is the expected one unless the time ran out. <c>null</c> means that
+    /// the gauge reported nothing.
+    /// </summary>
+    private Task<long?> WaitForParkedMessagesAsync(long expected) =>
+        WaitForGaugeAsync(AccountConsumerStatus.ParkedMessagesGaugeName, expected);
+
+    private Task<long?> WaitUntilAttachedAsync() =>
+        WaitForGaugeAsync(AccountConsumerStatus.AttachedGaugeName, expected: 1);
+
+    private async Task<long?> WaitForGaugeAsync(string gaugeName, long expected)
+    {
+        IMeterFactory meterFactory = _factory.Services.GetRequiredService<IMeterFactory>();
+        DateTimeOffset deadline = DateTimeOffset.UtcNow + WaitLimit;
+
+        while (true)
+        {
+            long? value = GaugeReader.Read(meterFactory, gaugeName).SingleOrDefault()?.Value;
+            if (value == expected || DateTimeOffset.UtcNow > deadline)
+            {
+                return value;
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(100));
+        }
+    }
+
+    private async Task PublishOnceRoutedAsync(string exchange, string routingKey, Guid messageId)
+    {
+        DateTimeOffset deadline = DateTimeOffset.UtcNow + WaitLimit;
+        BasicProperties properties = new() { MessageId = messageId.ToString(), DeliveryMode = DeliveryModes.Persistent };
+
+        while (true)
+        {
+            try
+            {
+                await Channel.BasicPublishAsync(exchange, routingKey, mandatory: true, properties, body: "{}"u8.ToArray());
+                return;
+            }
+            catch (PublishException) when (DateTimeOffset.UtcNow < deadline)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(100));
+            }
+        }
     }
 
     private async Task<TranslatorId> SeedTranslatorAsync(Guid identity)

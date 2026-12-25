@@ -1,9 +1,10 @@
 # ADR-0036: Broker-enforced dead-lettering with a quorum-queue delivery limit
 
 **Status:** Accepted (amended 2026-10-11 by #1085 — a parked e-mail message expires after 7 days;
-see §6 in the amendment below)
+see §6 in the amendment below; amended 2026-12-24 by #1087 — both parking queues are watched; see §7)
 **Date:** 2026-08-03
-**Decision-makers:** Solo maintainer (amendment #1085: owner decision 2026-10-11)
+**Decision-makers:** Solo maintainer (owner decisions: amendment #1085 on 2026-10-11, amendment #1087 on
+2026-12-23)
 **Related:** ADR-0035 (signal-driven outbox relay), ADR-0034 (Hetzner one-box compose deploy),
 `RabbitMqTopology`, `EmailConfirmationConsumer`, `docs/adr/0035` §6 (at-least-once semantics),
 ADR-0031 (the 14-day deletion grace period), ADR-0065 (what an account erasure reaches),
@@ -105,8 +106,8 @@ it would silently drop the parked message after 20 attempts.
 - **The in-process pause blocks the single consumer.** Accepted: shared SMTP dependency (see
   Decision 4). If a second message type with a *different* downstream ever shares this queue,
   give it its own queue instead of revisiting the pause.
-- **Nobody watches the DLQ yet.** Parking emits an `Error` log (2332/2339), but there is no
-  alert on DLQ depth; that belongs to the prod broker config (monitoring/alerting) planned next.
+- **Nobody watched the DLQ at first.** Parking emits an `Error` log (2332/2339), but there was no
+  alert on DLQ depth. Since #1087 there is one (§7 below).
 - **Version-sensitive semantics.** The reject-vs-nack counting rule is RabbitMQ ≥ 4.3 behavior;
   the integration suite pins it against the same image generation compose runs, so a broker bump
   that changes the rules fails loudly in CI, not in prod.
@@ -252,6 +253,57 @@ timed-out try, the warning, and that the pattern matches `RabbitMqTopology.Email
 other queue the apps declare. `DeadLetterExpiryTests` reads the name, pattern and definition from
 `deploy.sh`, cuts only the message-ttl, and shows on the pinned broker image that this policy removes a
 parked message with no consumer.
+
+## Amendment (2026-12-24, #1087): the parking queues and the consumers are watched
+
+### 7. Each consumer checks its queues and reports what it saw, and Grafana mails about it
+
+**The rule (owner decision, 2026-12-23).** A parked message mails at once. It does not wait for a daily
+report.
+
+**How.** Each of the two consumers (`EmailDispatchConsumer`, and the translation API's
+`AccountErasedConsumer`, ADR-0065) already looks every 30 seconds whether it is still attached to its
+queue. In the same look it now declares its queues, exchanges and bindings again, over the connection it
+already has, on a channel it opens for that. The broker answers the declare of the parking queue with the
+number of its messages. The consumer reports two metrics: `lotro.broker.consumer.attached` and
+`lotro.broker.parked_messages`, with the queue as a tag. Two Grafana rules read them. A consumer added
+later with a parking queue of its own does the same, and the rules cover it with no change.
+
+**Why declare again, and not only count.** A count of a queue that somebody deleted by hand fails for
+good, because nothing puts the queue back while the consumer stays attached. The parked message rule would
+then go blind. The same holds for a deleted exchange, which takes the binding of `tms.account-erased` with
+it: every erasure would come back to the outbox with only a Warning. A declare repairs both, and it
+answers with the same number.
+
+Facts this depends on (1 to 3 measured on `rabbitmq:4.4.2` with RabbitMQ.Client 7.3.1 on 2026-12-24, 4 read
+in the broker's source, `rabbit_quorum_queue.erl` at v4.4.2):
+
+1. A declare that fails closes only its own channel. The consumer's deliveries and acks go on.
+2. Declaring again what exists changes nothing and piles nothing up. After 6,000 rounds, two days of looks,
+   the broker's disk use and metadata and the client's list of declared items were as before.
+3. A call that is cancelled leaves its channel open at the broker. So the look has no time limit of its
+   own: the client gives up after 20 seconds.
+4. The broker answers 0, not an error, when the queue does not answer within 250 ms. So the rule reads
+   the highest count of the last 5 minutes, or one such 0 would end the alert.
+
+**One alert per number.** The rule turns the count into a label, so one more parked message is a new alert
+and mails at once. With one alert per queue it would show up only in the 6-hour repeat.
+
+**Why "attached" is a metric too.** The count stops when the consumer is not attached. Without the first
+metric, the parked message rule would go blind with no sign of it. The rule on "attached" also fires when
+the metric itself is gone, because a stopped API sends nothing. Only a look reports "attached", never the
+attach itself, so a broker that drops every new subscription at once does not read as healthy.
+
+**Rejected: RabbitMQ's own metrics endpoint.** It is on in the pinned image, and it would give both
+numbers for every queue with no code of ours, also while an API is down. But the monitoring agent would
+need a route into the app network, which ADR-0050 §3 rules out, and every container on the box could read
+a page with no login. The translation API's `/health` needs the consumer's state anyway.
+
+**Rejected: the management API.** It needs an HTTP client in both apps, and management rights for the
+translation API that #1086 wants to take away, for the same number.
+
+**Rejected: a log rule for parked messages.** The broker can park a message with no log line (lost
+connections count against the limit too), and the alert would end while the message still waits.
 
 ## References
 

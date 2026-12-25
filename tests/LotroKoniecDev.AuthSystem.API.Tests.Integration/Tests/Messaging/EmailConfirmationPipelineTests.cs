@@ -1,9 +1,11 @@
 using System.Collections;
 using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using LotroKoniecDev.AuthSystem.API.BackgroundServices;
 using LotroKoniecDev.AuthSystem.API.Outbox;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared;
 using LotroKoniecDev.AuthSystem.API.Tests.Integration.Shared.Factories;
@@ -13,6 +15,8 @@ using LotroKoniecDev.AuthSystem.Persistence.DbContexts;
 using LotroKoniecDev.AuthSystem.Persistence.Outbox;
 using LotroKoniecDev.SharedKernel.IntegrationEvents;
 using LotroKoniecDev.SharedKernel.StronglyTypedIds;
+using LotroKoniecDev.Tests.Shared;
+using OpenTelemetry.Metrics;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Exceptions;
 using Xunit.Abstractions;
@@ -313,6 +317,85 @@ public sealed class EmailConfirmationPipelineTests : IClassFixture<BrokeredAuthS
         status.ShouldBe("Healthy");
     }
 
+    /// <summary>
+    /// The number behind the parked message alert (#1087).
+    /// </summary>
+    [Fact]
+    public async Task ParkedMessagesGauge_ShouldCountAParkedMessageUntilSomebodyRemovesIt()
+    {
+        // Arrange: the class setup empties the parking queue
+        long? whileTheQueueIsEmpty = await WaitForParkedMessagesAsync(0);
+
+        // Act: a message with no id is parked on first sight
+        await PublishRawAsync("{}", messageId: null);
+        long? whileTheMessageIsParked = await WaitForParkedMessagesAsync(1);
+        await GetWithinTimeoutAsync(RabbitMqTopology.EmailDeadLetterQueue, DeliveryTimeout);
+        long? afterItWasRemoved = await WaitForParkedMessagesAsync(0);
+
+        // Assert
+        new[] { whileTheQueueIsEmpty, whileTheMessageIsParked, afterItWasRemoved }.ShouldBe([0, 1, 0]);
+    }
+
+    /// <summary>
+    /// The consumer stays attached, so without the declare on each look the parking queue would stay gone and
+    /// its alert blind.
+    /// </summary>
+    [Fact]
+    public async Task ParkingQueue_ShouldComeBackAndBeCounted_WhenSomebodyDeletedIt()
+    {
+        // Arrange
+        (await WaitUntilQueueHasConsumerAsync(RabbitMqTopology.EmailQueue, DeliveryTimeout)).ShouldBeTrue();
+        await DeleteQueueAsync(RabbitMqTopology.EmailDeadLetterQueue);
+
+        // Act: the broker parks a message through this exchange, and refuses it until the queue is bound again
+        await PublishOnceRoutedAsync(RabbitMqTopology.EmailsDeadLetterExchange, DeliveryTimeout);
+
+        // Assert
+        (await WaitForParkedMessagesAsync(1)).ShouldBe(1);
+    }
+
+    /// <summary>
+    /// The publisher declares only when it opens its channel, and a refused message leaves that channel open, so
+    /// only the consumer's look can put the binding back.
+    /// </summary>
+    [Fact]
+    public async Task Pipeline_ShouldDeliverTheNextConfirmationEmail_WhenSomebodyRemovedTheBinding()
+    {
+        // Arrange: a warm pipeline, with the consumer attached and the publisher's channel open
+        await UserFactory.RegisterRandomUserUnconfirmedAsync(_apiClient, _faker, _confirmationEmailSpy);
+        await using IConnection connection = await _factory.Broker.ConnectAsync(CancellationToken.None);
+        await using IChannel channel = await connection.CreateChannelAsync();
+        await channel.QueueUnbindAsync(
+            RabbitMqTopology.EmailQueue,
+            RabbitMqTopology.EmailsExchange,
+            RabbitMqTopology.EmailBindingPattern);
+
+        // Act: the broker refuses the message until the queue is bound again, and the relay's retry delivers it
+        (RegisterRequest request, IdentityId _) = await UserFactory.RegisterRandomUserUnconfirmedAsync(
+            _apiClient, _faker, _confirmationEmailSpy);
+
+        // Assert: the helper waited for the mail
+        _confirmationEmailSpy.ConfirmationEmailsTo(request.Email).ShouldHaveSingleItem();
+    }
+
+    /// <summary>
+    /// A meter the start-up code does not add never leaves the process, and both alerts then stay quiet for
+    /// good.
+    /// </summary>
+    [Fact]
+    public async Task BrokerGauges_ShouldReachTheMetricExporter()
+    {
+        // Arrange: the parked gauge reports nothing before the first count
+        await WaitForParkedMessagesAsync(0);
+
+        // Act
+        _factory.Services.GetRequiredService<MeterProvider>().ForceFlush();
+
+        // Assert
+        _factory.ExportedMetrics.Names.ShouldContain(EmailConsumerStatus.AttachedGaugeName);
+        _factory.ExportedMetrics.Names.ShouldContain(EmailConsumerStatus.ParkedMessagesGaugeName);
+    }
+
     public EmailConfirmationPipelineTests(BrokeredAuthSystemApiFactory factory, ITestOutputHelper output)
     {
         _factory = factory;
@@ -322,6 +405,27 @@ public sealed class EmailConfirmationPipelineTests : IClassFixture<BrokeredAuthS
         JsonSerializerOptions jsonSerializerOptions =
             factory.Services.GetRequiredService<IOptions<JsonOptions>>().Value.SerializerOptions;
         _apiClient = new TestApiClient(factory.CreateClient(), jsonSerializerOptions);
+    }
+
+    /// <summary>
+    /// Returns the last number read, which is the expected one unless the time ran out. <c>null</c> means that
+    /// the gauge reported nothing.
+    /// </summary>
+    private async Task<long?> WaitForParkedMessagesAsync(long expected)
+    {
+        IMeterFactory meterFactory = _factory.Services.GetRequiredService<IMeterFactory>();
+        Stopwatch elapsed = Stopwatch.StartNew();
+
+        while (true)
+        {
+            long? value = GaugeReader.Read(meterFactory, EmailConsumerStatus.ParkedMessagesGaugeName).SingleOrDefault()?.Value;
+            if (value == expected || elapsed.Elapsed >= DeliveryTimeout)
+            {
+                return value;
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(100));
+        }
     }
 
     private async Task PublishRawAsync(string payload, string? messageId, string? messageType = null)
@@ -434,6 +538,33 @@ public sealed class EmailConfirmationPipelineTests : IClassFixture<BrokeredAuthS
         }
 
         return false;
+    }
+
+    private async Task PublishOnceRoutedAsync(string exchange, TimeSpan timeout)
+    {
+        await using IConnection connection = await _factory.Broker.ConnectAsync(CancellationToken.None);
+        await using IChannel channel = await connection.CreateChannelAsync(
+            new CreateChannelOptions(publisherConfirmationsEnabled: true, publisherConfirmationTrackingEnabled: true));
+
+        Stopwatch elapsed = Stopwatch.StartNew();
+
+        while (true)
+        {
+            try
+            {
+                await channel.BasicPublishAsync(
+                    exchange,
+                    routingKey: string.Empty,
+                    mandatory: true,
+                    new BasicProperties { DeliveryMode = DeliveryModes.Persistent },
+                    body: "{}"u8.ToArray());
+                return;
+            }
+            catch (PublishException) when (elapsed.Elapsed < timeout)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(100));
+            }
+        }
     }
 
     /// <summary>

@@ -14,6 +14,7 @@ using Scalar.AspNetCore;
 using Serilog;
 using Serilog.Sinks.OpenTelemetry;
 using LotroKoniecDev.AuthSystem.API;
+using LotroKoniecDev.AuthSystem.API.BackgroundServices;
 using LotroKoniecDev.AuthSystem.API.Common;
 using LotroKoniecDev.AuthSystem.API.Extensions;
 using LotroKoniecDev.AuthSystem.API.Health;
@@ -175,7 +176,8 @@ try
             .AddAspNetCoreInstrumentation()
             .AddRuntimeInstrumentation()
             .AddMeter("Microsoft.EntityFrameworkCore")
-            .AddMeter("Npgsql"));
+            .AddMeter("Npgsql")
+            .AddMeter(EmailConsumerStatus.MeterName));
 
     // Without an endpoint the SDK would keep retrying its default localhost:4317, which no box runs.
     if (otlpExportEnabled)

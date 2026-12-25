@@ -33,15 +33,19 @@
     </ItemGroup>
 
     <ItemGroup>
-        <!-- The Grafana rule that mails an unconfirmed sign-in (#1510). UnconfirmedSignInLogRuleTests
-             checks it against the log text; classify-changes.sh lists the file as a code input. -->
+        <!-- The Grafana rules that read auth-api's log lines and metrics (#1510, #1087).
+             UnconfirmedSignInLogRuleTests and EmailConsumerAlertRuleTests check them against the code;
+             classify-changes.sh lists the file as a code input. -->
         <Content Include="..\..\.docker\observability\grafana\provisioning\alerting\lotrokoniecdev-alerts.yaml"
                  Link="TestData\lotrokoniecdev-alerts.yaml"
                  CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
 
     <ItemGroup>
+        <Compile Include="..\Shared\AlertRuleFile.cs" Link="Shared\AlertRuleFile.cs" />
         <Compile Include="..\Shared\CapturingLoggerFactory.cs" Link="Shared\CapturingLoggerFactory.cs" />
+        <Compile Include="..\Shared\GaugeReader.cs" Link="Shared\GaugeReader.cs" />
+        <Compile Include="..\Shared\LogTemplates.cs" Link="Shared\LogTemplates.cs" />
         <Compile Include="..\Shared\TimerWatchingTimeProvider.cs" Link="Shared\TimerWatchingTimeProvider.cs" />
         <!-- Only its parser is tested here; nothing in this suite starts a broker (#1739). -->
         <Compile Include="..\Shared\RabbitMqImage.cs" Link="Shared\RabbitMqImage.cs" />

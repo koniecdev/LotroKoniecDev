@@ -146,6 +146,20 @@ public sealed partial class ResendConfirmationPageTests : EndpointsTestBase
     }
 
     [Fact]
+    public async Task ResendConfirmationPage_ShouldSayWhereToLookForTheMail_AfterThePost()
+    {
+        // Act
+        HttpResponseMessage response = await PostToResendConfirmationPageAsync("nobody@example.com");
+
+        // Assert
+        string html = await response.Content.ReadAsStringAsync();
+        html.ShouldContain(
+            "można go użyć tylko raz. Nic nie przyszło po kilku minutach? Sprawdź folder Spam, a w Gmailu także pozostałe zakładki skrzynki.",
+            Case.Sensitive);
+        html.ShouldNotContain("oraz folder Spam");
+    }
+
+    [Fact]
     public async Task ResendConfirmationPage_ShouldRenderIdenticalConfirmation_ForUnknownConfirmedAndUnconfirmed()
     {
         // Arrange: one account per confirmation state, plus a never-registered address

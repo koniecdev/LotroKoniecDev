@@ -41,6 +41,9 @@ public sealed partial class RegisterPageTests : EndpointsTestBase
 
         string html = await response.Content.ReadAsStringAsync();
         html.ShouldContain("Sprawdź skrzynkę e-mail");
+        html.ShouldContain(
+            "dostaniesz wiadomość, co zrobić dalej. Nic nie przyszło po kilku minutach? Sprawdź folder Spam, a w Gmailu także pozostałe zakładki skrzynki.",
+            Case.Sensitive);
         await AccountConfirmationEmailSpy.WaitForCaptureAsync(request.Email);
         AccountConfirmationEmailSpy.ConfirmationEmailsTo(request.Email).ShouldHaveSingleItem();
     }

@@ -65,6 +65,20 @@ public sealed partial class ForgotPasswordPageTests : EndpointsTestBase
         PasswordResetEmailSpy.ResetEmailsTo(email).ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task ForgotPasswordPage_ShouldSayWhereToLookForTheMail_AfterThePost()
+    {
+        // Act
+        HttpResponseMessage response = await PostToForgotPasswordPageAsync("nobody@example.com");
+
+        // Assert
+        string html = await response.Content.ReadAsStringAsync();
+        html.ShouldContain(
+            "Link do ustawienia nowego hasła jest jednorazowy. Nic nie przyszło po kilku minutach? Sprawdź folder Spam, a w Gmailu także pozostałe zakładki skrzynki.",
+            Case.Sensitive);
+        html.ShouldNotContain("oraz folder Spam");
+    }
+
     private async Task<HttpResponseMessage> PostToForgotPasswordPageAsync(string email)
     {
         HttpResponseMessage pageResponse = await ApiClient.Http.GetAsync(

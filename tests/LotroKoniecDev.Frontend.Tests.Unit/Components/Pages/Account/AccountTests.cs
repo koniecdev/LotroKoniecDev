@@ -8,6 +8,7 @@ using LotroKoniecDev.Frontend.Infrastructure.Discovery;
 using LotroKoniecDev.Frontend.Infrastructure.Errors;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients;
 using LotroKoniecDev.Frontend.Infrastructure.HttpClients.AuthSystemHttpClients;
+using LotroKoniecDev.Frontend.Tests.Unit.Shared;
 using LotroKoniecDev.Hateoas.Abstractions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
@@ -173,6 +174,19 @@ public sealed class AccountTests : BunitContext
 
         component.Markup.ShouldContain("Usunięcie tego konta zostało zaplanowane");
         component.Markup.ShouldContain("2026-07-11 10:00 czasu polskiego");
+    }
+
+    [Fact]
+    public void Render_WhenDeletionScheduled_SaysWhereToLookForTheCancelMail()
+    {
+        StubExport(AccountLoaderTests.CreateEnvelope(
+            deletionScheduledAt: new DateTimeOffset(2026, 7, 11, 8, 0, 0, TimeSpan.Zero)));
+
+        IRenderedComponent<AccountComponent> component = Render<AccountComponent>();
+
+        component.Find(".status-warning").TextContent.WithSingleSpaces().ShouldContain(
+            "przez link wysłany na Twój adres e-mail. Nic nie przyszło po kilku minutach? Sprawdź folder Spam, a w Gmailu także pozostałe zakładki skrzynki.",
+            Case.Sensitive);
     }
 
     [Fact]

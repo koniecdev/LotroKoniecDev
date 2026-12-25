@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.AspNetCore.RateLimiting;
+using LotroKoniecDev.AuthSystem.API.Common;
 using LotroKoniecDev.AuthSystem.API.Extensions;
 using LotroKoniecDev.AuthSystem.API.Features.Auth;
 using LotroKoniecDev.SharedKernel.BuildingBlocks;
@@ -129,7 +130,8 @@ internal sealed partial class ConfirmEmailChangeModel : PageModel
                 ErrorTitle = "Usunięcie konta jest już zaplanowane";
                 ErrorMessage = "Nie możemy zmienić adresu, bo to konto czeka na usunięcie. Nic nie zmieniliśmy. "
                                + "Usunięcie możesz anulować wyłącznie przez link wysłany na dotychczasowy adres konta. "
-                               + "Potem poproś o zmianę adresu jeszcze raz.";
+                               + EmailNotArrivedText.Sentence
+                               + " Po anulowaniu poproś o zmianę adresu jeszcze raz.";
                 break;
             case "Auth.EmailChangeFailed":
                 ErrorTitle = "Nie udało się zapisać zmiany";

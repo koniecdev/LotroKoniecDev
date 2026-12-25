@@ -20,7 +20,7 @@ internal sealed class CompanionRecordMapper
 
     /// <summary>
     /// No path in a real file comes near it. It keeps a broken file with thousands of nested elements from
-    /// costing much time, and it bounds the length of a message that names a place.
+    /// costing much time.
     /// </summary>
     internal const int MaxPathLength = 200;
 

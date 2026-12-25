@@ -329,6 +329,17 @@ public sealed class CompanionFileParserTests
         result.Errors.ShouldHaveSingleItem().Message.ShouldEndWith($": '{new string('x', 99)}…'.");
     }
 
+    [Fact]
+    public async Task ParseAsync_WithEmojiThatEndsAtTheCut_ShouldKeepIt()
+    {
+        // Act
+        CompanionParseResult result = await ParseAsync(
+            $"<quests><quest id=\"{Did}\" name=\"A quest\" rawName=\"{new string('x', 98)}😀abc\"/></quests>");
+
+        // Assert
+        result.Errors.ShouldHaveSingleItem().Message.ShouldEndWith($": '{new string('x', 98)}😀…'.");
+    }
+
     [Theory]
     [InlineData("", "")]
     [InlineData("id=\"\"", "")]

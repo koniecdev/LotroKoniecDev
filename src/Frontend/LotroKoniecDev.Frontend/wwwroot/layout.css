@@ -1560,6 +1560,57 @@ main:has(> .home-banner) {
     gap: 8px;
 }
 
+/* The row's history (#50): one block per version, newest first. */
+.panel.translation-history {
+    margin-top: 22px;
+}
+
+.history-entries {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+}
+
+.history-entry {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.history-entry + .history-entry {
+    padding-top: 18px;
+    border-top: 1px dashed var(--border);
+}
+
+.history-entry-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.history-time {
+    font-weight: 700;
+    font-size: 13.5px;
+    font-variant-numeric: tabular-nums;
+}
+
+.history-entry-people {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+/* A name of 150 letters has no place to break, and the panel cuts what overflows it. */
+.history-entry-people p {
+    margin: 0;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
 /* The live text above a newer text that waits for approval (spec 0014). */
 .editor-live {
     display: flex;

@@ -167,6 +167,210 @@ namespace LotroKoniecDev.TranslationSystem.Persistence.Migrations
                     b.ToTable("GameVersions", "translation");
                 });
 
+            modelBuilder.Entity("LotroKoniecDev.TranslationSystem.Domain.Aggregates.GlossaryEntryAggregate.Entities.GlossaryChange", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AuthorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("AuthorId");
+
+                    b.Property<DateTimeOffset>("ChangedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("EntryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("EntryId");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.ComplexProperty(typeof(Dictionary<string, object>), "After", "LotroKoniecDev.TranslationSystem.Domain.Aggregates.GlossaryEntryAggregate.Entities.GlossaryChange.After#GlossaryEntryText", b1 =>
+                        {
+                            b1.Property<bool>("WarnsWhenMissing")
+                                .HasColumnType("boolean")
+                                .HasColumnName("AfterWarnsWhenMissing");
+
+                            b1.ComplexProperty(typeof(Dictionary<string, object>), "EnglishTerm", "LotroKoniecDev.TranslationSystem.Domain.Aggregates.GlossaryEntryAggregate.Entities.GlossaryChange.After#GlossaryEntryText.EnglishTerm#GlossaryEnglishTerm", b2 =>
+                                {
+                                    b2.IsRequired();
+
+                                    b2.Property<string>("Value")
+                                        .IsRequired()
+                                        .HasMaxLength(100)
+                                        .HasColumnType("character varying(100)")
+                                        .HasColumnName("AfterEnglishTerm");
+                                });
+
+                            b1.ComplexProperty(typeof(Dictionary<string, object>), "Note", "LotroKoniecDev.TranslationSystem.Domain.Aggregates.GlossaryEntryAggregate.Entities.GlossaryChange.After#GlossaryEntryText.Note#GlossaryNote", b2 =>
+                                {
+                                    b2.Property<string>("Value")
+                                        .IsRequired()
+                                        .HasMaxLength(500)
+                                        .HasColumnType("character varying(500)")
+                                        .HasColumnName("AfterNote");
+                                });
+
+                            b1.ComplexProperty(typeof(Dictionary<string, object>), "OtherPolishForms", "LotroKoniecDev.TranslationSystem.Domain.Aggregates.GlossaryEntryAggregate.Entities.GlossaryChange.After#GlossaryEntryText.OtherPolishForms#GlossaryOtherPolishForms", b2 =>
+                                {
+                                    b2.IsRequired();
+
+                                    b2.Property<string>("Value")
+                                        .IsRequired()
+                                        .HasMaxLength(2019)
+                                        .HasColumnType("character varying(2019)")
+                                        .HasColumnName("AfterOtherPolishForms");
+                                });
+
+                            b1.ComplexProperty(typeof(Dictionary<string, object>), "PolishTerm", "LotroKoniecDev.TranslationSystem.Domain.Aggregates.GlossaryEntryAggregate.Entities.GlossaryChange.After#GlossaryEntryText.PolishTerm#GlossaryPolishTerm", b2 =>
+                                {
+                                    b2.IsRequired();
+
+                                    b2.Property<string>("Value")
+                                        .IsRequired()
+                                        .HasMaxLength(100)
+                                        .HasColumnType("character varying(100)")
+                                        .HasColumnName("AfterPolishTerm");
+                                });
+                        });
+
+                    b.ComplexProperty(typeof(Dictionary<string, object>), "Before", "LotroKoniecDev.TranslationSystem.Domain.Aggregates.GlossaryEntryAggregate.Entities.GlossaryChange.Before#GlossaryEntryText", b1 =>
+                        {
+                            b1.Property<bool>("WarnsWhenMissing")
+                                .HasColumnType("boolean")
+                                .HasColumnName("BeforeWarnsWhenMissing");
+
+                            b1.ComplexProperty(typeof(Dictionary<string, object>), "EnglishTerm", "LotroKoniecDev.TranslationSystem.Domain.Aggregates.GlossaryEntryAggregate.Entities.GlossaryChange.Before#GlossaryEntryText.EnglishTerm#GlossaryEnglishTerm", b2 =>
+                                {
+                                    b2.IsRequired();
+
+                                    b2.Property<string>("Value")
+                                        .IsRequired()
+                                        .HasMaxLength(100)
+                                        .HasColumnType("character varying(100)")
+                                        .HasColumnName("BeforeEnglishTerm");
+                                });
+
+                            b1.ComplexProperty(typeof(Dictionary<string, object>), "Note", "LotroKoniecDev.TranslationSystem.Domain.Aggregates.GlossaryEntryAggregate.Entities.GlossaryChange.Before#GlossaryEntryText.Note#GlossaryNote", b2 =>
+                                {
+                                    b2.Property<string>("Value")
+                                        .IsRequired()
+                                        .HasMaxLength(500)
+                                        .HasColumnType("character varying(500)")
+                                        .HasColumnName("BeforeNote");
+                                });
+
+                            b1.ComplexProperty(typeof(Dictionary<string, object>), "OtherPolishForms", "LotroKoniecDev.TranslationSystem.Domain.Aggregates.GlossaryEntryAggregate.Entities.GlossaryChange.Before#GlossaryEntryText.OtherPolishForms#GlossaryOtherPolishForms", b2 =>
+                                {
+                                    b2.IsRequired();
+
+                                    b2.Property<string>("Value")
+                                        .IsRequired()
+                                        .HasMaxLength(2019)
+                                        .HasColumnType("character varying(2019)")
+                                        .HasColumnName("BeforeOtherPolishForms");
+                                });
+
+                            b1.ComplexProperty(typeof(Dictionary<string, object>), "PolishTerm", "LotroKoniecDev.TranslationSystem.Domain.Aggregates.GlossaryEntryAggregate.Entities.GlossaryChange.Before#GlossaryEntryText.PolishTerm#GlossaryPolishTerm", b2 =>
+                                {
+                                    b2.IsRequired();
+
+                                    b2.Property<string>("Value")
+                                        .IsRequired()
+                                        .HasMaxLength(100)
+                                        .HasColumnType("character varying(100)")
+                                        .HasColumnName("BeforePolishTerm");
+                                });
+                        });
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AuthorId");
+
+                    b.HasIndex("ChangedAt");
+
+                    b.HasIndex("EntryId", "ChangedAt");
+
+                    b.ToTable("GlossaryChanges", "translation");
+                });
+
+            modelBuilder.Entity("LotroKoniecDev.TranslationSystem.Domain.Aggregates.GlossaryEntryAggregate.Entities.GlossaryEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsRemoved")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("LatestChangeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("LatestChangeId");
+
+                    b.Property<string>("MatchText")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("PolishTerm")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<bool>("WarnsWhenMissing")
+                        .HasColumnType("boolean");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.ComplexProperty(typeof(Dictionary<string, object>), "EnglishTerm", "LotroKoniecDev.TranslationSystem.Domain.Aggregates.GlossaryEntryAggregate.Entities.GlossaryEntry.EnglishTerm#GlossaryEnglishTerm", b1 =>
+                        {
+                            b1.IsRequired();
+
+                            b1.Property<string>("Value")
+                                .IsRequired()
+                                .HasMaxLength(100)
+                                .HasColumnType("character varying(100)")
+                                .HasColumnName("EnglishTerm");
+                        });
+
+                    b.ComplexProperty(typeof(Dictionary<string, object>), "Note", "LotroKoniecDev.TranslationSystem.Domain.Aggregates.GlossaryEntryAggregate.Entities.GlossaryEntry.Note#GlossaryNote", b1 =>
+                        {
+                            b1.Property<string>("Value")
+                                .IsRequired()
+                                .HasMaxLength(500)
+                                .HasColumnType("character varying(500)")
+                                .HasColumnName("Note");
+                        });
+
+                    b.ComplexProperty(typeof(Dictionary<string, object>), "OtherPolishForms", "LotroKoniecDev.TranslationSystem.Domain.Aggregates.GlossaryEntryAggregate.Entities.GlossaryEntry.OtherPolishForms#GlossaryOtherPolishForms", b1 =>
+                        {
+                            b1.IsRequired();
+
+                            b1.Property<string>("Value")
+                                .IsRequired()
+                                .HasMaxLength(2019)
+                                .HasColumnType("character varying(2019)")
+                                .HasColumnName("OtherPolishForms");
+                        });
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LatestChangeId");
+
+                    b.HasIndex("MatchText", "PolishTerm")
+                        .IsUnique()
+                        .HasDatabaseName("IX_GlossaryEntries_OneEntryPerPair")
+                        .HasFilter("NOT \"IsRemoved\"");
+
+                    b.ToTable("GlossaryEntries", "translation");
+                });
+
             modelBuilder.Entity("LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities.Translation", b =>
                 {
                     b.Property<Guid>("Id")
@@ -489,6 +693,26 @@ namespace LotroKoniecDev.TranslationSystem.Persistence.Migrations
 
                     b.Navigation("LotroNotationVersion")
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("LotroKoniecDev.TranslationSystem.Domain.Aggregates.GlossaryEntryAggregate.Entities.GlossaryChange", b =>
+                {
+                    b.HasOne("LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslatorAggregate.Entities.Translator", null)
+                        .WithMany()
+                        .HasForeignKey("AuthorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("LotroKoniecDev.TranslationSystem.Domain.Aggregates.GlossaryEntryAggregate.Entities.GlossaryEntry", b =>
+                {
+                    b.HasOne("LotroKoniecDev.TranslationSystem.Domain.Aggregates.GlossaryEntryAggregate.Entities.GlossaryChange", "LatestChange")
+                        .WithMany()
+                        .HasForeignKey("LatestChangeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("LatestChange");
                 });
 
             modelBuilder.Entity("LotroKoniecDev.TranslationSystem.Domain.Aggregates.TranslationAggregate.Entities.Translation", b =>

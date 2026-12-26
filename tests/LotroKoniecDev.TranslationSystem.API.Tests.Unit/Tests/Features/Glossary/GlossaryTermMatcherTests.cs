@@ -19,6 +19,10 @@ public sealed class GlossaryTermMatcherTests
     [InlineData("a Half-elf", "Elf")]
     [InlineData("Hunter Trainer", "… Trainer")]
     [InlineData("hunter hunter", "Hunter")]
+    [InlineData("Hunter Trainer", "Trainer ...")]
+    [InlineData("the Hunter's Pond", "Hunter’s Pond")]
+    [InlineData("the Hunter’s Pond", "Hunter's Pond")]
+    [InlineData("the Hunter", @"\qHunter\q")]
     public void FindIn_ATermAsAWholeWord_ShouldFindIt(string sourceText, string term)
     {
         // Act
@@ -36,6 +40,7 @@ public sealed class GlossaryTermMatcherTests
     [InlineData("Hunter2", "Hunter")]
     [InlineData("the eel", "Elf")]
     [InlineData("", "Hunter")]
+    [InlineData("<--DO_NOT_TOUCH!--> wolves", "Touch")]
     public void FindIn_ATermInsideALongerWordOrMissing_ShouldNotFindIt(string sourceText, string term)
     {
         // Act

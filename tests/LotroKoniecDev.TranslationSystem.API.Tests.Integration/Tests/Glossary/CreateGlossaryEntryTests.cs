@@ -99,6 +99,8 @@ public sealed class CreateGlossaryEntryTests : IAsyncLifetime
     [InlineData("Order of the Eye", "Zakon Oka")]
     [InlineData("order OF the eye", "Zakon Oka")]
     [InlineData("… Order of the Eye …", "Zakon Oka")]
+    [InlineData("... Order of the Eye", "Zakon Oka")]
+    [InlineData(@"\qOrder of the Eye\q", "Zakon Oka")]
     public async Task Create_APairTheGlossaryHas_ShouldReturn422AndAddNothing(string englishTerm, string polishTerm)
     {
         // Arrange

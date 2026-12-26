@@ -21,12 +21,30 @@ public sealed class GlossaryTermTextTests
     }
 
     [Theory]
+    [InlineData("Hunter’s Pond", "Hunter's Pond")]
+    [InlineData("Wait... what?", "Wait… what?")]
+    [InlineData("Slay <--DO_NOT_TOUCH!--> Wolves", "Slay … Wolves")]
+    public void Flatten_ASignWithTwoForms_ShouldGetOneOfThem(string text, string expected)
+    {
+        // Act
+        string flat = GlossaryTermText.Flatten(text);
+
+        // Assert
+        flat.ShouldBe(expected);
+    }
+
+    [Theory]
     [InlineData("Shirriff", "shirriff")]
     [InlineData("… Trainer", "trainer")]
     [InlineData("Critter …", "critter")]
     [InlineData("… of the …", "of the")]
     [InlineData("…", "")]
     [InlineData("Book … 4", "book … 4")]
+    [InlineData("Trainer ...", "trainer")]
+    [InlineData("...Trainer", "trainer")]
+    [InlineData("Hunter’s Pond", "hunter's pond")]
+    [InlineData(@"\qHunter\q", "hunter")]
+    [InlineData(@"\n", "")]
     public void LiteralOf_ATerm_ShouldLeaveOutTheOuterPatternSignsAndIgnoreLetterCase(string term, string expected)
     {
         // Act

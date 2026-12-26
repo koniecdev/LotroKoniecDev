@@ -1533,8 +1533,9 @@ these numbers of 2026-12-26 (59,742 marked rows, 282 of them removed from the ga
   with Ctrl+C, and wait for a deploy that contains #1822.
 
 The website keeps working while the step runs. The progress numbers follow within 30 seconds, and players'
-files do not change. On a local database of the same size a run took 36 seconds. The boxes are further from
-their database, so expect it to take longer there (not measured).
+files do not change. On a local database with 792,386 such rows the first run took 32 seconds and used about
+320 MB, and the second run took 12 seconds. The boxes are further from their database, so expect it to take
+longer there (not measured).
 
 **It only gives the status.** If the rule ever gets narrower, no run takes the status off a row again. Once
 #1422 lets the admin take the status off by hand, a repeat run would undo that choice, so read #1422 before

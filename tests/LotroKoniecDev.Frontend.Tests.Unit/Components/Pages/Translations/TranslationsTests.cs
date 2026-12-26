@@ -945,9 +945,8 @@ public sealed class TranslationsTests : BunitContext
     }
 
     [Fact]
-    public void Render_SaveForm_PostsTheEnglishItShowsAndOffersOnlyZapisz()
+    public void Render_SaveForm_OffersOnlyZapisz()
     {
-        // The slip check before the save reads the English from the post, so it costs no request (#1571).
         // „Zapisz mimo to” shows only after a stop, which only a post can reach.
         TranslationListItemResponse row = Row(canEdit: true);
         StubPage(SinglePageOf(row));
@@ -955,8 +954,6 @@ public sealed class TranslationsTests : BunitContext
         IRenderedComponent<TranslationsComponent> component = RenderPage();
 
         IElement form = component.Find($"tr#row-{row.Id.Value} details.inline-edit form");
-        form.QuerySelector("input[type=hidden][name=InlineSourceText]").ShouldNotBeNull()
-            .GetAttribute("value").ShouldBe("Welcome to Middle-earth!");
         form.QuerySelectorAll("button[type=submit]").Select(button => button.TextContent).ShouldBe(["Zapisz"]);
         component.FindAll(".slip-stop").ShouldBeEmpty();
     }
@@ -1139,6 +1136,25 @@ public sealed class TranslationsTests : BunitContext
         IElement link = note.QuerySelector("a").ShouldNotBeNull();
         link.TextContent.ShouldBe("Otwórz w edytorze");
         link.GetAttribute("href").ShouldBe($"/editor/{saved}?search=Frodo");
+    }
+
+    [Theory]
+    [InlineData("&savedSlips=true", 1)]
+    [InlineData("", 0)]
+    public void Render_AfterASaveOfARowStillOnThePage_PointsToTheEditorOnlyWhenAWarningStayed(string flag, int pointers)
+    {
+        // The list's row carries no glossary terms, so a missing term shows only in the editor (spec 0024).
+        TranslationListItemResponse saved = Row(canEdit: true);
+        StubPage(SinglePageOf(saved));
+        Navigation().NavigateTo($"/translations?search=Frodo&savedRow={saved.Id.Value}{flag}");
+
+        IRenderedComponent<TranslationsComponent> component = RenderPage();
+
+        IElement note = component.Find($"tr#row-{saved.Id.Value} .inline-save-note");
+        note.TextContent.ShouldContain("Tłumaczenie zapisano.");
+        note.QuerySelectorAll(".translation-slips").ShouldBeEmpty();
+        note.QuerySelectorAll("a").Select(link => (link.TextContent, link.GetAttribute("href")))
+            .ShouldBe(Enumerable.Repeat(("Otwórz w edytorze", (string?)$"/editor/{saved.Id.Value}?search=Frodo"), pointers));
     }
 
     [Theory]

@@ -10,6 +10,7 @@
 @using LotroKoniecDev.Frontend.Infrastructure.HttpClients
 @using LotroKoniecDev.Hateoas.Abstractions
 @using LotroKoniecDev.TranslationSystem.Contracts.Common
+@using LotroKoniecDev.TranslationSystem.Contracts.Glossary
 @using LotroKoniecDev.TranslationSystem.Contracts.Hateoas
 @using LotroKoniecDev.TranslationSystem.Contracts.Translations
 @using LotroKoniecDev.TranslationSystem.Primitives.Aggregates.TranslationAggregate
@@ -130,7 +131,7 @@
         // The warnings read a typed text in the form the save stores and counts; the textarea keeps it as typed.
         string? checkedText = _draftText is null ? shownText : StoredPolish.From(_draftText, detail.SourceText);
         PlaceholderComparison comparison = PlaceholderAnalyzer.Compare(detail.SourceText, checkedText);
-        IReadOnlyList<TranslationSlip> slips = TranslationSlipChecker.Check(detail.SourceText, checkedText);
+        IReadOnlyList<TranslationSlip> slips = TranslationWarnings.For(detail, checkedText);
         // A row with nothing to translate has no stored Polish and takes none, so a warning could only ask for a
         // correction of a refused text (#1421).
         bool showsWarnings = detail.Status is not TranslationStatus.NothingToTranslate;
@@ -220,7 +221,8 @@
             </div>
         }
 
-        @* The slips of the text on screen. They stop a save once; „mimo to” saves anyway (#1489, #1571). *@
+        @* The slips of the text on screen, missing glossary terms included (spec 0024). They stop a save once;
+           „mimo to” saves anyway (#1489, #1571). *@
         @if (showsWarnings && slips.Count > 0)
         {
             <div class="status-message status-warning translation-slips" role="alert">
@@ -239,6 +241,28 @@
                 </header>
                 <div class="panel-body">
                     <div class="editor-source">@RenderHighlighted(detail.SourceText)</div>
+
+                    @if (detail.GlossaryTerms.Count > 0)
+                    {
+                        @* One term can have two entries, each with a note that says when to use it (spec 0024). *@
+                        <div class="editor-glossary">
+                            <h3 class="editor-pane-subtitle">Terminy z glosariusza</h3>
+                            <ul class="glossary-terms">
+                                @foreach (GlossaryTermResponse term in detail.GlossaryTerms)
+                                {
+                                    <li>
+                                        <span class="glossary-english">@term.EnglishTerm</span>
+                                        <span aria-hidden="true">→</span>
+                                        <strong class="glossary-polish">@term.PolishTerm</strong>
+                                        @if (term.Note is not null)
+                                        {
+                                            <span class="glossary-note">@term.Note</span>
+                                        }
+                                    </li>
+                                }
+                            </ul>
+                        </div>
+                    }
 
                     @if (!string.IsNullOrEmpty(detail.PreviousSourceText))
                     {
@@ -725,11 +749,11 @@
 
         if (result.IsSuccess)
         {
-            // After the check, slips here mean the English changed meanwhile. They keep the translator on the
-            // row; „Zapisz mimo to” moves on whatever the slips.
+            // After the check, slips here mean the English or the glossary changed meanwhile. They keep the
+            // translator on the row; „Zapisz mimo to” moves on whatever the slips.
             if (nextRowPlace is not null
                 && (SaveAction == NextAnywaySaveAction
-                    || TranslationSlipChecker.Check(result.Value.SourceText, ShownText(result.Value)).Count == 0))
+                    || TranslationWarnings.For(result.Value, ShownText(result.Value)).Count == 0))
             {
                 await OpenNextRowAsync(nextRowPlace, saved: true);
                 return true;
@@ -971,7 +995,7 @@
     private bool StopsOnSlips(string typedText) =>
         _detail is { } detail
         && detail.Links.HasLink(Rels.Upsert)
-        && TranslationSlipChecker.Check(detail.SourceText, typedText).Count > 0;
+        && TranslationWarnings.For(detail, typedText).Count > 0;
 
     /// <summary>
     /// Opens the first row after this row's place, or the list after the last row (spec 0018). The API names

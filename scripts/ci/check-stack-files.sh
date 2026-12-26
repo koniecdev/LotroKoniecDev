@@ -9,7 +9,8 @@
 #     parity stack's Caddyfile with the image compose.prod.yaml pins.
 #
 # A required variable (`${NAME:?…}`) that its template leaves blank gets a dummy value here. One that
-# the template does not name gets none, so compose fails with its own message.
+# the template does not name gets none, so compose fails with its own message (all but
+# COMPOSE_PROJECT_NAME, which compose then takes from the folder name).
 #
 # Nothing here sends traffic through Caddy, so a green run does not say that a new Caddy version is
 # safe to run (#988).

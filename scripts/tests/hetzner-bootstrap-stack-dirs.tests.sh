@@ -5,8 +5,8 @@
 # suite runs the real function from the source seam against a throwaway root, with the current user
 # and group standing in for deploy, so it needs no root. What matters: a fresh box gets all three
 # folders, a file of another group anywhere inside comes back (that is the repair a re-run promises),
-# modes inside stay as they are, and a second pass changes nothing. A re-run is the only repair for
-# /opt/obs, which CD never touches.
+# modes inside stay as they are, and a second pass changes nothing. A re-run is also the repair that
+# the monitoring step of CD asks for when it cannot write to /opt/obs.
 #
 # pr-verify and CI run this with the other self-tests, all at the same time (#1622).
 

@@ -200,7 +200,7 @@ for 14 days, as far back as Prometheus keeps samples, and then goes quiet.
   metrics folder on every box.
 - `.docker/observability/alloy/config.alloy` (the `textfile` block) and
   `.docker/observability/grafana/provisioning/alerting/lotrokoniecdev-alerts.yaml`
-  (`lotro-backup-missing`). Both are hand-deployed (ADR-0050).
+  (`lotro-backup-missing`). Both were deployed by hand; since #1910 CD deploys them (ADR-0050).
 - `.env.hetzner.example`: `BACKUP_ENCRYPTION_KEY`, `BACKUP_R2_ACCOUNT_ID`, `BACKUP_R2_BUCKET`,
   `BACKUP_R2_ACCESS_KEY_ID`, `BACKUP_R2_SECRET_ACCESS_KEY`.
 - The privacy policy, sections 04 and 07, pinned by `PrivacyPolicyPageTests`.
@@ -348,6 +348,6 @@ the maintainer's own systems, and the code and the wiki lived only on GitHub and
 - **A spending cap set in the console.** It needs a payment card, which item 6 avoids.
 
 Implementation: `scripts/hetzner/backup.sh` and its suite, `scripts/ci/list-third-party-images.sh`
-and its self-test, the alert rule `lotro-repo-backup-missing` (hand-deployed, ADR-0050), the privacy
+and its self-test, the alert rule `lotro-repo-backup-missing` (ADR-0050), the privacy
 policy sections 04 and 07 with `PrivacyPolicyPageTests`, `.env.hetzner.example`, and the runbook →
 "Database backups".

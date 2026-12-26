@@ -14,7 +14,7 @@ name: Image scan
 #     .github/trivy/, with a reason and an expiry. Our own images never read those files.
 #
 # Prod promotion is batched, so prod can run older images than main. That is why both halves read
-# what each environment deployed, not main.
+# what each environment deployed, not main. The observability stack is the exception (below).
 #
 # On a pull request that changes a server pin file (most of them come from Dependabot, #1739), only
 # the third-party half runs, and it scans only the refs the pull request adds: the images a merge
@@ -26,9 +26,12 @@ name: Image scan
 #   * The deployment record can name a different commit than the box runs (#1521). A cd.yml dispatch
 #     with an explicit image_tag records the run's commit, not the tag it rolled out; a deploy or
 #     rollback run by hand on the box (runbook, "Deploy or roll back by hand") leaves no record at
-#     all. After either, both halves read the commit the newest successful record names.
-#   * The observability stack is deployed by hand (ADR-0050 §2) and leaves no record, so its half
-#     reads the pins on the run's ref. A box that missed a hand deploy still runs the older images.
+#     all. After either, both halves read the commit the newest successful record names. The same
+#     happens when only the monitoring step of a deploy was red (#1910): the app runs the new commit,
+#     and the scan reads the one before it until the next green deploy.
+#   * The pins of the observability stack are read on the run's ref. CD brings a new pin to prod only
+#     with the next release, so until then prod's Alloy can be older than the one this scans (ADR-0076,
+#     amendment of 2026-12-26).
 #
 # A failed scheduled run e-mails the user who last changed the cron line, like health-ping.yml. It is
 # one e-mail per run, so a red leg left standing hides the next one. Cron is UTC.

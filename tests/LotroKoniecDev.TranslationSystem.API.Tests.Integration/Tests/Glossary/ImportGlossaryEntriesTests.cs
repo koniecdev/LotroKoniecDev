@@ -39,6 +39,24 @@ public sealed class ImportGlossaryEntriesTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Import_TheLoadFileOfTheRepo_ShouldShowEveryAddedTermOnceInTheHistoryPages()
+    {
+        // Arrange: one import gives all its changes the same time, so only the id keeps the pages apart.
+        using HttpClient client = _factory.AdminClient();
+        await ImportAsync(client, new ImportGlossaryEntriesRequest(ReadLoadFile()));
+
+        // Act
+        List<GlossaryChangeResponse> changes = [];
+        for (int page = 1; page <= 7; page++)
+        {
+            changes.AddRange((await client.GetChangesAsync($"?page={page}&pageSize=50")).Items);
+        }
+
+        // Assert
+        changes.Select(change => change.Id).Distinct().Count().ShouldBe(TermsInTheLoadFile);
+    }
+
+    [Fact]
     public async Task Import_TheLoadFileOfTheRepo_ShouldStoreEveryValueAsWritten()
     {
         // Arrange

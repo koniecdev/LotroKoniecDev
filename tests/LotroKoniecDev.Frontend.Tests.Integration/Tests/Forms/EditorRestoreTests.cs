@@ -191,6 +191,30 @@ public sealed class EditorRestoreTests : IClassFixture<ProductionFrontendFactory
     }
 
     [Fact]
+    public async Task Post_RestoreTheApiRefuses_FromAnAddressWithTheRestoredFlag_ShowsNoOldConfirmation()
+    {
+        // Arrange: a second restore posts to the address the first one's redirect left, so the old flag must
+        // not read as its answer.
+        StubTranslationSystem translationSystem = new()
+        {
+            ApproveRefusal = (HttpStatusCode.Conflict, "TranslationEntity.StaleProposal")
+        };
+        using WebApplicationFactory<Program> host = CreateHost(translationSystem);
+        using CookieJarBrowser browser = SignedInSession.OpenBrowser(host);
+        string antiforgeryToken = await browser.ReadAntiforgeryTokenAsync("/terms");
+
+        // Act
+        using HttpResponseMessage posted = await browser.SendAsync(
+            RestorePost(antiforgeryToken, address: $"{EditorPath}?restored=true"));
+
+        // Assert
+        posted.StatusCode.ShouldBe(HttpStatusCode.OK);
+        string page = await PageOfAsync(posted);
+        page.ShouldContain(StaleSentence);
+        page.ShouldNotContain("Starszą wersję przywrócono");
+    }
+
+    [Fact]
     public async Task Post_RestoreWhileTheHistoryCannotBeRead_SendsNothingAndSaysWhy()
     {
         // Arrange: a 404 is not retried, so the history is asked for once.

@@ -209,6 +209,18 @@ public sealed class TranslationEditorLoaderTests
         entry.Proposal.ShouldBeNull();
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    public async Task LoadHistoryAsync_WithABlankHref_ThrowsAndAsksForNothing(string historyHref)
+    {
+        TranslationEditorLoader loader = CreateLoader(HttpStatusCode.OK, "{}", out StubHttpMessageHandler handler);
+
+        await Should.ThrowAsync<ArgumentException>(() => loader.LoadHistoryAsync(historyHref, page: 1));
+
+        handler.LastRequest.ShouldBeNull();
+    }
+
     [Fact]
     public async Task ApproveAsync_PostsTheProposalAndTheTimeThePageShowedToTheProvidedApproveHref()
     {
